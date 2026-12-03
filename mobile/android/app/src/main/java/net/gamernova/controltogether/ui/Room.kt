@@ -85,17 +85,31 @@ internal fun Avatar(p: Player, blobs: Map<String, ByteArray>, talking: Boolean, 
     }
 }
 
-/** A player in the room: picture, name, what they do, their controller and its battery; mute them just for us. */
+/** The tags on the players, as the desktop's tiles: LIVE while they stream the room, MUTED. */
+private val LiveRed = Color(0xFFE91916)
+private val MutedRed = Color(0xFFD93A61)
+
+/**
+ * A player in the room: picture, name, what they do, their controller and its battery; LIVE and
+ * MUTED (MUTED HERE when muted just for us) as the desktop's tiles; mute them just for us.
+ */
 @Composable
 internal fun PlayerRow(p: Player, you: Boolean, session: GuestSession) {
     val blobs by session.blobs.collectAsState()
     val speaking by session.speaking.collectAsState()
     val mutedForMe by session.mutedForMe.collectAsState()
+    val mutedHere = !you && p.slot in mutedForMe
+    val muted = p.silenced || (p.media and 1 != 0 && p.media and 2 != 0)
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(p, blobs, talking = p.slot in speaking && p.slot !in mutedForMe)
         Spacer(Modifier.size(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(p.name + if (you) " (you)" else "", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(p.name + if (you) " (you)" else "", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false))
+                if (p.live) PlayerTag("LIVE", LiveRed)
+                if (mutedHere) PlayerTag("MUTED HERE", MutedRed) else if (muted) PlayerTag("MUTED", MutedRed)
+            }
             Text(
                 listOfNotNull(
                     if (p.host) "Host" else null,
@@ -105,7 +119,7 @@ internal fun PlayerRow(p: Player, you: Boolean, session: GuestSession) {
                         Native.CONTROLLER_XBOX -> "Xbox controller"; Native.CONTROLLER_OTHER -> "Controller"; else -> null
                     },
                     when (p.battery) { in 0..100 -> "${p.battery} %"; 254 -> "on a cable"; else -> null },
-                    if (p.media and 1 != 0) (if (p.media and 2 != 0) "muted" else "voice") else null,
+                    if (p.silenced) "muted by the host" else if (p.media and 1 != 0) (if (p.media and 2 != 0) "muted" else "voice") else null,
                     if (p.web) "Browser" else null,
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
@@ -113,11 +127,18 @@ internal fun PlayerRow(p: Player, you: Boolean, session: GuestSession) {
         }
         if (p.supporter) Text("♥", color = Ct.brandTo, modifier = Modifier.padding(end = 6.dp))
         if (!you && p.media and 1 != 0) {
-            val muted = p.slot in mutedForMe
-            CtButton(if (muted) "Hear" else "Mute", primary = false, onClick = { session.muteForMe(p.slot, !muted) },
+            CtButton(if (mutedHere) "Hear" else "Mute", primary = false, onClick = { session.muteForMe(p.slot, !mutedHere) },
                 padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
         }
     }
+}
+
+/** A small tag beside a player's name. */
+@Composable
+private fun PlayerTag(text: String, color: Color) {
+    Text(text, style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 10.sp,
+        maxLines = 1, softWrap = false,
+        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(color).padding(horizontal = 5.dp, vertical = 1.dp))
 }
 
 /** One at a time: whose turn it is and how long is left, over the game. */

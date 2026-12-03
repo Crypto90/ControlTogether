@@ -190,6 +190,22 @@ fun HomeScreen(
                     )
                     if (error.isNotEmpty())
                         Text(error, color = Ct.bad, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+                    // Sitting in front of the same TV: the controller only, no picture or sound here (kept)
+                    val keep = remember { net.gamernova.controltogether.Keep(context) }
+                    var controllerOnly by remember { mutableStateOf(keep.controllerOnly) }
+                    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("With my controller only", style = MaterialTheme.typography.titleSmall)
+                            Text("No picture or sound: I sit in front of the same TV", style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(top = 2.dp))
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = controllerOnly,
+                            onCheckedChange = { controllerOnly = it; keep.controllerOnly = it },
+                            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom,
+                                checkedThumbColor = androidx.compose.ui.graphics.Color.White, uncheckedTrackColor = Ct.raised),
+                        )
+                    }
                     Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         CtButton(if (busy) "Looking up…" else "Join", onClick = { join(text) }, enabled = !busy)
                         if (!tv) {

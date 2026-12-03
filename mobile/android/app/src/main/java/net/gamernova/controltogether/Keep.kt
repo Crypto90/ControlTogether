@@ -122,6 +122,99 @@ class Keep(private val context: Context) {
         get() = prefs.getInt("rumble_level", 3)
         set(v) = prefs.edit().putInt("rumble_level", v.coerceIn(0, 5)).apply()
 
+    // ---- A guest's choices (the same keys and defaults as the iOS app's)
+
+    /** Join "With my controller only": no picture or sound here (one sits in front of the same TV). */
+    var controllerOnly: Boolean
+        get() = prefs.getBoolean("controller_only", false)
+        set(v) = prefs.edit().putBoolean("controller_only", v).apply()
+    /** Take part in the voice chat at a session's start, and with the microphone muted. */
+    var voiceOn: Boolean
+        get() = prefs.getBoolean("voice_on", true)
+        set(v) = prefs.edit().putBoolean("voice_on", v).apply()
+    var voiceStartMuted: Boolean
+        get() = prefs.getBoolean("voice_start_muted", false)
+        set(v) = prefs.edit().putBoolean("voice_start_muted", v).apply()
+    /** Lower the music while someone talks; the room's music off for us. */
+    var musicDuck: Boolean
+        get() = prefs.getBoolean("music_duck", true)
+        set(v) = prefs.edit().putBoolean("music_duck", v).apply()
+    var musicMuted: Boolean
+        get() = prefs.getBoolean("music_muted", false)
+        set(v) = prefs.edit().putBoolean("music_muted", v).apply()
+    /** The webcam: "front" or "back", its picture size (0 Small, 1 Medium, 2 Large), on when a session starts. */
+    var camFacing: String
+        get() = prefs.getString("cam_facing", "front") ?: "front"
+        set(v) = prefs.edit().putString("cam_facing", v).apply()
+    var camSize: Int
+        get() = prefs.getInt("cam_size", 1)
+        set(v) = prefs.edit().putInt("cam_size", v.coerceIn(0, 2)).apply()
+    var camOnStart: Boolean
+        get() = prefs.getBoolean("cam_on_start", false)
+        set(v) = prefs.edit().putBoolean("cam_on_start", v).apply()
+    /** Show the other players' webcams; leave me out of their streams. */
+    var showCams: Boolean
+        get() = prefs.getBoolean("show_cams", true)
+        set(v) = prefs.edit().putBoolean("show_cams", v).apply()
+    var noStreams: Boolean
+        get() = prefs.getBoolean("no_streams", false)
+        set(v) = prefs.edit().putBoolean("no_streams", v).apply()
+    /** Closing the stream: 2 Ask me, 1 Rest mode, 0 Leave it on. */
+    var closeAction: Int
+        get() = prefs.getInt("close_action", 2)
+        set(v) = prefs.edit().putInt("close_action", v.coerceIn(0, 2)).apply()
+    /** Reconnect by itself. */
+    var rejoin: Boolean
+        get() = prefs.getBoolean("rejoin", true)
+        set(v) = prefs.edit().putBoolean("rejoin", v).apply()
+    /** The stream menu on the controller, and its buttons (the desktop's numbering, up to four, 0 none). */
+    var menuOn: Boolean
+        get() = prefs.getBoolean("menu_on", true)
+        set(v) = prefs.edit().putBoolean("menu_on", v).apply()
+    var menuButtons: List<Int>
+        get() = buttonList(prefs.getString("menu_buttons", null) ?: "9,10,11,12")
+        set(v) = prefs.edit().putString("menu_buttons", v.joinToString(",")).apply()
+    /** Buttons by position (Pads reads it as it maps a controller). */
+    var buttonsByPosition: Boolean
+        get() = prefs.getBoolean("buttons_by_position", false)
+        set(v) = prefs.edit().putBoolean("buttons_by_position", v).apply()
+    /** Touchpad from the D-pad: on, how far one press moves (1..1079), the buttons that switch. */
+    var dpadTouch: Boolean
+        get() = prefs.getBoolean("dpad_touch", false)
+        set(v) = prefs.edit().putBoolean("dpad_touch", v).apply()
+    var dpadTouchStep: Int
+        get() = prefs.getInt("dpad_touch_step", 30)
+        set(v) = prefs.edit().putInt("dpad_touch_step", v.coerceIn(1, 1079)).apply()
+    var dpadTouchButtons: List<Int>
+        get() = buttonList(prefs.getString("dpad_touch_buttons", null) ?: "9,10,7")
+        set(v) = prefs.edit().putString("dpad_touch_buttons", v.joinToString(",")).apply()
+    /** The picture on the screen: "fit", "zoom" or "stretch", the zoom (-1..4, -1 "No black bars"). */
+    var pictureFit: String
+        get() = prefs.getString("picture_fit", "fit") ?: "fit"
+        set(v) = prefs.edit().putString("picture_fit", v).apply()
+    var pictureZoom: Float
+        get() = prefs.getFloat("picture_zoom", 0f)
+        set(v) = prefs.edit().putFloat("picture_zoom", v.coerceIn(-1f, 4f)).apply()
+    /** Quality preset: 0 Default, 1 High quality, 2 HQ + spatial; Smoother motion: 0 Off, 1 Blend pictures. */
+    var videoQuality: Int
+        get() = prefs.getInt("video_quality", 0)
+        set(v) = prefs.edit().putInt("video_quality", v.coerceIn(0, 2)).apply()
+    var smoothMotion: Int
+        get() = prefs.getInt("smooth_motion", 0)
+        set(v) = prefs.edit().putInt("smooth_motion", v.coerceIn(0, 1)).apply()
+    /** Keyboard & mouse: the keys page's last {type:'keys'} message, as it came ("" nothing set yet). */
+    var keysJson: String
+        get() = prefs.getString("keys_json", "") ?: ""
+        set(v) = prefs.edit().putString("keys_json", v).apply()
+    /** Just talk: the lobby (true) or the plain view. */
+    var lobby: Boolean
+        get() = prefs.getBoolean("lobby", true)
+        set(v) = prefs.edit().putBoolean("lobby", v).apply()
+
+    /** "9,10,11,12" as four places (0 none). */
+    private fun buttonList(text: String): List<Int> =
+        (text.split(',').map { it.trim().toIntOrNull()?.coerceIn(0, 16) ?: 0 } + List(4) { 0 }).take(4)
+
     // ---- Controller skins (looks.html says what is chosen; the app keeps what a session needs)
 
     /** One's look: a Native.LOOK_*, the free colours' names, the skin worn and its version. */

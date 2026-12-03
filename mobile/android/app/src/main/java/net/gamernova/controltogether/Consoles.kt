@@ -430,6 +430,10 @@ class ConsoleSession private constructor(
         if (handle != 0L && !closed) Native.setPad(handle, p.buttons, p.l2, p.r2, p.lx, p.ly, p.rx, p.ry)
     }
 
+    /** The touchpad's fingers and the motion of the controller in hand (GuestNative's form). */
+    fun setTouches(t: IntArray) = synchronized(lock) { if (handle != 0L && !closed) GuestNative.ownTouches(handle, t) }
+    fun setMotion(m: FloatArray?, timeUs: Long) = synchronized(lock) { if (handle != 0L && !closed) GuestNative.ownMotion(handle, m, timeUs) }
+
     fun loginPin(pin: String) = synchronized(lock) {
         if (handle != 0L && !closed) {
             Native.consoleLoginPin(handle, pin)

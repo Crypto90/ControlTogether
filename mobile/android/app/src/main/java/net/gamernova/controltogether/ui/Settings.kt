@@ -142,6 +142,7 @@ fun SettingsScreen(
                         colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
                     )
                 }
+                GuestPictureOptions(keep)
                 if (inGame) Note("The picture size changes at the next join.")
             }
         }
@@ -169,6 +170,8 @@ fun SettingsScreen(
             }
         }
 
+        item { GuestSettingsGroups(keep, inGame) }
+
         item { StatsGroup(keep) }
 
         item {
@@ -195,8 +198,11 @@ fun SettingsScreen(
                         colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
                     )
                 }
+                GuestControllerOptions(keep, inGame)
             }
         }
+
+        item { GuestControllerGroups(keep) }
 
         item {
             Group("Controller skins") {

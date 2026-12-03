@@ -1406,6 +1406,9 @@ namespace ctjni {
 JNIEnv *ThreadEnv() { return Env(); }
 ct_session *SessionOf(jlong h) { return h ? From(h)->session : nullptr; }
 ct_host *HostOfHandle(jlong h) { return HostOf(h); }
+// For a guest's extras (jni_guest.cpp): one's own console's or game computer's touchpad and motion
+ct_console *ConsoleOf(jlong h) { return h ? From(h)->console : nullptr; }
+ct_gc *GcOf(jlong h) { return h ? From(h)->gc : nullptr; }
 
 void VideoNumbers(jlong h, uint64_t &shown, uint64_t &dropped, double &decode_ms)
 {

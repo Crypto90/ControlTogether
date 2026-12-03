@@ -39,7 +39,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import net.gamernova.controltogether.ui.CompanionScreen
 import net.gamernova.controltogether.ui.CtTheme
+import net.gamernova.controltogether.ui.GuestActions
 import net.gamernova.controltogether.ui.HomeScreen
+import net.gamernova.controltogether.ui.LOBBY_NOTE
+import net.gamernova.controltogether.ui.PlayRequests
 import net.gamernova.controltogether.ui.PlayScreen
 import kotlin.random.Random
 
@@ -391,9 +394,111 @@ class MainActivity : ComponentActivity() {
 
     private fun closeSettings() {
         settingsOpen = false
+        teachOpen = false
         pads.reset()
         sendPad()
+        applyGuestSettings()
+        playAsks.settings++
         syncAway()
+    }
+
+    // A guest's extras (GuestNative): the controller's stream menu buttons and the D-pad as the
+    // touchpad (padfx), the touchpad's fingers and the motion, Keyboard & mouse, teaching a controller
+    private var padFx = 0L
+    private val padAgain = Runnable { sendPad() }
+    /** The D-pad's finger on the touchpad: [id (-1 none), x, y]. */
+    private var dpadFinger = intArrayOf(-1, 0, 0)
+    private var sentTouches = IntArray(0)
+    /** What the session's screen is asked from here: the shortcuts, the menu buttons, the lobby's tap. */
+    private val playAsks = PlayRequests()
+    /** Keyboard & mouse (web/keys.html), over the settings or the session. */
+    private var keysWeb by mutableStateOf<KeysWeb?>(null)
+    /** Teaching a controller its buttons (the Teach page, over Settings). */
+    private var teachOpen by mutableStateOf(false)
+    private val guestActions by lazy {
+        GuestActions(pads, onTeach = { teachOpen = true; syncAway() }, onKeys = { openKeys() }, onChanged = { applyGuestSettings() })
+    }
+    /** The shortcuts' keys while held: none of them reaches the game. */
+    private val shortcutKeys = HashSet<Int>()
+    /** The webcam waits for the microphone's question at a session's start (one question at a time). */
+    private var camAfterMic = false
+
+    /** The stream menu's buttons and the D-pad as the touchpad, from the settings. */
+    private fun applyPadFx() {
+        val fx = padFx
+        if (fx == 0L) return
+        GuestNative.padfxMenuButtons(fx, if (keep.menuOn) GuestNative.bitsOf(keep.menuButtons) else 0)
+        GuestNative.padfxDpadTouch(fx, if (keep.dpadTouch) keep.dpadTouchStep else 0, GuestNative.bitsOf(keep.dpadTouchButtons))
+    }
+
+    /** What the settings changed, at once: the controller's extras, and in a session what comes to us and the webcam. */
+    private fun applyGuestSettings() {
+        applyPadFx()
+        val s = session ?: return
+        s.setMusicDuck(keep.musicDuck)
+        s.setCams(keep.showCams)
+        s.setNoStreams(keep.noStreams)
+        s.setRejoin(keep.rejoin)
+        // The webcam with the camera and the size chosen now
+        if (s.camera.value && webcam != null && webcamSetup != "${keep.camFacing}/${keep.camSize}") camera(true)
+    }
+
+    private fun openKeys() {
+        letGoKeyMouse()
+        if (keysWeb == null) {
+            val skin = when (shownKind()) {
+                Native.CONTROLLER_DUALSHOCK4 -> "PS4"
+                Native.CONTROLLER_XBOX, Native.CONTROLLER_OTHER -> "Xbox"
+                else -> "PS5"
+            }
+            keysWeb = KeysWeb(this, keep, skin, onKeys = { keyMouse.applyKeys(it) }, onClose = { closeKeys() })
+        }
+        syncAway()
+    }
+
+    private fun closeKeys() {
+        keysWeb?.destroy()
+        keysWeb = null
+        syncAway()
+    }
+
+    /** The touchpad's fingers (the controller's, and the D-pad's while it swipes) and the motion, to the game. */
+    private fun sendExtras() {
+        if (session == null && consoleSession == null) return
+        val src = pads.touches()
+        val t = IntArray(6) { i -> src.getOrElse(i) { if (i % 3 == 0) -1 else 0 } }
+        if (dpadFinger[0] >= 0) {
+            val at = if (t[0] < 0) 0 else 3
+            t[at] = dpadFinger[0]
+            t[at + 1] = dpadFinger[1]
+            t[at + 2] = dpadFinger[2]
+        }
+        if (!t.contentEquals(sentTouches)) {
+            sentTouches = t
+            session?.setTouches(t)
+            consoleSession?.setTouches(t)
+        }
+        val m = pads.motion()
+        val time = pads.motionTimeUs()
+        session?.setMotion(m, time)
+        consoleSession?.setMotion(m, time)
+    }
+
+    /** Ctrl+O the menu, Ctrl+T the chat, Ctrl+Shift+S the statistics: true when the key was one of them (never the game's). */
+    private fun shortcut(e: KeyEvent): Boolean {
+        val code = e.keyCode
+        if (e.action == KeyEvent.ACTION_UP) return shortcutKeys.remove(code)
+        if (e.action != KeyEvent.ACTION_DOWN) return false
+        if (e.repeatCount > 0) return code in shortcutKeys
+        if (!e.isCtrlPressed) return false
+        when {
+            code == KeyEvent.KEYCODE_O && !e.isShiftPressed -> playAsks.menuToggle++
+            code == KeyEvent.KEYCODE_T && !e.isShiftPressed -> playAsks.chat++
+            code == KeyEvent.KEYCODE_S && e.isShiftPressed -> playAsks.stats++
+            else -> return false
+        }
+        shortcutKeys.add(code)
+        return true
     }
 
     // Controller skins (web/looks.html), over the start, the settings or the session
@@ -420,10 +525,12 @@ class MainActivity : ComponentActivity() {
 
     private fun startHud(s: GuestSession) {
         stopHud()
-        val h = HudWeb(this, onWant = { session?.wantInputs(it) }, onTouch = {}, onGone = { stopHud() })
+        val h = HudWeb(this, onWant = { session?.wantInputs(it) }, onTouch = {}, onGone = { stopHud() }, onMenu = { playAsks.menuOpen++ })
         hud = h
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(h.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        // Just talk: the lobby or the plain view, as the settings keep it
+        h.lobby(keep.lobby, LOBBY_NOTE)
         s.attach(h)
         var seen = 0
         hudJobs = listOf(
@@ -451,7 +558,7 @@ class MainActivity : ComponentActivity() {
 
     /** The display steps back while something of the app's is in front of the game. */
     private fun syncAway() {
-        hud?.away(front || settingsOpen || friendsOpen || looks != null || (secondOn && gameOnSecond))
+        hud?.away(front || settingsOpen || friendsOpen || looks != null || keysWeb != null || teachOpen || (secondOn && gameOnSecond))
     }
 
     /** The Controller shape chosen in Controller skins, while a controller is held; else the one held. */
@@ -545,6 +652,11 @@ class MainActivity : ComponentActivity() {
             if (hostTalkAsked) hostShare?.talk(true) else session?.talk(true)
         }
         hostTalkAsked = false
+        // A session's start: the webcam's question after the microphone's
+        if (camAfterMic) {
+            camAfterMic = false
+            camera(true)
+        }
     }
 
     /** The webcam asks for the camera the first time it is switched on. */
@@ -573,6 +685,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     private var webcam: Webcam? = null
+    /** The camera and picture size the webcam runs with ("front/1"). */
+    private var webcamSetup = ""
     val hasCamera: Boolean by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
 
     private fun camera(on: Boolean) {
@@ -583,7 +697,10 @@ class MainActivity : ComponentActivity() {
         }
         s.setCamera(on)
         if (on) {
-            webcam = webcam ?: Webcam(this) { jpeg -> session?.let { it.sendCam(jpeg); it.ownCam(jpeg) } }
+            // The camera and the picture size of Settings › Webcam (made anew: they may have changed)
+            webcam?.stop()
+            webcamSetup = "${keep.camFacing}/${keep.camSize}"
+            webcam = Webcam(this, keep.camFacing, keep.camSize) { jpeg -> session?.let { it.sendCam(jpeg); it.ownCam(jpeg) } }
             webcam?.start()
         } else {
             webcam?.stop()
@@ -628,6 +745,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         DualSense.attach(this); Hdr.attach(this)
+        // The controllers' touchpad and motion, and the controller's extras of the settings
+        pads.attach(this)
+        pads.onExtras = { sendExtras() }
+        padFx = GuestNative.padfxNew()
+        applyPadFx()
+        // The keys and the mouse as Settings › Keyboard & mouse set them
+        keyMouse.applyKeys(keep.keysJson)
         name = prefs.getString("name", null) ?: defaultName()
         avatar = keep.avatar()
         recent = keep.recent()
@@ -718,22 +842,29 @@ class MainActivity : ComponentActivity() {
                         onDisplay = { hud?.options() },
                         onFront = { front = it; syncAway() },
                         chatNotes = false,
+                        onLeaveRest = { leave(rest = true) },
+                        onKeys = { openKeys() },
+                        onLobby = { on -> hud?.lobby(on, LOBBY_NOTE) },
+                        requests = playAsks,
                     )
                 }
                 if (settingsOpen) {
-                    net.gamernova.controltogether.ui.SettingsScreen(
-                        keep = keep,
-                        inGame = s != null,
-                        pad = padTest,
-                        padName = pads.name,
-                        padKind = pads.kind,
-                        picture = picture,
-                        onPicture = { picture = it; keep.picture = it },
-                        onVolumes = { applyVolumes() },
-                        onTryRumble = { tryRumble() },
-                        onLooks = { openLooks() },
-                        onClose = { closeSettings() },
-                    )
+                    // The groups for joining (GuestSettings.kt) reach the controllers, the Teach and keys pages through this
+                    androidx.compose.runtime.CompositionLocalProvider(net.gamernova.controltogether.ui.LocalGuestActions provides guestActions) {
+                        net.gamernova.controltogether.ui.SettingsScreen(
+                            keep = keep,
+                            inGame = s != null,
+                            pad = padTest,
+                            padName = pads.name,
+                            padKind = pads.kind,
+                            picture = picture,
+                            onPicture = { picture = it; keep.picture = it },
+                            onVolumes = { applyVolumes() },
+                            onTryRumble = { tryRumble() },
+                            onLooks = { openLooks() },
+                            onClose = { closeSettings() },
+                        )
+                    }
                 }
                 if (shareAsk != 0) {
                     val device = shareAsk == 2
@@ -753,6 +884,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 looks?.let { l -> net.gamernova.controltogether.ui.LooksScreen(l, onClose = { closeLooks() }) }
+                if (teachOpen && settingsOpen)
+                    net.gamernova.controltogether.ui.TeachScreen(pads, onClose = { teachOpen = false; pads.reset(); syncAway() })
+                keysWeb?.let { k -> net.gamernova.controltogether.ui.KeysScreen(k, onClose = { closeKeys() }) }
                 if (introOpen) net.gamernova.controltogether.ui.IntroScreen(onDone = { introDone(it) })
                 pairing?.let { p ->
                     net.gamernova.controltogether.ui.PairScreen(p, gcStore.appId, "ControlTogether on ${defaultName()}",
@@ -764,7 +898,7 @@ class MainActivity : ComponentActivity() {
                         onDone = { c -> myConsoles = consoleStore.keep(c); registering = null },
                         onClose = { registering = null })
                 }
-                androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond) { syncAway() }
+                androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond, keysWeb, teachOpen) { syncAway() }
                 val f = friends
                 if (friendsOpen && f != null)
                     net.gamernova.controltogether.ui.FriendsScreen(f, inGame = session != null, onClose = { friendsOpen = false })
@@ -825,14 +959,32 @@ class MainActivity : ComponentActivity() {
         pads.reset()
         touchPad = PadState()
         sentKind = -1
+        // What comes to us, as Settings and the join card's "With my controller only" say
+        val choices = GuestChoices(
+            pictureAndSound = !keep.controllerOnly, voice = keep.voiceOn, musicOn = !keep.musicMuted, musicDuck = keep.musicDuck,
+            cams = keep.showCams, noStreams = keep.noStreams, rejoin = keep.rejoin,
+        )
         val s = GuestSession(invite, name.ifBlank { defaultName() }, playerId, shownKind(), onRumble = { l, r -> rumble(l, r) },
             avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun, look = keep.ownLook(),
-            ownMusic = OwnMusic(this, hosting = false))
+            ownMusic = OwnMusic(this, hosting = false), choices = choices)
         s.onEffect = { effect(it) } // the host's console's light bar, triggers and strengths
         // In: the session goes into Recent sessions with its host's name
         lifecycleScope.launch {
             val joined = s.room.first { it != null && it.hostName.isNotBlank() }
             recent = keep.remember(invite, joined!!.hostName)
+        }
+        // In: the voice chat (the microphone, muted where Settings say so) and the webcam, as Settings start them
+        lifecycleScope.launch {
+            val p = s.phase.first { it is Phase.Playing || it is Phase.Failed || it is Phase.Ended }
+            if (p !is Phase.Playing || session !== s) return@launch
+            val camToo = keep.camOnStart && hasCamera
+            if (keep.voiceOn) {
+                if (keep.voiceStartMuted) s.mute(true)
+                val asks = ContextCompat.checkSelfPermission(this@MainActivity, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                camAfterMic = camToo && asks
+                talk(true)
+                if (camToo && !asks) camera(true)
+            } else if (camToo) camera(true)
         }
         stopFinder()
         session = s
@@ -844,11 +996,14 @@ class MainActivity : ComponentActivity() {
         updateSecondScreen()
     }
 
-    private fun leave() {
+    /** Leaves the session; with `rest` the host's console goes to rest as we go (where our player may). */
+    private fun leave(rest: Boolean = false) {
         letGoKeyMouse()
         webcam?.stop()
+        webcam = null
+        camAfterMic = false
         stopHud()
-        session?.close()
+        session?.close(rest)
         session = null
         friends?.setPlaying(null)
         enterGame(false)
@@ -871,11 +1026,20 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         HostingService.onStop = null
         DualSense.end()
+        pads.stopSensors()
+        pads.onExtras = null
+        keysWeb?.destroy()
+        keysWeb = null
         stopSharing()
         consoleSession?.close()
         session?.close()
         displays.unregisterDisplayListener(displayListener)
         second?.dismiss()
+        window.decorView.removeCallbacks(padAgain)
+        if (padFx != 0L) {
+            GuestNative.padfxFree(padFx)
+            padFx = 0L
+        }
         super.onDestroy()
     }
 
@@ -938,6 +1102,11 @@ class MainActivity : ComponentActivity() {
      */
     private fun enterGame(on: Boolean) {
         if (on) DualSense.begin { notePadUse(); padTest = pads.state; sendPad() } else DualSense.end()
+        // The controller's motion sensors only while playing; its touchpad and the D-pad's finger start empty
+        if (on) pads.startSensors() else pads.stopSensors()
+        window.decorView.removeCallbacks(padAgain)
+        dpadFinger = intArrayOf(-1, 0, 0)
+        sentTouches = IntArray(0)
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (on) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -953,13 +1122,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun sendPad() {
+        window.decorView.removeCallbacks(padAgain)
+        val held = pads.state or touchPad or keyPad
+        // The settings' extras between the controller and the game: the stream menu's buttons, the D-pad swiping on the touchpad
+        var out = held
+        val fx = padFx
+        if (fx != 0L && (session != null || consoleSession != null)) {
+            val r = GuestNative.padfxApply(fx, held.buttons, held.l2, held.r2, held.lx, held.ly, held.rx, held.ry, SystemClock.uptimeMillis())
+            out = PadState(r[1], r[2], r[3], r[4], r[5], r[6], r[7])
+            val finger = intArrayOf(r[8], r[9], r[10])
+            if (!finger.contentEquals(dpadFinger)) {
+                dpadFinger = finger
+                sendExtras()
+            }
+            if (r[0] and GuestNative.PADFX_MENU != 0 && session != null && !settingsOpen && looks == null && keysWeb == null)
+                playAsks.menuToggle++
+            // A swipe goes on by itself
+            if (r[0] and GuestNative.PADFX_AGAIN != 0) window.decorView.postDelayed(padAgain, 10)
+        }
         consoleSession?.let {
             val kind = shownKind()
             if (kind != sentKind) {
                 sentKind = kind
                 it.setController(kind)
             }
-            it.setPad(pads.state or touchPad or keyPad)
+            it.setPad(out)
             return
         }
         val s = session ?: return
@@ -968,7 +1155,7 @@ class MainActivity : ComponentActivity() {
             sentKind = kind
             s.setController(kind)
         }
-        s.setPad(pads.state or touchPad or keyPad)
+        s.setPad(out)
     }
 
     private fun notePadUse() {
@@ -978,6 +1165,15 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Teaching a controller its buttons: each of its buttons is for the Teach page (Pads), nothing else moves
+        if (teachOpen && settingsOpen && pads.isPad(event.device)) {
+            pads.onKey(event)
+            padTest = pads.state
+            return true
+        }
+        // Keyboard & mouse: the keys are its page's (it waits for the ones to bind)
+        if (keysWeb != null)
+            return super.dispatchKeyEvent(event)
         // Settings open: the controller's test sees every button, and the buttons still find their way around the page
         if (settingsOpen || looks != null) {
             if (pads.isPad(event.device) && pads.onKey(event)) {
@@ -991,10 +1187,13 @@ class MainActivity : ComponentActivity() {
             }
             return super.dispatchKeyEvent(event)
         }
-        // A keyboard in a game: the converter's controller, or keys for the host's computer
+        // The shortcuts in a session: Ctrl+O the menu, Ctrl+T the chat, Ctrl+Shift+S the statistics (never the game's)
+        if (session != null && !friendsOpen && shortcut(event))
+            return true
+        // A keyboard in a game: the converter's controller (unless Keyboard & mouse switched it off), or keys for the host's computer
         if ((session != null || consoleSession != null) && !friendsOpen && HidKeys.isKeyboard(event.device)) {
             val raw = rawKeyMouse()
-            if (keyMouse.key(event, raw)) {
+            if ((raw || keyMouse.keyboardOn) && keyMouse.key(event, raw)) {
                 if (raw) sendRawKeyMouse() else refreshKeyPad()
                 setCapture(keyMouse.aiming)
                 return true
@@ -1014,6 +1213,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        // Teaching a controller: its sticks, triggers and hat are for the Teach page too
+        if (teachOpen && settingsOpen && pads.isPad(event.device)) {
+            pads.onMotion(event)
+            padTest = pads.state
+            return true
+        }
+        if (keysWeb != null)
+            return super.dispatchGenericMotionEvent(event)
         if (settingsOpen || looks != null) {
             if (pads.onMotion(event)) {
                 padTest = pads.state
@@ -1032,7 +1239,8 @@ class MainActivity : ComponentActivity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         // A mouse's click on the game catches the mouse for aiming, as in a game on a computer
         if (event.isFromSource(InputDevice.SOURCE_MOUSE) && event.actionMasked == MotionEvent.ACTION_DOWN &&
-            (consoleSession != null || session?.room?.value?.me?.keyMouse == true) && !friendsOpen && !settingsOpen && !captured) {
+            ((consoleSession != null && keyMouse.keyboardOn) || session?.room?.value?.me?.keyMouse == true) &&
+            !friendsOpen && !settingsOpen && keysWeb == null && !captured) {
             setCapture(true)
             return true
         }

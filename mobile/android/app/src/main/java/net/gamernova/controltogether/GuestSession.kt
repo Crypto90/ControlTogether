@@ -32,6 +32,14 @@ data class Player(
     val avatar: String,
     /** The host lets them play a game on its computer with mouse and keyboard. */
     val keyMouse: Boolean = false,
+    /** Leaving, they may put the host's console to rest (the last one out). */
+    val maySleep: Boolean = false,
+    /** They stream the room (Go live). */
+    val live: Boolean = false,
+    /** Muted by the host. */
+    val silenced: Boolean = false,
+    /** Left out of the others' streams. */
+    val noStreams: Boolean = false,
 )
 
 /** One at a time: who plays, who is next, how long is left. */
@@ -60,6 +68,8 @@ data class RoomState(
     val control: Control?,
     val picture: PictureNow?,
     val players: List<Player>,
+    /** When it came (SystemClock.uptimeMillis): the turn's time left counts from here. */
+    val receivedMs: Long = 0,
 ) {
     val me: Player? get() = players.firstOrNull { it.slot == you }
     val hostName: String get() = players.firstOrNull { it.host }?.name ?: ""
@@ -84,6 +94,10 @@ data class RoomState(
                     media = p.optInt("media"),
                     avatar = p.optString("avatar"),
                     keyMouse = p.optBoolean("keyMouse"),
+                    maySleep = p.optBoolean("maySleep"),
+                    live = p.optBoolean("live"),
+                    silenced = p.optBoolean("silenced"),
+                    noStreams = p.optBoolean("noStreams"),
                 )
             }
             val c = o.optJSONObject("control")
@@ -111,6 +125,7 @@ data class RoomState(
                         it.optJSONObject("original")?.optInt("height") ?: 0, it.optJSONObject("smaller")?.optInt("height") ?: 0)
                 },
                 players = players,
+                receivedMs = android.os.SystemClock.uptimeMillis(),
             )
         }.getOrNull()
     }
@@ -177,6 +192,24 @@ class OwnLook(
     val seed: ByteArray? = null,
 )
 
+/**
+ * A guest's choices from the settings, set before the session connects; each can change while it
+ * runs too (GuestSession's setters).
+ */
+data class GuestChoices(
+    /** Off: "With my controller only". */
+    val pictureAndSound: Boolean = true,
+    /** Take part in the voice chat: the others' voices come. */
+    val voice: Boolean = true,
+    val musicOn: Boolean = true,
+    val musicDuck: Boolean = true,
+    /** Show the other players' webcams. */
+    val cams: Boolean = true,
+    val noStreams: Boolean = false,
+    /** Reconnect by itself. */
+    val rejoin: Boolean = true,
+)
+
 /** What the display on the game picture (HudWeb) gets from the session, on the session's threads. */
 interface DisplayFeed {
     fun state(json: String)
@@ -202,6 +235,8 @@ class GuestSession(
     private val look: OwnLook = OwnLook(),
     /** Our own music to the room, where the host lets guests (made for this session, freed with it). */
     val ownMusic: OwnMusic? = null,
+    /** What comes to us, from the settings. */
+    choices: GuestChoices = GuestChoices(),
 ) : SessionListener {
     /** The display on the game picture, while there is one. */
     @Volatile var display: DisplayFeed? = null
@@ -287,6 +322,64 @@ class GuestSession(
     private val _muted = MutableStateFlow(false)
     val muted: StateFlow<Boolean> = _muted
 
+    // ---- a guest's choices (GuestNative): all before connect() too
+    private val _pictureAndSound = MutableStateFlow(choices.pictureAndSound)
+    /** Picture and sound here; off is "With my controller only". */
+    val pictureAndSound: StateFlow<Boolean> = _pictureAndSound
+    private val _voice = MutableStateFlow(choices.voice)
+    /** Taking part in the voice chat (the others' voices come); the microphone is talking. */
+    val voice: StateFlow<Boolean> = _voice
+    private val _voicesHeard = MutableStateFlow(true)
+    val voicesHeard: StateFlow<Boolean> = _voicesHeard
+    private val _musicOn = MutableStateFlow(choices.musicOn)
+    val musicOn: StateFlow<Boolean> = _musicOn
+    @Volatile private var musicDuck = choices.musicDuck
+    @Volatile private var showCams = choices.cams
+    @Volatile private var noStreams = choices.noStreams
+    @Volatile private var rejoinOn = choices.rejoin
+    private val _controllerOff = MutableStateFlow(false)
+    /** Disconnect controller: the game gets nothing from us. */
+    val controllerOff: StateFlow<Boolean> = _controllerOff
+    private val _rejoin = MutableStateFlow("")
+    /** Joining again by itself: "lost" (the connection), "host" (the host's console); "" not. */
+    val rejoin: StateFlow<String> = _rejoin
+    private val _codecChanged = MutableStateFlow(false)
+    /** It ended because the host came back with other video settings: join again for its picture. */
+    val codecChanged: StateFlow<Boolean> = _codecChanged
+
+    /** Calls the core with the handle while there is one (connecting too). */
+    private inline fun live(f: (Long) -> Unit) = synchronized(lock) { if (handle != 0L && !closed) f(handle) }
+
+    /** All choices into a new session, before it connects (under the lock). */
+    private fun applyChoices(h: Long) {
+        GuestNative.setPictureAndSound(h, _pictureAndSound.value)
+        GuestNative.setVoice(h, _voice.value)
+        GuestNative.setVoicesHeard(h, _voicesHeard.value)
+        GuestNative.setMusicOn(h, _musicOn.value)
+        GuestNative.setMusicDuck(h, musicDuck)
+        GuestNative.setCams(h, showCams)
+        GuestNative.setNoStreams(h, noStreams)
+        GuestNative.setRejoin(h, rejoinOn)
+        _mutedForMe.value.forEach { GuestNative.mutePlayer(h, it, true) }
+    }
+
+    fun setPictureAndSound(on: Boolean) { _pictureAndSound.value = on; live { GuestNative.setPictureAndSound(it, on) } }
+    fun setVoice(on: Boolean) { _voice.value = on; live { GuestNative.setVoice(it, on) } }
+    fun setVoicesHeard(on: Boolean) { _voicesHeard.value = on; live { GuestNative.setVoicesHeard(it, on) } }
+    fun setMusicOn(on: Boolean) { _musicOn.value = on; live { GuestNative.setMusicOn(it, on) } }
+    fun setMusicDuck(on: Boolean) { musicDuck = on; live { GuestNative.setMusicDuck(it, on) } }
+    fun setCams(on: Boolean) { showCams = on; live { GuestNative.setCams(it, on) } }
+    fun setNoStreams(on: Boolean) { noStreams = on; live { GuestNative.setNoStreams(it, on) } }
+    fun setRejoin(on: Boolean) { rejoinOn = on; live { GuestNative.setRejoin(it, on) } }
+    fun setControllerOff(off: Boolean) { _controllerOff.value = off; live { GuestNative.setControllerOff(it, off) } }
+
+    /** The touchpad's fingers: [id0, x0, y0, id1, x1, y1] (ids -1 for none). */
+    fun setTouches(t: IntArray) = synchronized(lock) { if (started && !closed) GuestNative.setTouches(handle, t) }
+    /** The controller's motion ([gx, gy, gz, ax, ay, az], ct_motion's units), or null. */
+    fun setMotion(m: FloatArray?, timeUs: Long) = synchronized(lock) { if (started && !closed) GuestNative.setMotion(handle, m, timeUs) }
+    /** The picture's decoder starts anew at the next key frame. */
+    fun requestKeyframe() = synchronized(lock) { if (started && !closed) GuestNative.requestKeyframe(handle) }
+
     fun begin() {
         thread(name = "ct-join") {
             val error = arrayOfNulls<String>(1)
@@ -302,6 +395,7 @@ class GuestSession(
                 }
                 handle = h
                 connecting = true
+                applyChoices(h)
             }
             avatar?.let { Native.setAvatar(h, it) }
             Native.setNetwork(h, meet, stun)
@@ -351,9 +445,11 @@ class GuestSession(
                     val dropped = if (droppedBefore >= 0) v[1] - droppedBefore else -1L
                     shownBefore = v[0]
                     droppedBefore = v[1]
+                    val decodeMs = if (v[2] >= 0) v[2] / 1000.0 else -1.0
                     _stats.value = Stats(o.optInt("rtt"), o.optDouble("fps"), o.optDouble("kbps"), o.optLong("lost"), o.optLong("recovered"),
-                        loss = o.optDouble("loss", -1.0), shownFps = shown, dropped = dropped,
-                        decodeMs = if (v[2] >= 0) v[2] / 1000.0 else -1.0)
+                        loss = o.optDouble("loss", -1.0), shownFps = shown, dropped = dropped, decodeMs = decodeMs)
+                    // The same numbers for the host's statistics of its guests (dropped: since joining)
+                    GuestNative.setShownStats(handle, shown, decodeMs, v[1])
                 }
             }
         }
@@ -432,8 +528,11 @@ class GuestSession(
             Native.wake(handle)
     }
 
-    /** Leaves: says goodbye to the host off the main thread. */
-    fun close() {
+    /**
+     * Leaves: says goodbye to the host off the main thread; with `rest` the host's console goes to
+     * rest as we go, where the host lets us (our player's maySleep: the last one out).
+     */
+    fun close(rest: Boolean = false) {
         val h: Long
         synchronized(lock) {
             if (closed)
@@ -449,8 +548,10 @@ class GuestSession(
         mic.stop()
         thread(name = "ct-leave") {
             ownMusic?.detach() // before the session it belongs to
-            if (h != 0L)
+            if (h != 0L) {
+                if (rest) GuestNative.setLeaveRest(h, true)
                 Native.free(h)
+            }
             releaseAudio()
         }
     }
@@ -473,6 +574,23 @@ class GuestSession(
 
     override fun onConsole(json: ByteArray) {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
+        // Joining again by itself after a drop (ct_session_set_rejoin): said over the game
+        if (o.optString("event") == "rejoin") {
+            when (o.optString("state")) {
+                "lost" -> _rejoin.value = "lost"
+                "host" -> _rejoin.value = "host"
+                "back" -> {
+                    _rejoin.value = ""
+                    // The decoder starts at the host's next key frame (asked off the core's thread)
+                    thread(name = "ct-keyframe") { requestKeyframe() }
+                }
+                "codec" -> {
+                    _rejoin.value = ""
+                    _codecChanged.value = true
+                }
+            }
+            return
+        }
         onEffect?.invoke(o)
     }
 
@@ -601,9 +719,10 @@ class GuestSession(
         if (started && !closed) Native.react(handle, seq, emoji.toByteArray(Charsets.UTF_8), on)
     }
 
-    /** Mute a player just for us, or hear them again. */
+    /** Mute a player just for us, or hear them again (the core drops their voice, nor lets it lower the music). */
     fun muteForMe(slot: Int, on: Boolean) {
         _mutedForMe.value = if (on) _mutedForMe.value + slot else _mutedForMe.value - slot
+        live { GuestNative.mutePlayer(it, slot, on) }
     }
 
     private fun releaseAudio() = synchronized(audio) {
@@ -633,6 +752,7 @@ class GuestSession(
     }
 
     override fun onEnded(reason: Int) {
+        _rejoin.value = ""
         _phase.value = Phase.Ended(reason)
     }
 
