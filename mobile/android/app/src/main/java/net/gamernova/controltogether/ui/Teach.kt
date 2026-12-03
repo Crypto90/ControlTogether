@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+// FocusRequester.Cancel: the remote stays on the page and its pop-ups
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package net.gamernova.controltogether.ui
 
 import android.os.Handler
@@ -552,7 +554,7 @@ private fun DrawScope.infoGlyph(c: Color) {
 // ---------------------------------------------------------------- the teaching under way
 
 /** Which slot is asked for: the button's place in the list, and its first (0) or second (1) one. */
-private class Ask(val index: Int, val which: Int)
+private class SlotAsk(val index: Int, val which: Int)
 
 /** A trigger's key just taught: its axis, if it comes while the key is held, takes its place. */
 private class Follow(val target: Int, val key: Int, val until: Long)
@@ -567,8 +569,8 @@ private class Teaching(private val pads: Pads) {
     val table = mutableStateMapOf<Int, List<Int>>()
     var altered by mutableStateOf(false)
         private set
-    private val askState = mutableStateOf<Ask?>(null)
-    val asking: Ask? get() = askState.value
+    private val askState = mutableStateOf<SlotAsk?>(null)
+    val asking: SlotAsk? get() = askState.value
     private val sticksState = mutableStateOf(false)
 
     /** Also the sticks and L2 / R2: off each time the page opens, as on the desktop. */
@@ -616,7 +618,7 @@ private class Teaching(private val pads: Pads) {
     fun sourceName(source: Int) = pads.sourceName(device, source)
 
     fun ask(index: Int, which: Int) {
-        askState.value = Ask(index, which)
+        askState.value = SlotAsk(index, which)
         lastSlot = index * 2 + which
         follow = null
         settleUntil = SystemClock.uptimeMillis() + 300
