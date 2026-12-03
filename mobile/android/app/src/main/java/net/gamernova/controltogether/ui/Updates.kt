@@ -174,6 +174,8 @@ fun UpdatesGroup(updater: Updater = Updater.get(LocalContext.current)) {
                     colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
                 )
             }
+            // Support the project, Community (SettingsMore.kt)
+            HelpRows()
         }
     }
 }

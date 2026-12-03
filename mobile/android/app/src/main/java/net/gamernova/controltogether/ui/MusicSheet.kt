@@ -376,6 +376,8 @@ fun HostMusicSection(host: HostShare, onOpen: () -> Unit) {
         Text("Now playing: " + listOf(t.title, t.artist).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
     }
+    // Share your Spotify Jam… (RoomMusicMore.kt)
+    HostJam(host)
     MusicOption("Guests play music to the room",
         if (s.guestsPlay) "On: friends play their own music to everybody, the last who starts" else "Off: only you play music to the room",
         s.guestsPlay) { host.musicGuests(s.guestsControl, it) }

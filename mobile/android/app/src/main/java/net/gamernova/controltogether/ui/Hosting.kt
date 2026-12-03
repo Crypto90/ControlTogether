@@ -192,7 +192,8 @@ private fun Field(value: String, onChange: (String) -> Unit, placeholder: String
 @Composable
 private fun Handout(text: String, label: String, shareTitle: String) {
     val context = LocalContext.current
-    Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+    // Streamer mode (Settings › General): Share and Copy still give the whole of it
+    Text(net.gamernova.controltogether.Streamer.hide(text), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Ct.field).padding(10.dp))
     ButtonRow(Modifier.padding(top = 8.dp)) {
         CtButton("Share", onClick = {
@@ -248,7 +249,7 @@ fun HostPanel(
         if (room.code.isNotEmpty()) {
             SectionTitle("Room code", Modifier.padding(top = 14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(room.code, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                Text(net.gamernova.controltogether.Streamer.hideCode(room.code), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                 CtButton("Copy", primary = false, onClick = {
                     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                         .setPrimaryClip(ClipData.newPlainText("Room code", room.code.replace(" ", "")))

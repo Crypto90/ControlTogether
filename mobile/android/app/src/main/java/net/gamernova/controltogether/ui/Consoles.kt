@@ -112,7 +112,7 @@ fun ConsolesCard(
                 line = when (seen?.state) {
                     "ready" -> if (seen.running.isNotBlank()) "On · ${seen.running}" else "On"
                     "standby" -> "Resting"
-                    else -> if (reachable) "Not on this network · away from home through PSN" else "Not seen on this network · ${c.host}"
+                    else -> if (reachable) "Not on this network · away from home through PSN" else "Not seen on this network · ${if (net.gamernova.controltogether.Streamer.on) "address hidden" else c.host}"
                 },
                 ps5 = c.ps5,
             ) {
@@ -479,7 +479,7 @@ fun GameComputersCard(
             val seen = found[g.id]
             ConsoleRow(g.name.ifBlank { "Game computer" },
                 when {
-                    seen == null -> "Not seen on this network · ${g.address}"
+                    seen == null -> "Not seen on this network · ${if (net.gamernova.controltogether.Streamer.on) "address hidden" else g.address}"
                     seen.busy -> "Someone plays on it"
                     seen.game.isNotBlank() -> "On · ${seen.game}"
                     else -> "On"

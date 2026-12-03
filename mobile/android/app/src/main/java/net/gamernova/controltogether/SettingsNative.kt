@@ -35,4 +35,23 @@ object SettingsNative {
     fun interface Poster {
         fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
     }
+
+    /** A form POST as the sessions make it (GuestSession.httpPost). */
+    val httpPoster = Poster { url, body, timeoutMs ->
+        runCatching {
+            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            c.requestMethod = "POST"
+            c.connectTimeout = timeoutMs
+            c.readTimeout = timeoutMs
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            c.setRequestProperty("User-Agent", "ControlTogether-Android/${BuildConfig.VERSION_NAME}")
+            c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val status = c.responseCode
+            val stream = if (status >= 400) c.errorStream else c.inputStream
+            val text = stream?.use { it.readBytes().take(64 * 1024).toByteArray() } ?: ByteArray(0)
+            c.disconnect()
+            "$status\n".toByteArray() + text
+        }.getOrNull()
+    }
 }

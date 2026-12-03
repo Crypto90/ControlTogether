@@ -32,6 +32,15 @@ class Keep(private val context: Context) {
         return list
     }
 
+    /** Remove from this list. */
+    fun forget(invite: String): List<Recent> {
+        val list = recent().filter { it.invite != invite }
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("invite", it.invite).put("host", it.host).put("time", it.time)) }
+        prefs.edit().putString("recent", a.toString()).apply()
+        return list
+    }
+
     var picture: Int
         get() = prefs.getInt("picture", 0)
         set(v) = prefs.edit().putInt("picture", v).apply()

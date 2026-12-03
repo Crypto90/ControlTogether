@@ -93,6 +93,8 @@ fun SettingsScreen(
     onVolumes: () -> Unit,
     onTryRumble: () -> Unit,
     onLooks: () -> Unit = {},
+    /** This device is shared now: its picture's settings count from the next time. */
+    sharingDevice: Boolean = false,
     onClose: () -> Unit,
 ) {
     BackHandler { onClose() }
@@ -210,71 +212,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
-            Group("Network & invites") {
-                var meet by remember { mutableStateOf(keep.meet) }
-                var stun by remember { mutableStateOf(keep.stun) }
-                var own by remember { mutableStateOf(keep.stun.takeIf { it != "off" }.orEmpty()) }
-                var ownOpen by remember { mutableStateOf(keep.stun.isNotEmpty() && keep.stun != "off") }
-                var ownError by remember { mutableStateOf("") }
-                Option(
-                    "Meeting point",
-                    if (meet) "Lets you in without a forwarded port on your friend's side. Each side leaves a short sealed note with its address there; nothing else passes through it."
-                    else "Off: you join only through the address in the invite, so your friend needs a forwarded port.",
-                ) {
-                    Switch(
-                        checked = meet,
-                        onCheckedChange = { meet = it; keep.meet = it },
-                        colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
-                    )
-                }
-                Option(
-                    "Address lookup (STUN)",
-                    when {
-                        stun == "off" -> "Never asked: your internet address is not looked up, so only the invite's address is tried."
-                        stun.isNotEmpty() -> "Your own server: $stun"
-                        else -> "Asked only for your internet address, so the meeting point can connect you. Google's, then Cloudflare's."
-                    },
-                ) {
-                    ButtonRow(spacing = 6.dp) {
-                        CtButton("Default", primary = stun.isEmpty() && !ownOpen, onClick = { stun = ""; keep.stun = ""; ownOpen = false; ownError = "" },
-                            padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                        CtButton("Never", primary = stun == "off", onClick = { stun = "off"; keep.stun = "off"; ownOpen = false; ownError = "" },
-                            padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                        CtButton("Use my own…", primary = ownOpen, onClick = { ownOpen = true },
-                            padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                    }
-                }
-                if (ownOpen) {
-                    fun save() {
-                        val t = own.trim()
-                        if (Native.checkStun(t)) { stun = t; keep.stun = t; ownError = "" }
-                        else ownError = "That is no server address. Write it as host:port, such as stun.example.org:3478."
-                    }
-                    Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = own,
-                            onValueChange = { own = it; ownError = "" },
-                            singleLine = true,
-                            placeholder = { Text("host:port", color = Ct.textDim) },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { save() }),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Ct.focus, unfocusedBorderColor = Ct.lineStrong,
-                                focusedContainerColor = Ct.field, unfocusedContainerColor = Ct.field,
-                                cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
-                            ),
-                            textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        CtButton("Use", onClick = { save() }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
-                    }
-                    if (ownError.isNotEmpty()) Text(ownError, color = Ct.bad, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
-                }
-                if (inGame) Note("Network settings count from the next join.")
-            }
-        }
+        item { NetworkGroup(keep, inGame) }
 
         item {
             Group("Hosting") {
@@ -317,7 +255,12 @@ fun SettingsScreen(
 
         item { NotificationsGroup() }
 
+        // General, weak connection, cleaner voice, This device, setting sets (SettingsMore.kt)
+        moreSettings(sharingDevice)
+
         item { UpdatesGroup() }
+
+        item { LogsGroup() }
 
         item {
             Group("About") {
@@ -385,7 +328,7 @@ private fun StatsGroup(keep: Keep) {
 }
 
 @Composable
-private fun Group(title: String, content: @Composable () -> Unit) {
+internal fun Group(title: String, content: @Composable () -> Unit) {
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
         SectionTitle(title)
         CtCard { content() }
@@ -394,7 +337,7 @@ private fun Group(title: String, content: @Composable () -> Unit) {
 
 /** One option: a clear title, a line that explains it, and its control. */
 @Composable
-private fun Option(title: String, text: String, control: @Composable () -> Unit) {
+internal fun Option(title: String, text: String, control: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -425,7 +368,7 @@ private fun SettingField(value: String, onChange: (String) -> Unit, placeholder:
 }
 
 @Composable
-private fun Note(text: String) {
+internal fun Note(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(top = 8.dp))
 }
 

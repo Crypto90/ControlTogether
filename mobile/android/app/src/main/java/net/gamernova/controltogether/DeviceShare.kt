@@ -30,11 +30,15 @@ import kotlin.concurrent.thread
  * from apps that let it be captured, which most games do) through AudioPlaybackCapture. Our own
  * app's sound (friends' voices) is left out, so that they do not hear themselves.
  *
- * The picture is landscape, as most games are, 1280 wide with the screen's own proportions; a
- * screen held upright shows in its middle.
+ * The picture is landscape, as most games are, with the screen's own proportions: 960, 1280 or 1920
+ * wide (Settings › This device: 540p, 720p, 1080p), at 30 or 60 frames a second and the bit rate
+ * chosen there; a screen held upright shows in its middle.
  */
 class DeviceCapture(private val context: Context, private val projection: MediaProjection) {
-    val fps = 30
+    /** Settings › This device: the picture's size, frame rate and bit rate. */
+    private val quality = Options(context)
+    val fps: Int
+    private val bitrate = quality.deviceMbps * 1_000_000
     val width: Int
     val height: Int
     /** The encoder's output: the parameter sets on their own (again before each key frame), then each frame. */
@@ -55,9 +59,25 @@ class DeviceCapture(private val context: Context, private val projection: MediaP
         val dm = context.resources.displayMetrics
         val long = maxOf(dm.widthPixels, dm.heightPixels).coerceAtLeast(1)
         val short = minOf(dm.widthPixels, dm.heightPixels).coerceAtLeast(1)
-        width = 1280
-        height = (((1280.0 * short / long) / 16).toInt() * 16).coerceIn(368, 720)
+        // 540p, 720p or 1080p wide as a 16:9 picture would be, in the screen's own shape, never more than it has
+        fun sized(w: Int) = w.coerceAtMost(long / 16 * 16).coerceAtLeast(640).let { it to (((it.toDouble() * short / long) / 16).toInt() * 16).coerceIn(368, 1088) }
+        var size = sized(when (quality.deviceHeight) { 540 -> 960; 1080 -> 1920; else -> 1280 })
+        var rate = if (quality.deviceFps >= 60) 60 else 30
+        // What this device's encoder cannot make: the usual 720p at 30 instead
+        if (!encodes(size.first, size.second, rate)) {
+            size = sized(1280)
+            rate = 30
+        }
+        width = size.first
+        height = size.second
+        fps = rate
     }
+
+    private fun encodes(w: Int, h: Int, f: Int): Boolean = runCatching {
+        android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos
+            .filter { it.isEncoder && it.supportedTypes.any { t -> t.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) } }
+            .any { it.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities?.areSizeAndRateSupported(w, h, f.toDouble()) == true }
+    }.getOrDefault(true)
 
     /** Starts the encoder, the screen onto it and the sound; false when the encoder cannot be made. */
     fun begin(): Boolean {
@@ -73,7 +93,7 @@ class DeviceCapture(private val context: Context, private val projection: MediaP
         val c = runCatching {
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
                 // A still screen still sends a frame now and then, so that a friend who comes in gets a picture

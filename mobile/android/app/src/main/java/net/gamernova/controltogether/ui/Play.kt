@@ -241,6 +241,8 @@ fun PlayScreen(
         if (phase is Phase.Playing) {
             WebcamTiles(session, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
             NowPlaying(session, Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp))
+            // Weak connection, controller only (PlayNotes.kt)
+            PlayNotes(session)
         }
 
         if (showStats > 0) stats?.let { s ->
