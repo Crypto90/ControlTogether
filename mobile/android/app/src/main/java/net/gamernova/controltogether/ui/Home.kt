@@ -80,26 +80,15 @@ fun HomeScreen(
     onIntro: () -> Unit = {},
     /** Your PS5 or PS4 (ConsolesCard), under joining a friend. */
     consoles: (@Composable () -> Unit)? = null,
+    /** Recent sessions: Remove from this list. */
+    onForgetRecent: (String) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var text by remember(link) { mutableStateOf(link) }
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var rooms by remember { mutableStateOf<List<PublicRoom>?>(null) }
-    var roomsError by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
     val context = LocalContext.current
-
-    fun refresh() {
-        loading = true
-        scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { Rooms.list() } }
-            rooms = result.getOrNull()
-            roomsError = if (result.isFailure) "The list of public rooms could not be reached." else ""
-            loading = false
-        }
-    }
-    LaunchedEffect(Unit) { refresh() }
+    val options = remember { net.gamernova.controltogether.Options(context) }
 
     fun join(input: String) {
         val t = input.trim()
@@ -109,7 +98,7 @@ fun HomeScreen(
             Rooms.isRoomCode(t) -> {
                 busy = true
                 scope.launch {
-                    val result = withContext(Dispatchers.IO) { runCatching { Rooms.resolveCode(t) } }
+                    val result = withContext(Dispatchers.IO) { runCatching { Rooms.resolveCode(t, options.roomsUrl ?: "") } }
                     busy = false
                     result.onSuccess { onJoin(it) }.onFailure { error = it.message ?: "The room code could not be looked up." }
                 }
@@ -184,6 +173,9 @@ fun HomeScreen(
                         placeholder = { Text("controltogether://…  or  1234 5678 9012", color = Ct.textDim) },
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = { join(text) }),
+                        // Streamer mode: an invite on the screen is no invite on the stream
+                        visualTransformation = if (net.gamernova.controltogether.Streamer.on) androidx.compose.ui.text.input.PasswordVisualTransformation()
+                            else androidx.compose.ui.text.input.VisualTransformation.None,
                         colors = fieldColors(),
                         textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
                         modifier = Modifier.fillMaxWidth(),
@@ -234,6 +226,20 @@ fun HomeScreen(
                         if (avatar != null) CtButton("Remove", primary = false, onClick = onClearAvatar,
                             padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                     }
+                    // As the desktop's Join page: playing in front of the host's own screen
+                    var controllerOnly by remember { mutableStateOf(options.controllerOnly) }
+                    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("With my controller only", style = MaterialTheme.typography.titleSmall)
+                            Text("No picture or sound: I sit in front of the same TV", style = MaterialTheme.typography.bodySmall)
+                        }
+                        androidx.compose.material3.Switch(
+                            checked = controllerOnly,
+                            onCheckedChange = { controllerOnly = it; options.controllerOnly = it },
+                            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom,
+                                checkedThumbColor = androidx.compose.ui.graphics.Color.White, uncheckedTrackColor = Ct.raised),
+                        )
+                    }
                 }
             }
         }
@@ -242,39 +248,12 @@ fun HomeScreen(
         }
         if (recent.isNotEmpty()) item {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-                SectionTitle("Recent sessions")
-                recent.forEach { r ->
-                    CtCard(Modifier.padding(bottom = 10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(r.host.ifBlank { "A friend" } + "'s session", style = MaterialTheme.typography.titleSmall)
-                                Text(android.text.format.DateUtils.getRelativeTimeSpanString(r.time).toString(), style = MaterialTheme.typography.bodySmall)
-                            }
-                            CtButton("Join", onClick = { onJoin(r.invite) },
-                                padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp))
-                        }
-                    }
-                }
+                RecentSessions(recent, meet = remember { net.gamernova.controltogether.Keep(context) }.meet, onJoin = onJoin, onForget = onForgetRecent)
             }
         }
         item {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-                SectionTitle("Public rooms") {
-                    CtButton(if (loading) "Looking…" else "Refresh", primary = false, enabled = !loading, onClick = { refresh() },
-                        padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 7.dp))
-                }
-                when {
-                    rooms == null && loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = Ct.focus)
-                    }
-                    roomsError.isNotEmpty() -> Text(roomsError, style = MaterialTheme.typography.bodyMedium)
-                    rooms.isNullOrEmpty() -> Text("No public rooms right now. Ask a friend for their link.", style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
-        items(rooms.orEmpty(), key = { it.id }) { room ->
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-                RoomCard(room, onJoin = { onJoin(room.invite) })
+                PublicRoomsSection(tv) { room -> onJoin(room.invite) }
             }
         }
         item {
@@ -283,41 +262,6 @@ fun HomeScreen(
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 10.dp, bottom = 28.dp),
             )
-        }
-    }
-}
-
-@Composable
-private fun RoomCard(room: PublicRoom, onJoin: () -> Unit) {
-    CtCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)).background(Ct.raised).border(1.dp, Ct.line, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    when (room.console) { "ps4" -> "PS4"; "pc" -> "PC"; "xbox" -> "XB"; else -> "PS5" },
-                    style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft, fontWeight = FontWeight.ExtraBold,
-                )
-            }
-            Spacer(Modifier.size(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(room.title.ifBlank { "${room.host}'s room" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOf(room.host, room.game).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Pill("${room.players}/${room.max}", Ct.focus)
-                    Pill(
-                        when (room.policy) { "ask" -> "Ask to join"; "watch" -> "Join as viewer"; else -> "Join and play" },
-                        if (room.policy == "open") Ct.good else Ct.headingSoft,
-                    )
-                    if (room.supporter) Pill("♥", Ct.brandTo)
-                }
-            }
-            Spacer(Modifier.size(10.dp))
-            CtButton("Join", onClick = onJoin, padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp))
         }
     }
 }

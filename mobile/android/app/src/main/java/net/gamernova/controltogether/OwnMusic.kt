@@ -54,6 +54,8 @@ data class OwnMusicState(
     val djNow: DjNow? = null,
     val notice: String = "",
     val noticeSeq: Int = 0,
+    /** Hosting: another app's sound plays to the room (its name), instead of the list. */
+    val program: String = "",
 ) {
     val shown: OwnTrack? get() = list.getOrNull(current)
 }
@@ -147,6 +149,9 @@ class OwnMusic(private val context: Context, val hosting: Boolean) : MusicListen
     fun move(from: Int, to: Int) = call { RoomNative.musicMove(it, from, to) }
     fun clear() = call { RoomNative.musicClear(it) }
     fun stop() = call { RoomNative.musicStop(it) }
+    /** Hosting: another app's sound as the room's music (AppSound), its name for the room; stop() or play() ends it. */
+    fun program(title: String) = call { SettingsNative.musicProgram(it, title, "") }
+    fun programFeed(pcm: ShortArray, frames: Int) = call { SettingsNative.musicProgramFeed(it, pcm, frames, 2, 48000) }
     fun guests(control: Boolean, play: Boolean) = call { RoomNative.musicGuests(it, control, play) }
 
     fun shuffle(on: Boolean) {
@@ -375,6 +380,7 @@ class OwnMusic(private val context: Context, val hosting: Boolean) : MusicListen
                     it.optLong("positionMs"), it.optLong("durationMs"))
             },
             notice = o.optString("notice"), noticeSeq = o.optInt("noticeSeq"),
+            program = o.optString("program"),
         )
         stateAt = SystemClock.uptimeMillis()
         _state.value = s

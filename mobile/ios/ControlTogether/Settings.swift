@@ -364,42 +364,7 @@ struct SettingsView: View {
                     }
                 }
 
-                group("Network & invites") {
-                    option("Meeting point", meet
-                           ? "Lets you in without a forwarded port on your friend's side. Each side leaves a short sealed note with its address there; nothing else passes through it."
-                           : "Off: you join only through the address in the invite, so your friend needs a forwarded port.") {
-                        Toggle("", isOn: $meet).labelsHidden().tint(Ct.buttonFrom)
-                            .onChange(of: meet) { model.settings.meet = $0 }
-                    }
-                    option("Address lookup (STUN)", stun == "off"
-                           ? "Never asked: your internet address is not looked up, so only the invite's address is tried."
-                           : !stun.isEmpty ? "Your own server: \(stun)"
-                           : "Asked only for your internet address, so the meeting point can connect you. Google's, then Cloudflare's.") {
-                        Flow(spacing: 6) {
-                            Button("Default") { setStun(""); ownOpen = false }.buttonStyle(SmallButton(primary: stun.isEmpty && !ownOpen))
-                            Button("Never") { setStun("off"); ownOpen = false }.buttonStyle(SmallButton(primary: stun == "off"))
-                            Button("Use my own…") { ownOpen = true }.buttonStyle(SmallButton(primary: ownOpen))
-                        }
-                    }
-                    if ownOpen {
-                        HStack(spacing: 8) {
-                            TextField("", text: $own, prompt: Text("host:port").foregroundColor(Ct.textDim))
-                                .font(Ct.font(15)).foregroundColor(Ct.text)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                                .padding(.horizontal, 12).padding(.vertical, 10)
-                                .background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
-                                .onSubmit { saveOwn() }
-                                .onChange(of: own) { _ in ownError = "" }
-                            Button("Use") { saveOwn() }.buttonStyle(SmallButton(primary: true))
-                        }
-                        .padding(.top, 4)
-                        if !ownError.isEmpty {
-                            Text(ownError).font(Ct.font(12)).foregroundColor(Ct.bad).padding(.top, 6)
-                        }
-                    }
-                    if model.session != nil { note("Network settings count from the next join.") }
-                }
+                NetworkSection()
 
                 // Network & invites › Automation, as the desktop's (SettingsMore.swift)
                 AutomationSection()
@@ -429,6 +394,7 @@ struct SettingsView: View {
                     // The desktop's Network page, for hosting ("Your connection"): one's own address, the ports, the router
                     option("Own internet address", "Only for a name of your own, such as myhome.dyndns.org, that stays valid when your address changes.") {
                         settingField("Found by itself", text: $hostAddress) { model.settings.hostAddress = $0 }
+                            .modifier(StreamerMasked(filled: !hostAddress.isEmpty))
                     }
                     option("UDP port", "Forward it in your router only if a friend cannot connect.") {
                         settingField("Any", text: $hostPort) { savePort($0, web: false) }.keyboardType(.numberPad)
@@ -450,7 +416,19 @@ struct SettingsView: View {
                     if model.hostShare != nil || model.deviceShare.host != nil { note("Hosting settings count from the next sharing.") }
                 }
 
-                group("Notifications") { NotificationsOption() }
+                group("Notifications") {
+                    NotificationsOption()
+                    NotifyWordsOption()
+                }
+
+                // General, weak connection, cleaner voice, This device, setting sets, updates and logs (SettingsPages.swift)
+                GeneralSection()
+                WeakConnectionSection()
+                CleanerVoiceSection()
+                ThisDeviceSection(sharing: model.deviceShare.host != nil)
+                SetsSection()
+                UpdatesSection()
+                LogsSection()
 
                 group("About") {
                     let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
@@ -464,6 +442,8 @@ struct SettingsView: View {
                             .buttonStyle(SmallButton(primary: false))
                     }
                     .padding(.top, 12)
+                    // About, credits and licenses (SettingsPages.swift)
+                    CreditsView()
                 }
             }
             .frame(maxWidth: 720)
@@ -590,7 +570,7 @@ struct SettingsView: View {
 }
 
 /// A smaller button of the app's, for choices within a card.
-private struct SmallButton: ButtonStyle {
+struct SmallButton: ButtonStyle {
     var primary = true
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
