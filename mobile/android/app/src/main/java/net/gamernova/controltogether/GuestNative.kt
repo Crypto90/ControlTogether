@@ -143,6 +143,7 @@ class CtSound(kind: Int) {
                 return@thread
             }
             synchronized(this) { track = t }
+            SoundDevices.route(t) // Settings › Sound › Devices: the chosen speakers
             var ok = true
             runCatching {
                 t.play()

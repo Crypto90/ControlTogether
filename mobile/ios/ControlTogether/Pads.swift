@@ -14,7 +14,8 @@
 //  - Taught buttons (Settings › Controllers › Teach…, Teach.swift): per model of controller (its
 //    vendor name and product category), which of its buttons, D-pad ways and stick ways does which
 //    PlayStation button, one or two each, as the desktop's teaching keeps them; with "Also the
-//    sticks and L2 / R2" the sticks too. A taught model has a whole table of its own.
+//    sticks and L2 / R2" the sticks too. A taught model has a whole table of its own, kept under
+//    its own key as the Android app keeps its own (PlaySettings.mapping).
 //
 // And the controller's extras for the game: the touchpad's two fingers of a DualSense or DualShock
 // 4, and the motion sensors of the controller in use while a session plays (GCMotion).
@@ -65,7 +66,6 @@ final class Pads: ObservableObject {
         })
         attachKeyboard(GCKeyboard.coalesced)
         GCMouse.mice().forEach { attachMouse($0) }
-        loadTaught()
     }
 
     /// A key went down or up (its USB HID usage).
@@ -362,11 +362,11 @@ final class Pads: ObservableObject {
         return r
     }
 
-    private var byPosition: Bool { UserDefaults.standard.bool(forKey: "buttons_by_position") }
+    private var byPosition: Bool { PlaySettings.byPosition }
 
     /// What the controller does now: as taught, else Apple's (by label unless Buttons by position).
     private func mapped(_ c: GCController, _ p: GCExtendedGamepad) -> PadState {
-        guard let table = taught[Self.model(c)] else {
+        guard let table = taughtTable(c) else {
             var s = Self.state(of: p)
             if Self.nintendo(c) && !byPosition { s.buttons = Self.byLabel(s.buttons) }
             micHeld = false
@@ -516,7 +516,7 @@ final class Pads: ObservableObject {
 
     /// What the controller does now, as the Teach page starts from: as taught, else its default.
     func teachTable(_ c: GCController) -> [UInt32: [String]] {
-        taught[Self.model(c)] ?? defaultTable(c)
+        taughtTable(c) ?? defaultTable(c)
     }
 
     /// The controller's own name for a source, as the Teach page shows it (its label, not what it was mapped to).
@@ -590,79 +590,160 @@ final class Pads: ObservableObject {
         for s in now.subtracting(before).sorted() { raw(c, s, true) }
     }
 
-    /// Taught tables per model of controller: target (CT_BUTTON_* bit or one of the targets above) to its sources.
-    private var taught: [String: [UInt32: [String]]] = [:]
-    private static let teachKey = "pad_teach"
+    /**
+     Taught tables per model of controller, as read once (nil: not taught): target (CT_BUTTON_* bit or
+     one of the targets above) to its sources. Kept as the Android app keeps its own (PlaySettings.mapping,
+     "play_padmap_<model>"): {"sticks": …, "map": {"<target>": [source, …]}}, a target by its bit's number
+     (0…15 the buttons, 16 L2, 17 R2, 18…21 the sticks' axes, 22 the Mic button), "sticks" whether the
+     sticks and L2 / R2 were taught; a source by Apple's names: "b:<button>", "d:<pad>:x|y" with "+" or
+     "-" for one half of an axis (y down) or without for the whole axis, "a:<axis>" likewise.
+     */
+    private var taught: [String: [UInt32: [String]]?] = [:]
 
-    private func loadTaught() {
-        taught.removeAll()
-        guard let text = UserDefaults.standard.string(forKey: Self.teachKey), let data = text.data(using: .utf8),
-              let o = try? JSONSerialization.jsonObject(with: data) as? [String: [String: [String]]] else { return }
-        for (model, m) in o {
-            var table: [UInt32: [String]] = [:]
-            for (t, sources) in m {
-                if let bit = UInt32(t), !sources.isEmpty { table[bit] = Array(sources.prefix(2)) }
+    private func taughtTable(_ c: GCController) -> [UInt32: [String]]? {
+        let model = Self.model(c)
+        if let known = taught[model] { return known }
+        let table = readTaught(PlaySettings.mapping(model), c)
+        taught[model] = .some(table)
+        return table
+    }
+
+    /// The targets the sticks and L2 / R2 do (taught only with "sticks").
+    private static let analogTargets: [UInt32] = [targetL2, targetR2, targetLeftX, targetLeftY, targetRightX, targetRightY]
+
+    /// A kept table as this controller's sources; without "sticks" its own sticks and triggers.
+    private func readTaught(_ text: String, _ c: GCController) -> [UInt32: [String]]? {
+        guard !text.isEmpty, let p = c.extendedGamepad,
+              let o = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              let m = o["map"] as? [String: Any] else { return nil }
+        var table: [UInt32: [String]] = [:]
+        for (key, value) in m {
+            guard let t = Int(key), (0...22).contains(t), let list = value as? [String] else { continue }
+            let sources = list.compactMap { Self.readSource($0, p) }
+            if !sources.isEmpty { table[UInt32(1) << UInt32(t)] = Array(sources.prefix(2)) }
+        }
+        if o["sticks"] as? Bool != true {
+            // L2 and R2 taught as buttons stay; the sticks are the controller's own
+            let plain = defaultTable(c)
+            for t in Self.analogTargets where table[t] == nil || !(t == Self.targetL2 || t == Self.targetR2) {
+                table[t] = plain[t]
             }
-            if !table.isEmpty { taught[model] = table }
+        }
+        return table.isEmpty ? nil : table
+    }
+
+    /// A kept source as this controller's (nil: it has none such).
+    private static func readSource(_ src: String, _ p: GCExtendedGamepad) -> String? {
+        let (pads, sticks) = dpads(p)
+        // A way of a direction pad: a stick's ("s:"), or the D-pad's ("d:"); a whole axis as its "+" way
+        func way(_ name: String, _ axis: String, _ half: String?) -> String? {
+            guard pads.contains(where: { $0.0 == name }) else { return nil }
+            if sticks.contains(name) { return "s:\(name):\(axis)\(half ?? "+")" }
+            switch (axis, half ?? "+") {
+            case ("x", "-"): return "d:\(name):left"
+            case ("x", _): return "d:\(name):right"
+            case ("y", "-"): return "d:\(name):up"
+            default: return "d:\(name):down"
+            }
+        }
+        var body = String(src.dropFirst(2))
+        if src.hasPrefix("b:") {
+            // A direction pad's own button: its way
+            if let e = p.buttons[body] {
+                for (name, d) in pads {
+                    if e === d.up { return way(name, "y", "-") }
+                    if e === d.down { return way(name, "y", "+") }
+                    if e === d.left { return way(name, "x", "-") }
+                    if e === d.right { return way(name, "x", "+") }
+                }
+            }
+            return src
+        }
+        var half: String?
+        if let last = body.last, last == "+" || last == "-" {
+            half = String(last)
+            body.removeLast()
+        }
+        if src.hasPrefix("d:"), let i = body.lastIndex(of: ":") {
+            let axis = String(body[body.index(after: i)...])
+            return axis == "x" || axis == "y" ? way(String(body[..<i]), axis, half) : nil
+        }
+        if src.hasPrefix("a:"), let e = p.axes[body] {
+            for (name, d) in pads {
+                if e === d.xAxis { return way(name, "x", half) }
+                // Apple's y is up, the kept one down
+                if e === d.yAxis { return way(name, "y", half.map { $0 == "+" ? "-" : "+" }) }
+            }
+        }
+        return nil
+    }
+
+    /// A table as it is kept (`sticks`: the sticks and L2 / R2 are taught too).
+    private static func keptTable(_ table: [UInt32: [String]], sticks: Bool) -> String {
+        var m: [String: [String]] = [:]
+        for (target, sources) in table where !sources.isEmpty && target.nonzeroBitCount == 1 {
+            let t = target.trailingZeroBitCount
+            guard t <= 22 else { continue }
+            m[String(t)] = sources.map { keptSource($0, wholeAxis: (18...21).contains(t)) }
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: ["sticks": sticks, "map": m] as [String: Any], options: [.sortedKeys]) else {
+            return ""
+        }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    /// A source as it is kept; a stick's way for a stick's axis is that whole axis (wholeAxis).
+    private static func keptSource(_ s: String, wholeAxis: Bool) -> String {
+        let parts = s.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3 else { return s }
+        switch parts[0] {
+        case "d": return "d:\(parts[1]):" + (["up": "y-", "down": "y+", "left": "x-", "right": "x+"][parts[2]] ?? parts[2])
+        case "s": return "d:\(parts[1]):" + (wholeAxis ? String(parts[2].prefix(1)) : parts[2])
+        default: return s
         }
     }
 
-    private func saveTaught() {
-        var o: [String: [String: [String]]] = [:]
-        for (model, table) in taught {
-            var m: [String: [String]] = [:]
-            for (t, sources) in table where !sources.isEmpty { m[String(t)] = sources }
-            o[model] = m
+    /// The taught buttons were kept together before ("pad_teach"): each model's go to its own key, once (PlaySettings).
+    static func migrateTaught() {
+        let d = UserDefaults.standard
+        guard let text = d.string(forKey: "pad_teach") else { return }
+        if let data = text.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: [String: [String]]] {
+            for (model, m) in o where PlaySettings.mapping(model).isEmpty {
+                var table: [UInt32: [String]] = [:]
+                for (t, sources) in m {
+                    if let bit = UInt32(t), !sources.isEmpty { table[bit] = Array(sources.prefix(2)) }
+                }
+                // Each table had every target, the sticks and triggers too
+                if !table.isEmpty { PlaySettings.setMapping(model, keptTable(table, sticks: true)) }
+            }
         }
-        if let data = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]),
-           let text = String(data: data, encoding: .utf8) {
-            UserDefaults.standard.set(text, forKey: Self.teachKey)
-        }
+        d.removeObject(forKey: "pad_teach")
     }
 
     /// Keeps what was taught (the same as its default: it has its own buttons again).
     func saveTeach(_ c: GCController, _ table: [UInt32: [String]]) {
         let kept = table.filter { !$0.value.isEmpty }
         let plain = defaultTable(c).filter { !$0.value.isEmpty }
+        let model = Self.model(c)
         if kept == plain {
-            taught.removeValue(forKey: Self.model(c))
+            PlaySettings.setMapping(model, "")
         } else {
-            taught[Self.model(c)] = kept
+            PlaySettings.setMapping(model, Self.keptTable(kept, sticks: Self.analogTargets.contains { kept[$0] != plain[$0] }))
         }
-        saveTaught()
+        taught[model] = nil
         reset()
     }
-
-    /// Whether this controller's model was taught.
-    func isTaught(_ c: GCController) -> Bool { taught[Self.model(c)] != nil }
 
     /// A controller is connected that can be taught.
     var canTeach: Bool { GCController.controllers().contains { $0.extendedGamepad != nil } }
 
-    /**
-     The controller in use gets back the buttons it came with (when it was not taught: every
-     controller connected). True when one had been taught.
-     */
-    @discardableResult
-    func resetTeach() -> Bool {
-        let all = GCController.controllers().filter { $0.extendedGamepad != nil }
-        var done = false
-        if let u = used, all.contains(where: { $0 === u }), taught[Self.model(u)] != nil {
-            taught.removeValue(forKey: Self.model(u))
-            done = true
-        } else {
-            for c in all where taught.removeValue(forKey: Self.model(c)) != nil { done = true }
-        }
-        saveTaught()
-        reset()
-        return done
-    }
-
     /// One controller gets back the buttons it came with: true when it had been taught.
     @discardableResult
     func resetTeach(_ c: GCController) -> Bool {
-        let done = taught.removeValue(forKey: Self.model(c)) != nil
-        saveTaught()
+        let done = taughtTable(c) != nil
+        let model = Self.model(c)
+        PlaySettings.setMapping(model, "")
+        taught[model] = nil
         reset()
         return done
     }

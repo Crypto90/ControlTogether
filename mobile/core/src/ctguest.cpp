@@ -522,6 +522,8 @@ int ct_padfx_apply(ct_padfx *fx, const ct_pad *in, uint64_t now_ms, ct_pad *out,
 	if(!fx->dpad_regular && dpad)
 	{
 		out->buttons &= ~kDpad;
+		// Pressed again before the finger lifted: it goes on from where it is, from now on
+		const bool again = fx->released;
 		fx->released = false;
 		if(!fx->touching)
 		{
@@ -551,6 +553,8 @@ int ct_padfx_apply(ct_padfx *fx, const ct_pad *in, uint64_t now_ms, ct_pad *out,
 				fx->y = 0;
 			}
 		}
+		else if(again)
+			fx->moved_ms = now_ms;
 		else
 		{
 			const int ticks = static_cast<int>((now_ms - fx->moved_ms) / kSwipeTickMs);

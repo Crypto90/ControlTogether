@@ -173,6 +173,7 @@ fun SettingsScreen(
                 ConsoleMicOptions() // the console microphone at the start (OwnSettings.kt)
                 Volume("Voices", "Everyone in the voice chat.", voices) { voices = it; keep.voiceVolume = it; onVolumes() }
                 Volume("Room music", "The music the host plays to the room.", music) { music = it; keep.musicVolume = it; onVolumes() }
+                SoundBufferRow() // GuestSettings.kt
             }
         }
 
@@ -216,11 +217,12 @@ fun SettingsScreen(
                         colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
                     )
                 }
-                GuestControllerOptions(keep, inGame)
+                GuestControllerOptions(inGame, otherPad = padKind == Native.CONTROLLER_OTHER)
             }
         }
 
-        item { GuestControllerGroups(keep) }
+        // Controllers › Buttons, Touchpad from the D-pad, Keyboard & mouse (GuestSettings.kt)
+        item { GuestControllerGroups() }
 
         item {
             Group("Controller skins") {

@@ -916,6 +916,7 @@ void ConsoleMixed(ct_console *c, const coplay::PadState &p)
 	if(!c || !c->started)
 		return;
 	std::lock_guard<std::mutex> lock(c->pad_mutex);
+	// The same buttons as the console library's (coplay::PadButton follows them)
 	c->pad.buttons = p.buttons;
 	c->pad.l2_state = p.l2;
 	c->pad.r2_state = p.r2;

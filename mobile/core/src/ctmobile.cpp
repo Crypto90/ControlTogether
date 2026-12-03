@@ -178,11 +178,11 @@ std::string StateJson(const SessionState &s, const PictureState *picture)
 		j += ",\"canControl\":" + std::string(Bool(p.flags & kParticipantCanControl));
 		j += ",\"inControl\":" + std::string(Bool(p.flags & kParticipantInControl));
 		j += ",\"mayWake\":" + std::string(Bool(p.flags & kParticipantMayWake));
+		j += ",\"maySleep\":" + std::string(Bool(p.flags & kParticipantMaySleep));
 		j += ",\"web\":" + std::string(Bool(p.flags & kParticipantWeb));
 		j += ",\"supporter\":" + std::string(Bool(p.flags & kParticipantSupporter));
 		j += ",\"keyMouse\":" + std::string(Bool(p.flags & kParticipantKeyMouse));
 		// May put the console to rest when leaving (from 0.8.1 the last one out)
-		j += ",\"maySleep\":" + std::string(Bool(p.flags & kParticipantMaySleep));
 		// What the media says, in words: live right now, muted by the host, left out of streams
 		j += ",\"live\":" + std::string(Bool(p.media & kMediaLive));
 		j += ",\"silenced\":" + std::string(Bool(p.media & kMediaSilenced));
@@ -278,7 +278,7 @@ struct ct_session
 	bool mic_open = false;
 	bool mic_muted = false;
 	/** The voice chat's gate, as the desktop's: sent from a frame loud enough on, until a moment after the last. */
-	uint64_t mic_loud_until = 0;
+	ctguest::VoiceGate mic_gate;
 
 	// Statistics between two calls of ct_session_stats_json
 	uint64_t stats_at = 0;
@@ -1131,12 +1131,9 @@ void ct_session_mic(ct_session *s, const int16_t *pcm, size_t frames, int rate)
 	// (the desktop's gate), so that the room never hears a quiet hiss
 	size_t at = 0;
 	uint8_t packet[1500];
-	const uint64_t now = SteadyMs();
 	while(s->mic.size() - at >= 960)
 	{
-		if(ctguest::Rms(s->mic.data() + at, 960) >= ctguest::kGateRms)
-			s->mic_loud_until = now + ctguest::kGateHangoverMs;
-		if(now <= s->mic_loud_until)
+		if(s->mic_gate.Pass(s->mic.data() + at, 960))
 		{
 			const int n = opus_encode(s->mic_encoder, s->mic.data() + at, 960, packet, sizeof(packet));
 			if(n > 2) // Opus' own way of saying "silence" is not worth sending

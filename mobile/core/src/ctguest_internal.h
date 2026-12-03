@@ -26,6 +26,25 @@ double Rms(const int16_t *pcm, size_t count);
 /** -60..0 dBFS onto 0..100, as the desktop's voice chat measures a level. */
 int LevelOf(const int16_t *pcm, size_t count);
 
+/**
+ * The voice chat's gate on what the microphone hears, in its own time (48 kHz samples): whether a
+ * 20 ms frame is sent. Quiet frames are left out, except for a moment after a loud one, so that
+ * word endings are not cut off.
+ */
+struct VoiceGate
+{
+	uint64_t at = 0; // samples seen
+	uint64_t loud_until = 0;
+
+	bool Pass(const int16_t *frame, size_t frames)
+	{
+		at += frames;
+		if(Rms(frame, frames) >= kGateRms)
+			loud_until = at + 48000 * kGateHangoverMs / 1000;
+		return at <= loud_until;
+	}
+};
+
 /** The fingers on the touchpad as the app gives them, with the console's own numbers for each touch. */
 class Touches
 {

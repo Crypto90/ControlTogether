@@ -68,6 +68,8 @@ import net.gamernova.controltogether.GuestNative
 import net.gamernova.controltogether.Keep
 import net.gamernova.controltogether.KeysWeb
 import net.gamernova.controltogether.Pads
+import net.gamernova.controltogether.PlaySettings
+import net.gamernova.controltogether.SoundDevices
 import net.gamernova.controltogether.Webcam
 import kotlin.concurrent.thread
 
@@ -125,9 +127,9 @@ fun GuestPictureOptions(keep: Keep) {
 
 // ---------------------------------------------------------------- Controllers (in Settings' Controllers group)
 
-/** Teaching a controller its buttons, and buttons by position. */
+/** Teaching a controller its buttons (lit for a controller the app does not know: `otherPad`). */
 @Composable
-fun GuestControllerOptions(keep: Keep, inGame: Boolean) {
+fun GuestControllerOptions(inGame: Boolean, otherPad: Boolean) {
     val actions = LocalGuestActions.current
     val canTeach = !inGame && actions != null && actions.pads.canTeach()
     GOption(
@@ -137,27 +139,38 @@ fun GuestControllerOptions(keep: Keep, inGame: Boolean) {
         enabled = canTeach,
     ) {
         ButtonRow(spacing = 6.dp) {
-            CtButton("Teach…", primary = false, enabled = canTeach, onClick = { actions?.onTeach?.invoke() }, padding = Pad)
+            CtButton("Teach…", primary = otherPad && canTeach, enabled = canTeach, onClick = { actions?.onTeach?.invoke() }, padding = Pad)
             // As the desktop's: press a button of the controller that gets its own buttons back
             CtButton("Reset…", primary = false, enabled = canTeach, onClick = { actions?.onReset?.invoke() }, padding = Pad)
         }
     }
-    var byPosition by remember { mutableStateOf(keep.buttonsByPosition) }
-    GOption("Buttons by position", "By where they sit, not their label: for Nintendo-style layouts.") {
-        GSwitch(byPosition) { byPosition = it; keep.buttonsByPosition = it; actions?.onChanged?.invoke() }
-    }
 }
 
-/** Touchpad from the D-pad, and Keyboard & mouse: after the Controllers group. */
+/** Buttons, Touchpad from the D-pad, and Keyboard & mouse: after the Controllers group, as the desktop's Controllers page. */
 @Composable
-fun GuestControllerGroups(keep: Keep) {
+fun GuestControllerGroups() {
     val actions = LocalGuestActions.current
     GColumn {
+        GGroup("Buttons") {
+            var background by remember { mutableStateOf(PlaySettings.background) }
+            var byPosition by remember { mutableStateOf(PlaySettings.byPosition) }
+            // Android gives a controller's buttons only to the app in front: what goes on is a DualSense on the app's cable
+            GOption(
+                "Also when another window is in front",
+                "Keeps reading the controller in the background. On Android only a DualSense on the app's cable goes on: " +
+                    "other controllers reach only the app in front. Off, nothing is pressed meanwhile.",
+            ) {
+                GSwitch(background) { background = it; PlaySettings.background = it }
+            }
+            GOption("Buttons by position", "By where they sit, not their label: for Nintendo-style layouts.") {
+                GSwitch(byPosition) { byPosition = it; PlaySettings.byPosition = it }
+            }
+        }
         GGroup("Touchpad from the D-pad", note = "for controllers without one") {
-            var on by remember { mutableStateOf(keep.dpadTouch) }
-            var step by remember { mutableIntStateOf(keep.dpadTouchStep) }
+            var on by remember { mutableStateOf(PlaySettings.dpadTouch) }
+            var step by remember { mutableIntStateOf(PlaySettings.dpadStep) }
             GOption("Swipe with the D-pad", "Switch the D-pad to swiping on the touchpad.") {
-                GSwitch(on) { on = it; keep.dpadTouch = it; actions?.onChanged?.invoke() }
+                GSwitch(on) { on = it; PlaySettings.dpadTouch = it }
             }
             GOption("Swipe step", "How far one press moves.", enabled = on) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -165,7 +178,7 @@ fun GuestControllerGroups(keep: Keep) {
                     Slider(
                         value = step.toFloat(), enabled = on, valueRange = 1f..1079f, colors = colors,
                         onValueChange = { step = it.toInt().coerceIn(1, 1079) },
-                        onValueChangeFinished = { keep.dpadTouchStep = step; actions?.onChanged?.invoke() },
+                        onValueChangeFinished = { PlaySettings.dpadStep = step },
                         modifier = Modifier.weight(1f),
                     )
                     Text(
@@ -177,7 +190,7 @@ fun GuestControllerGroups(keep: Keep) {
             }
             ButtonsHeld(
                 title = "Switch between D-pad and touchpad", text = "Hold these together.", enabled = on,
-                buttons = keep.dpadTouchButtons, onButtons = { keep.dpadTouchButtons = it; actions?.onChanged?.invoke() },
+                buttons = PlaySettings.dpadButtons, onButtons = { PlaySettings.dpadButtons = it },
             )
         }
         GGroup("Keyboard & mouse") {
@@ -191,12 +204,92 @@ fun GuestControllerGroups(keep: Keep) {
     }
 }
 
-// ---------------------------------------------------------------- Voice & webcam, leaving, the stream menu
+// ---------------------------------------------------------------- Sound (in Settings' Sound group)
+
+/** Sound › Sound buffer, after the volumes: the game's sound waits for this much first (the desktop's 10..100 ms). */
+@Composable
+fun SoundBufferRow() {
+    var ms by remember { mutableIntStateOf(PlaySettings.soundBufferMs) }
+    GOption("Sound buffer", "Larger is smoother on a weak line, smaller has less delay.") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Ct.brandFrom, inactiveTrackColor = Ct.raised)
+            Slider(
+                value = ms / 10f, valueRange = 1f..10f, steps = 8, colors = colors,
+                onValueChange = { ms = Math.round(it).coerceIn(1, 10) * 10 },
+                onValueChangeFinished = { PlaySettings.soundBufferMs = ms },
+                modifier = Modifier.weight(1f),
+            )
+            Text("$ms ms", style = MaterialTheme.typography.labelLarge, color = Ct.headingSoft, modifier = Modifier.width(80.dp).padding(start = 10.dp))
+        }
+    }
+}
+
+// ---------------------------------------------------------------- General: When a session ends, While streaming
+
+/**
+ * General › When a session ends and While streaming, as the desktop's General page: one's own
+ * console's end and a guest's leaving alike (MainActivity asks the question: SessionDialogs.kt).
+ */
+@Composable
+fun SessionGroups() {
+    GColumn {
+        GGroup("When a session ends") {
+            var closing by remember { mutableIntStateOf(PlaySettings.closing) }
+            var locked by remember { mutableIntStateOf(PlaySettings.whenLocked) }
+            var reconnect by remember { mutableStateOf(PlaySettings.reconnect) }
+            GOption("Closing the stream", "What happens to the console when you leave.") {
+                ButtonRow(spacing = 6.dp) {
+                    listOf(PlaySettings.CLOSE_ASK to "Ask me", PlaySettings.CLOSE_REST to "Rest mode", PlaySettings.CLOSE_LEAVE_ON to "Leave it on").forEach { (a, label) ->
+                        CtButton(label, primary = closing == a, onClick = { closing = a; PlaySettings.closing = a }, padding = Pad)
+                    }
+                }
+            }
+            // A phone or tablet sleeps when its screen goes off: the closest to a computer's sleep
+            GOption(
+                "When this device sleeps",
+                "What happens to the console then: when the screen goes off or the device locks while you play on your own console.",
+            ) {
+                ButtonRow(spacing = 6.dp) {
+                    listOf(PlaySettings.CLOSE_REST to "Rest mode", PlaySettings.CLOSE_LEAVE_ON to "Leave it on").forEach { (a, label) ->
+                        CtButton(label, primary = locked == a, onClick = { locked = a; PlaySettings.whenLocked = a }, padding = Pad)
+                    }
+                }
+            }
+            GOption("Reconnect by itself", "Gets a lost connection back without asking: to the console, or as a guest to the host.") {
+                GSwitch(reconnect) { reconnect = it; PlaySettings.reconnect = it }
+            }
+        }
+        GGroup("While streaming") {
+            var picture by remember { mutableStateOf(!PlaySettings.noPicture) }
+            var sound by remember { mutableStateOf(!PlaySettings.noSound) }
+            var menuOn by remember { mutableStateOf(PlaySettings.menuCombo) }
+            GOption(
+                "On this device",
+                "Both off when you play on the TV and only use this device for your controller, with your own console or game computer. " +
+                    "Friends who join still get both. Sharing has the same as “I play on the TV”.",
+            ) {
+                ButtonRow(spacing = 6.dp) {
+                    // The desktop's chips: lit while on
+                    CtButton(if (picture) "✓ Picture" else "Picture", primary = picture, padding = Pad,
+                        onClick = { picture = !picture; PlaySettings.noPicture = !picture })
+                    CtButton(if (sound) "✓ Sound" else "Sound", primary = sound, padding = Pad,
+                        onClick = { sound = !sound; PlaySettings.noSound = !sound })
+                }
+            }
+            GOption("Stream menu on the controller", "Hold these buttons together. On the keyboard it is always Ctrl+O.") {
+                GSwitch(menuOn) { menuOn = it; PlaySettings.menuCombo = it }
+            }
+            ButtonsHeld(title = "", text = "", enabled = menuOn, buttons = PlaySettings.menuButtons, onButtons = { PlaySettings.menuButtons = it })
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Voice & webcam
 
 /**
  * Voice & webcam as the desktop's settings page of that name (Voice chat, Music, Webcam, When
- * others go live), When a session ends, and While streaming. The tests (microphone, speakers, one's
- * webcam) only outside a session: in one, the stream menu shows them.
+ * others go live). The tests (microphone, speakers, one's webcam) only outside a session: in one,
+ * the stream menu shows them.
  */
 @Composable
 fun GuestSettingsGroups(keep: Keep, inGame: Boolean) {
@@ -232,30 +325,6 @@ fun GuestSettingsGroups(keep: Keep, inGame: Boolean) {
                 GSwitch(noStreams) { noStreams = it; keep.noStreams = it; changed() }
             }
         }
-        GGroup("When a session ends") {
-            var close by remember { mutableIntStateOf(keep.closeAction) }
-            var rejoin by remember { mutableStateOf(keep.rejoin) }
-            GOption(
-                "Closing the stream",
-                "What happens to the console when you leave. It is your friend's: you are only asked where the host lets guests decide that.",
-            ) {
-                ButtonRow(spacing = 6.dp) {
-                    listOf(2 to "Ask me", 1 to "Rest mode", 0 to "Leave it on").forEach { (a, label) ->
-                        CtButton(label, primary = close == a, onClick = { close = a; keep.closeAction = a }, padding = Pad)
-                    }
-                }
-            }
-            GOption("Reconnect by itself", "Gets a lost connection back without asking: as a guest, to the host.") {
-                GSwitch(rejoin) { rejoin = it; keep.rejoin = it; changed() }
-            }
-        }
-        GGroup("While streaming") {
-            var menuOn by remember { mutableStateOf(keep.menuOn) }
-            GOption("Stream menu on the controller", "Hold these buttons together. On the keyboard it is always Ctrl+O.") {
-                GSwitch(menuOn) { menuOn = it; keep.menuOn = it; changed() }
-            }
-            ButtonsHeld(title = "", text = "", enabled = menuOn, buttons = keep.menuButtons, onButtons = { keep.menuButtons = it; changed() })
-        }
     }
 }
 
@@ -276,6 +345,8 @@ fun KeysScreen(web: KeysWeb, onClose: () -> Unit) {
  */
 @Composable
 private fun MicTestRow(inGame: Boolean) {
+    val context = LocalContext.current
+    remember { SoundDevices.attach(context) } // Sound › Devices: the chosen microphone
     val gate = remember { GuestNative.voiceGate() }
     var testing by remember { mutableStateOf(false) }
     var level by remember { mutableIntStateOf(0) }
@@ -288,7 +359,6 @@ private fun MicTestRow(inGame: Boolean) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) { error = ""; testing = true; test.start() } else error = "Android did not allow it."
     }
-    val context = LocalContext.current
     GOption(
         "Microphone test",
         when {
@@ -368,6 +438,7 @@ private class MicTest(
                 var shownAt = 0L
                 var loudest = 0
                 while (running && gen == mine && SystemClock.uptimeMillis() - started < 120_000) {
+                    SoundDevices.route(record) // Sound › Devices: the chosen microphone, as the voice chat's
                     val n = record.read(buf, 0, buf.size)
                     if (n < 0) { why = "Android could not read it."; break }
                     if (n == 0) continue
@@ -384,6 +455,7 @@ private class MicTest(
             } catch (e: Exception) {
                 why = e.message ?: "Android could not read it."
             }
+            SoundDevices.done(record)
             runCatching { record.stop() }
             record.release()
             finish(why)
@@ -398,6 +470,8 @@ private class MicTest(
 /** Speaker test: a chime on the left, then on the right, then on both. */
 @Composable
 private fun SpeakerTestRow(inGame: Boolean) {
+    val context = LocalContext.current
+    remember { SoundDevices.attach(context) } // Sound › Devices: the chosen speakers (CtSound)
     val main = remember { Handler(Looper.getMainLooper()) }
     var playingSince by remember { mutableLongStateOf(0L) }
     var step by remember { mutableIntStateOf(0) }

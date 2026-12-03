@@ -114,8 +114,6 @@ fun PlayScreen(
     chatNotes: Boolean = true,
     /** The webcam on or off; null where the device has none (a TV). */
     onCamera: ((Boolean) -> Unit)? = null,
-    /** Leaving with the host's console put to rest, where our player may (the last one out); null: never asked. */
-    onLeaveRest: (() -> Unit)? = null,
     /** Keyboard & mouse (the keys page); null where it is not offered. */
     onKeys: (() -> Unit)? = null,
     /** Just talk: the lobby (true) or the plain view, on the display on the game picture. */
@@ -159,8 +157,6 @@ fun PlayScreen(
     var smooth by remember { mutableIntStateOf(keep.smoothMotion) }
     var blendWith by remember { mutableIntStateOf(keep.blendWith) }
     var lobbyOn by remember { mutableStateOf(keep.lobby) }
-    /** Leave asks first whether the host's console goes to rest (Ask me, and we are the last one out). */
-    var leaveAsk by remember { mutableStateOf(false) }
     /** A webcam big, over the game (its slot), until tapped. */
     var bigCam by remember { mutableStateOf<Int?>(null) }
     /** "Your turn" and the half-minute before it. */
@@ -168,18 +164,9 @@ fun PlayScreen(
     val turnNotes = remember { TurnNotes() }
     val talkOnly = room?.talkOnly == true
 
-    /** Leave in the menu: Closing the stream says whether the host's console goes to rest, where our player may. */
-    fun leave() {
-        val rest = onLeaveRest
-        val action = keep.closeAction
-        if (rest == null || phase !is Phase.Playing || room?.me?.maySleep != true || action == 0) return onLeave()
-        if (action == 1) rest() else { menu = false; leaveAsk = true }
-    }
-
     BackHandler {
         when {
             bigCam != null -> bigCam = null
-            leaveAsk -> leaveAsk = false
             musicOpen -> musicOpen = false
             chatOpen -> chatOpen = false
             menu -> menu = false
@@ -210,7 +197,7 @@ fun PlayScreen(
         }
     }
 
-    LaunchedEffect(menu, chatOpen, musicOpen, leaveAsk, bigCam) { onFront(menu || chatOpen || musicOpen || leaveAsk || bigCam != null) }
+    LaunchedEffect(menu, chatOpen, musicOpen, bigCam) { onFront(menu || chatOpen || musicOpen || bigCam != null) }
     // A new message from somebody else shows for a few seconds while the chat is closed
     LaunchedEffect(chat.size) {
         val newest = chat.lastOrNull() ?: return@LaunchedEffect
@@ -334,18 +321,11 @@ fun PlayScreen(
         }
 
         // Joining again by itself after a drop: the session stays, the picture comes back
-        if (phase is Phase.Playing && rejoin.isNotEmpty()) {
-            Centre {
-                CircularProgressIndicator(color = Ct.wait)
-                Spacer(Modifier.size(16.dp))
-                Text(
-                    if (rejoin == "host") "The host lost its console — waiting for it to come back…" else "Connection to the host lost — reconnecting…",
-                    style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.size(18.dp))
-                CtButton("Leave", primary = false, onClick = onLeave)
-            }
-        }
+        if (phase is Phase.Playing && rejoin.isNotEmpty())
+            ReconnectNote(
+                if (rejoin == "host") "The host lost its console — waiting for it to come back…" else "Connection to the host lost — reconnecting…",
+                "Leave", onLeave,
+            )
 
         if (phase is Phase.Playing && rejoin.isEmpty() && room?.asleep == true) {
             Centre {
@@ -497,7 +477,7 @@ fun PlayScreen(
                     ButtonRow {
                         CtButton("Back to the game", primary = false, onClick = { menu = false })
                         CtButton("Settings", primary = false, onClick = { menu = false; onSettings() })
-                        CtButton("Leave", primary = false, onClick = { leave() })
+                        CtButton("Leave", primary = false, onClick = onLeave)
                     }
                 }
             }
@@ -520,12 +500,6 @@ fun PlayScreen(
             val jpeg = if (mine) ownCam else cams[slot]
             val name = if (mine) "You" else room?.players?.firstOrNull { it.slot == slot }?.name.orEmpty()
             BigCam(jpeg, name, mirror = mine && keep.camFacing != "back", onClose = { bigCam = null })
-        }
-
-        // Leaving: whether the host's console goes to rest, as the desktop's question
-        val rest = onLeaveRest
-        if (leaveAsk && rest != null) room?.let { r ->
-            LeaveDialog(r, onRest = { leaveAsk = false; rest() }, onLeave = { leaveAsk = false; onLeave() }, onStay = { leaveAsk = false })
         }
     }
 }
@@ -629,42 +603,6 @@ internal fun RoomActions(room: RoomState, session: GuestSession) {
         ButtonRow(Modifier.padding(top = 12.dp), spacing = 6.dp) {
             CtButton("Game Mode", primary = room.gcModeForGuests == 1, onClick = { session.switchMode(1) }, padding = pad)
             CtButton("Desktop Mode", primary = room.gcModeForGuests == 2, onClick = { session.switchMode(2) }, padding = pad)
-        }
-    }
-}
-
-/**
- * Leaving where our player may put the host's console to rest (the last one out), as the desktop's
- * question: Rest mode, or leave it on; a tap outside keeps playing.
- */
-@Composable
-private fun LeaveDialog(room: RoomState, onRest: () -> Unit, onLeave: () -> Unit, onStay: () -> Unit) {
-    val host = room.hostName
-    val alone = room.players.none { !it.host && it.slot != room.you }
-    Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onStay() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            Modifier.width(420.dp).padding(16.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp))
-                .pointerInput(Unit) { detectTapGestures { } }
-                .padding(22.dp),
-        ) {
-            Text((if (host.isNotBlank()) "Leaving $host’s room" else "Leaving the room").uppercase(),
-                style = MaterialTheme.typography.labelMedium, color = Ct.heading)
-            Text(if (host.isNotBlank()) "Put $host’s console into rest mode?" else "Put the host’s console into rest mode?",
-                style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 6.dp))
-            Text(
-                if (alone) "You’re the last one here. Rest mode ends the session for ${host.ifBlank { "the host" }} too."
-                else "That ends the session for everybody in the room. Just leave, and the others play on without you.",
-                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp),
-            )
-            ButtonRow(Modifier.padding(top = 18.dp)) {
-                CtButton("Rest mode", onClick = onRest)
-                CtButton(if (alone) "Leave it on" else "Just leave", primary = false, onClick = onLeave)
-            }
         }
     }
 }

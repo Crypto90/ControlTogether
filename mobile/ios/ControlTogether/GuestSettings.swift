@@ -2,11 +2,11 @@
 //
 // What Settings has for joining, as the desktop's settings pages for someone who joins (and the
 // Android app's GuestSettings.kt): Voice & webcam (the voice chat with its microphone and speaker
-// tests, the music, the webcam with a look at one's own picture, being left out of streams), when
-// a session ends, the stream menu on the controller, the picture's quality and smoother motion,
-// teaching a controller, the touchpad from the D-pad, and Keyboard & mouse. Each change is kept at
-// once (AppSettings, the same keys and defaults as the Android app's) and, in a session, applied at
-// once.
+// tests, the music, the webcam with a look at one's own picture, being left out of streams), the
+// picture's quality and smoother motion, teaching a controller, the touchpad from the D-pad, and
+// Keyboard & mouse. Each change is kept at once (AppSettings here, PlaySettings for the session
+// settings, the same keys and defaults as the Android app's) and, in a session, applied at once.
+// When a session ends, While streaming and Buttons are SettingsSession.swift's.
 
 import AVFoundation
 import CTCore
@@ -36,25 +36,6 @@ extension AppSettings {
     /// Show the other players' webcams; leave me out of their streams.
     var showCams: Bool { get { flag("show_cams", true) } set { put(newValue, "show_cams") } }
     var noStreams: Bool { get { flag("no_streams", false) } set { put(newValue, "no_streams") } }
-    /// Closing the stream: 2 Ask me, 1 Rest mode, 0 Leave it on.
-    var closeAction: Int { get { min(2, max(0, number("close_action", 2))) } set { put(min(2, max(0, newValue)), "close_action") } }
-    /// Reconnect by itself.
-    var rejoin: Bool { get { flag("rejoin", true) } set { put(newValue, "rejoin") } }
-    /// The stream menu on the controller, and its buttons (the desktop's numbering, up to four, 0 none).
-    var menuOn: Bool { get { flag("menu_on", true) } set { put(newValue, "menu_on") } }
-    var menuButtons: [Int] {
-        get { PadButtons.list(text("menu_buttons", "9,10,11,12")) }
-        set { put(newValue.map(String.init).joined(separator: ","), "menu_buttons") }
-    }
-    /// Buttons by position (Pads reads it as it maps a controller).
-    var buttonsByPosition: Bool { get { flag("buttons_by_position", false) } set { put(newValue, "buttons_by_position") } }
-    /// Touchpad from the D-pad: on, how far one press moves (1...1079), the buttons that switch.
-    var dpadTouch: Bool { get { flag("dpad_touch", false) } set { put(newValue, "dpad_touch") } }
-    var dpadTouchStep: Int { get { min(1079, max(1, number("dpad_touch_step", 30))) } set { put(min(1079, max(1, newValue)), "dpad_touch_step") } }
-    var dpadTouchButtons: [Int] {
-        get { PadButtons.list(text("dpad_touch_buttons", "9,10,7")) }
-        set { put(newValue.map(String.init).joined(separator: ","), "dpad_touch_buttons") }
-    }
     /// The picture on the screen: "fit", "zoom" or "stretch", the zoom (-1...4, -1 "No black bars").
     var pictureFit: String {
         get { let f = text("picture_fit", "fit"); return ["fit", "zoom", "stretch"].contains(f) ? f : "fit" }
@@ -75,12 +56,12 @@ extension AppSettings {
     var lobby: Bool { get { flag("lobby", true) } set { put(newValue, "lobby") } }
 }
 
-/// A controller's buttons in the desktop's numbering, as its lists have them (menu_buttons, dpad_touch_buttons).
+/// A controller's buttons in the desktop's numbering, as its lists have them (play_menu_buttons, play_dpad_buttons).
 enum PadButtons {
     static let names = ["None", "Cross", "Circle", "Square", "Triangle", "D-pad left", "D-pad right", "D-pad up", "D-pad down",
                         "L1", "R1", "L3", "R3", "Options", "Create", "Touchpad", "PS"]
-    /// The same as key caps.
-    static let caps = ["", "✕", "○", "□", "△", "D-pad left", "D-pad right", "D-pad up", "D-pad down",
+    /// The same as key caps, as the desktop's.
+    static let caps = ["", "✕", "○", "□", "△", "←", "→", "↑", "↓",
                        "L1", "R1", "L3", "R3", "Options", "Create", "Touchpad", "PS"]
 
     /// Buttons in the desktop's numbering as CT_BUTTON_* bits held together.
@@ -140,34 +121,26 @@ struct GuestPictureOptions: View {
 
 // MARK: - Controllers (in Settings' Controllers group, and the groups after it)
 
-/// Teaching a controller its buttons, and buttons by position.
+/// Teaching a controller its buttons (Teach.swift).
 struct GuestControllerOptions: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var pads: Pads
-    @State private var byPosition = false
 
     var body: some View {
         let inGame = model.session != nil || model.consoleSession != nil
-        let canTeach = !inGame && pads.canTeach
-        VStack(alignment: .leading, spacing: 0) {
-            GOption("Teach a controller its buttons",
-                    inGame ? "Outside a session, under Settings → Controllers."
-                        : "For a controller whose buttons mix up: you show it which button is which. Reset gives it back the buttons it came with.",
-                    enabled: canTeach) {
-                Flow(spacing: 6) {
-                    Button("Teach…") { model.teachOpen = true }.buttonStyle(SmallButton(primary: false))
-                    Button("Reset…") { model.teachReset = true }.buttonStyle(SmallButton(primary: false))
-                }
-            }
-            GOption("Buttons by position", "By where they sit, not their label: for Nintendo-style layouts.") {
-                GSwitch(byPosition) { byPosition = $0; model.settings.buttonsByPosition = $0; model.applyGuestSettings() }
+        GOption("Teach a controller its buttons",
+                inGame ? "Outside a session, under Settings → Controllers."
+                    : "For a controller whose buttons mix up: you show it which button is which. Reset gives it back the buttons it came with.",
+                enabled: !inGame && pads.canTeach) {
+            Flow(spacing: 6) {
+                Button("Teach…") { model.teachOpen = true }.buttonStyle(SmallButton(primary: false))
+                Button("Reset…") { model.teachReset = true }.buttonStyle(SmallButton(primary: false))
             }
         }
-        .onAppear { byPosition = model.settings.buttonsByPosition }
     }
 }
 
-/// Touchpad from the D-pad, and Keyboard & mouse: after the Controllers group.
+/// Touchpad from the D-pad (App.swift's padfx), and Keyboard & mouse: after the Controllers group.
 struct GuestControllerGroups: View {
     @EnvironmentObject var model: AppModel
     @State private var on = false
@@ -177,19 +150,18 @@ struct GuestControllerGroups: View {
         VStack(alignment: .leading, spacing: 14) {
             GGroup("Touchpad from the D-pad", note: "for controllers without one") {
                 GOption("Swipe with the D-pad", "Switch the D-pad to swiping on the touchpad.") {
-                    GSwitch(on) { on = $0; model.settings.dpadTouch = $0; model.applyGuestSettings() }
+                    GSwitch(on) { on = $0; PlaySettings.dpadTouch = $0 }
                 }
                 GOption("Swipe step", "How far one press moves.", enabled: on) {
                     HStack(spacing: 10) {
-                        Slider(value: $step, in: 1...1079, step: 1) { editing in if !editing { model.applyGuestSettings() } }
-                            .tint(Ct.buttonFrom)
-                            .onChange(of: step) { model.settings.dpadTouchStep = Int($0.rounded()) }
+                        Slider(value: $step, in: 1...1079, step: 1).tint(Ct.buttonFrom)
+                            .onChange(of: step) { PlaySettings.dpadStep = Int($0.rounded()) }
                         Text(Self.millimetres(Int(step.rounded()))).font(Ct.font(14, .bold)).foregroundColor(Ct.headingSoft)
                             .frame(width: 80, alignment: .trailing)
                     }
                 }
                 ButtonsHeld(title: "Switch between D-pad and touchpad", text: "Hold these together.", enabled: on,
-                            buttons: model.settings.dpadTouchButtons) { model.settings.dpadTouchButtons = $0; model.applyGuestSettings() }
+                            buttons: PlaySettings.dpadButtons) { PlaySettings.dpadButtons = $0 }
             }
             GGroup("Keyboard & mouse") {
                 GOption("Keyboard & mouse",
@@ -199,8 +171,8 @@ struct GuestControllerGroups: View {
             }
         }
         .onAppear {
-            on = model.settings.dpadTouch
-            step = Double(model.settings.dpadTouchStep)
+            on = PlaySettings.dpadTouch
+            step = Double(PlaySettings.dpadStep)
         }
     }
 
@@ -217,8 +189,8 @@ struct GuestControllerGroups: View {
 
 /**
  Voice & webcam as the desktop's settings page of that name (Voice chat, Music, Webcam, When others
- go live), When a session ends, and While streaming. The tests (microphone, speakers, one's webcam)
- only outside a session: in one, the stream menu shows them.
+ go live). The tests (microphone, speakers, one's webcam) only outside a session: in one, the stream
+ menu shows them.
  */
 struct GuestSettingsGroups: View {
     @EnvironmentObject var model: AppModel
@@ -226,9 +198,6 @@ struct GuestSettingsGroups: View {
     @State private var startMuted = false
     @State private var duck = true
     @State private var noStreams = false
-    @State private var close = 2
-    @State private var rejoin = true
-    @State private var menuOn = true
 
     var body: some View {
         // In a session (or while this device's sound is busy with one's own): the tests wait
@@ -257,28 +226,6 @@ struct GuestSettingsGroups: View {
                     GSwitch(noStreams) { noStreams = $0; model.settings.noStreams = $0; model.applyGuestSettings() }
                 }
             }
-            GGroup("When a session ends") {
-                GOption("Closing the stream",
-                        "What happens to the console when you leave. It is your friend's: you are only asked where the host lets guests decide that.") {
-                    Flow(spacing: 6) {
-                        ForEach([(2, "Ask me"), (1, "Rest mode"), (0, "Leave it on")], id: \.0) { a, label in
-                            Button(label) { close = a; model.settings.closeAction = a }.buttonStyle(SmallButton(primary: close == a))
-                        }
-                    }
-                }
-                GOption("Reconnect by itself", "Gets a lost connection back without asking: as a guest, to the host.") {
-                    GSwitch(rejoin) { rejoin = $0; model.settings.rejoin = $0; model.applyGuestSettings() }
-                }
-            }
-            GGroup("While streaming") {
-                GOption("Stream menu on the controller", "Hold these buttons together. On the keyboard it is always ⌘O.") {
-                    GSwitch(menuOn) { menuOn = $0; model.settings.menuOn = $0; model.applyGuestSettings() }
-                }
-                ButtonsHeld(title: "", text: "", enabled: menuOn, buttons: model.settings.menuButtons) {
-                    model.settings.menuButtons = $0
-                    model.applyGuestSettings()
-                }
-            }
         }
         .onAppear {
             let s = model.settings
@@ -286,9 +233,6 @@ struct GuestSettingsGroups: View {
             startMuted = s.voiceStartMuted
             duck = s.musicDuck
             noStreams = s.noStreams
-            close = s.closeAction
-            rejoin = s.rejoin
-            menuOn = s.menuOn
         }
     }
 }
@@ -590,10 +534,11 @@ private struct WebcamOptions: View {
 // MARK: - buttons held together
 
 /**
- Buttons held together (the stream menu's, the D-pad's switch): their caps joined by "+", and
- Change… for four lists of buttons, as the desktop's rows. `title` empty: the caps under the row before.
+ Buttons held together (the stream menu's, SettingsSession.swift; the D-pad's switch): their caps joined
+ by "+", and Change… for four lists of buttons, as the desktop's rows. `title` empty: the caps under the
+ row before.
  */
-private struct ButtonsHeld: View {
+struct ButtonsHeld: View {
     let title: String
     let text: String
     let enabled: Bool

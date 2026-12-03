@@ -48,13 +48,15 @@ data class PadState(
  * PlayStation button, L2 and R2, each stick's axis and the "Mic button", the one or two of the
  * controller's keys and axes that do it.
  *  - Without teaching it is Android's own mapping, with buttons by label (the setting "Buttons by
- *    position" off, as it starts): a Nintendo-style controller (Nintendo's vendor id, 0x057E) has A
- *    on the right and B at the bottom. Android gives its buttons by where they sit (BUTTON_A the
- *    bottom one, as on an Xbox controller), so by label Cross and Circle swap, and Square and
+ *    position" off, as it starts): a Nintendo-style controller (Nintendo's vendor id, 0x057E, or a
+ *    name that says Nintendo, Joy-Con or Pro Controller) has A on the right and B at the bottom.
+ *    Android gives its buttons by where they sit (BUTTON_A the bottom one, as on an Xbox
+ *    controller), so by label Cross and Circle swap, and Square and
  *    Triangle: its "A" is Cross, as SDL's labels make it on the desktop. By position nothing changes.
  *  - Taught (Settings › Controllers › Teach…, ui/Teach.kt): per model of controller (vendor,
- *    product and name) a whole table of its own, kept in the prefs ("pad_teach"); "Also the sticks
- *    and L2 / R2" teaches the sticks and the analogue triggers too, as on the desktop.
+ *    product and name) a whole table of its own, kept with the session settings in the iOS app's
+ *    format (PlaySettings.mapping, "play_padmap_<id>"); "Also the sticks and L2 / R2" teaches the
+ *    sticks and the analogue triggers too, as on the desktop.
  *
  * And the controller's extras for the game: the touchpad's fingers and the motion sensors, from a
  * DualSense on the app's cable (DualSense.kt reads them from its USB reports) or, Android 12 and
@@ -76,7 +78,6 @@ class Pads {
 
         private const val SONY = 0x054C
         private const val NINTENDO = 0x057E
-        private const val TEACH_KEY = "pad_teach"
         private const val AXIS_SOURCE = 0x10000
         private const val WHOLE = 0x8000
 
@@ -124,6 +125,12 @@ class Pads {
         )
         private val KEYS = KEY_TARGETS.map { it.first }.toIntArray()
 
+        /** A Nintendo-style controller (A on the right, B at the bottom): Nintendo's, or its name says so. */
+        private fun nintendo(device: InputDevice): Boolean {
+            val n = (device.name ?: "").lowercase()
+            return device.vendorId == NINTENDO || "nintendo" in n || "joy-con" in n || "pro controller" in n
+        }
+
         /** Cross and Circle swapped, and Square and Triangle: a Nintendo-style controller by its labels. */
         private fun byLabel(t: Int): Int {
             val face = Native.CROSS or Native.CIRCLE or Native.SQUARE or Native.TRIANGLE
@@ -148,16 +155,11 @@ class Pads {
         private val NO_TOUCH = intArrayOf(-1, 0, 0, -1, 0, 0)
     }
 
-    private var app: Context? = null
-    private var store: SharedPreferences? = null
-    private val prefs: SharedPreferences?
-        get() = store ?: app?.getSharedPreferences("controltogether", Context.MODE_PRIVATE)?.also { store = it }
     private val main = Handler(Looper.getMainLooper())
 
-    /** Prefs, the taught buttons, and the cable's DualSense's extras. */
+    /** The taught buttons of an earlier version moved over (after PlaySettings.attach), and the cable's DualSense's extras. */
     fun attach(context: Context) {
-        app = context.applicationContext
-        loadTaught()
+        moveEarlierTeaching(context.applicationContext.getSharedPreferences("controltogether", Context.MODE_PRIVATE))
         DualSense.onExtras = { onExtras?.invoke() }
     }
 
@@ -247,7 +249,7 @@ class Pads {
     /** What one of Android's own keys does without teaching (by label unless Buttons by position). */
     private fun ownTarget(device: InputDevice, code: Int): Int? {
         val t = KEY_TARGETS.firstOrNull { it.first == code }?.second ?: return null
-        return if (device.vendorId == NINTENDO && !byPosition()) byLabel(t) else t
+        return if (nintendo(device) && !byPosition()) byLabel(t) else t
     }
 
     /** A key of a game controller (one that does nothing now too: it never goes on to Android, B never goes back). */
@@ -417,26 +419,21 @@ class Pads {
         }
     }
 
-    /** Taught tables per model of controller: target (a button's bit or a TARGET_*) to its one or two sources. */
-    private val taughtTables = HashMap<String, Map<Int, List<Int>>>()
-    /** Kept by an earlier version (a key or axis to what it does, besides Android's own): made a whole table when a controller of it is seen. */
-    private val legacy = HashMap<String, Map<Int, Int>>()
-    /** The table each connected controller goes by now (by its device id), with the "Buttons by position" it was made with. */
-    private val resolved = HashMap<Int, Pair<Boolean, Map<Int, List<Int>>>>()
+    /** The table each connected controller goes by now (by its device id), with the settings' version it was made with. */
+    private val resolved = HashMap<Int, Pair<Int, Map<Int, List<Int>>>>()
 
-    /** A controller as teaching knows it: every controller of the same model gets the same buttons. */
-    private fun padKey(device: InputDevice) = "${device.vendorId}:${device.productId}:${device.name}"
+    /** A controller's kind as its taught buttons are kept: vendor and product (hex) and its name, every one of a model alike. */
+    private fun idOf(device: InputDevice) = "%04x:%04x:%s".format(device.vendorId, device.productId, device.name ?: "")
 
-    private fun byPosition() = prefs?.getBoolean("buttons_by_position", false) ?: false
+    /** Settings › Controllers › Buttons by position. */
+    private fun byPosition() = PlaySettings.byPosition
 
-    /** The table a controller goes by: as taught, else Android's own. */
+    /** The table a controller goes by: as taught, else Android's own (made again when the settings change). */
     private fun tableOf(device: InputDevice): Map<Int, List<Int>> {
-        val byPosition = byPosition()
-        resolved[device.id]?.let { (bp, t) -> if (bp == byPosition) return t }
-        val key = padKey(device)
-        legacy.remove(key)?.let { old -> migrate(device, key, old) }
-        val t = taughtTables[key] ?: defaultTable(device)
-        resolved[device.id] = byPosition to t
+        val v = PlaySettings.version.value
+        resolved[device.id]?.let { (seen, t) -> if (seen == v) return t }
+        val t = taught(device) ?: defaultTable(device)
+        resolved[device.id] = v to t
         return t
     }
 
@@ -449,7 +446,7 @@ class Pads {
         }
         val has = runCatching { device.hasKeys(*KEYS) }.getOrNull()
         val axes = device.motionRanges.filter { it.source and InputDevice.SOURCE_CLASS_JOYSTICK != 0 }.map { it.axis }.toSet()
-        val swap = device.vendorId == NINTENDO && !byPosition()
+        val swap = nintendo(device) && !byPosition()
         val trigger = mapOf(
             TARGET_L2 to listOf(MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE).filter { it in axes },
             TARGET_R2 to listOf(MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS).filter { it in axes },
@@ -482,63 +479,90 @@ class Pads {
         return tidy(table)
     }
 
-    /** An earlier version's table (what differed from Android's own) as a whole table, kept so from now on. */
-    private fun migrate(device: InputDevice, key: String, old: Map<Int, Int>) {
-        val table = HashMap<Int, MutableList<Int>>()
-        for ((t, l) in defaultTable(device)) table[t] = l.toMutableList()
-        for ((source, target) in old) {
-            for (l in table.values) l.remove(source)
-            if (target == 0) continue
-            val l = table.getOrPut(target) { ArrayList() }
-            if (l.size >= 2) l[1] = source else l.add(source)
-        }
-        val t = tidy(table)
-        if (t != defaultTable(device)) taughtTables[key] = t
-        saveTaught()
+    // A taught table as it is kept (the iOS app's format, PlaySettings.mapping):
+    //   {"sticks": true, "map": {"<target>": ["<source>", …]}}
+    // a target the number of its bit (0..15 the buttons, 16 L2, 17 R2, 18..21 the sticks' axes, 22 the Mic
+    // button); a source "k:<key code>", "a:<axis>" (all of it) or "a:<axis>+" / "a:<axis>-" (one way). Ours
+    // is always the whole table ("sticks"); without it the sticks and the triggers' travel are Android's own.
+
+    /** What was taught for this kind of controller, as a whole table; null when it was not. */
+    private fun taught(device: InputDevice): Map<Int, List<Int>>? {
+        val text = PlaySettings.mapping(idOf(device))
+        if (text.isEmpty()) return null
+        return runCatching {
+            val o = JSONObject(text)
+            val m = o.getJSONObject("map")
+            val table = HashMap<Int, List<Int>>()
+            for (k in m.keys()) {
+                val index = k.toIntOrNull() ?: continue
+                val list = m.optJSONArray(k) ?: continue
+                if (index in 0..22) table[1 shl index] = (0 until list.length()).mapNotNull { sourceOf(list.optString(it)) }
+            }
+            if (!o.optBoolean("sticks")) {
+                // The sticks as Android has them; L2 and R2 taught as buttons, their own travel stays
+                val own = defaultTable(device)
+                for (t in listOf(TARGET_LEFT_X, TARGET_LEFT_Y, TARGET_RIGHT_X, TARGET_RIGHT_Y)) {
+                    val sticks = own[t]
+                    if (sticks != null) table[t] = sticks else table.remove(t)
+                }
+                for (t in listOf(TARGET_L2, TARGET_R2)) table[t] = own[t].orEmpty().filter { isAxis(it) } + table[t].orEmpty()
+            }
+            tidy(table)
+        }.getOrNull()
     }
 
-    private fun loadTaught() {
-        taughtTables.clear()
-        legacy.clear()
-        resolved.clear()
-        val text = prefs?.getString(TEACH_KEY, null) ?: return
+    private fun mappingText(table: Map<Int, List<Int>>): String {
+        val m = JSONObject()
+        for ((t, list) in table) {
+            if (list.isEmpty() || Integer.bitCount(t) != 1) continue
+            m.put(Integer.numberOfTrailingZeros(t).toString(), JSONArray(list.map { sourceText(it) }))
+        }
+        return JSONObject().put("sticks", true).put("map", m).toString()
+    }
+
+    private fun sourceText(source: Int): String = when {
+        !isAxis(source) -> "k:$source"
+        isWhole(source) -> "a:${axisOf(source)}"
+        else -> "a:${axisOf(source)}" + if (minus(source)) "-" else "+"
+    }
+
+    private fun sourceOf(text: String): Int? {
+        val body = text.drop(2)
+        return when {
+            text.startsWith("k:") -> body.toIntOrNull()?.takeIf { it in 0 until AXIS_SOURCE }
+            !text.startsWith("a:") -> null
+            body.endsWith("+") -> body.dropLast(1).toIntOrNull()?.let { axisSource(it, false) }
+            body.endsWith("-") -> body.dropLast(1).toIntOrNull()?.let { axisSource(it, true) }
+            else -> body.toIntOrNull()?.let { wholeAxis(it) }
+        }
+    }
+
+    /**
+     * An earlier version kept every taught table in one ("pad_teach", by vendor:product:name in
+     * decimal): each moves once to PlaySettings (where that kind has none yet), and the old one goes.
+     */
+    private fun moveEarlierTeaching(prefs: SharedPreferences) {
+        val text = prefs.getString("pad_teach", null) ?: return
         runCatching {
             val o = JSONObject(text)
             for (k in o.keys()) {
                 val m = o.optJSONObject(k) ?: continue
+                val parts = k.split(':', limit = 3)
+                val vendor = parts.getOrNull(0)?.toIntOrNull() ?: continue
+                val product = parts.getOrNull(1)?.toIntOrNull() ?: continue
                 val table = HashMap<Int, List<Int>>()
-                val old = HashMap<Int, Int>()
                 for (s in m.keys()) {
-                    val n = s.toIntOrNull() ?: continue
-                    val list = m.optJSONArray(s)
-                    if (list != null) table[n] = (0 until list.length()).map { list.optInt(it) }.filter { it != 0 }
-                    else old[n] = m.optInt(s)
+                    // Only whole tables (lists); the very first version's single keys are not taken along
+                    val list = m.optJSONArray(s) ?: continue
+                    val target = s.toIntOrNull() ?: continue
+                    table[target] = (0 until list.length()).map { list.optInt(it) }.filter { it != 0 }
                 }
+                val id = "%04x:%04x:%s".format(vendor, product, parts.getOrElse(2) { "" })
                 val whole = tidy(table)
-                if (whole.isNotEmpty()) {
-                    taughtTables[k] = whole
-                } else if (old.isNotEmpty()) {
-                    legacy[k] = old
-                }
+                if (whole.isNotEmpty() && PlaySettings.mapping(id).isEmpty()) PlaySettings.setMapping(id, mappingText(whole))
             }
         }
-    }
-
-    private fun saveTaught() {
-        val o = JSONObject()
-        for ((k, table) in taughtTables) {
-            val m = JSONObject()
-            for ((t, list) in table) m.put(t.toString(), JSONArray().apply { list.forEach { put(it) } })
-            o.put(k, m)
-        }
-        // Not made a whole table yet: kept as it was
-        for ((k, old) in legacy) {
-            val m = JSONObject()
-            for ((s, t) in old) m.put(s.toString(), t)
-            o.put(k, m)
-        }
-        resolved.clear()
-        prefs?.edit()?.putString(TEACH_KEY, o.toString())?.apply()
+        prefs.edit().remove("pad_teach").apply()
     }
 
     /** The game controllers connected now (not the phone's own keys). */
@@ -549,15 +573,12 @@ class Pads {
     fun teachTable(device: InputDevice): Map<Int, List<Int>> = tableOf(device)
 
     /** Whether this controller's model was taught. */
-    fun isTaught(device: InputDevice): Boolean = taughtTables.containsKey(padKey(device)) || legacy.containsKey(padKey(device))
+    fun isTaught(device: InputDevice): Boolean = PlaySettings.mapping(idOf(device)).isNotEmpty()
 
     /** Keeps what was taught for this model of controller (the same as Android's own: it has its own buttons again). */
     fun saveTeach(device: InputDevice, table: Map<Int, List<Int>>) {
-        val key = padKey(device)
         val t = tidy(table)
-        legacy.remove(key)
-        if (t == defaultTable(device)) taughtTables.remove(key) else taughtTables[key] = t
-        saveTaught()
+        PlaySettings.setMapping(idOf(device), if (t == defaultTable(device)) "" else mappingText(t))
         reset()
     }
 
@@ -566,27 +587,8 @@ class Pads {
 
     /** One controller gets back the buttons it came with: true when it had been taught. */
     fun resetTeach(device: InputDevice): Boolean {
-        val key = padKey(device)
-        val taught = taughtTables.remove(key) != null
-        val older = legacy.remove(key) != null
-        val done = taught || older
-        saveTaught()
-        reset()
-        return done
-    }
-
-    /** The controller in use gets back the buttons it came with (when it was not taught: every controller connected). True when one had been taught. */
-    fun resetTeach(): Boolean {
-        val connected = controllers()
-        val inUse = connected.firstOrNull { it.id == deviceId }
-        if (inUse != null && isTaught(inUse)) return resetTeach(inUse)
-        var done = false
-        for (d in connected) {
-            val key = padKey(d)
-            if (taughtTables.remove(key) != null) done = true
-            if (legacy.remove(key) != null) done = true
-        }
-        saveTaught()
+        val done = isTaught(device)
+        if (done) PlaySettings.setMapping(idOf(device), "")
         reset()
         return done
     }

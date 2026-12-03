@@ -3,7 +3,8 @@
 // In a friend's session: the game fills the screen; joining, waiting to be let in, joining again
 // after a drop and the end are said over it. The menu (a tap, the controller's menu buttons, ⌘O)
 // follows the desktop's stream menu: the players, the voice chat, the picture, the controller, the
-// music, the chat, the touch controls and Leave.
+// music, the chat, the touch controls and Leave; the controller moves around it as on the desktop
+// (PadFocus, SessionViews.swift), and Leave asks the desktop's stop question where it should.
 
 import CTCore
 import SwiftUI
@@ -49,8 +50,6 @@ struct PlayView: View {
     @State private var smooth = 0
     /// Just talk: the lobby, or the plain view.
     @State private var lobbyOn = true
-    /// Leave asks first whether the host's console goes to rest (Ask me, and we are the last one out).
-    @State private var leaveAsk = false
     /// A webcam big, over the game (its slot), until tapped.
     @State private var bigCam: Int?
     /// "Your turn" and the half-minute before it.
@@ -67,8 +66,8 @@ struct PlayView: View {
     private var playstation: Bool { (session.room?.source ?? 0) == 0 }
     private var playing: Bool { session.phase == .playing }
     private var talkOnly: Bool { session.room?.talkOnly == true }
-    /// Something of the session's screen is in front of the game.
-    private var inFront: Bool { menu || chatOpen || leaveAsk || bigCam != nil }
+    /// Something of the session's screen is in front of the game (the stop question too, SessionViews.swift).
+    private var inFront: Bool { menu || chatOpen || bigCam != nil || model.stopAsk != nil }
 
     var body: some View {
         ZStack {
@@ -88,10 +87,6 @@ struct PlayView: View {
             noteCard
             if menu && playing { menuCard }
             bigCamCard
-            if leaveAsk, let room = session.room {
-                LeaveDialog(room: room, onRest: { leaveAsk = false; model.leave(rest: true) },
-                            onLeave: { leaveAsk = false; model.leave() }, onStay: { leaveAsk = false })
-            }
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
@@ -121,10 +116,20 @@ struct PlayView: View {
             lobbyOn = s.lobby
         }
         .onChange(of: inFront) { model.front = $0 }
+        // The menu open: the controller moves around it, the game gets nothing from it (App.swift)
+        .onChange(of: menu) { model.menuFront = $0 }
         // Left from the menu: nothing of this screen stays in front for the next session's display
-        .onDisappear { model.front = false }
-        // What the app asks: the shortcuts, the controller's menu buttons, the lobby's tap, Settings closed
-        .onChange(of: asks.menuToggle) { _ in if playing { menu.toggle() } }
+        .onDisappear {
+            model.front = false
+            model.menuFront = false
+        }
+        // What the app asks: the shortcuts, the controller's menu buttons, the lobby's tap, Settings closed. Opened
+        // with the controller or the keyboard, its first button is lit for the controller
+        .onChange(of: asks.menuToggle) { _ in
+            guard playing, model.stopAsk == nil else { return }
+            menu.toggle()
+            if menu { DispatchQueue.main.async { PadFocus.shared.focusFirst() } }
+        }
         .onChange(of: asks.menuOpen) { _ in if playing { menu = true } }
         .onChange(of: asks.chat) { _ in if playing { menu = false; chatOpen = true } }
         .onChange(of: asks.stats) { _ in stepStats() }
@@ -301,7 +306,7 @@ struct PlayView: View {
 
     private var menuCard: some View {
         GeometryReader { geo in
-            ScrollView {
+            PadFocusScroll {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(session.room.map { "\($0.hostName)'s session" } ?? "Session").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
                     Text(modeText(session.room?.mode)).font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 2).padding(.bottom, 12)
@@ -314,26 +319,29 @@ struct PlayView: View {
                     controllerMenu
                     MusicCard(session: session)
                     Flow(spacing: 8) {
-                        Button("Chat") { chatOpen = true; menu = false }.buttonStyle(CtButtonStyle())
-                        Button("Friends") { menu = false; model.openFriends() }.buttonStyle(CtButtonStyle(primary: false))
+                        PadButton("Chat", id: "play.chat") { chatOpen = true; menu = false }
+                        PadButton("Friends", primary: false, id: "play.friends") { menu = false; model.openFriends() }
                         if model.hud != nil {
-                            Button("Overlays") { menu = false; model.hud?.options() }.buttonStyle(CtButtonStyle(primary: false))
+                            PadButton("Overlays", primary: false, id: "play.overlays") { menu = false; model.hud?.options() }
                         }
                         if session.room?.desktop == true {
-                            Button("Remote desktop") { menu = false; desktop = true }.buttonStyle(CtButtonStyle(primary: false))
+                            PadButton("Remote desktop", primary: false, id: "play.desktop") { menu = false; desktop = true }
                         }
                         if !talkOnly {
-                            Button(touch ? "Hide touch" : "Touch controls") { touch.toggle() }.buttonStyle(CtButtonStyle(primary: false))
+                            PadButton(touch ? "Hide touch" : "Touch controls", primary: false, id: "play.touch") { touch.toggle() }
                         }
-                        Button(stats == 0 ? "Stats" : stats == 1 ? "Every number" : "Hide stats") { stepStats() }
-                            .buttonStyle(CtButtonStyle(primary: false))
+                        PadButton(stats == 0 ? "Stats" : stats == 1 ? "Every number" : "Hide stats", primary: false, id: "play.stats") { stepStats() }
                     }.padding(.top, 14)
                     Flow(spacing: 8) {
-                        Button("Back to the game") { menu = false }.buttonStyle(CtButtonStyle(primary: false))
-                        Button("Settings") { menu = false; model.settingsOpen = true }.buttonStyle(CtButtonStyle(primary: false))
-                        Button("Leave") { leave() }.buttonStyle(CtButtonStyle(primary: false))
+                        PadButton("Back to the game", primary: false, id: "play.back") { menu = false }
+                        PadButton("Settings", primary: false, id: "play.settings") { menu = false; model.settingsOpen = true }
+                        // General › Closing the stream: the stop question where the host lets us decide (App.swift)
+                        PadButton("Leave", primary: false, id: "play.leave") { model.askLeave() }
                     }.padding(.top, 10)
                 }
+                // Circle closes it, as Back to the game
+                .onAppear { PadFocus.shared.setBack(0) { menu = false } }
+                .onDisappear { PadFocus.shared.setBack(0, nil) }
                 .padding(20)
                 .frame(maxWidth: 440, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
@@ -352,44 +360,42 @@ struct PlayView: View {
         menuLabel("Voice chat")
         Flow(spacing: 6) {
             if !session.voice {
-                Button("Join voice chat") { session.setVoice(true); model.talk(true) }.buttonStyle(SmallButton())
+                PadButton("Join voice chat", small: true, id: "play.voice") { session.setVoice(true); model.talk(true) }
             } else {
                 let micOn = session.talking && !session.muted
-                Button(micOn ? "Mic on" : "Mic muted") {
+                PadButton(micOn ? "Mic on" : "Mic muted", primary: false, small: true, id: "play.mic") {
                     if !session.talking { session.mute(false); model.talk(true) } else { session.mute(!session.muted) }
                 }
-                .buttonStyle(SmallButton(primary: false))
-                Button(session.voicesHeard ? "Voices on" : "Voices off") { session.setVoicesHeard(!session.voicesHeard) }
-                    .buttonStyle(SmallButton(primary: false))
+                PadButton(session.voicesHeard ? "Voices on" : "Voices off", primary: false, small: true, id: "play.voices") {
+                    session.setVoicesHeard(!session.voicesHeard)
+                }
             }
             if Webcam.available {
-                Button(session.camera ? "Webcam on" : "Webcam off") { model.camera(!session.camera) }.buttonStyle(SmallButton(primary: false))
+                PadButton(session.camera ? "Webcam on" : "Webcam off", primary: false, small: true, id: "play.webcam") { model.camera(!session.camera) }
             }
             if session.voice {
-                Button("Leave voice") { model.talk(false); session.setVoice(false) }.buttonStyle(SmallButton(primary: false))
+                PadButton("Leave voice", primary: false, small: true, id: "play.leavevoice") { model.talk(false); session.setVoice(false) }
             }
         }
         // Voice & webcam in Settings, as the desktop's; the room's music for us; the controllers and keys
         let hostMusic = session.room?.players.first { $0.host }.map { $0.media & 64 != 0 } ?? false
         Flow(spacing: 6) {
-            Button("Voice & webcam…") { menu = false; model.openSettings(at: "voice") }.buttonStyle(SmallButton(primary: false))
+            PadButton("Voice & webcam…", primary: false, small: true, id: "play.voicesettings") { menu = false; model.openSettings(at: "voice") }
             if hostMusic {
-                Button(session.musicOn ? "Music on" : "Music off") {
+                PadButton(session.musicOn ? "Music on" : "Music off", primary: false, small: true, id: "play.music") {
                     let on = !session.musicOn
                     session.setMusicOn(on)
                     model.settings.musicMuted = !on
                 }
-                .buttonStyle(SmallButton(primary: false))
             }
-            Button("Controllers…") { menu = false; model.openSettings(at: "controllers") }.buttonStyle(SmallButton(primary: false))
-            Button("Keyboard & mouse…") { menu = false; model.openKeys() }.buttonStyle(SmallButton(primary: false))
+            PadButton("Controllers…", primary: false, small: true, id: "play.controllers") { menu = false; model.openSettings(at: "controllers") }
+            PadButton("Keyboard & mouse…", primary: false, small: true, id: "play.keys") { menu = false; model.openKeys() }
             if talkOnly {
-                Button(lobbyOn ? "Plain view" : "Lobby") {
+                PadButton(lobbyOn ? "Plain view" : "Lobby", primary: false, small: true, id: "play.lobby") {
                     lobbyOn.toggle()
                     model.settings.lobby = lobbyOn
                     model.hud?.lobby(lobbyOn, note: lobbyNote)
                 }
-                .buttonStyle(SmallButton(primary: false))
             }
         }
         .padding(.top, 8)
@@ -411,6 +417,7 @@ struct PlayView: View {
             Spacer(minLength: 8)
             Toggle("", isOn: Binding(get: { session.pictureAndSound }, set: { session.setPictureAndSound($0) }))
                 .labelsHidden().tint(Ct.buttonFrom)
+                .padFocus("play.pictureandsound") { session.setPictureAndSound(!session.pictureAndSound) }
         }
         .padding(.top, 14)
         if session.pictureAndSound, let room = session.room {
@@ -419,23 +426,25 @@ struct PlayView: View {
                 Flow(spacing: 6) {
                     ForEach([(0, "Auto"), (1, pic.originalHeight > 0 ? "Original \(pic.originalHeight)p" : "Original"),
                              (2, pic.smallerHeight > 0 ? "Smaller \(pic.smallerHeight)p" : "Smaller")], id: \.0) { choice, label in
-                        Button(label) { session.setPicture(choice) }.buttonStyle(SmallButton(primary: pic.choice == choice))
+                        PadButton(label, primary: pic.choice == choice, small: true, id: "play.picture.\(choice)") { session.setPicture(choice) }
                     }
                 }
                 .padding(.bottom, 8)
             }
             Flow(spacing: 6) {
                 ForEach([("fit", "Fit"), ("zoom", "Zoom"), ("stretch", "Stretch")], id: \.0) { mode, label in
-                    Button(label) { fit = mode; model.settings.pictureFit = mode }.buttonStyle(SmallButton(primary: fit == mode))
+                    PadButton(label, primary: fit == mode, small: true, id: "play.fit.\(mode)") { fit = mode; model.settings.pictureFit = mode }
                 }
             }
             if fit == "zoom" {
                 HStack(spacing: 8) {
                     Button("−") { setZoom(zoom - 0.1) }.buttonStyle(SmallButton(primary: false)).disabled(zoom <= -1)
                         .accessibilityLabel("Zoom out")
+                        .padFocus("play.zoomout") { setZoom(zoom - 0.1) }
                     Slider(value: Binding(get: { zoom }, set: { setZoom($0) }), in: -1...4).tint(Ct.buttonFrom)
                     Button("+") { setZoom(zoom + 0.1) }.buttonStyle(SmallButton(primary: false)).disabled(zoom >= 4)
                         .accessibilityLabel("Zoom in")
+                        .padFocus("play.zoomin") { setZoom(zoom + 0.1) }
                 }
                 .padding(.top, 8)
                 Text(zoom <= -0.999 ? "No black bars" : String(format: "%.2f ×", zoom >= 0 ? zoom + 1 : zoom))
@@ -444,13 +453,13 @@ struct PlayView: View {
             Text("Quality").font(Ct.font(15, .semibold)).foregroundColor(Ct.text).padding(.top, 12).padding(.bottom, 6)
             Flow(spacing: 6) {
                 ForEach([(0, "Default"), (1, "High quality"), (2, "HQ + spatial")], id: \.0) { q, label in
-                    Button(label) { quality = q; model.settings.videoQuality = q }.buttonStyle(SmallButton(primary: quality == q))
+                    PadButton(label, primary: quality == q, small: true, id: "play.quality.\(q)") { quality = q; model.settings.videoQuality = q }
                 }
             }
             Text("Smoother motion").font(Ct.font(15, .semibold)).foregroundColor(Ct.text).padding(.top, 12).padding(.bottom, 6)
             Flow(spacing: 6) {
                 ForEach([(0, "Off"), (1, "Blend pictures")], id: \.0) { s, label in
-                    Button(label) { smooth = s; model.settings.smoothMotion = s }.buttonStyle(SmallButton(primary: smooth == s))
+                    PadButton(label, primary: smooth == s, small: true, id: "play.smooth.\(s)") { smooth = s; model.settings.smoothMotion = s }
                 }
             }
             Text(smooth == 1 ? "Softer motion, almost no delay" : "Every picture as it comes, no delay")
@@ -461,8 +470,8 @@ struct PlayView: View {
     /// The controller: the game gets nothing from it while it is disconnected.
     @ViewBuilder private var controllerMenu: some View {
         menuLabel("Controller")
-        Button(session.controllerOff ? "Connect controller" : "Disconnect controller") { session.setControllerOff(!session.controllerOff) }
-            .buttonStyle(SmallButton(primary: session.controllerOff))
+        PadButton(session.controllerOff ? "Connect controller" : "Disconnect controller", primary: session.controllerOff, small: true,
+                  id: "play.controlleroff") { session.setControllerOff(!session.controllerOff) }
         Text(session.controllerOff
              ? "Your controller is disconnected: the game gets nothing from it, and nobody sees it. Connect it again to play."
              : "Your controller stops playing and leaves everybody's display, until you connect it again.")
@@ -482,18 +491,6 @@ struct PlayView: View {
     private func stepStats() {
         stats = (stats + 1) % 3
         model.settings.statsLevel = stats
-    }
-
-    /// Leave in the menu: Closing the stream says whether the host's console goes to rest, where our player may.
-    private func leave() {
-        let action = model.settings.closeAction
-        guard playing, session.room?.me?.maySleep == true, action != 0 else { return model.leave() }
-        if action == 1 {
-            model.leave(rest: true)
-        } else {
-            menu = false
-            leaveAsk = true
-        }
     }
 
     // MARK: - turns and numbers
@@ -548,44 +545,6 @@ struct PlayView: View {
         case "host": return "Only the host plays: you watch"
         case "each": return "Each on their own controller"
         default: return ""
-        }
-    }
-}
-
-/**
- Leaving where our player may put the host's console to rest (the last one out), as the desktop's
- question: Rest mode, or leave it on; a tap outside keeps playing.
- */
-private struct LeaveDialog: View {
-    let room: RoomState
-    let onRest: () -> Void
-    let onLeave: () -> Void
-    let onStay: () -> Void
-
-    var body: some View {
-        let host = room.hostName
-        let alone = !room.players.contains { !$0.host && $0.slot != room.you }
-        ZStack {
-            Color.black.opacity(0.6).ignoresSafeArea().onTapGesture { onStay() }
-            VStack(alignment: .leading, spacing: 0) {
-                Text((host.isEmpty ? "Leaving the room" : "Leaving \(host)’s room").uppercased())
-                    .font(Ct.font(12, .bold)).foregroundColor(Ct.heading)
-                Text(host.isEmpty ? "Put the host’s console into rest mode?" : "Put \(host)’s console into rest mode?")
-                    .font(Ct.font(22, .bold)).foregroundColor(Ct.text).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
-                Text(alone ? "You’re the last one here. Rest mode ends the session for \(host.isEmpty ? "the host" : host) too."
-                     : "That ends the session for everybody in the room. Just leave, and the others play on without you.")
-                    .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
-                Flow(spacing: 10) {
-                    Button("Rest mode", action: onRest).buttonStyle(CtButtonStyle())
-                    Button(alone ? "Leave it on" : "Just leave", action: onLeave).buttonStyle(CtButtonStyle(primary: false))
-                }
-                .padding(.top, 18)
-            }
-            .padding(22)
-            .frame(maxWidth: 420, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Ct.lineStrong, lineWidth: 1))
-            .padding(16)
         }
     }
 }

@@ -237,6 +237,8 @@ private fun TeachLayers(t: Teaching, popupFocus: FocusRequester, slotFocus: List
             text = "Press the button on your ${t.typeName} that should be $name, or cancel.",
             button = "Cancel", onButton = { t.cancelAsk() }, focus = popupFocus,
             onOutside = { t.cancelAsk() },
+            // A phone has no Delete key: the slot's button goes with a button of its own
+            extra = if (t.table[TEACH_BUTTONS[ask.index].first].orEmpty().size > ask.which) "Clear" to { t.clearAsk() } else null,
         )
     }
 }
@@ -432,8 +434,8 @@ private enum class Tone { ASK, DONE, INFO }
 
 /**
  * The desktop's capture pop-up: an icon, a title and a line, "Waiting for a button…" and one
- * button. The remote stays in it (focus does not leave it); `onOutside`: a tap beside it closes it
- * (the slot's, as the desktop's), else taps beside it do nothing.
+ * button (`extra`: a second one before it). The remote stays in it (focus does not leave it);
+ * `onOutside`: a tap beside it closes it (the slot's, as the desktop's), else taps beside it do nothing.
  */
 @Composable
 private fun TeachPopup(
@@ -446,6 +448,7 @@ private fun TeachPopup(
     tone: Tone = Tone.ASK,
     waiting: Boolean = true,
     onOutside: (() -> Unit)? = null,
+    extra: Pair<String, () -> Unit>? = null,
 ) {
     val shape = RoundedCornerShape(20.dp)
     Box(Modifier.fillMaxSize()) {
@@ -508,9 +511,19 @@ private fun TeachPopup(
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                // Its one button keeps the remote: the arrows go nowhere else (not to the page under it)
+                // Its buttons keep the remote: the arrows go nowhere else (not to the page under it)
+                extra?.let { (label, act) ->
+                    CtButton(label, onClick = act, primary = false, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(end = 8.dp).focusProperties {
+                            left = FocusRequester.Cancel
+                            up = FocusRequester.Cancel
+                            down = FocusRequester.Cancel
+                            next = FocusRequester.Cancel
+                            previous = FocusRequester.Cancel
+                        })
+                }
                 val stay = Modifier.focusRequester(focus).focusProperties {
-                    left = FocusRequester.Cancel
+                    if (extra == null) left = FocusRequester.Cancel
                     right = FocusRequester.Cancel
                     up = FocusRequester.Cancel
                     down = FocusRequester.Cancel
@@ -628,6 +641,16 @@ private class Teaching(private val pads: Pads) {
     fun cancelAsk() {
         askState.value = null
         waiting()
+    }
+
+    /** The slot asked for lets go of its button (a second one moves up into the first's place). */
+    fun clearAsk() {
+        val ask = askState.value ?: return
+        val target = TEACH_BUTTONS[ask.index].first
+        val rest = table[target].orEmpty().filterIndexed { i, _ -> i != ask.which }
+        if (rest.isEmpty()) table.remove(target) else table[target] = rest
+        altered = table.toMap() != applied
+        cancelAsk()
     }
 
     fun raw(d: InputDevice, source: Int, down: Boolean) {

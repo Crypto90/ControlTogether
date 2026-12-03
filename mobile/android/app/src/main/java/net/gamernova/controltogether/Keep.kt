@@ -206,35 +206,6 @@ class Keep(private val context: Context) {
     var noStreams: Boolean
         get() = prefs.getBoolean("no_streams", false)
         set(v) = prefs.edit().putBoolean("no_streams", v).apply()
-    /** Closing the stream: 2 Ask me, 1 Rest mode, 0 Leave it on. */
-    var closeAction: Int
-        get() = prefs.getInt("close_action", 2)
-        set(v) = prefs.edit().putInt("close_action", v.coerceIn(0, 2)).apply()
-    /** Reconnect by itself. */
-    var rejoin: Boolean
-        get() = prefs.getBoolean("rejoin", true)
-        set(v) = prefs.edit().putBoolean("rejoin", v).apply()
-    /** The stream menu on the controller, and its buttons (the desktop's numbering, up to four, 0 none). */
-    var menuOn: Boolean
-        get() = prefs.getBoolean("menu_on", true)
-        set(v) = prefs.edit().putBoolean("menu_on", v).apply()
-    var menuButtons: List<Int>
-        get() = buttonList(prefs.getString("menu_buttons", null) ?: "9,10,11,12")
-        set(v) = prefs.edit().putString("menu_buttons", v.joinToString(",")).apply()
-    /** Buttons by position (Pads reads it as it maps a controller). */
-    var buttonsByPosition: Boolean
-        get() = prefs.getBoolean("buttons_by_position", false)
-        set(v) = prefs.edit().putBoolean("buttons_by_position", v).apply()
-    /** Touchpad from the D-pad: on, how far one press moves (1..1079), the buttons that switch. */
-    var dpadTouch: Boolean
-        get() = prefs.getBoolean("dpad_touch", false)
-        set(v) = prefs.edit().putBoolean("dpad_touch", v).apply()
-    var dpadTouchStep: Int
-        get() = prefs.getInt("dpad_touch_step", 30)
-        set(v) = prefs.edit().putInt("dpad_touch_step", v.coerceIn(1, 1079)).apply()
-    var dpadTouchButtons: List<Int>
-        get() = buttonList(prefs.getString("dpad_touch_buttons", null) ?: "9,10,7")
-        set(v) = prefs.edit().putString("dpad_touch_buttons", v.joinToString(",")).apply()
     /** The picture on the screen: "fit", "zoom" or "stretch", the zoom (-1..4, -1 "No black bars"). */
     var pictureFit: String
         get() = prefs.getString("picture_fit", "fit") ?: "fit"
@@ -261,10 +232,6 @@ class Keep(private val context: Context) {
     var lobby: Boolean
         get() = prefs.getBoolean("lobby", true)
         set(v) = prefs.edit().putBoolean("lobby", v).apply()
-
-    /** "9,10,11,12" as four places (0 none). */
-    private fun buttonList(text: String): List<Int> =
-        (text.split(',').map { it.trim().toIntOrNull()?.coerceIn(0, 16) ?: 0 } + List(4) { 0 }).take(4)
 
     // ---- Controller skins (looks.html says what is chosen; the app keeps what a session needs)
 

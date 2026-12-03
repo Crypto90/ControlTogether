@@ -308,11 +308,14 @@ final class AppModel: ObservableObject {
     /// A swipe goes on by itself: the next look in about 10 ms.
     private var padAgain: Timer?
 
-    /// The stream menu's buttons and the D-pad as the touchpad, from the settings.
+    /// The stream menu's buttons (0 when it is off), as padfx has them.
+    private var menuBits: UInt32 = 0
+
+    /// The stream menu's buttons and the D-pad as the touchpad, from the settings (SessionSettings.swift).
     private func applyPadFx() {
-        let s = settings
-        ct_padfx_set_menu_buttons(padFx, s.menuOn ? PadButtons.bits(s.menuButtons) : 0)
-        ct_padfx_set_dpad_touch(padFx, s.dpadTouch ? Int32(s.dpadTouchStep) : 0, PadButtons.bits(s.dpadTouchButtons))
+        menuBits = PlaySettings.menuCombo ? PadButtons.bits(PlaySettings.menuButtons) : 0
+        ct_padfx_set_menu_buttons(padFx, menuBits)
+        ct_padfx_set_dpad_touch(padFx, PlaySettings.dpadTouch ? Int32(PlaySettings.dpadStep) : 0, PadButtons.bits(PlaySettings.dpadButtons))
     }
 
     /// What the settings changed, at once: the controller's extras, and in a session what comes to us and the webcam.
@@ -322,18 +325,20 @@ final class AppModel: ObservableObject {
         s.setMusicDuck(settings.musicDuck)
         s.setCams(settings.showCams)
         s.setNoStreams(settings.noStreams)
-        s.setRejoin(settings.rejoin)
+        s.setRejoin(PlaySettings.reconnect)
         // The webcam with the camera and the size chosen now
         if s.camera && webcam != nil && webcamSetup != "\(settings.camFacing)/\(settings.camSize)" { camera(true) }
     }
 
-    /// The touchpad's fingers (the controller's, the D-pad's while it swipes, the mouse's) and the motion, to the game.
+    /// The touchpad's fingers (the controller's, the D-pad's while it swipes, the mouse's) and the motion, to the game;
+    /// none while the session's menu has the controller, or another app is in front and the controller may not play then.
     private func sendExtras() {
         guard session != nil || consoleSession != nil else { return }
-        let held: [ct_touch] = pads.touches
+        let quiet = menuHasPad || (!inFront && !PlaySettings.background)
+        let held: [ct_touch] = quiet ? [] : pads.touches
         var t: [ct_touch] = Array(held.prefix(2))
         while t.count < 2 { t.append(ct_touch(id: -1, x: 0, y: 0)) }
-        for extra in [dpadFinger, mouseFinger] where extra.id >= 0 {
+        for extra in [dpadFinger, mouseFinger] where extra.id >= 0 && !quiet {
             t[t[0].id < 0 ? 0 : 1] = extra
         }
         if !Self.same(t, sentTouches) {
@@ -341,7 +346,7 @@ final class AppModel: ObservableObject {
             session?.setTouches(t)
             consoleSession?.setTouches(t)
         }
-        let m = pads.motion
+        let m = quiet ? nil : pads.motion
         session?.setMotion(m)
         consoleSession?.setMotion(m)
     }
@@ -584,6 +589,7 @@ final class AppModel: ObservableObject {
         touch = PadState()
         sentKind = -1
         padPlayers.reset()
+        ownConsole = nil
         let s = ConsoleSession(target: .gameComputer(g, appId: gcStore.appId, appName: appName), height: own.gcHeight, fps: own.gcFps,
                                own: own, gcWake: wake, players: max(1, PadPlayers.connected), micAtStart: own.micAtStart, weakAt: own.wifiWarn)
         s.volume = Float(settings.gameVolume) / 100
@@ -734,6 +740,8 @@ final class AppModel: ObservableObject {
         stopFinder()
         touch = PadState()
         sentKind = -1
+        // Reconnect by itself: on the network, not through PSN
+        if case .console = target { ownConsole = c } else { ownConsole = nil }
         // Settings › Stream quality for at home or away; resting on this network: Wake up & play
         let q = own.quality(ps5: c.ps5, home: !away)
         let s = ConsoleSession(target: target, height: q.height, fps: q.fps, quality: q,
@@ -745,11 +753,16 @@ final class AppModel: ObservableObject {
         consoleSession = s
         extrasFor(playing: true)
         s.begin()
+        watchOwn(s)
         UIApplication.shared.isIdleTimerDisabled = true
         ownActivityToFriends()
     }
 
     func leaveConsole() {
+        stopReconnect()
+        stopAsk = nil
+        ownConsole = nil
+        ownWatch = nil
         consoleWatch = nil
         stopWakeWatch()
         roomAsleep = false
@@ -873,6 +886,7 @@ final class AppModel: ObservableObject {
     init() {
         // The log and the newer settings (SettingsPages.swift)
         AppOptions.registerDefaults()
+        PlaySettings.registerDefaults() // the desktop's session settings, the older keys moved once (SessionSettings.swift)
         AppLog.start()
         // The intro film by itself once, at the first start of a new installation (one from before the film has seen it)
         let firstStart = UserDefaults.standard.string(forKey: "name") == nil && UserDefaults.standard.data(forKey: "recent") == nil
@@ -962,6 +976,7 @@ final class AppModel: ObservableObject {
         // The film by itself at the first start (the tests open their own page instead)
         let testing = CommandLine.arguments.contains { $0.hasPrefix("--") }
         introOpen = !testing && UserDefaults.standard.string(forKey: "intro") == "pending"
+        startSessionSettings()
     }
 
     private var webcam: Webcam?
@@ -1060,7 +1075,7 @@ final class AppModel: ObservableObject {
         sentKind = -1
         // What comes to us, as Settings and the join card's "With my controller only" say
         let choices = GuestChoices(pictureAndSound: !settings.controllerOnly, voice: settings.voiceOn, musicOn: !settings.musicMuted,
-                                   musicDuck: settings.musicDuck, cams: settings.showCams, noStreams: settings.noStreams, rejoin: settings.rejoin)
+                                   musicDuck: settings.musicDuck, cams: settings.showCams, noStreams: settings.noStreams, rejoin: PlaySettings.reconnect)
         let s = Session(invite: invite, name: name.isEmpty ? "Player" : name, playerId: playerId, controller: shownKind(),
                         avatar: avatar, picture: Int32(picture), meet: settings.meet, stun: settings.stun, look: settings.ownLook(),
                         choices: choices)
@@ -1092,6 +1107,7 @@ final class AppModel: ObservableObject {
 
     /// Leaves the session; with `rest` the host's console goes to rest as we go (where our player may).
     func leave(rest: Bool = false) {
+        stopAsk = nil
         letGoKeyMouse()
         extrasFor(playing: false)
         pads.clearEffects()
@@ -1170,7 +1186,16 @@ final class AppModel: ObservableObject {
         let several = consoleSession?.isComputer == true && padPlayers.count > 1
         var held = (several ? padPlayers.states.first?.0 ?? PadState() : pads.state).merged(touch).merged(keyPad)
         if mouseTouchPress { held.buttons |= UInt32(CT_BUTTON_TOUCHPAD) }
-        let out = padExtras(held)
+        // Controllers › Also when another window is in front off: nothing is pressed while another app is in front
+        let away = !inFront && !PlaySettings.background
+        if away { held = PadState() }
+        // The session's menu or the stop question open: the controller moves around it (PadFocus) and the game gets
+        // an idle controller; only the stream menu's buttons still count, to close the menu again
+        let menu = menuHasPad
+        focusInput(held, open: menu)
+        let out = padExtras(menu ? PadState(buttons: held.buttons & menuBits) : held)
+        let quiet = menu || away
+        let toGame = quiet ? PadState() : out
         let kind = shownKind()
         if let c = consoleSession {
             if kind != sentKind {
@@ -1180,10 +1205,10 @@ final class AppModel: ObservableObject {
             // A game computer with several controllers in hand: each its own player, player 1 with the touch
             // controls, the keyboard and the settings' extras
             if c.isComputer && padPlayers.count > 1 {
-                c.setPads(padPlayers.states.enumerated().map { i, p in (i == 0 ? out : p.0, p.1) })
+                c.setPads(padPlayers.states.enumerated().map { i, p in (quiet ? PadState() : i == 0 ? out : p.0, p.1) })
                 return
             }
-            c.setPad(out)
+            c.setPad(toGame)
             return
         }
         guard let s = session else { return }
@@ -1191,7 +1216,7 @@ final class AppModel: ObservableObject {
             sentKind = kind
             s.setController(kind)
         }
-        s.setPad(out)
+        s.setPad(toGame)
     }
 
     /// The settings' extras between the controller and the game: the stream menu's buttons, the D-pad swiping on the touchpad.
@@ -1211,12 +1236,220 @@ final class AppModel: ObservableObject {
             dpadFinger = finger
             sendExtras()
         }
-        if r & Int32(CT_PADFX_MENU) != 0 && !settingsOpen && looks == nil && keysWeb == nil { playAsks.menuToggle += 1 }
+        if r & Int32(CT_PADFX_MENU) != 0 && !settingsOpen && looks == nil && keysWeb == nil && stopAsk == nil { playAsks.menuToggle += 1 }
         // A swipe goes on by itself
         if r & Int32(CT_PADFX_AGAIN) != 0 {
             padAgain = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: false) { [weak self] _ in self?.sendPad() }
         }
         return PadState(buttons: out.buttons, l2: out.l2, r2: out.r2, lx: out.left_x, ly: out.left_y, rx: out.right_x, ry: out.right_y)
+    }
+
+    // ---- The desktop's session settings (SessionSettings.swift, SettingsSession.swift, SessionViews.swift): the
+    // controller in the session's menu, Also when another window is in front, Closing the stream, one's own
+    // console's Reconnect by itself, When this device sleeps
+
+    /// The app is the one in front (Controllers › Also when another window is in front).
+    private var inFront = true
+    /// The session's menu is open over the game: the controller moves around it.
+    var menuFront = false {
+        didSet { if menuFront != oldValue { sendPad(); sendExtras() } }
+    }
+    /// Closing the stream: the question while it is asked.
+    @Published var stopAsk: StopAsk? {
+        didSet { if (stopAsk == nil) != (oldValue == nil) { sendPad(); sendExtras() } }
+    }
+    /// The menu or the stop question has the controller.
+    private var menuHasPad: Bool { menuFront || stopAsk != nil }
+    /// One's own console's Reconnect by itself: what it waits for (nil: nothing).
+    @Published private(set) var reconnectNote: String?
+    private var reconnectTask: Task<Void, Never>?
+    /// One's own console played on the network (Reconnect by itself gets it back).
+    private var ownConsole: MyConsole?
+    private var ownWatch: AnyCancellable?
+    private var sessionSettingsWatch: [AnyCancellable] = []
+
+    private func startSessionSettings() {
+        let center = NotificationCenter.default
+        sessionSettingsWatch = [
+            center.publisher(for: UIApplication.didBecomeActiveNotification).sink { [weak self] _ in self?.frontChanged(true) },
+            center.publisher(for: UIApplication.willResignActiveNotification).sink { [weak self] _ in self?.frontChanged(false) },
+            // When this device sleeps: it locks while one's own console plays
+            center.publisher(for: UIApplication.protectedDataWillBecomeUnavailableNotification).sink { [weak self] _ in self?.deviceLocks() },
+            // A session setting changed (in Settings or the share sheet): the controller's extras and joining again at once
+            PlaySettings.shared.$version.dropFirst().sink { [weak self] _ in
+                guard let self else { return }
+                self.applyPadFx()
+                self.session?.setRejoin(PlaySettings.reconnect)
+            },
+        ]
+    }
+
+    private func frontChanged(_ on: Bool) {
+        guard inFront != on else { return }
+        inFront = on
+        if session != nil || consoleSession != nil {
+            sendPad()
+            sendExtras()
+        }
+    }
+
+    // The controller in the open menu (PadFocus): D-pad or left stick move, Cross presses, Circle goes back
+    private var focusSeen: UInt32 = 0
+    private var focusStick = (x: 0, y: 0)
+    private var focusOpen = false
+
+    private func focusInput(_ p: PadState, open: Bool) {
+        let fresh = p.buttons & ~focusSeen
+        let sx = p.lx > 20000 ? 1 : p.lx < -20000 ? -1 : 0
+        let sy = p.ly > 20000 ? 1 : p.ly < -20000 ? -1 : 0
+        let stickBefore = focusStick
+        let wasOpen = focusOpen
+        focusSeen = p.buttons
+        focusStick = (sx, sy)
+        focusOpen = open
+        // Only presses after it opened count (not the buttons that opened it)
+        guard open, wasOpen else { return }
+        let f = PadFocus.shared
+        func hit(_ b: UInt32) -> Bool { fresh & b != 0 }
+        if hit(UInt32(CT_BUTTON_DPAD_UP)) || (sy == -1 && stickBefore.y != -1) { f.move(0, -1) }
+        if hit(UInt32(CT_BUTTON_DPAD_DOWN)) || (sy == 1 && stickBefore.y != 1) { f.move(0, 1) }
+        if hit(UInt32(CT_BUTTON_DPAD_LEFT)) || (sx == -1 && stickBefore.x != -1) { f.move(-1, 0) }
+        if hit(UInt32(CT_BUTTON_DPAD_RIGHT)) || (sx == 1 && stickBefore.x != 1) { f.move(1, 0) }
+        if hit(UInt32(CT_BUTTON_CROSS)) { f.press() }
+        if hit(UInt32(CT_BUTTON_CIRCLE)) { f.back() }
+    }
+
+    /**
+     Leave in a friend's session, as the desktop's: where the host lets us put its console to rest (our player's
+     maySleep, the last one out) and Closing the stream is not Leave it on, the stop question asks first; a guest
+     never sends it to rest without being asked. While it joins again by itself there is nothing to ask about.
+     */
+    func askLeave() {
+        guard let s = session, let r = s.room, s.phase == .playing, s.rejoin.isEmpty, r.me?.maySleep == true,
+              PlaySettings.closing != PlaySettings.closeLeaveOn else { return leave() }
+        stopAsk = StopAsk(guest: true, alone: r.players.filter { !$0.host }.count <= 1, hostName: r.hostName, consoleName: "")
+    }
+
+    /// Leaving one's own console: Closing the stream (Ask me, Rest mode, Leave it on); a game computer just ends.
+    func askLeaveConsole() {
+        guard let c = consoleSession, reconnectNote == nil, c.console, !roomAsleep, c.state == .playing else { return leaveConsole() }
+        switch PlaySettings.closing {
+        case PlaySettings.closeAsk:
+            var name = "your \(c.label)"
+            switch c.target {
+            case .console(let m), .away(let m, _, _, _): if !m.name.isEmpty { name = m.name }
+            default: break
+            }
+            stopAsk = StopAsk(guest: false, alone: true, hostName: "", consoleName: name)
+        case PlaySettings.closeRest:
+            restThenLeave(c)
+        default:
+            leaveConsole()
+        }
+    }
+
+    /// The stop question answered: Rest mode or not; the session ends either way.
+    func stopAnswered(rest: Bool) {
+        guard let a = stopAsk else { return }
+        stopAsk = nil
+        if a.guest {
+            leave(rest: rest)
+        } else if rest, let c = consoleSession {
+            restThenLeave(c)
+        } else {
+            leaveConsole()
+        }
+    }
+
+    /// Rest mode, then the session ends: once the console said so, or after three seconds.
+    private func restThenLeave(_ c: ConsoleSession) {
+        c.sleep()
+        var done = false
+        var watch: AnyCancellable?
+        let finish = { [weak self] in
+            guard !done else { return }
+            done = true
+            watch?.cancel()
+            if self?.consoleSession === c { self?.leaveConsole() }
+        }
+        watch = c.$state.sink { st in
+            if case .ended = st { DispatchQueue.main.async { finish() } }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish() }
+    }
+
+    /// When this device sleeps: Rest mode puts one's own console to rest and ends the session (not while friends play on it).
+    private func deviceLocks() {
+        guard PlaySettings.whenLocked == PlaySettings.closeRest, let c = consoleSession, c.console, hostShare == nil, c.state == .playing else { return }
+        AppLog.info("The device locked: the console to rest (When this device sleeps)")
+        // iOS lets the app finish this in the background
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(task) }
+        restThenLeave(c)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { UIApplication.shared.endBackgroundTask(task) }
+    }
+
+    private func stopReconnect() {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnectNote = nil
+    }
+
+    /// One's own console: Reconnect by itself after a loss (on the network, not through PSN, not while shared).
+    private func watchOwn(_ c: ConsoleSession) {
+        ownWatch = c.$state.sink { [weak self, weak c] st in
+            guard let self, let c, case .ended = st else { return }
+            DispatchQueue.main.async {
+                guard self.consoleSession === c, c.lost, PlaySettings.reconnect, self.reconnectTask == nil, let mc = self.ownConsole,
+                      c.console, !c.away, self.hostShare == nil else { return }
+                self.reconnectConsole(mc)
+            }
+        }
+    }
+
+    /// As the desktop: tries after 1.5, 2.5, 4, 6, then every 8 seconds, for a minute.
+    private func reconnectConsole(_ mc: MyConsole) {
+        reconnectNote = "Connection lost — reconnecting…"
+        AppLog.info("Connecting to the console again by itself")
+        reconnectTask = Task { @MainActor [weak self] in
+            let until = Date().addingTimeInterval(60)
+            let waits: [UInt64] = [1500, 2500, 4000, 6000, 8000]
+            var i = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: waits[min(i, waits.count - 1)] * 1_000_000)
+                i += 1
+                guard let self, !Task.isCancelled, Date() < until, self.ownConsole != nil else { break }
+                let old = self.consoleSession
+                let own = self.own
+                let q = own.quality(ps5: mc.ps5, home: true)
+                let s = ConsoleSession(target: .console(mc), height: q.height, fps: q.fps, quality: q, micAtStart: own.micAtStart,
+                                       savedPin: own.consolePin(mc), weakAt: own.wifiWarn, lossReported: own.lossReported,
+                                       freshPicture: own.freshPicture)
+                s.volume = Float(self.settings.gameVolume) / 100
+                s.onEffect = { [weak self] o in self?.pads.effect(o) }
+                s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
+                self.sentKind = -1
+                old?.close()
+                self.consoleSession = s
+                self.extrasFor(playing: true)
+                s.begin()
+                var result = ConsoleSession.State.connecting
+                for await st in s.$state.values where st != .connecting {
+                    result = st
+                    break
+                }
+                if Task.isCancelled { return }
+                if case .ended = result { continue }
+                self.reconnectNote = nil
+                self.reconnectTask = nil
+                self.watchOwn(s)
+                return
+            }
+            if !Task.isCancelled {
+                self?.reconnectNote = nil
+                self?.reconnectTask = nil
+            }
+        }
     }
 }
 
@@ -1263,6 +1496,8 @@ struct RootView: View {
             if model.teachReset && model.settingsOpen {
                 ResetTeachView(pads: model.pads) { model.teachReset = false }
             }
+            // Closing the stream's question, one's own console's Reconnect by itself (SessionViews.swift)
+            SessionOverlays()
             if let looks = model.looks {
                 LooksView(web: looks)
                     .ignoresSafeArea(edges: .bottom)

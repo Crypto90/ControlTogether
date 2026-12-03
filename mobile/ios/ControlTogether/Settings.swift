@@ -340,6 +340,7 @@ struct SettingsView: View {
                     ConsoleMicRows() // the console microphone at the start (OwnViews.swift)
                     volume("Voices", "Everyone in the voice chat.", $voices) { model.settings.voiceVolume = $0 }
                     volume("Room music", "The music the host plays to the room.", $music) { model.settings.musicVolume = $0 }
+                    SoundBufferOption() // SettingsSession.swift
                 }
 
                 group("Chat") {
@@ -366,8 +367,10 @@ struct SettingsView: View {
                             Button("Try") { model.tryRumble() }.buttonStyle(SmallButton(primary: false)).disabled(rumble == 0)
                         }
                     }
-                    GuestControllerOptions(pads: model.pads)
+                    GuestControllerOptions(pads: model.pads) // Teach a controller its buttons (GuestSettings.swift)
                 }
+                // Buttons (SettingsSession.swift), Touchpad from the D-pad and Keyboard & mouse (GuestSettings.swift)
+                ButtonsSection()
                 GuestControllerGroups()
 
                 group("Controller skins") {
@@ -439,6 +442,9 @@ struct SettingsView: View {
 
                 // General, weak connection, cleaner voice, This device, setting sets, updates and logs (SettingsPages.swift)
                 GeneralSection()
+                // When a session ends, While streaming (SettingsSession.swift)
+                WhenSessionEndsSection()
+                WhileStreamingSection()
                 WeakConnectionSection()
                 CleanerVoiceSection()
                 ThisDeviceSection(sharing: model.deviceShare.host != nil)

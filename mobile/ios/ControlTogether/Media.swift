@@ -344,9 +344,9 @@ struct MusicCard: View {
             }
             if m.guestsControl {
                 HStack(spacing: 6) {
-                    Button("⏮") { session.music(4, track: m.track) }.buttonStyle(CtButtonStyle(primary: false))
-                    Button(m.playing ? "Pause" : "Play") { session.music(m.playing ? 2 : 1, track: m.track) }.buttonStyle(CtButtonStyle())
-                    Button("⏭") { session.music(3, track: m.track) }.buttonStyle(CtButtonStyle(primary: false))
+                    PadButton("⏮", primary: false, id: "play.music.back") { session.music(4, track: m.track) }
+                    PadButton(m.playing ? "Pause" : "Play", id: "play.music.play") { session.music(m.playing ? 2 : 1, track: m.track) }
+                    PadButton("⏭", primary: false, id: "play.music.skip") { session.music(3, track: m.track) }
                 }
                 if !m.list.isEmpty {
                     Text("THE HOST'S LIST").font(Ct.font(12, .semibold)).foregroundColor(Ct.heading).padding(.top, 6)
@@ -358,6 +358,7 @@ struct MusicCard: View {
                             }
                             Spacer()
                             Button("Next") { session.music(7, track: i) }.font(Ct.font(12, .semibold)).foregroundColor(Ct.headingSoft)
+                                .padFocus("play.music.next.\(i)") { session.music(7, track: i) }
                         }
                         .contentShape(Rectangle())
                         .onTapGesture { session.music(6, track: i) }

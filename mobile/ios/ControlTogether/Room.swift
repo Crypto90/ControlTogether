@@ -61,8 +61,7 @@ struct PlayerRow: View {
             Spacer()
             if player.supporter { Text("♥").foregroundColor(Ct.brandTo) }
             if !you && player.media & 1 != 0 {
-                Button(mutedHere ? "Hear" : "Mute") { session.muteForMe(player.slot, !mutedHere) }
-                    .buttonStyle(CtButtonStyle(primary: false))
+                PadButton(mutedHere ? "Hear" : "Mute", primary: false, id: "play.mute.\(player.slot)") { session.muteForMe(player.slot, !mutedHere) }
             }
         }
         .padding(.vertical, 5)
@@ -128,18 +127,18 @@ struct RoomActions: View {
         VStack(alignment: .leading, spacing: 8) {
             if let c = room.control, c.holder == room.you, room.mode == "turns" {
                 Flow(spacing: 6) {
-                    if c.policy == "turns" { Button("End my turn") { session.endTurn() }.buttonStyle(CtButtonStyle(primary: false)) }
+                    if c.policy == "turns" { PadButton("End my turn", primary: false, id: "play.endturn") { session.endTurn() } }
                     if c.mayPass {
                         ForEach(room.players.filter { $0.slot != room.you && ($0.canControl || $0.host) }.prefix(3)) { p in
-                            Button("Pass to \(p.name)") { session.passControl(p.slot) }.buttonStyle(CtButtonStyle(primary: false))
+                            PadButton("Pass to \(p.name)", primary: false, id: "play.pass.\(p.slot)") { session.passControl(p.slot) }
                         }
                     }
                 }.padding(.top, 12)
             }
             if room.gcModeForGuests != 0 {
                 Flow(spacing: 6) {
-                    Button("Game Mode") { session.switchMode(1) }.buttonStyle(CtButtonStyle(primary: room.gcModeForGuests == 1))
-                    Button("Desktop Mode") { session.switchMode(2) }.buttonStyle(CtButtonStyle(primary: room.gcModeForGuests == 2))
+                    PadButton("Game Mode", primary: room.gcModeForGuests == 1, id: "play.gamemode") { session.switchMode(1) }
+                    PadButton("Desktop Mode", primary: room.gcModeForGuests == 2, id: "play.desktopmode") { session.switchMode(2) }
                 }.padding(.top, 12)
             }
         }
