@@ -171,16 +171,17 @@ final class AppModel: ObservableObject {
         s.audio.keepRunning()
         h.start(s)
         // The room stays while the console sleeps, where the host wants it; friends ask to wake it
-        h.onWake = { [weak self] who in self?.wakeRoomConsole(who) }
-        h.onSlept = { [weak self, weak h] who in
-            self?.say("\(who) left and put \(h?.gameComputer == true ? "the game computer" : "the console") to sleep.")
-        }
+        h.onWake = { [weak self] _ in self?.wakeRoomConsole() }
+        h.wakeOwn = { [weak self] in self?.wakeRoomConsole() }
+        h.onSlept = { [weak self] who in self?.say("\(who) left and put the console to sleep.") }
         watchConsole(s)
     }
 
     /// The console sleeps and the room stays (Room stays while it sleeps), and while it is being woken.
     @Published var roomAsleep = false
-    @Published var roomWaking = false
+    @Published var roomWaking = false {
+        didSet { hostShare?.waking = roomWaking } // the panel's line says it too
+    }
     private var consoleWatch: AnyCancellable?
     private var wakeWatch: AnyCancellable?
     private var wakeFinder: ConsoleFinder?
@@ -221,11 +222,14 @@ final class AppModel: ObservableObject {
     }
 
     /// Wakes the console of the room that stayed (the host, or a friend who asks), then plays it again once it answers.
-    func wakeRoomConsole(_ who: String = "") {
+    func wakeRoomConsole() {
         guard roomAsleep, !roomWaking, hostShare != nil, let old = consoleSession, case .console(let c) = old.target else { return }
         roomWaking = true
-        if !who.isEmpty { say("\(who) wakes the console…") }
-        DispatchQueue.global().async { _ = ct_console_wake(c.host, c.ps5 ? 1 : 0, c.key) }
+        DispatchQueue.global().async { [weak self] in
+            if ct_console_wake(c.host, c.ps5 ? 1 : 0, c.key) == 0 {
+                DispatchQueue.main.async { self?.say("The console could not be woken from this device.") }
+            }
+        }
         let f = ConsoleFinder(address: c.host)
         wakeFinder = f
         wakeWatch = f.$found.sink { [weak self] map in
@@ -237,7 +241,7 @@ final class AppModel: ObservableObject {
             guard let self, let f, self.wakeFinder === f else { return }
             self.stopWakeWatch()
             self.roomWaking = false
-            self.say("The console did not wake up.")
+            self.say("The console did not wake up. You and your friends can try again.")
         }
     }
 

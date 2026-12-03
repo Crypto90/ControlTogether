@@ -90,12 +90,10 @@ class MainActivity : ComponentActivity() {
         h.snapshot = { done -> s.snapshot(done) }
         h.start(s)
         // The room stays while the console sleeps, where the host wants it; friends ask to wake it
-        h.onWake = { who -> runOnUiThread { wakeRoomConsole(who) } }
+        h.onWake = { _ -> runOnUiThread { wakeRoomConsole() } }
+        h.wakeOwn = { wakeRoomConsole() }
         h.onSlept = { who ->
-            runOnUiThread {
-                android.widget.Toast.makeText(this, "$who left and put ${if (h.setup.gameComputer) "the game computer" else "the console"} to sleep.",
-                    android.widget.Toast.LENGTH_LONG).show()
-            }
+            runOnUiThread { android.widget.Toast.makeText(this, "$who left and put the console to sleep.", android.widget.Toast.LENGTH_LONG).show() }
         }
         watchConsole(s)
         askNotifications()
@@ -104,7 +102,13 @@ class MainActivity : ComponentActivity() {
 
     /** The console sleeps and the room stays (Room stays while it sleeps), and while it is being woken. */
     private var roomAsleep by mutableStateOf(false)
-    private var roomWaking by mutableStateOf(false)
+    private var roomWakingNow by mutableStateOf(false)
+    private var roomWaking: Boolean
+        get() = roomWakingNow
+        set(v) {
+            roomWakingNow = v
+            hostShare?.waking?.value = v // the panel's line says it too
+        }
     private var consoleWatch: kotlinx.coroutines.Job? = null
 
     /**
@@ -136,12 +140,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Wakes the console of the room that stayed (the host, or a friend who asks), then plays it again once it answers. */
-    private fun wakeRoomConsole(who: String = "") {
+    private fun wakeRoomConsole() {
         val c = playingConsole ?: return
         if (!roomAsleep || roomWaking || hostShare == null) return
         roomWaking = true
-        thread(name = "ct-wake") { Native.consoleWake(c.host, c.ps5, c.key) }
-        if (who.isNotEmpty()) android.widget.Toast.makeText(this, "$who wakes the console…", android.widget.Toast.LENGTH_SHORT).show()
+        thread(name = "ct-wake") {
+            if (!Native.consoleWake(c.host, c.ps5, c.key)) runOnUiThread {
+                android.widget.Toast.makeText(this, "The console could not be woken from this device.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
         val f = ConsoleFinder(c.host)
         lifecycleScope.launch {
             val ready = kotlinx.coroutines.withTimeoutOrNull(60000) {
@@ -151,7 +158,8 @@ class MainActivity : ComponentActivity() {
             if (!roomAsleep || hostShare == null) return@launch
             if (ready == null) {
                 roomWaking = false
-                android.widget.Toast.makeText(this@MainActivity, "The console did not wake up.", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(this@MainActivity, "The console did not wake up. You and your friends can try again.",
+                    android.widget.Toast.LENGTH_LONG).show()
                 return@launch
             }
             // A session of its own again; shared once it plays (watchConsole)

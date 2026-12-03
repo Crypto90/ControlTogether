@@ -898,9 +898,10 @@ struct ConsolePlayView: View {
                 }
             case .ended where model.roomAsleep:
                 // The room stays while the console sleeps: friends wait in it, and wake it where the host lets them
+                // The desktop's words (its stream view), with the button where it names the stream menu's keys
                 centre {
-                    Text("The console is asleep").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
-                    Text(model.roomWaking ? "Waking the console…" : "The room stays: your friends wait in it. Wake the console to play on.")
+                    Text(model.roomWaking ? "Waking the console…" : "The console is asleep").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
+                    Text(model.roomWaking ? "The room stays while it wakes." : "The room stays. To play on, wake the console.")
                         .font(Ct.font(14)).foregroundColor(Ct.textSoft).multilineTextAlignment(.center)
                         .padding(.top, 6).padding(.bottom, 14)
                     Flow(spacing: 8) {
@@ -970,7 +971,7 @@ struct ConsolePlayView: View {
                 HostCams(host: h).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, 12).padding(.trailing, 12).allowsHitTesting(false)
                 // Somebody knocks: a note on the game picture, as the desktop's; the answer is in the panel
-                KnockNote(host: h) { hostOpen = true }
+                KnockNote(host: h) { menu = true }
             }
         }
         .statusBarHidden(true)
@@ -985,7 +986,7 @@ struct ConsolePlayView: View {
     }
 }
 
-/// Somebody knocks while one's console or game computer is shared: "%1 wants to join" over the game, for a few seconds.
+/// Somebody knocks while one's console or game computer is shared: the desktop's note over the game, for a few seconds (a tap opens the menu).
 struct KnockNote: View {
     @ObservedObject var host: HostShare
     let open: () -> Void
@@ -996,7 +997,7 @@ struct KnockNote: View {
                 host.knocked = nil
                 open()
             } label: {
-                Text("\(k.name.isEmpty ? "Somebody" : k.name) wants to join · tap to answer")
+                Text("\(k.name.isEmpty ? "?" : k.name) wants to join · open the menu to answer")
                     .font(Ct.font(14, .semibold)).foregroundColor(.white)
                     .padding(.horizontal, 16).padding(.vertical, 9)
                     .background(Capsule().fill(Ct.card.opacity(0.94)))

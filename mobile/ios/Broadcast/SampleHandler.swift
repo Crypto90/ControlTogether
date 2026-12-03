@@ -193,7 +193,12 @@ final class SampleHandler: RPBroadcastSampleHandler {
         ct_host_set_room_preview(h, (setup["preview"] as? Bool ?? true) ? 1 : 0)
         var invite = [CChar](repeating: 0, count: 2048)
         var why = [CChar](repeating: 0, count: 256)
-        guard ct_host_start(h, HostNet.localAddress(), &invite, invite.count, &why, why.count) != 0 else {
+        var started = ct_host_start(h, HostNet.localAddress(), &invite, invite.count, &why, why.count) != 0
+        // The UDP port of Settings › Hosting is taken here (another app has it): any free one then
+        if !started && (setup["port"] as? Int ?? 0) != 0 && ct_host_set_ports(h, 0, 0) != 0 {
+            started = ct_host_start(h, HostNet.localAddress(), &invite, invite.count, &why, why.count) != 0
+        }
+        guard started else {
             let reason = String(cString: why)
             ct_host_free(h)
             end(reason.isEmpty ? "Sharing could not start here." : reason)
@@ -365,6 +370,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
             case "block":
                 let slot = Int32(c["slot"] as? Int ?? 0)
                 withHost { ct_host_block($0, slot) }
+            case "policy":
+                let p = Int32(c["policy"] as? Int ?? 2)
+                withHost { ct_host_set_join_policy($0, p) }
             case "maxGuests":
                 let n = Int32(c["n"] as? Int ?? 7)
                 withHost { _ = ct_host_set_max_guests($0, n) }

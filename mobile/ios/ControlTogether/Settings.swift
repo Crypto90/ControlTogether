@@ -15,7 +15,7 @@ final class AppSettings {
         d.register(defaults: ["vol_game": 100, "vol_voice": 100, "vol_music": 80, "meet": true, "stun": "", "rumble_level": 3,
                               "host_web": true, "share_policy": 2, "share_device_policy": 2,
                               "chat_previews": true, "stats_level": 0, "stats_items": Int(CT_STATS_DEFAULT),
-                              "share_preview": true, "host_system_buttons": true, "host_upnp": true])
+                              "share_preview": true, "host_system_buttons": true, "host_upnp": true, "host_port": 9410])
     }
 
     // ---- Hosting: the room's choices kept for the next sharing, and the desktop's Network page's
@@ -34,7 +34,7 @@ final class AppSettings {
     var hostUpnp: Bool { get { d.bool(forKey: "host_upnp") } set { d.set(newValue, forKey: "host_upnp") } }
     /// Own internet address ("" found by itself).
     var hostAddress: String { get { d.string(forKey: "host_address") ?? "" } set { d.set(newValue, forKey: "host_address") } }
-    /// The UDP port (0 any free one) and the one for browsers (0 the next one).
+    /// The UDP port (the desktop's 9410 at first; 0 any free one) and the one for browsers (0 the next one).
     var hostPort: Int { get { d.integer(forKey: "host_port") } set { d.set(newValue, forKey: "host_port") } }
     var hostWebPort: Int { get { d.integer(forKey: "host_web_port") } set { d.set(newValue, forKey: "host_web_port") } }
 
@@ -416,13 +416,7 @@ struct SettingsView: View {
                         settingField("controltogether-relay://…", text: $relayLink) { model.settings.hostRelayLink = $0 }
                             .padding(.top, 4)
                     }
-                    // The desktop's Network page, for hosting: the router, one's own address, the ports
-                    option("Open the ports on the router by itself", hostWeb
-                           ? "While you share, the app asks your router (UPnP) to forward these two ports, and closes them when you stop. Some routers have this turned off."
-                           : "While you share, the app asks your router (UPnP) to forward this port, and closes it when you stop. Some routers have this turned off.") {
-                        Toggle("", isOn: $upnp).labelsHidden().tint(Ct.buttonFrom)
-                            .onChange(of: upnp) { model.settings.hostUpnp = $0 }
-                    }
+                    // The desktop's Network page, for hosting ("Your connection"): one's own address, the ports, the router
                     option("Own internet address", "Only for a name of your own, such as myhome.dyndns.org, that stays valid when your address changes.") {
                         settingField("Found by itself", text: $hostAddress) { model.settings.hostAddress = $0 }
                     }
@@ -437,6 +431,12 @@ struct SettingsView: View {
                         }
                     }
                     if !portError.isEmpty { Text(portError).font(Ct.font(12)).foregroundColor(Ct.bad).padding(.top, 4) }
+                    option("Open the ports on the router by itself", hostWeb
+                           ? "While you share, the app asks your router (UPnP) to forward these two ports, and closes them when you stop. Some routers have this turned off."
+                           : "While you share, the app asks your router (UPnP) to forward this port, and closes it when you stop. Some routers have this turned off.") {
+                        Toggle("", isOn: $upnp).labelsHidden().tint(Ct.buttonFrom)
+                            .onChange(of: upnp) { model.settings.hostUpnp = $0 }
+                    }
                     if model.hostShare != nil || model.deviceShare.host != nil { note("Hosting settings count from the next sharing.") }
                 }
 

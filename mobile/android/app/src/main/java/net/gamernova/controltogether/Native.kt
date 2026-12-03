@@ -157,6 +157,8 @@ object Native {
     external fun hostBlock(host: Long, slot: Int)
     /** Room size: friends besides the host, 1..7 (15 with a relay); what holds. */
     external fun hostMaxGuests(host: Long, n: Int): Int
+    /** Who gets in from now on: 0 Join and play, 1 Join as viewers, 2 Ask to join. */
+    external fun hostJoinPolicy(host: Long, policy: Int)
     /** Make a new invite; End for everyone, new invite. */
     external fun hostNewInvite(host: Long)
     external fun hostStartOver(host: Long)

@@ -1095,6 +1095,7 @@ JNIEXPORT void JNICALL FN(hostCanControl)(JNIEnv *, jobject, jlong h, jint slot,
 JNIEXPORT void JNICALL FN(hostSilence)(JNIEnv *, jobject, jlong h, jint slot, jboolean on) { ct_host_set_silenced(HostOf(h), slot, on ? 1 : 0); }
 JNIEXPORT void JNICALL FN(hostBlock)(JNIEnv *, jobject, jlong h, jint slot) { ct_host_block(HostOf(h), slot); }
 JNIEXPORT jint JNICALL FN(hostMaxGuests)(JNIEnv *, jobject, jlong h, jint n) { return ct_host_set_max_guests(HostOf(h), n); }
+JNIEXPORT void JNICALL FN(hostJoinPolicy)(JNIEnv *, jobject, jlong h, jint policy) { ct_host_set_join_policy(HostOf(h), policy); }
 JNIEXPORT void JNICALL FN(hostNewInvite)(JNIEnv *, jobject, jlong h) { ct_host_new_invite(HostOf(h)); }
 JNIEXPORT void JNICALL FN(hostStartOver)(JNIEnv *, jobject, jlong h) { ct_host_start_over(HostOf(h)); }
 JNIEXPORT void JNICALL FN(hostSystemButtons)(JNIEnv *, jobject, jlong h, jboolean on) { ct_host_set_system_buttons(HostOf(h), on ? 1 : 0); }

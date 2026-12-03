@@ -85,8 +85,9 @@ final class DeviceShare: ObservableObject {
             guard kind == VoiceLink.kindCam else { return }
             DispatchQueue.main.async { self?.host?.camCame(Int(slot), jpeg) }
         }
-        l.onPacket = { [weak out] kind, slot, channels, rate, samples in
+        l.onPacket = { [weak out, weak self] kind, slot, channels, rate, samples in
             guard kind == VoiceLink.kindVoice, channels > 0, let base = samples.baseAddress else { return }
+            if self?.isMutedHere(Int(slot)) == true { return } // Mute %1 for me
             out?.play(stream: Int32(CT_STREAM_VOICE) + Int32(slot), base, frames: samples.count / channels, channels: channels, rate: Double(rate))
         }
         out.keepRunning()
@@ -99,6 +100,16 @@ final class DeviceShare: ObservableObject {
         link = nil
         voices?.stop()
         voices = nil
+    }
+
+    /// Any thread: whether the room's panel says not to play this friend's voice here (Mute %1 for me).
+    private let hostLock = NSLock()
+    private weak var hostForVoices: HostShare?
+    private func isMutedHere(_ slot: Int) -> Bool {
+        hostLock.lock()
+        let h = hostForVoices
+        hostLock.unlock()
+        return h?.isMutedHere(slot) ?? false
     }
 
     /// Our webcam's picture, to the extension (which sends it to the friends while the camera is on).
@@ -127,6 +138,9 @@ final class DeviceShare: ObservableObject {
             h.applyRemote(o, chat: ShareChannel.read(ShareChannel.chatFile) as? [[String: Any]] ?? [])
             if host == nil {
                 host = h
+                hostLock.lock()
+                hostForVoices = h
+                hostLock.unlock()
                 asking = false
                 problem = ""
                 startVoices()

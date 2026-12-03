@@ -1620,6 +1620,8 @@ std::string ct_host::RoomJson(const HostReach &reach)
 		j += ",\"maxGuestsLimit\":" + std::to_string(GuestLimit());
 		j += ",\"webPort\":" + std::to_string(config.web.enabled ? config.web.port : 0);
 	}
+	const JoinPolicy policy = host->GetJoinPolicy();
+	j += ",\"policy\":" + std::to_string(policy == JoinPolicy::Ask ? 2 : policy == JoinPolicy::WatchFirst ? 1 : 0);
 	j += ",\"maxGuests\":" + std::to_string(host->MaxGuests()) + ",\"port\":" + std::to_string(host->Port());
 	j += ",\"preview\":" + std::string(Bool(preview_on));
 	j += ",\"invites\":{\"lan\":" + Js(lan) + ",\"internet\":" + Js(internet) + ",\"ipv6\":" + Js(ipv6) + ",\"web\":" + Js(web) + "}";
@@ -1847,6 +1849,21 @@ void ct_host_block(ct_host *h, int slot)
 {
 	if(h && h->host && slot > 0 && slot <= 255)
 		h->host->KickGuest(static_cast<uint8_t>(slot), true);
+}
+
+void ct_host_set_join_policy(ct_host *h, int policy)
+{
+	if(!h)
+		return;
+	const JoinPolicy p = policy == 2 ? JoinPolicy::Ask : policy == 1 ? JoinPolicy::WatchFirst : JoinPolicy::Open;
+	if(!h->host)
+	{
+		h->config.join_policy = p;
+		return;
+	}
+	h->host->SetJoinPolicy(p);
+	h->SendState();
+	h->RoomChanged(); // the list says how newcomers get in
 }
 
 int ct_host_set_max_guests(ct_host *h, int max_guests)

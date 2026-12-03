@@ -784,6 +784,16 @@ static void RoomControls()
 			CHECK(in == 1);
 			if(d)
 				ct_session_free(d);
+			// Who gets in, changed while sharing: Join and play, nobody knocks any more
+			CHECK(ks.Says("\"policy\":2"));
+			ct_host_set_join_policy(k, 0);
+			CHECK(WaitFor([&] { return ks.Says("\"policy\":0"); }, 2000));
+			GuestSeen fay;
+			ct_callbacks fcb2 = GuestCallbacks(fay);
+			ct_session *f = ct_session_new(kinv, "Fay", 406, CT_CONTROLLER_DUALSENSE, &fcb2, why, sizeof(why));
+			CHECK(f && ct_session_connect(f, why, sizeof(why)) == 1);
+			if(f)
+				ct_session_free(f);
 		}
 		ct_host_free(k);
 	}

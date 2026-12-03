@@ -406,9 +406,10 @@ fun ConsolePlayScreen(
             }
             is ConsoleSession.State.Ended -> if (asleepRoom) Centre {
                 // The room stays while the console sleeps: friends wait in it, and wake it where the host lets them
-                Text("The console is asleep", style = MaterialTheme.typography.headlineSmall)
+                // The desktop's words (its stream view), with the button where it names the stream menu's keys
+                Text(if (waking) "Waking the console…" else "The console is asleep", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    if (waking) "Waking the console…" else "The room stays: your friends wait in it. Wake the console to play on.",
+                    if (waking) "The room stays while it wakes." else "The room stays. To play on, wake the console.",
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
                 )
                 ButtonRow {
@@ -466,10 +467,10 @@ fun ConsolePlayScreen(
                 }
                 Box(Modifier.fillMaxSize().padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
                     Text(
-                        "${k.name.ifBlank { "Somebody" }} wants to join · tap to answer",
+                        "${k.name.ifBlank { "?" }} wants to join · open the menu to answer",
                         color = Color.White, style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Ct.card.copy(alpha = 0.94f))
-                            .clickable { host.knockShown(); hostOpen = true }.padding(horizontal = 16.dp, vertical = 9.dp),
+                            .clickable { host.knockShown(); menu = true }.padding(horizontal = 16.dp, vertical = 9.dp),
                     )
                 }
             }

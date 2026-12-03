@@ -619,6 +619,8 @@ void ct_host_set_can_control(ct_host *host, int slot, int allowed);
 void ct_host_set_silenced(ct_host *host, int slot, int silenced);
 /* Remove and block: out, and turned away for the rest of the session. */
 void ct_host_block(ct_host *host, int slot);
+/* Who gets in from now on, as ct_host_new's policy (0 Join and play, 1 Join as viewers, 2 Ask to join); "policy" in the state. */
+void ct_host_set_join_policy(ct_host *host, int policy);
 /* Room size: friends besides the host, 1 to 7 (15 with a relay); fewer than are in removes nobody. What holds now. */
 int ct_host_set_max_guests(ct_host *host, int max_guests);
 /*

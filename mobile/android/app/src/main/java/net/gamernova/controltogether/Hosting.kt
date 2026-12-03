@@ -56,6 +56,8 @@ data class HostRoom(
     val upnpProblem: Int = 0,
     val upnpPorts: List<Pair<Int, Int>> = emptyList(),
     val port: Int = 0,
+    /** Who gets in now: 0 Join and play, 1 Join as viewers, 2 Ask to join. */
+    val policy: Int = 2,
 )
 
 /** For a friend over the internet, in the same network, over IPv6, without the app (a link for the web browser). */
@@ -245,7 +247,9 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
     }
 
     private fun begin(h: Long): Boolean {
-        val answer = Native.hostStart(h, localAddress())
+        var answer = Native.hostStart(h, localAddress())
+        // The UDP port of Settings › Hosting is taken here (another app has it): any free one then
+        if (answer.startsWith("!") && keep.hostPort != 0 && Native.hostPorts(h, 0, 0)) answer = Native.hostStart(h, localAddress())
         if (answer.startsWith("!")) {
             _problem.value = answer.substring(1)
             return false
@@ -282,13 +286,32 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
     fun block(slot: Int) = call { Native.hostBlock(it, slot) }
     /** Room size: friends besides the host. */
     fun roomSize(n: Int) = call { Native.hostMaxGuests(it, n) }
-    /** Make a new invite: the ones handed out stop working, who is in stays. */
-    fun newInvite() = call { Native.hostNewInvite(it) }
+    /** Make a new invite: the ones handed out stop working, who is in stays; the new one is copied, as on the desktop. */
+    fun newInvite() {
+        copyNext = true
+        call { Native.hostNewInvite(it) }
+    }
     /** End for everyone, new invite: everybody leaves, the chat starts empty, the game goes on. */
     fun startOver() {
+        copyNext = true
         call { Native.hostStartOver(it) }
         _chat.value = emptyList()
     }
+    @Volatile private var copyNext = false
+    /** Who gets in from now on (kept for the next sharing too). */
+    fun joinPolicy(p: Int) {
+        if (setup.device) keep.hostPolicy = p.coerceAtLeast(1) else keep.hostPolicy = p
+        call { Native.hostJoinPolicy(it, p) }
+    }
+
+    private val _mutedHere = MutableStateFlow<Set<Int>>(emptySet())
+    /** Friends whose voice this device does not play (Mute %1 for me); the others still hear them. */
+    val mutedHere: StateFlow<Set<Int>> = _mutedHere
+    fun muteHere(slot: Int, on: Boolean) = _mutedHere.update { if (on) it + slot else it - slot }
+
+    /** The console of the room that stayed is being woken; the host wakes it from the panel. */
+    val waking = MutableStateFlow(false)
+    var wakeOwn: (() -> Unit)? = null
     fun systemButtons(on: Boolean) {
         keep.hostSystemButtons = on
         call { Native.hostSystemButtons(it, on) }
@@ -458,8 +481,18 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
             upnpPorts = o.optJSONObject("upnp")?.optJSONArray("ports")?.let { a ->
                 (0 until a.length()).map { a.getJSONObject(it) }.map { it.optInt("port") to it.optInt("outcome") }
             } ?: emptyList(),
-            port = o.optInt("port"),
+            port = o.optInt("port"), policy = o.optInt("policy", setup.policy),
         )
+        // After a new invite, the new one to send, as the desktop copies it
+        if (copyNext && invite != before.invite) {
+            copyNext = false
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                runCatching {
+                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("Invite", invite))
+                }
+            }
+        }
         if (players.size != before.players.size) onCount?.invoke(players.size)
         if (setup.device && pending.isEmpty() && before.pending.isNotEmpty()) HostingService.knocksAnswered(context)
         faces()
@@ -478,6 +511,7 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
 
     /** Friends' voices, each its own player, at the voices' volume. */
     override fun onAudio(stream: Int, pcm: ShortArray, count: Int, channels: Int, rate: Int) {
+        if (stream - 16 in _mutedHere.value) return // Mute %1 for me
         val out = synchronized(voices) { voices.getOrPut(stream) { AudioOut(voice = true) } }
         out.volume = keep.voiceVolume / 100f
         out.write(pcm, count, channels, rate)

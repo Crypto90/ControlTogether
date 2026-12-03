@@ -86,6 +86,10 @@ fun ShareSetup(
     var lang by remember { mutableStateOf(keep.roomLang) }
     var langOpen by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf(keep.roomPreview) }
+    // The desktop's Host page: Mouse and keyboard (a computer's game), Last one out may rest it, Room stays while it sleeps
+    var keyMouse by remember { mutableStateOf(keep.hostKeyMouse) }
+    var maySleep by remember { mutableStateOf(keep.hostMaySleep) }
+    var keepAsleep by remember { mutableStateOf(keep.hostKeepRoomAsleep) }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(
             Modifier.widthIn(max = 560.dp).padding(16.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
@@ -129,6 +133,16 @@ fun ShareSetup(
                 Toggle("Live picture in the list", "A small picture of your game now and then, so that people see what you play.",
                     preview, Modifier.padding(top = 10.dp)) { preview = it }
             }
+            if (console == "pc")
+                Toggle("Mouse and keyboard",
+                    if (keyMouse) "Friends you allow use theirs in the game: the mouse one at a time, keys together."
+                    else "Off: friends play with controllers only",
+                    keyMouse, Modifier.padding(top = 14.dp)) { keyMouse = it }
+            if (!device) {
+                Toggle("Last one out may rest it", "For lending it while you're out", maySleep, Modifier.padding(top = 10.dp)) { maySleep = it }
+                // Only one's own console sleeps and wakes from here
+                if (console != "pc") Toggle("Room stays while it sleeps", "Friends can wake the console", keepAsleep) { keepAsleep = it }
+            }
             Text(
                 "Friends in a web browser and the relay: Settings › Hosting.",
                 style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(top = 14.dp),
@@ -141,6 +155,9 @@ fun ShareSetup(
                     keep.roomGame = game
                     keep.roomLang = lang
                     keep.roomPreview = preview
+                    keep.hostKeyMouse = keyMouse
+                    keep.hostMaySleep = maySleep
+                    keep.hostKeepRoomAsleep = keepAsleep
                     onStart(HostSetup(policy, listed, title, game, lang, console, console == "pc", device,
                         titleId = if (game.trim() == playing.trim()) titleId else "", preview = preview))
                 }, padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp))
@@ -333,21 +350,10 @@ fun HostPanel(
                 CtButton("Not now", primary = false, onClick = { touchHelp = false }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
             }
         }
-        room.pending.forEach { k ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${k.name} would like to join" + if (k.web) " from a web browser" else "", style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f))
-                CtButton("Let in", onClick = { host.admit(k, true) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
-                Spacer(Modifier.size(6.dp))
-                CtButton("No", primary = false, onClick = { host.admit(k, false) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
-            }
-        }
         HostMusicSection(host, onOpen = { musicOpen = true })
         SectionTitle("Chat", Modifier.padding(top = 14.dp))
         HostChat(host, pictures)
         ButtonRow(Modifier.padding(top = 14.dp)) {
-            CtButton(if (room.locked) "Open again" else "Close the room", primary = false, onClick = { host.lock(!room.locked) },
-                padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
             CtButton("Stop sharing", primary = false, onClick = onStop, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
             CtButton(closeLabel, onClick = onClose, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
         }
@@ -377,16 +383,17 @@ private fun Toggle(title: String, text: String, checked: Boolean, modifier: Modi
 }
 
 /**
- * The invites as the desktop's invite card has them: for friends elsewhere, in the same network, over
- * IPv6, and the link for a web browser, each to share or copy; and a new invite, or a new start.
+ * The invites as the desktop's invite menu has them, in its order: for a friend in the same network,
+ * over the internet, over IPv6, and the link for a web browser, each to share or copy; and New invite
+ * (a new one, or a new start for the next group), the new invite copied as the desktop does.
  */
 @Composable
 private fun InviteCard(host: HostShare, room: HostRoom) {
     val inv = room.invites
     val internet = inv.internet.ifEmpty { room.invite }
     val oneForAll = inv.lan.isNotEmpty() && inv.lan == internet
-    InviteItem(if (oneForAll) "For a friend, at home or elsewhere" else "For a friend over the internet", internet, "Invite")
     if (inv.lan.isNotEmpty() && !oneForAll) InviteItem("For a friend in the same network", inv.lan, "Invite")
+    InviteItem(if (oneForAll) "For a friend, at home or elsewhere" else "For a friend over the internet", internet, "Invite")
     if (inv.ipv6.isNotEmpty()) InviteItem("For a friend over the internet, IPv6", inv.ipv6, "Invite")
     val web = inv.web.ifEmpty { room.web }
     if (web.isNotEmpty()) InviteItem("For a friend without the app: a link for the web browser", web, "Link for a web browser")
@@ -416,38 +423,70 @@ private fun InviteItem(label: String, text: String, shareTitle: String) {
     Handout(text, label, shareTitle)
 }
 
-/** The room as the desktop's panel has it: its size, PS and Share, the console resting and waking, mouse and keyboard. */
+/**
+ * The room as the desktop's panel has it, in its order: the console asleep (and waking it), Open to
+ * newcomers, Room size, Who gets in, who knocks; then PS and Share for guests (on the desktop under Who
+ * plays, which is How everybody plays here).
+ */
 @Composable
 private fun RoomSection(host: HostShare, room: HostRoom) {
-    val console = !host.device && !host.setup.gameComputer
-    SectionTitle("Room", Modifier.padding(top = 14.dp))
+    val waking by host.waking.collectAsState()
+    if (room.asleep) {
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(14.dp)).background(Ct.field).padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("☾", color = Color(0xFFC4B5FD), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(end = 10.dp))
+            Text(if (waking) "Waking the console…" else "The console is asleep. Wake it to play on.", style = MaterialTheme.typography.bodyMedium,
+                color = Ct.textSoft, modifier = Modifier.weight(1f))
+            if (!waking) CtButton("Wake the console", onClick = { host.wakeOwn?.invoke() }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+        }
+    }
+    Toggle("Open to newcomers", if (!room.locked) "Switch off to keep the room as it is" else "Closed: nobody new gets in", !room.locked,
+        Modifier.padding(top = 12.dp)) { host.lock(!it) }
+    // How many may be in, changed while playing; fewer than are in removes nobody
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val places = room.maxGuests
+        val here = room.players.size
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text("Room size", style = MaterialTheme.typography.titleSmall)
-            val places = room.maxGuests
-            val here = room.players.size
             Text(
                 (if (places == 1) "You and 1 friend" else "You and up to $places friends") + " · " +
                     (if (here > places + 1) "$here here: nobody new gets in" else "$here here"),
                 style = MaterialTheme.typography.bodySmall, color = if (here > places + 1) Ct.wait else Color.Unspecified,
             )
         }
-        CtButton("−", primary = false, enabled = room.maxGuests > 1, onClick = { host.roomSize(room.maxGuests - 1) },
+        // As the desktop's stepper: the room's people, the host too (2 to 8, or 16 with a relay)
+        CtButton("−", primary = false, enabled = places > 1, onClick = { host.roomSize(places - 1) },
             padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
-        Spacer(Modifier.size(6.dp))
-        CtButton("+", primary = false, enabled = room.maxGuests < room.maxGuestsLimit, onClick = { host.roomSize(room.maxGuests + 1) },
+        Text("${places + 1}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
+        CtButton("+", primary = false, enabled = places < room.maxGuestsLimit, onClick = { host.roomSize(places + 1) },
             padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
     }
-    if (!host.device) {
-        Toggle("PS and Share for guests", "Off: only you open the console's menu or capture", room.systemButtons) { host.systemButtons(it) }
-        Toggle("Last one out may rest it", "For lending it while you're out", room.maySleep) { host.maySleep(it) }
+    // Open to newcomers: how they get in (the words of the room list)
+    if (!room.locked) {
+        SectionTitle("Who gets in", Modifier.padding(top = 10.dp))
+        ButtonRow(spacing = 6.dp) {
+            listOfNotNull(2 to "Ask to join", 1 to "Join as viewers", if (host.device) null else 0 to "Join and play").forEach { (p, label) ->
+                CtButton(label, primary = room.policy == p, onClick = { host.joinPolicy(p) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+            }
+        }
     }
-    if (console) Toggle("Room stays while it sleeps", "Friends can wake the console", room.mayWake) { host.keepRoomAsleep(it) }
-    if (host.setup.gameComputer)
-        Toggle("Mouse and keyboard",
-            if (room.keyMouseNewcomers) "Friends you allow use theirs in the game: the mouse one at a time, keys together."
-            else "Off: friends play with controllers only",
-            room.keyMouseNewcomers) { host.keyMouseNewcomers(it) }
+    // Who knocks
+    room.pending.forEach { k ->
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).background(Ct.field).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("${k.name.ifBlank { "?" }} wants to join", style = MaterialTheme.typography.titleSmall)
+                if (k.web) Text("From a web browser", style = MaterialTheme.typography.bodySmall)
+            }
+            CtButton("Let in", onClick = { host.admit(k, true) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
+            Spacer(Modifier.size(6.dp))
+            CtButton("No", primary = false, onClick = { host.admit(k, false) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
+        }
+    }
+    if (!host.device)
+        Toggle("PS and Share for guests", "Off: only you open the console's menu or capture", room.systemButtons, Modifier.padding(top = 10.dp)) {
+            host.systemButtons(it)
+        }
 }
 
 /** What can be done with one friend, as the desktop's player menu: play or watch, mouse and keyboard, the computer, muting, removing. */
@@ -455,12 +494,15 @@ private fun RoomSection(host: HostShare, room: HostRoom) {
 private fun PlayerMenu(host: HostShare, room: HostRoom, p: Player, onTouchHelp: () -> Unit) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
+    val mutedHere by host.mutedHere.collectAsState()
     Box {
         CtButton("More", primary = false, onClick = { open = true }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             val control = p.slot in room.touching
             val allowed = p.slot in room.keyMouse
             val silenced = p.slot in room.silenced
+            val muted = p.slot in mutedHere
+            val name = p.name.ifBlank { "Player ${p.slot + 1}" }
             if (host.setup.gameComputer && room.keyMouseNewcomers)
                 DropdownMenuItem(text = { Text(if (allowed) "No mouse and keyboard" else "Allow mouse and keyboard") },
                     onClick = { open = false; host.keyMouse(p.slot, !allowed) })
@@ -477,10 +519,13 @@ private fun PlayerMenu(host: HostShare, room: HostRoom, p: Player, onTouchHelp: 
             if (!host.device)
                 DropdownMenuItem(text = { Text(if (p.canControl) "Only let them watch" else "Let them play") }, enabled = room.mode != "host",
                     onClick = { open = false; host.letPlay(p.slot, !p.canControl) })
+            DropdownMenuItem(text = { Text(if (muted) "Hear $name again" else "Mute $name for me") },
+                onClick = { open = false; host.muteHere(p.slot, !muted) })
             DropdownMenuItem(text = { Text(if (silenced) "Let everybody hear them again" else "Mute for everybody") },
                 onClick = { open = false; host.silence(p.slot, !silenced) })
-            DropdownMenuItem(text = { Text("Remove from the session") }, onClick = { open = false; host.kick(p.slot) })
-            DropdownMenuItem(text = { Text("Remove and block") }, onClick = { open = false; host.block(p.slot) })
+            androidx.compose.material3.HorizontalDivider(color = Ct.line)
+            DropdownMenuItem(text = { Text("Remove from the session", color = Ct.bad) }, onClick = { open = false; host.kick(p.slot) })
+            DropdownMenuItem(text = { Text("Remove and block", color = Ct.bad) }, onClick = { open = false; host.block(p.slot) })
         }
     }
 }

@@ -386,23 +386,13 @@ private fun StatsGroup(keep: Keep) {
 }
 
 /**
- * Hosting's part of the desktop's Network page: the router opens the ports by itself (UPnP), one's own
- * address on the internet, and the UDP ports, for friends who cannot get in through the meeting point.
+ * Hosting's part of the desktop's Network page (its "Your connection", in its order): one's own address
+ * on the internet, the UDP ports, and the router opening them by itself (UPnP), for friends who cannot
+ * get in through the meeting point.
  */
 @Composable
 private fun HostingNetwork(keep: Keep, web: Boolean) {
     var upnp by remember { mutableStateOf(keep.hostUpnp) }
-    Option(
-        "Open the ports on the router by itself",
-        if (web) "While you share, the app asks your router (UPnP) to forward these two ports, and closes them when you stop. Some routers have this turned off."
-        else "While you share, the app asks your router (UPnP) to forward this port, and closes it when you stop. Some routers have this turned off.",
-    ) {
-        Switch(
-            checked = upnp,
-            onCheckedChange = { upnp = it; keep.hostUpnp = it },
-            colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
-        )
-    }
     var address by remember { mutableStateOf(keep.hostAddress) }
     Option("Own internet address", "Only for a name of your own, such as myhome.dyndns.org, that stays valid when your address changes.") {
         SettingField(address, { address = it; keep.hostAddress = it.trim() }, "Found by itself")
@@ -423,6 +413,17 @@ private fun HostingNetwork(keep: Keep, web: Boolean) {
         }, port.toIntOrNull()?.takeIf { it in 1..65534 }?.let { (it + 1).toString() } ?: "Any")
     }
     if (!valid(port) || !valid(webPort)) Text("That is no port: 1 to 65535, or empty for any.", color = Ct.bad, style = MaterialTheme.typography.bodySmall)
+    Option(
+        "Open the ports on the router by itself",
+        if (web) "While you share, the app asks your router (UPnP) to forward these two ports, and closes them when you stop. Some routers have this turned off."
+        else "While you share, the app asks your router (UPnP) to forward this port, and closes it when you stop. Some routers have this turned off.",
+    ) {
+        Switch(
+            checked = upnp,
+            onCheckedChange = { upnp = it; keep.hostUpnp = it },
+            colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
+        )
+    }
 }
 
 @Composable

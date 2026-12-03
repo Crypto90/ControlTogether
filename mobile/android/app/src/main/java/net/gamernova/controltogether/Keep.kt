@@ -125,9 +125,9 @@ class Keep(private val context: Context) {
     var hostAddress: String
         get() = prefs.getString("host_address", "") ?: ""
         set(v) = prefs.edit().putString("host_address", v).apply()
-    /** The UDP port (0 any free one) and the one for browsers (0 the next one). */
+    /** The UDP port (the desktop's 9410 at first; 0 any free one) and the one for browsers (0 the next one). */
     var hostPort: Int
-        get() = prefs.getInt("host_port", 0)
+        get() = prefs.getInt("host_port", 9410)
         set(v) = prefs.edit().putInt("host_port", v).apply()
     var hostWebPort: Int
         get() = prefs.getInt("host_web_port", 0)
