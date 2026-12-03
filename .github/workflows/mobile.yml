@@ -198,7 +198,13 @@ jobs:
           # Friends' news in the background (FriendsNotify): the page answers without a window while the
           # app is in the background (friends are off here, so it has nothing to tell)
           xcrun simctl launch "$device" net.gamernova.controltogether --friends-check
-          sleep 4
+          # Into the background only once the app waits for it (a slow start would miss the going)
+          for i in $(seq 1 30); do
+            xcrun simctl spawn "$device" log show --last 1m --style compact \
+              --predicate 'process == "ControlTogether" AND eventMessage CONTAINS "waits for the background"' | grep -q "waits for the background" && break
+            sleep 2
+          done
+          sleep 1
           xcrun simctl launch "$device" com.apple.Preferences
           # (only the app's lines: the log tool's own line names what it looks for)
           for i in $(seq 1 40); do
