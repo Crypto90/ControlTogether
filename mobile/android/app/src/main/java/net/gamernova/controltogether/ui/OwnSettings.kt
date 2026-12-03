@@ -355,42 +355,5 @@ fun YourConsolesGroup() {
     }
 }
 
-/**
- * Weak connection, as the desktop's (Sound & Wi-Fi): the note when the connection loses packets, the
- * loss told to the console, a fresh picture after a failed repair.
- */
-@Composable
-fun WeakConnectionGroup() {
-    val own = rememberOwn()
-    var warn by remember { mutableIntStateOf(own.wifiWarn) }
-    var loss by remember { mutableIntStateOf(own.lossReported) }
-    var fresh by remember { mutableStateOf(own.freshPicture) }
-    OwnGroup("Weak connection") {
-        OwnOption("Warn about weak Wi-Fi", "From this share of lost packets on.") {
-            PercentSlider(warn) { warn = it; own.wifiWarn = it }
-        }
-        OwnOption("Loss told to the console", "At most this, so the console keeps the quality up.") {
-            PercentSlider(loss) { loss = it; own.lossReported = it }
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text("Fresh picture after a failed repair", style = MaterialTheme.typography.titleSmall)
-                Text("When error correction cannot fix the picture, asks the console for a key frame.", style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 2.dp))
-            }
-            OwnSwitch(fresh) { fresh = it; own.freshPicture = it }
-        }
-    }
-}
-
-@Composable
-private fun PercentSlider(value: Int, onChange: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Slider(
-            value = value.toFloat(), onValueChange = { onChange(Math.round(it)) }, valueRange = 0f..100f, steps = 99,
-            colors = SliderDefaults.colors(thumbColor = Ct.focus, activeTrackColor = Ct.brandFrom, inactiveTrackColor = Ct.raised),
-            modifier = Modifier.weight(1f),
-        )
-        Text("$value %", style = MaterialTheme.typography.titleSmall, modifier = Modifier.width(56.dp).padding(start = 12.dp))
-    }
-}
+// Weak connection (the desktop's Sound & Wi-Fi) is Settings' group in SettingsPages.kt: its "Warn about
+// weak Wi-Fi", and beside it the loss told to the console and a fresh picture after a failed repair (Own.kt)

@@ -77,10 +77,9 @@ class OwnSettings(context: Context) {
 
     // ---- Weak connection (the desktop's Sound & Wi-Fi), as its defaults
 
-    /** "Warn about weak Wi-Fi": from this share of lost packets on (per cent). */
-    var wifiWarn: Int
-        get() = prefs.getInt("wifi_warn_percent", 3).coerceIn(0, 100)
-        set(v) = prefs.edit().putInt("wifi_warn_percent", v).apply()
+    /** "Warn about weak Wi-Fi": from this share of lost packets on (per cent); its slider is Settings › Weak connection's (Options.weakWifi). */
+    val wifiWarn: Int
+        get() = prefs.getInt("weak_wifi", 3).coerceIn(0, 100)
     /** "Loss told to the console": at most this (per cent), so the console keeps the quality up. */
     var lossReported: Int
         get() = prefs.getInt("loss_reported_percent", 5).coerceIn(0, 100)

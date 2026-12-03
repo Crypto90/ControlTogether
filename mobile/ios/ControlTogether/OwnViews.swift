@@ -252,39 +252,8 @@ struct ConsoleMicRows: View {
     }
 }
 
-/// Weak connection, as the desktop's (Sound & Wi-Fi): the note when the connection loses packets, the loss told to the console, a fresh picture after a failed repair.
-struct WeakConnectionGroup: View {
-    @EnvironmentObject var model: AppModel
-    @State private var warn = 3.0
-    @State private var loss = 5.0
-    @State private var fresh = false
-
-    var body: some View {
-        ownGroup("Weak connection") {
-            ownOption("Warn about weak Wi-Fi", "From this share of lost packets on.") {
-                percent($warn) { model.own.wifiWarn = $0 }
-            }
-            ownOption("Loss told to the console", "At most this, so the console keeps the quality up.") {
-                percent($loss) { model.own.lossReported = $0 }
-            }
-            ownSwitchRow("Fresh picture after a failed repair", "When error correction cannot fix the picture, asks the console for a key frame.",
-                         Binding(get: { fresh }, set: { fresh = $0; model.own.freshPicture = $0 }))
-        }
-        .onAppear {
-            warn = Double(model.own.wifiWarn)
-            loss = Double(model.own.lossReported)
-            fresh = model.own.freshPicture
-        }
-    }
-
-    private func percent(_ value: Binding<Double>, _ save: @escaping (Int) -> Void) -> some View {
-        HStack(spacing: 12) {
-            Slider(value: value, in: 0...100, step: 1).tint(Ct.buttonFrom)
-                .onChange(of: value.wrappedValue) { save(Int($0.rounded())) }
-            Text("\(Int(value.wrappedValue.rounded())) %").font(Ct.font(14, .bold)).foregroundColor(Ct.headingSoft).frame(width: 52, alignment: .leading)
-        }
-    }
-}
+// Weak connection (the desktop's Sound & Wi-Fi) is Settings' group in SettingsPages.swift: its "Warn about
+// weak Wi-Fi", and beside it the loss told to the console and a fresh picture after a failed repair (Own.swift)
 
 /// Your consoles (the desktop's settings page): the registered ones (Start right away, their login PIN, Delete) and the ones hidden from the start page.
 struct YourConsolesGroup: View {

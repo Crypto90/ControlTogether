@@ -120,7 +120,7 @@ fun ConsolesCard(
                 line = when (seen?.state) {
                     "ready" -> if (seen.running.isNotBlank()) "On · ${seen.running}" else "On"
                     "standby" -> "Rest mode"
-                    else -> if (reachable) "Through PSN" else "Not seen on this network · ${c.host}"
+                    else -> if (reachable) "Through PSN" else "Not seen on this network · ${if (net.gamernova.controltogether.Streamer.on) "address hidden" else c.host}"
                 },
                 ps5 = c.ps5,
             ) {
@@ -634,7 +634,9 @@ fun GameComputersCard(
                     seen.busy -> if (seen.busyWith.isNotBlank()) "${seen.busyWith} plays" else "In use"
                     seen.game.isNotBlank() -> "Ready · ${seen.game}"
                     else -> "Ready"
-                } + (if (outdated) " · Update available" else "") + " · ${g.address}", ps5 = false, badge = "PC") {
+                } + (if (outdated) " · Update available" else "") +
+                    // Streamer mode hides its address (Settings › Streamer mode)
+                    " · ${if (net.gamernova.controltogether.Streamer.on) "address hidden" else g.address}", ps5 = false, badge = "PC") {
                 CtButton(if (asleep) "Wake up & play" else "Play", onClick = { onPlay(g) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
                 if (outdated) CtButton("Update", primary = false, onClick = { onUpdate(g) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
                 CtButton("What it shares…", primary = false, onClick = { onShares(g) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
@@ -646,7 +648,7 @@ fun GameComputersCard(
                 onYes = { forgetting = null; onForget(g) }, onNo = { forgetting = null }, danger = true)
         }
         found.values.filter { f -> mine.none { it.id == f.id } }.forEach { f ->
-            ConsoleRow(f.name.ifBlank { "Game computer" }, "Not paired yet · ${f.address}", ps5 = false, badge = "PC") {
+            ConsoleRow(f.name.ifBlank { "Game computer" }, "Not paired yet · ${if (net.gamernova.controltogether.Streamer.on) "address hidden" else f.address}", ps5 = false, badge = "PC") {
                 CtButton("Pair", onClick = { onPair(f) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
             }
         }

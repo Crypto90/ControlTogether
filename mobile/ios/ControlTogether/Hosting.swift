@@ -218,6 +218,8 @@ final class HostShare: ObservableObject {
         handle = made
         guard let h = made else { return }
         _ = ct_host_set_network(h, settings.meet ? 1 : 0, settings.stun)
+        // One's own meeting point, list of rooms and page (Settings › Network & invites)
+        AppOptions.hostServers(h)
         _ = ct_host_set_web(h, settings.hostWeb ? 1 : 0)
         if relaySetup.mode != 0 {
             var why = [CChar](repeating: 0, count: 256)
@@ -246,7 +248,8 @@ final class HostShare: ObservableObject {
 
     /// Every second: a picture of the game as often as the list of public rooms takes one.
     private func roomPicture() {
-        guard previewMs > 0, Date() >= nextPicture, let take = snapshot else { return }
+        // No picture of the screen for the list while streamer mode is on, as the desktop's
+        guard previewMs > 0, !Streamer.shared.on, Date() >= nextPicture, let take = snapshot else { return }
         nextPicture = Date().addingTimeInterval(Double(max(previewMs, 15000)) / 1000)
         take { [weak self] image in
             guard let image, let jpeg = RoomPictures.jpeg(image, width: 640, height: 360, most: 48 * 1024) else { return }
@@ -634,6 +637,16 @@ final class HostShare: ObservableObject {
         if previews { LinkPreview.make(for: t, done: go) } else { go(nil) }
     }
 
+    /// Our Spotify Jam for the room ("" none): friends get Join the Jam. False when it is no Jam's link.
+    @Published private(set) var jam = ""
+    func setJam(_ link: String) -> Bool {
+        let t = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        var ok = false
+        withHandle { ok = ct_host_set_jam($0, t) != 0 }
+        if ok { jam = t }
+        return ok
+    }
+
     /// The desktop's Music… switches, kept for the next sharing.
     func setGuestsMusic(play: Bool, control: Bool) {
         guestsPlayMusic = play
@@ -776,7 +789,7 @@ struct HostPanel: View {
             if !host.code.isEmpty {
                 heading("Room code")
                 HStack(spacing: 12) {
-                    Text(host.code).font(Ct.font(24, .heavy)).foregroundColor(Ct.text).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(Streamer.hideCode(host.code)).font(Ct.font(24, .heavy)).foregroundColor(Ct.text).lineLimit(1).minimumScaleFactor(0.7)
                     Spacer(minLength: 0)
                     Button("Copy") { UIPasteboard.general.string = host.code }.buttonStyle(CtButtonStyle(primary: false))
                 }
@@ -1054,7 +1067,8 @@ struct HostPanel: View {
     }
 
     private func linkBox(_ link: String) -> some View {
-        Text(link).font(Ct.font(12)).foregroundColor(Ct.text).lineLimit(2)
+        // Streamer mode (Settings › General): Share and Copy still give the whole of it
+        Text(Streamer.hide(link)).font(Ct.font(12)).foregroundColor(Ct.text).lineLimit(2)
             .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
     }
 
@@ -1115,6 +1129,8 @@ private struct HostMusicSection: View {
             choice("Guests control the music",
                    host.guestsControlMusic ? "On: friends play, pause and skip your music too" : "Off: only you play, pause and skip it",
                    Binding(get: { host.guestsControlMusic }, set: { host.setGuestsMusic(play: host.guestsPlayMusic, control: $0) }))
+            // Share your Spotify Jam…, and why no other app's sound can be the music here (RoomMusicMore.swift)
+            HostJamView(host: host)
         }
         .sheet(isPresented: $open) { OwnMusicSheet(music: music).presentationDetents([.large]) }
     }

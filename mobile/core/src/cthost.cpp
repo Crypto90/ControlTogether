@@ -425,6 +425,8 @@ struct ct_host
 	std::string web_link;
 	std::string meet_invite; // Invite::meet: "" for the default meeting point
 	std::string stun_text;
+	/** The page for friends without the app (ct_host_set_servers). */
+	std::string web_page = kDefaultWebUrl;
 	bool meet_on = true;
 	bool web_wanted = true;
 	bool relay_project = false;
@@ -575,7 +577,7 @@ struct ct_host
 		if(host->WebGuestsOn() || (relay && config.web.enabled))
 		{
 			const std::string console_kind = console ? (ctinternal::ConsoleStream(console).ps5 ? "ps5" : "ps4") : gc ? "pc" : "";
-			web_link = WebInviteLink(kDefaultWebUrl, config.secret, meet_invite, WebStunForLink(stun_text), name, console_kind);
+			web_link = WebInviteLink(web_page, config.secret, meet_invite, WebStunForLink(stun_text), name, console_kind);
 		}
 	}
 
@@ -1063,6 +1065,34 @@ int ct_host_set_network(ct_host *h, int meet, const char *stun)
 	}
 	h->stun_text = text;
 	return 1;
+}
+
+int ct_host_set_servers(ct_host *h, const char *meet, const char *rooms, const char *page)
+{
+	if(!h || h->host)
+		return 0;
+	int ok = 1;
+	char url[512];
+	// One's own meeting point and list (as the settings name them): only while the meeting point is on
+	if(h->config.meet.Enabled())
+	{
+		if(meet && *meet)
+		{
+			if(ct_server_url(CT_SERVER_MEET, meet, url, sizeof(url)) && url[0])
+				h->config.meet.url = url;
+			else
+				ok = 0;
+		}
+		if(ct_server_url(CT_SERVER_ROOMS, rooms ? rooms : "", url, sizeof(url)))
+			h->rooms_url = url; // "" when switched off
+		else
+			ok = 0;
+	}
+	if(ct_server_url(CT_SERVER_PAGE, page ? page : "", url, sizeof(url)))
+		h->web_page = url;
+	else
+		ok = 0;
+	return ok;
 }
 
 int ct_host_set_web(ct_host *h, int on)

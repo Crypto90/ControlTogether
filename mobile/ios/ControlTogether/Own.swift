@@ -66,8 +66,8 @@ final class OwnSettings {
 
     // ---- Weak connection (the desktop's Sound & Wi-Fi), as its defaults
 
-    /// "Warn about weak Wi-Fi": from this share of lost packets on (per cent).
-    var wifiWarn: Int { get { max(0, min(100, int("wifi_warn_percent", 3))) } set { d.set(newValue, forKey: "wifi_warn_percent") } }
+    /// "Warn about weak Wi-Fi": from this share of lost packets on (per cent); its slider is Settings › Weak connection's (AppOptions.weakWifi).
+    var wifiWarn: Int { max(0, min(100, int("weak_wifi", 3))) }
     /// "Loss told to the console": at most this (per cent), so the console keeps the quality up.
     var lossReported: Int { get { max(0, min(100, int("loss_reported_percent", 5))) } set { d.set(newValue, forKey: "loss_reported_percent") } }
     /// "Fresh picture after a failed repair".

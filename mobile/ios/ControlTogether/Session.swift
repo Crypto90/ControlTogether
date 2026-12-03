@@ -144,6 +144,8 @@ struct Music: Equatable {
     let list: [Song]
     /// The host lets guests play music of their own to the room.
     var guestsPlay = false
+    /// The host's Spotify Jam, or "".
+    var jam = ""
 }
 
 /// Who read how far, the reactions (message -> emoji -> slots), and what was deleted.
@@ -212,6 +214,8 @@ protocol DisplayFeed: AnyObject {
 }
 
 final class Session: ObservableObject {
+    /// "With my controller only" (set before begin): no picture, sound, voices, music or webcams; the controller plays.
+    var controllerOnly = false
     @Published private(set) var phase: Phase = .connecting
     @Published private(set) var room: RoomState?
     @Published private(set) var chat: [ChatLine] = []
@@ -434,7 +438,7 @@ final class Session: ObservableObject {
                               positionMs: o["positionMs"] as? Int ?? 0, durationMs: o["durationMs"] as? Int ?? 0,
                               title: o["title"] as? String ?? "", artist: o["artist"] as? String ?? "", cover: o["cover"] as? String ?? "",
                               guestsControl: o["guestsControl"] as? Bool ?? false, dj: o["dj"] as? Int ?? 0, list: list,
-                              guestsPlay: o["guestsPlay"] as? Bool ?? false)
+                              guestsPlay: o["guestsPlay"] as? Bool ?? false, jam: o["jam"] as? String ?? "")
                 Session.of(user).publish { $0.music = m }
             }
             cb.marks = { user, json in
@@ -445,7 +449,10 @@ final class Session: ObservableObject {
                 guard let json else { return }
                 Session.of(user).addChat(String(cString: json))
             }
-            cb.ended = { user, reason in Session.of(user).publish { $0.phase = .ended(reason) } }
+            cb.ended = { user, reason in
+                AppLog.info("The session ended (reason \(reason))")
+                Session.of(user).publish { $0.phase = .ended(reason) }
+            }
             cb.rumble = { user, left, right in Session.of(user).publish { $0.onRumble?(Int(left), Int(right)) } }
             // The DualSense's haptics and effects of the host's console, as one's own console's
             cb.haptics = { _, pcm, frames, rate in
@@ -474,6 +481,8 @@ final class Session: ObservableObject {
                 a.withUnsafeBytes { ct_session_set_avatar(h, $0.bindMemory(to: UInt8.self).baseAddress, a.count) }
             }
             _ = ct_session_set_network(h, meet ? 1 : 0, stun)
+            if controllerOnly { ct_session_set_controller_only(h, 1) }
+            AppLog.info("Joining \(invite) as \(name)" + (controllerOnly ? ", with the controller only" : "") + (meet ? "" : ", without the meeting point"))
             if look.kind != Int32(CT_LOOK_NONE) {
                 let skin = look.skin ?? Data()
                 _ = skin.withUnsafeBytes { raw in
@@ -497,6 +506,7 @@ final class Session: ObservableObject {
             if !ok {
                 lock.unlock()
                 let why = String(cString: error)
+                AppLog.warn("Joining did not work: \(why)")
                 publish { $0.phase = .failed(why.isEmpty ? "The host could not be reached." : why) }
                 return
             }
@@ -510,6 +520,7 @@ final class Session: ObservableObject {
             ownMusicCore = own
             lock.unlock()
             publish { $0.phase = .playing; $0.ownMusic = own }
+            AppLog.info("In the session")
 
             // The numbers for the statistics, once a second
             var buf = [CChar](repeating: 0, count: 512)

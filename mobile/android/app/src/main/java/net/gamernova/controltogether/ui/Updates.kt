@@ -165,7 +165,7 @@ fun UpdatesGroup(updater: Updater = Updater.get(LocalContext.current)) {
             Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Line(
                     "Check for updates",
-                    "Asks GitHub once a day, when the app starts, whether a newer version is out. Nothing is downloaded by itself.",
+                    "Asks GitHub at start whether a newer version exists. Nothing is downloaded by itself.",
                     Modifier.weight(1f).padding(end = 12.dp),
                 )
                 Switch(
@@ -174,6 +174,8 @@ fun UpdatesGroup(updater: Updater = Updater.get(LocalContext.current)) {
                     colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
                 )
             }
+            // Support the project, Community (SettingsPages.kt)
+            HelpRows()
         }
     }
 }

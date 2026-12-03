@@ -880,7 +880,7 @@ struct ConsolesCard: View {
                 row(c.name.isEmpty ? (c.ps5 ? "PS5" : "PS4") : c.name,
                     seen?.state == "ready" ? (seen!.running.isEmpty ? "On" : "On · \(seen!.running)")
                         : resting ? "Rest mode"
-                        : reachable && looking ? "Through PSN" : "Not seen on this network · \(c.host)", c.ps5) {
+                        : reachable && looking ? "Through PSN" : "Not seen on this network · \(Streamer.shared.on ? "address hidden" : c.host)", c.ps5) {
                     if reachable {
                         Button("Play via PSN") { model.playConsole(c, away: true) }.buttonStyle(CtButtonStyle())
                     }
@@ -1415,8 +1415,10 @@ struct GameComputersCard: View {
                     let outdated = seen.map { olderThanApp($0.version) } ?? false
                     row(g.name.isEmpty ? "Game computer" : g.name,
                         // The desktop's badges: Ready, "%1 plays" or In use, Asleep, Not found; the game it runs; Update available
+                        // (streamer mode hides its address)
                         (asleep ? "Asleep" : seen == nil ? "Not found" : seen!.busy ? (seen!.busyWith.isEmpty ? "In use" : "\(seen!.busyWith) plays")
-                            : seen!.game.isEmpty ? "Ready" : "Ready · \(seen!.game)") + (outdated ? " · Update available" : "") + " · \(g.address)") {
+                            : seen!.game.isEmpty ? "Ready" : "Ready · \(seen!.game)") + (outdated ? " · Update available" : "")
+                            + " · \(Streamer.shared.on ? "address hidden" : g.address)") {
                         Button(asleep ? "Wake up & play" : "Play") { model.playComputer(g) }.buttonStyle(CtButtonStyle())
                         if outdated {
                             Button("Update") { model.updateComputer(g) }.buttonStyle(CtButtonStyle(primary: false))
@@ -1433,7 +1435,7 @@ struct GameComputersCard: View {
                     Text("To play on it again, pair it again with the PIN it shows.")
                 }
                 ForEach(found.values.filter { f in !model.myComputers.contains { $0.id == f.id } }.sorted { $0.name < $1.name }) { f in
-                    row(f.name.isEmpty ? "Game computer" : f.name, "Not paired yet · \(f.address)") {
+                    row(f.name.isEmpty ? "Game computer" : f.name, "Not paired yet · \(Streamer.shared.on ? "address hidden" : f.address)") {
                         Button("Pair") { model.pairingComputer = f }.buttonStyle(CtButtonStyle())
                     }
                 }

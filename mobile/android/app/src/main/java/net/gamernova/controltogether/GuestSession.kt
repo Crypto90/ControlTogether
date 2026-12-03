@@ -202,6 +202,8 @@ class GuestSession(
     private val look: OwnLook = OwnLook(),
     /** Our own music to the room, where the host lets guests (made for this session, freed with it). */
     val ownMusic: OwnMusic? = null,
+    /** "With my controller only": no picture, sound, voices, music or webcams; the controller plays. */
+    val controllerOnly: Boolean = false,
 ) : SessionListener {
     /** The display on the game picture, while there is one. */
     @Volatile var display: DisplayFeed? = null
@@ -305,6 +307,9 @@ class GuestSession(
             }
             avatar?.let { Native.setAvatar(h, it) }
             Native.setNetwork(h, meet, stun)
+            if (controllerOnly) SettingsNative.setControllerOnly(h, true)
+            AppLog.i("Joining ${invite} as $name" + (if (controllerOnly) ", with the controller only" else "") +
+                (if (!meet) ", without the meeting point" else "") + (if (stun.isNotEmpty()) ", address lookup: $stun" else ""))
             if (look.kind != Native.LOOK_NONE)
                 Native.setLook(h, look.kind, look.colour, look.colourDs4, look.colourXb, look.skin)
             if (look.supporterKey.isNotEmpty()) Native.setSupporter(h, look.supporterKey)
@@ -326,6 +331,7 @@ class GuestSession(
                 if (closed)
                     return@thread
                 if (why != null) {
+                    AppLog.w("Joining did not work: $why")
                     _phase.value = Phase.Failed(why)
                     return@thread
                 }
@@ -336,6 +342,7 @@ class GuestSession(
                 ownMusic?.attachGuest(h)
             }
             _phase.value = Phase.Playing
+            AppLog.i("In the session")
             // The numbers for the statistics, once a second
             var shownBefore = -1L
             var droppedBefore = -1L
@@ -351,6 +358,7 @@ class GuestSession(
                     val dropped = if (droppedBefore >= 0) v[1] - droppedBefore else -1L
                     shownBefore = v[0]
                     droppedBefore = v[1]
+                    AppLog.d { "Statistics: $o" }
                     _stats.value = Stats(o.optInt("rtt"), o.optDouble("fps"), o.optDouble("kbps"), o.optLong("lost"), o.optLong("recovered"),
                         loss = o.optDouble("loss", -1.0), shownFps = shown, dropped = dropped,
                         decodeMs = if (v[2] >= 0) v[2] / 1000.0 else -1.0)
@@ -633,6 +641,7 @@ class GuestSession(
     }
 
     override fun onEnded(reason: Int) {
+        AppLog.i("The session ended (reason $reason)")
         _phase.value = Phase.Ended(reason)
     }
 
@@ -724,10 +733,13 @@ class MicIn(private val out: (ShortArray, Int, Int) -> Unit) {
         worker = thread(name = "ct-mic") {
             val rate = 48000
             val min = android.media.AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            // Settings › Cleaner voice: Android's noise suppressor and echo canceller; with both off, the microphone as it hears
+            val noise = VoiceClean.noise(VoiceClean.app)
+            val echo = VoiceClean.echo(VoiceClean.app)
             val record = runCatching {
                 @Suppress("MissingPermission")
                 android.media.AudioRecord(
-                    android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate,
+                    if (noise || echo) android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION else android.media.MediaRecorder.AudioSource.MIC, rate,
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate / 10 * 2),
                 )
             }.getOrNull()
@@ -736,9 +748,9 @@ class MicIn(private val out: (ShortArray, Int, Int) -> Unit) {
                 return@thread
             }
             if (android.media.audiofx.AcousticEchoCanceler.isAvailable())
-                runCatching { android.media.audiofx.AcousticEchoCanceler.create(record.audioSessionId)?.enabled = true }
+                runCatching { android.media.audiofx.AcousticEchoCanceler.create(record.audioSessionId)?.enabled = echo }
             if (android.media.audiofx.NoiseSuppressor.isAvailable())
-                runCatching { android.media.audiofx.NoiseSuppressor.create(record.audioSessionId)?.enabled = true }
+                runCatching { android.media.audiofx.NoiseSuppressor.create(record.audioSessionId)?.enabled = noise }
             val buf = ShortArray(960)
             record.startRecording()
             while (running) {
