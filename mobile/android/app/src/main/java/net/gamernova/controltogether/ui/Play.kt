@@ -473,6 +473,7 @@ fun PlayScreen(
                         CtButton(when (showStats) { 0 -> "Stats"; 1 -> "Every number"; else -> "Hide stats" }, primary = false,
                             onClick = { showStats = (showStats + 1) % 3; keep.statsLevel = showStats })
                     }
+                    LiveMenuSection(close = { menu = false })
                     Spacer(Modifier.size(10.dp))
                     ButtonRow {
                         CtButton("Back to the game", primary = false, onClick = { menu = false })

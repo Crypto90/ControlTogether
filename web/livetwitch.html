@@ -1,0 +1,21 @@
+<!doctype html>
+<!--
+  The Twitch elements in the apps' live stream, and to arrange them in Settings › Twitch elements
+  (mobile/): the desktop's own OBS page (gui/res/overlay/twitch.js and twitch.css, copied into the
+  app as live/obs/), fed by the page around it through js/live/obsshim.js. ?edit=1 arranges.
+  Not linked from the page.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://static-cdn.jtvnw.net; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Twitch elements</title>
+<link rel="stylesheet" href="css/live.css">
+<script src="js/live/obsshim.js" data-kind="twitch" data-css="live/obs/twitch.css" data-js="live/obs/twitch.js"></script>
+</head>
+<body class="live-frame">
+</body>
+</html>

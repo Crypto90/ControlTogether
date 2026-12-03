@@ -236,6 +236,9 @@ fun SettingsScreen(
             }
         }
 
+        // Going live: Live streaming (its pages) and When others go live (LiveUi.kt)
+        item { LiveSettingsGroups() }
+
         item { NetworkGroup(keep, inGame) }
 
         // Network & invites › Automation, as the desktop's (SettingsMore.kt)
