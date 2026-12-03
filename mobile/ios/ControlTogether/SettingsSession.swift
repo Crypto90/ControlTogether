@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// The desktop's settings for a session that the app lacked, with its words (gui/src/qml/settings):
-// General › When a session ends and While streaming, Sound › Sound buffer, Voice chat › Microphone
-// test and Speaker test, Controllers › Teach a controller its buttons, Buttons, and Touchpad from the
-// D-pad. "This computer" is "this device" here. What they do is SessionSettings.swift's.
+// The desktop's settings for a session, with its words (gui/src/qml/settings): General › When a
+// session ends and While streaming, Sound › Sound buffer, and Controllers › Buttons. "This computer"
+// is "this device" here. They are kept in SessionSettings.swift; Voice & webcam, Teach a controller
+// its buttons and Touchpad from the D-pad are GuestSettings.swift's rows.
 
-import AVFoundation
-import CTCore
 import SwiftUI
 
-/// General › When a session ends.
+/// General › When a session ends: one's own console's, and a friend's where the host lets us decide (the stop question, SessionViews.swift).
 struct WhenSessionEndsSection: View {
     @State private var closing = PlaySettings.closing
     @State private var locked = PlaySettings.whenLocked
@@ -33,13 +31,11 @@ struct WhenSessionEndsSection: View {
     }
 }
 
-/// General › While streaming: On this device, and the stream menu on the controller.
+/// General › While streaming: On this device, and the stream menu on the controller (App.swift's padfx opens it).
 struct WhileStreamingSection: View {
     @State private var picture = !PlaySettings.noPicture
     @State private var sound = !PlaySettings.noSound
     @State private var combo = PlaySettings.menuCombo
-    @State private var buttons = PlaySettings.menuButtons
-    @State private var changing = false
 
     var body: some View {
         SettingsGroupView(title: "While streaming") {
@@ -51,24 +47,14 @@ struct WhileStreamingSection: View {
                     Chip(label: "Sound", on: sound) { sound = $0; PlaySettings.noSound = !$0 }
                 }
             }
-            PageOption(title: "Stream menu on the controller", text: "Hold these buttons together.") {
-                HStack(spacing: 8) {
-                    if combo {
-                        Caps(choices: buttons)
-                        Button(changing ? "Done" : "Change…") { changing.toggle() }.buttonStyle(SmallButton(primary: false))
-                    }
-                    Spacer(minLength: 0)
-                    Toggle("", isOn: Binding(get: { combo }, set: { combo = $0; PlaySettings.menuCombo = $0 })).labelsHidden().tint(Ct.buttonFrom)
-                }
-            }
-            if changing && combo {
-                ButtonPickers(choices: buttons) { buttons = $0; PlaySettings.menuButtons = $0 }
-            }
+            MoreSwitch(title: "Stream menu on the controller", text: "Hold these buttons together. On the keyboard it is always ⌘O.",
+                       on: Binding(get: { combo }, set: { combo = $0; PlaySettings.menuCombo = $0 }))
+            ButtonsHeld(title: "", text: "", enabled: combo, buttons: PlaySettings.menuButtons) { PlaySettings.menuButtons = $0 }
         }
     }
 }
 
-/// Sound › Sound buffer (in the Sound group, after the volumes).
+/// Sound › Sound buffer (in the Sound group, after the volumes; Audio.swift waits for it).
 struct SoundBufferOption: View {
     @State private var tens = Double(PlaySettings.soundBufferMs / 10)
     var body: some View {
@@ -77,212 +63,7 @@ struct SoundBufferOption: View {
     }
 }
 
-/// Voice chat › Microphone test and Speaker test, with the tip at the card's foot.
-struct VoiceTestsSection: View {
-    let inGame: Bool
-    var body: some View {
-        SettingsGroupView(title: "Voice chat") {
-            MicTest(inGame: inGame)
-            SpeakerTest(inGame: inGame)
-            Text("Use headphones. If a friend hears themselves, their voice is coming out of your speakers into your microphone.")
-                .font(Ct.font(12)).foregroundColor(Ct.headingSoft).fixedSize(horizontal: false, vertical: true)
-                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color(hex: 0x1D1B3C)))
-                .padding(.top, 10)
-        }
-    }
-}
-
-/// How loud the microphone hears you, with the voice chat's mark. Nothing is sent.
-private final class MicTester: ObservableObject {
-    @Published var level = 0
-    @Published var testing = false
-    @Published var error = ""
-    private var engine: AVAudioEngine?
-
-    func start() {
-        let session = AVAudioSession.sharedInstance()
-        switch session.recordPermission {
-        case .denied:
-            error = "iOS does not let the app use it. Allow the microphone in the app's settings."
-            return
-        case .undetermined:
-            session.requestRecordPermission { ok in
-                DispatchQueue.main.async {
-                    if ok { self.start() } else { self.error = "iOS does not let the app use it. Allow the microphone in the app's settings." }
-                }
-            }
-            return
-        default:
-            break
-        }
-        do {
-            try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .mixWithOthers])
-            try session.setActive(true)
-            SoundDevices.apply(session) // Settings › Devices: the chosen microphone
-            let e = AVAudioEngine()
-            let input = e.inputNode
-            input.installTap(onBus: 0, bufferSize: 960, format: input.outputFormat(forBus: 0)) { [weak self] buffer, _ in
-                guard let data = buffer.floatChannelData else { return }
-                let n = Int(buffer.frameLength)
-                var mono = [Int16](repeating: 0, count: n)
-                for i in 0..<n { mono[i] = Int16(max(-32768, min(32767, data[0][i] * 32767))) }
-                let level = Int(mono.withUnsafeBufferPointer { ct_mic_level($0.baseAddress, n) })
-                DispatchQueue.main.async { self?.level = level }
-            }
-            try e.start()
-            engine = e
-            error = ""
-            testing = true
-        } catch let failure {
-            stop()
-            error = failure.localizedDescription
-        }
-    }
-
-    func stop() {
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
-        testing = false
-        level = 0
-    }
-}
-
-private struct MicTest: View {
-    let inGame: Bool
-    @StateObject private var mic = MicTester()
-    private let gate = Int(ct_mic_gate())
-
-    var body: some View {
-        let text = inGame ? "While you play, the session has the microphone: try it outside a session."
-            : !mic.error.isEmpty ? "The microphone could not be opened: \(mic.error)"
-            : mic.testing ? (mic.level >= gate ? "Your friends hear this. Talk as you would while playing." : "Talk: from the mark on, your friends hear you.")
-            : "See how loud your microphone hears you. Nothing is sent."
-        PageOption(title: "Microphone test", text: text) {
-            HStack(spacing: 12) {
-                if mic.testing { LevelBar(level: mic.level, gate: gate) }
-                Button(mic.testing ? "Stop" : "Test") { if mic.testing { mic.stop() } else { mic.start() } }
-                    .buttonStyle(SmallButton(primary: false)).disabled(inGame)
-            }
-        }
-        .onDisappear { mic.stop() }
-    }
-}
-
-/// The level, 0...100 as on the desktop, and the voice chat's mark.
-private struct LevelBar: View {
-    let level: Int
-    let gate: Int
-    var body: some View {
-        GeometryReader { g in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.08)).frame(height: 10)
-                if level > 0 {
-                    Capsule().fill(LinearGradient(colors: [Color(hex: 0x8C52FF), level >= gate ? Color(hex: 0x4FE0B0) : Color(hex: 0xB48CFF)],
-                                                  startPoint: .leading, endPoint: .trailing))
-                        .frame(width: g.size.width * CGFloat(level) / 100, height: 10)
-                }
-                RoundedRectangle(cornerRadius: 1).fill(Color(hex: 0xE7E4FA).opacity(0.8))
-                    .frame(width: 2, height: 16).offset(x: g.size.width * CGFloat(gate) / 100 - 1)
-            }
-            .frame(height: 16)
-        }
-        .frame(height: 16)
-    }
-}
-
-/// A chime on the left, then on the right, then on both.
-private final class SpeakerTester: ObservableObject {
-    @Published var side = 0
-    @Published var error = ""
-    private var player: AVAudioPlayer?
-    private var timer: Timer?
-
-    func play() {
-        let frames = ct_test_chime(nil, 0)
-        var pcm = [Int16](repeating: 0, count: frames * 2)
-        _ = pcm.withUnsafeMutableBufferPointer { ct_test_chime($0.baseAddress, frames) }
-        // A WAV in memory: 48 kHz, stereo, 16-bit
-        var wav = Data()
-        func u32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { wav.append(contentsOf: $0) } }
-        func u16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { wav.append(contentsOf: $0) } }
-        let bytes = UInt32(pcm.count * 2)
-        wav.append(contentsOf: Array("RIFF".utf8)); u32(36 + bytes); wav.append(contentsOf: Array("WAVE".utf8))
-        wav.append(contentsOf: Array("fmt ".utf8)); u32(16); u16(1); u16(2); u32(48000); u32(48000 * 4); u16(4); u16(16)
-        wav.append(contentsOf: Array("data".utf8)); u32(bytes)
-        pcm.withUnsafeBytes { wav.append(contentsOf: $0) }
-        do {
-            let session = AVAudioSession.sharedInstance()
-            if session.category != .playAndRecord && session.category != .playback {
-                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
-            }
-            try session.setActive(true)
-            SoundDevices.apply(session) // Settings › Devices: the chosen speakers
-            let p = try AVAudioPlayer(data: wav)
-            guard p.play() else { error = "they are in use or missing"; return }
-            player = p
-            error = ""
-            side = 1
-            let start = Date()
-            timer = Timer.scheduledTimer(withTimeInterval: 0.04, repeats: true) { [weak self] t in
-                guard let self else { t.invalidate(); return }
-                let ms = Date().timeIntervalSince(start) * 1000
-                if ms >= Double(CT_CHIME_MS) {
-                    t.invalidate()
-                    self.side = 0
-                    self.player = nil
-                } else {
-                    self.side = ms < Double(CT_CHIME_RIGHT_MS) ? 1 : ms < Double(CT_CHIME_BOTH_MS) ? 2 : 3
-                }
-            }
-        } catch let failure {
-            error = failure.localizedDescription
-            side = 0
-        }
-    }
-
-    func stop() {
-        timer?.invalidate()
-        player?.stop()
-        player = nil
-        side = 0
-    }
-}
-
-private struct SpeakerTest: View {
-    let inGame: Bool
-    @StateObject private var speaker = SpeakerTester()
-
-    var body: some View {
-        let sides = ["", "Playing on the left…", "Playing on the right…", "Playing on both…"]
-        let text = inGame ? "While you play, the game and your friends are the test."
-            : !speaker.error.isEmpty ? "The speakers could not be opened: \(speaker.error)"
-            : speaker.side > 0 ? sides[speaker.side]
-            : "A chime on the left, then on the right, then on both."
-        PageOption(title: "Speaker test", text: text) {
-            Button("Play") { speaker.play() }.buttonStyle(SmallButton(primary: false)).disabled(inGame || speaker.side > 0)
-        }
-        .onDisappear { speaker.stop() }
-    }
-}
-
-/// Controllers › Teach a controller its buttons (in the Controllers group): the dialog is SessionViews.swift's.
-struct TeachOption: View {
-    let inGame: Bool
-    var body: some View {
-        PageOption(title: "Teach a controller its buttons",
-                   text: inGame ? "Outside a session, under Settings → Controllers."
-                       : "For a controller whose buttons mix up: you show it which button is which. Reset gives it back the buttons it came with.") {
-            Flow(spacing: 6) {
-                Button("Teach…") { TeachPad.shared.start(reset: false) }.buttonStyle(SmallButton(primary: false)).disabled(inGame)
-                Button("Reset…") { TeachPad.shared.start(reset: true) }.buttonStyle(SmallButton(primary: false)).disabled(inGame)
-            }
-        }
-    }
-}
-
-/// Controllers › Buttons: in the background, and by position.
+/// Controllers › Buttons: in the background, and by position (Pads.swift).
 struct ButtonsSection: View {
     @State private var background = PlaySettings.background
     @State private var byPosition = PlaySettings.byPosition
@@ -293,37 +74,6 @@ struct ButtonsSection: View {
                        on: Binding(get: { background }, set: { background = $0; PlaySettings.background = $0 }))
             MoreSwitch(title: "Buttons by position", text: "By where they sit, not their label: for Nintendo-style layouts.",
                        on: Binding(get: { byPosition }, set: { byPosition = $0; PlaySettings.byPosition = $0 }))
-        }
-    }
-}
-
-/// Controllers › Touchpad from the D-pad, for controllers without one.
-struct DpadTouchSection: View {
-    @State private var on = PlaySettings.dpadTouch
-    @State private var step = Double(PlaySettings.dpadStep)
-    @State private var buttons = PlaySettings.dpadButtons
-    @State private var changing = false
-
-    var body: some View {
-        MoreSection("Touchpad from the D-pad", note: "for controllers without one") {
-            MoreSwitch(title: "Swipe with the D-pad", text: "Switch the D-pad to swiping on the touchpad.",
-                       on: Binding(get: { on }, set: { on = $0; PlaySettings.dpadTouch = $0 }))
-            VStack(alignment: .leading, spacing: 0) {
-                PlaySlider(title: "Swipe step", text: "How far one press moves.", value: $step, range: 1...1079,
-                           shown: "\(step.rounded() / 100) mm") { PlaySettings.dpadStep = Int($0.rounded()) }
-                PageOption(title: "Switch between D-pad and touchpad", text: "Hold these together.") {
-                    HStack(spacing: 8) {
-                        Caps(choices: buttons)
-                        Button(changing ? "Done" : "Change…") { changing.toggle() }.buttonStyle(SmallButton(primary: false))
-                    }
-                }
-                if changing && on {
-                    ButtonPickers(choices: buttons) { buttons = $0; PlaySettings.dpadButtons = $0 }
-                }
-            }
-            .padding(.leading, 14)
-            .opacity(on ? 1 : 0.5)
-            .disabled(!on)
         }
     }
 }
@@ -351,47 +101,6 @@ private struct Chip: View {
     let change: (Bool) -> Void
     var body: some View {
         Button(on ? "✓ \(label)" : label) { change(!on) }.buttonStyle(SmallButton(primary: on))
-    }
-}
-
-/// The buttons of a combination as key caps, "+" between them.
-private struct Caps: View {
-    let choices: [Int]
-    var body: some View {
-        let shown = choices.filter { (1...16).contains($0) }
-        if shown.isEmpty {
-            Text("No buttons").font(Ct.font(14)).foregroundColor(Ct.textDim)
-        } else {
-            HStack(spacing: 5) {
-                ForEach(Array(shown.enumerated()), id: \.offset) { i, c in
-                    if i > 0 { Text("+").font(Ct.font(12, .bold)).foregroundColor(Ct.textDim) }
-                    Text(ButtonChoices.caps[c]).font(Ct.font(13, .bold)).foregroundColor(Ct.text)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(Ct.raised))
-                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Ct.lineStrong, lineWidth: 1))
-                }
-            }
-        }
-    }
-}
-
-/// Buttons: up to four, held together (the desktop's four dropdowns).
-private struct ButtonPickers: View {
-    let choices: [Int]
-    let change: ([Int]) -> Void
-    var body: some View {
-        PageOption(title: "Buttons", text: "Up to four, held together.") {
-            Flow(spacing: 6) {
-                ForEach(0..<4, id: \.self) { i in
-                    let now = i < choices.count ? choices[i] : 0
-                    MorePick(ButtonChoices.names[now], ButtonChoices.names) { c in
-                        var list = Array((choices + [0, 0, 0, 0]).prefix(4))
-                        list[i] = c
-                        change(list)
-                    }
-                }
-            }
-        }
     }
 }
 

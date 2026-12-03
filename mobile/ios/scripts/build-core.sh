@@ -105,10 +105,10 @@ for p in iphoneos iphonesimulator; do
 	core "$p"
 done
 
-# ---- The page's parts in the app: Friends, the display on the game picture, Controller skins (project.yml: build/web)
+# ---- The page's parts in the app: Friends, the display on the game picture, Controller skins, Keyboard & mouse (project.yml: build/web)
 rm -rf "$OUT/web"
 mkdir -p "$OUT/web"
-(cd "$ROOT/web" && cp -R friends.html hud.html looks.html css js fonts img pad "$OUT/web/")
+(cd "$ROOT/web" && cp -R friends.html hud.html looks.html keys.html css js fonts img pad "$OUT/web/")
 
 # ---- The certificates PSN's servers are checked against, away from home (PsnAway.swift, project.yml):
 # the console library's curl with OpenSSL finds none on iOS, so a copy of the building Mac's own list
@@ -119,14 +119,15 @@ cp /etc/ssl/cert.pem "$OUT/certs/psn-certificates.pem"
 H="$OUT/headers"
 rm -rf "$H" "$OUT/CTCore.xcframework"
 mkdir -p "$H"
-# ctmobile.h and the room's extras it includes (ctroom.h: one's own music, the chat's emoji and previews, the stats' line;
-# ctown.h: one's own console and game computer's quality, microphone, waking and Steam; ctplay.h: the session settings)
-cp "$ROOT/mobile/core/include/ctmobile.h" "$ROOT/mobile/core/include/ctroom.h" "$ROOT/mobile/core/include/ctown.h" "$ROOT/mobile/core/include/ctplay.h" "$H/"
+# ctmobile.h and the extras it includes (ctroom.h: one's own music, the chat's emoji and previews, the stats' line;
+# ctguest.h: a guest's choices, joining again, the touchpad and motion, the sounds;
+# ctown.h: one's own console and game computer's quality, microphone, waking and Steam)
+cp "$ROOT/mobile/core/include/ctmobile.h" "$ROOT/mobile/core/include/ctroom.h" "$ROOT/mobile/core/include/ctguest.h" "$ROOT/mobile/core/include/ctown.h" "$H/"
 cat > "$H/module.modulemap" <<'MAP'
 module CTCore {
     header "ctmobile.h"
     header "ctroom.h"
-    header "ctplay.h"
+    header "ctguest.h"
     header "ctown.h"
     export *
 }

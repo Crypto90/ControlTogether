@@ -8,7 +8,7 @@
 
 #include "ctmobile.h"
 #include "ctinternal.h"
-#include "ctplay_internal.h"
+#include "ctguest_internal.h"
 #include "ctroom_internal.h"
 
 #include <coplay/desktop.h>
@@ -490,7 +490,7 @@ struct ct_host
 	GamePacker game;
 	bool mic_open = false;
 	bool mic_muted = false;
-	ctplay::VoiceGate mic_gate; // quiet stretches left out, as the desktop's voice chat
+	ctguest::VoiceGate mic_gate; // quiet stretches left out, as the desktop's voice chat
 	OpusEncoder *mic_encoder = nullptr;
 	std::vector<int16_t> mic;
 	double mic_phase = 0;

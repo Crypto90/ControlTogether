@@ -278,7 +278,7 @@ struct SettingsView: View {
                 PictureDecodingSections()
 
                 group("Picture") {
-                    option("Picture size", "Auto takes the smaller picture when the connection is too slow for the original.") {
+                    option("Picture at a friend's", "Auto takes the console's own picture while your connection carries it, else a smaller one the host makes. Also in the stream menu.") {
                         Flow(spacing: 6) {
                             ForEach([(0, "Auto"), (1, "Original"), (2, "Smaller")], id: \.0) { choice, label in
                                 Button(label) { model.picture = choice }.buttonStyle(SmallButton(primary: model.picture == choice))
@@ -292,6 +292,7 @@ struct SettingsView: View {
                         Toggle("", isOn: Binding(get: { hdr && Hdr.supported }, set: { hdr = $0; Hdr.wanted = $0 }))
                             .labelsHidden().tint(Ct.buttonFrom).disabled(!Hdr.supported)
                     }
+                    GuestPictureOptions()
                     if model.session != nil { note("The picture size changes at the next join.") }
                     if model.consoleSession != nil { note("HDR changes when you next play your PS5.") }
                 }
@@ -342,15 +343,15 @@ struct SettingsView: View {
                     SoundBufferOption() // SettingsSession.swift
                 }
 
-                // Voice chat's tests (SettingsSession.swift)
-                VoiceTestsSection(inGame: model.session != nil || model.consoleSession != nil)
-
                 group("Chat") {
                     option("Preview links I post", "In sessions. Your app opens the link once to make the preview; the others never open it.") {
                         Toggle("", isOn: $previews).labelsHidden().tint(Ct.buttonFrom)
                             .onChange(of: previews) { model.settings.chatPreviews = $0 }
                     }
                 }
+
+                Color.clear.frame(height: 0).id("voice")
+                GuestSettingsGroups()
 
                 Color.clear.frame(height: 0).id("controllers")
                 group("Controllers") {
@@ -366,10 +367,11 @@ struct SettingsView: View {
                             Button("Try") { model.tryRumble() }.buttonStyle(SmallButton(primary: false)).disabled(rumble == 0)
                         }
                     }
-                    TeachOption(inGame: model.session != nil || model.consoleSession != nil) // SettingsSession.swift
+                    GuestControllerOptions(pads: model.pads) // Teach a controller its buttons (GuestSettings.swift)
                 }
+                // Buttons (SettingsSession.swift), Touchpad from the D-pad and Keyboard & mouse (GuestSettings.swift)
                 ButtonsSection()
-                DpadTouchSection()
+                GuestControllerGroups()
 
                 group("Controller skins") {
                     option("Your controller's look", "How your controller looks to everybody in your sessions: a free colour, or one of the project's skins. Your supporter key and codes from Ko-fi are there too.") {
@@ -476,6 +478,11 @@ struct SettingsView: View {
             // The tests' way to the controllers' part
             if CommandLine.arguments.contains("--settings-controllers") {
                 DispatchQueue.main.async { scroll.scrollTo("controllers", anchor: .top) }
+            }
+            // Opened at a part of it (the stream menu's Voice & webcam…, Controllers…)
+            if let at = model.settingsAt {
+                model.settingsAt = nil
+                DispatchQueue.main.async { scroll.scrollTo(at, anchor: .top) }
             }
         }
         }

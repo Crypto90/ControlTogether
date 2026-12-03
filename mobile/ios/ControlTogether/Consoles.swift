@@ -695,6 +695,20 @@ final class ConsoleSession: ObservableObject {
     /// The kind of controller in hand (a game computer plugs in the same).
     func setController(_ k: Int32) { kind = k }
 
+    /// The fingers on the controller's touchpad (two places; id -1 for none), and its motion (nil: it lies still).
+    func setTouches(_ t: [ct_touch]) {
+        guard t.count >= 2 else { return }
+        t.withUnsafeBufferPointer { b in
+            withHandle { ct_console_set_touches($0, b.baseAddress) }
+            withComputer { ct_gc_set_touches($0, b.baseAddress) }
+        }
+    }
+
+    func setMotion(_ m: ct_motion?) {
+        withHandle { h in if var m { ct_console_set_motion(h, &m) } else { ct_console_set_motion(h, nil) } }
+        withComputer { g in if var m { ct_gc_set_motion(g, &m) } else { ct_gc_set_motion(g, nil) } }
+    }
+
     /// Shares what it plays with a host on this device (HostShare).
     func shareWith(_ host: OpaquePointer) {
         withHandle { ct_host_share_console(host, $0) }
@@ -710,19 +724,6 @@ final class ConsoleSession: ObservableObject {
 
     /// The DualSense's light bar and adaptive triggers, as the game sets them (JSON events).
     var onEffect: (([String: Any]) -> Void)?
-
-    /// The controller with its touchpad's fingers (Touchpad from the D-pad, SessionSettings.swift).
-    func setPadFull(_ full: ct_pad) {
-        // "Disconnect controller": the game gets nothing from it until it is connected again
-        let p = controllerOff ? ct_pad() : full
-        var gpad = p
-        let k = kind
-        withComputer { ct_gc_set_pad($0, &gpad, k) }
-        withHandle { h in
-            var pad = p
-            ct_console_set_pad(h, &pad)
-        }
-    }
 
     /// The desktop's "Disconnect controller": your controllers stop playing until you connect them again.
     @Published private(set) var controllerOff = false
@@ -1307,7 +1308,7 @@ struct ConsolePlayView: View {
             }
             if menu && session.state == .playing {
                 Color.black.opacity(0.45).ignoresSafeArea().onTapGesture { menu = false }
-                ScrollView {
+                PadFocusScroll {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(session.name).font(Ct.font(22, .bold)).foregroundColor(Ct.text)
                     Text("Your own \(session.isComputer ? "game computer" : session.label)").font(Ct.font(14)).foregroundColor(Ct.textSoft)
@@ -1364,8 +1365,9 @@ struct ConsolePlayView: View {
         .sheet(isPresented: $gamesOpen) {
             GcGamesSheet(session: session) { gamesOpen = false }
         }
-        // General › Stream menu on the controller: its buttons held together open and close the menu
-        .onReceive(StreamMenu.shared.$asked.dropFirst()) { _ in
+        // General › Stream menu on the controller's buttons and ⌘O open and close the menu here too; the controller
+        // then moves around it (PadFocus)
+        .onReceive(model.playAsks.$menuToggle.dropFirst()) { _ in
             guard session.state == .playing, !hostOpen, !setupOpen, model.stopAsk == nil else { return }
             menu.toggle()
             if menu { DispatchQueue.main.async { PadFocus.shared.focusFirst() } }

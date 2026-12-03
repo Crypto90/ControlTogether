@@ -263,9 +263,8 @@ private fun ServerRow(
  */
 fun LazyListScope.moreSettings(sharingDevice: Boolean) {
     item { GeneralGroup() }
-    // General › When a session ends and While streaming (SettingsSession.kt)
-    item { WhenSessionEndsGroup() }
-    item { WhileStreamingGroup() }
+    // General › When a session ends and While streaming (GuestSettings.kt)
+    item { SessionGroups() }
     item { WeakConnectionGroup() }
     item { CleanerVoiceGroup() }
     item { ThisDeviceGroup(sharingDevice) }

@@ -432,19 +432,22 @@ struct OwnMenuExtras: View {
         let canPower = session.isComputer && session.gcFeatures & UInt32(CT_GC_FEATURE_POWER) != 0
         Flow(spacing: 8) {
             // The desktop's: the controller(s) here out of the game until connected again
-            Button(session.controllerOff ? (several ? "Connect controllers" : "Connect controller")
-                   : (several ? "Disconnect controllers" : "Disconnect controller")) { session.setControllerOff(!session.controllerOff) }
-                .buttonStyle(CtButtonStyle(primary: false))
+            PadButton(session.controllerOff ? (several ? "Connect controllers" : "Connect controller")
+                      : (several ? "Disconnect controllers" : "Disconnect controller"), primary: false, id: "own.controlleroff") {
+                session.setControllerOff(!session.controllerOff)
+            }
             // The console's own microphone; a game computer's "ControlTogether microphone" where it has one
             if !session.isComputer || session.takesMic {
-                Button(session.isComputer ? (session.mic ? "Microphone on \(there): on" : "Microphone on \(there): off")
-                       : (session.mic ? "Console mic on" : "Console mic off")) { session.setMic(!session.mic) }
-                    .buttonStyle(CtButtonStyle(primary: false))
+                PadButton(session.isComputer ? (session.mic ? "Microphone on \(there): on" : "Microphone on \(there): off")
+                          : (session.mic ? "Console mic on" : "Console mic off"), primary: false, id: "own.mic") { session.setMic(!session.mic) }
             }
             // A SteamOS game computer: to Desktop Mode and back (not while it switches; while its desktop waits for a choice, back to Game Mode)
             if session.isComputer && session.gcMode > 0 {
-                Button(session.gcMode == 1 ? "Desktop Mode" : "Game Mode") { ask(.mode(toDesktop: session.gcMode == 1)) }
-                    .buttonStyle(CtButtonStyle(primary: false)).disabled(!(session.gcSwitching == 0 || session.gcSwitching == 3))
+                let ready = session.gcSwitching == 0 || session.gcSwitching == 3
+                PadButton(session.gcMode == 1 ? "Desktop Mode" : "Game Mode", primary: false, id: "own.mode") {
+                    if ready { ask(.mode(toDesktop: session.gcMode == 1)) }
+                }
+                .disabled(!ready)
             }
         }
         // The desktop's "Game computer" menu: each entry with its line
@@ -474,6 +477,7 @@ struct OwnMenuExtras: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(RoundedRectangle(cornerRadius: 10).fill(Ct.cardHigh))
         }
+        .padFocus("own.entry." + text, action)
     }
 }
 

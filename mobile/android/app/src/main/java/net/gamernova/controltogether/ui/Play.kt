@@ -1,49 +1,49 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 package net.gamernova.controltogether.ui
 
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.graphics.BitmapFactory
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentSize
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,25 +51,49 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
+import net.gamernova.controltogether.CtSound
+import net.gamernova.controltogether.GuestNative
 import net.gamernova.controltogether.GuestSession
 import net.gamernova.controltogether.Native
 import net.gamernova.controltogether.PadState
 import net.gamernova.controltogether.Phase
-import net.gamernova.controltogether.Player
+import net.gamernova.controltogether.RoomState
+import kotlin.math.roundToInt
+
+/**
+ * What the activity asks of the session's screen: the keyboard's shortcuts, the controller's menu
+ * buttons, a tap on the Just talk lobby. Each is a count that goes up once per ask.
+ */
+class PlayRequests {
+    /** The menu opens, or closes when it is open (Ctrl+O, the controller's menu buttons). */
+    var menuToggle by mutableIntStateOf(0)
+    /** The menu opens (the lobby's room was tapped). */
+    var menuOpen by mutableIntStateOf(0)
+    /** The chat opens (Ctrl+T). */
+    var chat by mutableIntStateOf(0)
+    /** The statistics step: off, compact, detailed (Ctrl+Shift+S). */
+    var stats by mutableIntStateOf(0)
+    /** Settings closed: what they set for the picture is read again. */
+    var settings by mutableIntStateOf(0)
+}
+
+/** The Just talk lobby's note: how its menu opens. */
+const val LOBBY_NOTE = "No game is shared · tap the room for the menu"
 
 /**
  * In a friend's session: the game fills the screen; joining, waiting to be let in and the end are
- * said over it. The menu (Back on a remote or controller, a tap on a phone) has the players, the
- * chat, the touch controls and Leave.
+ * said over it. The menu (Back on a remote or controller, a tap on a phone, the controller's menu
+ * buttons, Ctrl+O) has the players, the voice chat, the picture, the controller, the chat, the
+ * touch controls and Leave.
  */
 @Composable
 fun PlayScreen(
@@ -90,14 +114,29 @@ fun PlayScreen(
     chatNotes: Boolean = true,
     /** The webcam on or off; null where the device has none (a TV). */
     onCamera: ((Boolean) -> Unit)? = null,
+    /** Keyboard & mouse (the keys page); null where it is not offered. */
+    onKeys: (() -> Unit)? = null,
+    /** Just talk: the lobby (true) or the plain view, on the display on the game picture. */
+    onLobby: ((Boolean) -> Unit)? = null,
+    /** What the activity asks of this screen. */
+    requests: PlayRequests? = null,
 ) {
     val cameraOn by session.camera.collectAsState()
     val phase by session.phase.collectAsState()
     val talking by session.talking.collectAsState()
     val muted by session.muted.collectAsState()
+    val voice by session.voice.collectAsState()
+    val voicesHeard by session.voicesHeard.collectAsState()
+    val musicOn by session.musicOn.collectAsState()
+    val pictureOn by session.pictureAndSound.collectAsState()
+    val controllerOff by session.controllerOff.collectAsState()
+    val rejoin by session.rejoin.collectAsState()
+    val codecChanged by session.codecChanged.collectAsState()
     val room by session.room.collectAsState()
     val chat by session.chat.collectAsState()
     val stats by session.stats.collectAsState()
+    val cams by session.cams.collectAsState()
+    val ownCam by session.ownCam.collectAsState()
     var menu by remember { mutableStateOf(false) }
     var chatOpen by remember { mutableStateOf(false) }
     /** Remote desktop: the finger is the host computer's pointer (where the host lets us). */
@@ -111,9 +150,23 @@ fun PlayScreen(
     var touch by remember { mutableStateOf(!tv) }
     var lastSeen by remember { mutableStateOf(0) }
     var toast by remember { mutableStateOf<String?>(null) }
+    /** The picture on this screen (kept): how it fills it, the zoom, the quality, smoother motion. */
+    var fit by remember { mutableStateOf(keep.pictureFit) }
+    var zoom by remember { mutableFloatStateOf(keep.pictureZoom) }
+    var quality by remember { mutableIntStateOf(keep.videoQuality) }
+    var smooth by remember { mutableIntStateOf(keep.smoothMotion) }
+    var blendWith by remember { mutableIntStateOf(keep.blendWith) }
+    var lobbyOn by remember { mutableStateOf(keep.lobby) }
+    /** A webcam big, over the game (its slot), until tapped. */
+    var bigCam by remember { mutableStateOf<Int?>(null) }
+    /** "Your turn" and the half-minute before it. */
+    var turnNote by remember { mutableStateOf<String?>(null) }
+    val turnNotes = remember { TurnNotes() }
+    val talkOnly = room?.talkOnly == true
 
     BackHandler {
         when {
+            bigCam != null -> bigCam = null
             musicOpen -> musicOpen = false
             chatOpen -> chatOpen = false
             menu -> menu = false
@@ -122,16 +175,29 @@ fun PlayScreen(
         }
     }
 
-    LaunchedEffect(menu, chatOpen, musicOpen) { onFront(menu || chatOpen || musicOpen) }
-    // General › Stream menu on the controller: its buttons held together open and close the menu
-    val menuAsked by net.gamernova.controltogether.StreamMenu.asked.collectAsState()
-    var menuSeen by remember { mutableStateOf(menuAsked) }
-    LaunchedEffect(menuAsked) {
-        if (menuAsked != menuSeen) {
-            menuSeen = menuAsked
-            if (phase is Phase.Playing && !chatOpen && !musicOpen) menu = !menu
+    // What the activity asks: the shortcuts, the controller's menu buttons, the lobby's tap
+    requests?.let { rq ->
+        val seen = remember { intArrayOf(rq.menuToggle, rq.menuOpen, rq.chat, rq.stats) }
+        LaunchedEffect(rq.menuToggle) {
+            if (rq.menuToggle != seen[0]) { seen[0] = rq.menuToggle; if (phase is Phase.Playing) menu = !menu }
+        }
+        LaunchedEffect(rq.menuOpen) {
+            if (rq.menuOpen != seen[1]) { seen[1] = rq.menuOpen; if (phase is Phase.Playing) menu = true }
+        }
+        LaunchedEffect(rq.chat) {
+            if (rq.chat != seen[2]) { seen[2] = rq.chat; if (phase is Phase.Playing) { menu = false; chatOpen = true } }
+        }
+        LaunchedEffect(rq.stats) {
+            if (rq.stats != seen[3]) { seen[3] = rq.stats; showStats = (showStats + 1) % 3; keep.statsLevel = showStats }
+        }
+        LaunchedEffect(rq.settings) {
+            quality = keep.videoQuality
+            smooth = keep.smoothMotion
+            blendWith = keep.blendWith
         }
     }
+
+    LaunchedEffect(menu, chatOpen, musicOpen, bigCam) { onFront(menu || chatOpen || musicOpen || bigCam != null) }
     // A new message from somebody else shows for a few seconds while the chat is closed
     LaunchedEffect(chat.size) {
         val newest = chat.lastOrNull() ?: return@LaunchedEffect
@@ -146,37 +212,56 @@ fun PlayScreen(
             chat.lastOrNull()?.let { lastSeen = it.seq; session.read(it.seq) }
         }
     }
+    // One at a time: our turn in half a minute, and when it comes, with a sound and a short buzz
+    LaunchedEffect(room, phase) {
+        val r = room ?: return@LaunchedEffect
+        if (phase !is Phase.Playing) return@LaunchedEffect
+        while (true) {
+            val (say, waitMs) = turnNotes.update(r, SystemClock.uptimeMillis())
+            say.lastOrNull()?.let { (text, sound) ->
+                CtSound.turn(context, sound)
+                turnNote = text
+            }
+            if (waitMs < 0) break
+            delay(waitMs.coerceAtLeast(50))
+        }
+    }
+    LaunchedEffect(turnNote) {
+        if (turnNote != null) {
+            delay(6000)
+            turnNote = null
+        }
+    }
 
     val ratio = room?.let { if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else null } ?: (16f / 9f)
     val playstation = room?.let { it.source == 0 } ?: true // a console; a computer's game has Xbox buttons
+    val touchShown = phase is Phase.Playing && touch && !padInUse && !tv && !desktop && !talkOnly
 
     // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, SettingsMore.kt)
     Box(Modifier.fillMaxSize().background(Color.Black).gamePointer(phase is Phase.Playing && !menu && !chatOpen && !musicOpen)) {
-        // The picture, as large as it fits, never stretched
-        AndroidView(
-            factory = { context ->
-                SurfaceView(context).apply {
-                    net.gamernova.controltogether.GamePicture.prepare(this) // the decoder and colours chosen (GamePicture.kt)
-                    holder.addCallback(object : SurfaceHolder.Callback {
-                        override fun surfaceCreated(h: SurfaceHolder) = session.setSurface(h.surface)
-                        override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {}
-                        override fun surfaceDestroyed(h: SurfaceHolder) = session.surfaceGone(h.surface)
-                    })
-                }
-            },
-            modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center).aspectRatio(ratio),
-        )
+        // The picture: fitted, zoomed or stretched, at the quality chosen (GameVideo decides how it is
+        // drawn; its views take the decoder and colours chosen, GamePicture.kt)
+        GameVideo(session, fit, zoom, quality, smooth, Modifier.fillMaxSize(), blend = blendWith)
 
         if (desktop && room?.desktop == true) {
             DesktopLayer(ratio, send = { b, x, y, w, keys -> session.keyMouse(b, 0, 0, w, keys, true, x, y) }, onDone = { desktop = false })
         }
 
+        // Controller only: no picture here, and how to get it
+        if (phase is Phase.Playing && !pictureOn && !talkOnly) {
+            Text(
+                "Controller only: no picture and sound here. Your controller plays along.\nTo get picture and sound: stream menu → Picture and sound.",
+                style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center).padding(28.dp).widthIn(max = 440.dp),
+            )
+        }
+
         // A tap on the picture opens the menu (phones and tablets)
-        if (!tv && phase is Phase.Playing && !(touch && !padInUse) && !desktop) {
+        if (!tv && phase is Phase.Playing && !touchShown && !desktop) {
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = !menu })
         }
 
-        if (phase is Phase.Playing && touch && !padInUse && !tv && !desktop) {
+        if (touchShown) {
             TouchControls(playstation = playstation, onPad = onTouchPad)
             // A small button in the touch layout for the menu
             Box(
@@ -215,15 +300,16 @@ fun PlayScreen(
             }
             is Phase.Ended -> Centre {
                 Text(
-                    when (p.reason) {
-                        Native.END_REMOVED -> "The host took you out of the session"
-                        Native.END_LOST -> "The connection was lost"
-                        Native.END_HOST_RECONNECTING -> "The host is getting the console back"
+                    when {
+                        codecChanged -> "The host changed its video settings. Please join again."
+                        p.reason == Native.END_REMOVED -> "The host took you out of the session"
+                        p.reason == Native.END_LOST -> "The connection was lost"
+                        p.reason == Native.END_HOST_RECONNECTING -> "The host is getting the console back"
                         else -> "The session has ended"
                     },
                     style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
                 )
-                if (p.reason == Native.END_HOST_RECONNECTING || p.reason == Native.END_LOST)
+                if (!codecChanged && (p.reason == Native.END_HOST_RECONNECTING || p.reason == Native.END_LOST))
                     Text("Join again in a moment.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
                 Spacer(Modifier.size(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -234,7 +320,14 @@ fun PlayScreen(
             Phase.Playing -> {}
         }
 
-        if (phase is Phase.Playing && room?.asleep == true) {
+        // Joining again by itself after a drop: the session stays, the picture comes back
+        if (phase is Phase.Playing && rejoin.isNotEmpty())
+            ReconnectNote(
+                if (rejoin == "host") "The host lost its console — waiting for it to come back…" else "Connection to the host lost — reconnecting…",
+                "Leave", onLeave,
+            )
+
+        if (phase is Phase.Playing && rejoin.isEmpty() && room?.asleep == true) {
             Centre {
                 Text("The console is asleep", style = MaterialTheme.typography.headlineSmall)
                 if (room?.me?.mayWake == true) {
@@ -250,7 +343,7 @@ fun PlayScreen(
             TurnBanner(r, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
         }
         if (phase is Phase.Playing) {
-            WebcamTiles(session, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
+            WebcamTiles(session, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp), onOpen = { bigCam = it })
             NowPlaying(session, Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp))
             // Weak connection, controller only (PlayNotes.kt)
             PlayNotes(session)
@@ -277,11 +370,12 @@ fun PlayScreen(
             )
         }
 
-        toast?.let {
+        (turnNote ?: toast)?.let {
             Text(
                 it, color = Ct.text, style = MaterialTheme.typography.bodyMedium.copy(color = Ct.text), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp).clip(RoundedCornerShape(12.dp))
-                    .background(Ct.popup).border(1.dp, Ct.lineStrong, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = if (turnNote != null) 56.dp else 14.dp).clip(RoundedCornerShape(12.dp))
+                    .background(Ct.popup).border(1.dp, if (turnNote != null) Ct.focus else Ct.lineStrong, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
             )
         }
 
@@ -292,12 +386,82 @@ fun PlayScreen(
                 Column(
                     Modifier.align(Alignment.Center).width(440.dp).padding(vertical = 12.dp)
                         .verticalScroll(androidx.compose.foundation.rememberScrollState()).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-                        .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).padding(20.dp),
+                        .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp))
+                        // Taps on the card stay on it
+                        .pointerInput(Unit) { detectTapGestures { } }
+                        .padding(20.dp),
                 ) {
+                    val pad = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                     Text(room?.hostName?.let { "$it's session" } ?: "Session", style = MaterialTheme.typography.headlineSmall)
                     Text(modeText(room?.mode), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
                     room?.players?.forEach { PlayerRow(it, it.slot == room?.you, session) }
+
+                    // One's own microphone, voices and webcam, as the desktop's stream menu
+                    MenuLabel("Voice chat")
+                    ButtonRow(spacing = 6.dp) {
+                        if (!voice) {
+                            CtButton("Join voice chat", onClick = { session.setVoice(true); onTalk(true) }, padding = pad)
+                        } else {
+                            val micOn = talking && !muted
+                            CtButton(if (micOn) "Mic on" else "Mic muted", primary = false, padding = pad, onClick = {
+                                if (!talking) { session.mute(false); onTalk(true) } else session.mute(!muted)
+                            })
+                            CtButton(if (voicesHeard) "Voices on" else "Voices off", primary = false, onClick = { session.setVoicesHeard(!voicesHeard) }, padding = pad)
+                        }
+                        onCamera?.let { cam -> CtButton(if (cameraOn) "Webcam on" else "Webcam off", primary = false, onClick = { cam(!cameraOn) }, padding = pad) }
+                        if (voice) CtButton("Leave voice", primary = false, onClick = { onTalk(false); session.setVoice(false) }, padding = pad)
+                    }
+                    // The rest of voice and webcam is in Settings, as the desktop's; the room's music for us; the controllers and keys
+                    val hostMusic = room?.players?.firstOrNull { it.host }?.let { it.media and 64 != 0 } == true
+                    ButtonRow(Modifier.padding(top = 8.dp), spacing = 6.dp) {
+                        CtButton("Voice & webcam…", primary = false, onClick = { menu = false; onSettings() }, padding = pad)
+                        if (hostMusic) CtButton(if (musicOn) "Music on" else "Music off", primary = false, padding = pad, onClick = {
+                            val on = !musicOn
+                            session.setMusicOn(on)
+                            keep.musicMuted = !on
+                        })
+                        CtButton("Controllers…", primary = false, onClick = { menu = false; onSettings() }, padding = pad)
+                        onKeys?.let { k -> CtButton("Keyboard & mouse…", primary = false, onClick = { menu = false; k() }, padding = pad) }
+                        if (talkOnly && onLobby != null) CtButton(if (lobbyOn) "Plain view" else "Lobby", primary = false, padding = pad, onClick = {
+                            lobbyOn = !lobbyOn
+                            keep.lobby = lobbyOn
+                            onLobby(lobbyOn)
+                        })
+                    }
+
+                    if (!talkOnly) {
+                        // A guest decides here, any time, whether picture and sound come to this device
+                        Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text("Picture and sound", style = MaterialTheme.typography.titleSmall)
+                                Text(if (pictureOn) "The game here too, as the host sends it" else "Controller only: your controller plays along, rumble too",
+                                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+                            }
+                            Switch(
+                                checked = pictureOn, onCheckedChange = { session.setPictureAndSound(it) },
+                                colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
+                            )
+                        }
+                        if (pictureOn) room?.let { r ->
+                            PictureMenu(r, session, fit, zoom, quality, smooth,
+                                onFit = { fit = it; keep.pictureFit = it },
+                                onZoom = { zoom = it; keep.pictureZoom = it },
+                                onQuality = { quality = it; keep.videoQuality = it },
+                                onSmooth = { smooth = it; keep.smoothMotion = it })
+                        }
+                    }
                     room?.let { r -> RoomActions(r, session) }
+
+                    // The controller: the game gets nothing from it while it is disconnected
+                    MenuLabel("Controller")
+                    CtButton(if (controllerOff) "Connect controller" else "Disconnect controller", primary = controllerOff,
+                        onClick = { session.setControllerOff(!controllerOff) }, padding = pad)
+                    Text(
+                        if (controllerOff) "Your controller is disconnected: the game gets nothing from it, and nobody sees it. Connect it again to play."
+                        else "Your controller stops playing and leaves everybody's display, until you connect it again.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
+                    )
+
                     MusicCard(session, onOwnMusic = session.ownMusic?.let { { menu = false; musicOpen = true } })
                     Spacer(Modifier.size(14.dp))
                     ButtonRow {
@@ -305,15 +469,9 @@ fun PlayScreen(
                         CtButton("Friends", primary = false, onClick = { menu = false; onFriends() })
                         onDisplay?.let { d -> CtButton("Overlays", primary = false, onClick = { menu = false; d() }) }
                         if (room?.desktop == true) CtButton("Remote desktop", primary = false, onClick = { menu = false; desktop = true })
-                        if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
+                        if (!tv && !talkOnly) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
                         CtButton(when (showStats) { 0 -> "Stats"; 1 -> "Every number"; else -> "Hide stats" }, primary = false,
                             onClick = { showStats = (showStats + 1) % 3; keep.statsLevel = showStats })
-                    }
-                    Spacer(Modifier.size(10.dp))
-                    ButtonRow {
-                        CtButton(if (talking) "Stop talking" else "Talk", primary = !talking, onClick = { onTalk(!talking) })
-                        if (talking) CtButton(if (muted) "Unmute" else "Mute", primary = false, onClick = { session.mute(!muted) })
-                        onCamera?.let { cam -> CtButton(if (cameraOn) "Camera off" else "Camera", primary = false, onClick = { cam(!cameraOn) }) }
                     }
                     Spacer(Modifier.size(10.dp))
                     ButtonRow {
@@ -335,6 +493,14 @@ fun PlayScreen(
 
         // One's own music to the room
         if (musicOpen) session.ownMusic?.let { m -> MusicOverlay(m, onClose = { musicOpen = false }) }
+
+        // A webcam big, over the game
+        bigCam?.let { slot ->
+            val mine = slot == room?.you
+            val jpeg = if (mine) ownCam else cams[slot]
+            val name = if (mine) "You" else room?.players?.firstOrNull { it.slot == slot }?.name.orEmpty()
+            BigCam(jpeg, name, mirror = mine && keep.camFacing != "back", onClose = { bigCam = null })
+        }
     }
 }
 
@@ -353,22 +519,77 @@ private fun Centre(content: @Composable () -> Unit) {
     }
 }
 
+@Composable
+private fun MenuLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelMedium, color = Ct.heading, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
+}
+
 /**
- * What a player may do in the menu, as the desktop's stream menu: which picture, ending or passing
- * on a turn, and a game computer's Game Mode or desktop where the host lets guests.
+ * The picture in the menu, as the desktop's stream menu: which one comes (the host's original or
+ * smaller one), how it fills the screen (Fit keeps its shape, Zoom past the edges, Stretch fills),
+ * its quality and smoother motion.
  */
 @Composable
-internal fun RoomActions(room: net.gamernova.controltogether.RoomState, session: GuestSession) {
-    val pad = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+private fun PictureMenu(
+    room: RoomState, session: GuestSession, fit: String, zoom: Float, quality: Int, smooth: Int,
+    onFit: (String) -> Unit, onZoom: (Float) -> Unit, onQuality: (Int) -> Unit, onSmooth: (Int) -> Unit,
+) {
+    val pad = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+    MenuLabel("Picture")
     room.picture?.let { pic ->
-        Text("Picture", style = MaterialTheme.typography.labelMedium, color = Ct.heading, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
-        ButtonRow(spacing = 6.dp) {
+        ButtonRow(Modifier.padding(bottom = 8.dp), spacing = 6.dp) {
             listOf(0 to "Auto", 1 to (if (pic.originalHeight > 0) "Original ${pic.originalHeight}p" else "Original"),
                 2 to (if (pic.smallerHeight > 0) "Smaller ${pic.smallerHeight}p" else "Smaller")).forEach { (choice, label) ->
                 CtButton(label, primary = pic.choice == choice, onClick = { session.setPicture(choice) }, padding = pad)
             }
         }
     }
+    ButtonRow(spacing = 6.dp) {
+        listOf("fit" to "Fit", "zoom" to "Zoom", "stretch" to "Stretch").forEach { (mode, label) ->
+            CtButton(label, primary = fit == mode, onClick = { onFit(mode) }, padding = pad)
+        }
+    }
+    if (fit == "zoom") {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            CtButton("−", primary = false, enabled = zoom > -1f, onClick = { onZoom(stepZoom(zoom - 0.1f)) }, padding = pad)
+            val colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Ct.brandFrom, inactiveTrackColor = Ct.raised)
+            Slider(
+                value = zoom, onValueChange = { onZoom(stepZoom(it)) }, valueRange = -1f..4f, colors = colors,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            )
+            CtButton("+", primary = false, enabled = zoom < 4f, onClick = { onZoom(stepZoom(zoom + 0.1f)) }, padding = pad)
+        }
+        Text(
+            if (zoom <= -1f + 0.001f) "No black bars" else "%.2f ×".format(if (zoom >= 0f) zoom + 1f else zoom),
+            style = MaterialTheme.typography.labelLarge, color = Ct.headingSoft, modifier = Modifier.padding(top = 2.dp),
+        )
+    }
+    Text("Quality", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+    ButtonRow(spacing = 6.dp) {
+        listOf(0 to "Default", 1 to "High quality", 2 to "HQ + spatial").forEach { (q, label) ->
+            CtButton(label, primary = quality == q, onClick = { onQuality(q) }, padding = pad)
+        }
+    }
+    Text("Smoother motion", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+    ButtonRow(spacing = 6.dp) {
+        listOf(0 to "Off", 1 to "Blend pictures").forEach { (s, label) ->
+            CtButton(label, primary = smooth == s, onClick = { onSmooth(s) }, padding = pad)
+        }
+    }
+    Text(if (smooth == 1) "Softer motion, almost no delay" else "Every picture as it comes, no delay",
+        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+}
+
+/** The zoom in steps of 0.01, from -1 ("No black bars") to 4. */
+private fun stepZoom(z: Float): Float = ((z * 100f).roundToInt() / 100f).coerceIn(-1f, 4f)
+
+/**
+ * What a player may do in the menu, as the desktop's stream menu: ending or passing on a turn, and
+ * a game computer's Game Mode or desktop where the host lets guests.
+ */
+@Composable
+internal fun RoomActions(room: RoomState, session: GuestSession) {
+    val pad = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
     val c = room.control
     if (c != null && c.holder == room.you && room.mode == "turns") {
         ButtonRow(Modifier.padding(top = 12.dp), spacing = 6.dp) {
@@ -383,5 +604,61 @@ internal fun RoomActions(room: net.gamernova.controltogether.RoomState, session:
             CtButton("Game Mode", primary = room.gcModeForGuests == 1, onClick = { session.switchMode(1) }, padding = pad)
             CtButton("Desktop Mode", primary = room.gcModeForGuests == 2, onClick = { session.switchMode(2) }, padding = pad)
         }
+    }
+}
+
+/** A webcam filling the screen over the game; a tap closes it. */
+@Composable
+private fun BigCam(jpeg: ByteArray?, name: String, mirror: Boolean, onClose: () -> Unit) {
+    val image = remember(jpeg) { jpeg?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (image != null)
+            Image(image, contentDescription = name, contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize().padding(16.dp).graphicsLayer { if (mirror) scaleX = -1f })
+        Text(name, style = MaterialTheme.typography.titleSmall, color = Color.White,
+            modifier = Modifier.align(Alignment.BottomStart).padding(24.dp).clip(RoundedCornerShape(8.dp))
+                .background(Color.Black.copy(alpha = 0.5f)).padding(horizontal = 10.dp, vertical = 4.dp))
+    }
+}
+
+/**
+ * The notes a player gets about their turn (One at a time), as the page's and the desktop's: "your
+ * turn" when it comes, and half a minute before it does, once for each turn of somebody else; not
+ * for the first state after joining.
+ */
+private class TurnNotes {
+    private var heldBefore: Boolean? = null
+    private var warnedAfter = -2
+
+    /** What to say now (text and sound), and when to look again for the half-minute note (-1: not needed). */
+    fun update(r: RoomState, now: Long): Pair<List<Pair<String, Int>>, Long> {
+        val c = r.control
+        if (c == null) {
+            heldBefore = null
+            return emptyList<Pair<String, Int>>() to -1L
+        }
+        val say = mutableListOf<Pair<String, Int>>()
+        val one = r.mode == "turns" && c.policy != "pickup"
+        val holds = one && c.holder == r.you
+        if (holds && heldBefore == false)
+            say += (if (c.policy == "turns") "Your turn: the controller is yours now." else "You have the controller now.") to GuestNative.SOUND_TURN_NOW
+        heldBefore = holds
+        var wait = -1L
+        if (one && c.policy == "turns" && c.next == r.you && !holds && c.turnMs > 0 && !c.paused && warnedAfter != c.holder) {
+            val left = c.leftMs - (now - r.receivedMs)
+            if (left in 1..TURN_NOTICE_MS) {
+                warnedAfter = c.holder
+                say += "Your turn in half a minute: get ready." to GuestNative.SOUND_TURN_SOON
+            } else if (left > 0) wait = left - TURN_NOTICE_MS
+        }
+        return say to wait
+    }
+
+    companion object {
+        const val TURN_NOTICE_MS = 30_000L
     }
 }

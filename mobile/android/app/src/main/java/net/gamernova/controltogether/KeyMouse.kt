@@ -112,6 +112,47 @@ class KeyMouse {
     val rawButtons: Int get() = buttons
     val rawKeys: ByteArray get() = held.take(16).map { it.toByte() }.toByteArray()
 
+    /** Settings › Keyboard & mouse: the keyboard plays as a controller (off: its keys do nothing in a game). */
+    var keyboardOn = true
+        private set
+    /** Keyboard & mouse's "Mouse as touchpad": dragging on the picture swipes on the touchpad, another button presses it. */
+    var mouseTouch = true
+        private set
+
+    /**
+     * What the keys page set (its {type:'keys'} message, kept as keys_json): each function's keys
+     * and mouse buttons, how the mouse aims. Empty: the core's own layout, as before anything is set.
+     */
+    fun applyKeys(json: String) {
+        val m = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
+        keyboardOn = m.optBoolean("keyboard", true)
+        mouseTouch = m.optBoolean("mouseTouch", true)
+        val hid = m.optJSONArray("hid") ?: return
+        GuestNative.keypadUnbindAll(keypad)
+        for (i in 0 until hid.length()) {
+            val pair = hid.optJSONArray(i) ?: continue
+            val input = pair.optLong(1)
+            if (pair.length() >= 2 && input > 0) GuestNative.keypadBind(keypad, pair.optInt(0), input.toInt())
+        }
+        val o = m.optJSONObject("options") ?: return
+        val c = o.optJSONArray("curve")
+        val curve = if (c != null && c.length() == 4) DoubleArray(4) { c.optDouble(it, 0.2 * (it + 1)) } else doubleArrayOf(0.2, 0.4, 0.6, 0.8)
+        GuestNative.keypadOptions(
+            keypad,
+            rightStick = o.optBoolean("rightStick", true),
+            sensX = o.optDouble("sensX", 1.0),
+            sensY = o.optDouble("sensY", 1.0),
+            curve = curve,
+            deadZone = o.optDouble("deadZone", 0.12),
+            smoothingMs = o.optInt("smoothingMs", 24),
+            aimFactor = o.optDouble("aimFactor", 0.6),
+            aimButton = when (o.optString("aimButton", "l2")) { "l2" -> 0; "l1" -> 1; else -> 2 },
+            invertY = o.optBoolean("invertY", false),
+            walk = o.optDouble("walk", 0.5),
+        )
+        Native.keypadAim(keypad, o.optBoolean("aim", true))
+    }
+
     fun releaseAll() {
         Native.keypadReleaseAll(keypad)
         held.clear()

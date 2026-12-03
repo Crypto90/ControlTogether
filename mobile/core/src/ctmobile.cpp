@@ -2,8 +2,8 @@
 
 #include "ctmobile.h"
 #include "ctinternal.h"
-#include "ctplay_internal.h"
 #include "ctroom_internal.h"
+#include "ctguest_internal.h"
 
 #include <coplay/client.h>
 #include <coplay/invite.h>
@@ -19,11 +19,17 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <mutex>
+#include <set>
 #include <string>
+#include <thread>
+#include <vector>
 
 #ifndef CTMOBILE_VERSION
 #define CTMOBILE_VERSION "dev"
@@ -176,6 +182,11 @@ std::string StateJson(const SessionState &s, const PictureState *picture)
 		j += ",\"web\":" + std::string(Bool(p.flags & kParticipantWeb));
 		j += ",\"supporter\":" + std::string(Bool(p.flags & kParticipantSupporter));
 		j += ",\"keyMouse\":" + std::string(Bool(p.flags & kParticipantKeyMouse));
+		// May put the console to rest when leaving (from 0.8.1 the last one out)
+		// What the media says, in words: live right now, muted by the host, left out of streams
+		j += ",\"live\":" + std::string(Bool(p.media & kMediaLive));
+		j += ",\"silenced\":" + std::string(Bool(p.media & kMediaSilenced));
+		j += ",\"noStreams\":" + std::string(Bool(p.media & kMediaNoStreams));
 		j += ",\"controller\":" + std::to_string(static_cast<int>(p.controller));
 		j += ",\"battery\":" + std::to_string(p.battery);
 		j += ",\"player\":" + std::to_string(p.player);
@@ -204,12 +215,21 @@ struct ct_session
 {
 	ct_callbacks cb{};
 	ClientConfig config;
-	/** Made by ct_session_connect(), so that what is set before (our picture) goes into its Hello. */
-	std::unique_ptr<Client> client;
+	/**
+	 * The connection now: made by ct_session_connect() (so that what is set before, our picture,
+	 * goes into its Hello), and again by joining again after a drop. Every one made is kept until
+	 * ct_session_free(), so that a pointer to an older one (the room's extras ask for it now and
+	 * then) never points at nothing; only the newest one is live.
+	 */
+	std::atomic<Client *> live{nullptr};
+	std::mutex clients_mutex;
+	std::vector<std::unique_ptr<Client>> clients;
 	std::atomic<bool> cancelled{false};
 	bool started = false;
 	PictureState picture;
 	bool has_picture = false;
+
+	Client *C() const { return live.load(); }
 
 	std::mutex mutex; // what follows
 	SessionState state;
@@ -218,12 +238,37 @@ struct ct_session
 	bool rumble_seen = false;
 	/** The console's effects as last handed on (the triggers, light, player lights, strengths). */
 	Feedback feedback_applied;
+	uint16_t motion_reset_seq = 0;
 	OpusDecoder *opus = nullptr;
 	int opus_channels = 0;
 	int opus_rate = 0;
 	std::vector<int16_t> pcm;
 	OpusDecoder *music = nullptr;
 	std::map<uint8_t, OpusDecoder *> voices;
+	// The room's music while someone talks: its gain now, and until when each player was heard
+	float music_gain = 1.0f;
+	std::map<uint8_t, uint64_t> heard_until;
+
+	// Our choices (ctguest.h), with choice_mutex: what we want from the host, what we say about ourselves
+	std::mutex choice_mutex;
+	bool picture_sound = true;
+	bool voice = true;
+	bool music_on = true;
+	bool cams = true;
+	bool inputs = false;
+	uint8_t media = 0;
+	std::atomic<bool> voices_heard{true};
+	std::atomic<bool> duck{true};
+	std::set<uint8_t> muted; // with choice_mutex
+	std::atomic<int> controller_kind{0};
+	std::atomic<uint8_t> battery{kBatteryUnknown};
+
+	// Our controller: what was pressed, the touchpad's fingers and the motion, and whether it is off (with pad_mutex)
+	std::mutex pad_mutex;
+	PadState pad;
+	ctguest::Touches touches;
+	ctguest::Motion motion;
+	bool controller_off = false;
 
 	// Our microphone: samples at 48 kHz waiting for a whole frame, and its encoder
 	std::mutex mic_mutex;
@@ -232,7 +277,8 @@ struct ct_session
 	double mic_phase = 0;
 	bool mic_open = false;
 	bool mic_muted = false;
-	ctplay::VoiceGate mic_gate; // quiet stretches left out, as the desktop's voice chat
+	/** The voice chat's gate, as the desktop's: sent from a frame loud enough on, until a moment after the last. */
+	ctguest::VoiceGate mic_gate;
 
 	// Statistics between two calls of ct_session_stats_json
 	uint64_t stats_at = 0;
@@ -242,6 +288,17 @@ struct ct_session
 	uint64_t fragments_at = 0;
 	uint64_t nack_at = 0;
 	uint64_t parity_at = 0;
+
+	// Joining again after a drop (ctguest.h ct_session_set_rejoin), with rejoin_mutex
+	std::atomic<bool> rejoin_on{true};
+	std::atomic<bool> rejoining{false};
+	std::atomic<bool> leave_rest{false};
+	std::mutex rejoin_mutex;
+	std::condition_variable rejoin_changed;
+	std::thread rejoin_thread;
+	bool rejoin_cancel = false;
+	bool freeing = false;
+	Client *attempt = nullptr;
 
 	~ct_session()
 	{
@@ -253,6 +310,71 @@ struct ct_session
 			opus_decoder_destroy(v.second);
 		if(mic_encoder)
 			opus_encoder_destroy(mic_encoder);
+	}
+
+	/** What we want from the host, from our choices (with choice_mutex). */
+	uint8_t WantLocked() const
+	{
+		uint32_t want = 0;
+		if(picture_sound)
+			want |= kWantVideo | kWantAudio;
+		if(cb.haptics)
+			want |= kWantHaptics; // the DualSense's haptics, where the app plays them; with the controller only too
+		if(voice)
+			want |= kWantVoice;
+		// No music without the picture and sound either, as the desktop's
+		if(music_on && picture_sound)
+			want |= kWantMusic;
+		if(cams)
+			want |= kWantCams;
+		if(inputs)
+			want |= kWantInputs;
+		return static_cast<uint8_t>(want);
+	}
+
+	/** Our choices to the host now, or into the Hello before joining. */
+	void ApplyWant()
+	{
+		uint8_t want;
+		{
+			std::lock_guard<std::mutex> lock(choice_mutex);
+			want = WantLocked();
+			config.want = want;
+		}
+		Client *c = C();
+		if(c && c->IsConnected())
+			c->SetWant(want);
+	}
+
+	void ApplyMedia()
+	{
+		uint8_t m;
+		{
+			std::lock_guard<std::mutex> lock(choice_mutex);
+			m = media;
+			config.media = m;
+		}
+		if(Client *c = C())
+			c->SetMedia(m);
+	}
+
+	/** Our controller as it is now to the live connection: idle while it is off. */
+	void SendPad()
+	{
+		Client *c = C();
+		if(!c)
+			return;
+		PadState p;
+		{
+			std::lock_guard<std::mutex> lock(pad_mutex);
+			if(!controller_off)
+			{
+				p = pad;
+				touches.Apply(p);
+				motion.Apply(p);
+			}
+		}
+		c->SetInput(p);
 	}
 
 	/** One Opus frame of music (stereo) or a voice (mono), at 48 kHz, decoded and handed on. */
@@ -278,15 +400,58 @@ struct ct_session
 			if(frames <= 0)
 				return;
 			out.resize(static_cast<size_t>(frames) * channels);
+			const uint64_t now = SteadyMs();
+			if(stream >= CT_STREAM_VOICE)
+			{
+				// Somebody talks: heard from a little above silence on, as the desktop's voice chat
+				// marks a speaker, and for a moment after
+				if(ctguest::LevelOf(out.data(), out.size()) > 12)
+					heard_until[static_cast<uint8_t>(stream - CT_STREAM_VOICE)] = now + 450;
+			}
+			else if(stream == CT_STREAM_MUSIC)
+			{
+				// Lower the music while someone talks: to 30 %, down within 150 ms, up within 500 ms
+				bool talking = false;
+				if(duck && voices_heard)
+					for(const auto &h : heard_until)
+						talking = talking || h.second > now;
+				const float target = talking ? 0.3f : 1.0f;
+				const float down = 1.0f / (48000.0f * 0.15f), up = 1.0f / (48000.0f * 0.5f);
+				for(size_t i = 0; i < out.size(); i += static_cast<size_t>(channels))
+				{
+					if(music_gain > target)
+						music_gain = std::max(target, music_gain - down);
+					else if(music_gain < target)
+						music_gain = std::min(target, music_gain + up);
+					if(music_gain < 0.999f)
+						for(int c = 0; c < channels; c++)
+							out[i + static_cast<size_t>(c)] = static_cast<int16_t>(static_cast<float>(out[i + static_cast<size_t>(c)]) * music_gain);
+				}
+			}
 		}
 		cb.audio(cb.user, stream, out.data(), out.size() / channels, channels, 48000);
 	}
 
+	void OnVoice(uint8_t slot, const uint8_t *data, size_t size)
+	{
+		// Voices off, or muted just for us: not handed on (nor counted as talking)
+		if(!voices_heard)
+			return;
+		{
+			std::lock_guard<std::mutex> lock(choice_mutex);
+			if(muted.count(slot))
+				return;
+		}
+		// Only the receiving thread decodes voices: a new speaker gets a decoder of their own
+		OpusDecoder *&decoder = voices[slot];
+		Decode(decoder, 1, CT_STREAM_VOICE + slot, data, size);
+	}
 
 	void OnState(const SessionState &s)
 	{
 		std::string json;
 		int left = -1, right = -1;
+		bool reset_motion = false;
 		std::vector<std::string> effects;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
@@ -303,7 +468,21 @@ struct ct_session
 				rumble_seen = true;
 				rumble_seq = s.feedback.rumble_seq;
 			}
+			// The game asks for the motion to start anew (it calibrates): as the desktop's
+			if(s.feedback.motion_reset_seq != motion_reset_seq)
+			{
+				reset_motion = motion_reset_seq != 0;
+				motion_reset_seq = s.feedback.motion_reset_seq;
+			}
 			json = StateJson(s, has_picture ? &picture : nullptr);
+		}
+		if(reset_motion)
+		{
+			{
+				std::lock_guard<std::mutex> lock(pad_mutex);
+				motion.Reset();
+			}
+			SendPad();
 		}
 		if(cb.state)
 			cb.state(cb.user, json.c_str());
@@ -356,7 +535,7 @@ struct ct_session
 		int codec = 0, width = 0, height = 0;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
-			const StreamInfo &info = has_state ? state.stream : client->Welcome().stream;
+			const StreamInfo &info = has_state ? state.stream : C()->Welcome().stream;
 			codec = static_cast<int>(info.codec);
 			width = info.width;
 			height = info.height;
@@ -368,7 +547,7 @@ struct ct_session
 	{
 		if(!cb.marks)
 			return;
-		const ChatMarks m = client->GetChatMarks();
+		const ChatMarks m = C()->GetChatMarks();
 		std::string j = "{\"read\":{";
 		bool first = true;
 		for(const auto &r : m.read)
@@ -409,7 +588,7 @@ struct ct_session
 	{
 		if(!cb.blob)
 			return;
-		BlobData data = chat_image ? client->ChatImage(ref.hash) : client->Avatar(ref.hash);
+		BlobData data = chat_image ? C()->ChatImage(ref.hash) : C()->Avatar(ref.hash);
 		if(data && !data->empty())
 			cb.blob(cb.user, BlobHex(ref).c_str(), data->data(), data->size());
 	}
@@ -442,7 +621,7 @@ struct ct_session
 
 	void OnMusicList(const BlobRef &ref)
 	{
-		BlobData data = client->Avatar(ref.hash);
+		BlobData data = C()->Avatar(ref.hash);
 		if(!data)
 			return;
 		std::vector<MusicListEntry> entries;
@@ -507,106 +686,25 @@ struct ct_session
 		j += "}";
 		cb.chat(cb.user, j.c_str());
 	}
+
+	void Event(const std::string &json)
+	{
+		if(cb.console)
+			cb.console(cb.user, json.c_str());
+	}
+
+	/** The callbacks of a connection: the first one's, and the same again for one that replaces it. */
+	ClientCallbacks Callbacks();
+
+	/** On a lost connection's receiving thread: joining again in a thread of its own, or the end. */
+	void OnDisconnected(Client *from, DisconnectReason reason);
+	/** The thread that joins again: until the host is back, given up, or ct_session_free(). */
+	void Rejoin(Client *old, bool host_back);
 };
 
-extern "C" {
-
-void ct_http_answer(void *answer, int status, const char *body, size_t size)
+ClientCallbacks ct_session::Callbacks()
 {
-	auto *response = static_cast<HttpResponse *>(answer);
-	if(!response)
-		return;
-	response->status = status;
-	response->body.assign(body ? body : "", body ? size : 0);
-}
-
-int ct_invite_read(const char *text, char *host_name, size_t host_name_size, char *console, size_t console_size)
-{
-	Invite invite;
-	if(!text || !DecodeInvite(text, invite, nullptr))
-		return 0;
-	Copy(invite.host_name, host_name, host_name_size);
-	Copy(invite.console, console, console_size);
-	return 1;
-}
-
-ct_session *ct_session_new(const char *invite_text, const char *name, uint64_t player_id, int controller,
-	const ct_callbacks *callbacks, char *error, size_t error_size)
-{
-	Invite invite;
-	std::string why;
-	if(!invite_text || !DecodeInvite(invite_text, invite, &why))
-	{
-		Copy(why.empty() ? "This is not an invite." : why, error, error_size);
-		return nullptr;
-	}
-	auto *s = new ct_session;
-	if(callbacks)
-		s->cb = *callbacks;
-	ClientConfig &c = s->config;
-	c.invite = invite;
-	c.name = name && *name ? name : "Guest";
-	c.player_id = player_id;
-	c.controller = ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller)));
-	c.want = kWantVideo | kWantAudio | kWantVoice | kWantMusic | kWantCams;
-	if(s->cb.haptics)
-		c.want |= kWantHaptics; // the DualSense's haptics, where the app plays them
-	if(s->cb.http_post)
-	{
-		c.meet.url = MeetUrlFromInvite(invite.meet);
-		ct_callbacks cb = s->cb;
-		c.meet.post = [cb](const HttpRequest &request, HttpResponse &response, std::string *err) {
-			const int got = cb.http_post(cb.user, &response, request.url.c_str(), request.body.c_str(), request.timeout_ms);
-			if(!got && err)
-				*err = "The meeting point did not answer.";
-			return got != 0;
-		};
-		c.meet.stun_servers = DefaultStunServers();
-	}
-	c.on_waiting = [s] {
-		if(s->cb.waiting)
-			s->cb.waiting(s->cb.user);
-	};
-	return s;
-}
-
-int ct_session_connect(ct_session *s, char *error, size_t error_size)
-{
-	if(!s)
-		return 0;
-	if(s->cancelled)
-	{
-		Copy("Cancelled.", error, error_size);
-		return 0;
-	}
-	if(!s->client)
-		s->client = std::make_unique<Client>(s->config);
-	if(s->cancelled)
-		s->client->CancelConnect();
-	std::string why;
-	if(!s->client->Connect(&why))
-	{
-		Copy(why.empty() ? "The host could not be reached." : why, error, error_size);
-		return 0;
-	}
-	return 1;
-}
-
-void ct_session_cancel(ct_session *s)
-{
-	if(s)
-	{
-		s->cancelled = true;
-		if(s->client)
-			s->client->CancelConnect();
-	}
-}
-
-void ct_session_start(ct_session *s)
-{
-	if(!s || s->started || !s->client || !s->client->IsConnected())
-		return;
-	s->started = true;
+	ct_session *s = this;
 	ClientCallbacks cb;
 	cb.on_state = [s](const SessionState &state) { s->OnState(state); };
 	cb.on_video_config = [s](const uint8_t *d, size_t n) { s->OnVideoConfig(d, n); };
@@ -650,36 +748,336 @@ void ct_session_start(ct_session *s)
 	cb.on_music_cover = [s](const BlobRef &b) { s->OnBlob(b, false); };
 	cb.on_music_list = [s](const BlobRef &b) { s->OnMusicList(b); };
 	cb.on_music = [s](const uint8_t *d, size_t n) { s->Decode(s->music, 2, CT_STREAM_MUSIC, d, n); };
-	cb.on_voice = [s](uint8_t slot, const uint8_t *d, size_t n) {
-		OpusDecoder *&decoder = s->voices[slot]; // a new speaker gets a decoder of their own
-		s->Decode(decoder, 1, CT_STREAM_VOICE + slot, d, n);
-	};
-	cb.on_disconnected = [s](DisconnectReason reason) {
-		if(!s->cb.ended)
-			return;
-		int r = CT_END_HOST_ENDED;
-		switch(reason)
+	cb.on_voice = [s](uint8_t slot, const uint8_t *d, size_t n) { s->OnVoice(slot, d, n); };
+	// Which connection it was: one that was replaced already says nothing more
+	Client *from = C();
+	cb.on_disconnected = [s, from](DisconnectReason reason) { s->OnDisconnected(from, reason); };
+	return cb;
+}
+
+void ct_session::OnDisconnected(Client *from, DisconnectReason reason)
+{
+	if(from != C())
+		return;
+	const bool lost = reason == DisconnectReason::Timeout || reason == DisconnectReason::HostReconnecting;
+	if(lost && rejoin_on)
+	{
+		std::thread before;
 		{
-			case DisconnectReason::HostEnded: r = CT_END_HOST_ENDED; break;
-			case DisconnectReason::Kicked: r = CT_END_REMOVED; break;
-			case DisconnectReason::Timeout: r = CT_END_LOST; break;
-			case DisconnectReason::HostReconnecting: r = CT_END_HOST_RECONNECTING; break;
+			std::lock_guard<std::mutex> lock(rejoin_mutex);
+			if(freeing)
+				return;
+			before = std::move(rejoin_thread); // the one that brought this connection: done, or about to be
+			rejoin_cancel = false;
+			rejoining = true;
+			rejoin_thread = std::thread([this, from, reason] { Rejoin(from, reason == DisconnectReason::HostReconnecting); });
 		}
-		s->cb.ended(s->cb.user, r);
+		if(before.joinable())
+			before.join();
+		return;
+	}
+	if(!cb.ended)
+		return;
+	int r = CT_END_HOST_ENDED;
+	switch(reason)
+	{
+		case DisconnectReason::HostEnded: r = CT_END_HOST_ENDED; break;
+		case DisconnectReason::Kicked: r = CT_END_REMOVED; break;
+		case DisconnectReason::Timeout: r = CT_END_LOST; break;
+		case DisconnectReason::HostReconnecting: r = CT_END_HOST_RECONNECTING; break;
+	}
+	cb.ended(cb.user, r);
+}
+
+/** One try to find the host again; a guest that could not join again after kRejoinMs gives up (as the desktop's). */
+static const uint32_t kRejoinAttemptMs = 2000;
+static const uint64_t kRejoinMs = 90 * 1000;
+/** A host that is getting its console back needs a moment to take its old session apart. */
+static const uint32_t kRejoinHostBackDelayMs = 1500;
+
+void ct_session::Rejoin(Client *old, bool host_back)
+{
+	Event(std::string("{\"event\":\"rejoin\",\"state\":\"") + (host_back ? "host" : "lost") + "\"}");
+	// Its receiving thread ends by itself after a loss; once it has, nothing of it comes any more
+	old->Stop();
+	std::unique_ptr<Client> joined;
+	{
+		std::unique_lock<std::mutex> lock(rejoin_mutex);
+		if(host_back)
+			rejoin_changed.wait_for(lock, std::chrono::milliseconds(kRejoinHostBackDelayMs), [this] { return rejoin_cancel; });
+		const uint64_t started_ms = SteadyMs();
+		while(!rejoin_cancel)
+		{
+			const auto attempt_started = std::chrono::steady_clock::now();
+			ClientConfig c;
+			{
+				std::lock_guard<std::mutex> choices(choice_mutex);
+				c = config; // our choices are kept in it as they change
+			}
+			c.controller = ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller_kind.load())));
+			c.battery = battery;
+			c.picture = old->PictureWanted();
+			c.connect_timeout_ms = kRejoinAttemptMs;
+			auto client = std::make_unique<Client>(c);
+			attempt = client.get();
+			lock.unlock();
+			std::string error;
+			const bool ok = client->Connect(&error);
+			lock.lock();
+			attempt = nullptr;
+			if(rejoin_cancel)
+			{
+				if(ok)
+					client->Stop(); // got through all the same: it says goodbye
+				break;
+			}
+			if(ok)
+			{
+				joined = std::move(client);
+				break;
+			}
+			if(SteadyMs() - started_ms >= kRejoinMs)
+				break;
+			// An error that came at once (no network) must not make this a busy loop
+			rejoin_changed.wait_until(lock, attempt_started + std::chrono::milliseconds(kRejoinAttemptMs), [this] { return rejoin_cancel; });
+		}
+		if(rejoin_cancel)
+		{
+			rejoining = false;
+			return;
+		}
+	}
+	rejoining = false;
+	if(!joined)
+	{
+		if(cb.ended)
+			cb.ended(cb.user, CT_END_LOST);
+		return;
+	}
+	if(joined->Welcome().stream.codec != old->Welcome().stream.codec)
+	{
+		// The app's decoder was made for the other one
+		joined->Stop();
+		Event("{\"event\":\"rejoin\",\"state\":\"codec\"}");
+		if(cb.ended)
+			cb.ended(cb.user, CT_END_LOST);
+		return;
+	}
+	// What was switched while we were away went to the old connection
+	joined->SetPicture(old->PictureWanted());
+	{
+		std::lock_guard<std::mutex> lock(choice_mutex);
+		joined->SetWant(WantLocked());
+		joined->SetMedia(media);
+	}
+	joined->SetController(ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller_kind.load()))));
+	joined->SetBattery(battery);
+	Client *now = joined.get();
+	{
+		std::lock_guard<std::mutex> lock(clients_mutex);
+		clients.push_back(std::move(joined));
+	}
+	{
+		// Whatever the host says about the controller once we are back is news; the numbers start anew
+		std::lock_guard<std::mutex> lock(mutex);
+		feedback_applied = Feedback();
+		rumble_seen = false;
+		stats_at = 0;
+	}
+	live = now;
+	{
+		std::lock_guard<std::mutex> lock(rejoin_mutex);
+		if(rejoin_cancel)
+			return; // ct_session_free() stops it
+	}
+	now->Start(Callbacks());
+	SendPad();
+	Event("{\"event\":\"rejoin\",\"state\":\"back\"}");
+}
+
+extern "C" {
+
+void ct_http_answer(void *answer, int status, const char *body, size_t size)
+{
+	auto *response = static_cast<HttpResponse *>(answer);
+	if(!response)
+		return;
+	response->status = status;
+	response->body.assign(body ? body : "", body ? size : 0);
+}
+
+int ct_invite_read(const char *text, char *host_name, size_t host_name_size, char *console, size_t console_size)
+{
+	Invite invite;
+	if(!text || !DecodeInvite(text, invite, nullptr))
+		return 0;
+	Copy(invite.host_name, host_name, host_name_size);
+	Copy(invite.console, console, console_size);
+	return 1;
+}
+
+ct_session *ct_session_new(const char *invite_text, const char *name, uint64_t player_id, int controller,
+	const ct_callbacks *callbacks, char *error, size_t error_size)
+{
+	Invite invite;
+	std::string why;
+	if(!invite_text || !DecodeInvite(invite_text, invite, &why))
+	{
+		Copy(why.empty() ? "This is not an invite." : why, error, error_size);
+		return nullptr;
+	}
+	auto *s = new ct_session;
+	if(callbacks)
+		s->cb = *callbacks;
+	ClientConfig &c = s->config;
+	c.invite = invite;
+	c.name = name && *name ? name : "Guest";
+	c.player_id = player_id;
+	c.controller = ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller)));
+	s->controller_kind = std::max(0, controller);
+	c.want = s->WantLocked();
+	if(s->cb.http_post)
+	{
+		c.meet.url = MeetUrlFromInvite(invite.meet);
+		ct_callbacks cb = s->cb;
+		c.meet.post = [cb](const HttpRequest &request, HttpResponse &response, std::string *err) {
+			const int got = cb.http_post(cb.user, &response, request.url.c_str(), request.body.c_str(), request.timeout_ms);
+			if(!got && err)
+				*err = "The meeting point did not answer.";
+			return got != 0;
+		};
+		c.meet.stun_servers = DefaultStunServers();
+	}
+	c.on_waiting = [s] {
+		if(s->cb.waiting)
+			s->cb.waiting(s->cb.user);
 	};
-	s->client->Start(cb);
+	return s;
+}
+
+int ct_session_connect(ct_session *s, char *error, size_t error_size)
+{
+	if(!s)
+		return 0;
+	if(s->cancelled)
+	{
+		Copy("Cancelled.", error, error_size);
+		return 0;
+	}
+	Client *c = s->C();
+	if(!c)
+	{
+		ClientConfig config;
+		{
+			std::lock_guard<std::mutex> lock(s->choice_mutex);
+			config = s->config;
+		}
+		auto made = std::make_unique<Client>(config);
+		c = made.get();
+		{
+			std::lock_guard<std::mutex> lock(s->clients_mutex);
+			s->clients.push_back(std::move(made));
+		}
+		s->live = c;
+	}
+	if(s->cancelled)
+		c->CancelConnect();
+	std::string why;
+	if(!c->Connect(&why))
+	{
+		Copy(why.empty() ? "The host could not be reached." : why, error, error_size);
+		return 0;
+	}
+	// What was chosen while it joined
+	s->ApplyWant();
+	s->ApplyMedia();
+	return 1;
+}
+
+void ct_session_cancel(ct_session *s)
+{
+	if(s)
+	{
+		s->cancelled = true;
+		if(Client *c = s->C())
+			c->CancelConnect();
+	}
+}
+
+void ct_session_start(ct_session *s)
+{
+	Client *c = s ? s->C() : nullptr;
+	if(!s || s->started || !c || !c->IsConnected())
+		return;
+	s->started = true;
+	c->Start(s->Callbacks());
+	s->SendPad();
 }
 
 void ct_session_set_pad(ct_session *s, const ct_pad *pad)
 {
-	if(!s || !pad || !s->client)
+	if(!s || !pad)
 		return;
-	s->client->SetInput(ctplay::Pad(*pad)); // the touchpad's fingers too (Touchpad from the D-pad)
+	{
+		std::lock_guard<std::mutex> lock(s->pad_mutex);
+		s->pad.buttons = pad->buttons;
+		s->pad.l2 = pad->l2;
+		s->pad.r2 = pad->r2;
+		s->pad.left_x = pad->left_x;
+		s->pad.left_y = pad->left_y;
+		s->pad.right_x = pad->right_x;
+		s->pad.right_y = pad->right_y;
+	}
+	s->SendPad();
+}
+
+void ct_session_set_touches(ct_session *s, const ct_touch touches[2])
+{
+	if(!s)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(s->pad_mutex);
+		s->touches.Set(touches);
+	}
+	s->SendPad();
+}
+
+void ct_session_set_motion(ct_session *s, const ct_motion *motion)
+{
+	if(!s)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(s->pad_mutex);
+		s->motion.Set(motion);
+	}
+	s->SendPad();
+}
+
+void ct_session_set_controller_off(ct_session *s, int off)
+{
+	if(!s)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(s->pad_mutex);
+		if(s->controller_off == (off != 0))
+			return;
+		s->controller_off = off != 0;
+	}
+	// Nobody sees a controller of ours while it is off; the one in hand again once it is back
+	const ControllerKind kind = off ? ControllerKind::None
+		: ControllerKindFromWire(static_cast<uint8_t>(std::max(0, s->controller_kind.load())));
+	{
+		std::lock_guard<std::mutex> lock(s->choice_mutex);
+		s->config.controller = kind;
+	}
+	if(Client *c = s->C())
+		c->SetController(kind);
+	s->SendPad();
 }
 
 void ct_session_set_mic(ct_session *s, int open, int muted)
 {
-	if(!s || !s->client)
+	if(!s)
 		return;
 	{
 		std::lock_guard<std::mutex> lock(s->mic_mutex);
@@ -687,18 +1085,22 @@ void ct_session_set_mic(ct_session *s, int open, int muted)
 		s->mic_muted = muted != 0;
 		s->mic.clear();
 	}
-	uint8_t media = s->client->Media() & ~static_cast<uint8_t>(kMediaVoice | kMediaMuted);
-	if(open)
-		media |= kMediaVoice | (muted ? kMediaMuted : 0);
-	s->client->SetMedia(media);
+	{
+		std::lock_guard<std::mutex> lock(s->choice_mutex);
+		s->media = static_cast<uint8_t>(s->media & ~(kMediaVoice | kMediaMuted));
+		if(open)
+			s->media = static_cast<uint8_t>(s->media | kMediaVoice | (muted ? kMediaMuted : 0));
+	}
+	s->ApplyMedia();
 }
 
 void ct_session_mic(ct_session *s, const int16_t *pcm, size_t frames, int rate)
 {
-	if(!s || !pcm || !frames || rate <= 0 || !s->client)
+	Client *c = s ? s->C() : nullptr;
+	if(!s || !pcm || !frames || rate <= 0 || !c)
 		return;
 	std::lock_guard<std::mutex> lock(s->mic_mutex);
-	if(!s->mic_open || s->mic_muted || !s->client->IsConnected())
+	if(!s->mic_open || s->mic_muted || !c->IsConnected())
 		return;
 	if(!s->mic_encoder)
 	{
@@ -725,7 +1127,8 @@ void ct_session_mic(ct_session *s, const int16_t *pcm, size_t frames, int rate)
 		}
 		s->mic_phase -= static_cast<double>(frames - 1);
 	}
-	// Whole 20 ms frames go out
+	// Whole 20 ms frames go out: from one loud enough to be a voice on, until a moment after the last
+	// (the desktop's gate), so that the room never hears a quiet hiss
 	size_t at = 0;
 	uint8_t packet[1500];
 	while(s->mic.size() - at >= 960)
@@ -733,8 +1136,8 @@ void ct_session_mic(ct_session *s, const int16_t *pcm, size_t frames, int rate)
 		if(s->mic_gate.Pass(s->mic.data() + at, 960))
 		{
 			const int n = opus_encode(s->mic_encoder, s->mic.data() + at, 960, packet, sizeof(packet));
-			if(n > 2) // more than Opus' own way of saying "silence"
-				s->client->SendVoice(packet, static_cast<size_t>(n));
+			if(n > 2) // Opus' own way of saying "silence" is not worth sending
+				c->SendVoice(packet, static_cast<size_t>(n));
 		}
 		at += 960;
 	}
@@ -743,38 +1146,54 @@ void ct_session_mic(ct_session *s, const int16_t *pcm, size_t frames, int rate)
 
 void ct_session_set_controller(ct_session *s, int controller)
 {
-	if(s && s->client)
-		s->client->SetController(ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller))));
+	if(!s)
+		return;
+	s->controller_kind = std::max(0, controller);
+	bool off;
+	{
+		std::lock_guard<std::mutex> lock(s->pad_mutex);
+		off = s->controller_off;
+	}
+	const ControllerKind kind = off ? ControllerKind::None : ControllerKindFromWire(static_cast<uint8_t>(std::max(0, controller)));
+	{
+		std::lock_guard<std::mutex> lock(s->choice_mutex);
+		s->config.controller = kind;
+	}
+	if(Client *c = s->C())
+		c->SetController(kind);
 }
 
 void ct_session_set_battery(ct_session *s, int battery)
 {
-	if(!s || !s->client)
+	if(!s)
 		return;
 	uint8_t b = kBatteryUnknown;
 	if(battery == 200)
 		b = kBatteryWired;
 	else if(battery >= 0 && battery <= 100)
 		b = static_cast<uint8_t>(battery);
-	s->client->SetBattery(b);
+	s->battery = b;
+	if(Client *c = s->C())
+		c->SetBattery(b);
 }
 
 uint32_t ct_session_chat(ct_session *s, const char *text)
 {
-	if(!s || !text || !*text || !s->client)
+	Client *c = s ? s->C() : nullptr;
+	if(!c || !text || !*text)
 		return 0;
-	return s->client->SendChat(text, ChatEmbed{}, {});
+	return c->SendChat(text, ChatEmbed{}, {});
 }
 
 void ct_session_chat_read(ct_session *s, uint32_t seq)
 {
-	if(s && s->client)
-		s->client->SetChatRead(seq);
+	if(Client *c = s ? s->C() : nullptr)
+		c->SetChatRead(seq);
 }
 
 int ct_session_set_network(ct_session *s, int meet, const char *stun)
 {
-	if(!s || s->client)
+	if(!s || s->C())
 		return 0;
 	if(!meet)
 	{
@@ -798,16 +1217,14 @@ int ct_session_set_network(ct_session *s, int meet, const char *stun)
 
 void ct_session_set_controller_only(ct_session *s, int on)
 {
-	if(!s || s->client)
-		return;
-	// As the desktop's "With my controller only": the haptics stay, where the app plays them
-	const uint8_t haptics = s->cb.haptics ? kWantHaptics : 0;
-	s->config.want = on ? haptics : static_cast<uint8_t>(kWantVideo | kWantAudio | kWantVoice | kWantMusic | kWantCams | haptics);
+	// As the desktop's "With my controller only" (qmlbackend_coplay.cpp): no picture, sound or music;
+	// the haptics stay where the app plays them, the voices and webcams as chosen (ctguest.h)
+	ct_session_set_picture_and_sound(s, on ? 0 : 1);
 }
 
 void ct_session_set_avatar(ct_session *s, const uint8_t *data, size_t size)
 {
-	if(!s || s->client)
+	if(!s || s->C())
 		return; // only before joining: it goes in the Hello
 	if(data && size && size <= kMaxAvatarSize)
 		s->config.avatar.assign(data, data + size);
@@ -817,69 +1234,77 @@ void ct_session_set_avatar(ct_session *s, const uint8_t *data, size_t size)
 
 void ct_session_set_picture(ct_session *s, int choice)
 {
-	if(!s || !s->client)
+	Client *c = s ? s->C() : nullptr;
+	if(!c)
 		return;
-	PictureRequest r = s->client->PictureWanted();
+	PictureRequest r = c->PictureWanted();
 	r.choice = choice == 1 ? PictureChoice::Original : choice == 2 ? PictureChoice::Smaller : PictureChoice::Auto;
-	s->client->SetPicture(r);
+	c->SetPicture(r);
 }
 
 void ct_session_pass_control(ct_session *s, int slot)
 {
-	if(s && s->client && slot >= 0 && slot < 255)
-		s->client->PassControl(static_cast<uint8_t>(slot));
+	Client *c = s ? s->C() : nullptr;
+	if(c && slot >= 0 && slot < 255)
+		c->PassControl(static_cast<uint8_t>(slot));
 }
 
 void ct_session_end_turn(ct_session *s)
 {
-	if(s && s->client)
-		s->client->EndTurn();
+	if(Client *c = s ? s->C() : nullptr)
+		c->EndTurn();
 }
 
 void ct_session_switch_mode(ct_session *s, int mode)
 {
-	if(s && s->client && (mode == 1 || mode == 2))
-		s->client->RequestModeSwitch(static_cast<uint8_t>(mode));
+	Client *c = s ? s->C() : nullptr;
+	if(c && (mode == 1 || mode == 2))
+		c->RequestModeSwitch(static_cast<uint8_t>(mode));
 }
 
 uint32_t ct_session_chat_reply(ct_session *s, const char *text, uint32_t reply_seq)
 {
-	if(!s || !text || !*text || !s->client)
+	Client *c = s ? s->C() : nullptr;
+	if(!c || !text || !*text)
 		return 0;
-	return s->client->SendChat(text, ChatEmbed{}, {}, reply_seq);
+	return c->SendChat(text, ChatEmbed{}, {}, reply_seq);
 }
 
 void ct_session_react(ct_session *s, uint32_t seq, const char *emoji, int on)
 {
-	if(s && s->client && emoji && ValidReaction(emoji))
-		s->client->React(seq, emoji, on != 0);
+	Client *c = s ? s->C() : nullptr;
+	if(c && emoji && ValidReaction(emoji))
+		c->React(seq, emoji, on != 0);
 }
 
 void ct_session_chat_delete(ct_session *s, uint32_t seq)
 {
-	if(s && s->client)
-		s->client->DeleteChat(seq);
+	if(Client *c = s ? s->C() : nullptr)
+		c->DeleteChat(seq);
 }
 
 void ct_session_set_camera(ct_session *s, int on)
 {
-	if(!s || !s->client)
+	if(!s)
 		return;
-	uint8_t media = s->client->Media() & ~static_cast<uint8_t>(kMediaCamera);
-	if(on)
-		media |= kMediaCamera;
-	s->client->SetMedia(media);
+	{
+		std::lock_guard<std::mutex> lock(s->choice_mutex);
+		s->media = static_cast<uint8_t>(on ? (s->media | kMediaCamera) : (s->media & ~kMediaCamera));
+	}
+	s->ApplyMedia();
 }
 
 void ct_session_cam(ct_session *s, const uint8_t *jpeg, size_t size)
 {
-	if(s && s->client && jpeg && size && (s->client->Media() & kMediaCamera))
-		s->client->SendCamFrame(jpeg, size);
+	Client *c = s ? s->C() : nullptr;
+	if(c && jpeg && size && (c->Media() & kMediaCamera))
+		c->SendCamFrame(jpeg, size);
 }
 
 void ct_session_music(ct_session *s, int action, uint32_t track, uint32_t position_ms)
 {
-	if(!s || !s->client || action < 1 || action > 7)
+	Client *c = s ? s->C() : nullptr;
+	if(!c || action < 1 || action > 7)
 		return;
 	if(action == kMusicPlayIndex || action == kMusicPlayNext)
 	{
@@ -889,22 +1314,22 @@ void ct_session_music(ct_session *s, int action, uint32_t track, uint32_t positi
 			std::lock_guard<std::mutex> lock(s->mutex);
 			list = s->music_list_id;
 		}
-		s->client->SendMusicControl(static_cast<uint8_t>(action), list, track);
+		c->SendMusicControl(static_cast<uint8_t>(action), list, track);
 		return;
 	}
-	s->client->SendMusicControl(static_cast<uint8_t>(action), track, position_ms);
+	c->SendMusicControl(static_cast<uint8_t>(action), track, position_ms);
 }
 
 void ct_session_request_keyframe(ct_session *s)
 {
-	if(s && s->client)
-		s->client->RequestKeyframe();
+	if(Client *c = s ? s->C() : nullptr)
+		c->RequestKeyframe();
 }
 
 void ct_session_wake(ct_session *s)
 {
-	if(s && s->client)
-		s->client->RequestWake();
+	if(Client *c = s ? s->C() : nullptr)
+		c->RequestWake();
 }
 
 size_t ct_session_state_json(ct_session *s, char *out, size_t size)
@@ -917,16 +1342,21 @@ size_t ct_session_state_json(ct_session *s, char *out, size_t size)
 
 size_t ct_session_stats_json(ct_session *s, char *out, size_t size)
 {
-	if(!s || !s->client)
+	Client *c = s ? s->C() : nullptr;
+	if(!c)
 		return CopyOut("{}", out, size);
-	const ClientStats st = s->client->Stats();
+	const ClientStats st = c->Stats();
 	const uint64_t now = SteadyMs();
 	double fps = 0, kbps = 0;
 	uint64_t lost = 0;
+	bool fresh = false;
 	{
 		std::lock_guard<std::mutex> lock(s->mutex);
+		// A new connection (joined again) counts from 0: the first call after it only takes the numbers
+		fresh = !s->stats_at;
 		const uint64_t dt = s->stats_at ? now - s->stats_at : 0;
-		if(dt > 0)
+		if(dt > 0 && st.video.frames_delivered >= s->frames_at && st.bytes_received >= s->bytes_at
+			&& st.video.frames_dropped >= s->dropped_at)
 		{
 			fps = (st.video.frames_delivered - s->frames_at) * 1000.0 / dt;
 			kbps = (st.bytes_received - s->bytes_at) * 8.0 / dt;
@@ -941,10 +1371,15 @@ size_t ct_session_stats_json(ct_session *s, char *out, size_t size)
 	double loss = -1;
 	{
 		std::lock_guard<std::mutex> lock(s->mutex);
-		const uint64_t missed = (st.video.nack_fragments - s->nack_at) + (st.video.parity_recovered - s->parity_at);
-		const uint64_t came = st.video.fragments - s->fragments_at;
-		if(came + missed > 0 && s->fragments_at)
-			loss = 100.0 * static_cast<double>(missed) / static_cast<double>(came + missed);
+		const bool ok = !fresh && st.video.nack_fragments >= s->nack_at && st.video.parity_recovered >= s->parity_at
+			&& st.video.fragments >= s->fragments_at;
+		if(ok)
+		{
+			const uint64_t missed = (st.video.nack_fragments - s->nack_at) + (st.video.parity_recovered - s->parity_at);
+			const uint64_t came = st.video.fragments - s->fragments_at;
+			if(came + missed > 0 && s->fragments_at)
+				loss = 100.0 * static_cast<double>(missed) / static_cast<double>(came + missed);
+		}
 		s->nack_at = st.video.nack_fragments;
 		s->parity_at = st.video.parity_recovered;
 		s->fragments_at = st.video.fragments;
@@ -956,40 +1391,144 @@ size_t ct_session_stats_json(ct_session *s, char *out, size_t size)
 	return CopyOut(buf, out, size);
 }
 
-int ct_session_free_resting(ct_session *s)
-{
-	if(!s)
-		return 0;
-	// Only where the host lets this guest: our own player's maySleep in the state
-	bool may = false;
-	if(s->client && s->client->IsConnected())
-	{
-		std::lock_guard<std::mutex> lock(s->mutex);
-		if(s->has_state)
-			for(const Participant &p : s->state.participants)
-				if(p.slot == s->state.your_slot)
-					may = (p.flags & kParticipantMaySleep) != 0;
-	}
-	if(may)
-	{
-		s->client->CancelConnect();
-		s->client->Stop(true); // the goodbye asks for rest; ct_session_free's own then sends nothing
-	}
-	ct_session_free(s);
-	return may ? 1 : 0;
-}
-
 void ct_session_free(ct_session *s)
 {
 	if(!s)
 		return;
-	if(s->client)
+	// Nothing joins again from here on; a join under way gives up
+	std::thread rejoin;
 	{
-		s->client->CancelConnect();
-		s->client->Stop();
-		s->client.reset();
+		std::lock_guard<std::mutex> lock(s->rejoin_mutex);
+		s->freeing = true;
+		s->rejoin_cancel = true;
+		if(s->attempt)
+			s->attempt->CancelConnect();
+		rejoin = std::move(s->rejoin_thread);
+	}
+	s->rejoin_changed.notify_all();
+	if(rejoin.joinable())
+		rejoin.join();
+	if(Client *c = s->C())
+	{
+		// Leaving with the console put to rest, where the host lets us (the last one out)
+		bool may_sleep = false;
+		{
+			std::lock_guard<std::mutex> lock(s->mutex);
+			if(s->has_state)
+				for(const Participant &p : s->state.participants)
+					if(p.slot == s->state.your_slot)
+						may_sleep = (p.flags & kParticipantMaySleep) != 0;
+		}
+		c->CancelConnect();
+		c->Stop(s->leave_rest && may_sleep);
+	}
+	{
+		std::lock_guard<std::mutex> lock(s->clients_mutex);
+		s->live = nullptr;
+		s->clients.clear();
 	}
 	delete s;
+}
+
+void ct_session_set_picture_and_sound(ct_session *s, int on)
+{
+	if(!s)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(s->choice_mutex);
+		s->picture_sound = on != 0;
+	}
+	s->ApplyWant();
+}
+
+void ct_session_set_voice(ct_session *s, int on)
+{
+	if(!s)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(s->choice_mutex);
+		s->voice = on != 0;
+	}
+	s->ApplyWant();
+}
+
+void ct_session_set_voices_heard(ct_session *s, int on)
+{
+	if(s)
+		s->voices_heard = on != 0;
+}
+
+void ct_session_set_music_on(ct_session *s, int on)
+{
+	if(!s)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(s->choice_mutex);
+		s->music_on = on != 0;
+	}
+	s->ApplyWant();
+}
+
+void ct_session_set_music_duck(ct_session *s, int on)
+{
+	if(s)
+		s->duck = on != 0;
+}
+
+void ct_session_mute_player(ct_session *s, int slot, int muted)
+{
+	if(!s || slot < 0 || slot > 255)
+		return;
+	std::lock_guard<std::mutex> lock(s->choice_mutex);
+	if(muted)
+		s->muted.insert(static_cast<uint8_t>(slot));
+	else
+		s->muted.erase(static_cast<uint8_t>(slot));
+}
+
+void ct_session_set_cams(ct_session *s, int on)
+{
+	if(!s)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(s->choice_mutex);
+		s->cams = on != 0;
+	}
+	s->ApplyWant();
+}
+
+void ct_session_set_no_streams(ct_session *s, int on)
+{
+	if(!s)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(s->choice_mutex);
+		s->media = static_cast<uint8_t>(on ? (s->media | kMediaNoStreams) : (s->media & ~kMediaNoStreams));
+	}
+	s->ApplyMedia();
+}
+
+void ct_session_set_rejoin(ct_session *s, int on)
+{
+	if(s)
+		s->rejoin_on = on != 0;
+}
+
+int ct_session_rejoining(ct_session *s)
+{
+	return s && s->rejoining ? 1 : 0;
+}
+
+void ct_session_set_leave_rest(ct_session *s, int on)
+{
+	if(s)
+		s->leave_rest = on != 0;
+}
+
+void ct_session_set_shown_stats(ct_session *s, double shown_fps, double decode_ms, int64_t dropped)
+{
+	if(Client *c = s ? s->C() : nullptr)
+		c->SetShownStats(shown_fps, decode_ms, dropped);
 }
 
 int ct_room_code_alias(const char *digits, char *id_hex, size_t id_size, uint8_t alias[64])
@@ -1066,7 +1605,8 @@ int ct_room_code_open(const uint8_t alias[64], const char *sealed, char *invite,
 void ct_session_key_mouse(ct_session *s, int buttons, int move_x, int move_y, int wheel_y, int wheel_x,
 	const uint8_t *keys, size_t key_count, int absolute, int x, int y)
 {
-	if(!s || !s->client || !s->client->IsConnected())
+	Client *c = s ? s->C() : nullptr;
+	if(!c || !c->IsConnected())
 		return;
 	KeyMouseState k;
 	k.buttons = static_cast<uint8_t>(buttons);
@@ -1079,13 +1619,13 @@ void ct_session_key_mouse(ct_session *s, int buttons, int move_x, int move_y, in
 	k.absolute = absolute != 0;
 	k.x = static_cast<uint16_t>(std::max(0, std::min(65535, x)));
 	k.y = static_cast<uint16_t>(std::max(0, std::min(65535, y)));
-	s->client->SetKeyMouse(k);
+	c->SetKeyMouse(k);
 }
 
 int ct_session_set_look(ct_session *s, int kind, const char *colour, const char *colour_ds4, const char *colour_xb,
 	const uint8_t *skin, size_t skin_size)
 {
-	if(!s || s->client)
+	if(!s || s->C())
 		return 0;
 	PlayerLook look;
 	std::vector<uint8_t> file;
@@ -1121,13 +1661,13 @@ int ct_session_set_look(ct_session *s, int kind, const char *colour, const char 
 
 void ct_session_set_supporter(ct_session *s, const char *key)
 {
-	if(s && !s->client)
+	if(s && !s->C())
 		s->config.supporter_key = key ? key : "";
 }
 
 void ct_session_set_ownership(ct_session *s, const char *proof, const uint8_t installation_key[32])
 {
-	if(!s || s->client)
+	if(!s || s->C())
 		return;
 	s->config.ownership_proof = proof ? proof : "";
 	s->config.has_installation_key = installation_key != nullptr && s->config.ownership_proof.size() > 0;
@@ -1215,10 +1755,11 @@ void ct_session_want_inputs(ct_session *s, int on)
 {
 	if(!s)
 		return;
-	const uint32_t want = on ? (s->config.want | kWantInputs) : (s->config.want & ~kWantInputs);
-	s->config.want = static_cast<uint8_t>(want);
-	if(s->client && s->client->IsConnected())
-		s->client->SetWant(s->config.want);
+	{
+		std::lock_guard<std::mutex> lock(s->choice_mutex);
+		s->inputs = on != 0;
+	}
+	s->ApplyWant();
 }
 
 int ct_stun_check(const char *stun)
@@ -1240,7 +1781,7 @@ const char *ct_version(void)
 // For the room's extras (ctroom_internal.h)
 namespace ctinternal {
 
-Client *SessionClient(ct_session *s) { return s ? s->client.get() : nullptr; }
+Client *SessionClient(ct_session *s) { return s ? s->C() : nullptr; }
 const ct_callbacks &SessionAppCallbacks(ct_session *s) { return s->cb; }
 
 MusicNow SessionMusicNow(ct_session *s)

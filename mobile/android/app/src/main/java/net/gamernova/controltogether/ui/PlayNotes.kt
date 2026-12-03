@@ -4,13 +4,11 @@ package net.gamernova.controltogether.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +23,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.gamernova.controltogether.GuestSession
 import net.gamernova.controltogether.Options
@@ -52,16 +49,5 @@ fun BoxScope.PlayNotes(session: GuestSession) {
             Text("Weak connection", style = MaterialTheme.typography.labelLarge, color = Color(0xFFFDE4A8), fontWeight = FontWeight.Bold)
         }
     }
-    if (session.controllerOnly) {
-        Column(
-            Modifier.align(Alignment.Center).widthIn(max = 420.dp).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("Controller only", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-            Text(
-                "Controller only: no picture and sound here. Your controller plays along.",
-                style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
-            )
-        }
-    }
+    // Controller only: the session screen says it (Play.kt), as long as Picture and sound is off
 }

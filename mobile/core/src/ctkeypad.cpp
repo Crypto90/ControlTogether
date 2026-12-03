@@ -9,7 +9,9 @@
 
 #include "keymousepad.h"
 
+#include <algorithm>
 #include <cstring>
+#include <vector>
 
 using keymouse::Function;
 
@@ -122,6 +124,49 @@ void ct_keypad_release_all(ct_keypad *k)
 {
 	if(k)
 		k->converter.ReleaseAll();
+}
+
+void ct_keypad_unbind_all(ct_keypad *k)
+{
+	if(k)
+		k->converter.SetBindings(keymouse::Bindings());
+}
+
+void ct_keypad_bind(ct_keypad *k, int function, uint32_t input)
+{
+	if(!k || function < 0 || function >= static_cast<int>(keymouse::kFunctions) || !input)
+		return;
+	keymouse::Bindings b = k->converter.GetBindings();
+	std::vector<keymouse::Input> &slot = b[static_cast<size_t>(function)];
+	for(const keymouse::Input &i : slot)
+		if(i.code == input)
+			return;
+	if(slot.size() >= keymouse::kSlots)
+		return;
+	keymouse::Input i;
+	i.code = input;
+	slot.push_back(i);
+	k->converter.SetBindings(b);
+}
+
+void ct_keypad_options(ct_keypad *k, int right_stick, double sens_x, double sens_y, const double curve[4],
+	double dead_zone, int smoothing_ms, double aim_factor, int aim_button, int invert_y, double walk)
+{
+	if(!k)
+		return;
+	keymouse::Options o = k->converter.GetOptions(); // whether the mouse aims stays (ct_keypad_aim)
+	o.right_stick = right_stick != 0;
+	o.sens_x = std::clamp(sens_x, 0.05, 10.0);
+	o.sens_y = std::clamp(sens_y, 0.05, 10.0);
+	if(curve)
+		o.curve = keymouse::CurveMadeValid({ curve[0], curve[1], curve[2], curve[3] });
+	o.dead_zone = std::clamp(dead_zone, 0.0, 0.5);
+	o.smoothing_ms = std::clamp(smoothing_ms, 8, 80);
+	o.aim_factor = std::clamp(aim_factor, 0.05, 4.0);
+	o.aim_button = aim_button == 0 ? Function::L2 : aim_button == 1 ? Function::L1 : Function::Count;
+	o.invert_y = invert_y != 0;
+	o.walk = std::clamp(walk, 0.2, 0.9);
+	k->converter.SetOptions(o);
 }
 
 int ct_keypad_state(ct_keypad *k, uint64_t now_ms, ct_pad *pad)

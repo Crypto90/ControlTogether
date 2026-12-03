@@ -536,6 +536,9 @@ class ConsoleSession private constructor(
         if (handle != 0L && !closed) Native.setPad(handle, p.buttons, p.l2, p.r2, p.lx, p.ly, p.rx, p.ry)
     }
 
+    /** The touchpad's fingers and the motion of the controller in hand (GuestNative's form). */
+    fun setTouches(t: IntArray) = synchronized(lock) { if (handle != 0L && !closed) GuestNative.ownTouches(handle, t) }
+    fun setMotion(m: FloatArray?, timeUs: Long) = synchronized(lock) { if (handle != 0L && !closed) GuestNative.ownMotion(handle, m, timeUs) }
     /** The desktop's "Disconnect controller": your controllers stop playing until you connect them again. */
     private val _controllerOff = MutableStateFlow(false)
     val controllerOff: StateFlow<Boolean> = _controllerOff
@@ -543,12 +546,6 @@ class ConsoleSession private constructor(
     fun setControllerOff(off: Boolean) {
         _controllerOff.value = off
         if (off) setPad(PadState())
-    }
-
-    /** The controller with the touchpad's fingers (PlayInput: Touchpad from the D-pad). */
-    fun setPadFull(pad: IntArray) = synchronized(lock) {
-        // "Disconnect controller": the game gets nothing from it until it is connected again
-        if (handle != 0L && !closed) PlayNative.setPad(handle, if (_controllerOff.value) IntArray(13) else pad)
     }
 
     fun loginPin(pin: String) = synchronized(lock) {
