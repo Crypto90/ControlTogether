@@ -48,9 +48,12 @@ screen, as the desktop app's Host page does.
 
 ## Installing them
 
-They are not in any store yet. The Android app comes with every release on GitHub
-(`ControlTogether-<version>-android.apk`) and then updates itself; test builds are the **Mobile**
-workflow's artifacts.
+They are not in any store yet. Every release on GitHub carries the Android app
+(`ControlTogether-<version>-android.apk`), which then updates itself, and the iPhone and iPad app
+(`ControlTogether-<version>-ios-unsigned.ipa`), each with its `.sha256`; test builds are the
+**Mobile** workflow's artifacts. The website's short addresses lead to the latest release's files:
+`controltogether.com/android` and `controltogether.com/tv` to the APK, `controltogether.com/ios` to
+the IPA, and `controltogether.com/app` is the apps' page.
 
 **Android phones and tablets** (a Samsung tablet, the AYN Thor): open the `.apk` on the device and
 allow your browser or file manager to install apps once (Android asks).
@@ -59,7 +62,7 @@ allow your browser or file manager to install apps once (Android asks).
 
 **Fire TV sticks:** Settings › My Fire TV › Developer Options › Install unknown apps (no Developer
 Options? Settings › My Fire TV › About, press the device name seven times). Install the
-*Downloader* app from the Amazon store, allow it there, and enter the APK's address.
+*Downloader* app from the Amazon store, allow it there, and enter `controltogether.com/tv`.
 
 **NVIDIA Shield and other Android TVs:** the same with *Downloader* (from Google Play), or from a
 computer with `adb connect <its address>` and `adb install ControlTogether-…-android.apk` once
@@ -136,7 +139,8 @@ cd mobile/ios && xcodegen generate && open ControlTogether.xcodeproj
 `.github/workflows/mobile.yml` does all of it: the core's test, the APK, the unsigned IPA, a picture
 of the iOS app in the simulator, and the Android app joining a simulated host (`coplay-sim`) in the
 emulator. For a release, the **Build** workflow (`build.yml`) calls it with `release: true`, which
-builds only the APK and its `.sha256` for the release's files (`docs/releasing.md`).
+builds only the APK and the IPA, each with its `.sha256`, for the release's files (`docs/releasing.md`,
+"The apps in a release"; the first release's day: `RELEASE-DAY.md`).
 
 The icons and the TV banner come from the project's own icon: `android/art/render.sh` and
 `ios/art/render.sh` make them again. The typeface is Plus Jakarta Sans (SIL Open Font License,
