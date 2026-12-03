@@ -37,6 +37,8 @@ struct GcOwn
 	int switching = -1;
 	int mode = -1;
 	uint32_t features = 0;
+	/** At most this bit rate while friends are there (0: its own). */
+	uint32_t guest_limit = 0;
 
 	GcOwn() = default;
 	GcOwn(const GcOwn &) = delete;

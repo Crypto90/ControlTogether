@@ -668,6 +668,8 @@ bool OwnPaired(const char *address, const char *app_id, const char *pairing, Add
 }
 
 const char *kNoAnswer = "The game computer does not answer";
+/** The most a game computer sends while friends are there, as the desktop's (kGcGuestMaxKbps). */
+constexpr uint32_t kOwnGuestMaxKbps = 40000;
 const char *kDidNotWake = "It did not wake. It wakes over the network from sleep, not when it is switched off, and only where it was set up for it (controltogether-host wake).";
 
 } // namespace
@@ -718,6 +720,14 @@ void GcOwnCallbacks(ct_gc *gc, GameComputerClientCallbacks &cb)
 	cb.on_status = [gc, status](const GcStatus &s) {
 		if(status)
 			status(s);
+		// Friends there (shared from this device): at most 40 Mbit/s, as each gets a copy (the desktop's GcGuestLimit)
+		coplay::Host *host = gc->share.load();
+		const uint32_t limit = host && !host->Guests().empty() ? kOwnGuestMaxKbps : 0;
+		if(limit != gc->own.guest_limit && gc->client)
+		{
+			gc->own.guest_limit = limit;
+			gc->client->SetMaxKbps(limit);
+		}
 		const uint32_t features = s.features;
 		if(s.switching == gc->own.switching && s.mode == gc->own.mode && features == gc->own.features)
 			return;
