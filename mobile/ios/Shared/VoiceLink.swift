@@ -4,9 +4,11 @@
 // friends) and the app (which plays their voices as a voice call and hears the microphone with the
 // system's echo cancellation), as the voice apps that share a screen do it. Sound goes as it comes,
 // without files, through a local datagram socket each side has in the app group's folder: friends'
-// voices to the app, the microphone to the extension. Packets that find nobody are dropped.
+// voices to the app, the microphone to the extension; and the webcams the same ways (a picture is one
+// datagram: the socket's buffers are made large enough). Packets that find nobody are dropped.
 //
-//     0  kind      1 a friend's voice (to the app), 2 the microphone (to the extension)
+//     0  kind      1 a friend's voice (to the app), 2 the microphone (to the extension),
+//                  3 a friend's webcam picture (to the app), 4 ours (to the extension): JPEG from byte 8
 //     1  slot      the friend's (voices)
 //     2  channels
 //     3  0
@@ -21,6 +23,8 @@ final class VoiceLink {
     static let extensionSocket = "voice-ext.sock"
     static let kindVoice: UInt8 = 1
     static let kindMic: UInt8 = 2
+    static let kindCam: UInt8 = 3
+    static let kindOwnCam: UInt8 = 4
     /// The most samples in one packet: a local datagram may be about 2 KB here.
     private static let most = 480
 
@@ -31,6 +35,8 @@ final class VoiceLink {
     private let lock = NSLock()
     /// What came: kind, slot, channels, rate, samples. On the link's own thread.
     var onPacket: ((UInt8, UInt8, Int, Int, UnsafeBufferPointer<Int16>) -> Void)?
+    /// A webcam's picture that came: kind, slot, JPEG. On the link's own thread.
+    var onPicture: ((UInt8, UInt8, Data) -> Void)?
 
     /// Bound at `ownName`, sending to `peerName`, both in the app group's folder; nil without it.
     init?(own ownName: String, peer peerName: String) {
@@ -111,8 +117,26 @@ final class VoiceLink {
         }
     }
 
+    /// One webcam picture (JPEG, at most 60 KB).
+    func send(kind: UInt8, slot: UInt8, picture: Data) {
+        guard !picture.isEmpty, picture.count <= 60_000 else { return }
+        var peerAddress = VoiceLink.address(peer)
+        var packet = Data([kind, slot, 0, 0, 0, 0, 0, 0])
+        packet.append(picture)
+        lock.lock()
+        defer { lock.unlock() }
+        guard !closed else { return }
+        _ = packet.withUnsafeBytes { raw in
+            withUnsafePointer(to: &peerAddress) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    sendto(fd, raw.baseAddress, packet.count, MSG_DONTWAIT, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+                }
+            }
+        }
+    }
+
     private func receive() {
-        var buffer = [UInt8](repeating: 0, count: 4096)
+        var buffer = [UInt8](repeating: 0, count: 65536)
         var samples = [Int16](repeating: 0, count: 2048)
         while true {
             let got = buffer.withUnsafeMutableBytes { recv(fd, $0.baseAddress, $0.count, 0) }
@@ -126,6 +150,10 @@ final class VoiceLink {
                 break
             }
             guard got >= 8 else { continue }
+            if buffer[0] == VoiceLink.kindCam || buffer[0] == VoiceLink.kindOwnCam {
+                onPicture?(buffer[0], buffer[1], Data(buffer[8..<got]))
+                continue
+            }
             let channels = Int(buffer[2])
             let rate = Int(UInt32(buffer[4]) | UInt32(buffer[5]) << 8 | UInt32(buffer[6]) << 16 | UInt32(buffer[7]) << 24)
             let count = (got - 8) / 2

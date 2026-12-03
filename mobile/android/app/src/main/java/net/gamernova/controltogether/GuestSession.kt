@@ -210,13 +210,19 @@ class GuestSession(
     private val skinFiles = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     @Volatile private var lastStateJson = ""
 
-    /** Hands the display what came before it: the state, the pictures and skins. */
+    /** Whether the display on the game picture is there: it shows the webcams then (WebcamTiles only without it). */
+    private val _displayOn = MutableStateFlow(false)
+    val displayOn: StateFlow<Boolean> = _displayOn
+
+    /** Hands the display what came before it: the state, the pictures and skins, the webcams. */
     fun attach(feed: DisplayFeed?) {
         display = feed
+        _displayOn.value = feed != null
         if (feed == null) return
         _blobs.value.forEach { (hash, data) -> feed.blob(hash, data, false) }
         skinFiles.forEach { (hash, data) -> feed.blob(hash, data, true) }
         if (lastStateJson.isNotEmpty()) feed.state(lastStateJson)
+        _cams.value.forEach { (slot, jpeg) -> feed.cam(slot, jpeg) }
     }
 
     /** Everybody's inputs, while the display draws controllers. */
@@ -540,7 +546,11 @@ class GuestSession(
     /** Our own webcam's newest picture, to see ourselves as the others do. */
     private val _ownCam = MutableStateFlow<ByteArray?>(null)
     val ownCam: StateFlow<ByteArray?> = _ownCam
-    fun ownCam(jpeg: ByteArray) { _ownCam.value = jpeg }
+    /** Our own webcam's picture: for our tile, here and on the display on the game picture (as the others see it). */
+    fun ownCam(jpeg: ByteArray) {
+        _ownCam.value = jpeg
+        _room.value?.you?.let { display?.cam(it, jpeg) }
+    }
 
     fun sendCam(jpeg: ByteArray) = synchronized(lock) { if (started && !closed && _camera.value) Native.cam(handle, jpeg) }
 

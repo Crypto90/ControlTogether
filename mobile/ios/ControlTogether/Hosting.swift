@@ -67,6 +67,11 @@ final class HostShare: ObservableObject {
     @Published private(set) var muted = false
     /// This device: the broadcast hears the microphone (switched on in iOS's window).
     @Published private(set) var micSeen = false
+    /// Friends' webcams, the newest picture of each (JPEG) by slot; ours on or off, and its newest picture.
+    @Published private(set) var cams: [Int: Data] = [:]
+    @Published private(set) var camera = false
+    @Published private(set) var ownCam: Data?
+    private var webcam: Webcam?
     /// One's own music to the room, and a friend's heard here (ct_music_*): once sharing runs (not This device).
     @Published private(set) var ownMusic: OwnMusic?
     /// The desktop's Music… switches: friends play their own music to the room, friends control ours.
@@ -124,6 +129,13 @@ final class HostShare: ObservableObject {
         cb.audio = { user, stream, pcm, frames, channels, rate in
             guard let user, let pcm, stream >= Int32(CT_STREAM_VOICE) else { return }
             Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue().voice(stream, pcm, Int(frames), Int(channels), Double(rate))
+        }
+        // Friends' webcams
+        cb.cam = { user, slot, jpeg, size in
+            guard let user, let jpeg, size > 0 else { return }
+            let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
+            let data = Data(bytes: jpeg, count: size)
+            DispatchQueue.main.async { h.cams[Int(slot)] = data }
         }
         // Players' pictures, for the list of public rooms; the chat's link previews' pictures
         cb.blob = { user, hash, data, size in
@@ -404,8 +416,37 @@ final class HostShare: ObservableObject {
     /// This device: the broadcast ends.
     func stopRemote() { remote?.send(["do": "stop"]) }
 
+    /// Our webcam on or off, as everybody sees it (iOS asks for the camera the first time). This device:
+    /// its pictures go to the extension, while the app is in front (iOS lets no app use the camera behind another).
+    func setCamera(_ on: Bool) {
+        camera = on
+        if !on {
+            ownCam = nil
+            webcam?.stop()
+        }
+        if device { remote?.send(["do": "camera", "on": on]) } else { withAnyHandle { ct_host_set_camera($0, on ? 1 : 0) } }
+        guard on else { return }
+        let w = webcam ?? Webcam()
+        webcam = w
+        w.onFrame = { [weak self] jpeg in
+            guard let self else { return }
+            DispatchQueue.main.async { if self.camera { self.ownCam = jpeg } }
+            if self.device {
+                self.remote?.sendOwnCam(jpeg)
+            } else {
+                self.withAnyHandle { h in jpeg.withUnsafeBytes { ct_host_cam(h, $0.bindMemory(to: UInt8.self).baseAddress, jpeg.count) } }
+            }
+        }
+        w.start()
+    }
+
+    /// This device: a friend's webcam picture, from the extension.
+    func camCame(_ slot: Int, _ jpeg: Data) { cams[slot] = jpeg }
+
     /// Stops sharing one's console or game computer (it goes on by itself).
     func close() {
+        webcam?.stop()
+        webcam = nil
         guard !device else { return }
         pictureTimer?.invalidate()
         pictureTimer = nil
@@ -582,6 +623,9 @@ struct HostPanel: View {
             Button(host.talking ? "Stop talking" : "Talk") { host.talk(!host.talking) }.buttonStyle(CtButtonStyle(primary: !host.talking))
             if host.talking {
                 Button(host.muted ? "Unmute" : "Mute") { host.mute(!host.muted) }.buttonStyle(CtButtonStyle(primary: false))
+            }
+            if Webcam.available {
+                Button(host.camera ? "Camera off" : "Camera") { host.setCamera(!host.camera) }.buttonStyle(CtButtonStyle(primary: false))
             }
         }
     }
@@ -833,6 +877,19 @@ struct ShareSetupView: View {
                 .background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
                 .onChange(of: text.wrappedValue) { v in if v.count > 80 { text.wrappedValue = String(v.prefix(80)) } }
+        }
+    }
+}
+
+/// Friends' webcams while sharing, and ours mirrored, as the tiles over the game show them.
+struct HostCams: View {
+    @ObservedObject var host: HostShare
+
+    var body: some View {
+        let shown = host.players.filter { !$0.host && $0.media & 4 != 0 && host.cams[$0.slot] != nil }
+        VStack(spacing: 6) {
+            ForEach(shown) { p in CamTile(jpeg: host.cams[p.slot]!, name: p.name, mirror: false) }
+            if host.camera, let own = host.ownCam { CamTile(jpeg: own, name: "You", mirror: true) }
         }
     }
 }

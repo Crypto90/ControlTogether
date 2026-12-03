@@ -27,7 +27,7 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 | Game computer: switch Game Mode / Desktop | ✅ | ✅ | ✅ | where the host lets guests |
 | Voice chat, mute | ✅ | ✅ | ✅ | |
 | Mute somebody just for me | ✅ | ✅ | ✅ | |
-| Webcams (see and send) | ✅ | ✅ | ✅ | the front camera, eight small pictures a second, as the desktop's |
+| Webcams (see and send) | ✅ | ✅ | ✅ | the front camera, eight small pictures a second, as the desktop's; shown on the game picture by the display's Webcams part (Overlays), ours too; also while hosting from the phone (friends' over the game, Camera in the sharing panel; This device: while the app is in front) |
 | Room music: hear it | ✅ | ✅ | ✅ | |
 | Room music: now playing, cover, controls, the host's list | ✅ | ✅ | ✅ | |
 | Room music: playing one's own to the room | ✅ | ✅ | ✅ | as a guest where the host lets guests, and as the host sharing from the phone (the list, shuffle, repeat, guests controlling it): files (Android also folders) chosen in the system's picker, decoded on the device, Opus in the core; the player after the desktop's music window. iOS: not while sharing This device (that host lives in the broadcast extension). Untested on real devices |

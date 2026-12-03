@@ -507,7 +507,7 @@ void ct_gc_free(ct_gc *gc);
  *    1 connecting, 2 connected, 3 failed),"relayError","relayFallback","source" ("console", "gc",
  *    "device" or ""),"previewMs" (how often the list of public rooms takes a picture, 0 never)};
  *  - chat ({"seq","slot","name","text","own"}), blob (players' pictures by their "avatar" hash),
- *    audio (CT_STREAM_VOICE + slot: friends' voices), keyframe (ct_host_share_device).
+ *    audio (CT_STREAM_VOICE + slot: friends' voices), cam (friends' webcams), keyframe (ct_host_share_device).
  */
 typedef struct ct_host ct_host;
 ct_host *ct_host_new(const char *name, const uint8_t *avatar, size_t avatar_size, int max_guests, int policy,
@@ -576,6 +576,13 @@ void ct_host_device_audio(ct_host *host, const int16_t *pcm, size_t frames, int 
 void ct_host_set_mic(ct_host *host, int open, int muted);
 /* Lets a friend touch this device's screen (their pointer through ct_callbacks pointer), or not; "desktop" in the state's players. */
 void ct_host_set_desktop(ct_host *host, int slot, int allowed);
+/*
+ * The host's webcam, as ct_session_set_camera() and ct_session_cam(): on or off as everybody sees it
+ * (the host's "media" in the state), and while on, its pictures (JPEG) to everybody. Friends' webcams
+ * come through ct_callbacks cam, by their slot.
+ */
+void ct_host_set_camera(ct_host *host, int on);
+void ct_host_cam(ct_host *host, const uint8_t *jpeg, size_t size);
 void ct_host_mic(ct_host *host, const int16_t *pcm, size_t frames, int rate);
 /* 0 Together, 1 One at a time, 2 Only me, 3 Each their own controller. */
 void ct_host_set_mode(ct_host *host, int mode);

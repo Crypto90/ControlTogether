@@ -949,6 +949,10 @@ struct ConsolePlayView: View {
                     Color.black.opacity(0.5).ignoresSafeArea()
                     HostPanel(host: h, stop: { hostOpen = false; model.stopSharing() }, close: { hostOpen = false })
                 }
+            } else if let h = model.hostShare {
+                // Friends' webcams over the game while it is shared, as in a session
+                HostCams(host: h).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 12).padding(.trailing, 12).allowsHitTesting(false)
             }
         }
         .statusBarHidden(true)

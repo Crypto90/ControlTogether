@@ -47,17 +47,20 @@ fun WebcamTiles(session: GuestSession, modifier: Modifier = Modifier) {
     val own by session.ownCam.collectAsState()
     val camera by session.camera.collectAsState()
     val room by session.room.collectAsState()
+    // The display on the game picture shows them (Overlays › Webcams, which can be moved and hidden)
+    val displayOn by session.displayOn.collectAsState()
+    if (displayOn) return
     val players = room?.players.orEmpty()
     val shown = players.filter { it.slot != room?.you && it.media and 4 != 0 && cams[it.slot] != null }
     if (shown.isEmpty() && !(camera && own != null)) return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        shown.forEach { p -> Tile(cams[p.slot]!!, p.name, mirror = false) }
-        if (camera) own?.let { Tile(it, "You", mirror = true) }
+        shown.forEach { p -> CamTile(cams[p.slot]!!, p.name, mirror = false) }
+        if (camera) own?.let { CamTile(it, "You", mirror = true) }
     }
 }
 
 @Composable
-private fun Tile(jpeg: ByteArray, name: String, mirror: Boolean) {
+internal fun CamTile(jpeg: ByteArray, name: String, mirror: Boolean) {
     val image = remember(jpeg) { runCatching { BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)?.asImageBitmap() }.getOrNull() } ?: return
     Box(Modifier.width(128.dp).height(96.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Ct.lineStrong, RoundedCornerShape(10.dp))) {
         Image(image, null, contentScale = ContentScale.Crop,

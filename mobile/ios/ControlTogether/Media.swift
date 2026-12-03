@@ -58,14 +58,24 @@ struct WebcamTiles: View {
 
     var body: some View {
         let you = session.room?.you ?? -1
-        let shown = (session.room?.players ?? []).filter { $0.slot != you && $0.media & 4 != 0 && session.cams[$0.slot] != nil }
+        // The display on the game picture shows them (Overlays › Webcams, which can be moved and hidden)
+        let shown = session.displayOn ? [] : (session.room?.players ?? []).filter { $0.slot != you && $0.media & 4 != 0 && session.cams[$0.slot] != nil }
         VStack(spacing: 6) {
             ForEach(shown) { p in tile(session.cams[p.slot]!, p.name, mirror: false) }
-            if session.camera, let own = session.ownCam { tile(own, "You", mirror: true) }
+            if !session.displayOn, session.camera, let own = session.ownCam { tile(own, "You", mirror: true) }
         }
     }
 
-    @ViewBuilder private func tile(_ jpeg: Data, _ name: String, mirror: Bool) -> some View {
+    private func tile(_ jpeg: Data, _ name: String, mirror: Bool) -> some View { CamTile(jpeg: jpeg, name: name, mirror: mirror) }
+}
+
+/// One webcam's picture with the player's name, as the tiles over the game show them; ours mirrored.
+struct CamTile: View {
+    let jpeg: Data
+    let name: String
+    let mirror: Bool
+
+    var body: some View {
         if let image = UIImage(data: jpeg) {
             ZStack(alignment: .bottomLeading) {
                 Image(uiImage: image).resizable().scaledToFill().frame(width: 128, height: 96).clipped()

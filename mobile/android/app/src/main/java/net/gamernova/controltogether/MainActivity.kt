@@ -19,6 +19,7 @@ import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -28,6 +29,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
@@ -149,6 +151,8 @@ class MainActivity : ComponentActivity() {
 
     private fun stopSharing() {
         HostingService.onProjection = null
+        hostWebcam?.stop()
+        hostWebcam = null
         hostShare?.close()
         hostShare = null
         hostTalkAsked = false
@@ -545,7 +549,28 @@ class MainActivity : ComponentActivity() {
 
     /** The webcam asks for the camera the first time it is switched on. */
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) camera(true)
+        if (granted) { if (hostCamAsked) hostCamera(true) else camera(true) }
+        hostCamAsked = false
+    }
+    /** The host's webcam waits for the camera's permission. */
+    private var hostCamAsked = false
+    private var hostWebcam: Webcam? = null
+
+    /** The host's own webcam while sharing: the camera's permission first, as for a guest. */
+    private fun hostCamera(on: Boolean) {
+        val h = hostShare ?: return
+        if (on && ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            hostCamAsked = true
+            askCamera.launch(android.Manifest.permission.CAMERA)
+            return
+        }
+        h.setCamera(on)
+        if (on) {
+            hostWebcam = hostWebcam ?: Webcam(this) { jpeg -> hostShare?.sendCam(jpeg) }
+            hostWebcam?.start()
+        } else {
+            hostWebcam?.stop()
+        }
     }
     private var webcam: Webcam? = null
     val hasCamera: Boolean by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
@@ -625,6 +650,7 @@ class MainActivity : ComponentActivity() {
                         onTouchPad = { touchPad = it; sendPad() }, onLeave = { leaveConsole() },
                         host = hostShare, onShare = { shareAsk = 1 }, onStopSharing = { stopSharing() },
                         onHostTalk = { hostTalk(it) },
+                        onHostCamera = if (hasCamera) { on -> hostCamera(on) } else null,
                     )
                 } else if (s == null && hostShare?.device == true) {
                     // Sharing this device: the panel is the app's page while it runs
@@ -636,7 +662,11 @@ class MainActivity : ComponentActivity() {
                         contentAlignment = androidx.compose.ui.Alignment.Center,
                     ) {
                         net.gamernova.controltogether.ui.HostPanel(h, onStop = { stopSharing() }, onClose = { moveTaskToBack(true) },
-                            onTalk = { hostTalk(it) }, closeLabel = "Back to your game")
+                            onTalk = { hostTalk(it) }, closeLabel = "Back to your game",
+                            onCamera = if (hasCamera) { on -> hostCamera(on) } else null)
+                        // Friends' webcams, beside the panel
+                        net.gamernova.controltogether.ui.HostCams(h,
+                            androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
                     }
                 } else if (s != null && secondOn && gameOnSecond) {
                     CompanionScreen(s, onSwap = { swapScreens() }, onLeave = { leave() })

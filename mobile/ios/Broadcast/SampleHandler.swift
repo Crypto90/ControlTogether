@@ -65,6 +65,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
             return
         }
         let voices = VoiceLink(own: VoiceLink.extensionSocket, peer: VoiceLink.appSocket)
+        // Our webcam from the app (while it is in front: iOS lets no app use the camera behind another)
+        voices?.onPicture = { [weak self] kind, _, jpeg in
+            guard let self, kind == VoiceLink.kindOwnCam else { return }
+            self.withHost { h in jpeg.withUnsafeBytes { ct_host_cam(h, $0.bindMemory(to: UInt8.self).baseAddress, jpeg.count) } }
+        }
         voices?.onPacket = { [weak self] kind, _, channels, rate, samples in
             guard let self, kind == VoiceLink.kindMic, channels == 1, let base = samples.baseAddress else { return }
             self.lock.lock()
@@ -130,6 +135,14 @@ final class SampleHandler: RPBroadcastSampleHandler {
             SampleHandler.of(user)?.chatCame(o)
         }
         cb.keyframe = { user in SampleHandler.of(user)?.currentEncoder()?.forceKeyFrame() }
+        // Friends' webcams to the app, which shows them
+        cb.cam = { user, slot, jpeg, size in
+            guard let jpeg, size > 0, let s = SampleHandler.of(user) else { return }
+            s.linkLock.lock()
+            let l = s.link
+            s.linkLock.unlock()
+            l?.send(kind: VoiceLink.kindCam, slot: UInt8(truncatingIfNeeded: slot), picture: Data(bytes: jpeg, count: size))
+        }
         // Friends' voices, decoded, to the app that plays them
         cb.audio = { user, stream, pcm, frames, channels, rate in
             guard let pcm, stream >= Int32(CT_STREAM_VOICE), let s = SampleHandler.of(user) else { return }
@@ -330,6 +343,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
                         }
                     }
                 }
+            case "camera":
+                let on = c["on"] as? Bool ?? false
+                lock.lock()
+                if let h = host, !ended { ct_host_set_camera(h, on ? 1 : 0) }
+                lock.unlock()
             case "mic":
                 lock.lock()
                 talk = c["open"] as? Bool ?? talk

@@ -320,6 +320,8 @@ fun ConsolePlayScreen(
     onStopSharing: () -> Unit = {},
     /** The host's own voice chat (the app asks for the microphone first). */
     onHostTalk: (Boolean) -> Unit = {},
+    /** The host's webcam (the app asks for the camera first); null without one. */
+    onHostCamera: ((Boolean) -> Unit)? = null,
 ) {
     var hostOpen by remember { mutableStateOf(false) }
     BackHandler { onLeave() }
@@ -435,9 +437,13 @@ fun ConsolePlayScreen(
                 }
             }
         }
+        // Friends' webcams over the game while it is shared, as in a session
+        if (host != null && state is ConsoleSession.State.Playing && !hostOpen)
+            HostCams(host, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
         if (hostOpen && host != null) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
-                HostPanel(host, onStop = { hostOpen = false; onStopSharing() }, onClose = { hostOpen = false }, onTalk = onHostTalk)
+                HostPanel(host, onStop = { hostOpen = false; onStopSharing() }, onClose = { hostOpen = false }, onTalk = onHostTalk,
+                    onCamera = onHostCamera)
             }
         }
     }

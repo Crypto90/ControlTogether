@@ -1187,6 +1187,11 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	hcb.on_pending_changed = [self] { self->SendState(); };
 	hcb.on_reach_changed = [self] { self->OnReach(); };
 	hcb.on_voice = [self](uint8_t slot, const uint8_t *data, size_t size) { self->OnVoice(slot, data, size); };
+	// Friends' webcams, each picture whole
+	hcb.on_cam_frame = [self](uint8_t slot, const std::vector<uint8_t> &jpeg) {
+		if(self->cb.cam && !jpeg.empty())
+			self->cb.cam(self->cb.user, slot, jpeg.data(), jpeg.size());
+	};
 	// A friend's pointer over this device's screen, where the host lets them (only the pointer: a phone takes no keys from outside)
 	hcb.on_key_mouse = [self](const KeyMouseUpdate &u) {
 		if(!self->cb.pointer || !self->device)
@@ -1364,6 +1369,23 @@ void ct_host_mic(ct_host *h, const int16_t *pcm, size_t frames, int rate)
 		at += 960;
 	}
 	h->mic.erase(h->mic.begin(), h->mic.begin() + static_cast<std::ptrdiff_t>(at));
+}
+
+void ct_host_set_camera(ct_host *h, int on)
+{
+	if(!h || !h->host)
+		return;
+	uint8_t media = h->host->LocalMedia() & ~static_cast<uint8_t>(kMediaCamera);
+	if(on)
+		media |= kMediaCamera;
+	h->host->SetLocalMedia(media);
+	h->SendState();
+}
+
+void ct_host_cam(ct_host *h, const uint8_t *jpeg, size_t size)
+{
+	if(h && h->host && jpeg && size && (h->host->LocalMedia() & kMediaCamera))
+		h->host->PushCamFrame(jpeg, size);
 }
 
 void ct_host_set_desktop(ct_host *h, int slot, int allowed)

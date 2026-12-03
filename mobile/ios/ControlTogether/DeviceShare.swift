@@ -74,6 +74,11 @@ final class DeviceShare: ObservableObject {
         out.onMic = { [weak l] pcm, frames, rate in
             l?.send(kind: VoiceLink.kindMic, slot: 0, channels: 1, rate: rate, pcm, frames: frames)
         }
+        // Friends' webcams, from the extension
+        l.onPicture = { [weak self] kind, slot, jpeg in
+            guard kind == VoiceLink.kindCam else { return }
+            DispatchQueue.main.async { self?.host?.camCame(Int(slot), jpeg) }
+        }
         l.onPacket = { [weak out] kind, slot, channels, rate, samples in
             guard kind == VoiceLink.kindVoice, channels > 0, let base = samples.baseAddress else { return }
             out?.play(stream: Int32(CT_STREAM_VOICE) + Int32(slot), base, frames: samples.count / channels, channels: channels, rate: Double(rate))
@@ -88,6 +93,11 @@ final class DeviceShare: ObservableObject {
         link = nil
         voices?.stop()
         voices = nil
+    }
+
+    /// Our webcam's picture, to the extension (which sends it to the friends while the camera is on).
+    func sendOwnCam(_ jpeg: Data) {
+        link?.send(kind: VoiceLink.kindOwnCam, slot: 0, picture: jpeg)
     }
 
     /// The panel's Talk and Mute: the microphone's sound goes to the friends or not.
@@ -175,7 +185,10 @@ struct DeviceShareSection: View {
 
     var body: some View {
         if let h = share.host {
-            HostPanel(host: h, embedded: true, stop: { h.stopRemote() })
+            VStack(spacing: 12) {
+                HostCams(host: h).frame(maxWidth: .infinity, alignment: .trailing)
+                HostPanel(host: h, embedded: true, stop: { h.stopRemote() })
+            }
         } else {
             CtCard {
                 Text("This device").font(Ct.font(17, .bold)).foregroundColor(Ct.text)

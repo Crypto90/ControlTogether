@@ -211,13 +211,18 @@ private fun Handout(text: String, label: String, shareTitle: String) {
  * (the desktop's words: Together, One at a time, Only me), who is here, who knocks, the chat.
  */
 @Composable
-fun HostPanel(host: HostShare, onStop: () -> Unit, onClose: () -> Unit, onTalk: (Boolean) -> Unit, closeLabel: String = "Back to the game") {
+fun HostPanel(
+    host: HostShare, onStop: () -> Unit, onClose: () -> Unit, onTalk: (Boolean) -> Unit, closeLabel: String = "Back to the game",
+    /** Our webcam on or off (the app asks for the camera first); null where there is none (a TV). */
+    onCamera: ((Boolean) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val problem by host.problem.collectAsState()
     val room by host.room.collectAsState()
     val pictures by host.pictures.collectAsState()
     val talking by host.talking.collectAsState()
     val muted by host.muted.collectAsState()
+    val camera by host.camera.collectAsState()
     var touchHelp by remember { mutableStateOf(false) }
     // Our own music: its player in the panel's place while open
     var musicOpen by remember { mutableStateOf(false) }
@@ -270,7 +275,14 @@ fun HostPanel(host: HostShare, onStop: () -> Unit, onClose: () -> Unit, onTalk: 
                 padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
             if (talking) CtButton(if (muted) "Unmute" else "Mute", primary = false, onClick = { host.mute(!muted) },
                 padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+            onCamera?.let { cam ->
+                CtButton(if (camera) "Camera off" else "Camera", primary = false, onClick = { cam(!camera) },
+                    padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+            }
         }
+        if (onCamera != null && host.device)
+            Text("Your webcam goes to your friends while ControlTogether is in front.", style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 6.dp))
 
         SectionTitle("How everybody plays", Modifier.padding(top = 14.dp))
         if (host.device)
@@ -359,5 +371,20 @@ fun ThisDeviceCard(onShare: () -> Unit) {
             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
         )
         CtButton("Share this device", onClick = onShare, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
+    }
+}
+
+/** Friends' webcams while sharing, and ours mirrored, as the tiles of a session show them. */
+@Composable
+fun HostCams(host: HostShare, modifier: Modifier = Modifier) {
+    val cams by host.cams.collectAsState()
+    val own by host.ownCam.collectAsState()
+    val camera by host.camera.collectAsState()
+    val room by host.room.collectAsState()
+    val shown = room.players.filter { !it.host && (it.media and 4) != 0 && cams[it.slot] != null }
+    if (shown.isEmpty() && !(camera && own != null)) return
+    Column(modifier, verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+        shown.forEach { p -> CamTile(cams[p.slot]!!, p.name, mirror = false) }
+        if (camera) own?.let { CamTile(it, "You", mirror = true) }
     }
 }

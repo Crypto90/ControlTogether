@@ -262,7 +262,9 @@ final class Session: ObservableObject {
     /// Our controller's look, supporter key and proof.
     private let look: OwnLook
     /// The display on the game picture, while there is one.
-    weak var display: DisplayFeed?
+    weak var display: DisplayFeed? { didSet { let on = display != nil; publish { $0.displayOn = on } } }
+    /// The display on the game picture is there: it shows the webcams then (WebcamTiles only without it).
+    @Published private(set) var displayOn = false
     private var wantInputsOn = false
     /// The skins' files that arrived and the newest state, for a display that comes later (with lock).
     private var skinFiles: [String: Data] = [:]
@@ -279,6 +281,7 @@ final class Session: ObservableObject {
         for (hash, data) in blobs { feed.blob(hash, data, skin: false) }
         for (hash, data) in skins { feed.blob(hash, data, skin: true) }
         if !state.isEmpty { feed.state(state) }
+        for (slot, jpeg) in cams { feed.cam(slot, jpeg) }
     }
 
     /// Everybody's inputs, while the display draws controllers.
@@ -624,6 +627,8 @@ final class Session: ObservableObject {
     func sendCam(_ jpeg: Data) {
         withHandle { h in jpeg.withUnsafeBytes { ct_session_cam(h, $0.bindMemory(to: UInt8.self).baseAddress, jpeg.count) } }
         publish { $0.ownCam = jpeg }
+        // Ours on the display on the game picture too, as the others see it
+        publish { s in if let you = s.room?.you { s.display?.cam(you, jpeg) } }
     }
     func passControl(_ slot: Int) { withHandle { ct_session_pass_control($0, Int32(slot)) } }
     func endTurn() { withHandle { ct_session_end_turn($0) } }

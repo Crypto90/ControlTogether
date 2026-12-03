@@ -1289,7 +1289,7 @@ int main()
 			std::mutex mutex;
 			std::vector<std::string> bodies;
 			std::string state;
-			std::atomic<int> keyframes{0}, voices{0}, taps{0};
+			std::atomic<int> keyframes{0}, voices{0}, taps{0}, cams{0};
 			std::atomic<int> tap_x{0};
 			bool Sent(const std::string &part)
 			{
@@ -1325,6 +1325,10 @@ int main()
 			l->state = json;
 		};
 		hcb.keyframe = [](void *u) { static_cast<ListSeen *>(u)->keyframes++; };
+		hcb.cam = [](void *u, int slot, const uint8_t *, size_t size) {
+			if(slot > 0 && size > 0)
+				static_cast<ListSeen *>(u)->cams++;
+		};
 		hcb.pointer = [](void *u, int, int buttons, int x, int, int, int gone) {
 			auto *l = static_cast<ListSeen *>(u);
 			if(!gone && (buttons & 1))
@@ -1378,7 +1382,7 @@ int main()
 
 		struct FriendSeen
 		{
-			std::atomic<int> configs{0}, frames{0}, game{0}, voices{0};
+			std::atomic<int> configs{0}, frames{0}, game{0}, voices{0}, hostCams{0};
 		} fs;
 		ct_callbacks fcb{};
 		fcb.user = &fs;
@@ -1390,6 +1394,10 @@ int main()
 				f->game++;
 			else if(stream >= CT_STREAM_VOICE)
 				f->voices++;
+		};
+		fcb.cam = [](void *u, int slot, const uint8_t *, size_t size) {
+			if(slot == 0 && size > 0)
+				static_cast<FriendSeen *>(u)->hostCams++;
 		};
 		ct_session *fr = ct_session_new(inv, "Viewer", 78, CT_CONTROLLER_DUALSENSE, &fcb, why, sizeof(why));
 		CHECK(fr != nullptr);
@@ -1432,6 +1440,19 @@ int main()
 				ct_host_mic(hs, voice.data(), voice.size(), 48000);
 				return fs.voices > 0;
 			}, 5000));
+			// Webcams both ways: the friend's reaches the host's app, the host's the friend
+			const uint8_t camJpeg[] = { 0xff, 0xd8, 0xff, 0xe0, 9, 8, 7, 6, 0xff, 0xd9 };
+			ct_session_set_camera(fr, 1);
+			CHECK(WaitFor([&] {
+				ct_session_cam(fr, camJpeg, sizeof(camJpeg));
+				return ls.cams > 0;
+			}, 5000));
+			ct_host_set_camera(hs, 1);
+			CHECK(WaitFor([&] {
+				ct_host_cam(hs, camJpeg, sizeof(camJpeg));
+				return fs.hostCams > 0;
+			}, 5000));
+			ct_host_set_camera(hs, 0);
 			// The list hears of the second player
 			CHECK(WaitFor([&] { return ls.Sent("players=2"); }, 5000));
 			// A friend the host lets touch the screen: their pointer reaches the app

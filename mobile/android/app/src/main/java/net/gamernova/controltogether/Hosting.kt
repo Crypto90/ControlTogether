@@ -82,6 +82,13 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
     val talking: StateFlow<Boolean> = _talking
     private val _muted = MutableStateFlow(false)
     val muted: StateFlow<Boolean> = _muted
+    /** Friends' webcams, the newest picture of each (JPEG) by slot; ours on or off, and its newest picture. */
+    private val _cams = MutableStateFlow<Map<Int, ByteArray>>(emptyMap())
+    val cams: StateFlow<Map<Int, ByteArray>> = _cams
+    private val _camera = MutableStateFlow(false)
+    val camera: StateFlow<Boolean> = _camera
+    private val _ownCam = MutableStateFlow<ByteArray?>(null)
+    val ownCam: StateFlow<ByteArray?> = _ownCam
     /** Whether sharing has started (the invite is there). */
     private val _started = MutableStateFlow(false)
     val started: StateFlow<Boolean> = _started
@@ -261,6 +268,23 @@ class HostShare(private val context: Context, private val keep: Keep, name: Stri
         if (!on) _muted.value = false
         call { Native.hostSetMic(it, on, _muted.value) }
         if (on) mic.start() else mic.stop()
+    }
+
+    /** Our webcam on or off, as everybody sees it (the app asked for the camera first); while on, sendCam() its pictures. */
+    fun setCamera(on: Boolean) {
+        _camera.value = on
+        if (!on) _ownCam.value = null
+        call { Native.hostCamera(it, on) }
+    }
+
+    fun sendCam(jpeg: ByteArray) {
+        if (!_camera.value) return
+        _ownCam.value = jpeg
+        call { Native.hostCam(it, jpeg) }
+    }
+
+    override fun onCam(slot: Int, jpeg: ByteArray) {
+        _cams.value = _cams.value + (slot to jpeg)
     }
 
     fun mute(on: Boolean) {
