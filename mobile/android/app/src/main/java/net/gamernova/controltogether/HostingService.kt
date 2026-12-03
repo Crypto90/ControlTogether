@@ -32,6 +32,8 @@ class HostingService : Service() {
         private const val EXTRA_DEVICE = "device"
         private const val EXTRA_CODE = "code"
         private const val EXTRA_DATA = "data"
+        /** The screen's projection while one's console is shared (another app's sound as the room's music): both kinds. */
+        private const val EXTRA_KEEP = "keep_connected"
 
         /** Stop sharing, from the notification's button (MainActivity sets it). */
         @Volatile var onStop: (() -> Unit)? = null
@@ -44,6 +46,11 @@ class HostingService : Service() {
         /** Sharing this device's screen, with what Android's "Start now" answered. */
         fun startDevice(context: Context, code: Int, data: Intent) =
             start(context, Intent(context, HostingService::class.java).putExtra(EXTRA_DEVICE, true).putExtra(EXTRA_CODE, code).putExtra(EXTRA_DATA, data))
+
+        /** Another app's sound for the room's music while one's console or game computer is shared (AppSound.kt). */
+        fun startAppSound(context: Context, code: Int, data: Intent) =
+            start(context, Intent(context, HostingService::class.java).putExtra(EXTRA_DEVICE, true).putExtra(EXTRA_KEEP, true)
+                .putExtra(EXTRA_CODE, code).putExtra(EXTRA_DATA, data))
 
         private fun start(context: Context, intent: Intent) {
             runCatching {
@@ -136,15 +143,18 @@ class HostingService : Service() {
             return START_NOT_STICKY
         }
         val device = intent?.getBooleanExtra(EXTRA_DEVICE, false) == true
+        val keep = intent?.getBooleanExtra(EXTRA_KEEP, false) == true
         val type = when {
             Build.VERSION.SDK_INT < 29 -> 0
+            device && keep -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             device -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             else -> ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         }
         val started = runCatching { ServiceCompat.startForeground(this, ID, notification(this, 1), type) }.isSuccess
         if (!started) {
             if (device) onProjection?.invoke(null)
-            stopSelf()
+            // The console's sharing goes on without the other app's sound
+            if (!keep) stopSelf()
             return START_NOT_STICKY
         }
         if (device) {
