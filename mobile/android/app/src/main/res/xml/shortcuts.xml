@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL -->
+<!-- The app icon's shortcuts (a long press): joining and sharing this device, as the desktop's
+     join and share commands; one's own consoles and the last session come from Automation.kt -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="join"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_join"
+        android:shortcutLongLabel="@string/shortcut_join_long">
+        <intent
+            android:action="net.gamernova.controltogether.action.JOIN"
+            android:targetPackage="net.gamernova.controltogether"
+            android:targetClass="net.gamernova.controltogether.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="share-device"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_share"
+        android:shortcutLongLabel="@string/shortcut_share_long">
+        <intent
+            android:action="net.gamernova.controltogether.action.SHARE"
+            android:targetPackage="net.gamernova.controltogether"
+            android:targetClass="net.gamernova.controltogether.MainActivity" />
+    </shortcut>
+</shortcuts>

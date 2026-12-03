@@ -49,6 +49,8 @@ jobs:
           cmake -S mobile/core -B build/core -DCTMOBILE_TESTS=ON -DCTMOBILE_SYSTEM_OPUS=ON -DCMAKE_BUILD_TYPE=Debug
           cmake --build build/core -j"$(nproc)"
           build/core/ctmobile-test
+          # The picture's own colours (and the decoder on the processor where FFmpeg is built in: the iOS app's)
+          build/core/ctpicture-test
 
   android:
     name: Android
@@ -146,6 +148,8 @@ jobs:
           path: |
             mobile/ios/build/openssl-iphoneos
             mobile/ios/build/openssl-iphonesimulator
+            mobile/ios/build/ffmpeg-iphoneos
+            mobile/ios/build/ffmpeg-iphonesimulator
           key: openssl-ios-${{ hashFiles('mobile/ios/scripts/build-core.sh') }}
       - name: Core
         run: mobile/ios/scripts/build-core.sh
@@ -194,7 +198,13 @@ jobs:
           # Friends' news in the background (FriendsNotify): the page answers without a window while the
           # app is in the background (friends are off here, so it has nothing to tell)
           xcrun simctl launch "$device" net.gamernova.controltogether --friends-check
-          sleep 4
+          # Into the background only once the app waits for it (a slow start would miss the going)
+          for i in $(seq 1 30); do
+            xcrun simctl spawn "$device" log show --last 1m --style compact \
+              --predicate 'process == "ControlTogether" AND eventMessage CONTAINS "waits for the background"' | grep -q "waits for the background" && break
+            sleep 2
+          done
+          sleep 1
           xcrun simctl launch "$device" com.apple.Preferences
           # (only the app's lines: the log tool's own line names what it looks for)
           for i in $(seq 1 40); do
@@ -350,6 +360,20 @@ jobs:
             adb logcat -d -s ControlTogether:* > dist/android-log.txt || true
             cat dist/android-log.txt
             grep -q "decoder started" dist/android-log.txt
+            # Joining through the command line's intent (Automation.kt), with the processor's decoder and the
+            # picture's own colours (GamePicture.kt, the tests' way in), and the local automation's answer while off
+            adb shell am force-stop net.gamernova.controltogether
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity -a net.gamernova.controltogether.action.JOIN --es invite "$(cat build/invite.txt)" --ez picture_test true
+            sleep 20
+            adb exec-out screencap -p > dist/android-playing-colours.png
+            adb shell am broadcast -n net.gamernova.controltogether/.AutomationReceiver -a net.gamernova.controltogether.action.STATUS | tee dist/android-automation.txt
+            adb shell dumpsys shortcut | grep -E "Package: net.gamernova|shortLabel" | head -12 >> dist/android-automation.txt || true
+            adb logcat -d -s ControlTogether:* > dist/android-log-colours.txt || true
+            cat dist/android-log-colours.txt
+            grep -q "decoder: the processor's" dist/android-log-colours.txt
+            grep -q "colours: adjusted" dist/android-log-colours.txt
+            grep -q "Local automation is off" dist/android-automation.txt
       - name: What the host saw
         if: always()
         run: tail -40 build/host.log

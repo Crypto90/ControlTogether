@@ -23,6 +23,18 @@ struct ShareChoice {
     let policy: Int
     let isPublic: Bool
     let room: String
+    /// Live picture in the list.
+    var preview = true
+    /// A game computer is shared (mouse and keyboard, the desktop for friends).
+    var gameComputer = false
+}
+
+/// The invites one by one, as the desktop's invite card has them ("" where there is none).
+struct Invites: Equatable {
+    var internet = ""
+    var lan = ""
+    var ipv6 = ""
+    var web = ""
 }
 
 extension ConsoleSession {
@@ -85,6 +97,44 @@ final class HostShare: ObservableObject {
     private var settings: AppSettings?
     /// This device's screen, shared by the broadcast extension.
     let device: Bool
+    /// A game computer is shared; the room on the list (remote desktop only in a private one).
+    private(set) var gameComputer = false
+
+    // Room controls (ct_host_* "room controls"), as the state says them
+    @Published private(set) var silenced: Set<Int> = []
+    @Published private(set) var keyMouse: Set<Int> = []
+    /// Who controls the game computer (remote desktop).
+    @Published private(set) var controlling: Set<Int> = []
+    @Published private(set) var maxGuests = 7
+    @Published private(set) var maxGuestsLimit = 7
+    @Published private(set) var systemButtons = true
+    @Published private(set) var mayWake = false
+    @Published private(set) var maySleep = false
+    /// The console sleeps and the room stays.
+    @Published private(set) var asleep = false
+    @Published private(set) var keyMouseNewcomers = false
+    @Published private(set) var invites = Invites()
+    /// The router's answer to UPnP: 0 off, 1 asking, 2 answered; its problem; each port and what became of it.
+    @Published private(set) var upnpState = 0
+    @Published private(set) var upnpProblem = 0
+    @Published private(set) var upnpPorts: [(port: Int, outcome: Int)] = []
+    @Published private(set) var port = 0
+    /// Who gets in now: 0 Join and play, 1 Join as viewers, 2 Ask to join.
+    @Published private(set) var policy = 2
+    /// Friends whose voice this device does not play (Mute %1 for me); the others still hear them.
+    @Published private(set) var mutedHere: Set<Int> = []
+    private let mutedLock = NSLock()
+    private var mutedSlots: Set<Int> = []
+    /// The console of the room that stayed is being woken; the host wakes it from the panel.
+    @Published var waking = false
+    var wakeOwn: (() -> Void)?
+    /// After a new invite, the new one is copied, as the desktop does.
+    private var copyNext = false
+    /// Who knocked last, for the note over the game picture.
+    @Published var knocked: Knock?
+    /// A friend asks to wake the sleeping console; the last one out put it to rest (their name).
+    var onWake: ((String) -> Void)?
+    var onSlept: ((String) -> Void)?
 
     private let gate = NSLock()
     private var handle: OpaquePointer?
@@ -136,6 +186,7 @@ final class HostShare: ObservableObject {
     init(name: String, avatar: Data?, choice: ShareChoice, settings: AppSettings, audio: AudioOut) {
         device = false
         isPublic = choice.isPublic
+        gameComputer = choice.gameComputer
         self.audio = audio
         self.settings = settings
         hostName = name
@@ -187,6 +238,13 @@ final class HostShare: ObservableObject {
                 if h.isPublic, let f = h.faces.again() { h.withAnyHandle { RoomPictures.sendFaces($0, f) } }
             }
         }
+        // Somebody knocks, a friend asks to wake the console, the last one out put it to rest
+        cb.host_event = { user, json in
+            guard let user, let json, let data = String(cString: json).data(using: .utf8),
+                  let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
+            DispatchQueue.main.async { h.event(o) }
+        }
         let relaySetup = settings.relaySetup
         var error = [CChar](repeating: 0, count: 256)
         let a = avatar ?? Data()
@@ -209,6 +267,7 @@ final class HostShare: ObservableObject {
         ct_host_set_room(h, choice.room)
         let key = settings.validSupporterKey
         if !key.isEmpty { ct_host_set_supporter(h, key) }
+        HostShare.roomSetup(h, settings: settings, preview: choice.preview, gameComputer: choice.gameComputer, device: false)
         // A game computer's modes for friends, and the supporter's room link kept pointing here
         ct_host_set_guests_switch_modes(h, settings.guestsSwitchModes ? 1 : 0)
         if !key.isEmpty && !settings.roomLinkName.isEmpty { ct_host_set_room_link(h, settings.roomLinkName, settings.roomLinkSpelling) }
@@ -266,7 +325,11 @@ final class HostShare: ObservableObject {
         DispatchQueue.global().async { [self] in
             var link = [CChar](repeating: 0, count: 2048)
             var why = [CChar](repeating: 0, count: 256)
-            let ok = ct_host_start(h, address, &link, link.count, &why, why.count) != 0
+            var ok = ct_host_start(h, address, &link, link.count, &why, why.count) != 0
+            // The UDP port of Settings › Hosting is taken here (another app has it): any free one then
+            if !ok && (settings?.hostPort ?? 0) != 0 && ct_host_set_ports(h, 0, 0) != 0 {
+                ok = ct_host_start(h, address, &link, link.count, &why, why.count) != 0
+            }
             let text = String(cString: link)
             let reason = String(cString: why)
             gate.lock()
@@ -308,6 +371,7 @@ final class HostShare: ObservableObject {
     }
 
     private func voice(_ stream: Int32, _ pcm: UnsafePointer<Int16>, _ frames: Int, _ channels: Int, _ rate: Double) {
+        if isMutedHere(Int(stream) - Int(CT_STREAM_VOICE)) { return } // Mute %1 for me
         voiceGate.lock()
         defer { voiceGate.unlock() }
         if voicesOn { audio?.play(stream: stream, pcm, frames: frames, channels: channels, rate: rate) }
@@ -326,7 +390,15 @@ final class HostShare: ObservableObject {
         }
         mode = o["mode"] as? String ?? "together"
         locked = o["locked"] as? Bool ?? false
-        if let i = o["invite"] as? String, !i.isEmpty { invite = Rooms.shown(i) }
+        if let i = o["invite"] as? String, !i.isEmpty {
+            let now = Rooms.shown(i)
+            // After a new invite, the new one to send, as the desktop copies it
+            if copyNext && now != invite {
+                copyNext = false
+                UIPasteboard.general.string = now
+            }
+            invite = now
+        }
         web = o["web"] as? String ?? ""
         code = o["code"] as? String ?? ""
         listed = o["listed"] as? Bool ?? false
@@ -337,10 +409,193 @@ final class HostShare: ObservableObject {
         let ms = o["previewMs"] as? Int ?? 0
         if ms > 0 && previewMs <= 0 { nextPicture = Date().addingTimeInterval(1.5) }
         previewMs = ms
+        applyRoom(o)
         if isPublic && !device, let f = faces.players(players.map { $0.avatar }) {
             withAnyHandle { RoomPictures.sendFaces($0, f) }
         }
         applyExtras(o)
+    }
+
+    // ---- room controls: the desktop's player menu, room panel and Network page
+
+    /// Before sharing starts: the Network page's ports, address and UPnP, and the room's choices kept from the last time.
+    static func roomSetup(_ h: OpaquePointer, settings: AppSettings, preview: Bool, gameComputer: Bool, device: Bool) {
+        if ct_host_set_ports(h, Int32(settings.hostPort), Int32(settings.hostWebPort)) == 0 { _ = ct_host_set_ports(h, 0, 0) }
+        ct_host_set_public_address(h, settings.hostAddress)
+        ct_host_set_upnp(h, settings.hostUpnp ? 1 : 0)
+        ct_host_set_room_preview(h, preview ? 1 : 0)
+        guard !device else { return }
+        ct_host_set_system_buttons(h, settings.hostSystemButtons ? 1 : 0)
+        ct_host_set_guests_may_sleep(h, settings.hostMaySleep ? 1 : 0)
+        // Only one's own console sleeps and wakes from here (not a game computer)
+        ct_host_set_guests_may_wake(h, settings.hostKeepRoomAsleep && !gameComputer ? 1 : 0)
+        if gameComputer { ct_host_set_key_mouse_newcomers(h, settings.hostKeyMouse ? 1 : 0) }
+    }
+
+    /// The room controls' part of the state.
+    private func applyRoom(_ o: [String: Any]) {
+        let list = o["players"] as? [[String: Any]] ?? []
+        func slots(_ key: String) -> Set<Int> { Set(list.filter { $0[key] as? Bool ?? false }.map { $0["slot"] as? Int ?? 0 }) }
+        silenced = slots("silenced")
+        keyMouse = slots("keyMouse")
+        controlling = slots("desktop")
+        maxGuests = o["maxGuests"] as? Int ?? 7
+        maxGuestsLimit = o["maxGuestsLimit"] as? Int ?? 7
+        systemButtons = o["systemButtons"] as? Bool ?? true
+        mayWake = o["guestsMayWake"] as? Bool ?? false
+        maySleep = o["guestsMaySleep"] as? Bool ?? false
+        asleep = o["asleep"] as? Bool ?? false
+        keyMouseNewcomers = o["keyMouseNewcomers"] as? Bool ?? false
+        port = o["port"] as? Int ?? 0
+        policy = o["policy"] as? Int ?? policy
+        if let i = o["invites"] as? [String: Any] {
+            func shown(_ key: String) -> String { (i[key] as? String).map { $0.isEmpty ? "" : Rooms.shown($0) } ?? "" }
+            let now = Invites(internet: shown("internet"), lan: shown("lan"), ipv6: shown("ipv6"), web: i["web"] as? String ?? "")
+            if now != invites { invites = now }
+        }
+        let u = o["upnp"] as? [String: Any] ?? [:]
+        upnpState = u["state"] as? Int ?? 0
+        upnpProblem = u["problem"] as? Int ?? 0
+        upnpPorts = (u["ports"] as? [[String: Any]] ?? []).map { (port: $0["port"] as? Int ?? 0, outcome: $0["outcome"] as? Int ?? 0) }
+    }
+
+    /// Somebody knocks, a friend asks to wake the console, the last one out put it to rest.
+    func event(_ o: [String: Any]) {
+        let name = o["name"] as? String ?? ""
+        switch o["event"] as? String ?? "" {
+        case "knock": knocked = Knock(id: o["id"] as? String ?? "", name: name, web: o["web"] as? Bool ?? false)
+        case "wake": onWake?(name)
+        case "sleep": onSlept?(name)
+        default: break
+        }
+    }
+
+    /// Let them play, or Only let them watch.
+    func letPlay(_ slot: Int, _ on: Bool) { withHandle { ct_host_set_can_control($0, Int32(slot), on ? 1 : 0) } }
+
+    /// Mute for everybody, or Let everybody hear them again.
+    func silence(_ slot: Int, _ on: Bool) {
+        if device { remote?.send(["do": "silence", "slot": slot, "on": on]) } else { withHandle { ct_host_set_silenced($0, Int32(slot), on ? 1 : 0) } }
+    }
+
+    /// Remove and block.
+    func block(_ slot: Int) {
+        if device { remote?.send(["do": "block", "slot": slot]) } else { withHandle { ct_host_block($0, Int32(slot)) } }
+    }
+
+    /// Room size: friends besides the host.
+    func roomSize(_ n: Int) {
+        if device { remote?.send(["do": "maxGuests", "n": n]) } else { withHandle { _ = ct_host_set_max_guests($0, Int32(n)) } }
+    }
+
+    /// Make a new invite: the ones handed out stop working, who is in stays; the new one is copied, as on the desktop.
+    func newInvite() {
+        copyNext = true
+        if device { remote?.send(["do": "newInvite"]) } else { withHandle { ct_host_new_invite($0) } }
+    }
+
+    /// End for everyone, new invite: everybody leaves, the chat starts empty, the game goes on.
+    func startOver() {
+        copyNext = true
+        if device { remote?.send(["do": "startOver"]) } else { withHandle { ct_host_start_over($0) } }
+        chat = []
+    }
+
+    /// Who gets in from now on (kept for the next sharing too): 0 Join and play, 1 Join as viewers, 2 Ask to join.
+    func setPolicy(_ p: Int) {
+        policy = p
+        if device {
+            settings?.shareDevicePolicy = p
+            remote?.send(["do": "policy", "policy": p])
+        } else {
+            settings?.sharePolicy = p
+            withHandle { ct_host_set_join_policy($0, Int32(p)) }
+        }
+    }
+
+    /// Mute %1 for me, or Hear %1 again: this device plays their voice or not.
+    func muteHere(_ slot: Int, _ on: Bool) {
+        if on { mutedHere.insert(slot) } else { mutedHere.remove(slot) }
+        mutedLock.lock()
+        mutedSlots = mutedHere
+        mutedLock.unlock()
+    }
+
+    /// Any thread: whether this device leaves out a friend's voice.
+    func isMutedHere(_ slot: Int) -> Bool {
+        mutedLock.lock()
+        defer { mutedLock.unlock() }
+        return mutedSlots.contains(slot)
+    }
+
+    func setSystemButtons(_ on: Bool) {
+        settings?.hostSystemButtons = on
+        withHandle { ct_host_set_system_buttons($0, on ? 1 : 0) }
+    }
+
+    func setMaySleep(_ on: Bool) {
+        settings?.hostMaySleep = on
+        withHandle { ct_host_set_guests_may_sleep($0, on ? 1 : 0) }
+    }
+
+    /// Room stays while it sleeps: friends can wake the console.
+    func setKeepRoomAsleep(_ on: Bool) {
+        settings?.hostKeepRoomAsleep = on
+        withHandle { ct_host_set_guests_may_wake($0, on ? 1 : 0) }
+    }
+
+    /// Mouse and keyboard for a friend, and for everybody who comes (a game computer).
+    func setKeyMouse(_ slot: Int, _ on: Bool) { withHandle { ct_host_set_key_mouse($0, Int32(slot), on ? 1 : 0) } }
+
+    func setKeyMouseNewcomers(_ on: Bool) {
+        settings?.hostKeyMouse = on
+        withHandle { ct_host_set_key_mouse_newcomers($0, on ? 1 : 0) }
+    }
+
+    /// Let them control the game computer (remote desktop), or take it back.
+    func letControl(_ slot: Int, _ on: Bool) { withHandle { ct_host_set_desktop($0, Int32(slot), on ? 1 : 0) } }
+
+    /// The console sleeps and the room stays (the session with it may end), or not any more.
+    func setAsleep(_ on: Bool) { withHandle { ct_host_set_console_asleep($0, on ? 1 : 0) } }
+
+    /// One's own console awake again: shared from now on, in the room that stayed.
+    func shareAgain(_ session: ConsoleSession) {
+        withHandle { session.shareWith($0) }
+        snapshot = { [weak session] done in
+            if let session { session.still(done) } else { done(nil) }
+        }
+    }
+
+    /// What the router said about the ports (UPnP), in the desktop's words; nil while there is nothing to say.
+    var upnpText: String? {
+        guard upnpState == 2 else { return nil }
+        func words(_ ports: [Int]) -> String {
+            let p = ports.sorted()
+            return p.count <= 1 ? "UDP port \(p.first ?? port)" : "UDP ports \(p.dropLast().map(String.init).joined(separator: ", ")) and \(p.last!)"
+        }
+        let asked = upnpPorts.map(\.port)
+        if upnpProblem == 1 {
+            return "Your router did not answer when asked to open the ports (UPnP is off there, or it has none). If a friend cannot connect, forward \(words(asked)) to this device yourself."
+        }
+        if upnpProblem == 2 {
+            return "Your router has no internet address of its own: it is behind your provider's network or another router, so forwarding ports cannot help on this connection. Where a friend cannot get in, a relay helps (Settings › Hosting)."
+        }
+        let opened = upnpPorts.filter { $0.outcome == 1 }.map(\.port)
+        let forwarded = upnpPorts.filter { $0.outcome == 2 }.map(\.port)
+        let taken = upnpPorts.filter { $0.outcome == 3 }.map(\.port)
+        let refused = upnpPorts.filter { $0.outcome == 4 }.map(\.port)
+        var out: [String] = []
+        if !opened.isEmpty || !forwarded.isEmpty {
+            let what = words(opened + forwarded)
+            let all = taken.isEmpty && refused.isEmpty && opened.count + forwarded.count == asked.count
+            let tail = all ? ", so friends get in whatever their own router is like." : "."
+            out.append(forwarded.isEmpty ? "The app opened \(what) on your router for this session" + tail : "Your router forwards \(what) to this device" + tail)
+        }
+        if !taken.isEmpty {
+            out.append("Your router already forwards \(words(taken)) to another device, so the app left it alone. If a friend cannot connect, change that in the router, or choose another port under Settings › Hosting.")
+        }
+        if !refused.isEmpty { out.append("Your router did not open \(words(refused)). If a friend cannot connect, forward it to this device yourself.") }
+        return out.isEmpty ? nil : out.joined(separator: " ")
     }
 
     /// This device: what the extension wrote (its state with the room's, and the chat).
@@ -532,6 +787,8 @@ struct HostPanel: View {
     /// Back to the game (one's console or game computer).
     var close: (() -> Void)?
     @State private var text = ""
+    /// New invite…: what it does, and the way back, open.
+    @State private var newInviteOpen = false
     /// Settings › Chat: Preview links I post.
     @AppStorage("chat_previews") private var previews = true
     /// Each guest's statistics, every second while the panel shows; whose every number is open.
@@ -587,9 +844,9 @@ struct HostPanel: View {
             } else if host.invite.isEmpty {
                 Text("Getting the invite ready…").font(Ct.font(14)).foregroundColor(Ct.textSoft)
             } else {
-                Text("Send them this invite: they join with the app, here or on a computer.").font(Ct.font(14)).foregroundColor(Ct.textSoft)
-                linkBox(host.invite)
-                shareButtons(host.invite)
+                Text("Send them an invite: they join with the app, here or on a computer, or in a web browser.")
+                    .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
+                inviteCard
             }
             if !host.code.isEmpty {
                 heading("Room code")
@@ -603,12 +860,6 @@ struct HostPanel: View {
             }
             // Supporters: the room link, under the room code as on the desktop
             RoomLinkInPanel(host: host)
-            if !host.web.isEmpty {
-                heading("For friends without the app")
-                Text("They open this link in their web browser.").font(Ct.font(14)).foregroundColor(Ct.textSoft)
-                linkBox(host.web)
-                shareButtons(host.web)
-            }
             if host.isPublic {
                 if host.listed {
                     Text("In Public rooms").font(Ct.font(13, .semibold)).foregroundColor(Ct.good)
@@ -619,6 +870,10 @@ struct HostPanel: View {
             if let line = relayLine {
                 Text(line.0).font(Ct.font(13)).foregroundColor(line.1).fixedSize(horizontal: false, vertical: true)
             }
+            if let upnp = host.upnpText {
+                Text(upnp).font(Ct.font(13)).foregroundColor(Ct.headingSoft).fixedSize(horizontal: false, vertical: true)
+            }
+            roomSection
 
             heading("Voice chat")
             if host.device {
@@ -639,22 +894,11 @@ struct HostPanel: View {
                             Text(p.name + (p.host ? " (you)" : "")).font(Ct.font(15, .semibold)).foregroundColor(Ct.text).lineLimit(1)
                             if p.supporter { Text("♥").foregroundColor(Ct.brandTo) }
                         }
-                        Text((p.inControl ? "Plays now" : p.canControl ? "Plays" : "Watches")
-                             + (host.playerNumbers[p.slot].map { " · Player \($0)" } ?? "") + (p.web ? " · in a web browser" : ""))
-                            .font(Ct.font(12)).foregroundColor(Ct.textDim)
+                        Text(status(p)).font(Ct.font(12)).foregroundColor(Ct.textDim)
                         if !p.host { GuestStatsLine(stat: stats[p.slot]) { statsSlot = p.slot } }
                     }
                     Spacer()
-                    if !p.host { Button("Remove") { host.kick(p.slot) }.buttonStyle(CtButtonStyle(primary: false)) }
-                }
-            }
-            ForEach(host.pending) { k in
-                HStack {
-                    Text("\(k.name) would like to join" + (k.web ? " from a web browser" : ""))
-                        .font(Ct.font(15, .semibold)).foregroundColor(Ct.text).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button("Let in") { host.admit(k, true) }.buttonStyle(CtButtonStyle())
-                    Button("No") { host.admit(k, false) }.buttonStyle(CtButtonStyle(primary: false))
+                    if !p.host { playerMenu(p) }
                 }
             }
 
@@ -693,13 +937,174 @@ struct HostPanel: View {
                 text = ""
             }
             Flow(spacing: 8) {
-                Button(host.locked ? "Open again" : "Close the room") { host.lock(!host.locked) }.buttonStyle(CtButtonStyle(primary: false))
                 Button("Stop sharing") { stop() }.buttonStyle(CtButtonStyle(primary: false))
                 if let close {
                     Button("Back to the game") { close() }.buttonStyle(CtButtonStyle())
                 }
             }
             .padding(.top, 8)
+        }
+    }
+
+    // ---- room controls: the invites one by one, the room's choices, what can be done with one player
+
+    /// The invites as the desktop's invite card has them, each to share or copy; and a new invite, or a new start.
+    private var inviteCard: some View {
+        let inv = host.invites
+        let internet = inv.internet.isEmpty ? host.invite : inv.internet
+        let oneForAll = !inv.lan.isEmpty && inv.lan == internet
+        let web = inv.web.isEmpty ? host.web : inv.web
+        return VStack(alignment: .leading, spacing: 8) {
+            if !inv.lan.isEmpty && !oneForAll { inviteItem("For a friend in the same network", inv.lan) }
+            inviteItem(oneForAll ? "For a friend, at home or elsewhere" : "For a friend over the internet", internet)
+            if !inv.ipv6.isEmpty { inviteItem("For a friend over the internet, IPv6", inv.ipv6) }
+            if !web.isEmpty { inviteItem("For a friend without the app: a link for the web browser", web) }
+            if newInviteOpen {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("The invites and links you handed out stop working. Who is in stays; whose connection breaks needs the new one to come back.")
+                        .font(Ct.font(13)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
+                    Button("Make a new invite") { host.newInvite(); newInviteOpen = false }.buttonStyle(CtButtonStyle())
+                    Text("Or start over for the next group: everybody leaves, the chat starts empty, the game goes on.")
+                        .font(Ct.font(13)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+                    Button("End for everyone, new invite") { host.startOver(); newInviteOpen = false }.buttonStyle(CtButtonStyle())
+                    Button("Keep the invite") { newInviteOpen = false }.buttonStyle(CtButtonStyle(primary: false)).padding(.top, 4)
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Ct.field))
+            } else {
+                Button("New invite…") { newInviteOpen = true }.buttonStyle(CtButtonStyle(primary: false))
+            }
+        }
+    }
+
+    private func inviteItem(_ label: String, _ link: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(Ct.font(14, .semibold)).foregroundColor(Ct.text).padding(.top, 4)
+            linkBox(link)
+            shareButtons(link)
+        }
+    }
+
+    /**
+     * The room as the desktop's panel has it: the console asleep (and waking it), Open to newcomers, Room
+     * size, Who gets in, who knocks, and PS and Share for guests (on the desktop under Who plays).
+     */
+    private var roomSection: some View {
+        let here = host.players.count
+        let places = host.maxGuests
+        return VStack(alignment: .leading, spacing: 10) {
+            if host.asleep {
+                HStack(spacing: 10) {
+                    Image(systemName: "moon.fill").font(.system(size: 20)).foregroundColor(Color(red: 0.77, green: 0.71, blue: 0.99))
+                    Text(host.waking ? "Waking the console…" : "The console is asleep. Wake it to play on.")
+                        .font(Ct.font(13)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    if !host.waking { Button("Wake the console") { host.wakeOwn?() }.buttonStyle(CtButtonStyle()) }
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Ct.field))
+            }
+            toggle("Open to newcomers", host.locked ? "Closed: nobody new gets in" : "Switch off to keep the room as it is",
+                   Binding(get: { !host.locked }, set: { host.lock(!$0) }))
+            // How many may be in, changed while playing; fewer than are in removes nobody
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Room size").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                    Text((places == 1 ? "You and 1 friend" : "You and up to \(places) friends") + " · "
+                         + (here > places + 1 ? "\(here) here: nobody new gets in" : "\(here) here"))
+                        .font(Ct.font(12)).foregroundColor(here > places + 1 ? Ct.wait : Ct.textDim).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                // As the desktop's stepper: the room's people, the host too
+                Button("−") { host.roomSize(places - 1) }.buttonStyle(CtButtonStyle(primary: false)).disabled(places <= 1)
+                Text("\(places + 1)").font(Ct.font(17, .bold)).foregroundColor(Ct.text).frame(minWidth: 28)
+                Button("+") { host.roomSize(places + 1) }.buttonStyle(CtButtonStyle(primary: false)).disabled(places >= host.maxGuestsLimit)
+            }
+            // Open to newcomers: how they get in (the words of the room list)
+            if !host.locked {
+                heading("Who gets in")
+                Flow(spacing: 6) {
+                    ForEach(host.device ? [(2, "Ask to join"), (1, "Join as viewers")] : [(2, "Ask to join"), (1, "Join as viewers"), (0, "Join and play")],
+                            id: \.0) { p in
+                        Button(p.1) { host.setPolicy(p.0) }.buttonStyle(CtButtonStyle(primary: host.policy == p.0))
+                    }
+                }
+            }
+            ForEach(host.pending) { k in knockRow(k) }
+            if !host.device {
+                toggle("PS and Share for guests", "Off: only you open the console's menu or capture",
+                       Binding(get: { host.systemButtons }, set: { host.setSystemButtons($0) }))
+            }
+        }
+    }
+
+    /// Somebody knocks: "%1 wants to join", from a web browser, Let in or No.
+    private func knockRow(_ k: Knock) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(k.name.isEmpty ? "?" : k.name) wants to join").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                if k.web { Text("From a web browser").font(Ct.font(12)).foregroundColor(Ct.textDim) }
+            }
+            Spacer(minLength: 4)
+            Button("Let in") { host.admit(k, true) }.buttonStyle(CtButtonStyle())
+            Button("No") { host.admit(k, false) }.buttonStyle(CtButtonStyle(primary: false))
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Ct.field))
+    }
+
+    private func toggle(_ title: String, _ line: String, _ on: Binding<Bool>) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                Text(line).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: on).labelsHidden().tint(Ct.buttonFrom)
+        }
+    }
+
+    /// How a player is here: plays or watches, in a web browser, muted for everybody, mouse and keyboard, the computer.
+    private func status(_ p: Player) -> String {
+        var parts: [String] = [p.inControl ? "Plays now" : p.canControl && !host.device ? "Plays" : "Watches"]
+        if p.web { parts.append("in a web browser") }
+        if host.silenced.contains(p.slot) { parts.append("muted for everybody") }
+        if host.keyMouse.contains(p.slot) { parts.append("mouse and keyboard") }
+        if host.gameComputer && host.controlling.contains(p.slot) { parts.append("controls the game computer") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// What can be done with one friend, as the desktop's player menu.
+    private func playerMenu(_ p: Player) -> some View {
+        let control = host.controlling.contains(p.slot)
+        let allowed = host.keyMouse.contains(p.slot)
+        let silenced = host.silenced.contains(p.slot)
+        return Menu {
+            if host.gameComputer && host.keyMouseNewcomers {
+                Button(allowed ? "No mouse and keyboard" : "Allow mouse and keyboard") { host.setKeyMouse(p.slot, !allowed) }
+            }
+            // Remote desktop: in a private room only, as the desktop's
+            if host.gameComputer && !host.isPublic {
+                Button(control ? "Take back the game computer" : "Let them control the game computer") { host.letControl(p.slot, !control) }
+            }
+            // While only the host controls, letting somebody play would change nothing yet
+            if !host.device {
+                Button(p.canControl ? "Only let them watch" : "Let them play") { host.letPlay(p.slot, !p.canControl) }
+                    .disabled(host.mode == "host")
+            }
+            let name = p.name.isEmpty ? "Player \(p.slot + 1)" : p.name
+            Button(host.mutedHere.contains(p.slot) ? "Hear \(name) again" : "Mute \(name) for me") {
+                host.muteHere(p.slot, !host.mutedHere.contains(p.slot))
+            }
+            Button(silenced ? "Let everybody hear them again" : "Mute for everybody") { host.silence(p.slot, !silenced) }
+            Divider()
+            Button("Remove from the session", role: .destructive) { host.kick(p.slot) }
+            Button("Remove and block", role: .destructive) { host.block(p.slot) }
+        } label: {
+            Text("More").font(Ct.font(14, .semibold)).foregroundColor(Ct.text)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Capsule().fill(Ct.cardHigh))
+                .overlay(Capsule().stroke(Ct.lineStrong, lineWidth: 1))
         }
     }
 
@@ -825,6 +1230,11 @@ struct ShareSetupView: View {
     @State private var title = ""
     @State private var game = ""
     @State private var lang = ""
+    @State private var preview = true
+    // The desktop's Host page: Mouse and keyboard (a computer's game), Last one out may rest it, Room stays while it sleeps
+    @State private var keyMouse = false
+    @State private var maySleep = false
+    @State private var keepAsleep = false
 
     /// The languages a room can say it speaks (web/js/rooms.js, gui/src/coplayrooms.cpp): code, its own name.
     static let languages: [(String, String)] = [
@@ -870,6 +1280,24 @@ struct ShareSetupView: View {
                         .pickerStyle(.menu)
                         .tint(Ct.focus)
                     }
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Live picture in the list").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                            Text("A small picture of your game now and then, so that people see what you play.")
+                                .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                        Toggle("", isOn: $preview).labelsHidden().tint(Ct.buttonFrom)
+                    }
+                }
+                if kind == .gameComputer {
+                    option("Mouse and keyboard", keyMouse ? "Friends you allow use theirs in the game: the mouse one at a time, keys together."
+                           : "Off: friends play with controllers only", $keyMouse)
+                }
+                if kind != .device {
+                    option("Last one out may rest it", "For lending it while you're out", $maySleep)
+                    // Only one's own console sleeps and wakes from here
+                    if kind != .gameComputer { option("Room stays while it sleeps", "Friends can wake the console", $keepAsleep) }
                 }
 
                 Flow(spacing: 8) {
@@ -891,7 +1319,24 @@ struct ShareSetupView: View {
             title = s.shareTitle
             game = playing.isEmpty ? s.shareGame : playing
             lang = s.shareLang
+            preview = s.sharePreview
+            keyMouse = s.hostKeyMouse
+            maySleep = s.hostMaySleep
+            keepAsleep = s.hostKeepRoomAsleep
         }
+    }
+
+    /// An option that is on or off: its title, the line that explains it, the switch.
+    private func option(_ title: String, _ line: String, _ on: Binding<Bool>) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
+                Text(line).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Toggle("", isOn: on).labelsHidden().tint(Ct.buttonFrom)
+        }
+        .padding(.top, 6)
     }
 
     private func go() {
@@ -901,8 +1346,13 @@ struct ShareSetupView: View {
         s.shareTitle = title
         s.shareGame = game
         s.shareLang = lang
+        s.sharePreview = preview
+        s.hostKeyMouse = keyMouse
+        s.hostMaySleep = maySleep
+        s.hostKeepRoomAsleep = keepAsleep
         let id = game.trimmingCharacters(in: .whitespaces) == playing.trimmingCharacters(in: .whitespaces) ? titleId : ""
-        start(ShareChoice(policy: policy, isPublic: listed, room: Self.room(kind: kind, listed: listed, title: title, game: game, lang: lang, titleId: id)))
+        start(ShareChoice(policy: policy, isPublic: listed, room: Self.room(kind: kind, listed: listed, title: title, game: game, lang: lang, titleId: id),
+                          preview: preview, gameComputer: kind == .gameComputer))
     }
 
     /// The room as ct_host_set_room takes it.
@@ -1151,7 +1601,6 @@ extension HostShare {
         }
         let title = (room["title"] as? String ?? "").trimmingCharacters(in: .whitespaces)
         let name = device ? (players.first { $0.host }?.name ?? "") : hostName
-        let policy = shareChoice?.policy ?? 2
         let who = name.isEmpty ? "A friend" : name
         return [
             "invite": invite, "web": web,
@@ -1159,7 +1608,7 @@ extension HostShare {
             "host": name, "game": room["game"] as? String ?? "", "cover": coverUrl, "console": room["console"] as? String ?? "",
             "policy": policy == 2 ? "ask" : policy == 1 ? "watch" : "open",
             "control": mode == "turns" ? "turns" : mode == "host" ? "host" : mode == "each" ? "each" : "all",
-            "players": max(1, players.count), "max": relay == 2 ? 16 : 8, "locked": locked,
+            "players": max(1, players.count), "max": maxGuests + 1, "locked": locked,
         ]
     }
 

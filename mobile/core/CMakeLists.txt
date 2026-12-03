@@ -146,10 +146,33 @@ target_include_directories(ctmobile PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generat
 if(CTMOBILE_CONSOLE)
 	target_sources(ctmobile PRIVATE src/ctconsole.cpp src/ctpsn.cpp src/ctconsole_internal.h)
 	target_link_libraries(ctmobile PRIVATE chiaki-lib)
+	# Sharing: the router forwards the ports while it runs (UPnP), as the desktop's Network page has it,
+	# with the miniupnpc built for the console library
+	target_sources(ctmobile PRIVATE "${CTMOBILE_ROOT}/gui/src/coplayupnp.cpp")
+	target_include_directories(ctmobile PRIVATE "${MINIUPNPC_PREFIX_INCLUDE_DIR}")
+	target_link_libraries(ctmobile PRIVATE libminiupnpc-static)
 	target_compile_definitions(ctmobile PRIVATE CTMOBILE_CONSOLE=1)
 else()
 	target_sources(ctmobile PRIVATE src/ctconsole_none.cpp)
 endif()
+# The picture's own colours (the desktop's Colour settings), and a decoder on the processor where
+# FFmpeg's libavcodec is given: CTMOBILE_FFMPEG, a directory with include/ and lib/ of a build with
+# only the H.264 and H.265 decoders (mobile/ios/scripts/build-core.sh makes it for the iOS app)
+target_sources(ctmobile PRIVATE src/ctpicture.cpp)
+set(CTMOBILE_FFMPEG "" CACHE PATH "FFmpeg (libavcodec, libavutil) for the decoder on the processor")
+if(CTMOBILE_FFMPEG)
+	target_compile_definitions(ctmobile PRIVATE CTMOBILE_SOFTDEC=1)
+	target_include_directories(ctmobile PRIVATE "${CTMOBILE_FFMPEG}/include")
+	target_link_libraries(ctmobile PRIVATE "${CTMOBILE_FFMPEG}/lib/libavcodec.a" "${CTMOBILE_FFMPEG}/lib/libavutil.a")
+	if(NOT APPLE)
+		target_link_libraries(ctmobile PRIVATE m)
+	endif()
+endif()
+if(CTMOBILE_TESTS)
+	add_executable(ctpicture-test test/ctpicture_test.cpp)
+	target_link_libraries(ctpicture-test PRIVATE ctmobile)
+endif()
+
 target_compile_features(ctmobile PUBLIC cxx_std_17)
 set_target_properties(ctmobile PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(ctmobile PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

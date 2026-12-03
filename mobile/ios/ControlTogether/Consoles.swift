@@ -329,7 +329,7 @@ final class ConsoleSession: ObservableObject {
     var onRumble: ((Int, Int) -> Void)?
     var volume: Float = 1 { didSet { audio.setVolumes(game: volume, voices: 1, music: 1) } }
     /// Its sound; while it is shared, friends' voices and the host's microphone too (HostShare).
-    let audio = AudioOut()
+    let audio: AudioOut
     private let height: Int32
     private let fps: Int32
     private let lock = NSLock()
@@ -338,7 +338,9 @@ final class ConsoleSession: ObservableObject {
     /// A start runs (blocking, not under the lock): close() asks it to give up, and it is freed after.
     private var starting = false
 
-    init(target: Target, height: Int, fps: Int) {
+    /// `audio`: an earlier session's sound to go on with (a console woken in the room that stayed).
+    init(target: Target, height: Int, fps: Int, audio: AudioOut? = nil) {
+        self.audio = audio ?? AudioOut()
         self.target = target
         self.height = Int32(height)
         self.fps = Int32(fps)
@@ -556,7 +558,8 @@ final class ConsoleSession: ObservableObject {
         withComputer { _ = ct_gc_power($0, 1) }
     }
 
-    func close() {
+    /// `keepSound`: its sound goes on, for the session that follows it (the room that stayed).
+    func close(keepSound: Bool = false) {
         lock.lock()
         guard !closed else { lock.unlock(); return }
         closed = true
@@ -576,7 +579,7 @@ final class ConsoleSession: ObservableObject {
                 if let h { ct_console_free(h) }
                 if let g { ct_gc_free(g) }
             }
-            audio.stop()
+            if !keepSound { audio.stop() }
         }
     }
 }
@@ -847,6 +850,8 @@ struct ConsolePlayView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VideoView(video: session.video).ignoresSafeArea()
+            // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, Picture.swift)
+            PointerHider(active: session.state == .playing && !menu && !hostOpen && !setupOpen).frame(width: 0, height: 0)
             if desktop && session.state == .playing {
                 DesktopLayer(ratio: 16 / 9, send: { b, x, y, w, k in session.desktop(buttons: b, x: x, y: y, wheelY: w, keys: k) },
                              done: { desktop = false })
@@ -896,6 +901,20 @@ struct ConsolePlayView: View {
                         Button("OK") { session.loginPin(pin); pin = "" }.buttonStyle(CtButtonStyle()).disabled(pin.count != 4)
                         Button("Leave") { model.leaveConsole() }.buttonStyle(CtButtonStyle(primary: false))
                     }.padding(.top, 12)
+                }
+            case .ended where model.roomAsleep:
+                // The room stays while the console sleeps: friends wait in it, and wake it where the host lets them
+                // The desktop's words (its stream view), with the button where it names the stream menu's keys
+                centre {
+                    Text(model.roomWaking ? "Waking the console…" : "The console is asleep").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
+                    Text(model.roomWaking ? "The room stays while it wakes." : "The room stays. To play on, wake the console.")
+                        .font(Ct.font(14)).foregroundColor(Ct.textSoft).multilineTextAlignment(.center)
+                        .padding(.top, 6).padding(.bottom, 14)
+                    Flow(spacing: 8) {
+                        if !model.roomWaking { Button("Wake the console") { model.wakeRoomConsole() }.buttonStyle(CtButtonStyle()) }
+                        if model.hostShare != nil { Button("Friends here") { hostOpen = true }.buttonStyle(CtButtonStyle(primary: false)) }
+                        Button("Leave") { model.leaveConsole() }.buttonStyle(CtButtonStyle(primary: false))
+                    }
                 }
             case .ended(let why, let error):
                 centre {
@@ -957,6 +976,8 @@ struct ConsolePlayView: View {
                 // Friends' webcams over the game while it is shared, as in a session
                 HostCams(host: h).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(.top, 12).padding(.trailing, 12).allowsHitTesting(false)
+                // Somebody knocks: a note on the game picture, as the desktop's; the answer is in the panel
+                KnockNote(host: h) { menu = true }
             }
         }
         .statusBarHidden(true)
@@ -967,6 +988,34 @@ struct ConsolePlayView: View {
         ZStack {
             Ct.ground.opacity(0.92).ignoresSafeArea()
             VStack(spacing: 0) { content() }.padding(24).frame(maxWidth: 480)
+        }
+    }
+}
+
+/// Somebody knocks while one's console or game computer is shared: the desktop's note over the game, for a few seconds (a tap opens the menu).
+struct KnockNote: View {
+    @ObservedObject var host: HostShare
+    let open: () -> Void
+
+    var body: some View {
+        if let k = host.knocked {
+            Button {
+                host.knocked = nil
+                open()
+            } label: {
+                Text("\(k.name.isEmpty ? "?" : k.name) wants to join · open the menu to answer")
+                    .font(Ct.font(14, .semibold)).foregroundColor(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 9)
+                    .background(Capsule().fill(Ct.card.opacity(0.94)))
+                    .overlay(Capsule().stroke(Ct.focus.opacity(0.7), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.top, 14)
+            .task(id: k.id) {
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                if host.knocked?.id == k.id { host.knocked = nil }
+            }
         }
     }
 }

@@ -11,6 +11,7 @@ import CTCore
 import Foundation
 import ReplayKit
 import UIKit
+import UserNotifications
 
 final class SampleHandler: RPBroadcastSampleHandler {
     private let lock = NSLock()
@@ -171,6 +172,12 @@ final class SampleHandler: RPBroadcastSampleHandler {
             s.faces.blob(String(cString: hash), Data(bytes: data, count: size))
             s.files.async { if s.isPublic, let f = s.faces.again() { s.withHost { RoomPictures.sendFaces($0, f) } } }
         }
+        // Somebody knocks while the app is behind another: a notification says it (the panel lets them in)
+        cb.host_event = { _, json in
+            guard let json, let data = String(cString: json).data(using: .utf8),
+                  let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], o["event"] as? String == "knock" else { return }
+            SampleHandler.notifyKnock(o["name"] as? String ?? "", web: o["web"] as? Bool ?? false)
+        }
         var error = [CChar](repeating: 0, count: 256)
         let made = avatar.withUnsafeBytes {
             ct_host_new(name, avatar.isEmpty ? nil : $0.bindMemory(to: UInt8.self).baseAddress, avatar.count, relay != 0 ? 15 : 7, policy,
@@ -197,9 +204,19 @@ final class SampleHandler: RPBroadcastSampleHandler {
             // The supporter's room link, kept pointing at this sharing
             if let link = setup["roomLink"] as? String, !link.isEmpty { ct_host_set_room_link(h, link, setup["roomLinkSpelling"] as? String ?? "") }
         }
+        // The Network page's ports, address and UPnP, and the live picture in the list (HostShare.roomSetup in the app)
+        if ct_host_set_ports(h, Int32(setup["port"] as? Int ?? 0), Int32(setup["webPort"] as? Int ?? 0)) == 0 { _ = ct_host_set_ports(h, 0, 0) }
+        ct_host_set_public_address(h, setup["address"] as? String ?? "")
+        ct_host_set_upnp(h, (setup["upnp"] as? Bool ?? true) ? 1 : 0)
+        ct_host_set_room_preview(h, (setup["preview"] as? Bool ?? true) ? 1 : 0)
         var invite = [CChar](repeating: 0, count: 2048)
         var why = [CChar](repeating: 0, count: 256)
-        guard ct_host_start(h, HostNet.localAddress(), &invite, invite.count, &why, why.count) != 0 else {
+        var started = ct_host_start(h, HostNet.localAddress(), &invite, invite.count, &why, why.count) != 0
+        // The UDP port of Settings › Hosting is taken here (another app has it): any free one then
+        if !started && (setup["port"] as? Int ?? 0) != 0 && ct_host_set_ports(h, 0, 0) != 0 {
+            started = ct_host_start(h, HostNet.localAddress(), &invite, invite.count, &why, why.count) != 0
+        }
+        guard started else {
             let reason = String(cString: why)
             ct_host_free(h)
             end(reason.isEmpty ? "Sharing could not start here." : reason)
@@ -288,7 +305,22 @@ final class SampleHandler: RPBroadcastSampleHandler {
             if isPublic, let f = faces.players((o["players"] as? [[String: Any]] ?? []).map { $0["avatar"] as? String ?? "" }) {
                 withHost { RoomPictures.sendFaces($0, f) }
             }
+            // Nobody waits any more: the knock's notification goes
+            if (o["pending"] as? [Any] ?? []).isEmpty {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [SampleHandler.knockId])
+            }
         }
+    }
+
+    private static let knockId = "net.gamernova.controltogether.share.knock"
+
+    /// "%1 wants to join", as the desktop's note on the game picture says it; the app's panel lets them in.
+    private static func notifyKnock(_ name: String, web: Bool) {
+        let content = UNMutableNotificationContent()
+        content.title = "\(name.isEmpty ? "Somebody" : name) wants to join"
+        content.body = (web ? "From a web browser. " : "") + "Open ControlTogether to let them in."
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: knockId, content: content, trigger: nil))
     }
 
     /// On `files`, every second: a picture of the screen as often as the list of public rooms takes one.
@@ -357,6 +389,26 @@ final class SampleHandler: RPBroadcastSampleHandler {
             case "lock":
                 let on: Int32 = (c["on"] as? Bool ?? false) ? 1 : 0
                 withHost { ct_host_lock($0, on) }
+            // Room controls: Mute for everybody, Remove and block, Room size, New invite, End for everyone
+            case "silence":
+                let slot = Int32(c["slot"] as? Int ?? 0)
+                let on: Int32 = (c["on"] as? Bool ?? false) ? 1 : 0
+                withHost { ct_host_set_silenced($0, slot, on) }
+            case "block":
+                let slot = Int32(c["slot"] as? Int ?? 0)
+                withHost { ct_host_block($0, slot) }
+            case "policy":
+                let p = Int32(c["policy"] as? Int ?? 2)
+                withHost { ct_host_set_join_policy($0, p) }
+            case "maxGuests":
+                let n = Int32(c["n"] as? Int ?? 7)
+                withHost { _ = ct_host_set_max_guests($0, n) }
+            case "newInvite":
+                withHost { ct_host_new_invite($0) }
+            case "startOver":
+                withHost { ct_host_start_over($0) }
+                chat = []
+                ShareChannel.write(chat, to: ShareChannel.chatFile)
             case "chat":
                 // With its link's preview where the app made one; the :shortcodes: become emoji in the core
                 let text = c["text"] as? String ?? ""

@@ -147,6 +147,38 @@ object Native {
     external fun hostChat(host: Long, text: String): Int
     external fun hostFree(host: Long)
 
+    // ---- hosting: room controls (the desktop's player menu, room panel and Network page)
+
+    /** Let them play (true) or Only let them watch. */
+    external fun hostCanControl(host: Long, slot: Int, on: Boolean)
+    /** Mute for everybody: their microphone no longer reaches the others. */
+    external fun hostSilence(host: Long, slot: Int, on: Boolean)
+    /** Remove and block. */
+    external fun hostBlock(host: Long, slot: Int)
+    /** Room size: friends besides the host, 1..7 (15 with a relay); what holds. */
+    external fun hostMaxGuests(host: Long, n: Int): Int
+    /** Who gets in from now on: 0 Join and play, 1 Join as viewers, 2 Ask to join. */
+    external fun hostJoinPolicy(host: Long, policy: Int)
+    /** Make a new invite; End for everyone, new invite. */
+    external fun hostNewInvite(host: Long)
+    external fun hostStartOver(host: Long)
+    /** PS and Share for guests. */
+    external fun hostSystemButtons(host: Long, on: Boolean)
+    /** Last one out may rest it; Room stays while it sleeps (friends can wake the console). */
+    external fun hostMaySleep(host: Long, on: Boolean)
+    external fun hostMayWake(host: Long, on: Boolean)
+    /** The console sleeps and the room stays (true), or not any more. */
+    external fun hostAsleep(host: Long, on: Boolean)
+    /** Mouse and keyboard for a friend (a game computer), and for newcomers. */
+    external fun hostKeyMouse(host: Long, slot: Int, on: Boolean)
+    external fun hostKeyMouseNewcomers(host: Long, on: Boolean)
+    /** Live picture in the list. */
+    external fun hostPreview(host: Long, on: Boolean)
+    /** Before hostStart: the UDP ports (0 any; the browsers' 0: the next one), the own internet address, UPnP. */
+    external fun hostPorts(host: Long, port: Int, webPort: Int): Boolean
+    external fun hostPublicAddress(host: Long, address: String)
+    external fun hostUpnp(host: Long, on: Boolean)
+
     /** Looking for consoles (and at `address` too): the listener's onFound gets each as JSON; 0 without a network. */
     external fun finderNew(address: String, listener: FinderListener): Long
     external fun finderFree(handle: Long)
@@ -267,4 +299,6 @@ interface HostListener {
     fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
     /** The chat's read marks, reactions and deleted messages (JSON, as a guest's onMarks). */
     fun onMarks(json: ByteArray) {}
+    /** Somebody knocks, a friend asks to wake the console, the last one out put it to rest (JSON with "event"). */
+    fun onEvent(json: ByteArray)
 }
