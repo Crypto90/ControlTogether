@@ -7,6 +7,7 @@ The section of a version becomes the "What's new" part of its release notes
 ## Unreleased
 
 - **A new look every Friday.** The look of the week and its controller skin now come out on Fridays instead of Mondays, since 4 December, in time for the weekend's streams. **Tell me on Friday** and the **Coming Friday** card follow by themselves, also in older versions of the app, which take the day from the looks server.
+- **Links start with controltogether://.** Invites, your friend link, the link for a second device and your own relay's link now show and copy as `controltogether://…` (`controltogether-relay://…`), in the app and on the page for browsers, as in the phone apps. Every version since 0.9.0 reads them, and the old `psrpt://…` keeps working everywhere. What goes to the servers and to other apps stays as it was, so friends on an app older than 0.9.0 still find your public room and your invites in a chat; a link you copy for them needs their app updated first (it offers that by itself). The relay prints its link the new way too.
 
 ## 1.0.1
 

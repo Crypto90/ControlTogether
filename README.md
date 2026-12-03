@@ -305,7 +305,7 @@ With a relay a room holds up to **16 players**, you included, instead of 8. Ever
 Press **Join…** on the start page, paste the invite (or type the twelve digits of the host's **room code**) and press **Join**. Tick **With my controller only** if you sit in front of the same TV and need no picture or sound. If the host lets each player in, you see "Waiting for the host to let you in…" until they do. Or from the command line:
 
 ```bash
-PSRemotePlayTogether --name Alex join "psrpt://host.example.org:9410/…"
+PSRemotePlayTogether --name Alex join "controltogether://host.example.org:9410/…"
 ```
 
 `PSRemotePlayTogether` is the program in the download, which keeps the project's name from before 0.9.0 (apps from then look for it when they update themselves): `PSRemotePlayTogether.exe` in the Windows zip, the `.AppImage` file itself on Linux, and `ControlTogether.app/Contents/MacOS/PSRemotePlayTogether` on macOS. Add `--controller-only` to join without picture and sound.

@@ -403,10 +403,10 @@ class StreamSession : public QObject
 	Q_PROPERTY(int coplayJoinPolicy READ GetCoPlayJoinPolicy WRITE SetCoPlayJoinPolicy NOTIFY CoPlayChanged)
 	Q_PROPERTY(bool coplayLocked READ GetCoPlayLocked WRITE SetCoPlayLocked NOTIFY CoPlayChanged)
 	Q_PROPERTY(QVariantList coplayPending READ GetCoPlayPending NOTIFY CoPlayChanged)
-	Q_PROPERTY(QString coplayInvite READ GetCoPlayInvite NOTIFY CoPlayChanged)
-	Q_PROPERTY(QString coplayInviteLan READ GetCoPlayInviteLan NOTIFY CoPlayChanged)
-	Q_PROPERTY(QString coplayInvitePublic READ GetCoPlayInvitePublic NOTIFY CoPlayChanged)
-	Q_PROPERTY(QString coplayInviteIPv6 READ GetCoPlayInviteIPv6 NOTIFY CoPlayChanged)
+	Q_PROPERTY(QString coplayInvite READ GetCoPlayInviteShown NOTIFY CoPlayChanged)
+	Q_PROPERTY(QString coplayInviteLan READ GetCoPlayInviteLanShown NOTIFY CoPlayChanged)
+	Q_PROPERTY(QString coplayInvitePublic READ GetCoPlayInvitePublicShown NOTIFY CoPlayChanged)
+	Q_PROPERTY(QString coplayInviteIPv6 READ GetCoPlayInviteIPv6Shown NOTIFY CoPlayChanged)
 	Q_PROPERTY(QString coplayInviteWeb READ GetCoPlayInviteWeb NOTIFY CoPlayChanged)
 	/** What an invite to a friend shows: invite, web, title, host, game, cover, console, policy, control, players, max, talk. */
 	Q_PROPERTY(QVariantMap coplayInviteCard READ GetCoPlayInviteCard NOTIFY CoPlayChanged)
@@ -1223,6 +1223,11 @@ class StreamSession : public QObject
 		bool CoPlayGuestMaySleep() const;
 		bool IsCoPlayHosting() const;
 		QString GetCoPlayInvite() const;
+		/** The invites as people see and copy them ("controltogether://…"); the ones above go to servers and apps. */
+		QString GetCoPlayInviteShown() const;
+		QString GetCoPlayInviteLanShown() const;
+		QString GetCoPlayInvitePublicShown() const;
+		QString GetCoPlayInviteIPv6Shown() const;
 		/** With this computer's address on the local network. */
 		QString GetCoPlayInviteLan() const;
 		/** With its address on the internet; empty until that is known. */

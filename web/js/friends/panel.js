@@ -1208,7 +1208,7 @@ export class FriendsPanel {
     this.joinInput.type = 'text';
     this.joinInput.spellcheck = false;
     this.joinInput.autocomplete = 'off';
-    this.joinInput.placeholder = 'psrpt://link/…';
+    this.joinInput.placeholder = 'controltogether://link/…';
     this.joinInput.setAttribute('aria-label', 'The link from the other device');
     this.joinButton = pill('primary', 'Link', '', () => {
       const text = this.joinInput.value.trim();

@@ -1813,7 +1813,10 @@ Item {
             T {
                 x: 94
                 y: 50
-                text: "psrpt://…/k7Qm2xNova"
+                // Up to the Copy button
+                width: 296
+                elide: Text.ElideRight
+                text: "controltogether://…/k7Qm"
                 color: film.dim
                 font.pixelSize: 20
                 font.weight: Font.Medium

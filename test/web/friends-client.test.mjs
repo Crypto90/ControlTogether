@@ -437,7 +437,7 @@ test('two browsers: a request, statuses, chats, a second device, a new link, unf
     await settle(a, b);
     assert.ok(a.enabled && b.enabled);
     assert.ok(a.online && b.online);
-    assert.ok(a.link.startsWith('psrpt://friend/'));
+    assert.ok(a.link.startsWith('controltogether://friend/'));
     assert.ok(b.webLink.startsWith('https://play.controltogether.com/#f='));
     const fa = a.fingerprint;
     const fb = b.fingerprint;
@@ -1022,7 +1022,7 @@ test('linking another browser: the link, the same six digits on both, the friend
   const n = await makeClient(url, 'Alice');
   await a.startLinking();
   assert.equal(a.linkState, 'waiting');
-  assert.ok(a.linkText.startsWith('psrpt://link/') && a.linkText.includes('?at='));
+  assert.ok(a.linkText.startsWith('controltogether://link/') && a.linkText.includes('?at='));
   await n.joinLink(a.linkText);
   await until('the six digits on both', () => a.linkState === 'code' && n.linkState === 'code', 30000);
   assert.match(a.linkCode, /^\d{3} \d{3}$/);

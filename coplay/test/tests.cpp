@@ -703,6 +703,14 @@ TEST(invite_round_trip)
 	CHECK(WithOldScheme("abcontroltogether://a/b") == "abcontroltogether://a/b");
 	CHECK(WithOldScheme("psrpt://controltogether://") == "psrpt://controltogether://");
 	CHECK(WithOldScheme("https://e.org/#controltogether://-/k") == "https://e.org/#psrpt://-/k");
+	// And back, for what people see: the same places, the same rules
+	CHECK(WithNewScheme("psrpt://a/b") == "controltogether://a/b");
+	CHECK(WithNewScheme("see \"psrpt://a/b\" and (psrpt-relay://r:1/x)") == "see \"controltogether://a/b\" and (controltogether-relay://r:1/x)");
+	CHECK(WithNewScheme("abpsrpt://a/b") == "abpsrpt://a/b");
+	CHECK(WithNewScheme("controltogether://psrpt://") == "controltogether://psrpt://");
+	CHECK(WithNewScheme("https://e.org/#psrpt://-/k") == "https://e.org/#controltogether://-/k");
+	CHECK(WithOldScheme(WithNewScheme("psrpt://friend/a.b?at=x")) == "psrpt://friend/a.b?at=x");
+	CHECK(DecodeInvite(WithNewScheme(EncodeInvite(a)), b, &error) && b.secret == a.secret);
 
 	CHECK(!DecodeInvite("", b, &error));
 	CHECK(!error.empty());

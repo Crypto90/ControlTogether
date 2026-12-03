@@ -999,7 +999,8 @@ int main(int argc, char **argv)
 	auto link_with = [&](const std::string &key) {
 		RelayLink l = base;
 		l.access = key;
-		return EncodeRelayLink(l);
+		// For the person who pastes it: "controltogether-relay://…", which apps from 0.9.0 read
+		return WithNewScheme(EncodeRelayLink(l));
 	};
 
 	// A new key: shown here once, kept only as its hash

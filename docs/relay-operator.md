@@ -108,7 +108,7 @@ the next ones away with "full"; their sessions go on without the relay.
 
    ```bash
    sudo -u psrpt-relay controltogether-relay link --data /var/lib/psrpt-relay
-   #   psrpt-relay://relay.gamernova.net:9410/lkVMSPmW2...
+   #   controltogether-relay://relay.gamernova.net:9410/lkVMSPmW2...
    ```
 
    The last part of that link goes into the app's build: `PSRPT_RELAY_IDENTITY` in

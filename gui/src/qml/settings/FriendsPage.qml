@@ -132,7 +132,7 @@ C.SettingsPage {
                         id: joinField
                         Layout.preferredWidth: 220
                         Layout.fillWidth: true
-                        hint: "psrpt://link/…"
+                        hint: "controltogether://link/…"
                         Accessible.name: qsTr("The link from the other device")
                     }
 
