@@ -18,14 +18,18 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * Going live's settings, as the desktop keeps them (live/…, scenes/…, alerts/…, twitch/…,
  * twitch_elements/…, viewer_actions/…: the same keys, web/js/live/bridge.js): one JSON object in
- * the app's preferences, handed to every live page whenever anything changes. The secrets (the
+ * the app's preferences (one for each setting set, as the desktop's profiles), handed to every live
+ * page whenever anything changes. The secrets (the
  * stream keys, the Twitch login) never go there: they are encrypted with a key that lives in the
  * Android Keystore and never leaves it, and the settings only note that one is saved
  * ("live/<name>_saved"), as the desktop's LiveController does. Nothing secret is ever logged.
  */
 object LiveSettings {
+    /** The secrets' place: this installation's, whatever the setting set. */
     private const val PREFS = "controltogether_live"
-    private const val STORE = "settings"
+    /** The settings: in the app's own preferences, so that each setting set has its own (Sets.kt). */
+    private const val SETTINGS = "controltogether"
+    private const val STORE = "live_settings"
     private val lock = Any()
     private val main = Handler(Looper.getMainLooper())
 
@@ -53,7 +57,7 @@ object LiveSettings {
     private val watchers = ArrayList<() -> Unit>()
 
     private fun stored(context: Context): JSONObject {
-        val text = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(STORE, null) ?: return JSONObject()
+        val text = context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).getString(STORE, null) ?: return JSONObject()
         return runCatching { JSONObject(text) }.getOrDefault(JSONObject())
     }
 
@@ -101,7 +105,7 @@ object LiveSettings {
         synchronized(lock) {
             val o = stored(context)
             if (value == null || value == JSONObject.NULL) o.remove(key) else o.put(key, value)
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(STORE, o.toString()).apply()
+            context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit().putString(STORE, o.toString()).apply()
         }
         changed(context)
     }
