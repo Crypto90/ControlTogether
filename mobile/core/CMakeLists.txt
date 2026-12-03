@@ -145,6 +145,8 @@ foreach(_c ${_ct_codes})
 endforeach()
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/ct_shortcodes.inc" CONTENT "${_ct_codes_inc}" @ONLY)
 target_sources(ctmobile PRIVATE include/ctroom.h src/ctroom_internal.h src/ctroom_music.cpp src/ctroom_chat.cpp)
+# The settings' servers, Recent sessions' look, the Spotify Jam
+target_sources(ctmobile PRIVATE src/ctsettings.cpp)
 target_include_directories(ctmobile PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 if(CTMOBILE_CONSOLE)
 	target_sources(ctmobile PRIVATE src/ctconsole.cpp src/ctpsn.cpp src/ctconsole_internal.h)

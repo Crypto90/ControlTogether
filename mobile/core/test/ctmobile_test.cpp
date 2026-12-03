@@ -397,6 +397,48 @@ static void RoomExtras()
 		ct_session_free(c);
 	}
 
+	// Another app's sound as the room's music: Ben hears it and its name, the list's song stops
+	ct_music_play(hm, 0);
+	CHECK(WaitFor([&] { return ben.Has("music", "\"Morning Run\""); }, 4000));
+	ct_music_program(hm, "Radio App", "Morning Show");
+	CHECK(WaitFor([&] { return hm_seen.Says("\"program\":\"Radio App\""); }, 2000));
+	std::atomic<bool> radio_on{true};
+	std::thread radio([&] {
+		std::vector<int16_t> pcm(441 * 2, 1200);
+		while(radio_on)
+		{
+			ct_music_program_feed(hm, pcm.data(), 441, 2, 44100);
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+	});
+	CHECK(WaitFor([&] { return ben.Has("music", "\"kind\":1") && ben.Has("music", "\"Radio App\""); }, 4000));
+	const int radio_before = ben.music_frames;
+	CHECK(WaitFor([&] { return ben.music_frames > radio_before + 10; }, 4000));
+	// The Jam: Ben gets the link; what is no Jam's link is refused
+	CHECK(ct_host_set_jam(hs, "https://example.org/jam") == 0);
+	CHECK(ct_host_set_jam(hs, "https://open.spotify.com/socialsession/abc123") == 1);
+	CHECK(WaitFor([&] { return ben.Has("music", "\"jam\":\"https://open.spotify.com/socialsession/abc123\""); }, 4000));
+	// With the controller only, Dan gets no music, while Ben does
+	RoomSeen dan;
+	ct_callbacks dcb = RoomCallbacks(dan);
+	ct_session *d = ct_session_new(inv, "Dan", 94, CT_CONTROLLER_DUALSENSE, &dcb, why, sizeof(why));
+	CHECK(d != nullptr);
+	if(d)
+	{
+		ct_session_set_controller_only(d, 1);
+		CHECK(ct_session_connect(d, why, sizeof(why)) == 1);
+		ct_session_start(d);
+		CHECK(WaitFor([&] { return hseen.Has("state", "\"Dan\""); }, 4000));
+		const int ben_now = ben.music_frames;
+		CHECK(WaitFor([&] { return ben.music_frames > ben_now + 25; }, 4000));
+		CHECK(dan.music_frames == 0);
+		ct_session_free(d);
+	}
+	ct_music_stop(hm);
+	CHECK(WaitFor([&] { return hm_seen.Says("\"program\":\"\"") && hm_seen.Says("\"on\":false"); }, 2000));
+	radio_on = false;
+	radio.join();
+
 	ct_music_free(am);
 	ct_music_free(hm);
 	hfeed.Stop();
@@ -1255,6 +1297,120 @@ int main()
 	ct_session_set_avatar(s, mine.data(), mine.size()); // our picture, in the Hello
 
 	// Network & invites: what a settings page may type, and no meeting point (the invite's address only)
+	// The servers the settings name, as the desktop reads them
+	{
+		char url[512];
+		CHECK(ct_server_url(CT_SERVER_MEET, "", url, sizeof(url)) == 1 && std::string(url).find("psrpt_meet.php") != std::string::npos);
+		CHECK(ct_server_url(CT_SERVER_MEET, "off", url, sizeof(url)) == 1 && url[0] == 0);
+		CHECK(ct_server_url(CT_SERVER_MEET, "meet.example.org/m.php", url, sizeof(url)) == 1
+			&& std::string(url) == "https://meet.example.org/m.php");
+		CHECK(ct_server_url(CT_SERVER_MEET, "ftp://x", url, sizeof(url)) == 0);
+		CHECK(ct_server_url(CT_SERVER_ROOMS, "", url, sizeof(url)) == 1 && std::string(url).find("psrpt_rooms.php") != std::string::npos);
+		CHECK(ct_server_url(CT_SERVER_ROOMS, " OFF ", url, sizeof(url)) == 1 && url[0] == 0);
+		CHECK(ct_server_url(CT_SERVER_ROOMS, "rooms.example.org/list.php", url, sizeof(url)) == 1
+			&& std::string(url) == "https://rooms.example.org/list.php");
+		CHECK(ct_server_url(CT_SERVER_ROOMS, "http://rooms.example.org/list.php", url, sizeof(url)) == 0);
+		CHECK(ct_server_url(CT_SERVER_ROOMS, "http://127.0.0.1:8080/list.php", url, sizeof(url)) == 1);
+		CHECK(ct_server_url(CT_SERVER_ROOMS, "https:///x", url, sizeof(url)) == 0);
+		CHECK(ct_server_url(CT_SERVER_PAGE, "", url, sizeof(url)) == 1 && std::string(url).rfind("https://", 0) == 0);
+		CHECK(ct_server_url(CT_SERVER_PAGE, "example.org/play/", url, sizeof(url)) == 1 && std::string(url) == "https://example.org/play/");
+		CHECK(ct_server_url(CT_SERVER_PAGE, "example.org/#x", url, sizeof(url)) == 0);
+		CHECK(ct_protocol_version() > 0);
+		CHECK(ct_jam_check("https://open.spotify.com/socialsession/abc") == 1);
+		CHECK(ct_jam_check(" https://spotify.link/abc ") == 1);
+		CHECK(ct_jam_check("https://open.spotify.com/") == 0);
+		CHECK(ct_jam_check("https://evil.example/open.spotify.com/x") == 0);
+		CHECK(ct_jam_check("http://open.spotify.com/x") == 0);
+		// Recent sessions: no meeting point to ask, or no invite: unknown
+		ct_callbacks none{};
+		CHECK(ct_recent_look("controltogether://nothing", &none) == 0);
+		CHECK(ct_recent_look("not an invite", &none) == 0);
+	}
+
+	// Hosting with one's own servers: the meeting point and the list asked are one's own, the invite
+	// names the meeting point; Recent sessions' quiet look finds the host there (a meeting point in
+	// this process keeps the notes), and no longer once it has gone
+	{
+		struct OwnMeet
+		{
+			std::mutex mutex;
+			std::vector<std::string> urls;
+			std::map<std::string, std::string> host_notes; // room -> the host's note
+			bool Asked(const std::string &part)
+			{
+				std::lock_guard<std::mutex> lock(mutex);
+				for(const std::string &u : urls)
+					if(u.find(part) != std::string::npos)
+						return true;
+				return false;
+			}
+		} om;
+		auto field = [](const std::string &body, const std::string &key) {
+			const size_t at = body.find(key + "=");
+			if(at == std::string::npos)
+				return std::string();
+			const size_t from = at + key.size() + 1;
+			return body.substr(from, body.find('&', from) - from);
+		};
+		static std::function<std::string(const std::string &, const std::string &)> take;
+		take = field;
+		ct_callbacks mcb{};
+		mcb.user = &om;
+		mcb.http_post = [](void *u, void *answer, const char *url, const char *body, uint32_t) -> int {
+			auto *m = static_cast<OwnMeet *>(u);
+			std::lock_guard<std::mutex> lock(m->mutex);
+			m->urls.push_back(url);
+			std::string reply;
+			if(std::string(url).find("own-meet") != std::string::npos)
+			{
+				const std::string room = take(body, "room"), role = take(body, "role"), note = take(body, "note");
+				if(role == "h")
+				{
+					if(note.empty())
+						m->host_notes.erase(room);
+					else
+						m->host_notes[room] = note;
+					reply = "psrpt-meet 1\npoll 1000\n";
+				}
+				else
+				{
+					reply = "psrpt-meet 1\n";
+					auto it = m->host_notes.find(room);
+					if(it != m->host_notes.end())
+						reply += "note " + it->second + "\n";
+				}
+			}
+			else
+				reply = "{\"ok\":true,\"poll\":5000}";
+			ct_http_answer(answer, 200, reply.data(), reply.size());
+			return 1;
+		};
+		char why[256] = "";
+		ct_host *hs = ct_host_new("Own", nullptr, 0, 4, 0, &mcb, why, sizeof(why));
+		CHECK(hs != nullptr);
+		if(hs)
+		{
+			CHECK(ct_host_set_network(hs, 1, "off") == 1);
+			CHECK(ct_host_set_servers(hs, "own-meet.example.org/meet.php", "https://own-rooms.example.org/rooms.php", "") == 1);
+			CHECK(ct_host_set_servers(hs, "own-meet.example.org/meet.php", "http://own-rooms.example.org/rooms.php", "") == 0);
+			CHECK(ct_host_set_servers(hs, "own-meet.example.org/meet.php", "https://own-rooms.example.org/rooms.php", "") == 1);
+			ct_host_set_room(hs, "{\"public\":true,\"title\":\"Own\",\"game\":\"\",\"lang\":\"\",\"console\":\"\",\"cover\":\"\"}");
+			char inv[1024] = "";
+			CHECK(ct_host_start(hs, nullptr, inv, sizeof(inv), why, sizeof(why)) == 1);
+			CHECK(std::string(inv).find("own-meet.example.org") != std::string::npos);
+			CHECK(WaitFor([&] { return om.Asked("https://own-meet.example.org/meet.php") && om.Asked("https://own-rooms.example.org/rooms.php"); }, 8000));
+			CHECK(!om.Asked("psrpt_rooms.php"));
+			CHECK(WaitFor([&] { std::lock_guard<std::mutex> lock(om.mutex); return !om.host_notes.empty(); }, 8000));
+			CHECK(ct_recent_look(inv, &mcb) == 1);
+			ct_host_free(hs);
+			{
+				std::lock_guard<std::mutex> lock(om.mutex);
+				om.host_notes.clear(); // the meeting point forgets a host that has gone
+			}
+			CHECK(ct_recent_look(inv, &mcb) == 2);
+		}
+	}
+
 	CHECK(ct_stun_check("") == 1);
 	CHECK(ct_stun_check("off") == 1);
 	CHECK(ct_stun_check("stun.example.org:3478") == 1);
