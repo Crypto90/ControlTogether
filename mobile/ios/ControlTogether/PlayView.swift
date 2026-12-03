@@ -325,6 +325,7 @@ struct PlayView: View {
                         }
                         PadButton(stats == 0 ? "Stats" : stats == 1 ? "Every number" : "Hide stats", primary: false, id: "play.stats") { stepStats() }
                     }.padding(.top, 14)
+                    LiveMenuSection(close: { menu = false })
                     Flow(spacing: 8) {
                         PadButton("Back to the game", primary: false, id: "play.back") { menu = false }
                         PadButton("Settings", primary: false, id: "play.settings") { menu = false; model.settingsOpen = true }

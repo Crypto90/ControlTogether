@@ -200,6 +200,18 @@ done
 rm -rf "$OUT/web"
 mkdir -p "$OUT/web"
 (cd "$ROOT/web" && cp -R friends.html hud.html looks.html keys.html css js fonts img pad "$OUT/web/")
+# Going live (web/js/live/bridge.js): its pages, the desktop's own OBS pages for the scenes, the alerts
+# and the Twitch elements with their icons, and the alerts' sounds and the scenes' music
+(cd "$ROOT/web" && cp live.html livesettings.html livescene.html livealerts.html livetwitch.html looknotice.html "$OUT/web/")
+mkdir -p "$OUT/web/live/obs/twitch" "$OUT/web/live/sounds"
+for f in scene alerts twitch; do
+	cp "$ROOT/gui/res/overlay/$f.js" "$ROOT/gui/res/overlay/$f.css" "$OUT/web/live/obs/"
+done
+cp "$ROOT/gui/src/qml/scenes/AlertMotion.js" "$OUT/web/live/obs/alertmotion.js"
+cp "$ROOT"/gui/res/twitch/*.svg "$OUT/web/live/obs/twitch/"
+for f in "$ROOT"/gui/res/sounds/*.flac; do
+	[ "$(basename "$f")" = intro.flac ] || cp "$f" "$OUT/web/live/sounds/"
+done
 
 # ---- The certificates PSN's servers are checked against, away from home (PsnAway.swift, project.yml):
 # the console library's curl with OpenSSL finds none on iOS, so a copy of the building Mac's own list
@@ -212,17 +224,24 @@ rm -rf "$H" "$OUT/CTCore.xcframework"
 mkdir -p "$H"
 # ctmobile.h and the extras it includes (ctroom.h: one's own music, the chat's emoji and previews, the stats' line;
 # ctguest.h: a guest's choices, joining again, the touchpad and motion, the sounds;
-# ctown.h: one's own console and game computer's quality, microphone, waking and Steam), and the renderer (ctrender.h:
-# Settings › Picture)
+# ctown.h: one's own console and game computer's quality, microphone, waking and Steam), the renderer (ctrender.h:
+# Settings › Picture); going live (ctlive.h) and the stream scenes' looks (ctlooks.h, where there is one)
 cp "$ROOT/mobile/core/include/ctmobile.h" "$ROOT/mobile/core/include/ctroom.h" "$ROOT/mobile/core/include/ctguest.h" "$ROOT/mobile/core/include/ctown.h" \
-	"$ROOT/mobile/core/include/ctrender.h" "$H/"
-cat > "$H/module.modulemap" <<'MAP'
+	"$ROOT/mobile/core/include/ctrender.h" "$ROOT/mobile/core/include/ctlive.h" "$H/"
+LOOKS_HEADER=""
+if [ -f "$ROOT/mobile/core/include/ctlooks.h" ]; then
+	cp "$ROOT/mobile/core/include/ctlooks.h" "$H/"
+	LOOKS_HEADER='    header "ctlooks.h"'
+fi
+cat > "$H/module.modulemap" <<MAP
 module CTCore {
     header "ctmobile.h"
     header "ctroom.h"
     header "ctrender.h"
     header "ctguest.h"
     header "ctown.h"
+    header "ctlive.h"
+$LOOKS_HEADER
     export *
 }
 MAP

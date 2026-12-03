@@ -1336,6 +1336,7 @@ struct ConsolePlayView: View {
                             if model.hostShare == nil { setupOpen = true } else { hostOpen = true }
                         }
                     }
+                    LiveMenuSection(close: { menu = false })
                     Flow(spacing: 8) {
                         PadButton("Back to the game", primary: false, id: "own.back") { menu = false }
                         // A game computer sleeps from its own menu above, asked first

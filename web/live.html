@@ -1,0 +1,30 @@
+<!doctype html>
+<!--
+  The live stream's picture over the game, for the phone, tablet and TV apps (mobile/): what the
+  desktop app draws into its own stream: the display (js/hud.js as broadcast), the Twitch elements,
+  the scene up and the alerts, on a clear 1920 x 1080 stage. The app lays it over the game picture
+  and encodes both into the stream; js/live/stage.js makes it, js/live/bridge.js says how it and the
+  app talk. Not linked from the page.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data: https://static-cdn.jtvnw.net; font-src 'self'; media-src 'self' blob:; connect-src 'self' wss://eventsub.wss.twitch.tv; frame-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Live</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/game.css">
+<link rel="stylesheet" href="css/live.css">
+<script type="module" src="js/live/stage.js"></script>
+</head>
+<body class="live-stage">
+<div id="live" class="live-root">
+  <div id="hud-canvas" class="live-hud-canvas"><div id="hud"></div></div>
+  <iframe id="twitch" class="live-frame-box" title="Twitch elements" tabindex="-1"></iframe>
+  <iframe id="scene" class="live-frame-box" title="Scene" tabindex="-1"></iframe>
+  <iframe id="alerts" class="live-frame-box" title="Alerts" tabindex="-1"></iframe>
+</div>
+</body>
+</html>

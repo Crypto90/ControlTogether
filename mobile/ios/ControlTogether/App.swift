@@ -1178,7 +1178,9 @@ final class AppModel: ObservableObject {
         sendPad()
     }
 
-    private func sendPad() {
+    /// The controller to the session; a viewer action of the live stream (LiveStream.viewer) held on top
+    /// while the game has the controller.
+    func sendPad() {
         padAgain?.invalidate()
         padAgain = nil
         guard session != nil || consoleSession != nil, !settingsOpen, looks == nil else { return }
@@ -1193,8 +1195,8 @@ final class AppModel: ObservableObject {
         // an idle controller; only the stream menu's buttons still count, to close the menu again
         let menu = menuHasPad
         focusInput(held, open: menu)
-        let out = padExtras(menu ? PadState(buttons: held.buttons & menuBits) : held)
         let quiet = menu || away
+        let out = padExtras(menu ? PadState(buttons: held.buttons & menuBits) : held).merged(quiet ? PadState() : LiveStream.shared.viewer)
         let toGame = quiet ? PadState() : out
         let kind = shownKind()
         if let c = consoleSession {
@@ -1458,6 +1460,8 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
+            // Going live: the stream's page, behind the game (LiveUI.swift)
+            LiveLayer()
             if let console = model.consoleSession {
                 // A console woken in the room that stayed is a session of its own: its picture anew
                 ConsolePlayView(session: console, pads: model.pads).id(ObjectIdentifier(console))
@@ -1520,6 +1524,16 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                 }
             }
+            // Going live: "Viewers see: …" and the live settings over everything
+            LiveTopLayer()
+            // ---- the stream scenes' looks: this week's look notice (LooksNotice.swift)
+            LooksNoticeLayer(allowed: { [model] in
+                model.session == nil && model.consoleSession == nil && model.hostShare == nil && !model.settingsOpen
+                    && model.looks == nil && !model.introOpen && !model.friendsOpen && model.registering == nil
+                    && model.pairingComputer == nil && LiveStream.shared.settingsPage == nil
+            })
+            .onAppear { LooksNotice.connect(model) }
+            // ---- end of the stream scenes' looks
             if model.introOpen {
                 IntroView()
             }

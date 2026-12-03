@@ -43,9 +43,9 @@ jobs:
       - name: Submodules for the console library
         run: git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
       - name: Libraries
-        # Mesa's EGL and OpenGL ES on the processor (llvmpipe): the renderer's test draws with them
+        # Mesa's EGL and OpenGL ES on the processor (llvmpipe): the renderer's test draws with them; FFmpeg: going live
         run: |
-          sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev protobuf-compiler python3-protobuf \
+          sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev protobuf-compiler python3-protobuf ffmpeg \
             meson ninja-build libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri
       - name: libplacebo, the desktop's renderer (cached)
         id: placebo
@@ -75,8 +75,34 @@ jobs:
             -DCTMOBILE_PLACEBO="$PWD/build/placebo-linux" -DCTMOBILE_PLACEBO_BACKEND=opengl
           cmake --build build/core -j"$(nproc)"
           build/core/ctmobile-test
+          # Going live (an RTMP and RTMPS server of the test's own) and the stream scenes' looks
+          build/core/ctlive-test
+          build/core/ctlooks-test
           # The picture's own colours (and the decoder on the processor where FFmpeg is built in: the iOS app's)
           build/core/ctpicture-test
+      # Going live to FFmpeg's own RTMP server with a real H.264 picture and real AAC, as the apps hand
+      # them over, and the stream decoded back without a single error
+      - name: Going live to FFmpeg, decoded back
+        run: |
+          d="$(mktemp -d)"
+          ffmpeg -v error -f lavfi -i testsrc2=size=1280x720:rate=30 -t 6 -c:v libx264 -profile:v high -bf 0 -g 60 \
+            -keyint_min 60 -sc_threshold 0 -pix_fmt yuv420p -x264-params aud=1 -f h264 "$d/v.h264"
+          ffmpeg -v error -f lavfi -i sine=frequency=440:sample_rate=48000 -t 6 -ac 2 -c:a aac -b:a 160k -f adts "$d/a.aac"
+          timeout 60 ffmpeg -v error -y -listen 1 -i rtmp://127.0.0.1:19350/app/ctkey -c copy "$d/out.flv" &
+          listener=$!
+          sleep 2
+          build/core/ctlive-test --to rtmp://127.0.0.1:19350/app/ctkey "$d/v.h264" "$d/a.aac"
+          wait "$listener"
+          ffprobe -v error -show_entries stream=codec_name,profile,width,height,sample_rate,channels \
+            -show_entries format=duration -of default=nw=1 "$d/out.flv" | tee "$d/probe.txt"
+          grep -q '^codec_name=h264' "$d/probe.txt"
+          grep -q '^codec_name=aac' "$d/probe.txt"
+          grep -q '^width=1280' "$d/probe.txt"
+          grep -q '^sample_rate=48000' "$d/probe.txt"
+          awk -F= '/^duration=/ { if ($2 + 0 < 5.0) { print "too short: " $2; exit 1 } }' "$d/probe.txt"
+          ffmpeg -v error -i "$d/out.flv" -f null - 2> "$d/decode.txt" || true
+          cat "$d/decode.txt"
+          test ! -s "$d/decode.txt"
 
   android:
     name: Android
@@ -430,6 +456,16 @@ jobs:
             adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
             sleep 20
             adb exec-out screencap -p > dist/android-playing.png
+            # Going live from the session (the tests' way in: no key is kept): the stream to FFmpeg on this
+            # machine, which keeps what it gets; checked and decoded after the emulator is done
+            (timeout 150 ffmpeg -v error -y -listen 1 -i rtmp://0.0.0.0:19350/app/ctkey -c copy dist/android-live.flv > dist/android-live-ffmpeg.txt 2>&1 &)
+            sleep 2
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --es live_test rtmp://10.0.2.2:19350/app/ctkey --ei live_seconds 15
+            sleep 12
+            adb exec-out screencap -p > dist/android-live.png
+            for i in $(seq 1 40); do adb logcat -d -s ControlTogether:* | grep -q "live: the test ends" && break; sleep 1; done
+            sleep 4
+            adb logcat -d -s ControlTogether:* | grep -E "live" | tee dist/android-live-log.txt || true
             # A second screen, as on a dual-screen handheld (the AYN Thor): the game on one, its companion on the other
             adb shell settings put global overlay_display_devices 720x480/240
             sleep 10
@@ -480,6 +516,26 @@ jobs:
             grep -q "renderer: drawing the picture" dist/android-log-render-linear.txt
             ! grep -q "renderer: it failed" dist/android-log-render-hq.txt dist/android-log-render-linear.txt
             bash mobile/android/scripts/render-check.sh dist/android-render-fast.png dist/android-render-hq.png dist/android-render-linear.png > dist/android-render-check.txt 2>&1; s=$?; cat dist/android-render-check.txt; exit $s
+      - name: The stream the emulator sent, decoded back
+        run: |
+          for i in $(seq 1 30); do pgrep -f "listen 1 -i rtmp://0.0.0.0:19350" > /dev/null || break; sleep 1; done
+          cat dist/android-live-ffmpeg.txt || true
+          ffprobe -v error -show_entries stream=codec_name,profile,width,height,sample_rate,channels \
+            -show_entries format=duration -of default=nw=1 dist/android-live.flv | tee dist/android-live-probe.txt
+          grep -q '^codec_name=h264' dist/android-live-probe.txt
+          grep -q '^codec_name=aac' dist/android-live-probe.txt
+          grep -q '^width=1280' dist/android-live-probe.txt
+          awk -F= '/^duration=/ { if ($2 + 0 < 8.0) { print "too short: " $2; exit 1 } }' dist/android-live-probe.txt
+          # The pictures' times as sent: each later than the one before (the emulator's software encoder
+          # makes few of them, 54 to 210 in 15 s, at uneven times), and enough of them
+          ffprobe -v error -select_streams v -show_entries packet=dts -of csv=p=0 dist/android-live.flv > dist/android-live-times.txt
+          awk 'NR > 1 && $1 + 0 <= last + 0 { print "picture " NR " not later: " $1 " after " last; bad = 1 } { last = $1 } END { print NR " pictures"; if (bad || NR < 20) exit 1 }' dist/android-live-times.txt
+          # Decoded in FLV's own time base, milliseconds (FFmpeg's guessed frame rate would fold uneven pictures together)
+          ffmpeg -v error -i dist/android-live.flv -enc_time_base 1:1000 -f null - 2> dist/android-live-decode.txt || true
+          cat dist/android-live-decode.txt
+          test ! -s dist/android-live-decode.txt
+          # A picture from the middle of the stream, to look at
+          ffmpeg -v error -ss 6 -i dist/android-live.flv -frames:v 1 dist/android-live-frame.png || true
       - name: What the host saw
         if: always()
         run: |

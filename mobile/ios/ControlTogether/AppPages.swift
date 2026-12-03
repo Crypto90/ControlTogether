@@ -101,6 +101,8 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
     }
     func options() { js("ctHud.options()") }
     func clear() { js("ctHud.clear()") }
+    /// This player is live: players who asked to be left out of streams show NOT IN STREAM.
+    func live(_ on: Bool) { js("ctHud.live(\(on))") }
     /// Just talk: the lobby (on) or the plain view; `note` says how the menu opens.
     func lobby(_ on: Bool, note: String) { js("ctHud.lobby(\(on), \(jsQuote(note)))") }
 

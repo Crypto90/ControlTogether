@@ -147,6 +147,13 @@ target_sources(ctmobile PRIVATE include/ctroom.h src/ctroom_internal.h src/ctroo
 # The settings' servers, Recent sessions' look, the Spotify Jam
 target_sources(ctmobile PRIVATE src/ctsettings.cpp)
 target_include_directories(ctmobile PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+# Going live (include/ctlive.h: the stream's mix and its RTMP or RTMPS sender, OpenSSL) and the stream
+# scenes' looks (include/ctlooks.h); the QR code is the desktop's generator (third-party/qrcodegen)
+find_package(OpenSSL REQUIRED)
+file(GLOB _ct_live_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/ctlive*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/ctlooks*.cpp")
+target_sources(ctmobile PRIVATE include/ctlive.h ${_ct_live_sources} "${CTMOBILE_ROOT}/third-party/qrcodegen/qrcodegen.cpp")
+target_include_directories(ctmobile PRIVATE "${CTMOBILE_ROOT}/third-party/qrcodegen")
+target_link_libraries(ctmobile PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 if(CTMOBILE_CONSOLE)
 	target_sources(ctmobile PRIVATE src/ctconsole.cpp src/ctpsn.cpp src/ctconsole_internal.h src/ctguest_console.cpp)
 	target_link_libraries(ctmobile PRIVATE chiaki-lib)
@@ -232,4 +239,12 @@ target_link_libraries(ctmobile PUBLIC coplay PRIVATE ${CTMOBILE_OPUS})
 if(CTMOBILE_TESTS)
 	add_executable(ctmobile-test test/ctmobile_test.cpp)
 	target_link_libraries(ctmobile-test PRIVATE ctmobile coplay ${CTMOBILE_OPUS} ${CMAKE_DL_LIBS}) # dl: Mesa's EGL for the renderer's test
+	# Going live (an RTMP and RTMPS server in the test) and the stream scenes' looks: ctlive-test, ctlooks-test
+	foreach(_t live looks)
+		if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test/ct${_t}_test.cpp")
+			add_executable(ct${_t}-test test/ct${_t}_test.cpp)
+			target_link_libraries(ct${_t}-test PRIVATE ctmobile coplay ${CTMOBILE_OPUS} OpenSSL::SSL OpenSSL::Crypto)
+			target_include_directories(ct${_t}-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+		endif()
+	endforeach()
 endif()

@@ -24,6 +24,8 @@ import { Skins } from './skins.js';
 import { SkinsDialog } from './skinsdialog.js';
 import { SkinPadView } from './skinpad.js';
 import { readSkinBody } from './skinrender.js';
+import { REDEEMED_KEY, nextLook, parseList } from './live/lookpacks.js';
+import { teaserCard } from './live/lookcards.js';
 
 const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
 const KOFI_SHOP = 'https://ko-fi.com/crypto90/shop';
@@ -232,6 +234,18 @@ class Page {
   /** What a code's answer gives (redeem and choose answer the same): as the desktop app takes it. */
   take(code, a) {
     skins.addOwned(a.skins);
+    // Its looks stay installable here, also once removed (Settings › Stream scenes › Look › From the project)
+    if (Array.isArray(a.looks) && a.looks.length) {
+      const had = (() => {
+        try {
+          const v = JSON.parse(skins.get(REDEEMED_KEY, '[]'));
+          return Array.isArray(v) ? v : [];
+        } catch (e) {
+          return [];
+        }
+      })();
+      skins.set(REDEEMED_KEY, JSON.stringify([...new Set([...had, ...a.looks.filter((id) => typeof id === 'string')])]));
+    }
     skins.setCode(code, a.skin_credits || 0);
     if (Array.isArray(a.proofs) && a.proofs.length) call('setProofs', { proofs: a.proofs });
     if (a.member === 'active' && a.key && (!skins.supporter || skins.get(KEY_FROM_CODE, ''))) {
@@ -262,7 +276,10 @@ class Page {
       const credits = answer.skin_credits || 0;
       this.note = answer.member === 'active' ? 'Your membership is in: every skin is yours, and the others see the heart next to your name.'
         : credits ? `Redeemed: choose ${credits} skin${credits === 1 ? '' : 's'} below.`
-          : n ? `Redeemed: ${n} skin${n === 1 ? ' is' : 's are'} yours.` : 'Redeemed. Looks are for streaming with the desktop app.';
+          : n ? `Redeemed: ${n} skin${n === 1 ? ' is' : 's are'} yours.` : 'Redeemed.';
+      if (Array.isArray(answer.looks) && answer.looks.length) {
+        this.note += ' Your looks wait under Settings › Stream scenes › Look › From the project.';
+      }
     }
     this.changed();
     return this.note;
@@ -306,6 +323,8 @@ class Page {
     try {
       const a = JSON.parse(r && r.text);
       this.list = Array.isArray(a.skins) ? a.skins.filter((s) => s && typeof s.id === 'string') : [];
+      // The skin of next week's look: its tease and the look's day and hint, nothing that names it
+      this.nextRaw = parseList(a).next;
       this.listError = '';
     } catch (e) {
       this.list = this.list || [];
@@ -392,11 +411,15 @@ class Page {
     const g = group('Controller skins', rows);
     if (this.list === null) g.card.append(el('p', 'skin-section-note', 'Looking for the skins…'));
     else if (this.listError) g.card.append(el('p', 'skin-section-note', this.listError));
+    const nextSkin = nextLook(this.nextRaw);
     for (const [family, title] of FAMILIES) {
       const list = (this.list || []).filter((s) => (s.family || 'own') === family);
-      if (!list.length) continue;
+      // The looks' skins start with the one of next week's look, teased, as the Look page does
+      const teased = family === 'look' && !!nextSkin && !!nextSkin.skinTease;
+      if (!list.length && !teased) continue;
       g.card.append(el('h4', 'skin-section', title));
       const grid = el('div', 'skin-grid');
+      if (teased) grid.append(teaserCard(nextSkin, { skin: true, supporter }));
       grid.append(...list.map((s) => this.card(s, credits)));
       g.card.append(grid);
     }

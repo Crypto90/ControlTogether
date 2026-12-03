@@ -322,6 +322,8 @@ export class Hud {
     this.elements = new Map();
     this.padViews = new Map();
     this.wantedPads = false;
+    /** This player is live now (the apps say so): NOT IN STREAM on whoever asked to be left out. */
+    this.meLive = false;
 
     root.classList.add('hud');
     this.veil = el('div', 'hud-veil');
@@ -632,6 +634,8 @@ export class Hud {
       if (p.host) tags.append(el('span', 'hud-tag-host', 'HOST'));
       if (p.supporter) tags.append(el('span', 'hud-tag-supporter', '♥'));
       if (p.live) tags.append(el('span', 'hud-tag-live', 'LIVE'));
+      // We are live and this player asked to be left out of streams: not in ours
+      if (this.meLive && p.noStreams && !p.you) tags.append(el('span', 'hud-tag-muted hud-tag-out', 'NOT IN STREAM'));
       // Taking turns: the clock of whose turn it is, and who comes next (turns.js turnTags())
       const t = this.turns;
       let turnTag = null;

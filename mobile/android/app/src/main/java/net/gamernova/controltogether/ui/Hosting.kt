@@ -368,6 +368,11 @@ fun HostPanel(
             }
         }
         HostMusicSection(host, onOpen = { musicOpen = true })
+        // Going live with this device's screen (one's console or game computer: in its own menu)
+        if (host.device) {
+            SectionTitle("Live streaming", Modifier.padding(top = 14.dp))
+            LiveMenuSection()
+        }
         // As the desktop's panel: Chat, with Open big for the whole chat
         SectionTitle("Chat", Modifier.padding(top = 14.dp)) {
             CtButton("Open big", primary = false, onClick = { chatOpen = true }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
