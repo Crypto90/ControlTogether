@@ -269,6 +269,38 @@ export function guestActivity(game) {
 }
 
 /**
+ * What an app that hosts tells its friends (gui/src/qmlbackend_display.cpp, the host's activity):
+ * the session's card {title, game, players, max, talk} as the status says it.
+ */
+export function hostActivity(card) {
+  const c = card || {};
+  const players = Number.isInteger(c.players) ? c.players : 1;
+  const max = Number.isInteger(c.max) ? c.max : players;
+  const game = String(c.game || '').trim();
+  if (c.talk === true) return `Just talking (${players} / ${max})`;
+  if (game) return `Playing ${game} with friends (${players} / ${max})`;
+  return `Hosting ${String(c.title || '').trim() || 'a session'} (${players} / ${max} players)`;
+}
+
+/**
+ * The session friends may join from the status of an app that hosts: while there is room and it is
+ * not closed (the desktop's), with its invite; else null.
+ */
+export function hostedRoom(card) {
+  const c = card || {};
+  if (!c.invite || c.locked === true) return null;
+  if (Number.isInteger(c.players) && Number.isInteger(c.max) && c.players >= c.max) return null;
+  const { locked, ...room } = c;
+  return room;
+}
+
+/** The chat's button that sends the hosted session's card: "Invite to Friday racing", or without a title "Invite to my session". */
+export function inviteButtonText(card) {
+  const title = String((card && card.title) || '').trim();
+  return title ? `Invite to ${title}` : 'Invite to my session';
+}
+
+/**
  * A friend's session as the page's join flow and its list of sessions joined before take it:
  * the fields of a room in the public list that a join card has.
  */

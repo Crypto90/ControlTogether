@@ -159,13 +159,25 @@ final class AppModel: ObservableObject {
     lazy var deviceShare: DeviceShare = {
         let d = DeviceShare()
         d.voiceVolume = { [weak self] in Float(self?.settings.voiceVolume ?? 100) / 100 }
+        d.onNotice = { [weak self] line in self?.hostNotice(line) }
+        d.onCard = { [weak self] card in self?.friends.setHosting(card) }
         return d
     }()
+
+    /// What the host is told while sharing (a friend switching its game computer's modes, its own turn).
+    func hostNotice(_ line: String) {
+        notice = line
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in if self?.notice == line { self?.notice = nil } }
+    }
 
     func startSharing(_ choice: ShareChoice) {
         guard let s = consoleSession, hostShare == nil else { return }
         let h = HostShare(name: name.isEmpty ? "Player" : name, avatar: avatar, choice: choice, settings: settings, audio: s.audio)
         hostShare = h
+        h.sourceName = s.name
+        h.onNotice = { [weak self] line in self?.hostNotice(line) }
+        // Friends see the session in our status and join from there, as from the desktop app
+        h.onCard = { [weak self] card in self?.friends.setHosting(card) }
         // The music: one's own and a friend's played to the room (OwnMusic), at the Music volume
         s.audio.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100,
                            music: Float(settings.musicVolume) / 100)
@@ -285,6 +297,9 @@ final class AppModel: ObservableObject {
             "supporter": settings.validSupporterKey,
             "meet": settings.meet,
             "stun": settings.stun,
+            "roomLink": settings.roomLinkName,
+            "roomLinkSpelling": settings.roomLinkSpelling,
+            "guestItems": settings.guestItems,
             // The room controls' and the Network page's (HostShare.roomSetup, in the extension)
             "preview": choice.preview,
             "port": settings.hostPort,
@@ -304,8 +319,11 @@ final class AppModel: ObservableObject {
     }
 
     func stopSharing() {
+        let was = hostShare != nil
+        if was { friends.setHosting(nil) }
         hostShare?.close()
         hostShare = nil
+        if was { ownActivityToFriends() }
     }
 
     // Your game computer
@@ -327,6 +345,7 @@ final class AppModel: ObservableObject {
         consoleSession = s
         s.begin()
         UIApplication.shared.isIdleTimerDisabled = true
+        ownActivityToFriends()
     }
 
     func forgetComputer(_ g: MyGameComputer) { myComputers = gcStore.forget(g) }
@@ -367,6 +386,26 @@ final class AppModel: ObservableObject {
     /// What one's own console said it plays when it was last seen on the network (for a shared room).
     var playingSeen: FoundConsole?
 
+    /**
+     * What friends see us do with our own console or game computer while not sharing it, in the
+     * desktop's words (updateFriendsActivity): "Playing Astro Bot on PS5", "Playing on Deck"; "" for nothing.
+     */
+    func ownActivity() -> String {
+        guard let s = consoleSession else { return "" }
+        let game = s.isComputer ? "" : (playingSeen?.running ?? "")
+        let console: String
+        switch s.target {
+        case .console(let c), .away(let c, _, _, _): console = c.ps5 ? "PS5" : "PS4"
+        case .gameComputer: console = s.name
+        }
+        return game.isEmpty ? "Playing on \(console)" : "Playing \(game) on \(console)"
+    }
+
+    /// The status while no friend's session or our own sharing says more.
+    func ownActivityToFriends() {
+        if session == nil && hostShare == nil && deviceShare.host == nil { friends.setActivity(ownActivity()) }
+    }
+
     /// Plays one's own console: on the network or at its address, or away from home through PSN (PsnAway).
     func playConsole(_ c: MyConsole, away: Bool = false) {
         guard let target = away ? PsnAway.shared.target(for: c) : ConsoleSession.Target.console(c) else { return }
@@ -381,6 +420,7 @@ final class AppModel: ObservableObject {
         consoleSession = s
         s.begin()
         UIApplication.shared.isIdleTimerDisabled = true
+        ownActivityToFriends()
     }
 
     func leaveConsole() {
@@ -393,6 +433,7 @@ final class AppModel: ObservableObject {
         pads.clearEffects()
         consoleSession?.close()
         consoleSession = nil
+        if session == nil { friends.setActivity("") }
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
@@ -537,6 +578,8 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             self.friends.setProfile(name: self.name, avatar: self.avatar)
             self.friends.setPlaying(self.session != nil ? "" : nil)
+            if let card = self.hostShare?.friendsCard() ?? self.deviceShare.host?.friendsCard() { self.friends.setHosting(card) }
+            self.ownActivityToFriends()
             if !self.friendLink.isEmpty { self.friendsOpen = true; self.friends.showLink(self.friendLink); self.friendLink = "" }
         }
         // Friends start with the app, so that their news and messages come while it is open
@@ -584,14 +627,34 @@ final class AppModel: ObservableObject {
             if friends.ready { friendsOpen = true; friends.showLink(text) } else { friendLink = text }
             return
         }
+        // A supporter's room link: join() looks up where it leads
+        if !RoomLinks.nameIn(text).isEmpty {
+            if session == nil { join(text) } else { link = text }
+            return
+        }
         guard Rooms.isInvite(text) else { return }
         if session == nil { join(text) } else { link = Rooms.shown(text) }
     }
 
-    func join(_ invite: String) {
+    /// `remembered`: what Join again keeps (a room link, which leads to whatever its owner hosts then). Recent sessions
+    /// keep the invite itself, as the desktop's, so that Open now can look for its host.
+    func join(_ invite: String, remembered: String? = nil) {
+        // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join)
+        let roomLink = RoomLinks.nameIn(invite)
+        if !roomLink.isEmpty && !Rooms.isInvite(invite) {
+            Task { @MainActor in
+                do {
+                    let resolved = try await RoomLinks.resolve(name: roomLink)
+                    join(resolved, remembered: invite.trimmingCharacters(in: .whitespacesAndNewlines))
+                } catch {
+                    hostNotice(error.localizedDescription)
+                }
+            }
+            return
+        }
         stopFinder()
         session?.close()
-        lastInvite = invite
+        lastInvite = remembered ?? invite
         link = ""
         touch = PadState()
         sentKind = -1

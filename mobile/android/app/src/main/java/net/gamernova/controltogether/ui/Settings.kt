@@ -270,6 +270,8 @@ fun SettingsScreen(
             }
         }
 
+        item { RoomLinkSettings(keep) }
+
         item { NotificationsGroup() }
 
         // General, weak connection, cleaner voice, This device, setting sets (SettingsPages.kt)
@@ -343,6 +345,8 @@ private fun StatsGroup(keep: Keep) {
                 }
             }
         }
+        // While hosting: the guests' statistics too (HostTurns.kt), as the desktop's
+        GuestStatsOptions(level)
     }
 }
 

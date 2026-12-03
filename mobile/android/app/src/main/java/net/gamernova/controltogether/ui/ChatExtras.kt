@@ -140,19 +140,29 @@ fun PendingBubble(text: String) {
     }
 }
 
-/** The host's chat in its panel: the last messages with their previews, ours on their way, and the field. */
+/**
+ * The host's chat in its panel: the last messages with their previews and reactions, ours on their
+ * way, and the field; the whole chat (answers, reactions, deleting, who has read it) with Open big.
+ */
 @Composable
 fun HostChat(host: HostShare, pictures: Map<String, ByteArray>) {
     val chat by host.chat.collectAsState()
+    val marks by host.marks.collectAsState()
     val pending by host.pending.collectAsState()
     var field by remember { mutableStateOf(TextFieldValue("")) }
-    chat.takeLast(6).forEach { m ->
+    // The panel shows it: read, as everybody sees
+    androidx.compose.runtime.LaunchedEffect(chat.size) { chat.lastOrNull()?.let { host.chatRead(it.seq) } }
+    chat.filter { it.seq !in marks.deleted }.takeLast(6).forEach { m ->
         Column(Modifier.padding(vertical = 2.dp)) {
             val quote = chat.firstOrNull { it.seq == m.reply && m.reply != 0 }
             if (quote != null)
                 Text("↪ ${quote.name}: ${quote.text}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${m.name}: ${m.text}", style = MaterialTheme.typography.bodySmall.copy(color = Ct.textSoft))
             m.embed?.let { e -> EmbedCard(e, pictures[e.image], Modifier.padding(top = 4.dp)) }
+            marks.reactions[m.seq]?.takeIf { it.isNotEmpty() }?.let { r ->
+                Text(r.entries.joinToString("   ") { "${it.key} ${it.value.size}" }, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 2.dp))
+            }
         }
     }
     pending.forEach { p -> Text("${p.text} · Sending…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.alpha(0.55f).padding(vertical = 2.dp)) }

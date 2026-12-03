@@ -376,9 +376,13 @@ fun ConsolePlayScreen(
                     "%d frames lost, %d repaired".format(s.lost, s.recovered),
                     if (s.decodeMs >= 0) "%.1f ms in the decoder".format(s.decodeMs) else null,
                 ).joinToString("\n")
-            if (text.isNotEmpty()) Text(text,
-                color = Color.White, style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(12.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 4.dp))
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (text.isNotEmpty()) Text(text,
+                    color = Color.White, style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 8.dp, vertical = 4.dp))
+                // While shared: the guests too, as the desktop's statistics (HostTurns.kt)
+                host?.let { GuestStatsOverlay(it, showStats) }
+            }
         }
         when (val s = state) {
             is ConsoleSession.State.Connecting -> Centre {

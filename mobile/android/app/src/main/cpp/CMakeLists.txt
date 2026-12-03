@@ -29,6 +29,7 @@ endif()
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../../core" ctmobile)
 
 # picture.cpp: the decoder chosen, the renderer and the picture's own colours (OpenGL ES, the system's EGL and GLESv3);
-# jni_settings.cpp: the settings' servers, Recent sessions' look, the Jam, an app's sound as music
-add_library(controltogether SHARED jni.cpp jni_room.cpp jni_settings.cpp hdr.cpp picture.cpp)
+# jni_settings.cpp: the settings' servers, Recent sessions' look, the Jam, an app's sound as music;
+# jni_host.cpp: hosting's turns, each their own, chat marks, guests' statistics, the room link
+add_library(controltogether SHARED jni.cpp jni_room.cpp jni_settings.cpp jni_host.cpp hdr.cpp picture.cpp)
 target_link_libraries(controltogether PRIVATE ctmobile android log mediandk dl EGL GLESv3)

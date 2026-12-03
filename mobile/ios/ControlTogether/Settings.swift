@@ -326,6 +326,8 @@ struct SettingsView: View {
                             .padding(.leading, 12)
                         }
                     }
+                    // While hosting: the guests' statistics too (HostTurns.swift), as the desktop's
+                    GuestStatsOptions(settings: model.settings, level: statsLevel)
                 }
 
                 // Picture › Rendering's Colour, and Sound & Wi-Fi › Devices before the volumes (SettingsMore.swift)
@@ -418,6 +420,8 @@ struct SettingsView: View {
                     }
                     if model.hostShare != nil || model.deviceShare.host != nil { note("Hosting settings count from the next sharing.") }
                 }
+
+                RoomLinkSettings(settings: model.settings)
 
                 group("Notifications") {
                     NotificationsOption()
