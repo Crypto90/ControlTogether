@@ -165,8 +165,12 @@ object Decoders {
 
     val hevc: Boolean by lazy { has("video/hevc", false) }
     val hevcHardware: Boolean by lazy { has("video/hevc", true) }
-    /** AV1 on the device's own chip only: its software decoder is too slow for a game. */
-    val av1: Boolean by lazy { has("video/av01", true) }
+    /**
+     * AV1: not asked for yet. The picture's decoder here (jni.cpp's Video) takes H.264 and H.265, and
+     * a session shared with friends mid-game would hand them AV1, which their apps and browsers
+     * cannot decode. The desktop asks for it only while its host plays alone.
+     */
+    val av1: Boolean get() = false
     val av1Hardware: Boolean get() = av1
 }
 

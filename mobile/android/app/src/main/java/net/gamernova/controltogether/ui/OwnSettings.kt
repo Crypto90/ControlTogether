@@ -208,7 +208,7 @@ private fun GameComputersGroup() {
                 3 -> "AV1 where its graphics card encodes it and this device decodes it. With friends in your room HEVC instead: their apps and browsers decode H.264 and HEVC."
                 2 -> "HEVC where its graphics card encodes it: sharper than H.264 at the same bit rate."
                 1 -> "H.264 always, as before: every computer and phone decodes it."
-                else -> "HEVC or AV1 where both can, else H.264. AV1 only while you play alone."
+                else -> if (Decoders.av1) "HEVC or AV1 where both can, else H.264. AV1 only while you play alone." else "HEVC where both can, else H.264."
             },
         ) {
             Choices(codecs, values.indexOf(codec).coerceAtLeast(0)) { codec = values[it]; own.gcCodec = codec }
