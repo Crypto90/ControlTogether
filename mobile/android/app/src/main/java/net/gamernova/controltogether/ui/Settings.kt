@@ -120,7 +120,7 @@ fun SettingsScreen(
 
         item {
             Group("Picture") {
-                Option("Picture size", "Auto takes the smaller picture when the connection is too slow for the original.") {
+                Option("Picture at a friend's", "Auto takes the console's own picture while your connection carries it, else a smaller one the host makes. Also in the stream menu.") {
                     ButtonRow(spacing = 6.dp) {
                         listOf(0 to "Auto", 1 to "Original", 2 to "Smaller").forEach { (c, label) ->
                             CtButton(label, primary = picture == c, onClick = { onPicture(c) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))

@@ -66,7 +66,46 @@ data class VideoLook(
     val width: Int,
     val height: Int,
     val refreshHz: Float,
+    /** Blend with: 0 Oversample, 1 Hermite, 2 Linear, 3 Cubic. */
+    val blend: Int = 0,
 )
+
+/**
+ * Blend with's weights for the newest picture, the one before and the one before that (the
+ * desktop's frame mixers, without waiting for a later picture), and whether they still change:
+ *  - Oversample: the newest by how much of a refresh it has been there
+ *  - Hermite, Linear: by how much of a picture's time it has been there (t), smoothed or straight
+ *  - Cubic (a B-spline over two pictures' time): the three newest by their distance to t,
+ *    the share of the picture still to come left out
+ */
+internal fun mixWeights(blend: Int, sinceNs: Double, refreshNs: Double, periodNs: Double, pictures: Int): Pair<FloatArray, Boolean> {
+    if (pictures < 2) return Pair(floatArrayOf(1f, 0f, 0f), false)
+    if (blend !in 1..3) {
+        val a = (sinceNs / refreshNs).coerceIn(0.0, 1.0)
+        return Pair(floatArrayOf(a.toFloat(), (1 - a).toFloat(), 0f), a < 1.0)
+    }
+    val t = (sinceNs / periodNs).coerceIn(0.0, 1.0)
+    val changing = t < 1.0
+    return when (blend) {
+        1 -> {
+            val a = t * t * (3 - 2 * t)
+            Pair(floatArrayOf(a.toFloat(), (1 - a).toFloat(), 0f), changing)
+        }
+        2 -> Pair(floatArrayOf(t.toFloat(), (1 - t).toFloat(), 0f), changing)
+        else -> {
+            fun k(x: Double): Double = when {
+                x < 1.0 -> (3 * x * x * x - 6 * x * x + 4) / 6
+                x < 2.0 -> (2 - x).let { it * it * it } / 6
+                else -> 0.0
+            }
+            val n = k(1 - t)
+            val p = k(t)
+            val p2 = if (pictures >= 3) k(1 + t) else 0.0
+            val sum = n + p + p2
+            Pair(floatArrayOf((n / sum).toFloat(), (p / sum).toFloat(), (p2 / sum).toFloat()), changing)
+        }
+    }
+}
 
 /**
  * The decoder draws each picture onto a SurfaceTexture of ours ([onSurface] hands its Surface
@@ -148,13 +187,15 @@ class GlVideo(private val onSurface: (Surface) -> Unit, private val onFail: () -
     private var maxSide = 4096
     private val matrix = FloatArray(16)
 
-    // The two newest pictures as they came (ring[cur] the newest) and when each came
-    private val ring = IntArray(2)
+    // The three newest pictures as they came (ring[cur] the newest) and when each came; how long
+    // a picture lasts, on average (Blend with's Hermite, Linear and Cubic go by it)
+    private val ring = IntArray(3)
     private var ringW = 0
     private var ringH = 0
     private var cur = 0
     private var frames = 0
-    private val arrived = LongArray(2)
+    private val arrived = LongArray(3)
+    private var periodNs = 0.0
     // Blend pictures' mix of the two, and EASU's picture of the part on the screen
     private var blend = 0
     private var mid = 0
@@ -343,17 +384,21 @@ class GlVideo(private val onSurface: (Surface) -> Unit, private val onFail: () -
         if (w != ringW || h != ringH || ring[0] == 0) {
             dropTexture(ring[0])
             dropTexture(ring[1])
+            dropTexture(ring[2])
             dropTexture(blend)
             ring[0] = 0
             ring[1] = 0
+            ring[2] = 0
             blend = 0
             frames = 0
+            periodNs = 0.0
             ring[0] = newTexture(w, h, GLES20.GL_LINEAR)
             ring[1] = newTexture(w, h, GLES20.GL_LINEAR)
+            ring[2] = newTexture(w, h, GLES20.GL_LINEAR)
             ringW = w
             ringH = h
         }
-        val next = if (frames == 0) 0 else 1 - cur
+        val next = if (frames == 0) 0 else (cur + 1) % 3
         drawInto(ring[next], ringW, ringH)
         GLES20.glUseProgram(copyProgram.id)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -361,9 +406,14 @@ class GlVideo(private val onSurface: (Surface) -> Unit, private val onFail: () -
         GLES20.glUniform1i(copyProgram.at("frame"), 0)
         GLES20.glUniformMatrix4fv(copyProgram.at("texMatrix"), 1, false, matrix, 0)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
+        val now = System.nanoTime()
+        if (frames > 0) {
+            val gap = (now - arrived[cur]).toDouble().coerceIn(4e6, 100e6)
+            periodNs = if (periodNs == 0.0) gap else periodNs * 0.9 + gap * 0.1
+        }
         cur = next
-        arrived[cur] = System.nanoTime()
-        if (frames < 2) frames++
+        arrived[cur] = now
+        if (frames < 3) frames++
     }
 
     private fun draw() {
@@ -381,21 +431,24 @@ class GlVideo(private val onSurface: (Surface) -> Unit, private val onFail: () -
         if (l != null && frames > 0) {
             src = ring[cur]
             if (l.smooth == 1 && frames >= 2) {
-                val period = 1e9 / l.refreshHz.coerceIn(20f, 500f)
-                val amount = ((System.nanoTime() - arrived[cur]) / period).coerceIn(0.0, 1.0).toFloat()
-                if (amount < 1f) {
+                val refresh = 1e9 / l.refreshHz.coerceIn(20f, 500f)
+                val since = (System.nanoTime() - arrived[cur]).toDouble()
+                val (wt, changing) = mixWeights(l.blend, since, refresh, if (periodNs > 0.0) periodNs else refresh, frames)
+                if (wt[0] < 1f) {
                     if (blend == 0) blend = newTexture(ringW, ringH, GLES20.GL_LINEAR)
                     drawInto(blend, ringW, ringH)
                     GLES20.glUseProgram(blendProgram.id)
-                    bind(0, ring[1 - cur])
-                    bind(1, ring[cur])
-                    GLES20.glUniform1i(blendProgram.at("older"), 0)
-                    GLES20.glUniform1i(blendProgram.at("newer"), 1)
-                    GLES20.glUniform1f(blendProgram.at("amount"), amount)
+                    bind(0, ring[cur])
+                    bind(1, ring[(cur + 2) % 3])
+                    bind(2, ring[(cur + 1) % 3])
+                    GLES20.glUniform1i(blendProgram.at("newest"), 0)
+                    GLES20.glUniform1i(blendProgram.at("before"), 1)
+                    GLES20.glUniform1i(blendProgram.at("earlier"), 2)
+                    GLES20.glUniform3f(blendProgram.at("weights"), wt[0], wt[1], wt[2])
                     GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, 3)
                     src = blend
-                    blending = true
                 }
+                blending = changing
             }
         }
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
@@ -582,16 +635,19 @@ void main() {
 }
 """
 
-        // Blend pictures: the two newest mixed, the newer by `amount`
+        // Blend pictures: the three newest mixed by Blend with's weights (the earliest only where it counts)
         const val BLEND = """#version 300 es
 precision highp float;
-uniform highp sampler2D older;
-uniform highp sampler2D newer;
-uniform float amount;
+uniform highp sampler2D newest;
+uniform highp sampler2D before;
+uniform highp sampler2D earlier;
+uniform vec3 weights;
 out vec4 color;
 void main() {
   ivec2 p = ivec2(gl_FragCoord.xy);
-  color = vec4(mix(texelFetch(older, p, 0).rgb, texelFetch(newer, p, 0).rgb, amount), 1.0);
+  vec3 c = texelFetch(newest, p, 0).rgb * weights.x + texelFetch(before, p, 0).rgb * weights.y;
+  if (weights.z > 0.0) c += texelFetch(earlier, p, 0).rgb * weights.z;
+  color = vec4(c, 1.0);
 }
 """
 

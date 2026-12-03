@@ -115,6 +115,9 @@ class KeyMouse {
     /** Settings › Keyboard & mouse: the keyboard plays as a controller (off: its keys do nothing in a game). */
     var keyboardOn = true
         private set
+    /** Keyboard & mouse's "Mouse as touchpad": dragging on the picture swipes on the touchpad, another button presses it. */
+    var mouseTouch = true
+        private set
 
     /**
      * What the keys page set (its {type:'keys'} message, kept as keys_json): each function's keys
@@ -123,6 +126,7 @@ class KeyMouse {
     fun applyKeys(json: String) {
         val m = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
         keyboardOn = m.optBoolean("keyboard", true)
+        mouseTouch = m.optBoolean("mouseTouch", true)
         val hid = m.optJSONArray("hid") ?: return
         GuestNative.keypadUnbindAll(keypad)
         for (i in 0 until hid.length()) {

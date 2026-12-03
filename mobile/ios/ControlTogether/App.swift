@@ -642,11 +642,9 @@ final class AppModel: ObservableObject {
         pads.onWheel = { [weak self] in self?.onWheel($0) }
         // The controllers' touchpad and motion, and the controller's extras of the settings
         pads.onExtras = { [weak self] in self?.sendExtras() }
-        // A taught "Mic button", let go: mutes and unmutes our microphone in the voice chat
-        pads.onMicButton = { [weak self] in
-            guard let s = self?.session, s.talking else { return }
-            s.mute(!s.muted)
-        }
+        // A taught "Mic button" is the console's microphone on the desktop (one's own console or game
+        // computer); a guest's voice chat it leaves alone, so here (no console microphone yet) it does nothing
+        pads.onMicButton = nil
         applyPadFx()
         // The keys and the mouse as Settings › Keyboard & mouse set them
         applyKeys(settings.keysJson)

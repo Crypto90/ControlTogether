@@ -157,6 +157,7 @@ fun PlayScreen(
     var zoom by remember { mutableFloatStateOf(keep.pictureZoom) }
     var quality by remember { mutableIntStateOf(keep.videoQuality) }
     var smooth by remember { mutableIntStateOf(keep.smoothMotion) }
+    var blendWith by remember { mutableIntStateOf(keep.blendWith) }
     var lobbyOn by remember { mutableStateOf(keep.lobby) }
     /** Leave asks first whether the host's console goes to rest (Ask me, and we are the last one out). */
     var leaveAsk by remember { mutableStateOf(false) }
@@ -205,6 +206,7 @@ fun PlayScreen(
         LaunchedEffect(rq.settings) {
             quality = keep.videoQuality
             smooth = keep.smoothMotion
+            blendWith = keep.blendWith
         }
     }
 
@@ -250,7 +252,7 @@ fun PlayScreen(
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         // The picture: fitted, zoomed or stretched, at the quality chosen (GameVideo decides how it is drawn)
-        GameVideo(session, fit, zoom, quality, smooth, Modifier.fillMaxSize())
+        GameVideo(session, fit, zoom, quality, smooth, Modifier.fillMaxSize(), blend = blendWith)
 
         if (desktop && room?.desktop == true) {
             DesktopLayer(ratio, send = { b, x, y, w, keys -> session.keyMouse(b, 0, 0, w, keys, true, x, y) }, onDone = { desktop = false })

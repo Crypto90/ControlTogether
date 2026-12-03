@@ -2,6 +2,7 @@
 package net.gamernova.controltogether
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -13,6 +14,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.max
@@ -42,15 +44,17 @@ data class PadState(
  * Xbox controllers, the Shield's, a Fire TV's, a handheld's built-in controls. Buttons by their
  * place, as on the desktop: the bottom one is Cross (A).
  *
- * On top of Android's own mapping, as the desktop app does with SDL's:
- *  - Buttons by label (the setting "Buttons by position" off, as it starts): a Nintendo-style
- *    controller (Nintendo's vendor id, 0x057E) has A on the right and B at the bottom. Android
- *    gives its buttons by where they sit (BUTTON_A the bottom one, as on an Xbox controller), so
- *    by label Cross and Circle swap, and Square and Triangle: its "A" is Cross, as SDL's labels
- *    make it on the desktop. By position nothing changes.
- *  - Taught buttons (Settings › Controllers › Teach…, ui/Teach.kt): per model of controller
- *    (vendor, product and name), which of its keys and axes does which button; what was not
- *    taught keeps Android's. The sticks are not taught.
+ * Every controller goes through a table, as the desktop app's through SDL's mapping: for each
+ * PlayStation button, L2 and R2, each stick's axis and the "Mic button", the one or two of the
+ * controller's keys and axes that do it.
+ *  - Without teaching it is Android's own mapping, with buttons by label (the setting "Buttons by
+ *    position" off, as it starts): a Nintendo-style controller (Nintendo's vendor id, 0x057E) has A
+ *    on the right and B at the bottom. Android gives its buttons by where they sit (BUTTON_A the
+ *    bottom one, as on an Xbox controller), so by label Cross and Circle swap, and Square and
+ *    Triangle: its "A" is Cross, as SDL's labels make it on the desktop. By position nothing changes.
+ *  - Taught (Settings › Controllers › Teach…, ui/Teach.kt): per model of controller (vendor,
+ *    product and name) a whole table of its own, kept in the prefs ("pad_teach"); "Also the sticks
+ *    and L2 / R2" teaches the sticks and the analogue triggers too, as on the desktop.
  *
  * And the controller's extras for the game: the touchpad's fingers and the motion sensors, from a
  * DualSense on the app's cable (DualSense.kt reads them from its USB reports) or, Android 12 and
@@ -60,72 +64,65 @@ data class PadState(
  */
 class Pads {
     companion object {
-        /** What a key or axis does beyond the 16 buttons' bits: L2 and R2 (as far as it is pressed, for an axis). */
+        /** What a key or axis may do beyond the 16 buttons' bits, as the desktop's teaching has them. */
         const val TARGET_L2 = 1 shl 16
         const val TARGET_R2 = 1 shl 17
+        const val TARGET_LEFT_X = 1 shl 18
+        const val TARGET_LEFT_Y = 1 shl 19
+        const val TARGET_RIGHT_X = 1 shl 20
+        const val TARGET_RIGHT_Y = 1 shl 21
+        /** The desktop's "Mic button": let go, it mutes and unmutes one's microphone (onMicButton). */
+        const val TARGET_MIC = 1 shl 22
+
         private const val SONY = 0x054C
         private const val NINTENDO = 0x057E
         private const val TEACH_KEY = "pad_teach"
         private const val AXIS_SOURCE = 0x10000
+        private const val WHOLE = 0x8000
 
-        /** A source of a controller's input: a key by its code, an axis by its number and way. */
+        // A source of a controller's input:
+        //   a key                     its key code (below 0x10000)
+        //   a way of an axis          0x10000 | axis << 1 | 1 for its minus way, 0..1 as far as it goes that way
+        //   a whole axis (a stick's)  0x10000 | 0x8000 | axis << 1, -1..1
+
         fun axisSource(axis: Int, minus: Boolean) = AXIS_SOURCE or (axis shl 1) or (if (minus) 1 else 0)
+        fun wholeAxis(axis: Int) = AXIS_SOURCE or WHOLE or (axis shl 1)
         fun isAxis(source: Int) = source >= AXIS_SOURCE
-        private fun axisOf(source: Int) = (source and 0xFFFF) shr 1
-        private fun minus(source: Int) = source and 1 == 1
+        fun isWhole(source: Int) = isAxis(source) && source and WHOLE != 0
+        private fun axisOf(source: Int) = (source and (WHOLE - 1)) shr 1
+        private fun minus(source: Int) = !isWhole(source) && source and 1 == 1
 
-        /** The axes that are sticks: they stay sticks, never taught as buttons. */
-        private val STICKS = intArrayOf(MotionEvent.AXIS_X, MotionEvent.AXIS_Y, MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ, MotionEvent.AXIS_RX, MotionEvent.AXIS_RY)
+        /** An axis's way as a whole axis (what a stick's axis is taught as); a key stays as it is. */
+        fun wholeOf(source: Int) = if (isAxis(source)) wholeAxis(axisOf(source)) else source
 
-        /** Android's own keys of a controller and what they do. */
-        private val KEYS = intArrayOf(
-            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y,
-            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2,
-            KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR,
-            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_MODE,
-            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-        )
+        /** One control of the controller: the same key, or the same axis where one of them is the whole axis. */
+        fun sameControl(a: Int, b: Int) =
+            a == b || (isAxis(a) && isAxis(b) && axisOf(a) == axisOf(b) && (isWhole(a) || isWhole(b)))
 
-        private fun keyTarget(code: Int): Int = when (code) {
-            KeyEvent.KEYCODE_BUTTON_A -> Native.CROSS
-            KeyEvent.KEYCODE_BUTTON_B -> Native.CIRCLE
-            KeyEvent.KEYCODE_BUTTON_X -> Native.SQUARE
-            KeyEvent.KEYCODE_BUTTON_Y -> Native.TRIANGLE
-            KeyEvent.KEYCODE_BUTTON_L1 -> Native.L1
-            KeyEvent.KEYCODE_BUTTON_R1 -> Native.R1
-            KeyEvent.KEYCODE_BUTTON_L2 -> TARGET_L2
-            KeyEvent.KEYCODE_BUTTON_R2 -> TARGET_R2
-            KeyEvent.KEYCODE_BUTTON_THUMBL -> Native.L3
-            KeyEvent.KEYCODE_BUTTON_THUMBR -> Native.R3
-            KeyEvent.KEYCODE_BUTTON_START -> Native.OPTIONS
-            KeyEvent.KEYCODE_BUTTON_SELECT -> Native.SHARE
-            KeyEvent.KEYCODE_BUTTON_MODE -> Native.PS
-            KeyEvent.KEYCODE_DPAD_UP -> Native.UP
-            KeyEvent.KEYCODE_DPAD_DOWN -> Native.DOWN
-            KeyEvent.KEYCODE_DPAD_LEFT -> Native.LEFT
-            KeyEvent.KEYCODE_DPAD_RIGHT -> Native.RIGHT
-            else -> 0
+        /** Which stick axis a target is (left x, left y, right x, right y), -1 none. */
+        fun stickIndex(target: Int) = when (target) {
+            TARGET_LEFT_X -> 0
+            TARGET_LEFT_Y -> 1
+            TARGET_RIGHT_X -> 2
+            TARGET_RIGHT_Y -> 3
+            else -> -1
         }
 
-        /** Android's own axes that are buttons or triggers: the hat (a d-pad) and the triggers. */
-        private val AXES = intArrayOf(
-            axisSource(MotionEvent.AXIS_HAT_X, true), axisSource(MotionEvent.AXIS_HAT_X, false),
-            axisSource(MotionEvent.AXIS_HAT_Y, true), axisSource(MotionEvent.AXIS_HAT_Y, false),
-            axisSource(MotionEvent.AXIS_LTRIGGER, false), axisSource(MotionEvent.AXIS_BRAKE, false),
-            axisSource(MotionEvent.AXIS_RTRIGGER, false), axisSource(MotionEvent.AXIS_GAS, false),
-        )
+        fun isStick(target: Int) = stickIndex(target) >= 0
 
-        private fun axisTarget(source: Int): Int {
-            val axis = axisOf(source)
-            val m = minus(source)
-            return when (axis) {
-                MotionEvent.AXIS_HAT_X -> if (m) Native.LEFT else Native.RIGHT
-                MotionEvent.AXIS_HAT_Y -> if (m) Native.UP else Native.DOWN
-                MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE -> if (m) 0 else TARGET_L2
-                MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS -> if (m) 0 else TARGET_R2
-                else -> 0
-            }
-        }
+        /** Android's own keys of a controller and what each does. */
+        private val KEY_TARGETS = listOf(
+            KeyEvent.KEYCODE_BUTTON_A to Native.CROSS, KeyEvent.KEYCODE_BUTTON_B to Native.CIRCLE,
+            KeyEvent.KEYCODE_BUTTON_X to Native.SQUARE, KeyEvent.KEYCODE_BUTTON_Y to Native.TRIANGLE,
+            KeyEvent.KEYCODE_DPAD_LEFT to Native.LEFT, KeyEvent.KEYCODE_DPAD_RIGHT to Native.RIGHT,
+            KeyEvent.KEYCODE_DPAD_UP to Native.UP, KeyEvent.KEYCODE_DPAD_DOWN to Native.DOWN,
+            KeyEvent.KEYCODE_BUTTON_L1 to Native.L1, KeyEvent.KEYCODE_BUTTON_R1 to Native.R1,
+            KeyEvent.KEYCODE_BUTTON_THUMBL to Native.L3, KeyEvent.KEYCODE_BUTTON_THUMBR to Native.R3,
+            KeyEvent.KEYCODE_BUTTON_START to Native.OPTIONS, KeyEvent.KEYCODE_BUTTON_SELECT to Native.SHARE,
+            KeyEvent.KEYCODE_BUTTON_MODE to Native.PS,
+            KeyEvent.KEYCODE_BUTTON_L2 to TARGET_L2, KeyEvent.KEYCODE_BUTTON_R2 to TARGET_R2,
+        )
+        private val KEYS = KEY_TARGETS.map { it.first }.toIntArray()
 
         /** Cross and Circle swapped, and Square and Triangle: a Nintendo-style controller by its labels. */
         private fun byLabel(t: Int): Int {
@@ -138,42 +135,23 @@ class Pads {
             return r
         }
 
-        /** A source's name as the Teach page shows it (Android's names for the keys). */
-        fun sourceName(source: Int): String {
-            if (isAxis(source)) {
-                val axis = axisOf(source)
-                val m = minus(source)
-                return when (axis) {
-                    MotionEvent.AXIS_HAT_X -> if (m) "Hat left" else "Hat right"
-                    MotionEvent.AXIS_HAT_Y -> if (m) "Hat up" else "Hat down"
-                    MotionEvent.AXIS_LTRIGGER -> "LT"
-                    MotionEvent.AXIS_RTRIGGER -> "RT"
-                    MotionEvent.AXIS_BRAKE -> "Brake"
-                    MotionEvent.AXIS_GAS -> "Gas"
-                    else -> MotionEvent.axisToString(axis).removePrefix("AXIS_").replace('_', ' ') + if (m) " −" else " +"
-                }
+        /** Without a whole table yet: no list empty, and every list two at most. */
+        private fun tidy(table: Map<Int, List<Int>>): Map<Int, List<Int>> {
+            val out = HashMap<Int, List<Int>>()
+            for ((t, list) in table) {
+                val l = list.distinct().take(2)
+                if (l.isNotEmpty()) out[t] = l
             }
-            return when (source) {
-                KeyEvent.KEYCODE_DPAD_UP -> "D-pad up"
-                KeyEvent.KEYCODE_DPAD_DOWN -> "D-pad down"
-                KeyEvent.KEYCODE_DPAD_LEFT -> "D-pad left"
-                KeyEvent.KEYCODE_DPAD_RIGHT -> "D-pad right"
-                KeyEvent.KEYCODE_DPAD_CENTER -> "D-pad centre"
-                KeyEvent.KEYCODE_BUTTON_THUMBL -> "L stick"
-                KeyEvent.KEYCODE_BUTTON_THUMBR -> "R stick"
-                KeyEvent.KEYCODE_BUTTON_START -> "Start"
-                KeyEvent.KEYCODE_BUTTON_SELECT -> "Select"
-                KeyEvent.KEYCODE_BUTTON_MODE -> "Home"
-                KeyEvent.KEYCODE_BACK -> "Back"
-                else -> KeyEvent.keyCodeToString(source).removePrefix("KEYCODE_").removePrefix("BUTTON_").replace('_', ' ')
-            }
+            return out
         }
 
         private val NO_TOUCH = intArrayOf(-1, 0, 0, -1, 0, 0)
     }
 
     private var app: Context? = null
-    private val prefs get() = app?.getSharedPreferences("controltogether", Context.MODE_PRIVATE)
+    private var store: SharedPreferences? = null
+    private val prefs: SharedPreferences?
+        get() = store ?: app?.getSharedPreferences("controltogether", Context.MODE_PRIVATE)?.also { store = it }
     private val main = Handler(Looper.getMainLooper())
 
     /** Prefs, the taught buttons, and the cable's DualSense's extras. */
@@ -206,11 +184,14 @@ class Pads {
         get() {
             var held = axisButtons
             for (v in keysHeld.values) held = held or v
+            // A key that does a stick's axis pushes it all the way
+            fun stick(v: Float, target: Int) = axis(if (held and target != 0) 1f else v)
             return PadState(
                 buttons = held and 0xFFFF,
                 l2 = if (held and TARGET_L2 != 0) 255 else (l2 * 255).roundToInt(),
                 r2 = if (held and TARGET_R2 != 0) 255 else (r2 * 255).roundToInt(),
-                lx = axis(lx), ly = axis(ly), rx = axis(rx), ry = axis(ry),
+                lx = stick(lx, TARGET_LEFT_X), ly = stick(ly, TARGET_LEFT_Y),
+                rx = stick(rx, TARGET_RIGHT_X), ry = stick(ry, TARGET_RIGHT_Y),
             ).let { if (DualSense.onCable) it or DualSense.pad else it }
         }
 
@@ -256,19 +237,21 @@ class Pads {
         }
     }
 
-    /** What a source does on this controller: as taught, else Android's own (by label, unless Buttons by position). Null: nothing of a controller. */
-    fun targetOf(device: InputDevice?, source: Int): Int? {
-        taught(device)?.get(source)?.let { return it }
-        return untaught(device, source)
+    /** What a source does in a table (its targets together), null nothing. */
+    private fun targetIn(table: Map<Int, List<Int>>, source: Int): Int? {
+        var t = 0
+        for ((target, list) in table) if (source in list) t = t or target
+        return if (t == 0) null else t
     }
 
-    /** What a source does without teaching: Android's own, by label for a Nintendo-style controller unless Buttons by position. */
-    fun untaught(device: InputDevice?, source: Int): Int? {
-        val t = if (isAxis(source)) axisTarget(source) else keyTarget(source)
-        if (t == 0) return null
-        val byPosition = prefs?.getBoolean("buttons_by_position", false) ?: false
-        return if (device?.vendorId == NINTENDO && !byPosition) byLabel(t) else t
+    /** What one of Android's own keys does without teaching (by label unless Buttons by position). */
+    private fun ownTarget(device: InputDevice, code: Int): Int? {
+        val t = KEY_TARGETS.firstOrNull { it.first == code }?.second ?: return null
+        return if (device.vendorId == NINTENDO && !byPosition()) byLabel(t) else t
     }
+
+    /** A key of a game controller (one that does nothing now too: it never goes on to Android, B never goes back). */
+    private fun controllerKey(code: Int) = KeyEvent.isGamepadButton(code) || code in KEYS
 
     /** A button of a controller: true when it was one (the event is used). */
     fun onKey(event: KeyEvent): Boolean {
@@ -281,13 +264,23 @@ class Pads {
         if (!down) {
             if (keysHeld.remove(code) != null) {
                 noteDevice(device)
+                checkMic()
                 return true
             }
-            return targetOf(device, code) != null
+            return controllerKey(code) || (device != null && targetIn(tableOf(device), code) != null)
         }
-        val target = targetOf(device, code) ?: return false
+        if (device == null) return controllerKey(code)
+        val table = tableOf(device)
+        // Untaught, a key Android did not list for the controller (hasKeys) still does what it always does
+        var target = targetIn(table, code) ?: (if (isTaught(device)) null else ownTarget(device, code)) ?: return controllerKey(code)
+        // A trigger that is a key and an axis at once: the axis says how far (its key no longer counts)
+        if (code == KeyEvent.KEYCODE_BUTTON_L2 && target and TARGET_L2 != 0 && table[TARGET_L2].orEmpty().any { isAxis(it) })
+            target = target and TARGET_L2.inv()
+        if (code == KeyEvent.KEYCODE_BUTTON_R2 && target and TARGET_R2 != 0 && table[TARGET_R2].orEmpty().any { isAxis(it) })
+            target = target and TARGET_R2.inv()
         noteDevice(device)
         keysHeld[code] = target
+        checkMic()
         return true
     }
 
@@ -305,68 +298,75 @@ class Pads {
             return if (abs(v) <= maxOf(flat, 0.04f)) 0f else v
         }
         onRaw?.let { teachAxes(device, event, it) }
-        lx = read(MotionEvent.AXIS_X)
-        ly = read(MotionEvent.AXIS_Y)
-        // The right stick is Z/RZ on most controllers, RX/RY on some
-        if (has(MotionEvent.AXIS_Z) && has(MotionEvent.AXIS_RZ)) {
-            rx = read(MotionEvent.AXIS_Z)
-            ry = read(MotionEvent.AXIS_RZ)
-        } else {
-            rx = read(MotionEvent.AXIS_RX)
-            ry = read(MotionEvent.AXIS_RY)
-        }
-        // The hat, the triggers and what was taught: buttons past halfway, L2 and R2 as far as pressed
-        val table = taught(device)
+        // The sticks as whole axes; the hat, the triggers and axes taught as buttons by their way:
+        // buttons past halfway, L2 and R2 as far as pressed
+        val sticks = FloatArray(4)
         var buttons = 0
         var left = 0f
         var right = 0f
-        var analogLeft = false
-        var analogRight = false
-        fun fromAxis(source: Int, target: Int) {
-            val axis = axisOf(source)
-            if (target == 0 || !has(axis)) return
-            val v = read(axis)
-            val amount = (if (minus(source)) -v else v).coerceIn(0f, 1f)
-            if (target and TARGET_L2 != 0) {
-                analogLeft = true
-                left = max(left, amount)
+        var mic = false
+        for ((target, sources) in tableOf(device)) {
+            for (s in sources) {
+                if (!isAxis(s)) continue
+                val axis = axisOf(s)
+                if (!has(axis)) continue
+                val v = read(axis)
+                val stick = stickIndex(target)
+                if (stick >= 0) {
+                    val a = if (isWhole(s)) v else (if (minus(s)) -v else v).coerceIn(0f, 1f)
+                    if (abs(a) > abs(sticks[stick])) sticks[stick] = a
+                    continue
+                }
+                val amount = (if (minus(s)) -v else v).coerceIn(0f, 1f)
+                when (target) {
+                    TARGET_L2 -> left = max(left, amount)
+                    TARGET_R2 -> right = max(right, amount)
+                    TARGET_MIC -> if (amount > 0.5f) mic = true
+                    else -> if (amount > 0.5f) buttons = buttons or (target and 0xFFFF)
+                }
             }
-            if (target and TARGET_R2 != 0) {
-                analogRight = true
-                right = max(right, amount)
-            }
-            if (amount > 0.5f) buttons = buttons or (target and 0xFFFF)
         }
-        for (s in AXES) if (table?.containsKey(s) != true) untaught(device, s)?.let { fromAxis(s, it) }
-        table?.forEach { (s, t) -> if (isAxis(s)) fromAxis(s, t) }
+        lx = sticks[0]
+        ly = sticks[1]
+        rx = sticks[2]
+        ry = sticks[3]
+        l2 = left
+        r2 = right
         axisButtons = buttons
-        // A trigger with an axis: the axis says how far (its key, if it also sends one, no longer counts)
-        if (analogLeft) {
-            l2 = left
-            dropHeld(TARGET_L2)
-        }
-        if (analogRight) {
-            r2 = right
-            dropHeld(TARGET_R2)
-        }
+        micAxis = mic
+        checkMic()
         return true
-    }
-
-    private fun dropHeld(mask: Int) {
-        for (e in keysHeld.entries) e.setValue(e.value and mask.inv())
     }
 
     fun reset() {
         keysHeld.clear()
         axisButtons = 0; l2 = 0f; r2 = 0f; lx = 0f; ly = 0f; rx = 0f; ry = 0f
+        micAxis = false
+        micWas = false
+    }
+
+    // ---- the "Mic button"
+
+    /** The taught "Mic button" was pressed and let go (main thread): the voice chat mutes or unmutes. */
+    var onMicButton: (() -> Unit)? = null
+    private var micAxis = false
+    private var micWas = false
+
+    /** As the desktop's: it counts when it is let go (not while a Teach page is open). */
+    private fun checkMic() {
+        var now = micAxis
+        if (!now) for (v in keysHeld.values) if (v and TARGET_MIC != 0) now = true
+        if (micWas && !now && onRaw == null) onMicButton?.invoke()
+        micWas = now
     }
 
     // ---- teaching (ui/Teach.kt)
 
     /**
-     * While the Teach page is open: each key and each axis that is not a stick as it is pressed
-     * (down) and let go, before anything is made of it. An axis counts once it was seen at rest,
-     * so one that rests at an end (a trigger on some controllers) is not taken as pressed.
+     * While a Teach page is open: each key, the hat's ways and (with teachSticks) every other axis's
+     * ways as they are pressed (down) and let go, before anything is made of them. An axis counts
+     * once it was seen at rest, so one that rests at an end (a trigger on some controllers) is not
+     * taken as pressed.
      */
     var onRaw: ((device: InputDevice, source: Int, down: Boolean) -> Unit)? = null
         set(v) {
@@ -374,6 +374,21 @@ class Pads {
             axisWays.clear()
             axisAtRest.clear()
         }
+
+    /** "Also the sticks and L2 / R2": the sticks and the other axes are taught too (else keys and the hat only, as the desktop's). */
+    var teachSticks = false
+        set(v) {
+            field = v
+            axisWays.clear()
+            axisAtRest.clear()
+        }
+
+    /**
+     * A Teach page waits for a controller's button (its pop-up shows): every button of the
+     * controllers is its answer. Else the d-pad and A move around the page and press, as in Settings.
+     */
+    var teachWaiting = false
+
     private val axisWays = HashMap<Long, Int>()
     private val axisAtRest = HashSet<Long>()
 
@@ -382,10 +397,13 @@ class Pads {
         for (range in device.motionRanges) {
             if (range.source and InputDevice.SOURCE_CLASS_JOYSTICK == 0) continue
             val axis = range.axis
-            if (axis in STICKS || !seen.add(axis)) continue
+            if (!seen.add(axis)) continue
+            val hat = axis == MotionEvent.AXIS_HAT_X || axis == MotionEvent.AXIS_HAT_Y
+            if (!hat && !teachSticks) continue
             val v = event.getAxisValue(axis)
             val key = (device.id.toLong() shl 16) or axis.toLong()
-            if (abs(v) <= 0.25f) axisAtRest.add(key)
+            // A hat (a d-pad) is never held at the start
+            if (hat || abs(v) <= 0.25f) axisAtRest.add(key)
             val way = when {
                 v > 0.5f -> 1
                 v < -0.5f -> -1
@@ -399,24 +417,109 @@ class Pads {
         }
     }
 
-    /** Taught buttons per model of controller: source to what it does (0 nothing). */
-    private val taughtTables = HashMap<String, Map<Int, Int>>()
+    /** Taught tables per model of controller: target (a button's bit or a TARGET_*) to its one or two sources. */
+    private val taughtTables = HashMap<String, Map<Int, List<Int>>>()
+    /** Kept by an earlier version (a key or axis to what it does, besides Android's own): made a whole table when a controller of it is seen. */
+    private val legacy = HashMap<String, Map<Int, Int>>()
+    /** The table each connected controller goes by now (by its device id), with the "Buttons by position" it was made with. */
+    private val resolved = HashMap<Int, Pair<Boolean, Map<Int, List<Int>>>>()
 
     /** A controller as teaching knows it: every controller of the same model gets the same buttons. */
     private fun padKey(device: InputDevice) = "${device.vendorId}:${device.productId}:${device.name}"
 
-    private fun taught(device: InputDevice?): Map<Int, Int>? = device?.let { taughtTables[padKey(it)] }
+    private fun byPosition() = prefs?.getBoolean("buttons_by_position", false) ?: false
+
+    /** The table a controller goes by: as taught, else Android's own. */
+    private fun tableOf(device: InputDevice): Map<Int, List<Int>> {
+        val byPosition = byPosition()
+        resolved[device.id]?.let { (bp, t) -> if (bp == byPosition) return t }
+        val key = padKey(device)
+        legacy.remove(key)?.let { old -> migrate(device, key, old) }
+        val t = taughtTables[key] ?: defaultTable(device)
+        resolved[device.id] = byPosition to t
+        return t
+    }
+
+    /** What the controller does without teaching: Android's own keys and axes that it has (by label unless Buttons by position). */
+    fun defaultTable(device: InputDevice): Map<Int, List<Int>> {
+        val table = HashMap<Int, MutableList<Int>>()
+        fun add(target: Int, source: Int) {
+            val l = table.getOrPut(target) { ArrayList() }
+            if (l.size < 2 && source !in l) l.add(source)
+        }
+        val has = runCatching { device.hasKeys(*KEYS) }.getOrNull()
+        val axes = device.motionRanges.filter { it.source and InputDevice.SOURCE_CLASS_JOYSTICK != 0 }.map { it.axis }.toSet()
+        val swap = device.vendorId == NINTENDO && !byPosition()
+        val trigger = mapOf(
+            TARGET_L2 to listOf(MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE).filter { it in axes },
+            TARGET_R2 to listOf(MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS).filter { it in axes },
+        )
+        KEY_TARGETS.forEachIndexed { i, (code, target) ->
+            if (has != null && !has.getOrElse(i) { true }) return@forEachIndexed
+            // A trigger with an axis is that axis (how far it is pressed), not its key
+            if (trigger[target]?.isNotEmpty() == true) return@forEachIndexed
+            add(if (swap) byLabel(target) else target, code)
+        }
+        if (MotionEvent.AXIS_HAT_X in axes) {
+            add(Native.LEFT, axisSource(MotionEvent.AXIS_HAT_X, true))
+            add(Native.RIGHT, axisSource(MotionEvent.AXIS_HAT_X, false))
+        }
+        if (MotionEvent.AXIS_HAT_Y in axes) {
+            add(Native.UP, axisSource(MotionEvent.AXIS_HAT_Y, true))
+            add(Native.DOWN, axisSource(MotionEvent.AXIS_HAT_Y, false))
+        }
+        for ((target, list) in trigger) list.forEach { add(target, axisSource(it, false)) }
+        if (MotionEvent.AXIS_X in axes) add(TARGET_LEFT_X, wholeAxis(MotionEvent.AXIS_X))
+        if (MotionEvent.AXIS_Y in axes) add(TARGET_LEFT_Y, wholeAxis(MotionEvent.AXIS_Y))
+        // The right stick is Z/RZ on most controllers, RX/RY on some
+        if (MotionEvent.AXIS_Z in axes && MotionEvent.AXIS_RZ in axes) {
+            add(TARGET_RIGHT_X, wholeAxis(MotionEvent.AXIS_Z))
+            add(TARGET_RIGHT_Y, wholeAxis(MotionEvent.AXIS_RZ))
+        } else {
+            if (MotionEvent.AXIS_RX in axes) add(TARGET_RIGHT_X, wholeAxis(MotionEvent.AXIS_RX))
+            if (MotionEvent.AXIS_RY in axes) add(TARGET_RIGHT_Y, wholeAxis(MotionEvent.AXIS_RY))
+        }
+        return tidy(table)
+    }
+
+    /** An earlier version's table (what differed from Android's own) as a whole table, kept so from now on. */
+    private fun migrate(device: InputDevice, key: String, old: Map<Int, Int>) {
+        val table = HashMap<Int, MutableList<Int>>()
+        for ((t, l) in defaultTable(device)) table[t] = l.toMutableList()
+        for ((source, target) in old) {
+            for (l in table.values) l.remove(source)
+            if (target == 0) continue
+            val l = table.getOrPut(target) { ArrayList() }
+            if (l.size >= 2) l[1] = source else l.add(source)
+        }
+        val t = tidy(table)
+        if (t != defaultTable(device)) taughtTables[key] = t
+        saveTaught()
+    }
 
     private fun loadTaught() {
         taughtTables.clear()
+        legacy.clear()
+        resolved.clear()
         val text = prefs?.getString(TEACH_KEY, null) ?: return
         runCatching {
             val o = JSONObject(text)
             for (k in o.keys()) {
                 val m = o.optJSONObject(k) ?: continue
-                val table = HashMap<Int, Int>()
-                for (s in m.keys()) s.toIntOrNull()?.let { table[it] = m.optInt(s) }
-                if (table.isNotEmpty()) taughtTables[k] = table
+                val table = HashMap<Int, List<Int>>()
+                val old = HashMap<Int, Int>()
+                for (s in m.keys()) {
+                    val n = s.toIntOrNull() ?: continue
+                    val list = m.optJSONArray(s)
+                    if (list != null) table[n] = (0 until list.length()).map { list.optInt(it) }.filter { it != 0 }
+                    else old[n] = m.optInt(s)
+                }
+                val whole = tidy(table)
+                if (whole.isNotEmpty()) {
+                    taughtTables[k] = whole
+                } else if (old.isNotEmpty()) {
+                    legacy[k] = old
+                }
             }
         }
     }
@@ -425,9 +528,16 @@ class Pads {
         val o = JSONObject()
         for ((k, table) in taughtTables) {
             val m = JSONObject()
-            for ((s, t) in table) m.put(s.toString(), t)
+            for ((t, list) in table) m.put(t.toString(), JSONArray().apply { list.forEach { put(it) } })
             o.put(k, m)
         }
+        // Not made a whole table yet: kept as it was
+        for ((k, old) in legacy) {
+            val m = JSONObject()
+            for ((s, t) in old) m.put(s.toString(), t)
+            o.put(k, m)
+        }
+        resolved.clear()
         prefs?.edit()?.putString(TEACH_KEY, o.toString())?.apply()
     }
 
@@ -435,27 +545,18 @@ class Pads {
     fun controllers(): List<InputDevice> =
         InputDevice.getDeviceIds().toList().mapNotNull { InputDevice.getDevice(it) }.filter { isPad(it) && !it.isVirtual }
 
-    /** The controller to teach: the one in use, or the only one; null when it has to be picked by a button. */
-    fun teachDevice(): InputDevice? {
-        val all = controllers()
-        return all.firstOrNull { it.id == deviceId } ?: all.singleOrNull()
-    }
+    /** What the controller does now, as the Teach page starts from: as taught, else Android's own. */
+    fun teachTable(device: InputDevice): Map<Int, List<Int>> = tableOf(device)
 
-    /** What was taught to this controller (source to what it does). */
-    fun teachTable(device: InputDevice): Map<Int, Int> = taughtTables[padKey(device)] ?: emptyMap()
+    /** Whether this controller's model was taught. */
+    fun isTaught(device: InputDevice): Boolean = taughtTables.containsKey(padKey(device)) || legacy.containsKey(padKey(device))
 
-    /** The sources this controller has without teaching (Android's own keys and axes that it reports). */
-    fun knownSources(device: InputDevice): List<Int> {
-        val has = runCatching { device.hasKeys(*KEYS) }.getOrNull()
-        val keys = KEYS.filterIndexed { i, _ -> has == null || has.getOrElse(i) { true } }
-        val axes = AXES.filter { s -> device.motionRanges.any { it.axis == axisOf(s) } }
-        return keys + axes
-    }
-
-    /** Keeps what was taught (only what differs from Android's own; nothing left: it has its own buttons again). */
-    fun saveTeach(device: InputDevice, table: Map<Int, Int>) {
-        val kept = table.filter { (s, t) -> t != (untaught(device, s) ?: 0) }
-        if (kept.isEmpty()) taughtTables.remove(padKey(device)) else taughtTables[padKey(device)] = HashMap(kept)
+    /** Keeps what was taught for this model of controller (the same as Android's own: it has its own buttons again). */
+    fun saveTeach(device: InputDevice, table: Map<Int, List<Int>>) {
+        val key = padKey(device)
+        val t = tidy(table)
+        legacy.remove(key)
+        if (t == defaultTable(device)) taughtTables.remove(key) else taughtTables[key] = t
         saveTaught()
         reset()
     }
@@ -463,15 +564,84 @@ class Pads {
     /** A controller is connected that can be taught. */
     fun canTeach(): Boolean = controllers().isNotEmpty()
 
-    /** The controller in use gets back the buttons it came with (when it was not taught: every controller connected). */
-    fun resetTeach() {
-        val connected = controllers()
-        val inUse = connected.firstOrNull { it.id == deviceId }
-        if (inUse != null && taughtTables.containsKey(padKey(inUse))) taughtTables.remove(padKey(inUse))
-        else connected.forEach { taughtTables.remove(padKey(it)) }
+    /** One controller gets back the buttons it came with: true when it had been taught. */
+    fun resetTeach(device: InputDevice): Boolean {
+        val key = padKey(device)
+        val taught = taughtTables.remove(key) != null
+        val older = legacy.remove(key) != null
+        val done = taught || older
         saveTaught()
         reset()
+        return done
     }
+
+    /** The controller in use gets back the buttons it came with (when it was not taught: every controller connected). True when one had been taught. */
+    fun resetTeach(): Boolean {
+        val connected = controllers()
+        val inUse = connected.firstOrNull { it.id == deviceId }
+        if (inUse != null && isTaught(inUse)) return resetTeach(inUse)
+        var done = false
+        for (d in connected) {
+            val key = padKey(d)
+            if (taughtTables.remove(key) != null) done = true
+            if (legacy.remove(key) != null) done = true
+        }
+        saveTaught()
+        reset()
+        return done
+    }
+
+    /** A source's name as the Teach page shows it: Android's names for the keys, the sticks by their side. */
+    fun sourceName(device: InputDevice?, source: Int): String {
+        if (!isAxis(source)) {
+            return when (source) {
+                KeyEvent.KEYCODE_DPAD_UP -> "D-pad up"
+                KeyEvent.KEYCODE_DPAD_DOWN -> "D-pad down"
+                KeyEvent.KEYCODE_DPAD_LEFT -> "D-pad left"
+                KeyEvent.KEYCODE_DPAD_RIGHT -> "D-pad right"
+                KeyEvent.KEYCODE_DPAD_CENTER -> "D-pad centre"
+                KeyEvent.KEYCODE_BUTTON_THUMBL -> "L stick press"
+                KeyEvent.KEYCODE_BUTTON_THUMBR -> "R stick press"
+                KeyEvent.KEYCODE_BUTTON_START -> "Start"
+                KeyEvent.KEYCODE_BUTTON_SELECT -> "Select"
+                KeyEvent.KEYCODE_BUTTON_MODE -> "Home"
+                KeyEvent.KEYCODE_BACK -> "Back"
+                else -> KeyEvent.keyCodeToString(source).removePrefix("KEYCODE_").removePrefix("BUTTON_").replace('_', ' ')
+            }
+        }
+        val axis = axisOf(source)
+        val zStick = device == null || (device.getMotionRange(MotionEvent.AXIS_Z) != null && device.getMotionRange(MotionEvent.AXIS_RZ) != null)
+        val stick = when (axis) {
+            MotionEvent.AXIS_X -> "L stick" to true
+            MotionEvent.AXIS_Y -> "L stick" to false
+            MotionEvent.AXIS_Z -> if (zStick) "R stick" to true else null
+            MotionEvent.AXIS_RZ -> if (zStick) "R stick" to false else null
+            MotionEvent.AXIS_RX -> if (!zStick) "R stick" to true else null
+            MotionEvent.AXIS_RY -> if (!zStick) "R stick" to false else null
+            else -> null
+        }
+        val m = minus(source)
+        if (isWhole(source)) {
+            return when {
+                stick != null -> stick.first + if (stick.second) " X" else " Y"
+                axis == MotionEvent.AXIS_HAT_X -> "D-pad X"
+                axis == MotionEvent.AXIS_HAT_Y -> "D-pad Y"
+                else -> axisName(axis)
+            }
+        }
+        if (stick != null) return stick.first + " " + if (stick.second) (if (m) "left" else "right") else (if (m) "up" else "down")
+        return when (axis) {
+            MotionEvent.AXIS_HAT_X -> if (m) "D-pad left" else "D-pad right"
+            MotionEvent.AXIS_HAT_Y -> if (m) "D-pad up" else "D-pad down"
+            MotionEvent.AXIS_LTRIGGER -> if (m) "LT −" else "LT"
+            MotionEvent.AXIS_RTRIGGER -> if (m) "RT −" else "RT"
+            MotionEvent.AXIS_BRAKE -> if (m) "Brake −" else "Brake"
+            MotionEvent.AXIS_GAS -> if (m) "Gas −" else "Gas"
+            else -> axisName(axis) + if (m) " −" else " +"
+        }
+    }
+
+    private fun axisName(axis: Int) = MotionEvent.axisToString(axis).removePrefix("AXIS_").replace('_', ' ')
 
     // ---- the touchpad and the motion sensors
 

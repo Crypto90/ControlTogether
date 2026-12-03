@@ -322,12 +322,16 @@ fun ConsolePlayScreen(
     onHostTalk: (Boolean) -> Unit = {},
     /** The host's webcam (the app asks for the camera first); null without one. */
     onHostCamera: ((Boolean) -> Unit)? = null,
+    /** The controller's menu buttons or Ctrl+O (a count: each new one opens or closes the menu). */
+    menuAsk: Int = 0,
 ) {
     var hostOpen by remember { mutableStateOf(false) }
     BackHandler { onLeave() }
     val state by session.state.collectAsState()
     val stats by session.stats.collectAsState()
     var menu by remember { mutableStateOf(false) }
+    val menuSeen = remember { intArrayOf(menuAsk) }
+    LaunchedEffect(menuAsk) { if (menuAsk != menuSeen[0]) { menuSeen[0] = menuAsk; if (state is ConsoleSession.State.Playing) menu = !menu } }
     var touch by remember { mutableStateOf(true) }
     /** The statistics as for a friend's session: 0 off, 1 the compact line, 2 every number (kept). */
     val keepContext = androidx.compose.ui.platform.LocalContext.current

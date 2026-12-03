@@ -44,7 +44,7 @@ import kotlin.math.roundToInt
  * failed (logged).
  */
 @Composable
-fun GameVideo(session: GuestSession, fit: String, zoom: Float, quality: Int, smooth: Int, modifier: Modifier = Modifier) {
+fun GameVideo(session: GuestSession, fit: String, zoom: Float, quality: Int, smooth: Int, modifier: Modifier = Modifier, blend: Int = 0) {
     val room by session.room.collectAsState()
     val context = LocalContext.current
     val es3 = remember { hasEs3(context) }
@@ -58,7 +58,7 @@ fun GameVideo(session: GuestSession, fit: String, zoom: Float, quality: Int, smo
         key(session, gl) {
             if (gl) {
                 val (w, h) = comingSize(r)
-                GlPath(session, VideoLook(fit, z, quality, smooth, w, h, 60f), onPlain = {
+                GlPath(session, VideoLook(fit, z, quality, smooth, w, h, 60f, blend), onPlain = {
                     plainOnly.add(session)
                     plain = true
                 })

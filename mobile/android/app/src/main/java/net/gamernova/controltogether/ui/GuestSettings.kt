@@ -73,11 +73,13 @@ import kotlin.concurrent.thread
 
 /**
  * What the settings' groups for joining need of the activity: the controllers (to teach one), the
- * Teach page, the keys page, and a change to apply at once (in a session too).
+ * Teach page and its Reset… (TeachScreen with reset), the keys page, and a change to apply at once
+ * (in a session too).
  */
 class GuestActions(
     val pads: Pads,
     val onTeach: () -> Unit,
+    val onReset: () -> Unit,
     val onKeys: () -> Unit,
     val onChanged: () -> Unit,
 )
@@ -99,10 +101,23 @@ fun GuestPictureOptions(keep: Keep) {
             }
         }
     }
-    GOption("Smoother motion", if (smooth == 1) "Softer motion, almost no delay" else "Every picture as it comes, no delay") {
+    GOption("Smoother motion", if (smooth == 1) "Blends neighbouring pictures: softer motion, almost no delay." else "Every picture as it comes.") {
         ButtonRow(spacing = 6.dp) {
             listOf(0 to "Off", 1 to "Blend pictures").forEach { (s, label) ->
                 CtButton(label, primary = smooth == s, onClick = { smooth = s; keep.smoothMotion = s }, padding = Pad)
+            }
+        }
+    }
+    // The desktop's sub row under Blend pictures: how neighbouring pictures are mixed
+    if (smooth == 1) {
+        var blend by remember { mutableIntStateOf(keep.blendWith) }
+        Box(Modifier.padding(start = 16.dp)) {
+            GOption("Blend with", "") {
+                ButtonRow(spacing = 6.dp) {
+                    listOf(0 to "Oversample", 1 to "Hermite", 2 to "Linear", 3 to "Cubic").forEach { (b, label) ->
+                        CtButton(label, primary = blend == b, onClick = { blend = b; keep.blendWith = b }, padding = Pad)
+                    }
+                }
             }
         }
     }
@@ -114,7 +129,6 @@ fun GuestPictureOptions(keep: Keep) {
 @Composable
 fun GuestControllerOptions(keep: Keep, inGame: Boolean) {
     val actions = LocalGuestActions.current
-    var resetDone by remember { mutableStateOf(false) }
     val canTeach = !inGame && actions != null && actions.pads.canTeach()
     GOption(
         "Teach a controller its buttons",
@@ -123,11 +137,11 @@ fun GuestControllerOptions(keep: Keep, inGame: Boolean) {
         enabled = canTeach,
     ) {
         ButtonRow(spacing = 6.dp) {
-            CtButton("Teach…", primary = false, enabled = canTeach, onClick = { resetDone = false; actions?.onTeach?.invoke() }, padding = Pad)
-            CtButton("Reset…", primary = false, enabled = canTeach, onClick = { actions?.pads?.resetTeach(); resetDone = true }, padding = Pad)
+            CtButton("Teach…", primary = false, enabled = canTeach, onClick = { actions?.onTeach?.invoke() }, padding = Pad)
+            // As the desktop's: press a button of the controller that gets its own buttons back
+            CtButton("Reset…", primary = false, enabled = canTeach, onClick = { actions?.onReset?.invoke() }, padding = Pad)
         }
     }
-    if (resetDone) GNote("The controller has the buttons it came with again.")
     var byPosition by remember { mutableStateOf(keep.buttonsByPosition) }
     GOption("Buttons by position", "By where they sit, not their label: for Nintendo-style layouts.") {
         GSwitch(byPosition) { byPosition = it; keep.buttonsByPosition = it; actions?.onChanged?.invoke() }

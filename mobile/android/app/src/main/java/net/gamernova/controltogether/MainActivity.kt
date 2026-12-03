@@ -408,15 +408,27 @@ class MainActivity : ComponentActivity() {
     private val padAgain = Runnable { sendPad() }
     /** The D-pad's finger on the touchpad: [id (-1 none), x, y]. */
     private var dpadFinger = intArrayOf(-1, 0, 0)
+    /** The mouse's finger on the touchpad (Mouse as touchpad): [id (-1 none), x, y]; another button held presses it. */
+    private var mouseFinger = intArrayOf(-1, 0, 0)
+    private var mouseFingers = 0
+    private var mousePress = false
+    private var mouseDownX = 0f
+    private var mouseDownY = 0f
     private var sentTouches = IntArray(0)
     /** What the session's screen is asked from here: the shortcuts, the menu buttons, the lobby's tap. */
     private val playAsks = PlayRequests()
     /** Keyboard & mouse (web/keys.html), over the settings or the session. */
     private var keysWeb by mutableStateOf<KeysWeb?>(null)
-    /** Teaching a controller its buttons (the Teach page, over Settings). */
+    /** Teaching a controller its buttons (the Teach page, over Settings); `teachReset`: its Reset… instead. */
     private var teachOpen by mutableStateOf(false)
+    private var teachReset by mutableStateOf(false)
     private val guestActions by lazy {
-        GuestActions(pads, onTeach = { teachOpen = true; syncAway() }, onKeys = { openKeys() }, onChanged = { applyGuestSettings() })
+        GuestActions(
+            pads,
+            onTeach = { teachReset = false; teachOpen = true; syncAway() },
+            onReset = { teachReset = true; teachOpen = true; syncAway() },
+            onKeys = { openKeys() }, onChanged = { applyGuestSettings() },
+        )
     }
     /** The shortcuts' keys while held: none of them reaches the game. */
     private val shortcutKeys = HashSet<Int>()
@@ -467,11 +479,12 @@ class MainActivity : ComponentActivity() {
         if (session == null && consoleSession == null) return
         val src = pads.touches()
         val t = IntArray(6) { i -> src.getOrElse(i) { if (i % 3 == 0) -1 else 0 } }
-        if (dpadFinger[0] >= 0) {
-            val at = if (t[0] < 0) 0 else 3
-            t[at] = dpadFinger[0]
-            t[at + 1] = dpadFinger[1]
-            t[at + 2] = dpadFinger[2]
+        for (f in arrayOf(dpadFinger, mouseFinger)) {
+            if (f[0] < 0) continue
+            val at = if (t[0] < 0) 0 else if (t[3] < 0) 3 else continue
+            t[at] = f[0]
+            t[at + 1] = f[1]
+            t[at + 2] = f[2]
         }
         if (!t.contentEquals(sentTouches)) {
             sentTouches = t
@@ -748,6 +761,9 @@ class MainActivity : ComponentActivity() {
         // The controllers' touchpad and motion, and the controller's extras of the settings
         pads.attach(this)
         pads.onExtras = { sendExtras() }
+        // A taught "Mic button" is the console's microphone on the desktop (one's own console or game
+        // computer); a guest's voice chat it leaves alone, so here (no console microphone yet) it does nothing
+        pads.onMicButton = null
         padFx = GuestNative.padfxNew()
         applyPadFx()
         // The keys and the mouse as Settings › Keyboard & mouse set them
@@ -775,6 +791,7 @@ class MainActivity : ComponentActivity() {
                         host = hostShare, onShare = { shareAsk = 1 }, onStopSharing = { stopSharing() },
                         onHostTalk = { hostTalk(it) },
                         onHostCamera = if (hasCamera) { on -> hostCamera(on) } else null,
+                        menuAsk = playAsks.menuToggle,
                     )
                 } else if (s == null && hostShare?.device == true) {
                     // Sharing this device: the panel is the app's page while it runs
@@ -885,7 +902,7 @@ class MainActivity : ComponentActivity() {
                 }
                 looks?.let { l -> net.gamernova.controltogether.ui.LooksScreen(l, onClose = { closeLooks() }) }
                 if (teachOpen && settingsOpen)
-                    net.gamernova.controltogether.ui.TeachScreen(pads, onClose = { teachOpen = false; pads.reset(); syncAway() })
+                    net.gamernova.controltogether.ui.TeachScreen(pads, onClose = { teachOpen = false; pads.reset(); syncAway() }, reset = teachReset)
                 keysWeb?.let { k -> net.gamernova.controltogether.ui.KeysScreen(k, onClose = { closeKeys() }) }
                 if (introOpen) net.gamernova.controltogether.ui.IntroScreen(onDone = { introDone(it) })
                 pairing?.let { p ->
@@ -1028,6 +1045,7 @@ class MainActivity : ComponentActivity() {
         DualSense.end()
         pads.stopSensors()
         pads.onExtras = null
+        pads.onMicButton = null
         keysWeb?.destroy()
         keysWeb = null
         stopSharing()
@@ -1106,6 +1124,8 @@ class MainActivity : ComponentActivity() {
         if (on) pads.startSensors() else pads.stopSensors()
         window.decorView.removeCallbacks(padAgain)
         dpadFinger = intArrayOf(-1, 0, 0)
+        mouseFinger = intArrayOf(-1, 0, 0)
+        mousePress = false
         sentTouches = IntArray(0)
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         if (on) {
@@ -1123,7 +1143,8 @@ class MainActivity : ComponentActivity() {
 
     private fun sendPad() {
         window.decorView.removeCallbacks(padAgain)
-        val held = pads.state or touchPad or keyPad
+        var held = pads.state or touchPad or keyPad
+        if (mousePress) held = held.copy(buttons = held.buttons or Native.TOUCHPAD)
         // The settings' extras between the controller and the game: the stream menu's buttons, the D-pad swiping on the touchpad
         var out = held
         val fx = padFx
@@ -1135,7 +1156,7 @@ class MainActivity : ComponentActivity() {
                 dpadFinger = finger
                 sendExtras()
             }
-            if (r[0] and GuestNative.PADFX_MENU != 0 && session != null && !settingsOpen && looks == null && keysWeb == null)
+            if (r[0] and GuestNative.PADFX_MENU != 0 && !settingsOpen && looks == null && keysWeb == null)
                 playAsks.menuToggle++
             // A swipe goes on by itself
             if (r[0] and GuestNative.PADFX_AGAIN != 0) window.decorView.postDelayed(padAgain, 10)
@@ -1165,10 +1186,16 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        // Teaching a controller its buttons: each of its buttons is for the Teach page (Pads), nothing else moves
+        // Teaching a controller its buttons: while its pop-up waits, each button is its answer (Pads.onRaw) and
+        // nothing else moves; on the page the d-pad and A move around and press, as in Settings
         if (teachOpen && settingsOpen && pads.isPad(event.device)) {
+            val waiting = pads.teachWaiting
             pads.onKey(event)
             padTest = pads.state
+            val moves = event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_BUTTON_A
+            if (!waiting && moves) return super.dispatchKeyEvent(event)
             return true
         }
         // Keyboard & mouse: the keys are its page's (it waits for the ones to bind)
@@ -1190,6 +1217,11 @@ class MainActivity : ComponentActivity() {
         // The shortcuts in a session: Ctrl+O the menu, Ctrl+T the chat, Ctrl+Shift+S the statistics (never the game's)
         if (session != null && !friendsOpen && shortcut(event))
             return true
+        // In one's own console's session: Ctrl+O its menu
+        if (consoleSession != null && session == null && event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_O && !event.isShiftPressed) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) playAsks.menuToggle++
+            return true
+        }
         // A keyboard in a game: the converter's controller (unless Keyboard & mouse switched it off), or keys for the host's computer
         if ((session != null || consoleSession != null) && !friendsOpen && HidKeys.isKeyboard(event.device)) {
             val raw = rawKeyMouse()
@@ -1213,10 +1245,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        // Teaching a controller: its sticks, triggers and hat are for the Teach page too
+        // Teaching a controller: its sticks, triggers and hat are for the Teach page too (on the page itself a hat d-pad still moves around)
         if (teachOpen && settingsOpen && pads.isPad(event.device)) {
+            val waiting = pads.teachWaiting
             pads.onMotion(event)
             padTest = pads.state
+            if (!waiting) return super.dispatchGenericMotionEvent(event)
             return true
         }
         if (keysWeb != null)
@@ -1236,7 +1270,64 @@ class MainActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(event)
     }
 
+    /** Mouse as touchpad (Keyboard & mouse), as the page's: in a game, while the mouse does not aim and keys are not the host's computer's. */
+    private fun mouseTouches(): Boolean =
+        keyMouse.mouseTouch && (session != null || consoleSession != null) && !captured && !rawKeyMouse() &&
+            !friendsOpen && !settingsOpen && keysWeb == null && looks == null
+
+    /**
+     * The mouse on the picture: dragging with the left button moves a finger on the controller's
+     * touchpad (a click without moving stays a click: the menu), any other button presses it.
+     */
+    private fun mouseTouch(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (e.buttonState and MotionEvent.BUTTON_PRIMARY == 0) {
+                    mousePress = true
+                    sendPad()
+                    return true
+                }
+                mouseDownX = e.x
+                mouseDownY = e.y
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (e.buttonState and MotionEvent.BUTTON_PRIMARY == 0) return mousePress
+                val slop = 8 * resources.displayMetrics.density
+                if (mouseFinger[0] < 0 && Math.hypot((e.x - mouseDownX).toDouble(), (e.y - mouseDownY).toDouble()) < slop) return false
+                // Where on the touchpad (1920 x 1080), as where on the screen
+                val v = window.decorView
+                val x = ((e.x / v.width.coerceAtLeast(1)).coerceIn(0f, 1f) * 1919).toInt()
+                val y = ((e.y / v.height.coerceAtLeast(1)).coerceIn(0f, 1f) * 1079).toInt()
+                if (mouseFinger[0] < 0) {
+                    mouseFingers = (mouseFingers + 1) % 64
+                    // The picture's own taps stop here: this is a swipe
+                    val cancel = MotionEvent.obtain(e)
+                    cancel.action = MotionEvent.ACTION_CANCEL
+                    super.dispatchTouchEvent(cancel)
+                    cancel.recycle()
+                }
+                mouseFinger = intArrayOf(1000 + mouseFingers, x, y)
+                sendExtras()
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val was = mouseFinger[0] >= 0 || mousePress
+                mouseFinger = intArrayOf(-1, 0, 0)
+                if (mousePress) {
+                    mousePress = false
+                    sendPad()
+                }
+                sendExtras()
+                return was
+            }
+        }
+        return false
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE) && (mouseTouches() || mouseFinger[0] >= 0 || mousePress) && mouseTouch(event))
+            return true
         // A mouse's click on the game catches the mouse for aiming, as in a game on a computer
         if (event.isFromSource(InputDevice.SOURCE_MOUSE) && event.actionMasked == MotionEvent.ACTION_DOWN &&
             ((consoleSession != null && keyMouse.keyboardOn) || session?.room?.value?.me?.keyMouse == true) &&
