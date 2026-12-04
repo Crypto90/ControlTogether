@@ -316,49 +316,54 @@ fun GcGamesDialog(session: ConsoleSession, onClose: () -> Unit) {
     var filter by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { session.listGames() }
     val there = session.name
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier.widthIn(max = 560.dp).padding(20.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).remoteLayer("the games").padding(20.dp),
-        ) {
-            Text("Start a game on $there", style = MaterialTheme.typography.titleLarge)
-            Text(
-                when {
-                    games == null -> "Asking Steam there for its games…"
-                    problem.isNotEmpty() -> problem
-                    else -> "Steam starts the game there; it comes up in your picture in a moment."
-                },
-                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
+    val list = games.orEmpty()
+    val shown = filter.trim().lowercase().let { f -> if (f.isEmpty()) list else list.filter { it.second.lowercase().contains(f) } }
+    // In the desktop's box (GameComputerGamesDialog): its games under the text, Big Picture the primary answer
+    CtDialog(DialogSpec(
+        title = "Start a game on $there",
+        text = when {
+            games == null -> "Asking Steam there for its games…"
+            problem.isNotEmpty() -> problem
+            else -> "Steam starts the game there; it comes up in your picture in a moment."
+        },
+        kind = DialogKind.Question, icon = "play", kicker = there, size = DialogSize.Wide,
+        primary = "Big Picture", onPrimary = { session.launch(0); onClose() },
+        secondary = "Cancel", onSecondary = onClose, bodyBesideBadge = false,
+    )) {
+        if (list.size > 8)
+            CtTextField(
+                value = filter, onValueChange = { filter = it }, singleLine = true,
+                placeholder = { Text("Find a game", color = Ct.textDim) },
+                colors = pageFieldColors(), shape = RoundedCornerShape(14.dp),
+                textStyle = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, color = Ct.text),
+                modifier = Modifier.fillMaxWidth(),
             )
-            val list = games.orEmpty()
-            if (list.size > 8)
-                CtTextField(
-                    value = filter, onValueChange = { filter = it }, singleLine = true,
-                    placeholder = { Text("Find a game", color = Ct.textDim) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Ct.focus, unfocusedBorderColor = Ct.lineStrong,
-                        focusedContainerColor = Ct.field, unfocusedContainerColor = Ct.field,
-                        cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
-                    ),
-                    textStyle = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, color = Ct.text),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                )
-            if (games == null) CircularProgressIndicator(color = Ct.focus, modifier = Modifier.size(26.dp))
-            val shown = filter.trim().lowercase().let { f -> if (f.isEmpty()) list else list.filter { it.second.lowercase().contains(f) } }
-            LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                items(shown) { (appid, name) ->
-                    Text(name, style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { session.launch(appid); onClose() }
-                            .padding(horizontal = 10.dp, vertical = 10.dp))
-                }
-            }
-            if (games != null && list.isNotEmpty() && shown.isEmpty())
-                Text("No game there is called like that.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
-            ButtonRow(Modifier.padding(top = 14.dp)) {
-                CtButton("Big Picture", onClick = { session.launch(0); onClose() })
-                CtButton("Cancel", primary = false, onClick = onClose)
-            }
+        if (games == null) CircularProgressIndicator(color = Ct.focus, strokeWidth = 3.dp, modifier = Modifier.size(24.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            shown.forEach { (appid, name) -> GameRow(name) { session.launch(appid); onClose() } }
         }
+        if (games != null && list.isNotEmpty() && shown.isEmpty())
+            Text("No game there is called like that.", color = Ct.textDim, fontFamily = Jakarta, fontSize = 13.sp)
+    }
+}
+
+/** A game of the list: its name, the whole row starts it, with the focus ring on a TV. */
+@Composable
+private fun GameRow(name: String, onClick: () -> Unit) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(if (focused) Ct.raised else Color.White.copy(alpha = 0.03f))
+            .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else Ct.line, shape)
+            .clickable(interactionSource = interaction, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CtIcon("play", Modifier.size(14.dp), color = Ct.textSoft)
+        Spacer(Modifier.size(10.dp))
+        Text(name, color = Ct.text, fontFamily = Jakarta, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 

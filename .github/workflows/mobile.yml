@@ -556,6 +556,7 @@ jobs:
             bash mobile/android/scripts/ui-pictures.sh tablet 2560x1600 320 touch "$(cat build/invite.txt)"
             bash mobile/android/scripts/ui-pictures.sh tablet-portrait 1600x2560 320 touch
             bash mobile/android/scripts/ui-pictures.sh thor 1920x1080 480 touch "$(cat build/invite.txt)"
+            bash mobile/android/scripts/ui-pictures.sh phone 1080x2340 420 touch
             cat dist/android-remote.txt dist/android-remote-keyboard.txt
             # Join… took the remote; the field waited and the keyboard stayed away until OK, then came
             grep -q "remote: in Join a session" dist/android-remote.txt

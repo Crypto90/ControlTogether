@@ -115,7 +115,7 @@ private fun CompanionFrame(
 ) {
     Column(
         Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ct.ground, Ct.field))).statusBarsPadding()
-            .remoteLayer("the second screen").padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -289,7 +289,7 @@ fun SecondHome(
 ) {
     Column(
         Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ct.ground, Ct.field))).statusBarsPadding()
-            .remoteLayer("the second screen").padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource(R.drawable.logo), contentDescription = null, modifier = Modifier.size(34.dp))

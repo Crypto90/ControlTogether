@@ -598,39 +598,44 @@ struct GcGamesSheet: View {
         let list = session.games ?? []
         let f = filter.trimmingCharacters(in: .whitespaces).lowercased()
         let shown = f.isEmpty ? list : list.filter { $0.name.lowercased().contains(f) }
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Start a game on \(session.name)").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
-            Text(session.games == nil ? "Asking Steam there for its games…"
-                 : !session.gamesProblem.isEmpty ? session.gamesProblem
-                 : "Steam starts the game there; it comes up in your picture in a moment.")
-                .font(Ct.font(14)).foregroundColor(Ct.textSoft)
-            if list.count > 8 {
-                TextField("", text: $filter, prompt: Text("Find a game").foregroundColor(Ct.textDim))
-                    .font(Ct.font(15)).foregroundColor(Ct.text).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(10).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-            }
-            if session.games == nil { ProgressView().tint(Ct.focus) }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+        // In the desktop's box (GameComputerGamesDialog): its games under the text, Big Picture the primary answer
+        GeometryReader { geo in
+            DialogCard(spec: DialogSpec(
+                title: "Start a game on \(session.name)",
+                text: session.games == nil ? "Asking Steam there for its games…"
+                    : !session.gamesProblem.isEmpty ? session.gamesProblem
+                    : "Steam starts the game there; it comes up in your picture in a moment.",
+                kind: .question, kicker: session.name, icon: "play", size: .wide,
+                primary: "Big Picture", onPrimary: { session.launch(0); close() },
+                secondary: "Cancel", onSecondary: close, onDismiss: close, bodyBesideBadge: false
+            ), room: geo.size) {
+                if list.count > 8 {
+                    PageField(prompt: "Find a game", text: $filter)
+                }
+                if session.games == nil { ProgressView().tint(Ct.focus) }
+                VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(shown.enumerated()), id: \.offset) { _, g in
                         Button { session.launch(g.appid); close() } label: {
-                            Text(g.name).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10).padding(.horizontal, 10)
+                            HStack(spacing: 10) {
+                                CtIcon(name: "play", color: Ct.textSoft).frame(width: 14, height: 14)
+                                Text(g.name).font(Ct.font(15, .bold)).foregroundColor(Ct.text).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 11)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.03)))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Ct.line, lineWidth: 1))
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
                     if session.games != nil && !list.isEmpty && shown.isEmpty {
-                        Text("No game there is called like that.").font(Ct.font(13)).foregroundColor(Ct.textSoft)
+                        Text("No game there is called like that.").font(Ct.font(13)).foregroundColor(Ct.textDim)
                     }
                 }
             }
-            Flow(spacing: 8) {
-                Button("Big Picture") { session.launch(0); close() }.buttonStyle(CtButtonStyle())
-                Button("Cancel") { close() }.buttonStyle(CtButtonStyle(primary: false))
-            }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Ct.card.ignoresSafeArea())
+        .background(Ct.ground.ignoresSafeArea())
         .onAppear { session.listGames() }
     }
 }

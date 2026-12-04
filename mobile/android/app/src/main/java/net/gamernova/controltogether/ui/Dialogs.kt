@@ -537,7 +537,8 @@ fun CtDialogLayer(spec: DialogSpec, focusPrimary: Boolean = true, content: (@Com
 @Composable
 private fun DialogFrame(spec: DialogSpec, focusPrimary: Boolean, content: (@Composable ColumnScope.() -> Unit)?) {
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(SCRIM).statusBarsPadding().navigationBarsPadding()
+        // The dimmed screen takes the touches (nothing under it reacts), without closing the box
+        Modifier.fillMaxSize().background(SCRIM).keepTaps().statusBarsPadding().navigationBarsPadding()
             .remoteLayer(spec.kicker.ifEmpty { spec.title }),
         contentAlignment = Alignment.Center,
     ) {
@@ -658,6 +659,8 @@ fun CtPage(
                         center = Offset(0f, -90.dp.toPx()), radius = r), radius = r, center = Offset(0f, -90.dp.toPx()))
                 }
             }
+            // The page takes the touches: nothing of the start page under it reacts
+            .keepTaps()
             .systemBarsPadding()
             .remoteLayer(layer)
             .onPreviewKeyEvent { e ->

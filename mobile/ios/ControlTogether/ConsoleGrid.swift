@@ -8,6 +8,7 @@
 // playing" strip. Host… asks what to share (HostChooser): one's console or game computer plays first
 // and its sharing page opens once it does; this device shares its own screen and sound.
 
+import GameController
 import SwiftUI
 import UIKit
 
@@ -745,18 +746,25 @@ private struct WhilePlaying: View {
 
     var body: some View {
         let combo = pads.glyphs != nil && PlaySettings.menuCombo ? PlaySettings.menuButtons.filter { (1...16).contains($0) } : []
+        let keyboard = GCKeyboard.coalesced != nil
         Flow(spacing: 18) {
             Text("While playing").font(Ct.font(13, .heavy)).foregroundColor(Ct.textSoft).frame(height: 30)
-            if !combo.isEmpty, let glyphs = pads.glyphs {
-                entry("Menu") {
+            // What opens the stream menu here: the controller's buttons held together, a tap, ⌘O with a keyboard
+            entry("Menu") {
+                if !combo.isEmpty, let glyphs = pads.glyphs {
                     ForEach(Array(combo.enumerated()), id: \.offset) { i, b in
                         if i > 0 { Text("+").font(Ct.font(13)).foregroundColor(Ct.textDim) }
                         padKey(b, glyphs)
                     }
+                    Text("or").font(Ct.font(13)).foregroundColor(Ct.textDim)
+                }
+                Keycap(text: "Tap the game")
+                if keyboard {
+                    Text("or").font(Ct.font(13)).foregroundColor(Ct.textDim)
+                    Keycap(text: "⌘O")
                 }
             }
-            entry("Menu") { Keycap(text: "Tap the game") }
-            entry("Menu · Chat") { Keycap(text: "⌘O"); Keycap(text: "⌘T") }
+            if keyboard { entry("Chat") { Keycap(text: "⌘T") } }
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -778,6 +786,7 @@ private struct WhilePlaying: View {
         case 2: PadGlyph(name: "moon", glyphs: glyphs, size: 22)
         case 3: PadGlyph(name: "box", glyphs: glyphs, size: 22)
         case 4: PadGlyph(name: "pyramid", glyphs: glyphs, size: 22)
+        case 9, 10, 11, 12: ShoulderGlyph(name: ["l1", "r1", "l3", "r3"][index - 9], size: 22)
         default: Keycap(text: index < PadButtons.caps.count ? PadButtons.caps[index] : "?")
         }
     }

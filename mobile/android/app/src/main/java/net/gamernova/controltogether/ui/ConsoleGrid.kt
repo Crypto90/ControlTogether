@@ -818,17 +818,20 @@ private fun WhilePlaying(tv: Boolean, modifier: Modifier = Modifier) {
     ) {
         Text("While playing", color = Ct.textSoft, fontFamily = Jakarta, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.height(30.dp).padding(top = 6.dp))
-        if (combo.isNotEmpty()) StripEntry("Menu") {
+        // What opens the stream menu here: the controller's buttons held together, the remote's Back, a tap, Ctrl+O
+        StripEntry("Menu") {
             combo.forEachIndexed { i, b ->
                 if (i > 0) Text("+", color = Ct.textDim, fontFamily = Jakarta, fontSize = 13.sp)
                 PadKey(b, glyphs!!)
             }
+            if (combo.isNotEmpty()) Text("or", color = Ct.textDim, fontFamily = Jakarta, fontSize = 13.sp)
+            CapKey(if (tv) "Back" else "Tap the game")
+            if (keyboard) {
+                Text("or", color = Ct.textDim, fontFamily = Jakarta, fontSize = 13.sp)
+                CapKey("Ctrl+O")
+            }
         }
-        if (tv) StripEntry("Menu") { CapKey("Back") }
-        else StripEntry("Menu") { CapKey("Tap the game") }
-        if (keyboard || tv) StripEntry(if (keyboard) "Menu · Chat" else "Menu") {
-            if (keyboard) { CapKey("Ctrl+O"); CapKey("Ctrl+T") } else CapKey("Menu key")
-        }
+        if (keyboard) StripEntry("Chat") { CapKey("Ctrl+T") }
     }
 }
 

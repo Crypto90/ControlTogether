@@ -205,6 +205,36 @@ struct PadGlyph: View {
     }
 }
 
+/// L1, R1, L3 or R3 as the desktop draws them (gui/res/l1.svg …): a white shoulder tab, or a white stick, its name in the dark.
+struct ShoulderGlyph: View {
+    let name: String
+    var size: CGFloat = 22
+
+    var body: some View {
+        let stick = name.hasSuffix("3")
+        ZStack {
+            if stick {
+                Circle().fill(Color.white)
+                Circle().stroke(Color.black.opacity(0.12), lineWidth: size * 0.05).padding(size * 0.14)
+            } else {
+                // The shoulder's tab: round at the bottom right, cut at the top left
+                Path { p in
+                    let w = size, h = size
+                    p.move(to: CGPoint(x: w * 0.55, y: 0)); p.addLine(to: CGPoint(x: 0, y: h * 0.55)); p.addLine(to: CGPoint(x: w * 0.29, y: h * 0.84))
+                    p.addCurve(to: CGPoint(x: w * 0.99, y: h * 0.84), control1: CGPoint(x: w * 0.5, y: h * 1.05), control2: CGPoint(x: w * 0.85, y: h * 1.05))
+                    p.addCurve(to: CGPoint(x: w * 0.85, y: h * 0.29), control1: CGPoint(x: w * 1.07, y: h * 0.62), control2: CGPoint(x: w * 1.07, y: h * 0.38))
+                    p.closeSubpath()
+                }
+                .fill(Color.white)
+            }
+            Text(name.uppercased()).font(Ct.font(size * 0.36, .heavy)).foregroundColor(.black)
+                .offset(x: stick ? 0 : size * 0.06, y: stick ? 0 : size * 0.07)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - the answers
 
 /// "primary" (the gradient), "danger" (red: what cannot be undone), "secondary" or "text" (a quiet one).
@@ -297,41 +327,38 @@ struct DialogCard<Content: View>: View {
             .padding(.horizontal, 24)
             // ---- body: the text, then the pieces; scrolls when the screen is small
             if !paragraphs.isEmpty || Content.self != EmptyView.self {
-                ScrollView(showsIndicators: true) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, p in
-                            Text(p).font(Ct.font(15)).foregroundColor(Ct.textSoft).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
-                        }
-                        content
+                let body = VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, p in
+                        Text(p).font(Ct.font(15)).foregroundColor(Ct.textSoft).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    content
                 }
-                .fixedSizeWhenFits()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // As high as what it holds while that fits on the screen, else it scrolls (the head and the answers stay)
+                ViewThatFits(in: .vertical) {
+                    body
+                    ScrollView(showsIndicators: true) { body }
+                }
                 .padding(.top, 14)
                 .padding(.leading, 24 + (spec.bodyBesideBadge ? 60 : 0))
                 .padding(.trailing, 24)
             }
             // ---- foot: a quiet answer on the left, the others on the right
             if spec.primary != nil || spec.secondary != nil || spec.tertiary != nil {
-                HStack(spacing: 10) {
-                    if let t = spec.tertiary {
-                        Button(t, action: spec.onTertiary)
-                            .buttonStyle(DialogAnswerStyle(kind: .text, glyph: "pyramid", glyphs: glyphs))
-                            .padFocus(id + ".t", layer: padLayer, spec.onTertiary)
+                // In one row where they fit, else one under the other at the right (a narrow phone)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        tertiaryAnswer(glyphs)
+                        Spacer(minLength: 8)
+                        secondaryAnswer(glyphs)
+                        primaryAnswer(glyphs)
                     }
-                    Spacer(minLength: 8)
-                    if let n = spec.secondary {
-                        Button(n, action: spec.onSecondary)
-                            .buttonStyle(DialogAnswerStyle(kind: .secondary, glyph: spec.secondaryGlyph ? "moon" : nil, glyphs: glyphs))
-                            .padFocus(id + ".s", layer: padLayer, spec.onSecondary)
+                    VStack(alignment: .trailing, spacing: 10) {
+                        primaryAnswer(glyphs)
+                        secondaryAnswer(glyphs)
+                        tertiaryAnswer(glyphs)
                     }
-                    if let y = spec.primary {
-                        Button(y, action: { if spec.primaryEnabled { spec.onPrimary() } })
-                            .buttonStyle(DialogAnswerStyle(kind: spec.isDanger ? .danger : .primary, glyph: "cross", glyphs: glyphs, enabled: spec.primaryEnabled))
-                            .disabled(!spec.primaryEnabled)
-                            .keyboardShortcut(.defaultAction)
-                            .padFocus(id + ".p", layer: padLayer) { if spec.primaryEnabled { spec.onPrimary() } }
-                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .padding(.top, 22)
                 .padding(.horizontal, 24)
@@ -359,12 +386,31 @@ struct DialogCard<Content: View>: View {
         }
         .onDisappear { PadFocus.shared.setBack(padLayer, nil) }
     }
-}
 
-private extension View {
-    /// A scroll view as high as what it holds while that fits, then scrolling.
-    @ViewBuilder func fixedSizeWhenFits() -> some View {
-        if #available(iOS 16.4, *) { self.scrollBounceBehavior(.basedOnSize).fixedSize(horizontal: false, vertical: true) } else { self.fixedSize(horizontal: false, vertical: true) }
+    @ViewBuilder private func tertiaryAnswer(_ glyphs: PadGlyphs?) -> some View {
+        if let t = spec.tertiary {
+            Button(t, action: spec.onTertiary)
+                .buttonStyle(DialogAnswerStyle(kind: .text, glyph: "pyramid", glyphs: glyphs))
+                .padFocus(id + ".t", layer: padLayer, spec.onTertiary)
+        }
+    }
+
+    @ViewBuilder private func secondaryAnswer(_ glyphs: PadGlyphs?) -> some View {
+        if let n = spec.secondary {
+            Button(n, action: spec.onSecondary)
+                .buttonStyle(DialogAnswerStyle(kind: .secondary, glyph: spec.secondaryGlyph ? "moon" : nil, glyphs: glyphs))
+                .padFocus(id + ".s", layer: padLayer, spec.onSecondary)
+        }
+    }
+
+    @ViewBuilder private func primaryAnswer(_ glyphs: PadGlyphs?) -> some View {
+        if let y = spec.primary {
+            Button(y, action: { if spec.primaryEnabled { spec.onPrimary() } })
+                .buttonStyle(DialogAnswerStyle(kind: spec.isDanger ? .danger : .primary, glyph: "cross", glyphs: glyphs, enabled: spec.primaryEnabled))
+                .disabled(!spec.primaryEnabled)
+                .keyboardShortcut(.defaultAction)
+                .padFocus(id + ".p", layer: padLayer) { if spec.primaryEnabled { spec.onPrimary() } }
+        }
     }
 }
 
