@@ -316,10 +316,20 @@ fun ConsolePlayScreen(
     var asking by remember { mutableStateOf<OwnAsk?>(null) }
     /** Wake up & play: the console or game computer woken before the session (not the room's sleeping console). */
     val ownWaking by session.waking.collectAsState()
-    BackHandler { onLeave() }
     val state by session.state.collectAsState()
     val stats by session.stats.collectAsState()
     var menu by remember { mutableStateOf(false) }
+    // Back as in a friend's session (Play.kt): what is open closes, while playing the menu opens (a TV
+    // remote's way into it), before playing it leaves
+    BackHandler {
+        when {
+            hostOpen -> hostOpen = false
+            gamesOpen -> gamesOpen = false
+            menu -> menu = false
+            state !is ConsoleSession.State.Playing -> onLeave()
+            else -> menu = true
+        }
+    }
     // The controller's menu buttons or Ctrl+O open and close the menu (General › Stream menu on the controller)
     val menuSeen = remember { intArrayOf(menuAsk) }
     LaunchedEffect(menuAsk) { if (menuAsk != menuSeen[0]) { menuSeen[0] = menuAsk; if (state is ConsoleSession.State.Playing && !hostOpen) menu = !menu } }

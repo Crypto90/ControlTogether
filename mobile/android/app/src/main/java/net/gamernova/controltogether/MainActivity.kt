@@ -1608,6 +1608,11 @@ class MainActivity : ComponentActivity() {
             }
             return super.dispatchKeyEvent(event)
         }
+        // A remote's Menu key (Fire TV, Android TV remotes): the stream menu, in a friend's session or one's own
+        if ((session != null || consoleSession != null) && !friendsOpen && event.keyCode == KeyEvent.KEYCODE_MENU) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) playAsks.menuToggle++
+            return true
+        }
         // The shortcuts in a session: Ctrl+O the menu, Ctrl+T the chat, Ctrl+Shift+S the statistics (never the game's)
         if (session != null && !friendsOpen && shortcut(event))
             return true
