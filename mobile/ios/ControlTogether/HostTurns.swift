@@ -306,36 +306,33 @@ private func clock(_ ms: Int) -> String {
 }
 
 /**
- * Who controls, as the desktop's Play Together panel (PlayTogetherBar.qml) with its Who plays when one
- * plays at a time (WhoPlays.qml): Together, One at a time, Only me, and Each their own where the
- * source takes several controllers (a game computer); whoever picks up, the host deciding or taking
- * turns; each friend's player; a game computer's modes for friends.
+ * Who controls, as the desktop's room panel (PlayTogetherBar.qml) with its Who plays when one plays at
+ * a time (WhoPlays.qml): Together, One at a time, Only me, and Each their own where the source takes
+ * several controllers (a game computer); whoever picks up, the host deciding or taking turns; each
+ * friend's player; PS and Share for guests; a game computer's modes for friends.
  */
 struct HowEverybodyPlays: View {
     @ObservedObject var host: HostShare
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("WHO CONTROLS").font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
+        VStack(alignment: .leading, spacing: 10) {
+            PanelLabel(text: "Who controls").padding(.top, 4)
             if host.device {
-                Text("Your friends watch: on a phone, nobody can press in another app.")
-                    .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
+                PanelHint(text: "Your friends watch: on a phone, nobody can press in another app.")
             } else {
-                Flow(spacing: 6) {
-                    ForEach(modes, id: \.1) { m in
-                        Button(m.2) { host.setMode(m.0) }.buttonStyle(Choice(primary: host.mode == m.1))
-                    }
-                }
-                hint(host.mode == "turns" ? "One player at a time, the others rest."
-                     : host.mode == "host" ? "Your friends watch."
-                     : host.mode == "each" ? "Every player is a player of their own: you 1, your friends 2, 3 and 4."
-                     : "Everybody's buttons count at the same time.")
+                SmSegmented(labels: modes.map(\.2), selected: modes.firstIndex { $0.1 == host.mode } ?? 0, id: "host.mode") { host.setMode(modes[$0].0) }
+                PanelHint(text: host.mode == "turns" ? "One player at a time, the others rest."
+                          : host.mode == "host" ? "Your friends watch."
+                          : host.mode == "each" ? "Every player is a player of their own: you 1, your friends 2, 3 and 4."
+                          : "Everybody's buttons count at the same time.")
                 if host.mode == "turns" { WhoPlaysView(host: host) }
                 if host.mode == "each" { eachTheirOwn }
+                PanelSwitch(title: "PS and Share for guests", text: "Off: only you open the console's menu or capture", on: host.systemButtons,
+                            icon: "lock", id: "host.system") { host.setSystemButtons($0) }
                 if let gc = host.gc, gc.mode > 0 {
-                    ToggleRow(icon: "display", title: "Mode switch for guests",
-                              text: "Off: only you switch \(host.sourceName.isEmpty ? "the game computer" : host.sourceName) between Game Mode and Desktop Mode, and only you use Steam's own menus there",
-                              on: gc.guestsSwitchModes) { host.setGuestsSwitchModes($0) }
+                    PanelSwitch(title: "Mode switch for guests",
+                                text: "Off: only you switch \(host.sourceName.isEmpty ? "the game computer" : host.sourceName) between Game Mode and Desktop Mode, and only you use Steam's own menus there",
+                                on: gc.guestsSwitchModes, id: "host.gcmodes") { host.setGuestsSwitchModes($0) }
                 }
             }
         }
@@ -355,15 +352,10 @@ struct HowEverybodyPlays: View {
         ForEach(host.players.filter { !$0.host }) { p in
             let number = host.playerNumbers[p.slot] ?? 0
             VStack(alignment: .leading, spacing: 4) {
-                Text(p.name + (number > 0 ? " · P\(number)" : "")).font(Ct.font(14, .semibold)).foregroundColor(Ct.text).lineLimit(1)
-                Flow(spacing: 6) {
-                    ForEach([2, 3, 4], id: \.self) { n in
-                        Button { host.setPlayerNumber(p.slot, n) } label: { Label("Player \(n)", systemImage: "gamecontroller") }
-                            .buttonStyle(Choice(primary: number == n))
-                    }
-                }
+                Text(p.name + (number > 0 ? " · P\(number)" : "")).font(Ct.font(14, .bold)).foregroundColor(Ct.text).lineLimit(1)
+                SmSegmented(labels: ["Player 2", "Player 3", "Player 4"], selected: [2, 3, 4].firstIndex(of: number) ?? -1, height: 36,
+                            id: "host.each.\(p.slot)") { host.setPlayerNumber(p.slot, $0 + 2) }
             }
-            .padding(.top, 6)
         }
     }
 }
@@ -384,30 +376,20 @@ private struct WhoPlaysView: View {
 
     var body: some View {
         let c = host.control
-        VStack(alignment: .leading, spacing: 8) {
-            label("Who plays")
-            Flow(spacing: 6) {
-                ForEach(Array(["Whoever picks up", "You decide", "Taking turns"].enumerated()), id: \.offset) { i, title in
-                    Button(title) { host.setTurnPolicy(i) }.buttonStyle(Choice(primary: c.policyIndex == i))
-                }
-            }
-            hint(["Whoever moves takes over; the others rest.", "Only the player you pick plays. Pick somebody below, yourself too.",
-                  "Everybody plays in turn, on a clock or until they pass it on."][c.policyIndex])
+        VStack(alignment: .leading, spacing: 10) {
+            PanelLabel(text: "Who plays").padding(.top, 4)
+            SmSegmented(labels: ["Whoever picks up", "You decide", "Taking turns"], selected: c.policyIndex, id: "host.policy.turns") { host.setTurnPolicy($0) }
+            PanelHint(text: ["Whoever moves takes over; the others rest.", "Only the player you pick plays. Pick somebody below, yourself too.",
+                             "Everybody plays in turn, on a clock or until they pass it on."][c.policyIndex])
             if c.policyIndex == 1 {
                 // Everybody who may play, the one who plays lit
                 Flow(spacing: 6) {
                     ForEach(host.playable, id: \.self) { slot in
-                        Button { host.giveControl(slot) } label: {
-                            HStack(spacing: 6) {
-                                Text(nameOf(slot))
-                                if c.holder == slot { Image(systemName: "gamecontroller.fill").foregroundColor(Ct.focus) }
-                            }
-                        }
-                        .buttonStyle(Choice(primary: c.holder == slot))
+                        PanelPill(text: nameOf(slot), icon: c.holder == slot ? "gamepad" : nil, id: "host.give.\(slot)") { host.giveControl(slot) }
                     }
                 }
-                ToggleRow(icon: "hand.raised", title: "They may pass it on", text: "The player can hand the controller to somebody else, or back to you",
-                          on: c.mayPass) { host.setMayPass($0) }
+                PanelSwitch(title: "They may pass it on", text: "The player can hand the controller to somebody else, or back to you",
+                            on: c.mayPass, id: "host.maypass") { host.setMayPass($0) }
             }
             if c.policyIndex == 2 { turns(c) }
         }
@@ -418,52 +400,53 @@ private struct WhoPlaysView: View {
         let left = c.leftNow(now)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(c.holder >= 0 ? possessive(c.holder) : "").font(Ct.font(16, .heavy)).foregroundColor(Ct.text).lineLimit(1)
+                Text(c.holder >= 0 ? possessive(c.holder) : "").font(Ct.font(17, .heavy)).foregroundColor(Ct.text).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(c.turnMs > 0 ? clock(left) : "No clock").font(.system(size: 20, weight: .heavy, design: .monospaced))
+                Text(c.turnMs > 0 ? clock(left) : "No clock").font(.system(size: 22, weight: .heavy, design: .monospaced))
                     .foregroundColor(c.paused ? Ct.wait : c.turnMs > 0 && left <= 30000 ? Ct.bad : Ct.focus)
             }
             Text(c.paused ? "Paused: the clock stands still." : c.next >= 0 ? "Next: \(nameOf(c.next))" : "Nobody else can play right now.")
                 .font(Ct.font(12)).foregroundColor(Ct.textSoft)
-            Flow(spacing: 6) {
+            Flow(spacing: 8) {
                 if c.turnMs > 0 {
-                    Button { host.pauseTurns(!c.paused) } label: { Label(c.paused ? "Go on" : "Pause", systemImage: c.paused ? "play.fill" : "pause.fill") }
-                        .buttonStyle(Choice(primary: false))
+                    PanelPill(text: c.paused ? "Go on" : "Pause", icon: c.paused ? "play" : "pause", id: "host.pause") { host.pauseTurns(!c.paused) }
                 }
-                Button { host.nextTurn() } label: { Label("Next player", systemImage: "forward.end.fill") }.buttonStyle(Choice(primary: false)).disabled(c.next < 0)
-                if c.turnMs > 0 { Button { host.extendTurn(5) } label: { Label("5 minutes", systemImage: "plus") }.buttonStyle(Choice(primary: false)) }
+                if c.next >= 0 { PanelPill(text: "Next player", icon: "skip", id: "host.next") { host.nextTurn() } }
+                if c.turnMs > 0 { PanelPill(text: "5 minutes", icon: "plus", id: "host.extend") { host.extendTurn(5) } }
             }
+            .padding(.top, 4)
         }
-        .padding(12)
+        .padding(14)
         .background(RoundedRectangle(cornerRadius: 14).fill(Ct.buttonFrom.opacity(0.10)))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Ct.buttonFrom.opacity(0.45), lineWidth: 1))
-        label("Turn length")
+        PanelLabel(text: "Turn length").padding(.top, 4)
         let minutes = (c.turnMs + 30000) / 60000
-        Flow(spacing: 6) {
-            ForEach([5, 10, 15, 30, 0], id: \.self) { m in
-                Button(m == 0 ? "No clock" : "\(m) min") { host.setTurnMinutes(m) }.buttonStyle(Choice(primary: minutes == m))
-            }
+        let lengths = [5, 10, 15, 30, 0]
+        SmSegmented(labels: lengths.map { $0 == 0 ? "No clock" : "\($0) min" }, selected: lengths.firstIndex(of: minutes) ?? 0, id: "host.length") {
+            host.setTurnMinutes(lengths[$0])
         }
-        hint(c.turnMs > 0 ? "Everybody sees the clock. The next player hears 30 seconds before."
-             : "A turn lasts until the player passes it on, or you go to the next one.")
-        label("Order")
+        PanelHint(text: c.turnMs > 0 ? "Everybody sees the clock. The next player hears 30 seconds before."
+                  : "A turn lasts until the player passes it on, or you go to the next one.")
+        PanelLabel(text: "Order").padding(.top, 4)
         ForEach(Array(c.order.enumerated()), id: \.element) { i, slot in
             HStack(spacing: 6) {
-                Text("\(i + 1).").font(Ct.font(13, .heavy)).foregroundColor(Ct.textDim).frame(width: 22, alignment: .trailing)
+                Text("\(i + 1).").font(Ct.font(14, .bold)).foregroundColor(Ct.textDim).frame(width: 24, alignment: .leading)
                 Text(nameOf(slot)).font(Ct.font(14, c.holder == slot ? .heavy : .bold)).foregroundColor(c.holder == slot ? Ct.focus : Ct.text).lineLimit(1)
                 Spacer(minLength: 4)
-                Button { host.moveInTurns(slot, -1) } label: { Image(systemName: "chevron.up") }.buttonStyle(Choice(primary: false))
-                    .disabled(i == 0).accessibilityLabel("Earlier")
-                Button { host.moveInTurns(slot, 1) } label: { Image(systemName: "chevron.down") }.buttonStyle(Choice(primary: false))
-                    .disabled(i == c.order.count - 1).accessibilityLabel("Later")
-                Button("Now") { host.giveControl(slot) }.buttonStyle(Choice(primary: false)).disabled(c.holder == slot)
+                SquareButton(icon: "chevron-down", label: "Earlier", enabled: i > 0, size: 36, flip: true, id: "host.earlier.\(slot)") {
+                    host.moveInTurns(slot, -1)
+                }
+                SquareButton(icon: "chevron-down", label: "Later", enabled: i < c.order.count - 1, size: 36, id: "host.later.\(slot)") {
+                    host.moveInTurns(slot, 1)
+                }
+                PanelPill(text: "Now", height: 36, id: "host.now.\(slot)") { if c.holder != slot { host.giveControl(slot) } }
                     .accessibilityLabel("\(possessive(slot)) now")
             }
         }
-        ToggleRow(icon: "gamecontroller", title: "You take turns too", text: "Off: only your friends take turns, you watch", on: c.hostTakesTurns) {
+        PanelSwitch(title: "You take turns too", text: "Off: only your friends take turns, you watch", on: c.hostTakesTurns, id: "host.takes") {
             host.setHostTakesTurns($0)
         }
-        ToggleRow(icon: "clock", title: "Skip who is away", text: "A turn passes on if its player presses nothing for a minute", on: c.skipAbsent) {
+        PanelSwitch(title: "Skip who is away", text: "A turn passes on if its player presses nothing for a minute", on: c.skipAbsent, id: "host.skip") {
             host.setSkipAbsent($0)
         }
     }

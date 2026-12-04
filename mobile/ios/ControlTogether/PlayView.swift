@@ -53,6 +53,12 @@ struct PlayView: View {
     /// "Your turn" and the half-minute before it.
     @State private var turnNote: String?
     @State private var turnNotes = TurnNotes()
+    /// The game's volume in the dock (Settings keeps it); the custom renderer settings from Placebo…; whose tile's list is open.
+    @State private var volume = 100
+    @State private var placebo = false
+    @State private var menuFor: Int?
+    /// Settings › Chat: Preview links I post.
+    @AppStorage("chat_previews") private var previews = true
     @Environment(\.scenePhase) private var scenePhase
 
     init(session: Session, pads: Pads, asks: PlayAsks) {
@@ -84,14 +90,15 @@ struct PlayView: View {
             if playing { PlayNotes(session: session) }
             statsCard
             noteCard
-            if menu && playing { menuCard }
+            if menu && playing { menuView }
+            // The chat at the side, as the desktop's (the whole screen on an iPhone upright)
+            if chatOpen && playing { ChatSidePanel(source: session) { chatOpen = false } }
             bigCamCard
         }
+        .animation(.easeOut(duration: 0.2), value: chatOpen)
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
-        .sheet(isPresented: $chatOpen) {
-            ChatView(session: session).presentationDetents([.medium, .large])
-        }
+        .fullScreenCover(isPresented: $placebo) { RendererSheet() }
         .onChange(of: session.chat) { chat in
             guard let newest = chat.last else { return }
             if chatOpen {
@@ -111,10 +118,11 @@ struct PlayView: View {
             fit = s.pictureFit
             zoom = s.pictureZoom
             lobbyOn = s.lobby
+            volume = s.gameVolume
         }
         .onChange(of: inFront) { model.front = $0 }
         // The menu open: the controller moves around it, the game gets nothing from it (App.swift)
-        .onChange(of: menu) { model.menuFront = $0 }
+        .onChange(of: menu || chatOpen) { model.menuFront = $0 }
         // Left from the menu: nothing of this screen stays in front for the next session's display
         .onDisappear {
             model.front = false
@@ -124,8 +132,10 @@ struct PlayView: View {
         // with the controller or the keyboard, its first button is lit for the controller
         .onChange(of: asks.menuToggle) { _ in
             guard playing, model.stopAsk == nil else { return }
+            chatOpen = false
             menu.toggle()
-            if menu { DispatchQueue.main.async { PadFocus.shared.focusFirst() } }
+            // As the desktop's: Back to game is where the controller and the keyboard start
+            if menu { DispatchQueue.main.async { PadFocus.shared.focus("menu.back") } }
         }
         .onChange(of: asks.menuOpen) { _ in if playing { menu = true } }
         .onChange(of: asks.chat) { _ in if playing { menu = false; chatOpen = true } }
@@ -297,171 +307,186 @@ struct PlayView: View {
 
     // MARK: - the menu
 
-    private var menuCard: some View {
-        GeometryReader { geo in
-            PadFocusScroll {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(session.room.map { "\($0.hostName)'s session" } ?? "Session").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
-                    Text(modeText(session.room?.mode)).font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 2).padding(.bottom, 12)
-                    ForEach(session.room?.players ?? []) { p in
-                        PlayerRow(player: p, you: p.slot == session.room?.you, session: session)
-                    }
-                    voiceMenu
-                    if !talkOnly { pictureMenu }
-                    if let room = session.room { RoomActions(room: room, session: session) }
-                    controllerMenu
-                    MusicCard(session: session)
-                    Flow(spacing: 8) {
-                        PadButton("Chat", id: "play.chat") { chatOpen = true; menu = false }
-                        PadButton("Friends", primary: false, id: "play.friends") { menu = false; model.openFriends() }
-                        if model.hud != nil {
-                            PadButton("Overlays", primary: false, id: "play.overlays") { menu = false; model.hud?.options() }
-                        }
-                        if session.room?.desktop == true {
-                            PadButton("Remote desktop", primary: false, id: "play.desktop") { menu = false; desktop = true }
-                        }
-                        if !talkOnly {
-                            PadButton(touch ? "Hide touch" : "Touch controls", primary: false, id: "play.touch") { touch.toggle() }
-                        }
-                        PadButton(stats == 0 ? "Stats" : stats == 1 ? "Every number" : "Hide stats", primary: false, id: "play.stats") { stepStats() }
-                    }.padding(.top, 14)
-                    LiveMenuSection(close: { menu = false })
-                    Flow(spacing: 8) {
-                        PadButton("Back to the game", primary: false, id: "play.back") { menu = false }
-                        PadButton("Settings", primary: false, id: "play.settings") { menu = false; model.settingsOpen = true }
-                        // General › Closing the stream: the stop question where the host lets us decide (App.swift)
-                        PadButton("Leave", primary: false, id: "play.leave") { model.askLeave() }
-                    }.padding(.top, 10)
-                }
-                // Circle closes it, as Back to the game
-                .onAppear { PadFocus.shared.setBack(0) { menu = false } }
-                .onDisappear { PadFocus.shared.setBack(0, nil) }
-                .padding(20)
-                .frame(maxWidth: 440, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
-                .overlay(RoundedRectangle(cornerRadius: 22).stroke(Ct.lineStrong, lineWidth: 1))
-                .padding(20)
-                .frame(maxWidth: .infinity, minHeight: geo.size.height)
-                // A tap beside the card closes the menu; taps on the card stay on it
-                .background(Color.black.opacity(0.001).onTapGesture { menu = false })
-            }
-        }
-        .background(Color.black.opacity(0.55).ignoresSafeArea())
-    }
-
-    /// One's own microphone, voices and webcam, as the desktop's stream menu; the rest of it in Settings.
-    @ViewBuilder private var voiceMenu: some View {
-        menuLabel("Voice chat")
-        Flow(spacing: 6) {
-            if !session.voice {
-                PadButton("Join voice chat", small: true, id: "play.voice") { session.setVoice(true); model.talk(true) }
-            } else {
-                let micOn = session.talking && !session.muted
-                PadButton(micOn ? "Mic on" : "Mic muted", primary: false, small: true, id: "play.mic") {
-                    if !session.talking { session.mute(false); model.talk(true) } else { session.mute(!session.muted) }
-                }
-                PadButton(session.voicesHeard ? "Voices on" : "Voices off", primary: false, small: true, id: "play.voices") {
-                    session.setVoicesHeard(!session.voicesHeard)
-                }
-            }
-            if Webcam.available {
-                PadButton(session.camera ? "Webcam on" : "Webcam off", primary: false, small: true, id: "play.webcam") { model.camera(!session.camera) }
-            }
-            if session.voice {
-                PadButton("Leave voice", primary: false, small: true, id: "play.leavevoice") { model.talk(false); session.setVoice(false) }
-            }
-        }
-        // Voice & webcam in Settings, as the desktop's; the room's music for us; the controllers and keys
-        let hostMusic = session.room?.players.first { $0.host }.map { $0.media & 64 != 0 } ?? false
-        Flow(spacing: 6) {
-            PadButton("Voice & webcam…", primary: false, small: true, id: "play.voicesettings") { menu = false; model.openSettings(at: "voice") }
-            if hostMusic {
-                PadButton(session.musicOn ? "Music on" : "Music off", primary: false, small: true, id: "play.music") {
-                    let on = !session.musicOn
-                    session.setMusicOn(on)
-                    model.settings.musicMuted = !on
-                }
-            }
-            PadButton("Controllers…", primary: false, small: true, id: "play.controllers") { menu = false; model.openSettings(at: "controllers") }
-            PadButton("Keyboard & mouse…", primary: false, small: true, id: "play.keys") { menu = false; model.openKeys() }
-            if talkOnly {
-                PadButton(lobbyOn ? "Plain view" : "Lobby", primary: false, small: true, id: "play.lobby") {
-                    lobbyOn.toggle()
-                    model.settings.lobby = lobbyOn
-                    model.hud?.lobby(lobbyOn, note: lobbyNote)
-                }
-            }
-        }
-        .padding(.top, 8)
-    }
-
     /**
-     A guest decides here, any time, whether picture and sound come to this device; and the picture
-     as the desktop's stream menu has it: which one comes (the host's original or smaller one), how
-     it fills the screen (Fit keeps its shape, Zoom past the edges, Stretch fills), then its quality
-     and smoother motion (StreamPictureMenu, SettingsRendering.swift).
+     A friend's session's menu, as the desktop's stream menu for a guest (StreamMenu.swift): Playing at…,
+     Go live, Back to game and Leave along the top; the room at the side (Picture and sound, Control the
+     computer, whose turn, the players, one's own microphone, voices and webcam, the chat); sound, picture,
+     quality, the controller and the overlays in the dock.
      */
-    @ViewBuilder private var pictureMenu: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Picture and sound").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                Text(session.pictureAndSound ? "The game here too, as the host sends it" : "Controller only: your controller plays along, rumble too")
-                    .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+    private var menuView: some View {
+        let host = (session.room?.hostName ?? "").isEmpty ? "the host" : session.room!.hostName
+        let s = session.stats
+        return StreamMenu(
+            connection: ConnectionInfo(text: session.rejoin.isEmpty ? "Playing at \(host)" : "Reconnecting to \(host)…", waiting: !session.rejoin.isEmpty,
+                                       mbps: s.map { $0.kbps / 1000 }, loss: s.flatMap { $0.loss >= 0 ? $0.loss : nil }, dropped: max(0, s?.dropped ?? 0)),
+            exitText: "Leave", cap: menuCap(padInUse: pads.inUse),
+            onClose: { menu = false },
+            // General › Closing the stream: the stop question where the host lets us decide (App.swift)
+            onExit: { model.askLeave() },
+            exits: { GoLivePill() },
+            below: { LiveProblem() },
+            panel: { guestPanel },
+            dock: { guestDock })
+    }
+
+    /// The room at the side, for a guest (PlayTogetherBar.qml's order).
+    @ViewBuilder private var guestPanel: some View {
+        if let r = session.room {
+            PanelHeader(title: "Play Together",
+                        line: [r.hostName.isEmpty ? nil : "Hosted by \(r.hostName)", r.players.count == 1 ? "1 player" : "\(r.players.count) players"]
+                            .compactMap { $0 }.joined(separator: " · "))
+            if !talkOnly {
+                PanelSwitch(title: "Picture and sound",
+                            text: session.pictureAndSound ? "The game here too, as the host sends it" : "Controller only: your controller plays along, rumble too",
+                            on: session.pictureAndSound, id: "play.pictureandsound") { session.setPictureAndSound($0) }
             }
-            Spacer(minLength: 8)
-            Toggle("", isOn: Binding(get: { session.pictureAndSound }, set: { session.setPictureAndSound($0) }))
-                .labelsHidden().tint(Ct.buttonFrom)
-                .padFocus("play.pictureandsound") { session.setPictureAndSound(!session.pictureAndSound) }
-        }
-        .padding(.top, 14)
-        if session.pictureAndSound, let room = session.room {
-            menuLabel("Picture")
-            if let pic = room.picture {
-                Flow(spacing: 6) {
-                    ForEach([(0, "Auto"), (1, pic.originalHeight > 0 ? "Original \(pic.originalHeight)p" : "Original"),
-                             (2, pic.smallerHeight > 0 ? "Smaller \(pic.smallerHeight)p" : "Smaller")], id: \.0) { choice, label in
-                        PadButton(label, primary: pic.choice == choice, small: true, id: "play.picture.\(choice)") { session.setPicture(choice) }
+            if r.desktop {
+                PanelSwitch(title: "Control the computer",
+                            text: desktop ? "Your pointer and keys go to the host's computer. Its button at the top brings the menu."
+                                : "The host lets you use their computer: your pointer and keys go there",
+                            on: desktop, id: "play.desktop") { on in
+                    desktop = on
+                    if on { menu = false }
+                }
+            }
+            GuestWhoPlays(room: r, session: session)
+            // The players, each a tile; one with a voice can be muted for us
+            PanelLabel(text: r.players.count > 1 ? "Players · choose one for more" : "Players").padding(.top, 4)
+            PlayerGrid(tiles: guestTiles(r), pictures: session.blobs, open: menuFor) { t -> ((CGRect) -> Void)? in
+                if t.you || !t.voice { return nil }
+                return { frame in openPlayer(t, frame) }
+            }
+            // One's own microphone, voices and webcam
+            HStack(spacing: 6) {
+                if !session.voice {
+                    OwnSwitch(icon: "headphones", text: "Join voice chat", id: "play.voice") { session.setVoice(true); model.talk(true) }
+                } else {
+                    let micOn = session.talking && !session.muted
+                    OwnSwitch(icon: micOn ? "mic" : "mic-off", text: micOn ? "Mic on" : "Mic muted", tone: micOn ? .plain : .bad, id: "play.mic") {
+                        if !session.talking { session.mute(false); model.talk(true) } else { session.mute(!session.muted) }
+                    }
+                    OwnSwitch(icon: session.voicesHeard ? "headphones" : "speaker-off", text: session.voicesHeard ? "Voices on" : "Voices off",
+                              tone: session.voicesHeard ? .plain : .bad, id: "play.voices") { session.setVoicesHeard(!session.voicesHeard) }
+                }
+                if Webcam.available {
+                    OwnSwitch(icon: "camera", text: session.camera ? "Webcam on" : "Webcam off", tone: session.camera ? .good : .plain, id: "play.webcam") {
+                        model.camera(!session.camera)
                     }
                 }
-                .padding(.bottom, 8)
-            }
-            Flow(spacing: 6) {
-                ForEach([("fit", "Fit"), ("zoom", "Zoom"), ("stretch", "Stretch")], id: \.0) { mode, label in
-                    PadButton(label, primary: fit == mode, small: true, id: "play.fit.\(mode)") { fit = mode; model.settings.pictureFit = mode }
+                if session.voice {
+                    OwnSwitch(icon: "leave", text: "Leave voice", tone: .dim, id: "play.leavevoice") { model.talk(false); session.setVoice(false) }
                 }
             }
-            if fit == "zoom" {
-                HStack(spacing: 8) {
-                    Button("−") { setZoom(zoom - 0.1) }.buttonStyle(SmallButton(primary: false)).disabled(zoom <= -1)
-                        .accessibilityLabel("Zoom out")
-                        .padFocus("play.zoomout") { setZoom(zoom - 0.1) }
-                    Slider(value: Binding(get: { zoom }, set: { setZoom($0) }), in: -1...4).tint(Ct.buttonFrom)
-                    Button("+") { setZoom(zoom + 0.1) }.buttonStyle(SmallButton(primary: false)).disabled(zoom >= 4)
-                        .accessibilityLabel("Zoom in")
-                        .padFocus("play.zoomin") { setZoom(zoom + 0.1) }
+            // Voice & webcam in Settings, as the desktop's; Friends; the room's music for us
+            let hostMusic = (r.players.first(where: { $0.host }).map { $0.media & 64 != 0 } ?? false) || (session.music?.kind ?? 0) != 0
+            Flow(spacing: 8) {
+                PanelPill(text: "Voice & webcam…", icon: "sliders", id: "play.voicesettings") { menu = false; model.openSettings(at: "voice") }
+                PanelPill(text: "Friends", icon: "people", id: "play.friends") { menu = false; model.openFriends() }
+                if hostMusic {
+                    PanelPill(text: session.musicOn ? "Music on" : "Music off", icon: session.musicOn ? "music" : "speaker-off", id: "play.music") {
+                        let on = !session.musicOn
+                        session.setMusicOn(on)
+                        model.settings.musicMuted = !on
+                    }
                 }
-                .padding(.top, 8)
-                Text(zoom <= -0.999 ? "No black bars" : String(format: "%.2f ×", zoom >= 0 ? zoom + 1 : zoom))
-                    .font(Ct.font(14, .bold)).foregroundColor(Ct.headingSoft).padding(.top, 2)
             }
-            // Quality and smoother motion, as the desktop's stream menu
-            StreamPictureMenu()
+            MusicCard(session: session)
+            InlineChat(lines: session.chat, deleted: session.marks.deleted, pending: session.pending,
+                       names: r.players.filter { $0.slot != r.you }.map(\.name), onOpenBig: { menu = false; chatOpen = true }) { text in
+                session.say(text, previews: previews)
+            }
         }
     }
 
-    /// The controller: the game gets nothing from it while it is disconnected.
-    @ViewBuilder private var controllerMenu: some View {
-        menuLabel("Controller")
-        PadButton(session.controllerOff ? "Connect controller" : "Disconnect controller", primary: session.controllerOff, small: true,
-                  id: "play.controlleroff") { session.setControllerOff(!session.controllerOff) }
-        Text(session.controllerOff
-             ? "Your controller is disconnected: the game gets nothing from it, and nobody sees it. Connect it again to play."
-             : "Your controller stops playing and leaves everybody's display, until you connect it again.")
-            .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+    /// The tiles of everybody here, as a guest sees them.
+    private func guestTiles(_ r: RoomState) -> [TileInfo] {
+        r.players.map { p in
+            let you = p.slot == r.you
+            return TileInfo(player: p, you: you,
+                            cam: you ? (session.camera ? session.ownCam : nil) : (p.media & 4 != 0 ? session.cams[p.slot] : nil),
+                            mirror: you && model.settings.camFacing != "back",
+                            talking: session.speaking.contains(p.slot) && !session.mutedForMe.contains(p.slot),
+                            plays: p.host || (p.canControl && r.mode != "host"),
+                            voice: p.media & 1 != 0,
+                            muted: p.silenced || (p.media & 1 != 0 && p.media & 2 != 0),
+                            mutedHere: !you && session.mutedForMe.contains(p.slot),
+                            keyMouse: p.keyMouse)
+        }
     }
 
-    private func menuLabel(_ text: String) -> some View {
-        Text(text.uppercased()).font(Ct.font(12, .semibold)).foregroundColor(Ct.heading).padding(.top, 14).padding(.bottom, 6)
+    /// A player with a voice: muted just for us, or heard again.
+    private func openPlayer(_ t: TileInfo, _ frame: CGRect) {
+        let slot = t.player.slot
+        let name = t.player.name.isEmpty ? "Player \(slot + 1)" : t.player.name
+        let muted = t.mutedHere
+        let s = session
+        menuFor = slot
+        SmPopups.shared.show(from: frame, returnTo: "tile.\(slot)", onClose: { menuFor = nil }) {
+            SmEntry(text: muted ? "Hear \(name) again" : "Mute \(name) for me", icon: muted ? "headphones" : "speaker-off", id: "player.mutehere") {
+                s.muteForMe(slot, !muted)
+            }
+        }
+    }
+
+    /// Sound, picture, quality, the controller, the overlays, as the desktop's dock for a guest.
+    @ViewBuilder private var guestDock: some View {
+        if !talkOnly {
+            VolumeGroup(volume: volume) { v in
+                volume = v
+                model.settings.gameVolume = v
+                model.applyVolumes()
+            }
+            DockLine()
+            if session.pictureAndSound {
+                PictureGroup(fit: fit, zoom: zoom, setFit: { fit = $0; model.settings.pictureFit = $0 }, setZoom: setZoom)
+                // Which picture the host sends: Auto, its console's own, or a smaller one it makes
+                if let pic = session.room?.picture {
+                    SmSegmented(labels: ["Auto", pic.originalHeight > 0 ? "Original \(pic.originalHeight)p" : "Original",
+                                         pic.smallerHeight > 0 ? "Smaller \(pic.smallerHeight)p" : "Smaller"],
+                                selected: pic.choice, height: 36, fill: false, id: "dock.picture") { session.setPicture($0) }
+                }
+                DockLine()
+                QualityGroup { menu = false; placebo = true }
+            }
+        }
+        ControllerMenu(settings: model.settings, onControllers: { menu = false; model.openSettings(at: "controllers") },
+                       onKeys: { menu = false; model.openKeys() })
+        if model.hud != nil {
+            OverlaysMenu(onArrange: { menu = false; model.hud?.arrange() }, onOptions: { menu = false; model.hud?.options() })
+        }
+        LiveDockMenus()
+        if talkOnly {
+            DockButton(icon: "people", text: lobbyOn ? "Lobby" : "Plain view", checked: lobbyOn, id: "dock.lobby") {
+                lobbyOn.toggle()
+                model.settings.lobby = lobbyOn
+                model.hud?.lobby(lobbyOn, note: lobbyNote)
+            }
+        }
+        DockLine()
+        if !talkOnly {
+            DockButton(icon: "gamepad", text: session.controllerOff ? "Connect controller" : "Disconnect controller",
+                       tip: session.controllerOff ? "Your controller is disconnected: the game gets nothing from it, and nobody sees it. Connect it again to play."
+                           : "Your controller stops playing and leaves everybody's display, until you connect it again.",
+                       checked: session.controllerOff, id: "dock.controlleroff") { session.setControllerOff(!session.controllerOff) }
+        }
+        if !talkOnly, let aims = model.mouseAimsShown {
+            DockButton(icon: "keyboard", text: "Mouse aims",
+                       tip: aims ? "While you play, the mouse is caught and aims. This menu lets it go."
+                           : "Aim with the mouse and walk with the keys, as in a game on a computer",
+                       checked: aims, id: "dock.aims") { model.setMouseAims(!aims) }
+        }
+        // A game computer whose host lets friends switch it: Desktop Mode and back
+        if let r = session.room, r.gcModeForGuests != 0 {
+            DockButton(icon: r.gcModeForGuests == 1 ? "monitor" : "gamepad", text: r.gcModeForGuests == 1 ? "Desktop Mode" : "Game Mode", id: "dock.gcmode") {
+                session.switchMode(r.gcModeForGuests == 1 ? 2 : 1)
+                menu = false
+            }
+        }
+        if !talkOnly {
+            DockButton(icon: nil, text: touch ? "Hide touch" : "Touch controls", checked: touch, id: "dock.touch") { touch.toggle() }
+        }
+        if session.pictureAndSound && !talkOnly { StatsButton(level: stats) { stepStats() } }
+        DockButton(icon: "sliders", tip: "Settings", id: "dock.settings") { menu = false; model.settingsOpen = true }
     }
 
     /// The zoom in steps of 0.01, from -1 ("No black bars") to 4; kept.
@@ -565,5 +590,68 @@ final class TurnNotes {
             }
         }
         return (say, wait)
+    }
+}
+
+/// One at a time, for a guest: whose turn, the clock, what comes next; ending one's turn and handing it on (WhoPlays.qml).
+private struct GuestWhoPlays: View {
+    let room: RoomState
+    @ObservedObject var session: Session
+    @State private var left = 0
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    private func nameOf(_ slot: Int) -> String {
+        if slot == room.you { return "You" }
+        let n = room.players.first { $0.slot == slot }?.name ?? ""
+        return n.isEmpty ? "Player \(slot + 1)" : n
+    }
+
+    var body: some View {
+        if let c = room.control, room.mode == "turns", c.policy != "pickup", c.holder >= 0 {
+            let youHold = c.holder == room.you
+            VStack(alignment: .leading, spacing: 8) {
+                PanelLabel(text: "Who plays").padding(.top, 4)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(c.policy == "turns" ? (youHold ? "Your turn" : "\(nameOf(c.holder))'s turn") : (youHold ? "You play" : "\(nameOf(c.holder)) plays"))
+                            .font(Ct.font(17, .heavy)).foregroundColor(Ct.text).lineLimit(1)
+                        Spacer(minLength: 8)
+                        if c.policy == "turns" && c.turnMs > 0 {
+                            Text(String(format: "%d:%02d", left / 60000, left / 1000 % 60)).font(.system(size: 20, weight: .heavy, design: .monospaced))
+                                .foregroundColor(c.paused ? Ct.wait : left <= 30000 ? Ct.bad : Ct.focus)
+                        }
+                    }
+                    Text(line(c, youHold)).font(Ct.font(12)).foregroundColor(Ct.textSoft)
+                    if youHold {
+                        Flow(spacing: 6) {
+                            if c.mayPass {
+                                ForEach(Array(room.players.filter { $0.slot != room.you && ($0.canControl || $0.host) }.prefix(4))) { p in
+                                    PanelPill(text: p.name.isEmpty ? "Player \(p.slot + 1)" : p.name, icon: "forward", id: "play.pass.\(p.slot)") {
+                                        session.passControl(p.slot)
+                                    }
+                                }
+                            }
+                            if c.policy == "turns" { PanelPill(text: "End my turn", icon: "skip", id: "play.endturn") { session.endTurn() } }
+                        }
+                        .padding(.top, 6)
+                    }
+                }
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: 14).fill(Ct.buttonFrom.opacity(0.10)))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Ct.buttonFrom.opacity(0.45), lineWidth: 1))
+            }
+            .onAppear { left = c.leftMs }
+            .onChange(of: c.leftMs) { left = $0 }
+            .onReceive(tick) { _ in if !c.paused && left > 0 { left = max(0, left - 1000) } }
+        }
+    }
+
+    private func line(_ c: Control, _ youHold: Bool) -> String {
+        if c.policy == "turns" {
+            if c.paused { return "Paused: the clock stands still." }
+            if c.next == room.you { return c.turnMs > 0 && left <= 30000 ? "You are next: get ready!" : "You are next." }
+            if c.next >= 0 { return "Next: \(nameOf(c.next))" }
+        }
+        return youHold && c.mayPass ? "Hand the controller to:" : "The host decides who plays."
     }
 }

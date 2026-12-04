@@ -47,10 +47,21 @@ if [ -n "$invite" ]; then
   adb shell am start -n $app/.MainActivity -a android.intent.action.VIEW -d "$invite" --ez remote_test true --ez as_tv $tv > /dev/null
   sleep 20
   shot 09-playing
+  # The stream menu (Back opens it), then further down its room panel: the remote steps in, a finger scrolls it
   adb shell input keyevent KEYCODE_BACK; sleep 2; shot 10-menu
+  if [ "$input" = remote ]; then
+    for i in 1 2 3 4 5 6 7 8; do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.3; done
+  else
+    adb shell input swipe $((w * 9 / 10)) $((h * 4 / 5)) $((w * 9 / 10)) $((h / 5)) 600
+  fi
+  sleep 1; shot 10-menu-2
   adb shell input keyevent KEYCODE_BACK; sleep 1
-  adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_T; sleep 2; shot 11-chat
+  adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_T; sleep 3; shot 11-chat
+  adb shell input keyevent KEYCODE_BACK; sleep 1
 fi
+# The page of this device shared, in the room panel's design (no screen shared: the room only)
+open 8 --ez host_test true; mode; shot 12-sharing
+down; shot 12-sharing-2
 adb shell am force-stop $app
 adb shell wm size reset
 adb shell wm density reset

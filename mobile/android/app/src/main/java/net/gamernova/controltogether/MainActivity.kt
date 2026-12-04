@@ -806,7 +806,7 @@ class MainActivity : ComponentActivity() {
     private fun mouseThere(): Boolean = InputDevice.getDeviceIds().any { id ->
         InputDevice.getDevice(id)?.let { !it.isVirtual && it.supportsSource(InputDevice.SOURCE_MOUSE) } == true
     }
-    private fun setMouseAims(on: Boolean) {
+    private fun changeMouseAims(on: Boolean) {
         mouseAims = on
         prefs.edit().putBoolean("mouse_aims", on).apply()
         if (!on) setCapture(false)
@@ -1123,7 +1123,7 @@ class MainActivity : ComponentActivity() {
                             onDisplay = if (hostHudOn) { { hud?.options() } } else null,
                             onArrange = if (hostHudOn) { { hud?.arrange() } } else null,
                             mouseAims = if (keyMouse.keyboardOn && mouseThere()) mouseAims else null,
-                            onMouseAims = { setMouseAims(it) },
+                            onMouseAims = { changeMouseAims(it) },
                         )
                     }
                 } else if (s == null && hostShare?.device == true) {
@@ -1203,7 +1203,7 @@ class MainActivity : ComponentActivity() {
                         requests = playAsks,
                         onArrange = { hud?.arrange() },
                         mouseAims = if (s.room.value?.me?.keyMouse == true && mouseThere()) mouseAims else null,
-                        onMouseAims = { setMouseAims(it) },
+                        onMouseAims = { changeMouseAims(it) },
                     )
                 }
                 } // the screen's layer
@@ -1329,6 +1329,10 @@ class MainActivity : ComponentActivity() {
         }
         if (intent?.getBooleanExtra("settings", false) == true) settingsOpen = true // the tests' way in
         if (intent?.getBooleanExtra("remote_test", false) == true) net.gamernova.controltogether.ui.RemoteTest.noKeyboard = true // the tests' way in
+        // The UI pictures: the page of this device shared, its room open without the screen
+        if (intent?.getBooleanExtra("host_test", false) == true && hostShare == null)
+            hostShare = newHost(HostSetup(policy = 2, listed = false, title = "", game = "", lang = "", console = "", gameComputer = false, device = true))
+                .also { it.startForTest() }
         // The UI pictures (mobile/android/scripts/ui-pictures.sh): a page over the start page at once
         when (val page = intent?.getStringExtra("page")) {
             null, "" -> {}

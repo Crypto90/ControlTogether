@@ -139,7 +139,7 @@ data class Connection(
 )
 
 /** A badge's tone, as the desktop's C.Badge: its ground, its text, its dot. */
-enum class Tone(val ground: Color, val text: Color, val dot: Color) {
+enum class BadgeTone(val ground: Color, val text: Color, val dot: Color) {
     Good(Color(0x1F34D399), Color(0xFF9FF0CC), Color(0xFF34D399)),
     Wait(Color(0x1FF5B942), Color(0xFFFBD98C), Color(0xFFF5B942)),
     Neutral(Color(0x14FFFFFF), Color(0xFFE7E4FA), Color(0xFFE7E4FA)),
@@ -148,7 +148,7 @@ enum class Tone(val ground: Color, val text: Color, val dot: Color) {
 }
 
 @Composable
-fun SmBadge(text: String, tone: Tone, dot: Boolean = false, modifier: Modifier = Modifier) {
+fun SmBadge(text: String, tone: BadgeTone, dot: Boolean = false, modifier: Modifier = Modifier) {
     Row(
         modifier.height(24.dp).clip(RoundedCornerShape(12.dp)).background(tone.ground).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -178,9 +178,9 @@ fun ConnectionPill(c: Connection, modifier: Modifier = Modifier, more: @Composab
         }
         Text(c.text, color = Ct.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.align(Alignment.CenterVertically).widthIn(max = 260.dp))
-        c.mbps?.let { SmBadge("%.1f Mbps".format(it), Tone.Play, modifier = Modifier.align(Alignment.CenterVertically)) }
-        c.loss?.let { SmBadge("%.1f %% loss".format(it), if (it >= 1.0) Tone.Bad else Tone.Neutral, modifier = Modifier.align(Alignment.CenterVertically)) }
-        if (c.dropped > 0) SmBadge("${c.dropped} dropped", Tone.Bad, modifier = Modifier.align(Alignment.CenterVertically))
+        c.mbps?.let { SmBadge("%.1f Mbps".format(it), BadgeTone.Play, modifier = Modifier.align(Alignment.CenterVertically)) }
+        c.loss?.let { SmBadge("%.1f %% loss".format(it), if (it >= 1.0) BadgeTone.Bad else BadgeTone.Neutral, modifier = Modifier.align(Alignment.CenterVertically)) }
+        if (c.dropped > 0) SmBadge("${c.dropped} dropped", BadgeTone.Bad, modifier = Modifier.align(Alignment.CenterVertically))
         more()
     }
 }

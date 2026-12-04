@@ -266,6 +266,14 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         }
     }
 
+    /** The UI pictures (ui-pictures.sh): the room opened without anything shared, for the page of this device shared. */
+    fun startForTest() {
+        thread(name = "ct-host-start") {
+            val h = synchronized(lock) { handle }
+            if (h != 0L) begin(h)
+        }
+    }
+
     private fun begin(h: Long): Boolean {
         var answer = Native.hostStart(h, localAddress())
         // The UDP port of Settings › Hosting is taken here (another app has it): any free one then
