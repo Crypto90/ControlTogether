@@ -17,8 +17,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -26,18 +24,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -51,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -61,15 +50,17 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
 import net.gamernova.controltogether.CtSound
 import net.gamernova.controltogether.GuestNative
-import net.gamernova.controltogether.Keep
 import net.gamernova.controltogether.KeysWeb
+import net.gamernova.controltogether.Options
 import net.gamernova.controltogether.Pads
 import net.gamernova.controltogether.PlaySettings
 import net.gamernova.controltogether.SoundDevices
+import net.gamernova.controltogether.Streamer
 import net.gamernova.controltogether.Webcam
 import kotlin.concurrent.thread
 
@@ -89,103 +80,86 @@ class GuestActions(
 /** Provided by the activity around Settings. */
 val LocalGuestActions = staticCompositionLocalOf<GuestActions?> { null }
 
-// ---------------------------------------------------------------- Controllers (in Settings' Controllers group)
+// ---------------------------------------------------------------- Controllers
 
-/** Teaching a controller its buttons (lit for a controller the app does not know: `otherPad`). */
+/** Controllers › Connected now: teaching a controller its buttons (lit for a controller the app does not know: `otherPad`). */
 @Composable
 fun GuestControllerOptions(inGame: Boolean, otherPad: Boolean) {
     val actions = LocalGuestActions.current
     val canTeach = !inGame && actions != null && actions.pads.canTeach()
-    GOption(
+    SRow(
         "Teach a controller its buttons",
-        if (inGame) "Outside a session, under Settings → Controllers."
+        if (inGame) "Outside a session, under Settings › Controllers."
         else "For a controller whose buttons mix up: you show it which button is which. Reset gives it back the buttons it came with.",
-        enabled = canTeach,
+        "teach map remap buttons mixed up wrong layout reset", enabled = canTeach,
     ) {
-        ButtonRow(spacing = 6.dp) {
-            CtButton("Teach…", primary = otherPad && canTeach, enabled = canTeach, onClick = { actions?.onTeach?.invoke() }, padding = Pad)
-            // As the desktop's: press a button of the controller that gets its own buttons back
-            CtButton("Reset…", primary = false, enabled = canTeach, onClick = { actions?.onReset?.invoke() }, padding = Pad)
-        }
+        CtButton("Teach…", primary = otherPad && canTeach, enabled = canTeach, onClick = { actions?.onTeach?.invoke() }, padding = SmallPad)
+        // As the desktop's: press a button of the controller that gets its own buttons back
+        CtButton("Reset…", primary = false, enabled = canTeach, onClick = { actions?.onReset?.invoke() }, padding = SmallPad)
     }
 }
 
-/** Buttons, Touchpad from the D-pad, and Keyboard & mouse: after the Controllers group, as the desktop's Controllers page. */
+/** Controllers › Buttons: in the background, and by position. */
 @Composable
-fun GuestControllerGroups() {
+fun ButtonsGroup() {
+    var background by remember { mutableStateOf(PlaySettings.background) }
+    var byPosition by remember { mutableStateOf(PlaySettings.byPosition) }
+    SGroup("Buttons") {
+        // Android gives a controller's buttons only to the app in front: what goes on is a DualSense on the app's cable
+        SToggle(
+            "Also when another window is in front",
+            "Keeps reading the controller in the background. On Android only a DualSense on the app's cable goes on: " +
+                "other controllers reach only the app in front. Off, nothing is pressed meanwhile.",
+            background, keywords = "background focus window front",
+        ) { background = it; PlaySettings.background = it }
+        SToggle("Buttons by position", "By where they sit, not their label: for Nintendo-style layouts.", byPosition,
+            keywords = "nintendo layout swap a b x y position") { byPosition = it; PlaySettings.byPosition = it }
+    }
+}
+
+/** Controllers › Touchpad from the D-pad, for controllers without one. */
+@Composable
+fun TouchpadGroup() {
+    var on by remember { mutableStateOf(PlaySettings.dpadTouch) }
+    var step by remember { mutableIntStateOf(PlaySettings.dpadStep) }
+    SGroup("Touchpad from the D-pad", note = "for controllers without one") {
+        SToggle("Swipe with the D-pad", "Switch the D-pad to swiping on the touchpad.", on, keywords = "touchpad swipe dpad xbox") {
+            on = it; PlaySettings.dpadTouch = it
+        }
+        SSlider("Swipe step", "How far one press moves.", step.toFloat(), 1f..1079f, 1f,
+            java.math.BigDecimal(step).movePointLeft(2).stripTrailingZeros().toPlainString() + " mm", enabled = on, valueWidth = 72.dp,
+            keywords = "touchpad swipe distance", onDone = { PlaySettings.dpadStep = step }) { step = it.toInt().coerceIn(1, 1079) }
+        ButtonsHeld(
+            title = "Switch between D-pad and touchpad", text = "Hold these together.", enabled = on,
+            buttons = PlaySettings.dpadButtons, onButtons = { PlaySettings.dpadButtons = it },
+        )
+    }
+}
+
+/** Keyboard & mouse: its page (web/keys.html) with each button's key, walking and aiming with the mouse. */
+@Composable
+fun KeysGroup() {
     val actions = LocalGuestActions.current
-    GColumn {
-        GGroup("Buttons") {
-            var background by remember { mutableStateOf(PlaySettings.background) }
-            var byPosition by remember { mutableStateOf(PlaySettings.byPosition) }
-            // Android gives a controller's buttons only to the app in front: what goes on is a DualSense on the app's cable
-            GOption(
-                "Also when another window is in front",
-                "Keeps reading the controller in the background. On Android only a DualSense on the app's cable goes on: " +
-                    "other controllers reach only the app in front. Off, nothing is pressed meanwhile.",
-            ) {
-                GSwitch(background) { background = it; PlaySettings.background = it }
-            }
-            GOption("Buttons by position", "By where they sit, not their label: for Nintendo-style layouts.") {
-                GSwitch(byPosition) { byPosition = it; PlaySettings.byPosition = it }
-            }
-        }
-        GGroup("Touchpad from the D-pad", note = "for controllers without one") {
-            var on by remember { mutableStateOf(PlaySettings.dpadTouch) }
-            var step by remember { mutableIntStateOf(PlaySettings.dpadStep) }
-            GOption("Swipe with the D-pad", "Switch the D-pad to swiping on the touchpad.") {
-                GSwitch(on) { on = it; PlaySettings.dpadTouch = it }
-            }
-            GOption("Swipe step", "How far one press moves.", enabled = on) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Ct.brandFrom, inactiveTrackColor = Ct.raised)
-                    Slider(
-                        value = step.toFloat(), enabled = on, valueRange = 1f..1079f, colors = colors,
-                        onValueChange = { step = it.toInt().coerceIn(1, 1079) },
-                        onValueChangeFinished = { PlaySettings.dpadStep = step },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        java.math.BigDecimal(step).movePointLeft(2).stripTrailingZeros().toPlainString() + " mm",
-                        style = MaterialTheme.typography.labelLarge, color = Ct.headingSoft,
-                        modifier = Modifier.width(80.dp).padding(start = 10.dp),
-                    )
-                }
-            }
-            ButtonsHeld(
-                title = "Switch between D-pad and touchpad", text = "Hold these together.", enabled = on,
-                buttons = PlaySettings.dpadButtons, onButtons = { PlaySettings.dpadButtons = it },
-            )
-        }
-        GGroup("Keyboard & mouse") {
-            GOption(
-                "Keyboard & mouse",
-                "Play with the keyboard as a controller, and with the mouse too: walk with the keys and aim with the mouse, as in a game on a computer.",
-            ) {
-                CtButton("Open…", primary = false, enabled = actions != null, onClick = { actions?.onKeys?.invoke() }, padding = Pad)
-            }
+    SGroup("Keys and mouse") {
+        SRow(
+            "Keyboard & mouse",
+            "Each button's key, walking with the keys and aiming with the mouse, the mouse as the touchpad: on a page of their own, as the desktop's.",
+            "keyboard mouse keys bindings wasd aim sensitivity",
+        ) {
+            CtButton("Open…", primary = false, enabled = actions != null, onClick = { actions?.onKeys?.invoke() }, padding = SmallPad, icon = "keyboard")
         }
     }
 }
 
-// ---------------------------------------------------------------- Sound (in Settings' Sound group)
+// ---------------------------------------------------------------- Sound
 
-/** Sound › Sound buffer, after the volumes: the game's sound waits for this much first (the desktop's 10..100 ms). */
+/** Sound & Wi-Fi › Game sound's Sound buffer: the game's sound waits for this much first (the desktop's 10..100 ms). */
 @Composable
 fun SoundBufferRow() {
     var ms by remember { mutableIntStateOf(PlaySettings.soundBufferMs) }
-    GOption("Sound buffer", "Larger is smoother on a weak line, smaller has less delay.") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Ct.brandFrom, inactiveTrackColor = Ct.raised)
-            Slider(
-                value = ms / 10f, valueRange = 1f..10f, steps = 8, colors = colors,
-                onValueChange = { ms = Math.round(it).coerceIn(1, 10) * 10 },
-                onValueChangeFinished = { PlaySettings.soundBufferMs = ms },
-                modifier = Modifier.weight(1f),
-            )
-            Text("$ms ms", style = MaterialTheme.typography.labelLarge, color = Ct.headingSoft, modifier = Modifier.width(80.dp).padding(start = 10.dp))
-        }
-    }
+    SSlider("Sound buffer", "Larger is smoother on a weak line, smaller has less delay.", (ms / 10).toFloat(), 1f..10f, 1f, "$ms ms",
+        keywords = "audio buffer size latency delay crackling", width = 210.dp, textMinimum = 140.dp,
+        onDone = { PlaySettings.soundBufferMs = ms }) { ms = Math.round(it).coerceIn(1, 10) * 10 }
 }
 
 // ---------------------------------------------------------------- General: When a session ends, While streaming
@@ -196,99 +170,110 @@ fun SoundBufferRow() {
  */
 @Composable
 fun SessionGroups() {
-    GColumn {
-        GGroup("When a session ends") {
-            var closing by remember { mutableIntStateOf(PlaySettings.closing) }
-            var locked by remember { mutableIntStateOf(PlaySettings.whenLocked) }
-            var reconnect by remember { mutableStateOf(PlaySettings.reconnect) }
-            GOption("Closing the stream", "What happens to the console when you leave.") {
-                ButtonRow(spacing = 6.dp) {
-                    listOf(PlaySettings.CLOSE_ASK to "Ask me", PlaySettings.CLOSE_REST to "Rest mode", PlaySettings.CLOSE_LEAVE_ON to "Leave it on").forEach { (a, label) ->
-                        CtButton(label, primary = closing == a, onClick = { closing = a; PlaySettings.closing = a }, padding = Pad)
-                    }
-                }
-            }
-            // A phone or tablet sleeps when its screen goes off: the closest to a computer's sleep
-            GOption(
-                "When this device sleeps",
-                "What happens to the console then: when the screen goes off or the device locks while you play on your own console.",
-            ) {
-                ButtonRow(spacing = 6.dp) {
-                    listOf(PlaySettings.CLOSE_REST to "Rest mode", PlaySettings.CLOSE_LEAVE_ON to "Leave it on").forEach { (a, label) ->
-                        CtButton(label, primary = locked == a, onClick = { locked = a; PlaySettings.whenLocked = a }, padding = Pad)
-                    }
-                }
-            }
-            GOption("Reconnect by itself", "Gets a lost connection back without asking: to the console, or as a guest to the host.") {
-                GSwitch(reconnect) { reconnect = it; PlaySettings.reconnect = it }
-            }
+    val context = LocalContext.current
+    var closing by remember { mutableIntStateOf(PlaySettings.closing) }
+    var locked by remember { mutableIntStateOf(PlaySettings.whenLocked) }
+    var reconnect by remember { mutableStateOf(PlaySettings.reconnect) }
+    SGroup("When a session ends") {
+        val closes = listOf(PlaySettings.CLOSE_ASK, PlaySettings.CLOSE_REST, PlaySettings.CLOSE_LEAVE_ON)
+        SChoice("Closing the stream", "What happens to the console when you leave.", listOf("Ask me", "Rest mode", "Leave it on"),
+            closes.indexOf(closing).coerceAtLeast(0), keywords = "rest mode standby quit leave close console") {
+            closing = closes[it]; PlaySettings.closing = closing
         }
-        GGroup("While streaming") {
-            var picture by remember { mutableStateOf(!PlaySettings.noPicture) }
-            var sound by remember { mutableStateOf(!PlaySettings.noSound) }
-            var menuOn by remember { mutableStateOf(PlaySettings.menuCombo) }
-            GOption(
-                "On this device",
-                "Both off when you play on the TV and only use this device for your controller, with your own console or game computer. " +
-                    "Friends who join still get both. Sharing has the same as “I play on the TV”.",
-            ) {
-                ButtonRow(spacing = 6.dp) {
-                    // The desktop's chips: lit while on
-                    CtButton(if (picture) "✓ Picture" else "Picture", primary = picture, padding = Pad,
-                        onClick = { picture = !picture; PlaySettings.noPicture = !picture })
-                    CtButton(if (sound) "✓ Sound" else "Sound", primary = sound, padding = Pad,
-                        onClick = { sound = !sound; PlaySettings.noSound = !sound })
-                }
-            }
-            GOption("Stream menu on the controller", "Hold these buttons together. On the keyboard it is always Ctrl+O.") {
-                GSwitch(menuOn) { menuOn = it; PlaySettings.menuCombo = it }
-            }
-            ButtonsHeld(title = "", text = "", enabled = menuOn, buttons = PlaySettings.menuButtons, onButtons = { PlaySettings.menuButtons = it })
+        // A phone or tablet sleeps when its screen goes off: the closest to a computer's sleep
+        val sleeps = listOf(PlaySettings.CLOSE_REST, PlaySettings.CLOSE_LEAVE_ON)
+        SChoice("When this device sleeps", "What happens to the console then: when the screen goes off or the device locks while you play on your own console.",
+            listOf("Rest mode", "Leave it on"), sleeps.indexOf(locked).coerceAtLeast(0), keywords = "sleep lock screen off rest") {
+            locked = sleeps[it]; PlaySettings.whenLocked = locked
         }
+        SToggle("Reconnect by itself", "Gets a lost connection back without asking: to the console, or as a guest to the host.", reconnect,
+            keywords = "reconnect automatic lost connection rejoin") { reconnect = it; PlaySettings.reconnect = it }
     }
+    var picture by remember { mutableStateOf(!PlaySettings.noPicture) }
+    var sound by remember { mutableStateOf(!PlaySettings.noSound) }
+    var menuOn by remember { mutableStateOf(PlaySettings.menuCombo) }
+    val options = remember { Options(context) }
+    SGroup("While streaming") {
+        SRow(
+            "On this device",
+            "Both off when you play on the TV and only use this device for your controller, with your own console or game computer. " +
+                "Friends who join still get both. Sharing has the same as “I play on the TV”.",
+            "picture sound controller only tv",
+        ) {
+            // The desktop's chips: lit while on
+            Chip("Picture", picture) { picture = !picture; PlaySettings.noPicture = !picture }
+            Chip("Sound", sound) { sound = !sound; PlaySettings.noSound = !sound }
+        }
+        SToggle("Streamer mode", "Hides addresses, invites and console IDs while your screen is on a stream.", Streamer.on,
+            keywords = "streamer privacy hide invite address obs twitch") { options.streamerMode = it }
+        SToggle("Stream menu on the controller", "Hold these buttons together. On the keyboard it is always Ctrl+O.", menuOn,
+            keywords = "menu combo buttons controller open") { menuOn = it; PlaySettings.menuCombo = it }
+        ButtonsHeld(title = "Buttons", text = "Held together, they open the stream menu.", enabled = menuOn, sub = true,
+            buttons = PlaySettings.menuButtons, onButtons = { PlaySettings.menuButtons = it })
+    }
+}
+
+/** A chip that is on or off (the desktop's ChipToggle): lit with a tick while on. */
+@Composable
+private fun Chip(label: String, on: Boolean, onClick: () -> Unit) {
+    CtButton(label, primary = on, onClick = onClick, padding = SmallPad, icon = if (on) "check" else null)
 }
 
 // ---------------------------------------------------------------- Voice & webcam
 
 /**
- * Voice & webcam as the desktop's settings page of that name (Voice chat, Music, Webcam, When
- * others go live). The tests (microphone, speakers, one's webcam) only outside a session: in one,
- * the stream menu shows them.
+ * Voice & webcam as the desktop's page of that name (Voice chat, Music, Chat, Webcam, When others go
+ * live). The tests (microphone, speakers, one's webcam) only outside a session: in one, the stream
+ * menu shows them.
  */
 @Composable
-fun GuestSettingsGroups(keep: Keep, inGame: Boolean) {
+fun VoiceGroups() {
+    val env = LocalSettingsEnv.current ?: return
+    val keep = env.keep
+    val inGame = env.inGame
     val actions = LocalGuestActions.current
     val changed = { actions?.onChanged?.invoke(); Unit }
-    GColumn {
-        GGroup("Voice chat") {
-            var voice by remember { mutableStateOf(keep.voiceOn) }
-            var startMuted by remember { mutableStateOf(keep.voiceStartMuted) }
-            GOption("Take part in the voice chat", "The app asks for your microphone when you join.") {
-                GSwitch(voice) { voice = it; keep.voiceOn = it }
-            }
-            GOption("Start with my microphone muted", "While you play, the stream menu mutes and unmutes you.", enabled = voice) {
-                GSwitch(startMuted, enabled = voice) { startMuted = it; keep.voiceStartMuted = it }
-            }
-            MicTestRow(inGame)
-            SpeakerTestRow(inGame)
-            GNote("Use headphones. If a friend hears themselves, their voice is coming out of your speakers into your microphone.")
+    var voice by remember { mutableStateOf(keep.voiceOn) }
+    var startMuted by remember { mutableStateOf(keep.voiceStartMuted) }
+    var voices by remember { mutableIntStateOf(keep.voiceVolume) }
+    SGroup("Voice chat") {
+        SToggle("Take part in the voice chat", "The app asks for your microphone when you join.", voice, keywords = "voice chat microphone talk") {
+            voice = it; keep.voiceOn = it
         }
-        GGroup("Music") {
-            var duck by remember { mutableStateOf(keep.musicDuck) }
-            GOption("Lower the music while someone talks", "So you always hear your friends.") {
-                GSwitch(duck) { duck = it; keep.musicDuck = it; changed() }
-            }
+        SToggle("Start with my microphone muted", "While you play, the stream menu mutes and unmutes you.", startMuted, enabled = voice,
+            keywords = "mute microphone start") { startMuted = it; keep.voiceStartMuted = it }
+        SSlider("Volume of the others", "Everyone in the voice chat.", voices.toFloat(), 0f..100f, 5f, if (voices == 0) "Off" else "$voices %",
+            enabled = voice, keywords = "voice loudness players friends", width = 210.dp, textMinimum = 140.dp) {
+            voices = it.toInt(); keep.voiceVolume = voices; env.onVolumes()
         }
-        GGroup("Webcam") { WebcamOptions(keep, inGame, changed) }
-        GGroup("When others go live") {
-            var noStreams by remember { mutableStateOf(keep.noStreams) }
-            GOption(
-                "Leave me out of their streams",
-                "Your voice, webcam and name stay out of what the other players stream. Players with an older version of the app do not know this yet.",
-            ) {
-                GSwitch(noStreams) { noStreams = it; keep.noStreams = it; changed() }
-            }
+        MicTestRow(inGame)
+        SpeakerTestRow(inGame)
+        SNote("Use headphones. If a friend hears themselves, their voice is coming out of your speakers into your microphone.")
+    }
+    var music by remember { mutableIntStateOf(keep.musicVolume) }
+    var duck by remember { mutableStateOf(keep.musicDuck) }
+    SGroup("Music") {
+        SSlider("Music volume", "When the host shares music with the room.", music.toFloat(), 0f..100f, 5f, if (music == 0) "Off" else "$music %",
+            keywords = "music loudness room host song", width = 210.dp, textMinimum = 140.dp) {
+            music = it.toInt(); keep.musicVolume = music; env.onVolumes()
         }
+        SToggle("Lower the music while someone talks", "So you always hear your friends.", duck, keywords = "duck music voice lower") {
+            duck = it; keep.musicDuck = it; changed()
+        }
+    }
+    var previews by remember { mutableStateOf(keep.linkPreviews) }
+    SGroup("Chat") {
+        SToggle("Preview links I post", "In sessions. Your app opens the link once to make the preview; the others never open it.", previews,
+            keywords = "link preview chat url") { previews = it; keep.linkPreviews = it; env.onVolumes() }
+    }
+    SGroup("Webcam") { WebcamOptions(keep, inGame, changed) }
+    var noStreams by remember { mutableStateOf(keep.noStreams) }
+    SGroup("When others go live") {
+        SToggle(
+            "Leave me out of their streams",
+            "Your voice, webcam and name stay out of what the other players stream. Players with an older version of the app do not know this yet.",
+            noStreams, keywords = "privacy stream twitch live leave out",
+        ) { noStreams = it; keep.noStreams = it; changed() }
     }
 }
 
@@ -323,7 +308,7 @@ private fun MicTestRow(inGame: Boolean) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) { error = ""; testing = true; test.start() } else error = "Android did not allow it."
     }
-    GOption(
+    SRow(
         "Microphone test",
         when {
             inGame -> "While you play, the stream menu shows how loud you are."
@@ -331,26 +316,24 @@ private fun MicTestRow(inGame: Boolean) {
             testing -> if (level >= gate) "Your friends hear this. Talk as you would while playing." else "Talk: from the mark on, your friends hear you."
             else -> "See how loud your microphone hears you. Nothing is sent."
         },
-        enabled = !inGame,
+        "microphone test level loud quiet", enabled = !inGame, textMinimum = 180.dp,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CtButton(if (testing) "Stop" else "Test", primary = false, enabled = !inGame, padding = Pad, onClick = {
-                if (testing) test.stop()
-                else if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
-                    android.content.pm.PackageManager.PERMISSION_GRANTED) { error = ""; testing = true; test.start() }
-                else ask.launch(android.Manifest.permission.RECORD_AUDIO)
-            })
-            if (testing) {
-                // The level, and the mark from which the others hear you
-                Box(Modifier.weight(1f).padding(start = 12.dp).height(10.dp).clip(RoundedCornerShape(999.dp)).background(Ct.raised)) {
-                    Box(Modifier.fillMaxWidth(level.coerceIn(0, 100) / 100f).fillMaxHeight().clip(RoundedCornerShape(999.dp))
-                        .background(if (level >= gate) Ct.good else Ct.brandFrom))
-                    Box(Modifier.fillMaxWidth(gate.coerceIn(1, 100) / 100f).fillMaxHeight()) {
-                        Box(Modifier.align(Alignment.CenterEnd).width(2.dp).fillMaxHeight().background(Color.White))
-                    }
+        if (testing) {
+            // The level, and the mark from which the others hear you
+            Box(Modifier.width(140.dp).height(10.dp).clip(RoundedCornerShape(999.dp)).background(Ct.raised)) {
+                Box(Modifier.fillMaxWidth(level.coerceIn(0, 100) / 100f).fillMaxHeight().clip(RoundedCornerShape(999.dp))
+                    .background(if (level >= gate) Ct.good else Ct.brandFrom))
+                Box(Modifier.fillMaxWidth(gate.coerceIn(1, 100) / 100f).fillMaxHeight()) {
+                    Box(Modifier.align(Alignment.CenterEnd).width(2.dp).fillMaxHeight().background(Color.White))
                 }
             }
         }
+        CtButton(if (testing) "Stop" else "Test", primary = false, enabled = !inGame, padding = SmallPad, onClick = {
+            if (testing) test.stop()
+            else if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED) { error = ""; testing = true; test.start() }
+            else ask.launch(android.Manifest.permission.RECORD_AUDIO)
+        })
     }
 }
 
@@ -452,7 +435,7 @@ private fun SpeakerTestRow(inGame: Boolean) {
             delay(50)
         }
     }
-    GOption(
+    SRow(
         "Speaker test",
         when {
             inGame -> "While you play, the game and your friends are the test."
@@ -460,9 +443,9 @@ private fun SpeakerTestRow(inGame: Boolean) {
             playingSince != 0L -> listOf("Playing on the left…", "Playing on the right…", "Playing on both…")[step.coerceIn(0, 2)]
             else -> "A chime on the left, then on the right, then on both."
         },
-        enabled = !inGame,
+        "speaker headphones test left right stereo", enabled = !inGame,
     ) {
-        CtButton("Play", primary = false, enabled = !inGame && playingSince == 0L, padding = Pad, onClick = {
+        CtButton("Play", primary = false, enabled = !inGame && playingSince == 0L, padding = SmallPad, icon = "speaker", onClick = {
             error = ""
             step = 0
             val s = CtSound(GuestNative.SOUND_SPEAKER_TEST)
@@ -483,7 +466,7 @@ private fun SpeakerTestRow(inGame: Boolean) {
 
 /** The webcam: which camera, how large its picture, one's own picture before playing, and the others'. */
 @Composable
-private fun WebcamOptions(keep: Keep, inGame: Boolean, changed: () -> Unit) {
+private fun WebcamOptions(keep: net.gamernova.controltogether.Keep, inGame: Boolean, changed: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? ComponentActivity
     val main = remember { Handler(Looper.getMainLooper()) }
@@ -520,50 +503,41 @@ private fun WebcamOptions(keep: Keep, inGame: Boolean, changed: () -> Unit) {
     DisposableEffect(Unit) { onDispose { cam.value?.stop() } }
     LaunchedEffect(inGame) { if (inGame && showing) stopPreview() }
 
-    GOption("Camera", "") {
-        ButtonRow(spacing = 6.dp) {
-            listOf("front" to "Front", "back" to "Back").forEach { (f, label) ->
-                CtButton(label, primary = facing == f, padding = Pad, onClick = {
-                    facing = f
-                    keep.camFacing = f
-                    changed()
-                    if (showing) startPreview()
-                })
-            }
-        }
+    val facings = listOf("front", "back")
+    SChoice("Camera", "The one on the side of the screen, or the one on the back.", listOf("Front", "Back"), facings.indexOf(facing).coerceAtLeast(0),
+        keywords = "camera front back selfie") {
+        facing = facings[it]
+        keep.camFacing = facing
+        changed()
+        if (showing) startPreview()
     }
-    GOption("Picture size", listOf("320 × 180, about 0.4 Mbit/s", "480 × 270, about 1 Mbit/s", "640 × 360, about 2.5 Mbit/s")[size.coerceIn(0, 2)]) {
-        ButtonRow(spacing = 6.dp) {
-            listOf(0 to "Small", 1 to "Medium", 2 to "Large").forEach { (s, label) ->
-                CtButton(label, primary = size == s, padding = Pad, onClick = {
-                    size = s
-                    keep.camSize = s
-                    changed()
-                    if (showing) startPreview()
-                })
-            }
-        }
+    SChoice("Picture size", listOf("320 × 180, about 0.4 Mbit/s", "480 × 270, about 1 Mbit/s", "640 × 360, about 2.5 Mbit/s")[size.coerceIn(0, 2)],
+        listOf("Small", "Medium", "Large"), size.coerceIn(0, 2), keywords = "webcam resolution size bitrate") {
+        size = it
+        keep.camSize = it
+        changed()
+        if (showing) startPreview()
     }
-    GOption(
+    SRow(
         "Your picture",
         when {
             inGame -> "While you play, the stream menu shows it."
             showing -> "As your friends see it, at the size chosen above."
             else -> "See your webcam before you play. Nothing is sent."
         },
-        enabled = !inGame && activity != null,
+        "webcam preview test camera", enabled = !inGame && activity != null,
     ) {
-        CtButton(if (showing) "Hide" else "Show", primary = false, enabled = !inGame && activity != null, padding = Pad, onClick = {
+        CtButton(if (showing) "Hide" else "Show", primary = false, enabled = !inGame && activity != null, padding = SmallPad, icon = "camera", onClick = {
             if (showing) stopPreview()
             else if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED) startPreview()
             else ask.launch(android.Manifest.permission.CAMERA)
         })
     }
-    if (showing) {
+    if (showing) SBlock {
         // Rounded like the webcam tiles in a session; mirrored as in a mirror for the front camera
         Box(
-            Modifier.padding(top = 4.dp, bottom = 6.dp).widthIn(max = 360.dp).fillMaxWidth().aspectRatio(16f / 9f)
+            Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(16f / 9f)
                 .clip(RoundedCornerShape(12.dp)).background(Ct.field).border(1.dp, Ct.lineStrong, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) {
@@ -572,71 +546,53 @@ private fun WebcamOptions(keep: Keep, inGame: Boolean, changed: () -> Unit) {
                 Image(p, contentDescription = "Your webcam", contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().graphicsLayer { if (facing != "back") scaleX = -1f })
             else
-                Text("Starting the camera…", style = MaterialTheme.typography.bodySmall)
+                Text("Starting the camera…", color = Ct.textDim, fontSize = 12.sp, fontFamily = Jakarta)
         }
     }
-    GOption("On when a session starts", "While you play, the stream menu switches it on and off.") {
-        GSwitch(camOn) { camOn = it; keep.camOnStart = it }
+    SToggle("On when a session starts", "While you play, the stream menu switches it on and off.", camOn, keywords = "webcam start automatic") {
+        camOn = it; keep.camOnStart = it
     }
-    GOption("Show the other players' webcams", "") {
-        GSwitch(showCams) { showCams = it; keep.showCams = it; changed() }
+    SToggle("Show the other players' webcams", "Their tiles over the game and in the players panel.", showCams, keywords = "webcams others tiles hide") {
+        showCams = it; keep.showCams = it; changed()
     }
 }
 
 // ---------------------------------------------------------------- buttons held together
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 /**
  * Buttons held together (the stream menu's, the D-pad's switch): their caps joined by "+", and
- * Change… for four lists of buttons, as the desktop's rows. `title` empty: the caps under the row before.
+ * Change… for four lists of buttons, as the desktop's rows.
  */
 @Composable
-private fun ButtonsHeld(title: String, text: String, enabled: Boolean, buttons: List<Int>, onButtons: (List<Int>) -> Unit) {
+private fun ButtonsHeld(title: String, text: String, enabled: Boolean, buttons: List<Int>, onButtons: (List<Int>) -> Unit, sub: Boolean = false) {
     var chosen by remember { mutableStateOf(buttons) }
     var changing by remember { mutableStateOf(false) }
     val caps = chosen.filter { it in 1..16 }
-    val row: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                caps.forEachIndexed { i, b ->
-                    if (i > 0) Text("+", style = MaterialTheme.typography.bodySmall)
-                    Keycap(GuestNative.BUTTON_CAPS[b])
-                }
-                if (caps.isEmpty()) Text("No buttons", style = MaterialTheme.typography.bodyMedium, color = Ct.textDim)
+    SRow(title, text, "buttons combo hold together", enabled = enabled, sub = sub, textMinimum = 160.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            caps.forEachIndexed { i, b ->
+                if (i > 0) Text("+", color = Ct.textDim, fontSize = 12.sp, fontFamily = Jakarta)
+                Keycap(GuestNative.BUTTON_CAPS[b])
             }
-            CtButton(if (changing) "Done" else "Change…", primary = false, enabled = enabled, onClick = { changing = !changing },
-                padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), modifier = Modifier.padding(start = 10.dp))
+            if (caps.isEmpty()) Text("No buttons", color = Ct.textDim, fontSize = 14.sp, fontFamily = Jakarta)
         }
+        CtButton(if (changing) "Done" else "Change…", primary = false, enabled = enabled, onClick = { changing = !changing }, padding = SmallPad)
     }
-    if (title.isEmpty()) Box(Modifier.padding(top = 2.dp, bottom = 6.dp).alpha(if (enabled) 1f else 0.5f)) { row() }
-    else GOption(title, text, enabled = enabled) { row() }
     if (changing && enabled) {
-        GOption("Buttons", "Up to four, held together.") {
-            ButtonRow(spacing = 8.dp) {
+        SRow("Buttons", "Up to four, held together.", sub = true, find = false) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 (0 until 4).forEach { i ->
-                    ButtonPicker(chosen.getOrElse(i) { 0 }) { pick ->
-                        val next = (chosen + List(4) { 0 }).take(4).toMutableList().also { it[i] = pick }
-                        chosen = next
-                        onButtons(next)
-                    }
+                    val value = chosen.getOrElse(i) { 0 }
+                    CtDropdown(GuestNative.BUTTON_NAMES.getOrElse(value) { "None" }, GuestNative.BUTTON_NAMES.mapIndexed { k, n -> k to n }, value,
+                        onPick = { pick ->
+                            val next = (chosen + List(4) { 0 }).take(4).toMutableList().also { it[i] = pick }
+                            chosen = next
+                            onButtons(next)
+                        })
                 }
             }
         }
-    }
-}
-
-/** One of the desktop's button lists (None, Cross … PS). */
-@Composable
-private fun ButtonPicker(value: Int, onPick: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        CtButton(GuestNative.BUTTON_NAMES.getOrElse(value) { "None" } + "  ▾", primary = false, onClick = { open = true },
-            padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { MenuLayer {
-            GuestNative.BUTTON_NAMES.forEachIndexed { i, name ->
-                DropdownMenuItem(text = { Text(name, fontWeight = if (i == value) FontWeight.Bold else FontWeight.Normal) },
-                    onClick = { open = false; onPick(i) })
-            }
-        } }
     }
 }
 
@@ -647,54 +603,6 @@ private fun Keycap(text: String) {
         Modifier.clip(RoundedCornerShape(7.dp)).background(Ct.raised).border(1.dp, Ct.lineStrong, RoundedCornerShape(7.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp),
     ) {
-        Text(text, style = MaterialTheme.typography.labelMedium, color = Ct.text, fontWeight = FontWeight.Bold)
+        Text(text, color = Ct.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = Jakarta)
     }
-}
-
-// ---------------------------------------------------------------- the look of Settings (its own helpers, under other names)
-
-private val Pad = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-
-/** Several groups in one place of the settings' list, spaced as its items. */
-@Composable
-private fun GColumn(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        content()
-    }
-}
-
-@Composable
-private fun GGroup(title: String, note: String = "", content: @Composable () -> Unit) {
-    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-        if (note.isEmpty()) SectionTitle(title)
-        else SectionTitle(title) { Text(note, style = MaterialTheme.typography.bodySmall) }
-        CtCard { content() }
-    }
-}
-
-/** One option: a clear title, a line that explains it, and its control. */
-@Composable
-private fun GOption(title: String, text: String, enabled: Boolean = true, control: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).alpha(if (enabled) 1f else 0.5f)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
-            }
-        }
-        Box(Modifier.padding(top = 8.dp)) { control() }
-    }
-}
-
-@Composable
-private fun GSwitch(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Switch(
-        checked = checked, enabled = enabled, onCheckedChange = onChange,
-        colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
-    )
-}
-
-@Composable
-private fun GNote(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(top = 8.dp))
 }

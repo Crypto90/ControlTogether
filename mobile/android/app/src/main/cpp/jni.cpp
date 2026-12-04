@@ -1036,6 +1036,12 @@ JNIEXPORT void JNICALL FN(hostShareDevice)(JNIEnv *, jobject, jlong h, jint widt
 	ct_host_share_device(HostOf(h), width, height, fps);
 }
 
+/** Just talk: no game at all, the players talk, write and see each other. */
+JNIEXPORT void JNICALL FN(hostShareTalk)(JNIEnv *, jobject, jlong h)
+{
+	ct_host_share_talk(HostOf(h));
+}
+
 /** One buffer of the encoder's output, straight from its direct ByteBuffer. */
 JNIEXPORT void JNICALL FN(hostDeviceVideo)(JNIEnv *env, jobject, jlong h, jobject buffer, jint offset, jint size)
 {

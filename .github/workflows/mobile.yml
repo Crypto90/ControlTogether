@@ -272,6 +272,28 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --start
           sleep 6
           xcrun simctl io "$device" screenshot ../../dist/ios-start.png
+          # Join and Host as the desktop's (JoinPage.swift, HostPage.swift): the rooms, an invite's preview, consoles, a
+          # public room; on the iPhone, then on an iPad (two columns)
+          pages() {
+            for shot in "join-rooms:--rooms --demo-rooms" \
+                "join-invite:--join --demo-rooms --join-text https://play.controltogether.com/#AbCdEfGh?n=Alex&c=ps5" \
+                "host:--host --demo-consoles" "host-public:--host --demo-consoles --demo-public"; do
+              xcrun simctl terminate "$1" net.gamernova.controltogether || true
+              xcrun simctl launch "$1" net.gamernova.controltogether --start ${shot#*:}
+              sleep 6
+              xcrun simctl io "$1" screenshot "../../dist/$2-${shot%%:*}.png"
+            done
+            xcrun simctl terminate "$1" net.gamernova.controltogether || true
+          }
+          pages "$device" ios
+          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Pro|Air)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          if [ -n "$ipad" ]; then
+            xcrun simctl boot "$ipad"
+            xcrun simctl bootstatus "$ipad" -b > /dev/null
+            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
+            pages "$ipad" ipad
+            xcrun simctl shutdown "$ipad" || true
+          fi
           # Friends: the page's panel in the app (and whether its web view has WebCrypto)
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
           xcrun simctl launch "$device" net.gamernova.controltogether --friends
@@ -279,6 +301,27 @@ jobs:
           xcrun simctl io "$device" screenshot ../../dist/ios-friends.png
           xcrun simctl spawn "$device" log show --last 2m --predicate 'eventMessage CONTAINS "ControlTogether friends"' --style compact | tail -5 || true
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          # The desktop's dialog, its pages over the start page and the intro's player (Dialogs.swift, IntroView.swift)
+          for page in forget howto register pin pair shares intro; do
+            xcrun simctl launch "$device" net.gamernova.controltogether --page $page
+            sleep 6
+            xcrun simctl io "$device" screenshot ../../dist/ios-page-$page.png
+            xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          done
+          # An iPad: the start page in its wide steps, Friends as the desktop's side panel, a question and a page
+          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Pro|Air)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          if [ -n "$ipad" ]; then
+            xcrun simctl boot "$ipad"
+            xcrun simctl bootstatus "$ipad" -b > /dev/null
+            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
+            for args in "--start" "--page cards" "--friends" "--page forget" "--page howto" "--page register" "--page intro"; do
+              xcrun simctl launch "$ipad" net.gamernova.controltogether $args
+              sleep 8
+              xcrun simctl io "$ipad" screenshot "../../dist/ipad-$(echo $args | tr -d ' -').png"
+              xcrun simctl terminate "$ipad" net.gamernova.controltogether || true
+            done
+            xcrun simctl shutdown "$ipad" || true
+          fi
           # Friends' news in the background (FriendsNotify): the page answers without a window while the
           # app is in the background (friends are off here, so it has nothing to tell)
           # Into the background only once the app waits for it (a slow start would miss the going).
@@ -327,6 +370,30 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --settings --settings-controllers
           sleep 6
           xcrun simctl io "$device" screenshot ../../dist/ios-settings-2.png
+          # Settings as the desktop's (Settings.swift): its pages and the search on the iPhone, and on an iPad with the sidebar
+          for page in profile picture voice network; do
+            xcrun simctl terminate "$device" net.gamernova.controltogether || true
+            xcrun simctl launch "$device" net.gamernova.controltogether --settings --settings-page=$page
+            sleep 5
+            xcrun simctl io "$device" screenshot ../../dist/ios-settings-$page.png
+          done
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl launch "$device" net.gamernova.controltogether --settings --settings-search=volume
+          sleep 6
+          xcrun simctl io "$device" screenshot ../../dist/ios-settings-search.png
+          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Air|Pro)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          if [ -n "$ipad" ]; then
+            xcrun simctl boot "$ipad"
+            xcrun simctl bootstatus "$ipad" -b > /dev/null
+            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
+            for page in general profile controllers; do
+              xcrun simctl terminate "$ipad" net.gamernova.controltogether || true
+              xcrun simctl launch "$ipad" net.gamernova.controltogether --settings --settings-page=$page
+              sleep 6
+              xcrun simctl io "$ipad" screenshot ../../dist/ipad-settings-$page.png
+            done
+            xcrun simctl shutdown "$ipad" || true
+          fi
           # Controller skins: the page's page with the project's skins (from the live looks server)
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
           xcrun simctl launch "$device" net.gamernova.controltogether --looks
@@ -365,8 +432,9 @@ jobs:
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/ControlTogether* 2>/dev/null | head -2); do echo "== $f"; head -c 12000 "$f"; echo; done
           xcrun simctl spawn booted log show --last 15m --style compact \
             --predicate 'process == "ControlTogether" AND (messageType == fault OR messageType == error OR eventMessage CONTAINS[c] "exception" OR eventMessage CONTAINS[c] "assert")' | tail -60 || true
+      # Also when a later check failed: the pictures taken until then
       - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.release }}
+        if: ${{ always() && !inputs.release }}
         with:
           name: ios
           path: |
@@ -403,7 +471,7 @@ jobs:
           ffmpeg -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=60 -t 20 -c:v libx264 -preset ultrafast \
             -tune zerolatency -g 60 -bf 0 -pix_fmt yuv420p -bsf:v h264_mp4toannexb build/test.h264
           # 10.0.2.2 is this machine as the emulator sees it
-          nohup build/coplay/coplay-sim host build/test.h264 --address 10.0.2.2 --port 9295 --name Mika --chat --seconds 900 \
+          nohup build/coplay/coplay-sim host build/test.h264 --address 10.0.2.2 --port 9295 --name Mika --chat --seconds 2400 \
             > build/host.log 2>&1 &
           for i in $(seq 1 30); do grep -q "Invite:" build/host.log && break; sleep 1; done
           # As people get it: with the project's name (coplay-sim prints the old one, which every version reads)
@@ -412,7 +480,7 @@ jobs:
           # A second host with a still picture (SMPTE bars), for Settings › Picture's renderer (render-check.sh)
           ffmpeg -loglevel error -f lavfi -i smptehdbars=size=1280x720:rate=60 -t 20 -c:v libx264 -preset ultrafast \
             -tune zerolatency -g 60 -bf 0 -pix_fmt yuv420p -bsf:v h264_mp4toannexb build/bars.h264
-          nohup build/coplay/coplay-sim host build/bars.h264 --address 10.0.2.2 --port 9297 --name Bars --seconds 900 \
+          nohup build/coplay/coplay-sim host build/bars.h264 --address 10.0.2.2 --port 9297 --name Bars --seconds 2400 \
             > build/host-bars.log 2>&1 &
           for i in $(seq 1 30); do grep -q "Invite:" build/host-bars.log && break; sleep 1; done
           grep -oE '(psrpt|controltogether)://[^ ]+' build/host-bars.log | head -1 | sed 's#^psrpt://#controltogether://#' > build/invite-bars.txt
@@ -495,7 +563,8 @@ jobs:
             adb exec-out screencap -p > dist/android-remote-settings.png
             adb logcat -d -s ControlTogether:* | grep "remote:" > dist/android-remote.txt || true
             adb shell input keyevent KEYCODE_BACK
-            sleep 2
+            # Back closes Settings and the start page takes the remote: waited for (a busy emulator is slow), not slept
+            for i in $(seq 1 12); do adb logcat -d -s ControlTogether:* | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen" && break; sleep 1; done; true
             adb shell input keyevent KEYCODE_DPAD_DOWN
             sleep 2
             adb exec-out screencap -p > dist/android-remote-closed.png
@@ -511,10 +580,8 @@ jobs:
             adb shell am start -n net.gamernova.controltogether/.MainActivity --ez remote_test true
             sleep 7
             adb exec-out screencap -p > dist/android-tv-start.png
-            adb shell input keyevent KEYCODE_DPAD_DOWN
-            sleep 1
-            adb shell input keyevent KEYCODE_DPAD_DOWN
-            sleep 1
+            # Down onto Join… or Add console, past the search's switch (OK on it would switch the search off for the pictures after)
+            for i in $(seq 1 8); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb logcat -d -s ControlTogether:* | grep -qE "remote: on (Join…|Add console)" && break; done; true
             adb exec-out screencap -p > dist/android-tv-remote.png
             adb shell input keyevent KEYCODE_DPAD_CENTER
             sleep 2
@@ -535,6 +602,7 @@ jobs:
             bash mobile/android/scripts/ui-pictures.sh tablet 2560x1600 320 touch "$(cat build/invite.txt)"
             bash mobile/android/scripts/ui-pictures.sh tablet-portrait 1600x2560 320 touch
             bash mobile/android/scripts/ui-pictures.sh thor 1920x1080 480 touch "$(cat build/invite.txt)"
+            bash mobile/android/scripts/ui-pictures.sh phone 1080x1920 420 touch
             cat dist/android-remote.txt dist/android-remote-keyboard.txt
             # Join… took the remote; the field waited and the keyboard stayed away until OK, then came
             grep -q "remote: in Join a session" dist/android-remote.txt
@@ -544,7 +612,7 @@ jobs:
             sed -n '/after OK:/,$p' dist/android-remote-keyboard.txt | grep -q "mInputShown=true"
             # Settings took the remote and kept it; after Back the start page has it again
             sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in Settings"
-            ! sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in the screen"
+            ! sed -n '1,/after Back:/p' dist/android-remote.txt | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen"
             sed -n '/after Back:/,$p' dist/android-remote.txt | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen"
             # Friends' news in the background (FriendsCheck): the page answers without a window, the app
             # in the background (friends are off here, so it has nothing to tell)

@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,43 +57,26 @@ import org.json.JSONObject
 
 /**
  * A question before something that ends or changes the session, as the desktop's boxes ask it: a
- * title, what happens, and the answer that does it (red where it cannot be undone).
+ * title, what happens, and the answer that does it (red where it cannot be undone). The desktop's
+ * dialog (Dialogs.kt); [kicker] and [icon] as its ConfirmDialog's options.
  */
 @Composable
-fun OwnQuestion(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit, danger: Boolean = false, no: String = "Cancel") {
-    Dialog(onDismissRequest = onNo) {
-        Column(
-            Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).remoteLayer("a question").padding(22.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
-            ButtonRow {
-                if (danger)
-                    Text(yes, style = MaterialTheme.typography.labelLarge, color = Color.White,
-                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Ct.bad).clickable(onClick = onYes)
-                            .padding(PaddingValues(horizontal = 20.dp, vertical = 12.dp)))
-                else CtButton(yes, onClick = onYes)
-                CtButton(no, primary = false, onClick = onNo)
-            }
-        }
-    }
+fun OwnQuestion(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit, danger: Boolean = false, no: String = "Cancel",
+    kicker: String = "", icon: String? = null, kind: DialogKind = if (danger) DialogKind.Danger else DialogKind.Question) {
+    CtQuestion(title, text, yes, onYes, onNo, danger = danger, no = no, kind = kind, kicker = kicker, icon = icon)
 }
 
 /** A notice that stays until OK, as the desktop's info box: a small heading, a title, what it says. */
 @Composable
-fun OwnInfo(kicker: String, title: String, text: String, onClose: () -> Unit) {
-    Dialog(onDismissRequest = onClose) {
-        Column(
-            Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).remoteLayer("a note").padding(22.dp),
-        ) {
-            if (kicker.isNotEmpty()) Text(kicker, style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
-            CtButton("OK", onClick = onClose)
-        }
+fun OwnInfo(kicker: String, title: String, text: String, onClose: () -> Unit, icon: String? = null, kind: DialogKind? = null) {
+    // A game computer's answer to Update (gcUpdateWords), in the desktop's kinds: on its way, how to, or what went wrong
+    val k = kind ?: when {
+        kicker != "Game computer" -> DialogKind.Info
+        title.startsWith("Updating ") -> DialogKind.Done
+        text.startsWith("It has ") -> DialogKind.Info
+        else -> DialogKind.Warning
     }
+    CtNotice(title, text, onClose, kicker = kicker, kind = k, icon = icon)
 }
 
 /**
@@ -206,6 +190,7 @@ fun OwnAskDialog(ask: OwnAsk, session: ConsoleSession, wakes: Boolean, friends: 
             else "The desktop closes on $there, with the programs open there, and Steam starts in Game Mode. You stay connected: the game screen comes in a few seconds.",
             if (ask.toDesktop) "Switch to Desktop Mode" else "Switch to Game Mode",
             onYes = { session.switchMode(if (ask.toDesktop) 2 else 1); onDone() }, onNo = onDone,
+            kicker = there, icon = if (ask.toDesktop) "monitor" else "gamepad",
         )
         is OwnAsk.Power -> OwnQuestion(
             when (ask.action) { 1 -> "Put $there to sleep?"; 2 -> "Restart $there?"; else -> "Shut down $there?" },
@@ -217,7 +202,9 @@ fun OwnAskDialog(ask: OwnAsk, session: ConsoleSession, wakes: Boolean, friends: 
             } + friendsLine,
             when (ask.action) { 1 -> "Sleep"; 2 -> "Restart"; else -> "Shut down" },
             onYes = { session.power(ask.action); onDone() }, onNo = onDone,
-            danger = ask.action == 3,
+            // The desktop's GameComputerPowerDialog: a question for sleep, a warning for the others, shut down red
+            danger = ask.action == 3, kicker = there, icon = when (ask.action) { 1 -> "moon"; 2 -> "refresh"; else -> "power" },
+            kind = if (ask.action == 1) DialogKind.Question else DialogKind.Warning,
         )
     }
 }
@@ -274,41 +261,31 @@ fun WeakConnectionNote(session: ConsoleSession, modifier: Modifier = Modifier) {
 
 /**
  * The passcode of the user on a console, saved so that the app enters it on connecting, as the
- * desktop's (ConsolePinDialog).
+ * desktop's page (ConsolePinDialog): Save in its title bar.
  */
 @Composable
 fun ConsolePinScreen(name: String, pin: String, onSave: (String) -> Unit, onClose: () -> Unit) {
-    BackHandler { onClose() }
     var text by remember { mutableStateOf(pin) }
-    Column(
-        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().remoteLayer("the console's PIN").padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(name, style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
-        Text("Console login PIN", style = MaterialTheme.typography.headlineSmall)
-        CtCard {
-            Text("Log in without typing", style = MaterialTheme.typography.titleSmall)
-            Text("If your user on the console is protected with a 4-digit passcode, the console asks for it every time you connect. Save it here and the app enters it for you.",
-                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
-            Text("Login PIN", style = MaterialTheme.typography.labelLarge, color = Ct.textSoft)
+    val ok = text.length == 4
+    CtPage("Console login PIN", onBack = onClose, layer = "the console's PIN", header = name,
+        button = "Save", buttonEnabled = ok, onButton = { if (ok) onSave(text) }) {
+        FormCard(
+            title = "Log in without typing",
+            text = "If your user on the console is protected with a 4-digit passcode, the console asks for it every time you connect. Save it here and the app enters it for you.",
+            footnote = "This is the passcode of your PlayStation user, not the 8-digit number used to register the console.",
+        ) {
+            FieldLabel("Login PIN")
             CtTextField(
                 value = text, onValueChange = { text = it.filter(Char::isDigit).take(4) }, singleLine = true,
                 placeholder = { Text("4 digits", color = Ct.textDim) },
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Ct.focus, unfocusedBorderColor = Ct.lineStrong,
-                    focusedContainerColor = Ct.field, unfocusedContainerColor = Ct.field,
-                    cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
-                ),
-                textStyle = TextStyle(fontFamily = Jakarta, fontSize = 18.sp, color = Ct.text),
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { if (ok) onSave(text) }),
+                colors = pageFieldColors(),
+                textStyle = TextStyle(fontFamily = Jakarta, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, letterSpacing = 12.sp, color = Ct.text),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.widthIn(max = 260.dp).fillMaxWidth(),
             )
-            Text("This is the passcode of your PlayStation user, not the 8-digit number used to register the console.",
-                style = MaterialTheme.typography.bodySmall, color = Ct.textDim, modifier = Modifier.padding(top = 8.dp))
-        }
-        ButtonRow {
-            CtButton("Save", enabled = text.length == 4, onClick = { onSave(text) })
-            CtButton("Cancel", primary = false, onClick = onClose)
         }
     }
 }
@@ -339,59 +316,63 @@ fun GcGamesDialog(session: ConsoleSession, onClose: () -> Unit) {
     var filter by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { session.listGames() }
     val there = session.name
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier.widthIn(max = 560.dp).padding(20.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).remoteLayer("the games").padding(20.dp),
-        ) {
-            Text("Start a game on $there", style = MaterialTheme.typography.titleLarge)
-            Text(
-                when {
-                    games == null -> "Asking Steam there for its games…"
-                    problem.isNotEmpty() -> problem
-                    else -> "Steam starts the game there; it comes up in your picture in a moment."
-                },
-                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
+    val list = games.orEmpty()
+    val shown = filter.trim().lowercase().let { f -> if (f.isEmpty()) list else list.filter { it.second.lowercase().contains(f) } }
+    // In the desktop's box (GameComputerGamesDialog): its games under the text, Big Picture the primary answer
+    CtDialog(DialogSpec(
+        title = "Start a game on $there",
+        text = when {
+            games == null -> "Asking Steam there for its games…"
+            problem.isNotEmpty() -> problem
+            else -> "Steam starts the game there; it comes up in your picture in a moment."
+        },
+        kind = DialogKind.Question, icon = "play", kicker = there, size = DialogSize.Wide,
+        primary = "Big Picture", onPrimary = { session.launch(0); onClose() },
+        secondary = "Cancel", onSecondary = onClose, bodyBesideBadge = false,
+    )) {
+        if (list.size > 8)
+            CtTextField(
+                value = filter, onValueChange = { filter = it }, singleLine = true,
+                placeholder = { Text("Find a game", color = Ct.textDim) },
+                colors = pageFieldColors(), shape = RoundedCornerShape(14.dp),
+                textStyle = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, color = Ct.text),
+                modifier = Modifier.fillMaxWidth(),
             )
-            val list = games.orEmpty()
-            if (list.size > 8)
-                CtTextField(
-                    value = filter, onValueChange = { filter = it }, singleLine = true,
-                    placeholder = { Text("Find a game", color = Ct.textDim) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Ct.focus, unfocusedBorderColor = Ct.lineStrong,
-                        focusedContainerColor = Ct.field, unfocusedContainerColor = Ct.field,
-                        cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
-                    ),
-                    textStyle = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, color = Ct.text),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                )
-            if (games == null) CircularProgressIndicator(color = Ct.focus, modifier = Modifier.size(26.dp))
-            val shown = filter.trim().lowercase().let { f -> if (f.isEmpty()) list else list.filter { it.second.lowercase().contains(f) } }
-            LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                items(shown) { (appid, name) ->
-                    Text(name, style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { session.launch(appid); onClose() }
-                            .padding(horizontal = 10.dp, vertical = 10.dp))
-                }
-            }
-            if (games != null && list.isNotEmpty() && shown.isEmpty())
-                Text("No game there is called like that.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
-            ButtonRow(Modifier.padding(top = 14.dp)) {
-                CtButton("Big Picture", onClick = { session.launch(0); onClose() })
-                CtButton("Cancel", primary = false, onClick = onClose)
-            }
+        if (games == null) CircularProgressIndicator(color = Ct.focus, strokeWidth = 3.dp, modifier = Modifier.size(24.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            shown.forEach { (appid, name) -> GameRow(name) { session.launch(appid); onClose() } }
         }
+        if (games != null && list.isNotEmpty() && shown.isEmpty())
+            Text("No game there is called like that.", color = Ct.textDim, fontFamily = Jakarta, fontSize = 13.sp)
+    }
+}
+
+/** A game of the list: its name, the whole row starts it, with the focus ring on a TV. */
+@Composable
+private fun GameRow(name: String, onClick: () -> Unit) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(if (focused) Ct.raised else Color.White.copy(alpha = 0.03f))
+            .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else Ct.line, shape)
+            .clickable(interactionSource = interaction, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CtIcon("play", Modifier.size(14.dp), color = Ct.textSoft)
+        Spacer(Modifier.size(10.dp))
+        Text(name, color = Ct.text, fontFamily = Jakarta, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
 /**
- * What a game computer shares, as the desktop's (GameComputerShareDialog): its whole screen, as a
- * console does, or one of its windows or screens from the list it gives.
+ * What a game computer shares, as the desktop's page (GameComputerShareDialog): its whole screen, as a
+ * console does, or one of its windows or screens from the list it gives. Save in its title bar.
  */
 @Composable
 fun GcShareScreen(computer: MyGameComputer, appId: String, own: OwnSettings, onClose: () -> Unit) {
-    BackHandler { onClose() }
     var targets by remember { mutableStateOf<List<JSONObject>?>(null) }
     var error by remember { mutableStateOf("") }
     var choice by remember { mutableIntStateOf(-1) }
@@ -422,46 +403,59 @@ fun GcShareScreen(computer: MyGameComputer, appId: String, own: OwnSettings, onC
         t.optBoolean("xbox") -> "Xbox app · Remote Play or cloud gaming"
         else -> t.optString("app")
     }
-    Column(
-        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().remoteLayer("what it shares").padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text("What $name shares", style = MaterialTheme.typography.headlineSmall)
-        Text("Its picture", style = MaterialTheme.typography.titleSmall)
-        Text("A game computer shares its whole screen, as a console does: whatever runs there, Steam Big Picture or a game in full screen. Or one window or screen of it.",
-            style = MaterialTheme.typography.bodyMedium)
-        LazyColumn(Modifier.weight(1f)) {
-            item { ShareRow("Its whole screen (as a console)", "", choice < 0) { choice = -1 } }
-            val list = targets
-            if (list == null) item { CircularProgressIndicator(color = Ct.focus, modifier = Modifier.padding(12.dp).size(24.dp)) }
-            else list.forEachIndexed { i, t ->
-                item {
+    val canSave = choice < 0 || (targets != null && choice < targets!!.size)
+    CtPage("What $name shares", onBack = onClose, layer = "what it shares", header = "Game computer",
+        button = "Save", buttonEnabled = canSave, onButton = {
+            if (canSave) {
+                own.setGcTarget(computer.id, if (choice < 0) "" else targets!![choice].toString())
+                onClose()
+            }
+        }) {
+        FormCard(
+            title = "Its picture",
+            text = "A game computer shares its whole screen, as a console does: whatever runs there, Steam Big Picture or a game in full screen. Or one window or screen of it.",
+            footnote = if (error.isEmpty()) "A window of your choice follows it when it moves. It has to be open when you start." else "",
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ShareRow("Its whole screen (as a console)", "", choice < 0) { choice = -1 }
+                val list = targets
+                if (list == null) Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(color = Ct.focus, strokeWidth = 3.dp, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.size(12.dp))
+                    Text("Asking $name what it can share…", color = Ct.textSoft, fontFamily = Jakarta, fontSize = 14.sp)
+                }
+                else list.forEachIndexed { i, t ->
                     ShareRow((t.optString("title").ifBlank { t.optString("app").ifBlank { "Window" } }) + if (t.optBoolean("game")) "  ·  game" else "",
                         line(t), choice == i) { choice = i }
                 }
             }
-        }
-        Text(error.ifEmpty { "A window of your choice follows it when it moves. It has to be open when you start." },
-            style = MaterialTheme.typography.bodySmall, color = if (error.isNotEmpty()) Ct.bad else Ct.textDim)
-        ButtonRow {
-            CtButton("Save", enabled = choice < 0 || (targets != null && choice < targets!!.size), onClick = {
-                own.setGcTarget(computer.id, if (choice < 0) "" else targets!![choice].toString())
-                onClose()
-            })
-            CtButton("Cancel", primary = false, onClick = onClose)
+            if (error.isNotEmpty()) Text(error, color = Ct.bad, fontFamily = Jakarta, fontSize = 13.sp)
         }
     }
 }
 
+/** A choice of what it shares: the round mark, its name and line; the whole row chooses it, with the focus ring on a TV. */
 @Composable
 private fun ShareRow(title: String, line: String, chosen: Boolean, onChoose: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onChoose).padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected = chosen, onClick = onChoose, colors = RadioButtonDefaults.colors(selectedColor = Ct.focus, unselectedColor = Ct.textDim))
-        Spacer(Modifier.size(6.dp))
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(if (chosen) Color(140 / 255f, 82 / 255f, 1f, 0.12f) else if (focused) Ct.raised else Color.Transparent)
+            .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else if (chosen) Ct.brandFrom.copy(alpha = 0.55f) else Ct.line, shape)
+            .clickable(interactionSource = interaction, indication = null, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onChoose)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(20.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .border(2.dp, if (chosen) Ct.brandFrom else Ct.textDim, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+            if (chosen) Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Ct.brandFrom))
+        }
+        Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = Ct.textDim)
+            Text(title, color = Ct.text, fontFamily = Jakarta, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            if (line.isNotEmpty()) Text(line, color = Ct.textDim, fontFamily = Jakarta, fontSize = 13.sp, lineHeight = 17.sp)
         }
     }
 }

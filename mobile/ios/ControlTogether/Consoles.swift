@@ -888,7 +888,8 @@ final class ConsoleSession: ObservableObject {
 
 // The start page's cards of your consoles and game computers: ConsoleGrid.swift
 
-/// Registering this app with a console: its eight digits and the PSN account that plays.
+/// Registering this app with a console, once, as the desktop's page (RegistDialog): the number the console shows and the
+/// PSN account that plays. Signed in to PSN and PSN knows it: the desktop's question first, whether it registers by itself.
 struct RegisterView: View {
     @EnvironmentObject var model: AppModel
     let console: FoundConsole
@@ -903,53 +904,61 @@ struct RegisterView: View {
     @State private var byHand = false
     @ObservedObject private var away = PsnAway.shared
 
+    private var name: String { console.name.isEmpty ? (console.ps5 ? "PS5" : "PS4") : console.name }
+    private var ready: Bool { !busy && pin.filter(\.isNumber).count == 8 && Psn.isAccountId(account) }
+
     var body: some View {
-        ZStack {
-            Ct.ground.ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    // Signed in to PSN and PSN knows it: it registers by itself, without the PIN; as the desktop asks it first
-                    if away.registerDuid(for: console) != nil && !byHand {
-                        Text("Your consoles").font(Ct.font(12, .bold)).foregroundColor(Ct.headingSoft)
-                        Text("Register it by itself?").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
-                        Text(console.ps5 ? "With your PSN account the app registers the console by itself. Or register it by hand, with the number the console shows."
-                             : "With your PSN account the app registers the console by itself, if it is the main PS4 of that account. Or register it by hand, with the number the console shows.")
-                            .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
-                        Flow(spacing: 8) {
-                            Button(autoBusy ? "Registering…" : "Register by itself") { registerByItself() }.buttonStyle(CtButtonStyle()).disabled(autoBusy)
-                            Button("Register by hand") { byHand = true; error = "" }.buttonStyle(CtButtonStyle(primary: false)).disabled(autoBusy)
-                            Button("Cancel") { model.registering = nil }.buttonStyle(CtButtonStyle(primary: false))
+        Group {
+            // Signed in to PSN and PSN knows it: it registers by itself, without the number; as the desktop asks it first
+            if away.registerDuid(for: console) != nil && !byHand {
+                CtDialogLayer(spec: DialogSpec(
+                    title: autoBusy ? "Registering \(name)…" : "Register it by itself?",
+                    text: console.ps5 ? "With your PSN account the app registers the console by itself. Or register it by hand, with the number the console shows."
+                        : "With your PSN account the app registers the console by itself, if it is the main PS4 of that account. Or register it by hand, with the number the console shows.",
+                    kicker: "Your consoles", icon: "console",
+                    primary: autoBusy ? "Registering…" : "Register by itself", onPrimary: registerByItself,
+                    secondary: "Register by hand", onSecondary: { if !autoBusy { byHand = true; error = "" } },
+                    onDismiss: { if !autoBusy { model.registering = nil } }, cancelIsSecondary: false, primaryEnabled: !autoBusy
+                )) {
+                    if !error.isEmpty { Text(error).font(Ct.font(14)).foregroundColor(Ct.bad).fixedSize(horizontal: false, vertical: true) }
+                    if autoBusy { ProgressView().tint(Ct.focus) }
+                }
+            } else {
+                CtPage(title: "Register a console", header: name, button: busy ? "Registering…" : "Register", buttonEnabled: ready,
+                       back: { model.registering = nil }, press: { if ready { register() } }) {
+                    FormCard(title: "Link this app to your console",
+                             text: "Needed once per console. The console shows an 8-digit number that proves you are sitting in front of it; together with your PSN account it lets this app connect from then on.",
+                             footnote: console.ps5 ? "Where the number is: on the PS5 open Settings → System → Remote Play → Link Device (switch on Enable Remote Play first). It is valid for a few minutes."
+                                : "Where the number is: on the PS4 open Settings → Remote Play Connection Settings → Add Device. It is valid for a few minutes.") {
+                        FieldLabel("Console")
+                        Text([name, Streamer.shared.on ? "address hidden" : console.host, "on this network"].joined(separator: "  ·  "))
+                            .font(Ct.font(15)).foregroundColor(Ct.text).padding(.bottom, 4)
+                        FieldLabel("Number from the console")
+                        PageField(prompt: "8 digits", text: $pin, keyboard: .numberPad, big: true)
+                            .onChange(of: pin) { v in let d = String(v.filter(\.isNumber).prefix(8)); if d != v { pin = d } }
+                        FieldLabel("PSN account ID")
+                        Text(account.isEmpty ? "The console wants to know who plays. Log in once with PlayStation, or type the account ID."
+                             : "The console wants to know who plays: this account. Log in again for another one.")
+                            .font(Ct.font(13)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 10) {
+                            PageField(prompt: "Log in or look it up", text: $account, keyboard: .asciiCapable) { if ready { register() } }
+                            Button(account.isEmpty ? "Log in to PSN" : "Log in again") { signingIn = true }
+                                .buttonStyle(CtButtonStyle(primary: account.isEmpty, h: 16, v: 12)).fixedSize()
                         }
-                        if !error.isEmpty { Text(error).font(Ct.font(14)).foregroundColor(Ct.bad) }
-                        if autoBusy { ProgressView().tint(Ct.focus) }
-                    } else {
-                    Text("Register \(console.name.isEmpty ? "the console" : console.name)").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
-                    Text("Once for this device. On the console: Settings › System › Remote Play › Pair device, then type the number it shows.")
-                        .font(Ct.font(14)).foregroundColor(Ct.textSoft)
-                    field("The console's number (8 digits)", text: $pin, keyboard: .numberPad)
-                    Text("Your PlayStation Network account").font(Ct.font(15, .semibold)).foregroundColor(Ct.text).padding(.top, 6)
-                    Text(account.isEmpty ? "The console wants to know who plays. Sign in once with PlayStation, or type the account id." : "Its id: \(account)")
-                        .font(Ct.font(12)).foregroundColor(Ct.textDim)
-                    Button(account.isEmpty ? "Sign in with PlayStation" : "Sign in again") { signingIn = true }
-                        .buttonStyle(CtButtonStyle(primary: account.isEmpty))
-                    field("Or the account id (such as aBcD1234eFg=)", text: $account, keyboard: .asciiCapable)
-                    if !error.isEmpty { Text(error).font(Ct.font(14)).foregroundColor(Ct.bad) }
-                    Flow(spacing: 8) {
-                        Button(busy ? "Registering…" : "Register") { register() }
-                            .buttonStyle(CtButtonStyle()).disabled(busy || pin.filter(\.isNumber).count != 8 || !Psn.isAccountId(account))
-                        Button("Cancel") { model.registering = nil }.buttonStyle(CtButtonStyle(primary: false))
-                    }
-                    if busy { ProgressView().tint(Ct.focus) }
+                        if !error.isEmpty { Text(error).font(Ct.font(14)).foregroundColor(Ct.bad).fixedSize(horizontal: false, vertical: true) }
+                        if busy {
+                            HStack(spacing: 12) {
+                                ProgressView().tint(Ct.focus)
+                                Text("Registering the console…").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                            }
+                        }
                     }
                 }
-                .padding(20)
-                .frame(maxWidth: 720)
-                .frame(maxWidth: .infinity)
             }
         }
         .onAppear { account = model.consoleStore.accountId }
         .sheet(isPresented: $signingIn) {
-            PsnSignInView { result in
+            PsnSignInPage(close: { signingIn = false }) { result in
                 signingIn = false
                 switch result {
                 case .success(let id):
@@ -1015,6 +1024,20 @@ struct RegisterView: View {
                    let nick = o["nickname"] as? String, !nick.isEmpty { name = nick }
                 model.keepConsole(MyConsole(consoleId: c.consoleId, host: c.host, name: name, ps5: c.ps5, registration: answer))
             }
+        }
+    }
+}
+
+/// Log in to PSN as the desktop's page (PSNLoginDialog): Sony's own page under the app's title bar, Back leaves it.
+struct PsnSignInPage: View {
+    let close: () -> Void
+    let done: (Result<String, Error>) -> Void
+
+    var body: some View {
+        CtPage(title: "Log in to PSN", header: "Sony's own page: this app gets your account ID, never your password", width: 760, scrolls: false, back: close) {
+            PsnSignInView(done: done)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -1141,16 +1164,8 @@ struct ConsolePlayView: View {
                     Button("Cancel") { model.leaveConsole() }.buttonStyle(CtButtonStyle(primary: false)).padding(.top, 14)
                 }
             case .pin(let incorrect):
-                centre {
-                    Text(incorrect ? "That was not the console's login PIN. Again:" : "The console asks for its login PIN.")
-                        .font(Ct.font(17, .semibold)).foregroundColor(Ct.text)
-                    SecureField("", text: $pin).keyboardType(.numberPad).font(Ct.font(20)).foregroundColor(Ct.text)
-                        .padding(10).frame(maxWidth: 200).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field)).padding(.top, 10)
-                    Flow(spacing: 8) {
-                        Button("OK") { session.loginPin(pin); pin = "" }.buttonStyle(CtButtonStyle()).disabled(pin.count != 4)
-                        Button("Leave") { model.leaveConsole() }.buttonStyle(CtButtonStyle(primary: false))
-                    }.padding(.top, 12)
-                }
+                // The desktop's passcode box (Dialogs.swift) over the waiting picture
+                PasscodeDialog(consoleName: session.name, incorrect: incorrect, logIn: { session.loginPin($0) }, cancel: { model.leaveConsole() })
             case .ended where model.roomAsleep:
                 // The room stays while the console sleeps: friends wait in it, and wake it where the host lets them
                 // The desktop's words (its stream view), with the button where it names the stream menu's keys
@@ -1460,35 +1475,37 @@ struct KnockNote: View {
     }
 }
 
-/// Pairing with a game computer: it shows a PIN on its screen, typed here.
+/// Pairing with a game computer, as the desktop's page (GameComputerPairDialog): it shows an 8-digit PIN on its screen,
+/// typed here once.
 struct PairView: View {
     @EnvironmentObject var model: AppModel
     let computer: FoundGameComputer
     @State private var pin = ""
     @State private var asked = false
+    @State private var shown = true
     @State private var busy = false
     @State private var error = ""
 
     var body: some View {
-        ZStack {
-            Ct.ground.ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Pair with \(computer.name.isEmpty ? "the game computer" : computer.name)").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
-                Text(asked ? "Type the PIN it shows on its screen." : "Asking it to show a PIN…").font(Ct.font(14)).foregroundColor(Ct.textSoft)
-                TextField("", text: $pin, prompt: Text("The PIN (8 digits)").foregroundColor(Ct.textDim))
-                    .font(Ct.font(18)).foregroundColor(Ct.text).keyboardType(.numberPad)
-                    .padding(12).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
-                if !error.isEmpty { Text(error).font(Ct.font(14)).foregroundColor(Ct.bad) }
-                Flow(spacing: 8) {
-                    Button(busy ? "Pairing…" : "Pair") { pair() }.buttonStyle(CtButtonStyle()).disabled(busy || pin.filter(\.isNumber).count != 8)
-                    Button("Ask again") { ask() }.buttonStyle(CtButtonStyle(primary: false))
-                    Button("Cancel") { model.pairingComputer = nil }.buttonStyle(CtButtonStyle(primary: false))
+        let there = computer.name.isEmpty ? "the game computer" : computer.name
+        let ready = !busy && pin.filter(\.isNumber).count == 8
+        CtPage(title: "Pair \(there)", header: "Game computer", button: busy ? "Pairing…" : "Pair", buttonEnabled: ready,
+               back: { model.pairingComputer = nil }, press: { if ready { pair() } }) {
+            FormCard(title: "Type the PIN it shows",
+                     text: !asked ? "Asking \(there) to show a PIN…"
+                        : shown ? "\(there) shows an 8-digit PIN on its screen now. Type it here to pair this app with it, once."
+                        : "\(there) has a PIN ready. Type it here to pair this app with it, once.",
+                     footnote: "On a Steam Deck in Game Mode it shows over the game. No PIN on its screen (a computer without a desktop)? Run controltogether-host pair on it, in a terminal or over SSH: it shows the same PIN. The PIN works for 5 minutes.") {
+                FieldLabel("PIN")
+                PageField(prompt: "8 digits", text: $pin, keyboard: .numberPad, big: true) { if ready { pair() } }
+                    .onChange(of: pin) { v in let d = String(v.filter(\.isNumber).prefix(8)); if d != v { pin = d } }
+                if !error.isEmpty { Text(error).font(Ct.font(14)).foregroundColor(Ct.bad).fixedSize(horizontal: false, vertical: true) }
+                HStack(spacing: 14) {
+                    Button { error = ""; ask() } label: { IconLabel(text: "Show a new PIN", icon: "refresh") }
+                        .buttonStyle(CtButtonStyle(primary: false, h: 16, v: 10))
+                    if busy { ProgressView().tint(Ct.focus) }
                 }
-                Spacer()
             }
-            .padding(20)
-            .frame(maxWidth: 720)
         }
         .onAppear { ask() }
     }
@@ -1501,6 +1518,7 @@ struct PairView: View {
             let shown = ct_gc_ask_pin(c.address, id, name) != 0
             DispatchQueue.main.async {
                 asked = true
+                self.shown = shown
                 if !shown { error = "It shows no PIN. On the computer: controltogether-host pair, or the notification of its service." }
             }
         }

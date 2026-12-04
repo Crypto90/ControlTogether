@@ -127,6 +127,8 @@ object Native {
     external fun hostStart(host: Long, address: String): String
     /** This device's own screen as what is shared: its size and frame rate; then its encoder's H.264 and its sound. */
     external fun hostShareDevice(host: Long, width: Int, height: Int, fps: Int)
+    /** Just talk, as the desktop's Host page: no game, the players talk, write and see each other. */
+    external fun hostShareTalk(host: Long)
     external fun hostDeviceVideo(host: Long, data: java.nio.ByteBuffer, offset: Int, size: Int)
     external fun hostDeviceAudio(host: Long, pcm: ShortArray, frames: Int, channels: Int, rate: Int)
     /** The host's own voice chat, as setMic and mic. */

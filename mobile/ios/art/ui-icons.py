@@ -23,13 +23,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[3]
 UI = ROOT / "gui" / "res" / "ui"
 OUT = ROOT / "mobile/ios/ControlTogether/UiIcons.swift"
 
-# The ones the start page uses, as the desktop's start page does
-ICONS = ["people", "sliders", "play", "heart", "plus", "broadcast", "enter", "forward", "globe", "power"]
-
-# The stream menu, the room panel and the chat (StreamMenuContent.qml, PlayTogetherBar.qml, RoomChat.qml)
-ICONS += ["mic", "mic-off", "headphones", "speaker-off", "camera", "leave", "gamepad", "layers", "stats", "keyboard", "motion",
-          "chevron-down", "minus", "check", "copy", "refresh", "eye", "monitor", "tv", "moon", "music", "chat", "send", "reply",
-          "trash", "close", "lock", "back", "remote-desktop", "link", "hash", "fullscreen", "pause", "skip", "more"]
+# Every one of the desktop's (not its app icon, a picture of its own): a page of either app may use
+# any of them, and nobody has to add a name here first
+ICONS = sorted(p.stem for p in UI.glob("*.svg") if p.stem != "app-icon")
 
 
 def attr(tag, name, default=None):

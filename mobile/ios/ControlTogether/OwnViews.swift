@@ -8,6 +8,24 @@
 import CTCore
 import SwiftUI
 
+/// A notice of one's own game computer (its answer to Update): a kicker, a title and the text.
+struct OwnInfo {
+    let kicker: String
+    let title: String
+    let text: String
+}
+
+extension DialogSpec {
+    /// A game computer's answer to Update in the desktop's kinds (Main.qml's onGameComputerUpdateAnswer): on its way,
+    /// how to, or what went wrong.
+    static func ownInfo(_ info: OwnInfo, onClose: @escaping () -> Void) -> DialogSpec {
+        let kind: DialogKind = info.kicker != "Game computer" ? .info
+            : info.title.hasPrefix("Updating ") ? .done
+            : info.text.hasPrefix("It has ") ? .info : .warning
+        return .notice(info.title, info.text, kicker: info.kicker, kind: kind, onClose: onClose)
+    }
+}
+
 /// A smaller button of the app's, for choices within a card (as Settings' own).
 struct OwnSmallButton: ButtonStyle {
     var primary = true
@@ -151,11 +169,11 @@ struct OwnSettingsGroups: View {
                 }
                 .id(version * 2 + (ps5 ? 1 : 0))
             }
-            .alert("Back to the defaults?", isPresented: $resetting) {
-                Button("Back to the defaults", role: .destructive) { own.resetDefaults(kind); version += 1 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(ps5 ? "The PS5 values for at home and away go back to the defaults." : "The PS4 values for at home and away go back to the defaults.")
+            .ctDialog(isPresented: resetting) {
+                .question("Back to the defaults?",
+                          ps5 ? "The PS5 values for at home and away go back to the defaults." : "The PS4 values for at home and away go back to the defaults.",
+                          yes: "Back to the defaults", danger: true, kind: .warning, kicker: "Stream quality", icon: "refresh",
+                          onYes: { own.resetDefaults(kind); version += 1; resetting = false }, onNo: { resetting = false })
             }
             VStack(alignment: .leading, spacing: 10) {
                 Text("Friends who join get what the console sends you. A shaky picture for everybody? Lower the bitrate for Away first. A browser's connection slows down when packets get lost: if the picture stutters for a friend in a web browser, try 720p and 6 to 8 Mbit/s.")
@@ -305,18 +323,14 @@ struct YourConsolesGroup: View {
             }
         }
         .onAppear { rightAway = model.own.startRightAway }
-        .alert(deleting.map { "Delete \($0.name.isEmpty ? "Console" : $0.name)?" } ?? "",
-               isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-            Button("Delete", role: .destructive) {
-                if let c = deleting {
-                    if model.own.startRightAway == OwnSettings.consoleKey(c) { model.own.startRightAway = ""; rightAway = "" }
-                    model.forgetConsole(c)
-                }
-                deleting = nil
-            }
-            Button("Cancel", role: .cancel) { deleting = nil }
-        } message: {
-            Text("To play it again, you register it again.")
+        .ctDialog(item: deleting) { c in
+            .question("Delete \(c.name.isEmpty ? "Console" : c.name)?", "To play it again, you register it again.",
+                      yes: "Delete", danger: true, kicker: "Your consoles",
+                      onYes: {
+                          if model.own.startRightAway == OwnSettings.consoleKey(c) { model.own.startRightAway = ""; rightAway = "" }
+                          model.forgetConsole(c)
+                          deleting = nil
+                      }, onNo: { deleting = nil })
         }
         .sheet(item: $pinFor) { c in ConsolePinView(console: c) { pinFor = nil } }
     }
@@ -330,32 +344,19 @@ struct ConsolePinView: View {
     @State private var pin = ""
 
     var body: some View {
-        ZStack {
-            Ct.ground.ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 10) {
-                Text(console.name.isEmpty ? (console.ps5 ? "PS5" : "PS4") : console.name).font(Ct.font(12, .bold)).foregroundColor(Ct.headingSoft)
-                Text("Console login PIN").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
-                CtCard {
-                    Text("Log in without typing").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                    Text("If your user on the console is protected with a 4-digit passcode, the console asks for it every time you connect. Save it here and the app enters it for you.")
-                        .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true).padding(.top, 4).padding(.bottom, 10)
-                    Text("Login PIN").font(Ct.font(13, .bold)).foregroundColor(Ct.textSoft)
-                    TextField("", text: $pin, prompt: Text("4 digits").foregroundColor(Ct.textDim))
-                        .font(Ct.font(18)).foregroundColor(Ct.text).keyboardType(.numberPad)
-                        .padding(12).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
-                        .onChange(of: pin) { pin = String($0.filter(\.isNumber).prefix(4)) }
-                    Text("This is the passcode of your PlayStation user, not the 8-digit number used to register the console.")
-                        .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+        let ok = pin.count == 4
+        CtPage(title: "Console login PIN", header: console.name.isEmpty ? (console.ps5 ? "PS5" : "PS4") : console.name,
+               button: "Save", buttonEnabled: ok, back: done, press: { if ok { model.own.setConsolePin(console, pin); done() } }) {
+            FormCard(title: "Log in without typing",
+                     text: "If your user on the console is protected with a 4-digit passcode, the console asks for it every time you connect. Save it here and the app enters it for you.",
+                     footnote: "This is the passcode of your PlayStation user, not the 8-digit number used to register the console.") {
+                FieldLabel("Login PIN")
+                PageField(prompt: "4 digits", text: $pin, keyboard: .numberPad, big: true, secure: true) {
+                    if ok { model.own.setConsolePin(console, pin); done() }
                 }
-                Flow(spacing: 8) {
-                    Button("Save") { model.own.setConsolePin(console, pin); done() }.buttonStyle(CtButtonStyle()).disabled(pin.count != 4)
-                    Button("Cancel") { done() }.buttonStyle(CtButtonStyle(primary: false))
-                }
-                Spacer()
+                .frame(maxWidth: 260)
+                .onChange(of: pin) { v in let d = String(v.filter(\.isNumber).prefix(4)); if d != v { pin = d } }
             }
-            .padding(20)
-            .frame(maxWidth: 720)
         }
         .onAppear { pin = model.own.consolePin(console) }
     }
@@ -510,18 +511,24 @@ extension View {
             text = ""
             yes = ""
         }
-        return alert(title, isPresented: Binding(get: { ask.wrappedValue != nil }, set: { if !$0 { ask.wrappedValue = nil } })) {
-            Button(yes, role: { if case .power(3) = a { return ButtonRole.destructive }; return nil }()) {
-                switch a {
-                case .mode(let toDesktop): session.switchMode(toDesktop ? 2 : 1)
-                case .power(let action): session.power(action)
-                case nil: break
-                }
-                ask.wrappedValue = nil
+        // In the desktop's box: a question to switch modes and to sleep, a warning for restart and shut down (shut down red)
+        let (kind, icon, danger): (DialogKind, String, Bool) = {
+            switch a {
+            case .mode(let toDesktop): return (.question, toDesktop ? "monitor" : "gamepad", false)
+            case .power(let action): return (action == 1 ? .question : .warning, action == 1 ? "moon" : action == 2 ? "refresh" : "power", action == 3)
+            case nil: return (.question, "help", false)
             }
-            Button("Cancel", role: .cancel) { ask.wrappedValue = nil }
-        } message: {
-            Text(text)
+        }()
+        return ctDialog(isPresented: a != nil) {
+            .question(title, text, yes: yes, danger: danger, kind: kind, kicker: there, icon: icon,
+                      onYes: {
+                          switch a {
+                          case .mode(let toDesktop): session.switchMode(toDesktop ? 2 : 1)
+                          case .power(let action): session.power(action)
+                          case nil: break
+                          }
+                          ask.wrappedValue = nil
+                      }, onNo: { ask.wrappedValue = nil })
         }
     }
 }
@@ -591,39 +598,44 @@ struct GcGamesSheet: View {
         let list = session.games ?? []
         let f = filter.trimmingCharacters(in: .whitespaces).lowercased()
         let shown = f.isEmpty ? list : list.filter { $0.name.lowercased().contains(f) }
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Start a game on \(session.name)").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
-            Text(session.games == nil ? "Asking Steam there for its games…"
-                 : !session.gamesProblem.isEmpty ? session.gamesProblem
-                 : "Steam starts the game there; it comes up in your picture in a moment.")
-                .font(Ct.font(14)).foregroundColor(Ct.textSoft)
-            if list.count > 8 {
-                TextField("", text: $filter, prompt: Text("Find a game").foregroundColor(Ct.textDim))
-                    .font(Ct.font(15)).foregroundColor(Ct.text).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(10).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-            }
-            if session.games == nil { ProgressView().tint(Ct.focus) }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+        // In the desktop's box (GameComputerGamesDialog): its games under the text, Big Picture the primary answer
+        GeometryReader { geo in
+            DialogCard(spec: DialogSpec(
+                title: "Start a game on \(session.name)",
+                text: session.games == nil ? "Asking Steam there for its games…"
+                    : !session.gamesProblem.isEmpty ? session.gamesProblem
+                    : "Steam starts the game there; it comes up in your picture in a moment.",
+                kind: .question, kicker: session.name, icon: "play", size: .wide,
+                primary: "Big Picture", onPrimary: { session.launch(0); close() },
+                secondary: "Cancel", onSecondary: close, onDismiss: close, bodyBesideBadge: false
+            ), room: geo.size) {
+                if list.count > 8 {
+                    PageField(prompt: "Find a game", text: $filter)
+                }
+                if session.games == nil { ProgressView().tint(Ct.focus) }
+                VStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(shown.enumerated()), id: \.offset) { _, g in
                         Button { session.launch(g.appid); close() } label: {
-                            Text(g.name).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10).padding(.horizontal, 10)
+                            HStack(spacing: 10) {
+                                CtIcon(name: "play", color: Ct.textSoft).frame(width: 14, height: 14)
+                                Text(g.name).font(Ct.font(15, .bold)).foregroundColor(Ct.text).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 11)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.03)))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Ct.line, lineWidth: 1))
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
                     if session.games != nil && !list.isEmpty && shown.isEmpty {
-                        Text("No game there is called like that.").font(Ct.font(13)).foregroundColor(Ct.textSoft)
+                        Text("No game there is called like that.").font(Ct.font(13)).foregroundColor(Ct.textDim)
                     }
                 }
             }
-            Flow(spacing: 8) {
-                Button("Big Picture") { session.launch(0); close() }.buttonStyle(CtButtonStyle())
-                Button("Cancel") { close() }.buttonStyle(CtButtonStyle(primary: false))
-            }
+            .frame(width: geo.size.width, height: geo.size.height)
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Ct.card.ignoresSafeArea())
+        .background(Ct.ground.ignoresSafeArea())
         .onAppear { session.listGames() }
     }
 }
@@ -638,43 +650,39 @@ struct GcShareView: View {
 
     var body: some View {
         let name = computer.name.isEmpty ? "the game computer" : computer.name
-        ZStack {
-            Ct.ground.ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 10) {
-                Text("What \(name) shares").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
-                Text("Its picture").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                Text("A game computer shares its whole screen, as a console does: whatever runs there, Steam Big Picture or a game in full screen. Or one window or screen of it.")
-                    .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
-                        row("Its whole screen (as a console)", "", choice < 0) { choice = -1 }
-                        if let targets {
-                            ForEach(Array(targets.enumerated()), id: \.offset) { i, t in
-                                row(((t["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (t["app"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Window")
-                                    + ((t["game"] as? Bool ?? false) ? "  ·  game" : ""), line(t), choice == i) { choice = i }
-                            }
-                        } else {
-                            ProgressView().tint(Ct.focus).padding(12)
+        let canSave = choice < 0 || choice < (targets?.count ?? 0)
+        CtPage(title: "What \(name) shares", header: "Game computer", button: "Save", buttonEnabled: canSave,
+               back: { model.sharesFor = nil }, press: save) {
+            FormCard(title: "Its picture",
+                     text: "A game computer shares its whole screen, as a console does: whatever runs there, Steam Big Picture or a game in full screen. Or one window or screen of it.",
+                     footnote: error.isEmpty ? "A window of your choice follows it when it moves. It has to be open when you start." : "") {
+                VStack(alignment: .leading, spacing: 6) {
+                    row("Its whole screen (as a console)", "", choice < 0) { choice = -1 }
+                    if let targets {
+                        ForEach(Array(targets.enumerated()), id: \.offset) { i, t in
+                            row(((t["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (t["app"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Window")
+                                + ((t["game"] as? Bool ?? false) ? "  ·  game" : ""), line(t), choice == i) { choice = i }
                         }
+                    } else {
+                        HStack(spacing: 12) {
+                            ProgressView().tint(Ct.focus)
+                            Text("Asking \(name) what it can share…").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                        }
+                        .padding(12)
                     }
                 }
-                Text(error.isEmpty ? "A window of your choice follows it when it moves. It has to be open when you start." : error)
-                    .font(Ct.font(12)).foregroundColor(error.isEmpty ? Ct.textDim : Ct.bad)
-                Flow(spacing: 8) {
-                    Button("Save") {
-                        if choice < 0 { model.own.setGcTarget(computer.id, "") }
-                        else if let t = targets?[choice], let data = try? JSONSerialization.data(withJSONObject: t),
-                                let text = String(data: data, encoding: .utf8) { model.own.setGcTarget(computer.id, text) }
-                        model.sharesFor = nil
-                    }
-                    .buttonStyle(CtButtonStyle()).disabled(!(choice < 0 || choice < (targets?.count ?? 0)))
-                    Button("Cancel") { model.sharesFor = nil }.buttonStyle(CtButtonStyle(primary: false))
-                }
+                if !error.isEmpty { Text(error).font(Ct.font(13)).foregroundColor(Ct.bad).fixedSize(horizontal: false, vertical: true) }
             }
-            .padding(20)
-            .frame(maxWidth: 720)
         }
         .onAppear(perform: load)
+    }
+
+    private func save() {
+        guard choice < 0 || choice < (targets?.count ?? 0) else { return }
+        if choice < 0 { model.own.setGcTarget(computer.id, "") }
+        else if let t = targets?[choice], let data = try? JSONSerialization.data(withJSONObject: t),
+                let text = String(data: data, encoding: .utf8) { model.own.setGcTarget(computer.id, text) }
+        model.sharesFor = nil
     }
 
     private func load() {
@@ -715,17 +723,25 @@ struct GcShareView: View {
         }
     }
 
+    /// A choice of what it shares: the round mark, its name and line; the whole row chooses it.
     private func row(_ title: String, _ line: String, _ chosen: Bool, _ choose: @escaping () -> Void) -> some View {
         Button(action: choose) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: chosen ? "largecircle.fill.circle" : "circle").foregroundColor(chosen ? Ct.focus : Ct.textDim)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                    if !line.isEmpty { Text(line).font(Ct.font(12)).foregroundColor(Ct.textDim) }
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    Circle().stroke(chosen ? Color(hex: 0x8C52FF) : Ct.textDim, lineWidth: 2).frame(width: 20, height: 20)
+                    if chosen { Circle().fill(Color(hex: 0x8C52FF)).frame(width: 10, height: 10) }
                 }
-                Spacer()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Ct.font(15, .bold)).foregroundColor(Ct.text)
+                    if !line.isEmpty { Text(line).font(Ct.font(13)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true) }
+                }
+                Spacer(minLength: 0)
             }
-            .padding(.vertical, 6)
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .background(RoundedRectangle(cornerRadius: 14).fill(chosen ? Color(red: 140 / 255, green: 82 / 255, blue: 1).opacity(0.12) : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(chosen ? Color(hex: 0x8C52FF).opacity(0.55) : Ct.line, lineWidth: 1))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 }

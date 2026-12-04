@@ -578,6 +578,14 @@ void ct_host_share_device(ct_host *host, int width, int height, int fps);
 void ct_host_device_video(ct_host *host, const uint8_t *data, size_t size);
 void ct_host_device_audio(ct_host *host, const int16_t *pcm, size_t frames, int channels, int rate);
 /*
+ * No game at all, as the desktop's Host page has it ("Just talk": voice, webcams and chat, to meet
+ * before playing): nothing is shared, the players only talk, see each other and write. Said as the
+ * desktop says it, without a new kind of source (coplay StreamInfo::TalkOnly(): a computer as the
+ * source with no picture size), which apps before it read as a computer that sends no picture yet;
+ * guests get "talkOnly" in their state. "source" is "talk" in the host's state. After ct_host_start.
+ */
+void ct_host_share_talk(ct_host *host);
+/*
  * The host's voice chat, as ct_session_set_mic() and ct_session_mic(): its microphone open (and
  * maybe muted); while open and not muted, what it hears goes to everybody.
  */

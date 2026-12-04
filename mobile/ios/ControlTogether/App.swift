@@ -552,6 +552,8 @@ final class AppModel: ObservableObject {
             "name": name.isEmpty ? "Player" : name,
             "avatar": avatar?.base64EncodedString() ?? "",
             "policy": choice.policy,
+            // Room size, as the Host page chose it
+            "maxGuests": choice.maxGuests,
             "web": settings.hostWeb,
             "relay": Int(relay.mode),
             "relayKey": relay.key,
@@ -586,8 +588,54 @@ final class AppModel: ObservableObject {
         if was { friends.setHosting(nil) }
         hostShare?.close()
         hostShare = nil
+        talkAudio?.stop()
+        talkAudio = nil
         if was { ownActivityToFriends() }
     }
+
+    /// Just talk's sound (the voices, the music): it runs, so iOS keeps the session going in the background.
+    private var talkAudio: AudioOut?
+
+    /// Just talk (the Host page): a session without a game; the voice chat on where Settings start it.
+    func startTalk(_ choice: ShareChoice) {
+        guard hostShare == nil, consoleSession == nil, session == nil else { return }
+        let audio = AudioOut()
+        audio.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100, music: Float(settings.musicVolume) / 100)
+        audio.keepRunning()
+        talkAudio = audio
+        let h = HostShare(name: name.isEmpty ? "Player" : name, avatar: avatar, choice: choice, settings: settings, audio: audio)
+        hostShare = h
+        h.onNotice = { [weak self] line in self?.hostNotice(line) }
+        // Friends see the session in our status and join from there, as from the desktop app
+        h.onCard = { [weak self] card in self?.friends.setHosting(card) }
+        h.start(nil)
+        if settings.voiceOn { h.talk(true) }
+    }
+
+    /// The Host page started one's console or game computer: shared with the page's settings once it plays (no second page).
+    private var pendingShareWatch: AnyCancellable?
+
+    func startSharingWhenPlaying(_ choice: ShareChoice) {
+        guard let s = consoleSession else { return }
+        pendingShareWatch = s.$state.receive(on: DispatchQueue.main).sink { [weak self, weak s] st in
+            guard let self, let s, self.consoleSession === s else { return }
+            if st == .playing {
+                self.pendingShareWatch = nil
+                if self.hostShare == nil { self.startSharing(choice) }
+            } else if case .ended = st {
+                self.pendingShareWatch = nil
+            }
+        }
+    }
+
+    /// Joined from the Join page: it stays while the host is looked for and lets us in (as the desktop's); why it did not work.
+    @Published var joinFromPage = false
+    @Published var joinWait: JoinWait?
+    @Published var joinProblem = ""
+    private var pageWatch: AnyCancellable?
+
+    /// Cancel on the Join page while joining.
+    func cancelJoin() { leave() }
 
     // Your game computer
     let gcStore = GameComputerStore()
@@ -1004,6 +1052,17 @@ final class AppModel: ObservableObject {
             }
             if CommandLine.arguments.contains("--friends") { self?.openFriends() }
             if CommandLine.arguments.contains("--settings") { self?.settingsOpen = true } // the tests' way in
+            // The tests' way into the pages over the start page and its questions (mobile.yml), with a console made up for them
+            if let i = CommandLine.arguments.firstIndex(of: "--page"), i + 1 < CommandLine.arguments.count {
+                switch CommandLine.arguments[i + 1] {
+                case "register": self?.registering = FoundConsole(host: "192.168.1.20", name: "PS5 Living Room", ps5: true, target: 1000100,
+                                                                   state: "ready", consoleId: "", running: "")
+                case "pair": self?.pairingComputer = FoundGameComputer(id: "test", address: "192.0.2.1", name: "Steam Deck", game: "", busy: false, kind: "steamdeck")
+                case "shares": self?.sharesFor = MyGameComputer(id: "test", address: "192.0.2.1", name: "Steam Deck", kind: "steamdeck", pairing: "")
+                case "intro": self?.introOpen = true
+                case let page: GridTest.page = page
+                }
+            }
             if CommandLine.arguments.contains("--looks") {
                 self?.openLooks()
                 if CommandLine.arguments.contains("--looks-skins") { self?.looks?.showAtReady = "Controller skins" }
@@ -1089,14 +1148,14 @@ final class AppModel: ObservableObject {
 
     /// `remembered`: what Join again keeps (a room link, which leads to whatever its owner hosts then). Recent sessions
     /// keep the invite itself, as the desktop's, so that Open now can look for its host.
-    func join(_ invite: String, remembered: String? = nil) {
+    func join(_ invite: String, remembered: String? = nil, fromPage: Bool = false) {
         // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join)
         let roomLink = RoomLinks.nameIn(invite)
         if !roomLink.isEmpty && !Rooms.isInvite(invite) {
             Task { @MainActor in
                 do {
                     let resolved = try await RoomLinks.resolve(name: roomLink)
-                    join(resolved, remembered: invite.trimmingCharacters(in: .whitespacesAndNewlines))
+                    join(resolved, remembered: invite.trimmingCharacters(in: .whitespacesAndNewlines), fromPage: fromPage)
                 } catch {
                     hostNotice(error.localizedDescription)
                 }
@@ -1119,7 +1178,37 @@ final class AppModel: ObservableObject {
         session = s
         extrasFor(playing: true)
         applyVolumes()
-        startHud(s)
+        // From the Join page: the page stays while the host is looked for and lets us in (as the desktop's);
+        // the game's screen and its overlay once we are in; why it did not work, said on the page
+        joinFromPage = fromPage
+        joinProblem = ""
+        joinWait = fromPage ? JoinWait(invite: lastInvite, waiting: false) : nil
+        pageWatch = nil
+        if fromPage {
+            pageWatch = s.$phase.receive(on: DispatchQueue.main).sink { [weak self, weak s] p in
+                guard let self, let s, self.session === s else { return }
+                switch p {
+                case .connecting: self.joinWait = JoinWait(invite: self.lastInvite, waiting: false)
+                case .waiting: self.joinWait = JoinWait(invite: self.lastInvite, waiting: true)
+                case .playing:
+                    self.pageWatch = nil
+                    self.joinWait = nil
+                    self.joinFromPage = false
+                    self.startHud(s)
+                case .failed(let why):
+                    self.pageWatch = nil
+                    self.joinWait = nil
+                    self.joinProblem = why
+                    self.leave()
+                case .ended:
+                    self.pageWatch = nil
+                    self.joinWait = nil
+                    self.joinFromPage = false
+                }
+            }
+        } else {
+            startHud(s)
+        }
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.begin()
@@ -1153,6 +1242,9 @@ final class AppModel: ObservableObject {
         stopHud()
         session?.close(rest: rest)
         session = nil
+        pageWatch = nil
+        joinWait = nil
+        joinFromPage = false
         friends.setPlaying(nil)
         UIApplication.shared.isIdleTimerDisabled = false
     }
@@ -1501,8 +1593,9 @@ struct RootView: View {
             if let console = model.consoleSession {
                 // A console woken in the room that stayed is a session of its own: its picture anew
                 ConsolePlayView(session: console, pads: model.pads).id(ObjectIdentifier(console))
-            } else if let session = model.session {
-                // Each session its own screen: joining again starts with nothing of the last one's (menu, turn notes)
+            } else if let session = model.session, !model.joinFromPage {
+                // Each session its own screen: joining again starts with nothing of the last one's (menu, turn notes);
+                // joined from the Join page, the page stays until we are in (HomeView)
                 PlayView(session: session, pads: model.pads, asks: model.playAsks).id(ObjectIdentifier(session))
             } else {
                 HomeView()
@@ -1518,10 +1611,8 @@ struct RootView: View {
             }
             // A game computer's answer to Update, in the desktop's box
             Color.clear.frame(width: 0, height: 0)
-                .alert(model.ownInfo?.title ?? "", isPresented: Binding(get: { model.ownInfo != nil }, set: { if !$0 { model.ownInfo = nil } })) {
-                    Button("OK") { model.ownInfo = nil }
-                } message: {
-                    Text(model.ownInfo?.text ?? "")
+                .ctDialog(item: model.ownInfo.map { OwnInfo(kicker: $0.kicker, title: $0.title, text: $0.text) }) { info in
+                    .ownInfo(info) { model.ownInfo = nil }
                 }
             if let hud = model.hud {
                 HudLayer(web: hud)
@@ -1549,16 +1640,8 @@ struct RootView: View {
                     .background(Ct.ground.ignoresSafeArea())
             }
             if model.friendsOpen {
-                GeometryReader { geo in
-                    let side = model.session != nil && geo.size.width >= 720
-                    ZStack(alignment: .trailing) {
-                        if side { Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.friendsOpen = false } }
-                        FriendsView(web: model.friends)
-                            .frame(width: side ? 480 : geo.size.width)
-                            .ignoresSafeArea(edges: .bottom)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                }
+                // As the desktop's panel: 460 at the right over whatever is open from 720 wide, else the whole screen
+                FriendsPanelLayer(web: model.friends) { model.friendsOpen = false }
             }
             // Going live: "Viewers see: …" and the live settings over everything
             LiveTopLayer()
@@ -1587,6 +1670,8 @@ struct RootView: View {
                     .frame(maxHeight: .infinity, alignment: .top).padding(.top, 14)
                     .onTapGesture { model.openFriends(); model.notice = nil }
             }
+            // The app's questions and notes over everything, in the desktop's box (Dialogs.swift)
+            DialogHost()
         }
         // The screen's size in the desktop's steps (Screen.swift), for every page's layout
         .providingCtScreen()

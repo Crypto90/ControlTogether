@@ -44,12 +44,23 @@ object Ct {
     val buttonGradient get() = Brush.horizontalGradient(listOf(buttonFrom, buttonTo))
 }
 
+/**
+ * Plus Jakarta Sans is one variable font (its wght axis 200 to 800): each weight sets the axis, as the
+ * desktop's ExtraBold titles need. Font(resId, weight) alone leaves the axis at 400, every weight regular.
+ */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private fun jakarta(weight: FontWeight) = Font(
+    R.font.plus_jakarta_sans, weight, androidx.compose.ui.text.font.FontStyle.Normal,
+    androidx.compose.ui.text.font.FontLoadingStrategy.Blocking,
+    androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(weight.weight)),
+)
+
 val Jakarta = FontFamily(
-    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans, FontWeight.Bold),
-    Font(R.font.plus_jakarta_sans, FontWeight.ExtraBold),
+    jakarta(FontWeight.Normal),
+    jakarta(FontWeight.Medium),
+    jakarta(FontWeight.SemiBold),
+    jakarta(FontWeight.Bold),
+    jakarta(FontWeight.ExtraBold),
 )
 
 @Composable

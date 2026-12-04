@@ -37,6 +37,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -57,6 +58,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import net.gamernova.controltogether.Rendering
@@ -100,115 +102,78 @@ fun RenderingGroups() {
     var smooth by remember { mutableIntStateOf(Rendering.smooth) }
     var mixer by remember { mutableIntStateOf(Rendering.mixer) }
     var custom by remember { mutableStateOf(false) }
-    Group("Rendering") {
-        Line("Quality preset", "Upscaling and filters. Also in the stream menu.") {
-            Drop(Rendering.presetNames[preset], Rendering.presetNames.mapIndexed { i, n -> i to n }) { preset = it; Rendering.preset = it }
+    SGroup("Rendering") {
+        SDrop("Quality preset", "Upscaling and filters. Also in the stream menu.", Rendering.presetNames[preset], Rendering.presetNames.mapIndexed { i, n -> i to n },
+            preset, keywords = "quality upscaling filters placebo fast high quality custom") { preset = it; Rendering.preset = it }
+        if (preset == Rendering.CUSTOM) SRow("Custom renderer settings", "Scaling, debanding, tone mapping and more.", "placebo scaling debanding tone mapping",
+            sub = true) {
+            CtButton("Open…", primary = false, onClick = { custom = true }, padding = SmallPad)
         }
-        if (preset == Rendering.CUSTOM) Line("Custom renderer settings", "Scaling, debanding, tone mapping and more.", sub = true) {
-            CtButton("Open…", primary = false, onClick = { custom = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-        }
-        Line("Vertical sync", "Avoids tearing; can add a little delay.") {
-            Switch(checked = vsync, onCheckedChange = { vsync = it; Rendering.vsync = it }, colors = switchColours())
-        }
-        Line(
+        SToggle("Vertical sync", "Avoids tearing; can add a little delay.", vsync, keywords = "vsync tearing") { vsync = it; Rendering.vsync = it }
+        SChoice(
             "Frame delivery",
             when {
                 queue -> "Pictures wait in a short queue and are shown on time: steadier, a little later."
                 smooth > 0 -> "Smoother motion is on, so the frame queue is used until you turn it off."
                 else -> "Each picture is shown as soon as it arrives: the least delay."
             },
-        ) {
-            Segments(listOf("Direct", "Frame queue"), if (queue) 1 else 0) { queue = it == 1; Rendering.frameQueue = queue }
-        }
-        Line(
+            listOf("Direct", "Frame queue"), if (queue) 1 else 0, keywords = "frame queue pacing latency stutter",
+        ) { queue = it == 1; Rendering.frameQueue = queue }
+        SChoice(
             "Smoother motion",
             when (smooth) {
                 2 -> "Makes pictures in between, so a game at 30 frames a second moves like one at 60. Adds about half a picture of delay: best for slower games and watching. Only on this device."
                 1 -> "Blends neighbouring pictures: softer motion, almost no delay."
                 else -> "Every picture as it comes."
             },
-        ) {
-            Segments(Motion, smooth) { smooth = it; Rendering.smooth = it }
-        }
-        if (smooth == 1) Line("Blend with", sub = true) {
-            Drop(Rendering.mixerNames[mixer], Rendering.mixerNames.mapIndexed { i, n -> i to n }) { mixer = it; Rendering.mixer = it }
-        }
-        if (!Rendering.available) Text(
-            "This build of the app has no renderer: the picture goes to the screen as the system shows it.",
-            style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(top = 8.dp),
-        )
+            Motion, smooth, keywords = "frame generation interpolation 60 fps blend smooth",
+        ) { smooth = it; Rendering.smooth = it }
+        if (smooth == 1) SDrop("Blend with", "", Rendering.mixerNames[mixer], Rendering.mixerNames.mapIndexed { i, n -> i to n }, mixer, sub = true,
+            keywords = "blend mixer") { mixer = it; Rendering.mixer = it }
+        if (!Rendering.available) SNote("This build of the app has no renderer: the picture goes to the screen as the system shows it.")
     }
-    Spacer(Modifier.height(14.dp))
     YourScreenGroup()
     if (custom) RendererDialog(onClose = { custom = false })
 }
 
-/** Your screen: what this screen is, for the renderer's colours and brightness. */
+/** Your screen: whether it shows HDR, and what it is, for the renderer's colours and brightness. */
 @Composable
 private fun YourScreenGroup() {
+    val env = LocalSettingsEnv.current
     var prim by remember { mutableIntStateOf(Rendering.colourSpace) }
     var trc by remember { mutableIntStateOf(Rendering.brightnessCurve) }
     var peak by remember { mutableIntStateOf(Rendering.peak) }
     var contrast by remember { mutableIntStateOf(Rendering.contrast) }
-    Group("Your screen") {
-        Text(
-            "Leave all on Auto unless colours or brightness look wrong. These describe this screen, not the console.",
-            style = MaterialTheme.typography.bodySmall, color = Ct.textSoft, modifier = Modifier.padding(bottom = 6.dp),
-        )
-        val choices = listOf<@Composable () -> Unit>(
-            {
-                ScreenChoice("Colour space") {
-                    Drop(ColourSpaces[prim.coerceIn(0, ColourSpaces.size - 1)], ColourSpaces.mapIndexed { i, n -> i to n }) {
-                        prim = it; Rendering.colourSpace = it
-                    }
-                }
-            },
-            {
-                ScreenChoice("Brightness curve") {
-                    Drop(BrightnessCurves[trc.coerceIn(0, BrightnessCurves.size - 1)], BrightnessCurves.mapIndexed { i, n -> i to n }) {
-                        trc = it; Rendering.brightnessCurve = it
-                    }
-                }
-            },
-            {
-                ScreenChoice("Peak brightness") {
-                    val names = listOf("Auto", "Set by hand")
-                    Drop(names[if (peak == 0) 0 else 1], names.mapIndexed { i, n -> i to n }) {
-                        peak = if (it == 0) 0 else if (peak == 0) 1000 else peak
-                        Rendering.peak = peak
-                    }
-                }
-            },
-            {
-                ScreenChoice("Contrast") {
-                    val names = listOf("Auto", "Infinite (OLED)", "Set by hand")
-                    Drop(names[when { contrast == 0 -> 0; contrast == -1 -> 1; else -> 2 }], names.mapIndexed { i, n -> i to n }) {
-                        contrast = when (it) { 0 -> 0; 1 -> -1; else -> if (contrast <= 0) 1000 else contrast }
-                        Rendering.contrast = contrast
-                    }
-                }
-            },
-        )
-        // Two side by side where there is room, as the desktop's grid
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            if (maxWidth >= 360.dp) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                choices.chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        pair.forEach { c -> Box(Modifier.weight(1f)) { c() } }
-                    }
-                }
-            } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { choices.forEach { it() } }
+    // HDR from one's own PS5, where this screen shows it (Hdr.kt)
+    val hdrShown = remember { net.gamernova.controltogether.Hdr.supported }
+    var hdr by remember { mutableStateOf(net.gamernova.controltogether.Hdr.wanted) }
+    SGroup("Your screen") {
+        SToggle(
+            "HDR",
+            if (hdrShown) "Your own PS5 sends its picture in HDR: brighter highlights, richer colours. Friends' sessions come as their host sends them."
+            else "This screen does not show HDR, so your own PS5 sends its picture without it, and HDR from friends is shown in SDR.",
+            hdrShown && hdr, enabled = hdrShown, keywords = "hdr high dynamic range ps5 brightness",
+        ) { hdr = it; net.gamernova.controltogether.Hdr.wanted = it }
+        if (env?.inGame == true) SNote("HDR changes when you next play your PS5.")
+        SRow("", "Leave the rest on Auto unless colours or brightness look wrong. These describe this screen, not the console.")
+        SDrop("Colour space", "", ColourSpaces[prim.coerceIn(0, ColourSpaces.size - 1)], ColourSpaces.mapIndexed { i, n -> i to n }, prim,
+            keywords = "primaries gamut colour space wide srgb p3 bt2020") { prim = it; Rendering.colourSpace = it }
+        SDrop("Brightness curve", "", BrightnessCurves[trc.coerceIn(0, BrightnessCurves.size - 1)], BrightnessCurves.mapIndexed { i, n -> i to n }, trc,
+            keywords = "transfer gamma pq hlg curve") { trc = it; Rendering.brightnessCurve = it }
+        val peakNames = listOf("Auto", "Set by hand")
+        SDrop("Peak brightness", "", peakNames[if (peak == 0) 0 else 1], peakNames.mapIndexed { i, n -> i to n }, if (peak == 0) 0 else 1,
+            keywords = "nits peak brightness hdr") {
+            peak = if (it == 0) 0 else if (peak == 0) 1000 else peak
+            Rendering.peak = peak
         }
         if (peak != 0) StepSlider("Peak brightness value", PeakSteps, peak, "${number(peak)} nits") { peak = it; Rendering.peak = it }
+        val contrastNames = listOf("Auto", "Infinite (OLED)", "Set by hand")
+        val contrastAt = when { contrast == 0 -> 0; contrast == -1 -> 1; else -> 2 }
+        SDrop("Contrast", "", contrastNames[contrastAt], contrastNames.mapIndexed { i, n -> i to n }, contrastAt, keywords = "contrast oled black level") {
+            contrast = when (it) { 0 -> 0; 1 -> -1; else -> if (contrast <= 0) 1000 else contrast }
+            Rendering.contrast = contrast
+        }
         if (contrast > 0) StepSlider("Contrast value", ContrastSteps, contrast, "${number(contrast)}:1") { contrast = it; Rendering.contrast = it }
-    }
-}
-
-@Composable
-private fun ScreenChoice(title: String, control: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ct.field).border(1.dp, Ct.line, RoundedCornerShape(14.dp)).padding(12.dp)) {
-        Text(title, style = MaterialTheme.typography.labelMedium, color = Ct.textSoft, modifier = Modifier.padding(bottom = 6.dp))
-        control()
     }
 }
 
@@ -282,6 +247,8 @@ fun RendererDialog(onClose: () -> Unit) {
     }
     Dialog(onDismissRequest = { back() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler { back() }
+        // The dialog's rows are not the settings page's (no search, no reveal)
+        CompositionLocalProvider(LocalSettingsPage provides null, LocalSettingsCollect provides null) {
         Column(Modifier.fillMaxSize().background(Ct.ground).statusBarsPadding().navigationBarsPadding().remoteLayer("the renderer")) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -315,6 +282,7 @@ fun RendererDialog(onClose: () -> Unit) {
                 }
             }
         }
+        }
     }
 }
 
@@ -322,18 +290,20 @@ fun RendererDialog(onClose: () -> Unit) {
 private fun SectionEntry(title: String, current: Boolean, wide: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(if (wide) 12.dp else 999.dp)
+    val shape = RoundedCornerShape(if (wide) 10.dp else 999.dp)
     Box(
         Modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).clip(shape)
-            .background(if (current) Ct.raised else if (wide) Color.Transparent else Ct.cardHigh)
-            .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else if (current || !wide) Ct.lineStrong else Color.Transparent, shape)
+            .background(if (current) Ct.brandFrom.copy(alpha = 0.20f) else if (wide) Color.Transparent else Ct.cardHigh)
+            .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else if (!wide && !current) Ct.lineStrong else Color.Transparent, shape)
             .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = if (wide) 11.dp else 8.dp),
+            .padding(horizontal = if (wide) 12.dp else 14.dp, vertical = if (wide) 9.dp else 8.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = if (current) Color.White else Ct.textSoft, maxLines = 1)
+        Text(title, color = if (current) Color.White else Color(0xFFD9D5F2), fontSize = 14.sp, fontWeight = if (current) FontWeight.ExtraBold else FontWeight.SemiBold,
+            fontFamily = Jakarta, maxLines = 1)
     }
 }
 
+/** A section of the renderer's page: its groups with the settings' rows (SettingsKit.kt). */
 @Composable
 private fun SectionPage(
     section: Rendering.Section?,
@@ -344,31 +314,28 @@ private fun SectionPage(
 ) {
     if (section == null) return
     val uri = LocalUriHandler.current
-    LazyColumn(modifier.fillMaxHeight(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp)) {
+    LazyColumn(modifier.fillMaxHeight(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)) {
         itemsIndexed(section.groups) { _, group ->
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(bottom = 14.dp)) {
-                SectionTitle(group.title)
-                CtCard {
-                    if (group.text.isNotEmpty()) Text(group.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 6.dp))
+            Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+                SGroup(group.title) {
+                    if (group.text.isNotEmpty()) SNote(group.text, Ct.textSoft)
                     group.rows.filter { Rendering.shown(it.shownWhen, value) }.forEach { row ->
                         when (row.kind) {
-                            "choice" -> Line(row.title, row.text) {
+                            "choice" -> {
                                 val now = value(row.key)
-                                Drop(row.choices.firstOrNull { it.second == now }?.first ?: now, row.choices.map { it.second to it.first }) {
+                                SDrop(row.title, row.text, row.choices.firstOrNull { it.second == now }?.first ?: now, row.choices.map { it.second to it.first }, now) {
                                     write(row.key, it.ifEmpty { null })
                                 }
                             }
-                            "toggle" -> Line(row.title, row.text) {
-                                Switch(checked = value(row.key) == "yes", onCheckedChange = { write(row.key, if (it) "yes" else "no") }, colors = switchColours())
-                            }
+                            "toggle" -> SToggle(row.title, row.text, value(row.key) == "yes") { write(row.key, if (it) "yes" else "no") }
                             "amount", "count" -> AmountRow(row, value(row.key)) { write(row.key, it) }
-                            "note" -> Text(row.text, style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(vertical = 6.dp))
-                            "link" -> Line(row.title, row.text) {
-                                CtButton(row.title, primary = false, onClick = { runCatching { uri.openUri(row.key) } },
-                                    padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                            "note" -> SNote(row.text)
+                            "link" -> SRow(row.title, row.text) {
+                                CtButton(row.title, primary = false, onClick = { runCatching { uri.openUri(row.key) } }, padding = SmallPad)
                             }
-                            "open" -> Line(row.title, row.text) {
-                                CtButton("Open…", primary = false, onClick = { open(row.key) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                            "open" -> SRow(row.title, row.text) {
+                                CtButton("Open…", primary = false, onClick = { open(row.key) }, padding = SmallPad)
                             }
                         }
                     }
@@ -378,8 +345,7 @@ private fun SectionPage(
     }
 }
 
-/** A number as the desktop's: its range and steps, written with as many decimals; − and + for one step. */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+/** A number as the desktop's: its range and steps, written with as many decimals; − and + for one step, the slider for the whole range. */
 @Composable
 private fun AmountRow(row: Rendering.Row, shown: String, onChange: (String) -> Unit) {
     val value = shown.toDoubleOrNull() ?: row.default.toDoubleOrNull() ?: row.from
@@ -388,97 +354,24 @@ private fun AmountRow(row: Rendering.Row, shown: String, onChange: (String) -> U
         val stepped = row.from + ((v - row.from) / row.step).roundToInt() * row.step
         onChange(text(stepped.coerceIn(row.from, row.to)))
     }
-    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(row.title, style = MaterialTheme.typography.titleSmall)
-                if (row.text.isNotEmpty()) Text(row.text, style = MaterialTheme.typography.bodySmall)
-            }
-            CtButton("−", primary = false, enabled = value > row.from, onClick = { put(value - row.step) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
-            Text(text(value), style = MaterialTheme.typography.labelLarge, color = Ct.headingSoft, modifier = Modifier.widthIn(min = 64.dp).padding(horizontal = 8.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            CtButton("+", primary = false, enabled = value < row.to, onClick = { put(value + row.step) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
-        }
-        // The slider over the whole range; − and + (and a TV remote's left and right on it) for single steps
-        val colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Ct.brandFrom, inactiveTrackColor = Ct.raised)
-        Slider(
-            value = value.toFloat().coerceIn(row.from.toFloat(), row.to.toFloat()),
-            onValueChange = { put(it.toDouble()) },
-            valueRange = row.from.toFloat()..row.to.toFloat(),
-            colors = colors,
-            thumb = { Box(Modifier.size(20.dp).clip(RoundedCornerShape(999.dp)).background(Color.White).border(2.dp, Ct.brandFrom, RoundedCornerShape(999.dp))) },
-            track = { state ->
-                SliderDefaults.Track(sliderState = state, colors = colors, thumbTrackGapSize = 0.dp, drawStopIndicator = null, modifier = Modifier.height(6.dp))
-            },
-            modifier = Modifier.fillMaxWidth().onKeyEvent { e ->
-                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (e.key) {
-                    Key.DirectionLeft -> { if (value > row.from) put(value - row.step); true }
-                    Key.DirectionRight -> { if (value < row.to) put(value + row.step); true }
-                    else -> false
-                }
-            },
-        )
+    SRow(row.title, row.text, textMinimum = 180.dp) {
+        CtButton("−", primary = false, enabled = value > row.from, onClick = { put(value - row.step) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
+        CtSlider(value.toFloat(), { put(it.toDouble()) }, row.from.toFloat()..row.to.toFloat(), row.step.toFloat(), Modifier.weight(1f, fill = false),
+            valueText = text(value), valueWidth = 60.dp, label = row.title, width = 220.dp)
+        CtButton("+", primary = false, enabled = value < row.to, onClick = { put(value + row.step) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
     }
 }
 
 /** A slider over named steps (the desktop's ValueSlider for nits and n:1). */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun StepSlider(title: String, steps: List<Int>, value: Int, shown: String, onChange: (Int) -> Unit) {
     val index = steps.indices.minByOrNull { abs(steps[it] - value) } ?: 0
-    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Text(shown, style = MaterialTheme.typography.labelLarge, color = Ct.headingSoft)
-        }
-        val colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Ct.brandFrom, inactiveTrackColor = Ct.raised,
-            activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent)
-        Slider(
-            value = index.toFloat(),
-            onValueChange = { onChange(steps[it.roundToInt().coerceIn(0, steps.size - 1)]) },
-            valueRange = 0f..(steps.size - 1).toFloat(),
-            steps = (steps.size - 2).coerceAtLeast(0),
-            colors = colors,
-            thumb = { Box(Modifier.size(20.dp).clip(RoundedCornerShape(999.dp)).background(Color.White).border(2.dp, Ct.brandFrom, RoundedCornerShape(999.dp))) },
-            track = { state ->
-                SliderDefaults.Track(sliderState = state, colors = colors, thumbTrackGapSize = 0.dp, drawStopIndicator = null, modifier = Modifier.height(6.dp))
-            },
-            modifier = Modifier.fillMaxWidth().onKeyEvent { e ->
-                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (e.key) {
-                    Key.DirectionLeft -> { onChange(steps[(index - 1).coerceAtLeast(0)]); true }
-                    Key.DirectionRight -> { onChange(steps[(index + 1).coerceAtMost(steps.size - 1)]); true }
-                    else -> false
-                }
-            },
-        )
+    SSlider(title, "", index.toFloat(), 0f..(steps.size - 1).toFloat(), 1f, shown, sub = true, valueWidth = 90.dp, keywords = "nits contrast value") {
+        onChange(steps[it.roundToInt().coerceIn(0, steps.size - 1)])
     }
 }
 
-// ---- Parts, as SettingsMore.kt draws its own
-
-/** One setting: its title, the line that explains it (where there is one), its control below. */
-@Composable
-private fun Line(title: String, text: String = "", sub: Boolean = false, control: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(start = if (sub) 12.dp else 0.dp, top = 6.dp, bottom = 6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
-        Box(Modifier.padding(top = 8.dp)) { control() }
-    }
-}
-
-/** The choices side by side, the chosen one lit (the desktop's segmented control). */
-@Composable
-private fun Segments(names: List<String>, chosen: Int, onPick: (Int) -> Unit) {
-    ButtonRow(spacing = 6.dp) {
-        names.forEachIndexed { i, n ->
-            CtButton(n, primary = chosen == i, onClick = { onPick(i) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-        }
-    }
-}
-
-/** A dropdown as the desktop's: what is chosen, the list when pressed. */
+/** A dropdown for the stream menu's Quality: what is chosen, the list when pressed. */
 @Composable
 private fun <T> Drop(shown: String, choices: List<Pair<T, String>>, onPick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
@@ -486,11 +379,8 @@ private fun <T> Drop(shown: String, choices: List<Pair<T, String>>, onPick: (T) 
         CtButton("$shown  ▾", primary = false, onClick = { open = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
         DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.background(Ct.popup)) { MenuLayer {
             choices.forEach { (key, name) ->
-                DropdownMenuItem(text = { Text(name, color = if (name == shown) Ct.focus else Ct.text) }, onClick = { open = false; onPick(key) })
+                DropEntry(name, name == shown) { open = false; onPick(key) }
             }
         } }
     }
 }
-
-@Composable
-private fun switchColours() = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised)

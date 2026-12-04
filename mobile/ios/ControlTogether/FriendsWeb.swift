@@ -183,3 +183,38 @@ struct FriendsView: UIViewRepresentable {
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
+
+/**
+ Friends, chats, groups and plans, as the desktop's panel (FriendsPanel.qml): at the right, 460 wide, over whatever
+ is open (the start page, a friend's session, one's own console, hosting), the rest dimmed; a tap there, the panel's ×
+ or Escape close it. Under 720 wide (an iPhone, a narrow Split View) it fills the screen. A keyboard's arrows move
+ through its buttons and fields (web/js/friendsapp.js).
+ */
+struct FriendsPanelLayer: View {
+    let web: FriendsWeb
+    let close: () -> Void
+    @State private var shown = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = geo.size.width >= 720
+            ZStack(alignment: .trailing) {
+                if side {
+                    Color(red: 4 / 255, green: 3 / 255, blue: 12 / 255).opacity(0.55).ignoresSafeArea()
+                        .opacity(shown ? 1 : 0)
+                        .onTapGesture(perform: close)
+                }
+                FriendsView(web: web)
+                    .frame(width: side ? 460 : geo.size.width)
+                    .background(Ct.ground.ignoresSafeArea())
+                    // The desktop's fine line along its left edge
+                    .overlay(alignment: .leading) { if side { Rectangle().fill(Ct.lineStrong).frame(width: 1).ignoresSafeArea() } }
+                    .ignoresSafeArea(edges: .bottom)
+                    .offset(x: shown || !side ? 0 : 115)
+                    .opacity(shown || !side ? 1 : 0.4)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        }
+        .onAppear { withAnimation(.easeOut(duration: 0.18)) { shown = true } }
+    }
+}

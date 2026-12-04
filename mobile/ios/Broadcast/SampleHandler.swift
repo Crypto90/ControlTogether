@@ -188,8 +188,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
             SampleHandler.notifyKnock(o["name"] as? String ?? "", web: o["web"] as? Bool ?? false)
         }
         var error = [CChar](repeating: 0, count: 256)
+        // Seven friends at most, fifteen with a relay; as many as the Host page chose
+        let most = relay != 0 ? 15 : 7
+        let guests = Int32(min(most, max(1, setup["maxGuests"] as? Int ?? most)))
         let made = avatar.withUnsafeBytes {
-            ct_host_new(name, avatar.isEmpty ? nil : $0.bindMemory(to: UInt8.self).baseAddress, avatar.count, relay != 0 ? 15 : 7, policy,
+            ct_host_new(name, avatar.isEmpty ? nil : $0.bindMemory(to: UInt8.self).baseAddress, avatar.count, guests, policy,
                         &cb, &error, error.count)
         }
         guard let h = made else {

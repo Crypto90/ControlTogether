@@ -29,7 +29,7 @@ struct HostRoomPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             heading
             whoGetsIn
-            HowEverybodyPlays(host: host)
+            if !host.talk { HowEverybodyPlays(host: host) } // Just talk: there is no game to control
             players
             rest
         }
@@ -53,7 +53,7 @@ struct HostRoomPanel: View {
 
     /// The room, its invites and code, how friends reach it.
     @ViewBuilder private var heading: some View {
-        PanelHeader(kicker: host.isPublic ? "Public room" : nil, kickerIcon: host.isPublic ? "globe" : nil,
+        PanelHeader(kicker: host.isPublic ? "Public room" : host.talk ? "Just talk" : nil, kickerIcon: host.isPublic ? "globe" : nil,
                     title: host.isPublic && !host.roomTitle.isEmpty ? host.roomTitle : "Play Together",
                     line: [host.roomGame.isEmpty ? nil : host.roomGame, host.players.count == 1 ? "1 player" : "\(host.players.count) players"]
                         .compactMap { $0 }.joined(separator: " · ")) {

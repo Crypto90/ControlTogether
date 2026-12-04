@@ -33,91 +33,95 @@ struct RenderingSections: View {
     @State private var custom = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            MoreSection("Rendering") {
-                MoreOption("Quality preset", "Upscaling and filters. Also in the stream menu.") {
-                    MorePick(RenderSettings.presetNames[preset], RenderSettings.presetNames) { i in
-                        preset = i
-                        RenderSettings.preset = i
-                    }
-                }
-                if preset == RenderSettings.custom {
-                    MoreOption("Custom renderer settings", "Scaling, debanding, tone mapping and more.") {
-                        Button("Open…") { custom = true }.buttonStyle(SmallButton(primary: false))
-                    }
-                    .padding(.leading, 12)
-                }
-                MoreOption("Vertical sync", "Avoids tearing; can add a little delay.") {
-                    Toggle("", isOn: $vsync).labelsHidden().tint(Ct.buttonFrom).onChange(of: vsync) { RenderSettings.vsync = $0 }
-                }
-                MoreOption("Frame delivery", queue ? "Pictures wait in a short queue and are shown on time: steadier, a little later."
-                           : smooth > 0 ? "Smoother motion is on, so the frame queue is used until you turn it off."
-                           : "Each picture is shown as soon as it arrives: the least delay.") {
-                    segments(["Direct", "Frame queue"], queue ? 1 : 0) { i in
-                        queue = i == 1
-                        RenderSettings.frameQueue = queue
-                    }
-                }
-                MoreOption("Smoother motion", smooth == 2
-                           ? "Makes pictures in between, so a game at 30 frames a second moves like one at 60. Adds about half a picture of delay: best for slower games and watching. Only on this device."
-                           : smooth == 1 ? "Blends neighbouring pictures: softer motion, almost no delay." : "Every picture as it comes.") {
-                    segments(motionNames, smooth) { i in
-                        smooth = i
-                        RenderSettings.smooth = i
-                    }
-                }
-                if smooth == 1 {
-                    MoreOption("Blend with") {
-                        MorePick(RenderSettings.mixerNames[mixer], RenderSettings.mixerNames) { i in
-                            mixer = i
-                            RenderSettings.mixer = i
-                        }
-                    }
-                    .padding(.leading, 12)
-                }
-                if !RenderSettings.available {
-                    Text("This build of the app has no renderer: the picture goes to the screen as the system shows it.")
-                        .font(Ct.font(12)).foregroundColor(Ct.headingSoft).padding(.top, 8)
+        SGroup("Rendering") {
+            SDrop("Quality preset", "Upscaling and filters. Also in the stream menu.", names: RenderSettings.presetNames, chosen: preset,
+                  keywords: "quality upscaling filters placebo fast high quality custom") { i in
+                preset = i
+                RenderSettings.preset = i
+            }
+            if preset == RenderSettings.custom {
+                SRow("Custom renderer settings", "Scaling, debanding, tone mapping and more.", keywords: "placebo scaling debanding tone mapping", sub: true) {
+                    SButton("Open…") { custom = true }
                 }
             }
-            YourScreenSection()
+            SToggle("Vertical sync", "Avoids tearing; can add a little delay.", on: vsync, keywords: "vsync tearing") {
+                vsync = $0
+                RenderSettings.vsync = $0
+            }
+            SChoice("Frame delivery", queue ? "Pictures wait in a short queue and are shown on time: steadier, a little later."
+                    : smooth > 0 ? "Smoother motion is on, so the frame queue is used until you turn it off."
+                    : "Each picture is shown as soon as it arrives: the least delay.",
+                    choices: ["Direct", "Frame queue"], chosen: queue ? 1 : 0, keywords: "frame queue pacing latency stutter") { i in
+                queue = i == 1
+                RenderSettings.frameQueue = queue
+            }
+            SChoice("Smoother motion", smooth == 2
+                    ? "Makes pictures in between, so a game at 30 frames a second moves like one at 60. Adds about half a picture of delay: best for slower games and watching. Only on this device."
+                    : smooth == 1 ? "Blends neighbouring pictures: softer motion, almost no delay." : "Every picture as it comes.",
+                    choices: motionNames, chosen: smooth, keywords: "frame generation interpolation 60 fps blend smooth") { i in
+                smooth = i
+                RenderSettings.smooth = i
+            }
+            if smooth == 1 {
+                SDrop("Blend with", "", names: RenderSettings.mixerNames, chosen: mixer, keywords: "blend mixer", sub: true) { i in
+                    mixer = i
+                    RenderSettings.mixer = i
+                }
+            }
+            if !RenderSettings.available {
+                SNote("This build of the app has no renderer: the picture goes to the screen as the system shows it.")
+            }
         }
         .onAppear { RenderSettings.seed() }
         .fullScreenCover(isPresented: $custom) { RendererSheet() }
-    }
-
-    private func segments(_ names: [String], _ chosen: Int, _ pick: @escaping (Int) -> Void) -> some View {
-        Flow(spacing: 6) {
-            ForEach(Array(names.enumerated()), id: \.offset) { i, n in
-                Button(n) { pick(i) }.buttonStyle(SmallButton(primary: chosen == i))
-            }
-        }
+        YourScreenSection()
     }
 }
 
-/// Your screen: what this screen is, for the renderer's colours and brightness.
+/// Your screen: whether it shows HDR, and what it is, for the renderer's colours and brightness.
 private struct YourScreenSection: View {
+    @EnvironmentObject var model: AppModel
     @State private var prim = RenderSettings.colourSpace
     @State private var trc = RenderSettings.brightnessCurve
     @State private var peak = RenderSettings.peak
     @State private var contrast = RenderSettings.contrast
+    @State private var hdr = Hdr.wanted
 
     var body: some View {
-        MoreSection("Your screen", text: "Leave all on Auto unless colours or brightness look wrong. These describe this screen, not the console.") {
-            ViewThatFits(in: .horizontal) {
-                // Two side by side where there is room, as the desktop's grid
-                VStack(spacing: 10) {
-                    HStack(alignment: .top, spacing: 10) { colourSpace; curve }
-                    HStack(alignment: .top, spacing: 10) { peakChoice; contrastChoice }
-                }
-                .frame(minWidth: 360)
-                VStack(spacing: 10) { colourSpace; curve; peakChoice; contrastChoice }
+        SGroup("Your screen") {
+            // HDR from one's own PS5, where this screen shows it (Video.swift's Hdr)
+            SToggle("HDR", Hdr.supported
+                    ? "Your own PS5 sends its picture in HDR: brighter highlights, richer colours. Friends' sessions come as their host sends them."
+                    : "This screen does not show HDR, so your own PS5 sends its picture without it, and HDR from friends is shown in SDR.",
+                    on: hdr && Hdr.supported, enabled: Hdr.supported, keywords: "hdr high dynamic range ps5 brightness") {
+                hdr = $0
+                Hdr.wanted = $0
+            }
+            if model.consoleSession != nil { SNote("HDR changes when you next play your PS5.") }
+            SRow("", "Leave the rest on Auto unless colours or brightness look wrong. These describe this screen, not the console.")
+            SDrop("Colour space", names: colourSpaces, chosen: min(max(prim, 0), colourSpaces.count - 1),
+                  keywords: "primaries gamut colour space wide srgb p3 bt2020") { i in
+                prim = i
+                RenderSettings.colourSpace = i
+            }
+            SDrop("Brightness curve", names: brightnessCurves, chosen: min(max(trc, 0), brightnessCurves.count - 1), keywords: "transfer gamma pq hlg curve") { i in
+                trc = i
+                RenderSettings.brightnessCurve = i
+            }
+            SDrop("Peak brightness", names: ["Auto", "Set by hand"], chosen: peak == 0 ? 0 : 1, keywords: "nits peak brightness hdr") { i in
+                peak = i == 0 ? 0 : (peak == 0 ? 1000 : peak)
+                RenderSettings.peak = peak
             }
             if peak != 0 {
                 StepSlider(title: "Peak brightness value", steps: peakSteps, value: peak, shown: "\(number(peak)) nits") { v in
                     peak = v
                     RenderSettings.peak = v
                 }
+            }
+            SDrop("Contrast", names: ["Auto", "Infinite (OLED)", "Set by hand"], chosen: contrast == 0 ? 0 : contrast == -1 ? 1 : 2,
+                  keywords: "contrast oled black level") { i in
+                contrast = i == 0 ? 0 : i == 1 ? -1 : (contrast <= 0 ? 1000 : contrast)
+                RenderSettings.contrast = contrast
             }
             if contrast > 0 {
                 StepSlider(title: "Contrast value", steps: contrastSteps, value: contrast, shown: "\(number(contrast)):1") { v in
@@ -126,53 +130,6 @@ private struct YourScreenSection: View {
                 }
             }
         }
-    }
-
-    private var colourSpace: some View {
-        choice("Colour space") {
-            MorePick(colourSpaces[min(max(prim, 0), colourSpaces.count - 1)], colourSpaces) { i in
-                prim = i
-                RenderSettings.colourSpace = i
-            }
-        }
-    }
-
-    private var curve: some View {
-        choice("Brightness curve") {
-            MorePick(brightnessCurves[min(max(trc, 0), brightnessCurves.count - 1)], brightnessCurves) { i in
-                trc = i
-                RenderSettings.brightnessCurve = i
-            }
-        }
-    }
-
-    private var peakChoice: some View {
-        choice("Peak brightness") {
-            MorePick(peak == 0 ? "Auto" : "Set by hand", ["Auto", "Set by hand"]) { i in
-                peak = i == 0 ? 0 : (peak == 0 ? 1000 : peak)
-                RenderSettings.peak = peak
-            }
-        }
-    }
-
-    private var contrastChoice: some View {
-        choice("Contrast") {
-            MorePick(contrast == 0 ? "Auto" : contrast == -1 ? "Infinite (OLED)" : "Set by hand", ["Auto", "Infinite (OLED)", "Set by hand"]) { i in
-                contrast = i == 0 ? 0 : i == 1 ? -1 : (contrast <= 0 ? 1000 : contrast)
-                RenderSettings.contrast = contrast
-            }
-        }
-    }
-
-    private func choice<Control: View>(_ title: String, @ViewBuilder _ control: () -> Control) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(Ct.font(12, .bold)).foregroundColor(Ct.textSoft)
-            control()
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Ct.field))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Ct.line, lineWidth: 1))
     }
 }
 
@@ -189,16 +146,9 @@ private struct StepSlider: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                Spacer()
-                Text(shown).font(Ct.font(14, .bold)).foregroundColor(Ct.headingSoft)
-            }
-            Slider(value: Binding(get: { index }, set: { save(steps[min(max(Int($0.rounded()), 0), steps.count - 1)]) }),
-                   in: 0...Double(steps.count - 1), step: 1).tint(Ct.buttonFrom)
+        SSlider(title, value: index, range: 0...Double(steps.count - 1), step: 1, shown: shown, keywords: "nits contrast value", sub: true, valueWidth: 90) {
+            save(steps[min(max(Int($0.rounded()), 0), steps.count - 1)])
         }
-        .padding(.top, 10)
     }
 }
 
@@ -346,21 +296,23 @@ struct RendererSheet: View {
 
     private func entry(_ title: String, current: Bool, wide: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(Ct.font(14, .bold)).foregroundColor(current ? .white : Ct.textSoft).lineLimit(1)
-                .padding(.horizontal, 14).padding(.vertical, wide ? 11 : 8)
+            Text(title).font(Ct.font(14, current ? .heavy : .semibold)).foregroundColor(current ? .white : Color(hex: 0xD9D5F2)).lineLimit(1)
+                .padding(.horizontal, wide ? 12 : 14).padding(.vertical, wide ? 9 : 8)
                 .frame(maxWidth: wide ? .infinity : nil, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: wide ? 12 : 999).fill(current ? Ct.raised : wide ? Color.clear : Ct.cardHigh))
-                .overlay(RoundedRectangle(cornerRadius: wide ? 12 : 999).stroke(current || !wide ? Ct.lineStrong : Color.clear, lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: wide ? 10 : 999).fill(current ? settingsBrand.opacity(0.20) : wide ? Color.clear : Ct.cardHigh))
+                .overlay(RoundedRectangle(cornerRadius: wide ? 10 : 999).stroke(!wide && !current ? Ct.lineStrong : Color.clear, lineWidth: 1))
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
     @ViewBuilder private func sectionPage(_ s: RenderSettings.Section?) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 18) {
                 if let s {
                     ForEach(Array(s.groups.enumerated()), id: \.offset) { _, g in
-                        MoreSection(g.title, text: g.text) {
+                        SGroup(g.title) {
+                            if !g.text.isEmpty { SNote(g.text, color: Ct.textSoft) }
                             ForEach(Array(g.rows.enumerated()), id: \.offset) { _, row in
                                 if RenderSettings.shown(row.when, model.shown) { rowView(row) }
                             }
@@ -368,7 +320,7 @@ struct RendererSheet: View {
                     }
                 }
             }
-            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: 760, alignment: .leading)
             .padding(.horizontal, 16).padding(.bottom, 24)
         }
     }
@@ -376,33 +328,25 @@ struct RendererSheet: View {
     @ViewBuilder private func rowView(_ row: RenderSettings.Row) -> some View {
         switch row.kind {
         case "choice":
-            MoreOption(row.title, row.text) {
-                let now = model.shown(row.key)
-                MorePick(row.choices.first { $0.value == now }?.label ?? now, row.choices.map { $0.label }) { i in
-                    let v = row.choices[i].value
-                    model.write(row.key, v.isEmpty ? nil : v)
-                }
+            let now = model.shown(row.key)
+            SDrop(row.title, row.text, names: row.choices.map { $0.label }, chosen: row.choices.firstIndex { $0.value == now } ?? -1,
+                  shown: row.choices.first { $0.value == now }?.label ?? now) { i in
+                let v = row.choices[i].value
+                model.write(row.key, v.isEmpty ? nil : v)
             }
         case "toggle":
-            MoreOption(row.title, row.text) {
-                Toggle("", isOn: Binding(get: { model.shown(row.key) == "yes" }, set: { model.write(row.key, $0 ? "yes" : "no") }))
-                    .labelsHidden().tint(Ct.buttonFrom)
-            }
+            SToggle(row.title, row.text, on: model.shown(row.key) == "yes") { model.write(row.key, $0 ? "yes" : "no") }
         case "amount", "count":
             AmountRow(row: row, shown: model.shown(row.key)) { model.write(row.key, $0) }
         case "note":
-            Text(row.text).font(Ct.font(12)).foregroundColor(Ct.headingSoft).fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
+            SNote(row.text)
         case "link":
-            MoreOption(row.title, row.text) {
-                if let url = URL(string: row.key) {
-                    Link(row.title, destination: url).font(Ct.font(14, .bold)).foregroundColor(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(Capsule().fill(Ct.cardHigh)).overlay(Capsule().stroke(Ct.lineStrong, lineWidth: 1))
-                }
+            SRow(row.title, row.text) {
+                SButton(row.title) { if let url = URL(string: row.key) { UIApplication.shared.open(url) } }
             }
         case "open":
-            MoreOption(row.title, row.text) {
-                Button("Open…") { pageId = row.key; section = 0 }.buttonStyle(SmallButton(primary: false))
+            SRow(row.title, row.text) {
+                SButton("Open…") { pageId = row.key; section = 0 }
             }
         default:
             EmptyView()
@@ -410,7 +354,7 @@ struct RendererSheet: View {
     }
 }
 
-/// A number as the desktop's: its range and steps, written with as many decimals; − and + for one step.
+/// A number as the desktop's: its range and steps, written with as many decimals; − and + for one step, the slider for the whole range.
 private struct AmountRow: View {
     let row: RenderSettings.Row
     let shown: String
@@ -428,21 +372,11 @@ private struct AmountRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                    if !row.text.isEmpty { Text(row.text).font(Ct.font(12)).foregroundColor(Ct.textDim) }
-                }
-                Spacer(minLength: 8)
-                Button("−") { set(value - row.step) }.buttonStyle(SmallButton(primary: false)).disabled(value <= row.from)
-                Text(text(value)).font(Ct.font(14, .bold)).foregroundColor(Ct.headingSoft).frame(minWidth: 64)
-                Button("+") { set(value + row.step) }.buttonStyle(SmallButton(primary: false)).disabled(value >= row.to)
-            }
-            // The slider over the whole range; − and + for single steps
-            Slider(value: Binding(get: { min(max(value, row.from), row.to) }, set: { set($0) }), in: row.from...max(row.to, row.from + row.step))
-                .tint(Ct.buttonFrom)
+        SRow(row.title, row.text, textMinimum: 180) {
+            SButton("−") { set(value - row.step) }.disabled(value <= row.from)
+            CtValueSlider(value: min(max(value, row.from), row.to), range: row.from...max(row.to, row.from + row.step), step: row.step, shown: text(value),
+                          valueWidth: 60, width: 220, label: row.title) { set($0) }
+            SButton("+") { set(value + row.step) }.disabled(value >= row.to)
         }
-        .padding(.vertical, 4)
     }
 }

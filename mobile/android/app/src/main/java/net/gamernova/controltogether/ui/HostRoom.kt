@@ -93,7 +93,7 @@ fun ColumnScope.HostRoomPanel(
 
     val listed = host.setup.listed
     PanelHeader(
-        kicker = if (listed) "Public room" else null, kickerIcon = if (listed) "globe" else null,
+        kicker = if (listed) "Public room" else if (host.talk) "Just talk" else null, kickerIcon = if (listed) "globe" else null,
         title = if (listed && host.setup.title.isNotBlank()) host.setup.title else "Play Together",
         line = listOfNotNull(host.setup.game.takeIf { it.isNotBlank() }, if (room.players.size == 1) "1 player" else "${room.players.size} players")
             .joinToString(" · "),
@@ -150,7 +150,8 @@ fun ColumnScope.HostRoomPanel(
     }
     room.pending.forEach { k -> KnockCard(k, host) }
 
-    HowEverybodyPlays(host, room)
+    // Just talk: there is no game to control
+    if (!host.talk) HowEverybodyPlays(host, room)
 
     // Everybody who is here, as tiles; a friend's opens what can be done with them
     PanelLabel(if (room.players.size > 1) "Players · choose one for more" else "Players", Modifier.padding(top = 4.dp))
