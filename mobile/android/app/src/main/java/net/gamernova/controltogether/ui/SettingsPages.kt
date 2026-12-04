@@ -32,7 +32,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -235,7 +234,7 @@ private fun ServerRow(
                 CtButton("Use my own…", primary = false, enabled = enabled, onClick = { editing = true; text = ""; error = "" }, padding = small)
             }
         } else {
-            OutlinedTextField(
+            CtTextField(
                 value = text,
                 onValueChange = { text = it; error = "" },
                 enabled = enabled,
@@ -479,7 +478,7 @@ private fun SetsGroup() {
                     .border(1.dp, if (inUse) Ct.focus.copy(alpha = 0.5f) else Ct.line, RoundedCornerShape(14.dp)).padding(12.dp),
             ) {
                 if (renaming == n) {
-                    OutlinedTextField(
+                    CtTextField(
                         value = renameText, onValueChange = { renameText = it; problem = "" }, singleLine = true,
                         placeholder = { Text("New name of the set", color = Ct.textDim) }, colors = fieldColors(),
                         textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text), modifier = Modifier.fillMaxWidth(),
@@ -521,7 +520,7 @@ private fun SetsGroup() {
             }
         }
         if (newOpen) {
-            OutlinedTextField(
+            CtTextField(
                 value = newName, onValueChange = { newName = it; problem = "" }, singleLine = true,
                 placeholder = { Text("Name of the new set", color = Ct.textDim) }, colors = fieldColors(),
                 textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text), modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -564,7 +563,7 @@ private class Ask(val title: String, val text: String, val yes: String, val dang
 @Composable
 private fun Confirm(a: Ask, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose) {
-        Column(Modifier.widthIn(max = 440.dp).clip(RoundedCornerShape(20.dp)).background(Ct.popup).border(1.dp, Ct.lineStrong, RoundedCornerShape(20.dp)).padding(20.dp)) {
+        Column(Modifier.widthIn(max = 440.dp).clip(RoundedCornerShape(20.dp)).background(Ct.popup).border(1.dp, Ct.lineStrong, RoundedCornerShape(20.dp)).remoteLayer("a question").padding(20.dp)) {
             Text(a.title, style = MaterialTheme.typography.titleMedium)
             Text(a.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             ButtonRow(Modifier.padding(top = 16.dp)) {
@@ -622,7 +621,7 @@ private fun LogScreen(sanitize: Boolean, onClose: () -> Unit) {
         }.getOrElse { "The file could not be written." }
     }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Ct.ground).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
+        Column(Modifier.fillMaxSize().background(Ct.ground).statusBarsPadding().navigationBarsPadding().remoteLayer("the log").padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("The log", style = MaterialTheme.typography.headlineSmall)

@@ -169,6 +169,7 @@ fun AutomationGroup() {
     if (asking) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { asking = false },
+            modifier = Modifier.remoteLayer("a question"),
             containerColor = Ct.popup,
             title = { Text("Make a new key?") },
             text = { Text("Apps that have the old key cannot run your sessions any more.") },
@@ -225,7 +226,7 @@ private fun Pick(shown: String, choices: List<Pair<String, String>>, onPick: (St
     var open by remember { mutableStateOf(false) }
     Box {
         CtButton("$shown  ▾", primary = false, onClick = { open = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.background(Ct.popup)) {
+        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.background(Ct.popup).remoteLayer("a menu")) {
             choices.forEach { (key, name) ->
                 DropdownMenuItem(text = { Text(name, color = Ct.text) }, onClick = { open = false; onPick(key) })
             }

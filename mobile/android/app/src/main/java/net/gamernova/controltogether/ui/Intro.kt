@@ -68,7 +68,7 @@ fun IntroScreen(onDone: (door: String) -> Unit) {
         }
     }
     DisposableEffect(Unit) { onDispose { view?.stopPlayback() } }
-    Box(Modifier.fillMaxSize().background(Ct.ground), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Ct.ground).remoteLayer("the intro"), contentAlignment = Alignment.Center) {
         Box(Modifier.aspectRatio(if (tall) 9f / 16f else 16f / 9f)) {
             AndroidView(
                 factory = { context ->

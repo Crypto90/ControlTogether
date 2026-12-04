@@ -31,7 +31,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -153,7 +152,7 @@ fun ConsolesCard(
             Text("Looking on this network… A console resting or switched off with Remote Play allowed shows up too.",
                 style = MaterialTheme.typography.bodySmall, color = Ct.textDim)
         Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            CtTextField(
                 value = address, onValueChange = { address = it }, singleLine = true,
                 placeholder = { Text("Its address, such as 192.168.1.20", color = Ct.textDim) },
                 colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, color = Ct.text),
@@ -238,7 +237,7 @@ fun RegisterScreen(console: FoundConsole, store: ConsoleStore, onDone: (MyConsol
     /** The desktop's question answered with "Register by hand": the PIN's form. */
     var byHand by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().padding(20.dp)
+        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().remoteLayer("registering").padding(20.dp)
             .verticalScroll(androidx.compose.foundation.rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -276,7 +275,7 @@ fun RegisterScreen(console: FoundConsole, store: ConsoleStore, onDone: (MyConsol
             "Once for this device. On the console: Settings › System › Remote Play › Pair device, then type the number it shows.",
             style = MaterialTheme.typography.bodyMedium,
         )
-        OutlinedTextField(
+        CtTextField(
             value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(8) }, singleLine = true,
             label = { Text("The console's number (8 digits)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -292,7 +291,7 @@ fun RegisterScreen(console: FoundConsole, store: ConsoleStore, onDone: (MyConsol
             CtButton(if (account.isEmpty()) "Sign in with PlayStation" else "Sign in again", primary = account.isEmpty(),
                 onClick = { signingIn = true }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
         }
-        OutlinedTextField(
+        CtTextField(
             value = account, onValueChange = { account = it.trim() }, singleLine = true,
             label = { Text("Or the account id (such as aBcD1234eFg=)") },
             colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, color = Ct.text),
@@ -332,7 +331,7 @@ private fun PsnSignIn(onAccount: (String) -> Unit, onError: (String) -> Unit, on
     val scope = rememberCoroutineScope()
     val away = PsnAway.get(LocalContext.current)
     var working by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(Color.White).systemBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(Color.White).systemBarsPadding().remoteLayer("PSN sign-in")) {
         AndroidView(factory = { context ->
             WebView(context).apply {
                 settings.javaScriptEnabled = true
@@ -500,7 +499,7 @@ fun ConsolePlayScreen(
             }
             is ConsoleSession.State.Pin -> Centre {
                 Text(if (s.incorrect) "That was not the console's login PIN. Again:" else "The console asks for its login PIN.", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(
+                CtTextField(
                     value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(4) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 20.sp, color = Ct.text),
@@ -542,7 +541,7 @@ fun ConsolePlayScreen(
         // A game computer switching modes: the session stays, the picture comes back (the menu goes over it)
         if (playing) OwnSwitchingLayer(session, onMenu = { menu = true })
         if (menu && playing) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable { menu = false }, contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable { menu = false }.remoteLayer("the menu"), contentAlignment = Alignment.Center) {
                 Column(Modifier.widthIn(max = 480.dp).padding(20.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
                     .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(20.dp)) {
                     Text(session.name, style = MaterialTheme.typography.headlineSmall)
@@ -609,7 +608,7 @@ fun ConsolePlayScreen(
             }
         }
         if (hostOpen && host != null) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).remoteLayer("sharing"), contentAlignment = Alignment.Center) {
                 HostPanel(host, onStop = { hostOpen = false; onStopSharing() }, onClose = { hostOpen = false }, onTalk = onHostTalk,
                     onCamera = onHostCamera)
             }
@@ -619,7 +618,7 @@ fun ConsolePlayScreen(
 
 @Composable
 private fun Centre(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)).remoteLayer("a note"), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) { content() }
     }
 }
@@ -698,12 +697,12 @@ fun PairScreen(computer: FoundGameComputer, appId: String, appName: String, onDo
         if (!shown) error = "It shows no PIN. On the computer: controltogether-host pair, or the notification of its service."
     }
     Column(
-        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().padding(20.dp),
+        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().remoteLayer("pairing").padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Pair with ${computer.name.ifBlank { "the game computer" }}", style = MaterialTheme.typography.headlineSmall)
         Text(if (asked) "Type the PIN it shows on its screen." else "Asking it to show a PIN…", style = MaterialTheme.typography.bodyMedium)
-        OutlinedTextField(
+        CtTextField(
             value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(8) }, singleLine = true,
             label = { Text("The PIN (8 digits)") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),

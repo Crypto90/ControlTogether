@@ -142,7 +142,7 @@ private fun TeachPage(pads: Pads, onClose: () -> Unit) {
     }
 
     // The page (once the controller is picked) and the pop-up over it; before, the pop-up over the settings
-    Box(Modifier.fillMaxSize()) { TeachLayers(t, popupFocus, slotFocus, onClose) }
+    Box(Modifier.fillMaxSize().remoteLayer("Teach")) { TeachLayers(t, popupFocus, slotFocus, onClose) }
 }
 
 @Composable

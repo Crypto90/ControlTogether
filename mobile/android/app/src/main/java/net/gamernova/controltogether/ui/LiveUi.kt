@@ -134,7 +134,8 @@ fun LiveHost(
                     (page.view.parent as? ViewGroup)?.removeView(page.view)
                     page.view
                 },
-                modifier = Modifier.fillMaxSize().background(Ct.ground).statusBarsPadding().navigationBarsPadding().imePadding(),
+                modifier = Modifier.fillMaxSize().background(Ct.ground).statusBarsPadding().navigationBarsPadding().imePadding()
+                    .remoteLayer("Live streaming"),
             )
         }
     }

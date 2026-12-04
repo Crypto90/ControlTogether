@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -99,7 +98,7 @@ fun ShortcodeChips(value: TextFieldValue, onPick: (TextFieldValue) -> Unit, modi
 fun ChatField(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, placeholder: String, onSend: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier) {
         ShortcodeChips(value, onChange)
-        OutlinedTextField(
+        CtTextField(
             value = value, onValueChange = { if (it.text.length <= 400) onChange(it) }, singleLine = true,
             placeholder = { Text(placeholder, color = Ct.textDim) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),

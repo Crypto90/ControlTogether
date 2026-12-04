@@ -296,7 +296,7 @@ fun GuestSettingsGroups(keep: Keep, inGame: Boolean) {
 @Composable
 fun KeysScreen(web: KeysWeb, onClose: () -> Unit) {
     BackHandler { onClose() }
-    Box(Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().remoteLayer("Keyboard & mouse")) {
         AndroidView(factory = { web.detached() }, modifier = Modifier.fillMaxSize())
     }
 }
@@ -631,7 +631,7 @@ private fun ButtonPicker(value: Int, onPick: (Int) -> Unit) {
     Box {
         CtButton(GuestNative.BUTTON_NAMES.getOrElse(value) { "None" } + "  ▾", primary = false, onClick = { open = true },
             padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.remoteLayer("a menu")) {
             GuestNative.BUTTON_NAMES.forEachIndexed { i, name ->
                 DropdownMenuItem(text = { Text(name, fontWeight = if (i == value) FontWeight.Bold else FontWeight.Normal) },
                     onClick = { open = false; onPick(i) })

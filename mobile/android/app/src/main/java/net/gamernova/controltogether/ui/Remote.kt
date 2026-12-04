@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+package net.gamernova.controltogether.ui
+
+import android.content.res.Configuration
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextFieldColors
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
+
+/*
+ * The TV remote (and a controller's d-pad) on the app's own screens.
+ *
+ * - Whatever opens over the screen (a page such as Settings, a question, a sheet, a menu) is a layer:
+ *   the remote goes into it as it opens, stays in it, and when it closes goes back to where it was on
+ *   the layer underneath (Modifier.remoteLayer).
+ * - A text field the remote moves onto only lights up; OK opens the keyboard (CtTextField). A touch
+ *   opens it at once, as always, and with a keyboard connected one just types.
+ *
+ * The remote's way is logged ("remote: …"): the emulator check in .github/workflows/mobile.yml reads it.
+ */
+
+private fun note(text: String) = android.util.Log.i("ControlTogether", "remote: $text")
+
+/** No finger on the screen: the remote, a controller or a keyboard moves around (Compose's input mode). */
+@Composable
+fun remoteMoves(): Boolean = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+
+/** The layers open now, the screen first, the one on top last. */
+private object RemoteLayers {
+    val open = mutableStateListOf<RemoteLayer>()
+    fun top(): RemoteLayer? = open.lastOrNull()
+    /** Sending the remote to the top layer ourselves (enter below): the layers it passes let it through. */
+    var redirecting = false
+}
+
+@Stable
+private class RemoteLayer(val name: String) {
+    val requester = FocusRequester()
+    /** The remote is somewhere in this layer. */
+    var hasFocus = false
+
+    /** In at the first thing at the top. */
+    fun enter() { runCatching { requester.requestFocus() } }
+
+    /** Where the remote is in this layer, kept for when the layers over it close. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    fun save() { runCatching { requester.saveFocusedChild() } }
+
+    /** Back where it was when a layer opened over this one. */
+    @OptIn(ExperimentalComposeUiApi::class)
+    fun restore(): Boolean = runCatching { requester.restoreFocusedChild() }.getOrDefault(false)
+}
+
+/**
+ * This is a layer over what is underneath (or the screen itself, under all of them): while it is
+ * the one on top the remote goes in and does not leave it. On the element that fills the layer:
+ * the scrim of a question, the page of Settings, the content of a dialog or menu.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun Modifier.remoteLayer(name: String): Modifier {
+    val layer = remember { RemoteLayer(name) }
+    DisposableEffect(layer) {
+        RemoteLayers.open.add(layer)
+        onDispose { RemoteLayers.open.remove(layer) }
+    }
+    val top by remember { derivedStateOf { RemoteLayers.top() === layer } }
+    val moves = remoteMoves()
+    LaunchedEffect(top, moves) {
+        // One opened over this: where the remote was here, for when it closes again
+        if (!top) { if (layer.hasFocus) layer.save(); return@LaunchedEffect }
+        if (!moves) return@LaunchedEffect
+        // On top (just opened, or the one over it closed) with the remote in use: the remote comes in,
+        // back where it was, else at the top (unless the layer took it itself: Teach, Updates)
+        withFrameNanos { } // laid out first
+        if (layer.hasFocus) return@LaunchedEffect
+        val back = layer.restore()
+        withFrameNanos { }
+        if (!layer.hasFocus) layer.enter()
+        if (layer.hasFocus) note(if (back) "back in $name" else "into $name")
+    }
+    return this
+        .onFocusChanged { f ->
+            if (f.hasFocus == layer.hasFocus) return@onFocusChanged
+            layer.hasFocus = f.hasFocus
+            if (f.hasFocus) note("in $name")
+        }
+        .focusRequester(layer.requester)
+        .focusProperties {
+            // Out only to a layer opening over this one
+            exit = {
+                layer.save()
+                if (RemoteLayers.top() === layer) FocusRequester.Cancel else FocusRequester.Default
+            }
+            // In only while on top (the remote's first move on a screen with nothing focused could
+            // land underneath): else on to the layer on top
+            enter = enter@{
+                val top = RemoteLayers.top()
+                if (top == null || top === layer || RemoteLayers.redirecting) return@enter FocusRequester.Default
+                if (!top.hasFocus) {
+                    RemoteLayers.redirecting = true
+                    try { top.enter() } finally { RemoteLayers.redirecting = false }
+                }
+                if (top.hasFocus) FocusRequester.Cancel else FocusRequester.Default
+            }
+        }
+        .focusGroup()
+}
+
+/**
+ * A text field the remote moves onto waits for OK before the keyboard comes up (it is read-only
+ * until then, which keeps Android's keyboard away). A touch, or a keyboard connected to the device,
+ * types at once.
+ */
+@Composable
+private fun remoteWaiting(): Pair<Modifier, Boolean> {
+    var typing by remember { mutableStateOf(false) }
+    val config = LocalConfiguration.current
+    val keyboard = config.keyboard == Configuration.KEYBOARD_QWERTY &&
+        config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+    val waits = remoteMoves() && !keyboard && !typing
+    val modifier = Modifier
+        .onFocusChanged { f ->
+            if (!f.isFocused) typing = false
+            else if (waits) note("a text field waits for OK")
+        }
+        .onPreviewKeyEvent { e ->
+            if (!waits || e.type != KeyEventType.KeyDown || e.key !in OK_KEYS) return@onPreviewKeyEvent false
+            typing = true
+            note("typing")
+            true
+        }
+    return modifier to waits
+}
+
+private val OK_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.ButtonA)
+
+/** The app's text field: Material's outlined one, which the remote passes over (remoteWaiting). */
+@Composable
+fun CtTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    textStyle: TextStyle = LocalTextStyle.current,
+    label: @Composable (() -> Unit)? = null,
+    placeholder: @Composable (() -> Unit)? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    prefix: @Composable (() -> Unit)? = null,
+    suffix: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    isError: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    minLines: Int = 1,
+    interactionSource: MutableInteractionSource? = null,
+    shape: Shape = OutlinedTextFieldDefaults.shape,
+    colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
+) {
+    val (waiting, waits) = remoteWaiting()
+    OutlinedTextField(
+        value = value, onValueChange = onValueChange, modifier = modifier.then(waiting), enabled = enabled,
+        readOnly = readOnly || waits, textStyle = textStyle, label = label, placeholder = placeholder,
+        leadingIcon = leadingIcon, trailingIcon = trailingIcon, prefix = prefix, suffix = suffix,
+        supportingText = supportingText, isError = isError, visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, singleLine = singleLine,
+        maxLines = maxLines, minLines = minLines, interactionSource = interactionSource, shape = shape, colors = colors,
+    )
+}
+
+/** The same with the text and its selection (the chat's field). */
+@Composable
+fun CtTextField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    textStyle: TextStyle = LocalTextStyle.current,
+    label: @Composable (() -> Unit)? = null,
+    placeholder: @Composable (() -> Unit)? = null,
+    leadingIcon: @Composable (() -> Unit)? = null,
+    trailingIcon: @Composable (() -> Unit)? = null,
+    prefix: @Composable (() -> Unit)? = null,
+    suffix: @Composable (() -> Unit)? = null,
+    supportingText: @Composable (() -> Unit)? = null,
+    isError: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    minLines: Int = 1,
+    interactionSource: MutableInteractionSource? = null,
+    shape: Shape = OutlinedTextFieldDefaults.shape,
+    colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
+) {
+    val (waiting, waits) = remoteWaiting()
+    OutlinedTextField(
+        value = value, onValueChange = onValueChange, modifier = modifier.then(waiting), enabled = enabled,
+        readOnly = readOnly || waits, textStyle = textStyle, label = label, placeholder = placeholder,
+        leadingIcon = leadingIcon, trailingIcon = trailingIcon, prefix = prefix, suffix = suffix,
+        supportingText = supportingText, isError = isError, visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions, keyboardActions = keyboardActions, singleLine = singleLine,
+        maxLines = maxLines, minLines = minLines, interactionSource = interactionSource, shape = shape, colors = colors,
+    )
+}

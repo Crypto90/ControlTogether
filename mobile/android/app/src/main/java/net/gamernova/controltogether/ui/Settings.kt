@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -106,7 +105,8 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(Ct.ground, Ct.field)))
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .remoteLayer("Settings"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -435,7 +435,7 @@ internal fun Option(title: String, text: String, control: @Composable () -> Unit
 @Composable
 private fun SettingField(value: String, onChange: (String) -> Unit, placeholder: String, hidden: Boolean = false) {
     var typing by remember { mutableStateOf(false) }
-    OutlinedTextField(
+    CtTextField(
         value = value,
         onValueChange = onChange,
         singleLine = true,

@@ -15,7 +15,7 @@ import net.gamernova.controltogether.LooksWeb
 @Composable
 fun LooksScreen(web: LooksWeb, onClose: () -> Unit) {
     BackHandler { onClose() }
-    Box(Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().remoteLayer("Looks")) {
         AndroidView(factory = { web.detached() }, modifier = Modifier.fillMaxSize())
     }
 }

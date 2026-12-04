@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -376,7 +377,7 @@ fun PlayScreen(
         // The menu
         AnimatedVisibility(menu && phase is Phase.Playing, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(
-                interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = false }) {
+                interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = false }.remoteLayer("the menu")) {
                 Column(
                     Modifier.align(Alignment.Center).width(440.dp).padding(vertical = 12.dp)
                         .verticalScroll(androidx.compose.foundation.rememberScrollState()).clip(RoundedCornerShape(22.dp)).background(Ct.card)
@@ -483,7 +484,7 @@ fun PlayScreen(
             chatOpen, modifier = Modifier.align(Alignment.CenterEnd),
             enter = slideInHorizontally { it }, exit = slideOutHorizontally { it },
         ) {
-            ChatPanel(session = session, onClose = { chatOpen = false })
+            ChatPanel(session = session, onClose = { chatOpen = false }, modifier = Modifier.fillMaxHeight().width(380.dp).remoteLayer("the chat"))
         }
 
         // One's own music to the room
@@ -511,7 +512,7 @@ internal fun modeText(mode: String?) = when (mode) {
 
 @Composable
 private fun Centre(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)).remoteLayer("a note"), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(28.dp).width(440.dp)) { content() }
     }
 }
@@ -596,7 +597,8 @@ private fun BigCam(jpeg: ByteArray?, name: String, mirror: Boolean, onClose: () 
     val image = remember(jpeg) { jpeg?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() },
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() }
+            .remoteLayer("a webcam"),
         contentAlignment = Alignment.Center,
     ) {
         if (image != null)

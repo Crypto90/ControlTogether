@@ -334,7 +334,7 @@ fun MusicOverlay(music: OwnMusic, onClose: () -> Unit) {
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() }
-            .statusBarsPadding().navigationBarsPadding(),
+            .statusBarsPadding().navigationBarsPadding().remoteLayer("the music"),
         contentAlignment = Alignment.Center,
     ) {
         MusicPlayer(
@@ -463,7 +463,7 @@ private fun AddPill(onSongs: () -> Unit, onFolder: () -> Unit, onClear: () -> Un
                 Spacer(Modifier.width(6.dp))
                 Text("Add", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ct.text)
             }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.remoteLayer("a menu")) {
                 DropdownMenuItem(text = { Text("Add songs…") }, onClick = { open = false; onSongs() })
                 DropdownMenuItem(text = { Text("Add a folder…") }, onClick = { open = false; onFolder() })
             }
@@ -471,7 +471,7 @@ private fun AddPill(onSongs: () -> Unit, onFolder: () -> Unit, onClear: () -> Un
         Spacer(Modifier.width(6.dp))
         Box {
             RoundIcon(Glyph.MORE, "More", small = true) { more = true }
-            DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+            DropdownMenu(expanded = more, onDismissRequest = { more = false }, modifier = Modifier.remoteLayer("a menu")) {
                 DropdownMenuItem(text = { Text("Clear the list") }, onClick = { more = false; onClear() })
             }
         }
@@ -514,7 +514,7 @@ private fun TrackRow(
                 modifier = Modifier.padding(horizontal = 6.dp))
         Box {
             RoundIcon(Glyph.MORE, "More", small = true) { menu = true }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.remoteLayer("a menu")) {
                 DropdownMenuItem(text = { Text("Play now") }, enabled = enabled, onClick = { menu = false; onPlay() })
                 DropdownMenuItem(text = { Text("Play next") }, onClick = { menu = false; onPlayNext() })
                 DropdownMenuItem(text = { Text("Take out of the list") }, onClick = { menu = false; onRemove() })

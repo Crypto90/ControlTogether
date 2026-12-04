@@ -47,7 +47,7 @@ fun StopDialog(ask: StopAsk, onRest: () -> Unit, onLeave: () -> Unit, onKeepPlay
         else -> "That ends the session for everybody in the room. Just leave, and the others play on without you."
     }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickableNoRipple(onKeepPlaying),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickableNoRipple(onKeepPlaying).remoteLayer("ending the session"),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -71,7 +71,7 @@ fun StopDialog(ask: StopAsk, onRest: () -> Unit, onLeave: () -> Unit, onKeepPlay
 @Composable
 fun ReconnectNote(text: String, button: String, onStop: () -> Unit) {
     BackHandler { onStop() }
-    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.9f)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.9f)).remoteLayer("reconnecting"), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(color = Ct.focus)
             Text(text, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 14.dp))

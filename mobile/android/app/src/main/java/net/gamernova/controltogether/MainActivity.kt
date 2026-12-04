@@ -44,6 +44,7 @@ import net.gamernova.controltogether.ui.HomeScreen
 import net.gamernova.controltogether.ui.LOBBY_NOTE
 import net.gamernova.controltogether.ui.PlayRequests
 import net.gamernova.controltogether.ui.PlayScreen
+import net.gamernova.controltogether.ui.remoteLayer
 import kotlin.random.Random
 
 class MainActivity : ComponentActivity() {
@@ -997,6 +998,8 @@ class MainActivity : ComponentActivity() {
               androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 val s = session
                 val cs = consoleSession
+                // The screen under everything that opens over it: the remote's first layer (ui/Remote.kt)
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().remoteLayer("the screen")) {
                 if (cs != null) {
                     // A console woken in the room that stayed is a session of its own: its picture anew
                     androidx.compose.runtime.key(cs) {
@@ -1091,6 +1094,7 @@ class MainActivity : ComponentActivity() {
                         requests = playAsks,
                     )
                 }
+                } // the screen's layer
                 if (settingsOpen) {
                     // The groups for joining (GuestSettings.kt) reach the controllers, the Teach and keys pages through this
                     androidx.compose.runtime.CompositionLocalProvider(net.gamernova.controltogether.ui.LocalGuestActions provides guestActions) {
@@ -1116,7 +1120,7 @@ class MainActivity : ComponentActivity() {
                     val kind = if (device || cs2 == null) "" else if (cs2.label == "Game computer") "pc" else if (cs2.label == "PS5") "ps5" else "ps4"
                     androidx.compose.foundation.layout.Box(
                         androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f))
-                            .statusBarsPadding().navigationBarsPadding(),
+                            .statusBarsPadding().navigationBarsPadding().remoteLayer("sharing"),
                         contentAlignment = androidx.compose.ui.Alignment.Center,
                     ) {
                         // What one's console says it plays (seen on the network before playing)

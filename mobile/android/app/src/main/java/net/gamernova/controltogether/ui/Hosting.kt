@@ -29,7 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -125,7 +124,7 @@ fun ShareSetup(
                 Box(Modifier.padding(top = 8.dp)) {
                     CtButton(RoomLanguages.firstOrNull { it.first == lang }?.second ?: "Any language", primary = false,
                         onClick = { langOpen = true }, padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp))
-                    DropdownMenu(expanded = langOpen, onDismissRequest = { langOpen = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+                    DropdownMenu(expanded = langOpen, onDismissRequest = { langOpen = false }, modifier = Modifier.heightIn(max = 360.dp).remoteLayer("a menu")) {
                         DropdownMenuItem(text = { Text("Any language") }, onClick = { lang = ""; langOpen = false })
                         RoomLanguages.forEach { (code, label) ->
                             DropdownMenuItem(text = { Text(label) }, onClick = { lang = code; langOpen = false })
@@ -204,7 +203,7 @@ private fun Choice(title: String, text: String, chosen: Boolean, onClick: () -> 
 
 @Composable
 private fun Field(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null) {
-    OutlinedTextField(
+    CtTextField(
         value = value, onValueChange = onChange, singleLine = true,
         placeholder = { Text(placeholder, color = Ct.textDim) },
         keyboardOptions = KeyboardOptions(imeAction = if (onDone != null) ImeAction.Send else ImeAction.Done),
@@ -259,7 +258,7 @@ fun HostPanel(
     var musicOpen by remember { mutableStateOf(false) }
     if (musicOpen) {
         MusicPlayer(host.music, onClose = { musicOpen = false },
-            Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(16.dp).heightIn(max = 720.dp).fillMaxHeight())
+            Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(16.dp).heightIn(max = 720.dp).fillMaxHeight().remoteLayer("the music"))
         return
     }
     // The whole chat, as a guest's (answers, reactions, who has read it), in the panel's place while open
@@ -268,7 +267,8 @@ fun HostPanel(
         val chat by host.chat.collectAsState()
         androidx.compose.runtime.LaunchedEffect(chat.size) { chat.lastOrNull()?.let { host.chatRead(it.seq) } }
         ChatPanel(host, 0, room.players, onClose = { chatOpen = false },
-            Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(16.dp).heightIn(max = 680.dp).fillMaxHeight().clip(RoundedCornerShape(22.dp)))
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(16.dp).heightIn(max = 680.dp).fillMaxHeight().clip(RoundedCornerShape(22.dp))
+                .remoteLayer("the chat"))
         return
     }
     // Each guest's statistics (Settings: Your guests too), every second while the panel shows; every number of one at a tap
@@ -522,7 +522,7 @@ private fun PlayerMenu(host: HostShare, room: HostRoom, p: Player, onTouchHelp: 
     val mutedHere by host.mutedHere.collectAsState()
     Box {
         CtButton("More", primary = false, onClick = { open = true }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.remoteLayer("a menu")) {
             val control = p.slot in room.touching
             val allowed = p.slot in room.keyMouse
             val silenced = p.slot in room.silenced

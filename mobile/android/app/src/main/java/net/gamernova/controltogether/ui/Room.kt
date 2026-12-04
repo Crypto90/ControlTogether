@@ -230,7 +230,7 @@ internal fun ChatPanel(
                             Text(m.text, style = MaterialTheme.typography.bodyLarge)
                             m.embed?.let { e -> EmbedCard(e, blobs[e.image], Modifier.padding(top = 6.dp)) }
                         }
-                        DropdownMenu(expanded = menuFor == m.seq, onDismissRequest = { menuFor = null }) {
+                        DropdownMenu(expanded = menuFor == m.seq, onDismissRequest = { menuFor = null }, modifier = Modifier.remoteLayer("a menu")) {
                             Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 QUICK.forEach { emoji ->
                                     val mineToo = you in (marks.reactions[m.seq]?.get(emoji) ?: emptyList())

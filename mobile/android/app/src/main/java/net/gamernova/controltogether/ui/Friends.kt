@@ -29,7 +29,7 @@ import net.gamernova.controltogether.FriendsWeb
 @Composable
 fun FriendsScreen(web: FriendsWeb, inGame: Boolean, onClose: () -> Unit) {
     BackHandler { onClose() }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().remoteLayer("Friends")) {
         val side = inGame && maxWidth >= 720.dp
         if (side) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))

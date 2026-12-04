@@ -231,7 +231,7 @@ fun StreamPictureMenu(onPlacebo: () -> Unit) {
         if (preset == Rendering.CUSTOM) CtButton("Placebo…", primary = false, onClick = onPlacebo, padding = pad)
         Box {
             CtButton("Smoother motion  ▾", primary = smooth > 0, onClick = { motionOpen = true }, padding = pad)
-            DropdownMenu(motionOpen, onDismissRequest = { motionOpen = false }, modifier = Modifier.background(Ct.popup)) {
+            DropdownMenu(motionOpen, onDismissRequest = { motionOpen = false }, modifier = Modifier.background(Ct.popup).remoteLayer("a menu")) {
                 listOf(
                     "Every picture as it comes, no delay",
                     "Softer motion, almost no delay",
@@ -282,7 +282,7 @@ fun RendererDialog(onClose: () -> Unit) {
     }
     Dialog(onDismissRequest = { back() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BackHandler { back() }
-        Column(Modifier.fillMaxSize().background(Ct.ground).statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().background(Ct.ground).statusBarsPadding().navigationBarsPadding().remoteLayer("the renderer")) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(page?.title ?: "Renderer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold)
@@ -484,7 +484,7 @@ private fun <T> Drop(shown: String, choices: List<Pair<T, String>>, onPick: (T) 
     var open by remember { mutableStateOf(false) }
     Box {
         CtButton("$shown  ▾", primary = false, onClick = { open = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.background(Ct.popup)) {
+        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.background(Ct.popup).remoteLayer("a menu")) {
             choices.forEach { (key, name) ->
                 DropdownMenuItem(text = { Text(name, color = if (name == shown) Ct.focus else Ct.text) }, onClick = { open = false; onPick(key) })
             }

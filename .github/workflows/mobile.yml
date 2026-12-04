@@ -458,6 +458,52 @@ jobs:
             sleep 1
             adb exec-out screencap -p > dist/android-settings-4.png
             adb shell am force-stop net.gamernova.controltogether
+            # The TV remote (ui/Remote.kt; the d-pad's keys as a remote sends them). On the start page: down
+            # until a text field has it, which waits for OK before the keyboard comes up
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity
+            sleep 6
+            for i in $(seq 1 12); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb logcat -d -s ControlTogether:* | grep -q "remote: a text field waits for OK" && break; done
+            sleep 1
+            adb exec-out screencap -p > dist/android-remote-field.png
+            adb shell dumpsys input_method | grep -E "mInputShown|mServedView|mCurFocusedWindowName" | tee dist/android-remote-keyboard.txt
+            adb shell input keyevent KEYCODE_DPAD_CENTER
+            sleep 2
+            adb exec-out screencap -p > dist/android-remote-typing.png
+            echo "after OK:" >> dist/android-remote-keyboard.txt
+            adb shell dumpsys input_method | grep -E "mInputShown" | tee -a dist/android-remote-keyboard.txt
+            adb shell input keyevent KEYCODE_BACK
+            sleep 1
+            adb shell am force-stop net.gamernova.controltogether
+            # Settings open over the start page: the remote goes into Settings, never to the page underneath,
+            # however far up and left it goes; Back closes it and the remote is on the start page again
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez settings true
+            sleep 6
+            adb shell input keyevent KEYCODE_DPAD_DOWN
+            sleep 2
+            for i in $(seq 1 10); do adb shell input keyevent KEYCODE_DPAD_UP; done
+            for i in $(seq 1 6); do adb shell input keyevent KEYCODE_DPAD_LEFT; done
+            sleep 1
+            adb exec-out screencap -p > dist/android-remote-settings.png
+            adb logcat -d -s ControlTogether:* | grep "remote:" > dist/android-remote.txt || true
+            adb shell input keyevent KEYCODE_BACK
+            sleep 2
+            adb shell input keyevent KEYCODE_DPAD_DOWN
+            sleep 2
+            adb exec-out screencap -p > dist/android-remote-closed.png
+            echo "after Back:" >> dist/android-remote.txt
+            adb logcat -d -s ControlTogether:* | grep "remote:" >> dist/android-remote.txt || true
+            adb shell am force-stop net.gamernova.controltogether
+            cat dist/android-remote.txt dist/android-remote-keyboard.txt
+            # The field waited and the keyboard stayed away until OK, then came
+            grep -q "remote: a text field waits for OK" dist/android-remote.txt
+            grep -q "remote: typing" dist/android-remote.txt
+            sed -n '1,/after OK:/p' dist/android-remote-keyboard.txt | grep -q "mInputShown=false"
+            sed -n '/after OK:/,$p' dist/android-remote-keyboard.txt | grep -q "mInputShown=true"
+            # Settings took the remote and kept it; after Back the start page has it again
+            sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in Settings"
+            ! sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in the screen"
+            sed -n '/after Back:/,$p' dist/android-remote.txt | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen"
             # Friends' news in the background (FriendsCheck): the page answers without a window, the app
             # in the background (friends are off here, so it has nothing to tell)
             adb shell am start -n net.gamernova.controltogether/.MainActivity --ez friends_check true

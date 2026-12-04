@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -177,7 +176,7 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
                     )
-                    OutlinedTextField(
+                    CtTextField(
                         value = text,
                         onValueChange = { text = it; error = "" },
                         singleLine = true,
@@ -221,7 +220,7 @@ fun HomeScreen(
                             else Text(name.take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.titleMedium)
                         }
                         Spacer(Modifier.size(12.dp))
-                        OutlinedTextField(
+                        CtTextField(
                             value = name,
                             onValueChange = { onName(it.take(32)) },
                             singleLine = true,

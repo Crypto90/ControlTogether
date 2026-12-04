@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,7 +92,7 @@ fun DesktopLayer(ratio: Float, send: (Int, Int, Int, Int, ByteArray) -> Unit, on
                 },
         )
         Row(Modifier.align(Alignment.BottomCenter).padding(12.dp).widthIn(max = 640.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            CtTextField(
                 value = text, onValueChange = { text = it }, singleLine = true,
                 placeholder = { Text("Type on the computer", color = Ct.textDim) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),

@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
@@ -64,7 +63,7 @@ fun OwnQuestion(title: String, text: String, yes: String, onYes: () -> Unit, onN
     Dialog(onDismissRequest = onNo) {
         Column(
             Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).padding(22.dp),
+                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).remoteLayer("a question").padding(22.dp),
         ) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
@@ -86,7 +85,7 @@ fun OwnInfo(kicker: String, title: String, text: String, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose) {
         Column(
             Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).padding(22.dp),
+                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).remoteLayer("a note").padding(22.dp),
         ) {
             if (kicker.isNotEmpty()) Text(kicker, style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
             Text(title, style = MaterialTheme.typography.titleLarge)
@@ -245,7 +244,7 @@ fun OwnSwitchingLayer(session: ConsoleSession, onMenu: () -> Unit) {
         3 -> listOf("Somebody chooses there", "The picture comes")
         else -> listOf("Switching modes", "The picture comes")
     }
-    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)).remoteLayer("switching modes"), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(color = Ct.focus)
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
@@ -282,7 +281,7 @@ fun ConsolePinScreen(name: String, pin: String, onSave: (String) -> Unit, onClos
     BackHandler { onClose() }
     var text by remember { mutableStateOf(pin) }
     Column(
-        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().padding(20.dp),
+        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().remoteLayer("the console's PIN").padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(name, style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
@@ -292,7 +291,7 @@ fun ConsolePinScreen(name: String, pin: String, onSave: (String) -> Unit, onClos
             Text("If your user on the console is protected with a 4-digit passcode, the console asks for it every time you connect. Save it here and the app enters it for you.",
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
             Text("Login PIN", style = MaterialTheme.typography.labelLarge, color = Ct.textSoft)
-            OutlinedTextField(
+            CtTextField(
                 value = text, onValueChange = { text = it.filter(Char::isDigit).take(4) }, singleLine = true,
                 placeholder = { Text("4 digits", color = Ct.textDim) },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
@@ -343,7 +342,7 @@ fun GcGamesDialog(session: ConsoleSession, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier.widthIn(max = 560.dp).padding(20.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).padding(20.dp),
+                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).remoteLayer("the games").padding(20.dp),
         ) {
             Text("Start a game on $there", style = MaterialTheme.typography.titleLarge)
             Text(
@@ -356,7 +355,7 @@ fun GcGamesDialog(session: ConsoleSession, onClose: () -> Unit) {
             )
             val list = games.orEmpty()
             if (list.size > 8)
-                OutlinedTextField(
+                CtTextField(
                     value = filter, onValueChange = { filter = it }, singleLine = true,
                     placeholder = { Text("Find a game", color = Ct.textDim) },
                     colors = OutlinedTextFieldDefaults.colors(
@@ -424,7 +423,7 @@ fun GcShareScreen(computer: MyGameComputer, appId: String, own: OwnSettings, onC
         else -> t.optString("app")
     }
     Column(
-        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().padding(20.dp),
+        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().remoteLayer("what it shares").padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("What $name shares", style = MaterialTheme.typography.headlineSmall)

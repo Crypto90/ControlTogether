@@ -29,7 +29,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -301,7 +300,7 @@ fun GuestStatsLine(stat: GuestStat?, onDetails: () -> Unit) {
 @Composable
 fun GuestStatsCard(stat: GuestStat, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose) {
-        Column(Modifier.widthIn(max = 420.dp).heightIn(max = 620.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.widthIn(max = 420.dp).heightIn(max = 620.dp).remoteLayer("a friend's numbers").verticalScroll(rememberScrollState())) {
             GuestNumbers(stat)
             ButtonRow(Modifier.padding(top = 10.dp)) { CtButton("Close", onClick = onClose, padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)) }
         }
@@ -464,7 +463,7 @@ fun RoomLinkSettings(keep: Keep) {
                     },
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp),
                 )
-                OutlinedTextField(
+                CtTextField(
                     value = typed, onValueChange = { v -> if (v.length <= 24) { typed = v.filter { it.isLetterOrDigit() || it == '-' }; state = "" } },
                     enabled = valid, singleLine = true, placeholder = { Text("YourName", color = Ct.textDim) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

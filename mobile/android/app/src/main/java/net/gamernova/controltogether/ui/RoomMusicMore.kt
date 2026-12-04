@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -161,7 +160,7 @@ fun HostAppSound(host: HostShare) {
     if (picking) {
         val apps = remember { net.gamernova.controltogether.AppSound.apps(context) }
         Dialog(onDismissRequest = { picking = false }) {
-            Column(Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(20.dp)).background(Ct.popup).border(1.dp, Ct.lineStrong, RoundedCornerShape(20.dp)).padding(20.dp)) {
+            Column(Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(20.dp)).background(Ct.popup).border(1.dp, Ct.lineStrong, RoundedCornerShape(20.dp)).remoteLayer("another app's sound").padding(20.dp)) {
                 Text("Another app's sound", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "Its sound plays to the room instead of your list. Android asks to let ControlTogether record the screen: only that app's sound is taken. Some apps do not let theirs be taken.",
@@ -202,13 +201,13 @@ private fun JamDialog(current: String, onSave: (String) -> Boolean, onClose: () 
         else problem = "That is no Spotify link. In Spotify: Start a Jam, then Share → Copy link."
     }
     Dialog(onDismissRequest = onClose) {
-        Column(Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(20.dp)).background(Ct.popup).border(1.dp, Ct.lineStrong, RoundedCornerShape(20.dp)).padding(20.dp)) {
+        Column(Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(20.dp)).background(Ct.popup).border(1.dp, Ct.lineStrong, RoundedCornerShape(20.dp)).remoteLayer("the Jam").padding(20.dp)) {
             Text("Your Spotify Jam", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Start a Jam in Spotify (Premium), choose Share → Copy link, and paste it here. Everybody in the room gets Join the Jam, and listens along in Spotify on their own account.",
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 10.dp),
             )
-            OutlinedTextField(
+            CtTextField(
                 value = text, onValueChange = { text = it; problem = "" }, singleLine = true,
                 placeholder = { Text("https://spotify.link/…", color = Ct.textDim) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),

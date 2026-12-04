@@ -27,7 +27,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -236,7 +235,7 @@ fun PublicRoomsSection(tv: Boolean, onJoin: (PublicRoom) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Filters(f: RoomFilters, tv: Boolean) {
-    OutlinedTextField(
+    CtTextField(
         value = f.search,
         onValueChange = { f.search = it },
         singleLine = true,
@@ -269,7 +268,7 @@ private fun Menu(label: String, chosen: Boolean, items: List<Pair<String, String
     var open by remember { mutableStateOf(false) }
     Box {
         CtButton("$label ▾", primary = chosen, onClick = { open = true }, padding = small)
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.remoteLayer("a menu")) {
             items.forEach { (key, text) -> DropdownMenuItem(text = { Text(text) }, onClick = { onPick(key); open = false }) }
         }
     }
