@@ -119,6 +119,7 @@ export class OverlayOptions {
     card.append(el('div', 'ocaption', 'Show'));
     this.toggle('players_show', 'Players', card);
     this.toggle('cams_show', 'Webcams', card);
+    this.toggle('cams_speaker', 'Only the webcam of who is talking', card);
     this.toggle('pads_show', "Everybody's controller", card);
     this.separate = this.toggle('pads_separate', 'Place each controller by itself', card);
     this.toggle('combined_show', 'The controller the console gets', card);
@@ -206,6 +207,9 @@ export class OverlayOptions {
     const separate = this.toggles.find((t) => t.key === 'pads_separate');
     separate.input.disabled = !cfg.pads_show;
     separate.label.classList.toggle('disabled', !cfg.pads_show);
+    const speaker = this.toggles.find((t) => t.key === 'cams_speaker');
+    speaker.input.disabled = !cfg.cams_show;
+    speaker.label.classList.toggle('disabled', !cfg.cams_show);
     this.style.selectedIndex = Math.max(0, STYLES.indexOf(cfg.style));
     this.opacity.value = String(cfg.opacity);
     this.opacity.style.setProperty('--fill', ((cfg.opacity - 30) / 70 * 100).toFixed(1) + '%');

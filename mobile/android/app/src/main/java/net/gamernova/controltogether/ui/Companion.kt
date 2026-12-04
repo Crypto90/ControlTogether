@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -113,9 +115,11 @@ private fun CompanionFrame(
     tools: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // A short screen (the AYN Thor's lower one, 360 dp high): tighter, for the chat's sake
+    val short = LocalCtScreen.current.short
     Column(
         Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ct.ground, Ct.field))).statusBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = if (short) 8.dp else 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -129,10 +133,11 @@ private fun CompanionFrame(
                 EndPill(end.first, end.second)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = if (short) 6.dp else 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             tools()
         }
-        Column(Modifier.fillMaxWidth().weight(1f).padding(top = 10.dp), content = content)
+        Column(Modifier.fillMaxWidth().weight(1f).padding(top = if (short) 6.dp else 10.dp), content = content)
     }
 }
 
@@ -181,10 +186,23 @@ fun CompanionScreen(
             CtButton("Swap screens", primary = false, onClick = onSwap, icon = "layers", padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp))
         },
     ) {
-        Column(Modifier.verticalScroll(rememberScrollState()).weight(0.38f)) {
-            room?.players?.forEach { PlayerRow(it, it.slot == room?.you, session) }
+        // Who plays takes the room its rows need, at most about a third; the chat the rest, so that on the AYN Thor's
+        // lower screen (360 dp high) its messages have room to be read: there who plays is one line of small chips
+        if (LocalCtScreen.current.short) Column(Modifier.fillMaxWidth().weight(1f)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                room?.players?.forEach { PlayerChip(it, it.slot == room?.you, session) }
+            }
+            ChatPanel(session = session, onClose = null, modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp))
+        } else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val most = maxHeight * 0.38f
+            Column(Modifier.fillMaxSize()) {
+                Column(Modifier.heightIn(max = most).verticalScroll(rememberScrollState())) {
+                    room?.players?.forEach { PlayerRow(it, it.slot == room?.you, session) }
+                }
+                ChatPanel(session = session, onClose = null, modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp))
+            }
         }
-        ChatPanel(session = session, onClose = null, modifier = Modifier.fillMaxWidth().weight(0.62f).padding(top = 8.dp))
     }
 }
 

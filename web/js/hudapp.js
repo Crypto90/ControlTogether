@@ -17,6 +17,7 @@
 //                   ctHud.chatOpen(bool), ctHud.away(bool)  the app's chat or menu is in front
 //                   ctHud.live(bool)            this player is live: NOT IN STREAM on who asked to be left out
 //                   ctHud.options(), ctHud.arrange(), ctHud.clear()
+//                   ctHud.insets(l, t, r, b)    the app's controller on the screen: keep inside the middle
 //                   ctHud.lobby(on, note)       "Just talk" (nobody shares a game): the lobby, as the app's and
 //                                               the page's (lobby.js), while the state says talkOnly; off: the
 //                                               plain view. `note` says how the menu opens (for a moment)
@@ -48,6 +49,16 @@ function bytes(base64) {
 const $ = (id) => document.getElementById(id);
 const settings = new PresetSettings('hud', HUD_KEYS, HUD_PRESETS);
 const hud = new Hud($('hud'), settings);
+// Only the webcam of who is talking: on by itself on a small screen (a phone, the AYN Thor), once; what is set
+// later stays (Settings › Overlays, the display's options)
+try {
+  if (!inSettings() && !localStorage.getItem('psrpt.hud.speakerFirst') && Math.min(window.innerWidth, window.innerHeight) < 500) {
+    settings.set('cams_speaker', true);
+  }
+  if (!inSettings()) localStorage.setItem('psrpt.hud.speakerFirst', '1');
+} catch (e) {
+  // no storage: as it comes
+}
 const blobUrls = new Map(); // hash -> object URL of a player's picture
 const skins = new Map(); // hash -> the skin, read (null while it is read)
 const camUrls = new Map(); // slot -> object URL of the newest webcam picture
@@ -182,6 +193,18 @@ setInterval(() => {
   if (last && last.control) hud.setTurns(turnsOf(last));
 }, 250);
 
+// As large as the screen lets it be: full size from 550 px on its shorter side (a TV, a tablet), 75 % on a phone
+// held sideways, 70 % on the AYN Thor's top screen, never smaller; the sizes set while arranging multiply this
+function fitToScreen() {
+  hud.fit = Math.max(0.7, Math.min(1, Math.min(window.innerWidth, window.innerHeight) / 550));
+  // The chat's notes and the joins and leaves at the top, in the same size as the rest
+  hud.notes.style.zoom = String(hud.fit);
+  hud.toasts.style.zoom = String(hud.fit);
+  hud.layout();
+}
+fitToScreen();
+window.addEventListener('resize', fitToScreen);
+
 window.ctHud = {
   /** What Settings › Overlays set meanwhile (the storage event is the page's own way; this, the app's) */
   reload: () => settings.reload(),
@@ -252,6 +275,27 @@ window.ctHud = {
   },
   chatOpen(open) {
     hud.chatOpen = !!open;
+  },
+  /**
+   * The app's controller on the screen is shown: the display keeps its corners, beside the controller's
+   * shoulder buttons (CSS pixels from each edge: the players right of L1 and L2, the webcams left of R1
+   * and R2); all 0: the whole picture again. The display lays itself out anew when its area changes (Hud's
+   * ResizeObserver).
+   */
+  insets(left, top, right, bottom, padRight = 0, padTop = 0) {
+    const root = $('hud');
+    const s = root.style;
+    s.left = `${Math.max(0, left | 0)}px`;
+    s.top = `${Math.max(0, top | 0)}px`;
+    s.right = `${Math.max(0, right | 0)}px`;
+    s.bottom = `${Math.max(0, bottom | 0)}px`;
+    const on = left > 0 || top > 0 || right > 0 || bottom > 0;
+    // The notes go between the sticks (bottom centre), the controllers step aside (Hud.layout)
+    root.classList.toggle('touch-inset', on);
+    hud.touchMode = on;
+    // The D-pad, in the display's own place: what is at the left and reaches down to it goes beside it
+    hud.dpad = on && padRight > 0 ? { right: padRight - left, top: padTop - top } : null;
+    hud.layout();
   },
   away(on) {
     hud.root.classList.toggle('away', !!on);

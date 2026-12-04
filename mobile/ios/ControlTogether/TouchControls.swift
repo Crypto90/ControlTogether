@@ -9,6 +9,7 @@ import SwiftUI
 import UIKit
 
 struct TouchControls: View {
+    @EnvironmentObject var model: AppModel
     let playstation: Bool
     let onPad: (PadState) -> Void
 
@@ -67,7 +68,19 @@ struct TouchControls: View {
                 button("ps", playstation ? "PS" : "Home", CGPoint(x: w / 2, y: 30 * u), 18 * u)
                 button("options", playstation ? "Options" : "Menu", CGPoint(x: w / 2 + 72 * u, y: 30 * u), 18 * u, wide: true)
             }
+            .onAppear { freeArea(geo.size) }
+            .onChange(of: geo.size) { freeArea($0) }
         }
+        .onDisappear { model.touchInsets = nil }
+    }
+
+    /// Where the display on the game picture keeps its corners (AppModel.touchInsets): beside the shoulder buttons
+    /// (L1 and L2 reach 114 from the left edge, R1 and R2 from the right); its notes go between the sticks.
+    private func freeArea(_ size: CGSize) {
+        let u = min(1, min(size.width, size.height) / 380)
+        // and the D-pad (from the left edge to 160, from 0.42 of the height less 64 down), which a long list of
+        // players at the left goes beside
+        model.touchInsets = [124 * u, 0, 124 * u, 0, 168 * u, size.height * 0.42 - 72 * u]
     }
 
     private func stick(origin: CGPoint, push: CGPoint?, radius: CGFloat, active: Bool) -> some View {

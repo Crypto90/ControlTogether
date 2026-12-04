@@ -158,3 +158,11 @@ html.in-settings body,
 html.in-settings :is(button, input, select, textarea) {
   font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
+
+/* The apps' controller on the screen is shown (ctHud.insets): the display keeps inside the middle it leaves
+   free, and the chat's notes go between its two sticks */
+body.hud-app .hud.touch-inset .hud-notes {
+  left: 50%;
+  transform: translateX(-50%);
+  align-items: center;
+}

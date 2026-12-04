@@ -75,8 +75,24 @@ class HudWeb(
         loadUrl("https://appassets.androidplatform.net/assets/web/hud.html")
     }
 
+    /** Scripts sent to the page that it has not run yet: while it is behind, pictures and inputs wait their turn out. */
+    private var behind = 0
+
+    private fun run(code: String) {
+        behind++
+        view.evaluateJavascript(code) { behind-- }
+    }
+
     private fun js(code: String) {
-        main.post { if (ready) view.evaluateJavascript(code, null) else waiting.add(code) }
+        main.post { if (ready) run(code) else waiting.add(code) }
+    }
+
+    /**
+     * A webcam's picture or everybody's inputs: the next one replaces it, so it is left out while the page has not
+     * caught up (8 pictures a second and dozens of inputs could put "the menu is open" seconds behind).
+     */
+    private fun latest(code: String) {
+        main.post { if (ready && behind < 3) run(code) }
     }
 
     private fun b64(data: ByteArray) = Base64.encodeToString(data, Base64.NO_WRAP)
@@ -86,12 +102,12 @@ class HudWeb(
     override fun state(json: String) = js("ctHud.state(${JSONObject.quote(json)})")
     override fun inputs(json: String) {
         // Several dozen a second: only once the page is up, never queued
-        main.post { if (ready) view.evaluateJavascript("ctHud.inputs($json)", null) }
+        latest("ctHud.inputs($json)")
     }
     override fun blob(hash: String, data: ByteArray, skin: Boolean) =
         js("ctHud.blob(${JSONObject.quote(hash)}, ${JSONObject.quote(b64(data))}, $skin)")
     override fun cam(slot: Int, jpeg: ByteArray) {
-        main.post { if (ready) view.evaluateJavascript("ctHud.cam($slot, ${JSONObject.quote(b64(jpeg))})", null) }
+        latest("ctHud.cam($slot, ${JSONObject.quote(b64(jpeg))})")
     }
 
     // ---- from the app
@@ -103,9 +119,17 @@ class HudWeb(
     /** Something of the app's is in front (its menu, chat, Friends, Settings): the display steps back. */
     fun away(on: Boolean) {
         stepped = on
+        // At once, in the frame the app's menu comes in (the page's own step back follows): not while it takes touches
+        // (the Just talk lobby, arranging, its options), which stay where they are
+        main.post { view.visibility = if (on && !touching) android.view.View.INVISIBLE else android.view.View.VISIBLE }
         js("ctHud.away($on)")
     }
     fun options() = js("ctHud.options()")
+    /** The controller on the screen is shown: the display keeps inside the middle it leaves free (dp); null: the whole picture. */
+    fun insets(edges: FloatArray?) {
+        val e = edges ?: floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f)
+        js("ctHud.insets && ctHud.insets(${e[0]}, ${e[1]}, ${e[2]}, ${e[3]}, ${e.getOrElse(4) { 0f }}, ${e.getOrElse(5) { 0f }})")
+    }
     /** What Settings › Overlays set meanwhile (OverlayOptionsWeb, the same storage). */
     fun reload() = js("ctHud.reload && ctHud.reload()")
     fun arrange() = js("ctHud.arrange()")
