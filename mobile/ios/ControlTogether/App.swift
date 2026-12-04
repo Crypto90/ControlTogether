@@ -1485,10 +1485,8 @@ struct RootView: View {
             }
             // A game computer's answer to Update, in the desktop's box
             Color.clear.frame(width: 0, height: 0)
-                .alert(model.ownInfo?.title ?? "", isPresented: Binding(get: { model.ownInfo != nil }, set: { if !$0 { model.ownInfo = nil } })) {
-                    Button("OK") { model.ownInfo = nil }
-                } message: {
-                    Text(model.ownInfo?.text ?? "")
+                .ctDialog(item: model.ownInfo.map { OwnInfo(kicker: $0.kicker, title: $0.title, text: $0.text) }) { info in
+                    .ownInfo(info) { model.ownInfo = nil }
                 }
             if let hud = model.hud {
                 HudLayer(web: hud)
@@ -1552,6 +1550,8 @@ struct RootView: View {
                     .frame(maxHeight: .infinity, alignment: .top).padding(.top, 14)
                     .onTapGesture { model.openFriends(); model.notice = nil }
             }
+            // The app's questions and notes over everything, in the desktop's box (Dialogs.swift)
+            DialogHost()
         }
         // The screen's size in the desktop's steps (Screen.swift), for every page's layout
         .providingCtScreen()

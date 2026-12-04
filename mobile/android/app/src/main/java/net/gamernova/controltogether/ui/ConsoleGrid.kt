@@ -237,11 +237,11 @@ fun ConsoleGrid(
     }
     hiding?.let { f ->
         OwnQuestion("Hide this console?", "You can show it again under Settings › Your consoles › Hidden from the start page.", "Hide",
-            onYes = { hiding = null; onHide(f) }, onNo = { hiding = null })
+            onYes = { hiding = null; onHide(f) }, onNo = { hiding = null }, kind = DialogKind.Neutral, icon = "eye", kicker = "Your consoles")
     }
     forgetting?.let { g ->
         OwnQuestion("Forget ${g.name.ifBlank { "the game computer" }}?", "To play on it again, pair it again with the PIN it shows.", "Forget",
-            onYes = { forgetting = null; onForgetComputer(g) }, onNo = { forgetting = null }, danger = true)
+            onYes = { forgetting = null; onForgetComputer(g) }, onNo = { forgetting = null }, danger = true, icon = "monitor", kicker = "Game computer")
     }
 }
 

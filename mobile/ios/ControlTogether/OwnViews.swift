@@ -8,6 +8,24 @@
 import CTCore
 import SwiftUI
 
+/// A notice of one's own game computer (its answer to Update): a kicker, a title and the text.
+struct OwnInfo {
+    let kicker: String
+    let title: String
+    let text: String
+}
+
+extension DialogSpec {
+    /// A game computer's answer to Update in the desktop's kinds (Main.qml's onGameComputerUpdateAnswer): on its way,
+    /// how to, or what went wrong.
+    static func ownInfo(_ info: OwnInfo, onClose: @escaping () -> Void) -> DialogSpec {
+        let kind: DialogKind = info.kicker != "Game computer" ? .info
+            : info.title.hasPrefix("Updating ") ? .done
+            : info.text.hasPrefix("It has ") ? .info : .warning
+        return .notice(info.title, info.text, kicker: info.kicker, kind: kind, onClose: onClose)
+    }
+}
+
 /// A smaller button of the app's, for choices within a card (as Settings' own).
 struct OwnSmallButton: ButtonStyle {
     var primary = true
@@ -151,11 +169,11 @@ struct OwnSettingsGroups: View {
                 }
                 .id(version * 2 + (ps5 ? 1 : 0))
             }
-            .alert("Back to the defaults?", isPresented: $resetting) {
-                Button("Back to the defaults", role: .destructive) { own.resetDefaults(kind); version += 1 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(ps5 ? "The PS5 values for at home and away go back to the defaults." : "The PS4 values for at home and away go back to the defaults.")
+            .ctDialog(isPresented: resetting) {
+                .question("Back to the defaults?",
+                          ps5 ? "The PS5 values for at home and away go back to the defaults." : "The PS4 values for at home and away go back to the defaults.",
+                          yes: "Back to the defaults", danger: true, kind: .warning, kicker: "Stream quality", icon: "refresh",
+                          onYes: { own.resetDefaults(kind); version += 1; resetting = false }, onNo: { resetting = false })
             }
             VStack(alignment: .leading, spacing: 10) {
                 Text("Friends who join get what the console sends you. A shaky picture for everybody? Lower the bitrate for Away first. A browser's connection slows down when packets get lost: if the picture stutters for a friend in a web browser, try 720p and 6 to 8 Mbit/s.")
@@ -305,18 +323,14 @@ struct YourConsolesGroup: View {
             }
         }
         .onAppear { rightAway = model.own.startRightAway }
-        .alert(deleting.map { "Delete \($0.name.isEmpty ? "Console" : $0.name)?" } ?? "",
-               isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-            Button("Delete", role: .destructive) {
-                if let c = deleting {
-                    if model.own.startRightAway == OwnSettings.consoleKey(c) { model.own.startRightAway = ""; rightAway = "" }
-                    model.forgetConsole(c)
-                }
-                deleting = nil
-            }
-            Button("Cancel", role: .cancel) { deleting = nil }
-        } message: {
-            Text("To play it again, you register it again.")
+        .ctDialog(item: deleting) { c in
+            .question("Delete \(c.name.isEmpty ? "Console" : c.name)?", "To play it again, you register it again.",
+                      yes: "Delete", danger: true, kicker: "Your consoles",
+                      onYes: {
+                          if model.own.startRightAway == OwnSettings.consoleKey(c) { model.own.startRightAway = ""; rightAway = "" }
+                          model.forgetConsole(c)
+                          deleting = nil
+                      }, onNo: { deleting = nil })
         }
         .sheet(item: $pinFor) { c in ConsolePinView(console: c) { pinFor = nil } }
     }
@@ -510,18 +524,24 @@ extension View {
             text = ""
             yes = ""
         }
-        return alert(title, isPresented: Binding(get: { ask.wrappedValue != nil }, set: { if !$0 { ask.wrappedValue = nil } })) {
-            Button(yes, role: { if case .power(3) = a { return ButtonRole.destructive }; return nil }()) {
-                switch a {
-                case .mode(let toDesktop): session.switchMode(toDesktop ? 2 : 1)
-                case .power(let action): session.power(action)
-                case nil: break
-                }
-                ask.wrappedValue = nil
+        // In the desktop's box: a question to switch modes and to sleep, a warning for restart and shut down (shut down red)
+        let (kind, icon, danger): (DialogKind, String, Bool) = {
+            switch a {
+            case .mode(let toDesktop): return (.question, toDesktop ? "monitor" : "gamepad", false)
+            case .power(let action): return (action == 1 ? .question : .warning, action == 1 ? "moon" : action == 2 ? "refresh" : "power", action == 3)
+            case nil: return (.question, "help", false)
             }
-            Button("Cancel", role: .cancel) { ask.wrappedValue = nil }
-        } message: {
-            Text(text)
+        }()
+        return ctDialog(isPresented: a != nil) {
+            .question(title, text, yes: yes, danger: danger, kind: kind, kicker: there, icon: icon,
+                      onYes: {
+                          switch a {
+                          case .mode(let toDesktop): session.switchMode(toDesktop ? 2 : 1)
+                          case .power(let action): session.power(action)
+                          case nil: break
+                          }
+                          ask.wrappedValue = nil
+                      }, onNo: { ask.wrappedValue = nil })
         }
     }
 }

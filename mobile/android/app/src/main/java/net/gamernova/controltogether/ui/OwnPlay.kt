@@ -56,43 +56,26 @@ import org.json.JSONObject
 
 /**
  * A question before something that ends or changes the session, as the desktop's boxes ask it: a
- * title, what happens, and the answer that does it (red where it cannot be undone).
+ * title, what happens, and the answer that does it (red where it cannot be undone). The desktop's
+ * dialog (Dialogs.kt); [kicker] and [icon] as its ConfirmDialog's options.
  */
 @Composable
-fun OwnQuestion(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit, danger: Boolean = false, no: String = "Cancel") {
-    Dialog(onDismissRequest = onNo) {
-        Column(
-            Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).remoteLayer("a question").padding(22.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
-            ButtonRow {
-                if (danger)
-                    Text(yes, style = MaterialTheme.typography.labelLarge, color = Color.White,
-                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Ct.bad).clickable(onClick = onYes)
-                            .padding(PaddingValues(horizontal = 20.dp, vertical = 12.dp)))
-                else CtButton(yes, onClick = onYes)
-                CtButton(no, primary = false, onClick = onNo)
-            }
-        }
-    }
+fun OwnQuestion(title: String, text: String, yes: String, onYes: () -> Unit, onNo: () -> Unit, danger: Boolean = false, no: String = "Cancel",
+    kicker: String = "", icon: String? = null, kind: DialogKind = if (danger) DialogKind.Danger else DialogKind.Question) {
+    CtQuestion(title, text, yes, onYes, onNo, danger = danger, no = no, kind = kind, kicker = kicker, icon = icon)
 }
 
 /** A notice that stays until OK, as the desktop's info box: a small heading, a title, what it says. */
 @Composable
-fun OwnInfo(kicker: String, title: String, text: String, onClose: () -> Unit) {
-    Dialog(onDismissRequest = onClose) {
-        Column(
-            Modifier.widthIn(max = 460.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-                .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp)).remoteLayer("a note").padding(22.dp),
-        ) {
-            if (kicker.isNotEmpty()) Text(kicker, style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
-            Text(title, style = MaterialTheme.typography.titleLarge)
-            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
-            CtButton("OK", onClick = onClose)
-        }
+fun OwnInfo(kicker: String, title: String, text: String, onClose: () -> Unit, icon: String? = null, kind: DialogKind? = null) {
+    // A game computer's answer to Update (gcUpdateWords), in the desktop's kinds: on its way, how to, or what went wrong
+    val k = kind ?: when {
+        kicker != "Game computer" -> DialogKind.Info
+        title.startsWith("Updating ") -> DialogKind.Done
+        text.startsWith("It has ") -> DialogKind.Info
+        else -> DialogKind.Warning
     }
+    CtNotice(title, text, onClose, kicker = kicker, kind = k, icon = icon)
 }
 
 /**
@@ -206,6 +189,7 @@ fun OwnAskDialog(ask: OwnAsk, session: ConsoleSession, wakes: Boolean, friends: 
             else "The desktop closes on $there, with the programs open there, and Steam starts in Game Mode. You stay connected: the game screen comes in a few seconds.",
             if (ask.toDesktop) "Switch to Desktop Mode" else "Switch to Game Mode",
             onYes = { session.switchMode(if (ask.toDesktop) 2 else 1); onDone() }, onNo = onDone,
+            kicker = there, icon = if (ask.toDesktop) "monitor" else "gamepad",
         )
         is OwnAsk.Power -> OwnQuestion(
             when (ask.action) { 1 -> "Put $there to sleep?"; 2 -> "Restart $there?"; else -> "Shut down $there?" },
@@ -217,7 +201,9 @@ fun OwnAskDialog(ask: OwnAsk, session: ConsoleSession, wakes: Boolean, friends: 
             } + friendsLine,
             when (ask.action) { 1 -> "Sleep"; 2 -> "Restart"; else -> "Shut down" },
             onYes = { session.power(ask.action); onDone() }, onNo = onDone,
-            danger = ask.action == 3,
+            // The desktop's GameComputerPowerDialog: a question for sleep, a warning for the others, shut down red
+            danger = ask.action == 3, kicker = there, icon = when (ask.action) { 1 -> "moon"; 2 -> "refresh"; else -> "power" },
+            kind = if (ask.action == 1) DialogKind.Question else DialogKind.Warning,
         )
     }
 }

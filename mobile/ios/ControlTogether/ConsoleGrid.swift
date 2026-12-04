@@ -118,11 +118,10 @@ struct ConsoleGrid: View {
         let rows = cardRows
         VStack(alignment: .leading, spacing: 0) {
             header
-                .alert("Hide this console?", isPresented: Binding(get: { hiding != nil }, set: { if !$0 { hiding = nil } })) {
-                    Button("Hide") { if let f = hiding { model.hideConsole(f) }; hiding = nil }
-                    Button("Cancel", role: .cancel) { hiding = nil }
-                } message: {
-                    Text("You can show it again under Settings › Your consoles › Hidden from the start page.")
+                .ctDialog(item: hiding) { f in
+                    .question("Hide this console?", "You can show it again under Settings › Your consoles › Hidden from the start page.",
+                              yes: "Hide", kind: .neutral, kicker: "Your consoles", icon: "eye",
+                              onYes: { model.hideConsole(f); hiding = nil }, onNo: { hiding = nil })
                 }
             if narrow {
                 searching.padding(.bottom, 12)
@@ -140,12 +139,10 @@ struct ConsoleGrid: View {
                     }
                 }
             }
-            .alert(forgetting.map { "Forget \($0.name.isEmpty ? "the game computer" : $0.name)?" } ?? "",
-                   isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } })) {
-                Button("Forget", role: .destructive) { if let g = forgetting { model.forgetComputer(g) }; forgetting = nil }
-                Button("Cancel", role: .cancel) { forgetting = nil }
-            } message: {
-                Text("To play on it again, pair it again with the PIN it shows.")
+            .ctDialog(item: forgetting) { g in
+                .question("Forget \(g.name.isEmpty ? "the game computer" : g.name)?", "To play on it again, pair it again with the PIN it shows.",
+                          yes: "Forget", danger: true, kicker: "Game computer", icon: "monitor",
+                          onYes: { model.forgetComputer(g); forgetting = nil }, onNo: { forgetting = nil })
             }
             // This device set up for sharing, waiting for iOS's window: under its card
             DeviceAsking(share: model.deviceShare, top: narrow ? 12 : 20)
