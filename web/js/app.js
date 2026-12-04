@@ -228,6 +228,15 @@ let menu = null;
 let options = null;
 let friends = null;
 const hudSettings = new PresetSettings('hud', HUD_KEYS, HUD_PRESETS);
+// Only the webcam of who is talking: on by itself on a small screen (a phone), once; what is set later stays
+try {
+  if (!localStorage.getItem('psrpt.hud.speakerFirst') && Math.min(window.innerWidth, window.innerHeight) < 500) {
+    hudSettings.set('cams_speaker', true);
+  }
+  localStorage.setItem('psrpt.hud.speakerFirst', '1');
+} catch (e) {
+  // no storage: as it comes
+}
 const dualsense = new DualSense();
 const sound = new Sound();
 const camera = new Camera();

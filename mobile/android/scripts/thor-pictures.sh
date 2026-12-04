@@ -32,7 +32,7 @@ if [ -f build/promo-game.png ]; then
     -c:v libx264 -preset ultrafast -tune zerolatency -g 60 -bf 0 -bsf:v h264_mp4toannexb build/promo-game.h264
   pkill -f "port 9299" 2> /dev/null || true
   hoststart=$(date +%s)
-  nohup build/coplay/coplay-sim host build/promo-game.h264 --address 10.0.2.2 --port 9299 --name Mika --chat --seconds 900 \
+  nohup build/coplay/coplay-sim host build/promo-game.h264 --address 10.0.2.2 --port 9299 --name Mika --chat --seconds 900 "$@" \
     > build/host-promo.log 2>&1 &
   for i in $(seq 1 30); do grep -q "Invite:" build/host-promo.log && break; sleep 1; done
   invite=$(grep -oE '(psrpt|controltogether)://[^ ]+' build/host-promo.log | head -1 | sed 's#^psrpt://#controltogether://#')
@@ -77,6 +77,50 @@ second() {
   adb shell dumpsys display | tr -d '\r' | sed -n 's/^  Display \([0-9]*\):.*/\1/p' | grep -v '^0$' | tail -1
 }
 shot() { adb exec-out screencap -p > "$out/$1.png"; }
+# A tap on what says exactly this (as uiautomator sees the screen, web pages too)
+tapon() {
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null
+  adb pull /sdcard/ui.xml "$out/ui.xml" > /dev/null
+  local b
+  # As the dump may write it: & and ' as entities, or as they are
+  local t=${1//&/&amp;}
+  t=${t//\'/&apos;}
+  cp "$out/ui.xml" "$out/ui-xml-$(date +%s).png" 2> /dev/null # kept for a look (the job keeps .png files)
+  b=$(grep -o "<node [^>]*>" "$out/ui.xml" | grep -F -e "text=\"$t\"" -e "text=\"$1\"" -e "content-desc=\"$t\"" -e "content-desc=\"$1\"" | head -1 | grep -o 'bounds="[^"]*"')
+  log "tap on \"$1\": $b"
+  [ -n "$b" ] || return 1
+  set -- $(echo "$b" | sed 's/[^0-9]/ /g')
+  adb shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
+}
+# Everybody's controller and the console's, as a keyboard sets them on Settings › Overlays (a web page, which the
+# screen dump does not see into): a tap on the page just under Settings' heading, then Tab to each switch
+# (the preset list, New, Rename, Delete, Defaults, Players, Webcams, Only the webcam of who is talking,
+# Everybody's controller; two more to the console's) and Space
+padswitches() {
+  adb shell uiautomator dump /sdcard/ui.xml > /dev/null
+  adb pull /sdcard/ui.xml "$out/ui.xml" > /dev/null
+  local b
+  b=$(grep -o "<node [^>]*>" "$out/ui.xml" | grep -F -e 'text="What sits on top of the game for you' | head -1 | grep -o 'bounds="[^"]*"')
+  [ -n "$b" ] || b=$(grep -o "<node [^>]*>" "$out/ui.xml" | grep -F 'text="Overlays"' | grep -o 'bounds="[^"]*"' | sort -t, -k1.10n | tail -1)
+  log "under: $b"
+  [ -n "$b" ] || return 1
+  set -- $(echo "$b" | sed 's/[^0-9]/ /g')
+  adb shell input tap $(( $1 + 14 )) $(( $4 + 34 ))
+  sleep 1
+  adb shell input keyevent KEYCODE_TAB KEYCODE_TAB KEYCODE_TAB KEYCODE_TAB KEYCODE_TAB KEYCODE_TAB KEYCODE_TAB KEYCODE_TAB KEYCODE_TAB
+  adb shell input keyevent KEYCODE_SPACE
+  sleep 1
+  adb shell input keyevent KEYCODE_TAB KEYCODE_TAB KEYCODE_SPACE
+  sleep 1
+}
+# Three more players, each with a controller that presses Cross once a second (coplay-sim guest)
+guests() {
+  pkill -f "coplay-sim guest" 2> /dev/null || true
+  for n in Nova Leo Mia; do
+    # From beside the emulator the host is here, not at the emulator's 10.0.2.2
+    nohup build/coplay/coplay-sim guest "${invite/10.0.2.2/127.0.0.1}" --name "$n" --press --no-video --seconds 120 > "build/guest-$n.log" 2>&1 &
+  done
+}
 start() {
   adb shell am force-stop $app
   adb shell am start "$@" > /dev/null
@@ -93,6 +137,24 @@ host
 start -n $app/.MainActivity -a android.intent.action.VIEW -d "$invite" --ez remote_test true --ez as_tv true
 at 31
 shot session-top
+# The same with the host's webcam on (coplay-sim --cam: build/promo-cam.jpg if there is one, else a test picture)
+[ -f build/promo-cam.jpg ] || ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=640x480 -frames:v 1 build/promo-cam.jpg
+host --cam build/promo-cam.jpg
+start -n $app/.MainActivity -a android.intent.action.VIEW -d "$invite" --ez remote_test true --ez as_tv true
+at 31
+shot cam-top
+# Everybody's controller on the game picture: Settings › Overlays, its two switches, as a person sets them
+start -n $app/.MainActivity --ez remote_test true --es settings_page overlays
+sleep 8
+padswitches
+sleep 2
+shot overlays-everything
+host --cam build/promo-cam.jpg
+start -n $app/.MainActivity -a android.intent.action.VIEW -d "$invite" --ez remote_test true --ez as_tv true
+sleep 6
+guests
+at 36
+shot pads-top
 start -n $app/.MainActivity --ez remote_test true
 sleep 8
 adb shell input tap 2 2
@@ -113,6 +175,17 @@ host
 start -n $app/.MainActivity -a android.intent.action.VIEW -d "$invite" --ez remote_test true
 at 31
 shot session-lower
+host --cam build/promo-cam.jpg
+start -n $app/.MainActivity -a android.intent.action.VIEW -d "$invite" --ez remote_test true
+at 31
+shot cam-lower
+host --cam build/promo-cam.jpg
+start -n $app/.MainActivity -a android.intent.action.VIEW -d "$invite" --ez remote_test true
+sleep 6
+guests
+at 36
+shot pads-lower
+pkill -f "coplay-sim guest" 2> /dev/null || true
 start --display "$d" -n $app/.MainActivity --ez remote_test true
 sleep 10
 shot home-lower

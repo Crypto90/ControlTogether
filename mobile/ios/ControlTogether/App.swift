@@ -862,6 +862,11 @@ final class AppModel: ObservableObject {
     @Published var looks: LooksWeb?
     /// The display on the game picture (web/hud.html), while in a session.
     @Published var hud: HudWeb?
+    /// Where the controller on the screen leaves the picture free (points from the left, top, right and bottom
+    /// edges; nil: not shown): the display on the game picture keeps inside it, so that nothing sits on a button.
+    var touchInsets: [CGFloat]? {
+        didSet { hud?.insets(touchInsets) }
+    }
     /// The session's menu or chat is in front of the game.
     var front = false {
         didSet { syncAway() }
@@ -937,6 +942,7 @@ final class AppModel: ObservableObject {
         h.lobby(settings.lobby, note: lobbyNote)
         h.start()
         hud = h
+        h.insets(touchInsets)
         s.attach(h)
         var seen = 0
         hudWatch = [
@@ -956,6 +962,7 @@ final class AppModel: ObservableObject {
         h.onMenu = { [weak self] in self?.playAsks.menuToggle += 1 }
         h.start()
         hud = h
+        h.insets(touchInsets)
         host.display = h
         var seen = host.chat.last?.seq ?? 0
         hudWatch = [

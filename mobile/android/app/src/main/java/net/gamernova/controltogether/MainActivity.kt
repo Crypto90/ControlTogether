@@ -1389,6 +1389,9 @@ class MainActivity : ComponentActivity() {
                         onSave = { own.setConsolePin(id, it); pinFor = null }, onClose = { pinFor = null })
                 }
                 androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond, keysWeb, teachOpen) { syncAway() }
+                // The controller on the screen: the display on the game picture keeps inside the middle it leaves free
+                val touchInsets = net.gamernova.controltogether.ui.TouchArea.insets
+                androidx.compose.runtime.LaunchedEffect(touchInsets, hud) { hud?.insets(touchInsets) }
                 // The other built-in screen (the AYN Thor's) follows what plays: a session, one's own console, this device shared
                 androidx.compose.runtime.LaunchedEffect(session, consoleSession, hostShare?.device) { updateSecondScreen() }
                 val f = friends

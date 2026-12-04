@@ -21,6 +21,8 @@ export const HUD_KEYS = (() => {
     key('cams_x', 1.0, true),
     key('cams_y', 0.0, true),
     key('cams_scale', 100, true),
+    // Of several webcams, only the one of who is talking (the last who talked while nobody does)
+    key('cams_speaker', false),
     key('pads_show', false),
     key('pads_x', 0.0, true),
     key('pads_y', 1.0, true),

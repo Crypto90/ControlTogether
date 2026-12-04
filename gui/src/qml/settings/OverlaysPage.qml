@@ -656,6 +656,15 @@ C.SettingsPage {
                     onToggled: (on) => page.setHud("cams_show", on)
                 }
 
+                // Of several webcams, only the one of who is talking
+                Chip {
+                    text: qsTr("Only the webcam of who is talking")
+                    keywords: qsTr("camera video cams speaker talking voice active one webcam hud")
+                    enabled: !!page.hud.cams_show
+                    checked: !!page.hud.cams_speaker
+                    onToggled: (on) => page.setHud("cams_speaker", on)
+                }
+
                 Chip {
                     text: qsTr("Everybody's controller")
                     keywords: qsTr("pads inputs buttons what everybody presses hud")

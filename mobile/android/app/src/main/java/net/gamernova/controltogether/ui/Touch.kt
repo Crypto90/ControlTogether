@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -34,6 +37,15 @@ import kotlin.math.min
 private enum class Kind { Button, Trigger, Stick }
 
 /** One control on the glass: where it is, what it presses. */
+/**
+ * Where the display on the game picture keeps its corners while the controller on the screen is shown, in dp
+ * from the left, top, right and bottom edges (null: not shown): its players right of L1 and L2, its webcams
+ * left of R1 and R2 (MainActivity: HudWeb.insets); its notes go between the sticks, its controllers aside.
+ */
+object TouchArea {
+    var insets by androidx.compose.runtime.mutableStateOf<FloatArray?>(null)
+}
+
 private data class Control(val id: String, val kind: Kind, val bit: Int, val label: String, val centre: Offset, val radius: Float, val wide: Boolean = false)
 
 /**
@@ -44,6 +56,8 @@ private data class Control(val id: String, val kind: Kind, val bit: Int, val lab
 @Composable
 fun TouchControls(playstation: Boolean, onPad: (PadState) -> Unit, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
+    // Gone: the display on the game picture has the whole picture again
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { TouchArea.insets = null } }
     val haptic = LocalHapticFeedback.current
     val measurer = rememberTextMeasurer()
     // Which control each finger holds, and where a stick is pushed (its offset from its middle)
@@ -110,6 +124,15 @@ fun TouchControls(playstation: Boolean, onPad: (PadState) -> Unit, modifier: Mod
     Canvas(
         modifier
             .fillMaxSize()
+            .onSizeChanged { s ->
+                // Where the display on the game picture keeps its corners: beside the shoulder buttons (L1 and L2
+                // reach 114 from the left edge, R1 and R2 from the right), the top and bottom edges as they are
+                val u = min(px(1.dp), min(s.width, s.height) / 380f)
+                val d = density.density
+                // and the D-pad (from the left edge to 160, from 0.42 of the height less 64 down), which a long list of
+                // players at the left goes beside
+                TouchArea.insets = floatArrayOf(124 * u / d, 0f, 124 * u / d, 0f, 168 * u / d, (s.height * 0.42f - 72 * u) / d)
+            }
             .pointerInput(playstation) {
                 awaitPointerEventScope {
                     while (true) {

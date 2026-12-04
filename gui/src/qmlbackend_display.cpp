@@ -54,6 +54,8 @@ void QmlBackend::initDisplays()
         { "cams_x", 1.0, true },
         { "cams_y", 0.0, true },
         { "cams_scale", 100, true },
+        // Of several webcams, only the one of who is talking (the last who talked while nobody does)
+        { "cams_speaker", false },
         { "pads_show", false },
         { "pads_x", 0.0, true },
         { "pads_y", 1.0, true },

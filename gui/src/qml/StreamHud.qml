@@ -80,6 +80,29 @@ Item {
             : p);
     }
     readonly property var camPlayers: players.filter((p) => !!p.camera)
+    // Only the webcam of who is talking (cfg.cams_speaker): whose it is. It stays while they talk and after they
+    // stop, until somebody else with a webcam talks (no more often than every 1.5 s); before anybody talked,
+    // the first webcam. As the page's and the apps' display (web/js/hud.js, followSpeaker)
+    property int speakerSlot: -1
+    property double speakerSince: 0
+    function followSpeaker() {
+        const cams = camPlayers.map((p) => p.slot);
+        let next = speakerSlot;
+        if (cams.indexOf(next) < 0)
+            next = cams.length > 0 ? cams[0] : -1;
+        const talker = cams.find((slot) => !!talking[String(slot)]);
+        const now = Date.now();
+        if (talker !== undefined && talker !== next && !talking[String(next)] && now - speakerSince >= 1500)
+            next = talker;
+        if (next !== speakerSlot) {
+            speakerSlot = next;
+            speakerSince = now;
+        }
+    }
+    onTalkingChanged: if (cfg.cams_speaker) followSpeaker()
+    onCamPlayersChanged: followSpeaker()
+    readonly property var shownCams: (cfg.cams_speaker && camPlayers.length > 1 && !editing)
+        ? camPlayers.filter((p) => p.slot === speakerSlot) : camPlayers
     // Whose controller is drawn: everybody with one (any kind, or the keyboard), not who has none
     readonly property var padPlayers: players.filter((p) => p.controller === undefined || p.controller !== 0)
     readonly property bool wantPads: editing || ((cfg.pads_show || cfg.combined_show) && players.length > 0)
@@ -556,7 +579,7 @@ Item {
 
             Repeater {
                 // In arrange mode without a webcam running: a stand-in to place
-                model: hud.camPlayers.length > 0 ? hud.camPlayers : (hud.editing ? [{ slot: -1, name: qsTr("Webcam") }] : [])
+                model: hud.camPlayers.length > 0 ? hud.shownCams : (hud.editing ? [{ slot: -1, name: qsTr("Webcam") }] : [])
 
                 Rectangle {
                     id: camTile

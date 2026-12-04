@@ -75,19 +75,35 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
 
     func start() { _ = view }
 
+    /// Scripts sent to the page that it has not run yet: while it is behind, pictures and inputs wait their turn out.
+    private var behind = 0
+
+    private func run(_ code: String) {
+        behind += 1
+        view.evaluateJavaScript(code) { [weak self] _, _ in self?.behind -= 1 }
+    }
+
     private func js(_ code: String, queue: Bool = true) {
         DispatchQueue.main.async { [self] in
-            if ready { view.evaluateJavaScript(code) } else if queue { waiting.append(code) }
+            if ready { run(code) } else if queue { waiting.append(code) }
+        }
+    }
+
+    /// A webcam's picture or everybody's inputs: the next one replaces it, so it is left out while the page has not
+    /// caught up (8 pictures a second and dozens of inputs could put "the menu is open" seconds behind).
+    private func latest(_ code: String) {
+        DispatchQueue.main.async { [self] in
+            if ready && behind < 3 { run(code) }
         }
     }
 
     // From the session (its threads)
     func state(_ json: String) { js("ctHud.state(\(jsQuote(json)))") }
-    func inputs(_ json: String) { js("ctHud.inputs(\(json))", queue: false) }
+    func inputs(_ json: String) { latest("ctHud.inputs(\(json))") }
     func blob(_ hash: String, _ data: Data, skin: Bool) {
         js("ctHud.blob(\(jsQuote(hash)), \(jsQuote(data.base64EncodedString())), \(skin))")
     }
-    func cam(_ slot: Int, _ jpeg: Data) { js("ctHud.cam(\(slot), \(jsQuote(jpeg.base64EncodedString())))", queue: false) }
+    func cam(_ slot: Int, _ jpeg: Data) { latest("ctHud.cam(\(slot), \(jsQuote(jpeg.base64EncodedString())))") }
 
     // From the app
     func talking(_ slots: Set<Int>) { js("ctHud.talking([\(slots.map(String.init).joined(separator: ","))])") }
@@ -97,9 +113,17 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
     /// Something of the app's is in front (its menu, chat, Friends, Settings): the display steps back.
     func away(_ on: Bool) {
         if stepped != on { stepped = on }
+        // At once, in the frame the app's menu comes in (the page's own step back follows): not while it takes touches
+        // (the Just talk lobby, arranging, its options), which stay where they are
+        DispatchQueue.main.async { [self] in view.isHidden = on && !touching }
         js("ctHud.away(\(on))")
     }
     func options() { js("ctHud.options()") }
+    /// The controller on the screen is shown: the display keeps inside the middle it leaves free (points); nil: the whole picture.
+    func insets(_ edges: [CGFloat]?) {
+        let e = edges ?? [0, 0, 0, 0, 0, 0]
+        js("ctHud.insets && ctHud.insets(\(e[0]), \(e[1]), \(e[2]), \(e[3]), \(e.count > 4 ? e[4] : 0), \(e.count > 5 ? e[5] : 0))")
+    }
     /// What Settings › Overlays set meanwhile (OverlayOptionsWeb, the same storage).
     func reload() { js("ctHud.reload && ctHud.reload()") }
     /// Overlays › Arrange: drag what is on the game picture into place.

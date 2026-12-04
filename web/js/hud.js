@@ -309,6 +309,9 @@ export class Hud {
     this.shared = false;
     this.exclusive = false;
     this.talking = new Set();
+    /** Only the webcam of who is talking: whose it is, and since when (followSpeaker). */
+    this.speaker = -1;
+    this.speakerSince = 0;
     this.padStates = {};
     this.camUrls = new Map();
     this.editing = false;
@@ -484,7 +487,8 @@ export class Hud {
   }
 
   sizeOf(e) {
-    return Math.max(0.4, Math.min(2.5, (this.cfg[e.key + '_scale'] || 100) / 100));
+    // fit: smaller where the apps' controller on the screen leaves little room (ctHud.insets), 1 elsewhere
+    return Math.max(0.4, Math.min(2.5, (this.cfg[e.key + '_scale'] || 100) / 100)) * (this.fit || 1);
   }
 
   resize(e, step) {
@@ -558,7 +562,27 @@ export class Hud {
   /** @param {Set<number>} talking the places of those who are heard right now */
   setTalking(talking) {
     this.talking = talking;
+    if (this.cfg.cams_speaker && this.followSpeaker()) this.buildCams();
     this.refreshTalking();
+  }
+
+  /**
+   * Only the webcam of who is talking: who that is now. The one shown stays while they talk and after they stop
+   * until somebody else with a webcam talks (no more often than every 1.5 s); before anybody talked, the first
+   * webcam. True when it changed.
+   */
+  followSpeaker() {
+    const cams = this.camPlayers.map((p) => p.slot);
+    const before = this.speaker;
+    if (!cams.includes(this.speaker)) this.speaker = cams.length > 0 ? cams[0] : -1;
+    const now = Date.now();
+    const talker = cams.find((slot) => this.talking.has(slot));
+    if (talker !== undefined && talker !== this.speaker && !this.talking.has(this.speaker)
+      && now - (this.speakerSince || 0) >= 1500) {
+      this.speaker = talker;
+    }
+    if (this.speaker !== before) this.speakerSince = now;
+    return this.speaker !== before;
   }
 
   /** @param {object} states place -> what that player presses, and "combined" for what the console gets */
@@ -661,8 +685,13 @@ export class Hud {
   buildCams() {
     const cfg = this.cfg;
     const e = this.camsEl;
-    const cams = this.camPlayers;
+    let cams = this.camPlayers;
     e.hasContent = cams.length > 0;
+    // Only the webcam of who is talking (cams_speaker)
+    if (cfg.cams_speaker && cams.length > 1 && !this.editing) {
+      this.followSpeaker();
+      cams = cams.filter((p) => p.slot === this.speaker);
+    }
     const row = el('div', 'hud-cams');
     this.camTiles = [];
     // In arrange mode without a webcam running: a stand-in to place
@@ -763,6 +792,11 @@ export class Hud {
     const cfg = this.cfg;
     e.x = e.dragX >= 0 ? e.dragX : Math.round((cfg[e.key + '_x'] || 0) * Math.max(0, W - e.w - 24) + 12);
     e.y = e.dragY >= 0 ? e.dragY : Math.round((cfg[e.key + '_y'] || 0) * Math.max(0, H - e.h - 24) + 12);
+    // The apps' controller on the screen: a piece at the left that reaches down to its D-pad goes beside it
+    const d = this.touchMode ? this.dpad : null;
+    if (d && e.dragX < 0 && e.x < d.right && e.y + e.h > d.top && e.x + e.w / 2 < W / 2) {
+      e.x = Math.round(Math.min(d.right + 8, Math.max(12, W - e.w - 12)));
+    }
     e.outer.style.left = e.x + 'px';
     e.outer.style.top = e.y + 'px';
     // Its switches: above the frame, or below it where there is no room above;
@@ -778,7 +812,10 @@ export class Hud {
     const cfg = this.cfg;
     for (const e of this.elements.values()) {
       const on = !!cfg[e.showKey];
-      const wanted = e.available && on && e.hasContent;
+      // With the apps' controller on the screen (ctHud.insets) the controllers step aside: no corner is free
+      // for them there, and one's own buttons on the screen light up as they are pressed
+      const aside = this.touchMode && /^(pads|combined|pad\d+)$/.test(e.key);
+      const wanted = e.available && on && e.hasContent && !aside;
       const visible = e.available && (this.editing || wanted);
       e.outer.hidden = !visible;
       if (!visible) continue;
@@ -792,6 +829,24 @@ export class Hud {
       e.toggle.textContent = on ? 'Hide' : 'Show';
       this.place(e);
     }
+    this.placeNotes();
+  }
+
+  /** The chat's notes sit low, above whatever is shown down there where they are (everybody's controllers, say). */
+  placeNotes() {
+    const W = this.root.clientWidth;
+    const H = this.root.clientHeight;
+    const style = getComputedStyle(this.notes);
+    const w = this.notes.offsetWidth || Math.min(460, W * 0.45);
+    const centred = style.transform && style.transform !== 'none';
+    const from = centred ? (W - w) / 2 : 18;
+    let top = H;
+    for (const e of this.elements.values()) {
+      if (e.outer.hidden || !e.w) continue;
+      const overlaps = e.x < from + w && e.x + e.w > from;
+      if (overlaps && e.y + e.h > H * 0.6) top = Math.min(top, e.y);
+    }
+    this.notes.style.bottom = `${top < H ? Math.max(18, H - top + 8) : 18}px`;
   }
 
   // ------------------------------------------------------------ notes
