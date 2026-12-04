@@ -163,6 +163,14 @@ export class KeyMouse {
   }
 }
 
+/** How long a tap's click is held: a few of the page's input frames (session.js, INPUT_BURST). */
+export const CLICK_HOLD_MS = 80;
+
+/** A mouse event's button as the bit of its buttons (left 1, right 2, middle 4, back 8, forward 16). */
+export function buttonBit(button) {
+  return [1, 4, 2, 8, 16][button] || 0;
+}
+
 /**
  * Remote desktop (docs/remote-desktop.md), where the host lets this player control its computer:
  * the pointer is free and seen, and where it is over the picture is where the host's pointer goes;
@@ -190,25 +198,78 @@ export class DesktopControl {
     this.pointerShown = pointerShown || (() => true);
     this.on = false;
     this.state = { buttons: 0, moveX: 0, moveY: 0, wheelY: 0, wheelX: 0, keys: [], absolute: true, x: 32768, y: 32768 };
+    /** Fingers on the picture (a phone, a tablet): by pointer id, where each is. */
+    this.fingers = new Map();
+    /** The finger's gesture: when and where it began, how far it went, whether two fingers turn the wheel. */
+    this.gesture = null;
+    /** When a finger last let go: the mouse events a browser makes up after a touch are not clicks of their own. */
+    this.lastTouchMs = -1e9;
+    this.releaseTimer = 0;
     const onPicture = (e) => !!e.target && (e.target.tagName === 'CANVAS' || e.target === this.stage) && this.stage.contains(e.target);
+    const fromTouch = () => performance.now() - this.lastTouchMs < 1000 || this.fingers.size > 0;
     this.handlers = {
       move: (e) => {
+        if (fromTouch()) return;
         this.cursor(e.clientX, e.clientY);
         if (this.paused()) return;
         if (this.point(e.clientX, e.clientY)) this.emit();
       },
       down: (e) => {
-        if (this.paused() || !onPicture(e)) return;
+        if (this.paused() || !onPicture(e) || fromTouch()) return;
         e.preventDefault();
         this.point(e.clientX, e.clientY);
-        this.state.buttons = e.buttons & 0x1f;
+        // The buttons held (Safari may say none for a click it makes up): at least the one pressed
+        this.state.buttons = (e.buttons & 0x1f) || (this.state.buttons | buttonBit(e.button));
         this.emit();
       },
       up: (e) => {
         // Seen wherever it is let go, so that nothing stays held
-        if (!this.state.buttons) return;
-        this.state.buttons = e.buttons & 0x1f;
+        if (!this.state.buttons || fromTouch()) return;
+        this.state.buttons = e.buttons & 0x1f & ~buttonBit(e.button);
         this.emit();
+      },
+      // A finger on the picture, as the app's remote desktop on a phone (ui/Desktop.kt): where it
+      // touches the pointer is, a tap clicks, a touch held half a second clicks with the right
+      // button, two fingers up and down turn the wheel
+      touchDown: (e) => {
+        if (e.pointerType !== 'touch' || this.paused() || !onPicture(e)) return;
+        e.preventDefault();
+        this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (this.fingers.size === 1) {
+          this.gesture = { startMs: performance.now(), moved: 0, two: false, wheel: 0 };
+          if (this.point(e.clientX, e.clientY)) this.emit();
+        } else if (this.gesture) this.gesture.two = true;
+      },
+      touchMove: (e) => {
+        const f = this.fingers.get(e.pointerId);
+        if (!f || !this.gesture) return;
+        e.preventDefault();
+        const dx = e.clientX - f.x;
+        const dy = e.clientY - f.y;
+        f.x = e.clientX;
+        f.y = e.clientY;
+        if (this.fingers.size >= 2) {
+          // The wheel: a notch (120) each 40 pixels the fingers go, as the app's
+          this.gesture.wheel += dy / this.fingers.size;
+          const notches = Math.trunc(this.gesture.wheel / 40);
+          if (notches) {
+            this.gesture.wheel -= notches * 40;
+            this.state.wheelY = (this.state.wheelY - notches * 120) | 0;
+            this.emit();
+          }
+          return;
+        }
+        this.gesture.moved += Math.abs(dx) + Math.abs(dy);
+        if (this.point(e.clientX, e.clientY)) this.emit();
+      },
+      touchUp: (e) => {
+        if (!this.fingers.delete(e.pointerId)) return;
+        this.lastTouchMs = performance.now();
+        if (this.fingers.size || !this.gesture) return;
+        const g = this.gesture;
+        this.gesture = null;
+        if (e.type === 'pointercancel' || g.two || g.moved >= 24) return;
+        this.click(performance.now() - g.startMs > 500 ? 2 : 1);
       },
       wheel: (e) => {
         if (this.paused() || !onPicture(e)) return;
@@ -232,6 +293,20 @@ export class DesktopControl {
     return true;
   }
 
+  /**
+   * A tap's click: pressed long enough that the press itself arrives (the page's input goes
+   * unordered, and each change is sent again a few times), then let go.
+   */
+  click(bit) {
+    clearTimeout(this.releaseTimer);
+    this.state.buttons = bit;
+    this.emit();
+    this.releaseTimer = setTimeout(() => {
+      this.state.buttons = 0;
+      this.emit();
+    }, CLICK_HOLD_MS);
+  }
+
   setOn(on) {
     if (on === this.on) return;
     this.on = on;
@@ -240,6 +315,12 @@ export class DesktopControl {
       document.addEventListener('mousemove', h.move);
       this.stage.addEventListener('mousedown', h.down);
       document.addEventListener('mouseup', h.up);
+      this.stage.addEventListener('pointerdown', h.touchDown);
+      this.stage.addEventListener('pointermove', h.touchMove, { passive: false });
+      document.addEventListener('pointerup', h.touchUp);
+      document.addEventListener('pointercancel', h.touchUp);
+      // The fingers are the pointer's, not the page's scrolling and zooming
+      this.stage.style.touchAction = 'none';
       this.stage.addEventListener('wheel', h.wheel, { passive: false });
       this.stage.addEventListener('contextmenu', h.menu);
       // Before the page's own key handling (the keyboard as a controller)
@@ -252,6 +333,14 @@ export class DesktopControl {
       document.removeEventListener('mousemove', h.move);
       this.stage.removeEventListener('mousedown', h.down);
       document.removeEventListener('mouseup', h.up);
+      this.stage.removeEventListener('pointerdown', h.touchDown);
+      this.stage.removeEventListener('pointermove', h.touchMove);
+      document.removeEventListener('pointerup', h.touchUp);
+      document.removeEventListener('pointercancel', h.touchUp);
+      this.stage.style.touchAction = '';
+      this.fingers.clear();
+      this.gesture = null;
+      clearTimeout(this.releaseTimer);
       this.stage.removeEventListener('wheel', h.wheel);
       this.stage.removeEventListener('contextmenu', h.menu);
       window.removeEventListener('keydown', h.keydown, true);

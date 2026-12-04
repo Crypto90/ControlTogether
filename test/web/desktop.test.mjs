@@ -106,6 +106,79 @@ test('the pointer, clicks and keys of remote desktop', () => {
   assert.deepEqual(d.state.keys, []);
 });
 
+test('fingers on the picture: a tap clicks, a long touch is the right button, a drag moves, two fingers scroll', async () => {
+  const sent = [];
+  const rect = { left: 100, top: 50, width: 800, height: 450 };
+  const screen = { tagName: 'CANVAS' };
+  const stage = { contains: () => true, style: {}, classList: { add() {}, remove() {} } };
+  const d = new DesktopControl(stage, () => rect, (s) => sent.push(s), null, () => false);
+  const h = d.handlers;
+  const finger = (id, x, y, type = 'pointerdown') => ({ pointerType: 'touch', pointerId: id, clientX: x, clientY: y, target: screen, type,
+    preventDefault() {} });
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  // A tap in the middle: the pointer goes there, the left button is held a moment, then let go
+  h.touchDown(finger(1, 300, 275));
+  assert.deepEqual([sent.at(-1).x, sent.at(-1).y, sent.at(-1).buttons], [16384, 32768, 0]);
+  h.touchUp(finger(1, 300, 275, 'pointerup'));
+  assert.equal(sent.at(-1).buttons, 1);
+  assert.equal(sent.at(-1).absolute, true);
+  await wait(110);
+  assert.equal(sent.at(-1).buttons, 0);
+
+  // The mouse events a browser makes up after a touch are no second click
+  const before = sent.length;
+  h.down({ target: screen, clientX: 500, clientY: 275, buttons: 1, button: 0, preventDefault() {} });
+  h.up({ buttons: 0, button: 0 });
+  assert.equal(sent.length, before);
+
+  // Held half a second: the right button
+  h.touchDown(finger(2, 300, 150));
+  d.gesture.startMs -= 600;
+  h.touchUp(finger(2, 300, 150, 'pointerup'));
+  assert.equal(sent.at(-1).buttons, 2);
+  await wait(110);
+  assert.equal(sent.at(-1).buttons, 0);
+
+  // A drag moves the pointer and clicks nothing
+  h.touchDown(finger(3, 200, 100));
+  h.touchMove(finger(3, 260, 160, 'pointermove'));
+  assert.ok(sent.at(-1).x > 8000);
+  const dragged = sent.length;
+  h.touchUp(finger(3, 260, 160, 'pointerup'));
+  assert.equal(sent.length, dragged);
+
+  // Two fingers up: the wheel, a notch each 40 pixels; no click when they let go
+  const wheel = d.state.wheelY;
+  h.touchDown(finger(4, 400, 300));
+  h.touchDown(finger(5, 600, 300));
+  h.touchMove(finger(4, 400, 260, 'pointermove'));
+  h.touchMove(finger(5, 600, 260, 'pointermove'));
+  assert.equal(d.state.wheelY, wheel + 120);
+  h.touchUp(finger(4, 400, 260, 'pointerup'));
+  h.touchUp(finger(5, 600, 260, 'pointerup'));
+  assert.equal(sent.at(-1).buttons, 0);
+  assert.equal(d.fingers.size, 0);
+  // A pen or a mouse is no finger
+  h.touchDown({ ...finger(6, 500, 275), pointerType: 'mouse' });
+  assert.equal(d.fingers.size, 0);
+});
+
+test('a click the browser makes up without its buttons still presses the one it says', () => {
+  const sent = [];
+  const rect = { left: 0, top: 0, width: 100, height: 100 };
+  const d = new DesktopControl({ contains: () => true }, () => rect, (s) => sent.push(s), null, () => false);
+  const screen = { tagName: 'CANVAS' };
+  d.handlers.down({ target: screen, clientX: 50, clientY: 50, buttons: 0, button: 0, preventDefault() {} });
+  assert.equal(sent.at(-1).buttons, 1);
+  d.handlers.up({ buttons: 0, button: 0 });
+  assert.equal(sent.at(-1).buttons, 0);
+  d.handlers.down({ target: screen, clientX: 50, clientY: 50, buttons: 0, button: 2, preventDefault() {} });
+  assert.equal(sent.at(-1).buttons, 2);
+  d.handlers.up({ buttons: 0, button: 2 });
+  assert.equal(sent.at(-1).buttons, 0);
+});
+
 // ------------------------------------------------------------------ friends may control the computer
 
 const fc = await import(path.join(web, 'friends', 'crypto.js'));
