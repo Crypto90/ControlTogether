@@ -459,11 +459,13 @@ jobs:
             adb exec-out screencap -p > dist/android-settings-4.png
             adb shell am force-stop net.gamernova.controltogether
             # The TV remote (ui/Remote.kt; the d-pad's keys as a remote sends them). On the start page: down
-            # until a text field has it, which waits for OK before the keyboard comes up
+            # until a text field has it, which waits for OK before the keyboard comes up. The emulator has a keyboard,
+            # which types at once (remote_test: counted as none), and Android's keyboard shows with it
+            adb shell settings put secure show_ime_with_hard_keyboard 1
             adb logcat -c
-            adb shell am start -n net.gamernova.controltogether/.MainActivity
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez remote_test true
             sleep 6
-            for i in $(seq 1 12); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb logcat -d -s ControlTogether:* | grep -q "remote: a text field waits for OK" && break; done
+            for i in $(seq 1 14); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb logcat -d -s ControlTogether:* | grep -q "remote: a text field waits for OK" && break; done; true
             sleep 1
             adb exec-out screencap -p > dist/android-remote-field.png
             adb shell dumpsys input_method | grep -E "mInputShown|mServedView|mCurFocusedWindowName" | tee dist/android-remote-keyboard.txt
@@ -477,7 +479,7 @@ jobs:
             adb shell am force-stop net.gamernova.controltogether
             # Settings open over the start page: the remote goes into Settings, never to the page underneath,
             # however far up and left it goes; Back closes it and the remote is on the start page again
-            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez settings true
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez settings true --ez remote_test true
             sleep 6
             adb shell input keyevent KEYCODE_DPAD_DOWN
             sleep 2
@@ -494,6 +496,7 @@ jobs:
             echo "after Back:" >> dist/android-remote.txt
             adb logcat -d -s ControlTogether:* | grep "remote:" >> dist/android-remote.txt || true
             adb shell am force-stop net.gamernova.controltogether
+            adb shell settings put secure show_ime_with_hard_keyboard 0
             cat dist/android-remote.txt dist/android-remote-keyboard.txt
             # The field waited and the keyboard stayed away until OK, then came
             grep -q "remote: a text field waits for OK" dist/android-remote.txt
@@ -509,7 +512,7 @@ jobs:
             adb shell wm size 1920x1080
             adb shell wm density 320
             adb logcat -c
-            adb shell am start -n net.gamernova.controltogether/.MainActivity
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez remote_test true
             sleep 7
             adb exec-out screencap -p > dist/android-tv-start.png
             adb shell input keyevent KEYCODE_DPAD_DOWN

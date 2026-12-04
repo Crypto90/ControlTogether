@@ -56,6 +56,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 
 private fun note(text: String) = android.util.Log.i("ControlTogether", "remote: $text")
 
+/** The emulator check (intent extra remote_test): the emulator's keyboard counts as none, as on a TV with its remote only. */
+object RemoteTest {
+    @Volatile var noKeyboard = false
+}
+
 /** No finger on the screen: the remote, a controller or a keyboard moves around (Compose's input mode). */
 @Composable
 fun remoteMoves(): Boolean = LocalInputModeManager.current.inputMode == InputMode.Keyboard
@@ -185,7 +190,7 @@ fun Modifier.keepTaps(): Modifier = this.pointerInput(Unit) { detectTapGestures 
 private fun remoteWaiting(): Pair<Modifier, Boolean> {
     var typing by remember { mutableStateOf(false) }
     val config = LocalConfiguration.current
-    val keyboard = config.keyboard == Configuration.KEYBOARD_QWERTY &&
+    val keyboard = !RemoteTest.noKeyboard && config.keyboard == Configuration.KEYBOARD_QWERTY &&
         config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
     val waits = remoteMoves() && !keyboard && !typing
     val modifier = Modifier

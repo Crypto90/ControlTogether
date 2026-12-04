@@ -14,7 +14,7 @@ import android.view.accessibility.AccessibilityEvent
 internal class TouchStroke(val path: Path, val started: Long, var lastX: Float, var lastY: Float)
 
 /**
- * Friends' taps while this device is shared (This device): a friend the host lets touch it points
+ * Friends' control while this device is shared (This device): a friend the host lets control it points
  * at the shared picture from their app, desktop or browser, as with remote desktop, and this service
  * turns that into gestures on the screen. A press and its release make one gesture with the path
  * between them (a tap, a hold, a swipe), the right button a long press, the wheel a short swipe.

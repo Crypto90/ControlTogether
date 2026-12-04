@@ -2,6 +2,6 @@
 <!-- SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL -->
 <resources>
     <!-- Android's accessibility settings show these for RemoteTouch (RemoteTouch.kt) -->
-    <string name="remote_touch_label">ControlTogether: friends\' taps</string>
-    <string name="remote_touch_description">While you share this device with friends, a friend you let touch it can tap, hold, swipe and scroll on your screen from their own, as with remote desktop. Only while you share, and only friends you choose in the sharing panel. ControlTogether reads nothing on your screen.</string>
+    <string name="remote_touch_label">ControlTogether: friends\' control</string>
+    <string name="remote_touch_description">While you share this device with friends, a friend you let control it can tap, hold, swipe and scroll on your screen from their own, as with remote desktop. Only while you share, and only friends you choose in the sharing panel. ControlTogether reads nothing on your screen.</string>
 </resources>

@@ -110,7 +110,7 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|mediaProjection" />
 
-        <!-- Friends' taps while this device is shared (RemoteTouch.kt): the user turns it on in
+        <!-- Friends' control while this device is shared (RemoteTouch.kt): the user turns it on in
              Android's accessibility settings, and lets each friend in the sharing panel -->
         <service
             android:name=".RemoteTouch"

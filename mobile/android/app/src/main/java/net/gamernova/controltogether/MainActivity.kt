@@ -1241,6 +1241,7 @@ class MainActivity : ComponentActivity() {
             if (intent?.getBooleanExtra("friends", false) == true) openFriends() // the tests' way in
         }
         if (intent?.getBooleanExtra("settings", false) == true) settingsOpen = true // the tests' way in
+        if (intent?.getBooleanExtra("remote_test", false) == true) net.gamernova.controltogether.ui.RemoteTest.noKeyboard = true // the tests' way in
         if (intent?.getBooleanExtra("looks", false) == true) {
             openLooks()
             looks?.showAtReady = intent?.getStringExtra("looks_at")

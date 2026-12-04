@@ -346,7 +346,7 @@ fun HostPanel(
                             if (p.slot in room.silenced) "muted for everybody" else null,
                             if (p.slot in room.keyMouse) "mouse and keyboard" else null,
                             if (p.slot in room.touching && host.setup.gameComputer) "controls the game computer" else null,
-                            if (p.slot in room.touching && host.device) "may tap" else null,
+                            if (p.slot in room.touching && host.device) "controls this device" else null,
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -358,10 +358,11 @@ fun HostPanel(
         if (touchHelp || tapsLost) {
             Text(
                 if (tapsLost || net.gamernova.controltogether.RemoteTouch.on(context))
-                    "A friend taps, but Android is not running \"ControlTogether: friends' taps\" right now (it stops when the app " +
-                        "was stopped or updated). In Accessibility, switch it off and on again: their taps work from then on."
-                else "Friends' taps need Android's permission once: in Accessibility, turn on \"ControlTogether: friends' taps\". " +
-                    "Then let each friend tap here. It works only while you share, and reads nothing on your screen.",
+                    "A friend controls this device, but Android is not running \"ControlTogether: friends' control\" right now (it " +
+                        "stops when the app was stopped or updated). In Accessibility, switch it off and on again: it works from then on."
+                else "Letting friends control this device needs Android's permission once: in Accessibility, turn on " +
+                    "\"ControlTogether: friends' control\". Then choose who may, here. It works only while you share, and reads " +
+                    "nothing on your screen.",
                 style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(top = 6.dp),
             )
             ButtonRow(Modifier.padding(top = 8.dp)) {
@@ -542,7 +543,7 @@ private fun PlayerMenu(host: HostShare, room: HostRoom, p: Player, onTouchHelp: 
                 DropdownMenuItem(text = { Text(if (control) "Take back the game computer" else "Let them control the game computer") },
                     onClick = { open = false; host.letTouch(p.slot, !control) })
             if (host.device)
-                DropdownMenuItem(text = { Text(if (control) "No taps" else "Let them tap") }, onClick = {
+                DropdownMenuItem(text = { Text(if (control) "Take back control" else "Let them control this device") }, onClick = {
                     open = false
                     // Off in Android's settings, or on there but not running: how to switch it on first
                     if (!control && !net.gamernova.controltogether.RemoteTouch.active) onTouchHelp() else host.letTouch(p.slot, !control)

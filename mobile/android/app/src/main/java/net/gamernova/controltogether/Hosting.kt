@@ -566,14 +566,14 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         // panel (ui/Hosting.kt), not lost without a word
         if (!RemoteTouch.active && !gone && buttons != 0 && !_tapsLost.value) {
             _tapsLost.value = true
-            AppLog.w("friends' taps: a friend taps, but Android does not run ControlTogether: friends' taps")
+            AppLog.w("friends' control: a friend controls this device, but Android does not run ControlTogether: friends' control")
         }
         val (sw, sh) = screenSize()
         RemoteTouch.pointer(slot, buttons, x, y, wheel, gone, c.width, c.height, sw, sh)
     }
 
     private val _tapsLost = MutableStateFlow(false)
-    /** A friend tapped while Android did not run the taps' service. */
+    /** A friend controlled this device while Android did not run the service for it (RemoteTouch). */
     val tapsLost: StateFlow<Boolean> = _tapsLost
     fun tapsSeen() { _tapsLost.value = false }
 
