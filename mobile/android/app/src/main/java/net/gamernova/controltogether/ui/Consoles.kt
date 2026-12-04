@@ -458,7 +458,7 @@ fun ConsolePlayScreen(
         // A game computer switching modes: the session stays, the picture comes back (the menu goes over it)
         if (playing) OwnSwitchingLayer(session, onMenu = { menu = true })
         if (menu && playing) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable { menu = false }.remoteLayer("the menu"), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).tapToClose { menu = false }.remoteLayer("the menu"), contentAlignment = Alignment.Center) {
                 Column(Modifier.widthIn(max = 480.dp).padding(20.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
                     .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(20.dp)) {
                     Text(session.name, style = MaterialTheme.typography.headlineSmall)

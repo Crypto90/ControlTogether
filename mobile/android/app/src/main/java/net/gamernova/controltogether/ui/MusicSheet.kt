@@ -333,7 +333,7 @@ fun MusicPlayer(music: OwnMusic, onClose: () -> Unit, modifier: Modifier = Modif
 fun MusicOverlay(music: OwnMusic, onClose: () -> Unit) {
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() }
+            .tapToClose(onClose)
             .statusBarsPadding().navigationBarsPadding().remoteLayer("the music"),
         contentAlignment = Alignment.Center,
     ) {

@@ -33,7 +33,7 @@ fun FriendsScreen(web: FriendsWeb, inGame: Boolean, onClose: () -> Unit) {
         val side = inGame && maxWidth >= 720.dp
         if (side) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() })
+                .tapToClose(onClose))
         }
         if (!web.webViewOk) {
             // An old web view would show a blank page: say what helps instead

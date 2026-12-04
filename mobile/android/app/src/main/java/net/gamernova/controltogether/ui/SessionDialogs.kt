@@ -47,7 +47,7 @@ fun StopDialog(ask: StopAsk, onRest: () -> Unit, onLeave: () -> Unit, onKeepPlay
         else -> "That ends the session for everybody in the room. Just leave, and the others play on without you."
     }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickableNoRipple(onKeepPlaying).remoteLayer("ending the session"),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).tapToClose(onKeepPlaying).remoteLayer("ending the session"),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -106,8 +106,3 @@ fun PictureOffNote(noPicture: Boolean, noSound: Boolean, shared: Boolean) {
         }
     }
 }
-
-/** A tap that does what it says without a ripple (a box's backdrop, the box itself). */
-@Composable
-private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
-    clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)

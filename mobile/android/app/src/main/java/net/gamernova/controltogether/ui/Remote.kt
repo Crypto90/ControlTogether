@@ -140,12 +140,14 @@ fun Modifier.remoteLayer(name: String): Modifier {
         // back where it was, else at the top (unless the layer took it itself: Teach, Updates)
         withFrameNanos { } // laid out first
         if (layer.hasFocus) return@LaunchedEffect
+        note("$name on top, the remote comes in")
         // Back on the button that opened the layer that closed, else where it was, else at the top
         if (opener != null) runCatching { opener.requestFocus() }
         val back = !layer.hasFocus && layer.restore()
         withFrameNanos { }
         if (!layer.hasFocus) layer.enter()
         if (layer.hasFocus) note(if (opener != null || back) "back in $name" else "into $name")
+        else note("$name has nothing the remote could go to yet")
     }
     return this
         .onFocusChanged { f ->
@@ -158,13 +160,14 @@ fun Modifier.remoteLayer(name: String): Modifier {
             // Out only to a layer opening over this one
             exit = {
                 layer.save()
-                if (RemoteLayers.top() === layer) FocusRequester.Cancel else FocusRequester.Default
+                if (RemoteLayers.top() === layer) FocusRequester.Cancel.also { note("kept in $name") } else FocusRequester.Default
             }
             // In only while on top (the remote's first move on a screen with nothing focused could
             // land underneath): else on to the layer on top
             enter = enter@{
                 val top = RemoteLayers.top()
                 if (top == null || top === layer || RemoteLayers.redirecting) return@enter FocusRequester.Default
+                note("not into $name: on to ${top.name} on top")
                 if (!top.hasFocus) {
                     RemoteLayers.redirecting = true
                     try { top.enter() } finally { RemoteLayers.redirecting = false }
@@ -180,6 +183,17 @@ fun Modifier.remoteLayer(name: String): Modifier {
  * without the panel being something the remote can stop on, as an empty clickable would be.
  */
 fun Modifier.keepTaps(): Modifier = this.pointerInput(Unit) { detectTapGestures { } }
+
+/**
+ * A dimmed backdrop that closes what is over it at a finger's tap beside it. Not a clickable: that
+ * would be something the remote stops on, and its OK, pressed on a field or a button over it, would
+ * close it too (Back closes it on a TV).
+ */
+@Composable
+fun Modifier.tapToClose(onClose: () -> Unit): Modifier {
+    val close by androidx.compose.runtime.rememberUpdatedState(onClose)
+    return this.pointerInput(Unit) { detectTapGestures { close() } }
+}
 
 /**
  * A text field the remote moves onto waits for OK before the keyboard comes up (it is read-only

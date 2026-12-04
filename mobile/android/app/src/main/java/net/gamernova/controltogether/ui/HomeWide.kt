@@ -162,10 +162,10 @@ private fun Header(
                 )
                 Profile(name, avatar, onYou, small = true)
             }
-            ButtonRow(Modifier.padding(top = 12.dp)) {
-                CtButton("▶  How it works", primary = false, onClick = onIntro, padding = PaddingValues(horizontal = 14.dp, vertical = 9.dp))
-                FriendsButton(friendsNews, onFriends, PaddingValues(horizontal = 14.dp, vertical = 9.dp))
-                CtButton("Settings", primary = false, onClick = onSettings, padding = PaddingValues(horizontal = 14.dp, vertical = 9.dp))
+            ButtonRow(Modifier.padding(top = 12.dp), spacing = 6.dp) {
+                CtButton("How it works", primary = false, onClick = onIntro, padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp))
+                FriendsButton(friendsNews, onFriends, PaddingValues(horizontal = 12.dp, vertical = 8.dp))
+                CtButton("Settings", primary = false, onClick = onSettings, padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp))
             }
         }
         return
@@ -214,18 +214,20 @@ private fun Profile(name: String, avatar: ByteArray?, onClick: () -> Unit, small
         Modifier.remoteReturn().clip(shape).background(if (focused) Ct.raised else Color.White.copy(alpha = 0.05f))
             .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else Color.White.copy(alpha = 0.09f), shape)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(start = 5.dp, end = if (small) 12.dp else 16.dp, top = 5.dp, bottom = 5.dp),
+            .padding(start = 5.dp, end = if (small) 5.dp else 16.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(32.dp).clip(CircleShape).background(Ct.raised), contentAlignment = Alignment.Center) {
             if (image != null) Image(image, null, contentScale = ContentScale.Crop, modifier = Modifier.size(32.dp))
             else Text(name.take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.labelLarge)
         }
-        Spacer(Modifier.size(9.dp))
-        Column {
-            Text("You play as", style = MaterialTheme.typography.bodySmall, color = Ct.textDim, fontSize = 11.sp, lineHeight = 13.sp)
-            Text(name.ifBlank { "Player" }, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = if (small) 110.dp else 160.dp))
+        if (!small) {
+            Spacer(Modifier.size(9.dp))
+            Column {
+                Text("You play as", style = MaterialTheme.typography.bodySmall, color = Ct.textDim, fontSize = 11.sp, lineHeight = 13.sp)
+                Text(name.ifBlank { "Player" }, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 160.dp))
+            }
         }
     }
 }
@@ -252,10 +254,14 @@ private fun HostDoor(modifier: Modifier, narrow: Boolean, onHost: () -> Unit) {
             modifier = Modifier.padding(top = if (narrow) 10.dp else 14.dp, bottom = if (narrow) 16.dp else 22.dp).widthIn(max = 520.dp),
         )
         if (!narrow) Spacer(Modifier.weight(1f))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (narrow) {
             WhiteButton("Host…  →", onHost)
-            Spacer(Modifier.size(if (narrow) 12.dp else 16.dp))
-            Text("What to share, then your room and invites", style = if (narrow) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+            Text("What to share, then your room and invites", style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.86f), modifier = Modifier.padding(top = 10.dp))
+        } else Row(verticalAlignment = Alignment.CenterVertically) {
+            WhiteButton("Host…  →", onHost)
+            Spacer(Modifier.size(16.dp))
+            Text("What to share, then your room and invites", style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.86f), maxLines = 2)
         }
     }
@@ -392,7 +398,7 @@ fun HomeSheet(title: String, onClose: () -> Unit, wide: Dp = 760.dp, content: @C
     BackHandler { onClose() }
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() }
+            .tapToClose(onClose)
             .statusBarsPadding().navigationBarsPadding().remoteLayer(title),
         contentAlignment = Alignment.Center,
     ) {

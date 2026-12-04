@@ -376,8 +376,7 @@ fun PlayScreen(
 
         // The menu
         AnimatedVisibility(menu && phase is Phase.Playing, enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(
-                interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = false }.remoteLayer("the menu")) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).tapToClose { menu = false }.remoteLayer("the menu")) {
                 Column(
                     Modifier.align(Alignment.Center).width(440.dp).padding(vertical = 12.dp)
                         .verticalScroll(androidx.compose.foundation.rememberScrollState()).clip(RoundedCornerShape(22.dp)).background(Ct.card)
@@ -597,7 +596,7 @@ private fun BigCam(jpeg: ByteArray?, name: String, mirror: Boolean, onClose: () 
     val image = remember(jpeg) { jpeg?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onClose() }
+            .tapToClose(onClose)
             .remoteLayer("a webcam"),
         contentAlignment = Alignment.Center,
     ) {

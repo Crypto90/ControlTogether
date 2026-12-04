@@ -501,17 +501,6 @@ jobs:
             adb logcat -d -s ControlTogether:* | grep "remote:" >> dist/android-remote.txt || true
             adb shell am force-stop net.gamernova.controltogether
             adb shell settings put secure show_ime_with_hard_keyboard 0
-            cat dist/android-remote.txt dist/android-remote-keyboard.txt
-            # Join… took the remote; the field waited and the keyboard stayed away until OK, then came
-            grep -q "remote: in Join a session" dist/android-remote.txt
-            grep -q "remote: a text field waits for OK" dist/android-remote.txt
-            grep -q "remote: typing" dist/android-remote.txt
-            sed -n '1,/after OK:/p' dist/android-remote-keyboard.txt | grep -q "mInputShown=false"
-            sed -n '/after OK:/,$p' dist/android-remote-keyboard.txt | grep -q "mInputShown=true"
-            # Settings took the remote and kept it; after Back the start page has it again
-            sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in Settings"
-            ! sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in the screen"
-            sed -n '/after Back:/,$p' dist/android-remote.txt | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen"
             # The start page on a TV (the desktop's, ui/HomeWide.kt): a 1080p screen at a TV's density (960 x 540 dp, as an
             # NVIDIA Shield's), the remote on it, Host… and Join… over it, Back to where the remote was
             adb shell wm size 1920x1080
@@ -538,6 +527,17 @@ jobs:
             adb shell am force-stop net.gamernova.controltogether
             adb shell wm size reset
             adb shell wm density reset
+            cat dist/android-remote.txt dist/android-remote-keyboard.txt
+            # Join… took the remote; the field waited and the keyboard stayed away until OK, then came
+            grep -q "remote: in Join a session" dist/android-remote.txt
+            grep -q "remote: a text field waits for OK" dist/android-remote.txt
+            grep -q "remote: typing" dist/android-remote.txt
+            sed -n '1,/after OK:/p' dist/android-remote-keyboard.txt | grep -q "mInputShown=false"
+            sed -n '/after OK:/,$p' dist/android-remote-keyboard.txt | grep -q "mInputShown=true"
+            # Settings took the remote and kept it; after Back the start page has it again
+            sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in Settings"
+            ! sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in the screen"
+            sed -n '/after Back:/,$p' dist/android-remote.txt | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen"
             # Friends' news in the background (FriendsCheck): the page answers without a window, the app
             # in the background (friends are off here, so it has nothing to tell)
             adb shell am start -n net.gamernova.controltogether/.MainActivity --ez friends_check true
