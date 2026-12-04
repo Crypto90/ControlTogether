@@ -396,6 +396,8 @@ class MainActivity : ComponentActivity() {
     /** Looking for consoles while the start page shows (and at an address typed there). */
     private fun startFinder(address: String = "") {
         stopFinder()
+        // Looking on this network switched off on the start page (the desktop's discovery): only what is asked for by its address
+        if (address.isEmpty() && !net.gamernova.controltogether.ui.NetworkSearch.read(this)) return
         startGcFinder(address)
         val f = ConsoleFinder(address)
         if (!f.works) return
@@ -1047,7 +1049,14 @@ class MainActivity : ComponentActivity() {
                 val cs = consoleSession
                 // The screen under everything that opens over it: the remote's first layer (ui/Remote.kt)
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().remoteLayer("the screen")) {
-                if (cs != null) {
+                if (cs != null && secondOn && gameOnSecond) {
+                    // The game on the other screen (Swap screens): what is around it here
+                    net.gamernova.controltogether.ui.OwnCompanionScreen(cs, hostShare, onSwap = { swapScreens() }, onLeave = { askLeaveConsole() },
+                        onMenu = { playAsks.menuToggle++ }, onShare = { shareAsk = 1 }, onFriends = { openFriends() },
+                        onSettings = { settingsOpen = true; syncAway() }, onMic = { consoleMic(it) }, friendsNews = friendsNews,
+                        room = { hostShare?.let { h -> net.gamernova.controltogether.ui.HostPanel(h, onStop = { stopSharing() }, onClose = { playAsks.menuToggle++ },
+                            onTalk = { hostTalk(it) }, closeLabel = "Menu", onCamera = if (hasCamera) { on -> hostCamera(on) } else null) } })
+                } else if (cs != null) {
                     // A console woken in the room that stayed is a session of its own: its picture anew
                     androidx.compose.runtime.key(cs) {
                         // Host… chose it: sharing opens once it plays
@@ -1089,7 +1098,9 @@ class MainActivity : ComponentActivity() {
                             androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
                     }
                 } else if (s != null && secondOn && gameOnSecond) {
-                    CompanionScreen(s, onSwap = { swapScreens() }, onLeave = { askLeave() })
+                    CompanionScreen(s, onSwap = { swapScreens() }, onLeave = { askLeave() },
+                        onMenu = { playAsks.menuToggle++ }, onFriends = { openFriends() }, onSettings = { settingsOpen = true; syncAway() },
+                        onTalk = { talk(it) }, friendsNews = friendsNews)
                 } else if (s == null) {
                     HomeScreen(
                         name = name,
@@ -1120,6 +1131,11 @@ class MainActivity : ComponentActivity() {
                                 onForgetComputer = { myComputers = gcStore.forget(it) },
                                 wakes = { own.gcWake(it.id).isNotEmpty() }, onUpdate = { updateComputer(it) }, onShares = { sharesFor = it },
                                 onShareDevice = { shareAsk = 2 }, tv = tv, narrow = narrow, onAdd = onAdd, columns = columns,
+                                onDelete = { c ->
+                                    if (own.startRightAway == c.id.ifEmpty { c.host }) own.startRightAway = ""
+                                    myConsoles = consoleStore.forget(c)
+                                },
+                                onSearch = { on -> if (on) startFinder() else { stopFinder(); found = emptyMap(); foundComputers = emptyMap() } },
                             )
                         },
                         addConsole = { close ->
@@ -1223,6 +1239,8 @@ class MainActivity : ComponentActivity() {
                         onSave = { own.setConsolePin(id, it); pinFor = null }, onClose = { pinFor = null })
                 }
                 androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond, keysWeb, teachOpen) { syncAway() }
+                // The other built-in screen (the AYN Thor's) follows what plays: a session, one's own console, this device shared
+                androidx.compose.runtime.LaunchedEffect(session, consoleSession, hostShare?.device) { updateSecondScreen() }
                 val f = friends
                 if (friendsOpen && f != null)
                     net.gamernova.controltogether.ui.FriendsScreen(f, inGame = session != null, onClose = { friendsOpen = false })
@@ -1275,6 +1293,12 @@ class MainActivity : ComponentActivity() {
             null, "" -> {}
             "host" -> hostAsk = true
             "intro" -> introOpen = true
+            // The pages over the start page and the start page's questions, with a console or game computer made up for them
+            "register" -> registering = FoundConsole("192.168.1.20", "PS5 Living Room", true, 1000100, "ready", "", "", "")
+            "pin" -> pinFor = MyConsole("", "192.168.1.20", "PS5 Living Room", true, "{}")
+            "pair" -> pairing = FoundGameComputer("test", "192.0.2.1", "Steam Deck", "steamdeck", "linux", "", false, false)
+            "shares" -> sharesFor = MyGameComputer("test", "192.0.2.1", "Steam Deck", "steamdeck", "")
+            "howto", "forget" -> net.gamernova.controltogether.ui.GridTest.page = page
             else -> net.gamernova.controltogether.ui.HomeTest.page = page
         }
         if (intent?.getBooleanExtra("looks", false) == true) {
@@ -1449,22 +1473,27 @@ class MainActivity : ComponentActivity() {
         return displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull { it.displayId != mine }
     }
 
+    /** The other screen is the smaller one (the AYN Thor's lower screen while the app is on the top one). */
+    private var secondSmaller by mutableStateOf(false)
+    /** What the second screen is for now ("guest", "own", "device", "home"): Swap screens starts anew with each. */
+    private var secondFor = ""
+
+    /**
+     * The other built-in screen (a dual-screen handheld such as the AYN Thor), always while there is one: a
+     * friend's session and one's own console or game computer with the game on one screen and everything
+     * around it on the other (Swap screens), sharing this device with its room, the start page with one's
+     * consoles and recent sessions (on the smaller one only).
+     */
     private fun updateSecondScreen() {
-        val s = session
-        val other = if (s != null) otherDisplay() else null
+        val other = otherDisplay()
         if (other == null) {
             second?.dismiss()
             second = null
             secondOn = false
             gameOnSecond = false
+            secondFor = ""
             return
         }
-        if (second?.display?.displayId == other.displayId)
-            return
-        second?.dismiss()
-        // By default the game on the larger screen and the chat on the smaller one: on the AYN Thor the
-        // game on top (1920 x 1080) and the chat below (1240 x 1080), whichever screen the app was
-        // started on. Equal screens: the game on the main one. Swap screens changes it for the session.
         fun area(d: Display): Long {
             val m = android.util.DisplayMetrics()
             @Suppress("DEPRECATION") d.getRealMetrics(m)
@@ -1473,22 +1502,90 @@ class MainActivity : ComponentActivity() {
         val mine = if (Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
         val hereArea = mine?.let { area(it) } ?: 0L
         val thereArea = area(other)
-        gameOnSecond = thereArea > hereArea || (thereArea == hereArea && other.displayId == Display.DEFAULT_DISPLAY)
-        val screen = SecondScreen(this, other) {
-            val now = session
-            if (now != null && gameOnSecond)
-                PlayScreen(
-                    session = now, tv = false, padInUse = padInUse,
-                    onTouchPad = { touchPad = it; sendPad() }, onLeave = { askLeave() }, onAgain = { leave(); join(lastInvite) },
-                    onTalk = { talk(it) },
-                )
-            else if (now != null)
-                CompanionScreen(now, onSwap = { swapScreens() }, onLeave = { askLeave() })
+        secondSmaller = thereArea < hereArea
+        // By default the game on the larger screen and the rest on the smaller one: on the AYN Thor the game on
+        // top (1920 x 1080) and the room below (1240 x 1080), whichever screen the app was started on. Equal
+        // screens: the game on the main one. Swap screens changes it until the session ends.
+        val now = when {
+            session != null -> "guest"
+            consoleSession != null -> "own"
+            hostShare?.device == true -> "device"
+            else -> "home"
         }
+        if (now != secondFor) {
+            secondFor = now
+            gameOnSecond = (now == "guest" || now == "own") && (thereArea > hereArea || (thereArea == hereArea && other.displayId == Display.DEFAULT_DISPLAY))
+        }
+        if (second?.display?.displayId == other.displayId)
+            return
+        second?.dismiss()
+        val screen = SecondScreen(this, other) { SecondScreenContent() }
         screen.setOnDismissListener { if (second === screen) { second = null; secondOn = false } }
         runCatching { screen.show() }.onSuccess {
             second = screen
             secondOn = true
+        }
+    }
+
+    /** What the other screen shows, as the session and the sharing change (updateSecondScreen). */
+    @androidx.compose.runtime.Composable
+    private fun SecondScreenContent() {
+        val s = session
+        val cs = consoleSession
+        val h = hostShare
+        val room: @androidx.compose.runtime.Composable () -> Unit = {
+            if (h != null) androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
+                net.gamernova.controltogether.ui.HostPanel(h, onStop = { stopSharing() }, onClose = { playAsks.menuToggle++ },
+                    onTalk = { hostTalk(it) }, closeLabel = if (cs != null) "Menu" else "Back to your game",
+                    onCamera = if (hasCamera) { on -> hostCamera(on) } else null,
+                    onOtherScreen = if (cs == null && otherScreenThere) { { moveToOtherScreen() } } else null)
+            }
+        }
+        when {
+            s != null && gameOnSecond -> PlayScreen(
+                session = s, tv = false, padInUse = padInUse,
+                onTouchPad = { touchPad = it; sendPad() }, onLeave = { askLeave() }, onAgain = { leave(); join(lastInvite) },
+                onTalk = { talk(it) },
+                onFriends = { openFriends() },
+                onSettings = { settingsOpen = true; syncAway() },
+                onCamera = if (hasCamera) { on -> camera(on) } else null,
+                onDisplay = { hud?.options() },
+                onFront = { front = it; menuFront = it; syncAway() },
+                onKeys = { openKeys() },
+                onLobby = { on -> hud?.lobby(on, LOBBY_NOTE) },
+                requests = playAsks,
+            )
+            s != null -> CompanionScreen(s, onSwap = { swapScreens() }, onLeave = { askLeave() },
+                onMenu = { playAsks.menuToggle++ }, onFriends = { openFriends() }, onSettings = { settingsOpen = true; syncAway() },
+                onTalk = { talk(it) }, friendsNews = friendsNews)
+            cs != null && gameOnSecond -> androidx.compose.runtime.key(cs) {
+                net.gamernova.controltogether.ui.ConsolePlayScreen(
+                    session = cs, tv = tv, padInUse = padInUse,
+                    onTouchPad = { touchPad = it; sendPad() }, onLeave = { askLeaveConsole() },
+                    host = hostShare, onShare = { shareAsk = 1 }, onStopSharing = { stopSharing() },
+                    onHostTalk = { hostTalk(it) },
+                    onHostCamera = if (hasCamera) { on -> hostCamera(on) } else null,
+                    onMic = { consoleMic(it) },
+                    wakes = playingComputer?.let { own.gcWake(it.id).isNotEmpty() } ?: false,
+                    several = { padPlayers.count > 1 },
+                    asleepRoom = roomAsleep, waking = roomWaking, onWakeRoom = { wakeRoomConsole() },
+                    menuAsk = playAsks.menuToggle,
+                    onFront = { menuFront = it },
+                )
+            }
+            cs != null -> net.gamernova.controltogether.ui.OwnCompanionScreen(cs, h, onSwap = { swapScreens() }, onLeave = { askLeaveConsole() },
+                onMenu = { playAsks.menuToggle++ }, onShare = { shareAsk = 1 }, onFriends = { openFriends() },
+                onSettings = { settingsOpen = true; syncAway() }, onMic = { consoleMic(it) }, friendsNews = friendsNews, room = room)
+            h?.device == true -> net.gamernova.controltogether.ui.DeviceCompanionScreen(
+                onMove = if (secondSmaller) { { moveToOtherScreen() } } else null, room = room)
+            secondSmaller -> net.gamernova.controltogether.ui.SecondHome(
+                consoles = myConsoles, found = found, computers = myComputers, foundComputers = foundComputers, recent = recent,
+                friendsNews = friendsNews, wakes = { own.gcWake(it.id).isNotEmpty() },
+                onPlay = { playConsole(it) }, onPlayComputer = { playComputer(it) }, onJoin = { join(it) },
+                onFriends = { openFriends() }, onSettings = { settingsOpen = true }, onHost = { hostAsk = true },
+            )
+            // The app is on the smaller screen: the larger one stays free for the game the user opens there
+            else -> androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(net.gamernova.controltogether.ui.Ct.ground))
         }
     }
 

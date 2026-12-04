@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -36,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -141,7 +143,7 @@ internal fun HomeWide(
                 }
             }
             item {
-                Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side)) { Footer(narrow) }
+                Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side)) { Footer(narrow, onUpdate = onSettings) }
             }
         }
         when (sheet) {
@@ -174,7 +176,7 @@ private fun Header(
                 style = MaterialTheme.typography.titleMedium.copy(brush = Ct.nameGradient, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
                 maxLines = 1, modifier = Modifier.weight(1f),
             )
-            CtIconButton("play", "How it works", onIntro, size = 42.dp)
+            NewDot { CtIconButton("play", "How it works", onIntro, size = 42.dp) }
             Spacer(Modifier.size(8.dp))
             Profile(name, avatar, onYou, small = true)
             Spacer(Modifier.size(8.dp))
@@ -198,7 +200,7 @@ private fun Header(
                 Profile(name, avatar, onYou, small = true)
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                CtButton("How it works", primary = false, onClick = onIntro, icon = "play", padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp))
+                NewDot { CtButton("How it works", primary = false, onClick = onIntro, icon = "play", padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) }
                 Spacer(Modifier.weight(1f))
                 CtIconButton("people", "Friends", onFriends, badge = friendsNews, size = 42.dp)
                 Spacer(Modifier.size(8.dp))
@@ -220,7 +222,7 @@ private fun Header(
                 color = Ct.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            CtButton("How it works", primary = false, onClick = onIntro, icon = "play", padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp))
+            NewDot { CtButton("How it works", primary = false, onClick = onIntro, icon = "play", padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) }
             Profile(name, avatar, onYou)
             CtIconButton("people", "Friends", onFriends, badge = friendsNews)
             CtIconButton("sliders", "Settings", onSettings)
@@ -228,6 +230,17 @@ private fun Header(
     }
 }
 
+
+/** How it works with the desktop's cyan dot at its corner while the intro film was never seen. */
+@Composable
+private fun NewDot(button: @Composable () -> Unit) {
+    val seen = IntroSeen.seen(androidx.compose.ui.platform.LocalContext.current)
+    Box {
+        button()
+        if (!seen) Box(Modifier.align(Alignment.TopEnd).offset(x = (-3).dp, y = 3.dp).size(10.dp).clip(CircleShape)
+            .background(Ct.ground).padding(2.dp).clip(CircleShape).background(Ct.focus))
+    }
+}
 
 /** You play as: your picture and name, as the desktop's profile button; your name and picture open from it. */
 @Composable
@@ -358,25 +371,66 @@ private fun WhiteButton(text: String, onClick: () -> Unit) {
     }
 }
 
-/** controltogether.com, Support the project, the version: as the desktop's footer. */
+/**
+ * controltogether.com, Support the project, the version: as the desktop's footer. A newer version: the
+ * desktop's cyan "Update available: X" pill beside the version, which opens Settings (its Updates).
+ */
 @Composable
-private fun Footer(narrow: Boolean) {
+private fun Footer(narrow: Boolean, onUpdate: () -> Unit) {
     val uri = LocalUriHandler.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val updater = remember { net.gamernova.controltogether.Updater.get(context) }
+    val state by updater.state.collectAsState()
+    val newer = when (val s = state) {
+        is net.gamernova.controltogether.UpdateState.Available -> s.release.version
+        is net.gamernova.controltogether.UpdateState.Downloading -> s.release.version
+        is net.gamernova.controltogether.UpdateState.NeedsPermission -> s.release.version
+        else -> ""
+    }
+    // The desktop's support pill: Ko-fi's warm red
+    val support: @Composable () -> Unit = {
+        TintPill("Support the project", Color(0xFFFF5E5B), Color(0xFFFFB3B1), 0.6f, icon = "heart") { runCatching { uri.openUri("https://ko-fi.com/crypto90") } }
+    }
+    val update: @Composable () -> Unit = {
+        if (newer.isNotEmpty()) TintPill("Update available: $newer", Ct.focus, Color(0xFF8EF6FF), 0.55f, onClick = onUpdate)
+    }
     if (narrow) {
-        Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            CtButton("Support the project", primary = false, icon = "heart", onClick = { runCatching { uri.openUri("https://ko-fi.com/crypto90") } },
-                padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp))
-            Text("Version ${BuildConfig.VERSION_NAME} · controltogether.com", style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 12.dp))
+        Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 26.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            update()
+            support()
+            Text("Version ${BuildConfig.VERSION_NAME} · controltogether.com", style = MaterialTheme.typography.bodySmall)
         }
         return
     }
     Row(Modifier.fillMaxWidth().padding(top = 30.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("controltogether.com", style = MaterialTheme.typography.bodyMedium, color = Ct.textDim, modifier = Modifier.weight(1f))
-        CtButton("Support the project", primary = false, icon = "heart", onClick = { runCatching { uri.openUri("https://ko-fi.com/crypto90") } },
-            padding = PaddingValues(horizontal = 18.dp, vertical = 9.dp))
-        Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, color = Ct.textDim,
-            modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        support()
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            update()
+            Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, color = Ct.textDim, maxLines = 1)
+        }
+    }
+}
+
+/** The desktop's small coloured pill (MainView.qml's TintPill): Support the project, Update available. */
+@Composable
+private fun TintPill(text: String, tint: Color, ink: Color, edge: Float, icon: String? = null, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        Modifier.remoteReturn().height(34.dp).clip(shape).background(tint.copy(alpha = if (focused) 0.18f else 0.09f))
+            .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else tint.copy(alpha = edge), shape)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            CtIcon(icon, Modifier.size(14.dp), color = ink)
+            Spacer(Modifier.size(7.dp))
+        }
+        Text(text, color = ink, fontFamily = Jakarta, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 

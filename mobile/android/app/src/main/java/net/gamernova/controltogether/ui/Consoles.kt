@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -127,12 +128,13 @@ internal fun AddConsoleParts(mine: List<MyConsole>, onAddress: (String) -> Unit)
 }
 
 /**
- * Registering this app with a console, once: the PIN the console shows (Settings › System ›
- * Remote Play › Pair device) and the PSN account that plays (signing in, or its id typed).
+ * Registering this app with a console, once, as the desktop's page (RegistDialog): the number the
+ * console shows (Settings › System › Remote Play › Link Device) and the PSN account that plays (signing
+ * in, or its id typed). Signed in to PSN and PSN knows it: the desktop's question first, whether it
+ * registers by itself.
  */
 @Composable
 fun RegisterScreen(console: FoundConsole, store: ConsoleStore, onDone: (MyConsole) -> Unit, onClose: () -> Unit) {
-    BackHandler { onClose() }
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf("") }
     var account by remember { mutableStateOf(store.accountId) }
@@ -147,93 +149,103 @@ fun RegisterScreen(console: FoundConsole, store: ConsoleStore, onDone: (MyConsol
         )
         return
     }
-    // Signed in to PSN and PSN knows it: it registers by itself, without the PIN (the desktop's "Register by itself")
+    // Signed in to PSN and PSN knows it: it registers by itself, without the number (the desktop's "Register by itself")
     val away = PsnAway.get(LocalContext.current)
     val auto = away.registerDuid(console) != null
     var autoBusy by remember { mutableStateOf(false) }
-    /** The desktop's question answered with "Register by hand": the PIN's form. */
+    /** The desktop's question answered with "Register by hand": the number's form. */
     var byHand by remember { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().remoteLayer("registering").padding(20.dp)
-            .verticalScroll(androidx.compose.foundation.rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (auto && !byHand) {
-            // As the desktop asks it (Main.qml's onRegistDialogRequested)
-            Text("Your consoles", style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
-            Text("Register it by itself?", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                if (console.ps5) "With your PSN account the app registers the console by itself. Or register it by hand, with the number the console shows."
+    val name = console.name.ifBlank { if (console.ps5) "PS5" else "PS4" }
+    if (auto && !byHand) {
+        // As the desktop asks it (Main.qml's onRegistDialogRequested); the × only closes
+        CtDialog(DialogSpec(
+            title = if (autoBusy) "Registering $name…" else "Register it by itself?",
+            text = if (console.ps5) "With your PSN account the app registers the console by itself. Or register it by hand, with the number the console shows."
                 else "With your PSN account the app registers the console by itself, if it is the main PS4 of that account. Or register it by hand, with the number the console shows.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            ButtonRow {
-                CtButton(if (autoBusy) "Registering…" else "Register by itself", enabled = !autoBusy, onClick = {
-                    autoBusy = true
-                    error = ""
-                    scope.launch {
-                        val r = withContext(Dispatchers.IO) { runCatching { away.register(console) } }
-                        autoBusy = false
-                        r.onSuccess { answer ->
-                            val name = runCatching { JSONObject(answer).optString("nickname") }.getOrDefault("").ifBlank { console.name }
-                            onDone(MyConsole(console.id, console.host, name, console.ps5, answer))
-                        }.onFailure { error = it.message ?: "Registering through PSN did not work." }
-                    }
-                })
-                CtButton("Register by hand", primary = false, enabled = !autoBusy, onClick = { byHand = true; error = "" })
-                CtButton("Cancel", primary = false, onClick = onClose)
-            }
-            if (error.isNotEmpty()) Text(error, color = Ct.bad, style = MaterialTheme.typography.bodyMedium)
-            if (autoBusy) CircularProgressIndicator(color = Ct.focus, modifier = Modifier.size(28.dp))
-            return@Column
-        }
-        Text("Register ${console.name.ifBlank { "the console" }}", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "Once for this device. On the console: Settings › System › Remote Play › Pair device, then type the number it shows.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        CtTextField(
-            value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(8) }, singleLine = true,
-            label = { Text("The console's number (8 digits)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 18.sp, color = Ct.text),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Text("Your PlayStation Network account", style = MaterialTheme.typography.titleSmall)
-        Text(
-            if (account.isNotEmpty()) "Its id: $account" else "The console wants to know who plays. Sign in once with PlayStation, or type the account id.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        ButtonRow {
-            CtButton(if (account.isEmpty()) "Sign in with PlayStation" else "Sign in again", primary = account.isEmpty(),
-                onClick = { signingIn = true }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
-        }
-        CtTextField(
-            value = account, onValueChange = { account = it.trim() }, singleLine = true,
-            label = { Text("Or the account id (such as aBcD1234eFg=)") },
-            colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, color = Ct.text),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (error.isNotEmpty()) Text(error, color = Ct.bad, style = MaterialTheme.typography.bodyMedium)
-        ButtonRow {
-            CtButton(if (busy) "Registering…" else "Register", enabled = !busy && pin.length == 8 && Psn.isAccountId(account), onClick = {
-                busy = true
+            kicker = "Your consoles", icon = "console",
+            primary = if (autoBusy) "Registering…" else "Register by itself", primaryEnabled = !autoBusy, onPrimary = {
+                autoBusy = true
                 error = ""
-                store.accountId = account
                 scope.launch {
-                    val answer = withContext(Dispatchers.IO) { Native.consoleRegister(console.host, console.ps5, console.target, account, pin) }
-                    busy = false
-                    if (answer.startsWith("!")) {
-                        error = answer.substring(1)
-                    } else {
-                        val name = runCatching { JSONObject(answer).optString("nickname") }.getOrDefault("").ifBlank { console.name }
-                        onDone(MyConsole(console.id, console.host, name, console.ps5, answer))
-                    }
+                    val r = withContext(Dispatchers.IO) { runCatching { away.register(console) } }
+                    autoBusy = false
+                    r.onSuccess { answer ->
+                        val nick = runCatching { JSONObject(answer).optString("nickname") }.getOrDefault("").ifBlank { console.name }
+                        onDone(MyConsole(console.id, console.host, nick, console.ps5, answer))
+                    }.onFailure { error = it.message ?: "Registering through PSN did not work." }
                 }
-            })
-            CtButton("Cancel", primary = false, onClick = onClose)
+            },
+            secondary = "Register by hand", onSecondary = { if (!autoBusy) { byHand = true; error = "" } },
+            cancelIsSecondary = false, onDismiss = { if (!autoBusy) onClose() },
+        )) {
+            if (error.isNotEmpty()) Text(error, color = Ct.bad, fontFamily = Jakarta, fontSize = 14.sp, lineHeight = 19.sp)
+            if (autoBusy) CircularProgressIndicator(color = Ct.focus, strokeWidth = 3.dp, modifier = Modifier.size(24.dp))
         }
-        if (busy) CircularProgressIndicator(color = Ct.focus, modifier = Modifier.size(28.dp))
+        return
+    }
+    val ready = !busy && pin.length == 8 && Psn.isAccountId(account)
+    val register: () -> Unit = {
+        if (ready) {
+            busy = true
+            error = ""
+            store.accountId = account
+            scope.launch {
+                val answer = withContext(Dispatchers.IO) { Native.consoleRegister(console.host, console.ps5, console.target, account, pin) }
+                busy = false
+                if (answer.startsWith("!")) {
+                    error = answer.substring(1)
+                } else {
+                    val nick = runCatching { JSONObject(answer).optString("nickname") }.getOrDefault("").ifBlank { console.name }
+                    onDone(MyConsole(console.id, console.host, nick, console.ps5, answer))
+                }
+            }
+        }
+    }
+    CtPage("Register a console", onBack = onClose, layer = "registering", header = name,
+        button = if (busy) "Registering…" else "Register", buttonEnabled = ready, onButton = register) {
+        FormCard(
+            title = "Link this app to your console",
+            text = "Needed once per console. The console shows an 8-digit number that proves you are sitting in front of it; together with your PSN account it lets this app connect from then on.",
+            footnote = if (console.ps5) "Where the number is: on the PS5 open Settings → System → Remote Play → Link Device (switch on Enable Remote Play first). It is valid for a few minutes."
+                else "Where the number is: on the PS4 open Settings → Remote Play Connection Settings → Add Device. It is valid for a few minutes.",
+        ) {
+            FieldLabel("Console")
+            Text(listOf(name, if (net.gamernova.controltogether.Streamer.on) "address hidden" else console.host, "on this network").joinToString("  ·  "),
+                color = Ct.text, fontFamily = Jakarta, fontSize = 15.sp, modifier = Modifier.padding(bottom = 4.dp))
+            FieldLabel("Number from the console")
+            CtTextField(
+                value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(8) }, singleLine = true,
+                placeholder = { Text("8 digits", color = Ct.textDim) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = androidx.compose.ui.text.input.ImeAction.Next),
+                colors = pageFieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 4.sp, color = Ct.text),
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
+            )
+            FieldLabel("PSN account ID")
+            Text(
+                if (account.isNotEmpty()) "The console wants to know who plays: this account. Log in again for another one."
+                else "The console wants to know who plays. Log in once with PlayStation, or type the account ID.",
+                color = Ct.textDim, fontFamily = Jakarta, fontSize = 13.sp, lineHeight = 17.sp,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CtTextField(
+                    value = account, onValueChange = { account = it.trim() }, singleLine = true,
+                    placeholder = { Text("Log in or look it up", color = Ct.textDim) },
+                    keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { register() }),
+                    colors = pageFieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, color = Ct.text),
+                    shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.size(10.dp))
+                CtButton(if (account.isEmpty()) "Log in to PSN" else "Log in again", primary = account.isEmpty(),
+                    onClick = { signingIn = true }, padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp))
+            }
+            if (error.isNotEmpty()) Text(error, color = Ct.bad, fontFamily = Jakarta, fontSize = 14.sp, lineHeight = 19.sp)
+            if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(color = Ct.focus, strokeWidth = 3.dp, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.size(12.dp))
+                Text("Registering the console…", color = Ct.textSoft, fontFamily = Jakarta, fontSize = 14.sp)
+            }
+        }
     }
 }
 
@@ -244,11 +256,13 @@ fun RegisterScreen(console: FoundConsole, store: ConsoleStore, onDone: (MyConsol
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun PsnSignIn(onAccount: (String) -> Unit, onError: (String) -> Unit, onClose: () -> Unit) {
-    BackHandler { onClose() }
     val scope = rememberCoroutineScope()
     val away = PsnAway.get(LocalContext.current)
     var working by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(Color.White).systemBarsPadding().remoteLayer("PSN sign-in")) {
+    // Sony's own page under the desktop's title bar (PSNLoginDialog): Back leaves it
+    CtPage("Log in to PSN", onBack = onClose, layer = "PSN sign-in", header = "Sony's own page: this app gets your account ID, never your password",
+        width = 760.dp, scrolls = false) {
+    Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(Color.White)) {
         AndroidView(factory = { context ->
             WebView(context).apply {
                 settings.javaScriptEnabled = true
@@ -277,6 +291,7 @@ private fun PsnSignIn(onAccount: (String) -> Unit, onError: (String) -> Unit, on
         if (working) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = Ct.focus)
         }
+    }
     }
 }
 
@@ -550,53 +565,69 @@ private fun Centre(content: @Composable () -> Unit) {
     }
 }
 
-/** Pairing with a game computer: it shows a PIN on its screen, typed here. */
+/**
+ * Pairing with a game computer, as the desktop's page (GameComputerPairDialog): it shows an 8-digit PIN
+ * on its screen, typed here once.
+ */
 @Composable
 fun PairScreen(computer: FoundGameComputer, appId: String, appName: String, onDone: (MyGameComputer) -> Unit, onClose: () -> Unit) {
-    BackHandler { onClose() }
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf("") }
     var asked by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    val there = computer.name.ifBlank { "the game computer" }
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        val shown = withContext(Dispatchers.IO) { Native.gcAskPin(computer.address, appId, appName) }
+        shown = withContext(Dispatchers.IO) { Native.gcAskPin(computer.address, appId, appName) }
         asked = true
         if (!shown) error = "It shows no PIN. On the computer: controltogether-host pair, or the notification of its service."
     }
-    Column(
-        Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().remoteLayer("pairing").padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("Pair with ${computer.name.ifBlank { "the game computer" }}", style = MaterialTheme.typography.headlineSmall)
-        Text(if (asked) "Type the PIN it shows on its screen." else "Asking it to show a PIN…", style = MaterialTheme.typography.bodyMedium)
-        CtTextField(
-            value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(8) }, singleLine = true,
-            label = { Text("The PIN (8 digits)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 18.sp, color = Ct.text),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (error.isNotEmpty()) Text(error, color = Ct.bad, style = MaterialTheme.typography.bodyMedium)
-        ButtonRow {
-            CtButton(if (busy) "Pairing…" else "Pair", enabled = !busy && pin.length == 8, onClick = {
-                busy = true
-                error = ""
-                scope.launch {
-                    val answer = withContext(Dispatchers.IO) { Native.gcPair(computer.address, appId, appName, computer.id, pin) }
-                    busy = false
-                    if (answer.startsWith("!")) error = answer.substring(1)
-                    else {
-                        val o = JSONObject(answer)
-                        onDone(MyGameComputer(o.optString("hostId").ifBlank { computer.id }, computer.address,
-                            o.optString("name").ifBlank { computer.name }, o.optString("kind"), answer))
-                    }
+    val pair: () -> Unit = {
+        if (!busy && pin.length == 8) {
+            busy = true
+            error = ""
+            scope.launch {
+                val answer = withContext(Dispatchers.IO) { Native.gcPair(computer.address, appId, appName, computer.id, pin) }
+                busy = false
+                if (answer.startsWith("!")) error = answer.substring(1)
+                else {
+                    val o = JSONObject(answer)
+                    onDone(MyGameComputer(o.optString("hostId").ifBlank { computer.id }, computer.address,
+                        o.optString("name").ifBlank { computer.name }, o.optString("kind"), answer))
                 }
-            })
-            CtButton("Ask again", primary = false, onClick = {
-                scope.launch { withContext(Dispatchers.IO) { Native.gcAskPin(computer.address, appId, appName) } }
-            })
-            CtButton("Cancel", primary = false, onClick = onClose)
+            }
+        }
+    }
+    CtPage("Pair $there", onBack = onClose, layer = "pairing", header = "Game computer",
+        button = if (busy) "Pairing…" else "Pair", buttonEnabled = !busy && pin.length == 8, onButton = pair) {
+        FormCard(
+            title = "Type the PIN it shows",
+            text = if (!asked) "Asking $there to show a PIN…"
+                else if (shown) "$there shows an 8-digit PIN on its screen now. Type it here to pair this app with it, once."
+                else "$there has a PIN ready. Type it here to pair this app with it, once.",
+            footnote = "On a Steam Deck in Game Mode it shows over the game. No PIN on its screen (a computer without a desktop)? Run controltogether-host pair on it, in a terminal or over SSH: it shows the same PIN. The PIN works for 5 minutes.",
+        ) {
+            FieldLabel("PIN")
+            CtTextField(
+                value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(8) }, singleLine = true,
+                placeholder = { Text("8 digits", color = Ct.textDim) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { pair() }),
+                colors = pageFieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 6.sp, color = Ct.text),
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
+            )
+            if (error.isNotEmpty()) Text(error, color = Ct.bad, fontFamily = Jakarta, fontSize = 14.sp, lineHeight = 19.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CtButton("Show a new PIN", primary = false, icon = "refresh", onClick = {
+                    error = ""
+                    scope.launch { shown = withContext(Dispatchers.IO) { Native.gcAskPin(computer.address, appId, appName) } }
+                }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
+                if (busy) {
+                    Spacer(Modifier.size(14.dp))
+                    CircularProgressIndicator(color = Ct.focus, strokeWidth = 3.dp, modifier = Modifier.size(22.dp))
+                }
+            }
         }
     }
 }

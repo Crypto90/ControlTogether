@@ -73,6 +73,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -235,17 +239,17 @@ private fun connectedGlyphs(): PadGlyphs? {
 
 /** A controller button: "cross" (A), "moon" (circle, B), "box" (square, X), "pyramid" (triangle, Y), as the desktop's pictures. */
 @Composable
-fun PadGlyph(name: String, glyphs: PadGlyphs, modifier: Modifier = Modifier.size(26.dp)) {
+fun PadGlyph(name: String, glyphs: PadGlyphs, size: Dp = 26.dp, modifier: Modifier = Modifier) {
     if (glyphs == PadGlyphs.Letters) {
         val letter = when (name) { "cross" -> "A"; "moon" -> "B"; "box" -> "X"; else -> "Y" }
-        BoxWithConstraints(modifier.clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+        Box(modifier.size(size).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
             Text(letter, color = Color.Black, fontFamily = Jakarta, fontWeight = FontWeight.ExtraBold,
-                fontSize = (maxWidth.value * 0.56f).sp, lineHeight = (maxWidth.value * 0.6f).sp,
+                fontSize = (size.value * 0.56f).sp, lineHeight = (size.value * 0.6f).sp,
                 modifier = Modifier.offset(y = (-0.5).dp))
         }
         return
     }
-    Canvas(modifier.semantics { contentDescription = name }) { drawPsGlyph(name) }
+    Canvas(modifier.size(size).semantics { contentDescription = name }) { drawPsGlyph(name) }
 }
 
 /** PlayStation's shapes in the desktop's own box of 135.47 (gui/res/buttons-ps.svg). */
@@ -323,7 +327,7 @@ fun DialogAnswer(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (showGlyph) {
-                PadGlyph(glyph!!, glyphs!!, Modifier.size(if (kind == AnswerKind.Text) 22.dp else 26.dp))
+                PadGlyph(glyph!!, glyphs!!, if (kind == AnswerKind.Text) 22.dp else 26.dp)
                 Spacer(Modifier.width(9.dp))
             }
             Text(text, color = if (kind == AnswerKind.Text) Ct.textSoft else Ct.text, fontFamily = Jakarta,
@@ -425,7 +429,7 @@ fun DialogCard(
         LaunchedEffect(moves) {
             if (!moves || !focusPrimary) return@LaunchedEffect
             withFrameNanos { }
-            val ok = s.primary != null && s.primaryEnabled && runCatching { primaryFocus.requestFocus() }.getOrDefault(false)
+            val ok = s.primary != null && s.primaryEnabled && runCatching { primaryFocus.requestFocus() }.isSuccess
             if (!ok) runCatching { firstFocus.requestFocus() }
         }
         // ---- head: badge, small line and title, the ×
@@ -614,3 +618,137 @@ fun PasscodeDialog(consoleName: String, incorrect: Boolean, onLogIn: (String) ->
     // The digits go in at once with a finger; the remote first lands on the field and OK opens the keyboard
     LaunchedEffect(Unit) { withFrameNanos { }; runCatching { field.requestFocus() } }
 }
+
+// ---- a page over the start page
+
+/**
+ * A page over the start page, as the desktop's DialogView (Register, Pair, Console PIN, What it shares,
+ * PSN): the dark ground with the settings' purple glow, a title bar with Back, the title, its line (from
+ * 640 wide) and at the right the one thing the page is for ([button], the brand's pill; the controller's
+ * Options presses it, as on the desktop). The content scrolls under it, as wide as [width] at most and
+ * centred (a TV, a tablet), the screen's width on a phone. Back and B go back.
+ */
+@Composable
+fun CtPage(
+    title: String,
+    onBack: () -> Unit,
+    layer: String = title,
+    header: String = "",
+    button: String? = null,
+    buttonEnabled: Boolean = true,
+    onButton: () -> Unit = {},
+    width: Dp = 640.dp,
+    /** The page scrolls itself (a list, a web page): its content gets the room under the bar as it is. */
+    scrolls: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val back by rememberUpdatedState(onBack)
+    val press by rememberUpdatedState(onButton)
+    val enabled by rememberUpdatedState(buttonEnabled && button != null)
+    BackHandler { back() }
+    val screen = LocalCtScreen.current
+    val glyphs = padGlyphs()
+    Column(
+        Modifier.fillMaxSize().background(Ct.ground)
+            // A soft purple glow from the top left corner, as on the settings window
+            .drawBehind {
+                val r = 900.dp.toPx()
+                scale(1f, 380f / 900f, pivot = Offset.Zero) {
+                    drawCircle(Brush.radialGradient(0f to Color(140 / 255f, 82 / 255f, 1f, 0.14f), 0.7f to Color.Transparent,
+                        center = Offset(0f, -90.dp.toPx()), radius = r), radius = r, center = Offset(0f, -90.dp.toPx()))
+                }
+            }
+            .systemBarsPadding()
+            .remoteLayer(layer)
+            .onPreviewKeyEvent { e ->
+                // The controller's Options presses the page's button, as on the desktop
+                if (e.key != Key.ButtonStart && e.key != Key.Menu) return@onPreviewKeyEvent false
+                if (e.type == KeyEventType.KeyUp && enabled) press()
+                true
+            },
+    ) {
+        // ---- the title bar
+        val gutter = if (screen.narrow) 16.dp else if (screen.tv) 48.dp else 32.dp
+        Row(
+            Modifier.fillMaxWidth().height(64.dp).drawBehind {
+                drawLine(Color.White.copy(alpha = 0.06f), Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1.dp.toPx())
+            }.padding(horizontal = gutter),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            CtIconButton("back", "Back", onBack, size = 40.dp)
+            Text(title, color = Ct.text, fontFamily = Jakarta, fontSize = if (screen.narrow) 19.sp else 22.sp, fontWeight = FontWeight.ExtraBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = header.isEmpty() || screen.width < 640.dp).widthIn(max = maxOf(120.dp, screen.width * 0.45f)))
+            if (header.isNotEmpty() && screen.width >= 640.dp)
+                Text(header, color = Ct.textSoft, fontFamily = Jakarta, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+            if (button != null) {
+                if (glyphs != null && buttonEnabled) OptionsGlyph(Modifier.size(26.dp))
+                CtButton(button, onClick = onButton, enabled = buttonEnabled, padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp))
+            }
+        }
+        // ---- the page
+        val inner: @Composable ColumnScope.() -> Unit = {
+            Column(
+                Modifier.widthIn(max = width).fillMaxWidth().padding(horizontal = if (screen.narrow) 16.dp else 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                content = content,
+            )
+        }
+        if (scrolls) Column(
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).imePadding().padding(top = if (screen.short) 16.dp else 28.dp, bottom = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, content = inner,
+        ) else Column(
+            Modifier.fillMaxWidth().weight(1f).imePadding().padding(top = if (screen.short) 12.dp else 20.dp, bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, content = inner,
+        )
+    }
+}
+
+/**
+ * A card of a page, as the desktop's FormCard: a heading, a sentence that says what the form is for, the
+ * fields, and maybe a note under them (where to find the value asked for).
+ */
+@Composable
+fun FormCard(title: String = "", text: String = "", footnote: String = "", modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier.fillMaxWidth().clip(shape).background(Ct.card).border(1.dp, Ct.line, shape).padding(horizontal = 24.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (title.isNotEmpty()) Text(title, color = Ct.text, fontFamily = Jakarta, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+        if (text.isNotEmpty())
+            Text(text, color = Ct.textSoft, fontFamily = Jakarta, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(bottom = 4.dp))
+        content()
+        if (footnote.isNotEmpty())
+            Text(footnote, color = Ct.textDim, fontFamily = Jakarta, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+/** A field's label in a FormCard, as the desktop's. */
+@Composable
+fun FieldLabel(text: String) {
+    Text(text, color = Ct.textSoft, fontFamily = Jakarta, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+}
+
+/** The controller's Options button (three lines), as the desktop's options.svg in the title bar. */
+@Composable
+fun OptionsGlyph(modifier: Modifier) {
+    Canvas(modifier) {
+        drawCircle(Color.White)
+        val w = size.width
+        listOf(0.36f, 0.5f, 0.64f).forEach { y ->
+            drawLine(Color(0xFF1B1340), Offset(w * 0.3f, size.height * y), Offset(w * 0.7f, size.height * y), w * 0.075f, StrokeCap.Round)
+        }
+    }
+}
+
+/** The app's colours for a page's text field (the desktop's: its brand edge when it has the focus). */
+@Composable
+fun pageFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = Ct.brandFrom, unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
+    focusedContainerColor = Ct.field, unfocusedContainerColor = Ct.field,
+    cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
+    focusedLabelColor = Ct.headingSoft, unfocusedLabelColor = Ct.textDim,
+)

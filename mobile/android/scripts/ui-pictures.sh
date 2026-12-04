@@ -42,6 +42,23 @@ down; shot 06-settings-3
 down; shot 06-settings-4
 open 12 --ez friends true; shot 07-friends
 open 4 --es page intro; shot 08-intro
+# The intro paused (OK on the film with the remote, a tap with a finger): its chapters, Pause and the sound, as the desktop's player
+open 9 --es page intro
+if [ "$input" = remote ]; then adb shell input keyevent KEYCODE_DPAD_CENTER; else adb shell input tap $((w / 2)) $((h / 2)); fi
+sleep 1; shot 08-intro-paused
+# The desktop's dialog (ui/Dialogs.kt) over the start page: a question, and help with steps and a command
+open 6 --es page forget; mode; shot 12-question
+open 6 --es page howto; mode; shot 12-howto
+# The desktop's pages over the start page (CtPage): Register, the console's PIN, Pair, What it shares
+for page in register pin pair shares; do open 6 --es page $page; mode; shot "13-$page"; done
+# The AYN Thor's lower screen (413 x 360, as an overlay display of its size on this one): what it shows beside the start page
+if [ "$name" = thor ]; then
+  adb shell settings put global overlay_display_devices 1240x1080/480
+  sleep 3
+  open 8; shot 14-second-home
+  adb shell settings put global overlay_display_devices null
+  sleep 2
+fi
 if [ -n "$invite" ]; then
   adb shell am force-stop $app
   adb shell am start -n $app/.MainActivity -a android.intent.action.VIEW -d "$invite" --ez remote_test true --ez as_tv $tv > /dev/null

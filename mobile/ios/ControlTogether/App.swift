@@ -1514,16 +1514,8 @@ struct RootView: View {
                     .background(Ct.ground.ignoresSafeArea())
             }
             if model.friendsOpen {
-                GeometryReader { geo in
-                    let side = model.session != nil && geo.size.width >= 720
-                    ZStack(alignment: .trailing) {
-                        if side { Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.friendsOpen = false } }
-                        FriendsView(web: model.friends)
-                            .frame(width: side ? 480 : geo.size.width)
-                            .ignoresSafeArea(edges: .bottom)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                }
+                // As the desktop's panel: 460 at the right over whatever is open from 720 wide, else the whole screen
+                FriendsPanelLayer(web: model.friends) { model.friendsOpen = false }
             }
             // Going live: "Viewers see: …" and the live settings over everything
             LiveTopLayer()
