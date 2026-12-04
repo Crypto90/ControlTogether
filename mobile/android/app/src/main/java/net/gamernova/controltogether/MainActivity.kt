@@ -1582,6 +1582,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // A remote's or keyboard's Back is the back button everywhere: what is open closes, as the desktop's
+        // Esc. Not Compose's own use of it (focus out to the element around the focused one), which on a
+        // TV left Settings open while the remote sat on a choice inside a row. A controller's Back goes on
+        // its own way (the game, the Teach page).
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && !pads.isPad(event.device)) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+            return true
+        }
         // Teaching a controller its buttons: while its pop-up waits, each button is its answer (Pads.onRaw) and
         // nothing else moves; on the page the d-pad and A move around and press, as in Settings
         if (teachOpen && settingsOpen && pads.isPad(event.device)) {
