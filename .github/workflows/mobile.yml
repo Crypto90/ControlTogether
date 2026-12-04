@@ -279,6 +279,27 @@ jobs:
           xcrun simctl io "$device" screenshot ../../dist/ios-friends.png
           xcrun simctl spawn "$device" log show --last 2m --predicate 'eventMessage CONTAINS "ControlTogether friends"' --style compact | tail -5 || true
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          # The desktop's dialog, its pages over the start page and the intro's player (Dialogs.swift, IntroView.swift)
+          for page in forget howto register pin pair shares intro; do
+            xcrun simctl launch "$device" net.gamernova.controltogether --page $page
+            sleep 6
+            xcrun simctl io "$device" screenshot ../../dist/ios-page-$page.png
+            xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          done
+          # An iPad: the start page in its wide steps, Friends as the desktop's side panel, a question and a page
+          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Pro|Air)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          if [ -n "$ipad" ]; then
+            xcrun simctl boot "$ipad"
+            xcrun simctl bootstatus "$ipad" -b > /dev/null
+            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
+            for args in "--start" "--friends" "--page forget" "--page register" "--page intro"; do
+              xcrun simctl launch "$ipad" net.gamernova.controltogether $args
+              sleep 8
+              xcrun simctl io "$ipad" screenshot "../../dist/ipad-$(echo $args | tr -d ' -').png"
+              xcrun simctl terminate "$ipad" net.gamernova.controltogether || true
+            done
+            xcrun simctl shutdown "$ipad" || true
+          fi
           # Friends' news in the background (FriendsNotify): the page answers without a window while the
           # app is in the background (friends are off here, so it has nothing to tell)
           # Into the background only once the app waits for it (a slow start would miss the going).

@@ -971,6 +971,17 @@ final class AppModel: ObservableObject {
             }
             if CommandLine.arguments.contains("--friends") { self?.openFriends() }
             if CommandLine.arguments.contains("--settings") { self?.settingsOpen = true } // the tests' way in
+            // The tests' way into the pages over the start page and its questions (mobile.yml), with a console made up for them
+            if let i = CommandLine.arguments.firstIndex(of: "--page"), i + 1 < CommandLine.arguments.count {
+                switch CommandLine.arguments[i + 1] {
+                case "register": self?.registering = FoundConsole(host: "192.168.1.20", name: "PS5 Living Room", ps5: true, target: 1000100,
+                                                                   state: "ready", consoleId: "", running: "")
+                case "pair": self?.pairingComputer = FoundGameComputer(id: "test", address: "192.0.2.1", name: "Steam Deck", game: "", busy: false, kind: "steamdeck")
+                case "shares": self?.sharesFor = MyGameComputer(id: "test", address: "192.0.2.1", name: "Steam Deck", kind: "steamdeck", pairing: "")
+                case "intro": self?.introOpen = true
+                case let page: GridTest.page = page
+                }
+            }
             if CommandLine.arguments.contains("--looks") {
                 self?.openLooks()
                 if CommandLine.arguments.contains("--looks-skins") { self?.looks?.showAtReady = "Controller skins" }

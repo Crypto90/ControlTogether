@@ -33,12 +33,14 @@ struct HomeView: View {
 
     var body: some View {
         GeometryReader { geo in
-            // An iPhone, or an iPad's narrow window: one under the other
-            let narrow = UIDevice.current.userInterfaceIdiom == .phone || geo.size.width < 720
-            let side: CGFloat = narrow ? 16 : 32
+            // The desktop's steps by width (MainView.qml, Screen.swift), as the Android app's: its compact header under 760,
+            // the doors one under the other and the cards' buttons under them under 600 (an iPhone upright; sideways it is wide)
+            let width = geo.size.width
+            let narrow = width < 600
+            let side: CGFloat = narrow ? 16 : width < 760 ? 22 : 32
             ScrollView {
                 VStack(spacing: 0) {
-                    header(narrow)
+                    header(width)
                         .padding(.horizontal, side)
                         .frame(maxWidth: 1280)
                     Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
@@ -63,8 +65,8 @@ struct HomeView: View {
                 text = model.link
                 page = .join
             }
-            // As the desktop's: the app looks for consoles while the start page is open, once iOS was asked
-            if model.finder == nil && StartPageLooks.asked { model.startFinder(address: "") }
+            // As the desktop's: the app looks for consoles while the start page is open, once iOS was asked (unless switched off)
+            if model.finder == nil && StartPageLooks.asked && NetworkSearch.on { model.startFinder(address: "") }
         }
         .onChange(of: model.link) { link in
             if !link.isEmpty {
@@ -90,16 +92,50 @@ struct HomeView: View {
 
     // ---- the header
 
-    @ViewBuilder private func header(_ narrow: Bool) -> some View {
-        if narrow {
+    @ViewBuilder private func header(_ width: CGFloat) -> some View {
+        if width < 480 {
             narrowHeader
+        } else if width < 760 {
+            // The desktop's compact header: one row, no tagline, How it works as its icon, You play as its picture
+            compactHeader
         } else {
-            // A window too narrow for the desktop's row: the name with You play as, the buttons under them
+            // A window too narrow for the desktop's row after all: the compact one
             ViewThatFits(in: .horizontal) {
                 wideHeader
-                narrowHeader
+                compactHeader
             }
         }
+    }
+
+    /// The intro film was never seen: How it works has the desktop's cyan dot.
+    private var introNew: Bool { UserDefaults.standard.string(forKey: "intro") != "seen" }
+
+    /// The desktop's cyan dot at a button's corner.
+    private func newDot<V: View>(_ v: V) -> some View {
+        v.overlay(alignment: .topTrailing) {
+            if introNew {
+                Circle().fill(Ct.focus).frame(width: 10, height: 10)
+                    .overlay(Circle().stroke(Ct.ground, lineWidth: 2))
+                    .offset(x: -3, y: 3)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    /// The desktop's compact header (under 760): one row, How it works as its icon, You play as its picture.
+    private var compactHeader: some View {
+        HStack(spacing: 8) {
+            Image("Logo").resizable().frame(width: 40, height: 40)
+            Text("ControlTogether").font(Ct.font(20, .heavy)).foregroundStyle(Ct.nameGradient)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .padding(.leading, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            newDot(CtIconButton(icon: "play", label: "How it works", size: 42) { model.introOpen = true })
+            profile(small: true)
+            CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
+            CtIconButton(icon: "sliders", label: "Settings", size: 42) { model.settingsOpen = true }
+        }
+        .padding(.vertical, 10)
     }
 
     private var wideHeader: some View {
@@ -112,8 +148,8 @@ struct HomeView: View {
             .padding(.leading, 12).padding(.trailing, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
-                Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
-                    .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 12))
+                newDot(Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
+                    .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 12)))
                 profile(small: false)
                 // Friends and Settings as the desktop's icon buttons
                 CtIconButton(icon: "people", label: "Friends", badge: model.friendsNews) { model.openFriends() }
@@ -135,9 +171,9 @@ struct HomeView: View {
                 profile(small: true)
             }
             HStack(spacing: 0) {
-                Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
+                newDot(Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
                     .buttonStyle(CtButtonStyle(primary: false, h: 14, v: 10))
-                    .fixedSize()
+                    .fixedSize())
                 Spacer(minLength: 8)
                 CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
                 CtIconButton(icon: "sliders", label: "Settings", size: 42) { model.settingsOpen = true }
@@ -291,14 +327,16 @@ struct HomeView: View {
 
     // ---- the footer
 
-    /// controltogether.com, Support the project, the version: as the desktop's footer.
+    /// controltogether.com, Support the project, the version: as the desktop's footer. A newer version: the desktop's cyan
+    /// "Update available: X" pill beside the version, which opens its release (iOS installs apps only itself).
     @ViewBuilder private func footer(_ narrow: Bool) -> some View {
         let version = "Version " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+        let supportPill = TintPill(text: "Support the project", icon: "heart", tint: Color(hex: 0xFF5E5B), ink: Color(hex: 0xFFB3B1), edge: 0.6, action: support)
         if narrow {
-            VStack(spacing: 0) {
-                Button { support() } label: { IconLabel(text: "Support the project", icon: "heart") }
-                    .buttonStyle(CtButtonStyle(primary: false, h: 16, v: 9))
-                Text(version + " · controltogether.com").font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 12)
+            VStack(spacing: 12) {
+                UpdatePill()
+                supportPill
+                Text(version + " · controltogether.com").font(Ct.font(12)).foregroundColor(Ct.textDim)
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 18).padding(.bottom, 26)
@@ -306,11 +344,12 @@ struct HomeView: View {
             HStack(spacing: 12) {
                 Text("controltogether.com").font(Ct.font(14)).foregroundColor(Ct.textDim)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button { support() } label: { IconLabel(text: "Support the project", icon: "heart") }
-                    .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 9))
-                    .fixedSize()
-                Text(version).font(Ct.font(14)).foregroundColor(Ct.textDim)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                supportPill
+                HStack(spacing: 12) {
+                    UpdatePill()
+                    Text(version).font(Ct.font(14)).foregroundColor(Ct.textDim).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.top, 30).padding(.bottom, 26)
         }
@@ -523,6 +562,45 @@ struct HomeSheet<Content: View>: View {
                 .opacity(height > 0 ? 1 : 0)
             }
             .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+}
+
+/// The desktop's small coloured pill (MainView.qml's TintPill): Support the project, Update available.
+private struct TintPill: View {
+    let text: String
+    var icon: String? = nil
+    let tint: Color
+    let ink: Color
+    var edge: Double = 0.55
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                if let icon { CtIcon(name: icon, color: ink).frame(width: 14, height: 14) }
+                Text(text).font(Ct.font(13, .bold)).foregroundColor(ink).lineLimit(1)
+            }
+            .padding(.horizontal, 14).frame(height: 34)
+            .background(Capsule().fill(tint.opacity(0.09)))
+            .overlay(Capsule().stroke(tint.opacity(edge), lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+}
+
+/// A newer version is out (ReleaseCheck, GitHub's latest release): the desktop's "Update available: X", which opens its page.
+private struct UpdatePill: View {
+    @ObservedObject private var check = ReleaseCheck.shared
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if case .available(let version, let page) = check.state {
+            TintPill(text: "Update available: \(version)", tint: Ct.focus, ink: Color(hex: 0x8EF6FF)) {
+                if let url = URL(string: page) { openURL(url) }
+            }
         }
     }
 }

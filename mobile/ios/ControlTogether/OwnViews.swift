@@ -344,32 +344,19 @@ struct ConsolePinView: View {
     @State private var pin = ""
 
     var body: some View {
-        ZStack {
-            Ct.ground.ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 10) {
-                Text(console.name.isEmpty ? (console.ps5 ? "PS5" : "PS4") : console.name).font(Ct.font(12, .bold)).foregroundColor(Ct.headingSoft)
-                Text("Console login PIN").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
-                CtCard {
-                    Text("Log in without typing").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                    Text("If your user on the console is protected with a 4-digit passcode, the console asks for it every time you connect. Save it here and the app enters it for you.")
-                        .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true).padding(.top, 4).padding(.bottom, 10)
-                    Text("Login PIN").font(Ct.font(13, .bold)).foregroundColor(Ct.textSoft)
-                    TextField("", text: $pin, prompt: Text("4 digits").foregroundColor(Ct.textDim))
-                        .font(Ct.font(18)).foregroundColor(Ct.text).keyboardType(.numberPad)
-                        .padding(12).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
-                        .onChange(of: pin) { pin = String($0.filter(\.isNumber).prefix(4)) }
-                    Text("This is the passcode of your PlayStation user, not the 8-digit number used to register the console.")
-                        .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+        let ok = pin.count == 4
+        CtPage(title: "Console login PIN", header: console.name.isEmpty ? (console.ps5 ? "PS5" : "PS4") : console.name,
+               button: "Save", buttonEnabled: ok, back: done, press: { if ok { model.own.setConsolePin(console, pin); done() } }) {
+            FormCard(title: "Log in without typing",
+                     text: "If your user on the console is protected with a 4-digit passcode, the console asks for it every time you connect. Save it here and the app enters it for you.",
+                     footnote: "This is the passcode of your PlayStation user, not the 8-digit number used to register the console.") {
+                FieldLabel("Login PIN")
+                PageField(prompt: "4 digits", text: $pin, keyboard: .numberPad, big: true, secure: true) {
+                    if ok { model.own.setConsolePin(console, pin); done() }
                 }
-                Flow(spacing: 8) {
-                    Button("Save") { model.own.setConsolePin(console, pin); done() }.buttonStyle(CtButtonStyle()).disabled(pin.count != 4)
-                    Button("Cancel") { done() }.buttonStyle(CtButtonStyle(primary: false))
-                }
-                Spacer()
+                .frame(maxWidth: 260)
+                .onChange(of: pin) { v in let d = String(v.filter(\.isNumber).prefix(4)); if d != v { pin = d } }
             }
-            .padding(20)
-            .frame(maxWidth: 720)
         }
         .onAppear { pin = model.own.consolePin(console) }
     }
@@ -658,43 +645,39 @@ struct GcShareView: View {
 
     var body: some View {
         let name = computer.name.isEmpty ? "the game computer" : computer.name
-        ZStack {
-            Ct.ground.ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 10) {
-                Text("What \(name) shares").font(Ct.font(24, .heavy)).foregroundColor(Ct.text)
-                Text("Its picture").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                Text("A game computer shares its whole screen, as a console does: whatever runs there, Steam Big Picture or a game in full screen. Or one window or screen of it.")
-                    .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
-                        row("Its whole screen (as a console)", "", choice < 0) { choice = -1 }
-                        if let targets {
-                            ForEach(Array(targets.enumerated()), id: \.offset) { i, t in
-                                row(((t["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (t["app"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Window")
-                                    + ((t["game"] as? Bool ?? false) ? "  ·  game" : ""), line(t), choice == i) { choice = i }
-                            }
-                        } else {
-                            ProgressView().tint(Ct.focus).padding(12)
+        let canSave = choice < 0 || choice < (targets?.count ?? 0)
+        CtPage(title: "What \(name) shares", header: "Game computer", button: "Save", buttonEnabled: canSave,
+               back: { model.sharesFor = nil }, press: save) {
+            FormCard(title: "Its picture",
+                     text: "A game computer shares its whole screen, as a console does: whatever runs there, Steam Big Picture or a game in full screen. Or one window or screen of it.",
+                     footnote: error.isEmpty ? "A window of your choice follows it when it moves. It has to be open when you start." : "") {
+                VStack(alignment: .leading, spacing: 6) {
+                    row("Its whole screen (as a console)", "", choice < 0) { choice = -1 }
+                    if let targets {
+                        ForEach(Array(targets.enumerated()), id: \.offset) { i, t in
+                            row(((t["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (t["app"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Window")
+                                + ((t["game"] as? Bool ?? false) ? "  ·  game" : ""), line(t), choice == i) { choice = i }
                         }
+                    } else {
+                        HStack(spacing: 12) {
+                            ProgressView().tint(Ct.focus)
+                            Text("Asking \(name) what it can share…").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                        }
+                        .padding(12)
                     }
                 }
-                Text(error.isEmpty ? "A window of your choice follows it when it moves. It has to be open when you start." : error)
-                    .font(Ct.font(12)).foregroundColor(error.isEmpty ? Ct.textDim : Ct.bad)
-                Flow(spacing: 8) {
-                    Button("Save") {
-                        if choice < 0 { model.own.setGcTarget(computer.id, "") }
-                        else if let t = targets?[choice], let data = try? JSONSerialization.data(withJSONObject: t),
-                                let text = String(data: data, encoding: .utf8) { model.own.setGcTarget(computer.id, text) }
-                        model.sharesFor = nil
-                    }
-                    .buttonStyle(CtButtonStyle()).disabled(!(choice < 0 || choice < (targets?.count ?? 0)))
-                    Button("Cancel") { model.sharesFor = nil }.buttonStyle(CtButtonStyle(primary: false))
-                }
+                if !error.isEmpty { Text(error).font(Ct.font(13)).foregroundColor(Ct.bad).fixedSize(horizontal: false, vertical: true) }
             }
-            .padding(20)
-            .frame(maxWidth: 720)
         }
         .onAppear(perform: load)
+    }
+
+    private func save() {
+        guard choice < 0 || choice < (targets?.count ?? 0) else { return }
+        if choice < 0 { model.own.setGcTarget(computer.id, "") }
+        else if let t = targets?[choice], let data = try? JSONSerialization.data(withJSONObject: t),
+                let text = String(data: data, encoding: .utf8) { model.own.setGcTarget(computer.id, text) }
+        model.sharesFor = nil
     }
 
     private func load() {
@@ -735,17 +718,25 @@ struct GcShareView: View {
         }
     }
 
+    /// A choice of what it shares: the round mark, its name and line; the whole row chooses it.
     private func row(_ title: String, _ line: String, _ chosen: Bool, _ choose: @escaping () -> Void) -> some View {
         Button(action: choose) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: chosen ? "largecircle.fill.circle" : "circle").foregroundColor(chosen ? Ct.focus : Ct.textDim)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                    if !line.isEmpty { Text(line).font(Ct.font(12)).foregroundColor(Ct.textDim) }
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    Circle().stroke(chosen ? Color(hex: 0x8C52FF) : Ct.textDim, lineWidth: 2).frame(width: 20, height: 20)
+                    if chosen { Circle().fill(Color(hex: 0x8C52FF)).frame(width: 10, height: 10) }
                 }
-                Spacer()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Ct.font(15, .bold)).foregroundColor(Ct.text)
+                    if !line.isEmpty { Text(line).font(Ct.font(13)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true) }
+                }
+                Spacer(minLength: 0)
             }
-            .padding(.vertical, 6)
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .background(RoundedRectangle(cornerRadius: 14).fill(chosen ? Color(red: 140 / 255, green: 82 / 255, blue: 1).opacity(0.12) : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(chosen ? Color(hex: 0x8C52FF).opacity(0.55) : Ct.line, lineWidth: 1))
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
     }
 }

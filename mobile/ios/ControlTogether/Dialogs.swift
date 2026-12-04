@@ -501,3 +501,162 @@ struct PasscodeDialog: View {
         .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { typing = true } }
     }
 }
+
+// MARK: - a page over the start page
+
+/**
+ A page over the start page, as the desktop's DialogView (Register, Pair, Console PIN, What it shares, PSN): the dark
+ ground with the settings' purple glow, a title bar with Back, the title, its line (from 640 wide) and at the right the
+ one thing the page is for (`button`, the brand's pill; Return presses it, Escape goes back). The content scrolls under
+ it, as wide as `width` at most and centred (an iPad), the screen's width on an iPhone.
+ */
+struct CtPage<Content: View>: View {
+    let title: String
+    var header = ""
+    var button: String? = nil
+    var buttonEnabled = true
+    var width: CGFloat = 640
+    /// The page scrolls itself (a list, a web page): its content gets the room under the bar as it is.
+    var scrolls = true
+    let back: () -> Void
+    var press: () -> Void = {}
+    @ViewBuilder var content: Content
+    @Environment(\.ctScreen) private var screen
+    @ObservedObject private var pads = PadGlyphWatch.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // ---- the title bar
+            HStack(spacing: 14) {
+                CtIconButton(icon: "back", label: "Back", size: 40, action: back)
+                    .keyboardShortcut(.cancelAction)
+                Text(title).font(Ct.font(screen.narrow ? 19 : 22, .heavy)).foregroundColor(Ct.text).lineLimit(1)
+                    .frame(maxWidth: max(120, screen.width * 0.45), alignment: .leading)
+                    .layoutPriority(1)
+                if !header.isEmpty && screen.width >= 640 {
+                    Text(header).font(Ct.font(13)).foregroundColor(Ct.textSoft).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if let button {
+                    if pads.glyphs != nil && buttonEnabled { OptionsGlyph().frame(width: 26, height: 26) }
+                    Button(button, action: press)
+                        .buttonStyle(CtButtonStyle(primary: true, h: 18, v: 10))
+                        .opacity(buttonEnabled ? 1 : 0.5)
+                        .disabled(!buttonEnabled)
+                        .keyboardShortcut(.defaultAction)
+                        .fixedSize()
+                }
+            }
+            .padding(.horizontal, screen.narrow ? 16 : 32)
+            .frame(height: 64)
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+            // ---- the page
+            if scrolls {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) { content }
+                        .frame(maxWidth: width)
+                        .padding(.horizontal, screen.narrow ? 16 : 24)
+                        .padding(.top, screen.short ? 16 : 28).padding(.bottom, 28)
+                        .frame(maxWidth: .infinity)
+                }
+                .scrollDismissesKeyboard(.interactively)
+            } else {
+                VStack(alignment: .leading, spacing: 16) { content }
+                    .frame(maxWidth: width)
+                    .padding(.horizontal, screen.narrow ? 16 : 24)
+                    .padding(.top, screen.short ? 12 : 20).padding(.bottom, 16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .background(
+            ZStack(alignment: .top) {
+                Ct.ground
+                // A soft purple glow from the top left corner, as on the settings window
+                Ellipse()
+                    .fill(RadialGradient(stops: [.init(color: Color(red: 140 / 255, green: 82 / 255, blue: 1).opacity(0.14), location: 0),
+                                                 .init(color: .clear, location: 0.7)],
+                                         center: .center, startRadius: 0, endRadius: 900))
+                    .frame(width: 1800, height: 760)
+                    .offset(x: -900, y: -380 - 38)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(false)
+            }
+            .clipped()
+            .ignoresSafeArea()
+        )
+    }
+}
+
+/// A card of a page, as the desktop's FormCard: a heading, a sentence that says what the form is for, the fields, and
+/// maybe a note under them (where to find the value asked for).
+struct FormCard<Content: View>: View {
+    var title = ""
+    var text = ""
+    var footnote = ""
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !title.isEmpty { Text(title).font(Ct.font(20, .heavy)).foregroundColor(Ct.text).fixedSize(horizontal: false, vertical: true) }
+            if !text.isEmpty {
+                Text(text).font(Ct.font(14)).foregroundColor(Ct.textSoft).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
+            }
+            content
+            if !footnote.isEmpty {
+                Text(footnote).font(Ct.font(13)).foregroundColor(Ct.textDim).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+            }
+        }
+        .padding(.horizontal, 24).padding(.vertical, 22)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Ct.card))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Ct.line, lineWidth: 1))
+    }
+}
+
+/// A field's label in a FormCard, as the desktop's.
+struct FieldLabel: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(Ct.font(14, .bold)).foregroundColor(Ct.textSoft) }
+}
+
+/// A page's text field, as the desktop's: the field's ground, its brand edge while it is typed in.
+struct PageField: View {
+    let prompt: String
+    @Binding var text: String
+    var keyboard: UIKeyboardType = .default
+    var big = false
+    var secure = false
+    var submit: () -> Void = {}
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Group {
+            if secure {
+                SecureField("", text: $text, prompt: Text(prompt).foregroundColor(Ct.textDim))
+            } else {
+                TextField("", text: $text, prompt: Text(prompt).foregroundColor(Ct.textDim))
+            }
+        }
+        .font(Ct.font(big ? 22 : 16, big ? .heavy : .regular)).tracking(big ? 6 : 0).foregroundColor(Ct.text)
+        .keyboardType(keyboard).textInputAutocapitalization(.never).autocorrectionDisabled()
+        .focused($focused)
+        .onSubmit(submit)
+        .padding(.horizontal, 16).frame(height: big ? 54 : 48)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Ct.field))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(focused ? Color(hex: 0x8C52FF) : Color.white.opacity(0.12), lineWidth: focused ? 2 : 1))
+    }
+}
+
+/// The controller's Options button (three lines), as the desktop's options.svg in the title bar.
+struct OptionsGlyph: View {
+    var body: some View {
+        ZStack {
+            Circle().fill(Color.white)
+            VStack(spacing: 2.6) {
+                ForEach(0..<3, id: \.self) { _ in Capsule().fill(Color(hex: 0x1B1340)).frame(width: 10, height: 2) }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
