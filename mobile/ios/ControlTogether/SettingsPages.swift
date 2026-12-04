@@ -581,7 +581,6 @@ struct NetworkSection: View {
                       valid: { !(AppOptions.serverUrl(Int32(CT_SERVER_ROOMS), $0) ?? "").isEmpty }) {
                 if roomsOn { AppOptions.roomsServer = $0 } else { AppOptions.roomsServerKept = $0 }
             }
-            .id(roomsOn)
             SRow("Page for browsers", "Where friends without the app open your link.", keywords: "web page browser link server")
             ServerRow(value: AppOptions.pageServer, enabled: true, defaultTitle: "Default page",
                       defaultAddress: Self.defaultOf(Int32(CT_SERVER_PAGE)), ownHint: Self.defaultOf(Int32(CT_SERVER_PAGE)),
@@ -647,6 +646,8 @@ private struct ServerRow: View {
             }
         }
         .onAppear { text = value }
+        // Another value (the public rooms switched on or off): what was typed and kept here goes
+        .onChange(of: value) { v in saved = nil; editing = false; error = ""; text = v }
     }
 
     private func use() {
