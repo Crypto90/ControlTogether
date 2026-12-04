@@ -327,6 +327,30 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --settings --settings-controllers
           sleep 6
           xcrun simctl io "$device" screenshot ../../dist/ios-settings-2.png
+          # Settings as the desktop's (Settings.swift): its pages and the search on the iPhone, and on an iPad with the sidebar
+          for page in profile picture voice network; do
+            xcrun simctl terminate "$device" net.gamernova.controltogether || true
+            xcrun simctl launch "$device" net.gamernova.controltogether --settings --settings-page=$page
+            sleep 5
+            xcrun simctl io "$device" screenshot ../../dist/ios-settings-$page.png
+          done
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl launch "$device" net.gamernova.controltogether --settings --settings-search=volume
+          sleep 6
+          xcrun simctl io "$device" screenshot ../../dist/ios-settings-search.png
+          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Air|Pro)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          if [ -n "$ipad" ]; then
+            xcrun simctl boot "$ipad"
+            xcrun simctl bootstatus "$ipad" -b > /dev/null
+            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
+            for page in general profile controllers; do
+              xcrun simctl terminate "$ipad" net.gamernova.controltogether || true
+              xcrun simctl launch "$ipad" net.gamernova.controltogether --settings --settings-page=$page
+              sleep 6
+              xcrun simctl io "$ipad" screenshot ../../dist/ipad-settings-$page.png
+            done
+            xcrun simctl shutdown "$ipad" || true
+          fi
           # Controller skins: the page's page with the project's skins (from the live looks server)
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
           xcrun simctl launch "$device" net.gamernova.controltogether --looks
@@ -544,7 +568,7 @@ jobs:
             sed -n '/after OK:/,$p' dist/android-remote-keyboard.txt | grep -q "mInputShown=true"
             # Settings took the remote and kept it; after Back the start page has it again
             sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in Settings"
-            ! sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in the screen"
+            ! sed -n '1,/after Back:/p' dist/android-remote.txt | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen"
             sed -n '/after Back:/,$p' dist/android-remote.txt | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen"
             # Friends' news in the background (FriendsCheck): the page answers without a window, the app
             # in the background (friends are off here, so it has nothing to tell)

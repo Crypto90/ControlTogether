@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,21 +55,26 @@ private fun ColumnTile(home: Boolean, size: Int = 24) {
 }
 
 /** At home and Away, one under the other, each with its tile and name, then its control (the desktop's table, by rows). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HomeAway(content: @Composable (home: Boolean) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         for (home in listOf(true, false)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ColumnTile(home)
-                Text(if (home) "At home" else "Away", color = Ct.textSoft, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = Jakarta,
-                    modifier = Modifier.padding(start = 8.dp, end = 10.dp).width(62.dp))
-                content(home)
+            // The control beside its name, or under it where the row is narrow (a phone)
+            FlowRow(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
+                    ColumnTile(home)
+                    Text(if (home) "At home" else "Away", color = Ct.textSoft, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = Jakarta,
+                        modifier = Modifier.padding(start = 8.dp, end = 10.dp).width(62.dp))
+                }
+                Box(Modifier.align(Alignment.CenterVertically)) { content(home) }
             }
         }
     }
 }
 
 /** Stream quality: consoles (PS5 or PS4, at home and away), then game computers. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StreamQualityGroups() {
     val own = rememberOwn()
@@ -83,7 +90,7 @@ fun StreamQualityGroups() {
             keywords = "ps5 ps4 console kind") { ps5 = it == 0 }
         SItem("At home and away", "At home: on the same network as the console. Away: over the internet, also through PSN.", "home away remote network") {
             SBlock {
-                Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(22.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (home in listOf(true, false)) Row(verticalAlignment = Alignment.CenterVertically) {
                         ColumnTile(home, 32)
                         Column(Modifier.padding(start = 10.dp)) {

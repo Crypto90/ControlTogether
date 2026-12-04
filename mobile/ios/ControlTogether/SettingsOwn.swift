@@ -25,13 +25,19 @@ private struct HomeTile: View {
 /// At home and Away, one under the other, each with its tile and name, then its control (the desktop's table, by rows).
 private struct HomeAway<Content: View>: View {
     @ViewBuilder let content: (Bool) -> Content
+    @Environment(\.ctScreen) private var screen
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             ForEach([true, false], id: \.self) { home in
-                HStack(spacing: 8) {
+                let name = HStack(spacing: 8) {
                     HomeTile(home: home)
                     Text(home ? "At home" : "Away").font(Ct.font(13, .bold)).foregroundColor(Ct.textSoft).frame(width: 62, alignment: .leading)
-                    content(home)
+                }
+                // The control beside its name, or under it on an iPhone
+                if screen.narrow {
+                    VStack(alignment: .leading, spacing: 6) { name; content(home) }
+                } else {
+                    HStack(spacing: 8) { name; content(home) }
                 }
             }
         }

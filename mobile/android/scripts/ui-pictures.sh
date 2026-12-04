@@ -25,6 +25,8 @@ shot() { adb exec-out screencap -p > "$out/$1.png"; }
 down() { adb shell input swipe $((w / 2)) $((h * 4 / 5)) $((w / 2)) $((h / 6)) 600; sleep 1; }
 # The way it is used: the remote (a key puts it in keyboard mode, the focus shows) or a finger
 mode() { if [ "$input" = remote ]; then adb shell input keyevent KEYCODE_DPAD_DOWN; else adb shell input tap 2 2; fi; sleep 1; }
+# The same for Settings, whose sidebar the remote is on as it opens: Left keeps it there (Down would be the next page)
+still() { if [ "$input" = remote ]; then adb shell input keyevent KEYCODE_DPAD_LEFT; else adb shell input tap 2 2; fi; sleep 1; }
 open() {
   local wait=$1; shift
   adb shell am force-stop $app
@@ -38,12 +40,12 @@ for page in join add host; do open 6 --es page $page; shot "04-$page"; done
 open 10 --es page rooms; shot 05-rooms
 # Settings as the desktop's (ui/Settings.kt): as it opens (on a phone the list of pages), each page, a long one further
 # down, and the search
-open 6 --ez settings true; mode; shot 06-settings
+open 6 --ez settings true; still; shot 06-settings
 for page in profile general picture quality sound controllers voice network consoles updates; do
-  open 5 --es settings_page $page; mode; shot "06-settings-$page"
+  open 5 --es settings_page $page; still; shot "06-settings-$page"
 done
-open 5 --es settings_page picture; mode; down; shot 06-settings-picture-2
-open 7 --es settings_search volume; mode; shot 06-settings-search
+open 5 --es settings_page picture; still; down; shot 06-settings-picture-2
+open 7 --es settings_search volume; still; shot 06-settings-search
 open 12 --ez friends true; shot 07-friends
 open 4 --es page intro; shot 08-intro
 if [ -n "$invite" ]; then
