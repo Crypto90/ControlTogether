@@ -1,0 +1,33 @@
+<!doctype html>
+<!--
+  Keyboard & mouse, for the phone and tablet apps (mobile/): the page's own dialog of that name
+  (js/keysdialog.js, the desktop app's settings page), whose result the app hands to its core
+  (js/keysapp.js). Not linked from the page.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Keyboard &amp; mouse</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/game.css">
+<link rel="stylesheet" href="css/mobileapp.css">
+<script type="module" src="js/keysapp.js"></script>
+</head>
+<body class="looks-app">
+<main id="keys" class="dialog settings looks-page">
+  <div class="looks-head">
+    <div>
+      <h2>Keyboard &amp; mouse</h2>
+      <p>Play with the keyboard as a controller, and with the mouse too: walk with the keys and aim with the mouse, as in a game on a computer.</p>
+    </div>
+    <button id="done" class="primary" type="button">Done</button>
+  </div>
+  <div id="keys-body" class="set-body"></div>
+</main>
+</body>
+</html>

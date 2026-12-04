@@ -272,12 +272,25 @@ jobs:
         # the page's files are modules without a package.json saying so
         run: node --experimental-default-type=module --test test/web/*.test.mjs
 
+  mobile:
+    # The apps for phones, tablets and TVs, for a release only: mobile.yml's Android and iOS jobs
+    # (every push builds them there). The Android one signs with the project's key from the
+    # secrets, so that the release carries ControlTogether-<version>-android.apk and its .sha256
+    # (without the key it warns and leaves the APK out); the iOS one makes
+    # ControlTogether-<version>-ios-unsigned.ipa and its .sha256 (mobile/README.md)
+    name: Android APK and iOS IPA
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/mobile.yml
+    with:
+      release: true
+    secrets: inherit
+
   release:
     # Only for a tag, and only when every platform has built: the release gets
     # all its files at once, with the notes from CHANGELOG.md
     name: Publish the release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, macos, relay-linux, pad-linux, web-page]
+    needs: [linux, windows, macos, relay-linux, pad-linux, web-page, mobile]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

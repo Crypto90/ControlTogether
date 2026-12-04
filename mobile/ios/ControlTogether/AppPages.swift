@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// The page's parts in the app beside Friends: the display on the game picture (web/hud.html) and
+// Controller skins (web/looks.html), each in a web view of its own, served from the app's files.
+
+import CTCore
+import SwiftUI
+import UIKit
+import WebKit
+
+/// The page's files from the app (build/web), at ctapp://app/…: a secure context, as Friends'.
+final class AppPageFiles: NSObject, WKURLSchemeHandler {
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url, let root = Bundle.main.url(forResource: "web", withExtension: nil) else {
+            task.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        let path = url.path.isEmpty || url.path == "/" ? "/hud.html" : url.path
+        let file = root.appendingPathComponent(String(path.dropFirst())).standardizedFileURL
+        guard file.path.hasPrefix(root.standardizedFileURL.path), let data = try? Data(contentsOf: file) else {
+            task.didFailWithError(URLError(.fileDoesNotExist))
+            return
+        }
+        let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "svg": "image/svg+xml",
+                     "png": "image/png", "jpg": "image/jpeg", "webp": "image/webp", "woff2": "font/woff2", "ttf": "font/ttf",
+                     "json": "application/json"]
+        let mime = types[file.pathExtension.lowercased()] ?? "application/octet-stream"
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": mime, "Content-Length": String(data.count)])!
+        task.didReceive(response)
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+}
+
+/// A string as a JavaScript string's text, quotes included (for the pages' calls; KeysWeb's too).
+func jsQuote(_ s: String) -> String {
+    let data = (try? JSONSerialization.data(withJSONObject: [s])) ?? Data("[\"\"]".utf8)
+    let text = String(data: data, encoding: .utf8) ?? "[\"\"]"
+    return String(text.dropFirst().dropLast())
+}
+
+/// A page of the app's in a web view of its own, its messages to `handler` (as "ct"); KeysWeb's too.
+func makeView(_ handler: WKScriptMessageHandler, files: AppPageFiles, page: String, clear: Bool) -> WKWebView {
+    let config = WKWebViewConfiguration()
+    config.setURLSchemeHandler(files, forURLScheme: "ctapp")
+    config.userContentController.add(handler, name: "ct")
+    config.websiteDataStore = .default()
+    let v = WKWebView(frame: .zero, configuration: config)
+    v.isOpaque = false
+    v.backgroundColor = clear ? .clear : UIColor(red: 0x0C / 255, green: 0x0A / 255, blue: 0x1D / 255, alpha: 1)
+    v.scrollView.backgroundColor = v.backgroundColor
+    v.scrollView.contentInsetAdjustmentBehavior = clear ? .never : .automatic
+    if clear { v.scrollView.isScrollEnabled = false }
+    v.load(URLRequest(url: URL(string: "ctapp://app/\(page)")!))
+    return v
+}
+
+// ------------------------------------------------------------------ the display on the game picture
+
+/// web/hud.html over the game picture: touches go through it, unless it is being arranged.
+final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObject {
+    @Published private(set) var touching = false
+    /// Something of the app's is in front (its menu, Settings): touches go to that, even while the lobby shows.
+    @Published private(set) var stepped = false
+    var onWant: ((Bool) -> Void)?
+    /// A tap on the Just talk lobby's room: the session's menu, please.
+    var onMenu: (() -> Void)?
+    private let files = AppPageFiles()
+    private var ready = false
+    private var waiting: [String] = []
+    lazy var view: WKWebView = makeView(self, files: files, page: "hud.html", clear: true)
+
+    func start() { _ = view }
+
+    private func js(_ code: String, queue: Bool = true) {
+        DispatchQueue.main.async { [self] in
+            if ready { view.evaluateJavaScript(code) } else if queue { waiting.append(code) }
+        }
+    }
+
+    // From the session (its threads)
+    func state(_ json: String) { js("ctHud.state(\(jsQuote(json)))") }
+    func inputs(_ json: String) { js("ctHud.inputs(\(json))", queue: false) }
+    func blob(_ hash: String, _ data: Data, skin: Bool) {
+        js("ctHud.blob(\(jsQuote(hash)), \(jsQuote(data.base64EncodedString())), \(skin))")
+    }
+    func cam(_ slot: Int, _ jpeg: Data) { js("ctHud.cam(\(slot), \(jsQuote(jpeg.base64EncodedString())))", queue: false) }
+
+    // From the app
+    func talking(_ slots: Set<Int>) { js("ctHud.talking([\(slots.map(String.init).joined(separator: ","))])") }
+    func chat(slot: Int, name: String, text: String) {
+        js("ctHud.chat({slot: \(slot), name: \(jsQuote(name)), text: \(jsQuote(text))})")
+    }
+    /// Something of the app's is in front (its menu, chat, Friends, Settings): the display steps back.
+    func away(_ on: Bool) {
+        if stepped != on { stepped = on }
+        js("ctHud.away(\(on))")
+    }
+    func options() { js("ctHud.options()") }
+    /// What Settings › Overlays set meanwhile (OverlayOptionsWeb, the same storage).
+    func reload() { js("ctHud.reload && ctHud.reload()") }
+    /// Overlays › Arrange: drag what is on the game picture into place.
+    func arrange() { js("ctHud.arrange()") }
+    func clear() { js("ctHud.clear()") }
+    /// This player is live: players who asked to be left out of streams show NOT IN STREAM.
+    func live(_ on: Bool) { js("ctHud.live(\(on))") }
+    /// Just talk: the lobby (on) or the plain view; `note` says how the menu opens.
+    func lobby(_ on: Bool, note: String) { js("ctHud.lobby(\(on), \(jsQuote(note)))") }
+
+    /// Gone with its session: the page lets go of this object.
+    func close() {
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "ct")
+        view.removeFromSuperview()
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let m = message.body as? [String: Any], let type = m["type"] as? String else { return }
+        switch type {
+        case "ready":
+            ready = true
+            waiting.forEach { view.evaluateJavaScript($0) }
+            waiting.removeAll()
+        case "want":
+            onWant?(m["inputs"] as? Bool ?? false)
+        case "menu":
+            onMenu?()
+        case "touch":
+            touching = m["on"] as? Bool ?? false
+        default:
+            break
+        }
+    }
+}
+
+struct HudView: UIViewRepresentable {
+    @ObservedObject var web: HudWeb
+    func makeUIView(context: Context) -> WKWebView {
+        web.view.removeFromSuperview()
+        return web.view
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+// ------------------------------------------------------------------ Controller skins
+
+/// web/looks.html: what needs keys and files is done here, as on Android (LooksWeb.kt).
+final class LooksWeb: NSObject, WKScriptMessageHandler {
+    static let looksURL = "https://gamernova.net/api/psrpt_looks.php"
+    var onClose: (() -> Void)?
+    /// A group to show once the page is up (the tests' way to the skins' list).
+    var showAtReady: String?
+    private let files = AppPageFiles()
+    private let settings: AppSettings
+    private var ready = false
+    /// A page of the app's Settings (SettingsWeb.swift): its own title and Done give way to Settings'.
+    private let inSettings: Bool
+    lazy var view: WKWebView = makeView(self, files: files, page: inSettings ? "looks.html?in=settings" : "looks.html", clear: false)
+
+    init(settings: AppSettings, inSettings: Bool = false) {
+        self.settings = settings
+        self.inSettings = inSettings
+    }
+
+    func close() {
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "ct")
+        view.removeFromSuperview()
+    }
+
+    /// What the controller in hand does, for the stage.
+    func pad(_ p: PadState, kind: Int32) {
+        guard ready else { return }
+        view.evaluateJavaScript("ctLooks.pad({buttons: \(p.buttons), l2: \(p.l2), r2: \(p.r2), lx: \(p.lx), ly: \(p.ly), rx: \(p.rx), ry: \(p.ry)}); ctLooks.held(\(kind))")
+    }
+
+    private func answer(_ id: Int, _ result: [String: Any]?) {
+        let text: String
+        if let result, let data = try? JSONSerialization.data(withJSONObject: result), let s = String(data: data, encoding: .utf8) {
+            text = s
+        } else {
+            text = "null"
+        }
+        DispatchQueue.main.async { self.view.evaluateJavaScript("ctLooksDone(\(id), \(text))") }
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let m = message.body as? [String: Any], let type = m["type"] as? String else { return }
+        switch type {
+        case "ready":
+            ready = true
+            if let part = showAtReady { view.evaluateJavaScript("ctLooks.show(\(jsQuote(part)))") }
+        case "close": onClose?()
+        case "call":
+            let id = m["id"] as? Int ?? 0
+            let args = m["args"] as? [String: Any] ?? [:]
+            call(m["name"] as? String ?? "", args) { [weak self] in self?.answer(id, $0) }
+        default: break
+        }
+    }
+
+    private func call(_ name: String, _ a: [String: Any], done: @escaping ([String: Any]?) -> Void) {
+        switch name {
+        case "identity":
+            done(["owner": settings.ownerToken, "inst": settings.installationPublic])
+        case "fetch":
+            fetch(a["url"] as? String ?? "", body: a["body"] as? String ?? "") { status, data in
+                done(["status": status, "text": String(data: data.prefix(1024 * 1024), encoding: .utf8) ?? ""])
+            }
+        case "skinFile":
+            skinFile(a["id"] as? String ?? "", version: a["version"] as? Int ?? 0, done: done)
+        case "checkSupporter":
+            done(AppSettings.checkSupporter(a["key"] as? String ?? ""))
+        case "setLook":
+            let skin = a["skin"] as? String ?? ""
+            settings.lookKind = skin.isEmpty ? (a["kind"] as? Int ?? 0) : Int(CT_LOOK_SKIN)
+            settings.lookColour = a["colour"] as? String ?? ""
+            settings.lookColourDs4 = a["colourDs4"] as? String ?? ""
+            settings.lookColourXb = a["colourXb"] as? String ?? ""
+            settings.lookSkin = skin
+            settings.lookSkinVersion = a["version"] as? Int ?? 0
+            settings.shape = a["shape"] as? String ?? ""
+            settings.supporterKey = a["supporterKey"] as? String ?? ""
+            done(["ok": true])
+        case "setProofs":
+            let lines = (a["proofs"] as? [String] ?? []).filter { $0.hasPrefix("psrpt-o1.") }
+            if !lines.isEmpty { settings.proofs = lines.joined(separator: "\n") }
+            done(["ok": true])
+        case "open":
+            if let s = a["url"] as? String, s.hasPrefix("https://"), let url = URL(string: s) {
+                DispatchQueue.main.async { UIApplication.shared.open(url) }
+            }
+            done(["ok": true])
+        default:
+            done(nil)
+        }
+    }
+
+    /// To the looks server only: POST with a body, GET without; no page's Origin.
+    private func fetch(_ address: String, body: String, done: @escaping (Int, Data) -> Void) {
+        guard address.hasPrefix(Self.looksURL), let url = URL(string: address) else { return done(0, Data()) }
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.setValue("ControlTogether-iOS", forHTTPHeaderField: "User-Agent")
+        if !body.isEmpty {
+            request.httpMethod = "POST"
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Data(body.utf8)
+        }
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            done((response as? HTTPURLResponse)?.statusCode ?? 0, data ?? Data())
+        }.resume()
+    }
+
+    /// A skin's file: kept by its version, fetched when new, and only when it is the project's.
+    private func skinFile(_ id: String, version: Int, done: @escaping ([String: Any]?) -> Void) {
+        guard !id.isEmpty, id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return done(["ok": false]) }
+        let file = settings.skinFile(id, version: version)
+        if let data = try? Data(contentsOf: file), AppSettings.skinOK(data) {
+            return done(["ok": true, "data": data.base64EncodedString()])
+        }
+        let q = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id
+        fetch("\(Self.looksURL)?v=1&skin=\(q)", body: "") { [settings] status, data in
+            guard status == 200, AppSettings.skinOK(data) else { return done(["ok": false]) }
+            let dir = file.deletingLastPathComponent()
+            if let old = try? FileManager.default.contentsOfDirectory(atPath: dir.path) {
+                for name in old where name.hasPrefix("\(id)-v") { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
+            }
+            try? data.write(to: file)
+            _ = settings
+            done(["ok": true, "data": data.base64EncodedString()])
+        }
+    }
+}
+
+struct LooksView: UIViewRepresentable {
+    let web: LooksWeb
+    func makeUIView(context: Context) -> WKWebView {
+        web.view.removeFromSuperview()
+        return web.view
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+// ------------------------------------------------------------------ Settings › Overlays
+
+/// The display's options alone (web/hud.html?in=settings), as a page of Settings (SettingsWeb.swift), as the
+/// desktop's page has them. They are kept where the display on the game picture reads them (the page's
+/// storage); a session's display takes them at once (HudWeb.reload, the storage event).
+final class OverlayOptionsWeb: NSObject, WKScriptMessageHandler {
+    private let files = AppPageFiles()
+    lazy var view: WKWebView = makeView(self, files: files, page: "hud.html?in=settings", clear: false)
+
+    func close() {
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "ct")
+        view.removeFromSuperview()
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {}
+}

@@ -215,6 +215,8 @@ class LiveScenes : public QObject
 		QByteArray QrSvg() const { return qr_svg; }
 		/** The QR code to the public page, for the scene pages' demo (?demo=1). */
 		static QByteArray DemoQrSvg();
+		/** The QR code of any address as rows of modules ("0101..."), as the scenes draw it in QML (qrRows). */
+		static QVariantList QrRows(const QString &url);
 
 	signals:
 		void sceneChanged();

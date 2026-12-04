@@ -149,6 +149,22 @@ size_t SendWakeOnLan(const std::vector<std::string> &macs, const std::vector<Add
 	return sent;
 }
 
+/**
+ * SteamOS names every computer it is installed on "steamdeck", a Steam Machine too. A game computer
+ * of before 0.9.7 says so as its name (newer ones say what they are, gui/host/hostsystem.cpp): its
+ * kind says which it is.
+ */
+static std::string ShownName(const std::string &name, const std::string &kind)
+{
+	if(name != "steamdeck")
+		return name;
+	if(kind == "steammachine")
+		return "Steam Machine";
+	if(kind == "steamdeck")
+		return "Steam Deck";
+	return name;
+}
+
 bool ParseGameComputerInfo(const uint8_t *data, size_t size, GameComputerInfo &out)
 {
 	if(size > 2000)
@@ -209,6 +225,7 @@ bool ParseGameComputerInfo(const uint8_t *data, size_t size, GameComputerInfo &o
 	}
 	if(!ours || !has_id)
 		return false;
+	info.name = ShownName(info.name, info.kind);
 	out = info;
 	return true;
 }
@@ -788,6 +805,7 @@ bool ReadGcWelcome(ByteReader &r, GcWelcome &p)
 	r.Bytes(p.id.data(), p.id.size());
 	p.name = r.Str8();
 	p.kind = r.Str8();
+	p.name = ShownName(p.name, p.kind);
 	return ReadGcStatus(r, p.status) && r.ok();
 }
 
@@ -1060,7 +1078,7 @@ GcPairOutcome PairWithGameComputer(const Address &to, const GameComputerId &app_
 		outcome.result = GcPairResult::Paired;
 		outcome.key = keys.pair;
 		outcome.host_id = id;
-		outcome.name = name;
+		outcome.name = ShownName(name, kind);
 		outcome.kind = kind;
 		return true;
 	});

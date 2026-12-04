@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+package net.gamernova.controltogether
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.os.Build
+import android.os.VibrationEffect
+import kotlin.concurrent.thread
+
+/**
+ * A guest's choices and extras of the shared core (mobile/core/include/ctguest.h,
+ * src/main/cpp/jni_guest.cpp): what comes to us, joining again by itself, leaving with the console
+ * put to rest, the picture's numbers for the host, the controller switched off, its touchpad and
+ * motion, the controller's extras of the settings (padfx), the apps' sounds, the microphone's
+ * level, and the keyboard's own bindings. A session is Native's handle of it.
+ */
+object GuestNative {
+    init {
+        System.loadLibrary("controltogether")
+    }
+
+    // ---- what comes to us (any time, before connect too)
+
+    /** Off is "With my controller only": no picture, no game sound, no room music here. */
+    external fun setPictureAndSound(session: Long, on: Boolean)
+    /** Take part in the voice chat: the others' voices come (the microphone is Native.setMic). */
+    external fun setVoice(session: Long, on: Boolean)
+    /** Voices on or off. */
+    external fun setVoicesHeard(session: Long, on: Boolean)
+    external fun setMusicOn(session: Long, on: Boolean)
+    external fun setMusicDuck(session: Long, on: Boolean)
+    /** A player muted just for us, or heard again. */
+    external fun mutePlayer(session: Long, slot: Int, muted: Boolean)
+    /** Show the other players' webcams. */
+    external fun setCams(session: Long, on: Boolean)
+    /** Leave me out of their streams. */
+    external fun setNoStreams(session: Long, on: Boolean)
+
+    // ---- dropped, and leaving
+
+    /** Reconnect by itself (the console callback hears {"event":"rejoin","state":…}). */
+    external fun setRejoin(session: Long, on: Boolean)
+    external fun rejoining(session: Long): Boolean
+    /** Native.free() puts the host's console to rest as it says goodbye, where the host lets us. */
+    external fun setLeaveRest(session: Long, on: Boolean)
+    /** The picture's decoder starts anew at the host's next key frame. */
+    external fun requestKeyframe(session: Long)
+
+    // ---- the picture's numbers and the controller
+
+    /** Shown a second, a picture's time in the decoder (ms), dropped since joining; negative when not known. */
+    external fun setShownStats(session: Long, shownFps: Double, decodeMs: Double, dropped: Long)
+    /** Disconnect controller (true), or connect it again. */
+    external fun setControllerOff(session: Long, off: Boolean)
+    /** The touchpad's two fingers: [id0, x0, y0, id1, x1, y1], x 0..1919, y 0..1079, id -1 for none. */
+    external fun setTouches(session: Long, touches: IntArray)
+    /** The motion sensors: [gyro x, y, z in rad/s, accel x, y, z in g] in SDL's axes, or null (it lies still). */
+    external fun setMotion(session: Long, motion: FloatArray?, timeUs: Long)
+    /** The same for one's own console or game computer (a ConsoleSession's handle). */
+    external fun ownTouches(handle: Long, touches: IntArray)
+    external fun ownMotion(handle: Long, motion: FloatArray?, timeUs: Long)
+
+    // ---- the controller's extras: the stream menu's buttons, the D-pad as the touchpad
+
+    external fun padfxNew(): Long
+    external fun padfxFree(fx: Long)
+    /** Native's button bits held together, 0 none. */
+    external fun padfxMenuButtons(fx: Long, buttons: Int)
+    /** Swipe with the D-pad: how far one press moves (1..1079; 0 off), the buttons that switch. */
+    external fun padfxDpadTouch(fx: Long, step: Int, switchButtons: Int)
+    /**
+     * The controller as read into what goes to the game: [flags (PADFX_*), buttons, l2, r2, lx, ly,
+     * rx, ry, the D-pad finger's id (-1 none), its x, its y].
+     */
+    external fun padfxApply(fx: Long, buttons: Int, l2: Int, r2: Int, lx: Int, ly: Int, rx: Int, ry: Int, nowMs: Long): IntArray
+    /** A button's bit from the desktop's numbering (1 Cross … 16 PS); 0 for 0. */
+    external fun buttonFromIndex(index: Int): Int
+
+    // ---- sounds and the microphone
+
+    /** A sound as 16-bit stereo at 48 kHz (SOUND_*). */
+    external fun sound(kind: Int): ShortArray
+    /** When the speaker test's parts start, in ms: left, right, both, the end. */
+    external fun speakerSteps(): IntArray
+    /** How loud the microphone hears one (mono), 0..100; the mark from which the others hear one. */
+    external fun voiceLevel(pcm: ShortArray, frames: Int): Int
+    external fun voiceGate(): Int
+
+    // ---- the keyboard and the mouse (a KeyMouse's keypad)
+
+    external fun keypadUnbindAll(keypad: Long)
+    external fun keypadBind(keypad: Long, function: Int, input: Int)
+    /** aimButton: 0 L2, 1 L1, 2 none; curve: four points. */
+    external fun keypadOptions(keypad: Long, rightStick: Boolean, sensX: Double, sensY: Double, curve: DoubleArray, deadZone: Double,
+        smoothingMs: Int, aimFactor: Double, aimButton: Int, invertY: Boolean, walk: Double)
+
+    const val PADFX_MENU = 1
+    const val PADFX_AGAIN = 2
+
+    const val SOUND_SPEAKER_TEST = 0
+    const val SOUND_TURN_SOON = 1
+    const val SOUND_TURN_NOW = 2
+
+    /** The buttons' names in the desktop's numbering, for its lists (0 None … 16 PS). */
+    val BUTTON_NAMES = listOf("None", "Cross", "Circle", "Square", "Triangle", "D-pad left", "D-pad right", "D-pad up", "D-pad down",
+        "L1", "R1", "L3", "R3", "Options", "Create", "Touchpad", "PS")
+    /** The same as key caps. */
+    val BUTTON_CAPS = listOf("", "✕", "○", "□", "△", "D-pad left", "D-pad right", "D-pad up", "D-pad down",
+        "L1", "R1", "L3", "R3", "Options", "Create", "Touchpad", "PS")
+
+    /** Buttons in the desktop's numbering as Native's bits held together. */
+    fun bitsOf(indices: List<Int>): Int = indices.fold(0) { bits, i -> bits or buttonFromIndex(i) }
+}
+
+/** One of the apps' sounds, played once (a turn's note, the speaker test); stop() ends it early. */
+class CtSound(kind: Int) {
+    private val pcm: ShortArray = runCatching { GuestNative.sound(kind) }.getOrDefault(ShortArray(0))
+    @Volatile private var stopped = false
+    private var track: AudioTrack? = null
+
+    /** How long it plays, in ms. */
+    val durationMs: Long get() = pcm.size / 2 * 1000L / 48000
+
+    /** Plays it on a thread of its own; `done` on that thread at the end (or when it could not play). */
+    fun play(done: (Boolean) -> Unit = {}) {
+        if (pcm.isEmpty()) return done(false)
+        thread(name = "ct-sound") {
+            val t = runCatching {
+                AudioTrack.Builder()
+                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                    .setAudioFormat(AudioFormat.Builder().setSampleRate(48000).setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
+                    .setBufferSizeInBytes(maxOf(AudioTrack.getMinBufferSize(48000, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT), 48000 / 5 * 4))
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+            }.getOrNull()
+            if (t == null || t.state != AudioTrack.STATE_INITIALIZED) {
+                t?.release()
+                done(false)
+                return@thread
+            }
+            synchronized(this) { track = t }
+            SoundDevices.route(t) // Settings › Sound › Devices: the chosen speakers
+            var ok = true
+            runCatching {
+                t.play()
+                var at = 0
+                while (at < pcm.size && !stopped) {
+                    val n = t.write(pcm, at, minOf(4800, pcm.size - at))
+                    if (n <= 0) { ok = n == 0; break }
+                    at += n
+                }
+                // What is still buffered plays out, unless stopped
+                if (!stopped) Thread.sleep(250)
+            }.onFailure { ok = false }
+            synchronized(this) { track = null }
+            runCatching { t.stop() }
+            t.release()
+            done(ok && !stopped)
+        }
+    }
+
+    fun stop() {
+        stopped = true
+        synchronized(this) { track?.let { runCatching { it.pause(); it.flush() } } }
+    }
+
+    companion object {
+        /** A turn's sound with a short buzz of the device (a phone's, not the controller's). */
+        fun turn(context: Context, kind: Int) {
+            CtSound(kind).play()
+            val ms = if (kind == GuestNative.SOUND_TURN_NOW) 60L else 30L
+            runCatching {
+                val vibrator = if (Build.VERSION.SDK_INT >= 31)
+                    context.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+                else
+                    @Suppress("DEPRECATION") context.getSystemService(android.os.Vibrator::class.java)
+                if (vibrator != null && vibrator.hasVibrator()) {
+                    if (Build.VERSION.SDK_INT >= 26) vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+                    else @Suppress("DEPRECATION") vibrator.vibrate(ms)
+                }
+            }
+        }
+    }
+}

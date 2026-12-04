@@ -11070,6 +11070,21 @@ TEST(gc_discovery_text_round_trip)
 	CHECK(ParseGameComputerInfo(reinterpret_cast<const uint8_t *>(later.data()), later.size(), back));
 	CHECK(back.updates && back.busy && back.id == info.id);
 
+	// SteamOS's "steamdeck" from a game computer of before 0.9.7: named by its kind; a name of its own stays
+	info.name = "steamdeck";
+	info.kind = "steammachine";
+	std::string steamos = GameComputerInfoText(info);
+	CHECK(ParseGameComputerInfo(reinterpret_cast<const uint8_t *>(steamos.data()), steamos.size(), back));
+	CHECK(back.name == "Steam Machine");
+	info.kind = "steamdeck";
+	steamos = GameComputerInfoText(info);
+	CHECK(ParseGameComputerInfo(reinterpret_cast<const uint8_t *>(steamos.data()), steamos.size(), back));
+	CHECK(back.name == "Steam Deck");
+	info.name = "Wohnzimmer";
+	steamos = GameComputerInfoText(info);
+	CHECK(ParseGameComputerInfo(reinterpret_cast<const uint8_t *>(steamos.data()), steamos.size(), back));
+	CHECK(back.name == "Wohnzimmer");
+
 	// A console's answer (host-type PS5) is not a game computer
 	const std::string console = "HTTP/1.1 200 Ok\nhost-id:" + GameComputerIdToString(info.id)
 		+ "\nhost-type:PS5\nhost-name:PS5-123\ndevice-discovery-protocol-version:00030010\n";
@@ -11091,7 +11106,7 @@ TEST(gc_finds_a_game_computer_by_its_address)
 	if(found.size() == 1)
 	{
 		CHECK(found[0].id == rig.config.info.id);
-		CHECK(found[0].name == "steamdeck");
+		CHECK(found[0].name == "Steam Deck");
 		CHECK(found[0].kind == "steamdeck");
 		CHECK(found[0].port == rig.server->Port());
 		CHECK(found[0].address == "127.0.0.1");
@@ -11270,7 +11285,7 @@ TEST(gc_pairs_with_the_pin_it_shows)
 	GcPairOutcome paired = rig.Pair(app);
 	CHECK(paired.result == GcPairResult::Paired);
 	CHECK(paired.host_id == rig.config.info.id);
-	CHECK(paired.name == "steamdeck");
+	CHECK(paired.name == "Steam Deck");
 	CHECK(paired.kind == "steamdeck");
 	{
 		std::lock_guard<std::mutex> lock(rig.mutex);
@@ -11447,7 +11462,7 @@ TEST(gc_search_answer_says_which_adapters_wake_it)
 	CHECK(back.wake.size() == kGameComputerMaxWake);
 	CHECK(back.wake.size() == 4 && back.wake[0] == "aa:bb:cc:dd:ee:01" && back.wake[1] == "AA-BB-CC-DD-EE-02"
 		&& back.wake[3] == "aa:bb:cc:dd:ee:04");
-	CHECK(back.name == "steamdeck" && back.kind == "steammachine");
+	CHECK(back.name == "Steam Machine" && back.kind == "steammachine");
 	// One that says none: none
 	info.wake.clear();
 	const std::string none = GameComputerInfoText(info);
@@ -11830,7 +11845,7 @@ TEST(gc_session_handshake)
 	CHECK(client.Welcome().status.game == "Celeste");
 	CHECK(client.Welcome().audio.rate == 48000);
 	CHECK(client.Welcome().id == rig.config.info.id);
-	CHECK(client.Welcome().name == "steamdeck");
+	CHECK(client.Welcome().name == "Steam Deck");
 	{
 		std::lock_guard<std::mutex> lock(rig.mutex);
 		CHECK(rig.requests.size() == 1);

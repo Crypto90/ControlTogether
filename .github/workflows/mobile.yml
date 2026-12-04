@@ -1,0 +1,743 @@
+# ControlTogether for phones, tablets and TVs (mobile/): the Android app (phones, tablets, Android
+# TV, Fire TV, handhelds) as one APK, the iPhone and iPad app as an unsigned IPA, and the shared
+# core's test against a real co-play host. See mobile/README.md.
+
+name: Mobile
+
+on:
+  push:
+    branches:
+      - main
+      - mobile
+    paths:
+      - 'mobile/**'
+      - 'coplay/**'
+      # The apps carry the page's Friends, Overlays and Controller skins
+      - 'web/**'
+      - '.github/workflows/mobile.yml'
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'coplay/**'
+      # The apps carry the page's Friends, Overlays and Controller skins
+      - 'web/**'
+      - '.github/workflows/mobile.yml'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "As for a release: only the APK and the IPA, each with its .sha256"
+        type: boolean
+        default: false
+  # A release (build.yml, for a tag): only the APK, signed with the project's key, and the unsigned IPA,
+  # each with its .sha256, for the release's files (docs/releasing.md, "The apps in a release")
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Shared core
+    if: ${{ !inputs.release }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules for the console library
+        run: git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
+      - name: Libraries
+        # Mesa's EGL and OpenGL ES on the processor (llvmpipe): the renderer's test draws with them; FFmpeg: going live
+        run: |
+          sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev protobuf-compiler python3-protobuf ffmpeg \
+            meson ninja-build libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri
+      - name: libplacebo, the desktop's renderer (cached)
+        id: placebo
+        uses: actions/cache@v4
+        with:
+          path: build/placebo-linux
+          key: placebo-linux-v7.387.0-${{ hashFiles('mobile/android/scripts/build-placebo.sh') }}
+      - name: libplacebo
+        if: steps.placebo.outputs.cache-hit != 'true'
+        # As the Android app's (scripts/build-placebo.sh), for this machine: OpenGL ES only, static
+        run: |
+          git clone --quiet --depth 1 --branch v7.387.0 --recurse-submodules --shallow-submodules \
+            https://github.com/haasn/libplacebo.git build/placebo-src
+          meson setup build/placebo-build build/placebo-src --prefix "$PWD/build/placebo-linux" --libdir lib \
+            --buildtype release -Db_staticpic=true -Ddefault_library=static \
+            -Dvulkan=disabled -Dopengl=enabled -Dgl-proc-addr=disabled -Dd3d11=disabled \
+            -Dglslang=disabled -Dshaderc=disabled -Dlcms=disabled -Ddovi=disabled -Dlibdovi=disabled \
+            -Ddemos=false -Dtests=false -Dbench=false -Dfuzz=false -Dunwind=disabled -Dxxhash=disabled > /dev/null
+          ninja -C build/placebo-build install > /dev/null
+          rm -rf build/placebo-src build/placebo-build
+      - name: Build and test
+        env:
+          # The renderer's test must draw here (Settings › Picture: each setting changes the pixels)
+          CTMOBILE_TEST_GL: '1'
+        run: |
+          cmake -S mobile/core -B build/core -DCTMOBILE_TESTS=ON -DCTMOBILE_SYSTEM_OPUS=ON -DCMAKE_BUILD_TYPE=Debug \
+            -DCTMOBILE_PLACEBO="$PWD/build/placebo-linux" -DCTMOBILE_PLACEBO_BACKEND=opengl
+          cmake --build build/core -j"$(nproc)"
+          build/core/ctmobile-test
+          # Going live (an RTMP and RTMPS server of the test's own) and the stream scenes' looks
+          build/core/ctlive-test
+          build/core/ctlooks-test
+          # The picture's own colours (and the decoder on the processor where FFmpeg is built in: the iOS app's)
+          build/core/ctpicture-test
+      # Going live to FFmpeg's own RTMP server with a real H.264 picture and real AAC, as the apps hand
+      # them over, and the stream decoded back without a single error
+      - name: Going live to FFmpeg, decoded back
+        run: |
+          d="$(mktemp -d)"
+          ffmpeg -v error -f lavfi -i testsrc2=size=1280x720:rate=30 -t 6 -c:v libx264 -profile:v high -bf 0 -g 60 \
+            -keyint_min 60 -sc_threshold 0 -pix_fmt yuv420p -x264-params aud=1 -f h264 "$d/v.h264"
+          ffmpeg -v error -f lavfi -i sine=frequency=440:sample_rate=48000 -t 6 -ac 2 -c:a aac -b:a 160k -f adts "$d/a.aac"
+          timeout 60 ffmpeg -v error -y -listen 1 -i rtmp://127.0.0.1:19350/app/ctkey -c copy "$d/out.flv" &
+          listener=$!
+          sleep 2
+          build/core/ctlive-test --to rtmp://127.0.0.1:19350/app/ctkey "$d/v.h264" "$d/a.aac"
+          wait "$listener"
+          ffprobe -v error -show_entries stream=codec_name,profile,width,height,sample_rate,channels \
+            -show_entries format=duration -of default=nw=1 "$d/out.flv" | tee "$d/probe.txt"
+          grep -q '^codec_name=h264' "$d/probe.txt"
+          grep -q '^codec_name=aac' "$d/probe.txt"
+          grep -q '^width=1280' "$d/probe.txt"
+          grep -q '^sample_rate=48000' "$d/probe.txt"
+          awk -F= '/^duration=/ { if ($2 + 0 < 5.0) { print "too short: " $2; exit 1 } }' "$d/probe.txt"
+          ffmpeg -v error -i "$d/out.flv" -f null - 2> "$d/decode.txt" || true
+          cat "$d/decode.txt"
+          test ! -s "$d/decode.txt"
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    env:
+      NDK_VERSION: 27.2.12479018
+      CMAKE_VERSION: 3.22.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules for the console library, and its generator's tools
+        run: |
+          git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
+          sudo apt-get update && sudo apt-get install -y protobuf-compiler python3-protobuf
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android NDK and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION" > /dev/null
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: OpenSSL (cached)
+        id: openssl
+        uses: actions/cache@v4
+        with:
+          path: mobile/android/build/openssl-android
+          key: openssl-android-${{ env.NDK_VERSION }}-${{ hashFiles('mobile/android/scripts/build-openssl.sh') }}
+      - name: OpenSSL
+        if: steps.openssl.outputs.cache-hit != 'true'
+        run: mobile/android/scripts/build-openssl.sh
+      - name: libplacebo (cached)
+        id: placebo
+        uses: actions/cache@v4
+        with:
+          path: mobile/android/build/placebo-android
+          key: placebo-android-${{ env.NDK_VERSION }}-${{ hashFiles('mobile/android/scripts/build-placebo.sh') }}
+      - name: libplacebo, the desktop's renderer for Settings › Picture
+        if: steps.placebo.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get install -y meson ninja-build
+          mobile/android/scripts/build-placebo.sh
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Signing key
+        # The project's own key from the repository's secrets (scripts/android-signing-key.sh), so that
+        # each version installs over the one before and the app can update itself. Without them (a
+        # pull request from a fork) the build machine's debug key, as before.
+        env:
+          KEYSTORE_BASE64: ${{ secrets.CT_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/controltogether-android.jks"
+            echo "CT_ANDROID_KEYSTORE=$RUNNER_TEMP/controltogether-android.jks" >> "$GITHUB_ENV"
+            echo "Signed with the project's key"
+          else
+            echo "::notice::No CT_ANDROID_KEYSTORE_BASE64 secret: the APK is signed with this machine's debug key, which no release can update"
+          fi
+      - name: Build
+        working-directory: mobile/android
+        env:
+          CT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.CT_ANDROID_KEYSTORE_PASSWORD }}
+          CT_ANDROID_KEY_ALIAS: ${{ secrets.CT_ANDROID_KEY_ALIAS }}
+          CT_ANDROID_KEY_PASSWORD: ${{ secrets.CT_ANDROID_KEY_PASSWORD }}
+        run: gradle assembleRelease -PctNdkVersion="$NDK_VERSION" -PctCmakeVersion="$CMAKE_VERSION" --stacktrace
+      - name: Name the APK
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          v=$(sed -nE 's/^set\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)\)/\2/p' CMakeLists.txt | paste -sd. -)
+          apk="ControlTogether-$v-android.apk"
+          mkdir -p dist
+          # A release carries only an APK that later ones can update; without the key it goes out without one
+          if [ "$RELEASE" = "true" ] && [ -z "${CT_ANDROID_KEYSTORE:-}" ]; then
+            echo "::warning::No signing key in the secrets (scripts/android-signing-key.sh): this release has no Android app"
+            exit 0
+          fi
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk "dist/$apk"
+          ( cd dist && sha256sum "$apk" > "$apk.sha256" )
+          # Which key signed it (its certificate's sum, nothing secret)
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          "$apksigner" verify --print-certs "dist/$apk" | grep -E "certificate (DN|SHA-256)" || true
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: |
+            dist/*.apk
+            dist/*.apk.sha256
+
+  ios:
+    name: iOS and iPadOS
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules for the console library
+        run: git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
+      - name: XcodeGen, the console library's generator tools and libplacebo's build tools
+        run: |
+          brew install xcodegen protobuf meson ninja
+          python3 -m pip install --break-system-packages protobuf
+      - name: OpenSSL (cached)
+        uses: actions/cache@v4
+        with:
+          path: |
+            mobile/ios/build/openssl-iphoneos
+            mobile/ios/build/openssl-iphonesimulator
+            mobile/ios/build/ffmpeg-iphoneos
+            mobile/ios/build/ffmpeg-iphonesimulator
+          key: openssl-ios-${{ hashFiles('mobile/ios/scripts/build-core.sh') }}
+      - name: libplacebo, glslang and MoltenVK for Settings › Picture (cached)
+        uses: actions/cache@v4
+        with:
+          path: |
+            mobile/ios/build/placebo-iphoneos
+            mobile/ios/build/placebo-iphonesimulator
+            mobile/ios/build/glslang-iphoneos
+            mobile/ios/build/glslang-iphonesimulator
+            mobile/ios/build/moltenvk
+          key: placebo-ios-${{ hashFiles('mobile/ios/scripts/build-core.sh') }}
+      - name: Core
+        run: mobile/ios/scripts/build-core.sh
+      - name: Project
+        working-directory: mobile/ios
+        run: xcodegen generate
+      - name: App for devices (unsigned)
+        working-directory: mobile/ios
+        run: |
+          v=$(sed -nE 's/^set\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) ([0-9]+)\)/\2/p' ../../CMakeLists.txt | paste -sd. -)
+          # The build number grows with every version, as the Android app's versionCode (major × 10000 + minor × 100 + patch)
+          build=$(echo "$v" | awk -F. '{ print $1 * 10000 + $2 * 100 + $3 }')
+          set -o pipefail
+          xcodebuild -project ControlTogether.xcodeproj -target ControlTogether -configuration Release -sdk iphoneos \
+            MARKETING_VERSION="$v" CURRENT_PROJECT_VERSION="$build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build \
+            > build/device.log 2>&1 || { grep -E "error:|warning: .*Swift" build/device.log | head -60; tail -30 build/device.log; exit 1; }
+          rm -rf Payload && mkdir Payload
+          cp -R build/Release-iphoneos/ControlTogether.app Payload/
+          mkdir -p ../../dist
+          ipa="ControlTogether-$v-ios-unsigned.ipa"
+          zip -qry "../../dist/$ipa" Payload
+          ( cd ../../dist && shasum -a 256 "$ipa" > "$ipa.sha256" && cat "$ipa.sha256" )
+          ls -la ../../dist
+      - name: App for the simulator, and a picture of its start
+        # Not for a release: its files are the IPA and its .sha256 alone
+        if: ${{ !inputs.release }}
+        working-directory: mobile/ios
+        run: |
+          set -o pipefail
+          xcodebuild -project ControlTogether.xcodeproj -target ControlTogether -configuration Debug -sdk iphonesimulator \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build > build/sim.log 2>&1 || { grep -E "error:" build/sim.log | head -60; exit 1; }
+          device=$(xcrun simctl list devices available | grep -m1 -E "iPhone 1[0-9]" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b > /dev/null
+          xcrun simctl install "$device" build/Debug-iphonesimulator/ControlTogether.app
+          xcrun simctl launch "$device" net.gamernova.controltogether
+          sleep 8
+          mkdir -p ../../dist
+          # The first start shows the intro film by itself; the start page with the tests' way in
+          xcrun simctl io "$device" screenshot ../../dist/ios-intro.png
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl launch "$device" net.gamernova.controltogether --start
+          sleep 6
+          xcrun simctl io "$device" screenshot ../../dist/ios-start.png
+          # Join and Host as the desktop's (JoinPage.swift, HostPage.swift): the rooms, an invite's preview, consoles, a
+          # public room; on the iPhone, then on an iPad (two columns)
+          pages() {
+            for shot in "join-rooms:--rooms --demo-rooms" \
+                "join-invite:--join --demo-rooms --join-text https://play.controltogether.com/#AbCdEfGh?n=Alex&c=ps5" \
+                "host:--host --demo-consoles" "host-public:--host --demo-consoles --demo-public"; do
+              xcrun simctl terminate "$1" net.gamernova.controltogether || true
+              xcrun simctl launch "$1" net.gamernova.controltogether --start ${shot#*:}
+              sleep 6
+              xcrun simctl io "$1" screenshot "../../dist/$2-${shot%%:*}.png"
+            done
+            xcrun simctl terminate "$1" net.gamernova.controltogether || true
+          }
+          pages "$device" ios
+          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Pro|Air)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          if [ -n "$ipad" ]; then
+            xcrun simctl boot "$ipad"
+            xcrun simctl bootstatus "$ipad" -b > /dev/null
+            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
+            pages "$ipad" ipad
+            xcrun simctl shutdown "$ipad" || true
+          fi
+          # Friends: the page's panel in the app (and whether its web view has WebCrypto)
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl launch "$device" net.gamernova.controltogether --friends
+          sleep 10
+          xcrun simctl io "$device" screenshot ../../dist/ios-friends.png
+          xcrun simctl spawn "$device" log show --last 2m --predicate 'eventMessage CONTAINS "ControlTogether friends"' --style compact | tail -5 || true
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          # The desktop's dialog, its pages over the start page and the intro's player (Dialogs.swift, IntroView.swift)
+          for page in forget howto register pin pair shares intro; do
+            xcrun simctl launch "$device" net.gamernova.controltogether --page $page
+            sleep 6
+            xcrun simctl io "$device" screenshot ../../dist/ios-page-$page.png
+            xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          done
+          # An iPad: the start page in its wide steps, Friends as the desktop's side panel, a question and a page
+          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Pro|Air)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          if [ -n "$ipad" ]; then
+            xcrun simctl boot "$ipad"
+            xcrun simctl bootstatus "$ipad" -b > /dev/null
+            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
+            for args in "--start" "--page cards" "--friends" "--page forget" "--page howto" "--page register" "--page intro"; do
+              xcrun simctl launch "$ipad" net.gamernova.controltogether $args
+              sleep 8
+              xcrun simctl io "$ipad" screenshot "../../dist/ipad-$(echo $args | tr -d ' -').png"
+              xcrun simctl terminate "$ipad" net.gamernova.controltogether || true
+            done
+            xcrun simctl shutdown "$ipad" || true
+          fi
+          # Friends' news in the background (FriendsNotify): the page answers without a window while the
+          # app is in the background (friends are off here, so it has nothing to tell)
+          # Into the background only once the app waits for it (a slow start would miss the going).
+          # A runner slow enough that the app never got there in a minute: started once more
+          waiting=""
+          for try in 1 2; do
+            xcrun simctl launch "$device" net.gamernova.controltogether --friends-check
+            for i in $(seq 1 30); do
+              if xcrun simctl spawn "$device" log show --last 1m --style compact \
+                   --predicate 'process == "ControlTogether" AND eventMessage CONTAINS "waits for the background"' | grep -q "waits for the background"; then
+                waiting=yes
+                break
+              fi
+              sleep 2
+            done
+            [ -n "$waiting" ] && break
+            echo "::warning::The app did not reach its look's start in a minute (try $try): started again"
+            xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          done
+          sleep 1
+          xcrun simctl launch "$device" com.apple.Preferences
+          # (only the app's lines: the log tool's own line names what it looks for)
+          for i in $(seq 1 40); do
+            xcrun simctl spawn "$device" log show --last 2m --style compact \
+              --predicate 'process == "ControlTogether" AND eventMessage CONTAINS "a look in the background"' | grep -qE "a look in the background(:| gave)" && break
+            sleep 2
+          done
+          xcrun simctl spawn "$device" log show --last 4m --style compact \
+            --predicate 'process == "ControlTogether" AND eventMessage CONTAINS "ControlTogether friends"' | tee ../../dist/ios-friends-check.txt
+          # The look must run (a crash fails here); whether iOS gives the page time in the background is
+          # iOS's call and varies with the machine: no answer in time is a warning, not a failure
+          if grep -q "a look in the background: off" ../../dist/ios-friends-check.txt; then
+            echo "The page answered in the background."
+          elif grep -q "the tests' look" ../../dist/ios-friends-check.txt; then
+            echo "::warning::iOS gave the friends page no time in the background this run: no answer within 25 s"
+          else
+            echo "The app did not run its look in the background."
+            exit 1
+          fi
+          xcrun simctl terminate "$device" com.apple.Preferences || true
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl launch "$device" net.gamernova.controltogether --settings
+          sleep 6
+          xcrun simctl io "$device" screenshot ../../dist/ios-settings.png
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl launch "$device" net.gamernova.controltogether --settings --settings-controllers
+          sleep 6
+          xcrun simctl io "$device" screenshot ../../dist/ios-settings-2.png
+          # Settings as the desktop's (Settings.swift): its pages and the search on the iPhone, and on an iPad with the sidebar
+          # The pages that are the app's web pages, as pages of Settings (SettingsWeb.swift): alerts, skins, friends, overlays
+          for page in profile picture voice network alerts skins friends overlays; do
+            xcrun simctl terminate "$device" net.gamernova.controltogether || true
+            xcrun simctl launch "$device" net.gamernova.controltogether --settings --settings-page=$page
+            sleep 7
+            xcrun simctl io "$device" screenshot ../../dist/ios-settings-$page.png
+          done
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl launch "$device" net.gamernova.controltogether --settings --settings-search=volume
+          sleep 6
+          xcrun simctl io "$device" screenshot ../../dist/ios-settings-search.png
+          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Air|Pro)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          if [ -n "$ipad" ]; then
+            xcrun simctl boot "$ipad"
+            xcrun simctl bootstatus "$ipad" -b > /dev/null
+            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
+            for page in general profile controllers live keyboard; do
+              xcrun simctl terminate "$ipad" net.gamernova.controltogether || true
+              xcrun simctl launch "$ipad" net.gamernova.controltogether --settings --settings-page=$page
+              sleep 6
+              xcrun simctl io "$ipad" screenshot ../../dist/ipad-settings-$page.png
+            done
+            xcrun simctl shutdown "$ipad" || true
+          fi
+          # Controller skins: the page's page with the project's skins (from the live looks server)
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl launch "$device" net.gamernova.controltogether --looks
+          sleep 20
+          xcrun simctl io "$device" screenshot ../../dist/ios-skins.png
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl launch "$device" net.gamernova.controltogether --looks --looks-skins
+          sleep 30
+          xcrun simctl io "$device" screenshot ../../dist/ios-skins-2.png
+      - name: Settings › Picture's renderer in the simulator (colour bars with three settings)
+        working-directory: mobile/ios
+        run: |
+          device=$(xcrun simctl list devices booted | grep -m1 -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}')
+          # The renderer (Rendering.swift: libplacebo on MoltenVK) on the app's colour bars: Fast, High quality,
+          # and Fast for a screen said to be linear (darker, as on the desktop)
+          for which in fast hq linear; do
+            xcrun simctl terminate "$device" net.gamernova.controltogether || true
+            xcrun simctl launch "$device" net.gamernova.controltogether --render-test "$which"
+            sleep 10
+            xcrun simctl io "$device" screenshot "../../dist/ios-render-$which.png"
+          done
+          xcrun simctl terminate "$device" net.gamernova.controltogether || true
+          xcrun simctl spawn "$device" log show --last 3m --style compact \
+            --predicate 'process == "ControlTogether" AND eventMessage CONTAINS "renderer"' | tee ../../dist/ios-render-log.txt | tail -40
+          if grep -q "renderer test: the renderer draws here" ../../dist/ios-render-log.txt; then
+            # Its answer counts (a pipe into tee would hide it)
+            set -o pipefail
+            swift scripts/render-check.swift ../../dist/ios-render-fast.png ../../dist/ios-render-hq.png ../../dist/ios-render-linear.png \
+              | tee ../../dist/ios-render-check.txt
+          else
+            echo "::warning::The simulator gave the renderer no Vulkan (MoltenVK on its Metal) here: its pixels were not checked"
+          fi
+      - name: Why the app stopped
+        if: failure()
+        run: |
+          for f in $(ls -t ~/Library/Logs/DiagnosticReports/ControlTogether* 2>/dev/null | head -2); do echo "== $f"; head -c 12000 "$f"; echo; done
+          xcrun simctl spawn booted log show --last 15m --style compact \
+            --predicate 'process == "ControlTogether" AND (messageType == fault OR messageType == error OR eventMessage CONTAINS[c] "exception" OR eventMessage CONTAINS[c] "assert")' | tail -60 || true
+      # Also when a later check failed: the pictures taken until then
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && !inputs.release }}
+        with:
+          name: ios
+          path: |
+            dist/*.ipa
+            dist/*.ipa.sha256
+            dist/*.png
+            dist/*.txt
+      # For a release: "Publish the release" (build.yml) attaches every artifact of the run, so only the IPA and its sum
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.release }}
+        with:
+          name: ios-ipa
+          path: |
+            dist/*.ipa
+            dist/*.ipa.sha256
+          if-no-files-found: error
+
+  android-test:
+    name: Android, joining a session in the emulator
+    needs: android
+    if: ${{ !inputs.release }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: dist
+      - name: A host to join (coplay-sim with a test picture)
+        run: |
+          sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev ffmpeg
+          cmake -S coplay -B build/coplay -DCOPLAY_ENABLE_TESTS=OFF -DCOPLAY_ENABLE_WEB=OFF -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build build/coplay --target coplay-sim -j"$(nproc)" > /dev/null
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=60 -t 20 -c:v libx264 -preset ultrafast \
+            -tune zerolatency -g 60 -bf 0 -pix_fmt yuv420p -bsf:v h264_mp4toannexb build/test.h264
+          # 10.0.2.2 is this machine as the emulator sees it
+          nohup build/coplay/coplay-sim host build/test.h264 --address 10.0.2.2 --port 9295 --name Mika --chat --seconds 2400 \
+            > build/host.log 2>&1 &
+          for i in $(seq 1 30); do grep -q "Invite:" build/host.log && break; sleep 1; done
+          # As people get it: with the project's name (coplay-sim prints the old one, which every version reads)
+          grep -oE '(psrpt|controltogether)://[^ ]+' build/host.log | head -1 | sed 's#^psrpt://#controltogether://#' > build/invite.txt
+          cat build/invite.txt
+          # A second host with a still picture (SMPTE bars), for Settings › Picture's renderer (render-check.sh)
+          ffmpeg -loglevel error -f lavfi -i smptehdbars=size=1280x720:rate=60 -t 20 -c:v libx264 -preset ultrafast \
+            -tune zerolatency -g 60 -bf 0 -pix_fmt yuv420p -bsf:v h264_mp4toannexb build/bars.h264
+          nohup build/coplay/coplay-sim host build/bars.h264 --address 10.0.2.2 --port 9297 --name Bars --seconds 2400 \
+            > build/host-bars.log 2>&1 &
+          for i in $(seq 1 30); do grep -q "Invite:" build/host-bars.log && break; sleep 1; done
+          grep -oE '(psrpt|controltogether)://[^ ]+' build/host-bars.log | head -1 | sed 's#^psrpt://#controltogether://#' > build/invite-bars.txt
+          cat build/invite-bars.txt
+      - name: KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Join from the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          # A current Android: its web view reads the page's JavaScript (Friends); older ones are told to update it
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r dist/*.apk
+            # The first start shows the intro film by itself; Back skips it to the start page
+            adb shell am start -n net.gamernova.controltogether/.MainActivity
+            sleep 8
+            adb exec-out screencap -p > dist/android-intro.png
+            adb shell input keyevent KEYCODE_BACK
+            sleep 3
+            adb exec-out screencap -p > dist/android-home.png
+            adb shell am force-stop net.gamernova.controltogether
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez friends true
+            sleep 10
+            adb exec-out screencap -p > dist/android-friends.png
+            adb shell am force-stop net.gamernova.controltogether
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez settings true
+            sleep 6
+            adb exec-out screencap -p > dist/android-settings.png
+            adb shell input swipe 160 560 160 60 400
+            sleep 1
+            adb exec-out screencap -p > dist/android-settings-2.png
+            adb shell input swipe 160 560 160 60 400
+            sleep 1
+            adb exec-out screencap -p > dist/android-settings-3.png
+            adb shell input swipe 160 560 160 60 400
+            sleep 1
+            adb exec-out screencap -p > dist/android-settings-4.png
+            adb shell am force-stop net.gamernova.controltogether
+            # Google Play Services update their modules and restart a few times after a fresh boot, and Android then ends
+            # every app with a web view (ours too): wait until they have stayed up for 50 s (at most 3 minutes)
+            last=""; same=0; for i in $(seq 1 90); do p=$(adb shell "pidof com.google.android.gms.persistent; pidof com.google.android.gms" | tr -d '\r' | tr '\n' ' '); if [ -n "$p" ] && [ "$p" = "$last" ]; then same=$((same + 1)); else same=0; fi; last=$p; [ $same -ge 25 ] && break; sleep 2; done; echo "Play Services settled ($same)"
+            # The TV remote (ui/Remote.kt; the d-pad's keys as a remote sends them). On the start page: down
+            # until a text field has it, which waits for OK before the keyboard comes up. The emulator has a keyboard,
+            # which types at once (remote_test: counted as none), and Android's keyboard shows with it
+            adb shell settings put secure show_ime_with_hard_keyboard 1
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez remote_test true
+            sleep 6
+            # The start page as the desktop's: down to Join…, OK opens it, the remote goes into it, onto its field
+            for i in $(seq 1 10); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb logcat -d -s ControlTogether:* | grep -q "remote: on Join…" && break; done; true
+            adb shell input keyevent KEYCODE_DPAD_CENTER
+            sleep 2
+            for i in $(seq 1 4); do adb logcat -d -s ControlTogether:* | grep -q "remote: a text field waits for OK" && break; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; done; true
+            sleep 1
+            adb exec-out screencap -p > dist/android-remote-field.png
+            adb logcat -d -b crash | tee dist/android-remote-crash-join.txt
+            adb shell dumpsys input_method | grep -E "mInputShown|mServedView|mCurFocusedWindowName" | tee dist/android-remote-keyboard.txt
+            adb shell input keyevent KEYCODE_DPAD_CENTER
+            sleep 2
+            adb exec-out screencap -p > dist/android-remote-typing.png
+            adb logcat -d -b crash | tee dist/android-remote-crash.txt
+            echo "after OK:" >> dist/android-remote-keyboard.txt
+            adb shell dumpsys input_method | grep -E "mInputShown" | tee -a dist/android-remote-keyboard.txt
+            adb shell input keyevent KEYCODE_BACK
+            sleep 1
+            adb shell am force-stop net.gamernova.controltogether
+            # Settings open over the start page: the remote goes into Settings, never to the page underneath,
+            # however far up and left it goes; Back closes it and the remote is on the start page again
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez settings true --ez remote_test true
+            sleep 6
+            adb shell input keyevent KEYCODE_DPAD_DOWN
+            sleep 2
+            for i in $(seq 1 10); do adb shell input keyevent KEYCODE_DPAD_UP; done
+            for i in $(seq 1 6); do adb shell input keyevent KEYCODE_DPAD_LEFT; done
+            sleep 1
+            adb exec-out screencap -p > dist/android-remote-settings.png
+            adb logcat -d -s ControlTogether:* | grep "remote:" > dist/android-remote.txt || true
+            # Back goes back a level at a time as the desktop's (search or page, the sidebar, closed), until the start
+            # page has the remote again: waited for (a busy emulator is slow), not slept
+            for i in 1 2 3 4; do adb shell input keyevent KEYCODE_BACK; sleep 2; adb logcat -d -s ControlTogether:* | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen" && break; done; true
+            adb shell input keyevent KEYCODE_DPAD_DOWN
+            sleep 2
+            adb exec-out screencap -p > dist/android-remote-closed.png
+            echo "after Back:" >> dist/android-remote.txt
+            adb logcat -d -s ControlTogether:* | grep "remote:" >> dist/android-remote.txt || true
+            adb shell am force-stop net.gamernova.controltogether
+            adb shell settings put secure show_ime_with_hard_keyboard 0
+            # The start page on a TV (the desktop's, ui/HomeWide.kt): a 1080p screen at a TV's density (960 x 540 dp, as an
+            # NVIDIA Shield's), the remote on it, Host… and Join… over it, Back to where the remote was
+            adb shell wm size 1920x1080
+            adb shell wm density 320
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez remote_test true
+            sleep 7
+            adb exec-out screencap -p > dist/android-tv-start.png
+            # Down onto Join… or Add console, past the search's switch (OK on it would switch the search off for the pictures after)
+            for i in $(seq 1 8); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb logcat -d -s ControlTogether:* | grep -qE "remote: on (Join…|Add console)" && break; done; true
+            adb exec-out screencap -p > dist/android-tv-remote.png
+            adb shell input keyevent KEYCODE_DPAD_CENTER
+            sleep 2
+            adb exec-out screencap -p > dist/android-tv-opened.png
+            adb shell input keyevent KEYCODE_BACK
+            sleep 2
+            adb exec-out screencap -p > dist/android-tv-back.png
+            for i in $(seq 1 8); do adb shell input keyevent KEYCODE_DPAD_DOWN; done
+            sleep 1
+            adb exec-out screencap -p > dist/android-tv-consoles.png
+            adb logcat -d -s ControlTogether:* | grep "remote:" | tee dist/android-tv-remote.txt || true
+            adb shell am force-stop net.gamernova.controltogether
+            adb shell wm size reset
+            adb shell wm density reset
+            # The app's screens on a TV, a tablet (both ways) and the AYN Thor's top screen, for comparing them with the
+            # desktop's (mobile/UI-COMPARISON.md); each with a session, its menu and chat
+            bash mobile/android/scripts/ui-pictures.sh tv 1920x1080 320 remote "$(cat build/invite.txt)"
+            bash mobile/android/scripts/ui-pictures.sh tablet 2560x1600 320 touch "$(cat build/invite.txt)"
+            bash mobile/android/scripts/ui-pictures.sh tablet-portrait 1600x2560 320 touch
+            bash mobile/android/scripts/ui-pictures.sh thor 1920x1080 480 touch "$(cat build/invite.txt)"
+            bash mobile/android/scripts/ui-pictures.sh phone 1080x1920 420 touch
+            cat dist/android-remote.txt dist/android-remote-keyboard.txt
+            # Join… took the remote; the field waited and the keyboard stayed away until OK, then came
+            grep -q "remote: in Join a session" dist/android-remote.txt
+            grep -q "remote: a text field waits for OK" dist/android-remote.txt
+            grep -q "remote: typing" dist/android-remote.txt
+            sed -n '1,/after OK:/p' dist/android-remote-keyboard.txt | grep -q "mInputShown=false"
+            sed -n '/after OK:/,$p' dist/android-remote-keyboard.txt | grep -q "mInputShown=true"
+            # Settings took the remote and kept it; after Back the start page has it again
+            sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in Settings"
+            ! sed -n '1,/after Back:/p' dist/android-remote.txt | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen"
+            sed -n '/after Back:/,$p' dist/android-remote.txt | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen"
+            # Friends' news in the background (FriendsCheck): the page answers without a window, the app
+            # in the background (friends are off here, so it has nothing to tell)
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez friends_check true
+            sleep 2
+            adb shell input keyevent KEYCODE_HOME
+            for i in $(seq 1 45); do adb logcat -d -s ControlTogether:* | grep -q "a look in the background" && break; sleep 1; done
+            adb logcat -d -s ControlTogether:* | grep "friends" | tee dist/android-friends-check.txt
+            grep -q "a look in the background: off" dist/android-friends-check.txt
+            adb shell am force-stop net.gamernova.controltogether
+            # Controller skins: the page's page with the project's skins (from the live looks server)
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez looks true
+            sleep 20
+            adb exec-out screencap -p > dist/android-skins.png
+            adb shell input swipe 160 560 160 60 400
+            adb shell input swipe 160 560 160 60 400
+            sleep 2
+            adb exec-out screencap -p > dist/android-skins-2.png
+            adb shell input swipe 160 560 160 60 400
+            adb shell input swipe 160 560 160 60 400
+            adb shell input swipe 160 560 160 60 400
+            sleep 2
+            adb exec-out screencap -p > dist/android-skins-3.png
+            adb shell am force-stop net.gamernova.controltogether
+            # The project's skins further down are left out here: the emulator's graphics (swiftshader)
+            # crash on their drawings, while the iOS simulator draws them (ios-skins-2.png); a real
+            # Android device's GPU is what to check them on
+            adb logcat -d -b crash > dist/android-crash.txt || true
+            adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" net.gamernova.controltogether
+            sleep 20
+            adb exec-out screencap -p > dist/android-playing.png
+            # Going live from the session (the tests' way in: no key is kept): the stream to FFmpeg on this
+            # machine, which keeps what it gets; checked and decoded after the emulator is done
+            (timeout 150 ffmpeg -v error -y -listen 1 -i rtmp://0.0.0.0:19350/app/ctkey -c copy dist/android-live.flv > dist/android-live-ffmpeg.txt 2>&1 &)
+            sleep 2
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --es live_test rtmp://10.0.2.2:19350/app/ctkey --ei live_seconds 15
+            sleep 12
+            adb exec-out screencap -p > dist/android-live.png
+            for i in $(seq 1 40); do adb logcat -d -s ControlTogether:* | grep -q "live: the test ends" && break; sleep 1; done
+            sleep 4
+            adb logcat -d -s ControlTogether:* | grep -E "live" | tee dist/android-live-log.txt || true
+            # A second screen, as on a dual-screen handheld (the AYN Thor): the game on one, its companion on the other
+            adb shell settings put global overlay_display_devices 720x480/240
+            sleep 10
+            adb exec-out screencap -p > dist/android-two-screens.png
+            adb shell settings delete global overlay_display_devices
+            adb logcat -d -s ControlTogether:* > dist/android-log.txt || true
+            cat dist/android-log.txt
+            grep -q "decoder started" dist/android-log.txt
+            # Joining through the command line's intent (Automation.kt), with the processor's decoder and the
+            # picture's own colours (GamePicture.kt, the tests' way in), and the local automation's answer while off
+            adb shell am force-stop net.gamernova.controltogether
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity -a net.gamernova.controltogether.action.JOIN --es invite "$(cat build/invite.txt)" --ez picture_test true
+            sleep 20
+            adb exec-out screencap -p > dist/android-playing-colours.png
+            adb shell am broadcast -n net.gamernova.controltogether/.AutomationReceiver -a net.gamernova.controltogether.action.STATUS | tee dist/android-automation.txt
+            adb shell dumpsys shortcut | grep -E "Package: net.gamernova|shortLabel" | head -12 >> dist/android-automation.txt || true
+            adb logcat -d -s ControlTogether:* > dist/android-log-colours.txt || true
+            cat dist/android-log-colours.txt
+            grep -q "decoder: the processor's" dist/android-log-colours.txt
+            grep -q "colours: adjusted" dist/android-log-colours.txt
+            grep -q "Local automation is off" dist/android-automation.txt
+            # Settings › Picture's renderer (Rendering.kt, picture.cpp, the core's ctrender.h) on the still picture:
+            # Fast leaves it to the system, High quality draws it with libplacebo, a linear screen darkens it
+            adb shell am force-stop net.gamernova.controltogether
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity -a net.gamernova.controltogether.action.JOIN --es invite "$(cat build/invite-bars.txt)" --es render_test fast
+            sleep 20
+            adb exec-out screencap -p > dist/android-render-fast.png
+            adb logcat -d -s ControlTogether:* > dist/android-log-render-fast.txt || true
+            adb shell am force-stop net.gamernova.controltogether
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity -a net.gamernova.controltogether.action.JOIN --es invite "$(cat build/invite-bars.txt)" --es render_test hq
+            sleep 20
+            adb exec-out screencap -p > dist/android-render-hq.png
+            adb logcat -d -s ControlTogether:* > dist/android-log-render-hq.txt || true
+            adb shell am force-stop net.gamernova.controltogether
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity -a net.gamernova.controltogether.action.JOIN --es invite "$(cat build/invite-bars.txt)" --es render_test linear
+            sleep 20
+            adb exec-out screencap -p > dist/android-render-linear.png
+            adb logcat -d -s ControlTogether:* > dist/android-log-render-linear.txt || true
+            grep -h -E "renderer|colours|decoder started" dist/android-log-render-*.txt || true
+            grep -q "decoder started" dist/android-log-render-fast.txt
+            ! grep -q "renderer: drawing" dist/android-log-render-fast.txt
+            grep -q "renderer: drawing the picture" dist/android-log-render-hq.txt
+            grep -q "renderer: High quality" dist/android-log-render-hq.txt
+            grep -q "renderer: drawing the picture" dist/android-log-render-linear.txt
+            ! grep -q "renderer: it failed" dist/android-log-render-hq.txt dist/android-log-render-linear.txt
+            bash mobile/android/scripts/render-check.sh dist/android-render-fast.png dist/android-render-hq.png dist/android-render-linear.png > dist/android-render-check.txt 2>&1; s=$?; cat dist/android-render-check.txt; exit $s
+      - name: The stream the emulator sent, decoded back
+        run: |
+          for i in $(seq 1 30); do pgrep -f "listen 1 -i rtmp://0.0.0.0:19350" > /dev/null || break; sleep 1; done
+          cat dist/android-live-ffmpeg.txt || true
+          ffprobe -v error -show_entries stream=codec_name,profile,width,height,sample_rate,channels \
+            -show_entries format=duration -of default=nw=1 dist/android-live.flv | tee dist/android-live-probe.txt
+          grep -q '^codec_name=h264' dist/android-live-probe.txt
+          grep -q '^codec_name=aac' dist/android-live-probe.txt
+          grep -q '^width=1280' dist/android-live-probe.txt
+          awk -F= '/^duration=/ { if ($2 + 0 < 8.0) { print "too short: " $2; exit 1 } }' dist/android-live-probe.txt
+          # The pictures' times as sent: each later than the one before (the emulator's software encoder
+          # makes few of them, 54 to 210 in 15 s, at uneven times), and enough of them
+          ffprobe -v error -select_streams v -show_entries packet=dts -of csv=p=0 dist/android-live.flv > dist/android-live-times.txt
+          awk 'NR > 1 && $1 + 0 <= last + 0 { print "picture " NR " not later: " $1 " after " last; bad = 1 } { last = $1 } END { print NR " pictures"; if (bad || NR < 20) exit 1 }' dist/android-live-times.txt
+          # Decoded in FLV's own time base, milliseconds (FFmpeg's guessed frame rate would fold uneven pictures together)
+          ffmpeg -v error -i dist/android-live.flv -enc_time_base 1:1000 -f null - 2> dist/android-live-decode.txt || true
+          cat dist/android-live-decode.txt
+          test ! -s dist/android-live-decode.txt
+          # A picture from the middle of the stream, to look at
+          ffmpeg -v error -ss 6 -i dist/android-live.flv -frames:v 1 dist/android-live-frame.png || true
+      - name: What the host saw
+        if: always()
+        run: |
+          tail -40 build/host.log
+          tail -20 build/host-bars.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-test
+          path: |
+            dist/*.png
+            dist/*.txt
+            dist/ui-*/*.png

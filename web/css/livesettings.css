@@ -1,0 +1,186 @@
+/* SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL */
+
+/*
+ * Going live in the phone, tablet and TV apps (livesettings.html): the desktop's six settings pages
+ * in the app's own pieces (css/style.css: set-group, set-row, pills, switches), with tabs on top,
+ * a preview of the alerts and a 16:9 picture to arrange the Twitch elements on.
+ */
+
+.live-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 16px -18px 0;
+  padding: 0 18px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.live-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.live-tab {
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-soft);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.live-tab.chosen {
+  border-color: transparent;
+  background: var(--button);
+  color: var(--text);
+}
+
+.live-tab:focus-visible,
+.live-link:focus-visible,
+.live-look:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.live-settings .set-body {
+  margin-top: 14px;
+}
+
+.live-note {
+  padding: 8px 4px 0;
+}
+
+.live-field {
+  width: min(320px, 100%);
+  min-height: 38px;
+  box-sizing: border-box;
+}
+
+.live-field.wide {
+  width: min(420px, 100%);
+}
+
+.live-field.number {
+  width: 120px;
+}
+
+.live-select {
+  min-height: 38px;
+  max-width: 100%;
+}
+
+.live-link {
+  border: 0;
+  padding: 4px 2px;
+  background: none;
+  color: var(--heading-soft);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pill.danger,
+.pill.danger:hover:not(:disabled) {
+  background: #e91916;
+  color: #ffffff;
+}
+
+/* The code to confirm on twitch.tv/activate, large enough to read across a room */
+.live-code {
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-subs .set-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* A Test's card and the Twitch elements to drag: the stream's 16:9 picture, small */
+.live-preview {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 14px;
+  overflow: hidden;
+  background:
+    radial-gradient(60% 80% at 30% 20%, rgba(140, 82, 255, 0.28), transparent 70%),
+    radial-gradient(60% 80% at 80% 90%, rgba(0, 242, 255, 0.14), transparent 70%),
+    #0c0a1d;
+}
+
+.live-preview-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  /* The frame's page has no dark scheme: the same here, or the frame gets an opaque ground */
+  color-scheme: light;
+}
+
+.live-arrange {
+  margin: 0 12px 12px;
+  width: auto;
+}
+
+.live-looks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 0 18px 14px;
+}
+
+.live-look {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 160px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.live-look.chosen {
+  border-color: var(--focus);
+  background: rgba(140, 82, 255, 0.16);
+}
+
+.live-look small {
+  color: var(--text-dim);
+  font-size: 12.5px;
+}
+
+.live-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+}
+
+.live-actions .set-group {
+  margin: 0;
+}
+
+.live-files .set-row b {
+  font-weight: 600;
+  word-break: break-all;
+}

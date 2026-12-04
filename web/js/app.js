@@ -58,10 +58,13 @@ import { SkinsDialog } from './skinsdialog.js';
 import { VideoPlayer } from './video.js';
 import { Upscaler } from './upscale.js';
 import { OwnMusic } from './ownmusic.js';
+import { appDownload, appLink, onPhoneOrTablet } from './applink.js';
 
 const $ = (id) => document.getElementById(id);
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+// A phone or tablet the apps run on: an invite gets "Open in the app", "Get the app" leads to them
+const PHONE = onPhoneOrTablet();
 // Somebody trying things out on their own machine can point the page at a list and a
 // meeting point of their own: ?rooms=…&meet=… (only there)
 const PARAMS = new URLSearchParams(location.search);
@@ -311,7 +314,21 @@ function placeYou() {
   }
   ui.youCard.hidden = view !== 'landing' && view !== 'room';
   ui.dock.hidden = view !== 'invite' && view !== 'room';
+  syncAppLink();
   syncDocked();
+}
+
+/**
+ * On a phone or tablet, an invite or a room link shown with Join also opens in the app, with the
+ * same invite as "controltogether://…" (js/applink.js): under Join and its options, never in their
+ * place. Not on a computer, and not without an invite the app could join.
+ */
+function syncAppLink() {
+  const link = PHONE && invite && !ui.join.hidden ? appLink(invite) : '';
+  const open = $('join-app-open');
+  if (link) open.href = link;
+  else open.removeAttribute('href');
+  $('join-app').hidden = !link;
 }
 
 /** On a phone Join stays at the foot of the screen: the page keeps that much room at its end, and scrolls things clear of it. */
@@ -1422,6 +1439,7 @@ function fillInvite() {
       : 'You see and hear your friend’s game, and your controller plays along in it. Nothing to install.';
   $('join-what').hidden = !$('join-what').textContent;
   syncJoinButton();
+  syncAppLink();
 }
 
 /** Join, saying whom it joins, and the line under it: how one gets in. */
@@ -4358,6 +4376,11 @@ function start() {
   }
 
   offerInstall();
+  // Get the app: on a phone or tablet the apps' page, not the download for computers
+  if (PHONE) {
+    $('get-app').href = appDownload();
+    $('get-app').title = "The apps for Android, iPhone and iPad, on the project's website (opens in a new tab)";
+  }
 
   recent = readRecent(recall(RECENT_KEY), LOCAL);
   fillYou();

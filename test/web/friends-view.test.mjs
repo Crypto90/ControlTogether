@@ -148,6 +148,25 @@ test('a browser in a friend\'s session: its status, and the session for the join
   assert.equal(V.roomOfCard({ invite: 'psrpt://join/z' }, '').host, 'A friend');
 });
 
+test('an app that hosts: its status in the desktop\'s words, and the session friends may join from it', () => {
+  const card = { invite: 'psrpt://join/h', web: 'https://page/#h', title: 'Friday racing', host: 'Jonas', game: 'Night Circuit 9',
+    console: 'ps5', policy: 'ask', control: 'turns', players: 2, max: 8 };
+  assert.equal(V.hostActivity(card), 'Playing Night Circuit 9 with friends (2 / 8)');
+  assert.equal(V.hostActivity({ ...card, game: '' }), 'Hosting Friday racing (2 / 8 players)');
+  assert.equal(V.hostActivity({ ...card, talk: true }), 'Just talking (2 / 8)');
+  assert.equal(V.hostActivity({ invite: 'psrpt://join/h' }), 'Hosting a session (1 / 1 players)');
+  // Friends join from the status while there is room and it is not closed
+  assert.deepEqual(V.hostedRoom(card), card);
+  assert.equal(V.hostedRoom({ ...card, locked: true }), null);
+  assert.equal(V.hostedRoom({ ...card, players: 8 }), null);
+  assert.equal(V.hostedRoom({ ...card, invite: '' }), null);
+  assert.equal(V.hostedRoom(null), null);
+  assert.equal('locked' in V.hostedRoom({ ...card, locked: false }), false);
+  // The chat's button
+  assert.equal(V.inviteButtonText(card), 'Invite to Friday racing');
+  assert.equal(V.inviteButtonText({ invite: 'psrpt://join/h' }), 'Invite to my session');
+});
+
 test('the backup: its file name and its passphrase', () => {
   assert.equal(V.backupFileName(new Date(2026, 10, 3)), 'ControlTogether friends 2026-11-03.psrpt-backup');
   assert.equal(V.passphraseProblem('save', 'short', 'short'), 'The passphrase needs at least 8 characters.');

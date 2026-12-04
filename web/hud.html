@@ -1,0 +1,29 @@
+<!doctype html>
+<!--
+  The display on the game picture, for the phone, tablet and TV apps (mobile/): the page's own
+  (js/hud.js, the same four elements, looks, notes and arrange mode) and its Display options
+  (js/options.js), laid over the app's picture on a clear background. The app feeds it through
+  js/hudapp.js. Not linked from the page.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<!-- No color-scheme here: a dark one would give the web view a dark ground over the app's picture -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Display</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/game.css">
+<link rel="stylesheet" href="css/mobileapp.css">
+<script type="module" src="js/hudapp.js"></script>
+</head>
+<body class="hud-app">
+<div class="stage">
+  <div id="hud"></div>
+  <div id="lobby"></div>
+  <div id="options" class="gpanel options" hidden></div>
+</div>
+</body>
+</html>

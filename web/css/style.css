@@ -2240,6 +2240,61 @@ h3 {
   justify-content: flex-start;
 }
 
+/*
+ * On a phone or tablet: the same invite in the app (js/applink.js), after Join and its options,
+ * a ghost pill as the page's other second choices, with a line saying what it does
+ */
+.join-app {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.join-app-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--touch);
+  padding: 0 20px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.join-app-open:hover {
+  background-color: rgba(255, 255, 255, 0.1);
+}
+
+.join-app-open:active {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.join-app-open:focus-visible,
+.join-app-sub a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.join-app-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+.join-app-sub a {
+  color: #d8c6ff;
+  font-weight: 700;
+}
+
 /* ---------------------------------------------------------------- joining */
 
 /*
@@ -4754,6 +4809,19 @@ kbd {
   display: grid;
   place-items: center;
   z-index: 1;
+}
+
+/* A narrow phone (the page, the phone apps): the stage's controller smaller, so that it stays whole */
+@media (max-width: 440px) {
+  .skin-stage-pad > .pad {
+    zoom: 0.8;
+  }
+}
+
+@media (max-width: 370px) {
+  .skin-stage-pad > .pad {
+    zoom: 0.68;
+  }
 }
 
 .skin-stage-status {

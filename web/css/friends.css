@@ -734,6 +734,17 @@
 
 /* ---------------------------------------------------------------- one chat */
 
+/* While the app hosts: Invite to my session, above the row to write in */
+.fr-chat-invite {
+  flex: none;
+  display: flex;
+  padding: 10px 10px 0;
+}
+
+.fr-chat-invite[hidden] {
+  display: none;
+}
+
 .fr-chat-head {
   flex: none;
   display: flex;

@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// The room, as the desktop app's stream menu has it: the players with their pictures (a ring while
+// they talk) and their tags (LIVE, MUTED), one at a time with its clock, a game computer's modes,
+// and the chat (RoomChat.swift).
+
+import CTCore
+import SwiftUI
+import UIKit
+
+struct AvatarView: View {
+    let player: Player
+    let blobs: [String: Data]
+    var talking = false
+    var size: CGFloat = 34
+
+    var body: some View {
+        ZStack {
+            Circle().fill(player.host ? Ct.buttonFrom : Ct.raised)
+            if let data = blobs[player.avatar], let image = UIImage(data: data) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Text(String(player.name.prefix(1)).uppercased()).font(Ct.font(14, .bold)).foregroundColor(.white)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .overlay(Circle().stroke(talking ? Ct.focus : .clear, lineWidth: 2))
+    }
+}
+
+/// The tags on the players, as the desktop's tiles: LIVE while they stream the room, MUTED.
+private let liveRed = Color(hex: 0xE91916)
+private let mutedRed = Color(hex: 0xD93A61)
+
+/**
+ A player in the room: picture, name, what they do, their controller and its battery; LIVE and MUTED
+ (MUTED HERE when muted just for us) as the desktop's tiles; mute them just for us.
+ */
+struct PlayerRow: View {
+    let player: Player
+    let you: Bool
+    @ObservedObject var session: Session
+
+    var body: some View {
+        let mutedHere = !you && session.mutedForMe.contains(player.slot)
+        let muted = player.silenced || (player.media & 1 != 0 && player.media & 2 != 0)
+        HStack(spacing: 10) {
+            AvatarView(player: player, blobs: session.blobs,
+                       talking: session.speaking.contains(player.slot) && !session.mutedForMe.contains(player.slot))
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(player.name + (you ? " (you)" : "")).font(Ct.font(14, .semibold)).foregroundColor(Ct.text).lineLimit(1)
+                    if player.live { tag("LIVE", liveRed) }
+                    if mutedHere { tag("MUTED HERE", mutedRed) } else if muted { tag("MUTED", mutedRed) }
+                }
+                Text(detail).font(Ct.font(12)).foregroundColor(Ct.textDim)
+            }
+            Spacer()
+            if player.supporter { Text("♥").foregroundColor(Ct.brandTo) }
+            if !you && player.media & 1 != 0 {
+                PadButton(mutedHere ? "Hear" : "Mute", primary: false, id: "play.mute.\(player.slot)") { session.muteForMe(player.slot, !mutedHere) }
+            }
+        }
+        .padding(.vertical, 5)
+    }
+
+    /// A small tag beside the name.
+    private func tag(_ text: String, _ colour: Color) -> some View {
+        Text(text).font(Ct.font(10, .heavy)).foregroundColor(.white).lineLimit(1).fixedSize()
+            .padding(.horizontal, 5).padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 4).fill(colour))
+    }
+
+    private var detail: String {
+        var parts: [String] = []
+        if player.host { parts.append("Host") }
+        if player.inControl { parts.append("Playing") } else if !player.host && !player.canControl { parts.append("Watching") }
+        switch Int(player.controller) {
+        case Int(CT_CONTROLLER_DUALSENSE): parts.append("DualSense")
+        case Int(CT_CONTROLLER_DUALSHOCK4): parts.append("DualShock 4")
+        case Int(CT_CONTROLLER_XBOX): parts.append("Xbox controller")
+        case Int(CT_CONTROLLER_OTHER): parts.append("Controller")
+        default: break
+        }
+        if (0...100).contains(player.battery) { parts.append("\(player.battery) %") } else if player.battery == 254 { parts.append("on a cable") }
+        if player.silenced { parts.append("muted by the host") } else if player.media & 1 != 0 { parts.append(player.media & 2 != 0 ? "muted" : "voice") }
+        if player.web { parts.append("Browser") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// One at a time: whose turn it is and how long is left, over the game.
+struct TurnBanner: View {
+    let room: RoomState
+    @State private var left = 0
+    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        if let c = room.control, room.mode == "turns", c.holder >= 0 {
+            let mine = c.holder == room.you
+            let clock = c.policy == "turns" && c.turnMs > 0 ? String(format: " · %d:%02d", left / 60000, left / 1000 % 60) : ""
+            let who = room.players.first { $0.slot == c.holder }?.name ?? ""
+            Text((mine ? "Your turn" : "\(who) plays") + clock + (!mine && c.next == room.you ? " · you're next" : "") + (c.paused ? " · paused" : ""))
+                .font(Ct.font(15, .bold)).foregroundColor(.white)
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .background(Capsule().fill(mine ? Ct.buttonFrom.opacity(0.9) : Ct.popup.opacity(0.9)))
+                .onAppear { left = c.leftMs }
+                .onChange(of: c.leftMs) { left = $0 }
+                .onReceive(tick) { _ in if !c.paused && left > 0 { left = max(0, left - 1000) } }
+        }
+    }
+}
+
+/**
+ What a player may do in the menu, as the desktop's stream menu: ending or passing on a turn, and a
+ game computer's Game Mode or desktop where the host lets guests (the picture's choice is in the
+ menu's Picture).
+ */
+struct RoomActions: View {
+    let room: RoomState
+    @ObservedObject var session: Session
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let c = room.control, c.holder == room.you, room.mode == "turns" {
+                Flow(spacing: 6) {
+                    if c.policy == "turns" { PadButton("End my turn", primary: false, id: "play.endturn") { session.endTurn() } }
+                    if c.mayPass {
+                        ForEach(room.players.filter { $0.slot != room.you && ($0.canControl || $0.host) }.prefix(3)) { p in
+                            PadButton("Pass to \(p.name)", primary: false, id: "play.pass.\(p.slot)") { session.passControl(p.slot) }
+                        }
+                    }
+                }.padding(.top, 12)
+            }
+            if room.gcModeForGuests != 0 {
+                Flow(spacing: 6) {
+                    PadButton("Game Mode", primary: room.gcModeForGuests == 1, id: "play.gamemode") { session.switchMode(1) }
+                    PadButton("Desktop Mode", primary: room.gcModeForGuests == 2, id: "play.desktopmode") { session.switchMode(2) }
+                }.padding(.top, 12)
+            }
+        }
+    }
+}

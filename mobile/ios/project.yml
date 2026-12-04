@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+# ControlTogether for iPhone and iPad, as an Xcode project made by XcodeGen (`xcodegen generate`).
+# Needs build/CTCore.xcframework (scripts/build-core.sh). See mobile/README.md.
+# Two targets: the app, and the broadcast extension that shares this device's screen ("This device"),
+# embedded in it. Both are in the app group group.net.gamernova.controltogether (Entitlements/), which
+# signing must allow.
+name: ControlTogether
+options:
+  bundleIdPrefix: net.gamernova
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.0.1"
+    CURRENT_PROJECT_VERSION: "10001"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+    ENABLE_BITCODE: NO
+targets:
+  ControlTogether:
+    type: application
+    platform: iOS
+    sources:
+      - path: ControlTogether
+      # What the app and the broadcast extension share (their files and notes, the host's network)
+      - path: Shared
+      # The intro film (mobile/intro/raw), shared with the Android app
+      - path: ../intro/raw
+        buildPhase: resources
+      # Friends: the page's panel (web/friends.html and what it needs), copied by scripts/build-core.sh
+      - path: build/web
+        type: folder
+        buildPhase: resources
+      # Away from home: the certificates PSN's servers are checked against, copied by scripts/build-core.sh
+      - path: build/certs/psn-certificates.pem
+        buildPhase: resources
+    dependencies:
+      - framework: build/CTCore.xcframework
+        embed: false
+      - target: ControlTogetherBroadcast
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.gamernova.controltogether
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # curl (the console library's) wants zlib and the system's network settings; Settings › Picture's
+        # renderer (libplacebo on MoltenVK) wants Metal and its layers
+        OTHER_LDFLAGS: "-lc++ -lz -framework SystemConfiguration -framework Security -framework CoreFoundation -framework Metal -framework QuartzCore -framework IOSurface"
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Entitlements/ControlTogether.entitlements
+    info:
+      path: ControlTogether/Info.plist
+      properties:
+        CFBundleDisplayName: ControlTogether
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.games
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: ""
+        UIApplicationSupportsIndirectInputEvents: true
+        UIRequiresFullScreen: false
+        # The renderer draws at the screen's own rate (Frame queue, Smoother motion): 120 Hz iPhones allow above 60 only with this
+        CADisableMinimumFrameDurationOnPhone: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIAppFonts:
+          - PlusJakartaSans.ttf
+        GCSupportsControllerUserInteraction: true
+        GCSupportedGameControllers:
+          - ProfileName: ExtendedGamepad
+        NSLocalNetworkUsageDescription: ControlTogether connects you with friends in the same network who share their game.
+        NSCameraUsageDescription: ControlTogether shows your webcam to the players of a session, once you switch it on.
+        NSMicrophoneUsageDescription: ControlTogether uses your microphone for the voice chat with the players of a session, once you switch it on.
+        # Sharing one's console goes on while another app is in front, as long as its sound plays;
+        # friends' news: iOS's looks now and then while the app is closed (FriendsNotify.swift)
+        UIBackgroundModes:
+          - audio
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - net.gamernova.controltogether.friends
+        CFBundleURLTypes:
+          - CFBundleURLName: net.gamernova.controltogether.invite
+            CFBundleURLSchemes:
+              - controltogether
+              - psrpt
+        ITSAppUsesNonExemptEncryption: false
+
+  # This device: ReplayKit's broadcast upload extension, the host while the screen is shared
+  ControlTogetherBroadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Broadcast
+      - path: Shared
+    dependencies:
+      - framework: build/CTCore.xcframework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.gamernova.controltogether.broadcast
+        OTHER_LDFLAGS: "-lc++ -lz -framework SystemConfiguration -framework Security -framework CoreFoundation -framework VideoToolbox -framework ReplayKit"
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Entitlements/Broadcast.entitlements
+    info:
+      path: Broadcast/Info.plist
+      properties:
+        CFBundleDisplayName: ControlTogether
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSLocalNetworkUsageDescription: ControlTogether connects you with friends in the same network who watch your screen.
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer

@@ -209,6 +209,19 @@ export async function readSkinFile(bytes, publicKey = SKIN_PUBLIC_KEY) {
     good = false;
   }
   if (!good) return { error: 'this skin was not made by the project' };
+  return readSkinBody(bytes);
+}
+
+/**
+ * A skin file's contents, without checking its signature: only for a file that was checked
+ * already, as the phone and TV apps do natively (mobile/core ct_skin_check()) for web views that
+ * cannot check Ed25519 themselves.
+ */
+export async function readSkinBody(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < HEADER + 6 || bytes.length > MAX_SKIN_FILE) return { error: 'this is not a controller skin' };
+  const body = bytes.subarray(HEADER);
+  const length = ((body[0] << 24) >>> 0) + (body[1] << 16) + (body[2] << 8) + body[3];
+  if (!length || length > MAX_SKIN_BODY) return { error: 'this is not a controller skin' };
   let json;
   try {
     const stream = new Blob([body.subarray(4)]).stream().pipeThrough(new DecompressionStream('deflate'));

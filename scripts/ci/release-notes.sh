@@ -61,6 +61,30 @@ if ls "$@" 2>/dev/null | grep -q '/PSRemotePlayTogether-'; then
 	echo "The files named \`PSRemotePlayTogether-$VERSION-…\` are the same ones under the project's name before 0.9.0: apps from then find their update by it."
 fi
 
+# The apps for phones, tablets and TVs: only when this release has them (the APK only when the
+# repository has the Android signing key, mobile/README.md "Updates and signing")
+APK="ControlTogether-$VERSION-android.apk"
+IPA="ControlTogether-$VERSION-ios-unsigned.ipa"
+if have "$APK" "$@" || have "$IPA" "$@"; then
+	echo
+	echo "### Phones, tablets and TVs"
+	echo
+	echo "ControlTogether as an app of its own on Android and on iPhone and iPad: join a friend's session, play your own PS5, PS4 or game computer, and host from the phone, with friends, chat, voice and webcams. Not in a store yet. The apps keep in step with the one for computers: everybody in a session needs the same version, on a phone too."
+	echo
+	echo "| System | File | How to install |"
+	echo "| --- | --- | --- |"
+	if have "$APK" "$@"; then
+		echo "| Android 7 or newer: phones and tablets | [\`$APK\`]($BASE/$APK) | Download it on the device and open it. Android asks once to let your browser or files app install apps: allow it. Later updates come in the app, under **Settings › Updates** |"
+		echo "| Fire TV and Android TV | the same APK | Install the **Downloader** app (Amazon Appstore, Google Play), allow it to install apps, and enter the address \`controltogether.com/tv\` |"
+		echo "| AYN Thor | the same APK | As on a phone, with its second screen: the game on one, the chat on the other |"
+	fi
+	if have "$IPA" "$@"; then
+		echo "| iPhone and iPad, iOS 16 or newer | [\`$IPA\`]($BASE/$IPA) | The IPA is unsigned: install it with **AltStore** or **Sideloadly** and a free Apple ID. It has to be signed again every 7 days; the App Store comes later |"
+	fi
+	echo
+	echo "Step by step, for each kind of device: [mobile/README.md]($SERVER/$REPO/blob/v$VERSION/mobile/README.md#installing-them)."
+fi
+
 # The game computer alone, for a Steam Deck or another Linux computer: only when this release has it
 host_rows="$(
 	row "SteamOS, Linux x86_64 (Steam Deck, Steam Machine, PCs)" "controltogether-host-$VERSION-linux-x86_64.AppImage" "\`chmod +x\`, then \`./controltogether-host-$VERSION-linux-x86_64.AppImage install\`" "$@"

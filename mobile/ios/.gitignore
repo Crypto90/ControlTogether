@@ -1,0 +1,5 @@
+build/
+Payload/
+ControlTogether.xcodeproj/
+ControlTogether/Info.plist
+Broadcast/Info.plist

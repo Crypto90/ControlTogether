@@ -2354,6 +2354,11 @@ QVariantList QmlBackend::pcTargets() const
     return list;
 }
 
+QVariantList QmlBackend::qrRows(const QString &url) const
+{
+    return LiveScenes::QrRows(url);
+}
+
 QVariantList QmlBackend::cardDevices() const
 {
     QVariantList list;

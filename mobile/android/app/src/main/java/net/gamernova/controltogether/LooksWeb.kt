@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+package net.gamernova.controltogether
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.WebViewAssetLoader
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.concurrent.thread
+
+/**
+ * Controller skins (web/looks.html): the page's page of that name with the project's skins and
+ * codes from Ko-fi, as the desktop app's. What needs keys and files is done here: supporter keys
+ * and skin files are checked natively, this installation's key and owner token are kept here,
+ * requests go to the looks server without a page's Origin, and one's look is kept for the next
+ * session (Keep).
+ */
+@SuppressLint("SetJavaScriptEnabled")
+class LooksWeb(
+    private val context: Context,
+    private val keep: Keep,
+    private val onClose: () -> Unit,
+    /** A page of the app's Settings (ui/SettingsWeb.kt): its own title and Done give way to Settings'. */
+    inSettings: Boolean = false,
+) {
+    companion object {
+        const val LOOKS_URL = "https://gamernova.net/api/psrpt_looks.php"
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val loader = WebViewAssetLoader.Builder()
+        .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+        .build()
+    private var ready = false
+    /** A group to show once the page is up (the tests' way to the skins' list). */
+    var showAtReady: String? = null
+
+    val view: WebView = WebView(context).apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        setBackgroundColor(0xFF0C0A1D.toInt())
+        webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                loader.shouldInterceptRequest(request.url)
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+            // Its drawing process gave up (memory, a crash): only this page goes, never the app
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                android.util.Log.w("ControlTogether", "skins page: the web view's renderer is gone (crashed: ${detail.didCrash()})")
+                main.post { onClose() }
+                return true
+            }
+        }
+        webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                android.util.Log.i("ControlTogether", "skins page: ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                return true
+            }
+        }
+        addJavascriptInterface(Bridge(), "CtNative")
+        loadUrl("https://appassets.androidplatform.net/assets/web/looks.html${if (inSettings) "?in=settings" else ""}")
+    }
+
+    fun detached(): WebView = view.also { (it.parent as? ViewGroup)?.removeView(it) }
+
+    /** What the controller in hand does, for the stage. */
+    fun pad(p: PadState, kind: Int) {
+        if (!ready) return
+        val state = JSONObject().put("buttons", p.buttons).put("l2", p.l2).put("r2", p.r2)
+            .put("lx", p.lx).put("ly", p.ly).put("rx", p.rx).put("ry", p.ry)
+        view.evaluateJavascript("ctLooks.pad($state); ctLooks.held($kind)", null)
+    }
+
+    fun destroy() {
+        detached()
+        view.destroy()
+    }
+
+    private fun answer(id: Int, result: JSONObject?) {
+        main.post { view.evaluateJavascript("ctLooksDone($id, ${result ?: "null"})", null) }
+    }
+
+    private inner class Bridge {
+        @JavascriptInterface
+        fun post(json: String) {
+            val m = runCatching { JSONObject(json) }.getOrNull() ?: return
+            when (m.optString("type")) {
+                "ready" -> main.post {
+                    ready = true
+                    showAtReady?.let { view.evaluateJavascript("ctLooks.show(${JSONObject.quote(it)})", null) }
+                }
+                "close" -> main.post { onClose() }
+                "call" -> {
+                    val id = m.optInt("id")
+                    val args = m.optJSONObject("args") ?: JSONObject()
+                    thread(name = "ct-looks") { answer(id, runCatching { call(m.optString("name"), args) }.getOrNull()) }
+                }
+            }
+        }
+    }
+
+    private fun call(name: String, a: JSONObject): JSONObject? = when (name) {
+        "identity" -> JSONObject().put("owner", keep.ownerToken)
+            .put("inst", keep.installationSeed?.let { Native.installationPublic(it) } ?: "")
+        "fetch" -> fetch(a.optString("url"), a.optString("body"))
+        "skinFile" -> skinFile(a.optString("id"), a.optInt("version"))
+        "checkSupporter" -> JSONObject(Native.supporterCheck(a.optString("key")))
+        "setLook" -> {
+            val skin = a.optString("skin")
+            keep.lookKind = if (skin.isNotEmpty()) Native.LOOK_SKIN else a.optInt("kind")
+            keep.lookColour = a.optString("colour")
+            keep.lookColourDs4 = a.optString("colourDs4")
+            keep.lookColourXb = a.optString("colourXb")
+            keep.lookSkin = skin
+            keep.lookSkinVersion = a.optInt("version")
+            keep.shape = a.optString("shape")
+            keep.supporterKey = a.optString("supporterKey")
+            JSONObject().put("ok", true)
+        }
+        "setProofs" -> {
+            val list = a.optJSONArray("proofs")
+            val lines = (0 until (list?.length() ?: 0)).map { list!!.optString(it) }.filter { it.startsWith("psrpt-o1.") }
+            if (lines.isNotEmpty()) keep.proofs = lines.joinToString("\n")
+            JSONObject().put("ok", true)
+        }
+        "open" -> {
+            val url = a.optString("url")
+            if (url.startsWith("https://")) main.post {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+            JSONObject().put("ok", true)
+        }
+        else -> null
+    }
+
+    /** To the looks server only: POST with a body, GET without. */
+    private fun fetch(url: String, body: String): JSONObject {
+        if (!url.startsWith(LOOKS_URL)) return JSONObject().put("status", 0).put("text", "")
+        val (status, data) = request(url, body)
+        return JSONObject().put("status", status).put("text", String(data.take(1024 * 1024).toByteArray(), Charsets.UTF_8))
+    }
+
+    private fun request(url: String, body: String): Pair<Int, ByteArray> = runCatching {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 10000
+        c.readTimeout = 20000
+        c.setRequestProperty("User-Agent", "ControlTogether-Android/${BuildConfig.VERSION_NAME}")
+        if (body.isNotEmpty()) {
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        }
+        val status = c.responseCode
+        val stream = if (status >= 400) c.errorStream else c.inputStream
+        val data = stream?.use { it.readBytes() } ?: ByteArray(0)
+        c.disconnect()
+        status to data
+    }.getOrDefault(0 to ByteArray(0))
+
+    /** A skin's file: kept by its version, fetched when new, and only when it is the project's. */
+    private fun skinFile(id: String, version: Int): JSONObject {
+        if (id.isEmpty() || !id.all { it.isLetterOrDigit() || it == '-' }) return JSONObject().put("ok", false)
+        val file = keep.skinFile(id, version)
+        var data = file.takeIf { it.exists() }?.readBytes()
+        if (data == null || !Native.skinCheck(data)) {
+            val (status, got) = request("$LOOKS_URL?v=1&skin=${URLEncoder.encode(id, "UTF-8")}", "")
+            if (status != 200 || !Native.skinCheck(got)) return JSONObject().put("ok", false)
+            data = got
+            file.parentFile?.listFiles { f -> f.name.startsWith("$id-v") }?.forEach { it.delete() }
+            file.writeBytes(got)
+        }
+        return JSONObject().put("ok", true).put("data", Base64.encodeToString(data, Base64.NO_WRAP))
+    }
+}

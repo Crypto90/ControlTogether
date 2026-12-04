@@ -1,0 +1,60 @@
+/* SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL */
+
+/*
+ * The apps' live stream picture over the game (live.html): a 1920 x 1080 stage on a clear ground,
+ * scaled to the web view the app draws into the stream. The display (the page's own, as on the
+ * game picture), the Twitch elements, the scene up and the alerts, bottom to top.
+ */
+
+html:has(body.live-stage),
+body.live-stage,
+html:has(body.live-frame),
+body.live-frame {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+body.live-stage {
+  width: 100vw;
+  height: 100vh;
+}
+
+.live-root {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: 0 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The display, laid out at the size the player sees it, as wide as 16:9 makes it (the desktop's liveCanvas) */
+.live-hud-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+
+.live-hud-canvas .hud {
+  position: absolute;
+  inset: 0;
+}
+
+.live-frame-box {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  border: 0;
+  background: transparent;
+  color-scheme: light;
+}
+
+.live-root [hidden] {
+  display: none !important;
+}

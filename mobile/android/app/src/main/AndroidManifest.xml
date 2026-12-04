@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL -->
+<!--
+  One app for phones, tablets, Android TV, Fire TV and handhelds: the launcher on each, a banner for
+  TV launchers, controllers and the remote without a touch screen, and invite links opened with it.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- The voice chat, only once you switch it on -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- A Bluetooth headset's microphone chosen under Settings › Devices: its call mode (SoundDevices.kt) -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- The webcam, only once you switch it on -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- The app updating itself from the project's releases (Updater.kt): Android asks the user to
+         allow it once, and to confirm each update -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Sharing with friends goes on in the background (HostingService): its notification, the
+         processor and the Wi-Fi kept awake; one's console or game computer is a connected device,
+         this device's own screen a media projection -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.gamepad" android:required="false" />
+    <!-- A DualSense on a USB cable: its haptics and adaptive triggers (DualSense.kt) -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
+    <!-- Another app's sound as the room's music (AppSound.kt): the apps one opens, to choose from -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:appCategory="game"
+        android:banner="@drawable/tv_banner"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:isGame="true"
+        android:label="ControlTogether"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.ControlTogether">
+        <!-- No emoji font from Google Play Services at the start (androidx.emoji2's initializer, which Compose
+             brings): it keeps a connection to their font provider, and when Play Services restart (an update),
+             Android ends every app holding one, ours in the middle of a session. The system's emoji font draws
+             them instead. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
+
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <!-- Invite links: the app's own schemes, and the page for web browsers -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="controltogether" />
+                <data android:scheme="psrpt" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="play.controltogether.com" />
+            </intent-filter>
+            <!-- A link shared to the app -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- The desktop's command line for other apps and the icon's shortcuts (Automation.kt):
+                 join an invite or room code, share this device, play one's own console -->
+            <intent-filter>
+                <action android:name="net.gamernova.controltogether.action.JOIN" />
+                <action android:name="net.gamernova.controltogether.action.SHARE" />
+                <action android:name="net.gamernova.controltogether.action.PLAY" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity>
+
+        <!-- The local automation (Automation.kt): only with its key, while it is switched on -->
+        <receiver
+            android:name=".AutomationReceiver"
+            android:exported="true" />
+
+        <!-- Sharing with friends while the app is in the background (HostingService.kt) -->
+        <service
+            android:name=".HostingService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|mediaProjection" />
+
+        <!-- Friends' control while this device is shared (RemoteTouch.kt): the user turns it on in
+             Android's accessibility settings, and lets each friend in the sharing panel -->
+        <service
+            android:name=".RemoteTouch"
+            android:exported="false"
+            android:label="@string/remote_touch_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/remote_touch" />
+        </service>
+
+        <!-- Android's answers to an update's install (Updater.kt): only the app's own PendingIntent reaches it -->
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false" />
+    </application>
+</manifest>
