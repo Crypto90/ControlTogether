@@ -79,8 +79,8 @@ private val EMPTY = Entry("", "", "", false, Color.Unspecified, "", emptyList(),
 /**
  * Your consoles on a TV or a tablet, as the desktop's start page: the PS5s and PS4s, the game
  * computers and this device as cards side by side; Add console (by its address, and PSN away from
- * home) opens over the page. The phone's start page has ConsolesCard, GameComputersCard and
- * ThisDeviceCard in one column, with the same actions.
+ * home) opens over the page. On a phone (narrow) one card under the other, each with its buttons
+ * under it.
  */
 @Composable
 fun ConsoleGrid(
@@ -104,6 +104,8 @@ fun ConsoleGrid(
     onShares: (MyGameComputer) -> Unit,
     onShareDevice: () -> Unit,
     tv: Boolean,
+    /** A phone: one card under the other, each with its buttons under it. */
+    narrow: Boolean = false,
 ) {
     val away = PsnAway.get(LocalContext.current)
     LaunchedEffect(away.signedIn) { away.update() }
@@ -204,31 +206,28 @@ fun ConsoleGrid(
             }
             Spacer(Modifier.weight(1f))
             // As the desktop's: the app looks for consoles on this network while the start page is open
-            Row(
-                Modifier.clip(RoundedCornerShape(999.dp)).background(Ct.good.copy(alpha = 0.1f))
-                    .border(1.dp, Ct.good.copy(alpha = 0.35f), RoundedCornerShape(999.dp)).padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(Ct.good))
-                Spacer(Modifier.size(8.dp))
-                Text("Searching this network", style = MaterialTheme.typography.labelLarge, color = Ct.good, fontSize = 14.sp)
+            if (!narrow) {
+                Searching()
+                Spacer(Modifier.size(10.dp))
             }
-            Spacer(Modifier.size(10.dp))
-            CtButton("+  Add console", primary = false, onClick = { adding = true }, padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp))
+            CtButton(if (narrow) "+  Add" else "+  Add console", primary = false, onClick = { adding = true },
+                padding = PaddingValues(horizontal = if (narrow) 14.dp else 18.dp, vertical = if (narrow) 8.dp else 10.dp))
         }
+        if (narrow) Box(Modifier.padding(bottom = 12.dp)) { Searching() }
         // The cards, two side by side: the consoles and computers, "no console yet", this device
         val cards: List<Entry?> = entries + listOfNotNull(if (entries.isEmpty()) EMPTY else null) + listOf(null)
-        cards.chunked(2).forEach { pair ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        cards.chunked(if (narrow) 1 else 2).forEach { pair ->
+            Row(Modifier.fillMaxWidth().then(if (narrow) Modifier else Modifier.height(IntrinsicSize.Min)).padding(bottom = if (narrow) 12.dp else 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 pair.forEach { e ->
                     val m = Modifier.weight(1f).fillMaxHeight()
                     when {
-                        e == null -> DeviceCard(tv, m, onShareDevice)
-                        e === EMPTY -> EmptyCard(m) { adding = true }
-                        else -> ConsoleCard(e, m)
+                        e == null -> DeviceCard(tv, narrow, m, onShareDevice)
+                        e === EMPTY -> EmptyCard(narrow, m) { adding = true }
+                        else -> ConsoleCard(e, narrow, m)
                     }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                if (pair.size == 1 && !narrow) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -251,77 +250,120 @@ fun ConsoleGrid(
 }
 
 @Composable
-private fun ConsoleCard(e: Entry, modifier: Modifier) {
-    CardFrame(modifier) {
-        ArtTile(e.glow, Modifier.alpha(if (e.seen) 1f else 0.45f)) { m -> ConsoleArt(e.art, e.light, m) }
-        Spacer(Modifier.size(18.dp))
+private fun ConsoleCard(e: Entry, narrow: Boolean, modifier: Modifier) {
+    val mainButton: (@Composable () -> Unit)? = e.main?.let { (text, go) ->
+        @Composable {
+            if (e.mainIsPlay) LightButton(text, go)
+            else CtButton(text, primary = false, onClick = go, padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp))
+        }
+    }
+    CardFrame(modifier, narrow, main = mainButton, more = {
+        e.more.forEach { (text, go) ->
+            CtButton(text, primary = false, onClick = go, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+        }
+    }) {
+        ArtTile(e.glow, narrow, Modifier.alpha(if (e.seen) 1f else 0.45f)) { m -> ConsoleArt(e.art, e.light, m) }
+        Spacer(Modifier.size(if (narrow) 12.dp else 18.dp))
         Column(Modifier.weight(1f)) {
-            Text(e.title, style = MaterialTheme.typography.titleMedium, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+            Text(e.title, style = MaterialTheme.typography.titleMedium, fontSize = if (narrow) 18.sp else 20.sp, fontWeight = FontWeight.ExtraBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                e.chips.take(3).forEach { (text, dot) -> Chip(text, dot) }
+                e.chips.take(if (narrow) 2 else 3).forEach { (text, dot) -> Chip(text, dot) }
             }
             Text(e.line, style = MaterialTheme.typography.bodyMedium, color = Ct.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 8.dp))
-        }
-        Spacer(Modifier.size(12.dp))
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            e.main?.let { (text, go) -> if (e.mainIsPlay) LightButton(text, go) else CtButton(text, primary = false, onClick = go,
-                padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)) }
-            if (e.more.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                e.more.forEach { (text, go) ->
-                    CtButton(text, primary = false, onClick = go, padding = PaddingValues(horizontal = 14.dp, vertical = 7.dp))
-                }
-            }
         }
     }
 }
 
 /** This device: its own screen and sound shared with friends, as a card beside one's consoles. */
 @Composable
-private fun DeviceCard(tv: Boolean, modifier: Modifier, onShare: () -> Unit) {
-    CardFrame(modifier) {
-        ArtTile(Color(0xFF00A7FF)) { m -> DeviceArt(tv, m) }
-        Spacer(Modifier.size(18.dp))
+private fun DeviceCard(tv: Boolean, narrow: Boolean, modifier: Modifier, onShare: () -> Unit) {
+    CardFrame(modifier, narrow, main = {
+        CtButton("Share", primary = false, onClick = onShare, padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp))
+    }) {
+        ArtTile(Color(0xFF00A7FF), narrow) { m -> DeviceArt(tv, m) }
+        Spacer(Modifier.size(if (narrow) 12.dp else 18.dp))
         Column(Modifier.weight(1f)) {
-            Text("This device", style = MaterialTheme.typography.titleMedium, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            Text("This device", style = MaterialTheme.typography.titleMedium, fontSize = if (narrow) 18.sp else 20.sp, fontWeight = FontWeight.ExtraBold)
             Text("Share its screen and sound: friends watch what you play here and talk with you, in the app or a web browser.",
                 style = MaterialTheme.typography.bodyMedium, color = Ct.textDim, modifier = Modifier.padding(top = 6.dp))
         }
-        Spacer(Modifier.size(12.dp))
-        CtButton("Share", primary = false, onClick = onShare, padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp))
     }
 }
 
 /** No console yet: what shows up by itself, and Add console. */
 @Composable
-private fun EmptyCard(modifier: Modifier, onAdd: () -> Unit) {
-    CardFrame(modifier) {
+private fun EmptyCard(narrow: Boolean, modifier: Modifier, onAdd: () -> Unit) {
+    CardFrame(modifier, narrow, main = {
+        CtButton("Add console", primary = false, onClick = onAdd, padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp))
+    }) {
         Column(Modifier.weight(1f)) {
-            Text("No console yet", style = MaterialTheme.typography.titleMedium, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+            Text("No console yet", style = MaterialTheme.typography.titleMedium, fontSize = if (narrow) 18.sp else 20.sp, fontWeight = FontWeight.ExtraBold)
             Text("Looking on this network… A PS5 or PS4 resting or switched off with Remote Play allowed shows up here too, " +
                 "and a game computer running ControlTogether's host service.",
                 style = MaterialTheme.typography.bodyMedium, color = Ct.textDim, modifier = Modifier.padding(top = 6.dp))
         }
-        Spacer(Modifier.size(12.dp))
-        CtButton("Add console", primary = false, onClick = onAdd, padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp))
     }
 }
 
+/**
+ * A card of Your consoles: what it is in a row, its buttons on the right (as the desktop's), or
+ * under it on a phone.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun CardFrame(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+private fun CardFrame(
+    modifier: Modifier,
+    narrow: Boolean,
+    main: (@Composable () -> Unit)?,
+    more: @Composable () -> Unit = {},
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
     val shape = RoundedCornerShape(22.dp)
+    val frame = modifier.clip(shape).background(Ct.card).border(1.dp, Ct.line, shape)
+    if (narrow) {
+        Column(frame.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, content = content)
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                main?.invoke()
+                more()
+            }
+        }
+        return
+    }
+    Row(frame.padding(horizontal = 20.dp, vertical = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        content()
+        Spacer(Modifier.size(12.dp))
+        // The main button on top, the others in a row under it
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            main?.invoke()
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { more() }
+        }
+    }
+}
+
+/** As the desktop's: the app looks for consoles on this network while the start page is open. */
+@Composable
+private fun Searching() {
     Row(
-        modifier.clip(shape).background(Ct.card).border(1.dp, Ct.line, shape).padding(horizontal = 20.dp, vertical = 18.dp),
+        Modifier.clip(RoundedCornerShape(999.dp)).background(Ct.good.copy(alpha = 0.1f))
+            .border(1.dp, Ct.good.copy(alpha = 0.35f), RoundedCornerShape(999.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(Ct.good))
+        Spacer(Modifier.size(8.dp))
+        Text("Searching this network", style = MaterialTheme.typography.labelLarge, color = Ct.good, fontSize = 14.sp)
+    }
 }
 
 /** The drawing on its soft glow, as the desktop's card. */
 @Composable
-private fun ArtTile(glow: Color, modifier: Modifier = Modifier, art: @Composable (Modifier) -> Unit) {
-    Box(modifier.width(128.dp).height(104.dp), contentAlignment = Alignment.Center) {
+private fun ArtTile(glow: Color, narrow: Boolean, modifier: Modifier = Modifier, art: @Composable (Modifier) -> Unit) {
+    Box(modifier.width(if (narrow) 96.dp else 128.dp).height(if (narrow) 78.dp else 104.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = 0.32f), Color.Transparent), center = center, radius = size.height * 0.62f),
                 radius = size.height * 0.62f)

@@ -76,83 +76,6 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
 )
 
 /**
- * Your PS5 or PS4, on the start page as the desktop's Your consoles: the consoles this app is
- * registered with (resting or ready), the ones the network shows, one added by its address; away
- * from home, the registered ones PSN reaches (PsnAway), as the desktop's "Play via PSN" entries
- * for consoles not on the network.
- */
-@Composable
-fun ConsolesCard(
-    mine: List<MyConsole>,
-    found: Map<String, FoundConsole>,
-    onPlay: (MyConsole) -> Unit,
-    onWake: (MyConsole) -> Unit,
-    onRegister: (FoundConsole) -> Unit,
-    onForget: (MyConsole) -> Unit,
-    onAddress: (String) -> Unit,
-    /** Playing it away from home, through PSN. */
-    onPlayAway: (MyConsole) -> Unit = {},
-    /** Consoles on this network that are not one's own, hidden from here (Settings › Your consoles shows them again). */
-    hidden: List<net.gamernova.controltogether.OwnSettings.Hidden> = emptyList(),
-    onHide: (FoundConsole) -> Unit = {},
-    /** Its login PIN, entered for it when it asks (the desktop's PIN on the card). */
-    onPin: (MyConsole) -> Unit = {},
-) {
-    val away = PsnAway.get(LocalContext.current)
-    var hiding by remember { mutableStateOf<FoundConsole?>(null) }
-    LaunchedEffect(away.signedIn) { away.update() }
-    CtCard {
-        Text("Your PS5 or PS4", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Play your own console here, as with Sony's Remote Play: on the same network, or by its address.",
-            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-        )
-        mine.forEach { c ->
-            val seen = found.values.firstOrNull { it.id == c.id && c.id.isNotEmpty() } ?: found[c.host]
-            // Not on this network and PSN reaches it: away from home (on the network it plays directly)
-            val reachable = seen == null && away.duidFor(c) != null
-            val resting = seen?.state == "standby"
-            ConsoleRow(
-                name = c.name.ifBlank { if (c.ps5) "PS5" else "PS4" },
-                line = when (seen?.state) {
-                    "ready" -> if (seen.running.isNotBlank()) "On · ${seen.running}" else "On"
-                    "standby" -> "Rest mode"
-                    else -> if (reachable) "Through PSN" else "Not seen on this network · ${if (net.gamernova.controltogether.Streamer.on) "address hidden" else c.host}"
-                },
-                ps5 = c.ps5,
-            ) {
-                if (reachable) CtButton("Play via PSN", onClick = { onPlayAway(c) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
-                // Resting: woken first, played once it is up (the desktop's Wake up & play)
-                CtButton(if (resting) "Wake up & play" else "Play", primary = !reachable, onClick = { onPlay(c) },
-                    padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
-                // Not seen here: woken at its address, as the desktop's Wake
-                if (seen == null) CtButton("Wake", primary = false, onClick = { onWake(c) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                // Its login PIN, as the desktop's card (deleting it is under Settings › Your consoles, as there)
-                CtButton("PIN", primary = false, onClick = { onPin(c) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-            }
-        }
-        found.values.filter { f -> mine.none { (it.id.isNotEmpty() && it.id == f.id) || it.host == f.host } }
-            .filter { f -> hidden.none { it.id == f.id.ifEmpty { f.host } } }.forEach { f ->
-                // Signed in to PSN and PSN knows it: it registers by itself
-                val auto = away.registerDuid(f) != null
-                ConsoleRow(f.name.ifBlank { if (f.ps5) "PS5" else "PS4" },
-                    if (auto) "Automatic registration available · on this network" else "Not registered yet · on this network", f.ps5) {
-                    CtButton("Register", onClick = { onRegister(f) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
-                    CtButton("Hide", primary = false, onClick = { hiding = f }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                }
-            }
-        hiding?.let { f ->
-            OwnQuestion("Hide this console?", "You can show it again under Settings › Your consoles › Hidden from the start page.", "Hide",
-                onYes = { hiding = null; onHide(f) }, onNo = { hiding = null })
-        }
-        if (mine.isEmpty() && found.isEmpty())
-            Text("Looking on this network… A console resting or switched off with Remote Play allowed shows up too.",
-                style = MaterialTheme.typography.bodySmall, color = Ct.textDim)
-        AddConsoleParts(mine, onAddress)
-    }
-}
-
-/**
  * Adding a console by its address, and playing them away from home through PSN (signing in): under
  * the phone's console card, and the TV's and tablet's Add console page.
  */
@@ -200,23 +123,6 @@ internal fun AddConsoleParts(mine: List<MyConsole>, onAddress: (String) -> Unit)
                 onClose = { signingIn = false },
             )
         }
-    }
-}
-
-@Composable
-private fun ConsoleRow(name: String, line: String, ps5: Boolean, badge: String = "", buttons: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(Ct.raised), contentAlignment = Alignment.Center) {
-                Text(badge.ifEmpty { if (ps5) "PS5" else "PS4" }, style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
-            }
-            Spacer(Modifier.size(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.titleSmall)
-                Text(line, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        ButtonRow(Modifier.padding(top = 8.dp, start = 54.dp), spacing = 6.dp) { buttons() }
     }
 }
 
@@ -631,65 +537,6 @@ fun ConsolePlayScreen(
 private fun Centre(content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)).remoteLayer("a note"), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) { content() }
-    }
-}
-
-/**
- * Your game computer (a computer that runs controltogether-host), on the start page as on the
- * desktop's Your consoles: paired ones, found ones, pairing with the PIN it shows.
- */
-@Composable
-fun GameComputersCard(
-    mine: List<MyGameComputer>,
-    found: Map<String, FoundGameComputer>,
-    onPlay: (MyGameComputer) -> Unit,
-    onPair: (FoundGameComputer) -> Unit,
-    onForget: (MyGameComputer) -> Unit,
-    /** It said which adapters wake it: not found, it is asleep and Play wakes it first. */
-    wakes: (MyGameComputer) -> Boolean = { false },
-    /** Older than this app: its card's Update asks it to update. */
-    onUpdate: (MyGameComputer) -> Unit = {},
-    /** What it shares: its whole screen, or one of its windows or screens. */
-    onShares: (MyGameComputer) -> Unit = {},
-) {
-    if (mine.isEmpty() && found.isEmpty()) return
-    var forgetting by remember { mutableStateOf<MyGameComputer?>(null) }
-    CtCard(Modifier.padding(top = 14.dp)) {
-        Text("Your game computer", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "A computer that runs ControlTogether's host service: its screen and games here, your controller there.",
-            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-        )
-        mine.forEach { g ->
-            val seen = found[g.id]
-            val asleep = seen == null && wakes(g)
-            val outdated = seen != null && olderThanApp(seen.version)
-            ConsoleRow(g.name.ifBlank { "Game computer" },
-                when {
-                    // The desktop's badges: Ready, "%1 plays" or In use, Asleep, Not found; the game it runs; Update available
-                    asleep -> "Asleep"
-                    seen == null -> "Not found"
-                    seen.busy -> if (seen.busyWith.isNotBlank()) "${seen.busyWith} plays" else "In use"
-                    seen.game.isNotBlank() -> "Ready · ${seen.game}"
-                    else -> "Ready"
-                } + (if (outdated) " · Update available" else "") +
-                    // Streamer mode hides its address (Settings › Streamer mode)
-                    " · ${if (net.gamernova.controltogether.Streamer.on) "address hidden" else g.address}", ps5 = false, badge = "PC") {
-                CtButton(if (asleep) "Wake up & play" else "Play", onClick = { onPlay(g) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
-                if (outdated) CtButton("Update", primary = false, onClick = { onUpdate(g) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                CtButton("What it shares…", primary = false, onClick = { onShares(g) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                CtButton("Forget", primary = false, onClick = { forgetting = g }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-            }
-        }
-        forgetting?.let { g ->
-            OwnQuestion("Forget ${g.name.ifBlank { "the game computer" }}?", "To play on it again, pair it again with the PIN it shows.", "Forget",
-                onYes = { forgetting = null; onForget(g) }, onNo = { forgetting = null }, danger = true)
-        }
-        found.values.filter { f -> mine.none { it.id == f.id } }.forEach { f ->
-            ConsoleRow(f.name.ifBlank { "Game computer" }, "Not paired yet · ${if (net.gamernova.controltogether.Streamer.on) "address hidden" else f.address}", ps5 = false, badge = "PC") {
-                CtButton("Pair", onClick = { onPair(f) }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
-            }
-        }
     }
 }
 

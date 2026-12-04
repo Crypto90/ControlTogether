@@ -58,8 +58,9 @@ import net.gamernova.controltogether.R
 import net.gamernova.controltogether.Rooms
 
 /**
- * The start: join a friend with their link or room code, or a public room; your name. On a TV
- * all of it works with the remote's d-pad.
+ * The start: the desktop's start page (HomeWide.kt) with Join… (a friend's link or room code), public
+ * rooms, You play as (your name and picture), Host… and your consoles. On a TV all of it works with
+ * the remote's d-pad.
  */
 @Composable
 fun HomeScreen(
@@ -77,12 +78,10 @@ fun HomeScreen(
     onSettings: () -> Unit = {},
     /** How it works: the intro film again. */
     onIntro: () -> Unit = {},
-    /** Your PS5 or PS4 (ConsolesCard), under joining a friend. */
-    consoles: (@Composable () -> Unit)? = null,
     /** Recent sessions: Remove from this list. */
     onForgetRecent: (String) -> Unit = {},
-    /** On a TV or a tablet: the consoles as the desktop's cards, side by side (ConsoleGrid). */
-    consoleGrid: (@Composable () -> Unit)? = null,
+    /** Your consoles as the desktop's cards (ConsoleGrid): side by side, or one under the other on a phone (narrow). */
+    consoleGrid: @Composable (narrow: Boolean) -> Unit = {},
     /** Host…: what to share (HostChooser). */
     onHost: () -> Unit = {},
 ) {
@@ -125,100 +124,17 @@ fun HomeScreen(
     val joinCard: @Composable () -> Unit = { JoinFriendCard(text, { text = it; error = "" }, error, busy, tv, ::join) }
     val youCard: @Composable () -> Unit = { YouCard(name, onName, avatar, onPickAvatar, onClearAvatar, options) }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-    // A TV or a tablet: the desktop's start page (HomeWide.kt); a phone: one column
-    if (consoleGrid != null && (tv || maxWidth >= 720.dp)) {
+        // The desktop's start page (HomeWide.kt): two columns on a TV or a tablet, one on a phone
         HomeWide(
-            name = name, avatar = avatar, friendsNews = friendsNews, tv = tv,
+            name = name, avatar = avatar, friendsNews = friendsNews, tv = tv, narrow = !tv && maxWidth < 720.dp,
             onIntro = onIntro, onFriends = onFriends, onSettings = onSettings, onHost = onHost,
             recent = recent, onJoin = onJoin, onForgetRecent = onForgetRecent,
             joinCard = joinCard, youCard = youCard, consoleGrid = consoleGrid,
         )
-        return@BoxWithConstraints
-    }
-    LazyColumn(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Ct.ground, Ct.field)))
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        item {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp)) {
-                // Friends at the top right, as the desktop's people button on its start page, with what is new
-                Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                    CtButton("How it works", primary = false, onClick = onIntro,
-                        padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 9.dp))
-                    CtButton("Settings", primary = false, onClick = onSettings,
-                        padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 9.dp))
-                    Box {
-                        CtButton("Friends", primary = false, onClick = onFriends,
-                            padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 9.dp))
-                        if (friendsNews > 0)
-                            Text(if (friendsNews > 99) "99+" else "$friendsNews", style = MaterialTheme.typography.labelMedium, color = androidx.compose.ui.graphics.Color.White,
-                                modifier = Modifier.align(Alignment.TopEnd).clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
-                                    .background(Ct.brandTo).padding(horizontal = 6.dp, vertical = 1.dp))
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.logo), contentDescription = null, modifier = Modifier.size(if (tv) 72.dp else 56.dp))
-                    Spacer(Modifier.size(14.dp))
-                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
-                      val room = maxWidth
-                      Column {
-                        // One line always: smaller on a narrow phone
-                        Text(
-                            "ControlTogether",
-                            style = MaterialTheme.typography.displaySmall.copy(
-                                brush = Ct.nameGradient,
-                                fontSize = if (room < 300.dp) 24.sp else if (room < 380.dp) 28.sp else 34.sp,
-                            ),
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        Text("Play your friends' games with them, from here.", style = MaterialTheme.typography.bodyMedium)
-                      }
-                    }
-
-                }
-            }
-        }
-        item {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-                joinCard()
-            }
-        }
-        item {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-                youCard()
-            }
-        }
-        if (consoles != null) item {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) { consoles() }
-        }
-        if (recent.isNotEmpty()) item {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-                RecentSessions(recent, meet = remember { net.gamernova.controltogether.Keep(context) }.meet, onJoin = onJoin, onForget = onForgetRecent)
-            }
-        }
-        item {
-            Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-                PublicRoomsSection(tv) { room -> onJoin(room.invite) }
-            }
-        }
-        item {
-            Text(
-                "Version ${BuildConfig.VERSION_NAME} · controltogether.com",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 10.dp, bottom = 28.dp),
-            )
-        }
-    }
     }
 }
 
-/** Join a friend: their link or room code (the phone's start page; on a TV or tablet, Join…). */
+/** Join a friend: their link or room code (Join… on the start page). */
 @Composable
 private fun JoinFriendCard(text: String, onText: (String) -> Unit, error: String, busy: Boolean, tv: Boolean, join: (String) -> Unit) {
     val context = LocalContext.current
@@ -261,7 +177,7 @@ private fun JoinFriendCard(text: String, onText: (String) -> Unit, error: String
     }
 }
 
-/** You: your name and picture, playing with your controller only (the phone's start page; on a TV or tablet, You play as). */
+/** You: your name and picture, playing with your controller only (You play as, on the start page). */
 @Composable
 private fun YouCard(name: String, onName: (String) -> Unit, avatar: ByteArray?, onPickAvatar: () -> Unit, onClearAvatar: () -> Unit,
     options: net.gamernova.controltogether.Options) {

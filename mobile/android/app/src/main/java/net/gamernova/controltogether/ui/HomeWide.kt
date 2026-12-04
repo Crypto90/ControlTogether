@@ -65,10 +65,10 @@ import net.gamernova.controltogether.R
 import net.gamernova.controltogether.Recent
 
 /**
- * The start page on a TV or a tablet, as the desktop's (gui/src/qml/MainView.qml): the header with
- * How it works, You play as, Friends and Settings; Host and Join side by side; your consoles as cards
- * (ConsoleGrid); the footer. Join…, Browse public rooms and You play as open their page over it,
- * as the desktop's dialogs; Host… asks what to share (HostChooser). A phone keeps its one column.
+ * The start page, as the desktop's (gui/src/qml/MainView.qml): the header with How it works, You
+ * play as, Friends and Settings; Host and Join side by side; your consoles as cards (ConsoleGrid);
+ * the footer. Join…, Browse public rooms and You play as open their page over it, as the desktop's
+ * dialogs; Host… asks what to share (HostChooser). On a phone (narrow) the same, one under the other.
  */
 @Composable
 internal fun HomeWide(
@@ -76,6 +76,7 @@ internal fun HomeWide(
     avatar: ByteArray?,
     friendsNews: Int,
     tv: Boolean,
+    narrow: Boolean,
     onIntro: () -> Unit,
     onFriends: () -> Unit,
     onSettings: () -> Unit,
@@ -85,14 +86,14 @@ internal fun HomeWide(
     onForgetRecent: (String) -> Unit,
     joinCard: @Composable () -> Unit,
     youCard: @Composable () -> Unit,
-    consoleGrid: @Composable () -> Unit,
+    consoleGrid: @Composable (narrow: Boolean) -> Unit,
 ) {
     /** The page over the start page: "join", "rooms", "you" or none. */
     var sheet by rememberSaveable { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val meet = remember { net.gamernova.controltogether.Keep(context) }.meet
     // A TV's picture may be cut at its edges: the margins Android TV asks for
-    val side = if (tv) 48.dp else 32.dp
+    val side = if (tv) 48.dp else if (narrow) 16.dp else 32.dp
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ct.ground, Ct.field)))) {
         LazyColumn(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
@@ -100,25 +101,33 @@ internal fun HomeWide(
         ) {
             item {
                 Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side)) {
-                    Header(name, avatar, friendsNews, tv, onIntro, onYou = { sheet = "you" }, onFriends, onSettings)
+                    Header(name, avatar, friendsNews, tv, narrow, onIntro, onYou = { sheet = "you" }, onFriends, onSettings)
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
             }
             item {
-                Row(
+                if (narrow) Column(
+                    Modifier.fillMaxWidth().padding(horizontal = side).padding(top = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    HostDoor(Modifier.fillMaxWidth(), narrow, onHost)
+                    JoinDoor(Modifier.fillMaxWidth(), tv, narrow, onJoin = { sheet = "join" }, onRooms = { sheet = "rooms" })
+                } else Row(
                     Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side).padding(top = 28.dp)
                         .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(22.dp),
                 ) {
-                    HostDoor(Modifier.weight(1f).fillMaxHeight(), onHost)
-                    JoinDoor(Modifier.weight(1f).fillMaxHeight(), tv, onJoin = { sheet = "join" }, onRooms = { sheet = "rooms" })
+                    HostDoor(Modifier.weight(1f).fillMaxHeight(), narrow, onHost)
+                    JoinDoor(Modifier.weight(1f).fillMaxHeight(), tv, narrow, onJoin = { sheet = "join" }, onRooms = { sheet = "rooms" })
                 }
             }
             item {
-                Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side).padding(top = 34.dp)) { consoleGrid() }
+                Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side).padding(top = if (narrow) 26.dp else 34.dp)) {
+                    consoleGrid(narrow)
+                }
             }
             item {
-                Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side)) { Footer() }
+                Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side)) { Footer(narrow) }
             }
         }
         when (sheet) {
@@ -137,9 +146,30 @@ internal fun HomeWide(
 
 @Composable
 private fun Header(
-    name: String, avatar: ByteArray?, friendsNews: Int, tv: Boolean,
+    name: String, avatar: ByteArray?, friendsNews: Int, tv: Boolean, narrow: Boolean,
     onIntro: () -> Unit, onYou: () -> Unit, onFriends: () -> Unit, onSettings: () -> Unit,
 ) {
+    if (narrow) {
+        // A phone: the name with You play as beside it, the buttons under them (the desktop's narrow header)
+        Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.logo), contentDescription = null, modifier = Modifier.size(40.dp))
+                Spacer(Modifier.size(10.dp))
+                Text(
+                    "ControlTogether",
+                    style = MaterialTheme.typography.titleMedium.copy(brush = Ct.nameGradient, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
+                    maxLines = 1, modifier = Modifier.weight(1f),
+                )
+                Profile(name, avatar, onYou, small = true)
+            }
+            ButtonRow(Modifier.padding(top = 12.dp)) {
+                CtButton("▶  How it works", primary = false, onClick = onIntro, padding = PaddingValues(horizontal = 14.dp, vertical = 9.dp))
+                FriendsButton(friendsNews, onFriends, PaddingValues(horizontal = 14.dp, vertical = 9.dp))
+                CtButton("Settings", primary = false, onClick = onSettings, padding = PaddingValues(horizontal = 14.dp, vertical = 9.dp))
+            }
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(top = if (tv) 22.dp else 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Image(painterResource(R.drawable.logo), contentDescription = null, modifier = Modifier.size(46.dp))
         Spacer(Modifier.size(12.dp))
@@ -155,21 +185,27 @@ private fun Header(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             CtButton("▶  How it works", primary = false, onClick = onIntro, padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
             Profile(name, avatar, onYou)
-            Box {
-                CtButton("Friends", primary = false, onClick = onFriends, padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
-                if (friendsNews > 0)
-                    Text(if (friendsNews > 99) "99+" else "$friendsNews", style = MaterialTheme.typography.labelMedium, color = Color.White,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(end = 0.dp).clip(RoundedCornerShape(999.dp))
-                            .background(Ct.brandTo).padding(horizontal = 6.dp, vertical = 1.dp))
-            }
+            FriendsButton(friendsNews, onFriends, PaddingValues(horizontal = 18.dp, vertical = 11.dp))
             CtButton("Settings", primary = false, onClick = onSettings, padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
         }
     }
 }
 
+/** Friends, with what is new for you on it, as the desktop's people button. */
+@Composable
+private fun FriendsButton(news: Int, onFriends: () -> Unit, padding: PaddingValues) {
+    Box {
+        CtButton("Friends", primary = false, onClick = onFriends, padding = padding)
+        if (news > 0)
+            Text(if (news > 99) "99+" else "$news", style = MaterialTheme.typography.labelMedium, color = Color.White,
+                modifier = Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(999.dp))
+                    .background(Ct.brandTo).padding(horizontal = 6.dp, vertical = 1.dp))
+    }
+}
+
 /** You play as: your picture and name, as the desktop's profile button; your name and picture open from it. */
 @Composable
-private fun Profile(name: String, avatar: ByteArray?, onClick: () -> Unit) {
+private fun Profile(name: String, avatar: ByteArray?, onClick: () -> Unit, small: Boolean = false) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(999.dp)
@@ -178,7 +214,7 @@ private fun Profile(name: String, avatar: ByteArray?, onClick: () -> Unit) {
         Modifier.remoteReturn().clip(shape).background(if (focused) Ct.raised else Color.White.copy(alpha = 0.05f))
             .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else Color.White.copy(alpha = 0.09f), shape)
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(start = 5.dp, end = 16.dp, top = 5.dp, bottom = 5.dp),
+            .padding(start = 5.dp, end = if (small) 12.dp else 16.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(32.dp).clip(CircleShape).background(Ct.raised), contentAlignment = Alignment.Center) {
@@ -189,14 +225,14 @@ private fun Profile(name: String, avatar: ByteArray?, onClick: () -> Unit) {
         Column {
             Text("You play as", style = MaterialTheme.typography.bodySmall, color = Ct.textDim, fontSize = 11.sp, lineHeight = 13.sp)
             Text(name.ifBlank { "Player" }, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 160.dp))
+                modifier = Modifier.widthIn(max = if (small) 110.dp else 160.dp))
         }
     }
 }
 
 /** Host: the gradient door, as the desktop's. */
 @Composable
-private fun HostDoor(modifier: Modifier, onHost: () -> Unit) {
+private fun HostDoor(modifier: Modifier, narrow: Boolean, onHost: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier.clip(shape)
@@ -207,20 +243,20 @@ private fun HostDoor(modifier: Modifier, onHost: () -> Unit) {
                 drawCircle(Color.White.copy(alpha = 0.05f), radius = size.height * 0.42f, center = Offset(size.width * 0.66f, size.height * 1.05f))
             }
             .border(1.dp, Color.White.copy(alpha = 0.07f), shape)
-            .padding(30.dp),
+            .padding(if (narrow) 22.dp else 30.dp),
     ) {
-        DoorTitle("Host", Color.White.copy(alpha = 0.16f)) { HostIcon() }
+        DoorTitle("Host", Color.White.copy(alpha = 0.16f), narrow) { HostIcon() }
         Text(
             "Share your console, your game computer or this device. Privately with friends who have your invite, or as a public room anyone can find.",
-            style = MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.88f),
-            modifier = Modifier.padding(top = 14.dp, bottom = 22.dp).widthIn(max = 520.dp),
+            style = if (narrow) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.88f),
+            modifier = Modifier.padding(top = if (narrow) 10.dp else 14.dp, bottom = if (narrow) 16.dp else 22.dp).widthIn(max = 520.dp),
         )
-        Spacer(Modifier.weight(1f))
+        if (!narrow) Spacer(Modifier.weight(1f))
         Row(verticalAlignment = Alignment.CenterVertically) {
             WhiteButton("Host…  →", onHost)
-            Spacer(Modifier.size(16.dp))
-            Text("What to share, then your room and invites", style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.86f),
-                maxLines = 2)
+            Spacer(Modifier.size(if (narrow) 12.dp else 16.dp))
+            Text("What to share, then your room and invites", style = if (narrow) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.86f), maxLines = 2)
         }
     }
 }
@@ -228,7 +264,7 @@ private fun HostDoor(modifier: Modifier, onHost: () -> Unit) {
 /** Join: the quiet door, as the desktop's. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun JoinDoor(modifier: Modifier, tv: Boolean, onJoin: () -> Unit, onRooms: () -> Unit) {
+private fun JoinDoor(modifier: Modifier, tv: Boolean, narrow: Boolean, onJoin: () -> Unit, onRooms: () -> Unit) {
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier.clip(shape).background(Ct.card)
@@ -240,16 +276,16 @@ private fun JoinDoor(modifier: Modifier, tv: Boolean, onJoin: () -> Unit, onRoom
                 )
             }
             .border(1.dp, Ct.lineStrong, shape)
-            .padding(30.dp),
+            .padding(if (narrow) 22.dp else 30.dp),
     ) {
-        DoorTitle("Join", Ct.raised) { JoinIcon() }
+        DoorTitle("Join", Ct.raised, narrow) { JoinIcon() }
         Text(
             if (tv) "Got an invite from a friend? Type their room code and you are in. No console of your own needed."
             else "Got an invite from a friend? Paste it and you are in. No console of your own needed.",
-            style = MaterialTheme.typography.bodyLarge, color = Ct.textSoft,
-            modifier = Modifier.padding(top = 14.dp, bottom = 22.dp).widthIn(max = 520.dp),
+            style = if (narrow) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = Ct.textSoft,
+            modifier = Modifier.padding(top = if (narrow) 10.dp else 14.dp, bottom = if (narrow) 16.dp else 22.dp).widthIn(max = 520.dp),
         )
-        Spacer(Modifier.weight(1f))
+        if (!narrow) Spacer(Modifier.weight(1f))
         androidx.compose.foundation.layout.FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -260,11 +296,12 @@ private fun JoinDoor(modifier: Modifier, tv: Boolean, onJoin: () -> Unit, onRoom
 }
 
 @Composable
-private fun DoorTitle(title: String, tile: Color, icon: @Composable () -> Unit) {
+private fun DoorTitle(title: String, tile: Color, narrow: Boolean, icon: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(tile), contentAlignment = Alignment.Center) { icon() }
-        Spacer(Modifier.size(18.dp))
-        Text(title, style = MaterialTheme.typography.displaySmall, color = Color.White)
+        Box(Modifier.size(if (narrow) 46.dp else 56.dp).clip(RoundedCornerShape(if (narrow) 14.dp else 16.dp)).background(tile),
+            contentAlignment = Alignment.Center) { icon() }
+        Spacer(Modifier.size(if (narrow) 14.dp else 18.dp))
+        Text(title, style = MaterialTheme.typography.displaySmall.copy(fontSize = if (narrow) 28.sp else 34.sp), color = Color.White)
     }
 }
 
@@ -322,8 +359,17 @@ private fun WhiteButton(text: String, onClick: () -> Unit) {
 
 /** controltogether.com, Support the project, the version: as the desktop's footer. */
 @Composable
-private fun Footer() {
+private fun Footer(narrow: Boolean) {
     val uri = LocalUriHandler.current
+    if (narrow) {
+        Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            CtButton("♥  Support the project", primary = false, onClick = { runCatching { uri.openUri("https://ko-fi.com/crypto90") } },
+                padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp))
+            Text("Version ${BuildConfig.VERSION_NAME} · controltogether.com", style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 12.dp))
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(top = 30.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("controltogether.com", style = MaterialTheme.typography.bodyMedium, color = Ct.textDim, modifier = Modifier.weight(1f))
         CtButton("♥  Support the project", primary = false, onClick = { runCatching { uri.openUri("https://ko-fi.com/crypto90") } },
@@ -333,12 +379,16 @@ private fun Footer() {
     }
 }
 
+@Composable
+private fun LocalConfigurationWidth(): Int = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+
 /**
- * A page over the start page on a TV or a tablet (Join…, Browse public rooms, You play as, Host…, Add
+ * A page over the start page (Join…, Browse public rooms, You play as, Host…, Add
  * console), as the desktop's dialogs: a panel over the dimmed page; Back or Close closes it.
  */
 @Composable
 fun HomeSheet(title: String, onClose: () -> Unit, wide: Dp = 760.dp, content: @Composable ColumnScope.() -> Unit) {
+    val small = LocalConfigurationWidth() < 600
     BackHandler { onClose() }
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f))
@@ -347,10 +397,10 @@ fun HomeSheet(title: String, onClose: () -> Unit, wide: Dp = 760.dp, content: @C
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier.widthIn(max = wide).fillMaxWidth(0.92f).heightIn(max = maxHeight * 0.92f)
+            Modifier.widthIn(max = wide).fillMaxWidth(if (small) 0.96f else 0.92f).heightIn(max = maxHeight * (if (small) 0.96f else 0.92f))
                 .clip(RoundedCornerShape(24.dp)).background(Ct.ground).border(1.dp, Ct.lineStrong, RoundedCornerShape(24.dp))
                 .keepTaps()
-                .verticalScroll(rememberScrollState()).padding(26.dp),
+                .verticalScroll(rememberScrollState()).padding(if (small) 18.dp else 26.dp),
         ) {
             Row(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))

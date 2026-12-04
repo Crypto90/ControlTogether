@@ -242,6 +242,11 @@ class MainActivity : ComponentActivity() {
         val capture = DeviceCapture(this, projection)
         capture.onEnded = { runOnUiThread { stopSharing() } }
         h.startDevice(capture)
+        // Two built-in screens (the AYN Thor): the main one is shared, so the app goes to the other,
+        // where the room, chat, voice and invites stay beside the game instead of behind it
+        val onMain = (if (Build.VERSION.SDK_INT >= 30) display?.displayId else @Suppress("DEPRECATION") windowManager.defaultDisplay.displayId) == Display.DEFAULT_DISPLAY
+        if (onMain && otherScreen() != null && moveToOtherScreen())
+            android.widget.Toast.makeText(this, "ControlTogether is on the other screen now: start your game on this one.", android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun stopSharing() {
@@ -950,9 +955,42 @@ class MainActivity : ComponentActivity() {
     private var secondOn by mutableStateOf(false)
     private var gameOnSecond by mutableStateOf(false)
     private val displayListener = object : DisplayManager.DisplayListener {
-        override fun onDisplayAdded(id: Int) = updateSecondScreen()
-        override fun onDisplayRemoved(id: Int) = updateSecondScreen()
+        override fun onDisplayAdded(id: Int) { updateSecondScreen(); otherScreenThere = otherScreen() != null }
+        override fun onDisplayRemoved(id: Int) { updateSecondScreen(); otherScreenThere = otherScreen() != null }
         override fun onDisplayChanged(id: Int) {}
+    }
+    /** Another built-in screen the app can go to (the AYN Thor's): Move to the other screen. */
+    private var otherScreenThere by mutableStateOf(false)
+
+    /** A built-in screen besides the one the app is on (not one of the app's own, for its picture). */
+    private fun otherScreen(): Display? {
+        if (Build.VERSION.SDK_INT < 26) return null
+        val mine = if (Build.VERSION.SDK_INT >= 30) display?.displayId else @Suppress("DEPRECATION") windowManager.defaultDisplay.displayId
+        return displays.displays.firstOrNull { it.displayId != mine && it.isValid && it.state != Display.STATE_OFF && (it.flags and Display.FLAG_PRIVATE) == 0 }
+    }
+
+    /**
+     * The whole app onto the other screen: sharing this device (the screen with the game), the room,
+     * chat, voice, webcams and invites beside it. False where Android does not let it go there.
+     */
+    private fun moveToOtherScreen(): Boolean {
+        val other = otherScreen() ?: return false
+        if (Build.VERSION.SDK_INT < 26) return false
+        val options = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(other.displayId)
+        return runCatching {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+                options.toBundle())
+        }.onFailure {
+            AppLog.w("other screen: ${it.message}")
+            android.widget.Toast.makeText(this, "Android did not let the app go to the other screen. Your device's own switch for its screens moves it.",
+                android.widget.Toast.LENGTH_LONG).show()
+        }.isSuccess
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Moved to another screen, or one went: which one is the other now
+        otherScreenThere = otherScreen() != null
     }
 
     private val tv: Boolean by lazy {
@@ -992,6 +1030,7 @@ class MainActivity : ComponentActivity() {
         picture = keep.picture
         readLink(intent)
         displays.registerDisplayListener(displayListener, null)
+        otherScreenThere = otherScreen() != null
         if (Build.VERSION.SDK_INT >= 26) window.decorView.setOnCapturedPointerListener { _, e -> onCaptured(e) }
         // The intro film by itself once, at the first start (not when a link opened the app, nor in the tests)
         if (keep.introState == "pending" && intent?.data == null && intent?.extras == null) introOpen = true
@@ -1038,6 +1077,7 @@ class MainActivity : ComponentActivity() {
                         contentAlignment = androidx.compose.ui.Alignment.Center,
                     ) {
                         net.gamernova.controltogether.ui.HostPanel(h, onStop = { stopSharing() }, onClose = { moveTaskToBack(true) },
+                            onOtherScreen = if (otherScreenThere) { { moveToOtherScreen() } } else null,
                             onTalk = { hostTalk(it) }, closeLabel = "Back to your game",
                             onCamera = if (hasCamera) { on -> hostCamera(on) } else null)
                         // Friends' webcams, beside the panel
@@ -1064,28 +1104,8 @@ class MainActivity : ComponentActivity() {
                         onSettings = { settingsOpen = true },
                         onIntro = { introOpen = true },
                         onForgetRecent = { recent = keep.forget(it) },
-                        consoles = {
-                            net.gamernova.controltogether.ui.ConsolesCard(
-                                mine = myConsoles, found = found,
-                                onPlay = { playConsole(it) }, onWake = { wakeConsole(it) }, onPlayAway = { playConsole(it, away = true) },
-                                onRegister = { registering = it },
-                                onForget = { myConsoles = consoleStore.forget(it) },
-                                onAddress = { startFinder(it) },
-                                hidden = hiddenConsoles, onHide = { hiddenConsoles = own.hide(it) },
-                                onPin = { pinFor = it },
-                            )
-                            net.gamernova.controltogether.ui.GameComputersCard(
-                                mine = myComputers, found = foundComputers,
-                                onPlay = { playComputer(it) }, onPair = { pairing = it },
-                                onForget = { myComputers = gcStore.forget(it) },
-                                wakes = { own.gcWake(it.id).isNotEmpty() },
-                                onUpdate = { updateComputer(it) },
-                                onShares = { sharesFor = it },
-                            )
-                            net.gamernova.controltogether.ui.ThisDeviceCard(onShare = { shareAsk = 2 })
-                        },
-                        // A TV or a tablet: the same as the desktop's cards
-                        consoleGrid = {
+                        // Your consoles, as the desktop's cards
+                        consoleGrid = { narrow ->
                             net.gamernova.controltogether.ui.ConsoleGrid(
                                 mine = myConsoles, found = found,
                                 onPlay = { playConsole(it) }, onWake = { wakeConsole(it) }, onRegister = { registering = it },
@@ -1095,7 +1115,7 @@ class MainActivity : ComponentActivity() {
                                 onPlayComputer = { playComputer(it) }, onPair = { pairing = it },
                                 onForgetComputer = { myComputers = gcStore.forget(it) },
                                 wakes = { own.gcWake(it.id).isNotEmpty() }, onUpdate = { updateComputer(it) }, onShares = { sharesFor = it },
-                                onShareDevice = { shareAsk = 2 }, tv = tv,
+                                onShareDevice = { shareAsk = 2 }, tv = tv, narrow = narrow,
                             )
                         },
                         onHost = { hostAsk = true },

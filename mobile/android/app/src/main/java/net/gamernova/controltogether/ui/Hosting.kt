@@ -245,6 +245,8 @@ fun HostPanel(
     host: HostShare, onStop: () -> Unit, onClose: () -> Unit, onTalk: (Boolean) -> Unit, closeLabel: String = "Back to the game",
     /** Our webcam on or off (the app asks for the camera first); null where there is none (a TV). */
     onCamera: ((Boolean) -> Unit)? = null,
+    /** Two built-in screens (the AYN Thor): the app onto the other one; null with one screen. */
+    onOtherScreen: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val problem by host.problem.collectAsState()
@@ -387,6 +389,8 @@ fun HostPanel(
         HostChat(host, pictures)
         ButtonRow(Modifier.padding(top = 14.dp)) {
             CtButton("Stop sharing", primary = false, onClick = onStop, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+            if (onOtherScreen != null)
+                CtButton("Move to the other screen", primary = false, onClick = onOtherScreen, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
             CtButton(closeLabel, onClick = onClose, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
         }
     }
@@ -587,19 +591,6 @@ fun upnpText(room: HostRoom): String? {
         out += "Your router already forwards ${words(taken)} to another device, so the app left it alone. If a friend cannot connect, change that in the router, or choose another port under Settings › Hosting."
     if (refused.isNotEmpty()) out += "Your router did not open ${words(refused)}. If a friend cannot connect, forward it to this device yourself."
     return out.joinToString(" ").ifEmpty { null }
-}
-
-/** This device's own screen and sound, shared with friends: on the start page, next to one's consoles. */
-@Composable
-fun ThisDeviceCard(onShare: () -> Unit) {
-    CtCard(Modifier.padding(top = 14.dp)) {
-        Text("This device", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Share its screen and sound: friends watch what you play here and talk with you, in the app or a web browser.",
-            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp),
-        )
-        CtButton("Share this device", onClick = onShare, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp))
-    }
 }
 
 /** Friends' webcams while sharing, and ours mirrored, as the tiles of a session show them. */
