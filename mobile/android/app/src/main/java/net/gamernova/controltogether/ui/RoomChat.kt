@@ -120,6 +120,14 @@ internal fun ChatPanel(
     }
 
     val overlay = onClose != null
+    // The remote or a controller: on the field, where OK starts writing (the desktop's chat focuses its field)
+    val field = remember { androidx.compose.ui.focus.FocusRequester() }
+    val moves = remoteMoves()
+    LaunchedEffect(Unit) {
+        if (!overlay || !moves) return@LaunchedEffect
+        repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+        runCatching { field.requestFocus() }
+    }
     val shape = RoundedCornerShape(22.dp)
     Column(
         modifier.then(
@@ -192,6 +200,7 @@ internal fun ChatPanel(
                 }
             }
             ChatInput(
+                focus = if (overlay) field else null,
                 placeholder = if (players.size > 1 || players.isEmpty()) "Message everybody…" else "Chat works once somebody joins",
                 names = players.filter { it.slot != you }.map { it.name },
                 onSend = { text -> chatRoom.chatSay(text, replyTo?.seq ?: 0); replyTo = null },

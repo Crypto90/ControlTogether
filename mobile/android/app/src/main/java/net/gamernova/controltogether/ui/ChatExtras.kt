@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
@@ -238,6 +239,8 @@ fun ChatInput(
     compact: Boolean = false,
     names: List<String> = emptyList(),
     enabled: Boolean = true,
+    /** Where the remote starts in the big chat: on the field (OK starts writing). */
+    focus: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     var value by remember { mutableStateOf(TextFieldValue("")) }
     var emojiOpen by remember { mutableStateOf(false) }
@@ -284,6 +287,7 @@ fun ChatInput(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { send() }),
                 modifier = Modifier.weight(1f).height(if (compact) 40.dp else 44.dp)
+                    .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
                     .onFocusChanged { f -> focused = f.isFocused; if (!f.isFocused) typing = false }
                     .onPreviewKeyEvent { e ->
                         if (!waits || e.type != KeyEventType.KeyDown || e.key !in OkKeys) return@onPreviewKeyEvent false
