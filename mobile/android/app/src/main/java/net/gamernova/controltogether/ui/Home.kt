@@ -1,72 +1,44 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 package net.gamernova.controltogether.ui
 
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import net.gamernova.controltogether.BuildConfig
-import net.gamernova.controltogether.Native
-import net.gamernova.controltogether.PublicRoom
-import net.gamernova.controltogether.R
-import net.gamernova.controltogether.Rooms
 
 /**
- * The start: the desktop's start page (HomeWide.kt) with Join… (a friend's link or room code), public
- * rooms, You play as (your name and picture), Host… and your consoles. On a TV all of it works with
- * the remote's d-pad.
+ * The start: the desktop's start page (HomeWide.kt) with Join… and Browse public rooms (the Join page,
+ * JoinPage.kt), You play as (your name and picture), Host… (the Host page, HostPage.kt) and your
+ * consoles. On a TV all of it works with the remote's d-pad.
  */
 @Composable
 fun HomeScreen(
     name: String,
     onName: (String) -> Unit,
-    link: String,
+    /** Joins from the Join page: it stays while the host is looked for and lets us in. */
     onJoin: (invite: String) -> Unit,
     tv: Boolean,
     avatar: ByteArray? = null,
@@ -84,46 +56,15 @@ fun HomeScreen(
     consoleGrid: @Composable (narrow: Boolean, columns: Int, onAdd: () -> Unit) -> Unit = { _, _, _ -> },
     /** Add console's page over the start page (AddConsoleSheet). */
     addConsole: @Composable (onClose: () -> Unit) -> Unit = {},
-    /** Host…: what to share (HostChooser). */
+    /** Host…: the Host page (HostPage.kt). */
     onHost: () -> Unit = {},
+    /** Joining from the Join page now; why the last join did not work; Cancel while joining. */
+    joining: JoinWait? = null,
+    joinProblem: String = "",
+    onCancelJoin: () -> Unit = {},
 ) {
-    val scope = rememberCoroutineScope()
-    var text by remember(link) { mutableStateOf(link) }
-    var error by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val options = remember { net.gamernova.controltogether.Options(context) }
-
-    fun join(input: String) {
-        val t = input.trim()
-        error = ""
-        when {
-            t.isEmpty() -> error = "Paste the link your friend sent, or type their room code."
-            Rooms.isRoomCode(t) -> {
-                busy = true
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) { runCatching { Rooms.resolveCode(t, options.roomsUrl ?: "") } }
-                    busy = false
-                    result.onSuccess { onJoin(it) }.onFailure { error = it.message ?: "The room code could not be looked up." }
-                }
-            }
-            // A supporter's room link: where it leads right now (as the desktop's Join, before an invite)
-            net.gamernova.controltogether.RoomLinks.nameIn(t).isNotEmpty() -> {
-                busy = true
-                scope.launch {
-                    val name = net.gamernova.controltogether.RoomLinks.nameIn(t)
-                    val result = withContext(Dispatchers.IO) { runCatching { net.gamernova.controltogether.RoomLinks.resolve(name) } }
-                    busy = false
-                    // Joined by the link, so that Recent sessions keep it (it leads to whatever its owner hosts then)
-                    result.onSuccess { onJoin(t) }.onFailure { error = it.message ?: "The room link could not be looked up." }
-                }
-            }
-            Native.readInvite(t) != null -> onJoin(t)
-            else -> error = "That is neither an invite link nor a room code (twelve digits)."
-        }
-    }
-
-    val joinCard: @Composable () -> Unit = { JoinFriendCard(text, { text = it; error = "" }, error, busy, tv, ::join) }
     val youCard: @Composable () -> Unit = { YouCard(name, onName, avatar, onPickAvatar, onClearAvatar, options) }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         // The desktop's start page (HomeWide.kt), in the desktop's steps by width
@@ -131,51 +72,9 @@ fun HomeScreen(
             name = name, avatar = avatar, friendsNews = friendsNews, tv = tv, width = maxWidth,
             onIntro = onIntro, onFriends = onFriends, onSettings = onSettings, onHost = onHost,
             recent = recent, onJoin = onJoin, onForgetRecent = onForgetRecent,
-            joinCard = joinCard, youCard = youCard, consoleGrid = consoleGrid, addConsole = addConsole,
+            joining = joining, joinProblem = joinProblem, onCancelJoin = onCancelJoin,
+            youCard = youCard, consoleGrid = consoleGrid, addConsole = addConsole,
         )
-    }
-}
-
-/** Join a friend: their link or room code (Join… on the start page). */
-@Composable
-private fun JoinFriendCard(text: String, onText: (String) -> Unit, error: String, busy: Boolean, tv: Boolean, join: (String) -> Unit) {
-    val context = LocalContext.current
-    CtCard {
-        Text("Join a friend", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Paste the invite link they sent you, or type the room code from their screen.",
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
-        )
-        CtTextField(
-            value = text,
-            onValueChange = onText,
-            singleLine = true,
-            placeholder = { Text("controltogether://…  or  1234 5678 9012", color = Ct.textDim) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { join(text) }),
-            // Streamer mode: an invite on the screen is no invite on the stream
-            visualTransformation = if (net.gamernova.controltogether.Streamer.on) androidx.compose.ui.text.input.PasswordVisualTransformation()
-                else androidx.compose.ui.text.input.VisualTransformation.None,
-            colors = fieldColors(),
-            textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (error.isNotEmpty())
-            Text(error, color = Ct.bad, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            CtButton(if (busy) "Looking up…" else "Join", onClick = { join(text) }, enabled = !busy)
-            if (!tv) {
-                CtButton("Paste", primary = false, onClick = {
-                    val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
-                    val pasted = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                    if (pasted.isNotBlank()) {
-                        onText(pasted.trim())
-                        join(pasted.trim())
-                    }
-                })
-            }
-        }
     }
 }
 

@@ -11,26 +11,23 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -41,14 +38,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -64,7 +60,13 @@ import net.gamernova.controltogether.Recent
 import net.gamernova.controltogether.Rooms
 import net.gamernova.controltogether.SettingsNative
 
-private val small = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+/*
+ * The Join page's parts (JoinPage.kt), as the desktop's (gui/src/qml/JoinDialog.qml): finding a room
+ * (search, language, console, the order, hiding full rooms and rooms that ask, only rooms on Twitch),
+ * the list of public rooms with each room's picture of the game now (or its cover), who plays, how
+ * they play and who gets in, Join and Watch on Twitch; and Recent sessions, whether each host shares
+ * now ("Open now", a quiet look at the meeting point), Join, and Remove from this list.
+ */
 
 /** Pictures from the list and from Sony's image server, kept while the app runs. */
 private object RoomImages {
@@ -80,15 +82,18 @@ private object RoomImages {
     }
 }
 
+/** A picture from the list or Sony's image server, once it has come (`ready`: it shows). */
 @Composable
-private fun NetImage(url: String, modifier: Modifier = Modifier) {
+internal fun NetImage(url: String, modifier: Modifier = Modifier, onReady: (Boolean) -> Unit = {}) {
     if (url.isEmpty()) return
     val image by produceState<ImageBitmap?>(null, url) { value = RoomImages.load(url) }
+    LaunchedEffect(image) { onReady(image != null) }
     image?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier) }
 }
 
 /** What the list shows: every filter and the order, as the desktop's Join page. */
-private class RoomFilters {
+@Stable
+internal class RoomFilters {
     var search by mutableStateOf("")
     var language by mutableStateOf("")
     var system by mutableStateOf("")
@@ -97,6 +102,9 @@ private class RoomFilters {
     var hideFull by mutableStateOf(false)
     var openOnly by mutableStateOf(false)
     var twitchOnly by mutableStateOf(false)
+
+    /** How many filters are on (the order is none): for "Filters" where they are folded away. */
+    val on: Int get() = listOf(search.isNotBlank(), language.isNotEmpty(), system.isNotEmpty(), hideFull, openOnly, twitchOnly).count { it }
 
     fun clear() {
         search = ""; language = ""; system = ""; hideFull = false; openOnly = false; twitchOnly = false
@@ -124,8 +132,8 @@ private class RoomFilters {
     }
 }
 
-private fun consoleName(kind: String) = when (kind) { "ps5" -> "PS5"; "ps4" -> "PS4"; "pc" -> "PC"; "xbox" -> "Xbox"; else -> "" }
-private fun languageName(code: String) = RoomLanguages.firstOrNull { it.first == code }?.second ?: code.uppercase()
+internal fun consoleName(kind: String) = when (kind) { "ps5" -> "PS5"; "ps4" -> "PS4"; "pc" -> "PC"; "xbox" -> "Xbox"; else -> "" }
+internal fun languageName(code: String) = RoomLanguages.firstOrNull { it.first == code }?.second ?: code.uppercase()
 
 /** When a session was joined, in the desktop's words. */
 private fun joinedText(ms: Long): String {
@@ -152,198 +160,297 @@ private fun openFor(since: Long, nowMs: Long): String {
     }
 }
 
+/** How a room is played and how one gets in, in the words of the room list. */
+internal fun controlWords(control: String) = when (control) { "turns" -> "One at a time"; "host" -> "Only me"; "each" -> "Each their own"; else -> "Together" }
+internal fun doorWords(policy: String) = when (policy) { "ask" -> "Ask to join"; "watch" -> "Join as viewers"; else -> "Join and play" }
+
+/** Joining one now: its invite, whether the host was found and it waits to be let in, the room's title and host where known. */
+data class JoinWait(val invite: String, val waiting: Boolean, val title: String = "", val host: String = "")
+
 /**
- * Public rooms, as the desktop's Join page: each with a picture of the game now (or its cover), who
- * plays, how they play and who gets in; search, the language and console, the order, hiding full
- * rooms and rooms that ask, only rooms on Twitch; Join, and Watch on Twitch. The list from the
- * settings (one's own, or off), read again as often as it asks while it is seen.
+ * The list of public rooms from the settings (one's own, or off), read again as often as the list
+ * asks while the page is seen; the tests' rooms instead where the tests want them (JoinTest).
  */
-@OptIn(ExperimentalLayoutApi::class)
+@Stable
+internal class RoomsList {
+    var all by mutableStateOf<List<PublicRoom>?>(null)
+    var error by mutableStateOf("")
+    var off by mutableStateOf(false)
+    var loading by mutableStateOf(false)
+    var updatedAt by mutableLongStateOf(0L)
+    var now by mutableLongStateOf(System.currentTimeMillis())
+    var refreshes by mutableIntStateOf(0)
+}
+
 @Composable
-fun PublicRoomsSection(tv: Boolean, onJoin: (PublicRoom) -> Unit) {
+internal fun rememberRoomsList(): RoomsList {
     val context = LocalContext.current
     val options = remember { Options(context) }
-    val filters = remember { RoomFilters() }
-    var all by remember { mutableStateOf<List<PublicRoom>?>(null) }
-    var error by remember { mutableStateOf("") }
-    var off by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    var updatedAt by remember { mutableLongStateOf(0L) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var refreshes by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(refreshes) {
+    val list = remember { RoomsList() }
+    LaunchedEffect(list.refreshes) {
         while (true) {
             val base = options.roomsUrl
             when {
-                base == null -> { off = false; all = emptyList(); error = "The address of the public rooms is not valid." }
-                base.isEmpty() -> { off = true; all = emptyList(); error = "" }
+                JoinTest.rooms -> { list.off = false; list.all = JoinTest.demoRooms(); list.error = ""; list.updatedAt = System.currentTimeMillis() }
+                base == null -> { list.off = false; list.all = emptyList(); list.error = "The address of the public rooms is not valid." }
+                base.isEmpty() -> { list.off = true; list.all = emptyList(); list.error = "" }
                 else -> {
-                    off = false
-                    loading = true
+                    list.off = false
+                    list.loading = true
                     val result = withContext(Dispatchers.IO) { runCatching { Rooms.list(base) } }
-                    loading = false
-                    result.onSuccess { all = it; error = ""; updatedAt = System.currentTimeMillis() }
-                        .onFailure { error = "The list of public rooms could not be read: ${it.message ?: "no answer"}" }
+                    list.loading = false
+                    result.onSuccess { list.all = it; list.error = ""; list.updatedAt = System.currentTimeMillis() }
+                        .onFailure { list.error = "The list of public rooms could not be read: ${it.message ?: "no answer"}" }
                 }
             }
-            now = System.currentTimeMillis()
+            list.now = System.currentTimeMillis()
             delay(Rooms.pollMs)
         }
     }
+    return list
+}
 
-    val rooms = all.orEmpty()
+/**
+ * Find a room, as the desktop's: the search, the language and console, the order, three switches.
+ * `folded`: on a phone or a short screen everything but the search folds away behind Filters.
+ */
+@Composable
+internal fun FindRoomCard(f: RoomFilters, folded: Boolean, searchFocus: FocusRequester? = null) {
+    var open by remember { mutableStateOf(false) }
+    PageCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SectionLabel("Find a room", Modifier.weight(1f))
+            if (folded) PillButton(
+                if (open) "Fewer filters" else if (f.on - (if (f.search.isNotBlank()) 1 else 0) > 0) "Filters · ${f.on - (if (f.search.isNotBlank()) 1 else 0)} on" else "Filters",
+                onClick = { open = !open }, kind = "ghost", small = true, icon = "sliders",
+            )
+        }
+        PageField(f.search, { f.search = it }, "Title, game or host", Modifier.fillMaxWidth().padding(top = 12.dp), icon = "search",
+            ime = ImeAction.Search, focus = searchFocus)
+        if (folded && !open) return@PageCard
+        FieldLabel("Language", Modifier.padding(top = 12.dp))
+        ChoiceField("Language", listOf("" to "All languages") + RoomLanguages, f.language, { f.language = it }, Modifier.fillMaxWidth())
+        FieldLabel("Console", Modifier.padding(top = 12.dp))
+        ChoiceField("Console", listOf("" to "All consoles", "ps5" to "PS5", "ps4" to "PS4", "pc" to "PC", "xbox" to "Xbox"), f.system,
+            { f.system = it }, Modifier.fillMaxWidth())
+        FieldLabel("Order", Modifier.padding(top = 12.dp))
+        listOf("Most players", "Most free places", "Newest", "Open longest").forEachIndexed { i, s ->
+            RadioRow(s, f.sort == i) { f.sort = i }
+        }
+        Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(1.dp).background(PageLine))
+        CheckRow("Hide full rooms", f.hideFull) { f.hideFull = it }
+        CheckRow("Hide rooms that ask to join", f.openOnly) { f.openOnly = it }
+        CheckRow("Only rooms streaming on Twitch", f.twitchOnly) { f.twitchOnly = it }
+    }
+}
+
+/** A heading of the page's right side ("Recent sessions", "Public rooms"), as the desktop's 22 px. */
+@Composable
+internal fun PageHeading(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier, color = Ct.text, maxLines = 1,
+        style = TextStyle(fontFamily = Jakarta, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold))
+}
+
+/**
+ * Public rooms, as the desktop's: their number, Refresh, what they are, the rooms one under the
+ * other; why none shows; "N rooms hidden by your filters · show all".
+ */
+@Composable
+internal fun PublicRoomsList(
+    list: RoomsList, filters: RoomFilters, joining: JoinWait?, onJoin: (PublicRoom) -> Unit, onCancel: () -> Unit,
+) {
+    val rooms = list.all.orEmpty()
     val shown = filters.shown(rooms)
-    Column(Modifier.fillMaxWidth()) {
-        SectionTitle("Public rooms") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (rooms.isNotEmpty()) Text(
-                    if (shown.size == rooms.size) (if (rooms.size == 1) "1 room" else "${rooms.size} rooms") else "${shown.size} of ${rooms.size}",
-                    style = MaterialTheme.typography.labelMedium, color = Ct.textDim, modifier = Modifier.padding(end = 10.dp),
-                )
-                CtButton(if (loading) "Loading…" else "Refresh", primary = false, enabled = !loading && !off, onClick = { refreshes++ },
-                    padding = PaddingValues(horizontal = 14.dp, vertical = 7.dp))
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PageHeading("Public rooms")
+            if (rooms.isNotEmpty()) Text(
+                if (shown.size == rooms.size) (if (rooms.size == 1) "1 room" else "${rooms.size} rooms") else "${shown.size} of ${rooms.size}",
+                color = Ct.textSoft, modifier = Modifier.padding(start = 14.dp),
+                style = TextStyle(fontFamily = Jakarta, fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+            )
+            Spacer(Modifier.weight(1f))
+            if (list.updatedAt > 0 && !list.off) {
+                val minutes = ((list.now - list.updatedAt) / 60000).toInt()
+                Text(if (list.loading) "Loading…" else if (minutes < 1) "Updated just now" else "Updated $minutes min ago", color = Ct.textDim,
+                    modifier = Modifier.padding(end = 10.dp), style = TextStyle(fontFamily = Jakarta, fontSize = 12.sp))
             }
+            CtIconButton("refresh", "Refresh", { if (!list.loading && !list.off) list.refreshes++ }, size = 40.dp)
         }
         Text(
             "Sessions their hosts want to be found. Join one like with an invite: you connect to the host directly. " +
                 "Some rooms ask to join first; in others you join as a viewer or join and play.",
-            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 10.dp),
+            color = Ct.textDim, style = TextStyle(fontFamily = Jakarta, fontSize = 13.sp, lineHeight = 18.sp),
         )
-        if (updatedAt > 0 && !off) {
-            val minutes = ((now - updatedAt) / 60000).toInt()
-            Text(if (minutes < 1) "Updated just now" else if (minutes == 1) "Updated 1 min ago" else "Updated $minutes min ago",
-                style = MaterialTheme.typography.labelSmall, color = Ct.textDim, modifier = Modifier.padding(bottom = 8.dp))
+        val why = when {
+            list.off -> "Public rooms are switched off in Settings › Network & invites."
+            list.all == null && list.loading -> null
+            list.error.isNotEmpty() -> list.error
+            rooms.isEmpty() -> "No public rooms right now. Host one yourself: choose Public on the Host page."
+            shown.isEmpty() -> "No room matches. Try other words, another language, or show all rooms."
+            else -> ""
         }
-        if (!off && rooms.isNotEmpty()) Filters(filters, tv)
         when {
-            off -> Text("Public rooms are switched off in the settings (Network & invites).", style = MaterialTheme.typography.bodyMedium)
-            all == null && loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Ct.focus) }
-            error.isNotEmpty() -> Text(error, style = MaterialTheme.typography.bodyMedium)
-            rooms.isEmpty() -> Text("No public rooms right now. Host one yourself: choose Public when you share.", style = MaterialTheme.typography.bodyMedium)
-            shown.isEmpty() -> Text("No room matches. Try other words, another language, or show all rooms.", style = MaterialTheme.typography.bodyMedium)
+            why == null -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Ct.focus) }
+            why.isNotEmpty() -> Text(why, color = Ct.textSoft, modifier = Modifier.padding(vertical = 8.dp),
+                style = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, lineHeight = 20.sp))
         }
-        shown.forEach { r -> RoomCard(r, now, onJoin = { onJoin(r) }) }
+        shown.forEach { r ->
+            RoomCard(r, list.now, joining = joining, onJoin = { onJoin(r) }, onCancel = onCancel)
+        }
         val hidden = rooms.size - shown.size
-        if (hidden > 0) ButtonRow(Modifier.padding(top = 4.dp)) {
-            CtButton(if (hidden == 1) "1 room hidden by your filters · show all" else "$hidden rooms hidden by your filters · show all",
-                primary = false, onClick = { filters.clear() }, padding = small)
+        if (hidden > 0 && rooms.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            PillButton(if (hidden == 1) "1 room hidden by your filters · show all" else "$hidden rooms hidden by your filters · show all",
+                onClick = { filters.clear() }, kind = "ghost", small = true)
         }
     }
 }
 
+/**
+ * A public room, as the desktop's card: the game now (or its cover, or its first letter), the title
+ * with the supporter's heart, who plays what, its labels; who is in and how many; Join, Watch on
+ * Twitch, or Full. Narrower than 540: who is in and the buttons under it. While it is the one being
+ * joined: what happens, and Cancel.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Filters(f: RoomFilters, tv: Boolean) {
-    CtTextField(
-        value = f.search,
-        onValueChange = { f.search = it },
-        singleLine = true,
-        placeholder = { Text("Title, game or host", color = Ct.textDim) },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = Ct.focus, unfocusedBorderColor = Ct.lineStrong,
-            focusedContainerColor = Ct.field, unfocusedContainerColor = Ct.field,
-            cursorColor = Ct.focus, focusedTextColor = Ct.text, unfocusedTextColor = Ct.text,
-        ),
-        textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    FlowRow(Modifier.padding(top = 8.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Menu(if (f.language.isEmpty()) "All languages" else languageName(f.language), f.language.isNotEmpty(),
-            listOf("" to "All languages") + RoomLanguages) { f.language = it }
-        Menu(if (f.system.isEmpty()) "All consoles" else consoleName(f.system), f.system.isNotEmpty(),
-            listOf("" to "All consoles", "ps5" to "PS5", "ps4" to "PS4", "pc" to "PC", "xbox" to "Xbox")) { f.system = it }
-        val orders = listOf("Most players", "Most free places", "Newest", "Open longest")
-        Menu(orders[f.sort], false, orders.mapIndexed { i, s -> i.toString() to s }) { f.sort = it.toInt() }
-        CtButton("Hide full rooms", primary = f.hideFull, onClick = { f.hideFull = !f.hideFull }, padding = small)
-        CtButton("Hide rooms that ask to join", primary = f.openOnly, onClick = { f.openOnly = !f.openOnly }, padding = small)
-        CtButton("Only rooms streaming on Twitch", primary = f.twitchOnly, onClick = { f.twitchOnly = !f.twitchOnly }, padding = small)
-    }
-}
-
-/** A choice of a few, as a button that opens them. */
-@Composable
-private fun Menu(label: String, chosen: Boolean, items: List<Pair<String, String>>, onPick: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        CtButton("$label ▾", primary = chosen, onClick = { open = true }, padding = small)
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { MenuLayer {
-            items.forEach { (key, text) -> DropdownMenuItem(text = { Text(text) }, onClick = { onPick(key); open = false }) }
-        } }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun RoomCard(r: PublicRoom, now: Long, onJoin: () -> Unit) {
+private fun RoomCard(r: PublicRoom, now: Long, joining: JoinWait?, onJoin: () -> Unit, onCancel: () -> Unit) {
     val uri = LocalUriHandler.current
-    CtCard(Modifier.padding(bottom = 10.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            // The game as it is now, from the list; else its cover; else its first letter
-            Box(Modifier.size(width = 112.dp, height = 72.dp).clip(RoundedCornerShape(14.dp)).background(Ct.raised).border(1.dp, Ct.line, RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center) {
-                Text((r.game.ifBlank { r.title }.trim().firstOrNull()?.uppercase() ?: "?"), style = MaterialTheme.typography.headlineSmall, color = Color.White)
-                val live = r.picture.isNotEmpty()
-                NetImage(if (live) r.picture else if (r.cover.isNotEmpty()) r.cover + "?w=192" else "", Modifier.fillMaxSize())
-                if (live) {
-                    if (r.cover.isNotEmpty()) NetImage(r.cover + "?w=192",
-                        Modifier.align(Alignment.TopEnd).padding(5.dp).size(24.dp).clip(RoundedCornerShape(7.dp)).border(1.5.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(7.dp)))
-                    Row(Modifier.align(Alignment.BottomStart).padding(5.dp).clip(RoundedCornerShape(999.dp)).background(Color.Black.copy(alpha = 0.62f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(Ct.bad))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Live", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.ExtraBold)
+    val here = joining != null && joining.invite == r.invite
+    val shape = RoundedCornerShape(18.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < 540.dp
+        Column(
+            Modifier.fillMaxWidth().clip(shape).background(if (here) Color(0xFF1B1631) else Ct.card)
+                .border(1.dp, if (here) Ct.wait.copy(alpha = 0.7f) else PageLine, shape)
+                .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            val about: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+                RoomTile(r)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(r.title.ifBlank { "${r.host}'s room" }, color = Ct.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                            style = TextStyle(fontFamily = Jakarta, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold))
+                        // Hosted by a supporter of the project
+                        if (r.supporter) Text(" ♥", color = Color(0xFFFF8A87), style = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, fontWeight = FontWeight.Bold))
+                    }
+                    val line = listOf(if (r.game.isNotBlank()) "${r.host} plays ${r.game}" else "Hosted by ${r.host}", openFor(r.since, now))
+                        .filter { it.isNotEmpty() }.joinToString(" · ")
+                    Text(line, color = Ct.textSoft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
+                        style = TextStyle(fontFamily = Jakarta, fontSize = 13.sp))
+                    FlowRow(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        if (r.twitch.isNotEmpty()) TwitchBadge(if (r.twitch.size > 1) "${r.twitch.size} on Twitch" else "On Twitch")
+                        if (r.console.isNotEmpty()) Badge(consoleName(r.console), Tone.System)
+                        if (r.lang.isNotEmpty()) Badge(languageName(r.lang))
+                        Badge(controlWords(r.control), Tone.Play)
+                        Badge(doorWords(r.policy), Tone.Door)
+                        if (r.web) Badge("Browsers welcome", Tone.Web)
                     }
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            val people: @Composable () -> Unit = { RoomPeople(r, alignEnd = !narrow) }
+            val buttons: @Composable () -> Unit = {
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val joinable = r.compatible && !r.full
+                    PillButton(
+                        if (r.full) "Full" else if (here) (if (joining!!.waiting) "Knocking…" else "Connecting…") else "Join",
+                        onClick = onJoin, kind = if (joinable) "primary" else "ghost", enabled = joinable && joining == null, minWidth = 104.dp,
+                    )
+                    // Only channel names come from the list; the addresses are made here
+                    r.twitch.take(3).forEach { login ->
+                        PillButton(if (r.twitch.size > 1) "Watch $login" else "Watch on Twitch", kind = "ghost", minWidth = 104.dp,
+                            onClick = { runCatching { uri.openUri("https://www.twitch.tv/$login") } })
+                    }
+                    if (!r.compatible) Text("Needs another version of the app", color = Ct.textDim, modifier = Modifier.widthIn(max = 160.dp),
+                        style = TextStyle(fontFamily = Jakarta, fontSize = 12.sp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                }
+            }
+            if (narrow) {
+                Row(verticalAlignment = Alignment.Top, content = about)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(r.title.ifBlank { "${r.host}'s room" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false))
-                    // Hosted by a supporter of the project
-                    if (r.supporter) Text(" ♥", color = Ct.brandTo, style = MaterialTheme.typography.titleSmall)
+                    Box(Modifier.weight(1f)) { people() }
+                    buttons()
                 }
-                Text(if (r.game.isNotBlank()) "${r.host} plays ${r.game}" else "Hosted by ${r.host}",
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (r.console.isNotEmpty()) Pill(consoleName(r.console), Ct.headingSoft)
-                    if (r.lang.isNotEmpty()) Pill(languageName(r.lang), Ct.headingSoft)
-                    if (r.twitch.isNotEmpty()) Pill(if (r.twitch.size > 1) "${r.twitch.size} on Twitch" else "On Twitch", Color(0xFFB58CFF))
-                    Pill(when (r.control) { "turns" -> "One at a time"; "host" -> "Only me"; "each" -> "Each their own"; else -> "Together" }, Ct.focus)
-                    Pill(when (r.policy) { "ask" -> "Ask to join"; "watch" -> "Join as viewers"; else -> "Join and play" },
-                        if (r.policy == "open") Ct.good else Ct.wait)
-                    if (r.web) Pill("Browsers welcome", Ct.headingSoft)
-                }
-                // Who plays: their pictures where they have one, else their initial
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    r.initials.take(8).forEachIndexed { i, initial ->
-                        Box(Modifier.offset(x = (-6 * i).dp).size(24.dp).clip(CircleShape).background(Ct.raised).border(1.5.dp, Ct.card, CircleShape),
-                            contentAlignment = Alignment.Center) {
-                            Text(initial, style = MaterialTheme.typography.labelSmall, color = Color.White)
-                            NetImage(r.faces.getOrElse(i) { "" }, Modifier.fillMaxSize())
-                        }
-                    }
-                    Text("${r.players}/${r.max} players", style = MaterialTheme.typography.labelMedium, color = Ct.textSoft,
-                        modifier = Modifier.offset(x = (-6 * (r.initials.take(8).size - 1).coerceAtLeast(0) + 6).dp))
-                }
-                openFor(r.since, now).takeIf { it.isNotEmpty() }?.let {
-                    Text(it, style = MaterialTheme.typography.labelSmall, color = Ct.textDim, modifier = Modifier.padding(top = 4.dp))
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
+                about()
+                Spacer(Modifier.width(14.dp))
+                Box(Modifier.width(104.dp), contentAlignment = Alignment.CenterEnd) { people() }
+                Spacer(Modifier.width(14.dp))
+                buttons()
+            }
+            if (here) WaitingInCard(joining!!, r.host, onCancel)
+        }
+    }
+}
+
+/** The game now (from the list), else its cover, else its first letter on the brand's gradient; the live one wider with its tag. */
+@Composable
+private fun RoomTile(r: PublicRoom) {
+    var live by remember(r.picture) { mutableStateOf(false) }
+    var cover by remember(r.cover) { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    Box(Modifier.size(width = if (live) 121.dp else 68.dp, height = 68.dp).clip(shape), contentAlignment = Alignment.Center) {
+        if (!live) LetterTile(r.game.ifBlank { r.title }, 68.dp)
+        if (!live && r.cover.isNotEmpty()) NetImage(r.cover + "?w=192", Modifier.fillMaxSize(), onReady = { cover = it })
+        if (r.picture.isNotEmpty()) NetImage(r.picture, Modifier.fillMaxSize(), onReady = { live = it })
+        if (live) {
+            // Which game it is: its cover small in the corner
+            if (r.cover.isNotEmpty()) NetImage(r.cover + "?w=192",
+                Modifier.align(Alignment.TopEnd).padding(6.dp).size(26.dp).clip(RoundedCornerShape(8.dp)).border(1.5.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(8.dp)))
+            Row(Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(999.dp)).background(Color.Black.copy(alpha = 0.62f))
+                .padding(horizontal = 7.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(Ct.bad))
+                Spacer(Modifier.width(4.dp))
+                Text("Live", color = Color.White, style = TextStyle(fontFamily = Jakarta, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold))
+            }
+        }
+    }
+}
+
+/** Who is in: their pictures where they have one, else their initial; "3 / 5 players". */
+@Composable
+private fun RoomPeople(r: PublicRoom, alignEnd: Boolean) {
+    Column(horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start) {
+        val faces = r.initials.take(6)
+        if (faces.isNotEmpty()) Box(Modifier.padding(bottom = 4.dp).height(24.dp).width((24 + 16 * (faces.size - 1)).dp)) {
+            faces.forEachIndexed { i, initial ->
+                Box(Modifier.offset(x = (16 * i).dp).size(24.dp).clip(CircleShape).background(Ct.raised).border(2.dp, Ct.card, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Text(initial, color = Color.White, style = TextStyle(fontFamily = Jakarta, fontSize = if (initial.length > 1) 9.sp else 11.sp, fontWeight = FontWeight.ExtraBold))
+                    NetImage(r.faces.getOrElse(i) { "" }, Modifier.fillMaxSize())
                 }
             }
         }
-        ButtonRow(Modifier.padding(top = 10.dp)) {
-            val joinable = r.compatible && !r.full
-            CtButton(if (r.full) "Full" else "Join", primary = joinable, enabled = joinable, onClick = onJoin, padding = PaddingValues(horizontal = 18.dp, vertical = 9.dp))
-            // Only channel names come from the list; the addresses are made here
-            r.twitch.take(3).forEach { login ->
-                CtButton(if (r.twitch.size > 1) "Watch $login" else "Watch on Twitch", primary = false,
-                    onClick = { runCatching { uri.openUri("https://www.twitch.tv/$login") } }, padding = small)
-            }
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("${r.players} / ${r.max}", color = if (r.full) Ct.bad.copy(alpha = 0.9f) else Ct.text,
+                style = TextStyle(fontFamily = Jakarta, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold))
+            Text(" players", color = Ct.textDim, style = TextStyle(fontFamily = Jakarta, fontSize = 12.sp))
         }
-        if (!r.compatible) Text("Needs another version of the app", style = MaterialTheme.typography.bodySmall, color = Ct.textDim,
-            modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+/** In the card being joined: looking for the host, or waiting to be let in, and Cancel. */
+@Composable
+private fun WaitingInCard(j: JoinWait, host: String, onCancel: () -> Unit) {
+    val c = Ct.wait
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.copy(alpha = 0.1f)).border(1.dp, c.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DotPulse()
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(if (!j.waiting) "Looking for the host…" else "Waiting for the host to let you in…", color = Color(0xFFFDE4A8),
+                style = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold))
+            if (j.waiting && host.isNotBlank()) Text("$host sees your name. You can keep looking around meanwhile.", color = Ct.textSoft,
+                modifier = Modifier.padding(top = 2.dp), style = TextStyle(fontFamily = Jakarta, fontSize = 12.sp))
+        }
+        Spacer(Modifier.width(10.dp))
+        PillButton("Cancel", onClick = onCancel, kind = "ghost", small = true)
     }
 }
 
@@ -351,11 +458,11 @@ private fun RoomCard(r: PublicRoom, now: Long, onJoin: () -> Unit) {
 
 /**
  * Recent sessions, as the desktop's: whether each host shares now ("Open now", asked quietly at the
- * meeting point every 15 seconds while the start page is seen, unless the meeting point is off),
- * Join, and Remove from this list.
+ * meeting point every 15 seconds while the page is seen, unless the meeting point is off), Join,
+ * and Remove from this list.
  */
 @Composable
-fun RecentSessions(recent: List<Recent>, meet: Boolean, onJoin: (String) -> Unit, onForget: (String) -> Unit) {
+internal fun RecentSessions(recent: List<Recent>, meet: Boolean, joining: JoinWait?, onJoin: (String) -> Unit, onForget: (String) -> Unit) {
     if (recent.isEmpty()) return
     /** By invite: 1 checking, 2 open now, 3 not open right now. */
     var status by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
@@ -370,32 +477,80 @@ fun RecentSessions(recent: List<Recent>, meet: Boolean, onJoin: (String) -> Unit
             delay(15_000)
         }
     }
-    Column(Modifier.fillMaxWidth()) {
-        SectionTitle("Recent sessions")
+    Column(Modifier.fillMaxWidth().padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        PageHeading("Recent sessions")
         Text(
             "The sessions you joined. An invite stays the same until its host makes a new one, so you can join again here. “Open now” means the host is sharing it right now.",
-            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 10.dp),
+            color = Ct.textDim, style = TextStyle(fontFamily = Jakarta, fontSize = 13.sp, lineHeight = 18.sp),
         )
-        recent.forEach { r ->
-            CtCard(Modifier.padding(bottom = 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(r.host.ifBlank { "A friend's session" }, style = MaterialTheme.typography.titleSmall)
-                        Text(joinedText(r.time), style = MaterialTheme.typography.bodySmall)
-                        when (status[r.invite]) {
-                            2 -> Pill("Open now", Ct.good, Modifier.padding(top = 6.dp))
-                            1 -> Pill("Checking…", Ct.wait, Modifier.padding(top = 6.dp))
-                            3 -> Pill("Not open right now", Ct.textDim, Modifier.padding(top = 6.dp))
-                            else -> {}
-                        }
-                    }
-                }
-                ButtonRow(Modifier.padding(top = 10.dp)) {
-                    CtButton("Join", primary = status[r.invite] != 3, onClick = { onJoin(r.invite) }, padding = PaddingValues(horizontal = 18.dp, vertical = 9.dp))
-                    CtButton("✕", primary = false, onClick = { onForget(r.invite) }, padding = small,
-                        modifier = Modifier.semantics { contentDescription = "Remove from this list" })
+        recent.forEach { r -> RecentCard(r, status[r.invite] ?: 0, joining, onJoin, onForget) }
+    }
+}
+
+@Composable
+private fun RecentCard(r: Recent, status: Int, joining: JoinWait?, onJoin: (String) -> Unit, onForget: (String) -> Unit) {
+    val here = joining != null && joining.invite == r.invite
+    val shape = RoundedCornerShape(18.dp)
+    val name = r.host.ifBlank { "A friend's session" }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < 540.dp
+        val about: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+            LetterTile(name, 56.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, color = Ct.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontFamily = Jakarta, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold))
+                Text(joinedText(r.time), color = Ct.textSoft, maxLines = 1, modifier = Modifier.padding(top = 2.dp),
+                    style = TextStyle(fontFamily = Jakarta, fontSize = 13.sp))
+                if (status > 0) Box(Modifier.padding(top = 6.dp)) {
+                    Badge(when (status) { 2 -> "Open now"; 1 -> "Checking…"; else -> "Not open right now" },
+                        when (status) { 2 -> Tone.Good; 1 -> Tone.Wait; else -> Tone.Neutral }, dot = true)
                 }
             }
         }
+        val buttons: @Composable () -> Unit = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Also when nobody is seen: a host without a meeting point is only found by trying
+                PillButton(if (here) (if (joining!!.waiting) "Knocking…" else "Connecting…") else "Join",
+                    onClick = { onJoin(r.invite) }, kind = if (status == 3) "ghost" else "primary", enabled = joining == null, minWidth = 104.dp)
+                Spacer(Modifier.width(10.dp))
+                CtIconButton("close", "Remove from this list", { if (!here) onForget(r.invite) }, size = 38.dp)
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().clip(shape).background(if (here) Color(0xFF1B1631) else Ct.card)
+                .border(1.dp, if (here) Ct.wait.copy(alpha = 0.7f) else PageLine, shape).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (narrow) {
+                Row(verticalAlignment = Alignment.CenterVertically, content = about)
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { buttons() }
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
+                about()
+                Spacer(Modifier.width(14.dp))
+                buttons()
+            }
+        }
+    }
+}
+
+/** The tests' way to the Join page with rooms in it (the UI pictures): rooms as the desktop's pictures have them. */
+object JoinTest {
+    @Volatile var rooms = false
+
+    fun demoRooms(): List<PublicRoom> {
+        val now = System.currentTimeMillis() / 1000
+        fun room(id: String, title: String, host: String, game: String, lang: String, players: Int, max: Int, policy: String, control: String,
+            console: String, web: Boolean, minutes: Long, initials: List<String>, twitch: List<String> = emptyList(), supporter: Boolean = false) =
+            PublicRoom(id, title, host, game, lang, players, max, policy, control, console, "controltogether://demo-$id", supporter, web,
+                now - minutes * 60, initials = initials, twitch = twitch)
+        return listOf(
+            room("a", "Late night boss practice", "Nova", "Hollow Crown", "en", 3, 5, "open", "all", "ps5", true, 42, listOf("N", "A", "M"),
+                twitch = listOf("nova"), supporter = true),
+            room("b", "Couch co-op on a Sunday", "Lena", "Wild Grove", "de", 3, 5, "watch", "turns", "xbox", true, 18, listOf("L", "J", "A")),
+            room("c", "Speedrun practice", "Ravi", "Neon Runner", "en", 2, 4, "ask", "each", "pc", false, 9, listOf("R", "O")),
+            room("d", "First playthrough, be kind", "Kenji", "Astral Drift", "en", 2, 4, "ask", "host", "ps5", false, 7, listOf("K", "S")),
+            room("e", "Story night, all welcome", "Mia", "Hollow Crown", "fr", 4, 4, "open", "all", "ps4", true, 64, listOf("M", "J", "P", "E")),
+        )
     }
 }

@@ -15,7 +15,10 @@ UI = ROOT / "gui" / "res" / "ui"
 OUT = ROOT / "mobile/android/app/src/main/java/net/gamernova/controltogether/ui/UiIcons.kt"
 
 # The ones the start page and its pages use, as the desktop's start page does
-ICONS = ["people", "sliders", "play", "heart", "plus", "broadcast", "enter", "forward", "globe", "power", "key", "more"]
+ICONS = ["people", "sliders", "play", "heart", "plus", "broadcast", "enter", "forward", "globe", "power", "key", "more",
+         # Join and Host (JoinPage.kt, HostPage.kt)
+         "back", "link", "search", "lock", "door", "eye", "chat", "monitor", "check", "shield", "browser", "moon", "tv",
+         "refresh", "close", "minus", "chevron-down", "copy"]
 
 
 def attr(tag, name, default=None):

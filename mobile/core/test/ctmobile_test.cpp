@@ -2019,6 +2019,77 @@ static void GuestRests()
 	ct_host_free(h);
 }
 
+/** Voices heard in the Just talk test: by the host, and by the friend. */
+static std::atomic<int> g_talk_host_heard{0};
+static std::atomic<int> g_talk_guest_heard{0};
+
+/**
+ * Just talk, as the desktop's Host page has it: no game shared, the players talk, write and see each
+ * other. A friend's state says talkOnly (what an app before it reads as a computer that sends no
+ * picture yet), the host's says the source; the room goes on the list without a console, and the
+ * voices go both ways.
+ */
+static void JustTalk()
+{
+	char why[256] = "";
+	ControlSeen hs;
+	ct_callbacks hcb = ControlCallbacks(hs);
+	hcb.audio = [](void *, int stream, const int16_t *, size_t, int, int) {
+		if(stream >= CT_STREAM_VOICE)
+			g_talk_host_heard++;
+	};
+	ct_host *h = ct_host_new("Lounge", nullptr, 0, 4, 0, &hcb, why, sizeof(why));
+	CHECK(h != nullptr);
+	if(!h)
+		return;
+	ct_host_set_room(h, "{\"public\":true,\"title\":\"Before the raid\",\"game\":\"\",\"lang\":\"en\",\"console\":\"\"}");
+	char inv[1024] = "";
+	CHECK(ct_host_start(h, "127.0.0.1", inv, sizeof(inv), why, sizeof(why)) == 1);
+	ct_host_share_talk(h);
+	CHECK(WaitFor([&] { return hs.Says("\"source\":\"talk\""); }, 3000));
+	// On the list as the desktop's: no console, no game
+	CHECK(WaitFor([&] { return hs.Sent("action=announce"); }, 8000));
+	CHECK(hs.Sent("title=Before%20the%20raid"));
+	CHECK(!hs.Sent("console=ps") && !hs.Sent("console=pc") && !hs.Sent("gc=1"));
+	// There is no console to sleep
+	ct_host_set_console_asleep(h, 1);
+	CHECK(WaitFor([&] { return hs.Says("\"source\":\"talk\"") && hs.Says("\"asleep\":false"); }, 2000));
+
+	GuestSeen ava;
+	ct_callbacks acb = GuestCallbacks(ava);
+	acb.audio = [](void *, int stream, const int16_t *, size_t, int, int) {
+		if(stream >= CT_STREAM_VOICE)
+			g_talk_guest_heard++;
+	};
+	ct_session *a = ct_session_new(inv, "Ava", 601, CT_CONTROLLER_DUALSENSE, &acb, why, sizeof(why));
+	CHECK(a != nullptr);
+	if(a)
+	{
+		CHECK(ct_session_connect(a, why, sizeof(why)) == 1);
+		ct_session_start(a);
+		CHECK(WaitFor([&] { return ava.Says("\"talkOnly\":true"); }, 3000));
+		CHECK(WaitFor([&] { return hs.Says("\"Ava\""); }, 3000));
+		// Talking both ways
+		ct_session_set_mic(a, 1, 0);
+		ct_host_set_mic(h, 1, 0);
+		std::vector<int16_t> voice(960);
+		for(size_t i = 0; i < voice.size(); i++)
+			voice[i] = static_cast<int16_t>((i % 40) * 600 - 12000);
+		CHECK(WaitFor([&] {
+			ct_session_mic(a, voice.data(), voice.size(), 48000);
+			return g_talk_host_heard > 0;
+		}, 5000));
+		CHECK(WaitFor([&] {
+			ct_host_mic(h, voice.data(), voice.size(), 48000);
+			return g_talk_guest_heard > 0;
+		}, 5000));
+		CHECK(ct_session_chat(a, "Hi all") != 0);
+		CHECK(ct_host_chat(h, "Welcome") != 0);
+		ct_session_free(a);
+	}
+	ct_host_free(h);
+}
+
 // ------------------------------------------------------------------ hosting: turns, each their own, chat
 
 /** What a player of the turns test sees: the state, the chat and its marks, rumble. */
@@ -3836,6 +3907,7 @@ int main()
 	RoomExtras();
 	RoomControls();
 	GuestRests();
+	JustTalk();
 	HostTurnsEachChat();
 
 	std::printf("ctmobile %s: %s\n", ct_version(), failures ? "FAILED" : "all passed");

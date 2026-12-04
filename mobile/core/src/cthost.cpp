@@ -431,6 +431,8 @@ struct ct_host
 	ct_console *console = nullptr;
 	ct_gc *gc = nullptr;
 	bool device = false;
+	/** No game at all (ct_host_share_talk): the players only talk, see each other and write. */
+	bool talk = false;
 	std::string twitch; // ct_host_set_twitch: ours for the room list, first in it
 	std::shared_ptr<HostExtras> extras = NewHostExtras();
 
@@ -543,7 +545,7 @@ struct ct_host
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			j += ",\"invite\":" + Js(invite) + ",\"web\":" + Js(web_link);
-			j += ",\"source\":\"" + std::string(console || asleep ? "console" : gc ? "gc" : device ? "device" : "") + "\"";
+			j += ",\"source\":\"" + std::string(console || asleep ? "console" : gc ? "gc" : device ? "device" : talk ? "talk" : "") + "\"";
 		}
 		{
 			std::lock_guard<std::mutex> lock(room_mutex);
@@ -1352,6 +1354,7 @@ void ct_host_share_console(ct_host *h, ct_console *console)
 		std::lock_guard<std::mutex> lock(h->mutex);
 		h->gc = nullptr;
 		h->device = false;
+		h->talk = false;
 		h->console = console;
 		h->asleep = false; // awake again (ct_host_set_console_asleep)
 		h->last_console = ctinternal::ConsoleStream(console);
@@ -1370,6 +1373,7 @@ void ct_host_share_gc(ct_host *h, ct_gc *gc)
 		std::lock_guard<std::mutex> lock(h->mutex);
 		h->console = nullptr;
 		h->device = false;
+		h->talk = false;
 		h->gc = gc;
 		h->host->SetStreamInfo(ctinternal::GcStream(gc));
 		ctinternal::GcShare(gc, h->host.get());
@@ -1388,6 +1392,7 @@ void ct_host_share_device(ct_host *h, int width, int height, int fps)
 		h->console = nullptr;
 		h->gc = nullptr;
 		h->device = true;
+		h->talk = false;
 		// H.264 from the device's encoder, as the desktop's This computer: no DualSense features
 		StreamInfo info;
 		info.codec = VideoCodec::H264;
@@ -1430,6 +1435,32 @@ void ct_host_device_audio(ct_host *h, const int16_t *pcm, size_t frames, int cha
 	Host *host = h->host.get();
 	std::lock_guard<std::mutex> lock(h->audio_mutex);
 	h->game.Push(pcm, frames, channels, rate, [host](const uint8_t *packet, size_t size) { host->PushAudio(packet, size); });
+}
+
+void ct_host_share_talk(ct_host *h)
+{
+	if(!h || !h->host)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		if(h->console)
+			ctinternal::ConsoleShare(h->console, nullptr);
+		if(h->gc)
+			ctinternal::GcShare(h->gc, nullptr);
+		h->console = nullptr;
+		h->gc = nullptr;
+		h->device = false;
+		h->asleep = false;
+		h->talk = true;
+		// As the desktop's Just talk (StreamInfo::TalkOnly()): a computer as the source, no picture size,
+		// no game sound; what older apps read as a computer that sends no picture yet
+		StreamInfo info;
+		info.source = GameSource::Computer;
+		h->host->SetStreamInfo(info);
+		h->MakeInvites();
+	}
+	h->SendState();
+	h->RoomChanged();
 }
 
 void ct_host_set_mic(ct_host *h, int open, int muted)
@@ -1585,6 +1616,7 @@ void ct_host_free(ct_host *h)
 		h->console = nullptr;
 		h->gc = nullptr;
 		h->device = false;
+		h->talk = false;
 	}
 	if(h->room_thread.joinable())
 	{
@@ -2017,7 +2049,7 @@ void ct_host_set_guests_may_wake(ct_host *h, int allowed)
 
 void ct_host_set_console_asleep(ct_host *h, int asleep)
 {
-	if(!h || !h->host || h->device)
+	if(!h || !h->host || h->device || h->talk)
 		return;
 	StreamInfo info;
 	{

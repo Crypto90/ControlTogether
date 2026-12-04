@@ -470,92 +470,112 @@ private fun DeviceArt(tv: Boolean, modifier: Modifier) {
 }
 
 /**
- * Host… on the start page of a TV or tablet: what to share, as the desktop's Host page starts. One's
- * console or game computer plays here first and its sharing page opens once it does (its room and
- * invites); this device shares its own screen and sound.
+ * What the Host page offers to share (HostPage.kt), as the desktop's Host page has them as cards:
+ * one's consoles and game computers with their drawings and states, This device, Just talk. Start
+ * plays the console or game computer (waking it first where it rests), shares this device, or starts
+ * a session without a game.
  */
+internal class HostSourceCard(
+    /** Which one it is, kept while the page is open. */
+    val key: String,
+    val source: HostSource,
+    val title: String,
+    val line: String,
+    val lineColor: Color,
+    /** Its drawing on its glow, or an icon tile. */
+    val art: @Composable () -> Unit,
+    /** Rests or sleeps: Start wakes it ("Wake up & start"). */
+    val wakes: Boolean = false,
+    /** The room list's words for what it runs on: "ps5", "ps4", "pc" or "". */
+    val kind: String = "",
+    /** What it plays now and its title id (a PS5's or PS4's, for the game's picture in the list). */
+    val running: String = "",
+    val titleId: String = "",
+    val enabled: Boolean = true,
+)
+
+/** The cards, as the desktop's consoleLine says each one's state; `playing`: only what plays now. */
 @Composable
-fun HostChooser(
+internal fun hostSourceCards(
     consoles: List<MyConsole>,
     found: Map<String, FoundConsole>,
     computers: List<MyGameComputer>,
     foundComputers: Map<String, FoundGameComputer>,
-    tv: Boolean,
     wakes: (MyGameComputer) -> Boolean,
-    onConsole: (MyConsole) -> Unit,
-    onConsoleAway: (MyConsole) -> Unit,
-    onComputer: (MyGameComputer) -> Unit,
-    onDevice: () -> Unit,
-    onClose: () -> Unit,
-) {
+    tv: Boolean,
+    playing: HostPlaying?,
+): List<HostSourceCard> {
     val away = PsnAway.get(LocalContext.current)
-    HomeSheet("Host", onClose = onClose) {
-        Text(
-            "Choose what your friends play with you. Your console or game computer starts here first, then you set up your room " +
-                "and send your invites.",
-            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 14.dp),
-        )
+    val ps = Color(0xFF7C5CFF)
+    val pc = Color(0xFF00A7FF)
+    val awake = Color(0xFF9FF0CC)
+    val resting = Color(0xFFFBD98C)
+    if (playing != null) {
+        val art = if (playing.kind == "pc") "gc-" + playing.drawing.ifBlank { "tower" } else if (playing.kind == "ps4") "console-ps4" else "console-ps5"
+        return listOf(HostSourceCard(
+            "playing", HostSource.Playing, playing.name,
+            if (playing.running.isNotBlank()) "Plays now · ${playing.running}" else "Plays now: Start shares it with these settings",
+            awake, art = { HostArt(if (playing.kind == "pc") pc else ps) { m -> ConsoleArt(art, "on", m) } },
+            kind = playing.kind, running = playing.running, titleId = playing.titleId,
+        ))
+    }
+    return buildList {
         consoles.forEach { c ->
             val seen = found.values.firstOrNull { it.id == c.id && c.id.isNotEmpty() } ?: found[c.host]
-            val reachable = seen == null && away.duidFor(c) != null
-            val resting = seen?.state == "standby"
-            ChoiceRow(
-                art = { m -> ConsoleArt(if (c.ps5) "console-ps5" else "console-ps4", if (resting) "standby" else "on", m) },
-                title = c.name.ifBlank { if (c.ps5) "PS5" else "PS4" },
-                line = when {
-                    seen?.state == "ready" -> if (seen.running.isNotBlank()) "On · ${seen.running}" else "On"
-                    resting -> "Rest mode: woken first"
-                    reachable -> "Through PSN, away from home"
+            val psn = seen == null && away.duidFor(c) != null
+            val rest = seen?.state == "standby"
+            val ready = seen?.state == "ready"
+            add(HostSourceCard(
+                "c" + c.id + c.host, HostSource.Console(c, away = psn), c.name.ifBlank { if (c.ps5) "PS5" else "PS4" },
+                when {
+                    rest -> "Rest mode · woken up when you start"
+                    ready && seen!!.running.isNotBlank() -> "On · running ${seen.running}"
+                    ready -> "Ready."
+                    psn -> "Over the internet (PSN)."
                     else -> "Not seen on this network"
                 },
-                button = if (resting) "Wake up & share" else "Play & share",
-                onClick = { if (reachable) onConsoleAway(c) else onConsole(c) },
-            )
+                if (rest) resting else if (ready) awake else Ct.textSoft,
+                art = { HostArt(ps, dim = seen == null && !psn) { m -> ConsoleArt(if (c.ps5) "console-ps5" else "console-ps4", if (rest) "standby" else "on", m) } },
+                wakes = rest, kind = if (c.ps5) "ps5" else "ps4", running = seen?.running.orEmpty(), titleId = seen?.titleId.orEmpty(),
+            ))
         }
         computers.forEach { g ->
             val seen = foundComputers[g.id]
             val asleep = seen == null && wakes(g)
-            ChoiceRow(
-                art = { m -> ConsoleArt("gc-" + g.kind.ifBlank { "tower" }, if (seen == null) "off" else if (seen.busy) "standby" else "on", m) },
-                title = g.name.ifBlank { "Game computer" },
-                line = when {
-                    asleep -> "Asleep: woken first"
-                    seen == null -> "Not found"
-                    seen.busy -> if (seen.busyWith.isNotBlank()) "${seen.busyWith} plays" else "In use"
-                    else -> "Ready"
+            add(HostSourceCard(
+                "g" + g.id, HostSource.Computer(g), g.name.ifBlank { "Game computer" },
+                when {
+                    asleep -> "Game computer · asleep, woken up when you start"
+                    seen == null -> "Game computer · not found right now"
+                    seen.busy -> if (seen.busyWith.isNotBlank()) "${seen.busyWith} plays on it now" else "In use by another app"
+                    seen.game.isNotBlank() -> "Game computer · running ${seen.game}"
+                    else -> "Game computer · ready"
                 },
-                button = if (asleep) "Wake up & share" else "Play & share",
-                onClick = { onComputer(g) },
-            )
+                if (asleep) resting else if (seen != null && !seen.busy) awake else Ct.textSoft,
+                art = { HostArt(pc, dim = seen == null && !asleep) { m -> ConsoleArt("gc-" + g.kind.ifBlank { "tower" }, if (seen == null) "off" else if (seen.busy) "standby" else "on", m) } },
+                wakes = asleep, kind = "pc", running = seen?.game.orEmpty(),
+            ))
         }
-        if (consoles.isEmpty() && computers.isEmpty())
-            Text("No console or game computer here yet: they show up on the start page under Your consoles.",
-                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 10.dp))
-        ChoiceRow(
-            art = { m -> DeviceArt(tv, m) },
-            title = "This device",
-            line = "Its own screen and sound: friends watch what you play here and talk with you",
-            button = "Share this device",
-            onClick = onDevice,
-        )
+        add(HostSourceCard(
+            "device", HostSource.Device, "This device",
+            "Its own screen and sound: friends watch what you play here and talk with you", Ct.textSoft,
+            art = { HostArt(pc) { m -> DeviceArt(tv, m) } },
+        ))
+        add(HostSourceCard(
+            "talk", HostSource.Talk, "Just talk", "Voice, webcams and chat, no game: to meet before playing", Ct.textSoft,
+            art = { Box(Modifier.width(56.dp).height(44.dp), contentAlignment = Alignment.Center) { IconTile("chat") } },
+        ))
     }
 }
 
+/** A drawing on its soft glow, small, as the start page's cards have them. */
 @Composable
-private fun ChoiceRow(art: @Composable (Modifier) -> Unit, title: String, line: String, button: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Row(
-        Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(shape).background(Ct.card).border(1.dp, Ct.line, shape)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(92.dp).height(60.dp), contentAlignment = Alignment.Center) { art(Modifier.fillMaxSize().padding(6.dp)) }
-        Spacer(Modifier.size(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(line, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+private fun HostArt(glow: Color, dim: Boolean = false, art: @Composable (Modifier) -> Unit) {
+    Box(Modifier.width(56.dp).height(44.dp).alpha(if (dim) 0.5f else 1f), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = 0.38f), Color.Transparent), center = center, radius = size.height * 0.7f),
+                radius = size.height * 0.7f)
         }
-        Spacer(Modifier.size(12.dp))
-        CtButton(button, onClick = onClick, padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp))
+        art(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp))
     }
 }
