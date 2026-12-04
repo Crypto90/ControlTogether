@@ -197,6 +197,9 @@ setInterval(() => {
 // held sideways, 70 % on the AYN Thor's top screen, never smaller; the sizes set while arranging multiply this
 function fitToScreen() {
   hud.fit = Math.max(0.7, Math.min(1, Math.min(window.innerWidth, window.innerHeight) / 550));
+  // The chat's notes and the joins and leaves at the top, in the same size as the rest
+  hud.notes.style.zoom = String(hud.fit);
+  hud.toasts.style.zoom = String(hud.fit);
   hud.layout();
 }
 fitToScreen();

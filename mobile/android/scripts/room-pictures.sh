@@ -134,7 +134,7 @@ for s in "phone 1080x1920 420 false" "tablet 2560x1600 320 false" "tv 1920x1080 
   # made smaller or larger with its − and +
   if [ "$1" = phone ]; then
     adb shell input keyevent KEYCODE_BACK
-    sleep 1.5
+    sleep 4
     shot phone-menu
     # How soon the display stepped back (the app's "menu opens", the page's "away true")
     adb logcat -d -s ControlTogether:I | grep -E "back in the session|display: away true" | tail -4 > dist/room-menu-log.txt
