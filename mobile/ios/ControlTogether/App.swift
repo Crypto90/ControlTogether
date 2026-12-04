@@ -540,6 +540,8 @@ final class AppModel: ObservableObject {
             "name": name.isEmpty ? "Player" : name,
             "avatar": avatar?.base64EncodedString() ?? "",
             "policy": choice.policy,
+            // Room size, as the Host page chose it
+            "maxGuests": choice.maxGuests,
             "web": settings.hostWeb,
             "relay": Int(relay.mode),
             "relayKey": relay.key,

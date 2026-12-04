@@ -84,7 +84,8 @@ struct JoinPage: View {
                 } else {
                     ScrollView {
                         VStack(spacing: 24) {
-                            if inner >= 600 {
+                            // Side by side from 600 (and on a short screen from 520: the rooms come sooner)
+                            if inner >= 600 || (screen.short && inner >= 520) {
                                 HStack(alignment: .top, spacing: 14) {
                                     FindRoomCard(filters: filters, folded: folded, searchFocus: $searchFocused)
                                     youJoinAs

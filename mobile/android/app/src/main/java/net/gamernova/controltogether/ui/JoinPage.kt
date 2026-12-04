@@ -200,7 +200,8 @@ internal fun JoinPage(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = gutter).padding(top = if (screen.short) 12.dp else 20.dp, bottom = 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    aside(Modifier.fillMaxWidth(), inner >= 600.dp)
+                    // Side by side from 600 (and on a short screen from 520: the rooms come sooner)
+                    aside(Modifier.fillMaxWidth(), inner >= 600.dp || (screen.short && inner >= 520.dp))
                     Spacer(Modifier.height(24.dp))
                     Column(Modifier.fillMaxWidth()) { rooms() }
                 }
