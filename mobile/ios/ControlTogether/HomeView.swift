@@ -150,7 +150,7 @@ struct HomeView: View {
 
     /// You play as: your picture and name, as the desktop's profile button (on a phone the picture only); your name and picture open from it.
     private func profile(small: Bool) -> some View {
-        Button { page = .you } label: {
+        Button { model.openSettings(at: "profile") } label: {
             HStack(spacing: 9) {
                 avatar(32)
                 if !small {
@@ -340,7 +340,8 @@ struct HomeView: View {
                 }
             }
         case .you:
-            HomeSheet(title: "You", close: { page = nil }) { youCard }
+            // Your name and picture are Settings › Your profile now (one place for them)
+            EmptyView()
         case .add:
             HomeSheet(title: "Add console", close: { page = nil }) {
                 AddConsoleParts { page = nil }

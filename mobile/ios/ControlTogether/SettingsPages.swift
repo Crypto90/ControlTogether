@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// The settings after the desktop's Network › Servers, General (streamer mode), notifications'
-// words, Sound & Wi-Fi's weak connection and cleaner voice, This device's picture, Setting sets,
-// Updates & logs: what they keep, the app's log, the sets, the look for a newer version, and their
-// parts of the settings page.
+// What the settings keep (AppOptions, Streamer), the app's log, the setting sets and the look for a newer
+// version, and their groups on the settings' pages: Network & invites › Servers, Sound & Wi-Fi's weak
+// connection and cleaner voice, This device, Setting sets, Updates & logs.
 
 import AVFoundation
 import CTCore
@@ -524,73 +523,15 @@ final class ReleaseCheck: ObservableObject {
     }
 }
 
-// ==================================================================== the settings' parts
-
-/// A group of the settings page, as SettingsView's: its title, then a card.
-struct SettingsGroupView<Content: View>: View {
-    let title: String
-    @ViewBuilder var content: Content
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title.uppercased()).font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8).padding(.bottom, 10)
-            CtCard { content }
-        }
-    }
-}
-
-/// One option: a clear title, a line that explains it, and its control.
-struct PageOption<Control: View>: View {
-    let title: String
-    let text: String
-    @ViewBuilder var control: Control
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-            Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-            control.padding(.top, 8)
-        }
-        .padding(.vertical, 6)
-    }
-}
-
-/// A switch beside its title and line.
-struct MoreSwitch: View {
-    let title: String
-    let text: String
-    @Binding var on: Bool
-    var enabled = true
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            Toggle("", isOn: $on).labelsHidden().tint(Ct.buttonFrom).disabled(!enabled)
-        }
-        .padding(.vertical, 6)
-    }
-}
-
-private func moreNote(_ text: String) -> some View {
-    Text(text).font(Ct.font(12)).foregroundColor(Ct.headingSoft).padding(.top, 8).fixedSize(horizontal: false, vertical: true)
-}
-
-private func moreField(_ prompt: String, text: Binding<String>) -> some View {
-    TextField("", text: text, prompt: Text(prompt).foregroundColor(Ct.textDim))
-        .font(Ct.font(15)).foregroundColor(Ct.text)
-        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
-}
+// ==================================================================== the settings' groups (SettingsKit.swift's rows)
 
 // ---- Network & invites
 
-/// Settings › Network & invites, its Servers as the desktop's: the meeting point and the public rooms
-/// (on or off, the default server or one's own), the page for browsers, the address lookup (STUN).
+/// Settings › Network & invites › Servers, as the desktop's: how it stands, the meeting point and the public
+/// rooms (on or off, the default server or one's own), the page for browsers, the address lookup (STUN).
 struct NetworkSection: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.settingsCollect) private var collect
     @State private var meet = true
     @State private var roomsOn = true
     @State private var stun = ""
@@ -599,12 +540,12 @@ struct NetworkSection: View {
     private static func defaultOf(_ kind: Int32) -> String { (AppOptions.serverUrl(kind, "") ?? "").replacingOccurrences(of: "https://", with: "") }
 
     var body: some View {
-        SettingsGroupView(title: "Network & invites") {
-            // How it stands, as the desktop's banner on top
+        // How it stands, as the desktop's banner on top
+        if collect == nil {
             let ink = meet ? Ct.good : Ct.wait
             VStack(alignment: .leading, spacing: 2) {
                 Text(meet ? "Friends get in through the meeting point. No port to open." : "The meeting point is off. Friends need a forwarded port.")
-                    .font(Ct.font(14, .heavy)).foregroundColor(meet ? Color(hex: 0xD7FBE9) : Color(hex: 0xFDE9C0))
+                    .font(Ct.font(15, .heavy)).foregroundColor(meet ? Color(hex: 0xD7FBE9) : Color(hex: 0xFDE9C0))
                 Text(!meet ? "Friends in a web browser and public rooms need the meeting point."
                      : Self.isOff(stun) ? "Your internet address is not looked up, so the Internet invite works through the meeting point only."
                      : "Picture, sound and controllers go straight between you and your friends.")
@@ -613,26 +554,27 @@ struct NetworkSection: View {
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 16).fill(ink.opacity(0.10)))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(ink.opacity(0.40), lineWidth: 1))
-            .padding(.bottom, 10)
-
-            MoreSwitch(title: "Meeting point",
-                       text: meet ? "Lets friends in without a forwarded port. Each side leaves a short sealed note with its address there; nothing else passes through it."
-                                  : "Off: friends need a forwarded port, friends in a web browser cannot come, and you cannot join others through it either.",
-                       on: Binding(get: { meet }, set: { meet = $0; model.settings.meet = $0 }))
+        }
+        SGroup("Servers") {
+            SToggle("Meeting point", meet ? "Lets friends in without a forwarded port. Each side leaves a short sealed note with its address there; nothing else passes through it."
+                    : "Off: friends need a forwarded port, friends in a web browser cannot come, and you cannot join others through it either.",
+                    on: meet, keywords: "meeting point server nat port forwarding signalling") {
+                meet = $0
+                model.settings.meet = $0
+            }
             ServerRow(value: AppOptions.meetServer, enabled: meet, defaultTitle: "Default server",
                       defaultAddress: Self.defaultOf(Int32(CT_SERVER_MEET)), ownHint: Self.defaultOf(Int32(CT_SERVER_MEET)),
                       problem: "This address does not work, so no meeting point is used.",
                       valid: { !(AppOptions.serverUrl(Int32(CT_SERVER_MEET), $0) ?? "").isEmpty }) { AppOptions.meetServer = $0 }
-            MoreSwitch(title: "Public rooms",
-                       text: roomsOn ? "The list under Join a friend and in Share with friends. It only lists rooms."
-                                     : "Off: no list of public rooms under Join a friend, and no public room of your own.",
-                       on: Binding(get: { roomsOn }, set: { on in
-                           roomsOn = on
-                           if on { AppOptions.roomsServer = AppOptions.roomsServerKept } else {
-                               if !Self.isOff(AppOptions.roomsServer) { AppOptions.roomsServerKept = AppOptions.roomsServer }
-                               AppOptions.roomsServer = "off"
-                           }
-                       }))
+            SToggle("Public rooms", roomsOn ? "The list under Join a friend and in Share with friends. It only lists rooms."
+                    : "Off: no list of public rooms under Join a friend, and no public room of your own.",
+                    on: roomsOn, keywords: "public rooms list server browse") { on in
+                roomsOn = on
+                if on { AppOptions.roomsServer = AppOptions.roomsServerKept } else {
+                    if !Self.isOff(AppOptions.roomsServer) { AppOptions.roomsServerKept = AppOptions.roomsServer }
+                    AppOptions.roomsServer = "off"
+                }
+            }
             ServerRow(value: roomsOn ? AppOptions.roomsServer : AppOptions.roomsServerKept, enabled: roomsOn, defaultTitle: "Default server",
                       defaultAddress: Self.defaultOf(Int32(CT_SERVER_ROOMS)), ownHint: Self.defaultOf(Int32(CT_SERVER_ROOMS)),
                       problem: "This address does not work. It needs https://, except on this device.",
@@ -640,12 +582,12 @@ struct NetworkSection: View {
                 if roomsOn { AppOptions.roomsServer = $0 } else { AppOptions.roomsServerKept = $0 }
             }
             .id(roomsOn)
-            PageOption(title: "Page for browsers", text: "Where friends without the app open your link.") { EmptyView() }
+            SRow("Page for browsers", "Where friends without the app open your link.", keywords: "web page browser link server")
             ServerRow(value: AppOptions.pageServer, enabled: true, defaultTitle: "Default page",
                       defaultAddress: Self.defaultOf(Int32(CT_SERVER_PAGE)), ownHint: Self.defaultOf(Int32(CT_SERVER_PAGE)),
                       problem: "This address does not work.", valid: { AppOptions.serverUrl(Int32(CT_SERVER_PAGE), $0) != nil },
                       ownTitle: "Your own copy of the page") { AppOptions.pageServer = $0 }
-            PageOption(title: "Address lookup (STUN)", text: "Asked only for your internet address, for the Internet invite.") { EmptyView() }
+            SRow("Address lookup (STUN)", "Asked only for your internet address, for the Internet invite.", keywords: "stun ip address lookup server")
             ServerRow(value: stun, enabled: true, defaultTitle: "Google's, then Cloudflare's",
                       defaultAddress: "stun.l.google.com:19302, stun.cloudflare.com:3478", ownHint: "host:port, or “off”",
                       problem: "That is no server address. Write it as host:port, such as stun.example.org:3478.",
@@ -657,7 +599,7 @@ struct NetworkSection: View {
                 model.settings.stun = value
             }
             if model.session != nil || model.hostShare != nil {
-                moreNote("Network settings count from the next join, and from the next time you share.")
+                SNote("Network settings count from the next join, and from the next time you share.")
             }
         }
         .onAppear {
@@ -692,28 +634,18 @@ private struct ServerRow: View {
         let current = saved ?? value
         let off = current.trimmingCharacters(in: .whitespaces).lowercased() == "off"
         let own = !current.isEmpty && (!off || offHere)
-        VStack(alignment: .leading, spacing: 2) {
-            Text(off && offHere && !editing ? offTitle : own && !editing ? ownTitle : defaultTitle)
-                .font(Ct.font(14, .semibold)).foregroundColor(Ct.text)
-            if off && offHere && !editing {
-                Text(offText).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-            }
-            if !(editing || own) {
-                Text(defaultAddress).font(Ct.font(12)).foregroundColor(Ct.textDim)
-                Button("Use my own…") { editing = true; text = ""; error = "" }.buttonStyle(SmallButton(primary: false)).padding(.top, 8)
+        let open = editing || own
+        SRow(off && offHere && !editing ? offTitle : own && !editing ? ownTitle : defaultTitle,
+             off && offHere && !editing ? offText : open ? error : defaultAddress,
+             enabled: enabled, sub: true, textMinimum: 200, subtitleColor: open && !error.isEmpty ? Ct.bad : Ct.textDim, find: false) {
+            if !open {
+                SButton("Use my own…") { editing = true; text = ""; error = "" }
             } else {
-                moreField(ownHint, text: $text).onSubmit { use() }.onChange(of: text) { _ in error = "" }.padding(.top, 6)
-                Flow(spacing: 8) {
-                    Button("Use") { use() }.buttonStyle(SmallButton(primary: true)).disabled(text.trimmingCharacters(in: .whitespaces) == current)
-                    Button("Default") { text = ""; use() }.buttonStyle(SmallButton(primary: false))
-                }
-                .padding(.top, 8)
-                if !error.isEmpty { Text(error).font(Ct.font(12)).foregroundColor(Ct.bad).padding(.top, 6) }
+                SField(ownHint, text: Binding(get: { text }, set: { text = $0; error = "" }), keyboard: .URL, width: 240) { use() }
+                SButton("Use", primary: true) { use() }.disabled(text.trimmingCharacters(in: .whitespaces) == current)
+                SButton("Default") { text = ""; use() }
             }
         }
-        .padding(.leading, 14).padding(.bottom, 8)
-        .opacity(enabled ? 1 : 0.5)
-        .disabled(!enabled)
         .onAppear { text = value }
     }
 
@@ -729,30 +661,9 @@ private struct ServerRow: View {
     }
 }
 
-// ---- General, notifications' words, weak connection, cleaner voice, This device
+// ---- Sound & Wi-Fi: weak connection, cleaner voice
 
-struct GeneralSection: View {
-    @ObservedObject private var streamer = Streamer.shared
-    var body: some View {
-        SettingsGroupView(title: "General") {
-            MoreSwitch(title: "Streamer mode",
-                       text: "Hides addresses, invites and console IDs while your screen is on a stream.",
-                       on: $streamer.on)
-        }
-    }
-}
-
-/// As the desktop's General › Show the words in notifications.
-struct NotifyWordsOption: View {
-    @State private var words = AppOptions.notifyWords
-    var body: some View {
-        MoreSwitch(title: "Show the words in notifications",
-                   text: "Off, a notification says who wrote, not what. On, anyone who sees your screen can read it.",
-                   on: Binding(get: { words }, set: { words = $0; AppOptions.notifyWords = $0 }))
-            .padding(.leading, 12)
-    }
-}
-
+/// Sound & Wi-Fi › Weak connection: the warning, what the console is told, a fresh picture; then the stream statistics (SettingsBody.swift).
 struct WeakConnectionSection: View {
     @State private var percent = Double(AppOptions.weakWifi)
     // Beside it, as the desktop's: one's own console's link (Own.swift), handed to it before each session starts
@@ -760,14 +671,23 @@ struct WeakConnectionSection: View {
     @State private var loss = Double(OwnSettings().lossReported)
     @State private var fresh = OwnSettings().freshPicture
     var body: some View {
-        SettingsGroupView(title: "Weak connection") {
-            ValueSlider(title: "Warn about weak Wi-Fi", text: "From this share of lost packets on.", value: $percent, range: 0...100,
-                        shown: "\(Int(percent.rounded())) %") { AppOptions.weakWifi = Int($0.rounded()) }
-            ValueSlider(title: "Loss told to the console", text: "At most this, so the console keeps the quality up.", value: $loss, range: 0...100,
-                        shown: "\(Int(loss.rounded())) %") { own.lossReported = Int($0.rounded()) }
-            MoreSwitch(title: "Fresh picture after a failed repair",
-                       text: "When error correction cannot fix the picture, asks the console for a key frame.",
-                       on: Binding(get: { fresh }, set: { fresh = $0; own.freshPicture = $0 }))
+        SGroup("Weak connection") {
+            SSlider("Warn about weak Wi-Fi", "From this share of lost packets on.", value: percent, range: 0...100, step: 1, shown: "\(Int(percent.rounded())) %",
+                    keywords: "wifi warning packet loss weak signal", width: 210, textMinimum: 160) {
+                percent = $0
+                AppOptions.weakWifi = Int($0.rounded())
+            }
+            SSlider("Loss told to the console", "At most this, so the console keeps the quality up.", value: loss, range: 0...100, step: 1,
+                    shown: "\(Int(loss.rounded())) %", keywords: "packet loss console quality", width: 210, textMinimum: 160) {
+                loss = $0
+                own.lossReported = Int($0.rounded())
+            }
+            SToggle("Fresh picture after a failed repair", "When error correction cannot fix the picture, asks the console for a key frame.", on: fresh,
+                    keywords: "idr key frame fec error correction artifacts") {
+                fresh = $0
+                own.freshPicture = $0
+            }
+            StatsRows()
         }
     }
 }
@@ -778,16 +698,16 @@ struct WeakConnectionSection: View {
 struct CleanerVoiceSection: View {
     @State private var clean = AppOptions.voiceClean
     var body: some View {
-        SettingsGroupView(title: "Cleaner voice") {
-            MoreSwitch(title: "Remove noise and echo",
-                       text: "Noise suppression and echo cancellation for your microphone in the voice chat.",
-                       on: Binding(get: { clean }, set: { clean = $0; AppOptions.voiceClean = $0 }))
-            PageOption(title: "Noise and echo", text: "iOS sets how strongly, with its Mic Mode: Voice Isolation removes the most, Wide Spectrum none.") {
-                Button("Mic Mode…") { AVCaptureDeviceShim.showMicModes() }.buttonStyle(SmallButton(primary: false))
+        SGroup("Cleaner voice") {
+            SToggle("Remove noise and echo", "Noise suppression and echo cancellation for your microphone in the voice chat.", on: clean,
+                    keywords: "noise suppression echo cancellation microphone voice clean") {
+                clean = $0
+                AppOptions.voiceClean = $0
             }
-            .padding(.leading, 14)
-            .opacity(clean ? 1 : 0.5)
-            .disabled(!clean)
+            SRow("Noise and echo", "iOS sets how strongly, with its Mic Mode: Voice Isolation removes the most, Wide Spectrum none.",
+                 keywords: "mic mode voice isolation wide spectrum", enabled: clean, sub: true) {
+                SButton("Mic Mode…") { AVCaptureDeviceShim.showMicModes() }
+            }
         }
     }
 }
@@ -799,54 +719,46 @@ enum AVCaptureDeviceShim {
     }
 }
 
-/// This device, as the desktop's This computer on its Host page: the picture's height in the
-/// screen's own shape, the frame rate, the bit rate (Auto by the picture, or Fixed).
+// ---- This device
+
+/// This device, as the desktop's This computer: what it sends friends when it is shared, the picture's
+/// height in the screen's own shape, the frame rate, the bit rate (Auto by the picture, or Fixed).
 struct ThisDeviceSection: View {
     @EnvironmentObject var model: AppModel
     @State private var height = AppOptions.deviceHeight
     @State private var fps = AppOptions.deviceFps
     @State private var kbps = AppOptions.deviceKbps
-    @State private var fixed = Double(max(1, AppOptions.deviceKbps / 1000))
-    let sharing: Bool
-    init(sharing: Bool) { self.sharing = sharing }
 
     var body: some View {
         let p = DevicePicture.of(height: height, fps: fps, kbps: kbps)
         let relay = model.settings.hostRelay != 0
-        SettingsGroupView(title: "This device") {
-            PageOption(title: "Picture", text: "\(p.width) × \(p.height) in the screen's own shape, at \(p.fps) frames a second.") {
-                Flow(spacing: 6) {
-                    ForEach([(720, "720p"), (1080, "1080p"), (1440, "1440p"), (2160, "4K")], id: \.0) { h, label in
-                        Button(label) { height = h; AppOptions.deviceHeight = h }.buttonStyle(SmallButton(primary: height == h))
-                    }
-                }
+        let heights = [720, 1080, 1440, 2160]
+        SGroup("What it sends") {
+            SChoice("Picture", "\(p.width) × \(p.height) in the screen's own shape, at \(p.fps) frames a second.", choices: ["720p", "1080p", "1440p", "4K"],
+                    chosen: heights.firstIndex(of: height) ?? 1, keywords: "resolution share this device screen") {
+                height = heights[$0]
+                AppOptions.deviceHeight = height
             }
-            PageOption(title: "Frame rate", text: "Pictures per second") {
-                Flow(spacing: 6) {
-                    ForEach([(30, "30 fps"), (60, "60 fps")], id: \.0) { f, label in
-                        Button(label) { fps = f; AppOptions.deviceFps = f }.buttonStyle(SmallButton(primary: fps == f))
-                    }
-                }
+            SChoice("Frame rate", "Pictures per second", choices: ["30 fps", "60 fps"], chosen: fps >= 60 ? 1 : 0, keywords: "fps frames share this device") {
+                fps = $0 == 1 ? 60 : 30
+                AppOptions.deviceFps = fps
             }
-            PageOption(title: "Bit rate", text: relay && p.auto ? "About \(p.mbps) Mbit/s. This device sends it once, and the relay sends each friend a copy. Less plays better for friends on a phone or a slow connection."
-                       : relay ? "At most \(p.mbps) Mbit/s. This device sends it once, and the relay sends each friend a copy."
-                       : p.auto ? "About \(p.mbps) Mbit/s of your upload for each friend: each gets a copy of their own. Less plays better for friends on a phone or a slow connection."
-                       : "At most \(p.mbps) Mbit/s of your upload for each friend: each gets a copy of their own.") {
-                Flow(spacing: 6) {
-                    Button("Auto") { kbps = 0; AppOptions.deviceKbps = 0 }.buttonStyle(SmallButton(primary: kbps <= 0))
-                    // Fixed starts where Auto is for this picture
-                    Button("Fixed") {
-                        if kbps <= 0 { kbps = max(1, p.mbps) * 1000; fixed = Double(kbps / 1000); AppOptions.deviceKbps = kbps }
-                    }.buttonStyle(SmallButton(primary: kbps > 0))
-                }
+            SChoice("Bit rate", relay && p.auto ? "About \(p.mbps) Mbit/s. This device sends it once, and the relay sends each friend a copy. Less plays better for friends on a phone or a slow connection."
+                    : relay ? "At most \(p.mbps) Mbit/s. This device sends it once, and the relay sends each friend a copy."
+                    : p.auto ? "About \(p.mbps) Mbit/s of your upload for each friend: each gets a copy of their own. Less plays better for friends on a phone or a slow connection."
+                    : "At most \(p.mbps) Mbit/s of your upload for each friend: each gets a copy of their own.",
+                    choices: ["Auto", "Fixed"], chosen: kbps > 0 ? 1 : 0, keywords: "bitrate mbit upload share this device") {
+                // Fixed starts where Auto is for this picture
+                if $0 == 0 { kbps = 0; AppOptions.deviceKbps = 0 } else if kbps <= 0 { kbps = max(1, p.mbps) * 1000; AppOptions.deviceKbps = kbps }
             }
             if kbps > 0 {
-                ValueSlider(title: "", text: "", value: $fixed, range: 1...100, shown: "\(Int(fixed.rounded())) Mbit/s") {
-                    kbps = Int($0.rounded()) * 1000
+                SSlider("Fixed bit rate", "At most this much, whatever the picture.", value: Double(kbps / 1000), range: 1...100, step: 1,
+                        shown: "\(kbps / 1000) Mbit/s", keywords: "bitrate fixed", sub: true, valueWidth: 84) {
+                    kbps = Int($0) * 1000
                     AppOptions.deviceKbps = kbps
                 }
             }
-            if sharing { moreNote("Counts from the next time you share this device.") }
+            if model.deviceShare.host != nil { SNote("Counts from the next time you share this device.") }
         }
     }
 }
@@ -874,29 +786,6 @@ struct DevicePicture {
     static func auto(_ w: Int, _ h: Int, _ fps: Int) -> Int {
         let pixels = Double(w) * Double(h) * Double(max(10, fps))
         return min(40000, max(4000, Int((15000 * pow(pixels / (1920.0 * 1080.0 * 60.0), 0.8)).rounded())))
-    }
-}
-
-private struct ValueSlider: View {
-    let title: String
-    let text: String
-    @Binding var value: Double
-    let range: ClosedRange<Double>
-    let shown: String
-    let save: (Double) -> Void
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    if !title.isEmpty { Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text) }
-                    if !text.isEmpty { Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true) }
-                }
-                Spacer()
-                Text(shown).font(Ct.font(14, .bold)).foregroundColor(Ct.headingSoft)
-            }
-            Slider(value: $value, in: range, step: 1).tint(Ct.buttonFrom).onChange(of: value) { save($0) }
-        }
-        .padding(.vertical, 4)
     }
 }
 
@@ -930,15 +819,13 @@ struct SetsSection: View {
     private func shown(_ n: String) -> String { n.isEmpty ? "Default" : n }
 
     var body: some View {
-        SettingsGroupView(title: "Setting sets") {
-            Text("Complete sets of settings, each with its own consoles and PSN login: for example one for each person who uses this device.")
-                .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
+        SGroup("On this device") {
             ForEach(names, id: \.self) { n in setRow(n) }
             if newOpen {
-                moreField("Name of the new set", text: $newName).padding(.top, 8).onChange(of: newName) { _ in problem = "" }
-                if !problem.isEmpty && renaming == nil { Text(problem).font(Ct.font(12)).foregroundColor(Ct.bad).padding(.top, 6) }
-                Flow(spacing: 8) {
-                    Button("Make it") {
+                SRow("New set", problem.isEmpty ? "Starts with the usual settings. Open ControlTogether again to use it." : problem,
+                     subtitleColor: problem.isEmpty || renaming != nil ? Ct.textDim : Ct.bad) {
+                    SField("Name of the new set", text: Binding(get: { newName }, set: { newName = $0; problem = "" }), width: 200)
+                    SButton("Make it", primary: true) {
                         if let p = SettingSets.problem(newName) { problem = p } else {
                             let n = newName.trimmingCharacters(in: .whitespaces)
                             asking = SetAsk(title: "Make the set “\(n)”?", text: "It starts with the usual settings. Open ControlTogether again to use it.", yes: "Make it") {
@@ -946,22 +833,14 @@ struct SetsSection: View {
                                 reopen = n
                             }
                         }
-                    }.buttonStyle(SmallButton(primary: true))
-                    Button("Cancel") { newOpen = false; newName = ""; problem = "" }.buttonStyle(SmallButton(primary: false))
+                    }
+                    SButton("Cancel") { newOpen = false; newName = ""; problem = "" }
                 }
-                .padding(.top, 8)
             } else {
-                PageOption(title: "New set", text: "Starts with the usual settings, and the app switches to it.") {
-                    Button("New set") { newOpen = true; newName = ""; problem = "" }.buttonStyle(SmallButton(primary: false))
+                SRow("New set", "Starts with the usual settings, and the app switches to it.", keywords: "new setting set add") {
+                    SButton("New set") { newOpen = true; newName = ""; problem = "" }
                 }
             }
-            PageOption(title: "Take your settings along", text: "Saves the set in use in a file you open on the other device.") {
-                Flow(spacing: 8) {
-                    Button("Save to a file…") { exporting = true }.buttonStyle(SmallButton(primary: false))
-                    Button("Open a file…") { importing = true }.buttonStyle(SmallButton(primary: false))
-                }
-            }
-            if !fileNote.isEmpty { moreNote(fileNote) }
         }
         .fileExporter(isPresented: $exporting, document: SettingsFile(data: SettingSets.export()), contentType: .json,
                       defaultFilename: "ControlTogether-\(shown(SettingSets.current)).json") { result in
@@ -983,61 +862,51 @@ struct SetsSection: View {
             }
         } message: { Text(asking?.text ?? "") }
         .fullScreenCover(isPresented: Binding(get: { !reopen.isEmpty }, set: { _ in })) { ReopenView(name: reopen) }
+        SGroup("Take your settings along") {
+            SRow("Take your settings along", "Saves the set in use in a file you open on the other device.", keywords: "export import file move settings another device") {
+                SButton("Save to a file…") { exporting = true }
+                SButton("Open a file…") { importing = true }
+            }
+            if !fileNote.isEmpty { SNote(fileNote) }
+        }
     }
 
     @ViewBuilder private func setRow(_ n: String) -> some View {
         let inUse = n == SettingSets.current
         let s = SettingSets.summary(n)
-        VStack(alignment: .leading, spacing: 4) {
-            if renaming == n {
-                moreField("New name of the set", text: $renameText).onChange(of: renameText) { _ in problem = "" }
-                if !problem.isEmpty { Text(problem).font(Ct.font(12)).foregroundColor(Ct.bad) }
-                Flow(spacing: 8) {
-                    Button("Rename") {
-                        if let p = SettingSets.problem(renameText, except: n) { problem = p } else {
-                            SettingSets.rename(n, to: renameText); renaming = nil; names = SettingSets.names()
+        if renaming == n {
+            SRow(shown(n), problem.isEmpty ? "Its new name." : problem, subtitleColor: problem.isEmpty ? Ct.textDim : Ct.bad, find: false) {
+                SField("New name of the set", text: Binding(get: { renameText }, set: { renameText = $0; problem = "" }), width: 200)
+                SButton("Rename", primary: true) {
+                    if let p = SettingSets.problem(renameText, except: n) { problem = p } else {
+                        SettingSets.rename(n, to: renameText); renaming = nil; names = SettingSets.names()
+                    }
+                }
+                SButton("Cancel") { renaming = nil; problem = "" }
+            }
+        } else {
+            SRow(shown(n), (s.consoles == 0 ? "No consoles" : s.consoles == 1 ? "1 console" : "\(s.consoles) consoles") + " · "
+                 + (s.psn ? "PSN logged in" : "PSN not logged in") + (s.streamer ? " · streamer mode on" : ""), keywords: "setting set profile switch") {
+                if inUse { Pill(text: "In use", color: Ct.good) }
+                if !inUse {
+                    SButton("Switch to it", primary: true) {
+                        asking = SetAsk(title: "Switch to “\(shown(n))”?", text: "Its settings, consoles and PSN login. Open ControlTogether again to use them.", yes: "Switch") {
+                            SettingSets.switchTo(n)
+                            reopen = shown(n)
                         }
-                    }.buttonStyle(SmallButton(primary: true))
-                    Button("Cancel") { renaming = nil; problem = "" }.buttonStyle(SmallButton(primary: false))
-                }
-            } else {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(shown(n)).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                        Text((s.consoles == 0 ? "No consoles" : s.consoles == 1 ? "1 console" : "\(s.consoles) consoles") + " · "
-                             + (s.psn ? "PSN logged in" : "PSN not logged in") + (s.streamer ? " · streamer mode on" : ""))
-                            .font(Ct.font(12)).foregroundColor(Ct.textDim)
-                    }
-                    Spacer()
-                    if inUse { Pill(text: "In use", color: Ct.good) }
-                }
-                Flow(spacing: 8) {
-                    if !inUse {
-                        Button("Switch to it") {
-                            asking = SetAsk(title: "Switch to “\(shown(n))”?", text: "Its settings, consoles and PSN login. Open ControlTogether again to use them.", yes: "Switch") {
-                                SettingSets.switchTo(n)
-                                reopen = shown(n)
-                            }
-                        }.buttonStyle(SmallButton(primary: true))
-                    }
-                    if !n.isEmpty { Button("Rename") { renaming = n; renameText = n; problem = "" }.buttonStyle(SmallButton(primary: false)) }
-                    if !inUse {
-                        Button("Delete") {
-                            asking = SetAsk(title: "Delete the set “\(shown(n))”?", text: "Its settings, consoles and PSN login go with it.", yes: "Delete", danger: true) {
-                                SettingSets.delete(n)
-                                names = SettingSets.names()
-                            }
-                        }.buttonStyle(SmallButton(primary: false))
                     }
                 }
-                .padding(.top, 4)
+                if !n.isEmpty { SButton("Rename") { renaming = n; renameText = n; problem = "" } }
+                if !inUse {
+                    SButton("Delete") {
+                        asking = SetAsk(title: "Delete the set “\(shown(n))”?", text: "Its settings, consoles and PSN login go with it.", yes: "Delete", danger: true) {
+                            SettingSets.delete(n)
+                            names = SettingSets.names()
+                        }
+                    }
+                }
             }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(inUse ? Ct.focus.opacity(0.10) : Ct.field))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(inUse ? Ct.focus.opacity(0.5) : Ct.line, lineWidth: 1))
-        .padding(.vertical, 4)
     }
 }
 
@@ -1067,46 +936,46 @@ private struct ReopenView: View {
 
 // ---- Updates, logs and help
 
-/// Settings › Updates for iOS: whether a newer version is out and where it is (no update in the app on iOS).
+/// Settings › Updates & logs › Updates for iOS: whether a newer version is out and where it is (no update in the app on iOS).
 struct UpdatesSection: View {
     @ObservedObject private var check = ReleaseCheck.shared
+    @Environment(\.settingsCollect) private var collect
     @State private var automatic = AppOptions.updateCheck
     @State private var checkedNow = false
+
     var body: some View {
-        SettingsGroupView(title: "Updates") {
+        SGroup("Updates") {
             // As the desktop's Updates & logs: the version, a newer one, its download page
             switch check.state {
             case let .available(version, page):
-                line("ControlTogether", "Version \(version) is out")
-                Text("\(version) is out").font(Ct.font(15, .heavy)).foregroundColor(Ct.text).padding(.top, 6)
                 // iOS installs apps only from the App Store or signed by the user: no Update and restart here
-                Text("iOS lets apps update only through the App Store: install the new version as you installed this one.")
-                    .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-                if let url = URL(string: page) {
-                    Link("Open the download page", destination: url).buttonStyle(SmallButton(primary: true)).padding(.top, 8)
+                SRow("Version \(version) is out", "You have \(check.version). iOS lets apps update only through the App Store: install the new version as you installed this one.",
+                     find: false) {
+                    SButton("Open the download page", primary: true) { if let url = URL(string: page) { UIApplication.shared.open(url) } }
                 }
             case let .failed(why):
-                line("ControlTogether", "Version \(check.version)")
-                Text(why).font(Ct.font(12)).foregroundColor(Ct.bad).padding(.top, 4)
-                if automatic { Button("Check now") { checkedNow = true; check.check() }.buttonStyle(SmallButton(primary: false)).padding(.top, 8) }
+                SRow("ControlTogether \(check.version)", why, subtitleColor: Ct.bad, find: false) {
+                    if automatic { SButton("Check now") { checkedNow = true; check.check() } }
+                }
             default:
-                line("ControlTogether", "Version \(check.version)")
-                if automatic {
-                    Button(check.state == .checking ? "Checking…" : "Check now") { checkedNow = true; check.check() }
-                        .buttonStyle(SmallButton(primary: false)).disabled(check.state == .checking).padding(.top, 8)
-                    if checkedNow, case .upToDate = check.state {
-                        Text("No newer version found").font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 4)
+                SRow(checkedNow && check.state != .checking ? "Up to date" : "ControlTogether \(check.version)",
+                     check.state == .checking ? "Looking for a newer version…"
+                         : checkedNow ? "You have the newest version, \(check.version)." : "Version \(check.version)", find: false) {
+                    if automatic {
+                        SButton(check.state == .checking ? "Checking…" : "Check now") { checkedNow = true; check.check() }.disabled(check.state == .checking)
                     }
                 }
             }
-            MoreSwitch(title: "Check for updates", text: "Asks GitHub at start whether a newer version exists. Nothing is downloaded by itself.",
-                       on: Binding(get: { automatic }, set: { automatic = $0; AppOptions.updateCheck = $0 }))
-                .padding(.top, 12)
-            PageOption(title: "Support the project", text: "A coffee on Ko-fi, opens in your browser.") {
+            SToggle("Check for updates", "Asks GitHub at start whether a newer version exists. Nothing is downloaded by itself.", on: automatic,
+                    keywords: "update automatic check github version") {
+                automatic = $0
+                AppOptions.updateCheck = $0
+            }
+            SRow("Support the project", "A coffee on Ko-fi, opens in your browser.", keywords: "kofi donate support coffee") {
                 // Ko-fi's button as the desktop's: a heart and the name, in Ko-fi's coral
-                Link(destination: URL(string: "https://ko-fi.com/crypto90")!) {
+                Button { if let u = URL(string: "https://ko-fi.com/crypto90") { UIApplication.shared.open(u) } } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "heart.fill").font(.system(size: 12, weight: .bold))
+                        CtIcon(name: "heart", color: Color(hex: 0xFFB3B1)).frame(width: 14, height: 14)
                         Text("Ko-fi").font(Ct.font(14, .bold))
                     }
                     .foregroundColor(Color(hex: 0xFFB3B1))
@@ -1114,39 +983,37 @@ struct UpdatesSection: View {
                     .background(Capsule().fill(Color(hex: 0xFF5E5B).opacity(0.1)))
                     .overlay(Capsule().stroke(Color(hex: 0xFF5E5B).opacity(0.6), lineWidth: 1))
                 }
+                .buttonStyle(.plain)
             }
-            PageOption(title: "Community", text: "Questions, news and people to play with, on Reddit. Opens in your browser.") {
-                Link("Reddit", destination: URL(string: "https://www.reddit.com/r/ControlTogether/")!).buttonStyle(SmallButton(primary: false))
+            SRow("Community", "Questions, news and people to play with, on Reddit. Opens in your browser.", keywords: "reddit community help questions") {
+                SButton("Reddit") { if let u = URL(string: "https://www.reddit.com/r/ControlTogether/") { UIApplication.shared.open(u) } }
             }
         }
-        .onAppear { if automatic, case .idle = check.state { check.check() } }
-    }
-
-    private func line(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-            Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.vertical, 4)
+        .onAppear { if collect == nil, automatic, case .idle = check.state { check.check() } }
     }
 }
 
-/// Settings › Logs, as the desktop's: hide personal details, detailed logs, the log itself, Report a problem.
+/// Settings › Updates & logs › Logs, as the desktop's: hide personal details, detailed logs, the log itself, Report a problem.
 struct LogsSection: View {
     @State private var sanitize = AppOptions.logSanitize
     @State private var verbose = AppOptions.logVerbose
     @State private var showing = false
     var body: some View {
-        SettingsGroupView(title: "Logs") {
-            MoreSwitch(title: "Hide personal details", text: "Addresses, invites and account IDs are left out, so logs can be shared.",
-                       on: Binding(get: { sanitize }, set: { sanitize = $0; AppOptions.logSanitize = $0 }))
-            MoreSwitch(title: "Detailed logs", text: "Much more detail, for finding problems.",
-                       on: Binding(get: { verbose }, set: { verbose = $0; AppOptions.logVerbose = $0 }))
-            PageOption(title: "The log", text: "What the app did, this time and the time before, with what iOS kept of it. To read, send or save.") {
-                Button("See the log") { showing = true }.buttonStyle(SmallButton(primary: false))
+        SGroup("Logs") {
+            SToggle("Hide personal details", "Addresses, invites and account IDs are left out, so logs can be shared.", on: sanitize,
+                    keywords: "privacy log sanitize anonymous") {
+                sanitize = $0
+                AppOptions.logSanitize = $0
             }
-            PageOption(title: "Report a problem", text: "On GitHub, opens in your browser. A log from above helps to find it.") {
-                Link("GitHub", destination: URL(string: "https://github.com/Crypto90/ControlTogether/issues")!).buttonStyle(SmallButton(primary: false))
+            SToggle("Detailed logs", "Much more detail, for finding problems.", on: verbose, keywords: "verbose debug log") {
+                verbose = $0
+                AppOptions.logVerbose = $0
+            }
+            SRow("The log", "What the app did, this time and the time before, with what iOS kept of it. To read, send or save.", keywords: "log file share save bug") {
+                SButton("See the log") { showing = true }
+            }
+            SRow("Report a problem", "On GitHub, opens in your browser. A log from above helps to find it.", keywords: "bug issue github report") {
+                SButton("GitHub") { if let u = URL(string: "https://github.com/Crypto90/ControlTogether/issues") { UIApplication.shared.open(u) } }
             }
         }
         .sheet(isPresented: $showing) { LogView(sanitize: sanitize) }
@@ -1196,19 +1063,11 @@ private struct LogView: View {
 
 /// About, credits and licenses, as the desktop's.
 struct CreditsView: View {
-    private let credits: [(String, String)] = [
-        ("Built on chiaki-ng", "by Street Pea"),
-        ("Fork of Chiaki", "by Florian Markl, at version 2.1.1"),
-        ("License", "This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License version 3 as published by the Free Software Foundation.\n\n"
-            + "This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details."),
-    ]
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(credits, id: \.0) { title, text in
-                Text(title).font(Ct.font(14, .semibold)).foregroundColor(Ct.text).padding(.top, 8)
-                Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(.top, 12)
+        SRow("Built on chiaki-ng", "by Street Pea", keywords: "credits chiaki-ng")
+        SRow("Fork of Chiaki", "by Florian Markl, at version 2.1.1", keywords: "credits chiaki")
+        SRow("License", "This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License version 3 as published by the Free Software Foundation.\n\n"
+            + "This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.",
+             keywords: "license agpl gpl free software")
     }
 }

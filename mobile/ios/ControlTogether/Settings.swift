@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// Settings, as the desktop app's for someone who joins: Picture, Sound, Controllers, Network &
-// invites, Hosting, and what this app is. Each change is kept at once; sound and rumble change at
-// once in a session too, the network from the next join on, hosting from the next sharing on.
+// Settings, as the desktop app's (gui/src/qml/SettingsView.qml): what they keep (AppSettings), and the
+// window with its title bar, sidebar and pages (SettingsView; the pages' groups are in SettingsBody.swift
+// and the files of their parts, the rows and controls in SettingsKit.swift). Each change is kept at once;
+// sound and rumble change at once in a session too, the network from the next join on, hosting from the
+// next sharing on.
 
 import CTCore
 import SwiftUI
@@ -210,8 +212,8 @@ final class AppSettings {
     }
 }
 
-/// The controller in hand, for the test: only while the settings are shown.
-private final class PadWatch: ObservableObject {
+/// The controller in hand, for the test and for moving around Settings: only while the settings are shown.
+final class SettingsPadWatch: ObservableObject {
     @Published var state = PadState()
     @Published var name = ""
     @Published var kind = Int32(CT_CONTROLLER_NONE)
@@ -233,370 +235,575 @@ private final class PadWatch: ObservableObject {
     func stop() { pads?.onTest = nil }
 }
 
+/// One page of Settings: its key, its group in the sidebar, its title, the desktop's icon and the line about it.
+struct SettingsPageDef: Identifiable, Equatable {
+    let key: String
+    let group: String
+    let title: String
+    let icon: String
+    let text: String
+    var id: String { key }
+}
+
+/// The pages, in the desktop's groups and order (SettingsView.qml), with the ones only the apps have where they fit (as Android's).
+let settingsPages: [SettingsPageDef] = [
+    .init(key: "profile", group: "", title: "Your profile", icon: "", text: "How the other players see you, whether you host or join."),
+    .init(key: "general", group: "Playing", title: "General", icon: "sliders", text: "Notifications, what happens when a session ends, and while you stream."),
+    .init(key: "picture", group: "Playing", title: "Picture", icon: "monitor", text: "How the picture is made, and what your screen can show."),
+    .init(key: "quality", group: "Playing", title: "Stream quality", icon: "gauge",
+          text: "What your consoles and game computers send you. Each kind of console keeps its own values, for at home and away; game computers have theirs at the end."),
+    .init(key: "sound", group: "Playing", title: "Sound & Wi-Fi", icon: "speaker", text: "Your speakers and microphone, the game sound, and how the app copes with a weak connection."),
+    .init(key: "controllers", group: "Playing", title: "Controllers", icon: "gamepad", text: "The controllers on this device, how their buttons work, and how much they rumble."),
+    .init(key: "keyboard", group: "Playing", title: "Keyboard & mouse", icon: "keyboard",
+          text: "Play with the keyboard as a controller, and with the mouse too: walk with the keys and aim with the mouse, as in a game on a computer."),
+    .init(key: "voice", group: "Play Together", title: "Voice & webcam", icon: "mic", text: "Everybody in a shared session can talk to and see each other, whether you host or join."),
+    .init(key: "friends", group: "Play Together", title: "Friends & chats", icon: "people",
+          text: "Friends see whether you are online and what you play, and chat with you outside of sessions. End-to-end encrypted, without an account."),
+    .init(key: "overlays", group: "Play Together", title: "Overlays", icon: "layers", text: "What sits on top of the game for you: the players, their webcams and controllers."),
+    .init(key: "live", group: "Play Together", title: "Live streaming", icon: "broadcast",
+          text: "Stream what you see and hear to Twitch, straight from this device, without OBS. Host and guests each go live on their own; everybody in the session sees who is live."),
+    .init(key: "scenes", group: "Play Together", title: "Stream scenes", icon: "monitor",
+          text: "Pictures for your stream that are not the game: starting soon, a lobby with everybody's webcams, be right back, play with us, technical difficulties and thanks for watching. Pick one in the stream menu under Scenes; the app fills in the players, the game and the room."),
+    .init(key: "skins", group: "Play Together", title: "Controller skins", icon: "gamepad",
+          text: "How your controller looks to everybody in your sessions: on their game picture, in their stream and in OBS. A free colour, or one of the project's skins."),
+    .init(key: "twitch", group: "Play Together", title: "Twitch", icon: "people",
+          text: "Log in with your Twitch channel to show alerts for follows, subs, bits, raids, channel points and more, in your stream. The app talks to Twitch directly."),
+    .init(key: "alerts", group: "Play Together", title: "Alerts", icon: "heart",
+          text: "A card over your stream for every follow, sub, cheer, raid, channel point reward and more, one after the other, with a sound. Log in under Twitch; Test shows each one without it, and you hear it here."),
+    .init(key: "actions", group: "Play Together", title: "Viewer actions", icon: "gamepad",
+          text: "Your viewers press a button in the game: with channel points, bits, a sub, a follow or a raid. It is on your own controller, for a moment, one after the other. Off until you switch it on; Stop all is also in the stream menu, under Alerts."),
+    .init(key: "elements", group: "Play Together", title: "Twitch elements", icon: "tv",
+          text: "What shows on the game picture while you stream. Each one is placed on its own in the app's own stream."),
+    .init(key: "network", group: "Play Together", title: "Network & invites", icon: "globe",
+          text: "How friends reach this device when you host, and the servers that bring you together. With most routers nothing here has to change."),
+    .init(key: "consoles", group: "Consoles", title: "Your consoles", icon: "console", text: "The consoles this app can play, and the ones you hid from the start page."),
+    .init(key: "device", group: "Consoles", title: "This device", icon: "monitor",
+          text: "Share this device's screen and sound with friends, as you share a console: the picture it sends them."),
+    .init(key: "sets", group: "App", title: "Setting sets", icon: "copies",
+          text: "Complete sets of settings, each with its own consoles and PSN login: for example one for each person who uses this device."),
+    .init(key: "supporter", group: "App", title: "Supporter", icon: "heart",
+          text: "Support the project on Ko-fi and get a supporter key: its extras, while the app stays free for everybody."),
+    .init(key: "updates", group: "App", title: "Updates & logs", icon: "info", text: "Which version you have, newer ones, and logs for bug reports."),
+]
+
+/**
+ Settings, as the desktop's (gui/src/qml/SettingsView.qml) and the Android app's (ui/Settings.kt): a title
+ bar (back, Saved as you go, Search all settings), the sidebar with your profile on top and the pages in
+ their groups, and the page on the right, at most 920 wide. Under 860 the sidebar is the desktop's icon
+ rail; under 600 (an iPhone upright) the list of pages comes first, then the page.
+
+ A controller (SettingsFocus): the sidebar is one stop, up and down there go through the pages, right or
+ Cross goes into the page; L1 / R1 change the page; Circle goes from the page to the sidebar, then closes
+ (not while the controller test has the focus, which tests them). A keyboard: Escape goes back, ⌘F
+ searches, Page Up / Page Down change the page. Each change is kept at once.
+ */
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
-    @StateObject private var watch = PadWatch()
-    @State private var game = 100.0
-    @State private var voices = 100.0
-    @State private var music = 80.0
-    @State private var rumble = 3
-    @State private var hdr = Hdr.wanted
-    @State private var meet = true
-    @State private var stun = ""
-    @State private var own = ""
-    @State private var ownOpen = false
-    @State private var ownError = ""
-    @State private var hostWeb = true
-    @State private var relay = 0
-    @State private var relayLink = ""
-    @State private var accessKey = ""
-    @State private var previews = true
-    @State private var statsLevel = 0
-    @State private var statsItems = Int(CT_STATS_DEFAULT)
-    @State private var upnp = true
-    @State private var hostAddress = ""
-    @State private var hostPort = ""
-    @State private var hostWebPort = ""
-    @State private var portError = ""
-    private let relayOffered = ct_relay_offered() != 0
+    @Environment(\.ctScreen) private var screen
+    @StateObject private var watch = SettingsPadWatch()
+    @StateObject private var pageState = SettingsPageState()
+    @ObservedObject private var focus = SettingsFocus.shared
+    @State private var page = "general"
+    /// An iPhone: the list of pages shows (rather than a page).
+    @State private var listShown = true
+    @State private var search = ""
+    /// Every page's rows, made once the search is first used (the collector).
+    @State private var index: [SettingsHit]?
+    @State private var collect = SettingsCollect()
+    /// A row to show on the page just opened by the search.
+    @State private var reveal: String?
+    @State private var pageArea = CGRect.zero
+    @FocusState private var searching: Bool
+    // The controller: what was held before (presses are what is new)
+    @State private var held: UInt32 = 0
+    @State private var stick = CGPoint.zero
+
+    private var narrow: Bool { screen.narrow }
+    private var rail: Bool { !screen.narrow && !screen.sidebar }
+    private var gutter: CGFloat { narrow ? 16 : 32 }
+    private var def: SettingsPageDef { settingsPages.first { $0.key == page } ?? settingsPages[1] }
 
     var body: some View {
-        ScrollViewReader { scroll in
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Settings").font(Ct.font(28, .heavy)).foregroundColor(Ct.text)
-                        Text("Kept on this device. Sound and rumble change at once.").font(Ct.font(14)).foregroundColor(Ct.textSoft)
-                    }
-                    Spacer(minLength: 8)
-                    Button("Done") { model.settingsOpen = false }.buttonStyle(CtButtonStyle())
-                }
-                .padding(.top, 18)
-
-                // The desktop's Picture › Window (the pointer) and Decoding, before the picture's size (SettingsMore.swift)
-                PictureDecodingSections()
-
-                group("Picture") {
-                    option("Picture at a friend's", "Auto takes the console's own picture while your connection carries it, else a smaller one the host makes. Also in the stream menu.") {
-                        Flow(spacing: 6) {
-                            ForEach([(0, "Auto"), (1, "Original"), (2, "Smaller")], id: \.0) { choice, label in
-                                Button(label) { model.picture = choice }.buttonStyle(SmallButton(primary: model.picture == choice))
-                            }
-                        }
-                    }
-                    // HDR from one's own PS5, where this screen shows it (Video.swift's Hdr)
-                    option("HDR", Hdr.supported
-                           ? "Your own PS5 sends its picture in HDR: brighter highlights, richer colours. Friends' sessions come as their host sends them."
-                           : "This screen does not show HDR, so your own PS5 sends its picture without it, and HDR from friends is shown in SDR.") {
-                        Toggle("", isOn: Binding(get: { hdr && Hdr.supported }, set: { hdr = $0; Hdr.wanted = $0 }))
-                            .labelsHidden().tint(Ct.buttonFrom).disabled(!Hdr.supported)
-                    }
-                    if model.session != nil { note("The picture size changes at the next join.") }
-                    if model.consoleSession != nil { note("HDR changes when you next play your PS5.") }
-                }
-
-                // Picture › Rendering and Your screen, and the custom renderer settings (SettingsRendering.swift)
-                RenderingSections()
-
-                // Stream quality, as the desktop's page after Picture: consoles' and game computers' (OwnViews.swift)
-                OwnSettingsGroups()
-
-                group("Stream statistics") {
-                    option("Stream statistics while playing", statsLevel == 1 ? "One small line of what you choose below."
-                           : statsLevel == 2 ? "Every number on a card." : "The stats button in the stream menu steps through these too.") {
-                        Flow(spacing: 6) {
-                            ForEach([(0, "Off"), (1, "Compact"), (2, "Detailed")], id: \.0) { level, label in
-                                Button(label) { statsLevel = level; model.settings.statsLevel = level }
-                                    .buttonStyle(SmallButton(primary: statsLevel == level))
-                            }
-                        }
-                    }
-                    if statsLevel == 1 {
-                        ForEach(AppSettings.statsChoices, id: \.bit) { item in
-                            HStack(alignment: .top, spacing: 12) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                                    Text(item.text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-                                }
-                                Spacer(minLength: 8)
-                                Toggle("", isOn: Binding(get: { statsItems & item.bit != 0 }, set: { on in
-                                    statsItems = on ? (statsItems | item.bit) : (statsItems & ~item.bit)
-                                    model.settings.statsItems = statsItems
-                                })).labelsHidden().tint(Ct.buttonFrom)
-                            }
-                            .padding(.vertical, 6)
-                            .padding(.leading, 12)
-                        }
-                    }
-                    // While hosting: the guests' statistics too (HostTurns.swift), as the desktop's
-                    GuestStatsOptions(settings: model.settings, level: statsLevel)
-                }
-
-                // Picture › Rendering's Colour, and Sound & Wi-Fi › Devices before the volumes (SettingsMore.swift)
-                ColourSection()
-                DevicesSection()
-
-                group("Sound") {
-                    volume("Game sound", "What the console or computer plays.", $game) { model.settings.gameVolume = $0 }
-                    ConsoleMicRows() // the console microphone at the start (OwnViews.swift)
-                    volume("Voices", "Everyone in the voice chat.", $voices) { model.settings.voiceVolume = $0 }
-                    volume("Room music", "The music the host plays to the room.", $music) { model.settings.musicVolume = $0 }
-                    SoundBufferOption() // SettingsSession.swift
-                }
-
-                group("Chat") {
-                    option("Preview links I post", "In sessions. Your app opens the link once to make the preview; the others never open it.") {
-                        Toggle("", isOn: $previews).labelsHidden().tint(Ct.buttonFrom)
-                            .onChange(of: previews) { model.settings.chatPreviews = $0 }
-                    }
-                }
-
-                Color.clear.frame(height: 0).id("voice")
-                GuestSettingsGroups()
-
-                Color.clear.frame(height: 0).id("controllers")
-                group("Controllers") {
-                    option("Test", watch.name.isEmpty ? "Press a button or move a stick on your controller." : watch.name) { EmptyView() }
-                    PadTestView(pad: watch.state, kind: watch.kind)
-                    option("Rumble strength", "How strongly your controller rumbles when the game asks for it.") {
-                        HStack(spacing: 10) {
-                            Button("−") { rumble -= 1; model.settings.rumbleLevel = rumble }
-                                .buttonStyle(SmallButton(primary: false)).disabled(rumble <= 0)
-                            Text(AppSettings.rumbleNames[rumble]).font(Ct.font(14, .bold)).foregroundColor(Ct.text).frame(width: 96)
-                            Button("+") { rumble += 1; model.settings.rumbleLevel = rumble }
-                                .buttonStyle(SmallButton(primary: false)).disabled(rumble >= 5)
-                            Button("Try") { model.tryRumble() }.buttonStyle(SmallButton(primary: false)).disabled(rumble == 0)
-                        }
-                    }
-                    GuestControllerOptions(pads: model.pads) // Teach a controller its buttons (GuestSettings.swift)
-                }
-                // Buttons (SettingsSession.swift), Touchpad from the D-pad and Keyboard & mouse (GuestSettings.swift)
-                ButtonsSection()
-                GuestControllerGroups()
-
-                group("Controller skins") {
-                    option("Your controller's look", "How your controller looks to everybody in your sessions: a free colour, or one of the project's skins. Your supporter key and codes from Ko-fi are there too.") {
-                        Button("Choose your look") { model.openLooks() }.buttonStyle(SmallButton(primary: true))
-                    }
-                }
-
-                LiveSettingsGroups()
-
-                NetworkSection()
-
-                // Network & invites › Automation, as the desktop's (SettingsMore.swift)
-                AutomationSection()
-
-                YourConsolesGroup() // the registered and the hidden consoles (OwnViews.swift)
-
-                group("Hosting") {
-                    option("Friends in a web browser", "Friends without the app join in their web browser with a link.") {
-                        Toggle("", isOn: $hostWeb).labelsHidden().tint(Ct.buttonFrom)
-                            .onChange(of: hostWeb) { model.settings.hostWeb = $0 }
-                    }
-                    option("Relay", relayText) {
-                        Flow(spacing: 6) {
-                            Button("Off") { setRelay(0) }.buttonStyle(SmallButton(primary: relay == 0))
-                            if relayOffered {
-                                Button("The project's relay") { setRelay(1) }.buttonStyle(SmallButton(primary: relay == 1))
-                            }
-                            Button("Your own relay") { setRelay(2) }.buttonStyle(SmallButton(primary: relay == 2))
-                        }
-                    }
-                    if relay == 1 {
-                        option("Access key", "Empty: your supporter key.") {
-                            settingField("", text: $accessKey) { model.settings.hostAccessKey = $0 }
-                        }
-                    } else if relay == 2 {
-                        settingField("controltogether-relay://…", text: $relayLink) { model.settings.hostRelayLink = $0 }
-                            .padding(.top, 4)
-                    }
-                    // The desktop's Network page, for hosting ("Your connection"): one's own address, the ports, the router
-                    option("Own internet address", "Only for a name of your own, such as myhome.dyndns.org, that stays valid when your address changes.") {
-                        settingField("Found by itself", text: $hostAddress) { model.settings.hostAddress = $0 }
-                            .modifier(StreamerMasked(filled: !hostAddress.isEmpty))
-                    }
-                    option("UDP port", "Forward it in your router only if a friend cannot connect.") {
-                        settingField("Any", text: $hostPort) { savePort($0, web: false) }.keyboardType(.numberPad)
-                    }
-                    if hostWeb {
-                        option("UDP port for browsers", "Friends in a web browser come in on a port of their own. Forward it as well if one cannot connect.") {
-                            settingField(Int(hostPort).map { $0 > 0 && $0 < 65535 ? String($0 + 1) : "Any" } ?? "Any", text: $hostWebPort) {
-                                savePort($0, web: true)
-                            }.keyboardType(.numberPad)
-                        }
-                    }
-                    if !portError.isEmpty { Text(portError).font(Ct.font(12)).foregroundColor(Ct.bad).padding(.top, 4) }
-                    option("Open the ports on the router by itself", hostWeb
-                           ? "While you share, the app asks your router (UPnP) to forward these two ports, and closes them when you stop. Some routers have this turned off."
-                           : "While you share, the app asks your router (UPnP) to forward this port, and closes it when you stop. Some routers have this turned off.") {
-                        Toggle("", isOn: $upnp).labelsHidden().tint(Ct.buttonFrom)
-                            .onChange(of: upnp) { model.settings.hostUpnp = $0 }
-                    }
-                    if model.hostShare != nil || model.deviceShare.host != nil { note("Hosting settings count from the next sharing.") }
-                }
-
-                RoomLinkSettings(settings: model.settings)
-
-                group("Notifications") {
-                    NotificationsOption()
-                    NotifyWordsOption()
-                }
-
-                // General, weak connection, cleaner voice, This device, setting sets, updates and logs (SettingsPages.swift)
-                GeneralSection()
-                // When a session ends, While streaming (SettingsSession.swift)
-                WhenSessionEndsSection()
-                WhileStreamingSection()
-                WeakConnectionSection()
-                CleanerVoiceSection()
-                ThisDeviceSection(sharing: model.deviceShare.host != nil)
-                SetsSection()
-                UpdatesSection()
-                LogsSection()
-
-                group("About") {
-                    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-                    Text("ControlTogether \(version)").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                    Text("Core \(String(cString: ct_version())) · free software under the GNU AGPL 3.0")
-                        .font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 2)
-                    Flow(spacing: 8) {
-                        Link("controltogether.com", destination: URL(string: "https://controltogether.com")!)
-                            .buttonStyle(SmallButton(primary: false))
-                        Link("Source code", destination: URL(string: "https://github.com/Crypto90/ControlTogether")!)
-                            .buttonStyle(SmallButton(primary: false))
-                    }
-                    .padding(.top, 12)
-                    // About, credits and licenses (SettingsPages.swift)
-                    CreditsView()
+        ZStack(alignment: .topLeading) {
+            Ct.ground.ignoresSafeArea()
+            // A soft purple glow from the top left corner
+            RadialGradient(colors: [settingsBrand.opacity(0.14), settingsBrand.opacity(0)], center: UnitPoint(x: 0, y: -0.1),
+                           startRadius: 0, endRadius: 630)
+                .scaleEffect(x: 1, y: 380 / 900, anchor: .top)
+                .frame(height: 900)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            VStack(spacing: 0) {
+                titleBar
+                Color.white.opacity(0.06).frame(height: 1)
+                HStack(alignment: .top, spacing: 0) {
+                    if !narrow { sidebar }
+                    content
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .background(GeometryReader { g in Color.clear.onAppear { pageArea = g.frame(in: .global) }
+                            .onChange(of: g.frame(in: .global)) { pageArea = $0 } })
                 }
             }
-            .frame(maxWidth: 720)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 28)
-            .frame(maxWidth: .infinity)
+            // The search looks through every page once, out of sight, for their rows
+            if !search.isEmpty && index == nil { collector }
+            keys
         }
-        .background(LinearGradient(colors: [Ct.ground, Ct.field], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-        .onAppear {
-            // The tests' way to the controllers' part
-            if CommandLine.arguments.contains("--settings-controllers") {
-                DispatchQueue.main.async { scroll.scrollTo("controllers", anchor: .top) }
-            }
-            // Opened at a part of it (the stream menu's Voice & webcam…, Controllers…)
-            if let at = model.settingsAt {
-                model.settingsAt = nil
-                DispatchQueue.main.async { scroll.scrollTo(at, anchor: .top) }
-            }
+        .environmentObject(watch)
+        .onAppear(perform: opened)
+        .onDisappear {
+            watch.stop()
+            focus.focus(nil)
         }
-        }
-        .onAppear {
-            let s = model.settings
-            game = Double(s.gameVolume); voices = Double(s.voiceVolume); music = Double(s.musicVolume)
-            rumble = s.rumbleLevel; meet = s.meet; stun = s.stun
-            own = s.stun == "off" ? "" : s.stun
-            ownOpen = !s.stun.isEmpty && s.stun != "off"
-            hostWeb = s.hostWeb
-            previews = s.chatPreviews
-            statsLevel = s.statsLevel
-            statsItems = s.statsItems
-            relay = s.hostRelay == 1 && !relayOffered ? 0 : s.hostRelay
-            relayLink = Rooms.shown(s.hostRelayLink)
-            accessKey = s.hostAccessKey
-            upnp = s.hostUpnp
-            hostAddress = s.hostAddress
-            hostPort = s.hostPort > 0 ? String(s.hostPort) : ""
-            hostWebPort = s.hostWebPort > 0 ? String(s.hostWebPort) : ""
-            watch.start(model.pads)
-        }
-        .onDisappear { watch.stop() }
+        .onReceive(watch.$state) { padMoved($0) }
     }
 
-    private var relayText: String {
-        switch relay {
-        case 1: return "For supporters: friends join through the project's server, so this device sends the game only once, and up to 16 can play."
-        case 2: return "Paste your relay's link (controltogether-relay://…)."
-        default: return "Friends join this device directly, and its upload carries them all. A relay helps when it cannot."
+    // ---------------------------------------------------------------- opening, going back
+
+    private func opened() {
+        watch.start(model.pads)
+        // Opened at a page (You play as, the stream menu's Voice & webcam…, Controllers…; the tests' arguments)
+        var at = model.settingsAt
+        model.settingsAt = nil
+        if CommandLine.arguments.contains("--settings-controllers") { at = "controllers" }
+        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--settings-page=") }) { at = String(arg.dropFirst("--settings-page=".count)) }
+        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--settings-search=") }) { search = String(arg.dropFirst("--settings-search=".count)) }
+        if let at, settingsPages.contains(where: { $0.key == at }) {
+            page = at
+            listShown = false
         }
     }
 
-    /// A UDP port as typed: 1 to 65535, or empty for any.
-    private func savePort(_ text: String, web: Bool) {
-        let digits = text.filter(\.isNumber)
-        guard digits.isEmpty || (Int(digits).map { $0 >= 1 && $0 <= 65535 } ?? false) else {
-            portError = "That is no port: 1 to 65535, or empty for any."
+    private func close() { model.settingsOpen = false }
+
+    /// Back: the search, then (an iPhone) the page to the list, the controller's focus in the page to the sidebar, then closed.
+    private func back() {
+        if !search.isEmpty { search = ""; searching = false; return }
+        if narrow && !listShown { listShown = true; focus.focus(nil); return }
+        if !narrow, let f = focus.focused, f != "sidebar" { focus.focus("sidebar"); return }
+        close()
+    }
+
+    private func show(_ key: String) {
+        search = ""
+        searching = false
+        page = key
+        listShown = false
+    }
+
+    private func step(_ by: Int) {
+        guard let i = settingsPages.firstIndex(where: { $0.key == page }), settingsPages.indices.contains(i + by) else { return }
+        let inPage = focus.focused != nil && focus.focused != "sidebar"
+        show(settingsPages[i + by].key)
+        if inPage || narrow { focus.focus(narrow ? nil : "sidebar") }
+    }
+
+    // ---------------------------------------------------------------- the controller
+
+    private func padMoved(_ p: PadState) {
+        let fresh = p.buttons & ~held
+        held = p.buttons
+        let sx: CGFloat = p.lx > 20000 ? 1 : p.lx < -20000 ? -1 : 0
+        let sy: CGFloat = p.ly > 20000 ? 1 : p.ly < -20000 ? -1 : 0
+        let before = stick
+        stick = CGPoint(x: sx, y: sy)
+        func hit<T: BinaryInteger>(_ b: T) -> Bool { fresh & UInt32(b) != 0 }
+        let up = hit(CT_BUTTON_DPAD_UP) || (sy == -1 && before.y != -1)
+        let down = hit(CT_BUTTON_DPAD_DOWN) || (sy == 1 && before.y != 1)
+        let left = hit(CT_BUTTON_DPAD_LEFT) || (sx == -1 && before.x != -1)
+        let right = hit(CT_BUTTON_DPAD_RIGHT) || (sx == 1 && before.x != 1)
+        // The controller test has the focus: every button is the test's, the D-pad up and down move on
+        let testing = focus.focused == "padtest"
+        if !testing {
+            if hit(CT_BUTTON_CIRCLE) { back(); return }
+            if hit(CT_BUTTON_L1) { step(-1); return }
+            if hit(CT_BUTTON_R1) { step(1); return }
+        }
+        guard up || down || left || right || hit(CT_BUTTON_CROSS) else { return }
+        // Nothing lit yet: the sidebar's page (an iPhone: the first thing on the screen)
+        guard let f = focus.focused, focus.items[f] != nil || f == "sidebar" else {
+            if narrow { focus.focusFirst(in: pageArea) } else { focus.focus("sidebar") }
             return
         }
-        portError = ""
-        if web { model.settings.hostWebPort = Int(digits) ?? 0 } else { model.settings.hostPort = Int(digits) ?? 0 }
-    }
-
-    private func setRelay(_ value: Int) {
-        relay = value
-        model.settings.hostRelay = value
-    }
-
-    /// A text field of the settings, kept as it is typed.
-    private func settingField(_ prompt: String, text: Binding<String>, save: @escaping (String) -> Void) -> some View {
-        TextField("", text: text, prompt: Text(prompt).foregroundColor(Ct.textDim))
-            .font(Ct.font(15)).foregroundColor(Ct.text)
-            .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-            .padding(.horizontal, 12).padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
-            .onChange(of: text.wrappedValue) { save($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-    }
-
-    private func setStun(_ value: String) {
-        stun = value
-        model.settings.stun = value
-        ownError = ""
-    }
-
-    private func saveOwn() {
-        let t = own.trimmingCharacters(in: .whitespaces)
-        if ct_stun_check(t) != 0 { setStun(t) }
-        else { ownError = "That is no server address. Write it as host:port, such as stun.example.org:3478." }
-    }
-
-    private func group<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title.uppercased()).font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8).padding(.bottom, 10)
-            CtCard { content() }
+        if f == "sidebar" {
+            if up { step(-1); focus.focus("sidebar") }
+            else if down { step(1); focus.focus("sidebar") }
+            else if right || hit(CT_BUTTON_CROSS) { focus.focusFirst(in: pageArea) }
+            return
         }
+        if testing && (left || right || hit(CT_BUTTON_CROSS)) { return }
+        if up { focus.move(0, -1) }
+        if down { focus.move(0, 1) }
+        if left && !focus.sideways(-1) && !narrow { focus.focus("sidebar") }
+        if right { focus.sideways(1) }
+        if hit(CT_BUTTON_CROSS) { focus.press() }
     }
 
-    /// One option: a clear title, a line that explains it, and its control.
-    private func option<Control: View>(_ title: String, _ text: String, @ViewBuilder _ control: () -> Control) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-            Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-            control().padding(.top, 8)
+    /// The keyboard: Escape back, ⌘F the search, Page Up and Page Down the page (buttons out of sight).
+    private var keys: some View {
+        VStack {
+            Button("Back") { back() }.keyboardShortcut(.cancelAction)
+            Button("Search all settings") { searching = true }.keyboardShortcut("f", modifiers: .command)
+            Button("Page before") { step(-1) }.keyboardShortcut(.pageUp, modifiers: [])
+            Button("Next page") { step(1) }.keyboardShortcut(.pageDown, modifiers: [])
         }
-        .padding(.vertical, 6)
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 
-    private func note(_ text: String) -> some View {
-        Text(text).font(Ct.font(12)).foregroundColor(Ct.headingSoft).padding(.top, 8)
-    }
+    // ---------------------------------------------------------------- title bar
 
-    private func volume(_ title: String, _ text: String, _ value: Binding<Double>, save: @escaping (Int) -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                    Text(text).font(Ct.font(12)).foregroundColor(Ct.textDim)
-                }
-                Spacer()
-                Text(value.wrappedValue < 0.5 ? "Off" : "\(Int(value.wrappedValue.rounded())) %").font(Ct.font(14, .bold)).foregroundColor(Ct.headingSoft)
+    private var titleBar: some View {
+        HStack(spacing: 14) {
+            // Escape and Circle do the same
+            Button { if narrow && !listShown && search.isEmpty { listShown = true } else if !search.isEmpty { search = "" } else { close() } } label: {
+                CtIcon(name: "back").frame(width: 20, height: 20)
+                    .frame(width: screen.short ? 40 : 44, height: screen.short ? 40 : 44)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.05)))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.09), lineWidth: 1))
+                    .contentShape(RoundedRectangle(cornerRadius: 12))
             }
-            Slider(value: value, in: 0...100, step: 1).tint(Ct.buttonFrom)
-                .onChange(of: value.wrappedValue) { v in
-                    save(Int(v.rounded()))
-                    model.applyVolumes()
+            .buttonStyle(.plain)
+            .accessibilityLabel("Back")
+            Text("Settings").font(Ct.font(narrow ? 20 : 22, .heavy)).foregroundColor(Ct.text).lineLimit(1)
+            if screen.width >= 720 {
+                HStack(spacing: 6) {
+                    CtIcon(name: "check", color: Color(hex: 0x9FF0CC)).frame(width: 13, height: 13)
+                    Text("Saved as you go").font(Ct.font(12, .bold)).foregroundColor(Color(hex: 0x9FF0CC)).lineLimit(1)
                 }
+                .padding(.horizontal, 10).frame(height: 26)
+                .background(Capsule().fill(Ct.good.opacity(0.10)))
+            }
+            Spacer(minLength: 0)
+            searchField.frame(width: min(320, max(150, screen.width * 0.3)))
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, gutter)
+        .frame(height: screen.short ? 54 : 64)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 9) {
+            CtIcon(name: "search", color: Ct.textSoft).frame(width: 16, height: 16)
+            TextField("", text: $search, prompt: Text("Search all settings").foregroundColor(Ct.textDim))
+                .font(Ct.font(14, .semibold)).foregroundColor(Ct.text)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($searching)
+                .onSubmit {
+                    if let first = found.first { open(first) }
+                }
+            if !search.isEmpty {
+                Button { search = "" } label: {
+                    Text("×").font(.system(size: 15, weight: .bold)).foregroundColor(Ct.textSoft)
+                        .frame(width: 22, height: 22).background(Circle().fill(Color.white.opacity(0.08)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Ct.field))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(searching ? Ct.focus : Color.white.opacity(0.12), lineWidth: searching ? 2 : 1))
+        .accessibilityLabel("Search all settings")
+    }
+
+    // ---------------------------------------------------------------- sidebar, icon rail, list of pages
+
+    private var sidebar: some View {
+        ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(settingsPages.enumerated()), id: \.element.key) { i, p in
+                        let profile = p.key == "profile"
+                        let groupStart = !profile && (i == 0 || settingsPages[i - 1].group != p.group)
+                        if groupStart {
+                            if rail {
+                                Ct.line.frame(height: 1).padding(.horizontal, 10).padding(.vertical, 6)
+                            } else {
+                                Text(p.group.uppercased()).font(Ct.font(11, .heavy)).tracking(1.3).foregroundColor(Ct.textDim)
+                                    .padding(.leading, 10).padding(.bottom, 4).padding(.top, i <= 1 ? 8 : 14)
+                            }
+                        }
+                        let now = p.key == page && search.isEmpty
+                        let ring = focus.focused == "sidebar" && p.key == page
+                        Group {
+                            if profile { profileEntry(now: now, ring: ring) } else { pageEntry(p, now: now, ring: ring) }
+                        }
+                        .id(p.key)
+                        if profile { Spacer().frame(height: 6) }
+                    }
+                    // L1 / R1 change the page, once a controller is there
+                    if !rail && !watch.name.isEmpty {
+                        HStack(spacing: 6) {
+                            keycap("L1")
+                            keycap("R1")
+                            Text("change the page").font(Ct.font(12)).foregroundColor(Ct.textDim)
+                        }
+                        .padding(.leading, 10).padding(.top, 14)
+                    }
+                }
+                .padding(.top, screen.short ? 12 : 18).padding(.bottom, 24)
+            }
+            .onChange(of: page) { key in withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(key) } }
+        }
+        .frame(width: rail ? 56 : 264)
+        .padding(.leading, rail ? gutter - 6 : gutter)
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { focus.register("sidebar", .init(frame: g.frame(in: .global), press: {}, adjust: nil)) }
+                .onChange(of: g.frame(in: .global)) { focus.register("sidebar", .init(frame: $0, press: {}, adjust: nil)) }
+        })
+        .onDisappear { focus.unregister("sidebar") }
+    }
+
+    private func keycap(_ text: String) -> some View {
+        Text(text).font(Ct.font(11, .heavy)).foregroundColor(Ct.text)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Ct.raised))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Ct.lineStrong, lineWidth: 1))
+    }
+
+    private func pageEntry(_ p: SettingsPageDef, now: Bool, ring: Bool) -> some View {
+        Button { show(p.key) } label: {
+            HStack(spacing: 10) {
+                CtIcon(name: p.icon, color: now ? Color(hex: 0xCDB6FF) : Color(hex: 0xA9A4C8)).frame(width: 17, height: 17)
+                if !rail {
+                    Text(p.title).font(Ct.font(14, now ? .heavy : .semibold)).foregroundColor(now ? .white : softText).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: rail ? .center : .leading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(now ? settingsBrand.opacity(0.20) : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.focus, lineWidth: ring ? 2 : 0))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(p.title)
+        .accessibilityAddTraits(now ? .isSelected : [])
+        .hoverEffect(.highlight)
+    }
+
+    private func profileEntry(now: Bool, ring: Bool) -> some View {
+        let name = model.name.trimmingCharacters(in: .whitespaces)
+        return Button { show("profile") } label: {
+            HStack(spacing: 10) {
+                ProfilePicture(data: model.avatar, name: name.isEmpty ? "Guest" : name, size: 36)
+                if !rail {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(name.isEmpty ? "Your name" : name).font(Ct.font(14, .heavy)).foregroundColor(name.isEmpty ? Ct.textSoft : Ct.text).lineLimit(1)
+                        Text("Your name and picture").font(Ct.font(12)).foregroundColor(now ? Color(hex: 0xCDC8EA) : Ct.textDim).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    CtIcon(name: "chevron-right", color: now ? Color(hex: 0xCDB6FF) : Ct.textDim).frame(width: 16, height: 16)
+                }
+            }
+            .padding(.horizontal, rail ? 0 : 10)
+            .frame(maxWidth: .infinity, minHeight: rail ? 48 : 58, alignment: rail ? .center : .leading)
+            .background(RoundedRectangle(cornerRadius: 14).fill(now ? settingsBrand.opacity(0.16) : Ct.card))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(ring ? Ct.focus : now ? settingsBrand : Ct.line, lineWidth: ring || now ? 2 : 1))
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Your profile")
+        .hoverEffect(.highlight)
+    }
+
+    /// An iPhone: the pages one under the other in their groups, your profile on top; a tap opens one.
+    private var pageList: some View {
+        let name = model.name.trimmingCharacters(in: .whitespaces)
+        let groups = Dictionary(grouping: settingsPages.dropFirst(), by: \.group)
+        let order = ["Playing", "Play Together", "Consoles", "App"]
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    listEntry(key: "profile", title: name.isEmpty ? "Your name" : name, subtitle: "Your name and picture", tall: true) {
+                        ProfilePicture(data: model.avatar, name: name.isEmpty ? "Guest" : name, size: 40)
+                    }
+                    ForEach(order, id: \.self) { g in
+                        GroupLabel(text: g).padding(.leading, 4).padding(.top, 12).padding(.bottom, 2)
+                        VStack(spacing: 0) {
+                            ForEach(Array((groups[g] ?? []).enumerated()), id: \.element.key) { i, p in
+                                if i > 0 { Color.white.opacity(0.06).frame(height: 1) }
+                                listEntry(key: p.key, title: p.title) {
+                                    CtIcon(name: p.icon, color: Color(hex: 0xCDB6FF)).frame(width: 19, height: 19)
+                                }
+                            }
+                        }
+                        .background(RoundedRectangle(cornerRadius: 18).fill(Ct.card))
+                        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Ct.line, lineWidth: 1))
+                    }
+                }
+                .padding(.horizontal, gutter).padding(.top, 14).padding(.bottom, 28)
+            }
+            .onChange(of: focus.focused) { id in if let id { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id) } } }
+        }
+    }
+
+    private func listEntry<Lead: View>(key: String, title: String, subtitle: String = "", tall: Bool = false, @ViewBuilder lead: () -> Lead) -> some View {
+        Button { show(key) } label: {
+            HStack(spacing: 14) {
+                lead().frame(width: tall ? 40 : 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(Ct.font(15, .heavy)).foregroundColor(Ct.text).lineLimit(1)
+                    if !subtitle.isEmpty { Text(subtitle).font(Ct.font(12)).foregroundColor(Ct.textDim).lineLimit(1) }
+                }
+                Spacer(minLength: 0)
+                CtIcon(name: "chevron-right", color: Ct.textDim).frame(width: 16, height: 16)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: tall ? 62 : 52)
+            .background(RoundedRectangle(cornerRadius: 16).fill(tall ? Ct.card : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(tall ? Ct.line : Color.clear, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .settingsFocus("list/" + key, shape: RoundedRectangle(cornerRadius: 16), press: { show(key) })
+    }
+
+    // ---------------------------------------------------------------- the page
+
+    @ViewBuilder private var content: some View {
+        if !search.isEmpty {
+            results
+        } else if narrow && listShown {
+            pageList
+        } else {
+            pageScroll.id(page)
+        }
+    }
+
+    private var pageScroll: some View {
+        let start: CGFloat = narrow ? gutter : rail ? 18 : 28
+        return ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: screen.short ? 14 : 18) {
+                    SettingsHeading(title: def.title, text: def.text, short: screen.short)
+                    SettingsPageBody(key: def.key)
+                }
+                .frame(maxWidth: 920, alignment: .leading)
+                .padding(.leading, start).padding(.trailing, gutter).padding(.top, screen.short ? 12 : 18).padding(.bottom, 32)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .environment(\.settingsPage, def)
+            .environment(\.settingsPageState, pageState)
+            // The controller's focus stays in sight
+            .onChange(of: focus.focused) { id in
+                guard let id, id != "sidebar" else { return }
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
+            }
+            .task(id: reveal) {
+                guard let title = reveal else { return }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo("row:" + title, anchor: UnitPoint(x: 0, y: 0.25)) }
+                pageState.flash = title
+                reveal = nil
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                if pageState.flash == title { pageState.flash = "" }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- the search
+
+    /// The rows that have every word typed, the ones with the first word in their title first.
+    private var found: [SettingsHit] {
+        guard let index else { return [] }
+        let words = search.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let first = words.first else { return [] }
+        var seen = Set<String>()
+        let hits = index.filter { h in words.allSatisfy { h.words.contains($0) } && seen.insert(h.id).inserted }
+        return Array(hits.sorted { ($0.title.lowercased().contains(first) ? 1 : 0) > ($1.title.lowercased().contains(first) ? 1 : 0) }.prefix(40))
+    }
+
+    private func open(_ hit: SettingsHit) {
+        show(hit.page)
+        reveal = hit.title
+    }
+
+    private var results: some View {
+        let hits = found
+        let start: CGFloat = narrow ? gutter : rail ? 18 : 28
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                SettingsHeading(title: "Search: “\(search)”",
+                                text: index == nil ? "Looking through every page…"
+                                    : hits.isEmpty ? "No setting goes by that. Try another word, or look through the pages."
+                                    : hits.count == 1 ? "One setting." : "\(hits.count) settings.")
+                if !hits.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(Array(hits.enumerated()), id: \.element.id) { i, hit in
+                            if i > 0 { Color.white.opacity(0.06).frame(height: 1) }
+                            Button { open(hit) } label: {
+                                HStack(spacing: 14) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(hit.title).font(Ct.font(15, .heavy)).foregroundColor(Ct.text)
+                                        Text(hit.group.isEmpty ? hit.pageTitle : "\(hit.pageTitle)  ›  \(hit.group)").font(Ct.font(12, .bold))
+                                            .foregroundColor(Ct.headingSoft).lineLimit(1)
+                                        if !hit.subtitle.isEmpty {
+                                            Text(hit.subtitle).font(Ct.font(13)).foregroundColor(Ct.textDim).lineLimit(2)
+                                        }
+                                    }
+                                    Spacer(minLength: 0)
+                                    CtIcon(name: "chevron-right", color: Ct.textDim).frame(width: 16, height: 16)
+                                }
+                                .padding(.horizontal, 18).padding(.vertical, 11)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .settingsFocus("hit/" + hit.id, shape: RoundedRectangle(cornerRadius: 18), press: { open(hit) })
+                        }
+                    }
+                    .background(RoundedRectangle(cornerRadius: 18).fill(Ct.card))
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(Ct.line, lineWidth: 1))
+                }
+            }
+            .frame(maxWidth: 920, alignment: .leading)
+            .padding(.leading, start).padding(.trailing, gutter).padding(.top, 18).padding(.bottom, 32)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Every page made once out of sight, so that their rows tell the search what they are called.
+    private var collector: some View {
+        ZStack {
+            ForEach(settingsPages) { p in
+                VStack { SettingsPageBody(key: p.key) }.environment(\.settingsPage, p)
+            }
+        }
+        .environment(\.settingsCollect, collect)
+        .frame(width: 1, height: 1)
+        .clipped()
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .task {
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            index = collect.hits
+        }
+    }
+}
+
+/// A round picture of someone, or their initial on the app's gradient (the desktop's Avatar).
+struct ProfilePicture: View {
+    let data: Data?
+    let name: String
+    let size: CGFloat
+    var body: some View {
+        ZStack {
+            Circle().fill(LinearGradient(colors: [settingsBrand, Ct.brandTo], startPoint: .topLeading, endPoint: .bottomTrailing))
+            if let data, let image = UIImage(data: data) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Text(String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased().isEmpty ? "?" : String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased())
+                    .font(Ct.font(size * 0.42, .heavy)).foregroundColor(.white)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
     }
 }
 
@@ -613,76 +820,5 @@ struct SmallButton: ButtonStyle {
             .background(Capsule().fill(primary && enabled ? AnyShapeStyle(Ct.buttonGradient) : AnyShapeStyle(Ct.cardHigh)))
             .overlay(Capsule().stroke(primary && enabled ? Color.clear : Ct.lineStrong, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.8 : 1)
-    }
-}
-
-/// What the app reads from the controller in hand: its buttons light up, the sticks and triggers move.
-private struct PadTestView: View {
-    let pad: PadState
-    let kind: Int32
-
-    private func b<T: BinaryInteger>(_ v: T) -> UInt32 { UInt32(v) }
-
-    var body: some View {
-        let xbox = kind == Int32(CT_CONTROLLER_XBOX) || kind == Int32(CT_CONTROLLER_OTHER)
-        let names: [(UInt32, String)] = xbox ? [
-            (b(CT_BUTTON_CROSS), "A"), (b(CT_BUTTON_CIRCLE), "B"), (b(CT_BUTTON_SQUARE), "X"), (b(CT_BUTTON_TRIANGLE), "Y"),
-            (b(CT_BUTTON_L1), "LB"), (b(CT_BUTTON_R1), "RB"), (b(CT_BUTTON_L3), "LS"), (b(CT_BUTTON_R3), "RS"),
-            (b(CT_BUTTON_SHARE), "View"), (b(CT_BUTTON_OPTIONS), "Menu"), (b(CT_BUTTON_PS), "Guide"),
-        ] : [
-            (b(CT_BUTTON_CROSS), "✕"), (b(CT_BUTTON_CIRCLE), "○"), (b(CT_BUTTON_SQUARE), "□"), (b(CT_BUTTON_TRIANGLE), "△"),
-            (b(CT_BUTTON_L1), "L1"), (b(CT_BUTTON_R1), "R1"), (b(CT_BUTTON_L3), "L3"), (b(CT_BUTTON_R3), "R3"),
-            (b(CT_BUTTON_SHARE), kind == Int32(CT_CONTROLLER_DUALSENSE) ? "Create" : "Share"), (b(CT_BUTTON_OPTIONS), "Options"),
-            (b(CT_BUTTON_TOUCHPAD), "Touchpad"), (b(CT_BUTTON_PS), "PS"),
-        ]
-        let arrows: [(UInt32, String)] = [(b(CT_BUTTON_DPAD_UP), "↑"), (b(CT_BUTTON_DPAD_DOWN), "↓"), (b(CT_BUTTON_DPAD_LEFT), "←"), (b(CT_BUTTON_DPAD_RIGHT), "→")]
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
-                stick(pad.lx, pad.ly, pressed: pad.buttons & UInt32(CT_BUTTON_L3) != 0)
-                VStack(spacing: 8) {
-                    trigger(xbox ? "LT" : "L2", pad.l2)
-                    trigger(xbox ? "RT" : "R2", pad.r2)
-                }
-                stick(pad.rx, pad.ry, pressed: pad.buttons & UInt32(CT_BUTTON_R3) != 0)
-            }
-            Flow(spacing: 6) {
-                ForEach(Array((arrows + names).enumerated()), id: \.offset) { _, item in
-                    key(item.1, down: pad.buttons & item.0 != 0)
-                }
-            }
-        }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Ct.field))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Ct.line, lineWidth: 1))
-    }
-
-    private func key(_ label: String, down: Bool) -> some View {
-        Text(label).font(Ct.font(12, .bold)).foregroundColor(down ? .white : Ct.textSoft)
-            .padding(.horizontal, 11).padding(.vertical, 5)
-            .background(Capsule().fill(down ? Ct.focus.opacity(0.22) : Ct.raised))
-            .overlay(Capsule().stroke(down ? Ct.focus : Ct.lineStrong, lineWidth: 1))
-    }
-
-    private func trigger(_ label: String, _ value: UInt8) -> some View {
-        HStack(spacing: 6) {
-            Text(label).font(Ct.font(12, .bold)).foregroundColor(Ct.textSoft).frame(width: 26, alignment: .leading)
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Ct.raised)
-                    Capsule().fill(Ct.buttonGradient).frame(width: geo.size.width * CGFloat(value) / 255)
-                }
-            }
-            .frame(height: 8)
-        }
-    }
-
-    private func stick(_ x: Int16, _ y: Int16, pressed: Bool) -> some View {
-        ZStack {
-            Circle().fill(Ct.raised)
-            Circle().stroke(pressed ? Ct.focus : Ct.lineStrong, lineWidth: 1.5)
-            Circle().fill(pressed ? Ct.focus : Color.white).frame(width: 12, height: 12)
-                .offset(x: CGFloat(x) / 32767 * 22, y: CGFloat(y) / 32767 * 22)
-        }
-        .frame(width: 64, height: 64)
     }
 }
