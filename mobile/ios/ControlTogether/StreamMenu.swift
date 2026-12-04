@@ -844,7 +844,7 @@ struct TileTag: View {
 }
 
 /// Three bars that move while somebody talks.
-struct TalkBars: View {
+struct SmTalkBars: View {
     var body: some View {
         TimelineView(.animation) { t in
             bars(phase: t.date.timeIntervalSinceReferenceDate / 0.9)
@@ -956,7 +956,7 @@ struct PlayerTile: View {
                 Text(info.mutedHere && !info.muted ? "MUTED HERE" : "MUTED").font(Ct.font(9, .heavy)).tracking(0.5).foregroundColor(.white)
                     .lineLimit(1).fixedSize().padding(.horizontal, 6).frame(height: 15).background(Capsule().fill(Color(hex: 0xD93A61)))
             } else if info.voice && info.talking {
-                TalkBars()
+                SmTalkBars()
             } else if info.voice {
                 Circle().fill(Color.white.opacity(0.35)).frame(width: 8, height: 8)
             }
