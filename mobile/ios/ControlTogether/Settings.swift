@@ -351,6 +351,7 @@ struct SettingsView: View {
             keys
         }
         .environmentObject(watch)
+        .environment(\.settingsGo, { show($0) })
         .onAppear(perform: opened)
         .onDisappear {
             watch.stop()

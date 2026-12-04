@@ -461,13 +461,15 @@ private struct YourConnectionGroup: View {
 /// Supporter › Your supporter key: it is entered with the looks (Controller skins), with the codes from Ko-fi.
 private struct SupporterKeyGroup: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.settingsGo) private var go
     var body: some View {
         let valid = !model.settings.validSupporterKey.isEmpty
         SGroup("Your supporter key") {
             SRow("Key", valid ? "Yours is in. It is kept with your looks, under Controller skins, with your codes from Ko-fi."
                  : "Entered with your looks, under Controller skins, with your codes from Ko-fi.", keywords: "supporter key heart relay extras kofi") {
                 if valid { Pill(text: "Valid", color: Ct.good) }
-                SButton("Open") { model.openLooks() }
+                // Settings › Controller skins, where keys and Ko-fi codes are entered
+                SButton("Open") { go("skins") }
             }
             SRow("Get a key", "On Ko-fi: a coffee a month keeps the project going. Opens in your browser.", keywords: "kofi support donate buy") {
                 SButton("Ko-fi", icon: "heart") { if let u = URL(string: "https://ko-fi.com/crypto90") { UIApplication.shared.open(u) } }

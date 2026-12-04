@@ -842,3 +842,15 @@ struct SButton: View {
             .settingsFocus(row + "#" + title, shape: Capsule(), press: { if enabled { action() } })
     }
 }
+
+/// Another page of Settings, from a row on this one (the desktop's SettingsView.openPage).
+private struct SettingsGoKey: EnvironmentKey {
+    static let defaultValue: (String) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    var settingsGo: (String) -> Void {
+        get { self[SettingsGoKey.self] }
+        set { self[SettingsGoKey.self] = newValue }
+    }
+}

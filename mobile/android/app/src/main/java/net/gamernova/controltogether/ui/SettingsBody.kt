@@ -557,7 +557,9 @@ private fun SupporterKeyGroup() {
             "supporter key heart relay extras kofi",
         ) {
             if (valid) Pill("Valid", Ct.good)
-            CtButton("Open", primary = false, onClick = env.onLooks, padding = SmallPad)
+            // Settings › Controller skins, where keys and Ko-fi codes are entered (a screen of its own where the app has no such page)
+            val go = LocalSettingsGo.current
+            CtButton("Open", primary = false, onClick = { if (env.webPage != null) go("skins") else env.onLooks() }, padding = SmallPad)
         }
         SRow("Get a key", "On Ko-fi: a coffee a month keeps the project going. Opens in your browser.", "kofi support donate buy") {
             CtButton("Ko-fi", primary = false, onClick = { runCatching { uri.openUri("https://ko-fi.com/crypto90") } }, padding = SmallPad, icon = "heart")

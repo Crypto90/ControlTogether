@@ -133,14 +133,14 @@ internal fun HomeWide(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     HostDoor(Modifier.fillMaxWidth(), true, onHost, stacked = true)
-                    JoinDoor(Modifier.fillMaxWidth(), tv, true, onJoin = { sheet = "join" }, onRooms = { sheet = "rooms" }, stacked = true)
+                    JoinDoor(Modifier.fillMaxWidth(), tv, true, onJoin = { sheet = "join" }, onRooms = if (meet) { { sheet = "rooms" } } else null, stacked = true)
                 } else Row(
                     Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side).padding(top = if (compact) 18.dp else 28.dp)
                         .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 22.dp),
                 ) {
                     HostDoor(Modifier.weight(1f).fillMaxHeight(), compact, onHost, stacked = false)
-                    JoinDoor(Modifier.weight(1f).fillMaxHeight(), tv, compact, onJoin = { sheet = "join" }, onRooms = { sheet = "rooms" }, stacked = false)
+                    JoinDoor(Modifier.weight(1f).fillMaxHeight(), tv, compact, onJoin = { sheet = "join" }, onRooms = if (meet) { { sheet = "rooms" } } else null, stacked = false)
                 }
             }
             item {
@@ -312,7 +312,7 @@ private fun HostDoor(modifier: Modifier, narrow: Boolean, onHost: () -> Unit, st
 /** Join: the quiet door, as the desktop's. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun JoinDoor(modifier: Modifier, tv: Boolean, narrow: Boolean, onJoin: () -> Unit, onRooms: () -> Unit, stacked: Boolean) {
+private fun JoinDoor(modifier: Modifier, tv: Boolean, narrow: Boolean, onJoin: () -> Unit, onRooms: (() -> Unit)?, stacked: Boolean) {
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier.clip(shape).background(Ct.card)
@@ -334,13 +334,69 @@ private fun JoinDoor(modifier: Modifier, tv: Boolean, narrow: Boolean, onJoin: (
             modifier = Modifier.padding(top = if (narrow) 10.dp else 14.dp, bottom = if (narrow) 16.dp else 22.dp).widthIn(max = 520.dp),
         )
         if (!stacked) Spacer(Modifier.weight(1f))
-        androidx.compose.foundation.layout.FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        RowOrColumn(12.dp) {
             CtButton("Join…", onClick = onJoin, trailingIcon = "forward", padding = PaddingValues(horizontal = 24.dp, vertical = 13.dp))
-            CtButton("Browse public rooms", primary = false, onClick = onRooms, icon = "globe", padding = PaddingValues(horizontal = 22.dp, vertical = 13.dp))
+            // A look at the public rooms, for whoever wants to play with somebody right now (with the meeting point on, as the desktop's)
+            if (onRooms != null)
+                CtButton("Browse public rooms", primary = false, onClick = onRooms, icon = "globe", padding = PaddingValues(horizontal = 22.dp, vertical = 13.dp))
         }
     }
+}
+
+/**
+ * Side by side where they fit, else one under the other (the desktop's Flow wraps them so), and saying so
+ * when asked how tall it is: the doors share one height (IntrinsicSize.Min), which a FlowRow's wrapped
+ * second line was not part of, and the card cut Browse public rooms off (the AYN Thor's top screen).
+ */
+@Composable
+private fun RowOrColumn(gap: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
+    fun fits(widths: List<Int>, gapPx: Int, max: Int) = widths.sum() + gapPx * (widths.size - 1).coerceAtLeast(0) <= max
+    androidx.compose.ui.layout.Layout(content, measurePolicy = object : androidx.compose.ui.layout.MeasurePolicy {
+        override fun androidx.compose.ui.layout.MeasureScope.measure(
+            measurables: List<androidx.compose.ui.layout.Measurable>, constraints: androidx.compose.ui.unit.Constraints,
+        ): androidx.compose.ui.layout.MeasureResult {
+            val g = gap.roundToPx()
+            val ps = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+            if (ps.isEmpty()) return layout(0, 0) {}
+            return if (fits(ps.map { it.width }, g, constraints.maxWidth)) {
+                val h = ps.maxOf { it.height }
+                layout(ps.sumOf { it.width } + g * (ps.size - 1), h) {
+                    var x = 0
+                    ps.forEach { it.place(x, (h - it.height) / 2); x += it.width + g }
+                }
+            } else {
+                layout(ps.maxOf { it.width }.coerceAtMost(constraints.maxWidth), ps.sumOf { it.height } + g * (ps.size - 1)) {
+                    var y = 0
+                    ps.forEach { it.place(0, y); y += it.height + g }
+                }
+            }
+        }
+
+        private fun androidx.compose.ui.layout.IntrinsicMeasureScope.height(
+            measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int,
+        ): Int {
+            if (measurables.isEmpty()) return 0
+            val g = gap.roundToPx()
+            val hs = measurables.map { it.maxIntrinsicHeight(Int.MAX_VALUE) }
+            return if (fits(measurables.map { it.maxIntrinsicWidth(Int.MAX_VALUE) }, g, width)) hs.max() else hs.sum() + g * (hs.size - 1)
+        }
+
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicHeight(
+            measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int,
+        ) = height(measurables, width)
+
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicHeight(
+            measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>, width: Int,
+        ) = height(measurables, width)
+
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.minIntrinsicWidth(
+            measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int,
+        ) = measurables.maxOfOrNull { it.maxIntrinsicWidth(height) } ?: 0
+
+        override fun androidx.compose.ui.layout.IntrinsicMeasureScope.maxIntrinsicWidth(
+            measurables: List<androidx.compose.ui.layout.IntrinsicMeasurable>, height: Int,
+        ) = measurables.sumOf { it.maxIntrinsicWidth(height) } + gap.roundToPx() * (measurables.size - 1).coerceAtLeast(0)
+    })
 }
 
 @Composable

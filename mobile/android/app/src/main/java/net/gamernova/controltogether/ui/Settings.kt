@@ -199,6 +199,8 @@ class SettingsEnv(
 )
 
 internal val LocalSettingsEnv = staticCompositionLocalOf<SettingsEnv?> { null }
+/** Another page of Settings, from a row on this one (the desktop's SettingsView.openPage). */
+internal val LocalSettingsGo = staticCompositionLocalOf<(String) -> Unit> { {} }
 /** The controller in hand, for the test (it changes with every press). */
 internal val LocalSettingsPad = staticCompositionLocalOf { PadState() }
 
@@ -329,7 +331,7 @@ fun SettingsScreen(
         if (!pageHasFocus && !searchHasFocus) { if (narrow) enterPage() else runCatching { sideRequester.requestFocus() } }
     }
 
-    CompositionLocalProvider(LocalSettingsEnv provides env, LocalSettingsPad provides pad) {
+    CompositionLocalProvider(LocalSettingsEnv provides env, LocalSettingsPad provides pad, LocalSettingsGo provides { key -> show(key, keys = moves) }) {
         Box(
             Modifier
                 .fillMaxSize()
