@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -220,10 +221,21 @@ internal fun TwitchBadge(text: String) {
     }
 }
 
-/** A focusable surface: its focus ring in the app's focus colour, as the desktop draws it around (4 px out). */
-@Composable
-private fun focusRing(focused: Boolean, radius: Dp): Modifier =
-    if (focused) Modifier.border(2.dp, Ct.focus, RoundedCornerShape(radius + 4.dp)).padding(4.dp) else Modifier.padding(4.dp)
+/**
+ * A focusable surface: its focus ring in the app's focus colour, drawn 4 dp out around it as the
+ * desktop draws it (taking no room: the cards line up with the rest of the page).
+ */
+private fun focusRing(focused: Boolean, radius: Dp): Modifier = Modifier.drawWithContent {
+    drawContent()
+    if (!focused) return@drawWithContent
+    val out = 4.dp.toPx()
+    val line = 2.dp.toPx()
+    drawRoundRect(
+        Ct.focus, topLeft = Offset(-out + line / 2, -out + line / 2),
+        size = androidx.compose.ui.geometry.Size(size.width + 2 * out - line, size.height + 2 * out - line),
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius((radius + 4.dp).toPx()), style = Stroke(line),
+    )
+}
 
 /** The emulator check follows the remote by what it stops on (as CtButton). */
 private fun Modifier.noteFocus(what: String): Modifier =
