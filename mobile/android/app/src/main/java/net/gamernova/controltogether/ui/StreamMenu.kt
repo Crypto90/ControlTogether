@@ -260,9 +260,15 @@ fun StreamMenu(
     val moves = remoteMoves()
     // The remote or a controller: Back to game first, as on the desktop (the remote layer lets it)
     LaunchedEffect(Unit) {
-        if (!moves) return@LaunchedEffect
+        withFrameNanos { }
+        note("the stream menu is drawn" + if (moves) " (the remote's)" else "")
+    }
+    // Opened with the remote or a controller, or one used first while it is open: Back to game is where it starts
+    var placed by remember { mutableStateOf(false) }
+    LaunchedEffect(moves) {
+        if (!moves || placed) return@LaunchedEffect
         repeat(3) { withFrameNanos { } }
-        runCatching { back.requestFocus() }
+        placed = runCatching { back.requestFocus() }.isSuccess
     }
     val exits: @Composable () -> Unit = {
         extraExits()

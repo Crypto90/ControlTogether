@@ -168,6 +168,11 @@ fun PlayScreen(
     val talkOnly = room?.talkOnly == true
 
     BackHandler {
+        // The remote's way, for the tests (ui-pictures.sh): what Back did
+        note("back in the session: " + when {
+            bigCam != null -> "the webcam closes"; musicOpen -> "the music closes"; chatOpen -> "the chat closes"
+            menu -> "the menu closes"; phase !is Phase.Playing -> "leaving"; else -> "the menu opens"
+        })
         when {
             bigCam != null -> bigCam = null
             musicOpen -> musicOpen = false

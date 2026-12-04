@@ -47,8 +47,13 @@ if [ -n "$invite" ]; then
   adb shell am start -n $app/.MainActivity -a android.intent.action.VIEW -d "$invite" --ez remote_test true --ez as_tv $tv > /dev/null
   sleep 20
   shot 09-playing
-  # The stream menu (Back opens it), then further down its room panel: the remote steps in, a finger scrolls it
-  adb shell input keyevent KEYCODE_BACK; sleep 4; shot 10-menu
+  # The stream menu (Back opens it), then further down its room panel: the remote steps in, a finger scrolls it.
+  # A keyboard left up by the remote check before (the emulator's IME) takes a Back first: then once more
+  backs() { adb logcat -d -s ControlTogether:I | grep -c "back in the session" || true; }
+  before=$(backs)
+  adb shell input keyevent KEYCODE_BACK; sleep 4
+  if [ "$(backs)" = "$before" ]; then adb shell input keyevent KEYCODE_BACK; sleep 4; fi
+  shot 10-menu
   if [ "$input" = remote ]; then
     for i in 1 2 3 4 5 6 7 8; do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.3; done
   else
