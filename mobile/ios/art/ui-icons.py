@@ -29,6 +29,8 @@ ICONS = ["people", "sliders", "play", "heart", "plus", "broadcast", "enter", "fo
          "back", "link", "search", "lock", "door", "eye", "chat", "monitor", "check", "shield", "browser", "moon", "tv",
          "refresh", "close", "minus", "chevron-down", "copy"]
 
+# Settings: the sidebar's pages and the parts of its pages, as the desktop's SettingsView.qml
+ICONS += [i for i in ["back", "search", "check", "chevron-down", "chevron-right", "monitor", "gauge", "speaker", "gamepad", "keyboard", "mic", "layers", "tv", "console", "copies", "info", "camera"] if i not in ICONS]
 
 def attr(tag, name, default=None):
     m = re.search(r'(?:^|\s)' + name + r'="([^"]*)"', tag)

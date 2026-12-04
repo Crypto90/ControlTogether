@@ -105,7 +105,6 @@ internal fun HomeWide(
     /** The page over the start page: "join", "rooms", "you", "add" or none. */
     var sheet by rememberSaveable { mutableStateOf(HomeTest.take()) }
     /** Your name and picture over the Join page (its You join as › Change…). */
-    var youOver by rememberSaveable { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val meet = remember { net.gamernova.controltogether.Keep(context) }.meet
     // The desktop's steps (MainView.qml): its compact header under 760, the doors one under the other
@@ -122,7 +121,7 @@ internal fun HomeWide(
         ) {
             item {
                 Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side)) {
-                    Header(name, avatar, friendsNews, tv, compact, phone = width < 480.dp, onIntro, onYou = { sheet = "you" }, onFriends, onSettings)
+                    Header(name, avatar, friendsNews, tv, compact, phone = width < 480.dp, onIntro, onYou = { SettingsNav.at("profile"); onSettings() }, onFriends, onSettings)
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
             }
@@ -156,13 +155,10 @@ internal fun HomeWide(
             "join", "rooms" -> JoinPage(
                 atRooms = sheet == "rooms", tv = tv, name = name, avatar = avatar, recent = recent, meet = meet,
                 joining = joining, problem = joinProblem, onJoin = onJoin, onCancel = onCancelJoin, onForgetRecent = onForgetRecent,
-                onChangeProfile = { youOver = true }, onClose = { if (joining != null) onCancelJoin(); sheet = "" }, startText = HomeTest.text,
+                onChangeProfile = { SettingsNav.at("profile"); onSettings() }, onClose = { if (joining != null) onCancelJoin(); sheet = "" }, startText = HomeTest.text,
             )
-            "you" -> HomeSheet("You", onClose = { sheet = "" }) { youCard() }
             "add" -> addConsole { sheet = "" }
         }
-        // You join as › Change…: your name and picture, over the Join page
-        if (youOver) HomeSheet("You", onClose = { youOver = false }) { youCard() }
     }
 }
 
