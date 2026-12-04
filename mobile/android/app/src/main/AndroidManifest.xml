@@ -4,7 +4,8 @@
   One app for phones, tablets, Android TV, Fire TV and handhelds: the launcher on each, a banner for
   TV launchers, controllers and the remote without a touch screen, and invite links opened with it.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -54,6 +55,20 @@
         android:label="ControlTogether"
         android:supportsRtl="true"
         android:theme="@style/Theme.ControlTogether">
+        <!-- No emoji font from Google Play Services at the start (androidx.emoji2's initializer, which Compose
+             brings): it keeps a connection to their font provider, and when Play Services restart (an update),
+             Android ends every app holding one, ours in the middle of a session. The system's emoji font draws
+             them instead. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
+
 
         <activity
             android:name=".MainActivity"
