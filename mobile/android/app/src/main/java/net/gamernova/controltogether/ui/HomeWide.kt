@@ -115,7 +115,7 @@ internal fun HomeWide(
         ) {
             item {
                 Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side)) {
-                    Header(name, avatar, friendsNews, tv, compact, phone = width < 480.dp, onIntro, onYou = { sheet = "you" }, onFriends, onSettings)
+                    Header(name, avatar, friendsNews, tv, compact, phone = width < 480.dp, onIntro, onYou = { SettingsNav.at("profile"); onSettings() }, onFriends, onSettings)
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
             }
@@ -153,7 +153,6 @@ internal fun HomeWide(
             "rooms" -> HomeSheet("Public rooms", onClose = { sheet = "" }) {
                 PublicRoomsSection(tv) { room -> sheet = ""; onJoin(room.invite) }
             }
-            "you" -> HomeSheet("You", onClose = { sheet = "" }) { youCard() }
             "add" -> addConsole { sheet = "" }
         }
     }

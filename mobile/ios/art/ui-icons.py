@@ -26,6 +26,8 @@ OUT = ROOT / "mobile/ios/ControlTogether/UiIcons.swift"
 # The ones the start page uses, as the desktop's start page does
 ICONS = ["people", "sliders", "play", "heart", "plus", "broadcast", "enter", "forward", "globe", "power"]
 
+# Settings: the sidebar's pages and the parts of its pages, as the desktop's SettingsView.qml
+ICONS += [i for i in ["back", "search", "check", "chevron-down", "chevron-right", "monitor", "gauge", "speaker", "gamepad", "keyboard", "mic", "layers", "tv", "console", "copies", "info", "camera"] if i not in ICONS]
 
 def attr(tag, name, default=None):
     m = re.search(r'(?:^|\s)' + name + r'="([^"]*)"', tag)

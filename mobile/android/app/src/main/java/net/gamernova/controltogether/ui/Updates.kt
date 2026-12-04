@@ -52,20 +52,21 @@ import java.util.Locale
 import kotlin.reflect.KClass
 
 /**
- * Settings › Updates, as the desktop's Updates & logs: whether a newer version is out, what it
- * brings, and Update, which downloads it here and hands it to Android to install (Updater). It
- * asks GitHub when the page opens; everything works with a TV's remote.
+ * Settings › Updates & logs › Updates, as the desktop's: whether a newer version is out, what it
+ * brings, and Update, which downloads it here and hands it to Android to install (Updater). It asks
+ * GitHub when the page opens; everything works with a TV's remote.
  */
 @Composable
 fun UpdatesGroup(updater: Updater = Updater.get(LocalContext.current)) {
     val state by updater.state.collectAsState()
     val context = LocalContext.current
     val fireTv = remember { context.packageManager.hasSystemFeature("amazon.hardware.fire_tv") }
-    LaunchedEffect(Unit) { updater.checkSoon() }
+    val collecting = LocalSettingsCollect.current != null
+    LaunchedEffect(Unit) { if (!collecting) updater.checkSoon() }
 
     // Back from Android's setting for installing apps (the window has the focus again): on with the update
     val windowFocused = LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(windowFocused) { if (windowFocused) updater.resume() }
+    LaunchedEffect(windowFocused) { if (windowFocused && !collecting) updater.resume() }
 
     // The remote's place: when the button that had it goes (Update turns into the download's
     // progress), the next state's main button takes it, so the remote is never lost on the page
@@ -82,117 +83,84 @@ fun UpdatesGroup(updater: Updater = Updater.get(LocalContext.current)) {
     }
     val small = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
 
-    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-        SectionTitle("Updates")
-        CtCard {
-            when (val s = state) {
-                is UpdateState.Idle, is UpdateState.Checking -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Line("ControlTogether ${updater.version}", "Looking for a newer version…", Modifier.weight(1f))
-                        CircularProgressIndicator(Modifier.size(20.dp), color = Ct.focus, strokeWidth = 2.dp, trackColor = Ct.raised)
-                    }
-                }
-
-                is UpdateState.UpToDate -> {
-                    Line(
-                        "Up to date",
-                        "You have the newest version, ${updater.version}." +
-                            if (s.elsewhere.isNotEmpty()) " Version ${s.elsewhere} is out for computers; the app for Android follows with a later version." else "",
-                    )
-                    ButtonRow(Modifier.padding(top = 10.dp)) {
-                        CtButton("Check now", primary = false, onClick = { updater.check() }, padding = small, modifier = mainButton())
-                    }
-                }
-
-                is UpdateState.Available -> {
-                    val r = s.release
-                    Line(
-                        "Version ${r.version} is out",
-                        if (!updater.canUpdate)
-                            "This copy is a test build, signed with a key of its own, so Android cannot put the update over it. " +
-                                "Uninstall ControlTogether once and install ${r.version} from github.com/Crypto90/ControlTogether/releases: " +
-                                "from then on it updates itself."
-                        else if (s.downloaded) "You have ${updater.version}. It is downloaded: Android asks you to confirm the install."
-                        else "You have ${updater.version}. Update downloads it here (${mb(r.size)}), then Android asks you to confirm the install.",
-                    )
-                    Changes(r)
-                    if (updater.canUpdate) ButtonRow(Modifier.padding(top = 12.dp)) {
-                        CtButton(if (s.downloaded) "Install" else "Update", onClick = { updater.update(r) }, modifier = mainButton())
-                    }
-                }
-
-                is UpdateState.Downloading -> {
-                    Line("Downloading version ${s.release.version}…", "${mb(s.done)} of ${mb(s.total)}")
-                    Bar(if (s.total > 0) s.done.toFloat() / s.total else 0f)
-                    ButtonRow(Modifier.padding(top = 12.dp)) {
-                        CtButton("Stop", primary = false, onClick = { updater.cancel() }, padding = small, modifier = mainButton())
-                    }
-                }
-
-                is UpdateState.NeedsPermission -> {
-                    Line(
-                        "Allow ControlTogether to install its update",
-                        "Android asks for this once. In the setting that opens, switch on Allow from this source for " +
-                            "ControlTogether, then come back: the update goes on by itself." +
-                            if (fireTv) " On a Fire TV it is under Settings › My Fire TV › Developer options › Install unknown apps." else "",
-                    )
-                    ButtonRow(Modifier.padding(top = 12.dp)) {
-                        CtButton("Open the setting", onClick = { updater.openInstallSetting(context) }, modifier = mainButton())
-                    }
-                }
-
-                is UpdateState.Installing -> {
-                    Line(
-                        "Installing version ${s.release.version}",
-                        "Confirm it on Android's screen. Android closes the app to update it: open ControlTogether again afterwards.",
-                    )
-                    ButtonRow(Modifier.padding(top = 12.dp)) {
-                        // In case Android's screen did not come up, or was put away
-                        CtButton("Ask again", primary = false, onClick = { updater.update(s.release) }, padding = small, modifier = mainButton())
-                    }
-                }
-
-                is UpdateState.Failed -> {
-                    Line(if (s.release == null) "Could not look for updates" else "The update did not work", s.why, color = Ct.bad)
-                    ButtonRow(Modifier.padding(top = 12.dp)) {
-                        CtButton("Try again", onClick = { val r = s.release; if (r != null) updater.update(r) else updater.check() }, modifier = mainButton())
-                    }
-                }
+    SGroup("Updates") {
+        when (val s = state) {
+            is UpdateState.Idle, is UpdateState.Checking -> SRow("ControlTogether ${updater.version}", "Looking for a newer version…", find = false) {
+                CircularProgressIndicator(Modifier.size(20.dp), color = Ct.focus, strokeWidth = 2.dp, trackColor = Ct.raised)
             }
 
-            // As the desktop's Settings › Updates & logs › Check for updates
-            var automatic by remember { mutableStateOf(updater.automatic) }
-            Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Line(
-                    "Check for updates",
-                    "Asks GitHub at start whether a newer version exists. Nothing is downloaded by itself.",
-                    Modifier.weight(1f).padding(end = 12.dp),
-                )
-                Switch(
-                    checked = automatic,
-                    onCheckedChange = { automatic = it; updater.automatic = it },
-                    colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
-                )
+            is UpdateState.UpToDate -> SRow(
+                "Up to date",
+                "You have the newest version, ${updater.version}." +
+                    if (s.elsewhere.isNotEmpty()) " Version ${s.elsewhere} is out for computers; the app for Android follows with a later version." else "",
+                find = false,
+            ) {
+                CtButton("Check now", primary = false, onClick = { updater.check() }, padding = small, modifier = mainButton())
             }
-            // Support the project, Community (SettingsPages.kt)
-            HelpRows()
+
+            is UpdateState.Available -> {
+                val r = s.release
+                SRow(
+                    "Version ${r.version} is out",
+                    if (!updater.canUpdate)
+                        "This copy is a test build, signed with a key of its own, so Android cannot put the update over it. " +
+                            "Uninstall ControlTogether once and install ${r.version} from github.com/Crypto90/ControlTogether/releases: " +
+                            "from then on it updates itself."
+                    else if (s.downloaded) "You have ${updater.version}. It is downloaded: Android asks you to confirm the install."
+                    else "You have ${updater.version}. Update downloads it here (${mb(r.size)}), then Android asks you to confirm the install.",
+                    find = false,
+                ) {
+                    if (updater.canUpdate) CtButton(if (s.downloaded) "Install" else "Update", onClick = { updater.update(r) }, modifier = mainButton(),
+                        padding = PaddingValues(horizontal = 18.dp, vertical = 10.dp))
+                }
+                if (r.changes.isNotEmpty()) SBlock { Changes(r) }
+            }
+
+            is UpdateState.Downloading -> {
+                SRow("Downloading version ${s.release.version}…", "${mb(s.done)} of ${mb(s.total)}", find = false) {
+                    CtButton("Stop", primary = false, onClick = { updater.cancel() }, padding = small, modifier = mainButton())
+                }
+                SBlock { Bar(if (s.total > 0) s.done.toFloat() / s.total else 0f) }
+            }
+
+            is UpdateState.NeedsPermission -> SRow(
+                "Allow ControlTogether to install its update",
+                "Android asks for this once. In the setting that opens, switch on Allow from this source for " +
+                    "ControlTogether, then come back: the update goes on by itself." +
+                    if (fireTv) " On a Fire TV it is under Settings › My Fire TV › Developer options › Install unknown apps." else "",
+                find = false,
+            ) {
+                CtButton("Open the setting", onClick = { updater.openInstallSetting(context) }, modifier = mainButton(), padding = small)
+            }
+
+            is UpdateState.Installing -> SRow(
+                "Installing version ${s.release.version}",
+                "Confirm it on Android's screen. Android closes the app to update it: open ControlTogether again afterwards.",
+                find = false,
+            ) {
+                // In case Android's screen did not come up, or was put away
+                CtButton("Ask again", primary = false, onClick = { updater.update(s.release) }, padding = small, modifier = mainButton())
+            }
+
+            is UpdateState.Failed -> SRow(if (s.release == null) "Could not look for updates" else "The update did not work", s.why,
+                subtitleColor = Ct.bad, find = false) {
+                CtButton("Try again", onClick = { val r = s.release; if (r != null) updater.update(r) else updater.check() }, modifier = mainButton(),
+                    padding = small)
+            }
         }
-    }
-}
 
-/** A clear title and the line that explains it, as the other settings' options. */
-@Composable
-private fun Line(title: String, text: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
-    Column(modifier.padding(vertical = 4.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall)
-        Text(text, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.padding(top = 2.dp))
+        // As the desktop's Settings › Updates & logs › Check for updates
+        var automatic by remember { mutableStateOf(updater.automatic) }
+        SToggle("Check for updates", "Asks GitHub at start whether a newer version exists. Nothing is downloaded by itself.", automatic,
+            keywords = "update automatic check github version") { automatic = it; updater.automatic = it }
+        // Support the project, Community (SettingsPages.kt)
+        HelpRows()
     }
 }
 
 /** The download's progress, in the app's gradient. */
 @Composable
 private fun Bar(fraction: Float) {
-    Spacer(Modifier.height(10.dp))
     Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)).background(Ct.raised)) {
         Box(
             Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(8.dp).clip(RoundedCornerShape(999.dp)).background(Ct.buttonGradient),

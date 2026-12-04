@@ -1163,6 +1163,15 @@ class MainActivity : ComponentActivity() {
                             onTryRumble = { tryRumble() },
                             onLooks = { openLooks() },
                             sharingDevice = hostShare?.device == true,
+                            name = name,
+                            avatar = avatar,
+                            onName = { name = it; prefs.edit().putString("name", it).apply(); friends?.setProfile(it, avatar) },
+                            onPickAvatar = {
+                                pickAvatar.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            onClearAvatar = { keep.clearAvatar(); avatar = null },
+                            onFriends = { openFriends() },
+                            onDisplay = if (s != null) { { closeSettings(); hud?.options() } } else null,
                             onClose = { closeSettings() },
                         )
                     }
@@ -1269,6 +1278,8 @@ class MainActivity : ComponentActivity() {
             if (intent?.getBooleanExtra("friends", false) == true) openFriends() // the tests' way in
         }
         if (intent?.getBooleanExtra("settings", false) == true) settingsOpen = true // the tests' way in
+        intent?.getStringExtra("settings_page")?.let { net.gamernova.controltogether.ui.SettingsNav.at(it); settingsOpen = true }
+        intent?.getStringExtra("settings_search")?.let { net.gamernova.controltogether.ui.SettingsNav.searchFor = it; settingsOpen = true }
         if (intent?.getBooleanExtra("remote_test", false) == true) net.gamernova.controltogether.ui.RemoteTest.noKeyboard = true // the tests' way in
         // The UI pictures (mobile/android/scripts/ui-pictures.sh): a page over the start page at once
         when (val page = intent?.getStringExtra("page")) {
@@ -1613,7 +1624,16 @@ class MainActivity : ComponentActivity() {
             if (pads.isPad(event.device) && pads.onKey(event)) {
                 padTest = pads.state
                 looks?.pad(pads.state, pads.kind)
-                // The d-pad and A move around the page and press; the other buttons (B too) are only tested
+                // In Settings B goes back (page, sidebar, closed) and L1 / R1 change the page, as the desktop's; with the
+                // controller test focused they are the test's (ui/Settings.kt, SettingsNav)
+                if (settingsOpen && looks == null && !net.gamernova.controltogether.ui.SettingsNav.testFocused) {
+                    if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_BACK) {
+                        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+                        return true
+                    }
+                    if (event.keyCode == KeyEvent.KEYCODE_BUTTON_L1 || event.keyCode == KeyEvent.KEYCODE_BUTTON_R1) return super.dispatchKeyEvent(event)
+                }
+                // The d-pad and A move around the page and press; the other buttons are only tested
                 val moves = event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN ||
                     event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
                     event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_BUTTON_A

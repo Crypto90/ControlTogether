@@ -17,6 +17,8 @@ OUT = ROOT / "mobile/android/app/src/main/java/net/gamernova/controltogether/ui/
 # The ones the start page and its pages use, as the desktop's start page does
 ICONS = ["people", "sliders", "play", "heart", "plus", "broadcast", "enter", "forward", "globe", "power", "key", "more"]
 
+# Settings: the sidebar's pages and the parts of its pages, as the desktop's SettingsView.qml
+ICONS += [i for i in ["back", "search", "check", "chevron-down", "chevron-right", "monitor", "gauge", "speaker", "gamepad", "keyboard", "mic", "layers", "tv", "console", "copies", "info", "camera"] if i not in ICONS]
 
 def attr(tag, name, default=None):
     m = re.search(r'\b' + name + r'="([^"]*)"', tag)

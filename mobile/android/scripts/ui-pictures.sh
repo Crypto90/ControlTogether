@@ -34,12 +34,16 @@ open() {
 open 7; mode; shot 01-start
 down; shot 02-start-consoles
 down; shot 03-start-end
-for page in join you add host; do open 6 --es page $page; shot "04-$page"; done
+for page in join add host; do open 6 --es page $page; shot "04-$page"; done
 open 10 --es page rooms; shot 05-rooms
+# Settings as the desktop's (ui/Settings.kt): as it opens (on a phone the list of pages), each page, a long one further
+# down, and the search
 open 6 --ez settings true; mode; shot 06-settings
-down; shot 06-settings-2
-down; shot 06-settings-3
-down; shot 06-settings-4
+for page in profile general picture quality sound controllers voice network consoles updates; do
+  open 5 --es settings_page $page; mode; shot "06-settings-$page"
+done
+open 5 --es settings_page picture; mode; down; shot 06-settings-picture-2
+open 7 --es settings_search volume; mode; shot 06-settings-search
 open 12 --ez friends true; shot 07-friends
 open 4 --es page intro; shot 08-intro
 if [ -n "$invite" ]; then
