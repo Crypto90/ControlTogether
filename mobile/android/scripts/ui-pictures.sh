@@ -41,6 +41,8 @@ down; shot 06-settings-2
 down; shot 06-settings-3
 down; shot 06-settings-4
 open 12 --ez friends true; shot 07-friends
+# The remote in Friends' page: its arrows move from button to button with the app's focus ring (friendsapp.js)
+if [ "$input" = remote ]; then adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; shot 07-friends-remote; fi
 open 4 --es page intro; shot 08-intro
 # The intro paused (OK on the film with the remote, a tap with a finger): its chapters, Pause and the sound, as the desktop's player
 open 9 --es page intro
@@ -60,6 +62,13 @@ if [ "$name" = thor ]; then
   adb shell settings put global overlay_display_devices 1240x1080/480
   sleep 3
   open 8; shot 14-second-home
+  # A friend's session: the game on the larger screen, who plays and the chat on the lower one
+  if [ -n "$invite" ]; then
+    adb shell am force-stop $app
+    adb shell am start -n $app/.MainActivity -a android.intent.action.VIEW -d "$invite" --ez remote_test true --ez as_tv $tv > /dev/null
+    sleep 20
+    shot 14-second-session
+  fi
   adb shell settings put global overlay_display_devices null
   sleep 2
 fi
