@@ -268,6 +268,8 @@ fun StreamMenu(
     if (screen.menuWide) BoxWithConstraints(Modifier.fillMaxSize().remoteLayer("the menu")) {
         val w = maxWidth
         val panelW = if (panel != null) (w * 0.2875f).coerceIn(368.dp, 420.dp) else 0.dp
+        // The desktop's 16 at the edges; a TV a little more, inside its safe area
+        val m = if (screen.tv) 28.dp else 16.dp
         val side = if (panel != null) panelW + 16.dp else 0.dp
         // The game, dimmed: more under the panel
         Box(
@@ -276,7 +278,7 @@ fun StreamMenu(
                 1f to Sm.scrim.copy(alpha = if (panel != null) 0.78f else 0.45f),
             )).tapToClose(onClose),
         )
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(16.dp)) {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(m)) {
             if (panel != null) {
                 Column(
                     Modifier.align(Alignment.TopEnd).width(panelW).fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(Sm.panel)
@@ -285,11 +287,11 @@ fun StreamMenu(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) { panel() }
             }
-            Column(Modifier.align(Alignment.TopStart).width(w - 32.dp - side)) {
+            Column(Modifier.align(Alignment.TopStart).width(w - m * 2 - side)) {
                 TopBar(connection = { connection(Modifier) }, exits = exits)
                 below()
             }
-            Column(Modifier.align(Alignment.BottomStart).width(w - 32.dp - side)) {
+            Column(Modifier.align(Alignment.BottomStart).width(w - m * 2 - side)) {
                 if (madeBy.isNotEmpty())
                     Text(madeBy, color = Ct.textDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))

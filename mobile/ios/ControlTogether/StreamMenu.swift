@@ -815,15 +815,24 @@ struct TileTag: View {
 struct TalkBars: View {
     var body: some View {
         TimelineView(.animation) { t in
-            let phase = t.date.timeIntervalSinceReferenceDate / 0.9
-            HStack(alignment: .bottom, spacing: 2) {
-                ForEach(0..<3, id: \.self) { i in
-                    let h = 12 * (0.45 + 0.55 * (0.5 + 0.5 * sin(2 * Double.pi * (phase - Double(i) * 0.29))))
-                    RoundedRectangle(cornerRadius: 1.5).fill(Ct.good).frame(width: 3, height: h)
-                }
-            }
-            .frame(width: 13, height: 12, alignment: .bottom)
+            bars(phase: t.date.timeIntervalSinceReferenceDate / 0.9)
         }
+    }
+
+    private func bars(phase: Double) -> some View {
+        HStack(alignment: .bottom, spacing: 2) {
+            ForEach(0..<3, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 1.5).fill(Ct.good).frame(width: 3, height: Self.height(phase: phase, bar: i))
+            }
+        }
+        .frame(width: 13, height: 12, alignment: .bottom)
+    }
+
+    /// A bar's height now: between 45 % and all of 12 points, each a little after the one before.
+    private static func height(phase: Double, bar: Int) -> CGFloat {
+        let wave: Double = sin(2.0 * Double.pi * (phase - Double(bar) * 0.29))
+        let share: Double = 0.45 + 0.55 * (0.5 + 0.5 * wave)
+        return CGFloat(12.0 * share)
     }
 }
 
