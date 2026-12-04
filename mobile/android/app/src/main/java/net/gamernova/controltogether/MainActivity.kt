@@ -759,7 +759,7 @@ class MainActivity : ComponentActivity() {
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(h.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         // Just talk: the lobby or the plain view, as the settings keep it
-        h.lobby(keep.lobby, LOBBY_NOTE)
+        h.lobby(keep.lobby, net.gamernova.controltogether.ui.lobbyNote(padInUse))
         s.attach(h)
         var seen = 0
         hudJobs = listOf(
@@ -1199,7 +1199,7 @@ class MainActivity : ComponentActivity() {
                         onFront = { front = it; menuFront = it; syncAway() },
                         chatNotes = false,
                         onKeys = { openKeys() },
-                        onLobby = { on -> hud?.lobby(on, LOBBY_NOTE) },
+                        onLobby = { on -> hud?.lobby(on, net.gamernova.controltogether.ui.lobbyNote(padInUse)) },
                         requests = playAsks,
                         onArrange = { hud?.arrange() },
                         mouseAims = if (s.room.value?.me?.keyMouse == true && mouseThere()) mouseAims else null,

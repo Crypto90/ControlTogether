@@ -91,6 +91,10 @@ class PlayRequests {
 /** The Just talk lobby's note: how its menu opens. */
 const val LOBBY_NOTE = "No game is shared · tap the room for the menu"
 
+/** The lobby's note as it fits the hands: with a controller in use (the Thor, a pad), its menu buttons. */
+fun lobbyNote(padInUse: Boolean): String =
+    if (padInUse && net.gamernova.controltogether.PlaySettings.menuCombo) "No game is shared · your controller's menu buttons open the menu" else LOBBY_NOTE
+
 /**
  * In a friend's session: the game fills the screen; joining, waiting to be let in and the end are
  * said over it. The menu (Back on a remote or controller, a tap on a phone, the controller's menu
@@ -258,11 +262,7 @@ fun PlayScreen(
         if (touchShown) {
             TouchControls(playstation = playstation, onPad = onTouchPad)
             // A small button in the touch layout for the menu
-            Box(
-                Modifier.align(Alignment.TopCenter).padding(top = 64.dp).size(44.dp).clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.12f)).clickable { menu = true },
-                contentAlignment = Alignment.Center,
-            ) { Text("☰", color = Color.White, fontSize = 18.sp) }
+            CtIconButton("more", "Menu", { menu = true }, Modifier.align(Alignment.TopCenter).padding(top = 64.dp), size = 44.dp)
         }
 
         // Joining, waiting, the end
@@ -439,7 +439,7 @@ private fun Centre(content: @Composable () -> Unit) {
  * the controller and the overlays in the dock.
  */
 @Composable
-private fun GuestMenu(
+internal fun GuestMenu(
     session: GuestSession, tv: Boolean, padInUse: Boolean, keep: net.gamernova.controltogether.Keep,
     fit: String, zoom: Float, onFit: (String) -> Unit, onZoom: (Float) -> Unit,
     touch: Boolean, onTouch: () -> Unit, showStats: Int, onStats: () -> Unit,

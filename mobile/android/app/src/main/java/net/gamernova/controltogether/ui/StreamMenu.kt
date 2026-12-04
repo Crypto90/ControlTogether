@@ -257,8 +257,7 @@ fun StreamMenu(
     // The remote or a controller: Back to game first, as on the desktop (the remote layer lets it)
     LaunchedEffect(Unit) {
         if (!moves) return@LaunchedEffect
-        withFrameNanos { }
-        withFrameNanos { }
+        repeat(3) { withFrameNanos { } }
         runCatching { back.requestFocus() }
     }
     val exits: @Composable () -> Unit = {
