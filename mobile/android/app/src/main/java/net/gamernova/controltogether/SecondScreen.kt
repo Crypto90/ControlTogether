@@ -37,7 +37,7 @@ class SecondScreen(
             setViewTreeViewModelStoreOwner(activity)
             setContent {
                 CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides activity) {
-                    CtTheme { content() }
+                    CtTheme { net.gamernova.controltogether.ui.ProvideCtScreen(tv = false, second = true) { content() } }
                 }
             }
         }

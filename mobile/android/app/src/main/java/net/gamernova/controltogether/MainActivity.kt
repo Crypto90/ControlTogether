@@ -1040,6 +1040,8 @@ class MainActivity : ComponentActivity() {
         HostingService.onStop = { runOnUiThread { stopSharing() } }
         setContent {
             CtTheme {
+              // The screen's size in the desktop's steps (ui/Screen.kt), for every page's layout
+              net.gamernova.controltogether.ui.ProvideCtScreen(tv) {
               androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 val s = session
                 val cs = consoleSession
@@ -1258,6 +1260,7 @@ class MainActivity : ComponentActivity() {
                 )
                 // ---- end of the stream scenes' looks
               }
+              } // the screen's size
             }
         }
         // Friends start with the app, so that their news and messages come while it is open

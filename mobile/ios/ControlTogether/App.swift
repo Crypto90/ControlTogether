@@ -1553,6 +1553,8 @@ struct RootView: View {
                     .onTapGesture { model.openFriends(); model.notice = nil }
             }
         }
+        // The screen's size in the desktop's steps (Screen.swift), for every page's layout
+        .providingCtScreen()
     }
 }
 
