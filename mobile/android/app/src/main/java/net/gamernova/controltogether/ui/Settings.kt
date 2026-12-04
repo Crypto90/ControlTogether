@@ -60,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -84,6 +85,7 @@ import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -258,10 +260,29 @@ fun SettingsScreen(
     val showingPage = !narrow || !listShown || search.isNotEmpty()
     DisposableEffect(Unit) { onDispose { SettingsNav.testFocused = false } }
 
+    val focusManager = LocalFocusManager.current
+
+    /**
+     * The remote onto the page's first control (on a phone the list's first page), as the desktop's focus
+     * chain: the next stop after the sidebar, or after the search field where there is no sidebar.
+     */
+    fun enterPage(fromSide: Boolean = false) {
+        scope.launch {
+            if (!fromSide) {
+                withFrameNanos { }
+                withFrameNanos { }
+                runCatching { if (narrow) searchRequester.requestFocus() else sideRequester.requestFocus() }
+                withFrameNanos { }
+            }
+            runCatching { focusManager.moveFocus(FocusDirection.Next) }
+        }
+    }
+
     fun focusSide() {
+        if (narrow) { enterPage(); return }
         scope.launch {
             withFrameNanos { }
-            runCatching { if (narrow) pageRequester.requestFocus() else sideRequester.requestFocus() }
+            runCatching { sideRequester.requestFocus() }
         }
     }
 
@@ -269,11 +290,7 @@ fun SettingsScreen(
         search = ""
         page = key
         listShown = false
-        if (keys) scope.launch {
-            withFrameNanos { }
-            withFrameNanos { }
-            runCatching { pageRequester.requestFocus() }
-        }
+        if (keys) enterPage()
     }
 
     fun step(by: Int) {
@@ -303,7 +320,7 @@ fun SettingsScreen(
         if (!moves) return@LaunchedEffect
         withFrameNanos { }
         withFrameNanos { }
-        if (!pageHasFocus && !searchHasFocus) runCatching { if (narrow) pageRequester.requestFocus() else sideRequester.requestFocus() }
+        if (!pageHasFocus && !searchHasFocus) { if (narrow) enterPage() else runCatching { sideRequester.requestFocus() } }
     }
 
     CompositionLocalProvider(LocalSettingsEnv provides env, LocalSettingsPad provides pad) {
@@ -343,7 +360,11 @@ fun SettingsScreen(
                         val hits = index?.let { found(it, search) }.orEmpty()
                         hits.firstOrNull()?.let { h -> show(h.page, keys = false); reveal = h.title to moves }
                     },
-                    onDown = { runCatching { if (narrow || search.isNotEmpty()) pageRequester.requestFocus() else sideRequester.requestFocus() } },
+                    onDown = {
+                        if (search.isNotEmpty() && !narrow) runCatching { pageRequester.requestFocus() }
+                        else if (narrow) runCatching { focusManager.moveFocus(FocusDirection.Next) }
+                        else runCatching { sideRequester.requestFocus() }
+                    },
                 )
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     if (!narrow) Sidebar(
@@ -351,7 +372,7 @@ fun SettingsScreen(
                         modifier = Modifier.padding(start = if (rail) gutter - 6.dp else gutter).width(if (rail) 56.dp else 264.dp).fillMaxHeight(),
                         requester = sideRequester,
                         onPick = { key -> search = ""; page = key },
-                        onEnter = { runCatching { pageRequester.requestFocus() } },
+                        onEnter = { enterPage(fromSide = true) },
                         onUp = { runCatching { searchRequester.requestFocus() } },
                     )
                     Box(
