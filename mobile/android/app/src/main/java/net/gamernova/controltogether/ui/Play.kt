@@ -19,6 +19,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -121,16 +122,14 @@ fun PlayScreen(
     onLobby: ((Boolean) -> Unit)? = null,
     /** What the activity asks of this screen. */
     requests: PlayRequests? = null,
+    /** Overlays › Arrange: drag what is on the game picture into place; null without the display. */
+    onArrange: (() -> Unit)? = null,
+    /** Mouse aims (keyboard and mouse as a controller): whether it does now; null where there is no mouse to aim with. */
+    mouseAims: Boolean? = null,
+    onMouseAims: ((Boolean) -> Unit)? = null,
 ) {
-    val cameraOn by session.camera.collectAsState()
     val phase by session.phase.collectAsState()
-    val talking by session.talking.collectAsState()
-    val muted by session.muted.collectAsState()
-    val voice by session.voice.collectAsState()
-    val voicesHeard by session.voicesHeard.collectAsState()
-    val musicOn by session.musicOn.collectAsState()
     val pictureOn by session.pictureAndSound.collectAsState()
-    val controllerOff by session.controllerOff.collectAsState()
     val rejoin by session.rejoin.collectAsState()
     val codecChanged by session.codecChanged.collectAsState()
     val room by session.room.collectAsState()
@@ -374,116 +373,33 @@ fun PlayScreen(
             )
         }
 
-        // The menu
-        AnimatedVisibility(menu && phase is Phase.Playing, enter = fadeIn(), exit = fadeOut()) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).tapToClose { menu = false }.remoteLayer("the menu")) {
-                Column(
-                    Modifier.align(Alignment.Center).width(440.dp).padding(vertical = 12.dp)
-                        .verticalScroll(androidx.compose.foundation.rememberScrollState()).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-                        .border(1.dp, Ct.lineStrong, RoundedCornerShape(22.dp))
-                        // Taps on the card stay on it
-                        .pointerInput(Unit) { detectTapGestures { } }
-                        .padding(20.dp),
-                ) {
-                    val pad = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                    Text(room?.hostName?.let { "$it's session" } ?: "Session", style = MaterialTheme.typography.headlineSmall)
-                    Text(modeText(room?.mode), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
-                    room?.players?.forEach { PlayerRow(it, it.slot == room?.you, session) }
+        // The menu: the desktop's stream menu (StreamMenu.kt)
+        if (menu && phase is Phase.Playing) GuestMenu(
+            session = session, tv = tv, padInUse = padInUse, keep = keep,
+            fit = fit, zoom = zoom, onFit = { fit = it; keep.pictureFit = it }, onZoom = { zoom = it; keep.pictureZoom = it },
+            touch = touch, onTouch = { touch = !touch }, showStats = showStats,
+            onStats = { showStats = (showStats + 1) % 3; keep.statsLevel = showStats },
+            lobbyOn = lobbyOn, onLobbyToggle = onLobby?.let { l -> { lobbyOn = !lobbyOn; keep.lobby = lobbyOn; l(lobbyOn) } },
+            desktop = desktop, onDesktop = { desktop = it; if (it) menu = false },
+            onClose = { menu = false }, onLeave = onLeave, onTalk = onTalk, onCamera = onCamera,
+            onSettings = { menu = false; onSettings() }, onFriends = { menu = false; onFriends() },
+            onKeys = onKeys?.let { k -> { menu = false; k() } },
+            onDisplay = onDisplay?.let { d -> { menu = false; d() } }, onArrange = onArrange?.let { a -> { menu = false; a() } },
+            onChat = { menu = false; chatOpen = true }, onPlacebo = { menu = false; placebo = true },
+            onOwnMusic = session.ownMusic?.let { { menu = false; musicOpen = true } },
+            mouseAims = mouseAims, onMouseAims = onMouseAims,
+        )
 
-                    // One's own microphone, voices and webcam, as the desktop's stream menu
-                    MenuLabel("Voice chat")
-                    ButtonRow(spacing = 6.dp) {
-                        if (!voice) {
-                            CtButton("Join voice chat", onClick = { session.setVoice(true); onTalk(true) }, padding = pad)
-                        } else {
-                            val micOn = talking && !muted
-                            CtButton(if (micOn) "Mic on" else "Mic muted", primary = false, padding = pad, onClick = {
-                                if (!talking) { session.mute(false); onTalk(true) } else session.mute(!muted)
-                            })
-                            CtButton(if (voicesHeard) "Voices on" else "Voices off", primary = false, onClick = { session.setVoicesHeard(!voicesHeard) }, padding = pad)
-                        }
-                        onCamera?.let { cam -> CtButton(if (cameraOn) "Webcam on" else "Webcam off", primary = false, onClick = { cam(!cameraOn) }, padding = pad) }
-                        if (voice) CtButton("Leave voice", primary = false, onClick = { onTalk(false); session.setVoice(false) }, padding = pad)
-                    }
-                    // The rest of voice and webcam is in Settings, as the desktop's; the room's music for us; the controllers and keys
-                    val hostMusic = room?.players?.firstOrNull { it.host }?.let { it.media and 64 != 0 } == true
-                    ButtonRow(Modifier.padding(top = 8.dp), spacing = 6.dp) {
-                        CtButton("Voice & webcam…", primary = false, onClick = { menu = false; onSettings() }, padding = pad)
-                        if (hostMusic) CtButton(if (musicOn) "Music on" else "Music off", primary = false, padding = pad, onClick = {
-                            val on = !musicOn
-                            session.setMusicOn(on)
-                            keep.musicMuted = !on
-                        })
-                        CtButton("Controllers…", primary = false, onClick = { menu = false; onSettings() }, padding = pad)
-                        onKeys?.let { k -> CtButton("Keyboard & mouse…", primary = false, onClick = { menu = false; k() }, padding = pad) }
-                        if (talkOnly && onLobby != null) CtButton(if (lobbyOn) "Plain view" else "Lobby", primary = false, padding = pad, onClick = {
-                            lobbyOn = !lobbyOn
-                            keep.lobby = lobbyOn
-                            onLobby(lobbyOn)
-                        })
-                    }
-
-                    if (!talkOnly) {
-                        // A guest decides here, any time, whether picture and sound come to this device
-                        Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text("Picture and sound", style = MaterialTheme.typography.titleSmall)
-                                Text(if (pictureOn) "The game here too, as the host sends it" else "Controller only: your controller plays along, rumble too",
-                                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
-                            }
-                            Switch(
-                                checked = pictureOn, onCheckedChange = { session.setPictureAndSound(it) },
-                                colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
-                            )
-                        }
-                        if (pictureOn) room?.let { r ->
-                            PictureMenu(r, session, fit, zoom,
-                                onFit = { fit = it; keep.pictureFit = it },
-                                onZoom = { zoom = it; keep.pictureZoom = it })
-                            // Quality and smoother motion, as the desktop's stream menu (SettingsRendering.kt)
-                            StreamPictureMenu(onPlacebo = { menu = false; placebo = true })
-                        }
-                    }
-                    room?.let { r -> RoomActions(r, session) }
-
-                    // The controller: the game gets nothing from it while it is disconnected
-                    MenuLabel("Controller")
-                    CtButton(if (controllerOff) "Connect controller" else "Disconnect controller", primary = controllerOff,
-                        onClick = { session.setControllerOff(!controllerOff) }, padding = pad)
-                    Text(
-                        if (controllerOff) "Your controller is disconnected: the game gets nothing from it, and nobody sees it. Connect it again to play."
-                        else "Your controller stops playing and leaves everybody's display, until you connect it again.",
-                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
-                    )
-
-                    MusicCard(session, onOwnMusic = session.ownMusic?.let { { menu = false; musicOpen = true } })
-                    Spacer(Modifier.size(14.dp))
-                    ButtonRow {
-                        CtButton("Chat", onClick = { chatOpen = true; menu = false })
-                        CtButton("Friends", primary = false, onClick = { menu = false; onFriends() })
-                        onDisplay?.let { d -> CtButton("Overlays", primary = false, onClick = { menu = false; d() }) }
-                        if (room?.desktop == true) CtButton("Remote desktop", primary = false, onClick = { menu = false; desktop = true })
-                        if (!tv && !talkOnly) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
-                        CtButton(when (showStats) { 0 -> "Stats"; 1 -> "Every number"; else -> "Hide stats" }, primary = false,
-                            onClick = { showStats = (showStats + 1) % 3; keep.statsLevel = showStats })
-                    }
-                    LiveMenuSection(close = { menu = false })
-                    Spacer(Modifier.size(10.dp))
-                    ButtonRow {
-                        CtButton("Back to the game", primary = false, onClick = { menu = false })
-                        CtButton("Settings", primary = false, onClick = { menu = false; onSettings() })
-                        CtButton("Leave", primary = false, onClick = onLeave)
-                    }
-                }
-            }
-        }
-
-        // The chat, at the side
+        // The chat, at the side (the whole width on a phone held upright)
         AnimatedVisibility(
             chatOpen, modifier = Modifier.align(Alignment.CenterEnd),
             enter = slideInHorizontally { it }, exit = slideOutHorizontally { it },
         ) {
-            ChatPanel(session = session, onClose = { chatOpen = false }, modifier = Modifier.fillMaxHeight().width(380.dp).remoteLayer("the chat"))
+            val screen = LocalCtScreen.current
+            ChatPanel(
+                session = session, onClose = { chatOpen = false },
+                modifier = (if (screen.narrow) Modifier.fillMaxSize() else Modifier.fillMaxHeight().width(400.dp).padding(12.dp)).remoteLayer("the chat"),
+            )
         }
 
         // One's own music to the room
@@ -516,76 +432,236 @@ private fun Centre(content: @Composable () -> Unit) {
     }
 }
 
-@Composable
-private fun MenuLabel(text: String) {
-    Text(text, style = MaterialTheme.typography.labelMedium, color = Ct.heading, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
-}
-
 /**
- * The picture in the menu, as the desktop's stream menu: which one comes (the host's original or
- * smaller one) and how it fills the screen (Fit keeps its shape, Zoom past the edges, Stretch
- * fills); its quality and smoother motion follow (StreamPictureMenu).
+ * A friend's session's menu, as the desktop's stream menu for a guest: Playing at…, Go live, Back to
+ * game and Leave along the top; the room at the side (Picture and sound, Control the computer, whose
+ * turn, the players, one's own microphone, voices and webcam, the chat); sound, picture, quality,
+ * the controller and the overlays in the dock.
  */
 @Composable
-private fun PictureMenu(
-    room: RoomState, session: GuestSession, fit: String, zoom: Float,
-    onFit: (String) -> Unit, onZoom: (Float) -> Unit,
+private fun GuestMenu(
+    session: GuestSession, tv: Boolean, padInUse: Boolean, keep: net.gamernova.controltogether.Keep,
+    fit: String, zoom: Float, onFit: (String) -> Unit, onZoom: (Float) -> Unit,
+    touch: Boolean, onTouch: () -> Unit, showStats: Int, onStats: () -> Unit,
+    lobbyOn: Boolean, onLobbyToggle: (() -> Unit)?,
+    desktop: Boolean, onDesktop: (Boolean) -> Unit,
+    onClose: () -> Unit, onLeave: () -> Unit, onTalk: (Boolean) -> Unit, onCamera: ((Boolean) -> Unit)?,
+    onSettings: () -> Unit, onFriends: () -> Unit, onKeys: (() -> Unit)?,
+    onDisplay: (() -> Unit)?, onArrange: (() -> Unit)?,
+    onChat: () -> Unit, onPlacebo: () -> Unit, onOwnMusic: (() -> Unit)?,
+    mouseAims: Boolean?, onMouseAims: ((Boolean) -> Unit)?,
 ) {
-    val pad = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-    MenuLabel("Picture")
-    room.picture?.let { pic ->
-        ButtonRow(Modifier.padding(bottom = 8.dp), spacing = 6.dp) {
-            listOf(0 to "Auto", 1 to (if (pic.originalHeight > 0) "Original ${pic.originalHeight}p" else "Original"),
-                2 to (if (pic.smallerHeight > 0) "Smaller ${pic.smallerHeight}p" else "Smaller")).forEach { (choice, label) ->
-                CtButton(label, primary = pic.choice == choice, onClick = { session.setPicture(choice) }, padding = pad)
+    val room by session.room.collectAsState()
+    val stats by session.stats.collectAsState()
+    val rejoin by session.rejoin.collectAsState()
+    val pictureOn by session.pictureAndSound.collectAsState()
+    val controllerOff by session.controllerOff.collectAsState()
+    val r = room
+    val talkOnly = r?.talkOnly == true
+    val host = r?.hostName.orEmpty().ifBlank { "the host" }
+    val s = stats
+    val conn = Connection(
+        text = if (rejoin.isNotEmpty()) "Reconnecting to $host…" else "Playing at $host",
+        waiting = rejoin.isNotEmpty(),
+        mbps = s?.let { it.kbps / 1000 }, loss = s?.loss?.takeIf { it >= 0 }, dropped = s?.dropped?.takeIf { it > 0 } ?: 0,
+    )
+    var volume by remember { mutableIntStateOf(keep.gameVolume) }
+    StreamMenu(
+        onClose = onClose, exitText = "Leave", onExit = onLeave, cap = menuCap(tv, padInUse),
+        connection = { m -> ConnectionPill(conn, m) { LiveBadge() } },
+        extraExits = { GoLivePill() },
+        below = { LiveProblem() },
+        madeBy = madeByLine(),
+        panel = { GuestPanel(session, desktop, onDesktop, onTalk, onCamera, onSettings, onFriends, onChat, onOwnMusic) },
+        dock = {
+            if (!talkOnly) {
+                VolumeGroup(volume) { v -> volume = v; keep.gameVolume = v; session.gameVolume = v / 100f }
+                DockLine()
+                if (pictureOn) {
+                    PictureGroup(fit, zoom, onFit, onZoom)
+                    // Which picture the host sends: Auto, its console's own, or a smaller one it makes
+                    r?.picture?.let { pic ->
+                        SmSegmented(listOf("Auto", if (pic.originalHeight > 0) "Original ${pic.originalHeight}p" else "Original",
+                            if (pic.smallerHeight > 0) "Smaller ${pic.smallerHeight}p" else "Smaller"), pic.choice, height = 36.dp, fill = false) {
+                            session.setPicture(it)
+                        }
+                    }
+                    DockLine()
+                    QualityGroup(onPlacebo)
+                }
+            }
+            ControllerMenu(keep, onControllers = onSettings, onKeys = onKeys)
+            if (onDisplay != null) OverlaysMenu(onArrange, onDisplay)
+            LiveDockMenus()
+            if (talkOnly && onLobbyToggle != null) DockButton("people", if (lobbyOn) "Lobby" else "Plain view", checked = lobbyOn, onClick = onLobbyToggle)
+            DockLine()
+            if (!talkOnly) DockButton("gamepad", if (controllerOff) "Connect controller" else "Disconnect controller",
+                tip = if (controllerOff) "Your controller is disconnected: the game gets nothing from it, and nobody sees it. Connect it again to play."
+                else "Your controller stops playing and leaves everybody's display, until you connect it again.",
+                checked = controllerOff) { session.setControllerOff(!controllerOff) }
+            if (mouseAims != null && onMouseAims != null && !talkOnly)
+                DockButton("keyboard", "Mouse aims", checked = mouseAims,
+                    tip = if (mouseAims) "While you play, the mouse is caught and aims. This menu lets it go."
+                    else "Aim with the mouse and walk with the keys, as in a game on a computer") { onMouseAims(!mouseAims) }
+            // A game computer whose host lets friends switch it: Desktop Mode and back
+            if (r != null && r.gcModeForGuests != 0)
+                DockButton(if (r.gcModeForGuests == 1) "monitor" else "gamepad", if (r.gcModeForGuests == 1) "Desktop Mode" else "Game Mode",
+                    enabled = r.gcSwitching == 0 || r.gcSwitching == 3) { session.switchMode(if (r.gcModeForGuests == 1) 2 else 1); onClose() }
+            if (!tv && !talkOnly) DockButton(null, if (touch) "Hide touch" else "Touch controls", checked = touch, onClick = onTouch)
+            if (pictureOn && !talkOnly) StatsButton(showStats, onStats)
+            DockButton("sliders", tip = "Settings", onClick = onSettings)
+        },
+    )
+}
+
+/** The room at the side, for a guest (PlayTogetherBar.qml's order). */
+@Composable
+private fun ColumnScope.GuestPanel(
+    session: GuestSession, desktop: Boolean, onDesktop: (Boolean) -> Unit,
+    onTalk: (Boolean) -> Unit, onCamera: ((Boolean) -> Unit)?,
+    onSettings: () -> Unit, onFriends: () -> Unit, onChat: () -> Unit, onOwnMusic: (() -> Unit)?,
+) {
+    val room by session.room.collectAsState()
+    val pictureOn by session.pictureAndSound.collectAsState()
+    val blobs by session.blobs.collectAsState()
+    val cams by session.cams.collectAsState()
+    val ownCam by session.ownCam.collectAsState()
+    val cameraOn by session.camera.collectAsState()
+    val speaking by session.speaking.collectAsState()
+    val mutedForMe by session.mutedForMe.collectAsState()
+    val talking by session.talking.collectAsState()
+    val muted by session.muted.collectAsState()
+    val voice by session.voice.collectAsState()
+    val voicesHeard by session.voicesHeard.collectAsState()
+    val musicOn by session.musicOn.collectAsState()
+    val music by session.music.collectAsState()
+    val chat by session.chat.collectAsState()
+    val marks by session.marks.collectAsState()
+    val pending by session.pending.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val keep = remember { net.gamernova.controltogether.Keep(context) }
+    val r = room ?: return
+    val talkOnly = r.talkOnly
+    val players = r.players
+    PanelHeader(null, null, "Play Together",
+        listOfNotNull(r.hostName.takeIf { it.isNotBlank() }?.let { "Hosted by $it" }, if (players.size == 1) "1 player" else "${players.size} players")
+            .joinToString(" · "))
+    if (!talkOnly)
+        PanelSwitch("Picture and sound", if (pictureOn) "The game here too, as the host sends it" else "Controller only: your controller plays along, rumble too",
+            pictureOn) { session.setPictureAndSound(it) }
+    if (r.desktop)
+        PanelSwitch("Control the computer", if (desktop) "Your pointer and keys go to the host's computer. Its button at the top brings the menu."
+            else "The host lets you use their computer: your pointer and keys go there", desktop) { onDesktop(it) }
+    GuestWhoPlays(r, session)
+
+    // The players, each a tile; one with a voice can be muted for us
+    PanelLabel(if (players.size > 1) "Players · choose one for more" else "Players", Modifier.padding(top = 4.dp))
+    var menuFor by remember { mutableStateOf<Int?>(null) }
+    PlayerGrid(
+        players.map { p ->
+            val you = p.slot == r.you
+            TileInfo(
+                player = p, you = you,
+                cam = if (you) (if (cameraOn) ownCam else null) else if (p.media and 4 != 0) cams[p.slot] else null,
+                mirror = you && keep.camFacing != "back",
+                talking = p.slot in speaking && p.slot !in mutedForMe,
+                plays = p.host || (p.canControl && r.mode != "host"),
+                voice = p.media and 1 != 0, muted = p.silenced || (p.media and 1 != 0 && p.media and 2 != 0),
+                mutedHere = !you && p.slot in mutedForMe,
+                keyMouse = p.keyMouse, menuOpen = menuFor == p.slot,
+            )
+        },
+        blobs,
+        onClick = { t -> if (t.you || !t.voice) null else ({ menuFor = t.player.slot }) },
+        menu = { t ->
+            SmMenu(menuFor == t.player.slot, { menuFor = null }) {
+                val name = t.player.name.ifBlank { "Player ${t.player.slot + 1}" }
+                SmEntry(if (t.mutedHere) "Hear $name again" else "Mute $name for me", icon = if (t.mutedHere) "headphones" else "speaker-off") {
+                    session.muteForMe(t.player.slot, !t.mutedHere)
+                    menuFor = null
+                }
+            }
+        },
+    )
+
+    // One's own microphone, voices and webcam
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!voice) OwnSwitch("headphones", "Join voice chat", modifier = Modifier.weight(2f)) { session.setVoice(true); onTalk(true) }
+        else {
+            val micOn = talking && !muted
+            OwnSwitch(if (micOn) "mic" else "mic-off", if (micOn) "Mic on" else "Mic muted", if (micOn) SwitchTone.Plain else SwitchTone.Bad,
+                Modifier.weight(1f)) { if (!talking) { session.mute(false); onTalk(true) } else session.mute(!muted) }
+            OwnSwitch(if (voicesHeard) "headphones" else "speaker-off", if (voicesHeard) "Voices on" else "Voices off",
+                if (voicesHeard) SwitchTone.Plain else SwitchTone.Bad, Modifier.weight(1f)) { session.setVoicesHeard(!voicesHeard) }
+        }
+        onCamera?.let { cam ->
+            OwnSwitch("camera", if (cameraOn) "Webcam on" else "Webcam off", if (cameraOn) SwitchTone.Good else SwitchTone.Plain, Modifier.weight(1f)) {
+                cam(!cameraOn)
             }
         }
+        if (voice) OwnSwitch("leave", "Leave voice", SwitchTone.Dim, Modifier.weight(1f)) { onTalk(false); session.setVoice(false) }
     }
-    ButtonRow(spacing = 6.dp) {
-        listOf("fit" to "Fit", "zoom" to "Zoom", "stretch" to "Stretch").forEach { (mode, label) ->
-            CtButton(label, primary = fit == mode, onClick = { onFit(mode) }, padding = pad)
+    // Voice & webcam in Settings, Friends, the room's music
+    val hostMusic = players.firstOrNull { it.host }?.let { it.media and 64 != 0 } == true || (music?.kind ?: 0) != 0
+    ButtonRow(spacing = 8.dp) {
+        PanelPill("Voice & webcam…", "sliders", onClick = onSettings)
+        PanelPill("Friends", "people", onClick = onFriends)
+        if (hostMusic) PanelPill(if (musicOn) "Music on" else "Music off", if (musicOn) "music" else "speaker-off") {
+            val on = !musicOn
+            session.setMusicOn(on)
+            keep.musicMuted = !on
         }
     }
-    if (fit == "zoom") {
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            CtButton("−", primary = false, enabled = zoom > -1f, onClick = { onZoom(stepZoom(zoom - 0.1f)) }, padding = pad)
-            val colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Ct.brandFrom, inactiveTrackColor = Ct.raised)
-            Slider(
-                value = zoom, onValueChange = { onZoom(stepZoom(it)) }, valueRange = -1f..4f, colors = colors,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-            )
-            CtButton("+", primary = false, enabled = zoom < 4f, onClick = { onZoom(stepZoom(zoom + 0.1f)) }, padding = pad)
+    // What the room's music plays, and one's own where the host lets guests play theirs
+    MusicCard(session, onOwnMusic = onOwnMusic)
+    // The chat, its last messages and the field
+    InlineChat(
+        lines = chat, deleted = marks.deleted, pending = pending, unread = 0,
+        openKeys = "", onOpenBig = onChat, onSend = { session.send(it) },
+    )
+}
+
+/** One at a time, for a guest: whose turn, the clock, what comes next; ending one's turn and handing it on. */
+@Composable
+private fun GuestWhoPlays(r: RoomState, session: GuestSession) {
+    val c = r.control ?: return
+    if (r.mode != "turns" || c.policy == "pickup" || c.holder < 0) return
+    val nameOf = { slot: Int -> if (slot == r.you) "You" else r.players.firstOrNull { it.slot == slot }?.name?.ifBlank { null } ?: "Player ${slot + 1}" }
+    val youHold = c.holder == r.you
+    var left by remember(c.leftMs, c.paused) { mutableStateOf(c.leftMs) }
+    LaunchedEffect(c.leftMs, c.paused) {
+        while (!c.paused && left > 0) { delay(1000); left = maxOf(0, left - 1000) }
+    }
+    PanelLabel("Who plays", Modifier.padding(top = 4.dp))
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ct.brandFrom.copy(alpha = 0.10f))
+            .border(1.dp, Ct.brandFrom.copy(alpha = 0.45f), RoundedCornerShape(14.dp)).padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (c.policy == "turns") (if (youHold) "Your turn" else "${nameOf(c.holder)}'s turn") else if (youHold) "You play" else "${nameOf(c.holder)} plays",
+                color = Ct.text, fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (c.policy == "turns" && c.turnMs > 0)
+                Text("%d:%02d".format(left / 60000, left / 1000 % 60), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold, fontSize = 20.sp,
+                    color = if (c.paused) Ct.wait else if (left <= 30000) Ct.bad else Ct.focus)
         }
         Text(
-            if (zoom <= -1f + 0.001f) "No black bars" else "%.2f ×".format(if (zoom >= 0f) zoom + 1f else zoom),
-            style = MaterialTheme.typography.labelLarge, color = Ct.headingSoft, modifier = Modifier.padding(top = 2.dp),
+            when {
+                c.policy == "turns" && c.paused -> "Paused: the clock stands still."
+                c.policy == "turns" && c.next == r.you && c.turnMs > 0 && left <= 30000 -> "You are next: get ready!"
+                c.policy == "turns" && c.next == r.you -> "You are next."
+                c.policy == "turns" && c.next >= 0 -> "Next: ${nameOf(c.next)}"
+                youHold && c.mayPass -> "Hand the controller to:"
+                else -> "The host decides who plays."
+            },
+            color = Ct.textSoft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
         )
-    }
-}
-
-/** The zoom in steps of 0.01, from -1 ("No black bars") to 4. */
-private fun stepZoom(z: Float): Float = ((z * 100f).roundToInt() / 100f).coerceIn(-1f, 4f)
-
-/**
- * What a player may do in the menu, as the desktop's stream menu: ending or passing on a turn, and
- * a game computer's Game Mode or desktop where the host lets guests.
- */
-@Composable
-internal fun RoomActions(room: RoomState, session: GuestSession) {
-    val pad = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-    val c = room.control
-    if (c != null && c.holder == room.you && room.mode == "turns") {
-        ButtonRow(Modifier.padding(top = 12.dp), spacing = 6.dp) {
-            if (c.policy == "turns") CtButton("End my turn", primary = false, onClick = { session.endTurn() }, padding = pad)
-            if (c.mayPass) room.players.filter { it.slot != room.you && (it.canControl || it.host) }.take(3).forEach { p ->
-                CtButton("Pass to ${p.name}", primary = false, onClick = { session.passControl(p.slot) }, padding = pad)
+        if (youHold) ButtonRow(Modifier.padding(top = 10.dp), spacing = 6.dp) {
+            if (c.mayPass) r.players.filter { it.slot != r.you && (it.canControl || it.host) }.take(4).forEach { p ->
+                PanelPill(p.name.ifBlank { "Player ${p.slot + 1}" }, "forward") { session.passControl(p.slot) }
             }
-        }
-    }
-    if (room.gcModeForGuests != 0) {
-        ButtonRow(Modifier.padding(top = 12.dp), spacing = 6.dp) {
-            CtButton("Game Mode", primary = room.gcModeForGuests == 1, onClick = { session.switchMode(1) }, padding = pad)
-            CtButton("Desktop Mode", primary = room.gcModeForGuests == 2, onClick = { session.switchMode(2) }, padding = pad)
+            if (c.policy == "turns") PanelPill("End my turn", "skip") { session.endTurn() }
         }
     }
 }

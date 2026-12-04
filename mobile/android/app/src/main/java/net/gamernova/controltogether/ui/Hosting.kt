@@ -236,10 +236,11 @@ private fun Handout(text: String, label: String, shareTitle: String) {
 }
 
 /**
- * Sharing from this device, as the desktop's Host page in short: the invite, the room code and the
- * link for web browsers to send, the public room and the relay, the voice chat, how everybody plays
- * (the desktop's words: Together, One at a time, Only me), who is here, who knocks, the chat.
+ * Sharing this device: its own page while it runs (the device's screen is what friends see), in the
+ * design of the stream menu's room panel (HostRoomPanel, HostRoom.kt): the connection and the ways
+ * out along the top, then the room, the players, the voice chat and the chat.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun HostPanel(
     host: HostShare, onStop: () -> Unit, onClose: () -> Unit, onTalk: (Boolean) -> Unit, closeLabel: String = "Back to the game",
@@ -247,16 +248,10 @@ fun HostPanel(
     onCamera: ((Boolean) -> Unit)? = null,
     /** Two built-in screens (the AYN Thor): the app onto the other one; null with one screen. */
     onOtherScreen: (() -> Unit)? = null,
+    /** Friends and Voice & webcam…, where the app has them. */
+    onFriends: () -> Unit = {},
+    onVoiceSettings: () -> Unit = {},
 ) {
-    val context = LocalContext.current
-    val problem by host.problem.collectAsState()
-    val room by host.room.collectAsState()
-    val pictures by host.pictures.collectAsState()
-    val talking by host.talking.collectAsState()
-    val muted by host.muted.collectAsState()
-    val camera by host.camera.collectAsState()
-    var touchHelp by remember { mutableStateOf(false) }
-    val tapsLost by host.tapsLost.collectAsState()
     // Our own music: its player in the panel's place while open
     var musicOpen by remember { mutableStateOf(false) }
     if (musicOpen) {
@@ -264,144 +259,44 @@ fun HostPanel(
             Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(16.dp).heightIn(max = 720.dp).fillMaxHeight().remoteLayer("the music"))
         return
     }
-    // The whole chat, as a guest's (answers, reactions, who has read it), in the panel's place while open
+    // The whole chat, as a guest's, in the panel's place while open
     var chatOpen by remember { mutableStateOf(false) }
     if (chatOpen) {
+        val room by host.room.collectAsState()
         val chat by host.chat.collectAsState()
         androidx.compose.runtime.LaunchedEffect(chat.size) { chat.lastOrNull()?.let { host.chatRead(it.seq) } }
         ChatPanel(host, 0, room.players, onClose = { chatOpen = false },
-            Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(16.dp).heightIn(max = 680.dp).fillMaxHeight().clip(RoundedCornerShape(22.dp))
-                .remoteLayer("the chat"))
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(16.dp).heightIn(max = 720.dp).fillMaxHeight().remoteLayer("the chat"))
         return
     }
-    // Each guest's statistics (Settings: Your guests too), every second while the panel shows; every number of one at a tap
-    val guestStatsOn = remember { net.gamernova.controltogether.HostKeep(context).guestStats }
-    val stats = if (guestStatsOn) rememberGuestStats(host) else emptyMap()
-    var statsFor by remember { mutableStateOf<Int?>(null) }
-    statsFor?.let { slot -> stats[slot]?.let { GuestStatsCard(it) { statsFor = null } } }
+    val room by host.room.collectAsState()
+    val screen = LocalCtScreen.current
     Column(
-        Modifier.widthIn(max = 560.dp).padding(16.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-            .heightIn(max = 680.dp).verticalScroll(rememberScrollState()).padding(20.dp),
+        Modifier.fillMaxHeight().widthIn(max = if (screen.twoColumns) 640.dp else 560.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
     ) {
-        Text(if (host.device) "Sharing this device" else "Sharing with friends", style = MaterialTheme.typography.headlineSmall)
-        when {
-            problem.isNotEmpty() -> Text(problem, color = Ct.bad, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
-            room.invite.isEmpty() -> Text("Getting the invite ready…", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
-            else -> {
-                Text("Send them an invite: they join with the app, here or on a computer, or in a web browser.", style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(top = 6.dp))
-                InviteCard(host, room)
-            }
+        ConnectionPill(Connection(if (room.invite.isEmpty()) "Getting ready…" else "Sharing this device", waiting = room.invite.isEmpty()),
+            Modifier.fillMaxWidth()) { LiveBadge() }
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+            TopPill(closeLabel, "back", onClick = onClose)
+            GoLivePill()
+            if (onOtherScreen != null) TopPill("Move to the other screen", "monitor", onClick = onOtherScreen)
+            LiveDockMenus()
         }
-        if (room.code.isNotEmpty()) {
-            SectionTitle("Room code", Modifier.padding(top = 14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(net.gamernova.controltogether.Streamer.hideCode(room.code), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                CtButton("Copy", primary = false, onClick = {
-                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                        .setPrimaryClip(ClipData.newPlainText("Room code", room.code.replace(" ", "")))
-                }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-            }
-            Text("Friends type it under Join, in the app or on play.controltogether.com.", style = MaterialTheme.typography.bodySmall)
-        }
-        // Supporters: the room link, under the room code as on the desktop
-        RoomLinkInPanel(room)
-        if (host.setup.listed)
-            Note(if (room.listed) "In Public rooms: anyone can find it." else room.listProblem.ifEmpty { "Putting it on the list of public rooms…" })
-        when (room.relay) {
-            1 -> Note("Connecting to the relay…")
-            2 -> Note("Friends join through the relay.")
-            3 -> Note(if (room.relayFallback) "The relay did not take your key: friends join this device directly." else "The relay: ${room.relayError}")
-        }
-        upnpText(room)?.let { Note(it) }
-        RoomSection(host, room)
-
-        SectionTitle("Voice chat", Modifier.padding(top = 14.dp))
-        ButtonRow(spacing = 6.dp) {
-            CtButton(if (talking) "Stop talking" else "Talk", primary = !talking, onClick = { onTalk(!talking) },
-                padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-            if (talking) CtButton(if (muted) "Unmute" else "Mute", primary = false, onClick = { host.mute(!muted) },
-                padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-            onCamera?.let { cam ->
-                CtButton(if (camera) "Camera off" else "Camera", primary = false, onClick = { cam(!camera) },
-                    padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-            }
-        }
-        if (onCamera != null && host.device)
-            Text("Your webcam goes to your friends while ControlTogether is in front.", style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(top = 6.dp))
-
-        HowEverybodyPlays(host, room)
-
-        SectionTitle("Who is here", Modifier.padding(top = 14.dp))
-        room.players.forEach { p ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(p, pictures, talking = (p.media and 3) == 1)
-                Spacer(Modifier.size(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(p.name + if (p.host) " (you)" else "", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOfNotNull(
-                            if (p.inControl) "Plays now" else if (p.canControl && !host.device) "Plays" else "Watches",
-                            playerTag(room, p.slot),
-                            if (p.web) "in a web browser" else null,
-                            if (p.slot in room.silenced) "muted for everybody" else null,
-                            if (p.slot in room.keyMouse) "mouse and keyboard" else null,
-                            if (p.slot in room.touching && host.setup.gameComputer) "controls the game computer" else null,
-                            if (p.slot in room.touching && host.device) "controls this device" else null,
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    if (!p.host) GuestStatsLine(stats[p.slot]) { statsFor = p.slot }
-                }
-                if (!p.host) PlayerMenu(host, room, p, onTouchHelp = { touchHelp = true })
-            }
-        }
-        if (touchHelp || tapsLost) {
-            Text(
-                if (tapsLost || net.gamernova.controltogether.RemoteTouch.on(context))
-                    "A friend controls this device, but Android is not running \"ControlTogether: friends' control\" right now (it " +
-                        "stops when the app was stopped or updated). In Accessibility, switch it off and on again: it works from then on."
-                else "Letting friends control this device needs Android's permission once: in Accessibility, turn on " +
-                    "\"ControlTogether: friends' control\". Then choose who may, here. It works only while you share, and reads " +
-                    "nothing on your screen.",
-                style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(top = 6.dp),
-            )
-            ButtonRow(Modifier.padding(top = 8.dp)) {
-                CtButton("Open Android's settings", onClick = {
-                    touchHelp = false
-                    host.tapsSeen()
-                    runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                CtButton("Not now", primary = false, onClick = { touchHelp = false; host.tapsSeen() }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-            }
-        }
-        HostMusicSection(host, onOpen = { musicOpen = true })
-        // Going live with this device's screen (one's console or game computer: in its own menu)
-        if (host.device) {
-            SectionTitle("Live streaming", Modifier.padding(top = 14.dp))
-            LiveMenuSection()
-        }
-        // As the desktop's panel: Chat, with Open big for the whole chat
-        SectionTitle("Chat", Modifier.padding(top = 14.dp)) {
-            CtButton("Open big", primary = false, onClick = { chatOpen = true }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
-        }
-        HostChat(host, pictures)
-        ButtonRow(Modifier.padding(top = 14.dp)) {
-            CtButton("Stop sharing", primary = false, onClick = onStop, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-            if (onOtherScreen != null)
-                CtButton("Move to the other screen", primary = false, onClick = onOtherScreen, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-            CtButton(closeLabel, onClick = onClose, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+        LiveProblem()
+        Column(
+            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(22.dp)).background(Sm.panel).border(1.dp, Sm.edge, RoundedCornerShape(22.dp))
+                .verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+        ) {
+            HostRoomPanel(host, onTalk = onTalk, onCamera = onCamera, onVoiceSettings = onVoiceSettings, onFriends = onFriends,
+                onChat = { chatOpen = true }, onMusic = { musicOpen = true }, onStop = onStop)
         }
     }
 }
-
-@Composable
-private fun Note(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(top = 10.dp))
-}
-
-// ---- room controls: the invites one by one, the room's choices, what can be done with one player
 
 /** An option that is on or off: its title, a line that explains it, the switch. */
 @Composable
@@ -415,155 +310,6 @@ private fun Toggle(title: String, text: String, checked: Boolean, modifier: Modi
             checked = checked, onCheckedChange = onChange,
             colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
         )
-    }
-}
-
-/**
- * The invites as the desktop's invite menu has them, in its order: for a friend in the same network,
- * over the internet, over IPv6, and the link for a web browser, each to share or copy; and New invite
- * (a new one, or a new start for the next group), the new invite copied as the desktop does.
- */
-@Composable
-private fun InviteCard(host: HostShare, room: HostRoom) {
-    val inv = room.invites
-    val internet = inv.internet.ifEmpty { room.invite }
-    val oneForAll = inv.lan.isNotEmpty() && inv.lan == internet
-    if (inv.lan.isNotEmpty() && !oneForAll) InviteItem("For a friend in the same network", inv.lan, "Invite")
-    InviteItem(if (oneForAll) "For a friend, at home or elsewhere" else "For a friend over the internet", internet, "Invite")
-    if (inv.ipv6.isNotEmpty()) InviteItem("For a friend over the internet, IPv6", inv.ipv6, "Invite")
-    val web = inv.web.ifEmpty { room.web }
-    if (web.isNotEmpty()) InviteItem("For a friend without the app: a link for the web browser", web, "Link for a web browser")
-    var asking by remember { mutableStateOf(false) }
-    if (!asking) {
-        CtButton("New invite…", primary = false, onClick = { asking = true }, modifier = Modifier.padding(top = 10.dp),
-            padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-        return
-    }
-    Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ct.field).padding(12.dp)) {
-        Text("The invites and links you handed out stop working. Who is in stays; whose connection breaks needs the new one to come back.",
-            style = MaterialTheme.typography.bodySmall)
-        CtButton("Make a new invite", onClick = { host.newInvite(); asking = false }, modifier = Modifier.padding(top = 8.dp),
-            padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-        Text("Or start over for the next group: everybody leaves, the chat starts empty, the game goes on.",
-            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
-        CtButton("End for everyone, new invite", onClick = { host.startOver(); asking = false }, modifier = Modifier.padding(top = 8.dp),
-            padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-        CtButton("Keep the invite", primary = false, onClick = { asking = false }, modifier = Modifier.padding(top = 12.dp),
-            padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-    }
-}
-
-@Composable
-private fun InviteItem(label: String, text: String, shareTitle: String) {
-    Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-    Handout(text, label, shareTitle)
-}
-
-/**
- * The room as the desktop's panel has it, in its order: the console asleep (and waking it), Open to
- * newcomers, Room size, Who gets in, who knocks; then PS and Share for guests (on the desktop under Who
- * plays, which is How everybody plays here).
- */
-@Composable
-private fun RoomSection(host: HostShare, room: HostRoom) {
-    val waking by host.waking.collectAsState()
-    if (room.asleep) {
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(14.dp)).background(Ct.field).padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("☾", color = Color(0xFFC4B5FD), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(end = 10.dp))
-            Text(if (waking) "Waking the console…" else "The console is asleep. Wake it to play on.", style = MaterialTheme.typography.bodyMedium,
-                color = Ct.textSoft, modifier = Modifier.weight(1f))
-            if (!waking) CtButton("Wake the console", onClick = { host.wakeOwn?.invoke() }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-        }
-    }
-    Toggle("Open to newcomers", if (!room.locked) "Switch off to keep the room as it is" else "Closed: nobody new gets in", !room.locked,
-        Modifier.padding(top = 12.dp)) { host.lock(!it) }
-    // How many may be in, changed while playing; fewer than are in removes nobody
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val places = room.maxGuests
-        val here = room.players.size
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Room size", style = MaterialTheme.typography.titleSmall)
-            Text(
-                (if (places == 1) "You and 1 friend" else "You and up to $places friends") + " · " +
-                    (if (here > places + 1) "$here here: nobody new gets in" else "$here here"),
-                style = MaterialTheme.typography.bodySmall, color = if (here > places + 1) Ct.wait else Color.Unspecified,
-            )
-        }
-        // As the desktop's stepper: the room's people, the host too (2 to 8, or 16 with a relay)
-        CtButton("−", primary = false, enabled = places > 1, onClick = { host.roomSize(places - 1) },
-            padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
-        Text("${places + 1}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
-        CtButton("+", primary = false, enabled = places < room.maxGuestsLimit, onClick = { host.roomSize(places + 1) },
-            padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
-    }
-    // Open to newcomers: how they get in (the words of the room list)
-    if (!room.locked) {
-        SectionTitle("Who gets in", Modifier.padding(top = 10.dp))
-        ButtonRow(spacing = 6.dp) {
-            listOfNotNull(2 to "Ask to join", 1 to "Join as viewers", if (host.device) null else 0 to "Join and play").forEach { (p, label) ->
-                CtButton(label, primary = room.policy == p, onClick = { host.joinPolicy(p) }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-            }
-        }
-    }
-    // Who knocks
-    room.pending.forEach { k ->
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(14.dp)).background(Ct.field).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("${k.name.ifBlank { "?" }} wants to join", style = MaterialTheme.typography.titleSmall)
-                if (k.web) Text("From a web browser", style = MaterialTheme.typography.bodySmall)
-            }
-            CtButton("Let in", onClick = { host.admit(k, true) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
-            Spacer(Modifier.size(6.dp))
-            CtButton("No", primary = false, onClick = { host.admit(k, false) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
-        }
-    }
-    if (!host.device)
-        Toggle("PS and Share for guests", "Off: only you open the console's menu or capture", room.systemButtons, Modifier.padding(top = 10.dp)) {
-            host.systemButtons(it)
-        }
-}
-
-/** What can be done with one friend, as the desktop's player menu: play or watch, mouse and keyboard, the computer, muting, removing. */
-@Composable
-private fun PlayerMenu(host: HostShare, room: HostRoom, p: Player, onTouchHelp: () -> Unit) {
-    val context = LocalContext.current
-    var open by remember { mutableStateOf(false) }
-    val mutedHere by host.mutedHere.collectAsState()
-    Box {
-        CtButton("More", primary = false, onClick = { open = true }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { MenuLayer {
-            val control = p.slot in room.touching
-            val allowed = p.slot in room.keyMouse
-            val silenced = p.slot in room.silenced
-            val muted = p.slot in mutedHere
-            val name = p.name.ifBlank { "Player ${p.slot + 1}" }
-            if (host.setup.gameComputer && room.keyMouseNewcomers)
-                DropdownMenuItem(text = { Text(if (allowed) "No mouse and keyboard" else "Allow mouse and keyboard") },
-                    onClick = { open = false; host.keyMouse(p.slot, !allowed) })
-            // Remote desktop: in a private room only, as the desktop's
-            if (host.setup.gameComputer && !host.setup.listed)
-                DropdownMenuItem(text = { Text(if (control) "Take back the game computer" else "Let them control the game computer") },
-                    onClick = { open = false; host.letTouch(p.slot, !control) })
-            if (host.device)
-                DropdownMenuItem(text = { Text(if (control) "Take back control" else "Let them control this device") }, onClick = {
-                    open = false
-                    // Off in Android's settings, or on there but not running: how to switch it on first
-                    if (!control && !net.gamernova.controltogether.RemoteTouch.active) onTouchHelp() else host.letTouch(p.slot, !control)
-                })
-            // While only the host controls, letting somebody play would change nothing yet
-            if (!host.device)
-                DropdownMenuItem(text = { Text(if (p.canControl) "Only let them watch" else "Let them play") }, enabled = room.mode != "host",
-                    onClick = { open = false; host.letPlay(p.slot, !p.canControl) })
-            DropdownMenuItem(text = { Text(if (muted) "Hear $name again" else "Mute $name for me") },
-                onClick = { open = false; host.muteHere(p.slot, !muted) })
-            DropdownMenuItem(text = { Text(if (silenced) "Let everybody hear them again" else "Mute for everybody") },
-                onClick = { open = false; host.silence(p.slot, !silenced) })
-            androidx.compose.material3.HorizontalDivider(color = Ct.line)
-            DropdownMenuItem(text = { Text("Remove from the session", color = Ct.bad) }, onClick = { open = false; host.kick(p.slot) })
-            DropdownMenuItem(text = { Text("Remove and block", color = Ct.bad) }, onClick = { open = false; host.block(p.slot) })
-        } }
     }
 }
 

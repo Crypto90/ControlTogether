@@ -26,6 +26,11 @@ OUT = ROOT / "mobile/ios/ControlTogether/UiIcons.swift"
 # The ones the start page uses, as the desktop's start page does
 ICONS = ["people", "sliders", "play", "heart", "plus", "broadcast", "enter", "forward", "globe", "power"]
 
+# The stream menu, the room panel and the chat (StreamMenuContent.qml, PlayTogetherBar.qml, RoomChat.qml)
+ICONS += ["mic", "mic-off", "headphones", "speaker-off", "camera", "leave", "gamepad", "layers", "stats", "keyboard", "motion",
+          "chevron-down", "minus", "check", "copy", "refresh", "eye", "monitor", "tv", "moon", "music", "chat", "send", "reply",
+          "trash", "close", "lock", "back", "remote-desktop", "link", "hash", "fullscreen", "pause", "skip"]
+
 
 def attr(tag, name, default=None):
     m = re.search(r'(?:^|\s)' + name + r'="([^"]*)"', tag)

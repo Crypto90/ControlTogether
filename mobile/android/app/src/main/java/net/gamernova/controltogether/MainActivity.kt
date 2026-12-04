@@ -774,9 +774,50 @@ class MainActivity : ComponentActivity() {
         syncAway()
     }
 
+    /** The display on the game picture while one's own console or game computer is shared: the host's room, as a guest's has it. */
+    private var hostHudOf: HostShare? = null
+    private var hostHudOn by mutableStateOf(false)
+
+    private fun startHostHud(h: HostShare) {
+        if (hostHudOf === h && hud != null) return
+        stopHud()
+        val hw = HudWeb(this, onWant = {}, onTouch = {}, onGone = { stopHud() }, onMenu = { playAsks.menuToggle++ })
+        hud = hw
+        findViewById<android.widget.FrameLayout>(android.R.id.content).addView(hw.view,
+            android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        h.display = hw
+        hostHudOf = h
+        hostHudOn = true
+        var seen = h.chat.value.lastOrNull()?.seq ?: 0
+        hudJobs = listOf(
+            lifecycleScope.launch { h.speaking.collect { hw.talking(it) } },
+            lifecycleScope.launch {
+                h.chat.collect { list ->
+                    list.filter { it.seq > seen && !it.own }.forEach { hw.chat(it.slot, it.name, it.text) }
+                    seen = maxOf(seen, list.lastOrNull()?.seq ?: 0)
+                }
+            },
+        )
+        syncAway()
+    }
+
+    /** Mouse aims (the stream menu's): a click on the game catches the mouse to aim with it; kept. */
+    private var mouseAims by mutableStateOf(true)
+    private fun mouseThere(): Boolean = InputDevice.getDeviceIds().any { id ->
+        InputDevice.getDevice(id)?.let { !it.isVirtual && it.supportsSource(InputDevice.SOURCE_MOUSE) } == true
+    }
+    private fun setMouseAims(on: Boolean) {
+        mouseAims = on
+        prefs.edit().putBoolean("mouse_aims", on).apply()
+        if (!on) setCapture(false)
+    }
+
     private fun stopHud() {
         hudJobs.forEach { it.cancel() }
         hudJobs = emptyList()
+        hostHudOf?.display = null
+        hostHudOf = null
+        hostHudOn = false
         session?.attach(null)
         hud?.let {
             (it.view.parent as? android.view.ViewGroup)?.removeView(it.view)
@@ -1038,6 +1079,7 @@ class MainActivity : ComponentActivity() {
         if (keep.introState == "pending" && intent?.data == null && intent?.extras == null) introOpen = true
         // Stop sharing from the notification (or the app swiped away)
         HostingService.onStop = { runOnUiThread { stopSharing() } }
+        mouseAims = prefs.getBoolean("mouse_aims", true)
         setContent {
             CtTheme {
               // The screen's size in the desktop's steps (ui/Screen.kt), for every page's layout
@@ -1057,6 +1099,12 @@ class MainActivity : ComponentActivity() {
                             shareWhenPlaying = false
                             if (st is ConsoleSession.State.Playing && hostShare == null) shareAsk = 1
                         }
+                        // Shared: the display on the game picture, the host's room as a guest's has it (Overlays in the menu)
+                        val shared = hostShare
+                        androidx.compose.runtime.DisposableEffect(cs, shared) {
+                            if (shared != null && !shared.device) startHostHud(shared)
+                            onDispose { if (hostHudOf != null) stopHud() }
+                        }
                         net.gamernova.controltogether.ui.ConsolePlayScreen(
                             session = cs, tv = tv, padInUse = padInUse,
                             onTouchPad = { touchPad = it; sendPad() }, onLeave = { askLeaveConsole() },
@@ -1068,7 +1116,14 @@ class MainActivity : ComponentActivity() {
                             several = { padPlayers.count > 1 },
                             asleepRoom = roomAsleep, waking = roomWaking, onWakeRoom = { wakeRoomConsole() },
                             menuAsk = playAsks.menuToggle,
-                            onFront = { menuFront = it },
+                            onFront = { front = it; menuFront = it; syncAway() },
+                            onSettings = { settingsOpen = true; syncAway() },
+                            onKeys = { openKeys() },
+                            onFriends = { openFriends() },
+                            onDisplay = if (hostHudOn) { { hud?.options() } } else null,
+                            onArrange = if (hostHudOn) { { hud?.arrange() } } else null,
+                            mouseAims = if (keyMouse.keyboardOn && mouseThere()) mouseAims else null,
+                            onMouseAims = { setMouseAims(it) },
                         )
                     }
                 } else if (s == null && hostShare?.device == true) {
@@ -1083,7 +1138,8 @@ class MainActivity : ComponentActivity() {
                         net.gamernova.controltogether.ui.HostPanel(h, onStop = { stopSharing() }, onClose = { moveTaskToBack(true) },
                             onOtherScreen = if (otherScreenThere) { { moveToOtherScreen() } } else null,
                             onTalk = { hostTalk(it) }, closeLabel = "Back to your game",
-                            onCamera = if (hasCamera) { on -> hostCamera(on) } else null)
+                            onCamera = if (hasCamera) { on -> hostCamera(on) } else null,
+                            onFriends = { openFriends() }, onVoiceSettings = { settingsOpen = true })
                         // Friends' webcams, beside the panel
                         net.gamernova.controltogether.ui.HostCams(h,
                             androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
@@ -1145,6 +1201,9 @@ class MainActivity : ComponentActivity() {
                         onKeys = { openKeys() },
                         onLobby = { on -> hud?.lobby(on, LOBBY_NOTE) },
                         requests = playAsks,
+                        onArrange = { hud?.arrange() },
+                        mouseAims = if (s.room.value?.me?.keyMouse == true && mouseThere()) mouseAims else null,
+                        onMouseAims = { setMouseAims(it) },
                     )
                 }
                 } // the screen's layer
@@ -1747,7 +1806,7 @@ class MainActivity : ComponentActivity() {
         if (event.isFromSource(InputDevice.SOURCE_MOUSE) && (mouseTouches() || mouseFinger[0] >= 0 || mousePress) && mouseTouch(event))
             return true
         // A mouse's click on the game catches the mouse for aiming, as in a game on a computer
-        if (event.isFromSource(InputDevice.SOURCE_MOUSE) && event.actionMasked == MotionEvent.ACTION_DOWN &&
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE) && event.actionMasked == MotionEvent.ACTION_DOWN && mouseAims &&
             ((consoleSession != null && keyMouse.keyboardOn) || session?.room?.value?.me?.keyMouse == true) &&
             !friendsOpen && !settingsOpen && keysWeb == null && !captured) {
             setCapture(true)

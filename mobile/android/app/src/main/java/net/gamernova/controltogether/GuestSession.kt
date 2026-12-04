@@ -137,6 +137,8 @@ data class Embed(val url: String, val site: String, val title: String, val descr
 data class ChatLine(
     val seq: Int, val up: Int, val slot: Int, val name: String, val text: String, val own: Boolean, val history: Boolean,
     val reply: Int = 0, val embed: Embed? = null,
+    /** When the host got it, milliseconds since 1970 by its clock (0: not said). */
+    val time: Long = 0,
 )
 
 /** A song of the host's list. */
@@ -632,7 +634,7 @@ class GuestSession(
         val line = ChatLine(
             seq = o.optInt("seq"), up = o.optInt("up"), slot = o.optInt("slot"), name = o.optString("name"),
             text = o.optString("text"), own = o.optBoolean("own"), history = o.optBoolean("history"),
-            reply = o.optInt("reply"),
+            reply = o.optInt("reply"), time = o.optLong("time"),
             embed = e?.let { Embed(it.optString("url"), it.optString("site"), it.optString("title"), it.optString("description"), it.optString("image")) },
         )
         val list = _chat.value.filterNot { it.seq == line.seq && line.seq != 0 }
