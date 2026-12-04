@@ -504,6 +504,32 @@ jobs:
             sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in Settings"
             ! sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in the screen"
             sed -n '/after Back:/,$p' dist/android-remote.txt | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen"
+            # The start page on a TV (the desktop's, ui/HomeWide.kt): a 1080p screen at a TV's density (960 x 540 dp, as an
+            # NVIDIA Shield's), the remote on it, Host… and Join… over it, Back to where the remote was
+            adb shell wm size 1920x1080
+            adb shell wm density 320
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity
+            sleep 7
+            adb exec-out screencap -p > dist/android-tv-start.png
+            adb shell input keyevent KEYCODE_DPAD_DOWN
+            sleep 1
+            adb shell input keyevent KEYCODE_DPAD_DOWN
+            sleep 1
+            adb exec-out screencap -p > dist/android-tv-remote.png
+            adb shell input keyevent KEYCODE_DPAD_CENTER
+            sleep 2
+            adb exec-out screencap -p > dist/android-tv-opened.png
+            adb shell input keyevent KEYCODE_BACK
+            sleep 2
+            adb exec-out screencap -p > dist/android-tv-back.png
+            for i in $(seq 1 8); do adb shell input keyevent KEYCODE_DPAD_DOWN; done
+            sleep 1
+            adb exec-out screencap -p > dist/android-tv-consoles.png
+            adb logcat -d -s ControlTogether:* | grep "remote:" | tee dist/android-tv-remote.txt || true
+            adb shell am force-stop net.gamernova.controltogether
+            adb shell wm size reset
+            adb shell wm density reset
             # Friends' news in the background (FriendsCheck): the page answers without a window, the app
             # in the background (friends are off here, so it has nothing to tell)
             adb shell am start -n net.gamernova.controltogether/.MainActivity --ez friends_check true
