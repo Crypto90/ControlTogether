@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -67,6 +68,8 @@ fun CtButton(
     Box(
         modifier
             .remoteReturn()
+            // The emulator check follows the remote by the buttons' words
+            .then(if (RemoteTest.noKeyboard) Modifier.onFocusChanged { if (it.isFocused) note("on $text") } else Modifier)
             .clip(shape)
             .background(fill)
             .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else if (primary) Color.Transparent else Ct.lineStrong, shape)

@@ -465,7 +465,11 @@ jobs:
             adb logcat -c
             adb shell am start -n net.gamernova.controltogether/.MainActivity --ez remote_test true
             sleep 6
-            for i in $(seq 1 14); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb logcat -d -s ControlTogether:* | grep -q "remote: a text field waits for OK" && break; done; true
+            # The start page as the desktop's: down to Join…, OK opens it, the remote goes into it, onto its field
+            for i in $(seq 1 10); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb logcat -d -s ControlTogether:* | grep -q "remote: on Join…" && break; done; true
+            adb shell input keyevent KEYCODE_DPAD_CENTER
+            sleep 2
+            for i in $(seq 1 4); do adb logcat -d -s ControlTogether:* | grep -q "remote: a text field waits for OK" && break; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; done; true
             sleep 1
             adb exec-out screencap -p > dist/android-remote-field.png
             adb shell dumpsys input_method | grep -E "mInputShown|mServedView|mCurFocusedWindowName" | tee dist/android-remote-keyboard.txt
@@ -498,7 +502,8 @@ jobs:
             adb shell am force-stop net.gamernova.controltogether
             adb shell settings put secure show_ime_with_hard_keyboard 0
             cat dist/android-remote.txt dist/android-remote-keyboard.txt
-            # The field waited and the keyboard stayed away until OK, then came
+            # Join… took the remote; the field waited and the keyboard stayed away until OK, then came
+            grep -q "remote: in Join a session" dist/android-remote.txt
             grep -q "remote: a text field waits for OK" dist/android-remote.txt
             grep -q "remote: typing" dist/android-remote.txt
             sed -n '1,/after OK:/p' dist/android-remote-keyboard.txt | grep -q "mInputShown=false"

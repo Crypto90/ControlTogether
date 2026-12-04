@@ -54,7 +54,7 @@ import androidx.compose.ui.text.input.VisualTransformation
  * The remote's way is logged ("remote: …"): the emulator check in .github/workflows/mobile.yml reads it.
  */
 
-private fun note(text: String) = android.util.Log.i("ControlTogether", "remote: $text")
+internal fun note(text: String) = android.util.Log.i("ControlTogether", "remote: $text")
 
 /** The emulator check (intent extra remote_test): the emulator's keyboard counts as none, as on a TV with its remote only. */
 object RemoteTest {
