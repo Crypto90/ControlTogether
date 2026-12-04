@@ -304,6 +304,7 @@ private fun registered(title: String, subtitle: String, keywords: String, find: 
 }
 
 /** What every row is: where it is on the page (for the search), lit up when found, the whole of it shown when its control has the focus. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun SRowFrame(title: String, enabled: Boolean, sub: Boolean, content: @Composable (Modifier) -> Unit) {
     val page = LocalSettingsPage.current
