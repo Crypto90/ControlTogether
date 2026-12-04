@@ -2618,11 +2618,11 @@ function updateDesktop(s) {
     if (TouchControls.likely() && me && me.watching && session) {
       syncVoice();
       toggleDesktop();
-      notice('The host lets you control their screen: tap the picture. Control the computer, in the menu, switches it off.');
+      notice('The host lets you control their screen now. Control the computer, in the menu, switches it off.');
       return;
     }
     notice(TouchControls.likely()
-      ? 'The host lets you control their screen: switch on Control the computer in the menu, then tap the picture.'
+      ? 'The host lets you control their screen: Control the computer, in the menu.'
       : 'The host lets you control their computer: Control the computer, in the menu.');
   }
   syncVoice();
@@ -2653,7 +2653,7 @@ function toggleDesktop() {
     }
     menu.close();
     notice(TouchControls.likely() && !pad.gamepads().length
-      ? 'Your taps go to the host\'s screen now: a tap clicks, a long touch is the right button, two fingers scroll.'
+      ? 'You control the host\'s screen now: touch where to click, hold for the right button, two fingers scroll.'
       : `Your pointer and keys go to the host's computer now. ${menuKeys()} opens the menu.`);
   }
   syncVoice();
