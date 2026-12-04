@@ -1265,6 +1265,13 @@ class MainActivity : ComponentActivity() {
         }
         if (intent?.getBooleanExtra("settings", false) == true) settingsOpen = true // the tests' way in
         if (intent?.getBooleanExtra("remote_test", false) == true) net.gamernova.controltogether.ui.RemoteTest.noKeyboard = true // the tests' way in
+        // The UI pictures (mobile/android/scripts/ui-pictures.sh): a page over the start page at once
+        when (val page = intent?.getStringExtra("page")) {
+            null, "" -> {}
+            "host" -> hostAsk = true
+            "intro" -> introOpen = true
+            else -> net.gamernova.controltogether.ui.HomeTest.page = page
+        }
         if (intent?.getBooleanExtra("looks", false) == true) {
             openLooks()
             looks?.showAtReady = intent?.getStringExtra("looks_at")

@@ -527,6 +527,12 @@ jobs:
             adb shell am force-stop net.gamernova.controltogether
             adb shell wm size reset
             adb shell wm density reset
+            # The app's screens on a TV, a tablet (both ways) and the AYN Thor's top screen, for comparing them with the
+            # desktop's (mobile/UI-COMPARISON.md); each with a session, its menu and chat
+            bash mobile/android/scripts/ui-pictures.sh tv 1920x1080 320 remote "$(cat build/invite.txt)"
+            bash mobile/android/scripts/ui-pictures.sh tablet 2560x1600 320 touch "$(cat build/invite.txt)"
+            bash mobile/android/scripts/ui-pictures.sh tablet-portrait 1600x2560 320 touch
+            bash mobile/android/scripts/ui-pictures.sh thor 1920x1080 480 touch "$(cat build/invite.txt)"
             cat dist/android-remote.txt dist/android-remote-keyboard.txt
             # Join… took the remote; the field waited and the keyboard stayed away until OK, then came
             grep -q "remote: in Join a session" dist/android-remote.txt
@@ -660,3 +666,4 @@ jobs:
           path: |
             dist/*.png
             dist/*.txt
+            dist/ui-*/*.png

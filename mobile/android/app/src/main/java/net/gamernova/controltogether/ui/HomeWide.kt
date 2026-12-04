@@ -70,6 +70,12 @@ import net.gamernova.controltogether.Recent
  * the footer. Join…, Browse public rooms and You play as open their page over it, as the desktop's
  * dialogs; Host… asks what to share (HostChooser). On a phone (narrow) the same, one under the other.
  */
+/** The tests' way in (intent extra page): a page over the start page opened at once, for the UI pictures. */
+object HomeTest {
+    @Volatile var page = ""
+    fun take(): String = page.also { page = "" }
+}
+
 @Composable
 internal fun HomeWide(
     name: String,
@@ -91,7 +97,7 @@ internal fun HomeWide(
     addConsole: @Composable (onClose: () -> Unit) -> Unit,
 ) {
     /** The page over the start page: "join", "rooms", "you", "add" or none. */
-    var sheet by rememberSaveable { mutableStateOf("") }
+    var sheet by rememberSaveable { mutableStateOf(HomeTest.take()) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val meet = remember { net.gamernova.controltogether.Keep(context) }.meet
     // A TV's picture may be cut at its edges: the margins Android TV asks for
