@@ -81,7 +81,7 @@ fun HomeScreen(
     /** Recent sessions: Remove from this list. */
     onForgetRecent: (String) -> Unit = {},
     /** Your consoles as the desktop's cards (ConsoleGrid): side by side, or one under the other on a phone (narrow). */
-    consoleGrid: @Composable (narrow: Boolean, onAdd: () -> Unit) -> Unit = { _, _ -> },
+    consoleGrid: @Composable (narrow: Boolean, columns: Int, onAdd: () -> Unit) -> Unit = { _, _, _ -> },
     /** Add console's page over the start page (AddConsoleSheet). */
     addConsole: @Composable (onClose: () -> Unit) -> Unit = {},
     /** Host…: what to share (HostChooser). */
@@ -126,9 +126,9 @@ fun HomeScreen(
     val joinCard: @Composable () -> Unit = { JoinFriendCard(text, { text = it; error = "" }, error, busy, tv, ::join) }
     val youCard: @Composable () -> Unit = { YouCard(name, onName, avatar, onPickAvatar, onClearAvatar, options) }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-        // The desktop's start page (HomeWide.kt): two columns on a TV or a tablet, one on a phone
+        // The desktop's start page (HomeWide.kt), in the desktop's steps by width
         HomeWide(
-            name = name, avatar = avatar, friendsNews = friendsNews, tv = tv, narrow = !tv && maxWidth < 720.dp,
+            name = name, avatar = avatar, friendsNews = friendsNews, tv = tv, width = maxWidth,
             onIntro = onIntro, onFriends = onFriends, onSettings = onSettings, onHost = onHost,
             recent = recent, onJoin = onJoin, onForgetRecent = onForgetRecent,
             joinCard = joinCard, youCard = youCard, consoleGrid = consoleGrid, addConsole = addConsole,

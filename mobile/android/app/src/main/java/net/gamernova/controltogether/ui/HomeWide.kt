@@ -82,7 +82,8 @@ internal fun HomeWide(
     avatar: ByteArray?,
     friendsNews: Int,
     tv: Boolean,
-    narrow: Boolean,
+    /** The page's width: the desktop's steps (MainView.qml) follow from it. */
+    width: androidx.compose.ui.unit.Dp,
     onIntro: () -> Unit,
     onFriends: () -> Unit,
     onSettings: () -> Unit,
@@ -92,7 +93,7 @@ internal fun HomeWide(
     onForgetRecent: (String) -> Unit,
     joinCard: @Composable () -> Unit,
     youCard: @Composable () -> Unit,
-    consoleGrid: @Composable (narrow: Boolean, onAdd: () -> Unit) -> Unit,
+    consoleGrid: @Composable (narrow: Boolean, columns: Int, onAdd: () -> Unit) -> Unit,
     /** Add console's page (AddConsoleSheet), over the start page. */
     addConsole: @Composable (onClose: () -> Unit) -> Unit,
 ) {
@@ -100,8 +101,13 @@ internal fun HomeWide(
     var sheet by rememberSaveable { mutableStateOf(HomeTest.take()) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val meet = remember { net.gamernova.controltogether.Keep(context) }.meet
+    // The desktop's steps (MainView.qml): its compact header under 760, the doors one under the other
+    // under 600 (a phone upright; the Thor's 640 keeps them side by side), two console columns from 1100
+    val compact = !tv && width < 760.dp
+    val narrow = !tv && width < 600.dp
+    val columns = if (width >= 1100.dp) 2 else 1
     // A TV's picture may be cut at its edges: the margins Android TV asks for
-    val side = if (tv) 48.dp else if (narrow) 16.dp else 32.dp
+    val side = if (tv) 48.dp else if (narrow) 16.dp else if (compact) 22.dp else 32.dp
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ct.ground, Ct.field)))) {
         LazyColumn(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(),
@@ -109,7 +115,7 @@ internal fun HomeWide(
         ) {
             item {
                 Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side)) {
-                    Header(name, avatar, friendsNews, tv, narrow, onIntro, onYou = { sheet = "you" }, onFriends, onSettings)
+                    Header(name, avatar, friendsNews, tv, compact, phone = width < 480.dp, onIntro, onYou = { sheet = "you" }, onFriends, onSettings)
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.06f)))
             }
@@ -118,20 +124,20 @@ internal fun HomeWide(
                     Modifier.fillMaxWidth().padding(horizontal = side).padding(top = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    HostDoor(Modifier.fillMaxWidth(), narrow, onHost)
-                    JoinDoor(Modifier.fillMaxWidth(), tv, narrow, onJoin = { sheet = "join" }, onRooms = { sheet = "rooms" })
+                    HostDoor(Modifier.fillMaxWidth(), true, onHost, stacked = true)
+                    JoinDoor(Modifier.fillMaxWidth(), tv, true, onJoin = { sheet = "join" }, onRooms = { sheet = "rooms" }, stacked = true)
                 } else Row(
-                    Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side).padding(top = 28.dp)
+                    Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side).padding(top = if (compact) 18.dp else 28.dp)
                         .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 16.dp else 22.dp),
                 ) {
-                    HostDoor(Modifier.weight(1f).fillMaxHeight(), narrow, onHost)
-                    JoinDoor(Modifier.weight(1f).fillMaxHeight(), tv, narrow, onJoin = { sheet = "join" }, onRooms = { sheet = "rooms" })
+                    HostDoor(Modifier.weight(1f).fillMaxHeight(), compact, onHost, stacked = false)
+                    JoinDoor(Modifier.weight(1f).fillMaxHeight(), tv, compact, onJoin = { sheet = "join" }, onRooms = { sheet = "rooms" }, stacked = false)
                 }
             }
             item {
                 Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side).padding(top = if (narrow) 26.dp else 34.dp)) {
-                    consoleGrid(narrow) { sheet = "add" }
+                    consoleGrid(narrow, columns) { sheet = "add" }
                 }
             }
             item {
@@ -155,10 +161,30 @@ internal fun HomeWide(
 
 @Composable
 private fun Header(
-    name: String, avatar: ByteArray?, friendsNews: Int, tv: Boolean, narrow: Boolean,
+    name: String, avatar: ByteArray?, friendsNews: Int, tv: Boolean, compact: Boolean, phone: Boolean,
     onIntro: () -> Unit, onYou: () -> Unit, onFriends: () -> Unit, onSettings: () -> Unit,
 ) {
-    if (narrow) {
+    if (compact && !phone) {
+        // The desktop's compact header (under 760): one row, no tagline, How it works as its icon, You play as its picture
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.logo), contentDescription = null, modifier = Modifier.size(40.dp))
+            Spacer(Modifier.size(10.dp))
+            Text(
+                "ControlTogether",
+                style = MaterialTheme.typography.titleMedium.copy(brush = Ct.nameGradient, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
+                maxLines = 1, modifier = Modifier.weight(1f),
+            )
+            CtIconButton("play", "How it works", onIntro, size = 42.dp)
+            Spacer(Modifier.size(8.dp))
+            Profile(name, avatar, onYou, small = true)
+            Spacer(Modifier.size(8.dp))
+            CtIconButton("people", "Friends", onFriends, badge = friendsNews, size = 42.dp)
+            Spacer(Modifier.size(8.dp))
+            CtIconButton("sliders", "Settings", onSettings, size = 42.dp)
+        }
+        return
+    }
+    if (compact) {
         // A phone: the name with You play as beside it, the buttons under them (the desktop's narrow header)
         Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -234,7 +260,7 @@ private fun Profile(name: String, avatar: ByteArray?, onClick: () -> Unit, small
 
 /** Host: the gradient door, as the desktop's. */
 @Composable
-private fun HostDoor(modifier: Modifier, narrow: Boolean, onHost: () -> Unit) {
+private fun HostDoor(modifier: Modifier, narrow: Boolean, onHost: () -> Unit, stacked: Boolean) {
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier.clip(shape)
@@ -253,8 +279,8 @@ private fun HostDoor(modifier: Modifier, narrow: Boolean, onHost: () -> Unit) {
             style = if (narrow) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.88f),
             modifier = Modifier.padding(top = if (narrow) 10.dp else 14.dp, bottom = if (narrow) 16.dp else 22.dp).widthIn(max = 520.dp),
         )
-        if (!narrow) Spacer(Modifier.weight(1f))
-        if (narrow) {
+        if (!stacked) Spacer(Modifier.weight(1f))
+        if (stacked) {
             WhiteButton("Host…", onHost)
             Text("What to share, then your room and invites", style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.86f), modifier = Modifier.padding(top = 10.dp))
@@ -270,7 +296,7 @@ private fun HostDoor(modifier: Modifier, narrow: Boolean, onHost: () -> Unit) {
 /** Join: the quiet door, as the desktop's. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun JoinDoor(modifier: Modifier, tv: Boolean, narrow: Boolean, onJoin: () -> Unit, onRooms: () -> Unit) {
+private fun JoinDoor(modifier: Modifier, tv: Boolean, narrow: Boolean, onJoin: () -> Unit, onRooms: () -> Unit, stacked: Boolean) {
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier.clip(shape).background(Ct.card)
@@ -291,7 +317,7 @@ private fun JoinDoor(modifier: Modifier, tv: Boolean, narrow: Boolean, onJoin: (
             style = if (narrow) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = Ct.textSoft,
             modifier = Modifier.padding(top = if (narrow) 10.dp else 14.dp, bottom = if (narrow) 16.dp else 22.dp).widthIn(max = 520.dp),
         )
-        if (!narrow) Spacer(Modifier.weight(1f))
+        if (!stacked) Spacer(Modifier.weight(1f))
         androidx.compose.foundation.layout.FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {

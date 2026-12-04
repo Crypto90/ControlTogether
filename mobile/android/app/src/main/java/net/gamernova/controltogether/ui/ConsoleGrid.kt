@@ -108,6 +108,8 @@ fun ConsoleGrid(
     narrow: Boolean = false,
     /** Add console: its page opens over the start page (AddConsoleSheet, from HomeWide). */
     onAdd: () -> Unit = {},
+    /** Cards side by side: two from 1100 dp, as the desktop's. */
+    columns: Int = 2,
 ) {
     val away = PsnAway.get(LocalContext.current)
     LaunchedEffect(away.signedIn) { away.update() }
@@ -217,8 +219,9 @@ fun ConsoleGrid(
         if (narrow) Box(Modifier.padding(bottom = 12.dp)) { Searching() }
         // The cards, two side by side: the consoles and computers, "no console yet", this device
         val cards: List<Entry?> = entries + listOfNotNull(if (entries.isEmpty()) EMPTY else null) + listOf(null)
-        cards.chunked(if (narrow) 1 else 2).forEach { pair ->
-            Row(Modifier.fillMaxWidth().then(if (narrow) Modifier else Modifier.height(IntrinsicSize.Min)).padding(bottom = if (narrow) 12.dp else 20.dp),
+        val perRow = if (narrow) 1 else columns
+        cards.chunked(perRow).forEach { pair ->
+            Row(Modifier.fillMaxWidth().then(if (perRow == 1) Modifier else Modifier.height(IntrinsicSize.Min)).padding(bottom = if (narrow) 12.dp else 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 pair.forEach { e ->
                     val m = Modifier.weight(1f).fillMaxHeight()
@@ -228,7 +231,7 @@ fun ConsoleGrid(
                         else -> ConsoleCard(e, narrow, m)
                     }
                 }
-                if (pair.size == 1 && !narrow) Spacer(Modifier.weight(1f))
+                if (pair.size < perRow) Spacer(Modifier.weight(1f))
             }
         }
     }
