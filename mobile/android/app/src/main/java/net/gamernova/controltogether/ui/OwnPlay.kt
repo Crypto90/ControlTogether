@@ -414,7 +414,7 @@ fun GcShareScreen(computer: MyGameComputer, appId: String, own: OwnSettings, onC
         FormCard(
             title = "Its picture",
             text = "A game computer shares its whole screen, as a console does: whatever runs there, Steam Big Picture or a game in full screen. Or one window or screen of it.",
-            footnote = error.ifEmpty { "A window of your choice follows it when it moves. It has to be open when you start." },
+            footnote = if (error.isEmpty()) "A window of your choice follows it when it moves. It has to be open when you start." else "",
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ShareRow("Its whole screen (as a console)", "", choice < 0) { choice = -1 }

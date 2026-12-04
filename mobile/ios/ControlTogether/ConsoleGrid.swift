@@ -727,16 +727,37 @@ private enum GameComputerHowTo {
     static func spec(close: @escaping () -> Void) -> DialogSpec {
         DialogSpec(
             title: "Play on your Steam Deck or PC",
-            text: "Play its games from here, like a console's, also with friends: make your Steam Deck or PC a game computer.\n\n"
-                + "1. Open ControlTogether on your Steam Deck or PC (on a Steam Deck: in Desktop Mode).\n\n"
-                + "2. Settings › Game computer: switch on Use this computer as a game computer.\n\n"
-                + "3. It shows up here by itself. Choose Pair, and type the PIN it shows.\n\n"
-                + "No app there? SteamOS and Linux, in a terminal (on a Steam Deck: Konsole):\n\n"
-                + command + "\n\n"
-                + "On Windows and a Mac, install the app there: the game computer comes with it.",
+            text: "Play its games from here, like a console's, also with friends: make your Steam Deck or PC a game computer.",
             kind: .neutral, kicker: "Game computer", icon: "monitor", size: .wide,
             primary: "Copy the command", onPrimary: { UIPasteboard.general.string = command; close() },
-            secondary: "Done", onSecondary: close, onDismiss: close, cancelIsSecondary: false, bodyBesideBadge: false)
+            secondary: "Done", onSecondary: close, onDismiss: close, cancelIsSecondary: false, bodyBesideBadge: false,
+            pieces: AnyView(pieces))
+    }
+
+    /// The steps, and the one command for SteamOS and Linux in a box, as the desktop's ModalSteps and CommandBox.
+    private static var pieces: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array([
+                "Open ControlTogether on your Steam Deck or PC (on a Steam Deck: in Desktop Mode).",
+                "Settings › Game computer: switch on Use this computer as a game computer.",
+                "It shows up here by itself. Choose Pair, and type the PIN it shows.",
+            ].enumerated()), id: \.offset) { i, step in
+                HStack(alignment: .top, spacing: 12) {
+                    Text("\(i + 1)").font(Ct.font(12, .heavy)).foregroundColor(Color(hex: 0xCDB6FF))
+                        .frame(width: 24, height: 24).background(Circle().fill(Color(red: 140 / 255, green: 82 / 255, blue: 1).opacity(0.22)))
+                    Text(step).font(Ct.font(15)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+                }
+            }
+            Text("NO APP THERE? STEAMOS AND LINUX").font(Ct.font(12, .heavy)).tracking(1.1).foregroundColor(Ct.textDim).padding(.top, 6)
+            Text(command).font(.system(size: 13, design: .monospaced)).foregroundColor(Ct.text).fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Ct.field))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Ct.lineStrong, lineWidth: 1))
+            Text("In a terminal (on a Steam Deck: Konsole). On Windows and a Mac, install the app there: the game computer comes with it.")
+                .font(Ct.font(13)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

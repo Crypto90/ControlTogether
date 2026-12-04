@@ -167,7 +167,9 @@ fun IntroScreen(onDone: (door: String) -> Unit) {
     val skip = remember { FocusRequester() }
     val pause = remember { FocusRequester() }
     val firstDoor = remember { FocusRequester() }
-    LaunchedEffect(moves) { if (moves) { withFrameNanos { }; runCatching { filmFocus.requestFocus() } } }
+    // The film has the keys from the start (a focusable takes the focus with a finger too, without a ring): the remote's
+    // first OK already pauses, a keyboard's Space too
+    LaunchedEffect(moves) { withFrameNanos { }; if (!atEnd) runCatching { filmFocus.requestFocus() } }
     LaunchedEffect(atEnd, moves) {
         if (!atEnd || !moves) return@LaunchedEffect
         withFrameNanos { }

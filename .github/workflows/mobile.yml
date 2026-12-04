@@ -532,10 +532,8 @@ jobs:
             adb shell am start -n net.gamernova.controltogether/.MainActivity --ez remote_test true
             sleep 7
             adb exec-out screencap -p > dist/android-tv-start.png
-            adb shell input keyevent KEYCODE_DPAD_DOWN
-            sleep 1
-            adb shell input keyevent KEYCODE_DPAD_DOWN
-            sleep 1
+            # Down onto Join… or Add console, past the search's switch (OK on it would switch the search off for the pictures after)
+            for i in $(seq 1 8); do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; adb logcat -d -s ControlTogether:* | grep -qE "remote: on (Join…|Add console)" && break; done; true
             adb exec-out screencap -p > dist/android-tv-remote.png
             adb shell input keyevent KEYCODE_DPAD_CENTER
             sleep 2

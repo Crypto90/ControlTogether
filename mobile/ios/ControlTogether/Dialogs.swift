@@ -56,6 +56,8 @@ struct DialogSpec {
     var secondaryGlyph = true
     /// The body beside the badge under the title; false: across the card (steps, a field, a list).
     var bodyBesideBadge = true
+    /// Pieces under the text (steps, a command), for a box asked for with .ctDialog.
+    var pieces: AnyView? = nil
 
     var isDanger: Bool { danger || kind == .danger }
     var width: CGFloat { (size ?? DialogSize.of(text)).width }
@@ -298,10 +300,26 @@ struct DialogCard<Content: View>: View {
     @State private var id = UUID().uuidString
 
     var body: some View {
+        // As high as head, body and answers measure while that fits on the screen; else the body scrolls between them
+        ViewThatFits(in: .vertical) {
+            card(scrolling: false).fixedSize(horizontal: false, vertical: true)
+            card(scrolling: true).frame(maxHeight: max(200, room.height - 48))
+        }
+        .onAppear {
+            // Circle cancels; the controller's ring starts on the primary answer, as the desktop's (with a controller in hand)
+            PadFocus.shared.setBack(padLayer) { spec.cancel() }
+            if PadGlyphWatch.shared.glyphs != nil {
+                DispatchQueue.main.async { PadFocus.shared.focus(spec.primary != nil && spec.primaryEnabled ? id + ".p" : spec.secondary != nil ? id + ".s" : id + ".t") }
+            }
+        }
+        .onDisappear { PadFocus.shared.setBack(padLayer, nil) }
+    }
+
+    private func card(scrolling: Bool) -> some View {
         let width = max(260, min(spec.width, room.width - 32))
         let paragraphs = spec.text.components(separatedBy: "\n\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let glyphs = pads.glyphs
-        VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             // ---- head: badge, small line and title, the ×
             HStack(alignment: .top, spacing: 14) {
                 DialogBadge(kind: spec.kind, icon: spec.icon)
@@ -325,19 +343,22 @@ struct DialogCard<Content: View>: View {
                 }
             }
             .padding(.horizontal, 24)
-            // ---- body: the text, then the pieces; scrolls when the screen is small
-            if !paragraphs.isEmpty || Content.self != EmptyView.self {
+            // ---- body: the text, then the pieces
+            if !paragraphs.isEmpty || Content.self != EmptyView.self || spec.pieces != nil {
                 let body = VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, p in
                         Text(p).font(Ct.font(15)).foregroundColor(Ct.textSoft).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
                     }
+                    if let pieces = spec.pieces { pieces }
                     content
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // As high as what it holds while that fits on the screen, else it scrolls (the head and the answers stay)
-                ViewThatFits(in: .vertical) {
-                    body
-                    ScrollView(showsIndicators: true) { body }
+                Group {
+                    if scrolling {
+                        ScrollView(showsIndicators: true) { body }
+                    } else {
+                        body
+                    }
                 }
                 .padding(.top, 14)
                 .padding(.leading, 24 + (spec.bodyBesideBadge ? 60 : 0))
@@ -367,7 +388,6 @@ struct DialogCard<Content: View>: View {
         .padding(.top, 24)
         .padding(.bottom, 20)
         .frame(width: width, alignment: .leading)
-        .frame(maxHeight: room.height - 48)
         .background(
             ZStack(alignment: .topLeading) {
                 LinearGradient(stops: [.init(color: cardTop, location: 0), .init(color: cardMid, location: 0.42), .init(color: cardBottom, location: 1)],
@@ -379,12 +399,6 @@ struct DialogCard<Content: View>: View {
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         )
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.11), lineWidth: 1))
-        .onAppear {
-            // Circle cancels; the controller's ring starts on the primary answer, as the desktop's
-            PadFocus.shared.setBack(padLayer) { spec.cancel() }
-            DispatchQueue.main.async { PadFocus.shared.focus(spec.primary != nil && spec.primaryEnabled ? id + ".p" : spec.secondary != nil ? id + ".s" : id + ".t") }
-        }
-        .onDisappear { PadFocus.shared.setBack(padLayer, nil) }
     }
 
     @ViewBuilder private func tertiaryAnswer(_ glyphs: PadGlyphs?) -> some View {
@@ -477,9 +491,21 @@ private struct DialogPresenter: ViewModifier {
     @State private var id = UUID().uuidString
 
     func body(content: Content) -> some View {
-        content
-            .onAppear { if shown { DialogCenter.shared.show(id, spec()) } }
-            .onChange(of: shown) { on in if on { DialogCenter.shared.show(id, spec()) } else { DialogCenter.shared.hide(id) } }
+        // The box's words made now, while it is shown: a view of its own registers them as it appears
+        content.background {
+            if shown { DialogRegistrar(id: id, spec: spec()) }
+        }
+    }
+}
+
+/// Shows its box over everything while it is there (DialogPresenter).
+private struct DialogRegistrar: View {
+    let id: String
+    let spec: DialogSpec
+
+    var body: some View {
+        Color.clear.frame(width: 0, height: 0)
+            .onAppear { DialogCenter.shared.show(id, spec) }
             .onDisappear { DialogCenter.shared.hide(id) }
     }
 }
@@ -524,9 +550,9 @@ struct PasscodeDialog: View {
         )) {
             Group {
                 if Streamer.shared.on {
-                    SecureField("", text: $pin, prompt: Text("4 digits").foregroundColor(Ct.textDim))
+                    SecureField("", text: $pin, prompt: Text("4 digits").font(Ct.font(15, .semibold)).tracking(0).foregroundColor(Ct.textDim))
                 } else {
-                    TextField("", text: $pin, prompt: Text("4 digits").foregroundColor(Ct.textDim))
+                    TextField("", text: $pin, prompt: Text("4 digits").font(Ct.font(15, .semibold)).tracking(0).foregroundColor(Ct.textDim))
                 }
             }
             .keyboardType(.numberPad)
@@ -577,7 +603,6 @@ struct CtPage<Content: View>: View {
                 CtIconButton(icon: "back", label: "Back", size: 40, action: back)
                     .keyboardShortcut(.cancelAction)
                 Text(title).font(Ct.font(screen.narrow ? 19 : 22, .heavy)).foregroundColor(Ct.text).lineLimit(1)
-                    .frame(maxWidth: max(120, screen.width * 0.45), alignment: .leading)
                     .layoutPriority(1)
                 if !header.isEmpty && screen.width >= 640 {
                     Text(header).font(Ct.font(13)).foregroundColor(Ct.textSoft).lineLimit(1)
@@ -679,9 +704,9 @@ struct PageField: View {
     var body: some View {
         Group {
             if secure {
-                SecureField("", text: $text, prompt: Text(prompt).foregroundColor(Ct.textDim))
+                SecureField("", text: $text, prompt: Text(prompt).font(Ct.font(15, .semibold)).tracking(0).foregroundColor(Ct.textDim))
             } else {
-                TextField("", text: $text, prompt: Text(prompt).foregroundColor(Ct.textDim))
+                TextField("", text: $text, prompt: Text(prompt).font(Ct.font(15, .semibold)).tracking(0).foregroundColor(Ct.textDim))
             }
         }
         .font(Ct.font(big ? 22 : 16, big ? .heavy : .regular)).tracking(big ? 6 : 0).foregroundColor(Ct.text)
