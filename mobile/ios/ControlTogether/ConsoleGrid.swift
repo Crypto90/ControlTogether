@@ -186,7 +186,7 @@ struct ConsoleGrid: View {
             if !narrow {
                 searching.padding(.trailing, 10)
             }
-            Button(narrow ? "+  Add" : "+  Add console") { add() }
+            Button { add() } label: { IconLabel(text: narrow ? "Add" : "Add console", icon: "plus") }
                 .buttonStyle(CtButtonStyle(primary: false, h: narrow ? 14 : 18, v: narrow ? 8 : 10))
                 .fixedSize()
         }
@@ -282,12 +282,12 @@ struct ConsoleGrid: View {
         let reached = seen != nil ? "on this network" : reachable ? "away from home" : ""
         let main: (text: String, go: () -> Void)
         if reachable {
-            main = (text: "▶\u{FE0E}  Play via PSN", go: { m.playConsole(c, away: true) })
+            main = (text: "Play via PSN", go: { m.playConsole(c, away: true) })
         } else if resting {
             // Resting: woken first, played once it is up (the desktop's Wake up & play)
             main = (text: "Wake up & play", go: { m.playConsole(c) })
         } else {
-            main = (text: "▶\u{FE0E}  Play", go: { m.playConsole(c) })
+            main = (text: "Play", go: { m.playConsole(c) })
         }
         var more: [(text: String, go: () -> Void)] = []
         // Not seen here: woken at its address, as the desktop's Wake
@@ -337,7 +337,7 @@ struct ConsoleGrid: View {
             id: "g" + g.id, art: "gc-" + (g.kind.isEmpty ? "tower" : g.kind), light: light, seen: seen != nil || asleep, glow: glow,
             title: g.name.isEmpty ? "Game computer" : g.name, chips: chips,
             line: ["Game computer", hide ? "address hidden" : g.address].joined(separator: "  ·  "),
-            main: (text: asleep ? "Wake up & play" : "▶\u{FE0E}  Play", go: { m.playComputer(g) }), mainIsPlay: !asleep, more: more)
+            main: (text: asleep ? "Wake up & play" : "Play", go: { m.playComputer(g) }), mainIsPlay: !asleep, more: more)
     }
 
     @ViewBuilder private func card(_ e: GridEntry, row: Bool) -> some View {
@@ -383,12 +383,14 @@ struct ConsoleGrid: View {
         }
     }
 
-    /// Play as the desktop's light button; Wake up & play, Register and Pair quiet.
+    /// Play as the desktop's light button, with its play icon; Wake up & play (its power icon), Register and Pair quiet.
     private func mainButton(_ text: String, play: Bool, go: @escaping () -> Void) -> AnyView {
         if play {
-            return AnyView(Button(text, action: go).buttonStyle(SolidButtonStyle(fill: Color(hex: 0xF1EEFF), h: 26, v: 12)))
+            return AnyView(Button(action: go) { IconLabel(text: text, icon: "play", color: Color(hex: 0x1B1340)) }
+                .buttonStyle(SolidButtonStyle(fill: Color(hex: 0xF1EEFF), h: 26, v: 12)))
         }
-        return AnyView(Button(text, action: go).buttonStyle(CtButtonStyle(primary: false, h: 20, v: 12)))
+        return AnyView(Button(action: go) { IconLabel(text: text, icon: text.hasPrefix("Wake") ? "power" : nil) }
+            .buttonStyle(CtButtonStyle(primary: false, h: 20, v: 12)))
     }
 }
 

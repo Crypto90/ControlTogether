@@ -92,6 +92,79 @@ struct SolidButtonStyle: ButtonStyle {
     }
 }
 
+/// One of the desktop's line icons (gui/res/ui, UiIcons.swift), fitted into its frame: lines round, as the desktop draws them.
+struct CtIcon: View {
+    let name: String
+    var color: Color = .white
+
+    var body: some View {
+        Canvas { ctx, size in
+            let k = min(size.width, size.height) / 24
+            let t = CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: (size.width - 24 * k) / 2, ty: (size.height - 24 * k) / 2)
+            for shape in UiIconData.icons[name] ?? [] {
+                let path = shape.path.applying(t)
+                if shape.line > 0 {
+                    ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: shape.line * k, lineCap: .round, lineJoin: .round))
+                } else {
+                    ctx.fill(path, with: .color(color))
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// A button's words with the desktop's icon before them (17 pt) and one after them (16 pt), in the words' colour.
+struct IconLabel: View {
+    let text: String
+    var icon: String?
+    var trailing: String?
+    var color: Color = .white
+
+    var body: some View {
+        HStack(spacing: 9) {
+            if let icon = icon {
+                CtIcon(name: icon, color: color).frame(width: 17, height: 17)
+            }
+            Text(text).lineLimit(1)
+            if let trailing = trailing {
+                CtIcon(name: trailing, color: color).frame(width: 16, height: 16)
+            }
+        }
+    }
+}
+
+/// A button that is only an icon, as the desktop's header (Friends, Settings): its words for VoiceOver; `badge`: what is new on it.
+struct CtIconButton: View {
+    let icon: String
+    let label: String
+    var size: CGFloat = 46
+    var badge = 0
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            CtIcon(name: icon)
+                .frame(width: size * 0.46, height: size * 0.46)
+                .frame(width: size, height: size)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.05)))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.white.opacity(0.09), lineWidth: 1))
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .overlay(alignment: .topTrailing) {
+            if badge > 0 {
+                Text(badge > 99 ? "99+" : "\(badge)").font(Ct.font(11, .bold)).foregroundColor(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Capsule().fill(Ct.brandTo))
+                    .offset(x: 6, y: -6)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 struct Pill: View {
     let text: String
     var color: Color = Ct.headingSoft

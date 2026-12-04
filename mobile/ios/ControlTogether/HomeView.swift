@@ -112,19 +112,19 @@ struct HomeView: View {
             .padding(.leading, 12).padding(.trailing, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
-                Button("▶\u{FE0E}  How it works") { model.introOpen = true }
-                    .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 11))
+                Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
+                    .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 12))
                 profile(small: false)
-                friendsButton(h: 18, v: 11)
-                Button("Settings") { model.settingsOpen = true }
-                    .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 11))
+                // Friends and Settings as the desktop's icon buttons
+                CtIconButton(icon: "people", label: "Friends", badge: model.friendsNews) { model.openFriends() }
+                CtIconButton(icon: "sliders", label: "Settings") { model.settingsOpen = true }
             }
             .fixedSize()
         }
         .padding(.top, 14).padding(.bottom, 14)
     }
 
-    /// A phone: the name with You play as beside it, the buttons under them (the desktop's narrow header).
+    /// A phone: the name with your picture beside it, How it works, Friends and Settings under them (the desktop's narrow header).
     private var narrowHeader: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
@@ -134,43 +134,35 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 profile(small: true)
             }
-            Flow(spacing: 8) {
-                Button("▶\u{FE0E}  How it works") { model.introOpen = true }
-                    .buttonStyle(CtButtonStyle(primary: false, h: 14, v: 9))
-                friendsButton(h: 14, v: 9)
-                Button("Settings") { model.settingsOpen = true }
-                    .buttonStyle(CtButtonStyle(primary: false, h: 14, v: 9))
+            HStack(spacing: 0) {
+                Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
+                    .buttonStyle(CtButtonStyle(primary: false, h: 14, v: 10))
+                    .fixedSize()
+                Spacer(minLength: 8)
+                CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
+                CtIconButton(icon: "sliders", label: "Settings", size: 42) { model.settingsOpen = true }
+                    .padding(.leading, 8)
             }
             .padding(.top, 12)
         }
         .padding(.vertical, 12)
     }
 
-    /// Friends, with what is new for you on it, as the desktop's people button.
-    private func friendsButton(h: CGFloat, v: CGFloat) -> some View {
-        Button("Friends") { model.openFriends() }
-            .buttonStyle(CtButtonStyle(primary: false, h: h, v: v))
-            .overlay(alignment: .topTrailing) {
-                if model.friendsNews > 0 {
-                    Text(model.friendsNews > 99 ? "99+" : "\(model.friendsNews)").font(Ct.font(11, .bold)).foregroundColor(.white)
-                        .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Ct.brandTo)).offset(x: 4, y: -4)
-                }
-            }
-    }
-
-    /// You play as: your picture and name, as the desktop's profile button; your name and picture open from it.
+    /// You play as: your picture and name, as the desktop's profile button (on a phone the picture only); your name and picture open from it.
     private func profile(small: Bool) -> some View {
         Button { page = .you } label: {
             HStack(spacing: 9) {
                 avatar(32)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("You play as").font(Ct.font(11)).foregroundColor(Ct.textDim).lineLimit(1)
-                    Text(model.name.isEmpty ? "Player" : model.name).font(Ct.font(15, .bold)).foregroundColor(Ct.text).lineLimit(1)
-                        .frame(maxWidth: small ? 110 : 160, alignment: .leading)
+                if !small {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("You play as").font(Ct.font(11)).foregroundColor(Ct.textDim).lineLimit(1)
+                        Text(model.name.isEmpty ? "Player" : model.name).font(Ct.font(15, .bold)).foregroundColor(Ct.text).lineLimit(1)
+                            .frame(maxWidth: 160, alignment: .leading)
+                    }
+                    .fixedSize()
                 }
-                .fixedSize()
             }
-            .padding(.leading, 5).padding(.trailing, small ? 12 : 16).padding(.vertical, 5)
+            .padding(.leading, 5).padding(.trailing, small ? 5 : 16).padding(.vertical, 5)
             .background(Capsule().fill(Color.white.opacity(0.05)))
             .overlay(Capsule().stroke(Color.white.opacity(0.09), lineWidth: 1))
             .contentShape(Capsule())
@@ -213,19 +205,23 @@ struct HomeView: View {
     /// Host: the gradient door, as the desktop's.
     private func hostDoor(narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            doorTitle("Host", tile: Color.white.opacity(0.16), narrow: narrow) { HostIcon() }
+            doorTitle("Host", tile: Color.white.opacity(0.16), narrow: narrow) { CtIcon(name: "broadcast") }
             Text("Share your console, your game computer or this device. Privately with friends who have your invite, or as a public room anyone can find.")
                 .font(Ct.font(narrow ? 14 : 16)).foregroundColor(Color.white.opacity(0.88)).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 520, alignment: .leading)
                 .padding(.top, narrow ? 10 : 14).padding(.bottom, narrow ? 16 : 22)
             if !narrow { Spacer(minLength: 0) }
-            HStack(spacing: narrow ? 12 : 16) {
-                Button("Host…  →") { page = .host }
-                    .buttonStyle(SolidButtonStyle(fill: .white, h: 26, v: 13))
-                    .fixedSize()
-                Text("What to share, then your room and invites").font(Ct.font(narrow ? 12 : 14))
-                    .foregroundColor(Color.white.opacity(0.86)).lineLimit(2)
+            if narrow {
+                hostButton
+                Text("What to share, then your room and invites").font(Ct.font(12))
+                    .foregroundColor(Color.white.opacity(0.86)).padding(.top, 10)
+            } else {
+                HStack(spacing: 16) {
+                    hostButton
+                    Text("What to share, then your room and invites").font(Ct.font(14))
+                        .foregroundColor(Color.white.opacity(0.86)).lineLimit(2)
+                }
             }
         }
         .padding(narrow ? 22 : 30)
@@ -246,10 +242,17 @@ struct HomeView: View {
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Color.white.opacity(0.07), lineWidth: 1))
     }
 
+    /// Host…, white on the door, the arrow after its words.
+    private var hostButton: some View {
+        Button { page = .host } label: { IconLabel(text: "Host…", trailing: "forward", color: Color(hex: 0x1B1340)) }
+            .buttonStyle(SolidButtonStyle(fill: .white, h: 26, v: 13))
+            .fixedSize()
+    }
+
     /// Join: the quiet door, as the desktop's.
     private func joinDoor(narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            doorTitle("Join", tile: Ct.raised, narrow: narrow) { JoinIcon() }
+            doorTitle("Join", tile: Ct.raised, narrow: narrow) { CtIcon(name: "enter", color: Ct.headingSoft) }
             Text("Got an invite from a friend? Paste it and you are in. No console of your own needed.")
                 .font(Ct.font(narrow ? 14 : 16)).foregroundColor(Ct.textSoft).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -257,9 +260,9 @@ struct HomeView: View {
                 .padding(.top, narrow ? 10 : 14).padding(.bottom, narrow ? 16 : 22)
             if !narrow { Spacer(minLength: 0) }
             Flow(spacing: 12) {
-                Button("Join…  →") { page = .join }
+                Button { page = .join } label: { IconLabel(text: "Join…", trailing: "forward") }
                     .buttonStyle(CtButtonStyle(h: 24, v: 13))
-                Button("Browse public rooms") { page = .rooms }
+                Button { page = .rooms } label: { IconLabel(text: "Browse public rooms", icon: "globe") }
                     .buttonStyle(CtButtonStyle(primary: false, h: 22, v: 13))
             }
         }
@@ -293,7 +296,7 @@ struct HomeView: View {
         let version = "Version " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
         if narrow {
             VStack(spacing: 0) {
-                Button("♥\u{FE0E}  Support the project") { support() }
+                Button { support() } label: { IconLabel(text: "Support the project", icon: "heart") }
                     .buttonStyle(CtButtonStyle(primary: false, h: 16, v: 9))
                 Text(version + " · controltogether.com").font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 12)
             }
@@ -303,7 +306,7 @@ struct HomeView: View {
             HStack(spacing: 12) {
                 Text("controltogether.com").font(Ct.font(14)).foregroundColor(Ct.textDim)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button("♥\u{FE0E}  Support the project") { support() }
+                Button { support() } label: { IconLabel(text: "Support the project", icon: "heart") }
                     .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 9))
                     .fixedSize()
                 Text(version).font(Ct.font(14)).foregroundColor(Ct.textDim)
@@ -472,49 +475,6 @@ struct HomeView: View {
         } else {
             error = "That is neither an invite link nor a room code (twelve digits)."
         }
-    }
-}
-
-/// The desktop's host icon: a point sending out rings.
-private struct HostIcon: View {
-    var body: some View {
-        Canvas { ctx, size in
-            let w = size.width
-            let c = CGPoint(x: size.width / 2, y: size.height / 2)
-            ctx.fill(Path(ellipseIn: CGRect(x: c.x - w * 0.09, y: c.y - w * 0.09, width: w * 0.18, height: w * 0.18)), with: .color(.white))
-            for r in [0.26, 0.44] {
-                for start in [145.0, -35.0] {
-                    var arc = Path()
-                    arc.addArc(center: c, radius: w * CGFloat(r), startAngle: .degrees(start), endAngle: .degrees(start + 70), clockwise: false)
-                    ctx.stroke(arc, with: .color(.white), style: StrokeStyle(lineWidth: w * 0.075, lineCap: .round))
-                }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-/// The desktop's join icon: an arrow into a door.
-private struct JoinIcon: View {
-    var body: some View {
-        Canvas { ctx, size in
-            let w = size.width
-            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: w * x, y: w * y) }
-            var p = Path()
-            // The door, open on the left
-            p.move(to: pt(0.55, 0.14))
-            p.addLine(to: pt(0.84, 0.14))
-            p.addLine(to: pt(0.84, 0.86))
-            p.addLine(to: pt(0.55, 0.86))
-            // The arrow into it
-            p.move(to: pt(0.12, 0.5))
-            p.addLine(to: pt(0.64, 0.5))
-            p.move(to: pt(0.46, 0.32))
-            p.addLine(to: pt(0.64, 0.5))
-            p.addLine(to: pt(0.46, 0.68))
-            ctx.stroke(p, with: .color(Ct.headingSoft), style: StrokeStyle(lineWidth: w * 0.075, lineCap: .round, lineJoin: .round))
-        }
-        .accessibilityHidden(true)
     }
 }
 

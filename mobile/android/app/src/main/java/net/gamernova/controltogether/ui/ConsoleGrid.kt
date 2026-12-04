@@ -413,7 +413,7 @@ private fun LightButton(text: String, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CtIcon("play", Modifier.size(16.dp), color = Color(0xFF1B1340))
+            CtIcon("play", Modifier.size(17.dp), color = Color(0xFF1B1340))
             Spacer(Modifier.size(9.dp))
             Text(text, style = MaterialTheme.typography.labelLarge, color = Color(0xFF1B1340), maxLines = 1)
         }
