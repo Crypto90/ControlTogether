@@ -165,10 +165,12 @@ private fun Header(
                 )
                 Profile(name, avatar, onYou, small = true)
             }
-            ButtonRow(Modifier.padding(top = 12.dp), spacing = 6.dp) {
-                CtButton("How it works", primary = false, onClick = onIntro, padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp))
-                FriendsButton(friendsNews, onFriends, PaddingValues(horizontal = 12.dp, vertical = 8.dp))
-                CtButton("Settings", primary = false, onClick = onSettings, padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp))
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                CtButton("How it works", primary = false, onClick = onIntro, icon = "play", padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp))
+                Spacer(Modifier.weight(1f))
+                CtIconButton("people", "Friends", onFriends, badge = friendsNews, size = 42.dp)
+                Spacer(Modifier.size(8.dp))
+                CtIconButton("sliders", "Settings", onSettings, size = 42.dp)
             }
         }
         return
@@ -186,25 +188,14 @@ private fun Header(
                 color = Ct.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            CtButton("▶  How it works", primary = false, onClick = onIntro, padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
+            CtButton("How it works", primary = false, onClick = onIntro, icon = "play", padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp))
             Profile(name, avatar, onYou)
-            FriendsButton(friendsNews, onFriends, PaddingValues(horizontal = 18.dp, vertical = 11.dp))
-            CtButton("Settings", primary = false, onClick = onSettings, padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
+            CtIconButton("people", "Friends", onFriends, badge = friendsNews)
+            CtIconButton("sliders", "Settings", onSettings)
         }
     }
 }
 
-/** Friends, with what is new for you on it, as the desktop's people button. */
-@Composable
-private fun FriendsButton(news: Int, onFriends: () -> Unit, padding: PaddingValues) {
-    Box {
-        CtButton("Friends", primary = false, onClick = onFriends, padding = padding)
-        if (news > 0)
-            Text(if (news > 99) "99+" else "$news", style = MaterialTheme.typography.labelMedium, color = Color.White,
-                modifier = Modifier.align(Alignment.TopEnd).clip(RoundedCornerShape(999.dp))
-                    .background(Ct.brandTo).padding(horizontal = 6.dp, vertical = 1.dp))
-    }
-}
 
 /** You play as: your picture and name, as the desktop's profile button; your name and picture open from it. */
 @Composable
@@ -250,7 +241,7 @@ private fun HostDoor(modifier: Modifier, narrow: Boolean, onHost: () -> Unit) {
             .border(1.dp, Color.White.copy(alpha = 0.07f), shape)
             .padding(if (narrow) 22.dp else 30.dp),
     ) {
-        DoorTitle("Host", Color.White.copy(alpha = 0.16f), narrow) { HostIcon() }
+        DoorTitle("Host", Color.White.copy(alpha = 0.16f), narrow) { CtIcon("broadcast", Modifier.size(28.dp)) }
         Text(
             "Share your console, your game computer or this device. Privately with friends who have your invite, or as a public room anyone can find.",
             style = if (narrow) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge, color = Color.White.copy(alpha = 0.88f),
@@ -258,11 +249,11 @@ private fun HostDoor(modifier: Modifier, narrow: Boolean, onHost: () -> Unit) {
         )
         if (!narrow) Spacer(Modifier.weight(1f))
         if (narrow) {
-            WhiteButton("Host…  →", onHost)
+            WhiteButton("Host…", onHost)
             Text("What to share, then your room and invites", style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.86f), modifier = Modifier.padding(top = 10.dp))
         } else Row(verticalAlignment = Alignment.CenterVertically) {
-            WhiteButton("Host…  →", onHost)
+            WhiteButton("Host…", onHost)
             Spacer(Modifier.size(16.dp))
             Text("What to share, then your room and invites", style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.86f), maxLines = 2)
@@ -287,7 +278,7 @@ private fun JoinDoor(modifier: Modifier, tv: Boolean, narrow: Boolean, onJoin: (
             .border(1.dp, Ct.lineStrong, shape)
             .padding(if (narrow) 22.dp else 30.dp),
     ) {
-        DoorTitle("Join", Ct.raised, narrow) { JoinIcon() }
+        DoorTitle("Join", Ct.raised, narrow) { CtIcon("enter", Modifier.size(28.dp), color = Ct.headingSoft) }
         Text(
             if (tv) "Got an invite from a friend? Type their room code and you are in. No console of your own needed."
             else "Got an invite from a friend? Paste it and you are in. No console of your own needed.",
@@ -298,8 +289,8 @@ private fun JoinDoor(modifier: Modifier, tv: Boolean, narrow: Boolean, onJoin: (
         androidx.compose.foundation.layout.FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            CtButton("Join…  →", onClick = onJoin, padding = PaddingValues(horizontal = 24.dp, vertical = 13.dp))
-            CtButton("Browse public rooms", primary = false, onClick = onRooms, padding = PaddingValues(horizontal = 22.dp, vertical = 13.dp))
+            CtButton("Join…", onClick = onJoin, trailingIcon = "forward", padding = PaddingValues(horizontal = 24.dp, vertical = 13.dp))
+            CtButton("Browse public rooms", primary = false, onClick = onRooms, icon = "globe", padding = PaddingValues(horizontal = 22.dp, vertical = 13.dp))
         }
     }
 }
@@ -311,41 +302,6 @@ private fun DoorTitle(title: String, tile: Color, narrow: Boolean, icon: @Compos
             contentAlignment = Alignment.Center) { icon() }
         Spacer(Modifier.size(if (narrow) 14.dp else 18.dp))
         Text(title, style = MaterialTheme.typography.displaySmall.copy(fontSize = if (narrow) 28.sp else 34.sp), color = Color.White)
-    }
-}
-
-/** The desktop's host icon: a point sending out rings. */
-@Composable
-private fun HostIcon() {
-    Canvas(Modifier.size(28.dp)) {
-        val c = center
-        val w = size.width
-        drawCircle(Color.White, radius = w * 0.09f, center = c)
-        val stroke = Stroke(width = w * 0.075f, cap = StrokeCap.Round)
-        for ((r, sweep) in listOf(0.26f to 70f, 0.44f to 70f)) {
-            val tl = Offset(c.x - w * r, c.y - w * r)
-            val sz = androidx.compose.ui.geometry.Size(w * r * 2, w * r * 2)
-            drawArc(Color.White, 180f - sweep / 2, sweep, false, tl, sz, style = stroke)
-            drawArc(Color.White, -sweep / 2, sweep, false, tl, sz, style = stroke)
-        }
-    }
-}
-
-/** The desktop's join icon: an arrow into a door. */
-@Composable
-private fun JoinIcon() {
-    Canvas(Modifier.size(28.dp)) {
-        val w = size.width
-        val stroke = w * 0.075f
-        val col = Ct.headingSoft
-        // The door, open on the left
-        drawLine(col, Offset(w * 0.55f, w * 0.14f), Offset(w * 0.84f, w * 0.14f), stroke, StrokeCap.Round)
-        drawLine(col, Offset(w * 0.84f, w * 0.14f), Offset(w * 0.84f, w * 0.86f), stroke, StrokeCap.Round)
-        drawLine(col, Offset(w * 0.84f, w * 0.86f), Offset(w * 0.55f, w * 0.86f), stroke, StrokeCap.Round)
-        // The arrow into it
-        drawLine(col, Offset(w * 0.12f, w * 0.5f), Offset(w * 0.64f, w * 0.5f), stroke, StrokeCap.Round)
-        drawLine(col, Offset(w * 0.64f, w * 0.5f), Offset(w * 0.46f, w * 0.32f), stroke, StrokeCap.Round)
-        drawLine(col, Offset(w * 0.64f, w * 0.5f), Offset(w * 0.46f, w * 0.68f), stroke, StrokeCap.Round)
     }
 }
 
@@ -362,7 +318,11 @@ private fun WhiteButton(text: String, onClick: () -> Unit) {
             .padding(horizontal = 26.dp, vertical = 13.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = Color(0xFF1B1340), maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = MaterialTheme.typography.labelLarge, color = Color(0xFF1B1340), maxLines = 1)
+            Spacer(Modifier.size(9.dp))
+            CtIcon("forward", Modifier.size(16.dp), color = Color(0xFF1B1340))
+        }
     }
 }
 
@@ -372,7 +332,7 @@ private fun Footer(narrow: Boolean) {
     val uri = LocalUriHandler.current
     if (narrow) {
         Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            CtButton("♥  Support the project", primary = false, onClick = { runCatching { uri.openUri("https://ko-fi.com/crypto90") } },
+            CtButton("Support the project", primary = false, icon = "heart", onClick = { runCatching { uri.openUri("https://ko-fi.com/crypto90") } },
                 padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp))
             Text("Version ${BuildConfig.VERSION_NAME} · controltogether.com", style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 12.dp))
@@ -381,7 +341,7 @@ private fun Footer(narrow: Boolean) {
     }
     Row(Modifier.fillMaxWidth().padding(top = 30.dp, bottom = 26.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("controltogether.com", style = MaterialTheme.typography.bodyMedium, color = Ct.textDim, modifier = Modifier.weight(1f))
-        CtButton("♥  Support the project", primary = false, onClick = { runCatching { uri.openUri("https://ko-fi.com/crypto90") } },
+        CtButton("Support the project", primary = false, icon = "heart", onClick = { runCatching { uri.openUri("https://ko-fi.com/crypto90") } },
             padding = PaddingValues(horizontal = 18.dp, vertical = 9.dp))
         Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, color = Ct.textDim,
             modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)

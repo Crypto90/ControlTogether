@@ -135,9 +135,9 @@ fun ConsoleGrid(
                 chips = listOfNotNull(state, seen?.running?.takeIf { it.isNotBlank() }?.let { it to Color.Unspecified }, "Registered" to Ct.heading),
                 line = listOf(if (hide) "address hidden" else c.host, if (seen != null) "on this network" else if (reachable) "away from home" else "").filter { it.isNotEmpty() }.joinToString("  ·  "),
                 main = when {
-                    reachable -> "▶  Play via PSN" to { onPlayAway(c) }
+                    reachable -> "Play via PSN" to { onPlayAway(c) }
                     resting -> "Wake up & play" to { onPlay(c) }
-                    else -> "▶  Play" to { onPlay(c) }
+                    else -> "Play" to { onPlay(c) }
                 },
                 mainIsPlay = !resting,
                 more = listOfNotNull(
@@ -177,7 +177,7 @@ fun ConsoleGrid(
                 chips = listOfNotNull(state, seen?.game?.takeIf { it.isNotBlank() }?.let { it to Color.Unspecified },
                     if (outdated) "Update available" to Ct.headingSoft else "Paired" to Ct.heading),
                 line = listOf("Game computer", if (hide) "address hidden" else g.address).joinToString("  ·  "),
-                main = (if (asleep) "Wake up & play" else "▶  Play") to { onPlayComputer(g) }, mainIsPlay = !asleep,
+                main = (if (asleep) "Wake up & play" else "Play") to { onPlayComputer(g) }, mainIsPlay = !asleep,
                 more = listOfNotNull(
                     if (outdated) ("Update" to { onUpdate(g) }) else null,
                     "What it shares…" to { onShares(g) },
@@ -211,7 +211,7 @@ fun ConsoleGrid(
                 Searching()
                 Spacer(Modifier.size(10.dp))
             }
-            CtButton(if (narrow) "+  Add" else "+  Add console", primary = false, onClick = onAdd,
+            CtButton(if (narrow) "Add" else "Add console", primary = false, onClick = onAdd, icon = "plus",
                 padding = PaddingValues(horizontal = if (narrow) 14.dp else 18.dp, vertical = if (narrow) 8.dp else 10.dp))
         }
         if (narrow) Box(Modifier.padding(bottom = 12.dp)) { Searching() }
@@ -263,7 +263,8 @@ private fun ConsoleCard(e: Entry, narrow: Boolean, modifier: Modifier) {
     val mainButton: (@Composable () -> Unit)? = e.main?.let { (text, go) ->
         @Composable {
             if (e.mainIsPlay) LightButton(text, go)
-            else CtButton(text, primary = false, onClick = go, padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp))
+            else CtButton(text, primary = false, onClick = go, icon = if (text.startsWith("Wake")) "power" else null,
+                padding = PaddingValues(horizontal = 20.dp, vertical = 12.dp))
         }
     }
     CardFrame(modifier, narrow, main = mainButton, more = {
@@ -411,7 +412,11 @@ private fun LightButton(text: String, onClick: () -> Unit) {
             .padding(horizontal = 26.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = Color(0xFF1B1340), maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CtIcon("play", Modifier.size(16.dp), color = Color(0xFF1B1340))
+            Spacer(Modifier.size(9.dp))
+            Text(text, style = MaterialTheme.typography.labelLarge, color = Color(0xFF1B1340), maxLines = 1)
+        }
     }
 }
 
