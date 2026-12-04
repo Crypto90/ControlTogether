@@ -229,6 +229,8 @@ struct FoundGameComputer: Identifiable, Equatable {
     var version = ""
     var busyWith = ""
     var system = ""
+    /// Its drawing on the start page (tower, laptop, steamdeck, …): gui/res/gc-*.svg.
+    var kind = ""
 }
 
 /// Paired game computers and this app's id with them, kept in UserDefaults.
@@ -280,7 +282,7 @@ final class GameComputerFinder: ObservableObject {
                                                   name: o["name"] as? String ?? "", game: o["game"] as? String ?? "", busy: o["busy"] as? Bool ?? false,
                                                   wake: (o["wake"] as? [String] ?? []).joined(separator: ","), updates: o["updates"] as? Bool ?? false,
                                                   version: o["version"] as? String ?? "", busyWith: o["busyWith"] as? String ?? "",
-                                                  system: o["system"] as? String ?? "")
+                                                  system: o["system"] as? String ?? "", kind: o["kind"] as? String ?? "")
                         map[g.id] = g
                     }
                     DispatchQueue.main.async { self.found = map }
@@ -884,141 +886,7 @@ final class ConsoleSession: ObservableObject {
 
 // ------------------------------------------------------------------ views
 
-/// Your PS5 or PS4, on the start page: looking on the network once asked (iOS asks first whether
-/// the app may), the registered consoles always.
-struct ConsolesSection: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        if let f = model.finder {
-            Observed(finder: f)
-        } else {
-            ConsolesCard(found: [:], looking: false)
-        }
-    }
-
-    private struct Observed: View {
-        @ObservedObject var finder: ConsoleFinder
-        var body: some View { ConsolesCard(found: finder.found, looking: true) }
-    }
-}
-
-struct ConsolesCard: View {
-    @EnvironmentObject var model: AppModel
-    /// Away from home, the registered ones PSN reaches, as the desktop's "Play via PSN" entries for consoles not on the network.
-    @ObservedObject private var away = PsnAway.shared
-    let found: [String: FoundConsole]
-    let looking: Bool
-    @State private var address = ""
-    @State private var signingIn = false
-    @State private var signInError = ""
-    /// A console on this network that is not one's own, asked whether to hide it.
-    @State private var hiding: FoundConsole?
-    /// A console's login PIN, being saved (the card's PIN).
-    @State private var pinFor: MyConsole?
-
-    var body: some View {
-        CtCard {
-            Text("Your PS5 or PS4").font(Ct.font(17, .bold)).foregroundColor(Ct.text)
-            Text("Play your own console here, as with Sony's Remote Play: on the same network, or by its address.")
-                .font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 4).padding(.bottom, 10)
-            ForEach(model.myConsoles) { c in
-                let seen = found.values.first { !c.consoleId.isEmpty && $0.consoleId == c.consoleId } ?? found[c.host]
-                // Not on this network and PSN reaches it: away from home (on the network it plays directly)
-                let reachable = seen == nil && away.duid(for: c) != nil
-                let resting = seen?.state == "standby"
-                row(c.name.isEmpty ? (c.ps5 ? "PS5" : "PS4") : c.name,
-                    seen?.state == "ready" ? (seen!.running.isEmpty ? "On" : "On · \(seen!.running)")
-                        : resting ? "Rest mode"
-                        : reachable && looking ? "Through PSN" : "Not seen on this network · \(Streamer.shared.on ? "address hidden" : c.host)", c.ps5) {
-                    if reachable {
-                        Button("Play via PSN") { model.playConsole(c, away: true) }.buttonStyle(CtButtonStyle())
-                    }
-                    // Resting: woken first, played once it is up (the desktop's Wake up & play)
-                    Button(resting ? "Wake up & play" : "Play") { model.playConsole(c) }.buttonStyle(CtButtonStyle(primary: !reachable))
-                    // Not seen here: woken at its address, as the desktop's Wake
-                    if seen == nil {
-                        Button("Wake") { model.wakeConsole(c) }.buttonStyle(CtButtonStyle(primary: false))
-                    }
-                    Button("PIN") { pinFor = c }.buttonStyle(CtButtonStyle(primary: false)) // its login PIN, as the desktop's card (Delete: Settings › Your consoles)
-                }
-            }
-            ForEach(found.values.filter { f in !model.myConsoles.contains { ($0.consoleId == f.consoleId && !f.consoleId.isEmpty) || $0.host == f.host } }
-                .filter { f in !model.hidden.contains { $0.id == OwnSettings.hiddenId(f) } }
-                .sorted { $0.host < $1.host }) { f in
-                // Signed in to PSN and PSN knows it: it registers by itself
-                row(f.name.isEmpty ? (f.ps5 ? "PS5" : "PS4") : f.name,
-                    away.registerDuid(for: f) != nil ? "Automatic registration available · on this network" : "Not registered yet · on this network", f.ps5) {
-                    Button("Register") { model.registering = f }.buttonStyle(CtButtonStyle())
-                    Button("Hide") { hiding = f }.buttonStyle(CtButtonStyle(primary: false))
-                }
-            }
-            if !looking {
-                Button("Look on this network") { model.startFinder(address: "") }.buttonStyle(CtButtonStyle(primary: model.myConsoles.isEmpty))
-            } else if model.myConsoles.isEmpty && found.isEmpty {
-                Text("Looking on this network… On iPhone and iPad a console is found more surely by its address.")
-                    .font(Ct.font(12)).foregroundColor(Ct.textDim)
-            }
-            HStack(spacing: 8) {
-                TextField("", text: $address, prompt: Text("Its address, such as 192.168.1.20").foregroundColor(Ct.textDim))
-                    .font(Ct.font(14)).foregroundColor(Ct.text).keyboardType(.numbersAndPunctuation)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(.horizontal, 12).padding(.vertical, 10)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
-                Button("Look") { model.startFinder(address: address.trimmingCharacters(in: .whitespaces)) }
-                    .buttonStyle(CtButtonStyle(primary: false)).disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            .padding(.top, 12)
-            // Away from home: signed in to PSN or not (the desktop's Settings › Away from home (PSN))
-            if !model.myConsoles.isEmpty || away.signedIn {
-                Text("Away from home").font(Ct.font(15, .semibold)).foregroundColor(Ct.text).padding(.top, 16)
-                Text(away.signedIn ? "Signed in to PSN. A console registered here that is not on this network plays through PSN: Play via PSN."
-                        : "Play the consoles registered here from anywhere, through PSN. Sign in once with the PlayStation account that plays on them.")
-                    .font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 2)
-                let problem = signInError.isEmpty ? away.note : signInError
-                if !problem.isEmpty { Text(problem).font(Ct.font(12)).foregroundColor(Ct.bad).padding(.top, 4) }
-                Flow(spacing: 6) {
-                    if away.signedIn {
-                        Button("Sign out of PSN") { signInError = ""; away.signOut() }.buttonStyle(CtButtonStyle(primary: false))
-                    } else {
-                        Button("Sign in with PlayStation") { signInError = ""; signingIn = true }.buttonStyle(CtButtonStyle(primary: false))
-                    }
-                }
-                .padding(.top, 8)
-            }
-        }
-        .onAppear { away.update() }
-        .onChange(of: away.signedIn) { _ in away.update() }
-        .alert("Hide this console?", isPresented: Binding(get: { hiding != nil }, set: { if !$0 { hiding = nil } })) {
-            Button("Hide") { if let f = hiding { model.hideConsole(f) }; hiding = nil }
-            Button("Cancel", role: .cancel) { hiding = nil }
-        } message: {
-            Text("You can show it again under Settings › Your consoles › Hidden from the start page.")
-        }
-        .sheet(item: $pinFor) { c in ConsolePinView(console: c) { pinFor = nil } }
-        .sheet(isPresented: $signingIn) {
-            PsnSignInView { result in
-                signingIn = false
-                if case .failure(let e) = result { signInError = e.localizedDescription }
-            }
-        }
-    }
-
-    private func row<B: View>(_ name: String, _ line: String, _ ps5: Bool, @ViewBuilder buttons: () -> B) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Text(ps5 ? "PS5" : "PS4").font(Ct.font(12, .bold)).foregroundColor(Ct.headingSoft)
-                    .frame(width: 42, height: 42).background(RoundedRectangle(cornerRadius: 12).fill(Ct.raised))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                    Text(line).font(Ct.font(12)).foregroundColor(Ct.textDim)
-                }
-            }
-            Flow(spacing: 6) { buttons() }.padding(.leading, 54)
-        }
-        .padding(.vertical, 6)
-    }
-}
+// The start page's cards of your consoles and game computers: ConsoleGrid.swift
 
 /// Registering this app with a console: its eight digits and the PSN account that plays.
 struct RegisterView: View {
@@ -1361,7 +1229,12 @@ struct ConsolePlayView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.leading, 24).padding(.top, stats > 0 ? 120 : 24).allowsHitTesting(false)
         }
-        .onAppear { stats = model.settings.statsLevel }
+        .onAppear {
+            stats = model.settings.statsLevel
+            if session.state == .playing { shareIfAsked(session.state) }
+        }
+        // Host… on the start page chose it: its sharing page opens by itself once it plays (as the desktop's Host page)
+        .onChange(of: session.state) { st in shareIfAsked(st) }
         .ownAsk($asking, session: session,
                 wakes: model.playingComputer.map { !model.own.gcWake($0.id).isEmpty } ?? false,
                 friends: model.hostShare.map { h in h.players.contains { !$0.host } } ?? false)
@@ -1403,6 +1276,20 @@ struct ConsolePlayView: View {
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
+    }
+
+    /// Host… chose it: once it plays, Share with friends opens (once; it ended before playing: not at all).
+    private func shareIfAsked(_ st: ConsoleSession.State) {
+        guard model.shareWhenPlaying else { return }
+        if st == .playing {
+            model.shareWhenPlaying = false
+            if model.hostShare == nil {
+                menu = false
+                setupOpen = true
+            }
+        } else if case .ended = st {
+            model.shareWhenPlaying = false
+        }
     }
 
     private func centre<C: View>(@ViewBuilder _ content: () -> C) -> some View {
@@ -1448,85 +1335,6 @@ struct KnockNote: View {
                 if host.knocked?.id == k.id { host.knocked = nil }
             }
         }
-    }
-}
-
-/// Your game computer (a computer that runs controltogether-host), on the start page.
-struct GameComputersSection: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        if let f = model.gcFinder {
-            Observed(finder: f)
-        } else if !model.myComputers.isEmpty {
-            GameComputersCard(found: [:])
-        }
-    }
-
-    private struct Observed: View {
-        @ObservedObject var finder: GameComputerFinder
-        var body: some View { GameComputersCard(found: finder.found) }
-    }
-}
-
-struct GameComputersCard: View {
-    @EnvironmentObject var model: AppModel
-    let found: [String: FoundGameComputer]
-    @State private var forgetting: MyGameComputer?
-
-    var body: some View {
-        if !model.myComputers.isEmpty || !found.isEmpty {
-            CtCard {
-                Text("Your game computer").font(Ct.font(17, .bold)).foregroundColor(Ct.text)
-                Text("A computer that runs ControlTogether's host service: its screen and games here, your controller there.")
-                    .font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 4).padding(.bottom, 10)
-                ForEach(model.myComputers) { g in
-                    let seen = found[g.id]
-                    // Not found, and it said which adapters wake it: asleep, Play wakes it first
-                    let asleep = seen == nil && !model.own.gcWake(g.id).isEmpty
-                    let outdated = seen.map { olderThanApp($0.version) } ?? false
-                    row(g.name.isEmpty ? "Game computer" : g.name,
-                        // The desktop's badges: Ready, "%1 plays" or In use, Asleep, Not found; the game it runs; Update available
-                        // (streamer mode hides its address)
-                        (asleep ? "Asleep" : seen == nil ? "Not found" : seen!.busy ? (seen!.busyWith.isEmpty ? "In use" : "\(seen!.busyWith) plays")
-                            : seen!.game.isEmpty ? "Ready" : "Ready · \(seen!.game)") + (outdated ? " · Update available" : "")
-                            + " · \(Streamer.shared.on ? "address hidden" : g.address)") {
-                        Button(asleep ? "Wake up & play" : "Play") { model.playComputer(g) }.buttonStyle(CtButtonStyle())
-                        if outdated {
-                            Button("Update") { model.updateComputer(g) }.buttonStyle(CtButtonStyle(primary: false))
-                        }
-                        Button("What it shares…") { model.sharesFor = g }.buttonStyle(CtButtonStyle(primary: false))
-                        Button("Forget") { forgetting = g }.buttonStyle(CtButtonStyle(primary: false))
-                    }
-                }
-                .alert(forgetting.map { "Forget \($0.name.isEmpty ? "the game computer" : $0.name)?" } ?? "",
-                       isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } })) {
-                    Button("Forget", role: .destructive) { if let g = forgetting { model.forgetComputer(g) }; forgetting = nil }
-                    Button("Cancel", role: .cancel) { forgetting = nil }
-                } message: {
-                    Text("To play on it again, pair it again with the PIN it shows.")
-                }
-                ForEach(found.values.filter { f in !model.myComputers.contains { $0.id == f.id } }.sorted { $0.name < $1.name }) { f in
-                    row(f.name.isEmpty ? "Game computer" : f.name, "Not paired yet · \(Streamer.shared.on ? "address hidden" : f.address)") {
-                        Button("Pair") { model.pairingComputer = f }.buttonStyle(CtButtonStyle())
-                    }
-                }
-            }
-        }
-    }
-
-    private func row<B: View>(_ name: String, _ line: String, @ViewBuilder buttons: () -> B) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Text("PC").font(Ct.font(12, .bold)).foregroundColor(Ct.headingSoft)
-                    .frame(width: 42, height: 42).background(RoundedRectangle(cornerRadius: 12).fill(Ct.raised))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                    Text(line).font(Ct.font(12)).foregroundColor(Ct.textDim)
-                }
-            }
-            Flow(spacing: 6) { buttons() }.padding(.leading, 54)
-        }
-        .padding(.vertical, 6)
     }
 }
 

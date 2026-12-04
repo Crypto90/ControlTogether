@@ -56,17 +56,38 @@ struct CtCard<Content: View>: View {
 /// A button as the app's: the gradient one starts something, the quiet one is the rest.
 struct CtButtonStyle: ButtonStyle {
     var primary = true
+    /// Its padding, sideways and up and down (smaller ones in the start page's header and cards).
+    var h: CGFloat = 20
+    var v: CGFloat = 12
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(Ct.font(15, .bold))
             .foregroundColor(.white)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .padding(.horizontal, h)
+            .padding(.vertical, v)
             .background(
                 Capsule().fill(primary ? AnyShapeStyle(Ct.buttonGradient) : AnyShapeStyle(Ct.cardHigh))
             )
             .overlay(Capsule().stroke(primary ? Color.clear : Ct.lineStrong, lineWidth: 1))
             .opacity(configuration.isPressed ? 0.8 : 1)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+    }
+}
+
+/// The start page's light buttons, as the desktop's: Host… on its door (white), a card's Play (light).
+struct SolidButtonStyle: ButtonStyle {
+    var fill: Color = .white
+    var h: CGFloat = 26
+    var v: CGFloat = 13
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(Ct.font(15, .bold))
+            .foregroundColor(Color(hex: 0x1B1340))
+            .lineLimit(1)
+            .padding(.horizontal, h)
+            .padding(.vertical, v)
+            .background(Capsule().fill(fill))
+            .opacity(configuration.isPressed ? 0.85 : 1)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
     }
 }

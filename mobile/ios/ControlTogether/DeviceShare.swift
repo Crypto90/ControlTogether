@@ -211,10 +211,11 @@ struct BroadcastPicker: UIViewRepresentable {
     }
 }
 
-/// This device, on the start page: Share this device, or the room while it is shared.
-struct DeviceShareSection: View {
+/// This device while it is shared, at the top of the start page: its room (the sharing panel) and
+/// friends' webcams. Its card among Your consoles (ConsoleGrid.swift) starts the sharing.
+struct DeviceSharingPanel: View {
     @ObservedObject var share: DeviceShare
-    let setup: () -> Void
+    let narrow: Bool
 
     var body: some View {
         if let h = share.host {
@@ -222,33 +223,7 @@ struct DeviceShareSection: View {
                 HostCams(host: h).frame(maxWidth: .infinity, alignment: .trailing)
                 HostPanel(host: h, embedded: true, stop: { h.stopRemote() })
             }
-        } else {
-            CtCard {
-                Text("This device").font(Ct.font(17, .bold)).foregroundColor(Ct.text)
-                Text("Share this \(UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone")'s screen and sound with friends, also while you are in another app. They watch, and you talk.")
-                    .font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 4).padding(.bottom, 12)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !share.problem.isEmpty {
-                    Text(share.problem).font(Ct.font(14)).foregroundColor(Ct.bad).padding(.bottom, 10)
-                }
-                HStack(spacing: 12) {
-                    Button("Share this device") { setup() }.buttonStyle(CtButtonStyle()).disabled(!share.possible)
-                    if share.asking {
-                        // Made before it is pressed for the user (pickerTap counts up a moment later)
-                        BroadcastPicker(tap: share.pickerTap)
-                            .frame(width: 44, height: 44)
-                            .background(Circle().fill(Ct.cardHigh))
-                            .overlay(Circle().stroke(Ct.lineStrong, lineWidth: 1))
-                    }
-                }
-                if share.asking {
-                    Text("In iOS's window, choose Start Broadcast. If it did not open, press the round button.")
-                        .font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 10).fixedSize(horizontal: false, vertical: true)
-                } else if !share.possible {
-                    Text("This copy of the app is signed without its app group, so it cannot share its screen.")
-                        .font(Ct.font(12)).foregroundColor(Ct.textDim).padding(.top, 10).fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            .padding(.top, narrow ? 16 : 28)
         }
     }
 }

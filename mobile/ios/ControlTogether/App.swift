@@ -399,6 +399,8 @@ final class AppModel: ObservableObject {
 
     /// Sharing one's own console or game computer with friends from this device.
     @Published var hostShare: HostShare?
+    /// Host… on the start page chose one's console or game computer: its sharing page opens by itself once it plays (ConsolePlayView).
+    var shareWhenPlaying = false
     /// Sharing this device's own screen (the broadcast extension).
     lazy var deviceShare: DeviceShare = {
         let d = DeviceShare()
@@ -759,6 +761,7 @@ final class AppModel: ObservableObject {
     }
 
     func leaveConsole() {
+        shareWhenPlaying = false
         stopReconnect()
         stopAsk = nil
         ownConsole = nil
