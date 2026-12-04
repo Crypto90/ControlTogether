@@ -407,7 +407,7 @@ private struct RoomCard: View {
     /// In the card being joined: looking for the host, or waiting to be let in, and Cancel.
     private func waiting(_ j: JoinWait) -> some View {
         HStack(spacing: 12) {
-            DotPulse()
+            DotPulse(color: Ct.wait)
             VStack(alignment: .leading, spacing: 2) {
                 Text(j.waiting ? "Waiting for the host to let you in…" : "Looking for the host…").font(Ct.font(14, .heavy))
                     .foregroundColor(Color(hex: 0xFDE4A8))

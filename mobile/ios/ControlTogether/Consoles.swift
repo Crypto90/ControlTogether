@@ -930,18 +930,18 @@ struct RegisterView: View {
                              text: "Needed once per console. The console shows an 8-digit number that proves you are sitting in front of it; together with your PSN account it lets this app connect from then on.",
                              footnote: console.ps5 ? "Where the number is: on the PS5 open Settings → System → Remote Play → Link Device (switch on Enable Remote Play first). It is valid for a few minutes."
                                 : "Where the number is: on the PS4 open Settings → Remote Play Connection Settings → Add Device. It is valid for a few minutes.") {
-                        FieldLabel("Console")
+                        FormLabel("Console")
                         Text([name, Streamer.shared.on ? "address hidden" : console.host, "on this network"].joined(separator: "  ·  "))
                             .font(Ct.font(15)).foregroundColor(Ct.text).padding(.bottom, 4)
-                        FieldLabel("Number from the console")
-                        PageField(prompt: "8 digits", text: $pin, keyboard: .numberPad, big: true)
+                        FormLabel("Number from the console")
+                        FormField(prompt: "8 digits", text: $pin, keyboard: .numberPad, big: true)
                             .onChange(of: pin) { v in let d = String(v.filter(\.isNumber).prefix(8)); if d != v { pin = d } }
-                        FieldLabel("PSN account ID")
+                        FormLabel("PSN account ID")
                         Text(account.isEmpty ? "The console wants to know who plays. Log in once with PlayStation, or type the account ID."
                              : "The console wants to know who plays: this account. Log in again for another one.")
                             .font(Ct.font(13)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: 10) {
-                            PageField(prompt: "Log in or look it up", text: $account, keyboard: .asciiCapable) { if ready { register() } }
+                            FormField(prompt: "Log in or look it up", text: $account, keyboard: .asciiCapable) { if ready { register() } }
                             Button(account.isEmpty ? "Log in to PSN" : "Log in again") { signingIn = true }
                                 .buttonStyle(CtButtonStyle(primary: account.isEmpty, h: 16, v: 12)).fixedSize()
                         }
@@ -1382,8 +1382,8 @@ struct PairView: View {
                         : shown ? "\(there) shows an 8-digit PIN on its screen now. Type it here to pair this app with it, once."
                         : "\(there) has a PIN ready. Type it here to pair this app with it, once.",
                      footnote: "On a Steam Deck in Game Mode it shows over the game. No PIN on its screen (a computer without a desktop)? Run controltogether-host pair on it, in a terminal or over SSH: it shows the same PIN. The PIN works for 5 minutes.") {
-                FieldLabel("PIN")
-                PageField(prompt: "8 digits", text: $pin, keyboard: .numberPad, big: true) { if ready { pair() } }
+                FormLabel("PIN")
+                FormField(prompt: "8 digits", text: $pin, keyboard: .numberPad, big: true) { if ready { pair() } }
                     .onChange(of: pin) { v in let d = String(v.filter(\.isNumber).prefix(8)); if d != v { pin = d } }
                 if !error.isEmpty { Text(error).font(Ct.font(14)).foregroundColor(Ct.bad).fixedSize(horizontal: false, vertical: true) }
                 HStack(spacing: 14) {

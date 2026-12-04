@@ -685,14 +685,14 @@ struct FormCard<Content: View>: View {
 }
 
 /// A field's label in a FormCard, as the desktop's.
-struct FieldLabel: View {
+struct FormLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View { Text(text).font(Ct.font(14, .bold)).foregroundColor(Ct.textSoft) }
 }
 
 /// A page's text field, as the desktop's: the field's ground, its brand edge while it is typed in.
-struct PageField: View {
+struct FormField: View {
     let prompt: String
     @Binding var text: String
     var keyboard: UIKeyboardType = .default

@@ -731,7 +731,7 @@ fun FormCard(title: String = "", text: String = "", footnote: String = "", modif
 
 /** A field's label in a FormCard, as the desktop's. */
 @Composable
-fun FieldLabel(text: String) {
+fun FormLabel(text: String) {
     Text(text, color = Ct.textSoft, fontFamily = Jakarta, fontSize = 14.sp, fontWeight = FontWeight.Bold)
 }
 

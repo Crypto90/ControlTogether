@@ -511,22 +511,6 @@ struct LetterTile: View {
     }
 }
 
-/// Three dots that pulse, as the desktop's DotPulse: something is under way.
-struct DotPulse: View {
-    var color = Ct.wait
-    var body: some View {
-        TimelineView(.animation) { t in
-            let phase = t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 0.4
-            HStack(spacing: 4) {
-                ForEach(0..<3) { i in
-                    let d = (phase - Double(i) + 3).truncatingRemainder(dividingBy: 3)
-                    Circle().fill(color.opacity(d < 1 ? 1 - d * 0.6 : 0.4)).frame(width: 7, height: 7)
-                }
-            }
-        }
-    }
-}
-
 /// A note in a tinted box with its dot (why something cannot be, what is going on): the desktop's.
 struct NoteBox<Leading: View, Trailing: View>: View {
     let text: String

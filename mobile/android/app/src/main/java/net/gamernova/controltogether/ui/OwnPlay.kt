@@ -274,7 +274,7 @@ fun ConsolePinScreen(name: String, pin: String, onSave: (String) -> Unit, onClos
             text = "If your user on the console is protected with a 4-digit passcode, the console asks for it every time you connect. Save it here and the app enters it for you.",
             footnote = "This is the passcode of your PlayStation user, not the 8-digit number used to register the console.",
         ) {
-            FieldLabel("Login PIN")
+            FormLabel("Login PIN")
             CtTextField(
                 value = text, onValueChange = { text = it.filter(Char::isDigit).take(4) }, singleLine = true,
                 placeholder = { Text("4 digits", color = Ct.textDim) },

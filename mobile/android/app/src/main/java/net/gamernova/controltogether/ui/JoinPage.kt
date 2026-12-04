@@ -159,7 +159,7 @@ internal fun JoinPage(
                         who.isNotEmpty() -> "Waiting for $who to let you in…"
                         else -> "Waiting for the host to let you in…"
                     },
-                    BadgeTone.Wait, Modifier.padding(top = 10.dp), leading = { DotPulse() },
+                    BadgeTone.Wait, Modifier.padding(top = 10.dp), leading = { DotPulse(Ct.wait) },
                     trailing = { PillButton("Cancel", onClick = onCancel, kind = "ghost", small = true) },
                 )
             }
