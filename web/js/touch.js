@@ -217,7 +217,8 @@ export class TouchControls {
   }
 
   surfaceDown(e) {
-    if (!this.visible || e.pointerType !== 'touch') return;
+    // Not while the fingers control the host's screen (DesktopControl)
+    if (!this.visible || this.surfaceOff || e.pointerType !== 'touch') return;
     const slot = this.touches.findIndex((t) => t.id < 0);
     if (slot < 0) return;
     const p = this.surfacePoint(e);

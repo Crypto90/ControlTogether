@@ -157,6 +157,8 @@ let keyMouseAllowed = false;
 /** Remote desktop: the host lets this player control its computer (docs/remote-desktop.md). */
 let desktop = null;
 let desktopAllowed = false;
+/** The controller on the screen showed when the fingers went to the host's screen: it comes back after. */
+let touchBeforeDesktop = false;
 /** Something on the page has the mouse or the keys: the game's mouse, or the host's computer. */
 const keysElsewhere = () => !!(keyMouse && keyMouse.on) || !!(desktop && desktop.on);
 /** "Disconnect controller" in the menu: the game gets an empty pad from this player, and the others see none. */
@@ -2610,7 +2612,18 @@ function updateDesktop(s) {
     stopDesktop();
     notice('The host took back the control of their computer.');
   } else if (allowed) {
-    notice('The host lets you control their computer: Control the computer, in the menu.');
+    // On a phone or tablet watching (a phone host's own screen takes no controller from outside):
+    // the fingers go to the host's screen at once
+    const me = playersNow().find((p) => p.you);
+    if (TouchControls.likely() && me && me.watching && session) {
+      syncVoice();
+      toggleDesktop();
+      notice('The host lets you control their screen: tap the picture. Control the computer, in the menu, switches it off.');
+      return;
+    }
+    notice(TouchControls.likely()
+      ? 'The host lets you control their screen: switch on Control the computer in the menu, then tap the picture.'
+      : 'The host lets you control their computer: Control the computer, in the menu.');
   }
   syncVoice();
 }
@@ -2631,8 +2644,17 @@ function toggleDesktop() {
     if (mouseAim && mouseAim.caught) setAim(false);
     carryTotals(keyMouse, desktop);
     desktop.setOn(true);
+    // The fingers on the picture are the host's pointer now, not the touchpad; the controller on
+    // the screen steps aside while they are
+    if (touch) {
+      touch.surfaceOff = true;
+      touchBeforeDesktop = touch.visible;
+      if (touch.visible) setTouch(false, touch.auto);
+    }
     menu.close();
-    notice(`Your pointer and keys go to the host's computer now. ${menuKeys()} opens the menu.`);
+    notice(TouchControls.likely() && !pad.gamepads().length
+      ? 'Your taps go to the host\'s screen now: a tap clicks, a long touch is the right button, two fingers scroll.'
+      : `Your pointer and keys go to the host's computer now. ${menuKeys()} opens the menu.`);
   }
   syncVoice();
 }
@@ -2641,6 +2663,11 @@ function toggleDesktop() {
 function stopDesktop() {
   if (!desktop || !desktop.on) return;
   desktop.setOn(false);
+  if (touch) {
+    touch.surfaceOff = false;
+    if (touchBeforeDesktop) setTouch(true, touch.auto);
+    touchBeforeDesktop = false;
+  }
   if (session) session.setKeyMouse({ ...desktop.state, buttons: 0, keys: [], absolute: false });
 }
 
