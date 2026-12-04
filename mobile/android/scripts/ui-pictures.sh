@@ -36,6 +36,15 @@ down; shot 02-start-consoles
 down; shot 03-start-end
 for page in join you add host; do open 6 --es page $page; shot "04-$page"; done
 open 10 --es page rooms; shot 05-rooms
+# The Join page with rooms as the desktop's pictures have them, and an invite's preview ("Alex invites you to play on a PS5");
+# the Host page with consoles (a PS5 resting chosen), then as a public room, and its lower part
+open 6 --es page rooms --ez demo_rooms true; mode; shot 05-join-rooms
+down; shot 05-join-rooms-2
+open 6 --es page join --ez demo_rooms true --es join_text "'https://play.controltogether.com/#AbCdEfGh?n=Alex&c=ps5'"; shot 05-join-invite
+open 6 --es page host --ez demo_consoles true; mode; shot 05-host
+open 6 --es page host --ez demo_consoles true --ez demo_public true; shot 05-host-public
+down; shot 05-host-public-2
+down; shot 05-host-public-3
 open 6 --ez settings true; mode; shot 06-settings
 down; shot 06-settings-2
 down; shot 06-settings-3

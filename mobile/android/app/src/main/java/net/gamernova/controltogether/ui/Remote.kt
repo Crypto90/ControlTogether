@@ -211,7 +211,7 @@ fun Modifier.tapToClose(onClose: () -> Unit): Modifier {
  * types at once.
  */
 @Composable
-private fun remoteWaiting(): Pair<Modifier, Boolean> {
+internal fun remoteWaiting(): Pair<Modifier, Boolean> {
     var typing by remember { mutableStateOf(false) }
     val config = LocalConfiguration.current
     val keyboard = !RemoteTest.noKeyboard && config.keyboard == Configuration.KEYBOARD_QWERTY &&

@@ -272,6 +272,28 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --start
           sleep 6
           xcrun simctl io "$device" screenshot ../../dist/ios-start.png
+          # Join and Host as the desktop's (JoinPage.swift, HostPage.swift): the rooms, an invite's preview, consoles, a
+          # public room; on the iPhone, then on an iPad (two columns)
+          pages() {
+            for shot in "join-rooms:--rooms --demo-rooms" \
+                "join-invite:--join --demo-rooms --join-text https://play.controltogether.com/#AbCdEfGh?n=Alex&c=ps5" \
+                "host:--host --demo-consoles" "host-public:--host --demo-consoles --demo-public"; do
+              xcrun simctl terminate "$1" net.gamernova.controltogether || true
+              xcrun simctl launch "$1" net.gamernova.controltogether --start ${shot#*:}
+              sleep 6
+              xcrun simctl io "$1" screenshot "../../dist/$2-${shot%%:*}.png"
+            done
+            xcrun simctl terminate "$1" net.gamernova.controltogether || true
+          }
+          pages "$device" ios
+          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Pro|Air)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          if [ -n "$ipad" ]; then
+            xcrun simctl boot "$ipad"
+            xcrun simctl bootstatus "$ipad" -b > /dev/null
+            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
+            pages "$ipad" ipad
+            xcrun simctl shutdown "$ipad" || true
+          fi
           # Friends: the page's panel in the app (and whether its web view has WebCrypto)
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
           xcrun simctl launch "$device" net.gamernova.controltogether --friends
@@ -365,8 +387,9 @@ jobs:
           for f in $(ls -t ~/Library/Logs/DiagnosticReports/ControlTogether* 2>/dev/null | head -2); do echo "== $f"; head -c 12000 "$f"; echo; done
           xcrun simctl spawn booted log show --last 15m --style compact \
             --predicate 'process == "ControlTogether" AND (messageType == fault OR messageType == error OR eventMessage CONTAINS[c] "exception" OR eventMessage CONTAINS[c] "assert")' | tail -60 || true
+      # Also when a later check failed: the pictures taken until then
       - uses: actions/upload-artifact@v4
-        if: ${{ !inputs.release }}
+        if: ${{ always() && !inputs.release }}
         with:
           name: ios
           path: |

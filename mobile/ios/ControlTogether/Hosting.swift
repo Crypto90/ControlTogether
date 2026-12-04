@@ -27,6 +27,12 @@ struct ShareChoice {
     var preview = true
     /// A game computer is shared (mouse and keyboard, the desktop for friends).
     var gameComputer = false
+    /// Room size, as the Host page chose it: friends besides the host (1 to 7, 15 with a relay).
+    var maxGuests = 7
+    /// Who controls, as the Host page chose it: 0 Together, 1 One at a time, 2 Only me, 3 Each their own.
+    var mode = 0
+    /// Just talk: no game at all, the players talk, write and see each other (ct_host_share_talk).
+    var talk = false
 }
 
 /// The invites one by one, as the desktop's invite card has them ("" where there is none).
@@ -99,6 +105,8 @@ final class HostShare: ObservableObject {
     let device: Bool
     /// A game computer is shared; the room on the list (remote desktop only in a private one).
     private(set) var gameComputer = false
+    /// Just talk: nothing is shared, the players talk, write and see each other.
+    private(set) var talk = false
 
     // Room controls (ct_host_* "room controls"), as the state says them
     @Published private(set) var silenced: Set<Int> = []
@@ -248,9 +256,11 @@ final class HostShare: ObservableObject {
         let relaySetup = settings.relaySetup
         var error = [CChar](repeating: 0, count: 256)
         let a = avatar ?? Data()
-        // Seven friends at most, fifteen with a relay (the core keeps to it)
+        // Seven friends at most, fifteen with a relay (the core keeps to it); as many as the Host page chose
+        talk = choice.talk
+        let guests = Int32(min(relaySetup.mode != 0 ? 15 : 7, max(1, choice.maxGuests)))
         let made = a.withUnsafeBytes {
-            ct_host_new(name, a.isEmpty ? nil : $0.bindMemory(to: UInt8.self).baseAddress, a.count, relaySetup.mode != 0 ? 15 : 7,
+            ct_host_new(name, a.isEmpty ? nil : $0.bindMemory(to: UInt8.self).baseAddress, a.count, guests,
                         Int32(choice.policy), &cb, &error, error.count)
         }
         handle = made
@@ -269,7 +279,7 @@ final class HostShare: ObservableObject {
         ct_host_set_room(h, choice.room)
         let key = settings.validSupporterKey
         if !key.isEmpty { ct_host_set_supporter(h, key) }
-        HostShare.roomSetup(h, settings: settings, preview: choice.preview, gameComputer: choice.gameComputer, device: false)
+        HostShare.roomSetup(h, settings: settings, preview: choice.preview, gameComputer: choice.gameComputer, device: choice.talk)
         // A game computer's modes for friends, and the supporter's room link kept pointing here
         ct_host_set_guests_switch_modes(h, settings.guestsSwitchModes ? 1 : 0)
         if !key.isEmpty && !settings.roomLinkName.isEmpty { ct_host_set_room_link(h, settings.roomLinkName, settings.roomLinkSpelling) }
@@ -314,8 +324,8 @@ final class HostShare: ObservableObject {
         self.remote = remote
     }
 
-    /// Starts sharing what `session` plays; the invite comes into `invite`.
-    func start(_ session: ConsoleSession) {
+    /// Starts sharing what `session` plays (none: Just talk, no game at all); the invite comes into `invite`.
+    func start(_ session: ConsoleSession?) {
         gate.lock()
         guard let h = handle, !starting else {
             gate.unlock()
@@ -347,7 +357,9 @@ final class HostShare: ObservableObject {
             DispatchQueue.main.async { [self] in
                 if ok {
                     if self.invite.isEmpty { self.invite = Rooms.shown(text) }
-                    withHandle { session.shareWith($0) }
+                    if let session { withHandle { session.shareWith($0) } } else { withHandle { ct_host_share_talk($0) } }
+                    // Who controls, as the Host page chose it (each their own once the game computer is shared)
+                    if let m = shareChoice?.mode, m != 0, session != nil { withHandle { ct_host_set_mode($0, Int32(m)) } }
                     // Our own music, and a friend's played to the room: heard here at the Music volume
                     let audio = self.audio
                     withHandle { h in
@@ -855,7 +867,7 @@ struct HostPanel: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(host.device ? "Sharing this device" : "Sharing with friends").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
+            Text(host.device ? "Sharing this device" : host.talk ? "Just talking" : "Sharing with friends").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
             if !host.problem.isEmpty {
                 Text(host.problem).font(Ct.font(14)).foregroundColor(Ct.bad)
             } else if host.invite.isEmpty {
@@ -901,7 +913,7 @@ struct HostPanel: View {
                 talkButtons
             }
 
-            HowEverybodyPlays(host: host)
+            if !host.talk { HowEverybodyPlays(host: host) } // Just talk: there is no game to control
 
             heading("Who is here")
             ForEach(host.players) { p in
@@ -1048,7 +1060,7 @@ struct HostPanel: View {
                 }
             }
             ForEach(host.pending) { k in knockRow(k) }
-            if !host.device {
+            if !host.device && !host.talk {
                 toggle("PS and Share for guests", "Off: only you open the console's menu or capture",
                        Binding(get: { host.systemButtons }, set: { host.setSystemButtons($0) }))
             }
@@ -1231,214 +1243,6 @@ private struct HostMusicSection: View {
             }
             Spacer(minLength: 8)
             Toggle("", isOn: on).labelsHidden().tint(Ct.buttonFrom)
-        }
-    }
-}
-
-/// Share with friends: who gets in and whether the room is in Public rooms, before sharing starts.
-/// The last choices are kept.
-struct ShareSetupView: View {
-    @EnvironmentObject var model: AppModel
-    let kind: ShareKind
-    let start: (ShareChoice) -> Void
-    let cancel: () -> Void
-    /// What one's console says it plays, and its title id (for the game's picture in the list).
-    var playing = ""
-    var titleId = ""
-    @State private var policy = 2
-    @State private var listed = false
-    @State private var title = ""
-    @State private var game = ""
-    @State private var lang = ""
-    @State private var preview = true
-    // The desktop's Host page: Mouse and keyboard (a computer's game), Last one out may rest it, Room stays while it sleeps
-    @State private var keyMouse = false
-    @State private var maySleep = false
-    @State private var keepAsleep = false
-    /// I play on the TV: Settings › While streaming › On this device, both off (SessionSettings.swift).
-    @State private var onTv = PlaySettings.noPicture
-
-    /// The languages a room can say it speaks (web/js/rooms.js, gui/src/coplayrooms.cpp): code, its own name.
-    static let languages: [(String, String)] = [
-        ("en", "English"), ("de", "Deutsch"), ("fr", "Français"), ("es", "Español"), ("it", "Italiano"),
-        ("pt", "Português"), ("nl", "Nederlands"), ("pl", "Polski"), ("tr", "Türkçe"), ("ru", "Русский"),
-        ("uk", "Українська"), ("cs", "Čeština"), ("sv", "Svenska"), ("da", "Dansk"), ("no", "Norsk"),
-        ("fi", "Suomi"), ("hu", "Magyar"), ("ro", "Română"), ("el", "Ελληνικά"), ("ar", "العربية"),
-        ("hi", "हिन्दी"), ("ja", "日本語"), ("ko", "한국어"), ("zh", "中文"),
-    ]
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Share with friends").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
-
-                heading("Who gets in")
-                choice(2, "Ask to join", "You let each friend in.")
-                choice(1, "Join as viewers", kind == .device ? "Everyone with the invite gets in and watches." : "Friends watch until you let them play.")
-                if kind != .device {
-                    choice(0, "Join and play", "Everyone with the invite gets in and plays.")
-                }
-
-                heading("Public room")
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("List it in Public rooms").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                        Text("Anyone can find it in the app and on play.controltogether.com.")
-                            .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                    Toggle("", isOn: $listed).labelsHidden().tint(Ct.buttonFrom)
-                }
-                if listed {
-                    field("Title", text: $title, prompt: "\(model.name.isEmpty ? "Player" : model.name)'s room")
-                    field("Game", text: $game, prompt: "")
-                    HStack {
-                        Text("Language").font(Ct.font(13, .semibold)).foregroundColor(Ct.textSoft)
-                        Spacer()
-                        Picker("Language", selection: $lang) {
-                            Text("Any").tag("")
-                            ForEach(Self.languages, id: \.0) { l in Text(l.1).tag(l.0) }
-                        }
-                        .pickerStyle(.menu)
-                        .tint(Ct.focus)
-                    }
-                    HStack(alignment: .top, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Live picture in the list").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                            Text("A small picture of your game now and then, so that people see what you play.")
-                                .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
-                        Toggle("", isOn: $preview).labelsHidden().tint(Ct.buttonFrom)
-                    }
-                }
-                if kind == .gameComputer {
-                    option("Mouse and keyboard", keyMouse ? "Friends you allow use theirs in the game: the mouse one at a time, keys together."
-                           : "Off: friends play with controllers only", $keyMouse)
-                }
-                if kind != .device {
-                    option("Last one out may rest it", "For lending it while you're out", $maySleep)
-                    // Only one's own console sleeps and wakes from here
-                    if kind != .gameComputer { option("Room stays while it sleeps", "Friends can wake the console", $keepAsleep) }
-                    option("I play on the TV", "No picture or sound here", $onTv)
-                }
-
-                Flow(spacing: 8) {
-                    Button("Start sharing") { go() }.buttonStyle(CtButtonStyle())
-                    Button("Cancel") { cancel() }.buttonStyle(CtButtonStyle(primary: false))
-                }
-                .padding(.top, 8)
-            }
-            .padding(20)
-        }
-        .frame(maxWidth: 520, maxHeight: 640)
-        .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
-        .padding(16)
-        .onAppear {
-            let s = model.settings
-            policy = kind == .device ? s.shareDevicePolicy : s.sharePolicy
-            if kind == .device && policy == 0 { policy = 2 }
-            listed = s.sharePublic
-            title = s.shareTitle
-            game = playing.isEmpty ? s.shareGame : playing
-            lang = s.shareLang
-            preview = s.sharePreview
-            keyMouse = s.hostKeyMouse
-            maySleep = s.hostMaySleep
-            keepAsleep = s.hostKeepRoomAsleep
-        }
-    }
-
-    /// An option that is on or off: its title, the line that explains it, the switch.
-    private func option(_ title: String, _ line: String, _ on: Binding<Bool>) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                Text(line).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            Toggle("", isOn: on).labelsHidden().tint(Ct.buttonFrom)
-        }
-        .padding(.top, 6)
-    }
-
-    private func go() {
-        let s = model.settings
-        if kind == .device { s.shareDevicePolicy = policy } else { s.sharePolicy = policy }
-        s.sharePublic = listed
-        s.shareTitle = title
-        s.shareGame = game
-        s.shareLang = lang
-        s.sharePreview = preview
-        s.hostKeyMouse = keyMouse
-        s.hostMaySleep = maySleep
-        s.hostKeepRoomAsleep = keepAsleep
-        if kind != .device {
-            PlaySettings.noPicture = onTv
-            PlaySettings.noSound = onTv
-        }
-        let id = game.trimmingCharacters(in: .whitespaces) == playing.trimmingCharacters(in: .whitespaces) ? titleId : ""
-        start(ShareChoice(policy: policy, isPublic: listed, room: Self.room(kind: kind, listed: listed, title: title, game: game, lang: lang, titleId: id),
-                          preview: preview, gameComputer: kind == .gameComputer))
-    }
-
-    /// The room as ct_host_set_room takes it.
-    static func room(kind: ShareKind, listed: Bool, title: String, game: String, lang: String, titleId: String = "") -> String {
-        var o: [String: Any] = [
-            "public": listed,
-            "title": title.trimmingCharacters(in: .whitespacesAndNewlines),
-            "game": game.trimmingCharacters(in: .whitespacesAndNewlines),
-            "lang": lang,
-            "titleId": titleId,
-        ]
-        switch kind {
-        case .console(let ps5):
-            o["console"] = ps5 ? "ps5" : "ps4"
-            o["gc"] = false
-        case .gameComputer:
-            o["console"] = "pc"
-            o["gc"] = true
-        case .device:
-            o["console"] = ""
-            o["gc"] = false
-        }
-        guard let data = try? JSONSerialization.data(withJSONObject: o) else { return "{}" }
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    private func heading(_ title: String) -> some View {
-        Text(title.uppercased()).font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
-    }
-
-    /// One choice of who gets in: its title and the line that explains it.
-    private func choice(_ value: Int, _ title: String, _ line: String) -> some View {
-        Button { policy = value } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: policy == value ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 18)).foregroundColor(policy == value ? Ct.focus : Ct.textDim)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                    Text(line).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12).fill(policy == value ? Ct.raised : Ct.field))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(policy == value ? Ct.focus.opacity(0.6) : Ct.line, lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func field(_ label: String, text: Binding<String>, prompt: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(Ct.font(13, .semibold)).foregroundColor(Ct.textSoft)
-            TextField("", text: text, prompt: Text(prompt).foregroundColor(Ct.textDim))
-                .font(Ct.font(15)).foregroundColor(Ct.text)
-                .padding(.horizontal, 12).padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
-                .onChange(of: text.wrappedValue) { v in if v.count > 80 { text.wrappedValue = String(v.prefix(80)) } }
         }
     }
 }
@@ -1635,7 +1439,7 @@ extension HostShare {
             "host": name, "game": room["game"] as? String ?? "", "cover": coverUrl, "console": room["console"] as? String ?? "",
             "policy": policy == 2 ? "ask" : policy == 1 ? "watch" : "open",
             "control": mode == "turns" ? "turns" : mode == "host" ? "host" : mode == "each" ? "each" : "all",
-            "players": max(1, players.count), "max": maxGuests + 1, "locked": locked,
+            "players": max(1, players.count), "max": maxGuests + 1, "locked": locked, "talk": talk,
         ]
     }
 

@@ -67,13 +67,15 @@ import net.gamernova.controltogether.Recent
 /**
  * The start page, as the desktop's (gui/src/qml/MainView.qml): the header with How it works, You
  * play as, Friends and Settings; Host and Join side by side; your consoles as cards (ConsoleGrid);
- * the footer. Join…, Browse public rooms and You play as open their page over it, as the desktop's
- * dialogs; Host… asks what to share (HostChooser). On a phone (narrow) the same, one under the other.
+ * the footer. Join… and Browse public rooms open the Join page (JoinPage.kt), You play as its page over it, as the desktop's
+ * dialogs; Host… opens the Host page (HostPage.kt). On a phone (narrow) the same, one under the other.
  */
 /** The tests' way in (intent extra page): a page over the start page opened at once, for the UI pictures. */
 object HomeTest {
     @Volatile var page = ""
     fun take(): String = page.also { page = "" }
+    /** What the Join page's field shows at first (the invite's preview in the UI pictures). */
+    @Volatile var text = ""
 }
 
 @Composable
@@ -91,7 +93,10 @@ internal fun HomeWide(
     recent: List<Recent>,
     onJoin: (String) -> Unit,
     onForgetRecent: (String) -> Unit,
-    joinCard: @Composable () -> Unit,
+    /** Joining from the Join page now (it stays while the host is looked for and lets us in), why the last join did not work, Cancel. */
+    joining: JoinWait?,
+    joinProblem: String,
+    onCancelJoin: () -> Unit,
     youCard: @Composable () -> Unit,
     consoleGrid: @Composable (narrow: Boolean, columns: Int, onAdd: () -> Unit) -> Unit,
     /** Add console's page (AddConsoleSheet), over the start page. */
@@ -99,6 +104,8 @@ internal fun HomeWide(
 ) {
     /** The page over the start page: "join", "rooms", "you", "add" or none. */
     var sheet by rememberSaveable { mutableStateOf(HomeTest.take()) }
+    /** Your name and picture over the Join page (its You join as › Change…). */
+    var youOver by rememberSaveable { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val meet = remember { net.gamernova.controltogether.Keep(context) }.meet
     // The desktop's steps (MainView.qml): its compact header under 760, the doors one under the other
@@ -145,17 +152,17 @@ internal fun HomeWide(
             }
         }
         when (sheet) {
-            "join" -> HomeSheet("Join a session", onClose = { sheet = "" }) {
-                joinCard()
-                if (recent.isNotEmpty()) Spacer(Modifier.size(18.dp))
-                RecentSessions(recent, meet = meet, onJoin = { sheet = ""; onJoin(it) }, onForget = onForgetRecent)
-            }
-            "rooms" -> HomeSheet("Public rooms", onClose = { sheet = "" }) {
-                PublicRoomsSection(tv) { room -> sheet = ""; onJoin(room.invite) }
-            }
+            // Join… and Browse public rooms: the one Join page, as the desktop's (JoinPage.kt), at the invite or at the rooms
+            "join", "rooms" -> JoinPage(
+                atRooms = sheet == "rooms", tv = tv, name = name, avatar = avatar, recent = recent, meet = meet,
+                joining = joining, problem = joinProblem, onJoin = onJoin, onCancel = onCancelJoin, onForgetRecent = onForgetRecent,
+                onChangeProfile = { youOver = true }, onClose = { if (joining != null) onCancelJoin(); sheet = "" }, startText = HomeTest.text,
+            )
             "you" -> HomeSheet("You", onClose = { sheet = "" }) { youCard() }
             "add" -> addConsole { sheet = "" }
         }
+        // You join as › Change…: your name and picture, over the Join page
+        if (youOver) HomeSheet("You", onClose = { youOver = false }) { youCard() }
     }
 }
 
@@ -282,12 +289,12 @@ private fun HostDoor(modifier: Modifier, narrow: Boolean, onHost: () -> Unit, st
         if (!stacked) Spacer(Modifier.weight(1f))
         if (stacked) {
             WhiteButton("Host…", onHost)
-            Text("What to share, then your room and invites", style = MaterialTheme.typography.bodySmall,
+            Text("Console, room and invites on one page", style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.86f), modifier = Modifier.padding(top = 10.dp))
         } else Row(verticalAlignment = Alignment.CenterVertically) {
             WhiteButton("Host…", onHost)
             Spacer(Modifier.size(16.dp))
-            Text("What to share, then your room and invites", style = MaterialTheme.typography.bodyMedium,
+            Text("Console, room and invites on one page", style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.86f), maxLines = 2)
         }
     }

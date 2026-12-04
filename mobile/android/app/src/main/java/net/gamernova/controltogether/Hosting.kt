@@ -92,6 +92,12 @@ data class HostSetup(
     val titleId: String = "",
     /** Live picture in the list. */
     val preview: Boolean = true,
+    /** Room size, as the Host page chose it: friends besides the host (1 to 7, 15 with a relay). */
+    val maxGuests: Int = 7,
+    /** Who controls, as the Host page chose it: 0 Together, 1 One at a time, 2 Only me, 3 Each their own. */
+    val mode: Int = 0,
+    /** Just talk: no game at all, the players talk, write and see each other (ct_host_share_talk). */
+    val talk: Boolean = false,
 ) {
     fun roomJson(cover: String = ""): String = JSONObject()
         .put("public", listed).put("title", title.trim()).put("game", game.trim()).put("lang", lang)
@@ -133,6 +139,8 @@ class HostShare(private val context: Context, private val keep: Keep, private va
     private val _started = MutableStateFlow(false)
     val started: StateFlow<Boolean> = _started
     val device get() = setup.device
+    /** Just talk: nothing is shared, the players talk, write and see each other. */
+    val talk get() = setup.talk
     /** Called with the number of people here (the host too) when it changes: the notification says it. */
     var onCount: ((Int) -> Unit)? = null
     private var capture: DeviceCapture? = null
@@ -153,8 +161,8 @@ class HostShare(private val context: Context, private val keep: Keep, private va
 
     init {
         val relay = keep.relayMode
-        // Eight in the room with the host, sixteen with a relay
-        val h = Native.hostNew(name, avatar, if (relay != 0) 15 else 7, setup.policy, this)
+        // Eight in the room with the host, sixteen with a relay; as many as the Host page chose
+        val h = Native.hostNew(name, avatar, setup.maxGuests.coerceIn(1, if (relay != 0) 15 else 7), setup.policy, this)
         handle = h
         if (h == 0L) _problem.value = "Sharing could not start here."
         else {
@@ -242,6 +250,18 @@ class HostShare(private val context: Context, private val keep: Keep, private va
             if (h == 0L) return@thread
             if (!begin(h)) return@thread
             session.shareWith(h)
+            // Who controls, as the Host page chose it (each their own once the game computer is shared)
+            if (setup.mode != 0) call { Native.hostMode(it, setup.mode) }
+        }
+    }
+
+    /** Just talk: sharing starts with no game at all; the players talk, write and see each other. */
+    fun startTalk() {
+        if (_problem.value.isNotEmpty()) return
+        thread(name = "ct-host-start") {
+            val h = synchronized(lock) { handle }
+            if (h == 0L || !begin(h)) return@thread
+            call { Native.hostShareTalk(it) }
         }
     }
 
@@ -290,7 +310,7 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         Native.hostPublicAddress(h, keep.hostAddress)
         Native.hostUpnp(h, keep.hostUpnp)
         Native.hostPreview(h, setup.preview)
-        if (!setup.device) {
+        if (!setup.device && !setup.talk) {
             Native.hostSystemButtons(h, keep.hostSystemButtons)
             Native.hostMaySleep(h, keep.hostMaySleep)
             // Only one's own console sleeps and wakes from here (not a game computer)
@@ -774,7 +794,7 @@ class HostShare(private val context: Context, private val keep: Keep, private va
             .put("policy", when (r.policy) { 2 -> "ask"; 1 -> "watch"; else -> "open" })
             .put("control", when (r.mode) { "turns" -> "turns"; "host" -> "host"; "each" -> "each"; else -> "all" })
             .put("players", r.players.size.coerceAtLeast(1)).put("max", r.maxGuests + 1)
-            .put("locked", r.locked)
+            .put("locked", r.locked).put("talk", setup.talk)
     }
 
     private fun stopExtras() {
