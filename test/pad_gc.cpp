@@ -335,7 +335,7 @@ Paired PairPad(Rig &rig, const PadArgs &args)
 	Running pair([&]() { return pad_gc_pair(&args, &io->io); });
 	munit_assert_true(io->WaitEvent("pin_shown", 5000));
 	const std::string shown = io->Event("pin_shown");
-	ASSERT_STR(Str(shown, "name"), "steamdeck");
+	ASSERT_STR(Str(shown, "name"), "Steam Deck"); // SteamOS's "steamdeck", named by its kind (coplay ShownName)
 	ASSERT_STR(Str(shown, "on_screen"), "true");
 	ASSERT_STR(Str(shown, "seconds"), "300");
 	// As a person types it: with a space in the middle
@@ -352,7 +352,7 @@ Paired PairPad(Rig &rig, const PadArgs &args)
 	p.pair_key = Str(paired, "pair_key");
 	p.id = Str(paired, "id");
 	ASSERT_STR(p.id, GameComputerIdToString(rig.config.info.id));
-	ASSERT_STR(Str(paired, "name"), "steamdeck");
+	ASSERT_STR(Str(paired, "name"), "Steam Deck");
 	ASSERT_STR(Str(paired, "kind"), "steamdeck");
 	ASSERT_STR(Str(paired, "host"), "127.0.0.1");
 	ASSERT_STR(Str(paired, "port"), std::to_string(rig.Port()));
@@ -521,7 +521,7 @@ static MunitResult test_discover(const MunitParameter params[], void *user)
 	const std::string line = io->Event("game_computer");
 	ASSERT_STR(Str(line, "host"), "127.0.0.1");
 	ASSERT_STR(Str(line, "port"), std::to_string(rig.Port()));
-	ASSERT_STR(Str(line, "name"), "steamdeck");
+	ASSERT_STR(Str(line, "name"), "Steam Deck");
 	ASSERT_STR(Str(line, "kind"), "steamdeck");
 	ASSERT_STR(Str(line, "system"), "linux");
 	ASSERT_STR(Str(line, "version"), "0.9.9");
@@ -637,7 +637,7 @@ static MunitResult test_play(const MunitParameter params[], void *user)
 	munit_assert_true(io->WaitEvent("connected", 8000));
 	ASSERT_STR(io->Lines().front(), "{\"event\":\"connecting\"}");
 	const std::string connected = io->Event("connected");
-	ASSERT_STR(Str(connected, "name"), "steamdeck");
+	ASSERT_STR(Str(connected, "name"), "Steam Deck");
 	ASSERT_STR(Str(connected, "kind"), "steamdeck");
 	ASSERT_STR(Str(connected, "pads"), "1");
 	ASSERT_STR(Str(connected, "game"), "Celeste");
