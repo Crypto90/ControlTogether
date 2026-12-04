@@ -566,7 +566,7 @@ jobs:
             sed -n '/after OK:/,$p' dist/android-remote-keyboard.txt | grep -q "mInputShown=true"
             # Settings took the remote and kept it; after Back the start page has it again
             sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in Settings"
-            ! sed -n '/remote: in Settings/,/after Back:/p' dist/android-remote.txt | grep -q "remote: in the screen"
+            ! sed -n '1,/after Back:/p' dist/android-remote.txt | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen"
             sed -n '/after Back:/,$p' dist/android-remote.txt | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen"
             # Friends' news in the background (FriendsCheck): the page answers without a window, the app
             # in the background (friends are off here, so it has nothing to tell)
