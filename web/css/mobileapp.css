@@ -94,8 +94,11 @@ html.in-settings body {
   background: transparent;
 }
 
-.in-settings .looks-page {
+/* The whole width Settings gives it, in line with its heading (the dialog's own width is the screen's less 32) */
+html.in-settings .looks-page {
+  width: auto;
   max-width: none;
+  margin: 0;
   padding: 4px 4px calc(env(safe-area-inset-bottom) + 32px);
 }
 
