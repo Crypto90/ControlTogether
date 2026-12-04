@@ -46,6 +46,15 @@ for page in profile general picture quality sound controllers voice network cons
 done
 open 5 --es settings_page picture; still; down; shot 06-settings-picture-2
 open 7 --es settings_search volume; still; shot 06-settings-search
+if [ "$input" = remote ]; then
+  # The remote into the page (Right from the sidebar), down to a dropdown, OK opens its list
+  open 5 --es settings_page picture; still
+  adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 1
+  adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; shot 06-settings-remote-in
+  adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 1; shot 06-settings-remote-list
+  adb shell input keyevent KEYCODE_BACK; sleep 1
+  adb shell input keyevent KEYCODE_BACK; sleep 1; shot 06-settings-remote-back
+fi
 open 12 --ez friends true; shot 07-friends
 open 4 --es page intro; shot 08-intro
 if [ -n "$invite" ]; then
