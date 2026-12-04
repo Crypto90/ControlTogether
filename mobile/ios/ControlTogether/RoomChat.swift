@@ -345,7 +345,11 @@ struct ChatSidePanel<Source: ChatSource>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         .transition(.move(edge: .trailing))
-        .onAppear { PadFocus.shared.setBack(0) { onClose() } }
+        .onAppear {
+            PadFocus.shared.setBack(0) { onClose() }
+            // With the controller: on the field, where A starts writing (the desktop's chat focuses its field)
+            if PadFocus.shared.active { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { PadFocus.shared.focus("chat.big.field") } }
+        }
         .onDisappear { SmPopups.shared.close() }
     }
 }

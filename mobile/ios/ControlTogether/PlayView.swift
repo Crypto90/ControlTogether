@@ -29,6 +29,11 @@ final class PlayAsks: ObservableObject {
 /// The Just talk lobby's note: how its menu opens.
 let lobbyNote = "No game is shared · tap the room for the menu"
 
+/// The lobby's note as it fits the hands: with a controller in use, its menu buttons (as Android's).
+func lobbyNoteFor(padInUse: Bool) -> String {
+    padInUse && PlaySettings.menuCombo ? "No game is shared · your controller's menu buttons open the menu" : lobbyNote
+}
+
 struct PlayView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var session: Session
@@ -457,7 +462,7 @@ struct PlayView: View {
             DockButton(icon: "people", text: lobbyOn ? "Lobby" : "Plain view", checked: lobbyOn, id: "dock.lobby") {
                 lobbyOn.toggle()
                 model.settings.lobby = lobbyOn
-                model.hud?.lobby(lobbyOn, note: lobbyNote)
+                model.hud?.lobby(lobbyOn, note: lobbyNoteFor(padInUse: pads.inUse))
             }
         }
         DockLine()
