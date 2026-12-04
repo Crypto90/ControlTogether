@@ -127,10 +127,13 @@ struct JoinPage: View {
             PageField(placeholder: "Paste an invite or room link, or type a room code", text: $text, height: 48, hidden: streamer.on, bare: true,
                       size: 15, submit: .go, go: { join(text) }, focus: $inviteFocused)
                 .onChange(of: text) { _ in error = ""; model.joinProblem = "" }
-            Button("Paste") {
-                if let s = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty { text = s }
+            // While the field is empty (then Join has the room, as on the desktop)
+            if text.isEmpty {
+                Button("Paste") {
+                    if let s = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty { text = s }
+                }
+                .buttonStyle(PillButtonStyle(kind: "ghost", small: true))
             }
-            .buttonStyle(PillButtonStyle(kind: "ghost", small: true))
             Button(busy || joining != nil ? "Connecting…" : "Join") { join(text) }
                 .buttonStyle(PillButtonStyle(kind: "primary"))
                 .frame(height: 40)

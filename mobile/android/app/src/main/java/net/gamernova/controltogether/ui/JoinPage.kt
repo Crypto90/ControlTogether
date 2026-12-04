@@ -237,7 +237,8 @@ private fun AddressBar(
                 textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Ct.text),
                 onFocus = { focused = it },
             )
-            if (!tv) {
+            // While the field is empty (then Join has the room, as on the desktop)
+            if (!tv && text.isEmpty()) {
                 PillButton("Paste", kind = "ghost", small = true, onClick = {
                     val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
                     val pasted = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
