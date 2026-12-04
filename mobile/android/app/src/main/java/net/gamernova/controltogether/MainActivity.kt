@@ -1121,7 +1121,7 @@ class MainActivity : ComponentActivity() {
                         onSettings = { settingsOpen = true; syncAway() }, onMic = { consoleMic(it) }, friendsNews = friendsNews,
                         room = { hostShare?.let { h -> net.gamernova.controltogether.ui.HostPanel(h, onStop = { stopSharing() }, onClose = { playAsks.menuToggle++ },
                             onTalk = { hostTalk(it) }, closeLabel = "Menu", onCamera = if (hasCamera) { on -> hostCamera(on) } else null,
-                            onFriends = { openFriends() }, onVoiceSettings = { settingsOpen = true; syncAway() }) } })
+                            onFriends = { openFriends() }, onVoiceSettings = { net.gamernova.controltogether.ui.SettingsNav.at("voice"); settingsOpen = true; syncAway() }) } })
                 } else if (cs != null) {
                     // A console woken in the room that stayed is a session of its own: its picture anew
                     androidx.compose.runtime.key(cs) {
@@ -1172,7 +1172,7 @@ class MainActivity : ComponentActivity() {
                             onOtherScreen = if (otherScreenThere) { { moveToOtherScreen() } } else null,
                             onTalk = { hostTalk(it) }, closeLabel = if (h.talk) "Continue in the background" else "Back to your game",
                             onCamera = if (hasCamera) { on -> hostCamera(on) } else null,
-                            onFriends = { openFriends() }, onVoiceSettings = { settingsOpen = true })
+                            onFriends = { openFriends() }, onVoiceSettings = { net.gamernova.controltogether.ui.SettingsNav.at("voice"); settingsOpen = true })
                         // Friends' webcams, beside the panel
                         net.gamernova.controltogether.ui.HostCams(h,
                             androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
@@ -1667,7 +1667,7 @@ class MainActivity : ComponentActivity() {
                     onTalk = { hostTalk(it) }, closeLabel = if (cs != null) "Menu" else "Back to your game",
                     onCamera = if (hasCamera) { on -> hostCamera(on) } else null,
                     onOtherScreen = if (cs == null && otherScreenThere) { { moveToOtherScreen() } } else null,
-                    onFriends = { openFriends() }, onVoiceSettings = { settingsOpen = true; syncAway() })
+                    onFriends = { openFriends() }, onVoiceSettings = { net.gamernova.controltogether.ui.SettingsNav.at("voice"); settingsOpen = true; syncAway() })
             }
         }
         when {

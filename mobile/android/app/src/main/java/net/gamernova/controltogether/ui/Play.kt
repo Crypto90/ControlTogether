@@ -496,7 +496,7 @@ internal fun GuestMenu(
                     QualityGroup(onPlacebo)
                 }
             }
-            ControllerMenu(keep, onControllers = onSettings, onKeys = onKeys)
+            ControllerMenu(keep, onControllers = { SettingsNav.at("controllers"); onSettings() }, onKeys = onKeys)
             if (onDisplay != null) OverlaysMenu(onArrange, onDisplay)
             LiveDockMenus()
             if (talkOnly && onLobbyToggle != null) DockButton("people", if (lobbyOn) "Lobby" else "Plain view", checked = lobbyOn, onClick = onLobbyToggle)
@@ -610,7 +610,7 @@ private fun ColumnScope.GuestPanel(
     // Voice & webcam in Settings, Friends, the room's music
     val hostMusic = players.firstOrNull { it.host }?.let { it.media and 64 != 0 } == true || (music?.kind ?: 0) != 0
     ButtonRow(spacing = 8.dp) {
-        PanelPill("Voice & webcam…", "sliders", onClick = onSettings)
+        PanelPill("Voice & webcam…", "sliders", onClick = { SettingsNav.at("voice"); onSettings() })
         PanelPill("Friends", "people", onClick = onFriends)
         if (hostMusic) PanelPill(if (musicOn) "Music on" else "Music off", if (musicOn) "music" else "speaker-off") {
             val on = !musicOn

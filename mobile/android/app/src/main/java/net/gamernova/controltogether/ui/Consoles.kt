@@ -606,7 +606,7 @@ private fun OwnMenu(
         below = { LiveProblem() },
         madeBy = madeByLine(),
         panel = {
-            if (host != null) HostRoomPanel(host, onTalk = onHostTalk, onCamera = onHostCamera, onVoiceSettings = onSettings, onFriends = onFriends,
+            if (host != null) HostRoomPanel(host, onTalk = onHostTalk, onCamera = onHostCamera, onVoiceSettings = { SettingsNav.at("voice"); onSettings() }, onFriends = onFriends,
                 onChat = onChat, onMusic = onMusic, onStop = { onClose(); onStopSharing() })
             else {
                 PanelHeader(null, null, "Play Together", "Only you play now.")
@@ -621,7 +621,7 @@ private fun OwnMenu(
                 VolumeGroup(volume) { v -> volume = v; keep.gameVolume = v; session.volume = v / 100f }
                 DockLine()
                 QualityGroup(onPlacebo)
-                ControllerMenu(keep, onControllers = onSettings, onKeys = onKeys)
+                ControllerMenu(keep, onControllers = { SettingsNav.at("controllers"); onSettings() }, onKeys = onKeys)
                 if (onDisplay != null) OverlaysMenu(onArrange, onDisplay)
             }
             LiveDockMenus()
