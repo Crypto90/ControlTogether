@@ -392,7 +392,7 @@ fun ConsolePlayScreen(
             DesktopLayer(16f / 9f, send = { b, x, y, w, keys -> session.desktop(b, x, y, w, keys) }, onDone = { desktop = false })
         if (!tv && playing && !(touch && !padInUse) && !desktop)
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = !menu })
-        if (playing && touch && !padInUse && !tv && !desktop) {
+        if (playing && touch && !padInUse && !tv && !desktop && !menu) {
             TouchControls(playstation = session.playstation, onPad = onTouchPad)
             Box(Modifier.fillMaxSize().padding(top = 56.dp), contentAlignment = Alignment.TopCenter) {
                 CtIconButton("more", "Menu", { menu = true }, size = 44.dp)

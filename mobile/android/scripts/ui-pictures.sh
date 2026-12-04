@@ -48,7 +48,7 @@ if [ -n "$invite" ]; then
   sleep 20
   shot 09-playing
   # The stream menu (Back opens it), then further down its room panel: the remote steps in, a finger scrolls it
-  adb shell input keyevent KEYCODE_BACK; sleep 2; shot 10-menu
+  adb shell input keyevent KEYCODE_BACK; sleep 4; shot 10-menu
   if [ "$input" = remote ]; then
     for i in 1 2 3 4 5 6 7 8; do adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 0.3; done
   else
@@ -56,7 +56,7 @@ if [ -n "$invite" ]; then
   fi
   sleep 1; shot 10-menu-2
   adb shell input keyevent KEYCODE_BACK; sleep 1
-  adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_T; sleep 3; shot 11-chat
+  adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_T; sleep 5; shot 11-chat
   adb shell input keyevent KEYCODE_BACK; sleep 1
 fi
 # The page of this device shared, in the room panel's design (no screen shared: the room only)

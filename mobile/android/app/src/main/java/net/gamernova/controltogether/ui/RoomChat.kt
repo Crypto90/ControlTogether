@@ -98,7 +98,14 @@ internal fun ChatPanel(
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val myName = players.firstOrNull { it.slot == you }?.name.orEmpty()
-    LaunchedEffect(chat.size, pending.size) { if (chat.size + pending.size > 0) list.animateScrollToItem(chat.size + pending.size - 1) }
+    // The newest at the bottom: there at once when the chat opens, gliding there for each new one
+    var placed by remember { mutableStateOf(false) }
+    LaunchedEffect(chat.size, pending.size) {
+        val last = chat.size + pending.size - 1
+        if (last < 0) return@LaunchedEffect
+        if (placed) list.animateScrollToItem(last) else list.scrollToItem(last, 100_000)
+        placed = true
+    }
 
     // Whoever read up to a message and no further: their pictures under it
     val readers: Map<Int, List<Player>> = remember(chat, marks, players) {

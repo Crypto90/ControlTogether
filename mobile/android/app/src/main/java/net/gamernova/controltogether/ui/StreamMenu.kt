@@ -15,6 +15,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -28,7 +32,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -278,7 +282,7 @@ fun StreamMenu(
                 1f to Sm.scrim.copy(alpha = if (panel != null) 0.78f else 0.45f),
             )).tapToClose(onClose),
         )
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(m)) {
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(m)) {
             if (panel != null) {
                 Column(
                     Modifier.align(Alignment.TopEnd).width(panelW).fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(Sm.panel)
@@ -307,7 +311,7 @@ fun StreamMenu(
             Modifier.align(Alignment.CenterEnd).width(panelW).fillMaxHeight()
                 .clip(if (full) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp)).background(Sm.panel)
                 .border(1.dp, Sm.edge, if (full) RoundedCornerShape(0.dp) else RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp)).keepTaps()
-                .windowInsetsPadding(WindowInsets.displayCutout)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -424,11 +428,27 @@ fun DockLine() {
 /** A bar to drag (for a finger); the buttons beside it are for the remote and the controller. */
 @Composable
 fun DockSlider(value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit, width: Dp = 88.dp) {
-    Slider(
-        value = value, onValueChange = onChange, valueRange = range,
-        colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Ct.brandFrom, inactiveTrackColor = Color.White.copy(alpha = 0.14f)),
-        modifier = Modifier.width(width).height(36.dp).focusProperties { canFocus = false },
-    )
+    // As the desktop's DockSlider: a 6 high track, the brand's gradient up to a white round handle
+    val change by androidx.compose.runtime.rememberUpdatedState(onChange)
+    var w by remember { mutableStateOf(1f) }
+    val span = (range.endInclusive - range.start).takeIf { it > 0f } ?: 1f
+    val frac = ((value - range.start) / span).coerceIn(0f, 1f)
+    val handle = with(androidx.compose.ui.platform.LocalDensity.current) { 7.dp.toPx() }
+    fun at(x: Float) = range.start + ((x - handle) / (w - 2 * handle).coerceAtLeast(1f)).coerceIn(0f, 1f) * span
+    Canvas(
+        Modifier.width(width).height(36.dp).onSizeChanged { w = it.width.toFloat() }
+            .pointerInput(range) { detectTapGestures { change(at(it.x)) } }
+            .pointerInput(range) { detectHorizontalDragGestures { c, _ -> c.consume(); change(at(c.position.x)) } },
+    ) {
+        val h = 6.dp.toPx()
+        val y = size.height / 2
+        val x = handle + frac * (size.width - 2 * handle)
+        drawRoundRect(Color.White.copy(alpha = 0.14f), topLeft = Offset(handle, y - h / 2), size = Size(size.width - 2 * handle, h), cornerRadius = CornerRadius(h / 2))
+        if (x > handle) drawRoundRect(Brush.horizontalGradient(listOf(Ct.brandFrom, Ct.brandTo), startX = handle, endX = size.width - handle),
+            topLeft = Offset(handle, y - h / 2), size = Size(x - handle, h), cornerRadius = CornerRadius(h / 2))
+        drawCircle(Color.White, handle, Offset(x, y))
+        drawCircle(Ct.brandFrom, handle - 1.dp.toPx(), Offset(x, y), style = Stroke(2.dp.toPx()))
+    }
 }
 
 /** Words beside a dock group (80 %, 1.20 ×). */

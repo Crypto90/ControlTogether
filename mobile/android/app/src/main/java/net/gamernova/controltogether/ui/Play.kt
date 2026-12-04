@@ -233,7 +233,8 @@ fun PlayScreen(
 
     val ratio = room?.let { if (it.width > 0 && it.height > 0) it.width.toFloat() / it.height else null } ?: (16f / 9f)
     val playstation = room?.let { it.source == 0 } ?: true // a console; a computer's game has Xbox buttons
-    val touchShown = phase is Phase.Playing && touch && !padInUse && !tv && !desktop && !talkOnly
+    // Not under the menu: the game shows dimmed there, as on the desktop
+    val touchShown = phase is Phase.Playing && touch && !padInUse && !tv && !desktop && !talkOnly && !menu
 
     // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, SettingsMore.kt)
     Box(Modifier.fillMaxSize().background(Color.Black).gamePointer(phase is Phase.Playing && !menu && !chatOpen && !musicOpen)) {
@@ -340,7 +341,7 @@ fun PlayScreen(
             WebcamTiles(session, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp), onOpen = { bigCam = it })
             NowPlaying(session, Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp))
             // Weak connection, controller only (PlayNotes.kt)
-            PlayNotes(session)
+            if (!menu) PlayNotes(session)
         }
 
         if (showStats > 0) stats?.let { s ->

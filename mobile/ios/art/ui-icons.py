@@ -29,7 +29,7 @@ ICONS = ["people", "sliders", "play", "heart", "plus", "broadcast", "enter", "fo
 # The stream menu, the room panel and the chat (StreamMenuContent.qml, PlayTogetherBar.qml, RoomChat.qml)
 ICONS += ["mic", "mic-off", "headphones", "speaker-off", "camera", "leave", "gamepad", "layers", "stats", "keyboard", "motion",
           "chevron-down", "minus", "check", "copy", "refresh", "eye", "monitor", "tv", "moon", "music", "chat", "send", "reply",
-          "trash", "close", "lock", "back", "remote-desktop", "link", "hash", "fullscreen", "pause", "skip"]
+          "trash", "close", "lock", "back", "remote-desktop", "link", "hash", "fullscreen", "pause", "skip", "more"]
 
 
 def attr(tag, name, default=None):

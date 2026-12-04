@@ -545,7 +545,27 @@ struct DockSlider: View {
     var width: CGFloat = 88
     let set: (Double) -> Void
     var body: some View {
-        Slider(value: Binding(get: { value }, set: set), in: range).tint(Sm.brand).frame(width: width, height: 36)
+        // As the desktop's DockSlider: a 6 high track, the brand's gradient up to a white round handle
+        GeometryReader { g in
+            let span = max(range.upperBound - range.lowerBound, 0.0001)
+            let frac = CGFloat(min(1, max(0, (value - range.lowerBound) / span)))
+            let usable = max(g.size.width - 14, 1)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.14)).frame(width: usable, height: 6).offset(x: 7)
+                Capsule().fill(LinearGradient(colors: [Sm.brand, Ct.brandTo], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: usable * frac, height: 6).offset(x: 7)
+                Circle().fill(Color.white).frame(width: 14, height: 14)
+                    .overlay(Circle().stroke(Sm.brand, lineWidth: 2))
+                    .offset(x: usable * frac)
+            }
+            .frame(height: 36)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { d in
+                let f = Double(min(1, max(0, (d.location.x - 7) / usable)))
+                set(range.lowerBound + f * span)
+            })
+        }
+        .frame(width: width, height: 36)
     }
 }
 

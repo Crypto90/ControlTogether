@@ -87,7 +87,7 @@ struct PlayView: View {
             rejoining
             extras
             // Weak connection (PlayNotes.swift)
-            if playing { PlayNotes(session: session) }
+            if playing && !menu { PlayNotes(session: session) }
             statsCard
             noteCard
             if menu && playing { menuView }
@@ -165,15 +165,13 @@ struct PlayView: View {
             let r = session.room.map { $0.width > 0 && $0.height > 0 ? CGFloat($0.width) / CGFloat($0.height) : 16 / 9 } ?? 16 / 9
             DesktopLayer(ratio: r, send: { b, x, y, w, k in session.keyMouse(buttons: b, moveX: 0, moveY: 0, wheelY: w, keys: k, absolute: true, x: x, y: y) },
                          done: { desktop = false })
-        } else if playing && touch && !pads.inUse && !talkOnly {
+        } else if playing && touch && !pads.inUse && !talkOnly && !menu {
+            // Not under the menu: the game shows dimmed there, as on the desktop
             TouchControls(playstation: playstation) { model.setTouch($0) }
                 .ignoresSafeArea()
-            Button { menu = true } label: {
-                Image(systemName: "line.3.horizontal").font(.system(size: 18, weight: .semibold)).foregroundColor(.white)
-                    .frame(width: 44, height: 44).background(Circle().fill(Color.white.opacity(0.12)))
-            }
-            .accessibilityLabel("Menu")
-            .frame(maxHeight: .infinity, alignment: .top).padding(.top, 64)
+            // The desktop's More, for the menu
+            CtIconButton(icon: "more", label: "Menu", size: 44) { menu = true }
+                .frame(maxHeight: .infinity, alignment: .top).padding(.top, 64)
         } else if playing {
             // A touch after a while without the controller brings the touch controls back, as on Android
             Color.clear.contentShape(Rectangle()).onTapGesture { if talkOnly || !(touch && pads.touched()) { menu.toggle() } }

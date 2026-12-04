@@ -58,6 +58,7 @@ enum UiIconData {
         "fullscreen": [IconShape(path: iconFullscreen1(), line: 2)],
         "pause": [IconShape(path: iconPause1(), line: 0), IconShape(path: iconPause2(), line: 0)],
         "skip": [IconShape(path: iconSkip1(), line: 0), IconShape(path: iconSkip2(), line: 0)],
+        "more": [IconShape(path: iconMore1(), line: 0), IconShape(path: iconMore2(), line: 0), IconShape(path: iconMore3(), line: 0)],
     ]
 
     private static func iconPeople1() -> Path {
@@ -999,6 +1000,41 @@ enum UiIconData {
         p.c(16.44772, 18.5, 16, 18.05228, 16, 17.5)
         p.l(16, 6.5)
         p.c(16, 5.94772, 16.44772, 5.5, 17, 5.5)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconMore1() -> Path {
+        var p = Path()
+        p.m(3.2, 12)
+        p.c(3.2, 12.99411, 4.00589, 13.8, 5, 13.8)
+        p.c(5.99411, 13.8, 6.8, 12.99411, 6.8, 12)
+        p.c(6.8, 11.00589, 5.99411, 10.2, 5, 10.2)
+        p.c(4.00589, 10.2, 3.2, 11.00589, 3.2, 12)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconMore2() -> Path {
+        var p = Path()
+        p.m(10.2, 12)
+        p.c(10.2, 12.64308, 10.54308, 13.23731, 11.1, 13.55885)
+        p.c(11.65692, 13.88038, 12.34308, 13.88038, 12.9, 13.55885)
+        p.c(13.45692, 13.23731, 13.8, 12.64308, 13.8, 12)
+        p.c(13.8, 11.35692, 13.45692, 10.76269, 12.9, 10.44115)
+        p.c(12.34308, 10.11962, 11.65692, 10.11962, 11.1, 10.44115)
+        p.c(10.54308, 10.76269, 10.2, 11.35692, 10.2, 12)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconMore3() -> Path {
+        var p = Path()
+        p.m(17.2, 12)
+        p.c(17.2, 12.99411, 18.00589, 13.8, 19, 13.8)
+        p.c(19.99411, 13.8, 20.8, 12.99411, 20.8, 12)
+        p.c(20.8, 11.00589, 19.99411, 10.2, 19, 10.2)
+        p.c(18.00589, 10.2, 17.2, 11.00589, 17.2, 12)
         p.closeSubpath()
         return p
     }

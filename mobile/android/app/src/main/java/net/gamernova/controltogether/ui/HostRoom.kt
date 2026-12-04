@@ -93,7 +93,7 @@ fun ColumnScope.HostRoomPanel(
 
     val listed = host.setup.listed
     PanelHeader(
-        kicker = if (listed) "Public room" else if (host.device) "Sharing this device" else null, kickerIcon = if (listed) "globe" else null,
+        kicker = if (listed) "Public room" else null, kickerIcon = if (listed) "globe" else null,
         title = if (listed && host.setup.title.isNotBlank()) host.setup.title else "Play Together",
         line = listOfNotNull(host.setup.game.takeIf { it.isNotBlank() }, if (room.players.size == 1) "1 player" else "${room.players.size} players")
             .joinToString(" · "),

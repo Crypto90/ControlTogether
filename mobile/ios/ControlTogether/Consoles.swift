@@ -1095,14 +1095,10 @@ struct ConsolePlayView: View {
             if desktop && session.state == .playing {
                 DesktopLayer(ratio: 16 / 9, send: { b, x, y, w, k in session.desktop(buttons: b, x: x, y: y, wheelY: w, keys: k) },
                              done: { desktop = false })
-            } else if session.state == .playing && touch && !pads.inUse {
+            } else if session.state == .playing && touch && !pads.inUse && !menu {
                 TouchControls(playstation: !session.isComputer) { model.setTouch($0) }.ignoresSafeArea()
-                Button { menu = true } label: {
-                    Image(systemName: "line.3.horizontal").font(.system(size: 18, weight: .semibold)).foregroundColor(.white)
-                        .frame(width: 44, height: 44).background(Circle().fill(Color.white.opacity(0.12)))
-                }
-                .accessibilityLabel("Menu")
-                .frame(maxHeight: .infinity, alignment: .top).padding(.top, 64)
+                CtIconButton(icon: "more", label: "Menu", size: 44) { menu = true }
+                    .frame(maxHeight: .infinity, alignment: .top).padding(.top, 64)
             } else if session.state == .playing {
                 Color.clear.contentShape(Rectangle()).onTapGesture { if !(touch && pads.touched()) { menu.toggle() } }
             }

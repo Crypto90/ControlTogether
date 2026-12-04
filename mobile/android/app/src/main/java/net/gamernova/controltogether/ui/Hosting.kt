@@ -271,16 +271,19 @@ fun HostPanel(
     }
     val room by host.room.collectAsState()
     val screen = LocalCtScreen.current
+    // A short screen (a phone sideways, the Thor): the whole page scrolls, the top with it; else the room scrolls under the top
+    val whole = screen.short
     Column(
-        Modifier.fillMaxHeight().widthIn(max = if (screen.twoColumns) 640.dp else 560.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxHeight().widthIn(max = if (screen.twoColumns) 640.dp else 560.dp).fillMaxWidth()
+            .then(if (whole) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
     ) {
-        ConnectionPill(Connection(if (room.invite.isEmpty()) "Getting ready…" else "Sharing this device", waiting = room.invite.isEmpty()),
-            Modifier.fillMaxWidth()) { LiveBadge() }
+        // The connection and the ways out on one line where they fit, as the stream menu's top bar
         androidx.compose.foundation.layout.FlowRow(
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
         ) {
+            ConnectionPill(Connection(if (room.invite.isEmpty()) "Getting ready…" else "Sharing this device", waiting = room.invite.isEmpty())) { LiveBadge() }
             TopPill(closeLabel, "back", onClick = onClose)
             GoLivePill()
             if (onOtherScreen != null) TopPill("Move to the other screen", "monitor", onClick = onOtherScreen)
@@ -288,8 +291,9 @@ fun HostPanel(
         }
         LiveProblem()
         Column(
-            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(22.dp)).background(Sm.panel).border(1.dp, Sm.edge, RoundedCornerShape(22.dp))
-                .verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxWidth().then(if (whole) Modifier else Modifier.weight(1f)).clip(RoundedCornerShape(22.dp)).background(Sm.panel)
+                .border(1.dp, Sm.edge, RoundedCornerShape(22.dp))
+                .then(if (whole) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(16.dp),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
         ) {
             HostRoomPanel(host, onTalk = onTalk, onCamera = onCamera, onVoiceSettings = onVoiceSettings, onFriends = onFriends,
