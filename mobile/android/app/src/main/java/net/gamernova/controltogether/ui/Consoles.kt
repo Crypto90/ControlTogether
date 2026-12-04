@@ -98,10 +98,7 @@ fun ConsolesCard(
     /** Its login PIN, entered for it when it asks (the desktop's PIN on the card). */
     onPin: (MyConsole) -> Unit = {},
 ) {
-    var address by remember { mutableStateOf("") }
     val away = PsnAway.get(LocalContext.current)
-    var signingIn by remember { mutableStateOf(false) }
-    var signInError by remember { mutableStateOf("") }
     var hiding by remember { mutableStateOf<FoundConsole?>(null) }
     LaunchedEffect(away.signedIn) { away.update() }
     CtCard {
@@ -151,34 +148,48 @@ fun ConsolesCard(
         if (mine.isEmpty() && found.isEmpty())
             Text("Looking on this network… A console resting or switched off with Remote Play allowed shows up too.",
                 style = MaterialTheme.typography.bodySmall, color = Ct.textDim)
-        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            CtTextField(
-                value = address, onValueChange = { address = it }, singleLine = true,
-                placeholder = { Text("Its address, such as 192.168.1.20", color = Ct.textDim) },
-                colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, color = Ct.text),
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.size(8.dp))
-            CtButton("Look", primary = false, enabled = address.isNotBlank(), onClick = { onAddress(address.trim()) },
-                padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp))
-        }
-        // Away from home: signed in to PSN or not (the desktop's Settings › Away from home (PSN))
-        if (mine.isNotEmpty() || away.signedIn) {
-            Text("Away from home", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
-            Text(
-                if (away.signedIn) "Signed in to PSN. A console registered here that is not on this network plays through PSN: Play via PSN."
-                else "Play the consoles registered here from anywhere, through PSN. Sign in once with the PlayStation account that plays on them.",
-                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp),
-            )
-            val problem = signInError.ifEmpty { away.note }
-            if (problem.isNotEmpty())
-                Text(problem, style = MaterialTheme.typography.bodySmall, color = Ct.bad, modifier = Modifier.padding(top = 4.dp))
-            ButtonRow(Modifier.padding(top = 8.dp)) {
-                if (away.signedIn) CtButton("Sign out of PSN", primary = false, onClick = { signInError = ""; away.signOut() },
-                    padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                else CtButton("Sign in with PlayStation", primary = false, onClick = { signInError = ""; signingIn = true },
-                    padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-            }
+        AddConsoleParts(mine, onAddress)
+    }
+}
+
+/**
+ * Adding a console by its address, and playing them away from home through PSN (signing in): under
+ * the phone's console card, and the TV's and tablet's Add console page.
+ */
+@Composable
+internal fun AddConsoleParts(mine: List<MyConsole>, onAddress: (String) -> Unit) {
+    var address by remember { mutableStateOf("") }
+    val away = PsnAway.get(LocalContext.current)
+    var signingIn by remember { mutableStateOf(false) }
+    var signInError by remember { mutableStateOf("") }
+    LaunchedEffect(away.signedIn) { away.update() }
+    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        CtTextField(
+            value = address, onValueChange = { address = it }, singleLine = true,
+            placeholder = { Text("Its address, such as 192.168.1.20", color = Ct.textDim) },
+            colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, color = Ct.text),
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.size(8.dp))
+        CtButton("Look", primary = false, enabled = address.isNotBlank(), onClick = { onAddress(address.trim()) },
+            padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp))
+    }
+    // Away from home: signed in to PSN or not (the desktop's Settings › Away from home (PSN))
+    if (mine.isNotEmpty() || away.signedIn) {
+        Text("Away from home", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp))
+        Text(
+            if (away.signedIn) "Signed in to PSN. A console registered here that is not on this network plays through PSN: Play via PSN."
+            else "Play the consoles registered here from anywhere, through PSN. Sign in once with the PlayStation account that plays on them.",
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp),
+        )
+        val problem = signInError.ifEmpty { away.note }
+        if (problem.isNotEmpty())
+            Text(problem, style = MaterialTheme.typography.bodySmall, color = Ct.bad, modifier = Modifier.padding(top = 4.dp))
+        ButtonRow(Modifier.padding(top = 8.dp)) {
+            if (away.signedIn) CtButton("Sign out of PSN", primary = false, onClick = { signInError = ""; away.signOut() },
+                padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+            else CtButton("Sign in with PlayStation", primary = false, onClick = { signInError = ""; signingIn = true },
+                padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
         }
     }
     if (signingIn) {

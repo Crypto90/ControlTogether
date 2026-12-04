@@ -254,6 +254,7 @@ fun HostPanel(
     val muted by host.muted.collectAsState()
     val camera by host.camera.collectAsState()
     var touchHelp by remember { mutableStateOf(false) }
+    val tapsLost by host.tapsLost.collectAsState()
     // Our own music: its player in the panel's place while open
     var musicOpen by remember { mutableStateOf(false) }
     if (musicOpen) {
@@ -345,6 +346,7 @@ fun HostPanel(
                             if (p.slot in room.silenced) "muted for everybody" else null,
                             if (p.slot in room.keyMouse) "mouse and keyboard" else null,
                             if (p.slot in room.touching && host.setup.gameComputer) "controls the game computer" else null,
+                            if (p.slot in room.touching && host.device) "may tap" else null,
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -353,18 +355,22 @@ fun HostPanel(
                 if (!p.host) PlayerMenu(host, room, p, onTouchHelp = { touchHelp = true })
             }
         }
-        if (touchHelp) {
+        if (touchHelp || tapsLost) {
             Text(
-                "Friends' taps need Android's permission once: in Accessibility, turn on \"ControlTogether: friends' taps\". " +
+                if (tapsLost || net.gamernova.controltogether.RemoteTouch.on(context))
+                    "A friend taps, but Android is not running \"ControlTogether: friends' taps\" right now (it stops when the app " +
+                        "was stopped or updated). In Accessibility, switch it off and on again: their taps work from then on."
+                else "Friends' taps need Android's permission once: in Accessibility, turn on \"ControlTogether: friends' taps\". " +
                     "Then let each friend tap here. It works only while you share, and reads nothing on your screen.",
                 style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(top = 6.dp),
             )
             ButtonRow(Modifier.padding(top = 8.dp)) {
                 CtButton("Open Android's settings", onClick = {
                     touchHelp = false
+                    host.tapsSeen()
                     runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                CtButton("Not now", primary = false, onClick = { touchHelp = false }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+                CtButton("Not now", primary = false, onClick = { touchHelp = false; host.tapsSeen() }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
             }
         }
         HostMusicSection(host, onOpen = { musicOpen = true })
@@ -538,7 +544,8 @@ private fun PlayerMenu(host: HostShare, room: HostRoom, p: Player, onTouchHelp: 
             if (host.device)
                 DropdownMenuItem(text = { Text(if (control) "No taps" else "Let them tap") }, onClick = {
                     open = false
-                    if (!control && !net.gamernova.controltogether.RemoteTouch.on(context)) onTouchHelp() else host.letTouch(p.slot, !control)
+                    // Off in Android's settings, or on there but not running: how to switch it on first
+                    if (!control && !net.gamernova.controltogether.RemoteTouch.active) onTouchHelp() else host.letTouch(p.slot, !control)
                 })
             // While only the host controls, letting somebody play would change nothing yet
             if (!host.device)

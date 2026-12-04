@@ -66,6 +66,7 @@ fun CtButton(
     }
     Box(
         modifier
+            .remoteReturn()
             .clip(shape)
             .background(fill)
             .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else if (primary) Color.Transparent else Ct.lineStrong, shape)

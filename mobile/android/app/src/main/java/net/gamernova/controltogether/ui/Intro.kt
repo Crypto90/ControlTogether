@@ -28,9 +28,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
@@ -68,11 +71,24 @@ fun IntroScreen(onDone: (door: String) -> Unit) {
         }
     }
     DisposableEffect(Unit) { onDispose { view?.stopPlayback() } }
+    // The remote: on Skip while the film plays (OK skips it), on the first door once they come
+    val moves = remoteMoves()
+    val skip = remember { FocusRequester() }
+    val firstDoor = remember { FocusRequester() }
+    LaunchedEffect(moves) { if (moves) runCatching { skip.requestFocus() } }
+    LaunchedEffect(atEnd, moves) {
+        if (!atEnd || !moves) return@LaunchedEffect
+        withFrameNanos { }
+        runCatching { firstDoor.requestFocus() }
+    }
     Box(Modifier.fillMaxSize().background(Ct.ground).remoteLayer("the intro"), contentAlignment = Alignment.Center) {
         Box(Modifier.aspectRatio(if (tall) 9f / 16f else 16f / 9f)) {
             AndroidView(
                 factory = { context ->
                     VideoView(context).apply {
+                        // The remote stays on the app's buttons (Skip, the doors), never on the film
+                        isFocusable = false
+                        isFocusableInTouchMode = false
                         setVideoURI(Uri.parse("android.resource://${context.packageName}/${if (tall) R.raw.intro_tall else R.raw.intro_wide}"))
                         setOnPreparedListener { it.isLooping = false; start() }
                         // A device that cannot play it: straight on to the app
@@ -95,10 +111,11 @@ fun IntroScreen(onDone: (door: String) -> Unit) {
                     Triple("join", floatArrayOf(0.510f, 0.542f, 0.755f, 0.736f), "Join a friend"),
                     Triple("again", floatArrayOf(0.446f, 0.782f, 0.554f, 0.833f), "Watch again"),
                 )
-                doors.forEach { (door, r, label) ->
+                doors.forEachIndexed { i, (door, r, label) ->
                     Door(
                         label,
-                        Modifier.offset(w * r[0], h * r[1]).size(w * (r[2] - r[0]), h * (r[3] - r[1])),
+                        Modifier.offset(w * r[0], h * r[1]).size(w * (r[2] - r[0]), h * (r[3] - r[1]))
+                            .then(if (i == 0) Modifier.focusRequester(firstDoor) else Modifier),
                     ) {
                         if (door == "again") {
                             view?.let { it.seekTo(0); it.start() }
@@ -109,7 +126,8 @@ fun IntroScreen(onDone: (door: String) -> Unit) {
             }
         }
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.TopEnd) {
-            CtButton("Skip", primary = false, onClick = { onDone("skip") }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
+            CtButton("Skip", primary = false, onClick = { onDone("skip") }, padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.focusRequester(skip))
         }
     }
 }

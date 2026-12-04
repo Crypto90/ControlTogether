@@ -53,7 +53,7 @@ fun StopDialog(ask: StopAsk, onRest: () -> Unit, onLeave: () -> Unit, onKeepPlay
         Column(
             Modifier.widthIn(max = 480.dp).padding(20.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
                 .border(1.dp, if (ask.guest && !ask.alone) Ct.wait.copy(alpha = 0.6f) else Ct.lineStrong, RoundedCornerShape(22.dp))
-                .clickableNoRipple {}.padding(22.dp),
+                .keepTaps().padding(22.dp),
         ) {
             Text("☾  " + kicker.uppercase(), style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft)
             Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 4.dp))

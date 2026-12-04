@@ -340,7 +340,7 @@ fun MusicOverlay(music: OwnMusic, onClose: () -> Unit) {
         MusicPlayer(
             music, onClose,
             Modifier.widthIn(max = 880.dp).fillMaxWidth().fillMaxHeight().padding(12.dp)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+                .keepTaps(),
         )
     }
 }

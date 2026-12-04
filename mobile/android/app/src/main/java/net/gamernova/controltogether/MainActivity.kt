@@ -76,6 +76,10 @@ class MainActivity : ComponentActivity() {
     private var hostShare by mutableStateOf<HostShare?>(null)
     /** The share sheet: 0 not shown, 1 for the console or game computer playing, 2 for this device. */
     private var shareAsk by mutableStateOf(0)
+    /** Host… on the start page of a TV or tablet: what to share (HostChooser). */
+    private var hostAsk by mutableStateOf(false)
+    /** Chosen there: once the console or game computer plays, its sharing page opens by itself. */
+    private var shareWhenPlaying = false
     /** The host's voice chat waits for the microphone's permission. */
     private var hostTalkAsked = false
 
@@ -1003,6 +1007,13 @@ class MainActivity : ComponentActivity() {
                 if (cs != null) {
                     // A console woken in the room that stayed is a session of its own: its picture anew
                     androidx.compose.runtime.key(cs) {
+                        // Host… chose it: sharing opens once it plays
+                        androidx.compose.runtime.LaunchedEffect(cs) {
+                            if (!shareWhenPlaying) return@LaunchedEffect
+                            val st = cs.state.first { it is ConsoleSession.State.Playing || it is ConsoleSession.State.Ended }
+                            shareWhenPlaying = false
+                            if (st is ConsoleSession.State.Playing && hostShare == null) shareAsk = 1
+                        }
                         net.gamernova.controltogether.ui.ConsolePlayScreen(
                             session = cs, tv = tv, padInUse = padInUse,
                             onTouchPad = { touchPad = it; sendPad() }, onLeave = { askLeaveConsole() },
@@ -1073,6 +1084,21 @@ class MainActivity : ComponentActivity() {
                             )
                             net.gamernova.controltogether.ui.ThisDeviceCard(onShare = { shareAsk = 2 })
                         },
+                        // A TV or a tablet: the same as the desktop's cards
+                        consoleGrid = {
+                            net.gamernova.controltogether.ui.ConsoleGrid(
+                                mine = myConsoles, found = found,
+                                onPlay = { playConsole(it) }, onWake = { wakeConsole(it) }, onRegister = { registering = it },
+                                onAddress = { startFinder(it) }, onPlayAway = { playConsole(it, away = true) },
+                                hidden = hiddenConsoles, onHide = { hiddenConsoles = own.hide(it) }, onPin = { pinFor = it },
+                                computers = myComputers, foundComputers = foundComputers,
+                                onPlayComputer = { playComputer(it) }, onPair = { pairing = it },
+                                onForgetComputer = { myComputers = gcStore.forget(it) },
+                                wakes = { own.gcWake(it.id).isNotEmpty() }, onUpdate = { updateComputer(it) }, onShares = { sharesFor = it },
+                                onShareDevice = { shareAsk = 2 }, tv = tv,
+                            )
+                        },
+                        onHost = { hostAsk = true },
                     )
                 } else {
                     PlayScreen(
@@ -1113,6 +1139,17 @@ class MainActivity : ComponentActivity() {
                             onClose = { closeSettings() },
                         )
                     }
+                }
+                if (hostAsk && session == null && consoleSession == null && hostShare == null) {
+                    net.gamernova.controltogether.ui.HostChooser(
+                        consoles = myConsoles, found = found, computers = myComputers, foundComputers = foundComputers,
+                        tv = tv, wakes = { own.gcWake(it.id).isNotEmpty() },
+                        onConsole = { c -> hostAsk = false; shareWhenPlaying = true; playConsole(c) },
+                        onConsoleAway = { c -> hostAsk = false; shareWhenPlaying = true; playConsole(c, away = true) },
+                        onComputer = { g -> hostAsk = false; shareWhenPlaying = true; playComputer(g) },
+                        onDevice = { hostAsk = false; shareAsk = 2 },
+                        onClose = { hostAsk = false },
+                    )
                 }
                 if (shareAsk != 0) {
                     val device = shareAsk == 2
@@ -1178,7 +1215,7 @@ class MainActivity : ComponentActivity() {
                 // start screen only, never during a session, over another question, the intro or another page
                 LooksNoticeLayer(
                     allowed = session == null && consoleSession == null && hostShare == null && !settingsOpen && looks == null
-                        && !introOpen && !friendsOpen && pairing == null && registering == null && shareAsk == 0
+                        && !introOpen && !friendsOpen && pairing == null && registering == null && shareAsk == 0 && !hostAsk
                         && LiveStream.settingsPage == null && !LiveLooks.pageOpen(),
                     inSession = { session != null || consoleSession != null || hostShare != null },
                     held = { listOf(pads.kind).filter { it != Native.CONTROLLER_NONE } },

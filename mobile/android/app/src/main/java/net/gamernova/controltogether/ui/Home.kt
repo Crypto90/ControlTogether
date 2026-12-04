@@ -81,6 +81,10 @@ fun HomeScreen(
     consoles: (@Composable () -> Unit)? = null,
     /** Recent sessions: Remove from this list. */
     onForgetRecent: (String) -> Unit = {},
+    /** On a TV or a tablet: the consoles as the desktop's cards, side by side (ConsoleGrid). */
+    consoleGrid: (@Composable () -> Unit)? = null,
+    /** Host…: what to share (HostChooser). */
+    onHost: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var text by remember(link) { mutableStateOf(link) }
@@ -118,6 +122,19 @@ fun HomeScreen(
         }
     }
 
+    val joinCard: @Composable () -> Unit = { JoinFriendCard(text, { text = it; error = "" }, error, busy, tv, ::join) }
+    val youCard: @Composable () -> Unit = { YouCard(name, onName, avatar, onPickAvatar, onClearAvatar, options) }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    // A TV or a tablet: the desktop's start page (HomeWide.kt); a phone: one column
+    if (consoleGrid != null && (tv || maxWidth >= 720.dp)) {
+        HomeWide(
+            name = name, avatar = avatar, friendsNews = friendsNews, tv = tv,
+            onIntro = onIntro, onFriends = onFriends, onSettings = onSettings, onHost = onHost,
+            recent = recent, onJoin = onJoin, onForgetRecent = onForgetRecent,
+            joinCard = joinCard, youCard = youCard, consoleGrid = consoleGrid,
+        )
+        return@BoxWithConstraints
+    }
     LazyColumn(
         Modifier
             .fillMaxSize()
@@ -169,88 +186,12 @@ fun HomeScreen(
         }
         item {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-                CtCard {
-                    Text("Join a friend", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Paste the invite link they sent you, or type the room code from their screen.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
-                    )
-                    CtTextField(
-                        value = text,
-                        onValueChange = { text = it; error = "" },
-                        singleLine = true,
-                        placeholder = { Text("controltogether://…  or  1234 5678 9012", color = Ct.textDim) },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { join(text) }),
-                        // Streamer mode: an invite on the screen is no invite on the stream
-                        visualTransformation = if (net.gamernova.controltogether.Streamer.on) androidx.compose.ui.text.input.PasswordVisualTransformation()
-                            else androidx.compose.ui.text.input.VisualTransformation.None,
-                        colors = fieldColors(),
-                        textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (error.isNotEmpty())
-                        Text(error, color = Ct.bad, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-                    Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CtButton(if (busy) "Looking up…" else "Join", onClick = { join(text) }, enabled = !busy)
-                        if (!tv) {
-                            CtButton("Paste", primary = false, onClick = {
-                                val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
-                                val pasted = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                                if (pasted.isNotBlank()) {
-                                    text = pasted.trim()
-                                    join(text)
-                                }
-                            })
-                        }
-                    }
-                }
+                joinCard()
             }
         }
         item {
             Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 20.dp)) {
-                CtCard {
-                    Text("You", style = MaterialTheme.typography.titleMedium)
-                    Text("Your name and picture, what the others see next to your controller.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val image = remember(avatar) { avatar?.let { runCatching { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
-                        Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Ct.raised), contentAlignment = Alignment.Center) {
-                            if (image != null) Image(image, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(52.dp))
-                            else Text(name.take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.titleMedium)
-                        }
-                        Spacer(Modifier.size(12.dp))
-                        CtTextField(
-                            value = name,
-                            onValueChange = { onName(it.take(32)) },
-                            singleLine = true,
-                            placeholder = { Text("Player", color = Ct.textDim) },
-                            colors = fieldColors(),
-                            textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    ButtonRow(Modifier.padding(top = 12.dp)) {
-                        CtButton(if (avatar == null) "Choose a picture" else "Another picture", primary = false, onClick = onPickAvatar,
-                            padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                        if (avatar != null) CtButton("Remove", primary = false, onClick = onClearAvatar,
-                            padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-                    }
-                    // As the desktop's Join page: playing in front of the host's own screen
-                    var controllerOnly by remember { mutableStateOf(options.controllerOnly) }
-                    Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text("With my controller only", style = MaterialTheme.typography.titleSmall)
-                            Text("No picture or sound: I sit in front of the same TV", style = MaterialTheme.typography.bodySmall)
-                        }
-                        androidx.compose.material3.Switch(
-                            checked = controllerOnly,
-                            onCheckedChange = { controllerOnly = it; options.controllerOnly = it },
-                            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom,
-                                checkedThumbColor = androidx.compose.ui.graphics.Color.White, uncheckedTrackColor = Ct.raised),
-                        )
-                    }
-                }
+                youCard()
             }
         }
         if (consoles != null) item {
@@ -271,6 +212,97 @@ fun HomeScreen(
                 "Version ${BuildConfig.VERSION_NAME} · controltogether.com",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 10.dp, bottom = 28.dp),
+            )
+        }
+    }
+    }
+}
+
+/** Join a friend: their link or room code (the phone's start page; on a TV or tablet, Join…). */
+@Composable
+private fun JoinFriendCard(text: String, onText: (String) -> Unit, error: String, busy: Boolean, tv: Boolean, join: (String) -> Unit) {
+    val context = LocalContext.current
+    CtCard {
+        Text("Join a friend", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Paste the invite link they sent you, or type the room code from their screen.",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+        )
+        CtTextField(
+            value = text,
+            onValueChange = onText,
+            singleLine = true,
+            placeholder = { Text("controltogether://…  or  1234 5678 9012", color = Ct.textDim) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { join(text) }),
+            // Streamer mode: an invite on the screen is no invite on the stream
+            visualTransformation = if (net.gamernova.controltogether.Streamer.on) androidx.compose.ui.text.input.PasswordVisualTransformation()
+                else androidx.compose.ui.text.input.VisualTransformation.None,
+            colors = fieldColors(),
+            textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (error.isNotEmpty())
+            Text(error, color = Ct.bad, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            CtButton(if (busy) "Looking up…" else "Join", onClick = { join(text) }, enabled = !busy)
+            if (!tv) {
+                CtButton("Paste", primary = false, onClick = {
+                    val clip = (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+                    val pasted = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                    if (pasted.isNotBlank()) {
+                        onText(pasted.trim())
+                        join(pasted.trim())
+                    }
+                })
+            }
+        }
+    }
+}
+
+/** You: your name and picture, playing with your controller only (the phone's start page; on a TV or tablet, You play as). */
+@Composable
+private fun YouCard(name: String, onName: (String) -> Unit, avatar: ByteArray?, onPickAvatar: () -> Unit, onClearAvatar: () -> Unit,
+    options: net.gamernova.controltogether.Options) {
+    CtCard {
+        Text("You", style = MaterialTheme.typography.titleMedium)
+        Text("Your name and picture, what the others see next to your controller.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val image = remember(avatar) { avatar?.let { runCatching { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
+            Box(Modifier.size(52.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Ct.raised), contentAlignment = Alignment.Center) {
+                if (image != null) Image(image, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(52.dp))
+                else Text(name.take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.size(12.dp))
+            CtTextField(
+                value = name,
+                onValueChange = { onName(it.take(32)) },
+                singleLine = true,
+                placeholder = { Text("Player", color = Ct.textDim) },
+                colors = fieldColors(),
+                textStyle = TextStyle(fontFamily = Jakarta, fontSize = 15.sp, color = Ct.text),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        ButtonRow(Modifier.padding(top = 12.dp)) {
+            CtButton(if (avatar == null) "Choose a picture" else "Another picture", primary = false, onClick = onPickAvatar,
+                padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+            if (avatar != null) CtButton("Remove", primary = false, onClick = onClearAvatar,
+                padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 8.dp))
+        }
+        // As the desktop's Join page: playing in front of the host's own screen
+        var controllerOnly by remember { mutableStateOf(options.controllerOnly) }
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("With my controller only", style = MaterialTheme.typography.titleSmall)
+                Text("No picture or sound: I sit in front of the same TV", style = MaterialTheme.typography.bodySmall)
+            }
+            androidx.compose.material3.Switch(
+                checked = controllerOnly,
+                onCheckedChange = { controllerOnly = it; options.controllerOnly = it },
+                colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom,
+                    checkedThumbColor = androidx.compose.ui.graphics.Color.White, uncheckedTrackColor = Ct.raised),
             )
         }
     }

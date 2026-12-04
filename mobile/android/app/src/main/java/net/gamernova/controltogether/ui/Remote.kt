@@ -34,6 +34,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.TextStyle
@@ -64,6 +66,24 @@ private object RemoteLayers {
     fun top(): RemoteLayer? = open.lastOrNull()
     /** Sending the remote to the top layer ourselves (enter below): the layers it passes let it through. */
     var redirecting = false
+    /** The button the remote was on last (Modifier.remoteReturn): what opened a layer, for when it closes. */
+    var lastFocused: FocusRequester? = null
+    /** A layer just closed: the button that opened it, where the remote goes back to. */
+    var returnTo: FocusRequester? = null
+}
+
+/**
+ * A button the remote can come back to: a layer opened from it gives the remote back to it when it
+ * closes (CtButton has it; on other buttons that open a layer, before their clickable).
+ */
+@Composable
+fun Modifier.remoteReturn(): Modifier {
+    val me = remember { FocusRequester() }
+    DisposableEffect(me) { onDispose { if (RemoteLayers.lastFocused === me) RemoteLayers.lastFocused = null } }
+    return this.focusRequester(me).onFocusChanged {
+        if (it.isFocused) RemoteLayers.lastFocused = me
+        else if (RemoteLayers.lastFocused === me) RemoteLayers.lastFocused = null
+    }
 }
 
 @Stable
@@ -71,6 +91,8 @@ private class RemoteLayer(val name: String) {
     val requester = FocusRequester()
     /** The remote is somewhere in this layer. */
     var hasFocus = false
+    /** The button that opened it. */
+    var opener: FocusRequester? = null
 
     /** In at the first thing at the top. */
     fun enter() { runCatching { requester.requestFocus() } }
@@ -94,23 +116,31 @@ private class RemoteLayer(val name: String) {
 fun Modifier.remoteLayer(name: String): Modifier {
     val layer = remember { RemoteLayer(name) }
     DisposableEffect(layer) {
+        layer.opener = RemoteLayers.lastFocused
         RemoteLayers.open.add(layer)
-        onDispose { RemoteLayers.open.remove(layer) }
+        onDispose {
+            RemoteLayers.open.remove(layer)
+            RemoteLayers.returnTo = layer.opener
+        }
     }
     val top by remember { derivedStateOf { RemoteLayers.top() === layer } }
     val moves = remoteMoves()
     LaunchedEffect(top, moves) {
         // One opened over this: where the remote was here, for when it closes again
         if (!top) { if (layer.hasFocus) layer.save(); return@LaunchedEffect }
+        val opener = RemoteLayers.returnTo
+        RemoteLayers.returnTo = null
         if (!moves) return@LaunchedEffect
         // On top (just opened, or the one over it closed) with the remote in use: the remote comes in,
         // back where it was, else at the top (unless the layer took it itself: Teach, Updates)
         withFrameNanos { } // laid out first
         if (layer.hasFocus) return@LaunchedEffect
-        val back = layer.restore()
+        // Back on the button that opened the layer that closed, else where it was, else at the top
+        if (opener != null) runCatching { opener.requestFocus() }
+        val back = !layer.hasFocus && layer.restore()
         withFrameNanos { }
         if (!layer.hasFocus) layer.enter()
-        if (layer.hasFocus) note(if (back) "back in $name" else "into $name")
+        if (layer.hasFocus) note(if (opener != null || back) "back in $name" else "into $name")
     }
     return this
         .onFocusChanged { f ->
@@ -139,6 +169,12 @@ fun Modifier.remoteLayer(name: String): Modifier {
         }
         .focusGroup()
 }
+
+/**
+ * Taps on a panel stay on it (they do not reach the dimmed backdrop under it, which closes it),
+ * without the panel being something the remote can stop on, as an empty clickable would be.
+ */
+fun Modifier.keepTaps(): Modifier = this.pointerInput(Unit) { detectTapGestures { } }
 
 /**
  * A text field the remote moves onto waits for OK before the keyboard comes up (it is read-only

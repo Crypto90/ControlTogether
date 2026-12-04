@@ -562,9 +562,20 @@ class HostShare(private val context: Context, private val keep: Keep, private va
 
     override fun onPointer(slot: Int, buttons: Int, x: Int, y: Int, wheel: Int, gone: Boolean) {
         val c = synchronized(lock) { capture } ?: return
+        // A friend taps, and Android does not run the service that makes taps of it: said on the
+        // panel (ui/Hosting.kt), not lost without a word
+        if (!RemoteTouch.active && !gone && buttons != 0 && !_tapsLost.value) {
+            _tapsLost.value = true
+            AppLog.w("friends' taps: a friend taps, but Android does not run ControlTogether: friends' taps")
+        }
         val (sw, sh) = screenSize()
         RemoteTouch.pointer(slot, buttons, x, y, wheel, gone, c.width, c.height, sw, sh)
     }
+
+    private val _tapsLost = MutableStateFlow(false)
+    /** A friend tapped while Android did not run the taps' service. */
+    val tapsLost: StateFlow<Boolean> = _tapsLost
+    fun tapsSeen() { _tapsLost.value = false }
 
     /** The whole screen as it stands now (turned or not), as the shared picture shows it. */
     private fun screenSize(): Pair<Int, Int> {

@@ -25,6 +25,9 @@ class RemoteTouch : AccessibilityService() {
     companion object {
         @Volatile private var running: RemoteTouch? = null
 
+        /** Android runs it now (on in its settings is not always running: after the app was stopped or updated). */
+        val active: Boolean get() = running != null
+
         /** Whether the user has turned it on in Android's accessibility settings. */
         fun on(context: Context): Boolean {
             if (running != null) return true

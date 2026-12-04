@@ -113,6 +113,13 @@ version (`major × 10000 + minor × 100 + patch`, from the top `CMakeLists.txt`)
 an update. Test builds from before the key, and any copy signed otherwise, have to be removed once
 before the first signed version.
 
+**The TV remote** on the app's own screens (`ui/Remote.kt`): whatever opens over the screen (a page
+such as Settings, a question, a sheet, a menu, a dialog) is a layer, `Modifier.remoteLayer`: the
+remote goes into it as it opens, cannot wander to the screen underneath, and goes back where it was
+when it closes. A text field the remote moves onto only lights up; OK brings Android's keyboard
+(`CtTextField`, in place of Material's `OutlinedTextField`). So a new page, question, sheet or menu
+takes `remoteLayer` on the element that fills it, and a new text field is a `CtTextField`.
+
 ## Building
 
 **The core and its test** (any computer with CMake, OpenSSL and Opus):
