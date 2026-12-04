@@ -29,6 +29,7 @@
 //   app -> page   ctFriendsCheck.run(name)
 
 import { FriendsPanel } from './friends/panel.js';
+import { setInSettings } from './insettings.js';
 import { FriendsClient } from './friends/client.js';
 import { checkOnce, keepHosting, noteFor, readHosting, sawHosting } from './friends/check.js';
 import { IndexedDbStore } from './friends/store.js';
@@ -95,6 +96,7 @@ function startPanel() {
   };
   panel = new FriendsPanel({
     fetch: appFetch,
+    app: true,
     onJoin: (card, name) => post({ type: 'join', invite: card.invite || '', web: card.web || '', title: card.title || '', name: name || '' }),
     onCount: (news, online) => {
       takeBack();
@@ -119,7 +121,24 @@ function startPanel() {
   panel.fr.addEventListener('hosting', (e) => sawHosting(storage(), e.detail && e.detail.fp));
 
   window.ctFriends = {
-    show: (chat) => panel.show(chat || ''),
+    show: (chat) => {
+      setInSettings(false);
+      panel.show(chat || '');
+    },
+    /**
+     * Settings › Friends & chats in the app's Settings (as the desktop's page): the panel's settings alone,
+     * under Settings' heading; false: the panel as before, for the next time it is shown.
+     */
+    settings: (on) => {
+      setInSettings(on);
+      if (on) {
+        panel.open();
+        panel.openSettings();
+      } else {
+        panel.face = 'main';
+        panel.render();
+      }
+    },
     showLink: (link) => panel.showLink(link),
     setProfile: (name, jpegBase64) => panel.setProfile(name, bytes(jpegBase64)),
     setActivity: (text) => panel.setActivity(text || ''),

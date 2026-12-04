@@ -83,3 +83,75 @@ body.looks-app {
 .skin-card-lazy {
   display: contents;
 }
+
+/*
+ * Inside the apps' Settings (js/insettings.js: ?in=settings): the page is one of Settings' pages, under
+ * its heading and beside its sidebar, as the desktop's. Its own title, Done and tabs give way to
+ * Settings'; the app's ground shows through; the room at the sides is Settings'.
+ */
+html.in-settings,
+html.in-settings body {
+  background: transparent;
+}
+
+.in-settings .looks-page {
+  max-width: none;
+  padding: 4px 4px calc(env(safe-area-inset-bottom) + 32px);
+}
+
+.in-settings .looks-head,
+.in-settings .live-tabs {
+  display: none;
+}
+
+.in-settings .live-settings .set-body {
+  margin-top: 0;
+}
+
+/* Overlays (hud.html?in=settings): the Display options alone, a page of Settings instead of a panel over
+   the game; arranging is done on the game picture, from the session's menu */
+html.in-settings body.hud-app {
+  overflow: auto;
+}
+
+.in-settings body.hud-app .stage {
+  position: static;
+}
+
+.in-settings #hud,
+.in-settings #lobby,
+.in-settings .options .gpanel-head,
+.in-settings .options .orow.buttons > :first-child {
+  display: none;
+}
+
+.in-settings body.hud-app .options {
+  position: static;
+  transform: none;
+  width: auto;
+  height: auto;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+
+.in-settings .options .gpanel-body {
+  margin: 4px 4px calc(env(safe-area-inset-bottom) + 32px);
+  padding: 0;
+  overflow: visible;
+}
+
+/* Settings' type (Plus Jakarta Sans, as the app's own pages and the desktop's): the page's own is the system's */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("../fonts/PlusJakartaSans.ttf") format("truetype");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+html.in-settings body,
+html.in-settings :is(button, input, select, textarea) {
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}

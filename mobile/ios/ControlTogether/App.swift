@@ -278,17 +278,19 @@ final class AppModel: ObservableObject {
         mouseAimsAtAll = o["aim"] as? Bool ?? true
     }
 
+    /// "PS5", "PS4" or "Xbox": the controller Keyboard & mouse's "Try it" shows.
+    private func keysSkin() -> String {
+        switch shownKind() {
+        case Int32(CT_CONTROLLER_DUALSHOCK4): return "PS4"
+        case Int32(CT_CONTROLLER_XBOX), Int32(CT_CONTROLLER_OTHER): return "Xbox"
+        default: return "PS5"
+        }
+    }
+
     func openKeys() {
         letGoKeyMouse()
         if keysWeb == nil {
-            // The controller its "Try it" picture shows
-            let skin: String
-            switch shownKind() {
-            case Int32(CT_CONTROLLER_DUALSHOCK4): skin = "PS4"
-            case Int32(CT_CONTROLLER_XBOX), Int32(CT_CONTROLLER_OTHER): skin = "Xbox"
-            default: skin = "PS5"
-            }
-            let k = KeysWeb(settings: settings, skin: skin)
+            let k = KeysWeb(settings: settings, skin: keysSkin())
             k.onKeys = { [weak self] json in self?.applyKeys(json) }
             k.onClose = { [weak self] in self?.closeKeys() }
             keysWeb = k
@@ -866,6 +868,50 @@ final class AppModel: ObservableObject {
     }
     private var hudWatch: [AnyCancellable] = []
 
+    /// Settings › Controller skins, a page of Settings (its own copy of looks.html): the controller goes to it too.
+    private var settingsLooks: LooksWeb?
+
+    /// Settings' pages that are web pages (SettingsWeb.swift), as the desktop's pages: made as each shows, let go
+    /// as it is left. Friends & chats is the Friends panel itself, at its settings (one friends page: two would
+    /// both talk to the friends server).
+    func settingsWeb(_ key: String) -> SettingsWeb? {
+        switch key {
+        case "keyboard":
+            let k = KeysWeb(settings: settings, skin: keysSkin(), inSettings: true)
+            k.onKeys = { [weak self] json in self?.applyKeys(json) }
+            return SettingsWeb(view: k.view) { k.close() }
+        case "skins":
+            let l = LooksWeb(settings: settings, inSettings: true)
+            settingsLooks = l
+            return SettingsWeb(view: l.view) { [weak self] in
+                if self?.settingsLooks === l { self?.settingsLooks = nil }
+                l.close()
+                self?.sendPad()
+            }
+        case "friends":
+            let f = friends
+            f.settings(true)
+            return SettingsWeb(view: f.view) { [weak self] in
+                f.settings(false)
+                f.view.backgroundColor = UIColor(red: 0x0C / 255, green: 0x0A / 255, blue: 0x1D / 255, alpha: 1)
+                f.view.scrollView.backgroundColor = f.view.backgroundColor
+                if self?.friendsOpen != true { f.view.removeFromSuperview() }
+            }
+        case "overlays":
+            let o = OverlayOptionsWeb()
+            return SettingsWeb(view: o.view) { [weak self] in
+                o.close()
+                self?.hud?.reload()
+            }
+        default:
+            guard let hash = liveSettingsPages[key] else { return nil }
+            let page = LiveStream.shared.embeddedSettings(hash: hash)
+            return SettingsWeb(view: page.view) {
+                if LiveStream.shared.settingsPage === page { LiveStream.shared.closeSettings() }
+            }
+        }
+    }
+
     func openLooks() {
         if looks == nil {
             let l = LooksWeb(settings: settings)
@@ -1002,6 +1048,7 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             self.sendPad()
             self.looks?.pad(state, kind: self.pads.kind)
+            self.settingsLooks?.pad(state, kind: self.pads.kind)
         }
         // A game computer: each controller in hand its own player (Own.swift)
         pads.onEach = { [weak self] controller, state in

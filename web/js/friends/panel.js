@@ -345,6 +345,11 @@ export function planCard(plan, votes, { me, mine, person, time, people, now = Da
   return box;
 }
 
+/** Shown as a page of the app's Settings (js/insettings.js): it stays at its settings and does not close. */
+function inAppSettings() {
+  return document.documentElement.classList.contains('in-settings');
+}
+
 export class FriendsPanel {
   /**
    * @param {object} o
@@ -360,6 +365,7 @@ export class FriendsPanel {
    *   through themselves (mobile/), as the desktop app does, without a page's Origin
    * @param {boolean} [o.hosts] the app around the panel hosts sessions (the phone and tablet apps):
    *   "Friends can join my sessions" is offered, and a hosted session's card goes into chats (setHosted)
+   * @param {boolean} [o.app] in the phone, tablet and TV apps: the friends live on this device, not in a browser
    */
   constructor(o) {
     this.o = o;
@@ -657,7 +663,7 @@ export class FriendsPanel {
   }
 
   close() {
-    if (!this.isOpen) return;
+    if (!this.isOpen || inAppSettings()) return;
     this.isOpen = false;
     clearInterval(this.nowTimer);
     this.root.classList.remove('shown');
@@ -1224,12 +1230,14 @@ export class FriendsPanel {
     const scroll = el('div', 'fr-scroll set-body');
 
     // ---- Friends: on or off; while off, from a backup or the other device
-    this.onSwitch = toggle('Friends and chats in this browser', false, (on) => {
+    // The apps keep them on the device (as the desktop's "on this computer"), the page in the browser
+    const here = this.o.app ? 'on this device' : 'in this browser';
+    this.onSwitch = toggle(`Friends and chats ${here}`, false, (on) => {
       this.onSwitch.checked = !on;
       if (on) this.switchOn();
       else this.switchOff();
     });
-    this.onRow = row({ title: 'Friends and chats in this browser', subtitle: ' ', switch: this.onSwitch });
+    this.onRow = row({ title: `Friends and chats ${here}`, subtitle: ' ', switch: this.onSwitch });
     this.restoreRow = row({ title: 'Restore from a backup', subtitle: 'Your friends and keys from a backup file, with its passphrase.',
       controls: [pill('ghost', 'Restore…', 'upload', () => this.askBackup('restore'))] });
     this.joinInput = el('input', 'fr-join-link');
@@ -1302,7 +1310,7 @@ export class FriendsPanel {
       subtitle: 'A file with your keys and friends, sealed with a passphrase. Restoring it makes another browser or computer one of your devices.',
       controls: [pill('ghost', 'Save…', 'download', () => this.askBackup('save'))],
     })]);
-    this.backupGroup.insertBefore(el('p', 'set-note', 'Your friends are tied to keys on your devices, not to an account. Without a backup they are gone with this browser\'s data.'),
+    this.backupGroup.insertBefore(el('p', 'set-note', `Your friends are tied to keys on your devices, not to an account. Without a backup they are gone with ${this.o.app ? 'this app\'s' : 'this browser\'s'} data.`),
       this.backupGroup.card);
 
     // ---- Blocked
@@ -1603,7 +1611,8 @@ export class FriendsPanel {
   // ------------------------------------------------------------ showing it
 
   currentFace() {
-    if (this.face === 'settings') return this.setFace;
+    // A page of the app's Settings (ctFriends.settings): its settings, whatever was pressed
+    if (this.face === 'settings' || inAppSettings()) return this.setFace;
     if (!this.fr.enabled) return this.offFace;
     if (this.sheet) return this.sheetFace;
     return this.chat ? this.chatFace : this.listsFace;

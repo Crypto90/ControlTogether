@@ -126,7 +126,8 @@ fun LiveHost(
     }
 
     val page = LiveStream.settingsPage
-    if (page != null) {
+    // A page of Settings (ui/SettingsWeb.kt) is shown there
+    if (page != null && !LiveStream.settingsEmbedded) {
         BackHandler { LiveStream.closeSettings() }
         key(page) {
             AndroidView(

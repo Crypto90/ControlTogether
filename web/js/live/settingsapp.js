@@ -21,6 +21,7 @@ import { lookGroup as makeLookGroup } from './lookcards.js';
 import { el, button } from '../dom.js';
 import { group, pill, row, segmented, slider, toggle } from '../setparts.js';
 import { moveIn } from '../padnav.js';
+import '../insettings.js';
 
 const settings = new LiveSettings();
 const values = settings.get;
@@ -773,6 +774,8 @@ on('status', (s) => {
   if (ready) refresh();
 });
 window.addEventListener('hashchange', () => {
+  // Before the settings came the page is not made yet: it opens at the hash then
+  if (!ready) return;
   const id = location.hash.slice(1);
   if (id && (id !== current || id === 'looks')) openPage(id);
 });

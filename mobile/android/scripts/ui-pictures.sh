@@ -53,6 +53,11 @@ open 6 --ez settings true; still; shot 06-settings
 for page in profile general picture quality sound controllers voice network consoles updates; do
   open 5 --es settings_page $page; still; shot "06-settings-$page"
 done
+# The pages that are the app's web pages, as pages of Settings (ui/SettingsWeb.kt): going live (two of its six),
+# Controller skins, Keyboard & mouse, Friends & chats, Overlays
+for page in live alerts skins keyboard friends overlays; do
+  open 8 --es settings_page $page; still; shot "06-settings-web-$page"
+done
 open 5 --es settings_page picture; still; down; shot 06-settings-picture-2
 open 7 --es settings_search volume; still; shot 06-settings-search
 if [ "$input" = remote ]; then
@@ -63,6 +68,11 @@ if [ "$input" = remote ]; then
   adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 1; shot 06-settings-remote-list
   adb shell input keyevent KEYCODE_BACK; sleep 1
   adb shell input keyevent KEYCODE_BACK; sleep 1; shot 06-settings-remote-back
+  # Into a web page (Alerts): Right from the sidebar, then Down through its controls; Back to the sidebar
+  open 8 --es settings_page alerts; still
+  adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 1
+  adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; shot 06-settings-web-remote-in
+  adb shell input keyevent KEYCODE_BACK; sleep 1; shot 06-settings-web-remote-back
 fi
 open 12 --ez friends true; shot 07-friends
 # The remote in Friends' page: its arrows move from button to button with the app's focus ring (friendsapp.js)

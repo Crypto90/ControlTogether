@@ -54,7 +54,8 @@ struct LiveTopLayer: View {
                     .frame(maxHeight: .infinity, alignment: .top).padding(.top, 16)
                     .allowsHitTesting(false)
             }
-            if let page = live.settingsPage {
+            // A page of Settings (SettingsWeb.swift) is shown there
+            if let page = live.settingsPage, !live.settingsEmbedded {
                 LivePageView(page: page)
                     .ignoresSafeArea(edges: .bottom)
                     .background(Ct.ground.ignoresSafeArea())

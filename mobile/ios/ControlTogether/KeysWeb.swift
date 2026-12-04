@@ -16,11 +16,14 @@ final class KeysWeb: NSObject, WKScriptMessageHandler {
     private let settings: AppSettings
     /// "PS5", "PS4" or "Xbox": the controller its "Try it" picture shows.
     private let skin: String
-    lazy var view: WKWebView = makeView(self, files: files, page: "keys.html", clear: false)
+    /// A page of the app's Settings (SettingsWeb.swift): its own title and Done give way to Settings'.
+    private let inSettings: Bool
+    lazy var view: WKWebView = makeView(self, files: files, page: inSettings ? "keys.html?in=settings" : "keys.html", clear: false)
 
-    init(settings: AppSettings, skin: String) {
+    init(settings: AppSettings, skin: String, inSettings: Bool = false) {
         self.settings = settings
         self.skin = skin
+        self.inSettings = inSettings
     }
 
     func close() {

@@ -371,10 +371,11 @@ jobs:
           sleep 6
           xcrun simctl io "$device" screenshot ../../dist/ios-settings-2.png
           # Settings as the desktop's (Settings.swift): its pages and the search on the iPhone, and on an iPad with the sidebar
-          for page in profile picture voice network; do
+          # The pages that are the app's web pages, as pages of Settings (SettingsWeb.swift): alerts, skins, friends, overlays
+          for page in profile picture voice network alerts skins friends overlays; do
             xcrun simctl terminate "$device" net.gamernova.controltogether || true
             xcrun simctl launch "$device" net.gamernova.controltogether --settings --settings-page=$page
-            sleep 5
+            sleep 7
             xcrun simctl io "$device" screenshot ../../dist/ios-settings-$page.png
           done
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
@@ -386,7 +387,7 @@ jobs:
             xcrun simctl boot "$ipad"
             xcrun simctl bootstatus "$ipad" -b > /dev/null
             xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
-            for page in general profile controllers; do
+            for page in general profile controllers live keyboard; do
               xcrun simctl terminate "$ipad" net.gamernova.controltogether || true
               xcrun simctl launch "$ipad" net.gamernova.controltogether --settings --settings-page=$page
               sleep 6

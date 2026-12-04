@@ -106,6 +106,8 @@ class HudWeb(
         js("ctHud.away($on)")
     }
     fun options() = js("ctHud.options()")
+    /** What Settings › Overlays set meanwhile (OverlayOptionsWeb, the same storage). */
+    fun reload() = js("ctHud.reload && ctHud.reload()")
     fun arrange() = js("ctHud.arrange()")
     fun clear() = js("ctHud.clear()")
     /** This player is live now (LiveStream): who asked to be left out of streams says NOT IN STREAM. */
@@ -141,5 +143,46 @@ class HudWeb(
                 }
             }
         }
+    }
+}
+
+/**
+ * Settings › Overlays (ui/SettingsWeb.kt): the display's options alone (web/hud.html?in=settings), as a page
+ * of Settings, as the desktop's page has them. It keeps them where the display on the game picture reads
+ * them (the page's storage); a session's display takes them at once (HudWeb.reload, the storage event).
+ */
+@SuppressLint("SetJavaScriptEnabled")
+class OverlayOptionsWeb(context: Context) {
+    private val loader = WebViewAssetLoader.Builder()
+        .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+        .build()
+
+    val view: WebView = WebView(context).apply {
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        setBackgroundColor(0xFF0C0A1D.toInt())
+        webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                loader.shouldInterceptRequest(request.url)
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                android.util.Log.w("ControlTogether", "overlays page: the web view's renderer is gone (crashed: ${detail.didCrash()})")
+                return true
+            }
+        }
+        webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                android.util.Log.i("ControlTogether", "overlays page: ${m.message()} (${m.sourceId()}:${m.lineNumber()})")
+                return true
+            }
+        }
+        loadUrl("https://appassets.androidplatform.net/assets/web/hud.html?in=settings")
+    }
+
+    fun destroy() {
+        (view.parent as? android.view.ViewGroup)?.removeView(view)
+        view.destroy()
     }
 }

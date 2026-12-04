@@ -194,6 +194,8 @@ class SettingsEnv(
     val onClearAvatar: () -> Unit,
     val onFriends: (() -> Unit)?,
     val onDisplay: (() -> Unit)?,
+    /** The pages that are the app's web pages, made by the app (SettingsWeb.kt); null: rows with a button. */
+    val webPage: ((String) -> SettingsWeb?)? = null,
 )
 
 internal val LocalSettingsEnv = staticCompositionLocalOf<SettingsEnv?> { null }
@@ -233,10 +235,14 @@ fun SettingsScreen(
     onFriends: (() -> Unit)? = null,
     /** The display's options on the game picture (in a friend's session). */
     onDisplay: (() -> Unit)? = null,
+    /** Going live, Controller skins, Keyboard & mouse, Friends & chats and Overlays as pages of Settings (SettingsWeb.kt). */
+    webPage: ((String) -> SettingsWeb?)? = null,
     onClose: () -> Unit,
 ) {
     val env = SettingsEnv(keep, inGame, padName, padKind, picture, onPicture, onVolumes, onTryRumble, onLooks, sharingDevice,
-        name, avatar, onName, onPickAvatar, onClearAvatar, onFriends, onDisplay)
+        name, avatar, onName, onPickAvatar, onClearAvatar, onFriends, onDisplay, webPage)
+    val webs = remember { webPage?.let { SettingsWebHolder(it) } }
+    DisposableEffect(webs) { onDispose { webs?.release() } }
     val screen = LocalCtScreen.current
     val narrow = screen.narrow
     val rail = !narrow && !screen.sidebar
@@ -392,7 +398,11 @@ fun SettingsScreen(
                             narrow && listShown -> PageList(gutter, onPick = { show(it, keys = moves) })
                             else -> key(page) {
                                 val def = SettingsPageList.first { it.key == page }
-                                PageScroll(def, start, gutter, short, reveal) { reveal = null }
+                                if (webs != null && def.key in SettingsWebPages) {
+                                    // A web page has no rows of its own to show the search's
+                                    LaunchedEffect(reveal) { if (reveal != null) reveal = null }
+                                    SettingsWebPage(def, webs, start, gutter, short)
+                                } else PageScroll(def, start, gutter, short, reveal) { reveal = null }
                             }
                         }
                     }

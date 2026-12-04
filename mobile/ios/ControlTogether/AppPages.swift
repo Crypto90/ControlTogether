@@ -100,6 +100,8 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
         js("ctHud.away(\(on))")
     }
     func options() { js("ctHud.options()") }
+    /// What Settings › Overlays set meanwhile (OverlayOptionsWeb, the same storage).
+    func reload() { js("ctHud.reload && ctHud.reload()") }
     /// Overlays › Arrange: drag what is on the game picture into place.
     func arrange() { js("ctHud.arrange()") }
     func clear() { js("ctHud.clear()") }
@@ -153,10 +155,13 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
     private let files = AppPageFiles()
     private let settings: AppSettings
     private var ready = false
-    lazy var view: WKWebView = makeView(self, files: files, page: "looks.html", clear: false)
+    /// A page of the app's Settings (SettingsWeb.swift): its own title and Done give way to Settings'.
+    private let inSettings: Bool
+    lazy var view: WKWebView = makeView(self, files: files, page: inSettings ? "looks.html?in=settings" : "looks.html", clear: false)
 
-    init(settings: AppSettings) {
+    init(settings: AppSettings, inSettings: Bool = false) {
         self.settings = settings
+        self.inSettings = inSettings
     }
 
     func close() {
@@ -275,4 +280,21 @@ struct LooksView: UIViewRepresentable {
         return web.view
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+// ------------------------------------------------------------------ Settings › Overlays
+
+/// The display's options alone (web/hud.html?in=settings), as a page of Settings (SettingsWeb.swift), as the
+/// desktop's page has them. They are kept where the display on the game picture reads them (the page's
+/// storage); a session's display takes them at once (HudWeb.reload, the storage event).
+final class OverlayOptionsWeb: NSObject, WKScriptMessageHandler {
+    private let files = AppPageFiles()
+    lazy var view: WKWebView = makeView(self, files: files, page: "hud.html?in=settings", clear: false)
+
+    func close() {
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "ct")
+        view.removeFromSuperview()
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {}
 }

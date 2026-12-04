@@ -696,16 +696,17 @@ class MainActivity : ComponentActivity() {
         if (s.camera.value && webcam != null && webcamSetup != "${keep.camFacing}/${keep.camSize}") camera(true)
     }
 
+    /** "PS5", "PS4" or "Xbox": the controller Keyboard & mouse's "Try it" shows. */
+    private fun keysSkin(): String = when (shownKind()) {
+        Native.CONTROLLER_DUALSHOCK4 -> "PS4"
+        Native.CONTROLLER_XBOX, Native.CONTROLLER_OTHER -> "Xbox"
+        else -> "PS5"
+    }
+
     private fun openKeys() {
         letGoKeyMouse()
-        if (keysWeb == null) {
-            val skin = when (shownKind()) {
-                Native.CONTROLLER_DUALSHOCK4 -> "PS4"
-                Native.CONTROLLER_XBOX, Native.CONTROLLER_OTHER -> "Xbox"
-                else -> "PS5"
-            }
-            keysWeb = KeysWeb(this, keep, skin, onKeys = { keyMouse.applyKeys(it) }, onClose = { closeKeys() })
-        }
+        if (keysWeb == null)
+            keysWeb = KeysWeb(this, keep, keysSkin(), onKeys = { keyMouse.applyKeys(it) }, onClose = { closeKeys() })
         syncAway()
     }
 
@@ -757,9 +758,55 @@ class MainActivity : ComponentActivity() {
 
     // Controller skins (web/looks.html), over the start, the settings or the session
     private var looks by mutableStateOf<LooksWeb?>(null)
+    /** Settings › Controller skins, a page of Settings (its own copy of looks.html): the controller's buttons go to it too. */
+    private var settingsLooks: LooksWeb? = null
+
+    /**
+     * Settings' pages that are web pages (ui/SettingsWeb.kt), as the desktop's pages: made as each shows,
+     * let go as it is left. Friends & chats is the Friends panel itself, at its settings (one friends page:
+     * two would both talk to the friends server).
+     */
+    private fun settingsWeb(key: String): net.gamernova.controltogether.ui.SettingsWeb? {
+        fun web(view: android.webkit.WebView, release: () -> Unit) = net.gamernova.controltogether.ui.SettingsWeb(view, release)
+        return when (key) {
+            "keyboard" -> KeysWeb(this, keep, keysSkin(), onKeys = { keyMouse.applyKeys(it) }, onClose = {}, inSettings = true)
+                .let { k -> web(k.view) { k.destroy() } }
+            "skins" -> LooksWeb(this, keep, onClose = {}, inSettings = true).let { l ->
+                settingsLooks = l
+                web(l.view) {
+                    if (settingsLooks === l) settingsLooks = null
+                    l.destroy()
+                    pads.reset()
+                    sendPad()
+                }
+            }
+            "friends" -> {
+                startFriends()
+                friends?.let { f ->
+                    f.settings(true)
+                    web(f.view) {
+                        f.settings(false)
+                        f.view.setBackgroundColor(0xFF0C0A1D.toInt())
+                        if (!friendsOpen) f.detached()
+                    }
+                }
+            }
+            "overlays" -> OverlayOptionsWeb(this).let { o ->
+                web(o.view) {
+                    o.destroy()
+                    hud?.reload()
+                }
+            }
+            else -> net.gamernova.controltogether.ui.LiveSettingsPages[key]?.let { hash ->
+                LiveStream.embeddedSettings(this, hash).let { page ->
+                    web(page.view) { if (LiveStream.settingsPage === page) LiveStream.closeSettings() }
+                }
+            }
+        }
+    }
 
     private fun openLooks() {
-        if (looks == null) looks = LooksWeb(this, keep) { closeLooks() }
+        if (looks == null) looks = LooksWeb(this, keep, onClose = { closeLooks() })
         syncAway()
     }
 
@@ -1277,6 +1324,7 @@ class MainActivity : ComponentActivity() {
                             onClearAvatar = { keep.clearAvatar(); avatar = null },
                             onFriends = { openFriends() },
                             onDisplay = if (s != null) { { closeSettings(); hud?.options() } } else null,
+                            webPage = { settingsWeb(it) },
                             onClose = { closeSettings() },
                         )
                     }
@@ -1839,6 +1887,7 @@ class MainActivity : ComponentActivity() {
             if (pads.isPad(event.device) && pads.onKey(event)) {
                 padTest = pads.state
                 looks?.pad(pads.state, pads.kind)
+                settingsLooks?.pad(pads.state, pads.kind)
                 // In Settings B goes back (page, sidebar, closed) and L1 / R1 change the page, as the desktop's; with the
                 // controller test focused they are the test's (ui/Settings.kt, SettingsNav)
                 if (settingsOpen && looks == null && !net.gamernova.controltogether.ui.SettingsNav.testFocused) {
@@ -1910,6 +1959,7 @@ class MainActivity : ComponentActivity() {
             if (pads.onMotion(event)) {
                 padTest = pads.state
                 looks?.pad(pads.state, pads.kind)
+                settingsLooks?.pad(pads.state, pads.kind)
             }
             return super.dispatchGenericMotionEvent(event) // a hat d-pad still moves around the page
         }

@@ -550,6 +550,28 @@ object LiveStream {
     fun closeSettings() {
         settingsPage?.close()
         settingsPage = null
+        settingsEmbedded = false
+    }
+
+    /** The settings page is one of Settings' pages (ui/SettingsWeb.kt), not laid over everything. */
+    var settingsEmbedded by mutableStateOf(false)
+        private set
+
+    /**
+     * The settings page as a page of the app's Settings (Live streaming, Stream scenes, Twitch, Alerts,
+     * Viewer actions, Twitch elements): one for all six, its hash says which. One laid over everything
+     * gives way to it.
+     */
+    fun embeddedSettings(context: Context, hash: String): LivePage {
+        settingsPage?.takeIf { settingsEmbedded }?.let { return it }
+        closeSettings()
+        init(context)
+        val page = LivePage(context, stage = false, inSettings = true, hash = hash)
+        page.onMessage = { settingsMessage(it) }
+        page.onGone = { if (settingsPage === page) closeSettings() }
+        settingsPage = page
+        settingsEmbedded = true
+        return page
     }
 
     /** The session's menu: a scene, the countdown, the alerts. */

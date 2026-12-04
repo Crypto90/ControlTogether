@@ -96,6 +96,9 @@ class FriendsWeb(context: Context, private val events: Events) {
 
     fun show(chat: String = "") = js("ctFriends.show(${JSONObject.quote(chat)})")
 
+    /** Settings › Friends & chats: the panel's settings alone, as a page of Settings (ui/SettingsWeb.kt); false: as before. */
+    fun settings(on: Boolean) = js("ctFriends.settings($on)")
+
     /**
      * Back (a remote's, a controller's B), as Escape in the panel: a question, a menu or a picker closes first,
      * then the panel (it says so: Events.onClose). False while the page is not up: then the app closes it.

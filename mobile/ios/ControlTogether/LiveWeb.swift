@@ -125,12 +125,20 @@ final class LivePage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UI
             v.isUserInteractionEnabled = false
         }
         v.navigationDelegate = self
-        v.load(URLRequest(url: URL(string: "ctapp://app/\(kind == .stage ? "live.html" : "livesettings.html")")!))
+        // A page of the app's Settings (SettingsWeb.swift): its own title, Done and tabs give way to Settings'
+        let query = inSettings ? "?in=settings" : ""
+        let at = openAt.isEmpty ? "" : "#" + openAt
+        v.load(URLRequest(url: URL(string: "ctapp://app/\(kind == .stage ? "live.html" : "livesettings.html")\(query)\(at)")!))
         return v
     }()
+    private let inSettings: Bool
+    /// The part it opens at (#streaming, #alerts, …).
+    private let openAt: String
 
-    init(_ kind: Kind) {
+    init(_ kind: Kind, inSettings: Bool = false, hash: String = "") {
         self.kind = kind
+        self.inSettings = inSettings
+        self.openAt = hash
         super.init()
         LiveSettings.listen(self)
     }

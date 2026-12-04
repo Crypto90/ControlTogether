@@ -29,7 +29,13 @@ import kotlin.concurrent.thread
  * session (Keep).
  */
 @SuppressLint("SetJavaScriptEnabled")
-class LooksWeb(private val context: Context, private val keep: Keep, private val onClose: () -> Unit) {
+class LooksWeb(
+    private val context: Context,
+    private val keep: Keep,
+    private val onClose: () -> Unit,
+    /** A page of the app's Settings (ui/SettingsWeb.kt): its own title and Done give way to Settings'. */
+    inSettings: Boolean = false,
+) {
     companion object {
         const val LOOKS_URL = "https://gamernova.net/api/psrpt_looks.php"
     }
@@ -66,7 +72,7 @@ class LooksWeb(private val context: Context, private val keep: Keep, private val
             }
         }
         addJavascriptInterface(Bridge(), "CtNative")
-        loadUrl("https://appassets.androidplatform.net/assets/web/looks.html")
+        loadUrl("https://appassets.androidplatform.net/assets/web/looks.html${if (inSettings) "?in=settings" else ""}")
     }
 
     fun detached(): WebView = view.also { (it.parent as? ViewGroup)?.removeView(it) }

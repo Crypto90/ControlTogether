@@ -72,7 +72,14 @@ object LiveFiles {
 
 /** One live page in its web view. */
 @SuppressLint("SetJavaScriptEnabled")
-class LivePage(private val context: Context, val stage: Boolean) {
+class LivePage(
+    private val context: Context,
+    val stage: Boolean,
+    /** A page of the app's Settings (ui/SettingsWeb.kt): its own title, Done and tabs give way to Settings'. */
+    inSettings: Boolean = false,
+    /** The page it opens at (#streaming, #alerts, …). */
+    hash: String = "",
+) {
     /** A message the app itself handles (LiveStream), after the bridge's own ones. */
     var onMessage: ((JSONObject) -> Unit)? = null
     /** Its drawing process gave up: the page cannot go on. */
@@ -122,7 +129,7 @@ class LivePage(private val context: Context, val stage: Boolean) {
             }
         }
         addJavascriptInterface(Bridge(), "CtNative")
-        loadUrl("https://appassets.androidplatform.net/assets/web/${if (stage) "live.html" else "livesettings.html"}")
+        loadUrl("https://appassets.androidplatform.net/assets/web/${if (stage) "live.html" else "livesettings.html"}${if (inSettings) "?in=settings" else ""}${if (hash.isNotEmpty()) "#$hash" else ""}")
     }
 
     init {

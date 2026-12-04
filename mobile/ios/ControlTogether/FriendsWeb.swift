@@ -54,6 +54,8 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
     }
 
     func show(chat: String = "") { js("ctFriends.show(\(quote(chat)))") }
+    /// Settings › Friends & chats: the panel's settings alone, as a page of Settings (SettingsWeb.swift); false: as before.
+    func settings(_ on: Bool) { js("ctFriends.settings(\(on))") }
     func showLink(_ link: String) { js("ctFriends.showLink(\(quote(link)))") }
     func setProfile(name: String, avatar: Data?) {
         js("ctFriends.setProfile(\(quote(name)), \(quote(avatar?.base64EncodedString() ?? "")))")

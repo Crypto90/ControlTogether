@@ -302,6 +302,8 @@ struct SettingsView: View {
     @Environment(\.ctScreen) private var screen
     @StateObject private var watch = SettingsPadWatch()
     @StateObject private var pageState = SettingsPageState()
+    /// The going-live page while Settings is open (SettingsWeb.swift): its six pages share it.
+    @StateObject private var webs = SettingsWebHolder()
     @ObservedObject private var focus = SettingsFocus.shared
     @State private var page = "general"
     /// An iPhone: the list of pages shows (rather than a page).
@@ -353,6 +355,7 @@ struct SettingsView: View {
         .onDisappear {
             watch.stop()
             focus.focus(nil)
+            webs.release()
         }
         .onReceive(watch.$state) { padMoved($0) }
     }
@@ -670,6 +673,11 @@ struct SettingsView: View {
             results
         } else if narrow && listShown {
             pageList
+        } else if settingsWebPages.contains(page) {
+            // A web page as a page of Settings (SettingsWeb.swift); it has no rows of its own to show the search's
+            SettingsWebPage(def: def, holder: webs, start: narrow ? gutter : rail ? 18 : 28, gutter: gutter)
+                .id(page)
+                .onAppear { reveal = nil }
         } else {
             pageScroll.id(page)
         }

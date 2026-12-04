@@ -31,3 +31,43 @@ body.friends-app {
 .friends-app .fr-private-web {
   display: none;
 }
+
+/* Settings › Friends & chats (ctFriends.settings, js/insettings.js): the panel's settings alone, as a page of
+   the app's Settings under its heading; its own title, Back and line give way to Settings' */
+html.in-settings,
+html.in-settings body.friends-app {
+  background: transparent;
+}
+
+.in-settings .fr-panel {
+  border: 0;
+  padding-top: 0;
+  background: transparent;
+}
+
+.in-settings .fr-settings {
+  padding-top: 0;
+}
+
+.in-settings .fr-settings > .fr-title-row,
+.in-settings .fr-set-about {
+  display: none;
+}
+
+.in-settings .friends .fr-settings .set-body {
+  margin: 0;
+  padding: 4px 4px calc(env(safe-area-inset-bottom) + 32px);
+}
+
+/* Settings' type (Plus Jakarta Sans, as the app's own pages and the desktop's): the page's own is the system's */
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  src: url("../fonts/PlusJakartaSans.ttf") format("truetype");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+html.in-settings body,
+html.in-settings :is(button, input, select, textarea) {
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}

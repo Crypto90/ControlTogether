@@ -466,6 +466,22 @@ final class LiveStream: ObservableObject {
     func closeSettings() {
         settingsPage?.close()
         settingsPage = nil
+        settingsEmbedded = false
+    }
+
+    /// The settings page is one of Settings' pages (SettingsWeb.swift), not laid over everything.
+    @Published private(set) var settingsEmbedded = false
+
+    /// The settings page as a page of the app's Settings (Live streaming, Stream scenes, Twitch, Alerts, Viewer
+    /// actions, Twitch elements): one for all six, its hash says which. One laid over everything gives way to it.
+    func embeddedSettings(hash: String) -> LivePage {
+        if let page = settingsPage, settingsEmbedded { return page }
+        closeSettings()
+        let page = LivePage(.settings, inSettings: true, hash: hash)
+        page.onMessage = { [weak self] m in self?.settingsMessage(m) }
+        settingsPage = page
+        settingsEmbedded = true
+        return page
     }
 
     /// The session's menu: a scene, the countdown, the alerts.

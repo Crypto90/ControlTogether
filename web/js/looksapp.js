@@ -19,6 +19,7 @@
 //   app -> page  ctLooks.pad({buttons, l2, r2, lx, ly, rx, ry}), ctLooks.held(kind)
 
 import { el } from './dom.js';
+import './insettings.js';
 import { group, pill, row } from './setparts.js';
 import { Skins } from './skins.js';
 import { SkinsDialog } from './skinsdialog.js';

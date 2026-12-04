@@ -22,6 +22,7 @@
 //                                               plain view. `note` says how the menu opens (for a moment)
 
 import { Hud } from './hud.js';
+import { inSettings } from './insettings.js';
 import { Lobby } from './lobby.js';
 import { OverlayOptions } from './options.js';
 import { HUD_KEYS, HUD_PRESETS, PresetSettings } from './presets.js';
@@ -72,6 +73,12 @@ const options = new OverlayOptions($('options'), settings, {
   },
   onClose: () => syncTouch(),
 });
+// Settings › Overlays in the app (hud.html?in=settings): the options alone, as a page of Settings; the
+// session's display reads what is set here from the same storage (PresetSettings, storage events)
+if (inSettings()) {
+  options.close = () => options.setMode('');
+  options.show();
+}
 hud.skinOf = (player) => (player && player.skinKey ? skins.get(player.skinKey) || null : null);
 hud.onWantChange = () => post({ type: 'want', inputs: !!hud.wantPads });
 hud.onEditingChange = () => syncTouch();
@@ -176,6 +183,8 @@ setInterval(() => {
 }, 250);
 
 window.ctHud = {
+  /** What Settings › Overlays set meanwhile (the storage event is the page's own way; this, the app's) */
+  reload: () => settings.reload(),
   state(json) {
     try {
       last = typeof json === 'string' ? JSON.parse(json) : json;

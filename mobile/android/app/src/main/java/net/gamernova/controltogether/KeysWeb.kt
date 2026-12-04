@@ -27,6 +27,8 @@ class KeysWeb(
     private val skin: String,
     private val onKeys: (String) -> Unit,
     private val onClose: () -> Unit,
+    /** A page of the app's Settings (ui/SettingsWeb.kt): its own title and Done give way to Settings'. */
+    inSettings: Boolean = false,
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val loader = WebViewAssetLoader.Builder()
@@ -57,7 +59,7 @@ class KeysWeb(
             }
         }
         addJavascriptInterface(Bridge(), "CtNative")
-        loadUrl("https://appassets.androidplatform.net/assets/web/keys.html")
+        loadUrl("https://appassets.androidplatform.net/assets/web/keys.html${if (inSettings) "?in=settings" else ""}")
     }
 
     fun detached(): WebView = view.also { (it.parent as? ViewGroup)?.removeView(it) }

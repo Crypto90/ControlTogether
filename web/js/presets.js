@@ -99,6 +99,21 @@ export class PresetSettings {
     const stored = this.load('values') || {};
     for (const k of keys) this.values[k.name] = this.coerce(k, k.name in stored ? stored[k.name] : k.value);
     this.loadPresets();
+    // Set in another page of the same place (the apps' Settings › Overlays beside the session's display,
+    // another tab): what holds now, here too
+    window.addEventListener('storage', (e) => {
+      if (e.key && e.key.startsWith(`psrpt.${group}.`)) this.reload();
+    });
+  }
+
+  /** What is stored now, again (another page set it), and everybody told. */
+  reload() {
+    const stored = this.load('values') || {};
+    for (const k of this.keys) this.values[k.name] = this.coerce(k, k.name in stored ? stored[k.name] : k.value);
+    const list = this.load('presets');
+    if (Array.isArray(list) && list.length) this.loadPresets();
+    if (this.onChange) this.onChange();
+    if (this.onPresetsChange) this.onPresetsChange();
   }
 
   load(what) {

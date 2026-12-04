@@ -14,6 +14,7 @@
 //                {type: 'close'}
 
 import { hidBindings } from './hidkeys.js';
+import './insettings.js';
 import { KeysDialog } from './keysdialog.js';
 import { Converter, LAYOUTS } from './keypad.js';
 
