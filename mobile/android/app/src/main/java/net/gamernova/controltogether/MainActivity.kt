@@ -995,6 +995,8 @@ class MainActivity : ComponentActivity() {
 
     private val tv: Boolean by lazy {
         val ui = getSystemService(UI_MODE_SERVICE) as UiModeManager
+        // as_tv: the UI pictures of a TV in the emulator (mobile/android/scripts/ui-pictures.sh)
+        intent?.getBooleanExtra("as_tv", false) == true ||
         ui.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
             packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
             packageManager.hasSystemFeature("amazon.hardware.fire_tv")

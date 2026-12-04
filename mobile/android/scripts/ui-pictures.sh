@@ -16,6 +16,11 @@ w=${size%x*}
 h=${size#*x}
 adb shell wm size "$size"
 adb shell wm density "$density"
+# The session's voice chat asks for the microphone, and full screen explains itself once: not in the pictures
+adb shell pm grant $app android.permission.RECORD_AUDIO
+adb shell settings put secure immersive_mode_confirmations confirmed
+tv=false
+[ "$input" = remote ] && tv=true
 shot() { adb exec-out screencap -p > "$out/$1.png"; }
 down() { adb shell input swipe $((w / 2)) $((h * 4 / 5)) $((w / 2)) $((h / 6)) 600; sleep 1; }
 # The way it is used: the remote (a key puts it in keyboard mode, the focus shows) or a finger
@@ -23,7 +28,7 @@ mode() { if [ "$input" = remote ]; then adb shell input keyevent KEYCODE_DPAD_DO
 open() {
   local wait=$1; shift
   adb shell am force-stop $app
-  adb shell am start -n $app/.MainActivity --ez remote_test true "$@" > /dev/null
+  adb shell am start -n $app/.MainActivity --ez remote_test true --ez as_tv $tv "$@" > /dev/null
   sleep "$wait"
 }
 open 7; mode; shot 01-start
@@ -39,7 +44,7 @@ open 12 --ez friends true; shot 07-friends
 open 4 --es page intro; shot 08-intro
 if [ -n "$invite" ]; then
   adb shell am force-stop $app
-  adb shell am start -a android.intent.action.VIEW -d "$invite" $app > /dev/null
+  adb shell am start -n $app/.MainActivity -a android.intent.action.VIEW -d "$invite" --ez remote_test true --ez as_tv $tv > /dev/null
   sleep 20
   shot 09-playing
   adb shell input keyevent KEYCODE_BACK; sleep 2; shot 10-menu

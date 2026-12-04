@@ -472,10 +472,12 @@ jobs:
             for i in $(seq 1 4); do adb logcat -d -s ControlTogether:* | grep -q "remote: a text field waits for OK" && break; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; done; true
             sleep 1
             adb exec-out screencap -p > dist/android-remote-field.png
+            adb logcat -d -b crash | tee dist/android-remote-crash-join.txt
             adb shell dumpsys input_method | grep -E "mInputShown|mServedView|mCurFocusedWindowName" | tee dist/android-remote-keyboard.txt
             adb shell input keyevent KEYCODE_DPAD_CENTER
             sleep 2
             adb exec-out screencap -p > dist/android-remote-typing.png
+            adb logcat -d -b crash | tee dist/android-remote-crash.txt
             echo "after OK:" >> dist/android-remote-keyboard.txt
             adb shell dumpsys input_method | grep -E "mInputShown" | tee -a dist/android-remote-keyboard.txt
             adb shell input keyevent KEYCODE_BACK
