@@ -405,6 +405,8 @@ jobs:
           sleep 30
           xcrun simctl io "$device" screenshot ../../dist/ios-skins-2.png
       - name: Settings › Picture's renderer in the simulator (colour bars with three settings)
+        # Not for a release, as the other pictures: no simulator runs there (1.1.0's first tag stopped here)
+        if: ${{ !inputs.release }}
         working-directory: mobile/ios
         run: |
           device=$(xcrun simctl list devices booted | grep -m1 -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}')

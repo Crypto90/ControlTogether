@@ -208,7 +208,7 @@ fun Modifier.tapToClose(onClose: () -> Unit): Modifier {
 /**
  * A text field the remote moves onto waits for OK before the keyboard comes up (it is read-only
  * until then, which keeps Android's keyboard away). A touch, or a keyboard connected to the device,
- * types at once.
+ * types at once, and goes on typing until the field is left.
  */
 @Composable
 internal fun remoteWaiting(): Pair<Modifier, Boolean> {
@@ -221,6 +221,9 @@ internal fun remoteWaiting(): Pair<Modifier, Boolean> {
         .onFocusChanged { f ->
             if (!f.isFocused) typing = false
             else if (waits) note("a text field waits for OK")
+            // Focused by a finger, or with a keyboard there: it is being typed into until it is left (a controller's
+            // or a keyboard's key pressed meanwhile, which puts the app into the remote's mode, keeps it typing)
+            else typing = true
         }
         .onPreviewKeyEvent { e ->
             if (!waits || e.type != KeyEventType.KeyDown || e.key !in OK_KEYS) return@onPreviewKeyEvent false

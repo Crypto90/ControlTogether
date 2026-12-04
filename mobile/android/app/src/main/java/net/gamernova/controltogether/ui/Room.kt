@@ -92,6 +92,27 @@ private val MutedRed = Color(0xFFD93A61)
  * MUTED (MUTED HERE when muted just for us) as the desktop's tiles; mute them just for us.
  */
 @Composable
+internal fun PlayerChip(p: Player, you: Boolean, session: GuestSession) {
+    val blobs by session.blobs.collectAsState()
+    val speaking by session.speaking.collectAsState()
+    val mutedForMe by session.mutedForMe.collectAsState()
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        Modifier.clip(shape).background(Color.White.copy(alpha = 0.05f)).border(1.dp, Ct.line, shape)
+            .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(p, blobs, talking = p.slot in speaking && p.slot !in mutedForMe, size = 26.dp)
+        Spacer(Modifier.size(8.dp))
+        Text(p.name + if (you) " (you)" else "", style = MaterialTheme.typography.labelLarge, color = Ct.text, maxLines = 1)
+        if (p.host) Text("  Host", style = MaterialTheme.typography.labelSmall, color = Ct.textDim, maxLines = 1)
+        if (p.live) { Spacer(Modifier.size(6.dp)); PlayerTag("LIVE", LiveRed) }
+        if (p.supporter) Text("  ♥", color = Ct.brandTo)
+    }
+}
+
+/** A player as a line: picture, name, what they do and hold, and Mute for oneself. */
+@Composable
 internal fun PlayerRow(p: Player, you: Boolean, session: GuestSession) {
     val blobs by session.blobs.collectAsState()
     val speaking by session.speaking.collectAsState()

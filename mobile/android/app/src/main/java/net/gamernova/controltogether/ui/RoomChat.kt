@@ -120,6 +120,8 @@ internal fun ChatPanel(
     }
 
     val overlay = onClose != null
+    // A short screen (the AYN Thor's lower one): no heading of its own, the room for the messages
+    val compact = !overlay && LocalCtScreen.current.short
     // The remote or a controller: on the field, where OK starts writing (the desktop's chat focuses its field)
     val field = remember { androidx.compose.ui.focus.FocusRequester() }
     val moves = remoteMoves()
@@ -135,7 +137,8 @@ internal fun ChatPanel(
         ).imePadding(),
     ) {
         // Chat, and how many are here
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        // On a short screen the messages go right under who is here (the companion shows them above the chat)
+        if (!compact) Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Chat", color = Ct.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
                 Text(if (players.isNotEmpty()) (if (players.size == 1) "1 player in this session" else "${players.size} players in this session")
@@ -186,7 +189,7 @@ internal fun ChatPanel(
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Ct.line))
-        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(if (compact) 8.dp else 12.dp)) {
             replyTo?.let { r ->
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.05f))
                     .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
