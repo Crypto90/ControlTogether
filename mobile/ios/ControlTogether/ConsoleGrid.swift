@@ -15,7 +15,7 @@ import UIKit
 private enum MainKind { case light, ghost, primary }
 
 /// A small label for what something is, in the desktop's tones (controls/Badge.qml): with a dot for a state.
-private struct Badge {
+private struct CardBadge {
     let text: String
     let tone: String
     var dot = true
@@ -52,7 +52,7 @@ private struct GridEntry: Identifiable {
     var glow = Color.clear
     var dim = false
     var title = ""
-    var badges: [Badge] = []
+    var badges: [CardBadge] = []
     var line = ""
     var main: (text: String, go: () -> Void)?
     var mainKind = MainKind.light
@@ -314,9 +314,9 @@ struct ConsoleGrid: View {
         for f in others {
             // Signed in to PSN and PSN knows it: it registers by itself
             let auto = away.registerDuid(for: f) != nil
-            var badges: [Badge] = []
-            if f.state == "ready" { badges.append(Badge(text: "On", tone: "good")) } else if f.state == "standby" { badges.append(Badge(text: "Rest mode", tone: "wait")) }
-            badges.append(auto ? Badge(text: "Automatic registration available", tone: "play") : Badge(text: "Not registered yet", tone: "bad"))
+            var badges: [CardBadge] = []
+            if f.state == "ready" { badges.append(CardBadge(text: "On", tone: "good")) } else if f.state == "standby" { badges.append(CardBadge(text: "Rest mode", tone: "wait")) }
+            badges.append(auto ? CardBadge(text: "Automatic registration available", tone: "play") : CardBadge(text: "Not registered yet", tone: "bad"))
             list.append(GridEntry(
                 id: "f" + f.consoleId + f.host, art: f.ps5 ? "console-ps5" : "console-ps4", light: f.state == "standby" ? "standby" : "on",
                 glow: f.state == "ready" ? glowOn : f.state == "standby" ? glowRest : glowOff,
@@ -334,8 +334,8 @@ struct ConsoleGrid: View {
                 id: "p" + f.id, art: "gc-" + (f.kind.isEmpty ? "tower" : f.kind), light: f.busy ? "standby" : "on",
                 glow: f.busy ? glowRest : glowOn,
                 title: f.name.isEmpty ? "Game computer" : f.name,
-                badges: [f.busy ? Badge(text: f.busyWith.isEmpty ? "In use" : "\(f.busyWith) plays", tone: "wait") : Badge(text: "Ready", tone: "good"),
-                         Badge(text: "Not paired yet", tone: "bad")],
+                badges: [f.busy ? CardBadge(text: f.busyWith.isEmpty ? "In use" : "\(f.busyWith) plays", tone: "wait") : CardBadge(text: "Ready", tone: "good"),
+                         CardBadge(text: "Not paired yet", tone: "bad")],
                 line: ["\(kindName(f.kind)) · game computer", hide ? "Address hidden" : f.address].joined(separator: "  ·  "),
                 main: (text: "Pair", go: { m.pairingComputer = f }), mainKind: .primary))
         }
@@ -348,20 +348,20 @@ struct ConsoleGrid: View {
         let reachable = seen == nil && away.duid(for: c) != nil
         let resting = seen?.state == "standby"
         let on = seen?.state == "ready"
-        var badges: [Badge] = []
+        var badges: [CardBadge] = []
         if on {
-            badges.append(Badge(text: "On", tone: "good"))
+            badges.append(CardBadge(text: "On", tone: "good"))
         } else if resting {
-            badges.append(Badge(text: "Rest mode", tone: "wait"))
+            badges.append(CardBadge(text: "Rest mode", tone: "wait"))
         } else if reachable {
-            badges.append(Badge(text: "Through PSN", tone: "play"))
+            badges.append(CardBadge(text: "Through PSN", tone: "play"))
         } else {
-            badges.append(Badge(text: "Not seen here", tone: "neutral"))
+            badges.append(CardBadge(text: "Not seen here", tone: "neutral"))
         }
         if let game = seen?.running, !game.isEmpty {
-            badges.append(Badge(text: game, tone: "neutral", dot: false))
+            badges.append(CardBadge(text: game, tone: "neutral", dot: false))
         }
-        badges.append(Badge(text: "Registered", tone: "brand"))
+        badges.append(CardBadge(text: "Registered", tone: "brand"))
         let reached = seen != nil ? "on this network" : reachable ? "away from home" : ""
         let main: (text: String, go: () -> Void)
         if reachable {
@@ -392,20 +392,20 @@ struct ConsoleGrid: View {
         // Not found, and it said which adapters wake it: asleep, Play wakes it first
         let asleep = seen == nil && !m.own.gcWake(g.id).isEmpty
         let outdated = seen.map { olderThanApp($0.version) } ?? false
-        var badges: [Badge] = []
+        var badges: [CardBadge] = []
         // The desktop's badges: Ready, "%1 plays" or In use, Asleep, Not found; the game it runs; Paired; Update available
         if asleep {
-            badges.append(Badge(text: "Asleep", tone: "wait"))
+            badges.append(CardBadge(text: "Asleep", tone: "wait"))
         } else if let s = seen {
-            badges.append(s.busy ? Badge(text: s.busyWith.isEmpty ? "In use" : "\(s.busyWith) plays", tone: "wait") : Badge(text: "Ready", tone: "good"))
+            badges.append(s.busy ? CardBadge(text: s.busyWith.isEmpty ? "In use" : "\(s.busyWith) plays", tone: "wait") : CardBadge(text: "Ready", tone: "good"))
         } else {
-            badges.append(Badge(text: "Not found", tone: "neutral"))
+            badges.append(CardBadge(text: "Not found", tone: "neutral"))
         }
         if let game = seen?.game, !game.isEmpty {
-            badges.append(Badge(text: game, tone: "neutral", dot: false))
+            badges.append(CardBadge(text: game, tone: "neutral", dot: false))
         }
-        badges.append(Badge(text: "Paired", tone: "brand"))
-        if outdated { badges.append(Badge(text: "Update available", tone: "wait")) }
+        badges.append(CardBadge(text: "Paired", tone: "brand"))
+        if outdated { badges.append(CardBadge(text: "Update available", tone: "wait")) }
         let light = seen == nil ? "off" : seen?.busy == true ? "standby" : "on"
         return GridEntry(
             id: "g" + g.id, art: "gc-" + (g.kind.isEmpty ? "tower" : g.kind), light: light,
@@ -582,7 +582,7 @@ private struct CardShell<Content: View>: View {
 
 /// A badge in the desktop's tones.
 private struct BadgeView: View {
-    let badge: Badge
+    let badge: CardBadge
     var body: some View {
         let t = tones[badge.tone] ?? tones["neutral"]!
         HStack(spacing: 6) {
@@ -668,7 +668,7 @@ private struct DeviceCard: View {
             Text("This device").font(Ct.font(narrow ? 18 : 20, .heavy)).foregroundColor(Ct.text)
             if share.host != nil {
                 // Its room is at the top of the start page while it is shared (DeviceSharingPanel)
-                BadgeView(badge: Badge(text: "Shared now", tone: "good")).padding(.top, 8)
+                BadgeView(badge: CardBadge(text: "Shared now", tone: "good")).padding(.top, 8)
             }
             Text("Share its screen and sound: friends watch what you play here and talk with you, in the app or a web browser.")
                 .font(Ct.font(13)).foregroundColor(Ct.textDim).lineSpacing(3)
