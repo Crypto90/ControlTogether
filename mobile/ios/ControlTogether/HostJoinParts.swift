@@ -197,6 +197,8 @@ struct ChoiceCard<Leading: View>: View {
     var tick = false
     var compact = false
     var enabled = true
+    /// The line about it at most so many lines (a short screen: 2).
+    var subtitleLines: Int?
     let action: () -> Void
     @ViewBuilder var leading: Leading
 
@@ -211,7 +213,7 @@ struct ChoiceCard<Leading: View>: View {
                         .lineLimit(compact ? 2 : 1)
                     if !subtitle.isEmpty {
                         Text(subtitle).font(Ct.font(13)).foregroundColor(enabled ? subtitleColor : Ct.textDim)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(subtitleLines).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -473,13 +475,15 @@ struct PillButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let fill: AnyShapeStyle = !enabled && kind != "ghost" ? AnyShapeStyle(Color.white.opacity(0.06))
-            : kind == "brand" ? AnyShapeStyle(Ct.buttonGradient)
-            : kind == "primary" ? AnyShapeStyle(Color(hex: 0x7A3CF5))
+        // Disabled: the desktop's (its own colours, faded)
+        let fill: AnyShapeStyle = kind == "brand"
+            ? AnyShapeStyle(LinearGradient(colors: [Ct.buttonFrom.opacity(enabled ? 1 : 0.45), Ct.buttonTo.opacity(enabled ? 1 : 0.45)],
+                                           startPoint: .leading, endPoint: .trailing))
+            : kind == "primary" ? AnyShapeStyle(Color(hex: 0x7A3CF5).opacity(enabled ? 1 : 0.45))
             : AnyShapeStyle(Color.clear)
         configuration.label
             .font(Ct.font(small ? 13 : 15, kind == "ghost" ? .bold : .heavy))
-            .foregroundColor(enabled ? .white : Ct.textDim)
+            .foregroundColor(enabled ? .white : kind == "ghost" ? Ct.textDim : Color.white.opacity(0.6))
             .lineLimit(1)
             .padding(.horizontal, small ? 13 : 20)
             .frame(minWidth: minWidth, minHeight: small ? 34 : 44)

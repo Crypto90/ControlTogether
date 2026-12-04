@@ -367,7 +367,7 @@ private struct RoomCard: View {
                 HStack(spacing: -8) {
                     ForEach(Array(room.initials.prefix(6).enumerated()), id: \.offset) { i, initial in
                         ZStack {
-                            Circle().fill(Ct.raised)
+                            Circle().fill(LinearGradient(colors: [Color(hex: 0x8C52FF), Ct.brandTo], startPoint: .topLeading, endPoint: .bottomTrailing))
                             Text(initial).font(Ct.font(initial.count > 1 ? 9 : 11, .heavy)).foregroundColor(.white)
                             NetImage(url: i < room.faces.count ? room.faces[i] : "")
                         }

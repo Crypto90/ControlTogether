@@ -72,10 +72,10 @@ enum HostTest {
         "192.168.1.20": FoundConsole(host: "192.168.1.20", name: "PS5 Living Room", ps5: true, target: 0, state: "standby", consoleId: "demo-ps5", running: ""),
         "192.168.1.21": FoundConsole(host: "192.168.1.21", name: "PS4 Bedroom", ps5: false, target: 0, state: "ready", consoleId: "demo-ps4", running: "Hollow Crown"),
     ]
-    static let computers = [MyGameComputer(id: "demo-gc", address: "192.168.1.30", name: "Steam Deck", kind: "deck", pairing: "")]
+    static let computers = [MyGameComputer(id: "demo-gc", address: "192.168.1.30", name: "Steam Deck", kind: "steamdeck", pairing: "")]
     static var foundComputers: [String: FoundGameComputer] {
         var g = FoundGameComputer(id: "demo-gc", address: "192.168.1.30", name: "Steam Deck", game: "", busy: false)
-        g.kind = "deck"
+        g.kind = "steamdeck"
         return ["demo-gc": g]
     }
 }
@@ -280,6 +280,7 @@ private struct HostPageBody: View {
                 }
                 PageGrid(items: cards, columns: max(1, min(cards.count, Int((main + 10) / 270)))) { c in
                     ChoiceCard(title: c.title, subtitle: c.line, chosen: c.id == chosen.id, subtitleColor: c.lineColor, tick: true, enabled: c.enabled,
+                               subtitleLines: screen.short ? 2 : nil,
                                action: { chosenKey = c.id }) { c.art }
                 }
             }

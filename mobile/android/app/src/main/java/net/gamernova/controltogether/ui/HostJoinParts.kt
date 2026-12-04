@@ -246,6 +246,8 @@ internal fun ChoiceCard(
     compact: Boolean = false,
     enabled: Boolean = true,
     focus: FocusRequester? = null,
+    /** The line about it at most so many lines (a short screen: 2). */
+    subtitleLines: Int = Int.MAX_VALUE,
     leading: (@Composable () -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -275,6 +277,7 @@ internal fun ChoiceCard(
                         fontWeight = if (compact) FontWeight.Bold else FontWeight.ExtraBold))
                 if (subtitle.isNotEmpty())
                     Text(subtitle, color = if (enabled) subtitleColor else Ct.textDim, modifier = Modifier.padding(top = 2.dp),
+                        maxLines = subtitleLines, overflow = TextOverflow.Ellipsis,
                         style = TextStyle(fontFamily = Jakarta, fontSize = 13.sp, lineHeight = 17.sp))
             }
             if (tick) {
@@ -557,14 +560,16 @@ internal fun PillButton(
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(999.dp)
     val fill: Brush = when {
-        !enabled && kind != "ghost" -> SolidColor(Color.White.copy(alpha = 0.06f))
+        // Disabled: the desktop's (its own colours, faded)
+        !enabled && kind == "brand" -> Brush.horizontalGradient(listOf(Ct.buttonFrom.copy(alpha = 0.45f), Ct.buttonTo.copy(alpha = 0.45f)))
+        !enabled && kind == "primary" -> SolidColor(Color(0xFF7A3CF5).copy(alpha = 0.45f))
         kind == "brand" -> Ct.buttonGradient
         kind == "primary" -> SolidColor(Color(0xFF7A3CF5))
         kind == "light" -> SolidColor(Ct.text)
         else -> SolidColor(if (focused) Color.White.copy(alpha = 0.08f) else Color.Transparent)
     }
     val fg = when {
-        !enabled -> Ct.textDim
+        !enabled -> if (kind == "ghost") Ct.textDim else Color.White.copy(alpha = 0.6f)
         kind == "light" -> Color(0xFF1B1340)
         else -> Color.White
     }

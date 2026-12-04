@@ -417,7 +417,7 @@ private fun RoomPeople(r: PublicRoom, alignEnd: Boolean) {
         val faces = r.initials.take(6)
         if (faces.isNotEmpty()) Box(Modifier.padding(bottom = 4.dp).height(24.dp).width((24 + 16 * (faces.size - 1)).dp)) {
             faces.forEachIndexed { i, initial ->
-                Box(Modifier.offset(x = (16 * i).dp).size(24.dp).clip(CircleShape).background(Ct.raised).border(2.dp, Ct.card, CircleShape),
+                Box(Modifier.offset(x = (16 * i).dp).size(24.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Ct.brandFrom, Ct.brandTo))).border(2.dp, Ct.card, CircleShape),
                     contentAlignment = Alignment.Center) {
                     Text(initial, color = Color.White, style = TextStyle(fontFamily = Jakarta, fontSize = if (initial.length > 1) 9.sp else 11.sp, fontWeight = FontWeight.ExtraBold))
                     NetImage(r.faces.getOrElse(i) { "" }, Modifier.fillMaxSize())

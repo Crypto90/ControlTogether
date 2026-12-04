@@ -87,8 +87,8 @@ object HostTest {
         "192.168.1.20" to FoundConsole("192.168.1.20", "PS5 Living Room", true, 0, "standby", "demo-ps5", "", ""),
         "192.168.1.21" to FoundConsole("192.168.1.21", "PS4 Bedroom", false, 0, "ready", "demo-ps4", "", "Hollow Crown"),
     )
-    val computers = listOf(MyGameComputer("demo-gc", "192.168.1.30", "Steam Deck", "deck", ""))
-    val foundComputers = mapOf("demo-gc" to FoundGameComputer("demo-gc", "192.168.1.30", "Steam Deck", "deck", "SteamOS", "", false, false))
+    val computers = listOf(MyGameComputer("demo-gc", "192.168.1.30", "Steam Deck", "steamdeck", ""))
+    val foundComputers = mapOf("demo-gc" to FoundGameComputer("demo-gc", "192.168.1.30", "Steam Deck", "steamdeck", "SteamOS", "", false, false))
 }
 
 /** The Host page's choices that hold for the next time too (the rest are Keep's and Settings'). */
@@ -261,7 +261,7 @@ internal fun HostPage(
                         Grid(cards, columns = ((main.value + 10) / 270).toInt().coerceIn(1, cards.size)) { c, m ->
                             ChoiceCard(c.title, c.line, chosen = c.key == chosenKey, onClick = { chosenKey = c.key }, modifier = m,
                                 subtitleColor = c.lineColor, tick = true, enabled = c.enabled,
-                                focus = if (c === cards.first()) firstCard else null) { c.art() }
+                                focus = if (c === cards.first()) firstCard else null, subtitleLines = if (screen.short) 2 else Int.MAX_VALUE) { c.art() }
                         }
                     }
                     // ---- who can join
