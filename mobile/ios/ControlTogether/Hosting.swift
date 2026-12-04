@@ -131,6 +131,32 @@ final class HostShare: ObservableObject {
     @Published private(set) var policy = 2
     /// Friends whose voice this device does not play (Mute %1 for me); the others still hear them.
     @Published private(set) var mutedHere: Set<Int> = []
+    /// Who talks now (a voice louder than a murmur marks its friend for half a second), as a guest's session has it.
+    @Published private(set) var speaking: Set<Int> = []
+    private var heardAt: [Int: TimeInterval] = [:]
+    private var heardSent: Set<Int> = []
+    /// Voices on or off for us (the stream menu's Voices on): off, no friend's voice plays here.
+    @Published private(set) var voicesHeard = true
+    private var voicesHeardNow = true
+    /// The display on the game picture (HudWeb) while one's own console is shared: the same as a guest's gets.
+    var display: DisplayFeed? {
+        didSet {
+            guard let d = display else { return }
+            for (hash, data) in pictures { d.blob(hash, data, skin: false) }
+            if !displayState.isEmpty { d.state(displayState) }
+            for (slot, jpeg) in cams { d.cam(slot, jpeg) }
+        }
+    }
+    private var displayState = ""
+
+    /// The room's title and game as Share with friends chose them, for the panel's heading.
+    var roomTitle: String { roomField("title") }
+    var roomGame: String { roomField("game") }
+    private func roomField(_ key: String) -> String {
+        guard let r = shareChoice?.room, let d = r.data(using: .utf8),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return "" }
+        return (o[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     private let mutedLock = NSLock()
     private var mutedSlots: Set<Int> = []
     /// The console of the room that stayed is being woken; the host wakes it from the panel.
@@ -232,7 +258,10 @@ final class HostShare: ObservableObject {
             guard let user, let jpeg, size > 0 else { return }
             let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
             let data = Data(bytes: jpeg, count: size)
-            DispatchQueue.main.async { h.cams[Int(slot)] = data }
+            DispatchQueue.main.async {
+                h.cams[Int(slot)] = data
+                h.display?.cam(Int(slot), data)
+            }
         }
         // Players' pictures, for the list of public rooms; the chat's link previews' pictures
         cb.blob = { user, hash, data, size in
@@ -243,6 +272,7 @@ final class HostShare: ObservableObject {
             h.faces.blob(key, bytes)
             DispatchQueue.main.async {
                 h.pictures[key] = bytes
+                h.display?.blob(key, bytes, skin: false)
                 if h.isPublic, let f = h.faces.again() { h.withAnyHandle { RoomPictures.sendFaces($0, f) } }
             }
         }
@@ -386,10 +416,34 @@ final class HostShare: ObservableObject {
     }
 
     private func voice(_ stream: Int32, _ pcm: UnsafePointer<Int16>, _ frames: Int, _ channels: Int, _ rate: Double) {
-        if isMutedHere(Int(stream) - Int(CT_STREAM_VOICE)) { return } // Mute %1 for me
+        let slot = Int(stream) - Int(CT_STREAM_VOICE)
+        if isMutedHere(slot) { return } // Mute %1 for me
+        noteVoice(slot, pcm, frames * max(1, channels))
         voiceGate.lock()
         defer { voiceGate.unlock() }
-        if voicesOn { audio?.play(stream: stream, pcm, frames: frames, channels: channels, rate: rate) }
+        if voicesOn && voicesHeardNow { audio?.play(stream: stream, pcm, frames: frames, channels: channels, rate: rate) }
+    }
+
+    /// Who talks: a voice louder than a murmur marks its friend for half a second.
+    private func noteVoice(_ slot: Int, _ pcm: UnsafePointer<Int16>, _ count: Int) {
+        var peak: Int32 = 0
+        for i in 0..<count { peak = max(peak, abs(Int32(pcm[i]))) }
+        let now = ProcessInfo.processInfo.systemUptime
+        mutedLock.lock()
+        if peak > 1500 { heardAt[slot] = now }
+        let talking = Set(heardAt.filter { now - $0.value < 0.5 }.keys)
+        let changed = talking != heardSent
+        if changed { heardSent = talking }
+        mutedLock.unlock()
+        if changed { DispatchQueue.main.async { [weak self] in self?.speaking = talking } }
+    }
+
+    /// Voices on or off for us, at once.
+    func setVoicesHeard(_ on: Bool) {
+        voicesHeard = on
+        voiceGate.lock()
+        voicesHeardNow = on
+        voiceGate.unlock()
     }
 
     /// Going live (LiveStream): the host for its flags (LIVE, left out of streams) and its Twitch login.
@@ -398,6 +452,17 @@ final class HostShare: ObservableObject {
     /// The room's state as the core has it (ct_host_new's state JSON), on the main thread.
     func apply(_ o: [String: Any]) {
         LiveStream.shared.hostState(self, o)
+        // The display on the game picture: the host is "you" there
+        if !device {
+            var state = o
+            if state["you"] == nil, let me = (o["players"] as? [[String: Any]])?.first(where: { $0["host"] as? Bool ?? false }) {
+                state["you"] = me["slot"] as? Int ?? 0
+            }
+            if let data = try? JSONSerialization.data(withJSONObject: state), let json = String(data: data, encoding: .utf8) {
+                displayState = json
+                display?.state(json)
+            }
+        }
         players = (o["players"] as? [[String: Any]] ?? []).map { p in
             Player(slot: p["slot"] as? Int ?? 0, name: p["name"] as? String ?? "", host: p["host"] as? Bool ?? false,
                    inControl: p["inControl"] as? Bool ?? false, canControl: p["canControl"] as? Bool ?? false,
@@ -641,6 +706,7 @@ final class HostShare: ObservableObject {
         var line = ChatLine(seq: o["seq"] as? Int ?? 0, up: o["up"] as? Int ?? 0, slot: o["slot"] as? Int ?? 0, name: o["name"] as? String ?? "",
                             text: o["text"] as? String ?? "", own: o["own"] as? Bool ?? false, history: false)
         line.reply = o["reply"] as? Int ?? 0
+        line.time = (o["time"] as? NSNumber)?.intValue ?? 0
         if let e = o["embed"] as? [String: Any] {
             line.embed = Embed(url: e["url"] as? String ?? "", site: e["site"] as? String ?? "", title: e["title"] as? String ?? "",
                                description: e["description"] as? String ?? "", image: e["image"] as? String ?? "")
@@ -806,8 +872,12 @@ final class HostShare: ObservableObject {
     }
 }
 
-/// The sharing panel: the invite to send, the room code, the link for browsers, the voice chat, who
-/// is here, who knocks, how everybody plays, the chat.
+/**
+ The room while this device is shared: a card of its own (the device's screen is what friends see),
+ in the design of the stream menu's room panel (HostRoomPanel, HostRoom.swift): the connection and
+ going live along the top, then the room, the players, the voice chat and the chat; the chat big in
+ the card's place while open.
+ */
 struct HostPanel: View {
     @ObservedObject var host: HostShare
     /// On the start page (This device): a card in the page, not over it.
@@ -815,374 +885,45 @@ struct HostPanel: View {
     let stop: () -> Void
     /// Back to the game (one's console or game computer).
     var close: (() -> Void)?
-    @State private var text = ""
-    /// New invite…: what it does, and the way back, open.
-    @State private var newInviteOpen = false
-    /// Settings › Chat: Preview links I post.
-    @AppStorage("chat_previews") private var previews = true
-    /// Each guest's statistics, every second while the panel shows; whose every number is open.
-    @State private var stats: [Int: GuestStat] = [:]
-    @State private var statsSlot: Int?
-    /// The whole chat, as a guest's.
+    /// The whole chat, in the card's place.
     @State private var chatOpen = false
-    private let statsTick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        panel
-            .onReceive(statsTick) { _ in
-                // Settings › Stream statistics › Your guests too, as the desktop's
-                guard host.settingsGuestStats else {
-                    if !stats.isEmpty { stats = [:] }
-                    return
-                }
-                var next: [Int: GuestStat] = [:]
-                for s in host.guestStats() { next[s.slot] = s }
-                if next != stats { stats = next }
-            }
-            .sheet(isPresented: Binding(get: { statsSlot != nil }, set: { if !$0 { statsSlot = nil } })) {
-                if let slot = statsSlot, let s = stats[slot] { GuestStatsCard(stat: s) { statsSlot = nil } }
-            }
-            .sheet(isPresented: $chatOpen) {
-                ChatView(session: host)
-                    .onAppear { if let last = host.chat.last { host.read(last.seq) } }
-                    .onChange(of: host.chat.count) { _ in if let last = host.chat.last { host.read(last.seq) } }
-                    .presentationDetents([.medium, .large])
-            }
-    }
-
-    @ViewBuilder private var panel: some View {
-        if embedded {
-            content
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 18).fill(Ct.card))
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Ct.line, lineWidth: 1))
-        } else {
-            ScrollView { content.padding(20) }
-                .frame(maxWidth: 520, maxHeight: 640)
+        if chatOpen {
+            RoomChatView(source: host) { chatOpen = false }
+                .frame(height: 560)
                 .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
-                .padding(16)
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(Sm.brand.opacity(0.45), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 22))
+        } else if embedded {
+            card
+        } else {
+            ScrollView { card }.frame(maxWidth: 560).padding(16)
         }
     }
 
-    private var content: some View {
+    private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(host.device ? "Sharing this device" : host.talk ? "Just talking" : "Sharing with friends").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
-            if !host.problem.isEmpty {
-                Text(host.problem).font(Ct.font(14)).foregroundColor(Ct.bad)
-            } else if host.invite.isEmpty {
-                Text("Getting the invite ready…").font(Ct.font(14)).foregroundColor(Ct.textSoft)
-            } else {
-                Text("Send them an invite: they join with the app, here or on a computer, or in a web browser.")
-                    .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
-                inviteCard
-            }
-            if !host.code.isEmpty {
-                heading("Room code")
-                HStack(spacing: 12) {
-                    Text(Streamer.hideCode(host.code)).font(Ct.font(24, .heavy)).foregroundColor(Ct.text).lineLimit(1).minimumScaleFactor(0.7)
-                    Spacer(minLength: 0)
-                    Button("Copy") { UIPasteboard.general.string = host.code }.buttonStyle(CtButtonStyle(primary: false))
-                }
-                Text("Friends type it under Join, in the app or on play.controltogether.com.")
-                    .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-            }
-            // Supporters: the room link, under the room code as on the desktop
-            RoomLinkInPanel(host: host)
-            if host.isPublic {
-                if host.listed {
-                    Text("In Public rooms").font(Ct.font(13, .semibold)).foregroundColor(Ct.good)
-                } else if !host.listProblem.isEmpty {
-                    Text(host.listProblem).font(Ct.font(13)).foregroundColor(Ct.wait).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if let line = relayLine {
-                Text(line.0).font(Ct.font(13)).foregroundColor(line.1).fixedSize(horizontal: false, vertical: true)
-            }
-            if let upnp = host.upnpText {
-                Text(upnp).font(Ct.font(13)).foregroundColor(Ct.headingSoft).fixedSize(horizontal: false, vertical: true)
-            }
-            roomSection
-
-            heading("Voice chat")
-            if host.device {
-                talkButtons
-                Text("Your friends' voices play here as in a call, also while you are in the game; with Talk they hear you, the echo taken out.")
-                    .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-            } else {
-                talkButtons
-            }
-
-            if !host.talk { HowEverybodyPlays(host: host) } // Just talk: there is no game to control
-
-            heading("Who is here")
-            ForEach(host.players) { p in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(p.name + (p.host ? " (you)" : "")).font(Ct.font(15, .semibold)).foregroundColor(Ct.text).lineLimit(1)
-                            if p.supporter { Text("♥").foregroundColor(Ct.brandTo) }
-                        }
-                        Text(status(p)).font(Ct.font(12)).foregroundColor(Ct.textDim)
-                        if !p.host { GuestStatsLine(stat: stats[p.slot]) { statsSlot = p.slot } }
-                    }
-                    Spacer()
-                    if !p.host { playerMenu(p) }
-                }
-            }
-
-            if !host.device, let music = host.ownMusic {
-                HostMusicSection(host: host, music: music)
-            }
-
-            // As the desktop's panel: Chat, with Open big for the whole chat
-            HStack {
-                heading("Chat")
-                Spacer()
-                Button { chatOpen = true } label: { Label("Open big", systemImage: "bubble.left.and.bubble.right") }
-                    .buttonStyle(CtButtonStyle(primary: false))
-                    .accessibilityLabel("Open the chat")
-            }
-                // The panel shows it: read, as everybody sees
-                .onAppear { if let last = host.chat.last { host.read(last.seq) } }
-                .onChange(of: host.chat.count) { _ in if let last = host.chat.last { host.read(last.seq) } }
-            ForEach(host.chat.filter { !host.marks.deleted.contains($0.seq) }.suffix(6)) { m in
-                VStack(alignment: .leading, spacing: 4) {
-                    if m.reply != 0, let q = host.chat.first(where: { $0.seq == m.reply }) {
-                        Text("↪ \(q.name): \(q.text)").font(Ct.font(12)).foregroundColor(Ct.textDim).lineLimit(1)
-                    }
-                    Text("\(m.name): \(m.text)").font(Ct.font(13)).foregroundColor(Ct.textSoft)
-                    if let e = m.embed { EmbedCard(embed: e, pictures: host.pictures, compact: true) }
-                    if let r = host.marks.reactions[m.seq], !r.isEmpty {
-                        Text(r.keys.sorted().map { "\($0) \(r[$0]?.count ?? 0)" }.joined(separator: "   ")).font(Ct.font(12)).foregroundColor(Ct.text)
-                    }
-                }
-            }
-            ForEach(host.pendingChat) { p in
-                Text("\(p.text) · Sending…").font(Ct.font(13)).foregroundColor(Ct.textDim).opacity(0.7)
-            }
-            ChatComposer(text: $text, prompt: "Say something", compact: true) {
-                host.say(text, previews: previews)
-                text = ""
-            }
+            ConnectionPill(info: ConnectionInfo(text: host.invite.isEmpty ? "Getting ready…" : host.talk ? "Just talking" : "Sharing this device",
+                                               waiting: host.invite.isEmpty), fill: true)
             Flow(spacing: 8) {
-                Button("Stop sharing") { stop() }.buttonStyle(CtButtonStyle(primary: false))
-                if let close {
-                    Button("Back to the game") { close() }.buttonStyle(CtButtonStyle())
-                }
+                if let close { TopPill(text: "Back to the game", icon: "back", id: "share.back", action: close) }
+                GoLivePill()
+                LiveDockMenus()
             }
-            .padding(.top, 8)
+            LiveProblem()
+            HostRoomPanel(host: host, openChat: { chatOpen = true }, stop: stop)
         }
-    }
-
-    // ---- room controls: the invites one by one, the room's choices, what can be done with one player
-
-    /// The invites as the desktop's invite card has them, each to share or copy; and a new invite, or a new start.
-    private var inviteCard: some View {
-        let inv = host.invites
-        let internet = inv.internet.isEmpty ? host.invite : inv.internet
-        let oneForAll = !inv.lan.isEmpty && inv.lan == internet
-        let web = inv.web.isEmpty ? host.web : inv.web
-        return VStack(alignment: .leading, spacing: 8) {
-            if !inv.lan.isEmpty && !oneForAll { inviteItem("For a friend in the same network", inv.lan) }
-            inviteItem(oneForAll ? "For a friend, at home or elsewhere" : "For a friend over the internet", internet)
-            if !inv.ipv6.isEmpty { inviteItem("For a friend over the internet, IPv6", inv.ipv6) }
-            if !web.isEmpty { inviteItem("For a friend without the app: a link for the web browser", web) }
-            if newInviteOpen {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("The invites and links you handed out stop working. Who is in stays; whose connection breaks needs the new one to come back.")
-                        .font(Ct.font(13)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
-                    Button("Make a new invite") { host.newInvite(); newInviteOpen = false }.buttonStyle(CtButtonStyle())
-                    Text("Or start over for the next group: everybody leaves, the chat starts empty, the game goes on.")
-                        .font(Ct.font(13)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
-                    Button("End for everyone, new invite") { host.startOver(); newInviteOpen = false }.buttonStyle(CtButtonStyle())
-                    Button("Keep the invite") { newInviteOpen = false }.buttonStyle(CtButtonStyle(primary: false)).padding(.top, 4)
-                }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Ct.field))
-            } else {
-                Button("New invite…") { newInviteOpen = true }.buttonStyle(CtButtonStyle(primary: false))
-            }
-        }
-    }
-
-    private func inviteItem(_ label: String, _ link: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(Ct.font(14, .semibold)).foregroundColor(Ct.text).padding(.top, 4)
-            linkBox(link)
-            shareButtons(link)
-        }
-    }
-
-    /**
-     * The room as the desktop's panel has it: the console asleep (and waking it), Open to newcomers, Room
-     * size, Who gets in, who knocks, and PS and Share for guests (on the desktop under Who plays).
-     */
-    private var roomSection: some View {
-        let here = host.players.count
-        let places = host.maxGuests
-        return VStack(alignment: .leading, spacing: 10) {
-            if host.asleep {
-                HStack(spacing: 10) {
-                    Image(systemName: "moon.fill").font(.system(size: 20)).foregroundColor(Color(red: 0.77, green: 0.71, blue: 0.99))
-                    Text(host.waking ? "Waking the console…" : "The console is asleep. Wake it to play on.")
-                        .font(Ct.font(13)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    if !host.waking { Button("Wake the console") { host.wakeOwn?() }.buttonStyle(CtButtonStyle()) }
-                }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 14).fill(Ct.field))
-            }
-            toggle("Open to newcomers", host.locked ? "Closed: nobody new gets in" : "Switch off to keep the room as it is",
-                   Binding(get: { !host.locked }, set: { host.lock(!$0) }))
-            // How many may be in, changed while playing; fewer than are in removes nobody
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Room size").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                    Text((places == 1 ? "You and 1 friend" : "You and up to \(places) friends") + " · "
-                         + (here > places + 1 ? "\(here) here: nobody new gets in" : "\(here) here"))
-                        .font(Ct.font(12)).foregroundColor(here > places + 1 ? Ct.wait : Ct.textDim).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                // As the desktop's stepper: the room's people, the host too
-                Button("−") { host.roomSize(places - 1) }.buttonStyle(CtButtonStyle(primary: false)).disabled(places <= 1)
-                Text("\(places + 1)").font(Ct.font(17, .bold)).foregroundColor(Ct.text).frame(minWidth: 28)
-                Button("+") { host.roomSize(places + 1) }.buttonStyle(CtButtonStyle(primary: false)).disabled(places >= host.maxGuestsLimit)
-            }
-            // Open to newcomers: how they get in (the words of the room list)
-            if !host.locked {
-                heading("Who gets in")
-                Flow(spacing: 6) {
-                    ForEach(host.device ? [(2, "Ask to join"), (1, "Join as viewers")] : [(2, "Ask to join"), (1, "Join as viewers"), (0, "Join and play")],
-                            id: \.0) { p in
-                        Button(p.1) { host.setPolicy(p.0) }.buttonStyle(CtButtonStyle(primary: host.policy == p.0))
-                    }
-                }
-            }
-            ForEach(host.pending) { k in knockRow(k) }
-            if !host.device && !host.talk {
-                toggle("PS and Share for guests", "Off: only you open the console's menu or capture",
-                       Binding(get: { host.systemButtons }, set: { host.setSystemButtons($0) }))
-            }
-        }
-    }
-
-    /// Somebody knocks: "%1 wants to join", from a web browser, Let in or No.
-    private func knockRow(_ k: Knock) -> some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(k.name.isEmpty ? "?" : k.name) wants to join").font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                if k.web { Text("From a web browser").font(Ct.font(12)).foregroundColor(Ct.textDim) }
-            }
-            Spacer(minLength: 4)
-            Button("Let in") { host.admit(k, true) }.buttonStyle(CtButtonStyle())
-            Button("No") { host.admit(k, false) }.buttonStyle(CtButtonStyle(primary: false))
-        }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Ct.field))
-    }
-
-    private func toggle(_ title: String, _ line: String, _ on: Binding<Bool>) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Ct.font(15, .semibold)).foregroundColor(Ct.text)
-                Text(line).font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            Toggle("", isOn: on).labelsHidden().tint(Ct.buttonFrom)
-        }
-    }
-
-    /// How a player is here: plays or watches, in a web browser, muted for everybody, mouse and keyboard, the computer.
-    private func status(_ p: Player) -> String {
-        var parts: [String] = [p.inControl ? "Plays now" : p.canControl && !host.device ? "Plays" : "Watches"]
-        if p.web { parts.append("in a web browser") }
-        if host.silenced.contains(p.slot) { parts.append("muted for everybody") }
-        if host.keyMouse.contains(p.slot) { parts.append("mouse and keyboard") }
-        if host.gameComputer && host.controlling.contains(p.slot) { parts.append("controls the game computer") }
-        return parts.joined(separator: " · ")
-    }
-
-    /// What can be done with one friend, as the desktop's player menu.
-    private func playerMenu(_ p: Player) -> some View {
-        let control = host.controlling.contains(p.slot)
-        let allowed = host.keyMouse.contains(p.slot)
-        let silenced = host.silenced.contains(p.slot)
-        return Menu {
-            if host.gameComputer && host.keyMouseNewcomers {
-                Button(allowed ? "No mouse and keyboard" : "Allow mouse and keyboard") { host.setKeyMouse(p.slot, !allowed) }
-            }
-            // Remote desktop: in a private room only, as the desktop's
-            if host.gameComputer && !host.isPublic {
-                Button(control ? "Take back the game computer" : "Let them control the game computer") { host.letControl(p.slot, !control) }
-            }
-            // While only the host controls, letting somebody play would change nothing yet
-            if !host.device {
-                Button(p.canControl ? "Only let them watch" : "Let them play") { host.letPlay(p.slot, !p.canControl) }
-                    .disabled(host.mode == "host")
-            }
-            let name = p.name.isEmpty ? "Player \(p.slot + 1)" : p.name
-            Button(host.mutedHere.contains(p.slot) ? "Hear \(name) again" : "Mute \(name) for me") {
-                host.muteHere(p.slot, !host.mutedHere.contains(p.slot))
-            }
-            Button(silenced ? "Let everybody hear them again" : "Mute for everybody") { host.silence(p.slot, !silenced) }
-            Divider()
-            Button("Remove from the session", role: .destructive) { host.kick(p.slot) }
-            Button("Remove and block", role: .destructive) { host.block(p.slot) }
-        } label: {
-            Text("More").font(Ct.font(14, .semibold)).foregroundColor(Ct.text)
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(Capsule().fill(Ct.cardHigh))
-                .overlay(Capsule().stroke(Ct.lineStrong, lineWidth: 1))
-        }
-    }
-
-    private var talkButtons: some View {
-        Flow(spacing: 8) {
-            Button(host.talking ? "Stop talking" : "Talk") { host.talk(!host.talking) }.buttonStyle(CtButtonStyle(primary: !host.talking))
-            if host.talking {
-                Button(host.muted ? "Unmute" : "Mute") { host.mute(!host.muted) }.buttonStyle(CtButtonStyle(primary: false))
-            }
-            if Webcam.available {
-                Button(host.camera ? "Camera off" : "Camera") { host.setCamera(!host.camera) }.buttonStyle(CtButtonStyle(primary: false))
-            }
-        }
-    }
-
-    /// The relay's line, and its colour.
-    private var relayLine: (String, Color)? {
-        switch host.relay {
-        case 1: return ("Connecting to the relay…", Ct.textSoft)
-        case 2: return ("Friends join through the relay.", Ct.good)
-        case 3:
-            return host.relayFallback ? ("The relay did not take your key: friends join this device directly.", Ct.wait)
-                : ("The relay: " + host.relayError, Ct.bad)
-        default:
-            return host.relayProblem.isEmpty ? nil : ("The relay: " + host.relayProblem, Ct.bad)
-        }
-    }
-
-    private func heading(_ title: String) -> some View {
-        Text(title.uppercased()).font(Ct.font(12, .bold)).foregroundColor(Ct.heading).padding(.top, 8)
-    }
-
-    private func linkBox(_ link: String) -> some View {
-        // Streamer mode (Settings › General): Share and Copy still give the whole of it
-        Text(Streamer.hide(link)).font(Ct.font(12)).foregroundColor(Ct.text).lineLimit(2)
-            .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-    }
-
-    private func shareButtons(_ link: String) -> some View {
-        Flow(spacing: 8) {
-            ShareLink(item: link) { Text("Share") }.buttonStyle(CtButtonStyle())
-            Button("Copy") { UIPasteboard.general.string = link }.buttonStyle(CtButtonStyle(primary: false))
-        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 22).fill(Sm.panel))
+        .overlay(RoundedRectangle(cornerRadius: 22).stroke(Sm.edge, lineWidth: 1))
     }
 }
 
 /// The sharing panel's Music, as the desktop's Music… menu: one's own music, whether friends play theirs
 /// and control ours, stopping it; a friend's that plays now.
-private struct HostMusicSection: View {
+struct HostMusicSection: View {
     @ObservedObject var host: HostShare
     @ObservedObject var music: OwnMusic
     @State private var open = false

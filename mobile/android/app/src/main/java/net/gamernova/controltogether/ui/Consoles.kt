@@ -9,6 +9,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -19,11 +20,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -295,7 +298,12 @@ private fun PsnSignIn(onAccount: (String) -> Unit, onError: (String) -> Unit, on
     }
 }
 
-/** Playing on one's own console: the picture, the touch controls or a controller, a small menu. */
+/**
+ * Playing on one's own console or game computer: the picture, the touch controls or a controller,
+ * and the stream menu (StreamMenu.kt) as the desktop's for its host: Hosting on…, Go live, Back to
+ * game and End session along the top; the room while it is shared (HostRoomPanel), else Share with
+ * friends; sound, picture, the controller, the overlays and the game computer's own in the dock.
+ */
 @Composable
 fun ConsolePlayScreen(
     session: ConsoleSession,
@@ -325,8 +333,17 @@ fun ConsolePlayScreen(
     onWakeRoom: () -> Unit = {},
     /** The menu or the friends' panel is in front of the game, or not (the controller moves around it meanwhile). */
     onFront: (Boolean) -> Unit = {},
+    /** Settings (its Controllers and Voice & webcam), Keyboard & mouse, Friends. */
+    onSettings: () -> Unit = {},
+    onKeys: (() -> Unit)? = null,
+    onFriends: () -> Unit = {},
+    /** The display on the game picture while shared (Overlays › Arrange, Options…); null without it. */
+    onDisplay: (() -> Unit)? = null,
+    onArrange: (() -> Unit)? = null,
+    /** Mouse aims (keyboard and mouse as a controller); null where there is no mouse to aim with. */
+    mouseAims: Boolean? = null,
+    onMouseAims: ((Boolean) -> Unit)? = null,
 ) {
-    var hostOpen by remember { mutableStateOf(false) }
     var gamesOpen by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<OwnAsk?>(null) }
     /** Wake up & play: the console or game computer woken before the session (not the room's sleeping console). */
@@ -334,21 +351,28 @@ fun ConsolePlayScreen(
     val state by session.state.collectAsState()
     val stats by session.stats.collectAsState()
     var menu by remember { mutableStateOf(false) }
+    /** The room's chat big, and one's own music's player, while shared. */
+    var chatOpen by remember { mutableStateOf(false) }
+    var musicOpen by remember { mutableStateOf(false) }
+    val playing = state is ConsoleSession.State.Playing
     // Back as in a friend's session (Play.kt): what is open closes, while playing the menu opens (a TV
     // remote's way into it), before playing it leaves
     BackHandler {
         when {
-            hostOpen -> hostOpen = false
             gamesOpen -> gamesOpen = false
+            chatOpen -> chatOpen = false
+            musicOpen -> musicOpen = false
             menu -> menu = false
-            state !is ConsoleSession.State.Playing -> onLeave()
+            !playing && !asleepRoom -> onLeave()
             else -> menu = true
         }
     }
     // The controller's menu buttons or Ctrl+O open and close the menu (General › Stream menu on the controller)
     val menuSeen = remember { intArrayOf(menuAsk) }
-    LaunchedEffect(menuAsk) { if (menuAsk != menuSeen[0]) { menuSeen[0] = menuAsk; if (state is ConsoleSession.State.Playing && !hostOpen) menu = !menu } }
-    LaunchedEffect(menu, hostOpen) { onFront(menu || hostOpen) }
+    LaunchedEffect(menuAsk) { if (menuAsk != menuSeen[0]) { menuSeen[0] = menuAsk; if (playing || asleepRoom) menu = !menu } }
+    LaunchedEffect(menu, chatOpen, musicOpen) { onFront(menu || chatOpen || musicOpen) }
+    // Sharing stopped: its chat and music go with it
+    LaunchedEffect(host) { if (host == null) { chatOpen = false; musicOpen = false } }
     // General › While streaming › On this device (PlaySettings): read again when it changes
     val playSettings by net.gamernova.controltogether.PlaySettings.version.collectAsState()
     var touch by remember { mutableStateOf(true) }
@@ -362,7 +386,7 @@ fun ConsolePlayScreen(
     // The renderer fits the picture into the 16:9 view (a friend's session may have left Zoom or Stretch)
     androidx.compose.runtime.SideEffect { net.gamernova.controltogether.Rendering.place("fit", 0f) }
     // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, SettingsMore.kt)
-    Box(Modifier.fillMaxSize().background(Color.Black).gamePointer(state is ConsoleSession.State.Playing && !menu && !hostOpen)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).gamePointer(playing && !menu && !chatOpen && !musicOpen)) {
         AndroidView(
             factory = { context ->
                 SurfaceView(context).apply {
@@ -376,7 +400,6 @@ fun ConsolePlayScreen(
             },
             modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.Center).aspectRatio(16f / 9f),
         )
-        val playing = state is ConsoleSession.State.Playing
         if (playing) androidx.compose.runtime.key(playSettings) {
             PictureOffNote(net.gamernova.controltogether.PlaySettings.noPicture, net.gamernova.controltogether.PlaySettings.noSound, host != null)
         }
@@ -384,10 +407,10 @@ fun ConsolePlayScreen(
             DesktopLayer(16f / 9f, send = { b, x, y, w, keys -> session.desktop(b, x, y, w, keys) }, onDone = { desktop = false })
         if (!tv && playing && !(touch && !padInUse) && !desktop)
             Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = !menu })
-        if (playing && touch && !padInUse && !tv && !desktop) {
+        if (playing && touch && !padInUse && !tv && !desktop && !menu) {
             TouchControls(playstation = session.playstation, onPad = onTouchPad)
             Box(Modifier.fillMaxSize().padding(top = 56.dp), contentAlignment = Alignment.TopCenter) {
-                CtButton("☰", primary = false, onClick = { menu = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp))
+                CtIconButton("more", "Menu", { menu = true }, size = 44.dp)
             }
         }
         if (showStats > 0) stats?.let { s ->
@@ -439,19 +462,8 @@ fun ConsolePlayScreen(
                 }
                 CtButton("Cancel", primary = false, onClick = onLeave, modifier = Modifier.padding(top = 14.dp))
             }
-            is ConsoleSession.State.Pin -> Centre {
-                Text(if (s.incorrect) "That was not the console's login PIN. Again:" else "The console asks for its login PIN.", style = MaterialTheme.typography.titleMedium)
-                CtTextField(
-                    value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(4) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    colors = fieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 20.sp, color = Ct.text),
-                    modifier = Modifier.padding(top = 10.dp).widthIn(max = 200.dp),
-                )
-                ButtonRow(Modifier.padding(top = 12.dp)) {
-                    CtButton("OK", enabled = pin.length == 4, onClick = { session.loginPin(pin); pin = "" })
-                    CtButton("Leave", primary = false, onClick = onLeave)
-                }
-            }
+            // The desktop's passcode box (ui/Dialogs.kt) over the waiting picture
+            is ConsoleSession.State.Pin -> PasscodeDialog(session.name, s.incorrect, { session.loginPin(it) }, onLeave, inline = true)
             is ConsoleSession.State.Ended -> if (asleepRoom) Centre {
                 // The room stays while the console sleeps: friends wait in it, and wake it where the host lets them
                 // The desktop's words (its stream view), with the button where it names the stream menu's keys
@@ -462,7 +474,7 @@ fun ConsolePlayScreen(
                 )
                 ButtonRow {
                     if (!waking) CtButton("Wake the console", onClick = onWakeRoom)
-                    if (host != null) CtButton("Friends here", primary = false, onClick = { hostOpen = true })
+                    if (host != null) CtButton("Friends here", primary = false, onClick = { menu = true })
                     CtButton("Leave", primary = false, onClick = onLeave)
                 }
             } else Centre {
@@ -482,45 +494,48 @@ fun ConsolePlayScreen(
         }
         // A game computer switching modes: the session stays, the picture comes back (the menu goes over it)
         if (playing) OwnSwitchingLayer(session, onMenu = { menu = true })
-        if (menu && playing) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).tapToClose { menu = false }.remoteLayer("the menu"), contentAlignment = Alignment.Center) {
-                Column(Modifier.widthIn(max = 480.dp).padding(20.dp).clip(RoundedCornerShape(22.dp)).background(Ct.card)
-                    .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(20.dp)) {
-                    Text(session.name, style = MaterialTheme.typography.headlineSmall)
-                    Text("Your own ${if (session.label == "Game computer") "game computer" else session.label}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 12.dp))
-                    // Quality and smoother motion, as the desktop's stream menu (SettingsRendering.kt)
-                    StreamPictureMenu(onPlacebo = { menu = false; placebo = true })
-                    Spacer(Modifier.size(10.dp))
-                    ButtonRow {
-                        if (!tv) CtButton(if (touch) "Hide touch" else "Touch controls", primary = false, onClick = { touch = !touch })
-                        CtButton(when (showStats) { 0 -> "Stats"; 1 -> "Every number"; else -> "Hide stats" }, primary = false,
-                            onClick = { showStats = (showStats + 1) % 3; keep.statsLevel = showStats })
-                        if (session.label == "Game computer" && !tv) CtButton("Its desktop", primary = false, onClick = { menu = false; desktop = true })
-                    }
-                    // Its microphone, a game computer's modes, Steam and power (the desktop's stream menu)
-                    OwnMenuExtras(session, onMic = onMic, onClose = { menu = false }, onGames = { menu = false; gamesOpen = true },
-                        onAsk = { menu = false; asking = it }, wakes = wakes, several = session.computer && several())
-                    Spacer(Modifier.size(10.dp))
-                    ButtonRow(Modifier.padding(bottom = 10.dp)) {
-                        CtButton(if (host == null) "Share with friends" else "Friends here", onClick = {
-                            menu = false
-                            if (host == null) onShare()
-                            hostOpen = true
-                        })
-                    }
-                    LiveMenuSection(close = { menu = false })
-                    Spacer(Modifier.size(10.dp))
-                    ButtonRow {
-                        CtButton("Back to the game", primary = false, onClick = { menu = false })
-                        // A game computer sleeps from its own menu above, asked first
-                        if (!session.computer) CtButton("Put it to rest", primary = false, onClick = { menu = false; session.sleep() })
-                        CtButton("Leave", primary = false, onClick = onLeave)
-                    }
-                }
-            }
-        }
         OwnNotice(session, Modifier.align(Alignment.TopCenter))
         if (playing) WeakConnectionNote(session, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = if (showStats > 0) 120.dp else 24.dp))
+        // Friends' webcams over the game while it is shared, as in a session (the display shows them where it runs)
+        if (host != null && playing && !menu && onDisplay == null)
+            HostCams(host, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
+        // Somebody knocks: a note on the game picture, as the desktop's, with Let in and No on it; a press on it opens the menu
+        if (host != null && !menu) {
+            val knock by host.knocked.collectAsState()
+            knock?.let { k ->
+                LaunchedEffect(k) {
+                    kotlinx.coroutines.delay(12000)
+                    host.knockShown()
+                }
+                KnockNote(k, onLetIn = { host.admit(k, true); host.knockShown() }, onNo = { host.admit(k, false); host.knockShown() },
+                    onOpen = { host.knockShown(); menu = true })
+            }
+        }
+        if (menu && (playing || asleepRoom)) OwnMenu(
+            session = session, host = host, tv = tv, padInUse = padInUse, keep = keep,
+            touch = touch, onTouch = { touch = !touch }, showStats = showStats,
+            onStats = { showStats = (showStats + 1) % 3; keep.statsLevel = showStats },
+            onClose = { menu = false }, onLeave = onLeave, onShare = { menu = false; onShare() }, onStopSharing = onStopSharing,
+            onHostTalk = onHostTalk, onHostCamera = onHostCamera, onMic = onMic, wakes = wakes, several = several,
+            onGames = { menu = false; gamesOpen = true }, onAsk = { menu = false; asking = it },
+            onDesktop = { menu = false; desktop = true }, onPlacebo = { menu = false; placebo = true },
+            onSettings = { menu = false; onSettings() }, onKeys = onKeys?.let { k -> { menu = false; k() } },
+            onFriends = { menu = false; onFriends() },
+            onDisplay = onDisplay?.let { d -> { menu = false; d() } }, onArrange = onArrange?.let { a -> { menu = false; a() } },
+            mouseAims = mouseAims, onMouseAims = onMouseAims,
+            onChat = { menu = false; chatOpen = true }, onMusic = { menu = false; musicOpen = true },
+        )
+        // The room's chat big, at the side (the whole width on a phone held upright)
+        if (chatOpen && host != null) {
+            val room by host.room.collectAsState()
+            val screen = LocalCtScreen.current
+            Box(Modifier.fillMaxSize().tapToClose { chatOpen = false }) {
+                ChatPanel(host, 0, room.players, onClose = { chatOpen = false },
+                    (if (screen.narrow) Modifier.fillMaxSize() else Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(400.dp).padding(12.dp))
+                        .remoteLayer("the chat"))
+            }
+        }
+        if (musicOpen && host != null) MusicOverlay(host.music, onClose = { musicOpen = false })
         if (gamesOpen) GcGamesDialog(session, onClose = { gamesOpen = false })
         asking?.let { a ->
             OwnAskDialog(a, session, wakes = wakes, friends = (host?.room?.value?.players?.count { !it.host } ?: 0) > 0,
@@ -528,34 +543,141 @@ fun ConsolePlayScreen(
         }
         // The custom renderer settings from the menu's Placebo… (SettingsRendering.kt)
         if (placebo) RendererDialog(onClose = { placebo = false })
-        // Friends' webcams over the game while it is shared, as in a session
-        if (host != null && state is ConsoleSession.State.Playing && !hostOpen)
-            HostCams(host, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
-        // Somebody knocks: a note on the game picture, as the desktop's; the answer is in the panel
-        if (host != null && !hostOpen) {
-            val knock by host.knocked.collectAsState()
-            knock?.let { k ->
-                LaunchedEffect(k) {
-                    kotlinx.coroutines.delay(8000)
-                    host.knockShown()
-                }
-                Box(Modifier.fillMaxSize().padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
-                    Text(
-                        "${k.name.ifBlank { "?" }} wants to join · open the menu to answer",
-                        color = Color.White, style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Ct.card.copy(alpha = 0.94f))
-                            .clickable { host.knockShown(); menu = true }.padding(horizontal = 16.dp, vertical = 9.dp),
-                    )
-                }
-            }
-        }
-        if (hostOpen && host != null) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).remoteLayer("sharing"), contentAlignment = Alignment.Center) {
-                HostPanel(host, onStop = { hostOpen = false; onStopSharing() }, onClose = { hostOpen = false }, onTalk = onHostTalk,
-                    onCamera = onHostCamera)
-            }
+    }
+}
+
+/** Somebody knocks: who, Let in and No on the note itself; a press on its words opens the menu. */
+@Composable
+private fun KnockNote(k: net.gamernova.controltogether.Knock, onLetIn: () -> Unit, onNo: () -> Unit, onOpen: () -> Unit) {
+    Box(Modifier.fillMaxSize().padding(top = 14.dp), contentAlignment = Alignment.TopCenter) {
+        Row(
+            Modifier.clip(RoundedCornerShape(999.dp)).background(Sm.pill).border(1.dp, Color(245, 185, 66, 140), RoundedCornerShape(999.dp))
+                .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("${k.name.ifBlank { "?" }} wants to join" + if (k.web) " · from a web browser" else "", color = Color.White,
+                style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = onOpen))
+            CtButton("Let in", onClick = onLetIn, padding = PaddingValues(horizontal = 14.dp, vertical = 7.dp))
+            CtButton("No", primary = false, onClick = onNo, padding = PaddingValues(horizontal = 14.dp, vertical = 7.dp))
         }
     }
+}
+
+/** One's own console's or game computer's menu (the desktop's stream menu for its host). */
+@Composable
+private fun OwnMenu(
+    session: ConsoleSession, host: net.gamernova.controltogether.HostShare?, tv: Boolean, padInUse: Boolean, keep: net.gamernova.controltogether.Keep,
+    touch: Boolean, onTouch: () -> Unit, showStats: Int, onStats: () -> Unit,
+    onClose: () -> Unit, onLeave: () -> Unit, onShare: () -> Unit, onStopSharing: () -> Unit,
+    onHostTalk: (Boolean) -> Unit, onHostCamera: ((Boolean) -> Unit)?, onMic: (Boolean) -> Unit, wakes: Boolean, several: () -> Boolean,
+    onGames: () -> Unit, onAsk: (OwnAsk) -> Unit, onDesktop: () -> Unit, onPlacebo: () -> Unit,
+    onSettings: () -> Unit, onKeys: (() -> Unit)?, onFriends: () -> Unit,
+    onDisplay: (() -> Unit)?, onArrange: (() -> Unit)?, mouseAims: Boolean?, onMouseAims: ((Boolean) -> Unit)?,
+    onChat: () -> Unit, onMusic: () -> Unit,
+) {
+    val stats by session.stats.collectAsState()
+    val state by session.state.collectAsState()
+    val mic by session.mic.collectAsState()
+    val takesMic by session.takesMic.collectAsState()
+    val mode by session.gcMode.collectAsState()
+    val switching by session.gcSwitching.collectAsState()
+    val features by session.gcFeatures.collectAsState()
+    val off by session.controllerOff.collectAsState()
+    val there = session.name
+    val canLaunch = session.computer && (features and net.gamernova.controltogether.OwnNative.GC_LAUNCH) != 0
+    val canPower = session.computer && (features and net.gamernova.controltogether.OwnNative.GC_POWER) != 0
+    val playing = state is ConsoleSession.State.Playing
+    val s = stats
+    val conn = Connection(
+        text = when {
+            !playing -> "${session.name} is asleep"
+            host != null -> "Hosting on ${session.name}"
+            else -> "Connected to ${session.name}"
+        },
+        waiting = !playing || switching != 0,
+        mbps = if (playing) s?.let { it.kbps / 1000 } else null, loss = if (playing) s?.loss?.takeIf { it >= 0 } else null,
+        dropped = s?.dropped?.takeIf { it > 0 } ?: 0,
+    )
+    var volume by remember { mutableStateOf(keep.gameVolume) }
+    StreamMenu(
+        onClose = onClose, exitText = "End session", onExit = onLeave, cap = menuCap(tv, padInUse),
+        connection = { m -> ConnectionPill(conn, m) { LiveBadge() } },
+        extraExits = { GoLivePill() },
+        below = { LiveProblem() },
+        madeBy = madeByLine(),
+        panel = {
+            if (host != null) HostRoomPanel(host, onTalk = onHostTalk, onCamera = onHostCamera, onVoiceSettings = onSettings, onFriends = onFriends,
+                onChat = onChat, onMusic = onMusic, onStop = { onClose(); onStopSharing() })
+            else {
+                PanelHeader(null, null, "Play Together", "Only you play now.")
+                Text("Share it: friends join with the app or in a web browser, play along with their own controllers, talk and use the webcam.",
+                    color = Ct.textSoft, fontSize = 13.sp)
+                CtButton("Share with friends", onClick = onShare, icon = "people", modifier = Modifier.padding(top = 4.dp))
+                ButtonRow(spacing = 8.dp) { PanelPill("Friends", "people", onClick = onFriends) }
+            }
+        },
+        dock = {
+            if (playing) {
+                VolumeGroup(volume) { v -> volume = v; keep.gameVolume = v; session.volume = v / 100f }
+                DockLine()
+                QualityGroup(onPlacebo)
+                ControllerMenu(keep, onControllers = onSettings, onKeys = onKeys)
+                if (onDisplay != null) OverlaysMenu(onArrange, onDisplay)
+            }
+            LiveDockMenus()
+            if (playing) {
+                DockLine()
+                // The console's own microphone; a game computer's "ControlTogether microphone" where it has one
+                if (!session.computer || takesMic)
+                    DockButton(if (mic) "mic" else "mic-off", checked = mic,
+                        tip = if (session.computer) (if (mic) "Microphone on $there: on" else "Microphone on $there: off")
+                        else if (mic) "Console mic on" else "Console mic off") { onMic(!mic) }
+                val many = session.computer && several()
+                DockButton("gamepad", when {
+                    off && many -> "Connect controllers"
+                    off -> "Connect controller"
+                    many -> "Disconnect controllers"
+                    else -> "Disconnect controller"
+                }, checked = off, tip = when {
+                    off -> "Your controller is disconnected: the game gets nothing from it, and nobody sees it. Connect it again to play."
+                    many -> "All controllers here stop playing and leave everybody's display, until you connect them again."
+                    else -> "Your controller stops playing and leaves everybody's display, until you connect it again."
+                }) { session.setControllerOff(!off) }
+                if (mouseAims != null && onMouseAims != null)
+                    DockButton("keyboard", "Mouse aims", checked = mouseAims,
+                        tip = if (mouseAims) "While you play, the mouse is caught and aims. This menu lets it go."
+                        else "Aim with the mouse and walk with the keys, as in a game on a computer") { onMouseAims(!mouseAims) }
+                // A SteamOS game computer: to Desktop Mode and back (not while it switches; while its desktop waits for a choice, back to Game Mode)
+                if (session.computer && mode > 0)
+                    DockButton(if (mode == 1) "monitor" else "gamepad", if (mode == 1) "Desktop Mode" else "Game Mode",
+                        tip = if (mode == 1) "Switch $there to Desktop Mode" else "Switch $there to Game Mode",
+                        enabled = switching == 0 || switching == 3) { onAsk(OwnAsk.Mode(toDesktop = mode == 1)) }
+                if (canLaunch || canPower) DockMenu("power", "Game computer") { close ->
+                    if (canLaunch) {
+                        SmEntry("Start Big Picture", "Steam's big screen on $there", icon = "tv") { close(); session.launch(0); onClose() }
+                        SmEntry("Start a game…", "One of Steam's games installed there", icon = "play") { close(); onGames() }
+                    }
+                    if (canLaunch && canPower) SmMenuLine()
+                    if (canPower) {
+                        SmEntry("Sleep", if (wakes) "Ends the session; the app wakes it next time" else "Ends the session; wake it there to play again",
+                            icon = "moon") { close(); onAsk(OwnAsk.Power(1)) }
+                        SmEntry("Restart", "Ends the session; back in a minute or two", icon = "refresh") { close(); onAsk(OwnAsk.Power(2)) }
+                        SmEntry("Shut down", "Ends the session; switch it on there to play again", icon = "power", danger = true) {
+                            close(); onAsk(OwnAsk.Power(3))
+                        }
+                    }
+                }
+                if (session.computer && !tv) DockButton("remote-desktop", "Its desktop", onClick = onDesktop)
+                // A console rests from here (a game computer sleeps from its own menu above, asked first)
+                if (!session.computer) DockButton("moon", "Put it to rest", tip = "The console goes to rest mode; the session ends") {
+                    onClose(); session.sleep()
+                }
+                if (!tv) DockButton(null, if (touch) "Hide touch" else "Touch controls", checked = touch, onClick = onTouch)
+                StatsButton(showStats, onStats)
+            }
+            DockButton("sliders", tip = "Settings", onClick = onSettings)
+        },
+    )
 }
 
 @Composable

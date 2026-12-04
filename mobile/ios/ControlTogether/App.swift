@@ -6,6 +6,7 @@
 import AVFoundation
 import Combine
 import CTCore
+import GameController
 import SwiftUI
 import UIKit
 
@@ -239,6 +240,16 @@ final class AppModel: ObservableObject {
 
     private func syncAim() { ct_keypad_aim(keypad, aiming ? 1 : 0) }
 
+    /// Mouse aims in the stream menu's dock (the keys page lets the mouse aim, a mouse is there): whether it does now; nil without.
+    var mouseAimsShown: Bool? { keyboardOn && mouseAimsAtAll && GCMouse.current != nil ? !mouseLetGo : nil }
+
+    /// Mouse aims on or off from the dock, as the catch key does.
+    func setMouseAims(_ on: Bool) {
+        objectWillChange.send()
+        mouseLetGo = !on
+        syncAim()
+    }
+
     /**
      What the keys page set (its {type:'keys'} message, kept as keys_json): each function's keys and
      mouse buttons, how the mouse aims, and its two switches. Nothing set: the core's own layout, as
@@ -430,6 +441,7 @@ final class AppModel: ObservableObject {
         // The sound runs from now on, so iOS keeps the app, and the sharing, going in the background
         s.audio.keepRunning()
         h.start(s)
+        startHostHud(h)
         // The room stays while the console sleeps, where the host wants it; friends ask to wake it
         h.onWake = { [weak self] _ in self?.wakeRoomConsole() }
         h.wakeOwn = { [weak self] in self?.wakeRoomConsole() }
@@ -572,6 +584,7 @@ final class AppModel: ObservableObject {
 
     func stopSharing() {
         let was = hostShare != nil
+        if was && session == nil { stopHud() }
         if was { friends.setHosting(nil) }
         hostShare?.close()
         hostShare = nil
@@ -890,7 +903,27 @@ final class AppModel: ObservableObject {
         syncAway()
     }
 
+    /// The display on the game picture while one's own console or game computer is shared: the host's room, as a guest's has it.
+    private func startHostHud(_ host: HostShare) {
+        stopHud()
+        let h = HudWeb()
+        h.onMenu = { [weak self] in self?.playAsks.menuToggle += 1 }
+        h.start()
+        hud = h
+        host.display = h
+        var seen = host.chat.last?.seq ?? 0
+        hudWatch = [
+            host.$speaking.sink { [weak h] in h?.talking($0) },
+            host.$chat.sink { [weak h] list in
+                for line in list where line.seq > seen && !line.own { h?.chat(slot: line.slot, name: line.name, text: line.text) }
+                seen = max(seen, list.last?.seq ?? 0)
+            },
+        ]
+        syncAway()
+    }
+
     private func stopHud() {
+        hostShare?.display = nil
         hudWatch.removeAll()
         session?.attach(nil)
         hud?.close()
@@ -1612,6 +1645,8 @@ struct RootView: View {
             }
             // Going live: "Viewers see: …" and the live settings over everything
             LiveTopLayer()
+            // The stream menu's lists (its dock's, a player's, the chat's reactions), beside what opened them (StreamMenu.swift)
+            SmPopupHost()
             // ---- the stream scenes' looks: this week's look notice (LooksNotice.swift)
             LooksNoticeLayer(allowed: { [model] in
                 model.session == nil && model.consoleSession == nil && model.hostShare == nil && !model.settingsOpen

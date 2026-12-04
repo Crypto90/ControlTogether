@@ -136,6 +136,8 @@ struct ChatLine: Identifiable, Equatable {
     let history: Bool
     var reply: Int = 0
     var embed: Embed? = nil
+    /// When the host got it, milliseconds since 1970 by its clock (0: not said).
+    var time: Int = 0
 }
 
 /// A song of the host's list.
@@ -667,6 +669,7 @@ final class Session: ObservableObject {
                             name: o["name"] as? String ?? "", text: o["text"] as? String ?? "",
                             own: o["own"] as? Bool ?? false, history: o["history"] as? Bool ?? false)
         line.reply = o["reply"] as? Int ?? 0
+        line.time = (o["time"] as? NSNumber)?.intValue ?? 0
         if let e = o["embed"] as? [String: Any] {
             line.embed = Embed(url: e["url"] as? String ?? "", site: e["site"] as? String ?? "", title: e["title"] as? String ?? "",
                                description: e["description"] as? String ?? "", image: e["image"] as? String ?? "")

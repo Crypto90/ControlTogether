@@ -50,10 +50,13 @@ final class PadFocus: ObservableObject {
 
     func clear() { focused = nil }
 
-    /// That button lit (a box's primary answer, as the desktop's ring starts there), if it is shown.
+    /// That button lit (a box's primary answer, as the desktop's ring starts there; the stream menu's Back to game), if it is shown.
     func focus(_ id: String) {
         if items[id] != nil { focused = id } else { focusFirst() }
     }
+
+    /// The controller is moving around now (something is lit).
+    var active: Bool { focused != nil }
 
     /// To the nearest button that way (dx, dy: -1, 0 or 1).
     func move(_ dx: CGFloat, _ dy: CGFloat) {
@@ -86,6 +89,8 @@ private final class PadAction {
 private struct PadFocusable: ViewModifier {
     let id: String
     let layer: Int
+    /// The ring's corners: a pill's (nil) or a rounded box's.
+    var radius: CGFloat? = nil
     let action: () -> Void
     @ObservedObject private var focus = PadFocus.shared
     @State private var latest = PadAction()
@@ -94,10 +99,17 @@ private struct PadFocusable: ViewModifier {
         // A press with the controller does what a tap does now, not what it did when the button appeared
         latest.run = action
         let latest = self.latest
+        let lit = focus.focused == id
         return content
             // PadFocusScroll keeps the lit one in sight by it
             .id(id)
-            .overlay(Capsule().stroke(Ct.focus, lineWidth: 2.5).padding(-4).opacity(focus.focused == id ? 1 : 0).allowsHitTesting(false))
+            .overlay {
+                if let radius {
+                    RoundedRectangle(cornerRadius: radius + 4).stroke(Ct.focus, lineWidth: 2).padding(-4).opacity(lit ? 1 : 0).allowsHitTesting(false)
+                } else {
+                    Capsule().stroke(Ct.focus, lineWidth: 2.5).padding(-4).opacity(lit ? 1 : 0).allowsHitTesting(false)
+                }
+            }
             .background(GeometryReader { g in
                 Color.clear
                     .onAppear { focus.register(id, layer: layer, frame: g.frame(in: .global)) { latest.run() } }
@@ -111,6 +123,11 @@ extension View {
     /// The controller reaches this button in the stream menu (PadFocus); `id` stays the same while its words change.
     func padFocus(_ id: String, layer: Int = 0, _ action: @escaping () -> Void) -> some View {
         modifier(PadFocusable(id: id, layer: layer, action: action))
+    }
+
+    /// The same with a rounded box's ring (`radius`: the control's own corners), as the desktop's focus ring.
+    func padFocus(_ id: String, layer: Int = 0, radius: CGFloat, _ action: @escaping () -> Void) -> some View {
+        modifier(PadFocusable(id: id, layer: layer, radius: radius, action: action))
     }
 }
 

@@ -95,11 +95,6 @@ private fun Toggle(title: String, text: String, on: Boolean, onChange: (Boolean)
 }
 
 @Composable
-private fun Label(text: String) {
-    Text(text.uppercase(), style = MaterialTheme.typography.labelMedium, color = Ct.headingSoft, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-}
-
-@Composable
 private fun Hint(text: String) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = Ct.textDim, modifier = Modifier.padding(top = 6.dp))
 }
@@ -114,29 +109,26 @@ private fun clock(ms: Long): String {
 }
 
 /**
- * Who controls, as the desktop's Play Together panel (PlayTogetherBar.qml) with its Who plays when one
- * plays at a time (WhoPlays.qml): Together, One at a time, Only me, and Each their own where the
- * source takes several controllers (a game computer); whoever picks up, the host deciding or taking
- * turns; each friend's player; a game computer's modes for friends.
+ * Who controls, as the desktop's room panel (PlayTogetherBar.qml) with its Who plays when one plays
+ * at a time (WhoPlays.qml): Together, One at a time, Only me, and Each their own where the source
+ * takes several controllers (a game computer); whoever picks up, the host deciding or taking turns;
+ * each friend's player; PS and Share for guests; a game computer's modes for friends.
  */
 @Composable
 fun HowEverybodyPlays(host: HostShare, room: HostRoom) {
-    SectionTitle("Who controls", Modifier.padding(top = 14.dp))
+    PanelLabel("Who controls", Modifier.padding(top = 4.dp))
     if (host.device) {
-        Text("Your friends watch: a phone takes no controller from outside. A friend you let tap can touch your screen from theirs.",
-            style = MaterialTheme.typography.bodySmall)
+        PanelHint("Your friends watch: a phone takes no controller from outside. A friend you let control this device uses your screen from theirs.")
         return
     }
     val modes = buildList {
-        add(Triple(0, "together", "Together"))
-        add(Triple(1, "turns", "One at a time"))
-        add(Triple(2, "host", "Only me"))
-        if (room.eachOwn) add(Triple(3, "each", "Each their own"))
+        add("together" to "Together")
+        add("turns" to "One at a time")
+        add("host" to "Only me")
+        if (room.eachOwn) add("each" to "Each their own")
     }
-    ButtonRow(spacing = 6.dp) {
-        modes.forEach { (m, key, label) -> CtButton(label, primary = room.mode == key, onClick = { host.mode(m) }, padding = small) }
-    }
-    Hint(
+    SmSegmented(modes.map { it.second }, modes.indexOfFirst { it.first == room.mode }.coerceAtLeast(0)) { host.mode(it) }
+    PanelHint(
         when (room.mode) {
             "turns" -> "One player at a time, the others rest."
             "host" -> "Your friends watch."
@@ -146,9 +138,12 @@ fun HowEverybodyPlays(host: HostShare, room: HostRoom) {
     )
     if (room.mode == "turns") WhoPlays(host, room)
     if (room.mode == "each") EachTheirOwn(host, room)
+    PanelSwitch("PS and Share for guests", "Off: only you open the console's menu or capture", room.systemButtons, icon = "lock") {
+        host.systemButtons(it)
+    }
     // A SteamOS game computer: friends switch its modes and use Steam's own menus too
     room.gc?.takeIf { it.mode > 0 }?.let { gc ->
-        Toggle("Mode switch for guests",
+        PanelSwitch("Mode switch for guests",
             "Off: only you switch ${host.sourceName.ifBlank { "the game computer" }} between Game Mode and Desktop Mode, and only you use Steam's own menus there",
             gc.guestsSwitchModes) { host.guestsSwitchModes(it) }
     }
@@ -160,23 +155,19 @@ private fun WhoPlays(host: HostShare, room: HostRoom) {
     val c = room.control
     val nameOf = { slot: Int -> if (slot == 0) "You" else room.players.firstOrNull { it.slot == slot }?.name?.ifBlank { null } ?: "Player ${slot + 1}" }
     val possessive = { slot: Int -> if (slot == 0) "Your turn" else "${nameOf(slot)}'s turn" }
-    Label("Who plays")
-    ButtonRow(spacing = 6.dp) {
-        listOf("Whoever picks up", "You decide", "Taking turns").forEachIndexed { i, label ->
-            CtButton(label, primary = c.policyIndex == i, onClick = { host.turnPolicy(i) }, padding = small)
-        }
-    }
-    Hint(listOf("Whoever moves takes over; the others rest.", "Only the player you pick plays. Pick somebody below, yourself too.",
+    PanelLabel("Who plays", Modifier.padding(top = 4.dp))
+    SmSegmented(listOf("Whoever picks up", "You decide", "Taking turns"), c.policyIndex) { host.turnPolicy(it) }
+    PanelHint(listOf("Whoever moves takes over; the others rest.", "Only the player you pick plays. Pick somebody below, yourself too.",
         "Everybody plays in turn, on a clock or until they pass it on.")[c.policyIndex])
 
     if (c.policyIndex == 1) {
         // Everybody who may play, the one who plays lit
-        ButtonRow(Modifier.padding(top = 8.dp), spacing = 6.dp) {
+        ButtonRow(spacing = 6.dp) {
             room.playable.forEach { slot ->
-                CtButton(nameOf(slot) + if (c.holder == slot) "  🎮" else "", primary = c.holder == slot, onClick = { host.giveControl(slot) }, padding = small)
+                PanelPill(nameOf(slot), if (c.holder == slot) "gamepad" else null) { host.giveControl(slot) }
             }
         }
-        Toggle("They may pass it on", "The player can hand the controller to somebody else, or back to you", c.mayPass) { host.mayPass(it) }
+        PanelSwitch("They may pass it on", "The player can hand the controller to somebody else, or back to you", c.mayPass) { host.mayPass(it) }
     }
 
     if (c.policyIndex == 2) {
@@ -190,13 +181,13 @@ private fun WhoPlays(host: HostShare, room: HostRoom) {
         }
         val left = c.leftNow(now)
         Column(
-            Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(Ct.brandFrom.copy(alpha = 0.10f))
-                .border(1.dp, Ct.brandFrom.copy(alpha = 0.45f), RoundedCornerShape(14.dp)).padding(12.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ct.brandFrom.copy(alpha = 0.10f))
+                .border(1.dp, Ct.brandFrom.copy(alpha = 0.45f), RoundedCornerShape(14.dp)).padding(14.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (c.holder >= 0) possessive(c.holder) else "", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold,
+                Text(if (c.holder >= 0) possessive(c.holder) else "", color = Ct.text, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Text(if (c.turnMs > 0) clock(left) else "No clock", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp,
+                Text(if (c.turnMs > 0) clock(left) else "No clock", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp,
                     color = if (c.paused) Ct.wait else if (c.turnMs > 0 && left <= 30000) Ct.bad else Ct.focus)
             }
             Text(
@@ -205,41 +196,34 @@ private fun WhoPlays(host: HostShare, room: HostRoom) {
                     c.next >= 0 -> "Next: ${nameOf(c.next)}"
                     else -> "Nobody else can play right now."
                 },
-                style = MaterialTheme.typography.bodySmall, color = Ct.textSoft, modifier = Modifier.padding(top = 4.dp),
+                color = Ct.textSoft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
             )
-            ButtonRow(Modifier.padding(top = 8.dp), spacing = 6.dp) {
-                if (c.turnMs > 0) CtButton(if (c.paused) "Go on" else "Pause", primary = false, onClick = { host.pauseTurns(!c.paused) }, padding = small)
-                CtButton("Next player", primary = false, enabled = c.next >= 0, onClick = { host.nextTurn() }, padding = small)
-                if (c.turnMs > 0) CtButton("5 minutes", primary = false, onClick = { host.extendTurn(5) }, padding = small)
+            ButtonRow(Modifier.padding(top = 10.dp), spacing = 8.dp) {
+                if (c.turnMs > 0) PanelPill(if (c.paused) "Go on" else "Pause", if (c.paused) "play" else "pause") { host.pauseTurns(!c.paused) }
+                if (c.next >= 0) PanelPill("Next player", "skip") { host.nextTurn() }
+                if (c.turnMs > 0) PanelPill("5 minutes", "plus") { host.extendTurn(5) }
             }
         }
-        Label("Turn length")
+        PanelLabel("Turn length", Modifier.padding(top = 4.dp))
         val lengths = listOf(5, 10, 15, 30, 0)
         val minutes = ((c.turnMs + 30000) / 60000).toInt()
-        ButtonRow(spacing = 6.dp) {
-            lengths.forEach { m ->
-                CtButton(if (m == 0) "No clock" else "$m min", primary = minutes == m, onClick = { host.turnMinutes(m) }, padding = small)
-            }
-        }
-        Hint(if (c.turnMs > 0) "Everybody sees the clock. The next player hears 30 seconds before."
+        SmSegmented(lengths.map { if (it == 0) "No clock" else "$it min" }, lengths.indexOf(minutes).coerceAtLeast(0)) { host.turnMinutes(lengths[it]) }
+        PanelHint(if (c.turnMs > 0) "Everybody sees the clock. The next player hears 30 seconds before."
             else "A turn lasts until the player passes it on, or you go to the next one.")
-        Label("Order")
+        PanelLabel("Order", Modifier.padding(top = 4.dp))
         c.order.forEachIndexed { i, slot ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("${i + 1}.", style = MaterialTheme.typography.titleSmall, color = Ct.textDim, modifier = Modifier.width(26.dp))
-                Text(nameOf(slot), style = MaterialTheme.typography.titleSmall, color = if (c.holder == slot) Ct.focus else Ct.text,
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("${i + 1}.", color = Ct.textDim, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(24.dp))
+                Text(nameOf(slot), color = if (c.holder == slot) Ct.focus else Ct.text, fontSize = 14.sp,
                     fontWeight = if (c.holder == slot) FontWeight.ExtraBold else FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
-                CtButton("↑", primary = false, enabled = i > 0, onClick = { host.moveInTurns(slot, -1) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
-                Spacer(Modifier.width(4.dp))
-                CtButton("↓", primary = false, enabled = i < c.order.size - 1, onClick = { host.moveInTurns(slot, 1) },
-                    padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
-                Spacer(Modifier.width(4.dp))
-                CtButton("Now", primary = false, enabled = c.holder != slot, onClick = { host.giveControl(slot) }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
+                SquareButton("chevron-down", "Earlier", enabled = i > 0, size = 36.dp, flip = true) { host.moveInTurns(slot, -1) }
+                SquareButton("chevron-down", "Later", enabled = i < c.order.size - 1, size = 36.dp) { host.moveInTurns(slot, 1) }
+                PanelPill("Now", null, height = 36.dp) { if (c.holder != slot) host.giveControl(slot) }
             }
         }
-        Toggle("You take turns too", "Off: only your friends take turns, you watch", c.hostTakesTurns) { host.hostTakesTurns(it) }
-        Toggle("Skip who is away", "A turn passes on if its player presses nothing for a minute", c.skipAbsent) { host.skipAbsent(it) }
+        PanelSwitch("You take turns too", "Off: only your friends take turns, you watch", c.hostTakesTurns) { host.hostTakesTurns(it) }
+        PanelSwitch("Skip who is away", "A turn passes on if its player presses nothing for a minute", c.skipAbsent) { host.skipAbsent(it) }
     }
 }
 
@@ -251,14 +235,9 @@ private fun WhoPlays(host: HostShare, room: HostRoom) {
 private fun EachTheirOwn(host: HostShare, room: HostRoom) {
     room.players.filter { !it.host }.forEach { p ->
         val number = room.playerNumbers[p.slot] ?: 0
-        Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Text(p.name + if (number > 0) " · P$number" else "", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            ButtonRow(Modifier.padding(top = 4.dp), spacing = 6.dp) {
-                listOf(2, 3, 4).forEach { n ->
-                    CtButton("Player $n", primary = number == n, onClick = { host.playerNumber(p.slot, n) }, padding = small)
-                }
-            }
-        }
+        Text(p.name + if (number > 0) " · P$number" else "", color = Ct.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        SmSegmented(listOf("Player 2", "Player 3", "Player 4"), listOf(2, 3, 4).indexOf(number), height = 36.dp) { host.playerNumber(p.slot, it + 2) }
     }
 }
 

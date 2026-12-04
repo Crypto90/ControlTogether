@@ -100,6 +100,8 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
         js("ctHud.away(\(on))")
     }
     func options() { js("ctHud.options()") }
+    /// Overlays › Arrange: drag what is on the game picture into place.
+    func arrange() { js("ctHud.arrange()") }
     func clear() { js("ctHud.clear()") }
     /// This player is live: players who asked to be left out of streams show NOT IN STREAM.
     func live(_ on: Bool) { js("ctHud.live(\(on))") }

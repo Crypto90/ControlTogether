@@ -1094,11 +1094,18 @@ struct ConsolePlayView: View {
     @State private var stats = 0
     @State private var pin = ""
     @State private var desktop = false
-    @State private var hostOpen = false
     @State private var setupOpen = false
+    /// The room's chat big, while shared.
+    @State private var chatOpen = false
     /// Start a game… (Steam's games there), and the questions before modes and power.
     @State private var gamesOpen = false
     @State private var asking: OwnAsk?
+    /// The game's volume in the dock (Settings keeps it); the custom renderer settings from Placebo….
+    @State private var volume = 100
+    @State private var placebo = false
+
+    /// The menu can open: while it plays, and while the console sleeps in a room that stays.
+    private var menuReachable: Bool { session.state == .playing || model.roomAsleep }
 
     var body: some View {
         ZStack {
@@ -1107,17 +1114,14 @@ struct ConsolePlayView: View {
             // General › While streaming › On this device (SessionViews.swift)
             if session.state == .playing { PictureOffNote(shared: model.hostShare != nil) }
             // The pointer hidden over the game while nothing is open over it (Settings › Mouse pointer, Picture.swift)
-            PointerHider(active: session.state == .playing && !menu && !hostOpen && !setupOpen).frame(width: 0, height: 0)
+            PointerHider(active: session.state == .playing && !menu && !chatOpen && !setupOpen).frame(width: 0, height: 0)
             if desktop && session.state == .playing {
                 DesktopLayer(ratio: 16 / 9, send: { b, x, y, w, k in session.desktop(buttons: b, x: x, y: y, wheelY: w, keys: k) },
                              done: { desktop = false })
-            } else if session.state == .playing && touch && !pads.inUse {
+            } else if session.state == .playing && touch && !pads.inUse && !menu {
                 TouchControls(playstation: !session.isComputer) { model.setTouch($0) }.ignoresSafeArea()
-                Button { menu = true } label: {
-                    Image(systemName: "line.3.horizontal").font(.system(size: 18, weight: .semibold)).foregroundColor(.white)
-                        .frame(width: 44, height: 44).background(Circle().fill(Color.white.opacity(0.12)))
-                }
-                .frame(maxHeight: .infinity, alignment: .top).padding(.top, 64)
+                CtIconButton(icon: "more", label: "Menu", size: 44) { menu = true }
+                    .frame(maxHeight: .infinity, alignment: .top).padding(.top, 64)
             } else if session.state == .playing {
                 Color.clear.contentShape(Rectangle()).onTapGesture { if !(touch && pads.touched()) { menu.toggle() } }
             }
@@ -1160,16 +1164,8 @@ struct ConsolePlayView: View {
                     Button("Cancel") { model.leaveConsole() }.buttonStyle(CtButtonStyle(primary: false)).padding(.top, 14)
                 }
             case .pin(let incorrect):
-                centre {
-                    Text(incorrect ? "That was not the console's login PIN. Again:" : "The console asks for its login PIN.")
-                        .font(Ct.font(17, .semibold)).foregroundColor(Ct.text)
-                    SecureField("", text: $pin).keyboardType(.numberPad).font(Ct.font(20)).foregroundColor(Ct.text)
-                        .padding(10).frame(maxWidth: 200).background(RoundedRectangle(cornerRadius: 10).fill(Ct.field)).padding(.top, 10)
-                    Flow(spacing: 8) {
-                        Button("OK") { session.loginPin(pin); pin = "" }.buttonStyle(CtButtonStyle()).disabled(pin.count != 4)
-                        Button("Leave") { model.leaveConsole() }.buttonStyle(CtButtonStyle(primary: false))
-                    }.padding(.top, 12)
-                }
+                // The desktop's passcode box (Dialogs.swift) over the waiting picture
+                PasscodeDialog(consoleName: session.name, incorrect: incorrect, logIn: { session.loginPin($0) }, cancel: { model.leaveConsole() })
             case .ended where model.roomAsleep:
                 // The room stays while the console sleeps: friends wait in it, and wake it where the host lets them
                 // The desktop's words (its stream view), with the button where it names the stream menu's keys
@@ -1180,7 +1176,7 @@ struct ConsolePlayView: View {
                         .padding(.top, 6).padding(.bottom, 14)
                     Flow(spacing: 8) {
                         if !model.roomWaking { Button("Wake the console") { model.wakeRoomConsole() }.buttonStyle(CtButtonStyle()) }
-                        if model.hostShare != nil { Button("Friends here") { hostOpen = true }.buttonStyle(CtButtonStyle(primary: false)) }
+                        if model.hostShare != nil { Button("Friends here") { menu = true }.buttonStyle(CtButtonStyle(primary: false)) }
                         Button("Leave") { model.leaveConsole() }.buttonStyle(CtButtonStyle(primary: false))
                     }
                 }
@@ -1197,82 +1193,56 @@ struct ConsolePlayView: View {
             case .playing:
                 EmptyView()
             }
-            if menu && session.state == .playing {
-                Color.black.opacity(0.45).ignoresSafeArea().onTapGesture { menu = false }
-                PadFocusScroll {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(session.name).font(Ct.font(22, .bold)).foregroundColor(Ct.text)
-                    Text("Your own \(session.isComputer ? "game computer" : session.label)").font(Ct.font(14)).foregroundColor(Ct.textSoft)
-                    // Quality and smoother motion, as the desktop's stream menu (SettingsRendering.swift)
-                    StreamPictureMenu()
-                    // The controller moves around it too (PadFocus, SessionViews.swift)
-                    Flow(spacing: 8) {
-                        PadButton(touch ? "Hide touch" : "Touch controls", primary: false, id: "own.touch") { touch.toggle() }
-                        PadButton(stats == 0 ? "Stats" : stats == 1 ? "Every number" : "Hide stats", primary: false, id: "own.stats") {
-                            stats = (stats + 1) % 3
-                            model.settings.statsLevel = stats
-                        }
-                        if session.isComputer {
-                            PadButton("Its desktop", primary: false, id: "own.desktop") { menu = false; desktop = true }
-                        }
-                    }
-                    // Its microphone, a game computer's modes, Steam and power (the desktop's stream menu)
-                    OwnMenuExtras(session: session, close: { menu = false }, games: { menu = false; gamesOpen = true },
-                                  ask: { menu = false; asking = $0 },
-                                  wakes: model.playingComputer.map { !model.own.gcWake($0.id).isEmpty } ?? false,
-                                  several: session.isComputer && model.padPlayers.count > 1)
-                    Flow(spacing: 8) {
-                        PadButton(model.hostShare == nil ? "Share with friends" : "Friends here", id: "own.share") {
-                            menu = false
-                            if model.hostShare == nil { setupOpen = true } else { hostOpen = true }
-                        }
-                    }
-                    LiveMenuSection(close: { menu = false })
-                    Flow(spacing: 8) {
-                        PadButton("Back to the game", primary: false, id: "own.back") { menu = false }
-                        // A game computer sleeps from its own menu above, asked first
-                        if !session.isComputer {
-                            PadButton("Put it to rest", primary: false, id: "own.sleep") { menu = false; session.sleep() }
-                        }
-                        // General › Closing the stream: asks first, or puts it to rest, as set (App.swift)
-                        PadButton("Leave", primary: false, id: "own.leave") { model.askLeaveConsole() }
-                    }
-                }
-                .padding(20)
-                .frame(maxWidth: 480)
-                .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
-                .padding(20)
-                .onAppear { PadFocus.shared.setBack(0) { menu = false } }
-                .onDisappear { PadFocus.shared.setBack(0, nil) }
-                .frame(maxWidth: .infinity)
-                }
-            }
             OwnNotice(session: session)
             WeakConnectionNote(session: session)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.leading, 24).padding(.top, stats > 0 ? 120 : 24).allowsHitTesting(false)
+            if let h = model.hostShare, !menu, !setupOpen {
+                // Friends' webcams over the game while it is shared, as in a session (the display shows them where it runs)
+                if model.hud == nil {
+                    HostCams(host: h).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(.top, 12).padding(.trailing, 12).allowsHitTesting(false)
+                }
+                // Somebody knocks: a note on the game picture, as the desktop's, with Let in and No on it
+                KnockNote(host: h) { menu = true }
+            }
+            if menu && menuReachable { ownMenu }
+            // The room's chat big, at the side (the whole screen on an iPhone upright)
+            if chatOpen, let h = model.hostShare { ChatSidePanel(source: h) { chatOpen = false } }
         }
+        .animation(.easeOut(duration: 0.2), value: chatOpen)
         .onAppear {
             stats = model.settings.statsLevel
+            volume = model.settings.gameVolume
             if session.state == .playing { shareIfAsked(session.state) }
         }
         // Host… on the start page chose it: its sharing page opens by itself once it plays (as the desktop's Host page)
         .onChange(of: session.state) { st in shareIfAsked(st) }
+        // Sharing stopped: its chat goes with it
+        .onChange(of: model.hostShare == nil) { gone in if gone { chatOpen = false } }
         .ownAsk($asking, session: session,
                 wakes: model.playingComputer.map { !model.own.gcWake($0.id).isEmpty } ?? false,
                 friends: model.hostShare.map { h in h.players.contains { !$0.host } } ?? false)
         .sheet(isPresented: $gamesOpen) {
             GcGamesSheet(session: session) { gamesOpen = false }
         }
+        .fullScreenCover(isPresented: $placebo) { RendererSheet() }
         // General › Stream menu on the controller's buttons and ⌘O open and close the menu here too; the controller
-        // then moves around it (PadFocus)
+        // then moves around it (PadFocus), from Back to game as on the desktop
         .onReceive(model.playAsks.$menuToggle.dropFirst()) { _ in
-            guard session.state == .playing, !hostOpen, !setupOpen, model.stopAsk == nil else { return }
+            guard menuReachable, !setupOpen, model.stopAsk == nil else { return }
+            chatOpen = false
             menu.toggle()
-            if menu { DispatchQueue.main.async { PadFocus.shared.focusFirst() } }
+            if menu { DispatchQueue.main.async { PadFocus.shared.focus("menu.back") } }
         }
-        .onChange(of: menu) { model.menuFront = $0 }
-        .onDisappear { model.menuFront = false }
+        .onChange(of: menu || chatOpen) { open in
+            model.menuFront = open
+            model.front = open
+        }
+        .onDisappear {
+            model.menuFront = false
+            model.front = false
+        }
         .overlay {
             if setupOpen {
                 ZStack {
@@ -1280,25 +1250,157 @@ struct ConsolePlayView: View {
                     ShareSetupView(kind: session.shareKind, start: { choice in
                         setupOpen = false
                         model.startSharing(choice)
-                        hostOpen = true
+                        menu = true
                     }, cancel: { setupOpen = false },
                     playing: model.playingSeen?.running ?? "", titleId: model.playingSeen?.titleId ?? "")
                 }
-            } else if hostOpen, let h = model.hostShare {
-                ZStack {
-                    Color.black.opacity(0.5).ignoresSafeArea()
-                    HostPanel(host: h, stop: { hostOpen = false; model.stopSharing() }, close: { hostOpen = false })
-                }
-            } else if let h = model.hostShare {
-                // Friends' webcams over the game while it is shared, as in a session
-                HostCams(host: h).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(.top, 12).padding(.trailing, 12).allowsHitTesting(false)
-                // Somebody knocks: a note on the game picture, as the desktop's; the answer is in the panel
-                KnockNote(host: h) { menu = true }
             }
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
+    }
+
+    // MARK: - the menu
+
+    /**
+     One's own console's or game computer's menu, as the desktop's stream menu for its host
+     (StreamMenu.swift): Hosting on…, Go live, Back to game and End session along the top; the room
+     while it is shared (HostRoomPanel), else Share with friends; sound, quality, the controller, the
+     overlays and the game computer's own in the dock.
+     */
+    private var ownMenu: some View {
+        let playing = session.state == .playing
+        let s = session.stats
+        let shared = model.hostShare != nil
+        return StreamMenu(
+            connection: ConnectionInfo(text: !playing ? "\(session.name) is asleep" : shared ? "Hosting on \(session.name)" : "Connected to \(session.name)",
+                                       waiting: !playing || session.gcSwitching != 0,
+                                       mbps: playing ? s.map { $0.kbps / 1000 } : nil,
+                                       loss: playing ? s.flatMap { $0.loss >= 0 ? $0.loss : nil } : nil,
+                                       dropped: max(0, s?.dropped ?? 0)),
+            exitText: "End session", cap: menuCap(padInUse: pads.inUse),
+            onClose: { menu = false },
+            // General › Closing the stream: asks first, or puts it to rest, as set (App.swift)
+            onExit: { model.askLeaveConsole() },
+            exits: { GoLivePill() },
+            below: { LiveProblem() },
+            panel: { ownPanel },
+            dock: { ownDock })
+    }
+
+    @ViewBuilder private var ownPanel: some View {
+        if let h = model.hostShare {
+            HostRoomPanel(host: h, openChat: { menu = false; chatOpen = true }, stop: { menu = false; model.stopSharing() })
+        } else {
+            PanelHeader(title: "Play Together", line: "Only you play now.")
+            Text("Share it: friends join with the app or in a web browser, play along with their own controllers, talk and use the webcam.")
+                .font(Ct.font(13)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
+            Button { menu = false; setupOpen = true } label: { IconLabel(text: "Share with friends", icon: "people") }
+                .buttonStyle(CtButtonStyle())
+                .padFocus("own.share") { menu = false; setupOpen = true }
+            Flow(spacing: 8) {
+                PanelPill(text: "Friends", icon: "people", id: "own.friends") { menu = false; model.openFriends() }
+            }
+        }
+    }
+
+    @ViewBuilder private var ownDock: some View {
+        let playing = session.state == .playing
+        let there = session.name
+        if playing {
+            VolumeGroup(volume: volume) { v in
+                volume = v
+                model.settings.gameVolume = v
+                session.volume = Float(v) / 100
+            }
+            DockLine()
+            QualityGroup { menu = false; placebo = true }
+            ControllerMenu(settings: model.settings, onControllers: { menu = false; model.openSettings(at: "controllers") },
+                           onKeys: { menu = false; model.openKeys() })
+            if model.hud != nil && model.hostShare != nil {
+                OverlaysMenu(onArrange: { menu = false; model.hud?.arrange() }, onOptions: { menu = false; model.hud?.options() })
+            }
+        }
+        LiveDockMenus()
+        if playing {
+            DockLine()
+            // The console's own microphone; a game computer's "ControlTogether microphone" where it has one
+            if !session.isComputer || session.takesMic {
+                DockButton(icon: session.mic ? "mic" : "mic-off",
+                           tip: session.isComputer ? (session.mic ? "Microphone on \(there): on" : "Microphone on \(there): off")
+                               : (session.mic ? "Console mic on" : "Console mic off"),
+                           checked: session.mic, id: "dock.mic") { session.setMic(!session.mic) }
+            }
+            let many = session.isComputer && model.padPlayers.count > 1
+            let off = session.controllerOff
+            DockButton(icon: "gamepad", text: off ? (many ? "Connect controllers" : "Connect controller") : (many ? "Disconnect controllers" : "Disconnect controller"),
+                       tip: off ? "Your controller is disconnected: the game gets nothing from it, and nobody sees it. Connect it again to play."
+                           : many ? "All controllers here stop playing and leave everybody's display, until you connect them again."
+                           : "Your controller stops playing and leaves everybody's display, until you connect it again.",
+                       checked: off, id: "dock.controlleroff") { session.setControllerOff(!off) }
+            if let aims = model.mouseAimsShown {
+                DockButton(icon: "keyboard", text: "Mouse aims",
+                           tip: aims ? "While you play, the mouse is caught and aims. This menu lets it go."
+                               : "Aim with the mouse and walk with the keys, as in a game on a computer",
+                           checked: aims, id: "dock.aims") { model.setMouseAims(!aims) }
+            }
+            // A SteamOS game computer: to Desktop Mode and back (not while it switches; while its desktop waits for a choice, back to Game Mode)
+            if session.isComputer && session.gcMode > 0 {
+                let toDesktop = session.gcMode == 1
+                DockButton(icon: toDesktop ? "monitor" : "gamepad", text: toDesktop ? "Desktop Mode" : "Game Mode",
+                           tip: toDesktop ? "Switch \(there) to Desktop Mode" : "Switch \(there) to Game Mode",
+                           enabled: session.gcSwitching == 0 || session.gcSwitching == 3, id: "dock.gcmode") {
+                    menu = false
+                    asking = .mode(toDesktop: toDesktop)
+                }
+            }
+            let canLaunch = session.isComputer && session.gcFeatures & UInt32(CT_GC_FEATURE_LAUNCH) != 0
+            let canPower = session.isComputer && session.gcFeatures & UInt32(CT_GC_FEATURE_POWER) != 0
+            if canLaunch || canPower {
+                let wakes = model.playingComputer.map { !model.own.gcWake($0.id).isEmpty } ?? false
+                DockMenu(icon: "power", text: "Game computer", id: "dock.gc") {
+                    if canLaunch {
+                        SmEntry(text: "Start Big Picture", detail: "Steam's big screen on \(there)", icon: "tv", id: "gc.bigpicture") {
+                            session.launch(0)
+                            menu = false
+                        }
+                        SmEntry(text: "Start a game…", detail: "One of Steam's games installed there", icon: "play", id: "gc.games") {
+                            menu = false
+                            gamesOpen = true
+                        }
+                    }
+                    if canLaunch && canPower { SmMenuLine() }
+                    if canPower {
+                        SmEntry(text: "Sleep", detail: wakes ? "Ends the session; the app wakes it next time" : "Ends the session; wake it there to play again",
+                                icon: "moon", id: "gc.sleep") { menu = false; asking = .power(1) }
+                        SmEntry(text: "Restart", detail: "Ends the session; back in a minute or two", icon: "refresh", id: "gc.restart") {
+                            menu = false
+                            asking = .power(2)
+                        }
+                        SmEntry(text: "Shut down", detail: "Ends the session; switch it on there to play again", icon: "power", danger: true, id: "gc.shutdown") {
+                            menu = false
+                            asking = .power(3)
+                        }
+                    }
+                }
+            }
+            if session.isComputer {
+                DockButton(icon: "remote-desktop", text: "Its desktop", id: "dock.desktop") { menu = false; desktop = true }
+            }
+            // A console rests from here (a game computer sleeps from its own menu above, asked first)
+            if !session.isComputer {
+                DockButton(icon: "moon", text: "Put it to rest", tip: "The console goes to rest mode; the session ends", id: "dock.rest") {
+                    menu = false
+                    session.sleep()
+                }
+            }
+            DockButton(icon: nil, text: touch ? "Hide touch" : "Touch controls", checked: touch, id: "dock.touch") { touch.toggle() }
+            StatsButton(level: stats) {
+                stats = (stats + 1) % 3
+                model.settings.statsLevel = stats
+            }
+        }
+        DockButton(icon: "sliders", tip: "Settings", id: "dock.settings") { menu = false; model.settingsOpen = true }
     }
 
     /// Host… chose it: once it plays, Share with friends opens (once; it ended before playing: not at all).
@@ -1333,28 +1435,40 @@ struct ConsolePlayView: View {
     }
 }
 
-/// Somebody knocks while one's console or game computer is shared: the desktop's note over the game, for a few seconds (a tap opens the menu).
+/// Somebody knocks while one's console or game computer is shared: the desktop's note over the game, with Let in and No on it; a press on its words opens the menu.
 struct KnockNote: View {
     @ObservedObject var host: HostShare
     let open: () -> Void
 
     var body: some View {
         if let k = host.knocked {
-            Button {
-                host.knocked = nil
-                open()
-            } label: {
-                Text("\(k.name.isEmpty ? "?" : k.name) wants to join · open the menu to answer")
-                    .font(Ct.font(14, .semibold)).foregroundColor(.white)
-                    .padding(.horizontal, 16).padding(.vertical, 9)
-                    .background(Capsule().fill(Ct.card.opacity(0.94)))
-                    .overlay(Capsule().stroke(Ct.focus.opacity(0.7), lineWidth: 1))
+            HStack(spacing: 8) {
+                Button {
+                    host.knocked = nil
+                    open()
+                } label: {
+                    Text("\(k.name.isEmpty ? "?" : k.name) wants to join" + (k.web ? " · from a web browser" : ""))
+                        .font(Ct.font(14, .semibold)).foregroundColor(.white).lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                Button("Let in") {
+                    host.admit(k, true)
+                    host.knocked = nil
+                }
+                .buttonStyle(CtButtonStyle(h: 14, v: 7))
+                Button("No") {
+                    host.admit(k, false)
+                    host.knocked = nil
+                }
+                .buttonStyle(CtButtonStyle(primary: false, h: 14, v: 7))
             }
-            .buttonStyle(.plain)
+            .padding(.leading, 16).padding(.trailing, 6).padding(.vertical, 6)
+            .background(Capsule().fill(Sm.pill))
+            .overlay(Capsule().stroke(Ct.wait.opacity(0.55), lineWidth: 1))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.top, 14)
             .task(id: k.id) {
-                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
                 if host.knocked?.id == k.id { host.knocked = nil }
             }
         }

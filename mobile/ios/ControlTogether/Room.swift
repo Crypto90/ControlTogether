@@ -2,13 +2,11 @@
 //
 // The room, as the desktop app's stream menu has it: the players with their pictures (a ring while
 // they talk) and their tags (LIVE, MUTED), one at a time with its clock, a game computer's modes,
-// and the chat with answers, reactions, who has read it and link previews.
+// and the chat (RoomChat.swift).
 
 import CTCore
 import SwiftUI
 import UIKit
-
-private let quickReactions = ["👍", "❤️", "😂", "😮", "😢", "🎉"]
 
 struct AvatarView: View {
     let player: Player
@@ -142,107 +140,5 @@ struct RoomActions: View {
                 }.padding(.top, 12)
             }
         }
-    }
-}
-
-/// The room's chat: a session we joined, or one we host (ChatSource).
-struct ChatView<Source: ChatSource>: View {
-    @ObservedObject var session: Source
-    @State private var text = ""
-    @State private var replyTo: ChatLine?
-    /// Settings › Chat: Preview links I post.
-    @AppStorage("chat_previews") private var previews = true
-
-    private var you: Int { session.chatYou }
-    private var shown: [ChatLine] { session.chatLines.filter { !session.chatMarks.deleted.contains($0.seq) } }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Text("Chat").font(Ct.font(17, .bold)).foregroundColor(Ct.text).frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(shown) { m in message(m).id(m.id) }
-                        // Ours on their way: their preview being made, or the host not there yet
-                        ForEach(session.chatPending) { p in
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(p.text).font(Ct.font(16)).foregroundColor(Ct.text)
-                                    .padding(.horizontal, 12).padding(.vertical, 7)
-                                    .background(RoundedRectangle(cornerRadius: 14).fill(Ct.buttonFrom.opacity(0.3)))
-                                Text("Sending…").font(Ct.font(11)).foregroundColor(Ct.textDim)
-                            }
-                            .opacity(0.7)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .id("pending-\(p.id)")
-                        }
-                    }
-                    .padding(.horizontal, 16)
-                }
-                .onChange(of: shown.count + session.chatPending.count) { _ in
-                    if let p = session.chatPending.last { withAnimation { reader.scrollTo("pending-\(p.id)", anchor: .bottom) } }
-                    else if let last = shown.last { withAnimation { reader.scrollTo(last.id, anchor: .bottom) } }
-                }
-            }
-            if let r = replyTo {
-                HStack {
-                    Text("↪ \(r.name): \(r.text)").font(Ct.font(12)).foregroundColor(Ct.textDim).lineLimit(1)
-                    Spacer()
-                    Button("✕") { replyTo = nil }.foregroundColor(Ct.textDim)
-                }.padding(.horizontal, 16)
-            }
-            ChatComposer(text: $text, prompt: replyTo == nil ? "Write something" : "Your answer", send: send)
-                .padding(16)
-        }
-        .background(Ct.card.ignoresSafeArea())
-    }
-
-    @ViewBuilder private func message(_ m: ChatLine) -> some View {
-        let mine = m.own || m.slot == you
-        VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-            if !mine { Text(m.name).font(Ct.font(12, .semibold)).foregroundColor(Ct.headingSoft) }
-            VStack(alignment: .leading, spacing: 4) {
-                if m.reply != 0, let q = session.chatLines.first(where: { $0.seq == m.reply }) {
-                    Text("↪ \(q.name): \(q.text)").font(Ct.font(12)).foregroundColor(Ct.textDim).lineLimit(1)
-                }
-                Text(m.text).font(Ct.font(16)).foregroundColor(Ct.text)
-                if let e = m.embed { EmbedCard(embed: e, pictures: session.chatPictures) }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 14).fill(mine ? Ct.buttonFrom.opacity(0.55) : Ct.raised))
-            .contextMenu {
-                if m.seq != 0 {
-                    ForEach(quickReactions, id: \.self) { emoji in
-                        let given = session.chatMarks.reactions[m.seq]?[emoji]?.contains(you) ?? false
-                        Button((given ? "✓ " : "") + emoji) { session.chatReact(m.seq, emoji, !given) }
-                    }
-                    Button("Reply") { replyTo = m }
-                    if mine { Button("Delete for everybody", role: .destructive) { session.chatDelete(m.seq) } }
-                }
-            }
-            if let r = session.chatMarks.reactions[m.seq], !r.isEmpty {
-                HStack(spacing: 4) {
-                    ForEach(r.keys.sorted(), id: \.self) { emoji in
-                        let slots = r[emoji] ?? []
-                        Text("\(emoji) \(slots.count)").font(Ct.font(12)).foregroundColor(Ct.text)
-                            .padding(.horizontal, 8).padding(.vertical, 2)
-                            .background(Capsule().fill(slots.contains(you) ? Ct.focus.opacity(0.25) : Ct.raised))
-                            .onTapGesture { session.chatReact(m.seq, emoji, !slots.contains(you)) }
-                    }
-                }
-            }
-            if mine, m.id == shown.last(where: { $0.own || $0.slot == you })?.id {
-                let readers = session.chatMarks.read.filter { $0.key != you && $0.value >= m.seq }.keys
-                    .compactMap { slot in session.chatPlayers.first { $0.slot == slot }?.name }
-                if !readers.isEmpty { Text("Read by " + readers.joined(separator: ", ")).font(Ct.font(12)).foregroundColor(Ct.textDim) }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-    }
-
-    private func send() {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        session.chatSay(text, reply: replyTo?.seq ?? 0, previews: previews)
-        text = ""
-        replyTo = nil
     }
 }

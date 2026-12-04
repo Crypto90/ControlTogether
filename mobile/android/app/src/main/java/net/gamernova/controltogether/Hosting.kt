@@ -286,6 +286,14 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         }
     }
 
+    /** The UI pictures (ui-pictures.sh): the room opened without anything shared, for the page of this device shared. */
+    fun startForTest() {
+        thread(name = "ct-host-start") {
+            val h = synchronized(lock) { handle }
+            if (h != 0L) begin(h)
+        }
+    }
+
     private fun begin(h: Long): Boolean {
         var answer = Native.hostStart(h, localAddress())
         // The UDP port of Settings › Hosting is taken here (another app has it): any free one then
@@ -343,6 +351,36 @@ class HostShare(private val context: Context, private val keep: Keep, private va
     fun joinPolicy(p: Int) {
         if (setup.device) keep.hostPolicy = p.coerceAtLeast(1) else keep.hostPolicy = p
         call { Native.hostJoinPolicy(it, p) }
+    }
+
+    /** Who talks now (a voice louder than a murmur marks its friend for half a second), as a guest's session has it. */
+    private val _speaking = MutableStateFlow<Set<Int>>(emptySet())
+    val speaking: StateFlow<Set<Int>> = _speaking
+    private val heardAt = HashMap<Int, Long>()
+    /** Voices on or off for us (the stream menu's Voices on). */
+    private val _voicesHeard = MutableStateFlow(true)
+    val voicesHeard: StateFlow<Boolean> = _voicesHeard
+    fun setVoicesHeard(on: Boolean) { _voicesHeard.value = on }
+    /** The display on the game picture (web/hud.html) while one's own console is shared: the same as a guest's gets. */
+    @Volatile var display: DisplayFeed? = null
+        set(value) {
+            field = value
+            value ?: return
+            _pictures.value.forEach { (hash, data) -> value.blob(hash, data, false) }
+            if (lastDisplayState.isNotEmpty()) value.state(lastDisplayState)
+            _cams.value.forEach { (slot, jpeg) -> value.cam(slot, jpeg) }
+        }
+    @Volatile private var lastDisplayState = ""
+
+    private fun noteVoice(slot: Int, pcm: ShortArray, count: Int) {
+        var peak = 0
+        for (i in 0 until count) peak = maxOf(peak, kotlin.math.abs(pcm[i].toInt()))
+        val now = android.os.SystemClock.uptimeMillis()
+        synchronized(heardAt) {
+            if (peak > 1500) heardAt[slot] = now
+            val talking = heardAt.filterValues { now - it < 500 }.keys
+            if (talking != _speaking.value) _speaking.value = talking.toSet()
+        }
     }
 
     private val _mutedHere = MutableStateFlow<Set<Int>>(emptySet())
@@ -463,6 +501,7 @@ class HostShare(private val context: Context, private val keep: Keep, private va
 
     override fun onCam(slot: Int, jpeg: ByteArray) {
         _cams.value = _cams.value + (slot to jpeg)
+        display?.cam(slot, jpeg)
     }
 
     fun mute(on: Boolean) {
@@ -509,6 +548,7 @@ class HostShare(private val context: Context, private val keep: Keep, private va
     override fun onState(json: ByteArray) {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
         LiveStream.hostState(this, o) // the stream's display: the same players a guest sees
+        displayState(o)
         val pl = o.optJSONArray("players")
         val players = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.map {
             Player(it.optInt("slot"), it.optString("name"), it.optBoolean("host"), it.optBoolean("inControl"), it.optBoolean("canControl"),
@@ -562,7 +602,7 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
         val e = o.optJSONObject("embed")
         val line = ChatLine(seq = o.optInt("seq"), up = 0, slot = o.optInt("slot"), name = o.optString("name"), text = o.optString("text"),
-            own = o.optBoolean("own"), history = false, reply = o.optInt("reply"),
+            own = o.optBoolean("own"), history = false, reply = o.optInt("reply"), time = o.optLong("time"),
             embed = e?.let { Embed(it.optString("url"), it.optString("site"), it.optString("title"), it.optString("description"), it.optString("image")) })
         _chat.value = (_chat.value.filterNot { it.seq == line.seq } + line).takeLast(200)
     }
@@ -570,6 +610,8 @@ class HostShare(private val context: Context, private val keep: Keep, private va
     /** Friends' voices, each its own player, at the voices' volume. */
     override fun onAudio(stream: Int, pcm: ShortArray, count: Int, channels: Int, rate: Int) {
         if (stream - 16 in _mutedHere.value) return // Mute %1 for me
+        if (stream >= 16) noteVoice(stream - 16, pcm, count)
+        if (!_voicesHeard.value) return // Voices off
         val out = synchronized(voices) { voices.getOrPut(stream) { AudioOut(voice = true) } }
         out.volume = keep.voiceVolume / 100f
         out.write(pcm, count, channels, rate)
@@ -577,7 +619,22 @@ class HostShare(private val context: Context, private val keep: Keep, private va
 
     override fun onBlob(hash: String, data: ByteArray) {
         _pictures.value = _pictures.value + (hash to data)
+        display?.blob(hash, data, false)
         faces()
+    }
+
+    /** The state for the display on the game picture: the host is "you" there. */
+    private fun displayState(o: JSONObject) {
+        val state = JSONObject(o.toString())
+        if (!state.has("you")) {
+            val players = state.optJSONArray("players")
+            for (i in 0 until (players?.length() ?: 0)) {
+                val p = players!!.getJSONObject(i)
+                if (p.optBoolean("host")) { state.put("you", p.optInt("slot")); break }
+            }
+        }
+        lastDisplayState = state.toString()
+        display?.state(lastDisplayState)
     }
 
     override fun onPointer(slot: Int, buttons: Int, x: Int, y: Int, wheel: Int, gone: Boolean) {

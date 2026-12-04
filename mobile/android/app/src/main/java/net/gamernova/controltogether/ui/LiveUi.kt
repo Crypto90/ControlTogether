@@ -225,6 +225,89 @@ fun LiveMenuSection(close: () -> Unit = {}) {
     }
 }
 
+// ---- going live in the stream menu (StreamMenu.kt), as the desktop's top bar and dock
+
+/** Go live (Stop live while live) in the top bar, beside Back to game. */
+@Composable
+fun GoLivePill() {
+    val context = LocalContext.current
+    remember { LiveStream.init(context); true }
+    val live = LiveStream.live
+    val server = if (LiveSettings.string(context, "live/service") == "custom") LiveSettings.string(context, "live/server") else "Twitch"
+    TopPill(if (live) "Stop live" else "Go live", "broadcast", danger = live, hint = "Streams what you see and hear to $server") {
+        if (LiveStream.live) LiveStream.stop() else LiveStream.start()
+    }
+}
+
+/** On air (red), on its way (amber), or why it stopped: in the connection pill. */
+@Composable
+fun LiveBadge() {
+    val state = LiveStream.state
+    if (!LiveStream.live && state != "failed") return
+    SmBadge(badge(state), if (state == "live") SmTone.Bad else SmTone.Wait, dot = true)
+}
+
+/** What is missing for going live, under the top bar for a moment. */
+@Composable
+fun LiveProblem() {
+    val problem = LiveStream.problem
+    if (problem.isEmpty()) return
+    Text(
+        problem,
+        color = Color(0xFFFFC2D1), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .padding(top = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(14, 11, 30).copy(alpha = 0.92f))
+            .border(1.dp, Color(0.94f, 0.27f, 0.43f).copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+}
+
+/**
+ * Scenes and Alerts in the dock, as the desktop's: what viewers see instead of the game (Starting
+ * soon, Be right back…), the lobby's layout; Twitch's alerts and a pause. Only while a stream page
+ * is there (live, or the stream's display ready).
+ */
+@Composable
+fun LiveDockMenus() {
+    val context = LocalContext.current
+    remember { LiveStream.init(context); true }
+    if (LiveStream.stage == null) return
+    DockMenu("broadcast", "Scenes", checked = LiveStream.sceneShown != "game") { close ->
+        LiveStream.scenes.forEach { (id, title) ->
+            SmEntry(if (id == "game" && LiveStream.talkOnly) "Plain view" else title, chosen = LiveStream.sceneChosen == id) {
+                LiveStream.showScene(id)
+                close()
+            }
+        }
+        if (LiveStream.sceneChosen == "lobby") {
+            SmMenuLine()
+            SmEntry("Grid") { LiveStream.lobbyLayout("grid") }
+            SmEntry("Who talks") { LiveStream.lobbyLayout("talker") }
+        }
+        SmMenuLine()
+        SmEntry("Start the countdown again", icon = "refresh") { LiveStream.restartCountdown(); close() }
+    }
+    val loggedIn = LiveSettings.string(context, "twitch/login").isNotEmpty()
+    if (!loggedIn) return
+    val alerts = LiveStream.alerts
+    val waiting = alerts.optInt("waiting") + if (alerts.optJSONObject("current") != null) 1 else 0
+    val paused = alerts.optBoolean("paused")
+    DockMenu("heart", if (waiting > 0) "Alerts · $waiting" else "Alerts", checked = paused) { close ->
+        val current = alerts.optJSONObject("current") != null
+        val actions = alerts.optJSONObject("actions")?.optBoolean("enabled") ?: false
+        SmEntry("Skip this alert", icon = "forward", enabled = current) { LiveStream.alertCommand("skip") }
+        SmEntry("Clear all ($waiting)", icon = "trash", enabled = waiting > 0) { LiveStream.alertCommand("clear") }
+        SmEntry(if (paused) "Show alerts again" else "Hold alerts for now", icon = if (paused) "play" else "moon") {
+            LiveStream.alertCommand(if (paused) "resume" else "pause")
+        }
+        if (actions) SmEntry("Stop viewer actions", icon = "close") { LiveStream.alertCommand("stopActions") }
+        SmMenuLine()
+        SmEntry("Test an alert", icon = "heart") { LiveStream.testAlert(); close() }
+    }
+}
+
 /** The desktop's badge: "LIVE 12:34 · 4.5 Mbps · 3 left out", "Going live…", … */
 private fun badge(state: String): String {
     val s = LiveStream.stats
