@@ -11,6 +11,7 @@ The section of a version becomes the "What's new" part of its release notes
 - **On your phone**, in **Settings › Updates & logs**: a QR code to scan with the phone's camera, which leads to the apps.
 - **A new look every Friday.** The look of the week and its controller skin now come out on Fridays instead of Mondays, since 4 December, in time for the weekend's streams. **Tell me on Friday** and the **Coming Friday** card follow by themselves, also in older versions of the app, which take the day from the looks server.
 - **Links start with controltogether://.** Invites, your friend link, the link for a second device and your own relay's link now show and copy as `controltogether://…` (`controltogether-relay://…`), in the app and on the page for browsers, as in the phone apps. Every version since 0.9.0 reads them, and the old `psrpt://…` keeps working everywhere. What goes to the servers and to other apps stays as it was, so friends on an app older than 0.9.0 still find your public room and your invites in a chat; a link you copy for them needs their app updated first (it offers that by itself). The relay prints its link the new way too.
+- **A Steam Machine is called Steam Machine.** A Steam Machine (or Steam Deck) whose game computer service is from before 0.9.7 now shows as **Steam Machine** (or **Steam Deck**) in the app, rather than as "steamdeck", the name SteamOS gives every computer it is installed on. A name of its own, set with `controltogether-host set name`, shows as before.
 
 ## 1.0.1
 
