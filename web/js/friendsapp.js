@@ -153,7 +153,98 @@ function startPanel() {
     },
   };
 
+  // The app's Back (a TV remote's, a controller's B): as Escape, one step at a time (a question, a menu, a
+  // picker), and the panel closes after them. False: the panel was not open (the app closes its place itself).
+  window.ctFriends.back = () => {
+    const dialog = document.querySelector('dialog[open]');
+    if (dialog) {
+      dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+      if (dialog.open) dialog.close();
+      return true;
+    }
+    if (!panel.isOpen) return false;
+    const target = document.activeElement && document.activeElement !== document.body ? document.activeElement : document;
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+    return true;
+  };
+  // A TV remote's arrows (and a keyboard's): from button to button and field to field, as the app's own pages
+  document.addEventListener('keydown', (e) => arrowFocus(e, panel));
+
   post({ type: 'ready', secure });
+}
+
+const FOCUSABLE = 'button, input:not([type="hidden"]), select, textarea, a[href], [tabindex]';
+
+/** Where the arrows may go now: a question in front, an open menu, else what the panel shows. */
+function arrowScope(panel) {
+  return document.querySelector('dialog[open]') || document.querySelector('.set-menu') || (panel.isOpen ? panel.currentFace() : null);
+}
+
+/**
+ * The remote's arrows on the panel: the nearest button that way (as the app's own pages, ui/Remote.kt),
+ * kept in sight. A text field keeps Left and Right while its caret can go that way; a menu keeps Up and
+ * Down (setparts.js menuUnder). Nothing that way: the arrow scrolls as it would.
+ */
+function arrowFocus(e, panel) {
+  const dirs = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+  const dir = dirs[e.key];
+  if (!dir || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !panel) return;
+  const scope = arrowScope(panel);
+  if (!scope) return;
+  const here = document.activeElement;
+  if (here && (here.tagName === 'TEXTAREA' || (here.tagName === 'INPUT' && /^(text|search|url|email|tel|password|number|)$/.test(here.type || '')))) {
+    const len = (here.value || '').length;
+    let start = 0;
+    let end = len;
+    try {
+      start = here.selectionStart ?? 0;
+      end = here.selectionEnd ?? len;
+    } catch (err) {
+      // a field without a caret (number): the arrows move on
+    }
+    if (e.key === 'ArrowLeft' && start > 0) return;
+    if (e.key === 'ArrowRight' && end < len) return;
+    if (here.tagName === 'TEXTAREA' && ((e.key === 'ArrowUp' && start > 0) || (e.key === 'ArrowDown' && end < len))) return;
+  }
+  const items = Array.from(scope.querySelectorAll(FOCUSABLE)).filter((n) => {
+    if (n.disabled || n.tabIndex < 0 || n.closest('[inert], [hidden]')) return false;
+    const r = n.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && getComputedStyle(n).visibility !== 'hidden';
+  });
+  if (!items.length) return;
+  let best = null;
+  if (!here || !scope.contains(here) || !items.includes(here)) {
+    // Nothing lit yet: the first thing at the top
+    best = items.slice().sort((a, b) => {
+      const ra = a.getBoundingClientRect();
+      const rb = b.getBoundingClientRect();
+      return Math.abs(ra.top - rb.top) > 4 ? ra.top - rb.top : ra.left - rb.left;
+    })[0];
+  } else {
+    const c = here.getBoundingClientRect();
+    const cx = c.left + c.width / 2;
+    const cy = c.top + c.height / 2;
+    let score = Infinity;
+    for (const n of items) {
+      if (n === here) continue;
+      const r = n.getBoundingClientRect();
+      // How far it is that way (edge to edge), and how far beside the way
+      const along = dir[0] ? (dir[0] > 0 ? r.left - c.right : c.left - r.right) : (dir[1] > 0 ? r.top - c.bottom : c.top - r.bottom);
+      const centre = dir[0] ? (r.left + r.width / 2 - cx) * dir[0] : (r.top + r.height / 2 - cy) * dir[1];
+      if (centre <= 4 || along < -Math.min(c[dir[0] ? 'width' : 'height'], r[dir[0] ? 'width' : 'height']) / 2) continue;
+      const beside = dir[0] ? Math.max(0, Math.abs(r.top + r.height / 2 - cy) - (r.height + c.height) / 2)
+        : Math.max(0, Math.abs(r.left + r.width / 2 - cx) - (r.width + c.width) / 2);
+      const s = Math.max(0, along) + beside * 3 + (dir[0] ? Math.abs(r.top + r.height / 2 - cy) : 0) * 0.5;
+      if (s < score) {
+        score = s;
+        best = n;
+      }
+    }
+  }
+  if (!best) return;
+  e.preventDefault();
+  best.focus({ preventScroll: true });
+  best.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 function startCheck() {

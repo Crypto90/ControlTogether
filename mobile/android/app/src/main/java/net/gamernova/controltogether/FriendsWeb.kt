@@ -95,6 +95,18 @@ class FriendsWeb(context: Context, private val events: Events) {
     fun detached(): WebView = view.also { (it.parent as? ViewGroup)?.removeView(it) }
 
     fun show(chat: String = "") = js("ctFriends.show(${JSONObject.quote(chat)})")
+
+    /**
+     * Back (a remote's, a controller's B), as Escape in the panel: a question, a menu or a picker closes first,
+     * then the panel (it says so: Events.onClose). False while the page is not up: then the app closes it.
+     */
+    fun back(): Boolean {
+        if (!ready) return false
+        view.evaluateJavascript("window.ctFriends && ctFriends.back && ctFriends.back() ? 1 : 0") { done ->
+            if (done?.trim() != "1") events.onClose()
+        }
+        return true
+    }
     fun showLink(link: String) = js("ctFriends.showLink(${JSONObject.quote(link)})")
 
     fun setProfile(name: String, avatar: ByteArray?) {

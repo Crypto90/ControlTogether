@@ -50,6 +50,11 @@ final class PadFocus: ObservableObject {
 
     func clear() { focused = nil }
 
+    /// That button lit (a box's primary answer, as the desktop's ring starts there), if it is shown.
+    func focus(_ id: String) {
+        if items[id] != nil { focused = id } else { focusFirst() }
+    }
+
     /// To the nearest button that way (dx, dy: -1, 0 or 1).
     func move(_ dx: CGFloat, _ dy: CGFloat) {
         let list = shown
@@ -181,53 +186,64 @@ struct StopDialog: View {
 
     var body: some View {
         let host = ask.hostName
-        let kicker = ask.guest ? (host.isEmpty ? "Leaving the room" : "Leaving \(host)’s room") : "Ending the session"
-        let title = ask.guest ? (host.isEmpty ? "Put the host’s console into rest mode?" : "Put \(host)’s console into rest mode?")
-            : "Put \(ask.consoleName) into rest mode?"
-        let text = !ask.guest ? "The session ends either way. In rest mode the console uses little power, and this app wakes it the next time you play."
-            : ask.alone ? "You’re the last one here. Rest mode ends the session for \(host.isEmpty ? "the host" : host) too."
-            : "That ends the session for everybody in the room. Just leave, and the others play on without you."
-        ZStack {
-            Color.black.opacity(0.6).ignoresSafeArea().onTapGesture { keepPlaying() }
-            VStack(alignment: .leading, spacing: 0) {
-                Text("☾  " + kicker.uppercased()).font(Ct.font(12, .bold)).foregroundColor(Ct.headingSoft)
-                Text(title).font(Ct.font(22, .bold)).foregroundColor(Ct.text).padding(.top, 4).fixedSize(horizontal: false, vertical: true)
-                Text(text).font(Ct.font(14)).foregroundColor(Ct.textSoft).padding(.top, 8).fixedSize(horizontal: false, vertical: true)
-                Flow(spacing: 8) {
-                    PadButton("Rest mode", id: "stop.rest", layer: 1, action: rest)
-                    PadButton(ask.guest && !ask.alone ? "Just leave" : "Leave it on", primary: false, id: "stop.leave", layer: 1, action: leave)
-                }
-                .padding(.top, 18)
-            }
-            .padding(22)
-            .frame(maxWidth: 480, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 22).fill(Ct.card))
-            .overlay(RoundedRectangle(cornerRadius: 22).stroke(ask.guest && !ask.alone ? Ct.wait.opacity(0.6) : Ct.lineStrong, lineWidth: 1))
-            .padding(20)
-        }
-        .onAppear {
-            PadFocus.shared.setBack(1, keepPlaying)
-            DispatchQueue.main.async { PadFocus.shared.focusFirst() }
-        }
-        .onDisappear { PadFocus.shared.setBack(1, nil) }
+        let others = ask.guest && !ask.alone
+        // In the desktop's box: the moon, the kicker, its words; the ×, Escape and Circle keep playing (Circle gives no answer here)
+        CtDialogLayer(spec: DialogSpec(
+            title: ask.guest ? (host.isEmpty ? "Put the host’s console into rest mode?" : "Put \(host)’s console into rest mode?")
+                : "Put \(ask.consoleName) into rest mode?",
+            text: !ask.guest ? "The session ends either way. In rest mode the console uses little power, and this app wakes it the next time you play."
+                : ask.alone ? "You’re the last one here. Rest mode ends the session for \(host.isEmpty ? "the host" : host) too."
+                : "That ends the session for everybody in the room. Just leave, and the others play on without you.",
+            kind: others ? .warning : .question,
+            kicker: ask.guest ? (host.isEmpty ? "Leaving the room" : "Leaving \(host)’s room") : "Ending the session",
+            icon: "moon",
+            primary: "Rest mode", onPrimary: rest,
+            secondary: others ? "Just leave" : "Leave it on", onSecondary: leave,
+            danger: others, onDismiss: keepPlaying, cancelIsSecondary: false, secondaryGlyph: false
+        ), padLayer: 1)
     }
 }
 
-/// One's own console's Reconnect by itself: what it waits for, and Cancel (a guest's is the core's, PlayView's).
+/// One's own console's Reconnect by itself: what it waits for, and Cancel (a guest's is the core's, PlayView's), as the
+/// desktop's banner at the top of the game (StreamView's reconnectBanner).
 struct ReconnectNote: View {
     let text: String
     let button: String
     let stop: () -> Void
     var body: some View {
-        ZStack {
-            Ct.ground.opacity(0.9).ignoresSafeArea()
-            VStack(spacing: 0) {
-                ProgressView().tint(Ct.focus).scaleEffect(1.3)
-                Text(text).font(Ct.font(17, .semibold)).foregroundColor(Ct.text).multilineTextAlignment(.center).padding(.top, 16)
-                Button(button, action: stop).buttonStyle(CtButtonStyle(primary: false)).padding(.top, 16)
+        HStack(spacing: 10) {
+            DotPulse()
+            Text(text).font(Ct.font(14)).foregroundColor(.white).lineLimit(2)
+            Button(button, action: stop)
+                .font(Ct.font(13, .bold)).foregroundColor(.white)
+                .padding(.horizontal, 12).frame(height: 28)
+                .background(Capsule().fill(Color.white.opacity(0.12)))
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .padding(.leading, 6)
+        }
+        .padding(.leading, 16).padding(.trailing, 8).frame(minHeight: 44)
+        .background(Capsule().fill(Color(red: 0.04, green: 0.04, blue: 0.08).opacity(0.88)))
+        .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, 20)
+    }
+}
+
+/// The desktop's three dots that light one after the other (Connect.DotPulse): something is under way.
+struct DotPulse: View {
+    var color: Color = Ct.focus
+    var body: some View {
+        TimelineView(.animation) { t in
+            let phase = (t.date.timeIntervalSinceReferenceDate / 1.2).truncatingRemainder(dividingBy: 1) * 3
+            HStack(spacing: 5) {
+                ForEach(0..<3, id: \.self) { i in
+                    let d = (phase - Double(i) + 3).truncatingRemainder(dividingBy: 3)
+                    let lit = d < 1 ? 1 - d * 0.6 : 0.35
+                    Circle().fill(color).frame(width: 7, height: 7).opacity(lit).scaleEffect(0.8 + 0.2 * lit)
+                }
             }
-            .padding(24)
-            .frame(maxWidth: 480)
         }
     }
 }

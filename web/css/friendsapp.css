@@ -15,6 +15,18 @@ body.friends-app {
   padding-top: env(safe-area-inset-top);
 }
 
+/* A TV remote's (or a keyboard's) place in the panel: the app's focus ring on every button, field and row,
+   as on its own pages (ui/Remote.kt) */
+.friends-app :is(button, a[href], input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus) !important;
+  outline-offset: 2px;
+}
+
+.friends-app .fr-friend:has(:focus-visible) {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 14px;
+}
+
 /* What a browser cannot promise: in the app the page's files come with the app itself */
 .friends-app .fr-private-web {
   display: none;

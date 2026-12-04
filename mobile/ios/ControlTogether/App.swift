@@ -1019,6 +1019,17 @@ final class AppModel: ObservableObject {
             }
             if CommandLine.arguments.contains("--friends") { self?.openFriends() }
             if CommandLine.arguments.contains("--settings") { self?.settingsOpen = true } // the tests' way in
+            // The tests' way into the pages over the start page and its questions (mobile.yml), with a console made up for them
+            if let i = CommandLine.arguments.firstIndex(of: "--page"), i + 1 < CommandLine.arguments.count {
+                switch CommandLine.arguments[i + 1] {
+                case "register": self?.registering = FoundConsole(host: "192.168.1.20", name: "PS5 Living Room", ps5: true, target: 1000100,
+                                                                   state: "ready", consoleId: "", running: "")
+                case "pair": self?.pairingComputer = FoundGameComputer(id: "test", address: "192.0.2.1", name: "Steam Deck", game: "", busy: false, kind: "steamdeck")
+                case "shares": self?.sharesFor = MyGameComputer(id: "test", address: "192.0.2.1", name: "Steam Deck", kind: "steamdeck", pairing: "")
+                case "intro": self?.introOpen = true
+                case let page: GridTest.page = page
+                }
+            }
             if CommandLine.arguments.contains("--looks") {
                 self?.openLooks()
                 if CommandLine.arguments.contains("--looks-skins") { self?.looks?.showAtReady = "Controller skins" }
@@ -1567,10 +1578,8 @@ struct RootView: View {
             }
             // A game computer's answer to Update, in the desktop's box
             Color.clear.frame(width: 0, height: 0)
-                .alert(model.ownInfo?.title ?? "", isPresented: Binding(get: { model.ownInfo != nil }, set: { if !$0 { model.ownInfo = nil } })) {
-                    Button("OK") { model.ownInfo = nil }
-                } message: {
-                    Text(model.ownInfo?.text ?? "")
+                .ctDialog(item: model.ownInfo.map { OwnInfo(kicker: $0.kicker, title: $0.title, text: $0.text) }) { info in
+                    .ownInfo(info) { model.ownInfo = nil }
                 }
             if let hud = model.hud {
                 HudLayer(web: hud)
@@ -1598,16 +1607,8 @@ struct RootView: View {
                     .background(Ct.ground.ignoresSafeArea())
             }
             if model.friendsOpen {
-                GeometryReader { geo in
-                    let side = model.session != nil && geo.size.width >= 720
-                    ZStack(alignment: .trailing) {
-                        if side { Color.black.opacity(0.35).ignoresSafeArea().onTapGesture { model.friendsOpen = false } }
-                        FriendsView(web: model.friends)
-                            .frame(width: side ? 480 : geo.size.width)
-                            .ignoresSafeArea(edges: .bottom)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                }
+                // As the desktop's panel: 460 at the right over whatever is open from 720 wide, else the whole screen
+                FriendsPanelLayer(web: model.friends) { model.friendsOpen = false }
             }
             // Going live: "Viewers see: …" and the live settings over everything
             LiveTopLayer()
@@ -1634,6 +1635,8 @@ struct RootView: View {
                     .frame(maxHeight: .infinity, alignment: .top).padding(.top, 14)
                     .onTapGesture { model.openFriends(); model.notice = nil }
             }
+            // The app's questions and notes over everything, in the desktop's box (Dialogs.swift)
+            DialogHost()
         }
         // The screen's size in the desktop's steps (Screen.swift), for every page's layout
         .providingCtScreen()
