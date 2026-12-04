@@ -24,6 +24,24 @@ enum UiIconData {
         "forward": [IconShape(path: iconForward1(), line: 2.4)],
         "globe": [IconShape(path: iconGlobe1(), line: 2), IconShape(path: iconGlobe2(), line: 2)],
         "power": [IconShape(path: iconPower1(), line: 2.4), IconShape(path: iconPower2(), line: 2.4)],
+        "back": [IconShape(path: iconBack1(), line: 2.4)],
+        "link": [IconShape(path: iconLink1(), line: 2.2), IconShape(path: iconLink2(), line: 2.2)],
+        "search": [IconShape(path: iconSearch1(), line: 2.4), IconShape(path: iconSearch2(), line: 2.4)],
+        "lock": [IconShape(path: iconLock1(), line: 2), IconShape(path: iconLock2(), line: 2)],
+        "door": [IconShape(path: iconDoor1(), line: 2), IconShape(path: iconDoor2(), line: 2)],
+        "eye": [IconShape(path: iconEye1(), line: 2), IconShape(path: iconEye2(), line: 2)],
+        "chat": [IconShape(path: iconChat1(), line: 2)],
+        "monitor": [IconShape(path: iconMonitor1(), line: 2), IconShape(path: iconMonitor2(), line: 2)],
+        "check": [IconShape(path: iconCheck1(), line: 3.2)],
+        "shield": [IconShape(path: iconShield1(), line: 2)],
+        "browser": [IconShape(path: iconBrowser1(), line: 2), IconShape(path: iconBrowser2(), line: 2)],
+        "moon": [IconShape(path: iconMoon1(), line: 2)],
+        "tv": [IconShape(path: iconTv1(), line: 2), IconShape(path: iconTv2(), line: 2)],
+        "refresh": [IconShape(path: iconRefresh1(), line: 2.3), IconShape(path: iconRefresh2(), line: 2.3)],
+        "close": [IconShape(path: iconClose1(), line: 2.4)],
+        "minus": [IconShape(path: iconMinus1(), line: 3)],
+        "chevron-down": [IconShape(path: iconChevronDown1(), line: 2.4)],
+        "copy": [IconShape(path: iconCopy1(), line: 2.3), IconShape(path: iconCopy2(), line: 2.3)],
     ]
 
     private static func iconPeople1() -> Path {
@@ -234,6 +252,316 @@ enum UiIconData {
         p.c(3.211, 9.93667, 3.23674, 14.97968, 6.3576, 18.08465)
         p.c(9.47846, 21.18962, 14.52154, 21.18962, 17.6424, 18.08465)
         p.c(20.76326, 14.97968, 20.789, 9.93667, 17.7, 6.8)
+        return p
+    }
+
+    private static func iconBack1() -> Path {
+        var p = Path()
+        p.m(19, 12)
+        p.l(5, 12)
+        p.m(11, 18)
+        p.l(5, 12)
+        p.l(11, 6)
+        return p
+    }
+
+    private static func iconLink1() -> Path {
+        var p = Path()
+        p.m(10, 14)
+        p.c(10.75183, 14.76343, 11.77852, 15.19331, 12.85, 15.19331)
+        p.c(13.92148, 15.19331, 14.94817, 14.76343, 15.7, 14)
+        p.l(18.7, 11)
+        p.c(20.27401, 9.42599, 20.27401, 6.87401, 18.7, 5.3)
+        p.c(17.12599, 3.72599, 14.57401, 3.72599, 13, 5.3)
+        p.l(12, 6.3)
+        return p
+    }
+
+    private static func iconLink2() -> Path {
+        var p = Path()
+        p.m(14, 10)
+        p.c(13.24817, 9.23657, 12.22148, 8.80669, 11.15, 8.80669)
+        p.c(10.07852, 8.80669, 9.05183, 9.23657, 8.3, 10)
+        p.l(5.3, 13)
+        p.c(3.72599, 14.57401, 3.72599, 17.12599, 5.3, 18.7)
+        p.c(6.87401, 20.27401, 9.42599, 20.27401, 11, 18.7)
+        p.l(12, 17.7)
+        return p
+    }
+
+    private static func iconSearch1() -> Path {
+        var p = Path()
+        p.m(4, 11)
+        p.c(4, 14.86599, 7.13401, 18, 11, 18)
+        p.c(14.86599, 18, 18, 14.86599, 18, 11)
+        p.c(18, 7.13401, 14.86599, 4, 11, 4)
+        p.c(7.13401, 4, 4, 7.13401, 4, 11)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconSearch2() -> Path {
+        var p = Path()
+        p.m(20, 20)
+        p.l(16.5, 16.5)
+        return p
+    }
+
+    private static func iconLock1() -> Path {
+        var p = Path()
+        p.m(7, 11)
+        p.l(17, 11)
+        p.c(18.38071, 11, 19.5, 12.11929, 19.5, 13.5)
+        p.l(19.5, 18.5)
+        p.c(19.5, 19.88071, 18.38071, 21, 17, 21)
+        p.l(7, 21)
+        p.c(5.61929, 21, 4.5, 19.88071, 4.5, 18.5)
+        p.l(4.5, 13.5)
+        p.c(4.5, 12.11929, 5.61929, 11, 7, 11)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconLock2() -> Path {
+        var p = Path()
+        p.m(8, 11)
+        p.l(8, 7.5)
+        p.c(8, 5.29086, 9.79086, 3.5, 12, 3.5)
+        p.c(14.20914, 3.5, 16, 5.29086, 16, 7.5)
+        p.l(16, 11)
+        return p
+    }
+
+    private static func iconDoor1() -> Path {
+        var p = Path()
+        p.m(5, 21)
+        p.l(5, 4.5)
+        p.c(5, 3.67157, 5.67157, 3, 6.5, 3)
+        p.l(17.5, 3)
+        p.c(18.32843, 3, 19, 3.67157, 19, 4.5)
+        p.l(19, 21)
+        p.m(3, 21)
+        p.l(21, 21)
+        return p
+    }
+
+    private static func iconDoor2() -> Path {
+        var p = Path()
+        p.m(14.5, 12)
+        p.l(14.51, 12)
+        return p
+    }
+
+    private static func iconEye1() -> Path {
+        var p = Path()
+        p.m(2, 12)
+        p.c(2, 12, 5.6, 5, 12, 5)
+        p.c(18.4, 5, 22, 12, 22, 12)
+        p.c(22, 12, 18.4, 19, 12, 19)
+        p.c(5.6, 19, 2, 12, 2, 12)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconEye2() -> Path {
+        var p = Path()
+        p.m(9, 12)
+        p.c(9, 13.65685, 10.34315, 15, 12, 15)
+        p.c(13.65685, 15, 15, 13.65685, 15, 12)
+        p.c(15, 10.34315, 13.65685, 9, 12, 9)
+        p.c(10.34315, 9, 9, 10.34315, 9, 12)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconChat1() -> Path {
+        var p = Path()
+        p.m(4, 5)
+        p.l(20, 5)
+        p.c(20.55228, 5, 21, 5.44772, 21, 6)
+        p.l(21, 16)
+        p.c(21, 16.55228, 20.55228, 17, 20, 17)
+        p.l(9, 17)
+        p.l(4, 21)
+        p.l(4, 6)
+        p.c(4, 5.44772, 4.44772, 5, 5, 5)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconMonitor1() -> Path {
+        var p = Path()
+        p.m(4.5, 4)
+        p.l(19.5, 4)
+        p.c(20.60457, 4, 21.5, 4.89543, 21.5, 6)
+        p.l(21.5, 15)
+        p.c(21.5, 16.10457, 20.60457, 17, 19.5, 17)
+        p.l(4.5, 17)
+        p.c(3.39543, 17, 2.5, 16.10457, 2.5, 15)
+        p.l(2.5, 6)
+        p.c(2.5, 4.89543, 3.39543, 4, 4.5, 4)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconMonitor2() -> Path {
+        var p = Path()
+        p.m(8, 21)
+        p.l(16, 21)
+        p.m(12, 17)
+        p.l(12, 21)
+        return p
+    }
+
+    private static func iconCheck1() -> Path {
+        var p = Path()
+        p.m(20, 6)
+        p.l(9, 17)
+        p.l(4, 12)
+        return p
+    }
+
+    private static func iconShield1() -> Path {
+        var p = Path()
+        p.m(12, 3)
+        p.l(4.5, 6)
+        p.l(4.5, 12)
+        p.c(4.5, 16.4, 7.7, 20.2, 12, 21)
+        p.c(16.3, 20.2, 19.5, 16.4, 19.5, 12)
+        p.l(19.5, 6)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconBrowser1() -> Path {
+        var p = Path()
+        p.m(5.5, 4)
+        p.l(18.5, 4)
+        p.c(19.88071, 4, 21, 5.11929, 21, 6.5)
+        p.l(21, 17.5)
+        p.c(21, 18.88071, 19.88071, 20, 18.5, 20)
+        p.l(5.5, 20)
+        p.c(4.11929, 20, 3, 18.88071, 3, 17.5)
+        p.l(3, 6.5)
+        p.c(3, 5.11929, 4.11929, 4, 5.5, 4)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconBrowser2() -> Path {
+        var p = Path()
+        p.m(3, 9)
+        p.l(21, 9)
+        p.m(6.5, 6.5)
+        p.l(6.51, 6.5)
+        p.m(9.5, 6.5)
+        p.l(9.51, 6.5)
+        return p
+    }
+
+    private static func iconMoon1() -> Path {
+        var p = Path()
+        p.m(20, 14.5)
+        p.c(18.58591, 17.80935, 15.13612, 19.76713, 11.56986, 19.28417)
+        p.c(8.0036, 18.80121, 5.19879, 15.9964, 4.71583, 12.43014)
+        p.c(4.23287, 8.86388, 6.19065, 5.41409, 9.5, 4)
+        p.c(6.60051, 6.89949, 6.60051, 11.60051, 9.5, 14.5)
+        p.c(12.39949, 17.39949, 17.10051, 17.39949, 20, 14.5)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconTv1() -> Path {
+        var p = Path()
+        p.m(4.5, 4)
+        p.l(19.5, 4)
+        p.c(20.60457, 4, 21.5, 4.89543, 21.5, 6)
+        p.l(21.5, 15)
+        p.c(21.5, 16.10457, 20.60457, 17, 19.5, 17)
+        p.l(4.5, 17)
+        p.c(3.39543, 17, 2.5, 16.10457, 2.5, 15)
+        p.l(2.5, 6)
+        p.c(2.5, 4.89543, 3.39543, 4, 4.5, 4)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconTv2() -> Path {
+        var p = Path()
+        p.m(8, 21)
+        p.l(16, 21)
+        p.m(12, 17)
+        p.l(12, 21)
+        return p
+    }
+
+    private static func iconRefresh1() -> Path {
+        var p = Path()
+        p.m(20, 11)
+        p.c(19.58955, 7.56926, 17.02292, 4.7897, 13.6357, 4.10771)
+        p.c(10.24847, 3.42572, 6.80615, 4.99542, 5.1, 8)
+        p.m(4, 4)
+        p.l(4, 8)
+        p.l(8, 8)
+        return p
+    }
+
+    private static func iconRefresh2() -> Path {
+        var p = Path()
+        p.m(4, 13)
+        p.c(4.41045, 16.43074, 6.97708, 19.2103, 10.3643, 19.89229)
+        p.c(13.75153, 20.57428, 17.19385, 19.00458, 18.9, 16)
+        p.m(20, 20)
+        p.l(20, 16)
+        p.l(16, 16)
+        return p
+    }
+
+    private static func iconClose1() -> Path {
+        var p = Path()
+        p.m(6, 6)
+        p.l(18, 18)
+        p.m(18, 6)
+        p.l(6, 18)
+        return p
+    }
+
+    private static func iconMinus1() -> Path {
+        var p = Path()
+        p.m(5, 12)
+        p.l(19, 12)
+        return p
+    }
+
+    private static func iconChevronDown1() -> Path {
+        var p = Path()
+        p.m(6, 9)
+        p.l(12, 15)
+        p.l(18, 9)
+        return p
+    }
+
+    private static func iconCopy1() -> Path {
+        var p = Path()
+        p.m(11.5, 9)
+        p.l(18.5, 9)
+        p.c(19.88071, 9, 21, 10.11929, 21, 11.5)
+        p.l(21, 18.5)
+        p.c(21, 19.88071, 19.88071, 21, 18.5, 21)
+        p.l(11.5, 21)
+        p.c(10.11929, 21, 9, 19.88071, 9, 18.5)
+        p.l(9, 11.5)
+        p.c(9, 10.11929, 10.11929, 9, 11.5, 9)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconCopy2() -> Path {
+        var p = Path()
+        p.m(5, 15)
+        p.l(5, 5.5)
+        p.c(5, 4.11929, 6.11929, 3, 7.5, 3)
+        p.l(15, 3)
         return p
     }
 

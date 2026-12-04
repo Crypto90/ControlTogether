@@ -241,7 +241,7 @@ internal fun HostPage(
                 add("$size players")
                 add(if (talk) "Just talk" else if (device) "Only me" else controlNames[shownMode])
             }.joinToString("  ·  ")
-            Footer(summary, if (chosen.wakes) "Wake up & start" else "Start", if (chosen.wakes) "power" else "play", canStart, ::start, onClose)
+            HostFooter(summary, if (chosen.wakes) "Wake up & start" else "Start", if (chosen.wakes) "power" else "play", canStart, ::start, onClose)
         },
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -296,7 +296,7 @@ internal fun HostPage(
                                 if (!roomsOn) NoteBox(
                                     if (options.roomsUrl.isNullOrEmpty()) "Public rooms are switched off in Settings › Network & invites."
                                     else "A public room needs the meeting point, which is switched off in Settings › Network & invites.",
-                                    Tone.Wait,
+                                    BadgeTone.Wait,
                                 )
                                 Grid(listOf(0, 1), columns = if (main >= 560.dp) 2 else 1, spacing = 12.dp, weights = listOf(1.6f, 1f)) { i, m ->
                                     Column(m) {
@@ -342,7 +342,7 @@ internal fun HostPage(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Room size", color = Ct.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         style = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold))
-                                    Stepper(size, 2, most, { roomSize = it }, "Fewer players", "More players")
+                                    RoomStepper(size, 2, most, { roomSize = it }, "Fewer players", "More players")
                                 }
                                 Text(if (size - 1 == 1) "You and 1 friend" else "You and up to ${size - 1} friends", color = Ct.textDim,
                                     modifier = Modifier.padding(top = 2.dp), style = TextStyle(fontFamily = Jakarta, fontSize = 12.sp))
@@ -394,12 +394,12 @@ internal fun HostPage(
                         SectionLabel("Your room in the list")
                         RoomPreview(roomTitle, hostName, if (game) gameName.trim() else "", supporter,
                             listOfNotNull(
-                                consoleName(if (game) chosen.kind else "").takeIf { it.isNotEmpty() }?.let { it to Tone.System },
-                                "1 / $size players" to Tone.Neutral,
-                                (if (lang.isEmpty()) "Any language" else languageName(lang)) to Tone.Neutral,
-                                (if (talk) "Just talk" else if (device) "Only me" else controlNames[shownMode]) to Tone.Play,
-                                doorNames.getValue(door) to Tone.Door,
-                                if (web) "Browsers welcome" to Tone.Web else null,
+                                consoleName(if (game) chosen.kind else "").takeIf { it.isNotEmpty() }?.let { it to BadgeTone.System },
+                                "1 / $size players" to BadgeTone.Neutral,
+                                (if (lang.isEmpty()) "Any language" else languageName(lang)) to BadgeTone.Neutral,
+                                (if (talk) "Just talk" else if (device) "Only me" else controlNames[shownMode]) to BadgeTone.Play,
+                                doorNames.getValue(door) to BadgeTone.Door,
+                                if (web) "Browsers welcome" to BadgeTone.Web else null,
                             ))
                         Text(
                             "The list shows the title, the language, the game and how many play, and with the live picture on a small picture of your game. " +
@@ -467,7 +467,7 @@ private fun HostingAs(name: String, avatar: ByteArray?, showName: Boolean) {
 
 /** What is about to start, Cancel and Start, as the desktop's bar at the bottom; narrow: the line above the buttons. */
 @Composable
-private fun Footer(summary: String, startText: String, icon: String, enabled: Boolean, onStart: () -> Unit, onCancel: () -> Unit) {
+private fun HostFooter(summary: String, startText: String, icon: String, enabled: Boolean, onStart: () -> Unit, onCancel: () -> Unit) {
     val screen = LocalCtScreen.current
     val narrow = screen.width < 640.dp
     val line: @Composable (Modifier) -> Unit = { m ->
@@ -493,7 +493,7 @@ private fun Footer(summary: String, startText: String, icon: String, enabled: Bo
 /** Your room in the list, as the desktop's dashed preview: the game's letter, the title (and the heart), who hosts, its labels. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RoomPreview(title: String, host: String, game: String, supporter: Boolean, badges: List<Pair<String, Tone>>) {
+private fun RoomPreview(title: String, host: String, game: String, supporter: Boolean, badges: List<Pair<String, BadgeTone>>) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Ct.ground).dashedFrame(Ct.heading.copy(alpha = 0.55f), 18.dp).padding(14.dp),
         verticalAlignment = Alignment.Top,

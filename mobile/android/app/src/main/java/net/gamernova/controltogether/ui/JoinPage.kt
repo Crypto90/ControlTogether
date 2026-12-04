@@ -159,12 +159,12 @@ internal fun JoinPage(
                         who.isNotEmpty() -> "Waiting for $who to let you in…"
                         else -> "Waiting for the host to let you in…"
                     },
-                    Tone.Wait, Modifier.padding(top = 10.dp), leading = { DotPulse() },
+                    BadgeTone.Wait, Modifier.padding(top = 10.dp), leading = { DotPulse() },
                     trailing = { PillButton("Cancel", onClick = onCancel, kind = "ghost", small = true) },
                 )
             }
             val why = error.ifEmpty { problem }
-            if (why.isNotEmpty() && joining == null) NoteBox(why, Tone.Bad, Modifier.padding(top = 10.dp))
+            if (why.isNotEmpty() && joining == null) NoteBox(why, BadgeTone.Bad, Modifier.padding(top = 10.dp))
         },
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {

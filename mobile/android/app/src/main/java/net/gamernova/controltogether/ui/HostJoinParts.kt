@@ -2,6 +2,11 @@
 package net.gamernova.controltogether.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -174,7 +179,7 @@ internal fun PageCard(modifier: Modifier = Modifier, padding: Dp = 16.dp, conten
  * wait resting or waiting, play how a room is played, door how one gets in, web browsers welcome,
  * system what the game runs on, neutral the rest).
  */
-internal enum class Tone(val fill: Long, val text: Long, val dot: Long) {
+internal enum class BadgeTone(val fill: Long, val text: Long, val dot: Long) {
     Good(0x1f34d399, 0xff9ff0cc, 0xff34d399),
     Wait(0x1ff5b942, 0xfffbd98c, 0xfff5b942),
     Brand(0x248c52ff, 0xffcdb6ff, 0xffa77bff),
@@ -187,7 +192,7 @@ internal enum class Tone(val fill: Long, val text: Long, val dot: Long) {
 }
 
 @Composable
-internal fun Badge(text: String, tone: Tone = Tone.Neutral, dot: Boolean = false, small: Boolean = true) {
+internal fun Badge(text: String, tone: BadgeTone = BadgeTone.Neutral, dot: Boolean = false, small: Boolean = true) {
     Row(
         Modifier.height(if (small) 22.dp else 24.dp).clip(RoundedCornerShape(999.dp)).background(Color(tone.fill))
             .padding(horizontal = if (small) 9.dp else 10.dp),
@@ -368,7 +373,7 @@ internal fun Segmented(items: List<String>, chosen: Int, onPick: (Int) -> Unit, 
 
 /** − the number +, as the desktop's Stepper (Room size). */
 @Composable
-internal fun Stepper(value: Int, from: Int, to: Int, onChange: (Int) -> Unit, lessText: String, moreText: String) {
+internal fun RoomStepper(value: Int, from: Int, to: Int, onChange: (Int) -> Unit, lessText: String, moreText: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         StepButton("minus", lessText, value > from) { onChange(value - 1) }
         Text("$value", color = Ct.text, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.widthIn(min = 34.dp),
@@ -624,7 +629,7 @@ internal fun Modifier.dashedFrame(color: Color, radius: Dp): Modifier = this.dra
 
 /** A note in a tinted box with its dot (why something cannot be, what is going on): the desktop's. */
 @Composable
-internal fun NoteBox(text: String, tone: Tone, modifier: Modifier = Modifier, leading: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
+internal fun NoteBox(text: String, tone: BadgeTone, modifier: Modifier = Modifier, leading: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     val c = Color(tone.dot)
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.copy(alpha = 0.1f)).border(1.dp, c.copy(alpha = 0.45f), RoundedCornerShape(14.dp))

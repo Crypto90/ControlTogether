@@ -343,11 +343,11 @@ private fun RoomCard(r: PublicRoom, now: Long, joining: JoinWait?, onJoin: () ->
                         style = TextStyle(fontFamily = Jakarta, fontSize = 13.sp))
                     FlowRow(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         if (r.twitch.isNotEmpty()) TwitchBadge(if (r.twitch.size > 1) "${r.twitch.size} on Twitch" else "On Twitch")
-                        if (r.console.isNotEmpty()) Badge(consoleName(r.console), Tone.System)
+                        if (r.console.isNotEmpty()) Badge(consoleName(r.console), BadgeTone.System)
                         if (r.lang.isNotEmpty()) Badge(languageName(r.lang))
-                        Badge(controlWords(r.control), Tone.Play)
-                        Badge(doorWords(r.policy), Tone.Door)
-                        if (r.web) Badge("Browsers welcome", Tone.Web)
+                        Badge(controlWords(r.control), BadgeTone.Play)
+                        Badge(doorWords(r.policy), BadgeTone.Door)
+                        if (r.web) Badge("Browsers welcome", BadgeTone.Web)
                     }
                 }
             }
@@ -504,7 +504,7 @@ private fun RecentCard(r: Recent, status: Int, joining: JoinWait?, onJoin: (Stri
                     style = TextStyle(fontFamily = Jakarta, fontSize = 13.sp))
                 if (status > 0) Box(Modifier.padding(top = 6.dp)) {
                     Badge(when (status) { 2 -> "Open now"; 1 -> "Checking…"; else -> "Not open right now" },
-                        when (status) { 2 -> Tone.Good; 1 -> Tone.Wait; else -> Tone.Neutral }, dot = true)
+                        when (status) { 2 -> BadgeTone.Good; 1 -> BadgeTone.Wait; else -> BadgeTone.Neutral }, dot = true)
                 }
             }
         }

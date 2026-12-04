@@ -2,10 +2,9 @@
 //
 // The start page, as the desktop's (gui/src/qml/MainView.qml) and the Android app's (HomeWide.kt):
 // the header with How it works, You play as, Friends and Settings; Host and Join side by side; your
-// consoles as cards (ConsoleGrid.swift); the footer. Join… (a friend's link or room code, Recent
-// sessions), Browse public rooms and You play as (your name and picture) open their page over it, as
-// the desktop's dialogs; Host… asks what to share (HostChooser). On an iPhone (narrow) the same, one
-// under the other.
+// consoles as cards (ConsoleGrid.swift); the footer. Join… and Browse public rooms open the Join page
+// (JoinPage.swift), Host… the Host page (HostPage.swift), as the desktop's; You play as (your name and
+// picture) its page over it. On an iPhone (narrow) the same, one under the other.
 
 import PhotosUI
 import SwiftUI
@@ -16,16 +15,21 @@ enum HomePage: Equatable {
     case join, rooms, you, host, add
 }
 
+/// The tests' page over the start page (--join, --rooms, --host): opened once, at the first start page.
+enum HomeTestPage {
+    static var taken = false
+}
+
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
+    /// A link that came during a session: the Join page's field starts with it.
     @State private var text = ""
-    @State private var error = ""
-    @State private var busy = false
-    @ObservedObject private var streamer = Streamer.shared
     @State private var controllerOnly = AppOptions.controllerOnly
     @State private var photo: PhotosPickerItem?
-    /// Share with friends for This device, over the page.
+    /// This device's Share on the start page: the Host page with This device chosen.
     @State private var deviceSetup = false
+    /// Your name and picture over the Join page (its You join as › Change…).
+    @State private var youOver = false
     /// The page over the start page (Join…, Browse public rooms, You play as, Host…, Add console), or none.
     @State private var page: HomePage?
     @Environment(\.scenePhase) private var scenePhase
@@ -43,8 +47,15 @@ struct HomeView: View {
                         .frame(maxWidth: 1280)
                     Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
                     VStack(spacing: 0) {
-                        // This device while it is shared: its room first
+                        // This device while it is shared, or Just talk: its room first
                         DeviceSharingPanel(share: model.deviceShare, narrow: narrow)
+                        if let h = model.hostShare, h.talk {
+                            VStack(spacing: 12) {
+                                HostCams(host: h).frame(maxWidth: .infinity, alignment: .trailing)
+                                HostPanel(host: h, embedded: true, stop: { model.stopSharing() })
+                            }
+                            .padding(.top, narrow ? 16 : 28)
+                        }
                         doors(narrow)
                         ConsoleGridSection(narrow: narrow, add: { page = .add }, shareDevice: { deviceSetup = true })
                             .padding(.top, narrow ? 26 : 34)
@@ -65,6 +76,12 @@ struct HomeView: View {
             }
             // As the desktop's: the app looks for consoles while the start page is open, once iOS was asked
             if model.finder == nil && StartPageLooks.asked { model.startFinder(address: "") }
+            // The tests' way in (the simulator's pictures, mobile.yml): the Join or Host page at once, once
+            if !HomeTestPage.taken {
+                HomeTestPage.taken = true
+                let a = CommandLine.arguments
+                if a.contains("--join") { page = .join } else if a.contains("--rooms") { page = .rooms } else if a.contains("--host") { page = .host }
+            }
         }
         .onChange(of: model.link) { link in
             if !link.isEmpty {
@@ -75,15 +92,12 @@ struct HomeView: View {
         .onChange(of: scenePhase) { phase in if phase == .active { model.deviceShare.refresh() } }
         .overlay {
             if deviceSetup {
-                ZStack {
-                    Color.black.opacity(0.5).ignoresSafeArea().onTapGesture { deviceSetup = false }
-                    ShareSetupView(kind: .device, start: { choice in
-                        deviceSetup = false
-                        model.shareDevice(choice)
-                    }, cancel: { deviceSetup = false })
-                }
+                hostPage(startAt: "device")
             } else if let p = page {
                 pageView(p)
+            }
+            if youOver {
+                HomeSheet(title: "You", close: { youOver = false }) { youCard }
             }
         }
     }
@@ -214,12 +228,12 @@ struct HomeView: View {
             if !narrow { Spacer(minLength: 0) }
             if narrow {
                 hostButton
-                Text("What to share, then your room and invites").font(Ct.font(12))
+                Text("Console, room and invites on one page").font(Ct.font(12))
                     .foregroundColor(Color.white.opacity(0.86)).padding(.top, 10)
             } else {
                 HStack(spacing: 16) {
                     hostButton
-                    Text("What to share, then your room and invites").font(Ct.font(14))
+                    Text("Console, room and invites on one page").font(Ct.font(14))
                         .foregroundColor(Color.white.opacity(0.86)).lineLimit(2)
                 }
             }
@@ -324,21 +338,16 @@ struct HomeView: View {
 
     @ViewBuilder private func pageView(_ p: HomePage) -> some View {
         switch p {
-        case .join:
-            // (closed: a link that came during a session does not open it again)
-            HomeSheet(title: "Join a session", close: { page = nil; model.link = "" }) {
-                joinCard
-                if !model.recent.isEmpty {
-                    RecentSessionsSection().padding(.top, 10)
-                }
-            }
-        case .rooms:
-            HomeSheet(title: "Public rooms", close: { page = nil }) {
-                PublicRoomsSection { room in
-                    page = nil
-                    model.join(room.invite)
-                }
-            }
+        case .join, .rooms:
+            // Join… and Browse public rooms: the one Join page, as the desktop's, at the invite or at the rooms
+            // (closed: a link that came during a session does not open it again; while joining, Cancel)
+            JoinPage(atRooms: p == .rooms, startText: text, changeProfile: { youOver = true }, close: {
+                if model.joinWait != nil { model.cancelJoin() }
+                page = nil
+                text = ""
+                model.link = ""
+                model.joinProblem = ""
+            })
         case .you:
             HomeSheet(title: "You", close: { page = nil }) { youCard }
         case .add:
@@ -346,50 +355,28 @@ struct HomeView: View {
                 AddConsoleParts { page = nil }
             }
         case .host:
-            FoundWatch(finder: model.finder, gcFinder: model.gcFinder) { found, computers in
-                HostChooser(share: model.deviceShare, found: found, foundComputers: computers,
-                            device: { page = nil; deviceSetup = true }, close: { page = nil })
-            }
+            hostPage(startAt: "")
         }
     }
 
-    /// Join a friend: their link or room code (Join… on the start page).
-    private var joinCard: some View {
-        CtCard {
-            Text("Join a friend").font(Ct.font(17, .bold)).foregroundColor(Ct.text)
-            Text("Paste the invite link they sent you, or type the room code from their screen.")
-                .font(Ct.font(14)).foregroundColor(Ct.textSoft).fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 4).padding(.bottom, 12)
-            // Streamer mode: an invite on the screen is no invite on the stream
-            Group {
-                if streamer.on {
-                    SecureField("", text: $text, prompt: Text("controltogether://…  or  1234 5678 9012").foregroundColor(Ct.textDim))
-                } else {
-                    TextField("", text: $text, prompt: Text("controltogether://…  or  1234 5678 9012").foregroundColor(Ct.textDim))
-                }
+    /// Host… (and This device's Share): the one Host page, as the desktop's. Start plays the console or game computer and
+    /// shares it once it plays, shares this device, or starts Just talk.
+    private func hostPage(startAt: String) -> some View {
+        HostPage(startAt: startAt, start: { source, choice in
+            page = nil
+            deviceSetup = false
+            switch source {
+            case .console(let c, let away):
+                model.playConsole(c, away: away)
+                model.startSharingWhenPlaying(choice)
+            case .computer(let g):
+                model.playComputer(g)
+                model.startSharingWhenPlaying(choice)
+            case .device: model.shareDevice(choice)
+            case .talk: model.startTalk(choice)
+            case .playing: model.startSharing(choice)
             }
-                .font(Ct.font(15)).foregroundColor(Ct.text)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .submitLabel(.go).onSubmit { join(text) }
-                .padding(12)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Ct.field))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Ct.lineStrong, lineWidth: 1))
-            if !error.isEmpty {
-                Text(error).font(Ct.font(14)).foregroundColor(Ct.bad).padding(.top, 8)
-            }
-            HStack(spacing: 10) {
-                Button(busy ? "Looking up…" : "Join") { join(text) }
-                    .buttonStyle(CtButtonStyle()).disabled(busy)
-                Button("Paste") {
-                    if let s = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
-                        text = s
-                        join(s)
-                    }
-                }
-                .buttonStyle(CtButtonStyle(primary: false))
-            }
-            .padding(.top, 14)
-        }
+        }, close: { page = nil; deviceSetup = false })
     }
 
     /// You: your name and picture, playing with your controller only (You play as, on the start page).
@@ -432,48 +419,6 @@ struct HomeView: View {
                     .labelsHidden().tint(Ct.buttonFrom)
             }
             .padding(.top, 14)
-        }
-    }
-
-    private func join(_ input: String) {
-        let t = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        error = ""
-        if t.isEmpty {
-            error = "Paste the link your friend sent, or type their room code."
-        } else if Rooms.isRoomCode(t) {
-            busy = true
-            Task {
-                do {
-                    let invite = try await Rooms.resolve(code: t, base: AppOptions.roomsUrl ?? "")
-                    busy = false
-                    page = nil
-                    model.join(invite)
-                } catch {
-                    busy = false
-                    self.error = error.localizedDescription
-                }
-            }
-        } else if !RoomLinks.nameIn(t).isEmpty {
-            // A supporter's room link: where it leads right now (as the desktop's Join, before an invite)
-            busy = true
-            let name = RoomLinks.nameIn(t)
-            Task {
-                do {
-                    let invite = try await RoomLinks.resolve(name: name)
-                    busy = false
-                    page = nil
-                    // Joined by the link, so that Recent sessions keep it (it leads to whatever its owner hosts then)
-                    model.join(invite, remembered: t)
-                } catch {
-                    busy = false
-                    self.error = error.localizedDescription
-                }
-            }
-        } else if Rooms.isInvite(t) {
-            page = nil
-            model.join(t)
-        } else {
-            error = "That is neither an invite link nor a room code (twelve digits)."
         }
     }
 }
