@@ -212,10 +212,10 @@ fun RegisterScreen(console: FoundConsole, store: ConsoleStore, onDone: (MyConsol
             footnote = if (console.ps5) "Where the number is: on the PS5 open Settings → System → Remote Play → Link Device (switch on Enable Remote Play first). It is valid for a few minutes."
                 else "Where the number is: on the PS4 open Settings → Remote Play Connection Settings → Add Device. It is valid for a few minutes.",
         ) {
-            FieldLabel("Console")
+            FormLabel("Console")
             Text(listOf(name, if (net.gamernova.controltogether.Streamer.on) "address hidden" else console.host, "on this network").joinToString("  ·  "),
                 color = Ct.text, fontFamily = Jakarta, fontSize = 15.sp, modifier = Modifier.padding(bottom = 4.dp))
-            FieldLabel("Number from the console")
+            FormLabel("Number from the console")
             CtTextField(
                 value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(8) }, singleLine = true,
                 placeholder = { Text("8 digits", color = Ct.textDim) },
@@ -223,7 +223,7 @@ fun RegisterScreen(console: FoundConsole, store: ConsoleStore, onDone: (MyConsol
                 colors = pageFieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 4.sp, color = Ct.text),
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
             )
-            FieldLabel("PSN account ID")
+            FormLabel("PSN account ID")
             Text(
                 if (account.isNotEmpty()) "The console wants to know who plays: this account. Log in again for another one."
                 else "The console wants to know who plays. Log in once with PlayStation, or type the account ID.",
@@ -730,7 +730,7 @@ fun PairScreen(computer: FoundGameComputer, appId: String, appName: String, onDo
                 else "$there has a PIN ready. Type it here to pair this app with it, once.",
             footnote = "On a Steam Deck in Game Mode it shows over the game. No PIN on its screen (a computer without a desktop)? Run controltogether-host pair on it, in a terminal or over SSH: it shows the same PIN. The PIN works for 5 minutes.",
         ) {
-            FieldLabel("PIN")
+            FormLabel("PIN")
             CtTextField(
                 value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(8) }, singleLine = true,
                 placeholder = { Text("8 digits", color = Ct.textDim) },

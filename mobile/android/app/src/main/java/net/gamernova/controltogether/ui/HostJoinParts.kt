@@ -622,21 +622,6 @@ internal fun LetterTile(text: String, size: Dp, modifier: Modifier = Modifier, r
     }
 }
 
-/** Three dots that pulse, as the desktop's DotPulse: something is under way (looking for the host, waiting). */
-@Composable
-internal fun DotPulse(color: Color = Ct.wait) {
-    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "dots")
-    val phase by t.animateFloat(0f, 3f, androidx.compose.animation.core.infiniteRepeatable(
-        androidx.compose.animation.core.tween(1200, easing = androidx.compose.animation.core.LinearEasing)), label = "phase")
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        repeat(3) { i ->
-            val d = ((phase - i + 3f) % 3f)
-            val a = if (d < 1f) 1f - d * 0.6f else 0.4f
-            Box(Modifier.size(7.dp).clip(CircleShape).background(color.copy(alpha = a)))
-        }
-    }
-}
-
 /** A dashed frame, as the desktop's room preview ("Your room in the list"). */
 internal fun Modifier.dashedFrame(color: Color, radius: Dp): Modifier = this.drawBehind {
     val r = radius.toPx()

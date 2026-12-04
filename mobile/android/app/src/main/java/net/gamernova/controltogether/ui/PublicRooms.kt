@@ -441,7 +441,7 @@ private fun WaitingInCard(j: JoinWait, host: String, onCancel: () -> Unit) {
             .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DotPulse()
+        DotPulse(Ct.wait)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(if (!j.waiting) "Looking for the host…" else "Waiting for the host to let you in…", color = Color(0xFFFDE4A8),

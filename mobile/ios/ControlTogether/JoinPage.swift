@@ -52,7 +52,7 @@ struct JoinPage: View {
                 NoteBox(text: !j.waiting ? "Looking for the host…"
                         : !joiningTitle.isEmpty ? "Waiting for the host of “\(joiningTitle)” to let you in…"
                         : !who.isEmpty ? "Waiting for \(who) to let you in…" : "Waiting for the host to let you in…",
-                        tone: .wait, leading: { DotPulse() },
+                        tone: .wait, leading: { DotPulse(color: Ct.wait) },
                         trailing: { Button("Cancel") { model.cancelJoin() }.buttonStyle(PillButtonStyle(kind: "ghost", small: true)) })
                     .padding(.top, 10)
             }

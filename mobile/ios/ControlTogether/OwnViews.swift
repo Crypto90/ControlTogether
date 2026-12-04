@@ -350,8 +350,8 @@ struct ConsolePinView: View {
             FormCard(title: "Log in without typing",
                      text: "If your user on the console is protected with a 4-digit passcode, the console asks for it every time you connect. Save it here and the app enters it for you.",
                      footnote: "This is the passcode of your PlayStation user, not the 8-digit number used to register the console.") {
-                FieldLabel("Login PIN")
-                PageField(prompt: "4 digits", text: $pin, keyboard: .numberPad, big: true, secure: true) {
+                FormLabel("Login PIN")
+                FormField(prompt: "4 digits", text: $pin, keyboard: .numberPad, big: true, secure: true) {
                     if ok { model.own.setConsolePin(console, pin); done() }
                 }
                 .frame(maxWidth: 260)
@@ -610,7 +610,7 @@ struct GcGamesSheet: View {
                 secondary: "Cancel", onSecondary: close, onDismiss: close, bodyBesideBadge: false
             ), room: geo.size) {
                 if list.count > 8 {
-                    PageField(prompt: "Find a game", text: $filter)
+                    FormField(prompt: "Find a game", text: $filter)
                 }
                 if session.games == nil { ProgressView().tint(Ct.focus) }
                 VStack(alignment: .leading, spacing: 4) {
