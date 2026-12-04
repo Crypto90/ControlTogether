@@ -244,7 +244,7 @@ fun GoLivePill() {
 fun LiveBadge() {
     val state = LiveStream.state
     if (!LiveStream.live && state != "failed") return
-    SmBadge(badge(state), if (state == "live") BadgeTone.Bad else BadgeTone.Wait, dot = true)
+    SmBadge(badge(state), if (state == "live") SmTone.Bad else SmTone.Wait, dot = true)
 }
 
 /** What is missing for going live, under the top bar for a moment. */

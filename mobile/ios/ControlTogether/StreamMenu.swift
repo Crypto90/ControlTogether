@@ -219,7 +219,7 @@ struct ConnectionInfo {
 }
 
 /// A badge's tone, as the desktop's C.Badge: its ground, its text, its dot.
-enum BadgeTone {
+enum SmTone {
     case good, wait, neutral, play, bad
     var ground: Color {
         switch self {
@@ -252,7 +252,7 @@ enum BadgeTone {
 
 struct SmBadge: View {
     let text: String
-    let tone: BadgeTone
+    let tone: SmTone
     var dot = false
     var body: some View {
         HStack(spacing: 6) {
