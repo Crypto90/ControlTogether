@@ -292,7 +292,7 @@ jobs:
             xcrun simctl boot "$ipad"
             xcrun simctl bootstatus "$ipad" -b > /dev/null
             xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
-            for args in "--start" "--friends" "--page forget" "--page register" "--page intro"; do
+            for args in "--start" "--page cards" "--friends" "--page forget" "--page howto" "--page register" "--page intro"; do
               xcrun simctl launch "$ipad" net.gamernova.controltogether $args
               sleep 8
               xcrun simctl io "$ipad" screenshot "../../dist/ipad-$(echo $args | tr -d ' -').png"

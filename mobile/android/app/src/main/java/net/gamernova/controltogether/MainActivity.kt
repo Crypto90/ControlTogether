@@ -1298,7 +1298,7 @@ class MainActivity : ComponentActivity() {
             "pin" -> pinFor = MyConsole("", "192.168.1.20", "PS5 Living Room", true, "{}")
             "pair" -> pairing = FoundGameComputer("test", "192.0.2.1", "Steam Deck", "steamdeck", "linux", "", false, false)
             "shares" -> sharesFor = MyGameComputer("test", "192.0.2.1", "Steam Deck", "steamdeck", "")
-            "howto", "forget" -> net.gamernova.controltogether.ui.GridTest.page = page
+            "howto", "forget", "cards" -> net.gamernova.controltogether.ui.GridTest.page = page
             else -> net.gamernova.controltogether.ui.HomeTest.page = page
         }
         if (intent?.getBooleanExtra("looks", false) == true) {

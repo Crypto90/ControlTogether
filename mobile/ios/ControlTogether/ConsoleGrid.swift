@@ -177,6 +177,8 @@ struct ConsoleGrid: View {
     @State private var forgetting: MyGameComputer?
     @State private var deleting: MyConsole?
     @State private var howTo = false
+    /// The tests' made-up consoles (GridTest "cards").
+    @State private var demo = false
     /// A console's login PIN, being saved (its card's PIN).
     @State private var pinFor: MyConsole?
 
@@ -237,6 +239,7 @@ struct ConsoleGrid: View {
                 case "howto": howTo = true
                 case "forget": forgetting = MyGameComputer(id: "test", address: "192.0.2.1", name: "Steam Deck", kind: "steamdeck", pairing: "")
                 case "pin": pinFor = MyConsole(consoleId: "", host: "192.168.1.20", name: "PS5 Living Room", ps5: true, registration: "{}")
+                case "cards": demo = true
                 default: break
                 }
             }
@@ -282,15 +285,31 @@ struct ConsoleGrid: View {
 
     // ---- the cards
 
+    // The tests' cards (GridTest "cards"): the desktop's picture's consoles, made up (a PS5 at rest, a PS4 playing, a Steam Deck)
+    private var consoles: [MyConsole] {
+        demo ? [MyConsole(consoleId: "demo5", host: "192.168.1.20", name: "PS5 Living Room", ps5: true, registration: "{}"),
+                MyConsole(consoleId: "demo4", host: "192.168.1.27", name: "PS4 Bedroom", ps5: false, registration: "{}")] : model.myConsoles
+    }
+    private var seenConsoles: [String: FoundConsole] {
+        demo ? ["192.168.1.20": FoundConsole(host: "192.168.1.20", name: "PS5 Living Room", ps5: true, target: 1000100, state: "standby", consoleId: "demo5", running: ""),
+                "192.168.1.27": FoundConsole(host: "192.168.1.27", name: "PS4 Bedroom", ps5: false, target: 1000, state: "ready", consoleId: "demo4", running: "Hollow Crown")] : found
+    }
+    private var computers: [MyGameComputer] {
+        demo ? [MyGameComputer(id: "demodeck", address: "192.168.1.31", name: "Steam Deck", kind: "steamdeck", pairing: "")] : model.myComputers
+    }
+    private var seenComputers: [String: FoundGameComputer] {
+        demo ? ["demodeck": FoundGameComputer(id: "demodeck", address: "192.168.1.31", name: "Steam Deck", game: "", busy: false, kind: "steamdeck")] : foundComputers
+    }
+
     private var entries: [GridEntry] {
         let m = model
         let hide = streamer.on
         var list: [GridEntry] = []
-        for c in m.myConsoles {
+        for c in consoles {
             list.append(consoleEntry(c, m, hide: hide))
         }
-        let others = found.values
-            .filter { f in !m.myConsoles.contains { ($0.consoleId == f.consoleId && !f.consoleId.isEmpty) || $0.host == f.host } }
+        let others = seenConsoles.values
+            .filter { f in !consoles.contains { ($0.consoleId == f.consoleId && !f.consoleId.isEmpty) || $0.host == f.host } }
             .filter { f in !m.hidden.contains { $0.id == OwnSettings.hiddenId(f) } }
             .sorted { $0.host < $1.host }
         for f in others {
@@ -308,10 +327,10 @@ struct ConsoleGrid: View {
                 main: (text: "Register", go: { m.registering = f }), mainKind: .primary,
                 menu: [MenuEntry(text: "Hide", glyph: "box") { hiding = f }]))
         }
-        for g in m.myComputers {
+        for g in computers {
             list.append(computerEntry(g, m, hide: hide))
         }
-        for f in foundComputers.values.filter({ f in !m.myComputers.contains { $0.id == f.id } }).sorted(by: { $0.name < $1.name }) {
+        for f in seenComputers.values.filter({ f in !computers.contains { $0.id == f.id } }).sorted(by: { $0.name < $1.name }) {
             list.append(GridEntry(
                 id: "p" + f.id, art: "gc-" + (f.kind.isEmpty ? "tower" : f.kind), light: f.busy ? "standby" : "on",
                 glow: f.busy ? glowRest : glowOn,
@@ -325,7 +344,7 @@ struct ConsoleGrid: View {
     }
 
     private func consoleEntry(_ c: MyConsole, _ m: AppModel, hide: Bool) -> GridEntry {
-        let seen = found.values.first { !c.consoleId.isEmpty && $0.consoleId == c.consoleId } ?? found[c.host]
+        let seen = seenConsoles.values.first { !c.consoleId.isEmpty && $0.consoleId == c.consoleId } ?? seenConsoles[c.host]
         // Not on this network and PSN reaches it: away from home (on the network it plays directly)
         let reachable = seen == nil && away.duid(for: c) != nil
         let resting = seen?.state == "standby"
@@ -370,7 +389,7 @@ struct ConsoleGrid: View {
     }
 
     private func computerEntry(_ g: MyGameComputer, _ m: AppModel, hide: Bool) -> GridEntry {
-        let seen = foundComputers[g.id]
+        let seen = seenComputers[g.id]
         // Not found, and it said which adapters wake it: asleep, Play wakes it first
         let asleep = seen == nil && !m.own.gcWake(g.id).isEmpty
         let outdated = seen.map { olderThanApp($0.version) } ?? false

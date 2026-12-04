@@ -221,6 +221,17 @@ fun ConsoleGrid(
     var howTo by remember { mutableStateOf(test == "howto") }
     val hide = net.gamernova.controltogether.Streamer.on
     val searching = NetworkSearch.on
+    // The tests' cards (GridTest "cards"): the desktop's picture's consoles, made up (a PS5 at rest, a PS4 playing, a Steam Deck)
+    val demo = test == "cards"
+    @Suppress("NAME_SHADOWING") val mine = if (demo) listOf(MyConsole("demo5", "192.168.1.20", "PS5 Living Room", true, "{}"),
+        MyConsole("demo4", "192.168.1.27", "PS4 Bedroom", false, "{}")) else mine
+    @Suppress("NAME_SHADOWING") val found = if (demo) mapOf(
+        "192.168.1.20" to FoundConsole("192.168.1.20", "PS5 Living Room", true, 1000100, "standby", "demo5", "", ""),
+        "192.168.1.27" to FoundConsole("192.168.1.27", "PS4 Bedroom", false, 1000, "ready", "demo4", "", "Hollow Crown"),
+    ) else found
+    @Suppress("NAME_SHADOWING") val computers = if (demo) listOf(MyGameComputer("demodeck", "192.168.1.31", "Steam Deck", "steamdeck", "")) else computers
+    @Suppress("NAME_SHADOWING") val foundComputers = if (demo)
+        mapOf("demodeck" to FoundGameComputer("demodeck", "192.168.1.31", "Steam Deck", "steamdeck", "linux", "", false, false)) else foundComputers
 
     val entries = buildList {
         mine.forEach { c ->

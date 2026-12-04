@@ -46,6 +46,10 @@ open 4 --es page intro; shot 08-intro
 open 9 --es page intro
 if [ "$input" = remote ]; then adb shell input keyevent KEYCODE_DPAD_CENTER; else adb shell input tap $((w / 2)) $((h / 2)); fi
 sleep 1; shot 08-intro-paused
+# Your consoles as the desktop's cards, with consoles made up for them (a PS5 at rest, a PS4 playing, a Steam Deck):
+# the remote on the first card lights it up as a whole
+open 7 --es page cards; mode; down; shot 15-cards
+if [ "$input" = remote ]; then adb shell input keyevent KEYCODE_DPAD_DOWN; adb shell input keyevent KEYCODE_DPAD_DOWN; adb shell input keyevent KEYCODE_DPAD_DOWN; sleep 1; shot 15-cards-lit; fi
 # The desktop's dialog (ui/Dialogs.kt) over the start page: a question, and help with steps and a command
 open 6 --es page forget; mode; shot 12-question
 open 6 --es page howto; mode; shot 12-howto
