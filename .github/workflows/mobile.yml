@@ -336,6 +336,28 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --looks --looks-skins
           sleep 30
           xcrun simctl io "$device" screenshot ../../dist/ios-skins-2.png
+          # Join and Host as the desktop's (JoinPage.swift, HostPage.swift): the rooms, an invite's preview, consoles, a
+          # public room; on the iPhone, then on an iPad (two columns)
+          pages() {
+            for shot in "join-rooms:--rooms --demo-rooms" \
+                "join-invite:--join --demo-rooms --join-text https://play.controltogether.com/#AbCdEfGh?n=Alex&c=ps5" \
+                "host:--host --demo-consoles" "host-public:--host --demo-consoles --demo-public"; do
+              xcrun simctl terminate "$1" net.gamernova.controltogether || true
+              xcrun simctl launch "$1" net.gamernova.controltogether --start ${shot#*:}
+              sleep 6
+              xcrun simctl io "$1" screenshot "../../dist/$2-${shot%%:*}.png"
+            done
+            xcrun simctl terminate "$1" net.gamernova.controltogether || true
+          }
+          pages "$device" ios
+          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Pro|Air)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          if [ -n "$ipad" ]; then
+            xcrun simctl boot "$ipad"
+            xcrun simctl bootstatus "$ipad" -b > /dev/null
+            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
+            pages "$ipad" ipad
+            xcrun simctl shutdown "$ipad" || true
+          fi
       - name: Settings › Picture's renderer in the simulator (colour bars with three settings)
         working-directory: mobile/ios
         run: |

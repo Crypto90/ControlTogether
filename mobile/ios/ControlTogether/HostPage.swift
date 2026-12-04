@@ -221,7 +221,7 @@ private struct HostPageBody: View {
         let roomTitle = title.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
         let shownTitle = roomTitle.isEmpty ? "\(hostName)'s room" : roomTitle
         let canStart = chosen.enabled && !(publicRoom && !roomsOn)
-        let summary = (publicRoom ? ["Public room “\(shownTitle)”"] + (lang.isEmpty ? [] : [languageName(lang)]) : ["Private session"])
+        let summary: [String] = (publicRoom ? ["Public room “\(shownTitle)”"] + (lang.isEmpty ? [] : [languageName(lang)]) : ["Private session"])
             + ["\(size) players", talk ? "Just talk" : device ? "Only me" : controlNames[shownMode]]
 
         PageFrame(title: "Host a session", back: close, bar: {
@@ -229,7 +229,7 @@ private struct HostPageBody: View {
                 Spacer(minLength: 8)
                 hostingAs(hostName, showName: screen.width >= 520)
             }
-        }, footer: AnyView(footer(summary.joined(separator: "  ·  "), chosen.wakes, canStart) { go(chosen, size: size, door: door, mode: shownMode) })) {
+        }, footer: AnyView(startBar(summary.joined(separator: "  ·  "), chosen.wakes, canStart) { go(chosen, size: size, door: door, mode: shownMode) })) {
             GeometryReader { geo in
                 let gutter = pageGutter(screen)
                 let inner = max(0, min(geo.size.width - gutter * 2, 1336))
@@ -455,16 +455,26 @@ private struct HostPageBody: View {
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel(text: "Your room in the list")
                     preview(title: title, host: hostName, game: game ? gameName.trimmingCharacters(in: .whitespaces) : "",
-                            badges: (game && !consoleName(chosen.kind).isEmpty ? [(consoleName(chosen.kind), BadgeTone.system)] : [])
-                                + [("1 / \(size) players", .neutral), (lang.isEmpty ? "Any language" : languageName(lang), .neutral),
-                                   (talk ? "Just talk" : device ? "Only me" : controlNames[mode], .play), (doorNames[door] ?? "", .door)]
-                                + (web ? [("Browsers welcome", .web)] : []))
+                            badges: roomBadges(kind: game ? chosen.kind : "", size: size, control: talk ? "Just talk" : device ? "Only me" : controlNames[mode],
+                                               door: doorNames[door] ?? ""))
                     Text("The list shows the title, the language, the game and how many play, and with the live picture on a small picture of your game. It names no address: players find you through the meeting point. A public room has an invite of its own, which changes when the room closes, so that strangers cannot come back later; your private invite does not lead into it. While playing, the menu shows who knocks, and lets you close the room to newcomers and remove and block a player.")
                         .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
                 }
             }
             invites
         }
+    }
+
+    /// The room's labels in the list: what it runs on, how many play, the language, how it is played, how one gets in, browsers.
+    private func roomBadges(kind: String, size: Int, control: String, door: String) -> [(String, BadgeTone)] {
+        var out: [(String, BadgeTone)] = []
+        if !consoleName(kind).isEmpty { out.append((consoleName(kind), .system)) }
+        out.append(("1 / \(size) players", .neutral))
+        out.append((lang.isEmpty ? "Any language" : languageName(lang), .neutral))
+        out.append((control, .play))
+        out.append((door, .door))
+        if web { out.append(("Browsers welcome", .web)) }
+        return out
     }
 
     /// Your room in the list, as the desktop's dashed preview.
@@ -543,7 +553,7 @@ private struct HostPageBody: View {
     }
 
     /// What is about to start, Cancel and Start, as the desktop's bar at the bottom; narrow: the line above the buttons.
-    private func footer(_ summary: String, _ wakes: Bool, _ enabled: Bool, go: @escaping () -> Void) -> some View {
+    private func startBar(_ summary: String, _ wakes: Bool, _ enabled: Bool, go: @escaping () -> Void) -> some View {
         let narrow = screen.width < 640
         let buttons = HStack(spacing: 14) {
             Button("Cancel", action: close).buttonStyle(PillButtonStyle(kind: "ghost"))
@@ -659,7 +669,7 @@ struct ShareSetupView: View {
             let s = model.consoleSession
             let pc = kind == .gameComputer
             HostPage(playing: HostPlaying(name: s?.name ?? (pc ? "Game computer" : "Console"),
-                                          kind: pc ? "pc" : { if case .console(let ps5) = kind { return ps5 ? "ps5" : "ps4" }; return "ps5" }(),
+                                          kind: pc ? "pc" : kind == .console(ps5: false) ? "ps4" : "ps5",
                                           drawing: model.playingComputer?.kind ?? "", running: playing, titleId: titleId),
                      start: { _, choice in start(choice) }, close: cancel)
         }
