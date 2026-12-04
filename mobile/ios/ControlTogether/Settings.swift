@@ -570,7 +570,7 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 CtIcon(name: p.icon, color: now ? Color(hex: 0xCDB6FF) : Color(hex: 0xA9A4C8)).frame(width: 17, height: 17)
                 if !rail {
-                    Text(p.title).font(Ct.font(14, now ? .heavy : .semibold)).foregroundColor(now ? .white : softText).lineLimit(1)
+                    Text(p.title).font(Ct.font(14, now ? .heavy : .semibold)).foregroundColor(now ? .white : Color(hex: 0xD9D5F2)).lineLimit(1)
                     Spacer(minLength: 0)
                 }
             }
@@ -797,13 +797,17 @@ struct ProfilePicture: View {
             if let data, let image = UIImage(data: data) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                Text(String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased().isEmpty ? "?" : String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased())
-                    .font(Ct.font(size * 0.42, .heavy)).foregroundColor(.white)
+                Text(initial).font(Ct.font(size * 0.42, .heavy)).foregroundColor(.white)
             }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
         .accessibilityHidden(true)
+    }
+
+    private var initial: String {
+        let first = String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased()
+        return first.isEmpty ? "?" : first
     }
 }
 

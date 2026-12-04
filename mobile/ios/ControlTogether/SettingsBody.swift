@@ -402,15 +402,12 @@ private struct YourConnectionGroup: View {
                 .modifier(StreamerMasked(filled: !address.isEmpty))
             }
             SRow("UDP port", "Forward it in your router only if a friend cannot connect.", keywords: "port forwarding udp router nat") {
-                SField("Any", text: Binding(get: { port }, set: { port = String($0.filter(\.isNumber).prefix(5)); save(port, web: false) }),
-                       keyboard: .numberPad, width: 120)
+                SField("Any", text: portText, keyboard: .numberPad, width: 120)
             }
             if web {
                 SRow("UDP port for browsers", "Friends in a web browser come in on a port of their own. Forward it as well if one cannot connect.",
                      keywords: "browser port forwarding udp") {
-                    SField(Int(port).map { $0 > 0 && $0 < 65535 ? String($0 + 1) : "Any" } ?? "Any",
-                           text: Binding(get: { webPort }, set: { webPort = String($0.filter(\.isNumber).prefix(5)); save(webPort, web: true) }),
-                           keyboard: .numberPad, width: 120)
+                    SField(webHint, text: webPortText, keyboard: .numberPad, width: 120)
                 }
             }
             if !problem.isEmpty { SNote(problem, color: Ct.bad) }
@@ -426,6 +423,26 @@ private struct YourConnectionGroup: View {
             port = s.hostPort > 0 ? String(s.hostPort) : ""
             webPort = s.hostWebPort > 0 ? String(s.hostWebPort) : ""
         }
+    }
+
+    private var portText: Binding<String> {
+        Binding(get: { port }, set: { (typed: String) in
+            port = String(typed.filter { $0.isNumber }.prefix(5))
+            save(port, web: false)
+        })
+    }
+
+    private var webPortText: Binding<String> {
+        Binding(get: { webPort }, set: { (typed: String) in
+            webPort = String(typed.filter { $0.isNumber }.prefix(5))
+            save(webPort, web: true)
+        })
+    }
+
+    /// The browsers' port when none is set: the next one after the UDP port.
+    private var webHint: String {
+        guard let p = Int(port), p > 0, p < 65535 else { return "Any" }
+        return String(p + 1)
     }
 
     /// A UDP port as typed: 1 to 65535, or empty for any.

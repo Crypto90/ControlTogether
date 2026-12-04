@@ -61,6 +61,12 @@ struct StreamQualityGroups: View {
     private var own: OwnSettings { model.own }
     private var kind: String { ps5 ? "PS5" : "PS4" }
 
+    /// What each picture uses by itself, as the desktop's table says it.
+    private static let bitrateLine: String = {
+        let each: [String] = zip(OwnSettings.names, OwnSettings.standardMbps).map { name, mbps in "\(name) \(mbps)" }
+        return "More is sharper, needs a steadier line. Each picture alone: " + each.joined(separator: ", ") + " Mbit/s."
+    }()
+
     var body: some View {
         SGroup("Consoles") {
             SChoice("Values for", "The kind of console the values below are for.", choices: ["PS5", "PS4"], chosen: ps5 ? 0 : 1,
@@ -101,9 +107,7 @@ struct StreamQualityGroups: View {
                 }
                 .id(version * 2 + (ps5 ? 1 : 0))
             }
-            SRow("Bitrate", "More is sharper, needs a steadier line. Each picture alone: "
-                 + zip(OwnSettings.names, OwnSettings.standardMbps).map { "\($0) \($1)" }.joined(separator: ", ") + " Mbit/s.",
-                 keywords: "bitrate mbit quality sharp", textMinimum: 170) {
+            SRow("Bitrate", Self.bitrateLine, keywords: "bitrate mbit quality sharp", textMinimum: 170) {
                 HomeAway { home in
                     BitrateSlider(start: {
                         let now = own.bitrate(kind, home: home)

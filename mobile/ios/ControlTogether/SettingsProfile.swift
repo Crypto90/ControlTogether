@@ -172,15 +172,21 @@ private struct SeenBy: View {
 private struct TalkBars: View {
     var body: some View {
         TimelineView(.animation) { t in
-            let phase = t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.7) / 0.7
+            let phase: Double = t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.7) / 0.7
             HStack(alignment: .bottom, spacing: 2) {
                 ForEach(0..<3, id: \.self) { i in
-                    let k = 0.45 + 0.55 * (0.5 + 0.5 * sin(2 * .pi * (phase - Double(i) * 0.29)))
-                    RoundedRectangle(cornerRadius: 1.5).fill(Ct.good).frame(width: 3, height: 11 * k)
+                    RoundedRectangle(cornerRadius: 1.5).fill(Ct.good).frame(width: 3, height: 11 * Self.height(phase, i))
                 }
             }
             .frame(width: 13, height: 11, alignment: .bottom)
         }
         .accessibilityLabel("Talking")
+    }
+
+    /// A bar's height (0.45 to 1) at this moment of the 0.7 s cycle, each bar a little later.
+    private static func height(_ phase: Double, _ bar: Int) -> CGFloat {
+        let angle: Double = 2 * Double.pi * (phase - Double(bar) * 0.29)
+        let wave: Double = 0.5 + 0.5 * sin(angle)
+        return CGFloat(0.45 + 0.55 * wave)
     }
 }
