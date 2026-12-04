@@ -40,7 +40,7 @@ Status: ✅ in the apps · 🟡 in part · ⬜ to come · ✖ not possible there
 | My picture | ✅ | ✅ | ✅ | the system's photo picker |
 | Controller skins (drawn for everybody) | ✅ | ✅ | ✅ | the page's own drawing (web/hud.html) over the picture; others' skin files checked by the app (`ct_skin_check`). A stream look (theme) never travels to guests |
 | Everybody on the game picture (overlays) | ✅ | ✅ | ✅ | the page's display and its Overlays options (players, webcams, everybody's controller, what the console gets, notes, arrange mode), in the session menu as Overlays |
-| Second screen (AYN Thor) | – | ✅ | – | |
+| Second screen (AYN Thor) | – | ✅ | – | joining: the game on one screen, the companion (players, chat, numbers) on the other, Swap screens; sharing this device: the app goes to the screen that is not shared (Move to the other screen in the sharing panel). Untested on a Thor |
 | Recent sessions | ✅ | ✅ | ✅ | Open now (a quiet look at the meeting point every 15 s) and Remove from this list. Untested against the live meeting point |
 
 ## Friends
