@@ -425,7 +425,7 @@ struct StreamMenu<Exits: View, Below: View, Panel: View, DockContent: View>: Vie
                 // Who makes this, and the dock at the bottom
                 VStack(alignment: .leading, spacing: 8) {
                     Text(madeByLine()).font(Ct.font(12)).foregroundColor(Ct.textDim).lineLimit(1).padding(.leading, 6)
-                    DockBar { dock() }
+                    DockBar { dock() }.environment(\.dockOneLine, room >= 1300)
                 }
                 .frame(width: room, alignment: .leading)
                 .padding(16)
@@ -534,8 +534,20 @@ struct DockMenu<Entries: View>: View {
 }
 
 /// A thin upright line between the dock's groups.
+/// The dock has room for all of it on one line (about 1300 wide): the thin lines between its groups show (as the desktop's).
+private struct DockOneLineKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var dockOneLine: Bool {
+        get { self[DockOneLineKey.self] }
+        set { self[DockOneLineKey.self] = newValue }
+    }
+}
+
 struct DockLine: View {
-    var body: some View { Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 26).frame(width: 3, height: 36) }
+    @Environment(\.dockOneLine) private var oneLine
+    var body: some View {
+        if oneLine { Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 26).frame(width: 3, height: 36) }
+    }
 }
 
 /// A bar to drag (for a finger); the buttons beside it are for the controller.

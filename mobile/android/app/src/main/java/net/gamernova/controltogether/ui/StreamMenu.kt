@@ -305,7 +305,7 @@ fun StreamMenu(
                 if (madeBy.isNotEmpty())
                     Text(madeBy, color = Ct.textDim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
-                Dock(content = dock)
+                androidx.compose.runtime.CompositionLocalProvider(LocalDockOneLine provides (w - m * 2 - side >= 1300.dp)) { Dock(content = dock) }
             }
         }
     } else BoxWithConstraints(Modifier.fillMaxSize().remoteLayer("the menu")) {
@@ -426,10 +426,15 @@ fun DockMenu(
 /** A thin upright line between the dock's groups. */
 @Composable
 fun DockLine() {
+    // As the desktop's: only while the dock is one line (no lines at the ends of wrapped rows)
+    if (!LocalDockOneLine.current) return
     Box(Modifier.height(36.dp).width(3.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.width(1.dp).height(26.dp).background(Color.White.copy(alpha = 0.12f)))
     }
 }
+
+/** The dock has room for all of it on one line (about 1300 wide): the thin lines between its groups show. */
+internal val LocalDockOneLine = androidx.compose.runtime.compositionLocalOf { false }
 
 /** A bar to drag (for a finger); the buttons beside it are for the remote and the controller. */
 @Composable
