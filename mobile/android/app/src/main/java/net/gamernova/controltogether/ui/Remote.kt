@@ -179,6 +179,16 @@ fun Modifier.remoteLayer(name: String): Modifier {
 }
 
 /**
+ * A menu's items as a layer (DropdownMenu { MenuLayer { … } }): inside the menu, so that it is one
+ * only while the menu is open (a modifier given to DropdownMenu itself is made with the page and
+ * would count as an open menu while it is closed).
+ */
+@Composable
+fun MenuLayer(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    androidx.compose.foundation.layout.Column(Modifier.remoteLayer("a menu"), content = content)
+}
+
+/**
  * Taps on a panel stay on it (they do not reach the dimmed backdrop under it, which closes it),
  * without the panel being something the remote can stop on, as an empty clickable would be.
  */

@@ -231,7 +231,7 @@ fun StreamPictureMenu(onPlacebo: () -> Unit) {
         if (preset == Rendering.CUSTOM) CtButton("Placebo…", primary = false, onClick = onPlacebo, padding = pad)
         Box {
             CtButton("Smoother motion  ▾", primary = smooth > 0, onClick = { motionOpen = true }, padding = pad)
-            DropdownMenu(motionOpen, onDismissRequest = { motionOpen = false }, modifier = Modifier.background(Ct.popup).remoteLayer("a menu")) {
+            DropdownMenu(motionOpen, onDismissRequest = { motionOpen = false }, modifier = Modifier.background(Ct.popup)) { MenuLayer {
                 listOf(
                     "Every picture as it comes, no delay",
                     "Softer motion, almost no delay",
@@ -247,7 +247,7 @@ fun StreamPictureMenu(onPlacebo: () -> Unit) {
                         onClick = { motionOpen = false; smooth = i; Rendering.smooth = i },
                     )
                 }
-            }
+            } }
         }
     }
 }
@@ -484,11 +484,11 @@ private fun <T> Drop(shown: String, choices: List<Pair<T, String>>, onPick: (T) 
     var open by remember { mutableStateOf(false) }
     Box {
         CtButton("$shown  ▾", primary = false, onClick = { open = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.background(Ct.popup).remoteLayer("a menu")) {
+        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.background(Ct.popup)) { MenuLayer {
             choices.forEach { (key, name) ->
                 DropdownMenuItem(text = { Text(name, color = if (name == shown) Ct.focus else Ct.text) }, onClick = { open = false; onPick(key) })
             }
-        }
+        } }
     }
 }
 

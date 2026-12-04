@@ -230,7 +230,7 @@ internal fun ChatPanel(
                             Text(m.text, style = MaterialTheme.typography.bodyLarge)
                             m.embed?.let { e -> EmbedCard(e, blobs[e.image], Modifier.padding(top = 6.dp)) }
                         }
-                        DropdownMenu(expanded = menuFor == m.seq, onDismissRequest = { menuFor = null }, modifier = Modifier.remoteLayer("a menu")) {
+                        DropdownMenu(expanded = menuFor == m.seq, onDismissRequest = { menuFor = null }) { MenuLayer {
                             Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 QUICK.forEach { emoji ->
                                     val mineToo = you in (marks.reactions[m.seq]?.get(emoji) ?: emptyList())
@@ -241,7 +241,7 @@ internal fun ChatPanel(
                             }
                             DropdownMenuItem(text = { Text("Reply") }, onClick = { replyTo = m; menuFor = null })
                             if (mine) DropdownMenuItem(text = { Text("Delete for everybody") }, onClick = { chatRoom.chatDelete(m.seq); menuFor = null })
-                        }
+                        } }
                     }
                     marks.reactions[m.seq]?.takeIf { it.isNotEmpty() }?.let { r ->
                         Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

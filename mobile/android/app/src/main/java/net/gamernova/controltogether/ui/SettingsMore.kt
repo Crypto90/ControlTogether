@@ -226,11 +226,11 @@ private fun Pick(shown: String, choices: List<Pair<String, String>>, onPick: (St
     var open by remember { mutableStateOf(false) }
     Box {
         CtButton("$shown  ▾", primary = false, onClick = { open = true }, padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
-        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.background(Ct.popup).remoteLayer("a menu")) {
+        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.background(Ct.popup)) { MenuLayer {
             choices.forEach { (key, name) ->
                 DropdownMenuItem(text = { Text(name, color = Ct.text) }, onClick = { open = false; onPick(key) })
             }
-        }
+        } }
     }
 }
 

@@ -268,9 +268,9 @@ private fun Menu(label: String, chosen: Boolean, items: List<Pair<String, String
     var open by remember { mutableStateOf(false) }
     Box {
         CtButton("$label ▾", primary = chosen, onClick = { open = true }, padding = small)
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.remoteLayer("a menu")) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { MenuLayer {
             items.forEach { (key, text) -> DropdownMenuItem(text = { Text(text) }, onClick = { onPick(key); open = false }) }
-        }
+        } }
     }
 }
 

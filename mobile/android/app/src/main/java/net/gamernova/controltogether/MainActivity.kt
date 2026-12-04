@@ -1105,7 +1105,7 @@ class MainActivity : ComponentActivity() {
                         onIntro = { introOpen = true },
                         onForgetRecent = { recent = keep.forget(it) },
                         // Your consoles, as the desktop's cards
-                        consoleGrid = { narrow ->
+                        consoleGrid = { narrow, onAdd ->
                             net.gamernova.controltogether.ui.ConsoleGrid(
                                 mine = myConsoles, found = found,
                                 onPlay = { playConsole(it) }, onWake = { wakeConsole(it) }, onRegister = { registering = it },
@@ -1115,8 +1115,11 @@ class MainActivity : ComponentActivity() {
                                 onPlayComputer = { playComputer(it) }, onPair = { pairing = it },
                                 onForgetComputer = { myComputers = gcStore.forget(it) },
                                 wakes = { own.gcWake(it.id).isNotEmpty() }, onUpdate = { updateComputer(it) }, onShares = { sharesFor = it },
-                                onShareDevice = { shareAsk = 2 }, tv = tv, narrow = narrow,
+                                onShareDevice = { shareAsk = 2 }, tv = tv, narrow = narrow, onAdd = onAdd,
                             )
+                        },
+                        addConsole = { close ->
+                            net.gamernova.controltogether.ui.AddConsoleSheet(myConsoles, onAddress = { startFinder(it) }, onClose = close)
                         },
                         onHost = { hostAsk = true },
                     )

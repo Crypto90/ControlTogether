@@ -106,10 +106,11 @@ fun ConsoleGrid(
     tv: Boolean,
     /** A phone: one card under the other, each with its buttons under it. */
     narrow: Boolean = false,
+    /** Add console: its page opens over the start page (AddConsoleSheet, from HomeWide). */
+    onAdd: () -> Unit = {},
 ) {
     val away = PsnAway.get(LocalContext.current)
     LaunchedEffect(away.signedIn) { away.update() }
-    var adding by remember { mutableStateOf(false) }
     var hiding by remember { mutableStateOf<FoundConsole?>(null) }
     var forgetting by remember { mutableStateOf<MyGameComputer?>(null) }
     val hide = net.gamernova.controltogether.Streamer.on
@@ -210,7 +211,7 @@ fun ConsoleGrid(
                 Searching()
                 Spacer(Modifier.size(10.dp))
             }
-            CtButton(if (narrow) "+  Add" else "+  Add console", primary = false, onClick = { adding = true },
+            CtButton(if (narrow) "+  Add" else "+  Add console", primary = false, onClick = onAdd,
                 padding = PaddingValues(horizontal = if (narrow) 14.dp else 18.dp, vertical = if (narrow) 8.dp else 10.dp))
         }
         if (narrow) Box(Modifier.padding(bottom = 12.dp)) { Searching() }
@@ -223,7 +224,7 @@ fun ConsoleGrid(
                     val m = Modifier.weight(1f).fillMaxHeight()
                     when {
                         e == null -> DeviceCard(tv, narrow, m, onShareDevice)
-                        e === EMPTY -> EmptyCard(narrow, m) { adding = true }
+                        e === EMPTY -> EmptyCard(narrow, m, onAdd)
                         else -> ConsoleCard(e, narrow, m)
                     }
                 }
@@ -239,13 +240,21 @@ fun ConsoleGrid(
         OwnQuestion("Forget ${g.name.ifBlank { "the game computer" }}?", "To play on it again, pair it again with the PIN it shows.", "Forget",
             onYes = { forgetting = null; onForgetComputer(g) }, onNo = { forgetting = null }, danger = true)
     }
-    if (adding) HomeSheet("Add console", onClose = { adding = false }) {
+}
+
+/**
+ * Add console, over the start page (not inside the scrolling page, where a page that scrolls itself
+ * cannot be): by its address, and PSN away from home.
+ */
+@Composable
+fun AddConsoleSheet(mine: List<MyConsole>, onAddress: (String) -> Unit, onClose: () -> Unit) {
+    HomeSheet("Add console", onClose = onClose) {
         Text(
             "A PS5 or PS4 on this network shows up by itself, resting or switched off with Remote Play allowed too. " +
                 "Not showing up? Look for it at its address. Registered here, it plays from anywhere through PSN.",
             style = MaterialTheme.typography.bodyMedium,
         )
-        AddConsoleParts(mine) { onAddress(it); adding = false }
+        AddConsoleParts(mine) { onAddress(it); onClose() }
     }
 }
 

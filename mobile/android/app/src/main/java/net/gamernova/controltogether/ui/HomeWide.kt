@@ -86,9 +86,11 @@ internal fun HomeWide(
     onForgetRecent: (String) -> Unit,
     joinCard: @Composable () -> Unit,
     youCard: @Composable () -> Unit,
-    consoleGrid: @Composable (narrow: Boolean) -> Unit,
+    consoleGrid: @Composable (narrow: Boolean, onAdd: () -> Unit) -> Unit,
+    /** Add console's page (AddConsoleSheet), over the start page. */
+    addConsole: @Composable (onClose: () -> Unit) -> Unit,
 ) {
-    /** The page over the start page: "join", "rooms", "you" or none. */
+    /** The page over the start page: "join", "rooms", "you", "add" or none. */
     var sheet by rememberSaveable { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
     val meet = remember { net.gamernova.controltogether.Keep(context) }.meet
@@ -123,7 +125,7 @@ internal fun HomeWide(
             }
             item {
                 Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(horizontal = side).padding(top = if (narrow) 26.dp else 34.dp)) {
-                    consoleGrid(narrow)
+                    consoleGrid(narrow) { sheet = "add" }
                 }
             }
             item {
@@ -140,6 +142,7 @@ internal fun HomeWide(
                 PublicRoomsSection(tv) { room -> sheet = ""; onJoin(room.invite) }
             }
             "you" -> HomeSheet("You", onClose = { sheet = "" }) { youCard() }
+            "add" -> addConsole { sheet = "" }
         }
     }
 }

@@ -124,12 +124,12 @@ fun ShareSetup(
                 Box(Modifier.padding(top = 8.dp)) {
                     CtButton(RoomLanguages.firstOrNull { it.first == lang }?.second ?: "Any language", primary = false,
                         onClick = { langOpen = true }, padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp))
-                    DropdownMenu(expanded = langOpen, onDismissRequest = { langOpen = false }, modifier = Modifier.heightIn(max = 360.dp).remoteLayer("a menu")) {
+                    DropdownMenu(expanded = langOpen, onDismissRequest = { langOpen = false }, modifier = Modifier.heightIn(max = 360.dp)) { MenuLayer {
                         DropdownMenuItem(text = { Text("Any language") }, onClick = { lang = ""; langOpen = false })
                         RoomLanguages.forEach { (code, label) ->
                             DropdownMenuItem(text = { Text(label) }, onClick = { lang = code; langOpen = false })
                         }
-                    }
+                    } }
                 }
                 Toggle("Live picture in the list", "A small picture of your game now and then, so that people see what you play.",
                     preview, Modifier.padding(top = 10.dp)) { preview = it }
@@ -533,7 +533,7 @@ private fun PlayerMenu(host: HostShare, room: HostRoom, p: Player, onTouchHelp: 
     val mutedHere by host.mutedHere.collectAsState()
     Box {
         CtButton("More", primary = false, onClick = { open = true }, padding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.remoteLayer("a menu")) {
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { MenuLayer {
             val control = p.slot in room.touching
             val allowed = p.slot in room.keyMouse
             val silenced = p.slot in room.silenced
@@ -563,7 +563,7 @@ private fun PlayerMenu(host: HostShare, room: HostRoom, p: Player, onTouchHelp: 
             androidx.compose.material3.HorizontalDivider(color = Ct.line)
             DropdownMenuItem(text = { Text("Remove from the session", color = Ct.bad) }, onClick = { open = false; host.kick(p.slot) })
             DropdownMenuItem(text = { Text("Remove and block", color = Ct.bad) }, onClick = { open = false; host.block(p.slot) })
-        }
+        } }
     }
 }
 
