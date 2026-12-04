@@ -495,7 +495,8 @@ jobs:
             adb exec-out screencap -p > dist/android-remote-settings.png
             adb logcat -d -s ControlTogether:* | grep "remote:" > dist/android-remote.txt || true
             adb shell input keyevent KEYCODE_BACK
-            sleep 2
+            # Back closes Settings and the start page takes the remote: waited for (a busy emulator is slow), not slept
+            for i in $(seq 1 12); do adb logcat -d -s ControlTogether:* | sed -n '/remote: in Settings/,$p' | grep -q "remote: in the screen" && break; sleep 1; done; true
             adb shell input keyevent KEYCODE_DPAD_DOWN
             sleep 2
             adb exec-out screencap -p > dist/android-remote-closed.png
