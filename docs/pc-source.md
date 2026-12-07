@@ -162,7 +162,9 @@ and Mac.
    0.9.3 it comes with the app and is set up at one click, user 2026-11-28.)
 3. Each their own controller is in phase 1.
 4. Only the game's sound (a shared screen: everything but this app); the whole computer's sound
-   may come later as an option.
+   may come later as an option. (Came on 2026-12-07: **Sound** on the Host page and in the room
+   panel while playing: with what is shared, everything on this computer, one program, or none;
+   `PcCapture::Config::sound_from`, `PcCapture::SetSound()`. A program is found again by its file.)
 5. The name on the Host page: **This computer**.
 6. Public rooms say what the game runs on: PS5, PS4, PC or Xbox.
 

@@ -536,6 +536,9 @@ export function readGeneralPrefs(get) {
       ? Number(get('psrpt.statsItems')) & 255 : 1 | 4 | 8 | 16,
     statsCorner: [0, 1, 2, 3].includes(Number(get('psrpt.statsCorner'))) && get('psrpt.statsCorner') !== null && get('psrpt.statsCorner') !== undefined
       ? Number(get('psrpt.statsCorner')) : 1,
+    // Warn about weak Wi-Fi (per cent), the app's Sound & Wi-Fi and its default (js/weaknote.js)
+    weakWifi: get('psrpt.weakWifi') !== null && get('psrpt.weakWifi') !== undefined && Number.isFinite(Number(get('psrpt.weakWifi')))
+      ? Math.max(0, Math.min(100, Math.round(Number(get('psrpt.weakWifi'))))) : 3,
   };
 }
 
@@ -550,6 +553,7 @@ export function generalPrefEntry(name, value) {
     case 'statsLevel': return ['psrpt.statsLevel', String(value)];
     case 'statsItems': return ['psrpt.statsItems', String(value & 255)];
     case 'statsCorner': return ['psrpt.statsCorner', String(value)];
+    case 'weakWifi': return ['psrpt.weakWifi', String(Math.max(0, Math.min(100, Math.round(value))))];
     default: return null;
   }
 }

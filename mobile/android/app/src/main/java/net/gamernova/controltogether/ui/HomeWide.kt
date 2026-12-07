@@ -78,6 +78,8 @@ object HomeTest {
     fun take(): String = page.also { page = "" }
     /** What the Join page's field shows at first (the invite's preview in the UI pictures). */
     @Volatile var text = ""
+    /** A page is open over the start page (Join, Browse rooms, You, Add console): no notice pops over it (LooksNotice). */
+    var sheetOpen by androidx.compose.runtime.mutableStateOf(false)
 }
 
 @Composable
@@ -106,6 +108,10 @@ internal fun HomeWide(
 ) {
     /** The page over the start page: "join", "rooms", "you", "add" or none. */
     var sheet by rememberSaveable { mutableStateOf(HomeTest.take()) }
+    androidx.compose.runtime.DisposableEffect(sheet) {
+        HomeTest.sheetOpen = sheet.isNotEmpty()
+        onDispose { HomeTest.sheetOpen = false }
+    }
     /** Your name and picture over the Join page (its You join as › Change…). */
     val context = androidx.compose.ui.platform.LocalContext.current
     val meet = remember { net.gamernova.controltogether.Keep(context) }.meet

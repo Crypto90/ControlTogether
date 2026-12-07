@@ -586,6 +586,15 @@ void GameComputerClient::SetMaxKbps(uint32_t kbps)
 		d->rate_dirty = true;
 }
 
+void GameComputerClient::SetChosenKbps(bool adaptive, uint32_t min_kbps, uint32_t max_kbps, uint32_t start_kbps)
+{
+	std::lock_guard<std::mutex> lock(d->mutex);
+	const uint32_t before = d->rate.TargetKbps();
+	d->rate.SetChosen(adaptive, min_kbps, max_kbps, start_kbps);
+	if(d->rate.TargetKbps() != before)
+		d->rate_dirty = true;
+}
+
 uint32_t GameComputerClient::SharedFeatures() const
 {
 	return d->shared;

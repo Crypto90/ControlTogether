@@ -133,6 +133,11 @@ internal fun HostPage(
     playing: HostPlaying? = null,
     /** Where it starts: "device" for This device (its card on the start page). */
     startAt: String = "",
+    /**
+     * While hosting (the room panel's Change…): only what to share, as the desktop's page in its switching
+     * way; the room, its players and its invites stay as they are, so their parts are not here.
+     */
+    switching: Boolean = false,
     onStart: (HostSource, HostSetup) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -190,7 +195,7 @@ internal fun HostPage(
     val roomTitle = title.replace(Regex("\\s+"), " ").trim().ifEmpty { "$hostName's room" }
     val controlNames = listOf("Together", "One at a time", "Only me", "Each their own")
     val doorNames = mapOf(2 to "Ask to join", 1 to "Join as viewers", 0 to "Join and play")
-    val canStart = chosen.enabled && !(publicRoom && !roomsOn)
+    val canStart = chosen.enabled && (switching || !(publicRoom && !roomsOn))
 
     fun start() {
         if (!canStart) return
@@ -224,10 +229,10 @@ internal fun HostPage(
     val firstCard = remember { FocusRequester() }
     FirstFocus(firstCard)
     PageFrame(
-        title = "Host a session",
+        title = if (switching) "Share something else" else "Host a session",
         onBack = onClose,
         bar = {
-            TitleRow("Host a session", onClose) {
+            TitleRow(if (switching) "Share something else" else "Host a session", onClose) {
                 Spacer(Modifier.weight(1f))
                 HostingAs(hostName, avatar, showName = screen.width >= 520.dp)
             }
@@ -241,7 +246,10 @@ internal fun HostPage(
                 add("$size players")
                 add(if (talk) "Just talk" else if (device) "Only me" else controlNames[shownMode])
             }.joinToString("  ·  ")
-            HostFooter(summary, if (chosen.wakes) "Wake up & start" else "Start", if (chosen.wakes) "power" else "play", canStart, ::start, onClose)
+            if (switching)
+                HostFooter("The room and everybody in it stay. Your friends see the new picture as soon as it comes.",
+                    if (chosen.wakes) "Wake up & share it instead" else "Share it instead", if (chosen.wakes) "power" else "play", canStart, ::start, onClose)
+            else HostFooter(summary, if (chosen.wakes) "Wake up & start" else "Start", if (chosen.wakes) "power" else "play", canStart, ::start, onClose)
         },
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -264,8 +272,8 @@ internal fun HostPage(
                                 focus = if (c === cards.first()) firstCard else null, subtitleLines = if (screen.short) 2 else Int.MAX_VALUE) { c.art() }
                         }
                     }
-                    // ---- who can join
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // ---- who can join (not while switching: the room stays as it is)
+                    if (!switching) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionLabel("Who can join")
                         Grid(listOf(false, true), columns = if (main >= 540.dp) 2 else 1) { pub, m ->
                             if (!pub) ChoiceCard("Private", "Only friends I send my invite to", !publicRoom, { publicRoom = false }, m) { IconTile("lock") }
@@ -333,8 +341,8 @@ internal fun HostPage(
                             }
                         } else PageCard(Modifier.padding(top = 2.dp)) { doors() }
                     }
-                    // ---- players
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // ---- players (not while switching)
+                    if (!switching) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionLabel("Players")
                         val sideBySide = main >= 600.dp && game
                         val sizeCard: @Composable (Modifier) -> Unit = { m ->
@@ -416,12 +424,13 @@ internal fun HostPage(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = gutter).padding(top = if (screen.short) 12.dp else 20.dp, bottom = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                // Switching: the room's list entry and invites stay as they are, not on this page
                 if (wide) Row(Modifier.width(inner), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Top) {
                     left()
-                    right()
+                    if (!switching) right()
                 } else Column(Modifier.width(inner), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     left()
-                    right()
+                    if (!switching) right()
                 }
             }
         }

@@ -534,7 +534,7 @@ final class AppModel: ObservableObject {
         // Already awake: its quality, microphone and link as one's own console's (Own.swift), no second wake
         let q = own.quality(ps5: c.ps5, home: true)
         let s = ConsoleSession(target: .console(c), height: q.height, fps: q.fps, audio: old?.audio, quality: q,
-                               micAtStart: own.micAtStart, savedPin: own.consolePin(c), weakAt: own.wifiWarn,
+                               micAtStart: own.micAtStart, savedPin: own.consolePin(c),
                                lossReported: own.lossReported, freshPicture: own.freshPicture)
         s.volume = Float(settings.gameVolume) / 100
         s.audio.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100,
@@ -581,10 +581,17 @@ final class AppModel: ObservableObject {
             "kbps": DevicePicture.of(height: AppOptions.deviceHeight, fps: AppOptions.deviceFps, kbps: AppOptions.deviceKbps).kbps,
             // Streamer mode: no picture of the screen for the list of public rooms
             "streamer": Streamer.shared.on,
+            // The room panel's Sound: what the apps play, or none
+            "sound": AppOptions.deviceSound,
         ])
     }
 
     func stopSharing() {
+        switchAsk = false
+        switchingTo = nil
+        switchWatch = nil
+        switchingFrom?.close()
+        switchingFrom = nil
         let was = hostShare != nil
         if was && session == nil { stopHud() }
         if was { friends.setHosting(nil) }
@@ -597,6 +604,94 @@ final class AppModel: ObservableObject {
 
     /// Just talk's sound (the voices, the music): it runs, so iOS keeps the session going in the background.
     private var talkAudio: AudioOut?
+
+    // ---- Another source in the same room (the room panel's Change…, as the desktop's)
+
+    /// The Host page in its switching way is open: what can be shared instead.
+    @Published var switchAsk = false
+    /// The console or game computer that takes the room's place once it plays, and the one it takes it from
+    /// (shared until then: the room still has it, so it is closed only once the new one is shared).
+    private var switchingTo: ConsoleSession?
+    private var switchingFrom: ConsoleSession?
+    private var switchWatch: AnyCancellable?
+
+    /// One's own console or game computer instead (the Host page's card): played here, shared once it plays.
+    func switchToOwn(console: MyConsole?, computer: MyGameComputer?, away: Bool = false) {
+        guard let h = hostShare, !h.device else { return }
+        switchAsk = false
+        let before = consoleSession
+        let audio = before?.audio ?? talkAudio
+        let s: ConsoleSession
+        if let c = console {
+            guard let target = away ? PsnAway.shared.target(for: c) : ConsoleSession.Target.console(c) else { return }
+            let seen = finder?.found.values.first { (!$0.consoleId.isEmpty && $0.consoleId == c.consoleId) || $0.host == c.host }
+            let q = own.quality(ps5: c.ps5, home: !away)
+            s = ConsoleSession(target: target, height: q.height, fps: q.fps, audio: audio, quality: q,
+                               wakeFirst: !away && seen?.state == "standby", micAtStart: own.micAtStart,
+                               savedPin: own.consolePin(c), lossReported: own.lossReported, freshPicture: own.freshPicture)
+            if case .console = target { ownConsole = c } else { ownConsole = nil }
+            playingComputer = nil
+        } else if let g = computer {
+            let wake = gcFinder?.found[g.id] == nil ? own.gcWake(g.id) : ""
+            s = ConsoleSession(target: .gameComputer(g, appId: gcStore.appId, appName: appName), height: own.gcHeight, fps: own.gcFps, audio: audio,
+                               own: own, gcWake: wake, players: max(1, PadPlayers.connected), micAtStart: own.micAtStart)
+            playingComputer = g
+            ownConsole = nil
+        } else { return }
+        s.volume = Float(settings.gameVolume) / 100
+        s.onEffect = { [weak self] o in self?.pads.effect(o) }
+        s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
+        consoleWatch = nil
+        switchingFrom?.close()
+        switchingFrom = before
+        switchingTo = s
+        touch = PadState()
+        sentKind = -1
+        consoleSession = s
+        extrasFor(playing: true)
+        s.begin()
+        UIApplication.shared.isIdleTimerDisabled = true
+        switchWatch = s.$state.receive(on: DispatchQueue.main).sink { [weak self, weak s] st in
+            guard let self, let s, self.switchingTo === s else { return }
+            if st == .playing {
+                // It plays: the friends get it now, the one before goes
+                self.switchingTo = nil
+                self.switchWatch = nil
+                self.hostShare?.sharing(s)
+                self.switchingFrom?.close()
+                self.switchingFrom = nil
+                self.watchConsole(s)
+            } else if case .ended = st {
+                // It did not come: the room goes on with what it shared before
+                self.switchingTo = nil
+                self.switchWatch = nil
+                self.say("\(s.name.isEmpty ? "It" : s.name) did not answer: your friends still get what you shared before.")
+                self.consoleSession = self.switchingFrom
+                if let back = self.switchingFrom { self.watchConsole(back) }
+                self.switchingFrom = nil
+            }
+        }
+    }
+
+    /// Nothing shared: the room stays for talking (Just talk); one's console or game computer goes.
+    func switchToTalk() {
+        guard let h = hostShare, !h.device else { return }
+        switchAsk = false
+        h.switchToTalk()
+        if talkAudio == nil, let audio = consoleSession?.audio { talkAudio = audio } // the room's voices go on with it
+        switchingTo?.close()
+        switchingTo = nil
+        switchingFrom?.close()
+        switchingFrom = nil
+        switchWatch = nil
+        consoleWatch = nil
+        ownConsole = nil
+        playingComputer = nil
+        padPlayers.reset()
+        extrasFor(playing: false)
+        consoleSession?.close()
+        consoleSession = nil
+    }
 
     /// Just talk (the Host page): a session without a game; the voice chat on where Settings start it.
     func startTalk(_ choice: ShareChoice) {
@@ -656,7 +751,7 @@ final class AppModel: ObservableObject {
         padPlayers.reset()
         ownConsole = nil
         let s = ConsoleSession(target: .gameComputer(g, appId: gcStore.appId, appName: appName), height: own.gcHeight, fps: own.gcFps,
-                               own: own, gcWake: wake, players: max(1, PadPlayers.connected), micAtStart: own.micAtStart, weakAt: own.wifiWarn)
+                               own: own, gcWake: wake, players: max(1, PadPlayers.connected), micAtStart: own.micAtStart)
         s.volume = Float(settings.gameVolume) / 100
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
@@ -811,7 +906,7 @@ final class AppModel: ObservableObject {
         let q = own.quality(ps5: c.ps5, home: !away)
         let s = ConsoleSession(target: target, height: q.height, fps: q.fps, quality: q,
                                wakeFirst: !away && playingSeen?.state == "standby", micAtStart: own.micAtStart,
-                               savedPin: own.consolePin(c), weakAt: own.wifiWarn, lossReported: own.lossReported, freshPicture: own.freshPicture)
+                               savedPin: own.consolePin(c), lossReported: own.lossReported, freshPicture: own.freshPicture)
         s.volume = Float(settings.gameVolume) / 100
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
@@ -1023,6 +1118,8 @@ final class AppModel: ObservableObject {
     init() {
         // The log and the newer settings (SettingsPages.swift)
         AppOptions.registerDefaults()
+        // "Weak connection" over the picture: the core decides with Settings' share (the stats' "weak")
+        ct_set_weak_warning(Int32(AppOptions.weakWifi))
         PlaySettings.registerDefaults() // the desktop's session settings, the older keys moved once (SessionSettings.swift)
         AppLog.start()
         // The intro film by itself once, at the first start of a new installation (one from before the film has seen it)
@@ -1607,7 +1704,7 @@ final class AppModel: ObservableObject {
                 let own = self.own
                 let q = own.quality(ps5: mc.ps5, home: true)
                 let s = ConsoleSession(target: .console(mc), height: q.height, fps: q.fps, quality: q, micAtStart: own.micAtStart,
-                                       savedPin: own.consolePin(mc), weakAt: own.wifiWarn, lossReported: own.lossReported,
+                                       savedPin: own.consolePin(mc), lossReported: own.lossReported,
                                        freshPicture: own.freshPicture)
                 s.volume = Float(self.settings.gameVolume) / 100
                 s.onEffect = { [weak self] o in self?.pads.effect(o) }
@@ -1670,6 +1767,18 @@ struct RootView: View {
                 }
             if let hud = model.hud {
                 HudLayer(web: hud)
+            }
+            // The room panel's Change… while hosting: the Host page in its switching way (as the desktop's)
+            if model.switchAsk, model.hostShare != nil {
+                HostPage(switching: true, start: { source, _ in
+                    switch source {
+                    case .console(let c, let away): model.switchToOwn(console: c, computer: nil, away: away)
+                    case .computer(let g): model.switchToOwn(console: nil, computer: g)
+                    case .talk: model.switchToTalk()
+                    default: model.switchAsk = false
+                    }
+                }, close: { model.switchAsk = false })
+                .background(Ct.ground.ignoresSafeArea())
             }
             if model.settingsOpen {
                 SettingsView()

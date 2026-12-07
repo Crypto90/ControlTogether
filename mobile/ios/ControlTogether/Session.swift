@@ -186,6 +186,8 @@ struct Stats: Equatable {
     var dropped: Int = -1
     /// A picture's time in the decoder here, in ms (-1 not known).
     var decodeMs: Double = -1
+    /// "Weak connection" shows: the core's rule, the desktop's and the page's (coplay/weaknote.h).
+    var weak = false
 }
 
 enum Phase: Equatable {
@@ -618,7 +620,7 @@ final class Session: ObservableObject {
                     let s = Stats(rtt: o["rtt"] as? Int ?? 0, fps: (o["fps"] as? NSNumber)?.doubleValue ?? 0,
                                   kbps: (o["kbps"] as? NSNumber)?.doubleValue ?? 0, lost: o["lost"] as? Int ?? 0,
                                   recovered: o["recovered"] as? Int ?? 0, loss: (o["loss"] as? NSNumber)?.doubleValue ?? -1,
-                                  shown: Double(shown.shown), dropped: shown.dropped)
+                                  shown: Double(shown.shown), dropped: shown.dropped, weak: (o["weak"] as? NSNumber)?.boolValue ?? false)
                     publish { $0.stats = s }
                 }
             }

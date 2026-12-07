@@ -1592,12 +1592,24 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         emit autoConnectChanged();
     }
 
+    // Another source while the room stays (switchSource): the running session hands its room over and goes
+    StreamSessionConnectInfo switched;
+    const bool switching = session && switch_pending;
+    if (switching) {
+        switch_pending = false;
+        switched = connect_info;
+        session->CoPlayHandOver(switched);
+        // A room that slept: its console is not the one woken any more
+        asleep_console.reset();
+        stopConsoleReconnect();
+        teardownSession();
+    }
     if (session) {
         qCWarning(chiakiGui) << "Another session is already active";
         return;
     }
 
-    session_info = connect_info;
+    session_info = switching ? switched : connect_info;
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
     disable_zero_copy = !settings->GetUseZeroCopy();
     {
@@ -2439,6 +2451,19 @@ void QmlBackend::pcAskKeyMouse() const
     PcInput::AskPermission();
 }
 
+QVariantList QmlBackend::pcSoundPrograms() const
+{
+    QVariantList list;
+    for (const PcSource::Target &t : PcProgramSound::Programs())
+        list.append(t.ToMap());
+    return list;
+}
+
+QString QmlBackend::pcSoundUnsupported() const
+{
+    return PcProgramSound::Unsupported();
+}
+
 QVariantMap QmlBackend::pcPicture(const QVariantMap &target, int height, int kbps) const
 {
     int width = 1920, h = 1080;
@@ -2471,9 +2496,32 @@ QString QmlBackend::pcGameIn(const QVariantMap &target) const
     return PcSource::DetectGame(PcSource::Target::FromMap(target)).title;
 }
 
+bool QmlBackend::canSwitchSource() const
+{
+    return session && session->IsCoPlayHosting() && !console_reconnecting;
+}
+
+void QmlBackend::switchSource(const QVariantMap &choice)
+{
+    if (!canSwitchSource())
+        return;
+    const QString kind = choice.value(QStringLiteral("kind")).toString();
+    qCInfo(chiakiGui) << "Play Together: switching what is shared to" << kind << "while the room stays";
+    switch_pending = true;
+    if (kind == QLatin1String("talk"))
+        hostTalk();
+    else if (kind == QLatin1String("pc"))
+        hostThisComputer(choice.value(QStringLiteral("target")).toMap());
+    else if (kind == QLatin1String("console"))
+        hostConsole(choice.value(QStringLiteral("index")).toInt(), choice.value(QStringLiteral("nickname")).toString());
+    // Done, or refused on the way (the reason said); the system's question on Linux keeps it until its answer
+    if (!pc_portal_asking)
+        switch_pending = false;
+}
+
 void QmlBackend::hostThisComputer(const QVariantMap &target_map)
 {
-    if (session) {
+    if (session && !switch_pending) {
         qCWarning(chiakiGui) << "Another session is already active";
         return;
     }
@@ -2501,12 +2549,13 @@ void QmlBackend::hostThisComputer(const QVariantMap &target_map)
         portal->Open(target.token, [this, portal, target](const PcPortal::Stream &stream, const QString &why) {
             pc_portal_asking.reset();
             if (stream.fd < 0) {
-                // Cancelled in the system's dialog needs no words
+                // Cancelled in the system's dialog needs no words; a switch asked for is off then
+                switch_pending = false;
                 if (!why.isEmpty())
                     emit error(tr("This computer"), why);
                 return;
             }
-            if (session) {
+            if (session && !switch_pending) {
 #ifndef _WIN32
                 ::close(stream.fd);
 #endif
@@ -2527,7 +2576,7 @@ void QmlBackend::hostThisComputer(const QVariantMap &target_map)
 
 void QmlBackend::hostTalk()
 {
-    if (session) {
+    if (session && !switch_pending) {
         qCWarning(chiakiGui) << "Another session is already active";
         return;
     }

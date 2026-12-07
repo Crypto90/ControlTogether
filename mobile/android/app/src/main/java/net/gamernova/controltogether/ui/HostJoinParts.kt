@@ -405,7 +405,7 @@ private fun StepButton(icon: String, label: String, enabled: Boolean, onClick: (
         Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.07f))
             .border(if (focused) 2.dp else 0.dp, if (focused) Ct.focus else Color.Transparent, RoundedCornerShape(10.dp))
             .noteFocus(label)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
+            .pressable(interaction, enabled, onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { CtIcon(icon, Modifier.size(16.dp), color = if (enabled) Ct.text else Ct.textDim.copy(alpha = 0.5f)) }

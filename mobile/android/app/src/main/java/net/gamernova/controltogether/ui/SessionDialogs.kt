@@ -66,15 +66,16 @@ fun StopDialog(ask: StopAsk, onRest: () -> Unit, onLeave: () -> Unit, onKeepPlay
 /**
  * Reconnect by itself: what it waits for, and Leave (a guest) or Cancel (one's own console), as the
  * desktop's banner at the top of the game (StreamView's reconnectBanner); Back does the same.
+ * `active` false: the stream menu is open over it: Back and the remote stay the menu's (Remote.kt).
  */
 @Composable
-fun ReconnectNote(text: String, button: String, onStop: () -> Unit) {
-    BackHandler { onStop() }
+fun ReconnectNote(text: String, button: String, active: Boolean = true, onStop: () -> Unit) {
+    BackHandler(enabled = active) { onStop() }
     Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 20.dp, start = 16.dp, end = 16.dp), contentAlignment = Alignment.TopCenter) {
         Row(
             Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0.04f, 0.04f, 0.08f, 0.88f))
                 .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(999.dp))
-                .remoteLayer("reconnecting").padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                .remoteLayer("reconnecting", active).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DotPulse()

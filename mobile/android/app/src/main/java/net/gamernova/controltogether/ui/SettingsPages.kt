@@ -215,7 +215,7 @@ fun WeakConnectionGroup() {
     var loss by remember { mutableIntStateOf(own.lossReported) }
     var fresh by remember { mutableStateOf(own.freshPicture) }
     SGroup("Weak connection") {
-        SSlider("Warn about weak Wi-Fi", "From this share of lost packets on.", percent.toFloat(), 0f..100f, 1f, "$percent %",
+        SSlider("Warn about weak Wi-Fi", "When more than this share of packets gets lost and the picture suffers from it.", percent.toFloat(), 0f..100f, 1f, "$percent %",
             keywords = "wifi warning packet loss weak signal", width = 210.dp, textMinimum = 160.dp) { percent = it.toInt(); options.weakWifi = percent }
         // As the desktop's: one's own console's link (Own.kt), handed to it before each session starts
         SSlider("Loss told to the console", "At most this, so the console keeps the quality up.", loss.toFloat(), 0f..100f, 1f, "$loss %",

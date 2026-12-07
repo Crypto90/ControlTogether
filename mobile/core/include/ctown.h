@@ -97,6 +97,13 @@ enum
 void ct_gc_set_quality(ct_gc *gc, int kbps, uint32_t codecs, int hdr, int match_screen);
 
 /*
+ * While playing, as the desktop's room panel: the bit rate from now on (kbit/s, 0 Auto, as
+ * ct_gc_set_quality's); a game computer of 1.0.0 or newer takes it at once, an older one keeps its own.
+ * Returns whether it takes it.
+ */
+int ct_gc_set_bitrate(ct_gc *gc, int kbps);
+
+/*
  * What it shares (the desktop's "What it shares…"): one of its windows or screens as
  * ct_gc_targets() listed it (one object of that array), or null/"" for its whole screen. Before
  * ct_gc_connect().

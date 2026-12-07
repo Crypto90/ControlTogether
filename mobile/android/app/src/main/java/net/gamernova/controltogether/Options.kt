@@ -54,10 +54,16 @@ class Options(context: Context) {
 
     // ---- Sound & Wi-Fi
 
-    /** Warn about weak Wi-Fi from this share of lost packets on (0..100 %), as the desktop's. */
+    /**
+     * Warn about weak Wi-Fi when more than this share of packets gets lost (0..100 %) and the picture
+     * suffers from it, as the desktop's: the core decides ("weak" in Native.stats), told at once.
+     */
     var weakWifi: Int
         get() = prefs.getInt("weak_wifi", 3)
-        set(v) = prefs.edit().putInt("weak_wifi", v.coerceIn(0, 100)).apply()
+        set(v) {
+            prefs.edit().putInt("weak_wifi", v.coerceIn(0, 100)).apply()
+            Native.setWeakWarning(v.coerceIn(0, 100))
+        }
     /** Cleaner voice: Remove noise and echo, then Noise and Echo (Android's suppressor and canceller), all on at first. */
     var voiceClean: Boolean
         get() = prefs.getBoolean("voice_clean", true)
@@ -94,6 +100,10 @@ class Options(context: Context) {
     var deviceKbps: Int
         get() = prefs.getInt("device_kbps", 0)
         set(v) = prefs.edit().putInt("device_kbps", v.coerceIn(0, 100_000)).apply()
+    /** Whose sound friends hear: "" what the apps play, "none", or one app's package (the room panel's Sound). */
+    var deviceSound: String
+        get() = prefs.getString("device_sound", "") ?: ""
+        set(v) = prefs.edit().putString("device_sound", v).apply()
 
     companion object {
         /** At the app's start: what the screens and the microphone read without a context. */
@@ -102,6 +112,8 @@ class Options(context: Context) {
             Streamer.on = o.streamerMode
             AppLog.verbose = o.logVerbose
             VoiceClean.app = context.applicationContext
+            // "Weak connection" over the picture: the core decides with this share (Native.stats' "weak")
+            Native.setWeakWarning(o.weakWifi)
         }
     }
 }

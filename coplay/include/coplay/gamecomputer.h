@@ -821,6 +821,12 @@ class GcRateControl
 		bool Tick(uint64_t now_ms, const Sample &sample);
 		/** At most this from now on (a relay, guests); 0: the configured max again. Lowered at once. */
 		void SetMaxKbps(uint32_t kbps);
+		/**
+		 * The host chose another bit rate while playing (the room panel): adapting between `min_kbps`
+		 * and `max_kbps` from `start_kbps` (0: max), or fixed at `max_kbps`. Taken at once; a cap from
+		 * SetMaxKbps() stays.
+		 */
+		void SetChosen(bool adaptive, uint32_t min_kbps, uint32_t max_kbps, uint32_t start_kbps);
 
 		uint32_t TargetKbps() const { return target_kbps; }
 		uint32_t MaxKbps() const;
@@ -1314,6 +1320,8 @@ class GameComputerClient
 		GcLinkStats LinkStats() const;
 		/** At most this bit rate from now on (a relay or guests); 0: the user's own again. */
 		void SetMaxKbps(uint32_t kbps);
+		/** The host chose another bit rate while playing (GcRateControl::SetChosen); the game computer hears it at once (kGcFeatureRate). */
+		void SetChosenKbps(bool adaptive, uint32_t min_kbps, uint32_t max_kbps, uint32_t start_kbps);
 		/** The GcFeature bits both sides have (from the Welcome and each status). */
 		uint32_t SharedFeatures() const;
 		/** For the tests: nothing goes out and nothing that comes is taken for this long, as on a link that drops. */

@@ -144,6 +144,9 @@ std::string InfoJson(const GameComputerInfo &i)
 struct ct_gc
 {
 	GameComputerClientConfig config;
+	// "Weak connection" (coplay/weaknote.h), a look each ct_gc_stats_json
+	std::mutex weak_mutex;
+	coplay::WeakNote weak;
 	std::unique_ptr<GameComputerClient> client;
 	ct_callbacks cb{};
 	std::atomic<bool> ended{false};
@@ -498,11 +501,16 @@ void ct_gc_stats_json(ct_gc *gc, char *out, size_t out_size)
 		return;
 	}
 	const GcLinkStats s = gc->client->LinkStats();
-	char text[240];
-	// "loss": lost on the way before repairs (per cent), for the warning about weak Wi-Fi (ctown.h)
-	std::snprintf(text, sizeof(text), "{\"rtt\":%u,\"fps\":%u,\"kbps\":%u,\"lost\":%llu,\"recovered\":%llu,\"loss\":%.1f}", s.rtt_ms, s.fps,
+	bool weak;
+	{
+		std::lock_guard<std::mutex> lock(gc->weak_mutex);
+		weak = ctinternal::WeakLook(gc->weak, s.loss_permille / 10.0, s.frames_dropped);
+	}
+	char text[260];
+	// "loss": lost on the way before repairs (per cent); "weak": the "Weak connection" note (ctmobile.h)
+	std::snprintf(text, sizeof(text), "{\"rtt\":%u,\"fps\":%u,\"kbps\":%u,\"lost\":%llu,\"recovered\":%llu,\"loss\":%.1f,\"weak\":%s}", s.rtt_ms, s.fps,
 		s.received_kbps, static_cast<unsigned long long>(s.frames_dropped), static_cast<unsigned long long>(s.parity_recovered),
-		s.loss_permille / 10.0);
+		s.loss_permille / 10.0, weak ? "true" : "false");
 	Put(text, out, out_size);
 }
 
@@ -875,6 +883,22 @@ void ct_gc_set_quality(ct_gc *gc, int kbps, uint32_t codecs, int hdr, int match_
 	gc->config.rate.start_kbps = adaptive ? static_cast<uint32_t>(base) : 0;
 	gc->config.rate.min_kbps = static_cast<uint32_t>(std::clamp(base / 4, 2000, 6000));
 	hello.kbps = adaptive ? static_cast<uint32_t>(base) : gc->config.rate.max_kbps;
+}
+
+int ct_gc_set_bitrate(ct_gc *gc, int kbps)
+{
+	if(!gc || !gc->started || !gc->client || !(gc->client->SharedFeatures() & kGcFeatureRate))
+		return 0;
+	const GcHello &hello = gc->config.hello;
+	const int h = hello.height;
+	const int w = (h * 16 / 9 + 1) & ~1;
+	const int fps = hello.fps;
+	const int base = OwnBitrateFor(w, h, fps);
+	const bool adaptive = kbps <= 0;
+	gc->client->SetChosenKbps(adaptive, static_cast<uint32_t>(std::clamp(base / 4, 2000, 6000)),
+		static_cast<uint32_t>(adaptive ? OwnAutoMaxFor(w, h, fps) : std::clamp(kbps, 2000, 100000)),
+		adaptive ? static_cast<uint32_t>(base) : 0);
+	return 1;
 }
 
 void ct_gc_set_target(ct_gc *gc, const char *target_json)

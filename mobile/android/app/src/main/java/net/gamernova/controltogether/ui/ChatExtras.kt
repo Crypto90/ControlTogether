@@ -325,7 +325,7 @@ fun SendButton(enabled: Boolean, size: Int = 44, onClick: () -> Unit) {
         Modifier.size(size.dp).clip(shape)
             .background(if (enabled) Ct.buttonFrom else Color.White.copy(alpha = 0.08f))
             .border(if (focused) 2.dp else 0.dp, if (focused) Ct.focus else Color.Transparent, shape)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+            .pressable(interaction, enabled, role = null, onClick = onClick)
             .semantics { contentDescription = "Send" },
         contentAlignment = Alignment.Center,
     ) { CtIcon("send", Modifier.size((size * 0.42f).dp), color = if (enabled) Color.White else Ct.textDim) }

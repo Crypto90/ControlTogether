@@ -398,7 +398,7 @@ fun DockButton(
         modifier.focusRing(focused, 10.dp).remoteReturn().height(36.dp).widthIn(min = 36.dp).alpha(if (enabled) 1f else 0.45f).clip(shape)
             .background(if (checked) Color(122, 60, 245, if (pressed) 115 else 89) else Color.White.copy(alpha = if (pressed) 0.14f else if (words) 0.05f else 0.07f))
             .border(if (checked || words) 1.dp else 0.dp, if (checked) Color(140, 82, 255, 179) else Sm.edgeStrong, shape)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .pressable(interaction, enabled, onClick = onClick)
             .semantics { contentDescription = tip.ifEmpty { text } }
             .padding(horizontal = if (words) 11.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -630,7 +630,7 @@ fun SquareButton(icon: String, label: String, enabled: Boolean = true, size: Dp 
     Box(
         Modifier.focusRing(focused, 12.dp).size(size).alpha(if (enabled) 1f else 0.4f).clip(RoundedCornerShape(12.dp))
             .background(Color.White.copy(alpha = if (pressed) 0.14f else 0.06f))
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .pressable(interaction, enabled, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { CtIcon(icon, Modifier.size(18.dp).graphicsLayer { if (flip) scaleY = -1f }, color = Ct.text) }
@@ -827,7 +827,8 @@ fun PlayerGrid(tiles: List<TileInfo>, pictures: Map<String, ByteArray>, onClick:
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             tiles.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { t -> PlayerTile(t, pictures, Modifier.weight(1f), onClick(t)) { menu(t) } }
+                    // Each by its player: one joining or leaving does not move the remote onto somebody else
+                    row.forEach { t -> androidx.compose.runtime.key(t.player.slot) { PlayerTile(t, pictures, Modifier.weight(1f), onClick(t)) { menu(t) } } }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -960,8 +961,10 @@ fun ControllerMenu(keep: net.gamernova.controltogether.Keep, onControllers: () -
 /** What sits on the game picture: Arrange (drag it into place) and Options… (what shows, here and in OBS). */
 @Composable
 fun OverlaysMenu(onArrange: (() -> Unit)?, onOptions: () -> Unit) {
+    // Arranging drags with a finger: not on a TV with its remote (the display's options leave it out there too)
+    val tv = LocalCtScreen.current.tv
     DockMenu("layers", "Overlays") { close ->
-        if (onArrange != null) SmEntry("Arrange", icon = "layers") { close(); onArrange() }
+        if (onArrange != null && !tv) SmEntry("Arrange", icon = "layers") { close(); onArrange() }
         SmEntry("Options…", icon = "sliders") { close(); onOptions() }
     }
 }

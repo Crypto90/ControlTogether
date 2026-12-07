@@ -39,6 +39,11 @@ export class OverlayOptions {
     return !this.root.hidden;
   }
 
+  /** Arranging drags with a finger or the mouse: not offered where neither is (a TV with its remote). */
+  setArrangeAllowed(on) {
+    if (this.arrangeButton) this.arrangeButton.hidden = !on;
+  }
+
   show() {
     this.sync();
     this.root.hidden = false;
@@ -158,10 +163,11 @@ export class OverlayOptions {
     card.append(style, through, colour);
 
     const buttons = el('div', 'orow buttons');
-    buttons.append(button('gbtn highlighted', 'Arrange on the game picture', () => {
+    this.arrangeButton = button('gbtn highlighted', 'Arrange on the game picture', () => {
       this.close();
       this.h.onArrange();
-    }), button('gbtn flat', 'Reset places and sizes', () => settings.resetPlacement()));
+    });
+    buttons.append(this.arrangeButton, button('gbtn flat', 'Reset places and sizes', () => settings.resetPlacement()));
     card.append(buttons);
 
     body.append(card);

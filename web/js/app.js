@@ -42,6 +42,7 @@ import * as P from './proto.js';
 import { DEFAULT_ROOMS_URL, LANGUAGES, consoleName, fetchRooms, filterRooms, languageName } from './rooms.js';
 import { DesktopControl, KeyMouse, canvasPictureRect } from './keymouse.js';
 import { STATS_COMPACT, STATS_DETAILED, STATS_OFF, compactLine, nextLevel } from './statsline.js';
+import { WEAK_DEFAULT_PERCENT, WeakNote } from './weaknote.js';
 import { JoinError, Session } from './session.js';
 import { Skins } from './skins.js';
 import { readSkinFile } from './skinrender.js';
@@ -103,6 +104,7 @@ const ui = {
   banner: $('banner'),
   handle: $('menu-handle'),
   stats: $('stats'),
+  weakNote: $('weak-note'),
   touch: $('touch'),
   chat: $('chat'),
   chatList: $('chat-list'),
@@ -276,6 +278,8 @@ const blobUrls = new Map(); // picture name -> object URL
 const cams = new Map(); // slot -> what is collected of that player's webcam
 const camShown = new Map(); // slot -> the pictures on screen, to give their memory back
 let statsLast = { at: 0, bytes: 0, shown: 0, fragments: 0, nacks: 0 };
+/** "Weak connection" over the picture, by the app's rule (js/weaknote.js). */
+let weakNote = new WeakNote();
 let numbers = { mbps: '0.0', fps: 0, loss: 0 };
 const prefs = { volume: 100, voiceVolume: 100, camSize: 1, camOn: false, mode: 'fit', zoom: 0, noStreams: false, showCams: true, picture: P.PICTURE_AUTO, quality: 'default',
   musicVolume: 70, musicDuck: true, musicMuted: false };
@@ -1875,6 +1879,8 @@ function enterStage(fresh = false) {
   feedback = { rumble: 0, trigger: 0, led: 0, player: 0 };
   statsLast = { at: performance.now(), bytes: 0, shown: 0, fragments: 0, nacks: 0 };
   restartsSeen = { count: 0, times: [], told: false };
+  weakNote = new WeakNote();
+  showWeak(false);
 
   makePlayer();
   sound.setGameFormat(session.welcome.audio);
@@ -2023,6 +2029,7 @@ function leaveStage() {
   if (desktop) desktop.setOn(false);
   if (mouseAim) mouseAim.setOn(false);
   ui.asleep.hidden = true;
+  showWeak(false);
   showLobby(false);
   wakeAsked = false;
   keyMouseAllowed = false;
@@ -2939,6 +2946,10 @@ function updateStats() {
     arriving: statsLast.at ? Math.round((delivered - (statsLast.delivered || 0)) / seconds) : -1,
     loss: fragments + nacks > 0 ? (nacks / (fragments + nacks)) * 100 : 0,
   };
+  // "Weak connection": over ten seconds more lost on the way than Settings' share, and frames lost for it
+  const weak = weakNote.sample(now, statsLast.at && fragments + nacks > 0 ? numbers.loss : -1, a.dropped,
+    gprefs ? gprefs.weakWifi : WEAK_DEFAULT_PERCENT);
+  showWeak(weak && hasPicture());
   statsLast = { at: now, bytes: session.stats.bytes, shown, fragments: a.fragments, nacks: a.nackFragments, delivered };
   // What only the page knows goes into its report to the host (the host's statistics of its guests)
   session.setShownStats(player ? numbers.fps : -1, player ? player.decodeMs : -1, player ? player.stats.skipped : -1);
@@ -2973,6 +2984,13 @@ function updateStats() {
     statRows.picture.textContent = f && f.height ? `${f.height}p` : '–';
     statRows.picture.nextElementSibling.textContent = p.step === 'smaller' ? 'smaller picture' : 'original picture';
   }
+}
+
+/** The app's "Weak connection" note in the corner, made once. */
+function showWeak(on) {
+  if (!ui.weakNote) return;
+  if (on && !ui.weakNote.firstChild) ui.weakNote.append(icon('wifi', 16), el('span', '', 'Weak connection'));
+  ui.weakNote.hidden = !on;
 }
 
 /** Like in the app: not while the menu is in front, and not without a picture; in the corner chosen. */

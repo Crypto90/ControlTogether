@@ -426,6 +426,8 @@ struct ct_console
 	std::mutex stats_mutex;
 	uint64_t frames = 0, bytes = 0, lost = 0;
 	uint64_t stats_at = 0, frames_at = 0, bytes_at = 0;
+	// "Weak connection" (coplay/weaknote.h), a look each ct_console_stats_json
+	coplay::WeakNote weak;
 	// Wake up & play (ct_console_wake_first): its registration's key wakes it before connecting
 	bool wake_first = false;
 	std::string wake_key;
@@ -799,9 +801,14 @@ void ct_console_stats_json(ct_console *c, char *out, size_t out_size)
 	const unsigned rtt = static_cast<unsigned>(c->session.rtt_us / 1000);
 	// What the congestion control sees lost now (per cent), for the warning about weak Wi-Fi (ctown.h)
 	const double loss = c->started ? c->session.stream_connection.congestion_control.packet_loss * 100.0 : 0.0;
-	char text[200];
-	std::snprintf(text, sizeof(text), "{\"rtt\":%u,\"fps\":%.1f,\"kbps\":%.0f,\"lost\":%llu,\"recovered\":0,\"loss\":%.1f}", rtt, fps, kbps,
-		static_cast<unsigned long long>(lost), loss);
+	bool weak;
+	{
+		std::lock_guard<std::mutex> lock(c->stats_mutex);
+		weak = ctinternal::WeakLook(c->weak, c->started ? loss : -1.0, lost);
+	}
+	char text[220];
+	std::snprintf(text, sizeof(text), "{\"rtt\":%u,\"fps\":%.1f,\"kbps\":%.0f,\"lost\":%llu,\"recovered\":0,\"loss\":%.1f,\"weak\":%s}", rtt, fps, kbps,
+		static_cast<unsigned long long>(lost), loss, weak ? "true" : "false");
 	CopyText(text, out, out_size);
 }
 

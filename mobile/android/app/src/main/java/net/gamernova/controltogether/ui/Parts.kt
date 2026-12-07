@@ -83,7 +83,7 @@ fun CtButton(
             .clip(shape)
             .background(fill)
             .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else if (primary) Color.Transparent else Ct.lineStrong, shape)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .pressable(interaction, enabled, onClick = onClick)
             .padding(padding),
         contentAlignment = Alignment.Center,
     ) {

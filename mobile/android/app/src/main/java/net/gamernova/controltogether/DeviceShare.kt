@@ -39,6 +39,16 @@ class DeviceCapture(private val context: Context, private val projection: MediaP
     private val quality = Options(context)
     val fps: Int
     private val bitrate: Int
+    /** Auto's bit rate for this picture (kbit/s), for the room panel's Bit rate. */
+    val autoKbps: Int
+    /** What the encoder sends now (kbit/s): Settings › This device's, or what the room panel chose since. */
+    @Volatile var kbpsNow: Int = 0
+        private set
+    /** Whose sound: "" what the apps play (games, music, videos), "none", or one app's package (Options.deviceSound). */
+    @Volatile var soundFrom: String = ""
+        private set
+    /** Each start of the sound counts one up: an older sound thread sees it and ends. */
+    @Volatile private var soundRun = 0
     val width: Int
     val height: Int
     /** The encoder's output: the parameter sets on their own (again before each key frame), then each frame. */
@@ -68,6 +78,30 @@ class DeviceCapture(private val context: Context, private val projection: MediaP
         height = p.height
         fps = p.fps
         bitrate = p.kbps * 1000
+        kbpsNow = p.kbps
+        autoKbps = DevicePicture.of(context, height, fps, 0).kbps
+        soundFrom = quality.deviceSound
+    }
+
+    /** The host chose another bit rate while sharing (kbit/s, 0 Auto by the picture): the encoder takes it at once. */
+    fun setBitrate(kbps: Int) {
+        val k = if (kbps > 0) kbps.coerceIn(1000, 100_000) else autoKbps
+        codec?.let { c -> runCatching { c.setParameters(android.os.Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, k * 1000) }) } }
+        kbpsNow = k
+    }
+
+    /** The host chose another sound while sharing ("" what the apps play, "none", an app's package): it starts anew. */
+    fun setSound(from: String) {
+        soundFrom = from
+        if (!running) return
+        stopSound()
+        startSound()
+    }
+
+    private fun stopSound() {
+        soundRun++
+        record?.let { runCatching { it.stop() }; it.release() }
+        record = null
     }
 
     private fun encodes(w: Int, h: Int, f: Int): Boolean = runCatching {
@@ -146,18 +180,26 @@ class DeviceCapture(private val context: Context, private val projection: MediaP
         }
     }
 
-    /** Other apps' sound (Android 10 and newer, with the microphone's permission: Android asks for both together). */
+    /**
+     * Other apps' sound (Android 10 and newer, with the microphone's permission: Android asks for both together):
+     * what they play (games, music, videos), one app's alone (the room panel's Sound), or none.
+     */
     @SuppressLint("MissingPermission")
     private fun startSound() {
         if (Build.VERSION.SDK_INT < 29) return
+        if (soundFrom == "none") return
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        val appUid = if (soundFrom.isEmpty()) -1
+            else runCatching { context.packageManager.getApplicationInfo(soundFrom, 0).uid }.getOrDefault(-1)
         val r = runCatching {
-            val capture = AudioPlaybackCaptureConfiguration.Builder(projection)
-                .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                .excludeUid(Process.myUid())
-                .build()
+            val capture = AudioPlaybackCaptureConfiguration.Builder(projection).let { b ->
+                // One app's alone (its process, whatever it plays); else what the apps play, without this one's
+                if (appUid >= 0) b.addMatchingUid(appUid)
+                else b.addMatchingUsage(AudioAttributes.USAGE_GAME)
+                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                    .excludeUid(Process.myUid())
+            }.build()
             val format = AudioFormat.Builder().setSampleRate(48000).setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
             val min = AudioRecord.getMinBufferSize(48000, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT)
@@ -170,9 +212,10 @@ class DeviceCapture(private val context: Context, private val projection: MediaP
         }
         record = r
         r.startRecording()
+        val run = soundRun
         thread(name = "ct-device-sound") {
             val pcm = ShortArray(480 * 2) // 10 ms
-            while (running) {
+            while (running && run == soundRun) {
                 val n = r.read(pcm, 0, pcm.size)
                 if (n > 0) onAudio?.invoke(pcm, n / 2) else if (n < 0) break
             }

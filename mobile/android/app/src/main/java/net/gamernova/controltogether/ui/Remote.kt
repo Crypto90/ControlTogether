@@ -22,7 +22,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -115,17 +118,24 @@ private class RemoteLayer(val name: String) {
  * This is a layer over what is underneath (or the screen itself, under all of them): while it is
  * the one on top the remote goes in and does not leave it. On the element that fills the layer:
  * the scrim of a question, the page of Settings, the content of a dialog or menu.
+ *
+ * `active` false: drawn under something that is open over it (a note on the game picture under the
+ * stream menu): not a layer until that closes, so that it does not take the remote from what is on
+ * top (the layer opened last is the top one, whatever is drawn over it).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun Modifier.remoteLayer(name: String): Modifier {
+fun Modifier.remoteLayer(name: String, active: Boolean = true): Modifier {
     val layer = remember { RemoteLayer(name) }
-    DisposableEffect(layer) {
+    // Set aside (something opened over it), not closed: the remote does not go back to its opener then
+    val stillActive by androidx.compose.runtime.rememberUpdatedState(active)
+    DisposableEffect(layer, active) {
+        if (!active) return@DisposableEffect onDispose { }
         layer.opener = RemoteLayers.lastFocused
         RemoteLayers.open.add(layer)
         onDispose {
             RemoteLayers.open.remove(layer)
-            RemoteLayers.returnTo = layer.opener
+            if (stillActive) RemoteLayers.returnTo = layer.opener
         }
     }
     val top by remember { derivedStateOf { RemoteLayers.top() === layer } }
@@ -311,3 +321,15 @@ fun CtTextField(
         maxLines = maxLines, minLines = minLines, interactionSource = interactionSource, shape = shape, colors = colors,
     )
 }
+
+/**
+ * Pressed as `clickable`, but a button that is off now keeps the remote's focus and only does nothing: a
+ * focused button that turned itself off (−/+ at its end, Send once sent, Join while it connects) dropped
+ * the focus, and the next press of the remote started over at the top of the page.
+ */
+fun Modifier.pressable(
+    interaction: MutableInteractionSource, enabled: Boolean, role: androidx.compose.ui.semantics.Role? = androidx.compose.ui.semantics.Role.Button,
+    onClickLabel: String? = null, onClick: () -> Unit,
+): Modifier = this
+    .clickable(interactionSource = interaction, indication = null, role = role, onClickLabel = onClickLabel) { if (enabled) onClick() }
+    .then(if (enabled) Modifier else Modifier.semantics { disabled() })

@@ -512,6 +512,9 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 			CHIAKI_LOGI(GetChiakiLog(), "Play Together: %d kbit/s instead of %d, the most the relay asks for each guest",
 				pc_video_kbps, connect_info.pc_video_kbps);
 		sent_kbps = pc_video_kbps;
+		// Auto or chosen (Host page; a game computer: Stream quality), for the room panel's bit rate
+		pc_bitrate_auto = connect_info.gc_remote ? connect_info.pc_video_kbps <= 0 : connect_info.settings->GetCoPlayPcBitrate() <= 0;
+		pc_sound_from = connect_info.settings->GetCoPlayPcSound();
 		pc_width = static_cast<int>(connect_info.video_profile.width);
 		pc_height = static_cast<int>(connect_info.video_profile.height);
 		pc_fps = static_cast<int>(connect_info.video_profile.max_fps);
@@ -912,12 +915,32 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	QTimer *packet_loss_timer = new QTimer(this);
 	packet_loss_timer->setInterval(200);
 	packet_loss_timer->start();
+	app_settings = connect_info.settings;
+	// Who hosts, the card, the relay's limit: the bit rate's choice follows them
+	connect(this, &StreamSession::CoPlayChanged, this, &StreamSession::CoPlayBitrateChanged);
+	connect(this, &StreamSession::CoPlayChanged, this, &StreamSession::CoPlayPcSoundChanged);
 	connect(packet_loss_timer, &QTimer::timeout, this, [this]() {
 		// A game computer: what its link says (bit rate, loss, round trip, frame rate)
 		if(gc_client)
 		{
 			GcUpdateLinkStats();
 			return;
+		}
+		// A guest at a host: the same from its own link
+		if(IsCoPlayGuest())
+		{
+			CoPlayGuestUpdateLinkStats();
+			return;
+		}
+		// This computer: what its sound capture takes now, for the room panel
+		if(pc_capture)
+		{
+			const QString what = QString::fromStdString(pc_capture->SoundSource());
+			if(what != pc_sound_what)
+			{
+				pc_sound_what = what;
+				emit CoPlayPcSoundChanged();
+			}
 		}
 		if(!HasConsole())
 			return;
@@ -942,6 +965,8 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 			}
 			pending_frames_lost = total;
 		}
+		// The loss of this look (not the average: the note keeps its own ten seconds)
+		UpdateWeakConnection(session.stream_connection.congestion_control.packet_loss * 100.0, static_cast<uint64_t>(std::max(0, frames_lost)));
 	});
 
 	StartAudioOutDrainThread();

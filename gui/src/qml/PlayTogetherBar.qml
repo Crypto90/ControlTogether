@@ -24,6 +24,8 @@ Rectangle {
     signal musicRequested()
     /** Voice & webcam: its settings page in front of the game (StreamSettingsWindow.qml). */
     signal voiceSettingsRequested()
+    /** Share something else, the room staying: the Host page in its switching way (Main.showHostDialog). */
+    signal sourceRequested()
 
     readonly property var session: Chiaki.session
     readonly property bool active: !!session && session.coplayActive
@@ -1119,6 +1121,165 @@ Rectangle {
                         currentIndex: panel.publicRoom ? panel.session.coplayJoinPolicy : 0
                         onActivated: (index) => panel.session.coplayJoinPolicy = index
                         Accessible.name: qsTr("Who gets in")
+                    }
+                }
+
+                // What is shared, and another source in the same room (the Host page in its switching way):
+                // the friends wait a moment and come back by themselves, to the room as it was
+                ColumnLayout {
+                    readonly property var s: panel.session
+                    readonly property string what: !panel.hosting ? ""
+                        : s.coplayTalkOnly ? qsTr("Nothing: just talking")
+                        : s.coplayConsoleAsleep ? qsTr("%1, asleep").arg(s.nickname || (s.ps5 ? "PS5" : "PS4"))
+                        : s.gameComputer ? (s.gameComputerName || qsTr("Your game computer"))
+                        : s.pcSource ? (s.pcSourceName ? qsTr("This computer: %1").arg(s.pcSourceName) : qsTr("This computer"))
+                        : (s.nickname || (s.ps5 ? "PS5" : "PS4"))
+                    Layout.fillWidth: true
+                    visible: panel.hosting && !Chiaki.reconnecting
+                    spacing: 6
+
+                    PanelLabel {
+                        text: qsTr("You share")
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+
+                        Text {
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
+                            color: C.Theme.text
+                            text: parent.parent.what
+                        }
+
+                        C.PillButton {
+                            kind: "ghost"
+                            small: true
+                            text: qsTr("Change…")
+                            onClicked: panel.sourceRequested()
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 12
+                        color: C.Theme.textDim
+                        text: qsTr("Another console, this computer or a game computer, in the same room: your friends wait a moment and come back by themselves.")
+                    }
+                }
+
+                // The bit rate while playing: This computer, a capture card and a game computer take it at
+                // once (Settings keeps it for the next session); a console's is set as its stream starts
+                ColumnLayout {
+                    id: bitrateBox
+                    readonly property var rate: panel.hosting ? (panel.session.coplayBitrate || ({})) : ({})
+                    readonly property string kind: rate.kind || ""
+                    readonly property bool live: kind === "pc" || kind === "card" || kind === "gc"
+                    // While the handle is held: what it says, sent once it is let go
+                    property int held: 0
+                    Layout.fillWidth: true
+                    visible: kind.length > 0
+                    spacing: 6
+
+                    function choose(kbps) {
+                        panel.session.setCoPlayBitrate(kbps);
+                        if (kind === "pc")
+                            Chiaki.settings.coplayPcBitrate = kbps;
+                        else if (kind === "gc")
+                            Chiaki.settings.gameComputerBitrate = kbps;
+                    }
+
+                    PanelLabel {
+                        text: qsTr("Bit rate")
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: bitrateBox.live && bitrateBox.kind !== "card"
+                        spacing: 12
+
+                        C.Segmented {
+                            Accessible.name: qsTr("Bit rate")
+                            implicitHeight: 36
+                            model: [qsTr("Auto"), qsTr("Fixed")]
+                            currentIndex: bitrateBox.rate.auto ? 0 : 1
+                            // Fixed starts where it is now
+                            onActivated: (index) => bitrateBox.choose(index === 0 ? 0
+                                : Math.max(1, Math.round((bitrateBox.rate.kbps || bitrateBox.rate.autoKbps || 10000) / 1000)) * 1000)
+                        }
+
+                        C.ValueSlider {
+                            id: bitrateSlider
+                            Layout.fillWidth: true
+                            visible: !bitrateBox.rate.auto
+                            Accessible.name: qsTr("Bit rate in Mbit/s")
+                            valueWidth: 84
+                            from: 1
+                            to: 100
+                            stepSize: 1
+                            value: pressed && bitrateBox.held ? bitrateBox.held / 1000 : (bitrateBox.rate.kbps || 1000) / 1000
+                            valueText: qsTr("%1 Mbit/s").arg(Math.round(value))
+                            onMoved: bitrateBox.held = Math.round(value) * 1000
+                            onPressedChanged: {
+                                if (!pressed && bitrateBox.held > 0) {
+                                    bitrateBox.choose(bitrateBox.held);
+                                    bitrateBox.held = 0;
+                                }
+                            }
+                            // The keys (and a TV remote) move it a step at a time: each step taken at once
+                            Keys.onReleased: (event) => {
+                                if (bitrateBox.held > 0 && !pressed) {
+                                    bitrateBox.choose(bitrateBox.held);
+                                    bitrateBox.held = 0;
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 12
+                        color: C.Theme.textDim
+                        readonly property real mbps: Math.round((bitrateBox.rate.kbps || 0) / 100) / 10
+                        text: bitrateBox.kind === "console"
+                              ? qsTr("%1 Mbit/s. A console's is set as its stream starts: Settings, Stream quality.").arg(mbps)
+                              : bitrateBox.kind === "gc"
+                              ? (bitrateBox.rate.auto ? qsTr("About %1 Mbit/s now, as the network allows. Changes at once.").arg(mbps)
+                                                      : qsTr("%1 Mbit/s. Changes at once.").arg(mbps))
+                              : bitrateBox.kind === "card"
+                              ? qsTr("About %1 Mbit/s for the capture card's picture.").arg(mbps)
+                              : bitrateBox.rate.relayKbps > 0 && (bitrateBox.rate.kbps || 0) >= bitrateBox.rate.relayKbps
+                              ? qsTr("%1 Mbit/s, the most the relay asks for each friend. Changes at once.").arg(mbps)
+                              : bitrateBox.rate.auto
+                              ? qsTr("About %1 Mbit/s for each friend. Less plays better for friends on a phone or a slow connection. Changes at once.").arg(mbps)
+                              : qsTr("At most %1 Mbit/s for each friend. Changes at once.").arg(mbps)
+                    }
+                }
+
+                // This computer's sound while playing (the Host page's Sound): its capture starts anew with it
+                ColumnLayout {
+                    readonly property var sound: panel.hosting ? (panel.session.coplayPcSound || ({})) : ({})
+                    Layout.fillWidth: true
+                    visible: !!sound.available
+                    spacing: 6
+
+                    PanelLabel {
+                        text: qsTr("Sound")
+                    }
+
+                    PcSoundChoice {
+                        Layout.fillWidth: true
+                        from: parent.sound.from || ({})
+                        window: !!parent.sound.window
+                        onChosen: (from) => {
+                            panel.session.setCoPlayPcSound(from);
+                            Chiaki.settings.coplayPcSound = from;
+                        }
                     }
                 }
             }

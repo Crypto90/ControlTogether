@@ -41,6 +41,7 @@
         <file>JoinDialog.qml</file>
     <file>PlayTogetherBar.qml</file>
     <file>WhoPlays.qml</file>
+    <file>PcSoundChoice.qml</file>
     <file>RegistDialog.qml</file>
     <file>SteamShortcutDialog.qml</file>
     <file>SettingsView.qml</file>

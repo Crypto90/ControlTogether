@@ -27,6 +27,7 @@ import { SkinPadView } from './skinpad.js';
 import { readSkinBody } from './skinrender.js';
 import { REDEEMED_KEY, nextLook, parseList } from './live/lookpacks.js';
 import { teaserCard } from './live/lookcards.js';
+import { moveIn, topDialog } from './padnav.js';
 
 const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
 const KOFI_SHOP = 'https://ko-fi.com/crypto90/shop';
@@ -545,3 +546,16 @@ page.dialog.runStage();
 skins.refresh().then(() => page.changed());
 page.load().then(() => page.sync());
 post({ type: 'ready' });
+
+// A TV's remote and a controller's d-pad: from one control to the nearest, as the app's own pages (in an open
+// window of the page only that). Not in a text field's cursor, on a slider or in a list's choice.
+window.addEventListener('keydown', (e) => {
+  const dirs = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+  const dir = dirs[e.key];
+  if (!dir || e.defaultPrevented) return;
+  const a = document.activeElement;
+  const sideways = dir === 'left' || dir === 'right';
+  if (a && a.tagName === 'INPUT' && (a.type === 'text' || a.type === 'range' || a.type === 'number') && sideways) return;
+  if (a && a.tagName === 'SELECT' && !sideways) return;
+  if (moveIn(topDialog() || document.querySelector('main'), dir)) e.preventDefault();
+});

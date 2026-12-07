@@ -67,9 +67,11 @@ class AppSound(private val projection: MediaProjection, private val uid: Int, pr
         /** The apps one opens (music apps first), without this one. */
         fun apps(context: Context): List<SoundApp> {
             val pm = context.packageManager
-            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            // A TV's apps open from its own launcher (LEANBACK_LAUNCHER), a phone's from the usual one
             @Suppress("DEPRECATION")
-            val found = runCatching { pm.queryIntentActivities(launcher, 0) }.getOrDefault(emptyList())
+            val found = listOf(Intent.CATEGORY_LAUNCHER, Intent.CATEGORY_LEANBACK_LAUNCHER).flatMap { category ->
+                runCatching { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(category), 0) }.getOrDefault(emptyList())
+            }
             return found.mapNotNull { ri ->
                 val info = ri.activityInfo?.applicationInfo ?: return@mapNotNull null
                 if (info.packageName == context.packageName) return@mapNotNull null

@@ -86,7 +86,7 @@ test('what a browser keeps comes back with the app\'s defaults', () => {
   assert.deepEqual(c, { rumble: 3, byPosition: false, dpadTouch: true, dpadStep: 30, dpadCombo: [9, 10, 7, 0], mappings: {} });
   const g = readGeneralPrefs(none);
   assert.deepEqual(g, { closing: 'ask', reconnect: true, menuOn: true, menuButtons: [9, 10, 11, 12], notifyWords: false,
-    statsLevel: 0, statsItems: 1 | 4 | 8 | 16, statsCorner: 1 });
+    statsLevel: 0, statsItems: 1 | 4 | 8 | 16, statsCorner: 1, weakWifi: 3 });
 
   const store = new Map();
   const keep = (entry) => store.set(entry[0], entry[1]);
@@ -100,10 +100,11 @@ test('what a browser keeps comes back with the app\'s defaults', () => {
   keep(generalPrefEntry('menuOn', false));
   keep(generalPrefEntry('menuButtons', [15, 16, 0, 0]));
   keep(generalPrefEntry('notifyWords', true));
+  keep(generalPrefEntry('weakWifi', 12.4));
   const get = (k) => (store.has(k) ? store.get(k) : null);
   assert.deepEqual(readControllerPrefs(get), { rumble: 5, byPosition: true, dpadTouch: false, dpadStep: 250, dpadCombo: [13, 0, 0, 0], mappings: {} });
   assert.deepEqual(readGeneralPrefs(get), { closing: 'on', reconnect: false, menuOn: false, menuButtons: [15, 16, 0, 0], notifyWords: true,
-    statsLevel: 0, statsItems: 1 | 4 | 8 | 16, statsCorner: 1 });
+    statsLevel: 0, statsItems: 1 | 4 | 8 | 16, statsCorner: 1, weakWifi: 12 });
   // The old rumble choice is only read while there is no new one
   assert.equal(readControllerPrefs((k) => (k === 'psrpt.haptics' ? '0.5' : null)).rumble, 2);
 });

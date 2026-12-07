@@ -11,12 +11,18 @@
 
 #include <coplay/gamecomputer.h>
 #include <coplay/host.h>
+#include <coplay/weaknote.h>
 
 #include <functional>
 #include <string>
 #include <vector>
 
 namespace ctinternal {
+
+/** ct_set_weak_warning's share (per cent), for the "Weak connection" note of every stats JSON. */
+double WeakWarningPercent();
+/** One look for the note (coplay/weaknote.h) now: whether it shows. */
+bool WeakLook(coplay::WeakNote &note, double loss_percent, uint64_t frames_lost_total);
 
 /** The source gives everything to `host` too, and takes its controller from it (null: not shared). */
 void ConsoleShare(ct_console *console, coplay::Host *host);

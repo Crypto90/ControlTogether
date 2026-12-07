@@ -369,7 +369,8 @@ fun ConsolePlayScreen(
     }
     // The controller's menu buttons or Ctrl+O open and close the menu (General › Stream menu on the controller)
     val menuSeen = remember { intArrayOf(menuAsk) }
-    LaunchedEffect(menuAsk) { if (menuAsk != menuSeen[0]) { menuSeen[0] = menuAsk; if (playing || asleepRoom) menu = !menu } }
+    // Not under the chat or the music in front: the menu would open behind them with the remote in it
+    LaunchedEffect(menuAsk) { if (menuAsk != menuSeen[0]) { menuSeen[0] = menuAsk; if ((playing || asleepRoom) && !chatOpen && !musicOpen) menu = !menu } }
     LaunchedEffect(menu, chatOpen, musicOpen) { onFront(menu || chatOpen || musicOpen) }
     // Sharing stopped: its chat and music go with it
     LaunchedEffect(host) { if (host == null) { chatOpen = false; musicOpen = false } }
@@ -464,7 +465,7 @@ fun ConsolePlayScreen(
             }
             // The desktop's passcode box (ui/Dialogs.kt) over the waiting picture
             is ConsoleSession.State.Pin -> PasscodeDialog(session.name, s.incorrect, { session.loginPin(it) }, onLeave, inline = true)
-            is ConsoleSession.State.Ended -> if (asleepRoom) Centre {
+            is ConsoleSession.State.Ended -> if (asleepRoom) Centre(active = !menu) {
                 // The room stays while the console sleeps: friends wait in it, and wake it where the host lets them
                 // The desktop's words (its stream view), with the button where it names the stream menu's keys
                 Text(if (waking) "Waking the console…" else "The console is asleep", style = MaterialTheme.typography.headlineSmall)
@@ -493,7 +494,7 @@ fun ConsolePlayScreen(
             is ConsoleSession.State.Playing -> {}
         }
         // A game computer switching modes: the session stays, the picture comes back (the menu goes over it)
-        if (playing) OwnSwitchingLayer(session, onMenu = { menu = true })
+        if (playing) OwnSwitchingLayer(session, onMenu = { menu = true }, active = !menu)
         OwnNotice(session, Modifier.align(Alignment.TopCenter))
         if (playing) WeakConnectionNote(session, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = if (showStats > 0) 120.dp else 24.dp))
         // Friends' webcams over the game while it is shared, as in a session (the display shows them where it runs)
@@ -681,8 +682,9 @@ private fun OwnMenu(
 }
 
 @Composable
-private fun Centre(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)).remoteLayer("a note"), contentAlignment = Alignment.Center) {
+private fun Centre(active: Boolean = true, content: @Composable () -> Unit) {
+    // `active` false: under the stream menu, not a layer of the remote's until that closes (Remote.kt)
+    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)).remoteLayer("a note", active), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) { content() }
     }
 }

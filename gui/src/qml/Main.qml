@@ -161,9 +161,12 @@ Item {
         stack.push(manualHostDialogComponent);
     }
 
-    /** Host: a session friends join, set up before it starts. */
-    function showHostDialog() {
-        stack.push(hostDialogComponent);
+    /**
+     * Host: a session friends join, set up before it starts. { switching: true }: while hosting, over the
+     * game, to share something else in the same room (QmlBackend::switchSource).
+     */
+    function showHostDialog(properties) {
+        stack.push(hostDialogComponent, properties || {});
     }
 
     /** Join: with an invite (page 0) or from the public rooms (page 1). */

@@ -4849,6 +4849,54 @@ TEST(net_host_says_when_it_is_coming_back)
 	CHECK(WaitFor([&] { return back.Guests().size() == 1; }, 2000));
 }
 
+TEST(net_the_room_that_follows_remembers_its_players)
+{
+	// The host shares another source and the room stays: a new Host on the same port, told what the
+	// one before remembered (Memory(), Remember()), as the desktop's source switch does it
+	TestHost h;
+	TestGuest alice(h.MakeInvite(), "Alice", 0, 3000, std::vector<uint8_t>(), 0x1111);
+	TestGuest bob(h.MakeInvite(), "Bob", 0, 3000, std::vector<uint8_t>(), 0x2222);
+	CHECK(alice.Connect());
+	CHECK(bob.Connect());
+	CHECK(alice.client->Welcome().slot == 1 && bob.client->Welcome().slot == 2);
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	// The host makes Bob watch, and closes the room
+	h.host->SetGuestCanControl(2, false);
+	h.host->SetLocked(true);
+	const HostMemory memory = h.host->Memory();
+	CHECK(memory.admitted.count(0x1111) == 1 && memory.admitted.count(0x2222) == 1);
+	CHECK(memory.places.size() == 2 && memory.places.at(0x2222) == 2);
+	CHECK(memory.control.count(0x2222) == 1 && !memory.control.at(0x2222));
+	const uint16_t port = h.host->Port();
+	h.host->StopForReconnect();
+	CHECK(WaitFor([&] { return alice.disconnects == 1 && bob.disconnects == 1; }, 1000));
+
+	HostConfig config = h.config;
+	config.port = port;
+	Host next(config, HostCallbacks());
+	next.Remember(memory);
+	next.SetLocked(true);
+	std::string error;
+	CHECK(next.Start(&error));
+	Invite invite;
+	invite.host = "127.0.0.1";
+	invite.port = port;
+	invite.secret = config.secret;
+	// Bob is back first, and still in his place, still watching; then Alice in hers
+	TestGuest bob_again(invite, "Bob", 0, 3000, std::vector<uint8_t>(), 0x2222);
+	CHECK(bob_again.Connect());
+	CHECK(bob_again.client->Welcome().slot == 2);
+	TestGuest alice_again(invite, "Alice", 0, 3000, std::vector<uint8_t>(), 0x1111);
+	CHECK(alice_again.Connect());
+	CHECK(alice_again.client->Welcome().slot == 1);
+	CHECK(WaitFor([&] { return next.Guests().size() == 2; }, 2000));
+	for(const GuestInfo &g : next.Guests())
+		CHECK(g.slot == 2 ? !g.can_control : g.can_control);
+	// The room is still closed to anybody new
+	TestGuest carl(invite, "Carl", 0, 1500, std::vector<uint8_t>(), 0x3333);
+	CHECK(!carl.Connect());
+}
+
 TEST(net_replayed_packets_are_ignored)
 {
 	// A recorded Input packet sent again later must not move the controller
@@ -12693,6 +12741,36 @@ TEST(gc_rate_control_fixed_and_limited)
 	adapting.control.SetMaxKbps(0);
 	adapting.Play(60000);
 	CHECK(adapting.control.TargetKbps() == 40000);
+}
+
+TEST(gc_rate_control_the_host_chooses_another_rate_while_playing)
+{
+	// Fixed at 40 Mbit/s, then the host picks 12 in the room panel: at once, and it stays
+	GcRateControl::Config c;
+	c.adaptive = false;
+	c.max_kbps = 40000;
+	GcRateRun run(c);
+	run.Play(3000);
+	run.control.SetChosen(false, 0, 12000, 0);
+	CHECK(run.control.TargetKbps() == 12000 && run.control.MaxKbps() == 12000);
+	run.Play(30000);
+	CHECK(run.control.TargetKbps() == 12000);
+	// A relay's cap stays under a choice above it, and lets go of it again
+	run.control.SetMaxKbps(8000);
+	run.control.SetChosen(false, 0, 20000, 0);
+	CHECK(run.control.TargetKbps() == 8000);
+	run.control.SetMaxKbps(0);
+	CHECK(run.control.TargetKbps() == 20000);
+	// Back to Auto: from its start, settling first, then growing to its new most
+	run.control.SetChosen(true, 3000, 30000, 15000);
+	CHECK(run.control.TargetKbps() == 15000);
+	run.Play(2500);
+	CHECK(run.control.TargetKbps() == 15000);
+	run.Play(60000);
+	CHECK(run.control.TargetKbps() == 30000);
+	// Out of bounds: its own bounds
+	run.control.SetChosen(false, 0, 900000, 0);
+	CHECK(run.control.TargetKbps() == kGcMaxKbps);
 }
 
 TEST(gc_session_comes_back_after_a_drop_and_keeps_the_controllers)

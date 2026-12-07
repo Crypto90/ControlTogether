@@ -295,8 +295,11 @@ internal fun PublicRoomsList(
             why.isNotEmpty() -> Text(why, color = Ct.textSoft, modifier = Modifier.padding(vertical = 8.dp),
                 style = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, lineHeight = 20.sp))
         }
+        // Each card by its room (the list is fetched anew every few seconds): the remote stays on the room it is on
         shown.forEach { r ->
-            RoomCard(r, list.now, joining = joining, onJoin = { onJoin(r) }, onCancel = onCancel)
+            androidx.compose.runtime.key(r.id) {
+                RoomCard(r, list.now, joining = joining, onJoin = { onJoin(r) }, onCancel = onCancel)
+            }
         }
         val hidden = rooms.size - shown.size
         if (hidden > 0 && rooms.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

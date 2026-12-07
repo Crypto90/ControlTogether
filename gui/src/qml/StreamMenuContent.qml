@@ -35,6 +35,7 @@ FocusScope {
     signal musicRequested()
     /** A settings page in front of the game (StreamSettingsWindow.qml): Voice & webcam, Keyboard & mouse, Controllers. */
     signal voiceSettingsRequested()
+    signal sourceRequested()
     signal keysSettingsRequested()
     signal controllersSettingsRequested()
     /** Drag the things on the game picture into place. */
@@ -776,6 +777,7 @@ FocusScope {
         onFriendsRequested: streamMenu.friendsRequested()
         onMusicRequested: streamMenu.musicRequested()
         onVoiceSettingsRequested: streamMenu.voiceSettingsRequested()
+        onSourceRequested: streamMenu.sourceRequested()
     }
 
     // ------------------------------------------------------------ which picture from the host, and why

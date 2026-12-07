@@ -385,15 +385,14 @@ final class ConsoleSession: ObservableObject {
     @Published private(set) var gamesProblem = ""
     /// A short notice from it (it cannot restart now, a game did not start), shown for a moment.
     @Published var notice = ""
-    /// The connection loses more than Settings' share now: the desktop's "Weak connection" note.
+    /// The connection is weak (the core's "weak", the rule of every app and the page): the desktop's "Weak connection" note.
     @Published private(set) var weak = false
     /// The console's login PIN, entered for it when it asks (Your consoles › PIN); "" none.
     private let savedPin: String
-    /// Weak connection (Settings): the warning's share, the loss told to the console, a fresh picture after a failed repair.
-    private let weakAt: Int
+    /// Weak connection (Settings): the loss told to the console, a fresh picture after a failed repair (the warning's
+    /// share is the core's, ct_set_weak_warning).
     private let lossReported: Int
     private let freshPicture: Bool
-    private var losses: [Double] = []
     // The desktop's notices when it does not answer or does not switch
     private var powerAsked: Int32 = 0
     private var switchAsked = false
@@ -403,7 +402,7 @@ final class ConsoleSession: ObservableObject {
 
     /// `audio`: an earlier session's sound to go on with (a console woken in the room that stayed).
     init(target: Target, height: Int, fps: Int, audio: AudioOut? = nil, quality: OwnSettings.Quality? = nil, wakeFirst: Bool = false,
-         own: OwnSettings? = nil, gcWake: String = "", players: Int = 1, micAtStart: Bool = false, savedPin: String = "", weakAt: Int = 3,
+         own: OwnSettings? = nil, gcWake: String = "", players: Int = 1, micAtStart: Bool = false, savedPin: String = "",
          lossReported: Int = 5, freshPicture: Bool = false) {
         self.audio = audio ?? AudioOut()
         self.target = target
@@ -416,7 +415,6 @@ final class ConsoleSession: ObservableObject {
         self.players = players
         self.micAtStart = micAtStart
         self.savedPin = savedPin
-        self.weakAt = weakAt
         self.lossReported = lossReported
         self.freshPicture = freshPicture
         video.onNeedKeyframe = { [weak self] in
@@ -669,15 +667,13 @@ final class ConsoleSession: ObservableObject {
                 lock.unlock()
                 if let data = String(cString: buf).data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     let loss = (o["loss"] as? NSNumber)?.doubleValue ?? -1
+                    let weak = (o["weak"] as? NSNumber)?.boolValue ?? false
                     let st = Stats(rtt: o["rtt"] as? Int ?? 0, fps: (o["fps"] as? NSNumber)?.doubleValue ?? 0, kbps: (o["kbps"] as? NSNumber)?.doubleValue ?? 0,
-                                   lost: o["lost"] as? Int ?? 0, recovered: o["recovered"] as? Int ?? 0, loss: loss)
+                                   lost: o["lost"] as? Int ?? 0, recovered: o["recovered"] as? Int ?? 0, loss: loss, weak: weak)
                     publish {
                         $0.stats = st
-                        // "Weak connection", as the desktop's: the loss of the last ten seconds over Settings' share
-                        guard loss >= 0 else { return }
-                        $0.losses.append(loss)
-                        if $0.losses.count > 10 { $0.losses.removeFirst() }
-                        $0.weak = $0.losses.reduce(0, +) / Double($0.losses.count) > Double($0.weakAt)
+                        // "Weak connection", the desktop's and the page's rule: the core's (coplay/weaknote.h)
+                        $0.weak = weak
                     }
                 }
             }
