@@ -2595,8 +2595,8 @@ if ($action === 'release') {
     }
     $released = psrpt_looks_release($codes, $owner);
     // A computer being sold: its link to the buyer's address goes too
-    @unlink(psrpt_looks_link_file($codes, $owner, 'link'));
-    @unlink(psrpt_looks_link_file($codes, $owner, 'linking'));
+    @unlink(psrpt_looks_link_file($codes, $owner, 'link')); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash of the token, never the caller's text
+    @unlink(psrpt_looks_link_file($codes, $owner, 'linking')); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash of the token, never the caller's text
     if ($released === null) {
         psrpt_looks_answer(503, ['ok' => false, 'error' => 'this computer cannot be removed right now, try again']);
     }
@@ -2802,7 +2802,7 @@ if ($action === 'link_confirm') {
     $now = time();
     $gone = function () use ($handle, $codes, $owner): void {
         psrpt_looks_unlock($handle);
-        @unlink(psrpt_looks_link_file($codes, $owner, 'linking'));
+        @unlink(psrpt_looks_link_file($codes, $owner, 'linking')); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash of the token, never the caller's text
     };
     if ((int) ($pending['until'] ?? 0) < $now) {
         $gone();
@@ -2895,8 +2895,8 @@ if ($action === 'unlink') {
     if ($owner === null) {
         psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
     }
-    @unlink(psrpt_looks_link_file($codes, $owner, 'link'));
-    @unlink(psrpt_looks_link_file($codes, $owner, 'linking'));
+    @unlink(psrpt_looks_link_file($codes, $owner, 'link')); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash of the token, never the caller's text
+    @unlink(psrpt_looks_link_file($codes, $owner, 'linking')); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash of the token, never the caller's text
     psrpt_looks_answer(200, ['ok' => true]);
 }
 
