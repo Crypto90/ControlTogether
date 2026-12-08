@@ -100,6 +100,12 @@ JNIEXPORT void JNICALL FN(gcQuality)(JNIEnv *, jobject, jlong h, jint kbps, jint
 	ct_gc_set_quality(ctjni::GcOf(h), kbps, static_cast<uint32_t>(codecs), hdr ? 1 : 0, match ? 1 : 0);
 }
 
+/* While playing (the stream menu's Bit rate): a game computer of 1.0.0 or newer takes it at once (ctown.h). */
+JNIEXPORT jboolean JNICALL FN(gcBitrate)(JNIEnv *, jobject, jlong h, jint kbps)
+{
+	return ct_gc_set_bitrate(ctjni::GcOf(h), kbps) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL FN(gcTarget)(JNIEnv *env, jobject, jlong h, jbyteArray json) { ct_gc_set_target(ctjni::GcOf(h), Text(env, json).c_str()); }
 JNIEXPORT void JNICALL FN(gcWake)(JNIEnv *env, jobject, jlong h, jstring macs) { ct_gc_set_wake(ctjni::GcOf(h), Str(env, macs).c_str()); }
 JNIEXPORT void JNICALL FN(gcPlayers)(JNIEnv *, jobject, jlong h, jint pads) { ct_gc_set_players(ctjni::GcOf(h), pads); }

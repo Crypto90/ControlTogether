@@ -78,6 +78,8 @@ int ct_console_register_psn(const char *access_token, const char *account_id, co
 /* What a game computer can do (ct_gc_features(); its status' GcFeature bits, docs/game-computer.md). */
 enum
 {
+	/* It takes another bit rate while playing (ct_gc_set_bitrate), 1.0.0 and newer */
+	CT_GC_FEATURE_RATE = 1u << 2,
 	CT_GC_FEATURE_POWER = 1u << 7,
 	CT_GC_FEATURE_LAUNCH = 1u << 8,
 	CT_GC_FEATURE_HEVC = 1u << 9,
@@ -95,6 +97,13 @@ enum
  * screen set to the picture's height and frame rate while playing ("Match its screen to this one").
  */
 void ct_gc_set_quality(ct_gc *gc, int kbps, uint32_t codecs, int hdr, int match_screen);
+
+/*
+ * While playing, as the desktop's room panel: the bit rate from now on (kbit/s, 0 Auto, as
+ * ct_gc_set_quality's); a game computer of 1.0.0 or newer takes it at once, an older one keeps its own.
+ * Returns whether it takes it.
+ */
+int ct_gc_set_bitrate(ct_gc *gc, int kbps);
 
 /*
  * What it shares (the desktop's "What it shares…"): one of its windows or screens as

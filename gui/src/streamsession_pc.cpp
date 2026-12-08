@@ -67,6 +67,54 @@ QString StreamSession::GetPcSourceKind() const
 	return pc_target.value(QStringLiteral("kind")).toString();
 }
 
+/**
+ * This computer's sound as Settings keeps it (Settings::GetCoPlayPcSound), for the capture: a program
+ * chosen is found again among those that run now by its file (its process is another one each time);
+ * one that does not run now: with what is shared.
+ */
+static PcSource::Target PcSoundFrom(const QVariantMap &saved)
+{
+	const QString kind = saved.value(QStringLiteral("kind")).toString();
+	PcSource::Target t;
+	if(kind == QLatin1String("none") || kind == QLatin1String("screen"))
+	{
+		t.kind = kind;
+		return t;
+	}
+	if(kind != QLatin1String("window") && kind != QLatin1String("program"))
+		return t;
+	const PcSource::Target chosen = PcSource::Target::FromMap(saved);
+	for(const PcSource::Target &p : PcProgramSound::Programs())
+	{
+		if(!chosen.app.isEmpty() && p.app.compare(chosen.app, Qt::CaseInsensitive) == 0)
+			return p;
+	}
+	return t;
+}
+
+QVariantMap StreamSession::GetCoPlayPcSound() const
+{
+	QVariantMap m;
+	const QString kind = pc_target.value(QStringLiteral("kind")).toString();
+	// Not a capture card's or the test picture's: their sound is their own
+	m[QStringLiteral("available")] = pc_source && !gc_remote && pc_capture && kind != QLatin1String("device") && kind != QLatin1String("test")
+		&& PcProgramSound::Unsupported().isEmpty();
+	m[QStringLiteral("from")] = pc_sound_from;
+	m[QStringLiteral("what")] = pc_sound_what;
+	m[QStringLiteral("window")] = kind == QLatin1String("window");
+	return m;
+}
+
+void StreamSession::setCoPlayPcSound(const QVariantMap &from)
+{
+	if(!pc_capture || !GetCoPlayPcSound().value(QStringLiteral("available")).toBool())
+		return;
+	pc_sound_from = from;
+	pc_sound_what.clear();
+	pc_capture->SetSound(PcSoundFrom(from));
+	emit CoPlayPcSoundChanged();
+}
+
 void StreamSession::PcStart()
 {
 	// A game computer: the picture comes from there (streamsession_gc.cpp)
@@ -132,6 +180,7 @@ void StreamSession::PcStart()
 	config.video_kbps = pc_video_kbps;
 	config.portal_fd = pc_portal_fd;
 	config.portal_node = pc_portal_node;
+	config.sound_from = PcSoundFrom(pc_sound_from);
 	PcCapture::Callbacks callbacks;
 	// On the capture's threads
 	callbacks.on_video = [this](const uint8_t *data, size_t size) {
@@ -162,6 +211,9 @@ void StreamSession::PcStart()
 				+ QLatin1Char('\n') + QString::fromStdString(error));
 		return;
 	}
+	// The room panel's Sound and Bit rate can be chosen now
+	emit CoPlayPcSoundChanged();
+	emit CoPlayBitrateChanged();
 	// Windows: our frame shows what is shared, in the app's colours (its own yellow one is off)
 	ShareFrame::Show(PcSource::Target::FromMap(pc_target), pc_frame_keep);
 

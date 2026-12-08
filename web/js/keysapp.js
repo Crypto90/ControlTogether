@@ -8,6 +8,9 @@
 //   app -> page  ctKeys.load({bindings, options, keyboard, mouseTouch} | null, skin)
 //                  what was kept (null: nothing yet, the shooter layout as the app plays it), and
 //                  the controller the "Try it" picture shows ("PS5", "PS4", "Xbox")
+//   app -> page  ctKeys.back() -> bool
+//                  the remote's Back (a TV's has no Escape): a key waited for, or "Try it", ends; false when
+//                  neither was on (then the app's Back closes the page)
 //   page -> app  {type: 'ready'}
 //                {type: 'keys', bindings, options, keyboard, mouseTouch, hid: [[function, input]]}
 //                  on each change: keep the first five, play with `hid` and `options`
@@ -17,6 +20,7 @@ import { hidBindings } from './hidkeys.js';
 import './insettings.js';
 import { KeysDialog } from './keysdialog.js';
 import { Converter, LAYOUTS } from './keypad.js';
+import { moveIn, topDialog } from './padnav.js';
 
 function post(message) {
   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
@@ -74,7 +78,27 @@ window.ctKeys = {
     }
     show();
   },
+  back() {
+    if (!dialog || (!dialog.listening && !dialog.trying)) return false;
+    dialog.stopListening();
+    dialog.setTrying(false);
+    return true;
+  },
 };
 
 document.getElementById('done').addEventListener('click', () => post({ type: 'close' }));
+
+// A TV's remote and a controller's d-pad: from one control to the nearest, as the app's own pages (in an open
+// window of the page only that). Not in a text field's cursor, on a slider or in a list's choice.
+window.addEventListener('keydown', (e) => {
+  const dirs = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+  const dir = dirs[e.key];
+  if (!dir || e.defaultPrevented) return;
+  const a = document.activeElement;
+  const sideways = dir === 'left' || dir === 'right';
+  if (a && a.tagName === 'INPUT' && (a.type === 'text' || a.type === 'range' || a.type === 'number') && sideways) return;
+  if (a && a.tagName === 'SELECT' && !sideways) return;
+  if (moveIn(topDialog() || document.querySelector('main'), dir)) e.preventDefault();
+});
+
 post({ type: 'ready' });

@@ -451,9 +451,15 @@ fun DialogCard(
         val paragraphs = spec.text.split(Regex("\\n\\s*\\n")).filter { it.isNotBlank() }
         if (paragraphs.isNotEmpty() || content != null) {
             val scroll = rememberScrollState()
+            // A text longer than the box has room for (a small screen, a TV) has nothing in it the remote could stop
+            // on: then the text is a stop of its own, Up and Down read on through it, and the box shows the focus
+            // (the scroll would cut a ring round the text itself)
+            val reading = remember { MutableInteractionSource() }
+            val readingFocused by reading.collectIsFocusedAsState()
             Column(
                 Modifier.weight(1f, fill = false).padding(top = 14.dp)
                     .padding(start = 24.dp + if (spec.bodyBesideBadge) 60.dp else 0.dp, end = 24.dp)
+                    .focusRing(readingFocused, 10.dp, outset = 8.dp)
                     .drawWithContent {
                         drawContent()
                         // A fade at its foot while there is more
@@ -464,8 +470,13 @@ fun DialogCard(
                     .verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                paragraphs.forEach {
-                    Text(it.trim(), color = Ct.textSoft, fontFamily = Jakarta, fontSize = 15.sp, lineHeight = 19.5.sp)
+                if (paragraphs.isNotEmpty()) Column(
+                    Modifier.fillMaxWidth().remoteRead(reading, enabled = scroll.maxValue in 1 until Int.MAX_VALUE),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    paragraphs.forEach {
+                        Text(it.trim(), color = Ct.textSoft, fontFamily = Jakarta, fontSize = 15.sp, lineHeight = 19.5.sp)
+                    }
                 }
                 content?.invoke(this)
             }

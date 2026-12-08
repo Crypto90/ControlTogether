@@ -64,6 +64,14 @@ class KeysWeb(
 
     fun detached(): WebView = view.also { (it.parent as? ViewGroup)?.removeView(it) }
 
+    /**
+     * The remote's Back (a TV's has no Escape): a key waited for or "Try it" ends there; [notDone] when neither
+     * was on (the app's Back then). Without it the page took the remote's next press as the key to bind.
+     */
+    fun back(notDone: () -> Unit) {
+        view.evaluateJavascript("window.ctKeys && ctKeys.back && ctKeys.back() ? 1 : 0") { r -> if (r?.trim() != "1") notDone() }
+    }
+
     fun destroy() {
         detached()
         view.destroy()

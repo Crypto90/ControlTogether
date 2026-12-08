@@ -322,6 +322,19 @@ void QmlSettings::setGameComputerBitrate(int kbps)
     emit gameComputerQualityChanged();
 }
 
+QVariantMap QmlSettings::coplayPcSound() const
+{
+    return settings->GetCoPlayPcSound();
+}
+
+void QmlSettings::setCoplayPcSound(const QVariantMap &from)
+{
+    if (from == settings->GetCoPlayPcSound())
+        return;
+    settings->SetCoPlayPcSound(from);
+    emit coplayChanged();
+}
+
 int QmlSettings::coplayPcBitrate() const
 {
     return settings->GetCoPlayPcBitrate();

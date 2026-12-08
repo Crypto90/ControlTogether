@@ -3,6 +3,9 @@ package net.gamernova.controltogether
 
 import android.content.Context
 import android.net.ConnectivityManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -111,8 +114,11 @@ data class HostSetup(
  * mixed back to it), or this device's own screen and sound (DeviceCapture), which friends watch.
  * The invite, the link for web browsers, the room code, the public room, the relay, the voice chat.
  */
-class HostShare(private val context: Context, private val keep: Keep, private val name: String, avatar: ByteArray?, val setup: HostSetup) :
+class HostShare(private val context: Context, private val keep: Keep, private val name: String, avatar: ByteArray?, startSetup: HostSetup) :
     HostListener, ChatRoom {
+    /** How sharing started, and what is shared now: another source in the same room changes it (sharing(), switchToTalk()). */
+    var setup by mutableStateOf(startSetup)
+        private set
     private val lock = Any()
     private var handle = 0L
     private val _room = MutableStateFlow(HostRoom())
@@ -255,6 +261,23 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         }
     }
 
+    /** This device while shared: what its encoder sends now (kbit/s) and Auto's for its picture; null while nothing is shared. */
+    fun deviceBitrate(): Pair<Int, Int>? = synchronized(lock) { capture?.let { it.kbpsNow to it.autoKbps } }
+
+    /**
+     * This device while shared (the room panel's Sharing, kept as Settings › This device keeps them): the bit rate
+     * (kbit/s, 0 Auto) and the sound ("" what the apps play, "none", an app's package), taken at once.
+     */
+    fun setDeviceBitrate(kbps: Int) {
+        Options(context).deviceKbps = kbps
+        synchronized(lock) { capture }?.setBitrate(kbps)
+    }
+
+    fun setDeviceSound(from: String) {
+        Options(context).deviceSound = from
+        synchronized(lock) { capture }?.setSound(from)
+    }
+
     /** Just talk: sharing starts with no game at all; the players talk, write and see each other. */
     fun startTalk() {
         if (_problem.value.isNotEmpty()) return
@@ -273,17 +296,60 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         }
         thread(name = "ct-host-start") {
             val h = synchronized(lock) { handle }
-            if (h == 0L || !begin(h)) {
+            // Started already: another source in the same room (the room panel's Change…)
+            if (h == 0L || (!_started.value && !begin(h))) {
                 c.stop()
                 return@thread
             }
             Native.hostShareDevice(h, c.width, c.height, c.fps)
+            // What was shared before is let go of now (another source in the same room)
+            afterDeviceShared?.invoke()
+            afterDeviceShared = null
             synchronized(lock) { capture = c }
             snapshot = { done -> c.snapshot(done) }
             c.onVideo = { buf, offset, size -> synchronized(lock) { if (handle != 0L) Native.hostDeviceVideo(handle, buf, offset, size) } }
             c.onAudio = { pcm, frames -> synchronized(lock) { if (handle != 0L) Native.hostDeviceAudio(handle, pcm, frames, 2, 48000) } }
             if (!c.begin()) _problem.value = "This device's screen could not be shared."
         }
+    }
+
+    /**
+     * What is shared now, the room staying (the room panel's Change…): this device's screen goes (its capture
+     * stops), the console or game computer that plays here now is shared, or nothing (Just talk). The guests
+     * see the new picture as it comes; the room, the invites and who is in stay.
+     */
+    fun stopDevice() {
+        val c = synchronized(lock) { capture.also { capture = null } }
+        c?.onVideo = null
+        c?.onAudio = null
+        c?.stop()
+    }
+
+    fun sharing(session: ConsoleSession, console: String, gameComputer: Boolean, game: String = "") {
+        stopDevice()
+        session.shareWith(synchronized(lock) { handle }.takeIf { it != 0L } ?: return)
+        sourceName = session.name
+        snapshot = { done -> session.snapshot(done) }
+        switched(setup.copy(device = false, talk = false, console = console, gameComputer = gameComputer, game = game.ifBlank { setup.game }))
+    }
+
+    fun switchToTalk() {
+        stopDevice()
+        snapshot = null
+        call { Native.hostShareTalk(it) }
+        switched(setup.copy(device = false, talk = true, console = "", gameComputer = false, game = ""))
+    }
+
+    /** Once this device's screen is shared (startDevice()): what played before may go. */
+    @Volatile var afterDeviceShared: (() -> Unit)? = null
+
+    /** This device's screen is about to be shared in the same room (startDevice() follows with its capture). */
+    fun sharingDevice() = switched(setup.copy(device = true, talk = false, console = "", gameComputer = false, game = ""))
+
+    private fun switched(next: HostSetup) {
+        setup = next
+        // The public list and friends' cards say what is played now
+        call { Native.hostRoom(it, next.roomJson(coverUrl)) }
     }
 
     /** The UI pictures (ui-pictures.sh): the room opened without anything shared, for the page of this device shared. */

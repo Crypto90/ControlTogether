@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -295,8 +294,11 @@ internal fun PublicRoomsList(
             why.isNotEmpty() -> Text(why, color = Ct.textSoft, modifier = Modifier.padding(vertical = 8.dp),
                 style = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, lineHeight = 20.sp))
         }
+        // Each card by its room (the list is fetched anew every few seconds): the remote stays on the room it is on
         shown.forEach { r ->
-            RoomCard(r, list.now, joining = joining, onJoin = { onJoin(r) }, onCancel = onCancel)
+            androidx.compose.runtime.key(r.id) {
+                RoomCard(r, list.now, joining = joining, onJoin = { onJoin(r) }, onCancel = onCancel)
+            }
         }
         val hidden = rooms.size - shown.size
         if (hidden > 0 && rooms.isNotEmpty()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -315,7 +317,8 @@ internal fun PublicRoomsList(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RoomCard(r: PublicRoom, now: Long, joining: JoinWait?, onJoin: () -> Unit, onCancel: () -> Unit) {
-    val uri = LocalUriHandler.current
+    val context = LocalContext.current
+    val tv = LocalCtScreen.current.tv
     val here = joining != null && joining.invite == r.invite
     val shape = RoundedCornerShape(18.dp)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -359,10 +362,13 @@ private fun RoomCard(r: PublicRoom, now: Long, joining: JoinWait?, onJoin: () ->
                         if (r.full) "Full" else if (here) (if (joining!!.waiting) "Knocking…" else "Connecting…") else "Join",
                         onClick = onJoin, kind = if (joinable) "primary" else "ghost", enabled = joinable && joining == null, minWidth = 104.dp,
                     )
-                    // Only channel names come from the list; the addresses are made here
+                    // Only channel names come from the list; the addresses are made here. A TV has no browser:
+                    // the address there, to be typed elsewhere
                     r.twitch.take(3).forEach { login ->
-                        PillButton(if (r.twitch.size > 1) "Watch $login" else "Watch on Twitch", kind = "ghost", minWidth = 104.dp,
-                            onClick = { runCatching { uri.openUri("https://www.twitch.tv/$login") } })
+                        if (tv) Text("twitch.tv/$login", color = Ct.textSoft, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 180.dp), style = TextStyle(fontFamily = Jakarta, fontSize = 12.sp, fontWeight = FontWeight.Bold))
+                        else PillButton(if (r.twitch.size > 1) "Watch $login" else "Watch on Twitch", kind = "ghost", minWidth = 104.dp,
+                            onClick = { openLink(context, "https://www.twitch.tv/$login") })
                     }
                     if (!r.compatible) Text("Needs another version of the app", color = Ct.textDim, modifier = Modifier.widthIn(max = 160.dp),
                         style = TextStyle(fontFamily = Jakarta, fontSize = 12.sp), textAlign = androidx.compose.ui.text.style.TextAlign.End)

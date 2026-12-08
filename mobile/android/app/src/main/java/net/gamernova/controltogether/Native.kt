@@ -214,7 +214,10 @@ object Native {
     external fun mic(handle: Long, pcm: ShortArray, count: Int, rate: Int)
     external fun chatRead(handle: Long, seq: Int)
     external fun chat(handle: Long, text: ByteArray): Int
+    /** Numbers for the statistics, and "weak": the "Weak connection" note shows (the desktop's and the page's rule). */
     external fun stats(handle: Long): ByteArray
+    /** Settings › Sound & Wi-Fi › "Warn about weak Wi-Fi" (per cent) for "weak" in every stats(). */
+    external fun setWeakWarning(percent: Int)
     external fun free(handle: Long)
     external fun roomCodeAlias(digits: String): ByteArray?
     external fun roomCodeOpen(alias: ByteArray, sealed: String): String?

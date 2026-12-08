@@ -103,13 +103,18 @@ struct HostPage: View {
     var startAt = ""
     /// Only This device (sharing it from a shortcut).
     var onlyDevice = false
+    /**
+     * While hosting (the room panel's Change…): only what to share, as the desktop's page in its switching way; the
+     * room, its players and its invites stay. Not This device: its room lives in the broadcast, not in the app.
+     */
+    var switching = false
     let start: (HostSource, ShareChoice) -> Void
     let close: () -> Void
 
     var body: some View {
         FoundWatch(finder: model.finder, gcFinder: model.gcFinder) { found, computers in
             HostPageBody(found: HostTest.demo ? HostTest.found : found, foundComputers: HostTest.demo ? HostTest.foundComputers : computers,
-                         playing: playing, startAt: startAt, onlyDevice: onlyDevice, start: start, close: close)
+                         playing: playing, startAt: startAt, onlyDevice: onlyDevice, switching: switching, start: start, close: close)
         }
     }
 }
@@ -124,6 +129,7 @@ private struct HostPageBody: View {
     let playing: HostPlaying?
     let startAt: String
     let onlyDevice: Bool
+    let switching: Bool
     let start: (HostSource, ShareChoice) -> Void
     let close: () -> Void
 
@@ -199,7 +205,8 @@ private struct HostPageBody: View {
                                       }),
                                       wakes: asleep, kind: "pc", running: seen?.game ?? ""))
         }
-        out.append(device)
+        // Switching: This device's room is the broadcast's own, so the room in the app cannot become it
+        if !switching { out.append(device) }
         out.append(HostSourceCard(id: "talk", source: .talk, title: "Just talk", line: "Voice, webcams and chat, no game: to meet before playing",
                                   lineColor: Ct.textSoft, art: AnyView(IconTile(icon: "chat").frame(width: 56, height: 44))))
         return out
@@ -220,16 +227,17 @@ private struct HostPageBody: View {
         let hostName = model.name.isEmpty ? "Host" : model.name
         let roomTitle = title.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
         let shownTitle = roomTitle.isEmpty ? "\(hostName)'s room" : roomTitle
-        let canStart = chosen.enabled && !(publicRoom && !roomsOn)
+        let canStart = chosen.enabled && (switching || !(publicRoom && !roomsOn))
         let summary: [String] = (publicRoom ? ["Public room “\(shownTitle)”"] + (lang.isEmpty ? [] : [languageName(lang)]) : ["Private session"])
             + ["\(size) players", talk ? "Just talk" : device ? "Only me" : controlNames[shownMode]]
 
-        PageFrame(title: "Host a session", back: close, bar: {
-            TitleRow(title: "Host a session", back: close) {
+        PageFrame(title: switching ? "Share something else" : "Host a session", back: close, bar: {
+            TitleRow(title: switching ? "Share something else" : "Host a session", back: close) {
                 Spacer(minLength: 8)
                 hostingAs(hostName, showName: screen.width >= 520)
             }
-        }, footer: AnyView(startBar(summary.joined(separator: "  ·  "), chosen.wakes, canStart) { go(chosen, size: size, door: door, mode: shownMode) })) {
+        }, footer: AnyView(startBar(switching ? "The room and everybody in it stay. Your friends see the new picture as soon as it comes."
+                                    : summary.joined(separator: "  ·  "), chosen.wakes, canStart) { go(chosen, size: size, door: door, mode: shownMode) })) {
             GeometryReader { geo in
                 let gutter = pageGutter(screen)
                 let inner = max(0, min(geo.size.width - gutter * 2, 1336))
@@ -238,7 +246,10 @@ private struct HostPageBody: View {
                 let main = wide ? inner - side - 24 : inner
                 ScrollView {
                     Group {
-                        if wide {
+                        if switching {
+                            // Only what to share: the room's parts stay as they are
+                            switchList(cards, chosen, main: inner)
+                        } else if wide {
                             HStack(alignment: .top, spacing: 24) {
                                 left(cards, chosen, main: main, talk: talk, device: device, game: game, gc: gc, size: size, most: most, door: door,
                                      mode: shownMode, roomsOn: roomsOn, hostName: hostName)
@@ -269,6 +280,20 @@ private struct HostPageBody: View {
     // ---- the left column: console, who can join, players
 
     @ViewBuilder
+    /// The switching way's only part: what can be shared instead.
+    private func switchList(_ cards: [HostSourceCard], _ chosen: HostSourceCard, main: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(text: "Console")
+            PageGrid(items: cards, columns: max(1, min(cards.count, Int((main + 10) / 270)))) { c in
+                ChoiceCard(title: c.title, subtitle: c.line, chosen: c.id == chosen.id, subtitleColor: c.lineColor, tick: true, enabled: c.enabled,
+                           subtitleLines: screen.short ? 2 : nil,
+                           action: { chosenKey = c.id }) { c.art }
+            }
+            Text("This device's screen cannot take the room's place here: on an iPhone or iPad its room lives in the screen broadcast.")
+                .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private func left(_ cards: [HostSourceCard], _ chosen: HostSourceCard, main: CGFloat, talk: Bool, device: Bool, game: Bool, gc: Bool, size: Int,
                       most: Int, door: Int, mode: Int, roomsOn: Bool, hostName: String) -> some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -558,7 +583,10 @@ private struct HostPageBody: View {
         let narrow = screen.width < 640
         let buttons = HStack(spacing: 14) {
             Button("Cancel", action: close).buttonStyle(PillButtonStyle(kind: "ghost"))
-            Button(action: go) { IconLabel(text: wakes ? "Wake up & start" : "Start", icon: wakes ? "power" : "play") }
+            Button(action: go) {
+                IconLabel(text: switching ? (wakes ? "Wake up & share it instead" : "Share it instead") : wakes ? "Wake up & start" : "Start",
+                          icon: wakes ? "power" : "play")
+            }
                 .buttonStyle(PillButtonStyle(kind: "brand")).disabled(!enabled)
         }
         let line = Text(summary).font(Ct.font(14)).foregroundColor(Ct.textSoft).lineLimit(1)
@@ -608,6 +636,12 @@ private struct HostPageBody: View {
         let device = chosen.source == .device
         let game = !talk && !device
         guard chosen.enabled else { return }
+        // Switching: only the source; the room's settings stay as they are
+        if switching {
+            start(chosen.source, ShareChoice(policy: door, isPublic: publicRoom, room: "", preview: preview && !talk, gameComputer: chosen.kind == "pc",
+                                             maxGuests: size - 1, mode: game ? mode : 0, talk: talk))
+            return
+        }
         let s = model.settings
         s.sharePublic = publicRoom
         s.shareTitle = title

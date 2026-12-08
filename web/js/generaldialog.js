@@ -7,7 +7,7 @@
 // app's first group ("Start, tray and notifications") is only "Notifications" here.
 
 import { el } from './dom.js';
-import { group, pill, row, segmented, toggle } from './setparts.js';
+import { group, pill, row, segmented, slider, toggle } from './setparts.js';
 import { MENU_CAPS } from './controllers.js';
 import { buttonSelects, capsFor } from './controllersdialog.js';
 import { STATS_ITEMS } from './statsline.js';
@@ -117,7 +117,17 @@ export class GeneralDialog {
     this.menuButtonsRow = row({ title: 'Buttons', subtitle: 'Up to four, held together.', sub: true, textMin: 120, controls: [this.menuSelects] });
     const streaming = group('While streaming', [menu, this.menuButtonsRow]);
 
-    // ---- the stream statistics (the app's Settings › Sound & Wi-Fi), the same rows and words
+    // ---- Weak connection (the app's Settings › Sound & Wi-Fi): its warning and the stream statistics, the
+    // same rows and words; what the app tells its own console (the loss, a fresh picture) is not a guest's
+    this.weakSlider = slider('Warn about weak Wi-Fi', {
+      min: 0, max: 100, step: 1, value: prefs.weakWifi, width: 190, valueWidth: 48, format: (v) => `${Math.round(v)} %`,
+    }, (v) => this.h.onPref('weakWifi', Math.round(v)));
+    const weak = row({
+      title: 'Warn about weak Wi-Fi',
+      subtitle: 'When more than this share of packets gets lost and the picture suffers from it.',
+      textMin: 180,
+      controls: [this.weakSlider],
+    });
     this.statsSeg = segmented('Stream statistics while playing', ['Off', 'Compact', 'Detailed'], prefs.statsLevel || 0,
       (index) => {
         this.h.onPref('statsLevel', index);
@@ -140,7 +150,7 @@ export class GeneralDialog {
       r.bit_ = item.bit;
       return r;
     });
-    const stats = group('Stream statistics', [this.statsRow, this.cornerRow, ...this.itemRows]);
+    const stats = group('Weak connection', [weak, this.statsRow, this.cornerRow, ...this.itemRows]);
 
     this.body.replaceChildren(notify, ends, streaming, stats);
     this.refresh();
@@ -163,6 +173,7 @@ export class GeneralDialog {
     this.menuChange.set('ghost', this.changingCombination ? 'Done' : 'Change…', '');
     this.menuButtonsRow.hidden = !(this.changingCombination && prefs.menuOn);
     this.menuSelects.set(prefs.menuButtons);
+    if (this.weakSlider) this.weakSlider.set(prefs.weakWifi);
     if (this.statsSeg) {
       const level = prefs.statsLevel || 0;
       this.statsSeg.set(level);

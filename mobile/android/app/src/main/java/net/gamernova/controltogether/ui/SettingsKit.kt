@@ -588,9 +588,11 @@ fun CtSlider(
                 .height(32.dp)
                 .onPreviewKeyEvent { e ->
                     if (!enabled || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    // At its end the key goes on: the remote moves to what is beside it (the sidebar, the
+                    // next control) instead of staying on a slider that cannot go further
                     when (e.key) {
-                        Key.DirectionLeft -> { change(snapped(now - step)); done(); true }
-                        Key.DirectionRight -> { change(snapped(now + step)); done(); true }
+                        Key.DirectionLeft -> if (now <= from) false else { change(snapped(now - step)); done(); true }
+                        Key.DirectionRight -> if (now >= to) false else { change(snapped(now + step)); done(); true }
                         else -> false
                     }
                 }

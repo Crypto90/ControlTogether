@@ -33,6 +33,8 @@
 #include "settings.h"
 #include "streamstats.h"
 
+#include <coplay/weaknote.h>
+
 #include <array>
 #include <atomic>
 #include <memory>
@@ -80,6 +82,7 @@ struct AVFrame;
 namespace coplay { class Client; class Host; struct ClientConfig; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
 namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; struct MusicControl; }
 struct CoPlayState;
+namespace coplay { struct HostMemory; }
 struct CoPlayChatState;
 struct CoPlayRejoin;
 
@@ -197,6 +200,14 @@ class SdeckHapticsWorker;
 		/** While sharing, ask the router (UPnP) to forward the sharing port and the port for browsers. */
 		bool coplay_upnp = true;
 		int coplay_mix_mode = 0;
+		/**
+		 * Another source while the room stays (QmlBackend::switchSource): what the room before remembered
+		 * of its players (who was let in or turned away, who plays, their places), and whether it was closed.
+		 */
+		std::shared_ptr<coplay::HostMemory> coplay_memory;
+		bool coplay_locked = false;
+		/** A console's bit rate chosen in the room panel (QmlBackend::restartConsoleStream), not Settings' Stream quality. */
+		bool console_bitrate_chosen = false;
 		/** Who plays when one plays at a time (Settings::GetCoPlayControl()). */
 		QVariantMap coplay_control;
 		/** The supporter key if it is valid now, and the name of one's room link (docs/supporters.md). */
@@ -331,6 +342,27 @@ class StreamSession : public QObject
 	Q_PROPERTY(bool connected READ GetConnected NOTIFY ConnectedChanged)
 	Q_PROPERTY(double measuredBitrate READ GetMeasuredBitrate NOTIFY MeasuredBitrateChanged)
 	Q_PROPERTY(double averagePacketLoss READ GetAveragePacketLoss NOTIFY AveragePacketLossChanged)
+	/**
+	 * "Weak connection" over the picture (StreamView.qml): over the last ten seconds more lost on the
+	 * way than Settings' "Warn about weak Wi-Fi" and frames lost for it (coplay/weaknote.h, the rule
+	 * of every app and the page). The console, a game computer, and a guest at a host alike.
+	 */
+	Q_PROPERTY(bool weakConnection READ GetWeakConnection NOTIFY WeakConnectionChanged)
+	/**
+	 * The host's bit rate, changed while playing (the room panel's Sharing): {"kind": "pc" This
+	 * computer, "card" a capture card's picture, "gc" a game computer that takes it (1.0.0 or newer),
+	 * "console" (fixed as its stream started), "" none (a guest, Just talk); "kbps" what goes out now,
+	 * "auto" whether it is Auto, "autoKbps" what Auto is for this picture, "relayKbps" the relay's
+	 * most for each friend (0: none)}.
+	 */
+	Q_PROPERTY(QVariantMap coplayBitrate READ GetCoPlayBitrate NOTIFY CoPlayBitrateChanged)
+	/**
+	 * This computer's sound while playing (the room panel's Sharing): {"available": This computer is shared
+	 * and its sound can be chosen, "from": the choice as Settings keeps it ({} with what is shared, {kind:
+	 * "screen"} everything but this app, a program, {kind: "none"}), "what": what the capture takes now (its
+	 * log's words, empty while it starts), "window": a window is shared (with what is shared = its program)}.
+	 */
+	Q_PROPERTY(QVariantMap coplayPcSound READ GetCoPlayPcSound NOTIFY CoPlayPcSoundChanged)
 	Q_PROPERTY(bool muted READ GetMuted WRITE SetMuted NOTIFY MutedChanged)
 	Q_PROPERTY(bool cantDisplay READ GetCantDisplay NOTIFY CantDisplayChanged)
 	Q_PROPERTY(int framesLost READ GetFramesLost NOTIFY FramesLostChanged)
@@ -547,6 +579,16 @@ class StreamSession : public QObject
 		int32_t pending_frames_lost = 0;
 		double packet_loss_max = 0;
 		QList<double> packet_loss_history;
+		/** The app's Settings, for what changes while playing ("Weak connection"'s share). */
+		Settings *app_settings = nullptr;
+		/** "Weak connection" (coplay/weaknote.h), and where a guest's counts stood a look ago. */
+		coplay::WeakNote weak_note;
+		bool weak_connection = false;
+		uint64_t guest_link_nack_at = 0;
+		uint64_t guest_link_parity_at = 0;
+		uint64_t guest_link_fragments_at = 0;
+		uint64_t guest_link_bytes_at = 0;
+		qint64 guest_link_at = 0;
 		QAtomicInteger<quint64> decoder_flush_generation{0};
 		bool cant_display = false;
 		int haptics_handheld;
@@ -625,6 +667,8 @@ class StreamSession : public QObject
 		bool console_auto_reconnect = false;
 		bool reconnect_attempt = false;
 		std::atomic<bool> reconnect_wanted{false};
+		/** RestartConsoleStream(): ended on purpose, to start again at once. */
+		std::atomic<bool> restart_requested{false};
 		std::atomic<bool> stop_requested{false};
 		std::atomic<bool> video_stalled{false};
 		std::atomic<uint64_t> last_video_ms{0};
@@ -740,6 +784,13 @@ class StreamSession : public QObject
 		uint32_t relay_max_kbps = 0;
 		/** About what the guests get, in kbit/s: the console's, this computer's or the card's bitrate. */
 		int sent_kbps = 0;
+		/** The host's bit rate is Auto (This computer, a game computer): as it started, then as chosen while playing. */
+		bool pc_bitrate_auto = true;
+		/** The game computer takes another bit rate while playing (kGcFeatureRate, 1.0.0 or newer). */
+		bool gc_rate_shared = false;
+		/** This computer's sound as chosen (Settings::GetCoPlayPcSound), and what its capture said it takes last. */
+		QVariantMap pc_sound_from;
+		QString pc_sound_what;
 		/** kbps, or the relay's limit where that is less. */
 		int RelayKbps(int kbps) const;
 		/** The relay said its limit (on_reach_changed): kept for the next session; the host is told if it is less than what is sent. */
@@ -854,6 +905,10 @@ class StreamSession : public QObject
 		uint32_t gc_guest_limit = 0;
 		/** LinkStats() into the stats the overlay and the stream menu show (every 200 ms). */
 		void GcUpdateLinkStats();
+		/** A guest at a host: what came of the picture and what was lost on the way before repairs, as a game computer's link says it. */
+		void CoPlayGuestUpdateLinkStats();
+		/** One look for "Weak connection": the loss now (per cent, < 0 not known) and the frames lost since the start. */
+		void UpdateWeakConnection(double loss_percent, uint64_t frames_lost_total);
 		int gc_link_rtt_ms = -1;
 		int gc_link_fps = -1;
 		int gc_link_encoder_kbps = -1;
@@ -1025,7 +1080,7 @@ class StreamSession : public QObject
 		QVariantMap coplay_picture;
 		/** A guest: the codec the decoder decodes now (ChiakiCodec), and the one of the original picture. */
 		std::atomic<int> coplay_decoder_codec{-1};
-		int coplay_original_codec = 0;
+		std::atomic<int> coplay_original_codec{0};
 		/** The sharing side, if we share. */
 		coplay::Host *CoPlayHost() const;
 		/** The name the others know us by. */
@@ -1140,6 +1195,7 @@ class StreamSession : public QObject
 		bool GetConnected() { return connected; }
 		double GetMeasuredBitrate()	{ return measured_bitrate; }
 		double GetAveragePacketLoss()	{ return average_packet_loss; }
+		bool GetWeakConnection() const	{ return weak_connection; }
 		quint64 DecoderFlushGeneration() const { return decoder_flush_generation.loadRelaxed(); }
 		int GetFramesLost()		{ return frames_lost; }
 		bool GetMuted()	{ return muted; }
@@ -1211,6 +1267,21 @@ class StreamSession : public QObject
 		bool IsAsleepRoom() const { return asleep_room; }
 		/** The guests wait when this session ends, for the one that comes next (asleep room, waking). */
 		void SetKeepGuests(bool keep) { keep_guests = keep; }
+		/**
+		 * Another source takes this one's place while the room stays (QmlBackend::switchSource): the guests
+		 * are told the host comes back in a moment (they join again by themselves, on the same port with the
+		 * same invite), and `next` gets the room as it is: what it remembers of its players, the lock, the
+		 * room size, who gets in, who controls. Call right before this session is taken apart.
+		 */
+		void CoPlayHandOver(StreamSessionConnectInfo &next);
+		/** What CoPlayHandOver() gives `next` about the room, without stopping anything. */
+		void CoPlayRemember(StreamSessionConnectInfo &next);
+		/**
+		 * The console's stream starts anew while the room stays (another bit rate from the room panel):
+		 * it ends as a lost one does (ReconnectWanted()), and its owner makes the next from its connect info.
+		 * False where there is no console stream to start anew.
+		 */
+		bool RestartConsoleStream();
 		bool GetCoPlayConsoleAsleep() const;
 		bool GetCoPlayTalkOnly() const;
 		bool GetCoPlayMayWake() const;
@@ -1249,6 +1320,15 @@ class StreamSession : public QObject
 		Q_INVOKABLE void setCoPlayPictureChoice(int choice);
 		/** A host: whether guests may get the smaller picture, from now on. */
 		Q_INVOKABLE void setCoPlayOfferSmaller(bool offer);
+		QVariantMap GetCoPlayBitrate() const;
+		/**
+		 * A host: the bit rate from now on (kbit/s, 0 Auto), where coplayBitrate's kind allows it; the
+		 * caller keeps it in Settings for the next session.
+		 */
+		Q_INVOKABLE void setCoPlayBitrate(int kbps);
+		QVariantMap GetCoPlayPcSound() const;
+		/** A host sharing this computer: its sound from now on (coplayPcSound's "from"); the caller keeps it in Settings. */
+		Q_INVOKABLE void setCoPlayPcSound(const QVariantMap &from);
 		QString GetCoPlayRoomLink() const;
 		QString GetCoPlayRoomCode() const;
 		/** The host's choices about who plays, applied to the session. */
@@ -1560,6 +1640,9 @@ class StreamSession : public QObject
 		void ConnectedChanged();
 		void MeasuredBitrateChanged();
 		void AveragePacketLossChanged();
+		void WeakConnectionChanged();
+		void CoPlayBitrateChanged();
+		void CoPlayPcSoundChanged();
 		void FramesLostChanged();
 		void MutedChanged();
 		void CantDisplayChanged(bool cant_display);

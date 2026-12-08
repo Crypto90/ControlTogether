@@ -128,7 +128,7 @@ void StreamSession::CoPlayPictureGuest(coplay::ClientCallbacks &callbacks)
 		// As the decoder was made: the console's codec on a PS5, H.264 on a PS4
 		coplay_original_codec = w.stream.ps5 ? static_cast<int>(w.stream.codec) : CHIAKI_CODEC_H264;
 		int unset = -1;
-		coplay_decoder_codec.compare_exchange_strong(unset, coplay_original_codec);
+		coplay_decoder_codec.compare_exchange_strong(unset, coplay_original_codec.load());
 	}
 	// On the receiving thread
 	callbacks.on_picture = [this](const coplay::PictureState &p) {
@@ -145,7 +145,7 @@ void StreamSession::CoPlayGuestCodecFor(const uint8_t *config, size_t size)
 	// On the receiving thread, before the parameter sets reach the decoder
 	if(!ffmpeg_decoder || coplay_decoder_codec < 0)
 		return;
-	const coplay::VideoCodec original = static_cast<coplay::VideoCodec>(coplay_original_codec);
+	const coplay::VideoCodec original = static_cast<coplay::VideoCodec>(coplay_original_codec.load());
 	const coplay::VideoCodec codec = coplay::CodecOfConfig(config, size, original);
 	// An H.265 picture of the host is the original: HDR if that is
 	const int wanted = codec == coplay::VideoCodec::H264 ? CHIAKI_CODEC_H264

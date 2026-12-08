@@ -276,8 +276,6 @@ class ConsoleSession private constructor(
     private val micAtStart: Boolean = false,
     /** The console's login PIN, entered for it when it asks (Your consoles › PIN); "" none. */
     private val savedPin: String = "",
-    /** "Warn about weak Wi-Fi": from this share of lost packets on (per cent). */
-    private val weakAt: Int = 3,
 ) : SessionListener {
     companion object {
         /** At home, as Settings says (Stream quality, Weak connection, the microphone, its login PIN); `wake` Wake up & play: it rests, woken first. */
@@ -297,7 +295,7 @@ class ConsoleSession private constructor(
                     OwnNative.consoleLink(h, loss, fresh)
                     if (wake) OwnNative.consoleWakeFirst(h)
                 },
-                micAtStart = own.micAtStart, savedPin = own.consolePin(c.id.ifEmpty { c.host }), weakAt = own.wifiWarn,
+                micAtStart = own.micAtStart, savedPin = own.consolePin(c.id.ifEmpty { c.host }),
             )
         }
 
@@ -329,7 +327,7 @@ class ConsoleSession private constructor(
                     OwnNative.consoleBitrate(h, q.kbps)
                     OwnNative.consoleLink(h, loss, fresh)
                 },
-                micAtStart = own.micAtStart, savedPin = own.consolePin(c.id.ifEmpty { c.host }), weakAt = own.wifiWarn,
+                micAtStart = own.micAtStart, savedPin = own.consolePin(c.id.ifEmpty { c.host }),
             )
         }
 
@@ -353,7 +351,7 @@ class ConsoleSession private constructor(
                     if (wake.isNotEmpty()) OwnNative.gcWake(h, wake)
                     OwnNative.gcPlayers(h, players.coerceIn(1, 4))
                 },
-                micAtStart = own.micAtStart, weakAt = own.wifiWarn,
+                micAtStart = own.micAtStart,
             )
     }
 
@@ -470,7 +468,6 @@ class ConsoleSession private constructor(
                 }
             }
             var shownBefore = -1L
-            val losses = ArrayDeque<Double>()
             while (true) {
                 Thread.sleep(1000)
                 synchronized(lock) {
@@ -482,14 +479,11 @@ class ConsoleSession private constructor(
                     val shown = if (shownBefore >= 0) (v[0] - shownBefore).toDouble() else -1.0
                     shownBefore = v[0]
                     val loss = o.optDouble("loss", -1.0)
+                    val weak = o.optBoolean("weak")
                     _stats.value = Stats(o.optInt("rtt"), o.optDouble("fps"), o.optDouble("kbps"), o.optLong("lost"), o.optLong("recovered"),
-                        loss = loss, shownFps = shown, decodeMs = if (v[2] >= 0) v[2] / 1000.0 else -1.0)
-                    // "Weak connection", as the desktop's: the loss of the last ten seconds over Settings' share
-                    if (loss >= 0) {
-                        losses.addLast(loss)
-                        if (losses.size > 10) losses.removeFirst()
-                        _weak.value = losses.average() > weakAt
-                    }
+                        loss = loss, shownFps = shown, decodeMs = if (v[2] >= 0) v[2] / 1000.0 else -1.0, weak = weak)
+                    // "Weak connection", the desktop's and the page's rule: the core's (coplay/weaknote.h)
+                    _weak.value = weak
                 }
             }
         }
@@ -576,6 +570,14 @@ class ConsoleSession private constructor(
         }
         _mic.value = on
         if (on) micIn.start() else micIn.stop()
+    }
+
+    /**
+     * A game computer while playing (the stream menu's Bit rate, the desktop's room panel): kbit/s, 0 Auto, from
+     * now on; Settings keeps it for the next time. False where it keeps its own (a game computer before 1.0.0).
+     */
+    fun setBitrate(kbps: Int): Boolean = synchronized(lock) {
+        if (handle == 0L || closed || !computer) false else OwnNative.gcBitrate(handle, kbps)
     }
 
     private fun micSamples(pcm: ShortArray, n: Int, rate: Int) = synchronized(lock) {

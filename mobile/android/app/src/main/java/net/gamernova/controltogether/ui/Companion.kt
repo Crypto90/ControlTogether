@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 package net.gamernova.controltogether.ui
 
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,16 +31,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -113,12 +122,13 @@ private fun CompanionFrame(
     line: String,
     end: Pair<String, () -> Unit>?,
     tools: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     // A short screen (the AYN Thor's lower one, 360 dp high): tighter, for the chat's sake
     val short = LocalCtScreen.current.short
     Column(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ct.ground, Ct.field))).statusBarsPadding()
+        modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ct.ground, Ct.field))).statusBarsPadding()
             .padding(horizontal = 14.dp, vertical = if (short) 8.dp else 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -138,6 +148,45 @@ private fun CompanionFrame(
             tools()
         }
         Column(Modifier.fillMaxWidth().weight(1f).padding(top = if (short) 6.dp else 10.dp), content = content)
+    }
+}
+
+/**
+ * Back beside the game, as in the session (PlayScreen, ConsolePlayScreen): the game's screen on the other
+ * screen has its own Back (it closes the chat, the music or a webcam first, then opens or closes the
+ * stream menu) and goes first wherever it is there, whichever of the two was put in last. Only without
+ * it: the stream menu opens or closes (`onMenu`) while it plays, else the question whether to leave.
+ *
+ * The modifier, on the companion: Back pressed while the remote is in it (the lower screen is a
+ * window of its own, whose Back would otherwise close that window) goes the same way.
+ */
+@Composable
+private fun companionBack(playing: Boolean, onMenu: (() -> Unit)?, onLeave: () -> Unit): Modifier {
+    val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher ?: return Modifier
+    val isPlaying by rememberUpdatedState(playing)
+    val menu by rememberUpdatedState(onMenu)
+    val leave by rememberUpdatedState(onLeave)
+    DisposableEffect(dispatcher) {
+        val callback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                isEnabled = false
+                try {
+                    if (dispatcher.hasEnabledCallbacks()) { dispatcher.onBackPressed(); return }
+                } finally {
+                    isEnabled = true
+                }
+                val m = menu
+                note("back beside the game: " + if (isPlaying && m != null) "the menu" else "leaving")
+                if (isPlaying && m != null) m() else leave()
+            }
+        }
+        dispatcher.addCallback(callback)
+        onDispose { callback.remove() }
+    }
+    return Modifier.onKeyEvent { e ->
+        if (e.key != Key.Back) return@onKeyEvent false
+        if (e.type == KeyEventType.KeyUp && !e.nativeKeyEvent.isCanceled) dispatcher.onBackPressed()
+        true
     }
 }
 
@@ -177,6 +226,7 @@ fun CompanionScreen(
             stats?.let { "%.0f fps · %d ms".format(it.fps, it.rttMs) },
         ).joinToString("  ·  "),
         end = "Leave" to onLeave,
+        modifier = companionBack(phase is Phase.Playing, onMenu, onLeave),
         tools = {
             if (onTalk != null) Tool(if (talking) "mic" else "mic-off", if (talking) "Stop talking" else "Talk", on = talking) { onTalk(!talking) }
             if (onMenu != null) Tool("more", "Menu", onClick = onMenu)
@@ -189,7 +239,13 @@ fun CompanionScreen(
         // Who plays takes the room its rows need, at most about a third; the chat the rest, so that on the AYN Thor's
         // lower screen (360 dp high) its messages have room to be read: there who plays is one line of small chips
         if (LocalCtScreen.current.short) Column(Modifier.fillMaxWidth().weight(1f)) {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+            // More names than the row shows: the row is one stop for the remote, Left and Right scroll it
+            val across = rememberScrollState()
+            val chips = remember { MutableInteractionSource() }
+            val chipsFocused by chips.collectIsFocusedAsState()
+            Row(Modifier.fillMaxWidth().focusRing(chipsFocused, 17.dp, outset = 2.dp)
+                .remoteScroll(null, across, chips, enabled = across.maxValue in 1 until Int.MAX_VALUE)
+                .horizontalScroll(across).padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 room?.players?.forEach { PlayerChip(it, it.slot == room?.you, session) }
             }
@@ -243,6 +299,7 @@ fun OwnCompanionScreen(
             stats?.let { "%.0f fps · %d ms".format(it.fps, it.rttMs) },
         ).joinToString("  ·  "),
         end = "End session" to onLeave,
+        modifier = companionBack(state is ConsoleSession.State.Playing, onMenu, onLeave),
         tools = {
             // The console's own microphone; a game computer's where it has one
             if (!session.computer || takesMic)

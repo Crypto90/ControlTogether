@@ -155,12 +155,31 @@ class MainActivity : ComponentActivity() {
             s.state.collect { st ->
                 val h = hostShare ?: return@collect
                 when (st) {
-                    is ConsoleSession.State.Playing -> if (roomAsleep) {
+                    is ConsoleSession.State.Playing -> if (switchingTo === s) {
+                        // Another source in the same room (Change…): it plays now, the friends get it, the one before goes
+                        switchingTo = null
+                        h.sharing(s, if (s.computer) "pc" else if (playingConsole?.ps5 == false) "ps4" else "ps5", s.computer)
+                        switchingFrom?.close()
+                        switchingFrom = null
+                        HostingService.startConsole(this@MainActivity)
+                    } else if (roomAsleep) {
                         h.shareAgain(s)
                         roomAsleep = false
                         roomWaking = false
                     }
                     is ConsoleSession.State.Ended -> when {
+                        // Another source did not come: the room goes on with the one before, which still plays
+                        switchingTo === s -> {
+                            switchingTo = null
+                            val back = switchingFrom
+                            switchingFrom = null
+                            android.widget.Toast.makeText(this@MainActivity, "${s.name.ifBlank { "It" }} did not answer: your friends still get what you shared before.",
+                                android.widget.Toast.LENGTH_LONG).show()
+                            if (back != null) {
+                                consoleSession = back
+                                watchConsole(back)
+                            } else enterGame(false)
+                        }
                         roomAsleep -> roomWaking = false // it did not wake: the room stays as it was
                         keep.hostKeepRoomAsleep && !s.away && !h.setup.gameComputer && playingConsole != null -> {
                             h.asleep(true)
@@ -233,7 +252,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun askScreen() {
-        if (hostShare?.device != true) return
+        if (hostShare?.device != true && !switchToDevice) return
         val mpm = getSystemService(android.media.projection.MediaProjectionManager::class.java)
         val asked = mpm != null && runCatching { screenAnswer.launch(mpm.createScreenCaptureIntent()) }.isSuccess
         if (!asked) {
@@ -245,9 +264,10 @@ class MainActivity : ComponentActivity() {
     /** Android's "Start now" (or not): the service starts, and gets the screen for us. */
     private val screenAnswer = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val data = r.data
-        if (hostShare?.device != true) return@registerForActivityResult
+        if (hostShare?.device != true && !switchToDevice) return@registerForActivityResult
         if (r.resultCode != RESULT_OK || data == null) {
-            stopSharing()
+            // Asked for a switch and said no: the room shares what it did before
+            if (switchToDevice) switchToDevice = false else stopSharing()
             return@registerForActivityResult
         }
         HostingService.onProjection = { projection -> runOnUiThread { deviceProjection(projection) } }
@@ -256,6 +276,18 @@ class MainActivity : ComponentActivity() {
 
     private fun deviceProjection(projection: android.media.projection.MediaProjection?) {
         val h = hostShare
+        if (switchToDevice && h != null && projection != null) {
+            // The room shares this device's screen now: the console or game computer that played here goes
+            switchToDevice = false
+            h.sharingDevice()
+            // The console or game computer that played here goes once the screen is shared (the room has it till then)
+            if (consoleSession != null) h.afterDeviceShared = { runOnUiThread { closeOwnKeepRoom() } }
+        } else if (switchToDevice) {
+            switchToDevice = false
+            projection?.stop()
+            if (projection == null) android.widget.Toast.makeText(this, "This device's screen could not be shared.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         if (projection == null || h == null || !h.device) {
             projection?.stop()
             stopSharing()
@@ -273,6 +305,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopSharing() {
+        switchAsk = false
+        switchingTo = null
+        switchingFrom?.close()
+        switchingFrom = null
+        switchToDevice = false
         HostingService.onProjection = null
         hostWebcam?.stop()
         hostWebcam = null
@@ -283,6 +320,101 @@ class MainActivity : ComponentActivity() {
         if (wasHosting) ownActivityToFriends()
         hostTalkAsked = false
         HostingService.stop(this)
+    }
+
+    // ---- Another source in the same room (the room panel's Change…, as the desktop's)
+
+    /** The room panel's Change… is open: what can be shared instead. */
+    private var switchAsk by mutableStateOf(false)
+    /** A console or game computer that takes the room's place once it plays (watchConsole). */
+    private var switchingTo: ConsoleSession? = null
+    /** The one it takes the place of: shared until then, closed once the new one is (never before: the room still has it). */
+    private var switchingFrom: ConsoleSession? = null
+    /** A switch to this device's screen waits for Android's question (screenAnswer, deviceProjection). */
+    private var switchToDevice = false
+
+    /** One's own console or game computer goes, the room stays (it shares something else now). */
+    private fun closeOwnKeepRoom() {
+        stopReconnect()
+        stopAsk = null
+        playingConsole = null
+        playingComputer = null
+        padPlayers.reset()
+        consoleWatch?.cancel()
+        consoleWatch = null
+        roomAsleep = false
+        roomWaking = false
+        letGoKeyMouse()
+        clearLights()
+        switchingTo = null
+        switchingFrom?.close()
+        switchingFrom = null
+        consoleSession?.close()
+        consoleSession = null
+        enterGame(false)
+    }
+
+    /** A console or game computer of one's own instead: played here, shared in the room once it plays. */
+    private fun switchToOwn(console: MyConsole?, computer: MyGameComputer?, away: Boolean = false) {
+        val h = hostShare ?: return
+        switchAsk = false
+        // Out of the game that plays now first (its controller, its picture); the room keeps sharing it until the new one plays
+        val before = consoleSession
+        if (before != null) {
+            consoleWatch?.cancel()
+            consoleWatch = null
+            consoleSession = null
+            // Its picture leaves the screen here (the new one's decoder takes the surface); its stream to the room goes on
+            before.setSurface(null)
+        }
+        if (console != null) {
+            val seen = found.values.firstOrNull { it.id.isNotEmpty() && it.id == console.id } ?: found[console.host]
+            // Away from home through PSN, as Play away from home; else on this network, woken first where it rests
+            val s = if (away) PsnAway.get(this).session(console, own, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
+                ?: run { if (before != null) { consoleSession = before; watchConsole(before) }; return }
+            else ConsoleSession.console(console, own, wake = seen?.state == "standby", onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
+            playingConsole = console
+            playingComputer = null
+            switchingTo = s
+            pads.reset()
+            touchPad = PadState()
+            startOwn(s)
+            watchConsole(s)
+        } else if (computer != null) {
+            val wake = if (foundComputers.containsKey(computer.id)) "" else own.gcWake(computer.id)
+            pads.reset()
+            padPlayers.reset()
+            touchPad = PadState()
+            sentKind = -1
+            val s = ConsoleSession.gameComputer(computer, gcStore.appId, "ControlTogether on ${defaultName()}", own, wake,
+                padPlayers.connected { pads.isPad(it) }, onRumble = { l, r -> rumble(l, r) }, onEffect = { effect(it) })
+            playingComputer = computer
+            playingConsole = null
+            switchingTo = s
+            startOwn(s)
+            watchConsole(s)
+        }
+        // The one before stays shared until the new one plays (the core lets go of it then, watchConsole closes
+        // it); this device's screen stops as the new one is shared (HostShare.sharing)
+        switchingFrom?.close()
+        switchingFrom = before
+    }
+
+    /** This device's screen instead: Android asks for it first, then the room shares it (deviceProjection). */
+    private fun switchToScreen() {
+        if (hostShare == null) return
+        switchAsk = false
+        switchToDevice = true
+        askScreen()
+    }
+
+    /** Nothing shared: the room stays for talking (Just talk). */
+    private fun switchToTalk() {
+        val h = hostShare ?: return
+        switchAsk = false
+        h.switchToTalk()
+        if (consoleSession != null) closeOwnKeepRoom()
+        HostingService.startConsole(this)
     }
 
     /** The host's own voice chat: the microphone's permission first, as for a guest. */
@@ -760,6 +892,10 @@ class MainActivity : ComponentActivity() {
     private var looks by mutableStateOf<LooksWeb?>(null)
     /** Settings › Controller skins, a page of Settings (its own copy of looks.html): the controller's buttons go to it too. */
     private var settingsLooks: LooksWeb? = null
+    /** Settings › Keyboard & mouse while shown (the remote's Back ends a key it waits for first). */
+    private var settingsKeys: KeysWeb? = null
+    /** Settings › Overlays while shown (the remote's Back ends naming a preset first). */
+    private var settingsOverlays: OverlayOptionsWeb? = null
 
     /**
      * Settings' pages that are web pages (ui/SettingsWeb.kt), as the desktop's pages: made as each shows,
@@ -770,7 +906,13 @@ class MainActivity : ComponentActivity() {
         fun web(view: android.webkit.WebView, release: () -> Unit) = net.gamernova.controltogether.ui.SettingsWeb(view, release)
         return when (key) {
             "keyboard" -> KeysWeb(this, keep, keysSkin(), onKeys = { keyMouse.applyKeys(it) }, onClose = {}, inSettings = true)
-                .let { k -> web(k.view) { k.destroy() } }
+                .let { k ->
+                    settingsKeys = k
+                    web(k.view) {
+                        if (settingsKeys === k) settingsKeys = null
+                        k.destroy()
+                    }
+                }
             "skins" -> LooksWeb(this, keep, onClose = {}, inSettings = true).let { l ->
                 settingsLooks = l
                 web(l.view) {
@@ -792,7 +934,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
             "overlays" -> OverlayOptionsWeb(this).let { o ->
+                settingsOverlays = o
                 web(o.view) {
+                    if (settingsOverlays === o) settingsOverlays = null
                     o.destroy()
                     hud?.reload()
                 }
@@ -830,6 +974,7 @@ class MainActivity : ComponentActivity() {
         hud = h
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(h.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        h.tv(tv)
         // Just talk: the lobby or the plain view, as the settings keep it
         h.lobby(keep.lobby, net.gamernova.controltogether.ui.lobbyNote(padInUse))
         s.attach(h)
@@ -857,6 +1002,7 @@ class MainActivity : ComponentActivity() {
         hud = hw
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(hw.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+        hw.tv(tv)
         h.display = hw
         hostHudOf = h
         hostHudOn = true
@@ -986,6 +1132,12 @@ class MainActivity : ComponentActivity() {
     private var picture by mutableStateOf(0)
 
     /** Our picture, from the gallery (no permission needed: the system's photo picker). */
+    /** Choose picture…: the system's photo picker; a TV may have none (nothing to pick with: a note instead of a crash). */
+    private fun pickPicture() {
+        val ok = runCatching { pickAvatar.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }.isSuccess
+        if (!ok) android.widget.Toast.makeText(this, "This device has no app to choose a picture with.", android.widget.Toast.LENGTH_LONG).show()
+    }
+
     private val pickAvatar = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) keep.setAvatar(uri)?.let { avatar = it; friends?.setProfile(name, it) }
     }
@@ -1219,7 +1371,8 @@ class MainActivity : ComponentActivity() {
                             onOtherScreen = if (otherScreenThere) { { moveToOtherScreen() } } else null,
                             onTalk = { hostTalk(it) }, closeLabel = if (h.talk) "Continue in the background" else "Back to your game",
                             onCamera = if (hasCamera) { on -> hostCamera(on) } else null,
-                            onFriends = { openFriends() }, onVoiceSettings = { net.gamernova.controltogether.ui.SettingsNav.at("voice"); settingsOpen = true })
+                            onFriends = { openFriends() }, onVoiceSettings = { net.gamernova.controltogether.ui.SettingsNav.at("voice"); settingsOpen = true },
+                            page = true)
                         // Friends' webcams, beside the panel
                         net.gamernova.controltogether.ui.HostCams(h,
                             androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
@@ -1243,7 +1396,7 @@ class MainActivity : ComponentActivity() {
                         tv = tv,
                         avatar = avatar,
                         onPickAvatar = {
-                            pickAvatar.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            pickPicture()
                         },
                         onClearAvatar = { keep.clearAvatar(); avatar = null },
                         recent = recent,
@@ -1319,7 +1472,7 @@ class MainActivity : ComponentActivity() {
                             avatar = avatar,
                             onName = { name = it; prefs.edit().putString("name", it).apply(); friends?.setProfile(it, avatar) },
                             onPickAvatar = {
-                                pickAvatar.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                pickPicture()
                             },
                             onClearAvatar = { keep.clearAvatar(); avatar = null },
                             onFriends = { openFriends() },
@@ -1414,7 +1567,9 @@ class MainActivity : ComponentActivity() {
                 LooksNoticeLayer(
                     allowed = session == null && consoleSession == null && hostShare == null && !settingsOpen && looks == null
                         && !introOpen && !friendsOpen && pairing == null && registering == null && shareAsk == 0 && !hostAsk
-                        && LiveStream.settingsPage == null && !LiveLooks.pageOpen(),
+                        && LiveStream.settingsPage == null && !LiveLooks.pageOpen()
+                        // nor over a page of the start page's or a console's (its PIN, what it shares, its details)
+                        && !net.gamernova.controltogether.ui.HomeTest.sheetOpen && pinFor == null && sharesFor == null && ownInfo == null,
                     inSession = { session != null || consoleSession != null || hostShare != null },
                     held = { listOf(pads.kind).filter { it != Native.CONTROLLER_NONE } },
                     onSeeIt = {
@@ -1861,13 +2016,32 @@ class MainActivity : ComponentActivity() {
             padInUse = true
     }
 
+    /**
+     * The remote's Back: a web page in front that has something of its own open closes that first (the display's
+     * options, arranging or a big tile in the lobby; a key waited for in Keyboard & mouse; a window of Controller
+     * skins, naming a preset in Overlays, both pages of Settings), else the app's Back. The full-screen Controller
+     * skins asks its page itself (LooksScreen's Back).
+     */
+    private fun backKey() {
+        val app = { onBackPressedDispatcher.onBackPressed() }
+        if (hud?.back(app) == true) return
+        val keys = keysWeb ?: settingsKeys.takeIf { settingsOpen }
+        if (keys != null) { keys.back(app); return }
+        val skins = settingsLooks.takeIf { settingsOpen && looks == null }
+        if (skins != null) { skins.back(app); return }
+        val overlays = settingsOverlays.takeIf { settingsOpen && looks == null }
+        if (overlays != null) overlays.back(app) else app()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // A remote's or keyboard's Back is the back button everywhere: what is open closes, as the desktop's
         // Esc. Not Compose's own use of it (focus out to the element around the focused one), which on a
         // TV left Settings open while the remote sat on a choice inside a row. A controller's Back goes on
         // its own way (the game, the Teach page).
         if (event.keyCode == KeyEvent.KEYCODE_BACK && !pads.isPad(event.device)) {
-            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) onBackPressedDispatcher.onBackPressed()
+            // The display on the game picture first, where it has something open the remote is in (its options,
+            // arranging, a big tile in the lobby): that closes; else the app's Back
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) backKey()
             return true
         }
         // Teaching a controller its buttons: while its pop-up waits, each button is its answer (Pads.onRaw) and
@@ -2097,6 +2271,29 @@ class MainActivity : ComponentActivity() {
 
     @androidx.compose.runtime.Composable
     private fun SessionSettingsOverlays() {
+        // The room panel's Change… while hosting: what can be shared instead, the room staying
+        val hosting = hostShare
+        androidx.compose.runtime.LaunchedEffect(hosting) {
+            net.gamernova.controltogether.ui.HostSwitch.open = if (hosting != null) { { switchAsk = true } } else null
+        }
+        if (switchAsk && hosting != null) {
+            // The Host page in its switching way (as the desktop's): only what to share
+            net.gamernova.controltogether.ui.HostPage(
+                keep = keep, name = name.ifBlank { defaultName() }, avatar = avatar, tv = tv,
+                consoles = myConsoles, found = found, computers = myComputers, foundComputers = foundComputers,
+                wakes = { own.gcWake(it.id).isNotEmpty() }, switching = true,
+                onStart = { source, _ ->
+                    when (source) {
+                        is net.gamernova.controltogether.ui.HostSource.Console -> switchToOwn(source.console, null, source.away)
+                        is net.gamernova.controltogether.ui.HostSource.Computer -> switchToOwn(null, source.computer)
+                        net.gamernova.controltogether.ui.HostSource.Device -> switchToScreen()
+                        net.gamernova.controltogether.ui.HostSource.Talk -> switchToTalk()
+                        net.gamernova.controltogether.ui.HostSource.Playing -> switchAsk = false
+                    }
+                },
+                onClose = { switchAsk = false },
+            )
+        }
         reconnectNote?.let { note -> net.gamernova.controltogether.ui.ReconnectNote(note, "Cancel") { leaveConsole() } }
         stopAsk?.let { a ->
             net.gamernova.controltogether.ui.StopDialog(a,

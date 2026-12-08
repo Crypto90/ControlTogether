@@ -3207,6 +3207,44 @@
   animation: hud-note 7.7s linear forwards;
 }
 
+/* "Weak connection", as the app's note (StreamView.qml): at the top in the middle (out of the corners the
+   statistics and the display use), a dark pill with an amber line; under the caught mouse's note while it shows */
+.weak-note {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  box-sizing: border-box;
+  border: 1px solid rgba(245, 185, 66, 0.55);
+  border-radius: 20px;
+  background: rgba(14, 11, 30, 0.88);
+  color: #fde4a8;
+  font-size: 14px;
+  font-weight: bold;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+
+.weak-note[hidden] {
+  display: flex;
+  opacity: 0;
+}
+
+.weak-note .micon {
+  color: var(--wait);
+}
+
+.stage:has(.caught-note.shown) .weak-note {
+  top: 112px;
+}
+
 /* The numbers of the connection, as the app shows them: along the right edge */
 .stats {
   position: absolute;

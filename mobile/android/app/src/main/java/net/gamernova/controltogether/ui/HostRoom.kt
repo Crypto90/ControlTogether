@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import net.gamernova.controltogether.HostRoom
 import net.gamernova.controltogether.HostShare
@@ -148,10 +149,29 @@ fun ColumnScope.HostRoomPanel(
         val choices = listOfNotNull(2 to "Ask to join", 1 to "Join as viewers", if (host.device) null else 0 to "Join and play")
         SmSegmented(choices.map { it.second }, choices.indexOfFirst { it.first == room.policy }.coerceAtLeast(0)) { host.joinPolicy(choices[it].first) }
     }
-    room.pending.forEach { k -> KnockCard(k, host) }
+    // Each by who knocks: after Let in the remote does not land on the next one's button unseen
+    room.pending.forEach { k -> androidx.compose.runtime.key(k.id) { KnockCard(k, host) } }
 
     // Just talk: there is no game to control
     if (!host.talk) HowEverybodyPlays(host, room)
+    // What is shared, and something else in the same room (the desktop's room panel: You share, Change…)
+    HostSwitch.open?.let { open ->
+        val setup = host.setup
+        PanelLabel("You share", Modifier.padding(top = 4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(when {
+                setup.talk -> "Nothing: just talking"
+                setup.device -> "This device's screen"
+                else -> host.sourceName.ifBlank { if (setup.gameComputer) "Your game computer" else setup.console.uppercase() }
+            }, color = Ct.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            PanelPill("Change…", "refresh", onClick = open)
+        }
+        Text("Another console, a game computer, this device's screen or nothing: the room and everybody in it stay.",
+            color = Ct.textDim, fontSize = 12.sp)
+    }
+    // This device shared: its bit rate and its sound, changed at once (the desktop's room panel has them for This computer)
+    if (host.device && !host.talk) DeviceSharing(host)
 
     // Everybody who is here, as tiles; a friend's opens what can be done with them
     PanelLabel(if (room.players.size > 1) "Players · choose one for more" else "Players", Modifier.padding(top = 4.dp))
@@ -281,7 +301,8 @@ private fun InviteButton(host: HostShare, room: HostRoom) {
                 SmEntry("Share…", icon = "forward") {
                     open = false
                     val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, internet)
-                    context.startActivity(Intent.createChooser(i, "Invite"))
+                    if (runCatching { context.startActivity(Intent.createChooser(i, "Invite")) }.isFailure)
+                        noApp(context, "Nothing here can share it. Copy the invite instead.")
                 }
             }
         }
@@ -391,4 +412,67 @@ private fun TouchHelp(host: HostShare, tapsLost: Boolean, onDone: () -> Unit) {
             PanelPill("Not now", null) { onDone(); host.tapsSeen() }
         }
     }
+}
+
+/**
+ * This device while shared, as the desktop's room panel has it for This computer: its bit rate (Auto by the
+ * picture, or Fixed) and its sound (what the apps play, one app's alone, or none), changed at once and kept
+ * for the next time (Settings › This device). One app's sound needs Android 10, as sharing any sound does.
+ */
+@Composable
+private fun DeviceSharing(host: HostShare) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val options = remember { net.gamernova.controltogether.Options(context) }
+    var kbps by remember { mutableStateOf(options.deviceKbps) }
+    var held by remember { mutableStateOf<Int?>(null) }
+    var sound by remember { mutableStateOf(options.deviceSound) }
+    // What goes out now and Auto's for the picture, once a second (the encoder's own)
+    var now by remember { mutableStateOf(host.deviceBitrate()) }
+    LaunchedEffect(Unit) { while (true) { now = host.deviceBitrate(); kotlinx.coroutines.delay(1000) } }
+    // Sent once the handle rests a moment
+    LaunchedEffect(held) {
+        val v = held ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        kbps = v
+        host.setDeviceBitrate(v)
+        held = null
+    }
+    val mbps = ((now?.first ?: 0) + 500) / 1000
+    PanelLabel("Bit rate", Modifier.padding(top = 4.dp))
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SmSegmented(listOf("Auto", "Fixed"), if (kbps > 0) 1 else 0, height = 36.dp, fill = false) {
+            // Fixed starts where Auto is for this picture
+            val k = if (it == 0) 0 else maxOf(1, ((now?.second ?: 10_000) + 500) / 1000) * 1000
+            kbps = k
+            host.setDeviceBitrate(k)
+        }
+        if (kbps > 0) {
+            val shown = held ?: kbps
+            DockSlider(shown / 1000f, 1f..100f, { held = it.roundToInt() * 1000 }, width = 150.dp)
+            DockValue("${shown / 1000} Mbit/s", width = 84.dp)
+        }
+    }
+    Text(if (kbps <= 0) "About $mbps Mbit/s for each friend. Less plays better for friends on a phone or a slow connection. Changes at once."
+         else "At most $mbps Mbit/s for each friend. Changes at once.", color = Ct.textDim, fontSize = 12.sp)
+    if (net.gamernova.controltogether.AppSound.possible) {
+        PanelLabel("Sound", Modifier.padding(top = 4.dp))
+        val apps = remember { net.gamernova.controltogether.AppSound.apps(context) }
+        val items = listOf("" to "What the apps play") + apps.map { it.pkg to it.name } +
+            (if (sound.isNotEmpty() && sound != "none" && apps.none { it.pkg == sound }) listOf(sound to "$sound (not installed)") else emptyList()) +
+            listOf("none" to "No sound")
+        ChoiceField("Sound", items, sound, onPick = {
+            sound = it
+            host.setDeviceSound(it)
+        }, modifier = Modifier.fillMaxWidth())
+        Text(when {
+            sound == "none" -> "Your friends hear no sound of this device, only the voice chat."
+            sound.isNotEmpty() -> "Only this app's sound. An app may keep its sound from being shared."
+            else -> "What the apps on this device play: games, music and videos."
+        }, color = Ct.textDim, fontSize = 12.sp)
+    }
+}
+
+/** The room panel's Change… (set by MainActivity while it hosts): what can be shared instead in the same room. */
+object HostSwitch {
+    var open by mutableStateOf<(() -> Unit)?>(null)
 }

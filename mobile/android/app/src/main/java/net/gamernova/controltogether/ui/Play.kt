@@ -187,7 +187,8 @@ fun PlayScreen(
     requests?.let { rq ->
         val seen = remember { intArrayOf(rq.menuToggle, rq.menuOpen, rq.chat, rq.stats) }
         LaunchedEffect(rq.menuToggle) {
-            if (rq.menuToggle != seen[0]) { seen[0] = rq.menuToggle; if (phase is Phase.Playing) menu = !menu }
+            // Not under the chat, the music or a webcam in front: the menu would open behind them with the remote in it
+            if (rq.menuToggle != seen[0]) { seen[0] = rq.menuToggle; if (phase is Phase.Playing && !chatOpen && !musicOpen && bigCam == null) menu = !menu }
         }
         LaunchedEffect(rq.menuOpen) {
             if (rq.menuOpen != seen[1]) { seen[1] = rq.menuOpen; if (phase is Phase.Playing) menu = true }
@@ -324,11 +325,11 @@ fun PlayScreen(
         if (phase is Phase.Playing && rejoin.isNotEmpty())
             ReconnectNote(
                 if (rejoin == "host") "The host lost its console — waiting for it to come back…" else "Connection to the host lost — reconnecting…",
-                "Leave", onLeave,
+                "Leave", active = !menu, onStop = onLeave,
             )
 
         if (phase is Phase.Playing && rejoin.isEmpty() && room?.asleep == true) {
-            Centre {
+            Centre(active = !menu) {
                 Text("The console is asleep", style = MaterialTheme.typography.headlineSmall)
                 if (room?.me?.mayWake == true) {
                     Spacer(Modifier.size(14.dp))
@@ -432,8 +433,9 @@ internal fun modeText(mode: String?) = when (mode) {
 }
 
 @Composable
-private fun Centre(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)).remoteLayer("a note"), contentAlignment = Alignment.Center) {
+private fun Centre(active: Boolean = true, content: @Composable () -> Unit) {
+    // `active` false: under the stream menu, not a layer of the remote's until that closes (Remote.kt)
+    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)).remoteLayer("a note", active), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(28.dp).width(440.dp)) { content() }
     }
 }
@@ -555,7 +557,8 @@ private fun ColumnScope.GuestPanel(
     if (!talkOnly)
         PanelSwitch("Picture and sound", if (pictureOn) "The game here too, as the host sends it" else "Controller only: your controller plays along, rumble too",
             pictureOn) { session.setPictureAndSound(it) }
-    if (r.desktop)
+    // The host's computer takes a pointer: with only a TV's remote there is none (as "Its desktop" for one's own game computer)
+    if (r.desktop && !LocalCtScreen.current.tv)
         PanelSwitch("Control the computer", if (desktop) "Your pointer and keys go to the host's computer. Its button at the top brings the menu."
             else "The host lets you use their computer: your pointer and keys go there", desktop) { onDesktop(it) }
     GuestWhoPlays(r, session)
@@ -682,6 +685,9 @@ private fun BigCam(jpeg: ByteArray?, name: String, mirror: Boolean, onClose: () 
             .remoteLayer("a webcam"),
         contentAlignment = Alignment.Center,
     ) {
+        // Something for a TV's remote to be on (it stayed on the tiles behind, unseen): OK closes it, as a tap
+        Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+            onClickLabel = "Close", onClick = onClose))
         if (image != null)
             Image(image, contentDescription = name, contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize().padding(16.dp).graphicsLayer { if (mirror) scaleX = -1f })

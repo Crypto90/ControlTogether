@@ -2085,6 +2085,17 @@ static void JustTalk()
 		}, 5000));
 		CHECK(ct_session_chat(a, "Hi all") != 0);
 		CHECK(ct_host_chat(h, "Welcome") != 0);
+
+		// Another source while the room stays (the room panel's Change…): this device's screen, then nothing
+		// again; Ava stays in, and who controlled comes back after This device (which is Only me)
+		ct_host_set_mode(h, 1);
+		CHECK(WaitFor([&] { return hs.Says("\"mode\":\"turns\""); }, 2000));
+		ct_host_share_device(h, 1280, 720, 30);
+		CHECK(WaitFor([&] { return hs.Says("\"source\":\"device\"") && hs.Says("\"mode\":\"host\""); }, 3000));
+		CHECK(WaitFor([&] { return ava.Says("\"talkOnly\":false"); }, 3000));
+		ct_host_share_talk(h);
+		CHECK(WaitFor([&] { return hs.Says("\"source\":\"talk\"") && ava.Says("\"talkOnly\":true"); }, 3000));
+		CHECK(WaitFor([&] { return hs.Says("\"Ava\""); }, 2000));
 		ct_session_free(a);
 	}
 	ct_host_free(h);

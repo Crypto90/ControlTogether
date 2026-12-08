@@ -366,7 +366,7 @@ fun ConsoleGrid(
         cards.chunked(perRow).forEach { pair ->
             Row(Modifier.fillMaxWidth().then(if (perRow == 1) Modifier else Modifier.height(IntrinsicSize.Min)).padding(bottom = if (narrow) 12.dp else 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                pair.forEach { e ->
+                pair.forEach { e -> androidx.compose.runtime.key(e?.key ?: "this device") {
                     val m = Modifier.weight(1f).fillMaxHeight()
                     when {
                         e == null -> DeviceCard(tv, narrow, m, onShareDevice)
@@ -374,7 +374,7 @@ fun ConsoleGrid(
                             onSearch = { NetworkSearch.set(context, true); onSearch?.invoke(true) }, onHowTo = { howTo = true })
                         else -> ConsoleCard(e, narrow, compact, m)
                     }
-                }
+                } }
                 if (pair.size < perRow) Spacer(Modifier.weight(1f))
             }
         }

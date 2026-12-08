@@ -497,20 +497,20 @@ Item {
         }
     }
 
-    // The connection loses packets now (over Settings › Network's limit): a note in the corner
+    // The connection is weak (StreamSession's weakConnection, coplay/weaknote.h: over the last ten
+    // seconds more lost than Settings › Sound & Wi-Fi's share, and frames lost for it): a note at the top
+    // in the middle, as the apps and the page have it, out of the corners the statistics and the display use;
+    // under the note about a caught mouse while that shows
     Rectangle {
-        anchors {
-            right: parent.right
-            top: parent.top
-            margins: 24
-        }
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: caughtNote.visible ? 112 : 64
         height: 40
         width: lossRow.implicitWidth + 32
         radius: 20
         color: Qt.rgba(14 / 255, 11 / 255, 30 / 255, 0.88)
         border.width: 1
         border.color: Qt.rgba(245 / 255, 185 / 255, 66 / 255, 0.55)
-        opacity: networkIndicatorTimer.running ? 1.0 : 0.0
+        opacity: Chiaki.session && Chiaki.session.weakConnection ? 1.0 : 0.0
         visible: opacity
         Accessible.role: Accessible.StaticText
         Accessible.name: lossText.text
@@ -536,12 +536,6 @@ Item {
                 font.pixelSize: 14
                 font.bold: true
             }
-        }
-
-        Timer {
-            id: networkIndicatorTimer
-            running: Chiaki.session?.averagePacketLoss > (Chiaki.settings.wifiDroppedNotif * 0.01)
-            interval: 400
         }
     }
 
@@ -583,6 +577,11 @@ Item {
             onVoiceSettingsRequested: {
                 menuController.close();
                 settingsWindow.page = "voice";
+            }
+            // Share something else, the room staying: the Host page over the game, in its switching way
+            onSourceRequested: {
+                menuController.close();
+                root.showHostDialog({ switching: true });
             }
             onKeysSettingsRequested: {
                 menuController.close();
@@ -1231,6 +1230,10 @@ Item {
         onVoiceSettingsRequested: {
             menuController.close();
             settingsWindow.page = "voice";
+        }
+        onSourceRequested: {
+            menuController.close();
+            root.showHostDialog({ switching: true });
         }
         onKeysSettingsRequested: {
             menuController.close();

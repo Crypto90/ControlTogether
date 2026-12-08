@@ -1400,6 +1400,8 @@ bool QmlBackend::reconnecting() const
 
 QString QmlBackend::reconnectStatus() const
 {
+    if (console_reconnecting && console_restarting)
+        return tr("Starting the console's stream again with the new bit rate…");
     if (console_reconnecting)
         return tr("Connection lost — reconnecting…");
     if (session && session->IsCoPlayReconnecting())
@@ -1462,6 +1464,10 @@ void QmlBackend::consoleReconnectAttempt()
         return;
     console_reconnect_waiting = false;
 
+    // The room as it was comes along: who was let in, who plays, their places (a restart took it before
+    // stopping, with everybody's place; a lost session still knows who was let in and who plays)
+    if (session && !session_info.coplay_memory)
+        session->CoPlayRemember(session_info);
     // The lost session goes, and its successor takes its place before anybody looks
     teardownSession();
     // Straight to the console: it was awake a moment ago
@@ -1472,6 +1478,9 @@ void QmlBackend::consoleReconnectAttempt()
     auto connection = connect(this, &QmlBackend::sessionChanged, this, [&announced]() { announced = true; });
     createSession(session_info);
     disconnect(connection);
+    // The room's memory was for this one alone
+    session_info.coplay_memory.reset();
+    session_info.coplay_locked = false;
     if (session)
         return;
 
@@ -1547,12 +1556,37 @@ void QmlBackend::wakeAsleepConsole(const QString &who)
     session->SetKeepGuests(true);
 }
 
+void QmlBackend::restartConsoleStream(int kbps)
+{
+    if (!session || console_reconnecting || !session->IsCoPlayHosting())
+        return;
+    // Settings' Stream quality for this console at home or away (Auto), or the one chosen
+    const bool ps5 = chiaki_target_is_ps5(session_info.target);
+    const bool away = !session_info.duid.isEmpty();
+    const ChiakiConnectVideoProfile settings_profile = ps5 ? (away ? settings->GetVideoProfileRemotePS5() : settings->GetVideoProfileLocalPS5())
+                                                           : (away ? settings->GetVideoProfileRemotePS4() : settings->GetVideoProfileLocalPS4());
+    StreamSessionConnectInfo next = session_info;
+    next.video_profile.bitrate = kbps > 0 ? static_cast<unsigned int>(std::clamp(kbps, 2000, 100000)) : settings_profile.bitrate;
+    next.console_bitrate_chosen = kbps > 0;
+    // The room as it is now, with everybody's place, before the stream ends
+    session->CoPlayRemember(next);
+    const StreamSessionConnectInfo before = session_info;
+    session_info = next;
+    if (!session->RestartConsoleStream()) {
+        session_info = before;
+        return;
+    }
+    qCInfo(chiakiGui) << "The console's stream starts anew at" << next.video_profile.bitrate << "kbit/s, the room stays";
+    console_restarting = true;
+}
+
 void QmlBackend::stopConsoleReconnect()
 {
     console_reconnect_timer->stop();
     console_reconnect_waiting = false;
     console_reconnect_clock.invalidate();
     console_reconnect_stable.invalidate();
+    console_restarting = false;
     if (!console_reconnecting)
         return;
     console_reconnecting = false;
@@ -1592,12 +1626,24 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         emit autoConnectChanged();
     }
 
+    // Another source while the room stays (switchSource): the running session hands its room over and goes
+    StreamSessionConnectInfo switched;
+    const bool switching = session && switch_pending;
+    if (switching) {
+        switch_pending = false;
+        switched = connect_info;
+        session->CoPlayHandOver(switched);
+        // A room that slept: its console is not the one woken any more
+        asleep_console.reset();
+        stopConsoleReconnect();
+        teardownSession();
+    }
     if (session) {
         qCWarning(chiakiGui) << "Another session is already active";
         return;
     }
 
-    session_info = connect_info;
+    session_info = switching ? switched : connect_info;
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
     disable_zero_copy = !settings->GetUseZeroCopy();
     {
@@ -1957,6 +2003,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             qCInfo(chiakiGui) << "Connected to the console again after" << console_reconnect_clock.elapsed() << "ms";
             // The clock runs on: a session that is lost again at once does not get all the time anew
             console_reconnecting = false;
+            console_restarting = false;
             console_reconnect_stable.start();
             emit reconnectingChanged();
         }
@@ -2439,6 +2486,19 @@ void QmlBackend::pcAskKeyMouse() const
     PcInput::AskPermission();
 }
 
+QVariantList QmlBackend::pcSoundPrograms() const
+{
+    QVariantList list;
+    for (const PcSource::Target &t : PcProgramSound::Programs())
+        list.append(t.ToMap());
+    return list;
+}
+
+QString QmlBackend::pcSoundUnsupported() const
+{
+    return PcProgramSound::Unsupported();
+}
+
 QVariantMap QmlBackend::pcPicture(const QVariantMap &target, int height, int kbps) const
 {
     int width = 1920, h = 1080;
@@ -2471,9 +2531,32 @@ QString QmlBackend::pcGameIn(const QVariantMap &target) const
     return PcSource::DetectGame(PcSource::Target::FromMap(target)).title;
 }
 
+bool QmlBackend::canSwitchSource() const
+{
+    return session && session->IsCoPlayHosting() && !console_reconnecting;
+}
+
+void QmlBackend::switchSource(const QVariantMap &choice)
+{
+    if (!canSwitchSource())
+        return;
+    const QString kind = choice.value(QStringLiteral("kind")).toString();
+    qCInfo(chiakiGui) << "Play Together: switching what is shared to" << kind << "while the room stays";
+    switch_pending = true;
+    if (kind == QLatin1String("talk"))
+        hostTalk();
+    else if (kind == QLatin1String("pc"))
+        hostThisComputer(choice.value(QStringLiteral("target")).toMap());
+    else if (kind == QLatin1String("console"))
+        hostConsole(choice.value(QStringLiteral("index")).toInt(), choice.value(QStringLiteral("nickname")).toString());
+    // Done, or refused on the way (the reason said); the system's question on Linux keeps it until its answer
+    if (!pc_portal_asking)
+        switch_pending = false;
+}
+
 void QmlBackend::hostThisComputer(const QVariantMap &target_map)
 {
-    if (session) {
+    if (session && !switch_pending) {
         qCWarning(chiakiGui) << "Another session is already active";
         return;
     }
@@ -2501,12 +2584,13 @@ void QmlBackend::hostThisComputer(const QVariantMap &target_map)
         portal->Open(target.token, [this, portal, target](const PcPortal::Stream &stream, const QString &why) {
             pc_portal_asking.reset();
             if (stream.fd < 0) {
-                // Cancelled in the system's dialog needs no words
+                // Cancelled in the system's dialog needs no words; a switch asked for is off then
+                switch_pending = false;
                 if (!why.isEmpty())
                     emit error(tr("This computer"), why);
                 return;
             }
-            if (session) {
+            if (session && !switch_pending) {
 #ifndef _WIN32
                 ::close(stream.fd);
 #endif
@@ -2527,7 +2611,7 @@ void QmlBackend::hostThisComputer(const QVariantMap &target_map)
 
 void QmlBackend::hostTalk()
 {
-    if (session) {
+    if (session && !switch_pending) {
         qCWarning(chiakiGui) << "Another session is already active";
         return;
     }

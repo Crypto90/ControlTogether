@@ -449,6 +449,21 @@ final class HostShare: ObservableObject {
     /// Going live (LiveStream): the host for its flags (LIVE, left out of streams) and its Twitch login.
     func withLiveHandle(_ body: (OpaquePointer) -> Void) { if !device { withHandle(body) } }
 
+    /// This device while shared (the room panel's Sharing, kept as Settings › This device keeps them): the bit rate
+    /// (kbit/s, 0 Auto by the picture) and the sound ("" what the apps play, "none"), taken by the extension at once.
+    func setDeviceBitrate(_ kbps: Int) {
+        AppOptions.deviceKbps = kbps
+        let p = DevicePicture.of(height: AppOptions.deviceHeight, fps: AppOptions.deviceFps, kbps: kbps)
+        remote?.send(["do": "bitrate", "kbps": p.kbps])
+        objectWillChange.send()
+    }
+
+    func setDeviceSound(_ from: String) {
+        AppOptions.deviceSound = from
+        remote?.send(["do": "sound", "from": from])
+        objectWillChange.send()
+    }
+
     /// The room's state as the core has it (ct_host_new's state JSON), on the main thread.
     func apply(_ o: [String: Any]) {
         LiveStream.shared.hostState(self, o)
@@ -641,6 +656,22 @@ final class HostShare: ObservableObject {
 
     /// The console sleeps and the room stays (the session with it may end), or not any more.
     func setAsleep(_ on: Bool) { withHandle { ct_host_set_console_asleep($0, on ? 1 : 0) } }
+
+    /// Another console or game computer of one's own, in the same room (the room panel's Change…): shared from now on.
+    func sharing(_ session: ConsoleSession) {
+        shareAgain(session)
+        sourceName = session.name
+        talk = false
+        objectWillChange.send()
+    }
+
+    /// Nothing shared any more, the room staying for talking (Just talk), as the desktop's switch to it.
+    func switchToTalk() {
+        withHandle { ct_host_share_talk($0) }
+        snapshot = nil
+        talk = true
+        objectWillChange.send()
+    }
 
     /// One's own console awake again: shared from now on, in the room that stayed.
     func shareAgain(_ session: ConsoleSession) {

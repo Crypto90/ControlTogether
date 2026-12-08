@@ -41,6 +41,20 @@ enum class JoinPolicy : uint8_t
 	Ask = 2,
 };
 
+/**
+ * What a room remembers of its players, handed from one Host to the next when the host shares
+ * another source and the room stays (the desktop's source switch): who was let in or turned away,
+ * whom the host let play or made watch, and the place each had, so that they come back to it.
+ */
+struct HostMemory
+{
+	std::set<uint64_t> admitted;
+	std::set<uint64_t> refused;
+	std::map<uint64_t, bool> control;
+	/** Each player's place (`slots` is a word Qt keeps for itself). */
+	std::map<uint64_t, uint8_t> places;
+};
+
 /** Somebody who knocked and waits for the host to let them in (JoinPolicy::Ask). */
 struct PendingGuest
 {
@@ -370,6 +384,10 @@ class Host
 		 * join again instead of leaving.
 		 */
 		void StopForReconnect();
+		/** What this room remembers of its players, for the room that follows it (HostMemory). */
+		HostMemory Memory();
+		/** Before Start(): the memory of the room this one follows; its players come back as they were. */
+		void Remember(const HostMemory &memory);
 		bool IsRunning() const { return running; }
 		uint16_t Port() const;
 
@@ -835,6 +853,8 @@ class Host
 		std::set<uint64_t> refused_players;
 		/** The host's own choice of who plays and who watches, so that it holds when they come back. */
 		std::map<uint64_t, bool> control_choice;
+		/** The places players had in the room this one follows (Remember()): theirs again when they come back. */
+		std::map<uint64_t, uint8_t> remembered_slots;
 		bool locked = false;
 		/** Whether a supporter key is valid now, with the project's public key. */
 		/** Whether a guest's skin (this file) is theirs to show: a supporter, a valid proof of it, or before proofs are needed. */

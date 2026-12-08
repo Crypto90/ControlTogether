@@ -262,15 +262,24 @@ private fun PsnSignIn(onAccount: (String) -> Unit, onError: (String) -> Unit, on
     val scope = rememberCoroutineScope()
     val away = PsnAway.get(LocalContext.current)
     var working by remember { mutableStateOf(false) }
-    // Sony's own page under the desktop's title bar (PSNLoginDialog): Back leaves it
+    val page = remember { arrayOfNulls<WebView>(1) }
+    var pageBefore by remember { mutableStateOf(false) }
+    // Sony's own page under the desktop's title bar (PSNLoginDialog): its Back leaves it
     CtPage("Log in to PSN", onBack = onClose, layer = "PSN sign-in", header = "Sony's own page: this app gets your account ID, never your password",
         width = 760.dp, scrolls = false) {
+    // The remote's Back on Sony's pages (a TV's remote has no other way back): a page back while there is one,
+    // only then out (CtPage's Back; put in after it, this one is asked first)
+    BackHandler(enabled = pageBefore && !working) { page[0]?.goBack() }
     Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(Color.White)) {
         AndroidView(factory = { context ->
             WebView(context).apply {
+                page[0] = this
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 webViewClient = object : WebViewClient() {
+                    override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                        pageBefore = view.canGoBack()
+                    }
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val url = request.url.toString()
                         if (!url.startsWith(Psn.REDIRECT)) return false
@@ -369,7 +378,8 @@ fun ConsolePlayScreen(
     }
     // The controller's menu buttons or Ctrl+O open and close the menu (General › Stream menu on the controller)
     val menuSeen = remember { intArrayOf(menuAsk) }
-    LaunchedEffect(menuAsk) { if (menuAsk != menuSeen[0]) { menuSeen[0] = menuAsk; if (playing || asleepRoom) menu = !menu } }
+    // Not under the chat or the music in front: the menu would open behind them with the remote in it
+    LaunchedEffect(menuAsk) { if (menuAsk != menuSeen[0]) { menuSeen[0] = menuAsk; if ((playing || asleepRoom) && !chatOpen && !musicOpen) menu = !menu } }
     LaunchedEffect(menu, chatOpen, musicOpen) { onFront(menu || chatOpen || musicOpen) }
     // Sharing stopped: its chat and music go with it
     LaunchedEffect(host) { if (host == null) { chatOpen = false; musicOpen = false } }
@@ -464,7 +474,7 @@ fun ConsolePlayScreen(
             }
             // The desktop's passcode box (ui/Dialogs.kt) over the waiting picture
             is ConsoleSession.State.Pin -> PasscodeDialog(session.name, s.incorrect, { session.loginPin(it) }, onLeave, inline = true)
-            is ConsoleSession.State.Ended -> if (asleepRoom) Centre {
+            is ConsoleSession.State.Ended -> if (asleepRoom) Centre(active = !menu) {
                 // The room stays while the console sleeps: friends wait in it, and wake it where the host lets them
                 // The desktop's words (its stream view), with the button where it names the stream menu's keys
                 Text(if (waking) "Waking the console…" else "The console is asleep", style = MaterialTheme.typography.headlineSmall)
@@ -493,9 +503,10 @@ fun ConsolePlayScreen(
             is ConsoleSession.State.Playing -> {}
         }
         // A game computer switching modes: the session stays, the picture comes back (the menu goes over it)
-        if (playing) OwnSwitchingLayer(session, onMenu = { menu = true })
+        if (playing) OwnSwitchingLayer(session, onMenu = { menu = true }, active = !menu)
         OwnNotice(session, Modifier.align(Alignment.TopCenter))
-        if (playing) WeakConnectionNote(session, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = if (showStats > 0) 120.dp else 24.dp))
+        // At the top in the middle, as a guest's (PlayNotes.kt), the desktop's and the page's: out of the statistics' corner
+        if (playing) WeakConnectionNote(session, Modifier.align(Alignment.TopCenter).padding(top = 58.dp))
         // Friends' webcams over the game while it is shared, as in a session (the display shows them where it runs)
         if (host != null && playing && !menu && onDisplay == null)
             HostCams(host, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
@@ -621,6 +632,8 @@ private fun OwnMenu(
                 VolumeGroup(volume) { v -> volume = v; keep.gameVolume = v; session.volume = v / 100f }
                 DockLine()
                 QualityGroup(onPlacebo)
+                // A game computer's bit rate while playing (the desktop's room panel has it): 1.0.0 and newer take it at once
+                if (session.computer && (features and net.gamernova.controltogether.OwnNative.GC_RATE) != 0) GcBitrateMenu(session)
                 ControllerMenu(keep, onControllers = { SettingsNav.at("controllers"); onSettings() }, onKeys = onKeys)
                 if (onDisplay != null) OverlaysMenu(onArrange, onDisplay)
             }
@@ -681,8 +694,9 @@ private fun OwnMenu(
 }
 
 @Composable
-private fun Centre(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)).remoteLayer("a note"), contentAlignment = Alignment.Center) {
+private fun Centre(active: Boolean = true, content: @Composable () -> Unit) {
+    // `active` false: under the stream menu, not a layer of the remote's until that closes (Remote.kt)
+    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)).remoteLayer("a note", active), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) { content() }
     }
 }

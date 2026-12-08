@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 package net.gamernova.controltogether.ui
 
-import android.content.Intent
 import android.graphics.BitmapFactory
-import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -129,19 +127,25 @@ fun ChatField(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, placeho
     }
 }
 
-/** A link's preview in a message: its picture, the site, the title, a line of the description; a tap opens it. */
+/**
+ * A link's preview in a message: its picture, the site, the title, a line of the description; a tap
+ * opens it. A TV has no browser: there it opens nothing, and its address is shown to be typed elsewhere.
+ */
 @Composable
 fun EmbedCard(e: Embed, picture: ByteArray?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val tv = LocalCtScreen.current.tv
     val image = remember(picture) { picture?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
     Column(
         modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.25f))
-            .clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(e.url))) } }.padding(8.dp),
+            .then(if (tv) Modifier else Modifier.clickable { openLink(context, e.url) }).padding(8.dp),
     ) {
         if (image != null) Image(image, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(8.dp)))
         if (e.site.isNotBlank()) Text(e.site, style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(top = 4.dp))
         if (e.title.isNotBlank()) Text(e.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (e.description.isNotBlank()) Text(e.description, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (tv && e.url.isNotBlank()) Text(shownAddress(e.url), style = MaterialTheme.typography.bodySmall, color = Ct.textSoft, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
@@ -325,7 +329,7 @@ fun SendButton(enabled: Boolean, size: Int = 44, onClick: () -> Unit) {
         Modifier.size(size.dp).clip(shape)
             .background(if (enabled) Ct.buttonFrom else Color.White.copy(alpha = 0.08f))
             .border(if (focused) 2.dp else 0.dp, if (focused) Ct.focus else Color.Transparent, shape)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+            .pressable(interaction, enabled, role = null, onClick = onClick)
             .semantics { contentDescription = "Send" },
         contentAlignment = Alignment.Center,
     ) { CtIcon("send", Modifier.size((size * 0.42f).dp), color = if (enabled) Color.White else Ct.textDim) }

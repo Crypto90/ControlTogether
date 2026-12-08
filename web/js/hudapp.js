@@ -21,11 +21,18 @@
 //                   ctHud.lobby(on, note)       "Just talk" (nobody shares a game): the lobby, as the app's and
 //                                               the page's (lobby.js), while the state says talkOnly; off: the
 //                                               plain view. `note` says how the menu opens (for a moment)
+//                   ctHud.tv(on)                a TV's remote is all there is: no arranging (it drags)
+//                   ctHud.back() -> bool        the remote's Back while the display takes touches: what it has
+//                                               open closes (a question of the options, the options, arranging,
+//                                               a big tile in the lobby); false when nothing was. In
+//                                               Settings › Overlays only naming a preset or "Sure?"
+//                   ctHud.focus()               the remote comes into the display: where it starts in it
 
 import { Hud } from './hud.js';
 import { inSettings } from './insettings.js';
 import { Lobby } from './lobby.js';
 import { OverlayOptions } from './options.js';
+import { moveIn } from './padnav.js';
 import { HUD_KEYS, HUD_PRESETS, PresetSettings } from './presets.js';
 import { readSkinBody } from './skinrender.js';
 import { turnTags } from './turns.js';
@@ -188,6 +195,34 @@ document.getElementById('lobby').addEventListener('click', (e) => {
   post({ type: 'menu' });
 });
 
+/** A TV's remote: arranging is not offered (it drags with a finger). */
+let tv = false;
+
+/** What takes the remote's arrows now: the options, the arrange bar, the lobby; null: nothing of the display's. */
+function remoteScope() {
+  if (options.isOpen) return $('options');
+  if (hud.editing) return hud.root;
+  if (lobby.shown) return $('lobby');
+  return null;
+}
+
+// A TV's remote, while the display takes touches (the app gives it the keys then): the arrows from one control
+// to the nearest, as the app's own pages; OK presses (the web view's own), Back is ctHud.back(). Not inside a
+// text field (its cursor) or on a slider (its value).
+window.addEventListener('keydown', (e) => {
+  const dirs = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+  const dir = dirs[e.key];
+  if (!dir || e.defaultPrevented) return;
+  const a = document.activeElement;
+  const sideways = dir === 'left' || dir === 'right';
+  if (a && a.tagName === 'INPUT' && (a.type === 'text' || a.type === 'range') && sideways) return;
+  if (a && a.tagName === 'SELECT' && !sideways) return;
+  const scope = remoteScope();
+  // The lobby moves through its tiles itself (lobby.js)
+  if (!scope || scope === $('lobby')) return;
+  if (moveIn(scope, dir)) e.preventDefault();
+});
+
 // The turn's clock runs between states
 setInterval(() => {
   if (last && last.control) hud.setTurns(turnsOf(last));
@@ -312,8 +347,55 @@ window.ctHud = {
     syncTouch();
   },
   arrange() {
+    if (tv) return;
     options.close();
     hud.setEditing(true);
+  },
+  tv(on) {
+    tv = !!on;
+    options.setArrangeAllowed(!tv);
+    if (tv && hud.editing) hud.setEditing(false);
+  },
+  back() {
+    let done = false;
+    // Settings › Overlays: the options are the page itself and stay; only what is open in them closes (naming a
+    // preset, the Defaults button's "Sure?"), else false and Settings' own Back goes on
+    if (inSettings()) {
+      if (options.mode) {
+        options.setMode('');
+        options.presets.focus({ preventScroll: true });
+        done = true;
+      } else if (options.sureTimer) {
+        options.unsure();
+        done = true;
+      }
+      return done;
+    }
+    if (options.isOpen) {
+      if (options.mode) options.setMode('');
+      else options.close();
+      done = true;
+    } else if (hud.editing) {
+      hud.setEditing(false);
+      done = true;
+    } else if (lobby.shown) {
+      done = lobby.back();
+    }
+    syncTouch();
+    return done;
+  },
+  focus() {
+    const scope = remoteScope();
+    if (!scope) return;
+    if (scope.contains(document.activeElement) && document.activeElement !== scope) return;
+    if (scope === $('lobby')) {
+      const start = lobby.startFocus();
+      if (start) start.focus({ preventScroll: true });
+      return;
+    }
+    // The options' close button first (as they open), else the first control in it
+    const first = scope.querySelector('.gpanel-close, button, input, select, [tabindex]');
+    if (first) first.focus({ preventScroll: true });
   },
   lobby(on, note) {
     lobbyOn = !!on;

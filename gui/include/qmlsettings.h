@@ -192,6 +192,8 @@ class QmlSettings : public QObject
     Q_PROPERTY(int gameComputerBitrate READ gameComputerBitrate WRITE setGameComputerBitrate NOTIFY gameComputerQualityChanged)
     /** This computer's picture: its bit rate in kbit/s (the Host page's Bit rate); 0 Auto. */
     Q_PROPERTY(int coplayPcBitrate READ coplayPcBitrate WRITE setCoplayPcBitrate NOTIFY coplayChanged)
+    /** This computer's sound (Settings::GetCoPlayPcSound): {} with what is shared, {kind: "screen"}, a program, {kind: "none"}. */
+    Q_PROPERTY(QVariantMap coplayPcSound READ coplayPcSound WRITE setCoplayPcSound NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayPcKeyMouse READ coplayPcKeyMouse WRITE setCoplayPcKeyMouse NOTIFY coplayChanged)
     /** Windows: the frame around what is shared stays (else it glows only as sharing starts). */
     Q_PROPERTY(bool coplayPcFrame READ coplayPcFrame WRITE setCoplayPcFrame NOTIFY coplayChanged)
@@ -902,6 +904,8 @@ public:
     void setGameComputerBitrate(int kbps);
     int coplayPcBitrate() const;
     void setCoplayPcBitrate(int kbps);
+    QVariantMap coplayPcSound() const;
+    void setCoplayPcSound(const QVariantMap &from);
     bool coplayPcKeyMouse() const;
     bool coplayPcFrame() const;
     void setCoplayPcFrame(bool on);

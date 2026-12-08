@@ -431,6 +431,8 @@ struct ct_host
 	ct_console *console = nullptr;
 	ct_gc *gc = nullptr;
 	bool device = false;
+	/** Who controlled before This device was shared (it makes it Only me): back to it when a console or game computer comes instead. */
+	MixMode mix_before_device = MixMode::Together;
 	/** No game at all (ct_host_share_talk): the players only talk, see each other and write. */
 	bool talk = false;
 	std::string twitch; // ct_host_set_twitch: ours for the room list, first in it
@@ -1346,12 +1348,27 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	return 1;
 }
 
+/**
+ * Another source while the room stays (a switch): the one shared before stops feeding this host, so
+ * that two never push pictures into it. With h->mutex held.
+ */
+static void LetGoOfSource(ct_host *h, ct_console *keep_console, ct_gc *keep_gc)
+{
+	if(h->console && h->console != keep_console)
+		ctinternal::ConsoleShare(h->console, nullptr);
+	if(h->gc && h->gc != keep_gc)
+		ctinternal::GcShare(h->gc, nullptr);
+}
+
 void ct_host_share_console(ct_host *h, ct_console *console)
 {
 	if(!h || !h->host)
 		return;
+	bool was_device;
 	{
 		std::lock_guard<std::mutex> lock(h->mutex);
+		LetGoOfSource(h, console, nullptr);
+		was_device = h->device;
 		h->gc = nullptr;
 		h->device = false;
 		h->talk = false;
@@ -1362,6 +1379,9 @@ void ct_host_share_console(ct_host *h, ct_console *console)
 		ctinternal::ConsoleShare(console, h->host.get());
 		h->MakeInvites(); // the console's kind for the link
 	}
+	// From This device (Only me) back to a console: who controlled before (outside the lock: it calls back at once)
+	if(was_device)
+		h->host->SetMixMode(h->mix_before_device);
 	h->SendState();
 }
 
@@ -1369,8 +1389,11 @@ void ct_host_share_gc(ct_host *h, ct_gc *gc)
 {
 	if(!h || !h->host)
 		return;
+	bool was_device;
 	{
 		std::lock_guard<std::mutex> lock(h->mutex);
+		LetGoOfSource(h, nullptr, gc);
+		was_device = h->device;
 		h->console = nullptr;
 		h->device = false;
 		h->talk = false;
@@ -1379,6 +1402,8 @@ void ct_host_share_gc(ct_host *h, ct_gc *gc)
 		ctinternal::GcShare(gc, h->host.get());
 		h->MakeInvites();
 	}
+	if(was_device)
+		h->host->SetMixMode(h->mix_before_device);
 	ExtrasGc(h);
 	h->SendState();
 }
@@ -1389,6 +1414,9 @@ void ct_host_share_device(ct_host *h, int width, int height, int fps)
 		return;
 	{
 		std::lock_guard<std::mutex> lock(h->mutex);
+		LetGoOfSource(h, nullptr, nullptr);
+		if(!h->device)
+			h->mix_before_device = h->host->GetMixMode();
 		h->console = nullptr;
 		h->gc = nullptr;
 		h->device = true;

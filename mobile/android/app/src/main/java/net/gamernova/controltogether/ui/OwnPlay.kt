@@ -214,7 +214,7 @@ fun OwnAskDialog(ask: OwnAsk, session: ConsoleSession, wakes: Boolean, friends: 
  * (StreamView): the session stays, the picture comes back.
  */
 @Composable
-fun OwnSwitchingLayer(session: ConsoleSession, onMenu: () -> Unit) {
+fun OwnSwitchingLayer(session: ConsoleSession, onMenu: () -> Unit, active: Boolean = true) {
     val switching by session.gcSwitching.collectAsState()
     if (switching == 0) return
     val there = session.name
@@ -231,7 +231,7 @@ fun OwnSwitchingLayer(session: ConsoleSession, onMenu: () -> Unit) {
         3 -> listOf("Somebody chooses there", "The picture comes")
         else -> listOf("Switching modes", "The picture comes")
     }
-    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)).remoteLayer("switching modes"), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Ct.ground.copy(alpha = 0.92f)).remoteLayer("switching modes", active), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(color = Ct.focus)
             Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
@@ -242,21 +242,11 @@ fun OwnSwitchingLayer(session: ConsoleSession, onMenu: () -> Unit) {
     }
 }
 
-/** The connection loses packets now (over Settings' share): the desktop's note in the corner. */
+/** The connection is weak (the core's "weak", the rule of every app): the desktop's note in the corner (PlayNotes.kt). */
 @Composable
 fun WeakConnectionNote(session: ConsoleSession, modifier: Modifier = Modifier) {
     val weak by session.weak.collectAsState()
-    if (!weak) return
-    Row(
-        modifier.clip(RoundedCornerShape(20.dp)).background(Color(14 / 255f, 11 / 255f, 30 / 255f, 0.88f))
-            .border(1.dp, Color(245 / 255f, 185 / 255f, 66 / 255f, 0.55f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 16.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(Ct.wait))
-        Spacer(Modifier.size(8.dp))
-        Text("Weak connection", color = Color(0xFFFDE4A8), style = MaterialTheme.typography.labelLarge)
-    }
+    if (weak) WeakNote(modifier)
 }
 
 /**

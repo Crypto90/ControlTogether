@@ -21,7 +21,7 @@ final class ScreenEncoder {
     var onOutput: ((UnsafePointer<UInt8>, Int) -> Void)?
 
     private let queue = DispatchQueue(label: "ct.share.encoder")
-    private let bitRate: Int
+    private var bitRate: Int
     // On `queue`:
     private var session: VTCompressionSession?
     private var rotator: VTPixelRotationSession?
@@ -107,6 +107,18 @@ final class ScreenEncoder {
             var image: CGImage?
             VTCreateCGImageFromCVPixelBuffer(l, options: nil, imageOut: &image)
             return image
+        }
+    }
+
+    /// Another bit rate from now on (the app's room panel, bit/s): the encoder takes it as it goes.
+    func setBitRate(_ value: Int) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.bitRate = value
+            guard let s = self.session else { return }
+            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: value))
+            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_DataRateLimits,
+                                 value: [NSNumber(value: value / 8 * 3 / 2), NSNumber(value: 1)] as CFArray)
         }
     }
 

@@ -854,6 +854,14 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	coplay->mix_mode = static_cast<int>(coplay->host->GetMixMode());
 	// Who plays when one plays at a time, as chosen last
 	CoPlayApplyControl(connect_info.coplay_control);
+	// The room of the source before (a switch): its players come back as they were, and it stays closed if it was
+	if(connect_info.coplay_memory)
+		coplay->host->Remember(*connect_info.coplay_memory);
+	if(connect_info.coplay_locked)
+	{
+		coplay->locked = true;
+		coplay->host->SetLocked(true);
+	}
 
 	bool ps5 = chiaki_target_is_ps5(connect_info.target);
 	// What an invite to a friend shows (also without a public room): the title, the game and its picture
@@ -1372,6 +1380,29 @@ void StreamSession::CoPlayStopHost()
 		coplay->host->Stop();
 }
 
+void StreamSession::CoPlayRemember(StreamSessionConnectInfo &next)
+{
+	if(!coplay || !coplay->host)
+		return;
+	next.coplay_memory = std::make_shared<coplay::HostMemory>(coplay->host->Memory());
+	next.coplay_locked = coplay->locked;
+	next.coplay_max_guests = static_cast<int>(coplay->host->MaxGuests());
+	next.coplay_join_policy = coplay->join_policy;
+	next.coplay_mix_mode = coplay->mix_mode;
+}
+
+void StreamSession::CoPlayHandOver(StreamSessionConnectInfo &next)
+{
+	if(!IsCoPlayHosting())
+		return;
+	CoPlayRemember(next);
+	CHIAKI_LOGI(GetChiakiLog(), "Play Together: another source takes over, the room stays (%zu remembered)",
+		next.coplay_memory->admitted.size());
+	// Now, not when this session is gone: the next one opens the same port at once
+	keep_guests = true;
+	CoPlayStopThreads();
+}
+
 void StreamSession::CoPlayFini()
 {
 	CoPlayStopThreads();
@@ -1540,6 +1571,85 @@ int StreamSession::RelayKbps(int kbps) const
 	if(!relay_max_kbps || kbps <= 0)
 		return kbps;
 	return std::min(kbps, static_cast<int>(relay_max_kbps));
+}
+
+// The host's bit rate while playing (the room panel's Sharing)
+
+QVariantMap StreamSession::GetCoPlayBitrate() const
+{
+	QVariantMap m;
+	QString kind;
+	int auto_kbps = 0;
+	if(!IsCoPlayHosting() || talk_room || asleep_room)
+		kind = QString();
+	else if(gc_remote)
+	{
+		// A game computer before 1.0.0 keeps the rate it started with
+		if(gc_client && (gc_client->SharedFeatures() & coplay::kGcFeatureRate))
+			kind = QStringLiteral("gc");
+		auto_kbps = PcSource::BitrateFor(pc_width, pc_height, pc_fps);
+	}
+	else if(pc_source && pc_capture)
+	{
+		kind = QStringLiteral("pc");
+		auto_kbps = RelayKbps(PcSource::BitrateFor(pc_width, pc_height, pc_fps));
+	}
+	else if(coplay && coplay->card && coplay->card_live)
+	{
+		kind = QStringLiteral("card");
+		auto_kbps = RelayKbps(PcSource::BitrateFor(coplay->console_stream.width, coplay->console_stream.height, coplay->console_stream.fps));
+	}
+	else if(HasConsole())
+		kind = QStringLiteral("console");
+	m[QStringLiteral("kind")] = kind;
+	m[QStringLiteral("kbps")] = sent_kbps;
+	m[QStringLiteral("auto")] = kind == QLatin1String("card") ? true : pc_bitrate_auto;
+	m[QStringLiteral("autoKbps")] = auto_kbps;
+	m[QStringLiteral("relayKbps")] = static_cast<int>(relay_max_kbps);
+	return m;
+}
+
+void StreamSession::setCoPlayBitrate(int kbps)
+{
+	if(!IsCoPlayHosting())
+		return;
+	kbps = kbps > 0 ? std::clamp(kbps, 1000, 100000) : 0;
+	const QString kind = GetCoPlayBitrate().value(QStringLiteral("kind")).toString();
+	if(kind == QLatin1String("gc"))
+	{
+		// As GcStart chooses: Auto adapts between a floor and a ceiling for this picture, a chosen one stays
+		const bool adaptive = kbps <= 0;
+		const int base = PcSource::BitrateFor(pc_width, pc_height, pc_fps);
+		const uint32_t most = static_cast<uint32_t>(adaptive ? PcSource::AutoMaxBitrateFor(pc_width, pc_height, pc_fps)
+			: std::clamp(kbps, 2000, 100000));
+		const uint32_t floor = static_cast<uint32_t>(std::clamp(base / 4, 2000, 6000));
+		gc_client->SetChosenKbps(adaptive, floor, most, adaptive ? static_cast<uint32_t>(base) : 0);
+		// A reconnect starts with it too (GcStart)
+		pc_video_kbps = kbps;
+		CHIAKI_LOGI(GetChiakiLog(), adaptive ? "Game computer: bit rate Auto from now on (%u to %u kbit/s)"
+			: "Game computer: bit rate %u kbit/s from now on (at least %u)", static_cast<unsigned>(adaptive ? floor : most),
+			static_cast<unsigned>(adaptive ? most : floor));
+	}
+	else if(kind == QLatin1String("pc"))
+	{
+		const int k = RelayKbps(kbps > 0 ? kbps : PcSource::BitrateFor(pc_width, pc_height, pc_fps));
+		pc_capture->SetBitrate(k, false, true);
+		pc_video_kbps = k;
+		sent_kbps = k;
+		CHIAKI_LOGI(GetChiakiLog(), "This computer: bit rate %s from now on, %d kbit/s", kbps > 0 ? "chosen" : "Auto", k);
+	}
+	else if(kind == QLatin1String("card"))
+	{
+		const int k = RelayKbps(kbps > 0 ? kbps
+			: PcSource::BitrateFor(coplay->console_stream.width, coplay->console_stream.height, coplay->console_stream.fps));
+		coplay->card->SetBitrate(k, false, true);
+		sent_kbps = k;
+		CHIAKI_LOGI(GetChiakiLog(), "Capture card: bit rate %d kbit/s from now on", k);
+	}
+	else
+		return;
+	pc_bitrate_auto = kbps <= 0;
+	emit CoPlayBitrateChanged();
 }
 
 void StreamSession::CoPlayRelayLimit()
@@ -2299,6 +2409,65 @@ int StreamSession::GetRoundTripMs() const
 		return -1;
 	// The console's, measured as the session started (Senkusha)
 	return session.rtt_us ? static_cast<int>((session.rtt_us + 500) / 1000) : -1;
+}
+
+void StreamSession::CoPlayGuestUpdateLinkStats()
+{
+	std::shared_ptr<coplay::Client> client = CoPlayClient();
+	if(!client)
+		return;
+	// About once a second, as the apps' and the page's numbers
+	const qint64 now = static_cast<qint64>(chiaki_time_now_monotonic_ms());
+	if(guest_link_at && now - guest_link_at < 1000)
+		return;
+	const coplay::ClientStats st = client->Stats();
+	// Joined again (a new link counts from 0): this look only takes the numbers
+	const bool fresh = !guest_link_at || st.video.fragments < guest_link_fragments_at || st.video.nack_fragments < guest_link_nack_at
+		|| st.video.parity_recovered < guest_link_parity_at || st.bytes_received < guest_link_bytes_at;
+	double loss = -1;
+	if(!fresh)
+	{
+		// Lost on the way before repairs (asked for again, or made again from parity), of what came, as the apps say it
+		const uint64_t missed = (st.video.nack_fragments - guest_link_nack_at) + (st.video.parity_recovered - guest_link_parity_at);
+		const uint64_t came = st.video.fragments - guest_link_fragments_at;
+		if(came + missed > 0)
+			loss = 100.0 * static_cast<double>(missed) / static_cast<double>(came + missed);
+		const double mbps = static_cast<double>(st.bytes_received - guest_link_bytes_at) * 8.0 / 1000.0 / static_cast<double>(now - guest_link_at);
+		if(mbps != measured_bitrate)
+		{
+			measured_bitrate = mbps;
+			emit MeasuredBitrateChanged();
+		}
+	}
+	guest_link_at = now;
+	guest_link_nack_at = st.video.nack_fragments;
+	guest_link_parity_at = st.video.parity_recovered;
+	guest_link_fragments_at = st.video.fragments;
+	guest_link_bytes_at = st.bytes_received;
+	if(loss >= 0 && loss / 100.0 != average_packet_loss)
+	{
+		average_packet_loss = loss / 100.0;
+		emit AveragePacketLossChanged();
+	}
+	const int32_t lost = static_cast<int32_t>(std::min<uint64_t>(st.video.frames_dropped, INT32_MAX));
+	if(lost != frames_lost)
+	{
+		frames_lost = lost;
+		emit FramesLostChanged();
+	}
+	UpdateWeakConnection(loss, st.video.frames_dropped);
+}
+
+void StreamSession::UpdateWeakConnection(double loss_percent, uint64_t frames_lost_total)
+{
+	// Settings › Sound & Wi-Fi › Warn about weak Wi-Fi, as it stands now (it may change while playing)
+	const double limit = app_settings ? static_cast<double>(app_settings->GetWifiDroppedNotif()) : 3.0;
+	const bool weak = weak_note.Sample(chiaki_time_now_monotonic_ms(), loss_percent, frames_lost_total, limit);
+	if(weak != weak_connection)
+	{
+		weak_connection = weak;
+		emit WeakConnectionChanged();
+	}
 }
 
 bool StreamSession::CoPlayDesktopPointerShown() const
@@ -3732,12 +3901,11 @@ void StreamSession::CoPlayRejoinFinished(const std::shared_ptr<CoPlayRejoin> &jo
 	}
 	if(client->Welcome().stream.codec != coplay->client->Welcome().stream.codec)
 	{
-		// The decoder was set up for the other one
-		CHIAKI_LOGE(GetChiakiLog(), "Play Together: the host came back with a different video codec");
-		client->Stop();
-		emit CoPlayNotice(tr("The host changed its video settings. Please join again."));
-		CoPlayGuestQuit();
-		return;
+		// The host shares something else now (another source, the room stayed): the decoder follows the
+		// new parameter sets as they come (CoPlayGuestCodecFor), HDR if the new one is
+		const coplay::StreamInfo &s = client->Welcome().stream;
+		CHIAKI_LOGI(GetChiakiLog(), "Play Together: the host came back with another video codec, the decoder follows");
+		coplay_original_codec = s.ps5 ? static_cast<int>(s.codec) : CHIAKI_CODEC_H264;
 	}
 
 	// What was switched while we were away went to the old connection

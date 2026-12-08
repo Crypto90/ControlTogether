@@ -201,6 +201,33 @@ void Host::StopForReconnect()
 	StopWith(ByeReason::Reconnecting);
 }
 
+HostMemory Host::Memory()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	HostMemory m;
+	m.admitted = admitted_players;
+	m.refused = refused_players;
+	m.control = control_choice;
+	// Who is here keeps their place; who was remembered and is not back yet too
+	m.places = remembered_slots;
+	for(const auto &entry : guests)
+	{
+		if(entry.second->player_id)
+			m.places[entry.second->player_id] = entry.second->slot;
+	}
+	return m;
+}
+
+void Host::Remember(const HostMemory &m)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	admitted_players.insert(m.admitted.begin(), m.admitted.end());
+	refused_players.insert(m.refused.begin(), m.refused.end());
+	for(const auto &c : m.control)
+		control_choice[c.first] = c.second;
+	remembered_slots = m.places;
+}
+
 void Host::StopWith(ByeReason reason)
 {
 	if(!running)
@@ -651,6 +678,13 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 				break;
 			}
 		}
+	}
+	// Back from the room this one follows (another source, the room stayed): the place they had
+	if(!previous_slot && hello.player_id)
+	{
+		auto remembered = remembered_slots.find(hello.player_id);
+		if(remembered != remembered_slots.end())
+			previous_slot = remembered->second;
 	}
 
 	uint8_t highest = 0;
@@ -3855,6 +3889,12 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 				break;
 			}
 		}
+	}
+	if(!previous_slot && hello.player_id)
+	{
+		auto remembered = remembered_slots.find(hello.player_id);
+		if(remembered != remembered_slots.end())
+			previous_slot = remembered->second;
 	}
 	uint8_t highest = 0;
 	const Room room = RoomFor(hello, highest);

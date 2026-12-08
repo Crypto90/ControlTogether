@@ -327,8 +327,20 @@ void ct_session_wake(ct_session *session);
 
 /* The state as JSON, as the state callback gets it, into `out`; the length it needs. */
 size_t ct_session_state_json(ct_session *session, char *out, size_t size);
-/* Numbers for the statistics: {"rtt","fps","kbps","lost","loss"}; the length it needs. */
+/*
+ * Numbers for the statistics: {"rtt","fps","kbps","lost","recovered","loss","weak"}; the length it
+ * needs. "weak": the "Weak connection" note shows now, by the rule of the desktop and the page
+ * (coplay/weaknote.h: over the last ten seconds more lost on the way than ct_set_weak_warning's
+ * share, and frames lost for it; then three seconds more). Call it about once a second.
+ */
 size_t ct_session_stats_json(ct_session *session, char *out, size_t size);
+
+/*
+ * Settings › Sound & Wi-Fi › "Warn about weak Wi-Fi" (per cent, 0 to 100; the desktop's default 3),
+ * for "weak" in every stats JSON (guests, one's own console, a game computer). Any time; it holds
+ * for the next look.
+ */
+void ct_set_weak_warning(int percent);
 
 /* Says goodbye to the host (when connected), stops, and frees everything. */
 void ct_session_free(ct_session *session);
@@ -381,7 +393,7 @@ void ct_console_login_pin(ct_console *console, const char *pin);
 void ct_console_request_keyframe(ct_console *console);
 /* Puts the console to rest and ends the session. */
 void ct_console_sleep(ct_console *console);
-/* {"rtt","fps","kbps","lost"} */
+/* {"rtt","fps","kbps","lost","recovered","loss","weak"} as ct_session_stats_json's; about once a second */
 void ct_console_stats_json(ct_console *console, char *out, size_t out_size);
 /* Ends the session (if it still runs) and frees it. */
 void ct_console_free(ct_console *console);
@@ -496,6 +508,7 @@ void ct_gc_switch_mode(ct_gc *gc, int mode);
  * USB HID usages; `gone` lets go of everything.
  */
 void ct_gc_desktop(ct_gc *gc, int buttons, int x, int y, int wheel_y, int wheel_x, const uint8_t *keys, size_t key_count, int gone);
+/* {"rtt","fps","kbps","lost","recovered","loss","weak"} as ct_session_stats_json's; about once a second */
 void ct_gc_stats_json(ct_gc *gc, char *out, size_t out_size);
 void ct_gc_free(ct_gc *gc);
 
@@ -564,7 +577,9 @@ void ct_host_set_supporter(ct_host *host, const char *key);
 int ct_host_start(ct_host *host, const char *address, char *invite, size_t invite_size, char *error, size_t error_size);
 /* What is shared: one's own console's or game computer's picture and sound go to the guests too,
  * and everybody's controllers, mixed (ct_host_set_mode), go to it. ct_console_set_pad() and
- * ct_gc_set_pad() are then the host player's own controller. */
+ * ct_gc_set_pad() are then the host player's own controller. Any ct_host_share_* may come again
+ * while the room runs: another source, the room and its guests stay (the one before stops feeding
+ * it; from This device back to a console or game computer, who controlled before comes back). */
 void ct_host_share_console(ct_host *host, ct_console *console);
 void ct_host_share_gc(ct_host *host, ct_gc *gc);
 /*

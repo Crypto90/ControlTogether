@@ -289,6 +289,8 @@ struct ct_session
 	uint64_t fragments_at = 0;
 	uint64_t nack_at = 0;
 	uint64_t parity_at = 0;
+	// "Weak connection" (coplay/weaknote.h), a look each call
+	coplay::WeakNote weak;
 
 	// Joining again after a drop (ctguest.h ct_session_set_rejoin), with rejoin_mutex
 	std::atomic<bool> rejoin_on{true};
@@ -859,15 +861,10 @@ void ct_session::Rejoin(Client *old, bool host_back)
 			cb.ended(cb.user, CT_END_LOST);
 		return;
 	}
-	if(joined->Welcome().stream.codec != old->Welcome().stream.codec)
-	{
-		// The app's decoder was made for the other one
-		joined->Stop();
-		Event("{\"event\":\"rejoin\",\"state\":\"codec\"}");
-		if(cb.ended)
-			cb.ended(cb.user, CT_END_LOST);
-		return;
-	}
+	// Another video codec (the host shares something else now, the room stayed): the app's decoder is made
+	// anew for it from the next parameter sets (OnVideoConfig says the codec), as for a change while playing;
+	// until the new state comes, the new Welcome is what is shared
+	const bool other_codec = joined->Welcome().stream.codec != old->Welcome().stream.codec;
 	// What was switched while we were away went to the old connection
 	joined->SetPicture(old->PictureWanted());
 	{
@@ -888,6 +885,8 @@ void ct_session::Rejoin(Client *old, bool host_back)
 		feedback_applied = Feedback();
 		rumble_seen = false;
 		stats_at = 0;
+		if(other_codec)
+			has_state = false;
 	}
 	live = now;
 	{
@@ -1390,10 +1389,15 @@ size_t ct_session_stats_json(ct_session *s, char *out, size_t size)
 		s->parity_at = st.video.parity_recovered;
 		s->fragments_at = st.video.fragments;
 	}
-	char buf[320];
-	std::snprintf(buf, sizeof(buf), "{\"rtt\":%u,\"fps\":%.1f,\"kbps\":%.0f,\"lost\":%llu,\"recovered\":%llu,\"loss\":%.2f}",
+	bool weak;
+	{
+		std::lock_guard<std::mutex> lock(s->mutex);
+		weak = ctinternal::WeakLook(s->weak, loss, st.video.frames_dropped);
+	}
+	char buf[340];
+	std::snprintf(buf, sizeof(buf), "{\"rtt\":%u,\"fps\":%.1f,\"kbps\":%.0f,\"lost\":%llu,\"recovered\":%llu,\"loss\":%.2f,\"weak\":%s}",
 		st.rtt_ms, fps, kbps, static_cast<unsigned long long>(lost),
-		static_cast<unsigned long long>(st.video.parity_recovered), loss);
+		static_cast<unsigned long long>(st.video.parity_recovered), loss, weak ? "true" : "false");
 	return CopyOut(buf, out, size);
 }
 
@@ -1808,7 +1812,24 @@ int SessionSlot(ct_session *s)
 	return s->has_state ? static_cast<int>(s->state.your_slot) : -1;
 }
 
+namespace {
+// Settings › Sound & Wi-Fi › "Warn about weak Wi-Fi" (ct_set_weak_warning), the desktop's default
+std::atomic<int> weak_warning_percent{3};
+}
+
+double WeakWarningPercent() { return weak_warning_percent.load(); }
+
+bool WeakLook(coplay::WeakNote &note, double loss_percent, uint64_t frames_lost_total)
+{
+	return note.Sample(SteadyMs(), loss_percent, frames_lost_total, WeakWarningPercent());
+}
+
 } // namespace ctinternal
+
+void ct_set_weak_warning(int percent)
+{
+	ctinternal::weak_warning_percent = std::max(0, std::min(100, percent));
+}
 
 // ------------------------------------------------------------------ going live (ctlive.h)
 

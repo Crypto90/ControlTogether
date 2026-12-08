@@ -546,6 +546,8 @@ private fun YourConnectionGroup() {
 private fun SupporterKeyGroup() {
     val env = LocalSettingsEnv.current ?: return
     val uri = LocalUriHandler.current
+    // Opens it, or says so where no browser takes it (a TV without one)
+    val linkContext = androidx.compose.ui.platform.LocalContext.current
     val valid = remember(env.keep.supporterKey) {
         env.keep.supporterKey.isNotBlank() && runCatching { JSONObject(Native.supporterCheck(env.keep.supporterKey)).optBoolean("valid") }.getOrDefault(false)
     }
@@ -562,7 +564,7 @@ private fun SupporterKeyGroup() {
             CtButton("Open", primary = false, onClick = { if (env.webPage != null) go("skins") else env.onLooks() }, padding = SmallPad)
         }
         SRow("Get a key", "On Ko-fi: a coffee a month keeps the project going. Opens in your browser.", "kofi support donate buy") {
-            CtButton("Ko-fi", primary = false, onClick = { runCatching { uri.openUri("https://ko-fi.com/crypto90") } }, padding = SmallPad, icon = "heart")
+            CtButton("Ko-fi", primary = false, onClick = { openLink(linkContext, "https://ko-fi.com/crypto90") }, padding = SmallPad, icon = "heart")
         }
     }
 }
@@ -645,11 +647,13 @@ private fun RoomLinkGroup() {
 @Composable
 private fun AboutGroup() {
     val uri = LocalUriHandler.current
+    // Opens it, or says so where no browser takes it (a TV without one)
+    val linkContext = androidx.compose.ui.platform.LocalContext.current
     SGroup("About") {
         SRow("ControlTogether ${BuildConfig.VERSION_NAME}", "Core ${Native.version()} · free software under the GNU AGPL 3.0", "version about license") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CtButton("controltogether.com", primary = false, onClick = { runCatching { uri.openUri("https://controltogether.com") } }, padding = SmallPad)
-                CtButton("Source code", primary = false, onClick = { runCatching { uri.openUri("https://github.com/Crypto90/ControlTogether") } }, padding = SmallPad)
+                CtButton("controltogether.com", primary = false, onClick = { openLink(linkContext, "https://controltogether.com") }, padding = SmallPad)
+                CtButton("Source code", primary = false, onClick = { openLink(linkContext, "https://github.com/Crypto90/ControlTogether") }, padding = SmallPad)
             }
         }
         CreditsRows() // SettingsPages.kt

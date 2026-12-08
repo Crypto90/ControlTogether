@@ -20,7 +20,13 @@ import "controls" as C
 // Menu (Options on a controller) starts, and the focus comes back where it was.
 DialogView {
     id: dialog
-    title: qsTr("Host a session")
+    title: switching ? qsTr("Share something else") : qsTr("Host a session")
+
+    /**
+     * While hosting, over the game (the room panel's Change…): only what to share; the room, its players
+     * and its invites stay as they are (QmlBackend::switchSource), so their parts of the page are not here.
+     */
+    property bool switching: false
 
     /** Registered consoles that can be played: index into Chiaki.hosts, name, state. */
     readonly property var consoles: {
@@ -165,6 +171,8 @@ DialogView {
     readonly property string summary: {
         if (!chosen && !(pcChosen && pcTarget) && !talkChosen)
             return "";
+        if (switching)
+            return qsTr("The room and everybody in it stay. Your friends wait a moment while it changes.");
         let parts = [];
         if (publicRoom) {
             parts.push(qsTr("Public room “%1”").arg(roomTitle));
@@ -214,13 +222,31 @@ DialogView {
         dialog.close();
     }
 
-    buttonText: resting ? qsTr("Wake up & start") : qsTr("Start")
-    buttonEnabled: (talkChosen || (pcChosen ? !pcUnsupported && !pcPermission && !!pcTarget : !!chosen)) && !(publicRoom && !roomsOn)
+    buttonText: switching ? (resting ? qsTr("Wake up & share it instead") : qsTr("Share it instead"))
+                          : resting ? qsTr("Wake up & start") : qsTr("Start")
+    buttonEnabled: (talkChosen || (pcChosen ? !pcUnsupported && !pcPermission && !!pcTarget : !!chosen)) && (switching || !(publicRoom && !roomsOn))
     // Start is in the bar at the bottom of the page (it shows buttonText and buttonEnabled)
     buttonVisible: false
     onAccepted: {
         if (!chosen && !(pcChosen && pcTarget) && !talkChosen)
             return;
+        if (switching) {
+            // The room stays as it is: only what is shared changes
+            if (talkChosen)
+                Chiaki.switchSource({ kind: "talk" });
+            else if (pcChosen)
+                Chiaki.switchSource({ kind: "pc", target: pcTarget });
+            else {
+                if (Chiaki.settings.coplayCard && cardDevices.length > 0)
+                    Chiaki.settings.coplayCardTarget = cardDevices[cardIndex];
+                Chiaki.switchSource({ kind: "console", index: chosen.index, nickname: chosen.discovered ? chosen.name : "" });
+            }
+            // A session that started anew took the window already (Main.showStreamView, which takes this page
+            // with it); one that waits for an answer first (the system's question on Linux): back to the game
+            if (dialog.StackView.status === StackView.Active)
+                dialog.close();
+            return;
+        }
         // Whatever was typed last counts, also without pressing Enter
         Chiaki.settings.coplayRoomTitle = titleField.text;
         if (talkChosen) {
@@ -863,6 +889,29 @@ DialogView {
                                         }
                                     }
 
+                                    // Whose sound friends hear: with what is shared, everything, one program, or none
+                                    // (also while playing: the room panel's Sharing)
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        visible: !!dialog.pcTarget && dialog.pcTarget.kind !== "test"
+                                        spacing: 6
+
+                                        Label {
+                                            Layout.topMargin: 6
+                                            text: qsTr("Sound")
+                                            color: C.Theme.text
+                                            font.pixelSize: 14
+                                            font.weight: Font.ExtraBold
+                                        }
+
+                                        PcSoundChoice {
+                                            Layout.fillWidth: true
+                                            from: Chiaki.settings.coplayPcSound || ({})
+                                            window: !!dialog.pcTarget && dialog.pcTarget.kind === "window"
+                                            onChosen: (from) => Chiaki.settings.coplayPcSound = from
+                                        }
+                                    }
+
                                     // Windows: our frame around what is shared, in the app's colours (Windows' yellow one is off)
                                     C.ToggleRow {
                                         Layout.fillWidth: true
@@ -1117,6 +1166,7 @@ DialogView {
 
                         ColumnLayout {
                             Layout.fillWidth: true
+                            visible: !dialog.switching
                             spacing: 8
 
                             C.SectionLabel {
@@ -1414,6 +1464,7 @@ DialogView {
 
                         ColumnLayout {
                             Layout.fillWidth: true
+                            visible: !dialog.switching
                             spacing: 8
 
                             C.SectionLabel {
@@ -1741,6 +1792,7 @@ DialogView {
                     // ==================================================== what others see, and the invites
 
                     ColumnLayout {
+                        visible: !dialog.switching
                         Layout.preferredWidth: page.sideWidth
                         Layout.maximumWidth: page.sideWidth
                         Layout.fillHeight: false

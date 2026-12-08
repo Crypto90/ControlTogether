@@ -48,7 +48,14 @@ enum AppOptions {
     static var controllerOnly: Bool { get { d.bool(forKey: "controller_only") } set { d.set(newValue, forKey: "controller_only") } }
 
     // ---- Sound & Wi-Fi
-    static var weakWifi: Int { get { d.integer(forKey: "weak_wifi") } set { d.set(max(0, min(100, newValue)), forKey: "weak_wifi") } }
+    /// Warn about weak Wi-Fi when more than this share gets lost and the picture suffers: the core decides (the stats' "weak"), told at once.
+    static var weakWifi: Int {
+        get { d.integer(forKey: "weak_wifi") }
+        set {
+            d.set(max(0, min(100, newValue)), forKey: "weak_wifi")
+            ct_set_weak_warning(Int32(max(0, min(100, newValue))))
+        }
+    }
     /// The voice chat's microphone through iOS's voice processing (echo cancelling and noise suppression).
     static var voiceClean: Bool { get { d.bool(forKey: "voice_clean") } set { d.set(newValue, forKey: "voice_clean") } }
 
@@ -62,6 +69,8 @@ enum AppOptions {
     static var deviceFps: Int { get { d.integer(forKey: "device_fps") } set { d.set(newValue, forKey: "device_fps") } }
     /// kbit/s for each friend: 0 Auto (by the picture), else Fixed, 1 to 100 Mbit/s.
     static var deviceKbps: Int { get { d.integer(forKey: "device_kbps") } set { d.set(max(0, min(100_000, newValue)), forKey: "device_kbps") } }
+    /// This device's sound when shared: "" what the apps play (iOS gives the broadcast all of it), "none" no sound.
+    static var deviceSound: String { get { d.string(forKey: "device_sound") ?? "" } set { d.set(newValue == "none" ? "none" : "", forKey: "device_sound") } }
 }
 
 /// Streamer mode, as the screens read it: invites, room codes and addresses are hidden while it is on.
@@ -673,7 +682,7 @@ struct WeakConnectionSection: View {
     @State private var fresh = OwnSettings().freshPicture
     var body: some View {
         SGroup("Weak connection") {
-            SSlider("Warn about weak Wi-Fi", "From this share of lost packets on.", value: percent, range: 0...100, step: 1, shown: "\(Int(percent.rounded())) %",
+            SSlider("Warn about weak Wi-Fi", "When more than this share of packets gets lost and the picture suffers from it.", value: percent, range: 0...100, step: 1, shown: "\(Int(percent.rounded())) %",
                     keywords: "wifi warning packet loss weak signal", width: 210, textMinimum: 160) {
                 percent = $0
                 AppOptions.weakWifi = Int($0.rounded())

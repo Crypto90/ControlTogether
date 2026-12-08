@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 package net.gamernova.controltogether.ui
 
+import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalTextStyle
@@ -19,10 +26,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -115,17 +133,24 @@ private class RemoteLayer(val name: String) {
  * This is a layer over what is underneath (or the screen itself, under all of them): while it is
  * the one on top the remote goes in and does not leave it. On the element that fills the layer:
  * the scrim of a question, the page of Settings, the content of a dialog or menu.
+ *
+ * `active` false: drawn under something that is open over it (a note on the game picture under the
+ * stream menu): not a layer until that closes, so that it does not take the remote from what is on
+ * top (the layer opened last is the top one, whatever is drawn over it).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun Modifier.remoteLayer(name: String): Modifier {
+fun Modifier.remoteLayer(name: String, active: Boolean = true): Modifier {
     val layer = remember { RemoteLayer(name) }
-    DisposableEffect(layer) {
+    // Set aside (something opened over it), not closed: the remote does not go back to its opener then
+    val stillActive by androidx.compose.runtime.rememberUpdatedState(active)
+    DisposableEffect(layer, active) {
+        if (!active) return@DisposableEffect onDispose { }
         layer.opener = RemoteLayers.lastFocused
         RemoteLayers.open.add(layer)
         onDispose {
             RemoteLayers.open.remove(layer)
-            RemoteLayers.returnTo = layer.opener
+            if (stillActive) RemoteLayers.returnTo = layer.opener
         }
     }
     val top by remember { derivedStateOf { RemoteLayers.top() === layer } }
@@ -311,3 +336,114 @@ fun CtTextField(
         maxLines = maxLines, minLines = minLines, interactionSource = interactionSource, shape = shape, colors = colors,
     )
 }
+
+/**
+ * A box that scrolls itself with nothing in it the remote could stop on (the log, a row of names):
+ * put before its verticalScroll (`down`) and horizontalScroll (`across`). The box is a stop of its
+ * own, Up and Down (Left and Right) scroll it a step; at an edge, or the way it does not scroll, the
+ * key goes on, so the remote can leave it. The caller shows the focus (`interaction`) as its frame allows.
+ */
+@Composable
+fun Modifier.remoteScroll(
+    down: ScrollState?, across: ScrollState? = null, interaction: MutableInteractionSource? = null, enabled: Boolean = true,
+): Modifier {
+    val scope = rememberCoroutineScope()
+    val box = remember { IntArray(2) }
+    return this
+        .onSizeChanged { box[0] = it.width; box[1] = it.height }
+        .onPreviewKeyEvent { e ->
+            if (!enabled || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val state: ScrollState
+            val sign: Int
+            val page: Int
+            when (e.key) {
+                Key.DirectionUp -> { state = down ?: return@onPreviewKeyEvent false; sign = -1; page = box[1] }
+                Key.DirectionDown -> { state = down ?: return@onPreviewKeyEvent false; sign = 1; page = box[1] }
+                Key.DirectionLeft -> { state = across ?: return@onPreviewKeyEvent false; sign = -1; page = box[0] }
+                Key.DirectionRight -> { state = across ?: return@onPreviewKeyEvent false; sign = 1; page = box[0] }
+                else -> return@onPreviewKeyEvent false
+            }
+            if ((sign < 0 && state.value <= 0) || (sign > 0 && state.value >= state.maxValue)) return@onPreviewKeyEvent false
+            // A third of what is shown: the lines read last stay in sight
+            val to = (state.value + sign * maxOf(page / 3, 48)).coerceIn(0, state.maxValue)
+            val held = e.nativeKeyEvent.repeatCount > 0
+            scope.launch { if (held) state.scrollTo(to) else state.animateScrollTo(to) }
+            true
+        }
+        .focusable(enabled, interaction)
+}
+
+/**
+ * Text inside a page or a box that scrolls (a license, a long question), with nothing in it the
+ * remote could stop on: it is a stop of its own (the page brings it into view), and while part of it
+ * is out of sight Up and Down bring the next part in; once its end on that side is in sight the key
+ * goes on. The caller shows the focus (`interaction`).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun Modifier.remoteRead(interaction: MutableInteractionSource? = null, enabled: Boolean = true): Modifier {
+    val scope = rememberCoroutineScope()
+    val bring = remember { BringIntoViewRequester() }
+    val at = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    return this
+        .bringIntoViewRequester(bring)
+        .onGloballyPositioned { at[0] = it }
+        .onFocusChanged { if (it.isFocused) scope.launch { runCatching { bring.bringIntoView() } } }
+        .onPreviewKeyEvent { e ->
+            if (!enabled || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val up = when (e.key) {
+                Key.DirectionUp -> true
+                Key.DirectionDown -> false
+                else -> return@onPreviewKeyEvent false
+            }
+            val c = at[0]?.takeIf { it.isAttached } ?: return@onPreviewKeyEvent false
+            val w = c.size.width.toFloat()
+            val h = c.size.height.toFloat()
+            // What of it is in sight now (cut by the boxes around it), in its own coordinates
+            val shown = c.boundsInRoot()
+            if (shown.height <= 0f) { scope.launch { runCatching { bring.bringIntoView() } }; return@onPreviewKeyEvent true }
+            val y = c.positionInRoot().y
+            val top = shown.top - y
+            val bottom = shown.bottom - y
+            val step = maxOf(shown.height * 0.6f, 48f)
+            if (up) {
+                if (top <= 2f) return@onPreviewKeyEvent false
+                scope.launch { runCatching { bring.bringIntoView(Rect(0f, maxOf(0f, top - step), w, top)) } }
+            } else {
+                if (bottom >= h - 2f) return@onPreviewKeyEvent false
+                scope.launch { runCatching { bring.bringIntoView(Rect(0f, bottom, w, minOf(h, bottom + step))) } }
+            }
+            true
+        }
+        .focusable(enabled, interaction)
+}
+
+/**
+ * A link in the browser. A TV often has none: then a short note says so, on every device (on a TV
+ * the app shows such links as their address instead, to be typed elsewhere).
+ */
+fun openLink(context: Context, url: String) {
+    val i = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+    if (context !is android.app.Activity) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (runCatching { context.startActivity(i) }.isFailure) noApp(context, "This device has no browser to open it in.")
+}
+
+/** A short note where no app on this device takes what a button hands over (a browser, a file chooser, sharing). */
+fun noApp(context: Context, text: String) {
+    android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show()
+}
+
+/** A link's address as it can be typed elsewhere: without https:// and www. */
+fun shownAddress(url: String): String = url.removePrefix("https://").removePrefix("http://").removePrefix("www.").trimEnd('/')
+
+/**
+ * Pressed as `clickable`, but a button that is off now keeps the remote's focus and only does nothing: a
+ * focused button that turned itself off (−/+ at its end, Send once sent, Join while it connects) dropped
+ * the focus, and the next press of the remote started over at the top of the page.
+ */
+fun Modifier.pressable(
+    interaction: MutableInteractionSource, enabled: Boolean, role: androidx.compose.ui.semantics.Role? = androidx.compose.ui.semantics.Role.Button,
+    onClickLabel: String? = null, onClick: () -> Unit,
+): Modifier = this
+    .clickable(interactionSource = interaction, indication = null, role = role, onClickLabel = onClickLabel) { if (enabled) onClick() }
+    .then(if (enabled) Modifier else Modifier.semantics { disabled() })

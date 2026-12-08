@@ -48,6 +48,16 @@ class SecondScreen(
         if (isGamepad(event.source) && event.keyCode != KeyEvent.KEYCODE_BACK) activity.dispatchKeyEvent(event)
         else super.dispatchKeyEvent(event)
 
+    /**
+     * Back on this screen (its own Back, the controller's) is the app's Back, as on the main screen: what is
+     * open closes, then the stream menu. The window's own way closed this screen's window instead.
+     */
+    @Deprecated("Dialog's own Back; the app's dispatcher decides", ReplaceWith("activity.onBackPressedDispatcher.onBackPressed()"))
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        activity.onBackPressedDispatcher.onBackPressed()
+    }
+
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
         if (isGamepad(event.source)) activity.dispatchGenericMotionEvent(event) else super.dispatchGenericMotionEvent(event)
 

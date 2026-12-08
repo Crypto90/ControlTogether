@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.sp
 import net.gamernova.controltogether.Player
 import kotlin.math.PI
 import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /*
@@ -398,7 +399,7 @@ fun DockButton(
         modifier.focusRing(focused, 10.dp).remoteReturn().height(36.dp).widthIn(min = 36.dp).alpha(if (enabled) 1f else 0.45f).clip(shape)
             .background(if (checked) Color(122, 60, 245, if (pressed) 115 else 89) else Color.White.copy(alpha = if (pressed) 0.14f else if (words) 0.05f else 0.07f))
             .border(if (checked || words) 1.dp else 0.dp, if (checked) Color(140, 82, 255, 179) else Sm.edgeStrong, shape)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .pressable(interaction, enabled, onClick = onClick)
             .semantics { contentDescription = tip.ifEmpty { text } }
             .padding(horizontal = if (words) 11.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -630,7 +631,7 @@ fun SquareButton(icon: String, label: String, enabled: Boolean = true, size: Dp 
     Box(
         Modifier.focusRing(focused, 12.dp).size(size).alpha(if (enabled) 1f else 0.4f).clip(RoundedCornerShape(12.dp))
             .background(Color.White.copy(alpha = if (pressed) 0.14f else 0.06f))
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .pressable(interaction, enabled, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { CtIcon(icon, Modifier.size(18.dp).graphicsLayer { if (flip) scaleY = -1f }, color = Ct.text) }
@@ -827,7 +828,8 @@ fun PlayerGrid(tiles: List<TileInfo>, pictures: Map<String, ByteArray>, onClick:
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             tiles.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { t -> PlayerTile(t, pictures, Modifier.weight(1f), onClick(t)) { menu(t) } }
+                    // Each by its player: one joining or leaving does not move the remote onto somebody else
+                    row.forEach { t -> androidx.compose.runtime.key(t.player.slot) { PlayerTile(t, pictures, Modifier.weight(1f), onClick(t)) { menu(t) } } }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
@@ -960,8 +962,10 @@ fun ControllerMenu(keep: net.gamernova.controltogether.Keep, onControllers: () -
 /** What sits on the game picture: Arrange (drag it into place) and Options… (what shows, here and in OBS). */
 @Composable
 fun OverlaysMenu(onArrange: (() -> Unit)?, onOptions: () -> Unit) {
+    // Arranging drags with a finger: not on a TV with its remote (the display's options leave it out there too)
+    val tv = LocalCtScreen.current.tv
     DockMenu("layers", "Overlays") { close ->
-        if (onArrange != null) SmEntry("Arrange", icon = "layers") { close(); onArrange() }
+        if (onArrange != null && !tv) SmEntry("Arrange", icon = "layers") { close(); onArrange() }
         SmEntry("Options…", icon = "sliders") { close(); onOptions() }
     }
 }
@@ -974,4 +978,42 @@ fun StatsButton(level: Int, onStep: () -> Unit) {
         2 -> "Stream statistics: detailed (next: off)"
         else -> "Stream statistics (next: compact)"
     }, onClick = onStep)
+}
+
+/**
+ * A game computer's bit rate while playing, as the desktop's room panel has it: Auto (it adapts to the
+ * network) or Fixed, 1 to 100 Mbit/s, taken at once and kept in Settings › Game computers for the next time.
+ */
+@Composable
+fun GcBitrateMenu(session: net.gamernova.controltogether.ConsoleSession) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val own = remember { net.gamernova.controltogether.OwnSettings(context) }
+    var kbps by remember { mutableStateOf(own.gcBitrate) }
+    var held by remember { mutableStateOf<Int?>(null) }
+    // Sent once the handle rests a moment
+    LaunchedEffect(held) {
+        val v = held ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        kbps = v
+        own.gcBitrate = v
+        session.setBitrate(v)
+        held = null
+    }
+    DockMenu("wifi", if (kbps > 0) "${kbps / 1000} Mbit/s" else "Bit rate: Auto", tip = "The game computer's bit rate") { _ ->
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).widthIn(min = 260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmSegmented(listOf("Auto", "Fixed"), if (kbps > 0) 1 else 0, height = 36.dp, fill = false) {
+                val k = if (it == 0) 0 else maxOf(1, ((session.stats.value?.kbps ?: 15000.0) / 1000).roundToInt()) * 1000
+                kbps = k
+                own.gcBitrate = k
+                session.setBitrate(k)
+            }
+            if (kbps > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val shown = held ?: kbps
+                DockSlider(shown / 1000f, 1f..100f, { held = it.roundToInt() * 1000 }, width = 160.dp)
+                DockValue("${shown / 1000} Mbit/s", width = 84.dp)
+            }
+            Text(if (kbps > 0) "At most this, whatever the network does. Changes at once." else "As the network allows. Changes at once.",
+                color = Ct.textDim, fontSize = 12.sp)
+        }
+    }
 }

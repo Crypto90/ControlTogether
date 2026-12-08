@@ -75,7 +75,8 @@ private fun Handout(text: String, label: String, shareTitle: String) { // someth
     ButtonRow(Modifier.padding(top = 8.dp)) {
         CtButton("Share", onClick = {
             val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-            context.startActivity(Intent.createChooser(i, shareTitle))
+            // A TV may have nothing to share with: Copy still works
+            if (runCatching { context.startActivity(Intent.createChooser(i, shareTitle)) }.isFailure) noApp(context, "Nothing here can share it. Copy it instead.")
         }, padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp))
         CtButton("Copy", primary = false, onClick = {
             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(label, text))
@@ -99,16 +100,22 @@ fun HostPanel(
     /** Friends and Voice & webcam…, where the app has them. */
     onFriends: () -> Unit = {},
     onVoiceSettings: () -> Unit = {},
+    /** The panel is the app's page (sharing this device, Just talk): Back leaves it as its top button does. */
+    page: Boolean = false,
 ) {
     // Our own music: its player in the panel's place while open
     var musicOpen by remember { mutableStateOf(false) }
+    var chatOpen by remember { mutableStateOf(false) }
+    // A TV's remote: Back closes the chat, then leaves this page as its top button does (to the background), never
+    // the room: on Android 11 and older Back at the bottom finished the app and so stopped the sharing for everybody.
+    // The music player has its own Back (MusicSheet.kt).
+    androidx.activity.compose.BackHandler(enabled = !musicOpen && (page || chatOpen)) { if (chatOpen) chatOpen = false else onClose() }
     if (musicOpen) {
         MusicPlayer(host.music, onClose = { musicOpen = false },
             Modifier.widthIn(max = 880.dp).fillMaxWidth().padding(16.dp).heightIn(max = 720.dp).fillMaxHeight().remoteLayer("the music"))
         return
     }
     // The whole chat, as a guest's, in the panel's place while open
-    var chatOpen by remember { mutableStateOf(false) }
     if (chatOpen) {
         val room by host.room.collectAsState()
         val chat by host.chat.collectAsState()

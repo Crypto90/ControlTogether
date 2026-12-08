@@ -19,6 +19,8 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var host: OpaquePointer?
     private var ended = false
     private var commandWatch: DarwinWatch?
+    /// The app's Sound: No sound (the device's own sound stays out; voices still go), with `lock`.
+    private var noSound = false
     /// The microphone: heard yet (switched on in the system's sheet), talking, muted.
     private var micSeen = false
     private var talk = false
@@ -93,6 +95,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         let high = max(368, min(2160, setup["height"] as? Int ?? 720))
         fps = (setup["fps"] as? Int ?? 30) >= 60 ? 60 : 30
         streamer = setup["streamer"] as? Bool ?? false
+        noSound = (setup["sound"] as? String ?? "") == "none"
         let kbps = max(1000, min(100_000, setup["kbps"] as? Int ?? 5000))
         let size = ScreenEncoder.size(screen: screen, high: high)
         let encoder = ScreenEncoder(width: size.0, height: size.1, fps: fps, bitRate: kbps * 1000)
@@ -274,6 +277,11 @@ final class SampleHandler: RPBroadcastSampleHandler {
             let orientation = value.flatMap { CGImagePropertyOrientation(rawValue: $0.uint32Value) } ?? .up
             currentEncoder()?.push(pixels, orientation: orientation)
         case .audioApp:
+            // The app's room panel may have said No sound
+            lock.lock()
+            let quiet = noSound
+            lock.unlock()
+            if quiet { return }
             guard let got = appSound.read(sampleBuffer, mono: false) else { return }
             appSound.samples.withUnsafeBufferPointer { pcm in
                 withHost { ct_host_device_audio($0, pcm.baseAddress, got.frames, Int32(got.channels), Int32(got.rate)) }
@@ -449,6 +457,14 @@ final class SampleHandler: RPBroadcastSampleHandler {
             case "read":
                 let seq = UInt32(max(0, c["seq"] as? Int ?? 0))
                 if seq > 0 { withHost { ct_host_chat_read($0, seq) } }
+            // Sharing: the bit rate (kbit/s) and whether the device's sound goes too, from now on
+            case "bitrate":
+                let kbps = max(1000, min(100_000, c["kbps"] as? Int ?? 5000))
+                currentEncoder()?.setBitRate(kbps * 1000)
+            case "sound":
+                lock.lock()
+                noSound = (c["from"] as? String ?? "") == "none"
+                lock.unlock()
             case "camera":
                 let on = c["on"] as? Bool ?? false
                 lock.lock()

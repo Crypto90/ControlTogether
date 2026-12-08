@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -405,7 +406,7 @@ private fun StepButton(icon: String, label: String, enabled: Boolean, onClick: (
         Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.07f))
             .border(if (focused) 2.dp else 0.dp, if (focused) Ct.focus else Color.Transparent, RoundedCornerShape(10.dp))
             .noteFocus(label)
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
+            .pressable(interaction, enabled, onClickLabel = label, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { CtIcon(icon, Modifier.size(16.dp), color = if (enabled) Ct.text else Ct.textDim.copy(alpha = 0.5f)) }
@@ -436,10 +437,18 @@ internal fun ChoiceField(label: String, items: List<Pair<String, String>>, chose
             CtIcon("chevron-down", Modifier.size(16.dp), color = Ct.textSoft)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp).background(Ct.popup)) { MenuLayer {
+            // The remote opens it on the chosen one (as CtDropdown), not at the top of a long list
+            val chosenRequester = remember { FocusRequester() }
+            val moves = remoteMoves()
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                if (moves) runCatching { chosenRequester.requestFocus() }
+            }
             items.forEach { (key, text) ->
                 DropdownMenuItem(
                     text = { Text(text, color = if (key == chosen) Color(0xFFCDB6FF) else Ct.text, fontWeight = if (key == chosen) FontWeight.ExtraBold else FontWeight.SemiBold) },
                     onClick = { onPick(key); open = false },
+                    modifier = if (key == chosen) Modifier.focusRequester(chosenRequester) else Modifier,
                 )
             }
         } }

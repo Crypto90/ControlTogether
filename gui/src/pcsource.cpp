@@ -2246,6 +2246,9 @@ struct PcCapture::Private
 	std::thread encode_thread;
 	std::thread sound_thread;
 	std::atomic<bool> running{false};
+	/** The sound's own, so that it can start anew with another sound (SetSound()) while the picture goes on. */
+	std::atomic<bool> sound_running{false};
+	std::mutex sound_mutex;
 	std::atomic<bool> keyframe_wanted{true};
 	std::atomic<bool> failed{false};
 	/** Pictures from the capture since the last log line about the frame rate (EncodeLoop()). */
@@ -2268,6 +2271,8 @@ struct PcCapture::Private
 	std::atomic<int> wanted_kbps{0};
 	/** The newest wish is lower because the picture gets lost: taken sooner (Retarget()). */
 	std::atomic<bool> wanted_forced{false};
+	/** The newest wish is the host's own choice: taken at once (Retarget()). */
+	std::atomic<bool> wanted_chosen{false};
 	std::chrono::steady_clock::time_point last_retarget;
 	// What the encoder does (GetStats()): a picture's time in it, pictures a second
 	std::deque<std::pair<int64_t, std::chrono::steady_clock::time_point>> in_encoder;
@@ -2302,14 +2307,18 @@ struct PcCapture::Private
 	{
 		const int wanted = wanted_kbps.load();
 		const int now_kbps = config.video_kbps;
+		if(wanted == now_kbps)
+			wanted_chosen = false;
 		if(wanted <= 0 || wanted == now_kbps || !encoder || !choice.name)
 			return;
 		const auto now = std::chrono::steady_clock::now();
 		const auto since = now - last_retarget;
 		const double change = static_cast<double>(wanted - now_kbps) / now_kbps;
+		// The host's own choice waits for nothing (it costs one key frame where the encoder starts anew)
+		const bool chosen = wanted_chosen.exchange(false);
 		if(RetargetsInPlace())
 		{
-			if(std::abs(change) < 0.05 || since < std::chrono::seconds(1))
+			if(!chosen && (std::abs(change) < 0.05 || since < std::chrono::seconds(1)))
 				return;
 			encoder->bit_rate = static_cast<int64_t>(wanted) * 1000;
 			encoder->rc_max_rate = encoder->bit_rate;
@@ -2324,8 +2333,8 @@ struct PcCapture::Private
 		const bool down = change < 0;
 		// A link that loses the picture, or one that needs far less at once, cannot wait 10 seconds
 		const bool urgent = down && (wanted_forced.load() || change <= -0.35);
-		if(urgent ? (change > -0.15 || since < std::chrono::seconds(2))
-			: (std::abs(change) < 0.25 || since < std::chrono::seconds(10)))
+		if(!chosen && (urgent ? (change > -0.15 || since < std::chrono::seconds(2))
+			: (std::abs(change) < 0.25 || since < std::chrono::seconds(10))))
 			return;
 		// What it still holds goes out first, then it starts anew at the new rate (with a key frame)
 		AVPacket *packet = av_packet_alloc();
@@ -2897,6 +2906,19 @@ struct PcCapture::Private
 
 	void SoundLoop()
 	{
+		// Whose sound (Config::sound_from): with what is shared, everything but this app, a program, or none
+		const QString from = config.sound_from.kind;
+		if(from == QLatin1String("none"))
+		{
+			Log("sound: none, as the host chose");
+			std::lock_guard<std::mutex> lock(info_mutex);
+			sound_source = "no sound";
+			return;
+		}
+		Config sound_config = config;
+		if(!from.isEmpty() && config.target.kind != QLatin1String("test") && config.target.kind != QLatin1String("device"))
+			sound_config.target = config.sound_from;
+		const std::atomic<bool> &running = sound_running;
 		OpusPacker packer(callbacks.on_audio);
 		if(!packer.Ok())
 		{
@@ -2948,7 +2970,7 @@ struct PcCapture::Private
 			device_sound.reset();
 			return;
 		}
-		CaptureProgramSound(config, [&packer](const int16_t *samples, size_t frames) { packer.Push(samples, frames); }, running,
+		CaptureProgramSound(sound_config, [&packer](const int16_t *samples, size_t frames) { packer.Push(samples, frames); }, running,
 			[this](const std::string &line) { Log(line); },
 			[this](const std::string &what) {
 				std::lock_guard<std::mutex> lock(info_mutex);
@@ -2994,7 +3016,11 @@ bool PcCapture::Start(std::string *error)
 	d->capture_thread = std::thread([this] { d->CaptureLoop(); });
 	d->encode_thread = std::thread([this] { d->EncodeLoop(); });
 	if(d->config.sound)
+	{
+		std::lock_guard<std::mutex> lock(d->sound_mutex);
+		d->sound_running = true;
 		d->sound_thread = std::thread([this] { d->SoundLoop(); });
+	}
 	return true;
 }
 
@@ -3006,8 +3032,12 @@ void PcCapture::Stop()
 		d->capture_thread.join();
 	if(d->encode_thread.joinable())
 		d->encode_thread.join();
-	if(d->sound_thread.joinable())
-		d->sound_thread.join();
+	{
+		std::lock_guard<std::mutex> lock(d->sound_mutex);
+		d->sound_running = false;
+		if(d->sound_thread.joinable())
+			d->sound_thread.join();
+	}
 	if(d->latest)
 		av_frame_free(&d->latest);
 	if(d->encoder)
@@ -3032,9 +3062,11 @@ std::string PcCapture::Encoder() const
 	return d->encoder_name;
 }
 
-void PcCapture::SetBitrate(int kbps, bool forced)
+void PcCapture::SetBitrate(int kbps, bool forced, bool chosen)
 {
 	d->wanted_forced = forced;
+	if(chosen)
+		d->wanted_chosen = true;
 	d->wanted_kbps = std::clamp(kbps, 1000, 100000);
 	d->frame_changed.notify_one();
 }
@@ -3058,6 +3090,26 @@ PcCapture::Config::Codec PcCapture::CodecInUse() const
 bool PcCapture::Hdr() const
 {
 	return d->hdr_in_use;
+}
+
+void PcCapture::SetSound(const PcSource::Target &from)
+{
+	std::lock_guard<std::mutex> lock(d->sound_mutex);
+	d->sound_running = false;
+	if(d->sound_thread.joinable())
+		d->sound_thread.join();
+	// Only the sound's thread reads it, and it is not running now
+	d->config.sound_from = from;
+	{
+		std::lock_guard<std::mutex> info(d->info_mutex);
+		d->sound_source.clear();
+	}
+	if(!d->running || !d->config.sound)
+		return;
+	d->Log("sound from now on: " + (from.kind.isEmpty() ? std::string("with what is shared") : from.kind == QLatin1String("screen")
+		? std::string("everything but this app") : from.kind == QLatin1String("none") ? std::string("none") : "\"" + from.title.toStdString() + "\""));
+	d->sound_running = true;
+	d->sound_thread = std::thread([this] { d->SoundLoop(); });
 }
 
 std::string PcCapture::SoundSource() const

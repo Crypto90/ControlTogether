@@ -17,6 +17,8 @@
 //                  open {url}                     a link (Ko-fi), outside the app
 //                {type: 'close'}
 //   app -> page  ctLooks.pad({buttons, l2, r2, lx, ly, rx, ry}), ctLooks.held(kind)
+//                ctLooks.back() -> bool          the remote's Back: the page's window on top closes (as
+//                                                Escape); false when none was open (the app's Back then)
 
 import { el } from './dom.js';
 import './insettings.js';
@@ -27,6 +29,7 @@ import { SkinPadView } from './skinpad.js';
 import { readSkinBody } from './skinrender.js';
 import { REDEEMED_KEY, nextLook, parseList } from './live/lookpacks.js';
 import { teaserCard } from './live/lookcards.js';
+import { cancelDialog, moveIn, topDialog } from './padnav.js';
 
 const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
 const KOFI_SHOP = 'https://ko-fi.com/crypto90/shop';
@@ -526,6 +529,16 @@ window.ctLooks = {
     page.held = Number(kind) || 0;
     if (before !== page.held) page.draw();
   },
+  /**
+   * The remote's Back (a TV's has no Escape): the page's window on top (a question, a code to type) closes as
+   * Escape would close it. False when none is open: the app's own Back then (Settings', or the page closes).
+   */
+  back() {
+    const d = topDialog();
+    if (!d) return false;
+    cancelDialog(d);
+    return true;
+  },
   /** To a group by its title ("Controller skins"), once the list is there: the tests' way to it. */
   show(title) {
     // Once the skins' pictures are there (they come one by one), so that it stays in place
@@ -545,3 +558,16 @@ page.dialog.runStage();
 skins.refresh().then(() => page.changed());
 page.load().then(() => page.sync());
 post({ type: 'ready' });
+
+// A TV's remote and a controller's d-pad: from one control to the nearest, as the app's own pages (in an open
+// window of the page only that). Not in a text field's cursor, on a slider or in a list's choice.
+window.addEventListener('keydown', (e) => {
+  const dirs = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+  const dir = dirs[e.key];
+  if (!dir || e.defaultPrevented) return;
+  const a = document.activeElement;
+  const sideways = dir === 'left' || dir === 'right';
+  if (a && a.tagName === 'INPUT' && (a.type === 'text' || a.type === 'range' || a.type === 'number') && sideways) return;
+  if (a && a.tagName === 'SELECT' && !sideways) return;
+  if (moveIn(topDialog() || document.querySelector('main'), dir)) e.preventDefault();
+});

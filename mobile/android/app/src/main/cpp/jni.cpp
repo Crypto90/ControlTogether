@@ -1408,6 +1408,12 @@ JNIEXPORT jbyteArray JNICALL FN(stats)(JNIEnv *env, jobject, jlong h)
 	return Bytes(env, buf);
 }
 
+/* Settings › Sound & Wi-Fi › "Warn about weak Wi-Fi" for every stats JSON's "weak" (ctmobile.h). */
+JNIEXPORT void JNICALL FN(setWeakWarning)(JNIEnv *, jobject, jint percent)
+{
+	ct_set_weak_warning(percent);
+}
+
 JNIEXPORT void JNICALL FN(free)(JNIEnv *env, jobject, jlong h)
 {
 	Session *s = From(h);

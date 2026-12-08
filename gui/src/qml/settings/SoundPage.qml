@@ -226,7 +226,7 @@ C.SettingsPage {
 
                 C.SettingsRow {
                     title: qsTr("Warn about weak Wi-Fi")
-                    subtitle: qsTr("From this share of lost packets on.")
+                    subtitle: qsTr("When more than this share of packets gets lost and the picture suffers from it.")
                     keywords: qsTr("wifi wlan warning notification packet loss dropped")
                     textMinimum: 180
 

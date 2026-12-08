@@ -116,13 +116,41 @@ class HudWeb(
     fun chat(slot: Int, name: String, text: String) =
         js("ctHud.chat(${JSONObject().put("slot", slot).put("name", name).put("text", text)})")
     fun chatOpen(open: Boolean) = js("ctHud.chatOpen($open)")
-    /** Something of the app's is in front (its menu, chat, Friends, Settings): the display steps back. */
+    /**
+     * Something of the app's is in front (its menu, chat, Friends, Settings): the display steps back, also
+     * while it takes touches (the Just talk lobby, arranging, its options): laid over the app's own views,
+     * it would cover the menu the remote is in. Back again, the remote goes into what it has open.
+     */
     fun away(on: Boolean) {
         stepped = on
-        // At once, in the frame the app's menu comes in (the page's own step back follows): not while it takes touches
-        // (the Just talk lobby, arranging, its options), which stay where they are
-        main.post { view.visibility = if (on && !touching) android.view.View.INVISIBLE else android.view.View.VISIBLE }
+        // At once, in the frame the app's menu comes in (the page's own step back follows)
+        main.post {
+            view.visibility = if (on) android.view.View.INVISIBLE else android.view.View.VISIBLE
+            if (!on) takeFocus()
+        }
         js("ctHud.away($on)")
+    }
+
+    /** A TV's remote is all there is: no arranging (it drags with a finger). */
+    fun tv(on: Boolean) = js("ctHud.tv && ctHud.tv($on)")
+
+    /**
+     * The remote's Back while the display takes touches and nothing of the app's is in front: what it has
+     * open closes (the options' question, the options, arranging, a big tile in the lobby); [notDone] when
+     * nothing was (then the app's own Back: the menu). False: not the display's (the app's Back at once).
+     */
+    fun back(notDone: () -> Unit): Boolean {
+        if (!ready || !touching || stepped) return false
+        view.evaluateJavascript("window.ctHud && ctHud.back && ctHud.back() ? 1 : 0") { r -> if (r?.trim() != "1") notDone() }
+        return true
+    }
+
+    /** The remote into the display, where it takes touches (its options, arranging, the lobby) and is in front. */
+    fun takeFocus() {
+        if (!touching || stepped) return
+        view.isFocusable = true
+        view.requestFocus()
+        js("ctHud.focus && ctHud.focus()")
     }
     fun options() = js("ctHud.options()")
     /** The controller on the screen is shown: the display keeps inside the middle it leaves free (dp); null: the whole picture. */
@@ -161,7 +189,7 @@ class HudWeb(
                     "touch" -> {
                         touching = m.optBoolean("on")
                         view.isFocusable = touching
-                        if (touching) view.requestFocus()
+                        if (touching) takeFocus()
                         onTouch(touching)
                     }
                 }
@@ -203,6 +231,15 @@ class OverlayOptionsWeb(context: Context) {
             }
         }
         loadUrl("https://appassets.androidplatform.net/assets/web/hud.html?in=settings")
+    }
+
+    /**
+     * The remote's Back (a TV's has no Escape): what is open in the options closes (naming a preset, the
+     * Defaults button's "Sure?"); [notDone] when nothing was (Settings' Back then). Without it Back left the page
+     * while a preset was being named.
+     */
+    fun back(notDone: () -> Unit) {
+        view.evaluateJavascript("window.ctHud && ctHud.back && ctHud.back() ? 1 : 0") { r -> if (r?.trim() != "1") notDone() }
     }
 
     fun destroy() {

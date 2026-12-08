@@ -299,6 +299,9 @@ public:
     /** This computer's picture: width, height, fps, auto (no Bit rate chosen) and mbps for each friend.
      *  `kbps` is the Host page's Bit rate (0 Auto); without it, the setting's. */
     Q_INVOKABLE QVariantMap pcPicture(const QVariantMap &target, int height, int kbps = -1) const;
+    /** This computer's Sound (the Host page, the room panel): the programs that can be heard alone, and why none can (empty: they can). */
+    Q_INVOKABLE QVariantList pcSoundPrograms() const;
+    Q_INVOKABLE QString pcSoundUnsupported() const;
     /**
      * What a game computer sends at these settings (Settings, Stream quality): "width" (16:9, the
      * shape there may differ), "height", "fps", "auto" (kbps 0), "startMbps" and "maxMbps" (Auto starts
@@ -309,6 +312,20 @@ public:
     Q_INVOKABLE void hostThisComputer(const QVariantMap &target);
     /** A session without a game: the players only talk, see each other and write ("Just talk"). */
     Q_INVOKABLE void hostTalk();
+    /**
+     * While hosting: another source takes the current one's place and the room stays (the Host page in
+     * its "Share something else" way): {kind: "console", index, nickname} (a game computer among them too),
+     * {kind: "pc", target}, {kind: "talk"}. The guests wait a moment and come back by themselves, to the
+     * room as it was (StreamSession::CoPlayHandOver).
+     */
+    Q_INVOKABLE void switchSource(const QVariantMap &choice);
+    /** A session hosts now, so that another source could take its place (switchSource). */
+    Q_INVOKABLE bool canSwitchSource() const;
+    /**
+     * While hosting one's console: its stream starts anew with another bit rate (kbit/s; 0 Settings' Stream
+     * quality), the room staying. A few seconds without a picture; the friends wait and come back by themselves.
+     */
+    Q_INVOKABLE void restartConsoleStream(int kbps);
     Q_INVOKABLE void stopSession(bool sleep);
     /** Version of the chiaki-ng this app is built on; the app's own is the application version. */
     QString chiakiVersion() const { return QStringLiteral(CHIAKI_VERSION); }
@@ -491,6 +508,10 @@ private:
     void startThisComputer(const PcSource::Target &target, std::shared_ptr<PcPortal> portal, int portal_fd, quint32 portal_node);
     /** Linux: the system is asking which window or screen. */
     std::shared_ptr<PcPortal> pc_portal_asking;
+    /** switchSource() asked: the next createSession() takes the running one's room over instead of refusing. */
+    bool switch_pending = false;
+    /** restartConsoleStream(): the console's stream starts anew on purpose (the reconnect's words say so). */
+    bool console_restarting = false;
     struct DisplayServer {
         bool valid = false;
 

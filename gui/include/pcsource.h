@@ -210,6 +210,12 @@ class PcCapture
 			int fps = 60;
 			int video_kbps = 15000;
 			bool sound = true;
+			/**
+			 * Whose sound (the Host page's Sound; SetSound() while playing): kind "" with what is shared (a
+			 * window: its program alone; a screen: everything but this app), "screen" everything on this
+			 * computer but this app, a program (PcProgramSound::Programs(): "window" or "program"), "none".
+			 */
+			PcSource::Target sound_from;
 			/** Linux: the stream the system's screen sharing gave (PcPortal::Stream); the fd stays the caller's. */
 			int portal_fd = -1;
 			quint32 portal_node = 0;
@@ -268,9 +274,11 @@ class PcCapture
 		 * (and Windows' own) start anew with it, which costs a key frame and a short pause: those change
 		 * only for a quarter or more and at most every 10 seconds, the newest wish winning; `forced`
 		 * (lower because the picture gets lost on the way) or a drop to well under two thirds after 2
-		 * seconds already. From any thread.
+		 * seconds already; `chosen` (the host picked it in the room panel) at once. From any thread.
 		 */
-		void SetBitrate(int kbps, bool forced = false);
+		void SetBitrate(int kbps, bool forced = false, bool chosen = false);
+		/** Another sound from now on (Config::sound_from): its capture starts anew, the picture goes on. The session's thread. */
+		void SetSound(const PcSource::Target &from);
 		struct Stats
 		{
 			/** The encoder's bit rate now (kbit/s). */

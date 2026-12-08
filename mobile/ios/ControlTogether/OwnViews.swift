@@ -362,19 +362,13 @@ struct ConsolePinView: View {
     }
 }
 
-/// The connection loses packets now (over Settings' share): the desktop's note in the corner.
+/// The connection is weak (the core's "weak", the rule of every app): the desktop's note in the corner (PlayNotes.swift).
 struct WeakConnectionNote: View {
     @ObservedObject var session: ConsoleSession
 
     var body: some View {
         if session.weak && session.state == .playing {
-            HStack(spacing: 8) {
-                Image(systemName: "wifi").font(.system(size: 14, weight: .semibold)).foregroundColor(Ct.wait)
-                Text("Weak connection").font(Ct.font(14, .bold)).foregroundColor(Color(hex: 0xFDE4A8))
-            }
-            .padding(.horizontal, 16).frame(height: 40)
-            .background(Capsule().fill(Color(red: 14 / 255, green: 11 / 255, blue: 30 / 255).opacity(0.88)))
-            .overlay(Capsule().stroke(Color(red: 245 / 255, green: 185 / 255, blue: 66 / 255).opacity(0.55), lineWidth: 1))
+            WeakNote()
         }
     }
 }

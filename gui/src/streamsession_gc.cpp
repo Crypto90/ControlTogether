@@ -780,6 +780,7 @@ void StreamSession::GcUpdateLinkStats()
 		frames_lost = lost;
 		emit FramesLostChanged();
 	}
+	UpdateWeakConnection(s.loss_permille / 10.0, s.frames_dropped);
 	const int rtt = static_cast<int>(s.rtt_ms);
 	const int fps = static_cast<int>(s.fps);
 	const int encoder_kbps = s.have_gc ? static_cast<int>(s.gc.target_kbps) : -1;
@@ -792,8 +793,15 @@ void StreamSession::GcUpdateLinkStats()
 		gc_link_encode_us = encode_us;
 		emit LinkStatsChanged();
 	}
-	if(s.target_kbps)
-		sent_kbps = static_cast<int>(s.target_kbps);
+	// What goes out, and whether the host may choose it while playing (the room panel: coplayBitrate)
+	const bool rate_shared = gc_client->SharedFeatures() & coplay::kGcFeatureRate;
+	if((s.target_kbps && static_cast<int>(s.target_kbps) != sent_kbps) || rate_shared != gc_rate_shared)
+	{
+		if(s.target_kbps)
+			sent_kbps = static_cast<int>(s.target_kbps);
+		gc_rate_shared = rate_shared;
+		emit CoPlayBitrateChanged();
+	}
 	// The bit rate asked for, in the log when it moved a fifth since it was said last
 	if(s.target_kbps && (!gc_link_logged_kbps || s.target_kbps * 5 >= gc_link_logged_kbps * 6 || s.target_kbps * 5 <= gc_link_logged_kbps * 4))
 	{

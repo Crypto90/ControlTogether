@@ -1132,3 +1132,44 @@ struct StatsButton: View {
                    checked: level > 0, id: "dock.stats", action: step)
     }
 }
+
+/// A game computer's bit rate while playing, as the desktop's room panel has it: Auto (it adapts to the network)
+/// or Fixed, 1 to 100 Mbit/s, taken at once and kept in Settings › Game computers for the next time.
+struct GcBitrateMenu: View {
+    @ObservedObject var session: ConsoleSession
+    let own: OwnSettings
+    @State private var kbps = -1
+    @State private var held: Int?
+
+    var body: some View {
+        let now = kbps >= 0 ? kbps : own.gcBitrate
+        DockMenu(icon: "wifi", text: now > 0 ? "\(now / 1000) Mbit/s" : "Bit rate: Auto", tip: "The game computer's bit rate", id: "dock.gcbitrate") {
+            VStack(alignment: .leading, spacing: 8) {
+                SmSegmented(labels: ["Auto", "Fixed"], selected: now > 0 ? 1 : 0, height: 36, fill: false, id: "gcbitrate.kind") { i in
+                    let k = i == 0 ? 0 : max(1, Int(((session.stats?.kbps ?? 15000) / 1000).rounded())) * 1000
+                    choose(k)
+                }
+                if now > 0 {
+                    HStack(spacing: 8) {
+                        DockSlider(value: Double((held ?? now) / 1000), range: 1...100, width: 160) { v in held = Int(v.rounded()) * 1000 }
+                        DockValue(text: "\((held ?? now) / 1000) Mbit/s", width: 84)
+                    }
+                    .onChange(of: held) { v in
+                        // Sent once the finger rests a moment
+                        guard let v else { return }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if held == v { choose(v); held = nil } }
+                    }
+                }
+                Text(now > 0 ? "At most this, whatever the network does. Changes at once." : "As the network allows. Changes at once.")
+                    .font(Ct.font(12)).foregroundColor(Ct.textDim)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8).frame(minWidth: 260, alignment: .leading)
+        }
+    }
+
+    private func choose(_ k: Int) {
+        kbps = k
+        own.gcBitrate = k
+        session.setBitrate(k)
+    }
+}

@@ -93,6 +93,20 @@ void GcRateControl::SetMaxKbps(uint32_t kbps)
 	target_kbps = config.adaptive ? std::min(target_kbps, most) : most;
 }
 
+void GcRateControl::SetChosen(bool adaptive, uint32_t min_kbps, uint32_t max_kbps, uint32_t start_kbps)
+{
+	config.adaptive = adaptive;
+	config.max_kbps = std::clamp(max_kbps, kGcMinKbps, kGcMaxKbps);
+	config.min_kbps = std::clamp(min_kbps, kGcMinKbps, config.max_kbps);
+	const uint32_t most = MaxKbps();
+	const uint32_t start = start_kbps ? start_kbps : config.max_kbps;
+	target_kbps = adaptive ? std::clamp(start, std::min(config.min_kbps, most), most) : most;
+	// A new choice starts as a session does: settling first (the next Tick() holds it), and what went
+	// wrong at the old rate says nothing about the new one
+	ticked = false;
+	last_overuse_kbps = 0;
+}
+
 void GcRateControl::OnFrame(uint32_t capture_ms, uint64_t arrival_ms)
 {
 	// The two clocks have nothing in common but their pace: the difference is the delay plus a

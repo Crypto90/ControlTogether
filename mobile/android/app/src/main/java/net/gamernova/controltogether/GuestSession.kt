@@ -163,6 +163,8 @@ data class Stats(
     val rttMs: Int, val fps: Double, val kbps: Double, val lost: Long, val recovered: Long = 0,
     /** Loss before repairs (%), frames shown here a second, frames dropped here, a frame's time in the decoder: -1 unknown. */
     val loss: Double = -1.0, val shownFps: Double = -1.0, val dropped: Long = -1, val decodeMs: Double = -1.0,
+    /** "Weak connection" shows: the core's rule, the desktop's and the page's (coplay/weaknote.h). */
+    val weak: Boolean = false,
 ) {
     /** The compact line's values (RoomNative.statsLine). */
     fun values(): DoubleArray = doubleArrayOf(shownFps, fps, rttMs.toDouble(), kbps / 1000, loss, lost.toDouble(), dropped.toDouble(), decodeMs, -1.0)
@@ -477,7 +479,7 @@ class GuestSession(
                     val decodeMs = if (v[2] >= 0) v[2] / 1000.0 else -1.0
                     AppLog.d { "Statistics: $o" }
                     _stats.value = Stats(o.optInt("rtt"), o.optDouble("fps"), o.optDouble("kbps"), o.optLong("lost"), o.optLong("recovered"),
-                        loss = o.optDouble("loss", -1.0), shownFps = shown, dropped = dropped, decodeMs = decodeMs)
+                        loss = o.optDouble("loss", -1.0), shownFps = shown, dropped = dropped, decodeMs = decodeMs, weak = o.optBoolean("weak"))
                     // The same numbers for the host's statistics of its guests (dropped: since joining)
                     GuestNative.setShownStats(handle, shown, decodeMs, v[1])
                 }

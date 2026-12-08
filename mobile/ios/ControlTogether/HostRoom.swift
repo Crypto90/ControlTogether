@@ -30,6 +30,10 @@ struct HostRoomPanel: View {
             heading
             whoGetsIn
             if !host.talk { HowEverybodyPlays(host: host) } // Just talk: there is no game to control
+            // What is shared, and something else in the same room (the desktop's You share, Change…); not This device,
+            // whose room lives in the screen broadcast
+            if !host.device { YouShare(host: host) }
+            if host.device && !host.talk { DeviceSharing(host: host) }
             players
             rest
         }
@@ -364,5 +368,67 @@ struct KnockCard: View {
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 14).fill(Ct.wait.opacity(0.10)))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Ct.wait.opacity(0.45), lineWidth: 1))
+    }
+}
+
+/// This device while shared, as the desktop's room panel has it for This computer: its bit rate and its sound,
+/// changed at once (the broadcast extension takes them) and kept for the next time (Settings › This device).
+/// iOS gives a broadcast all the apps' sound together: no single app to choose, as on Android and the desktop.
+private struct DeviceSharing: View {
+    @ObservedObject var host: HostShare
+    @State private var held: Int?
+
+    var body: some View {
+        let kbps = AppOptions.deviceKbps
+        let p = DevicePicture.of(height: AppOptions.deviceHeight, fps: AppOptions.deviceFps, kbps: kbps)
+        VStack(alignment: .leading, spacing: 6) {
+            PanelLabel(text: "Bit rate")
+            HStack(spacing: 10) {
+                SmSegmented(labels: ["Auto", "Fixed"], selected: kbps > 0 ? 1 : 0, height: 36, fill: false, id: "host.bitrate") {
+                    // Fixed starts where Auto is for this picture
+                    host.setDeviceBitrate($0 == 0 ? 0 : max(1, p.mbps) * 1000)
+                }
+                if kbps > 0 {
+                    DockSlider(value: Double((held ?? kbps) / 1000), range: 1...100, width: 150) { v in
+                        held = Int(v.rounded()) * 1000
+                    }
+                    DockValue(text: "\((held ?? kbps) / 1000) Mbit/s", width: 84)
+                }
+            }
+            .onChange(of: held) { v in
+                // Sent once the finger rests a moment
+                guard let v else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if held == v { host.setDeviceBitrate(v); held = nil } }
+            }
+            Text(p.auto ? "About \(p.mbps) Mbit/s for each friend. Less plays better for friends on a phone or a slow connection. Changes at once."
+                 : "At most \(p.mbps) Mbit/s for each friend. Changes at once.")
+                .font(Ct.font(12)).foregroundColor(Ct.textDim)
+            PanelLabel(text: "Sound")
+            SmSegmented(labels: ["What the apps play", "No sound"], selected: AppOptions.deviceSound == "none" ? 1 : 0, height: 36, fill: false,
+                        id: "host.sound") { host.setDeviceSound($0 == 1 ? "none" : "") }
+            Text(AppOptions.deviceSound == "none" ? "Your friends hear no sound of this device, only the voice chat."
+                 : "Everything the apps on this device play. iOS gives a broadcast all of it together.")
+                .font(Ct.font(12)).foregroundColor(Ct.textDim)
+        }
+    }
+}
+
+/// The room panel's You share, as the desktop's: what the room gets now, and Change… (the Host page in its switching way).
+private struct YouShare: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var host: HostShare
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            PanelLabel(text: "You share")
+            HStack(spacing: 10) {
+                Text(host.talk ? "Nothing: just talking" : (host.sourceName.isEmpty ? "Your console" : host.sourceName))
+                    .font(Ct.font(14, .semibold)).foregroundColor(Ct.text).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                PanelPill(text: "Change…", icon: "refresh", id: "host.change") { model.switchAsk = true }
+            }
+            Text("Another console, a game computer or nothing: the room and everybody in it stay.")
+                .font(Ct.font(12)).foregroundColor(Ct.textDim)
+        }
     }
 }

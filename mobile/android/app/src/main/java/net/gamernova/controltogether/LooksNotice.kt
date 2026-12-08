@@ -172,7 +172,8 @@ fun LooksNoticeLayer(allowed: Boolean, inSession: () -> Boolean, held: () -> Lis
             if (notice.wanted && allowed && !notice.showing) notice.open()
         }
     }
-    BackHandler(enabled = notice.showing) { notice.notNow() }
+    // Only while it shows, so that it is the newest Back (pages opened before it had theirs taken first)
+    if (notice.showing) BackHandler { notice.notNow() }
     // Always in the window, a dot while hidden: a page out of every window may have its timers stopped
     AndroidView(
         factory = { notice.detached() },

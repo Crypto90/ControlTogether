@@ -94,6 +94,15 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
 | Updates | ✅ (in the app) | ✅ | 🟡 | Android: Settings › Updates installs the release's APK, checked against its `.sha256`, with Android's confirmation; at every start (`mobile/README.md`, "Updates and signing"). iOS: a notice of a new version (the latest release's IPA) at every start; installing through re-signing or, later, the store |
 | Stores | – | ⬜ | ⬜ | later: Play Store, Amazon Appstore, App Store (needs an Apple Developer account) |
 
+## While hosting, and on the game picture (2026-12-07)
+
+| | Desktop | Android, TV | iPhone, iPad | Notes |
+| :--- | :---: | :---: | :---: | :--- |
+| "Weak connection" over the picture | ✅ | ✅ | ✅ | one rule everywhere, the page's too (`coplay/include/coplay/weaknote.h`, `web/js/weaknote.js`, the core's "weak" in each stats JSON): over the last ten seconds more lost on the way than Settings' share, and frames lost for it; three seconds more once shown. Repaired loss alone never shows it |
+| Bit rate while playing, changed at once | ✅ | ✅ | ✅ | desktop: This computer, a game computer (1.0.0 and newer) at once; a console's starts its stream anew, the room staying (QmlBackend::restartConsoleStream). Apps: This device in the room panel, a game computer in its stream menu (`ct_gc_set_bitrate`); a console's from a phone: not yet (its stream would start anew) |
+| Whose sound friends hear | ✅ | ✅ | 🟡 | desktop (This computer): with what is shared, everything, one program, none, on the Host page and while playing. Android (This device): what the apps play, one app, none. iOS: what the apps play or none (a broadcast gets all apps' sound together) |
+| Another source while hosting, the room kept | ✅ | ✅ | 🟡 | the room panel's You share › Change… opens the Host page in its switching way (only what to share). Desktop: the session is made anew on the same port with the same invite, the guests come back by themselves to the room as it was (coplay HostMemory: who was let in, who plays, their places; the lock, size, door and who controls). Apps: the core shares the new source in the running room (ct_host_share_*), the old one stays shared until the new one plays. iOS: not to or from This device (its room lives in the screen broadcast). A console's bit rate still needs a new session |
+
 ## The order
 
 1. **Phase 1, a guest like the desktop's (done 2026-12-02):** picture choice, the statistics' levels,
