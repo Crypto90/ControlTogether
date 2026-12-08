@@ -206,7 +206,7 @@ find duplicates) and `at` (the writer's clock, milliseconds since 1970):
 | `accept` | says yes | `lk`, `token`, `fk` (the friends key, below: `key`, `epoch`) |
 | `decline` | says no | nothing; the sender's app forgets the request |
 | `fk` | a new friends key | `key`, `epoch` |
-| `text` | a chat message | `chat` (a friend's FP or a group id), `text` (at most 4000 bytes), `reply` and `quote` (the message it answers, below), `embed` (a link preview, below) |
+| `text` | a chat message | `chat` (a friend's FP or a group id), `text` (at most 4000 bytes), `reply` and `quote` (the message it answers, below), `embed` (a link preview, below), `gift` and `opened` (a gift and its receipt, below; between two friends only) |
 | `join` | a join card | `chat`, `invite`, `title`, `game`, `console` |
 | `plan` / `vote` | agreeing on a time | `chat`, `plan` (id), `times` (a list), `pick` (an index) / `answers` |
 | `seen` | read up to here (a read receipt; the apps show each reader's picture under the newest message they have read or written, as Instagram does) | `upto` (the newest message's id), `upto_at` (its `at`); in a group sent as a group message. A player with read receipts off sends none (only to the own other devices, inside `sync`) and shows none |
@@ -258,6 +258,34 @@ number per time (0 no, 1 maybe, 2 yes); a newer vote of the same player replaces
 `join` carries `join` = the session card: `invite`, `web`, `title`, `host`, `game`, `cover`, `console`,
 `policy`, `control`, `players`, `max`, `talk`; a client keeps only these, and a `cover` only on
 `https://image.api.playstation.com/` (any other address would tell its owner who looked).
+
+**Gifts** (`gui/src/friendgift.cpp`, `web/js/friends/gift.js`; the same cases in
+`test/web/gift-vectors.json`): a player buys something in the project's Ko-fi shop for a friend and
+sends its code in their chat. Ko-fi e-mails every code to whoever paid, so the giver pastes it once
+(the app finds it in a whole e-mail); before it goes, the giver's app asks the looks server what the
+code holds (`action=peek`, which redeems nothing: `server/looks/psrpt_looks.php`) and refuses to wrap
+a code that is not known, was replaced, or holds something else. A gift is a `text` with
+`gift` = `{"v": 1, "code", "what", "name", "design", "note"}`:
+
+- `code`: `XXXX-XXXX-XXXX-XXXX` of `2-9`, `A-H`, `J-N`, `P-Z` (as the looks server writes it);
+- `what`: `skin:<id>`, `look:<id>`, `lookskin:<id>` (a look with its skin), `four` (any four skins),
+  `year` (a year as a supporter); an id is 1 to 40 of `a-z`, `0-9`, `-`, not starting with `-`;
+- `name` (at most 80 bytes, one line), `design` (`winter`, `ginger` or `neon`; anything else is
+  `winter`), `note` (the giver's words, at most 500 bytes, line breaks kept).
+
+A client keeps `gift` only well-formed (the rest of the message stays), only in a friend's chat and
+from a friend or the own other devices (`sync`), never in a group (whoever opened it first would take
+it). The message's `text` carries the code for whoever shows only text (an older app): "🎁 A gift for
+you: <name>", "Your code: <code>", where to redeem it, and the note. Everything else (the chat list,
+notifications, quotes, reports) shows "🎁 <name>" and never the code; the card shows no code either
+(Copy the code is in its menu).
+
+Opening a gift redeems its code on the device that opens it (as typed under Settings › Controller
+skins › Bought on Ko-fi), and only if that worked, the device sends a receipt: a `text` with
+`opened` = the gift message's `id` and the text "🎁 Opened your gift: <name>". A client shows a gift
+as opened when its chat has a receipt for it from somebody else than its giver; both sides and all
+their devices see it that way. A browser does not redeem (skins are worn in the apps): its card says
+to open it in the app and shows the code.
 
 ## Status
 

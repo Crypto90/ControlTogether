@@ -1025,8 +1025,20 @@ final class AppModel: ObservableObject {
         looks?.close()
         looks = nil
         sendPad()
+        // Opened from a gift in a chat: back to the chat; a gift still being opened is not (the page went first)
+        if let id = giftPending { friends.giftOpened(id: id, ok: false, note: "") }
+        giftPending = nil
+        if giftBack {
+            giftBack = false
+            friendsOpen = true
+        }
         syncAway()
     }
+
+    /// The Controller skins page was opened from a gift in the friends' chat: closing it goes back there.
+    private var giftBack = false
+    /// The gift (its message id) whose code the Controller skins page is redeeming.
+    private var giftPending: String?
 
     private func startHud(_ s: Session) {
         stopHud()
@@ -1180,6 +1192,25 @@ final class AppModel: ObservableObject {
         }
         friends.onCount = { [weak self] news in self?.friendsNews = news }
         friends.onClose = { [weak self] in self?.friendsOpen = false }
+        // A friend's gift: redeemed on the Controller skins page, which then shows what it brought
+        friends.onGift = { [weak self] code, id in
+            guard let self else { return }
+            self.friendsOpen = false
+            self.giftBack = true
+            self.openLooks()
+            self.giftPending = id
+            self.looks?.onRedeemed = { [weak self] ok, note in
+                self?.giftPending = nil
+                self?.friends.giftOpened(id: id, ok: ok, note: note)
+            }
+            self.looks?.redeem(code)
+        }
+        friends.onGiftUse = { [weak self] in
+            guard let self else { return }
+            self.friendsOpen = false
+            self.giftBack = true
+            self.openLooks()
+        }
         friends.onEvent = { [weak self] line in
             guard let self, !self.friendsOpen else { return }
             self.notice = line

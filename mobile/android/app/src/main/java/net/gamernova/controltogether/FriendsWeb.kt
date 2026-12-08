@@ -34,6 +34,10 @@ class FriendsWeb(context: Context, private val events: Events) {
         fun onReady()
         /** The page is gone (its renderer crashed): a new one is needed. */
         fun onGone() {}
+        /** Open the gift: its code to redeem on the Controller skins page; answer with giftOpened(). */
+        fun onGift(code: String, id: String, what: String) {}
+        /** Where an opened gift is used (Controller skins). */
+        fun onGiftUse(what: String) {}
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -96,6 +100,10 @@ class FriendsWeb(context: Context, private val events: Events) {
 
     fun show(chat: String = "") = js("ctFriends.show(${JSONObject.quote(chat)})")
 
+    /** What redeeming a gift's code said (LooksWeb.redeem): its card shows it, and its giver hears it was opened. */
+    fun giftOpened(id: String, ok: Boolean, note: String) =
+        js("ctFriends.giftOpened(${JSONObject.quote(id)}, $ok, ${JSONObject.quote(note)})")
+
     /** Settings › Friends & chats: the panel's settings alone, as a page of Settings (ui/SettingsWeb.kt); false: as before. */
     fun settings(on: Boolean) = js("ctFriends.settings($on)")
 
@@ -141,7 +149,8 @@ class FriendsWeb(context: Context, private val events: Events) {
         fun post(json: String) {
             val m = runCatching { JSONObject(json) }.getOrNull() ?: return
             when (m.optString("type")) {
-                "fetch" -> forward(m.optInt("id"), m.optString("url"), m.optString("body"))
+                "fetch" -> forward(m.optInt("id"), m.optString("url"), m.optString("body"),
+                    m.optString("method") == "GET", m.optBoolean("binary"))
                 else -> main.post { handle(m) }
             }
         }
@@ -166,30 +175,48 @@ class FriendsWeb(context: Context, private val events: Events) {
             "event" -> if (!FriendsNotify.fromPage(appContext, m))
                 events.onEvent(m.optString("kind"), m.optString("name"), m.optString("text"), m.optString("title"))
             "checked" -> FriendsNotify.liveChecked()
+            "gift" -> events.onGift(m.optString("code"), m.optString("id"), m.optString("what"))
+            // A link outside (Ko-fi, to buy a gift): https only; a TV without a browser says so
+            "open" -> m.optString("url").takeIf { it.startsWith("https://") }?.let { url ->
+                if (runCatching { appContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure)
+                    net.gamernova.controltogether.ui.noApp(appContext, "This device has no browser to open it in: ${net.gamernova.controltogether.ui.shownAddress(url)}")
+            }
+            "giftuse" -> events.onGiftUse(m.optString("what"))
             "close" -> events.onClose()
         }
     }
 
-    /** One request to the friends server, only there: a form, as the page's client writes it. */
-    private fun forward(id: Int, url: String, body: String) {
+    /**
+     * One request to the friends server (or the looks server, for gifts): a form, as the page's client
+     * writes it, or a GET; binary: the bytes as base64 too (a look's preview, a skin's file).
+     */
+    private fun forward(id: Int, url: String, body: String, get: Boolean = false, binary: Boolean = false) {
         thread(name = "ct-friends") {
             var status = 0
             var text = ""
+            var base64 = ""
             if (url.startsWith("https://")) runCatching {
                 val c = URL(url).openConnection() as HttpURLConnection
-                c.requestMethod = "POST"
+                c.requestMethod = if (get) "GET" else "POST"
                 c.connectTimeout = 10000
                 c.readTimeout = 15000
-                c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
                 c.setRequestProperty("User-Agent", "ControlTogether-Android/${BuildConfig.VERSION_NAME}")
-                c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                if (!get) {
+                    c.doOutput = true
+                    c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                    c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                }
                 status = c.responseCode
                 val stream = if (status >= 400) c.errorStream else c.inputStream
-                text = stream?.use { String(it.readBytes().take(512 * 1024).toByteArray(), Charsets.UTF_8) } ?: ""
+                val data = stream?.use { it.readBytes() } ?: ByteArray(0)
+                if (binary && status in 200..299 && data.size <= 2 * 1024 * 1024)
+                    base64 = Base64.encodeToString(data, Base64.NO_WRAP)
+                else
+                    text = String(data.take(512 * 1024).toByteArray(), Charsets.UTF_8)
                 c.disconnect()
             }
-            main.post { view.evaluateJavascript("ctFetchDone($id, $status, ${JSONObject.quote(text)})", null) }
+            main.post { view.evaluateJavascript("ctFetchDone($id, $status, ${JSONObject.quote(text)}, ${JSONObject.quote(base64)})", null) }
         }
     }
 }

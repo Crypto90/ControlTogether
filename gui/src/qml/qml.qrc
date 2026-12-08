@@ -23,6 +23,9 @@
     <file>StreamMusicWindow.qml</file>
     <file>InviteCard.qml</file>
     <file>PlanCard.qml</file>
+    <file>GiftCard.qml</file>
+    <file>GiftPicture.qml</file>
+    <file>GiftSheet.qml</file>
     <file>ChatBubble.qml</file>
     <file>EmojiPicker.qml</file>
     <file>ChatComposer.qml</file>

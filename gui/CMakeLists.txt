@@ -120,7 +120,9 @@ set(SOURCE_FILES
 	include/keystore.h
 	src/keystore.cpp
 	include/friends.h
+	include/friendgift.h
 	src/friends.cpp
+	src/friendgift.cpp
 	include/tray.h
 	src/tray.cpp
 	include/autostart.h
@@ -491,9 +493,10 @@ endif()
 # Friends end to end: clients of the app against a friends server (test/friends-client.sh
 # starts one with php -S); not part of ctest, it needs PHP
 if(COPLAY_ENABLE_TESTS)
-	add_executable(friends-client-test "${CMAKE_SOURCE_DIR}/test/friends-client.cpp" include/friends.h src/friends.cpp include/keystore.h src/keystore.cpp
+	add_executable(friends-client-test "${CMAKE_SOURCE_DIR}/test/friends-client.cpp" include/friends.h src/friends.cpp include/friendgift.h src/friendgift.cpp include/keystore.h src/keystore.cpp
 		include/chattext.h src/chattext.cpp include/coplaylinkpreview.h src/coplaylinkpreview.cpp)
 	target_include_directories(friends-client-test PRIVATE include)
+	target_compile_definitions(friends-client-test PRIVATE GIFT_VECTORS="${CMAKE_SOURCE_DIR}/test/web/gift-vectors.json")
 	target_link_libraries(friends-client-test coplay Qt::Core Qt::Gui Qt::Network)
 	if(APPLE)
 		target_link_libraries(friends-client-test "-framework Security" "-framework CoreFoundation")
@@ -600,7 +603,7 @@ if(COPLAY_ENABLE_TESTS)
 		target_include_directories(coplayupnp-test PRIVATE "${MINIUPNPC_PREFIX_INCLUDE_DIR}")
 	endif()
 	# Pictures of the friends panel with the app's QML, without the app (test/friends-shot.sh)
-	add_executable(friends-shot "${CMAKE_SOURCE_DIR}/test/friends-shot.cpp" include/friends.h src/friends.cpp include/keystore.h src/keystore.cpp
+	add_executable(friends-shot "${CMAKE_SOURCE_DIR}/test/friends-shot.cpp" include/friends.h src/friends.cpp include/friendgift.h src/friendgift.cpp include/keystore.h src/keystore.cpp
 		include/chattext.h src/chattext.cpp include/coplaylinkpreview.h src/coplaylinkpreview.cpp src/qml/qml.qrc res/resources.qrc)
 	target_include_directories(friends-shot PRIVATE include)
 	target_link_libraries(friends-shot coplay Qt::Core Qt::Gui Qt::GuiPrivate Qt::Network Qt::Qml Qt::Quick)

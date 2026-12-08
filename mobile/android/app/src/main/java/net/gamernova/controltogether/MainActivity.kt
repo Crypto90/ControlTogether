@@ -959,6 +959,13 @@ class MainActivity : ComponentActivity() {
         looks = null
         pads.reset()
         sendPad()
+        // Opened from a gift in a chat: back to the chat; a gift still being opened is not (the page went first)
+        giftPending?.let { friends?.giftOpened(it, false, "") }
+        giftPending = null
+        if (giftBack) {
+            giftBack = false
+            friendsOpen = true
+        }
         syncAway()
     }
 
@@ -1076,6 +1083,10 @@ class MainActivity : ComponentActivity() {
         window.decorView.postDelayed({ rumble(0, 0) }, 450)
     }
     private var friendsOpen by mutableStateOf(false)
+    /** The Controller skins page was opened from a gift in the friends' chat: closing it goes back there. */
+    private var giftBack = false
+    /** The gift (its message id) whose code the Controller skins page is redeeming. */
+    private var giftPending: String? = null
     private var friendsNews by mutableStateOf(0)
 
     private fun startFriends() {
@@ -1097,6 +1108,23 @@ class MainActivity : ComponentActivity() {
                 android.widget.Toast.makeText(this@MainActivity, line, android.widget.Toast.LENGTH_LONG).show()
             }
             override fun onClose() { friendsOpen = false }
+            // A friend's gift: redeemed on the Controller skins page, which then shows what it brought
+            override fun onGift(code: String, id: String, what: String) {
+                friendsOpen = false
+                giftBack = true
+                openLooks()
+                giftPending = id
+                looks?.onRedeemed = { ok, note ->
+                    giftPending = null
+                    friends?.giftOpened(id, ok, note)
+                }
+                looks?.redeem(code)
+            }
+            override fun onGiftUse(what: String) {
+                friendsOpen = false
+                giftBack = true
+                openLooks()
+            }
             override fun onGone() {
                 friendsOpen = false
                 friends?.detached()

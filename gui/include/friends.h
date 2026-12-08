@@ -192,6 +192,28 @@ class FriendsClient : public QObject
 		Q_INVOKABLE QVariantList mentionable(const QString &chat) const;
 		/** A join card for a room: invite, title, game, console. */
 		Q_INVOKABLE void sendJoin(const QString &chat, const QVariantMap &room);
+		/**
+		 * A gift for a friend (never a group): a code from Ko-fi with what it is (code, what, name,
+		 * design, note; friendgift.h), sealed into their chat as a message whose text carries the code
+		 * for an older app. False when the chat is no friend's or the gift is not well-formed.
+		 */
+		Q_INVOKABLE bool sendGift(const QString &chat, const QVariantMap &gift);
+		/** The receipt for a gift opened here, to its giver: the gift card shows it opened on both sides. */
+		Q_INVOKABLE void sendGiftOpened(const QString &chat, const QString &giftMessage);
+		/** Everything that can be given (friendgift::Catalogue): from Chiaki.scenes.storeLooks and Chiaki.skins.skins. */
+		Q_INVOKABLE QVariantList giftCatalogue(const QVariantList &looks, const QVariantList &skins) const;
+		/** {code}: the code in a pasted text (an e-mail whole, or the code as typed), "" if none. */
+		Q_INVOKABLE QVariantMap giftCode(const QString &text) const;
+		/** The Ko-fi page to buy a gift on. */
+		Q_INVOKABLE QString giftKofiUrl(const QString &what, const QString &kofi) const;
+		/**
+		 * Asks the looks server what a code holds, redeeming nothing: giftPeeked(code, {fits, holds,
+		 * used, what}), fits "ok", "other", "used", "unknown", "replaced", "bad", or "" (no answer);
+		 * what: the gift it was asked for, so that an answer for a gift picked before is told apart.
+		 */
+		Q_INVOKABLE void peekGift(const QString &code, const QString &what);
+		/** Where peekGift asks (a test's own server); empty: the project's. */
+		void SetLooksUrl(const QString &url) { looks_url = url; }
 		Q_INVOKABLE void markRead(const QString &chat);
 
 		// ---- groups (a chat whose id is the group's id)
@@ -249,6 +271,8 @@ class FriendsClient : public QObject
 		/** For notifications: a request came, a message came, a friend started hosting. */
 		void requestArrived(const QString &fp, const QString &name);
 		/** A message to tell of (not in a muted chat, unless it mentions this player: `mention`). */
+		/** What peekGift found out about a code. */
+		void giftPeeked(const QString &code, const QVariantMap &answer);
 		void messageArrived(const QString &chat, const QString &name, const QString &text, bool mention);
 		void friendHosting(const QString &fp, const QString &name, const QString &title);
 
@@ -351,6 +375,7 @@ class FriendsClient : public QObject
 		void AddMessage(const QString &chat, const QJsonObject &message);
 
 		QNetworkAccessManager *network = nullptr;
+		QString looks_url;
 		QTimer poll_timer;
 		QTimer status_timer;
 		QString folder;

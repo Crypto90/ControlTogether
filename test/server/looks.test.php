@@ -1035,10 +1035,25 @@ $code_monday = $m[0] ?? '';
 check('no code for a skin skins.json does not have', $st === 1, [$st, $err]);
 $skin_owner = $b64(random_bytes(32));
 $redeem = fn (string $c, string $o) => call($url, 'POST', ['v' => '1', 'action' => 'redeem', 'code' => $c, 'owner' => $o]);
+// A gift: the giver's app peeks into a code before it goes to a friend, and nothing is redeemed by that
+$peek = fn (string $c) => call($url, 'POST', ['v' => '1', 'action' => 'peek', 'code' => $c]);
+[$s, , $b] = $peek(strtolower(str_replace('-', ' ', $code_both)));
+check('a peek says what a code holds, typed in any case', $s === 200 && ($b['looks'] ?? null) === ['neon-night'] && ($b['skins'] ?? null) === ['night-drive']
+    && ($b['skin_credits'] ?? null) === 0 && ($b['used'] ?? null) === 0 && ($b['most'] ?? null) === 3 && !isset($b['member']), [$s, $b]);
+[$s, , $b] = $peek($code_credits);
+check('and the skins still to choose', $s === 200 && ($b['skins'] ?? null) === [] && ($b['skin_credits'] ?? null) === 4, [$s, $b]);
+[$s, , $b] = $peek($code_monday);
+check('a peek names no skin before its look\'s day either', $s === 200 && strpos(json_encode($b), 'monday-skin') === false, [$s, $b]);
+foreach (['an unknown code' => ['ZZZZ-ZZZZ-ZZZZ-ZZZZ', 404], 'no code' => ['', 400], 'a malformed one' => ['ABCD-EFGH-IJKL-MNOP', 400]] as $what => [$bad, $status]) {
+    [$s, , $b] = $peek($bad);
+    check("no peek into $what", $s === $status && ($b['ok'] ?? null) === false && !isset($b['looks']), [$s, $b]);
+}
 [$s, , $b] = $redeem($code_skin, $skin_owner);
 check('a skin\'s code redeems: no looks, the skin', $s === 200 && ($b['looks'] ?? null) === [] && ($b['skins'] ?? null) === ['walnut'] && ($b['skin_credits'] ?? null) === 0, [$s, $b]);
 [$s, , $b] = $redeem($code_both, $skin_owner);
 check('the look\'s add-on: the look and its skin', $s === 200 && ($b['looks'] ?? null) === ['neon-night'] && ($b['skins'] ?? null) === ['night-drive'], [$s, $b]);
+[$s, , $b] = $peek($code_both);
+check('a peek after redeeming counts the installation, and wrote nothing itself', $s === 200 && ($b['used'] ?? null) === 1, [$s, $b]);
 [$s, , $b] = $redeem($code_monday, $skin_owner);
 check('next Monday\'s skin is not named before its day, by a code that covers it either', $s === 200 && ($b['skins'] ?? null) === [] && strpos(json_encode($b), 'monday-skin') === false, [$s, $b]);
 [$s, , $b] = $redeem($code_credits, $skin_owner);
@@ -1091,7 +1106,7 @@ unlink($work . '/looks/monday-look.psrptpack');
 [$s, , $b] = call($url, 'GET', ['v' => '1']);
 check('a look whose pack is gone takes its skin with it', !in_array('monday-skin', array_column($b['skins'] ?? [], 'id'), true));
 
-// The page for web browsers (PSRPT_LOOKS_ORIGINS): the list, a skin, redeem, choose and renew; nothing else
+// The page for web browsers (PSRPT_LOOKS_ORIGINS): the list, a skin, redeem, peek, choose and renew; nothing else
 touch($work . '/page-origins');
 $page = ['Origin: https://play.gamernova.net'];
 $cors = function (string $method, array $fields, array $headers) use ($url): array {
@@ -1113,6 +1128,8 @@ check('and a skin, also on its other address', $s === 200 && stripos($head, 'Acc
 $page_owner = $b64(random_bytes(32));
 [$s, $head] = $cors('POST', ['v' => '1', 'action' => 'redeem', 'code' => $code_skin, 'owner' => $page_owner], $page);
 check('and redeems', $s === 200 && stripos($head, 'Access-Control-Allow-Origin') !== false, $head);
+[$s, $head] = $cors('POST', ['v' => '1', 'action' => 'peek', 'code' => $code_skin], $page);
+check('and peeks into a code, for a gift', $s === 200 && stripos($head, 'Access-Control-Allow-Origin') !== false, $head);
 [$s] = $cors('POST', ['v' => '1', 'action' => 'get', 'id' => 'neon-night', 'key' => $ann], $page);
 check('but never a pack', $s === 403);
 [$s] = $cors('GET', ['v' => '1', 'preview' => 'neon-night'], $page);

@@ -211,9 +211,9 @@ test('a chat\'s row, its muted line and its ⋯ menu: as the app has them', () =
   assert.equal(V.mutedText(new Date(2026, 10, 26, 7, 5).getTime()), 'Muted until 07:05');
 
   const labels = (c) => V.chatMenuEntries(c).map(([label]) => label);
-  // The app's order: Members, Mute, Plan, Safety code, then Report and what ends the chat
+  // The app's order: Members, Mute, Plan, a gift and Safety code (a friend), then Report and what ends the chat
   assert.deepEqual(labels({ group: false, friend: true, muted: false }), ['Mute for 1 hour', 'Mute for 8 hours', 'Mute until I turn it back on',
-    'Plan a time…', 'Safety code…', 'Report…', 'Remove as friend…', 'Block…']);
+    'Plan a time…', 'Give a gift…', 'Safety code…', 'Report…', 'Remove as friend…', 'Block…']);
   assert.deepEqual(labels({ group: true, friend: false, muted: true }), ['Members…', 'Unmute', 'Plan a time…', 'Report…', 'Leave group…']);
   assert.deepEqual(V.chatMenuEntries({ group: true, friend: false, muted: false }).map(([, what]) => what),
     ['members', 'mute1', 'mute8', 'muteForever', 'plan', 'report', 'leave']);

@@ -1672,3 +1672,279 @@
 .fr-chat-muted[hidden] {
   display: none;
 }
+
+/* ---------------------------------------------------------------- gifts (giftview.js; the app's GiftCard.qml, GiftSheet.qml) */
+
+/* What a gift is, on its design (the colours of controltogether.com/gift) */
+.gift-pic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #13205a, #060a24);
+  color: rgba(255, 255, 255, 0.85);
+}
+.gift-pic.ginger { background: linear-gradient(180deg, #7a4426, #341a0e); }
+.gift-pic.neon { background: linear-gradient(180deg, #1d0d46, #07051a); }
+.gift-pic::before {
+  content: "";
+  position: absolute;
+  width: 110%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(120, 180, 255, 0.30), transparent 62%);
+  pointer-events: none;
+}
+.gift-pic.ginger::before { background: radial-gradient(circle, rgba(255, 190, 120, 0.30), transparent 62%); }
+.gift-pic.neon::before { background: radial-gradient(circle, rgba(160, 90, 255, 0.34), transparent 62%); }
+.gift-pic > * { position: relative; grid-area: 1 / 1; }
+.gift-pic .gift-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.gift-pic.dim .gift-preview { filter: brightness(0.78); }
+.gift-pic .pad.skin-pad { position: relative; flex: none; }
+.gift-pic .pad.skin-pad img.sprite {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.gift-words {
+  font-weight: 900;
+  font-size: min(62cqh, 50cqw, 92px);
+  line-height: 1;
+  background: linear-gradient(90deg, #9fe1ff, #d7c8ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding: 0.05em 0.08em 0.12em;
+}
+.gift-pic { container-type: size; }
+.gift-pic.ginger .gift-words { background-image: linear-gradient(90deg, #fff4e3, #ffc98f); }
+.gift-pic.neon .gift-words { background-image: linear-gradient(90deg, #59e3ff, #c08bff); }
+
+/* A gift in a chat */
+.gift-card {
+  position: relative;
+  width: min(360px, 88%);
+  overflow: hidden;
+  border-radius: 18px;
+  background: #161231;
+  --ribbon: #eef4ff;
+  --ribbon-edge: #b8c8ea;
+  --soft: rgba(225, 235, 255, 0.82);
+  --edge: rgba(190, 215, 255, 0.45);
+}
+.gift-card.ginger { --ribbon: #d2263b; --ribbon-edge: #8e1424; --soft: rgba(255, 240, 222, 0.86); --edge: rgba(255, 235, 210, 0.55); }
+.gift-card.neon { --ribbon: #ff4fa3; --ribbon-edge: #a3226a; --soft: rgba(236, 228, 255, 0.84); --edge: rgba(200, 150, 255, 0.55); }
+.gift-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  pointer-events: none;
+}
+.gift-top {
+  position: relative;
+  height: 150px;
+}
+.gift-top .gift-big {
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+  transition: opacity 420ms cubic-bezier(0.33, 1, 0.68, 1), transform 520ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.gift-card.wrapped .gift-top .gift-big { opacity: 0; transform: scale(0.92); }
+
+/* The wrapping: the paper, a ribbon both ways and a bow where they cross */
+.gift-wrap {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(180deg, #13205a, #060a24);
+}
+.gift-wrap.ginger { background: linear-gradient(180deg, #7a4426, #341a0e); }
+.gift-wrap.neon { background: linear-gradient(180deg, #1d0d46, #07051a); }
+.gift-star {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+}
+.gift-star.big { width: 4px; height: 4px; background: rgba(255, 255, 255, 0.24); }
+.gift-band {
+  position: absolute;
+  background: var(--ribbon);
+  border: 1px solid var(--ribbon-edge);
+}
+.gift-band.down { left: calc(68% - 10px); top: -1px; bottom: -1px; width: 20px; }
+.gift-band.across { top: calc(56% - 10px); left: -1px; right: -1px; height: 20px; }
+.gift-bow {
+  position: absolute;
+  top: calc(56% - 26px);
+  width: 34px;
+  height: 22px;
+  border: 7px solid var(--ribbon);
+  border-radius: 11px;
+  box-sizing: border-box;
+}
+.gift-bow.left { left: calc(68% - 36px); transform: rotate(28deg); transform-origin: right bottom; }
+.gift-bow.right { left: calc(68% + 2px); transform: rotate(-28deg); transform-origin: left bottom; }
+.gift-knot {
+  position: absolute;
+  left: calc(68% - 10px);
+  top: calc(56% - 14px);
+  width: 20px;
+  height: 20px;
+  border-radius: 7px;
+  background: var(--ribbon);
+  border: 1px solid var(--ribbon-edge);
+}
+
+.gift-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px 12px;
+}
+.gift-kicker {
+  color: var(--soft);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gift-name {
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 800;
+}
+.gift-line { color: var(--text-soft); font-size: 12px; }
+.gift-note {
+  color: var(--text);
+  font-size: 13px;
+  font-style: italic;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-top: 2px;
+}
+.gift-said { color: var(--good); font-size: 12px; }
+.gift-said.bad { color: var(--bad); }
+.gift-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.gift-foot .gift-go { flex: 1; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.gift-state {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+.gift-state.good { color: var(--good); }
+.gift-time { color: var(--text-dim, #7f7a9e); font-size: 10px; }
+.gift-again {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--heading-soft);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.gift-again:disabled { opacity: 0.6; }
+
+/* The sheet that gives one */
+.gift-row { display: flex; align-items: center; gap: 8px; }
+.gift-row > .fr-field { flex: 1; }
+.gift-list { display: flex; flex-direction: column; gap: 6px; }
+.gift-item, .gift-chosen {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 14px 8px 8px;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  text-align: left;
+  border: 0;
+}
+.gift-item:hover { background: var(--card-high); }
+.gift-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.gift-chosen { min-height: 72px; border-radius: 14px; }
+.gift-thumb { width: 64px; height: 48px; min-width: 64px; flex: none; border-radius: 9px; }
+.gift-chosen .gift-thumb { width: 70px; height: 52px; }
+.gift-thumb .gift-sign { width: 22px; height: 22px; }
+.gift-words-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gift-words-col b, .gift-words-col small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gift-words-col b { font-size: 14px; }
+.gift-words-col small { color: var(--text-soft); font-size: 12px; }
+.gift-price { font-weight: 800; font-size: 14px; }
+.gift-step { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.gift-step-n {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: linear-gradient(90deg, var(--brand-from), var(--brand-to));
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+}
+.gift-wide { width: 100%; justify-content: center; }
+.gift-status { font-size: 12px; margin: 0; }
+.gift-status.good { color: var(--good); }
+.gift-status.soft { color: var(--text-soft); }
+.gift-status.bad { color: var(--bad); }
+.gift-papers { display: flex; gap: 8px; }
+.gift-paper {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-soft);
+  font-size: 11px;
+}
+.gift-paper { align-items: stretch; }
+.gift-paper .gift-pic { width: 100%; height: 40px; border-radius: 9px; outline: 2px solid transparent; outline-offset: 1px; }
+.gift-paper.on { color: var(--text); font-weight: 800; }
+.gift-paper.on .gift-pic { outline-color: var(--brand-from); }
+.gift-paper:focus-visible .gift-pic { outline-color: var(--focus); }
+.gift-sheet .small { font-size: 11px; }
+.gift-sheet p { margin: 0; color: var(--text-soft); font-size: 13px; }
+.gift-empty { text-align: center; padding: 24px 0; }
+.gift-code-shown {
+  width: 100%;
+  margin: 4px 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--field);
+  color: var(--text);
+  font: 700 16px/1.2 ui-monospace, monospace;
+  letter-spacing: 0.06em;
+  text-align: center;
+}

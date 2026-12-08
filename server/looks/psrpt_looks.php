@@ -102,6 +102,11 @@
 //   (403 "code":"full" once PSRPT_LOOKS_OWNERS_PER_CODE other installations redeemed it, with
 //    "move": whether it can be moved here (action move); a membership of more places takes one
 //    installation for each. 410 "code":"replaced" for a code that lost replaced by a new one)
+//     v=1 action=peek code=<code>
+//   answer: {"v":1,"ok":true,"looks":[...],"skins":[...],"skin_credits":<n>,"used":<installations>,"most":<n>}
+//           and "member" (its tier) for a code with a membership: what a code holds, without redeeming
+//           it and without writing anything (a gift: the giver's app checks the code before sending it
+//           to a friend); errors as redeem (400, 404, 410 "replaced")
 //     v=1 action=renew owner=<owner token>
 //   answer: {"v":1,"ok":true,"member":"active","key":"psrpt-s1...","until":<Unix time>}, or "member"
 //           "ended" (the app keeps its key until it runs out) or "waiting"; 404 with no membership
@@ -129,7 +134,7 @@
 //           codes (a computer being sold or reset); what it installed stays, without updates
 // An owner token is 32 random bytes in base64url that an installation of the app makes once.
 // The page for web browsers (another origin, PSRPT_LOOKS_ORIGINS) may ask for the list, a skin's file,
-// redeem, choose and renew, for the skins of its players; packs and everything else are for the app alone.
+// redeem, peek, choose and renew, for the skins of its players; packs and everything else are for the app alone.
 // A code notes when each of its installations last asked (redeem, get, renew; at most once a day):
 // a move takes the place of the one seen longest ago, or of one never seen since this was added.
 //
@@ -2220,7 +2225,7 @@ if (PHP_SAPI === 'cli') {
     exit(psrpt_looks_cli(array_slice((array) ($_SERVER['argv'] ?? []), 1)));
 }
 // Web pages have no business here but the page for web browsers, for the skins of its players
-// (PSRPT_LOOKS_ORIGINS): the list, a skin's file, redeem, choose and renew. The app sends no Origin.
+// (PSRPT_LOOKS_ORIGINS): the list, a skin's file, redeem, peek, choose and renew. The app sends no Origin.
 if (isset($_SERVER['HTTP_ORIGIN'])) {
     $origin = (string) $_SERVER['HTTP_ORIGIN'];
     $allowed = false;
@@ -2229,7 +2234,7 @@ if (isset($_SERVER['HTTP_ORIGIN'])) {
         $allowed = $allowed || ($page !== '' && strcasecmp($page, $origin) === 0 && preg_match('#^https?://[A-Za-z0-9.:\[\]-]+$#', $origin));
     }
     $what = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? (string) ($_POST['action'] ?? '') : (isset($_GET['preview']) ? 'preview' : 'list');
-    if (!$allowed || !in_array($what, ['list', 'redeem', 'choose', 'renew'], true)) {
+    if (!$allowed || !in_array($what, ['list', 'redeem', 'peek', 'choose', 'renew'], true)) {
         psrpt_looks_answer(403, ['ok' => false, 'error' => 'the looks are for the app, not for web pages']);
     }
     $GLOBALS['psrpt_looks_cors'] = $origin;
@@ -2340,6 +2345,33 @@ if ($action === 'redeem') {
         psrpt_looks_unlock($handle);
     }
     psrpt_looks_redeemed($codes, $owner, hash('sha256', $code), $looks, $member, $record, $skins_released);
+}
+
+if ($action === 'peek') {
+    // What a code holds, without redeeming it: for a gift, so that the giver's app checks the code
+    // before it goes to a friend. Only to whoever has the code, as redeem; nothing is written.
+    $code = psrpt_looks_code($_POST['code'] ?? null);
+    if ($code === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'this is not a code: a code has 16 letters and digits, such as ABCD-EFGH-JKLM-NPQR']);
+    }
+    $locked = psrpt_looks_lock(psrpt_looks_code_file($codes, $code), false);
+    if ($locked === null) {
+        psrpt_looks_answer(404, ['ok' => false, 'error' => 'this code is not known; check it against the e-mail']);
+    }
+    [$handle, $record] = $locked;
+    psrpt_looks_unlock($handle);
+    if (isset($record['replaced'])) {
+        psrpt_looks_answer(410, ['ok' => false, 'code' => 'replaced', 'error' => 'this code was replaced by a new one, sent by e-mail; enter the newest code']);
+    }
+    [$looks, $member] = psrpt_looks_code_holds($codes, $record);
+    [$code_skins, $code_credits] = psrpt_looks_code_skins($record);
+    $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
+    // As redeem: a look's skin says nothing of itself before the look's day
+    $code_skins = array_values(array_filter($code_skins, fn ($s) => isset($skins_released[$s])));
+    $tier = $member !== '' ? (string) (psrpt_looks_member_read($codes, $member)['tier'] ?? '') : '';
+    psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks, 'skins' => $code_skins, 'skin_credits' => $code_credits,
+        'used' => count($owners), 'most' => psrpt_looks_most($codes, $member)]
+        + ($member !== '' ? ['member' => $tier !== '' ? $tier : 'Supporter'] : []));
 }
 
 if ($action === 'choose') {

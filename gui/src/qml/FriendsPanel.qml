@@ -114,6 +114,12 @@ Popup {
         root.showSettingsDialog("friends");
     }
 
+    /** A settings page by its key ("skins", "scenes"): over the main window, or beside the game. */
+    property var openPlace: function(page) {
+        panel.close();
+        root.showSettingsDialog(page);
+    }
+
     /** A friend link to look up, from the Join field: taken once friends are on. */
     property string pendingLink: ""
 
@@ -164,7 +170,38 @@ Popup {
             fr.markRead(chat);
     }
 
-    /** A sheet over the panel: "" none, "newgroup", "members" (of the open group), "plan" (for the open chat). */
+    // ---- gifts (friendgift.h): given from a friend's row or chat, opened from their card
+    /** The gift being opened here: {chat, id, name}; its card shows busy, then what redeeming said. */
+    property var openingGift: null
+    /** What opening each gift said, by its message id: {note, failed}. */
+    property var giftNotes: ({})
+
+    function giveGift(f) {
+        if (!f || !f.fp)
+            return;
+        giftSheet.start({ fp: f.fp, name: f.name || "" });
+        panel.sheet = "gift";
+    }
+
+    function openGift(m) {
+        // Another code being redeemed meanwhile (Settings): this one waits for a click after it
+        if (!m || !m.gift || openingGift || !Chiaki.settings || !Chiaki.settings.redeemCode || Chiaki.settings.codeBusy || Chiaki.settings.moveBusy)
+            return;
+        // Opened before (on another device): redeemed here too, without a second receipt to the giver
+        openingGift = { chat: panel.chat, id: m.id, name: m.gift.name || "", kind: (m.gift.what || "").split(":")[0], before: !!m.giftOpened };
+        Chiaki.settings.redeemCode(m.gift.code, "gift");
+    }
+
+    function useGift(m) {
+        const kind = m && m.gift ? (m.gift.what || "").split(":")[0] : "";
+        openPlace(kind === "look" ? "scenes" : "skins");
+    }
+
+    function giftNoteOf(id) {
+        return giftNotes[id] || null;
+    }
+
+    /** A sheet over the panel: "" none, "newgroup", "members" (of the open group), "plan" (for the open chat), "gift" (for a friend). */
     property string sheet: ""
     /** The open chat's group: id, name, admin, add, left, members, banned; null for a friend's chat. */
     property var chatGroup: null
@@ -445,6 +482,31 @@ Popup {
             panel.looking = false;
             panel.looked = ok ? { fp: fp, name: name || qsTr("Somebody without a name"), avatar: avatar, link: link } : null;
             panel.lookError = ok ? "" : error;
+        }
+    }
+
+    // What opening a gift said (QmlSettings::redeemCode with "gift"): opened, the giver hears of it
+    Connections {
+        target: Chiaki.settings || null
+        ignoreUnknownSignals: true
+        function onCodeChanged() {
+            const s = Chiaki.settings;
+            if (!panel.openingGift || s.codeWhere !== "gift" || s.codeBusy)
+                return;
+            const g = panel.openingGift;
+            panel.openingGift = null;
+            const notes = Object.assign({}, panel.giftNotes);
+            notes[g.id] = { note: s.codeNote || "", failed: !!s.codeFailed };
+            panel.giftNotes = notes;
+            if (!s.codeFailed) {
+                if (!g.before)
+                    panel.fr.sendGiftOpened(g.chat, g.id);
+                // The skins and looks it brought show in the lists at once
+                if (Chiaki.skins && Chiaki.skins.refresh)
+                    Chiaki.skins.refresh();
+                if (Chiaki.scenes && Chiaki.scenes.refreshStore)
+                    Chiaki.scenes.refreshStore();
+            }
         }
     }
 
@@ -1274,6 +1336,10 @@ Popup {
                                             id: friendMenu
 
                                             MenuItem {
+                                                text: qsTr("Give a gift…")
+                                                onTriggered: panel.giveGift(row.modelData)
+                                            }
+                                            MenuItem {
                                                 text: row.modelData.checked ? qsTr("Safety code (checked)…") : qsTr("Safety code…")
                                                 onTriggered: panel.showSafetyCode(row.modelData)
                                             }
@@ -1577,6 +1643,12 @@ Popup {
                             onTriggered: panel.sheet = "plan"
                         }
                         MenuItem {
+                            visible: !panel.chatGroup && !!panel.chatFriend
+                            height: visible ? implicitHeight : 0
+                            text: qsTr("Give a gift…")
+                            onTriggered: panel.giveGift(panel.chatFriend)
+                        }
+                        MenuItem {
                             visible: !panel.chatGroup
                             height: visible ? implicitHeight : 0
                             text: qsTr("Safety code…")
@@ -1723,7 +1795,8 @@ Popup {
                             statusBad: bubble.modelData.state === "failed"
                             reactions: bubble.deleted ? [] : panel.reactionsOf(bubble.modelData)
                             readers: panel.readMarks[bubble.index] || []
-                            card: bubble.deleted ? null : bubble.modelData.join ? inviteCardComponent : bubble.modelData.plan ? planCardComponent : null
+                            card: bubble.deleted ? null : bubble.modelData.join ? inviteCardComponent : bubble.modelData.plan ? planCardComponent
+                                  : bubble.modelData.gift && !panel.chatGroup ? giftCardComponent : null
                             deleted: bubble.deleted
                             mentionsMe: !!bubble.modelData.mentionsMe
                             quote: bubble.deleted ? null : panel.quoteOf(bubble.modelData)
@@ -1733,7 +1806,8 @@ Popup {
                             onReplyRequested: {
                                 const m = bubble.modelData;
                                 panel.replyTo = { id: m.id, name: bubble.mine ? qsTr("yourself") : (m.name || qsTr("a member")),
-                                                  text: m.join ? (m.join.title || m.text || "") : m.plan ? (m.plan.title || m.text || "") : (m.text || "") };
+                                                  text: m.join ? (m.join.title || m.text || "") : m.plan ? (m.plan.title || m.text || "")
+                                                        : m.gift ? "🎁 " + (m.gift.name || qsTr("A gift")) : (m.text || "") };
                                 composer.focusInput();
                             }
                             onDeleteRequested: {
@@ -1758,6 +1832,27 @@ Popup {
                                     time: bubble.modelData.state === "failed" ? qsTr("Not sent")
                                           : bubble.modelData.state === "sending" ? qsTr("Sending…") : panel.timeText(bubble.modelData.at)
                                     onJoin: panel.joinRoom(bubble.modelData.join)
+                                }
+                            }
+
+                            Component {
+                                id: giftCardComponent
+
+                                GiftCard {
+                                    readonly property var said: panel.giftNotes[bubble.modelData.id] || null
+                                    gift: bubble.modelData.gift || ({})
+                                    mine: bubble.mine
+                                    person: bubble.mine ? (panel.chatFriend ? panel.chatFriend.name : qsTr("your friend"))
+                                            : (bubble.modelData.name || (panel.chatFriend ? panel.chatFriend.name : qsTr("A friend")))
+                                    opened: !!bubble.modelData.giftOpened
+                                    busy: !!panel.openingGift && panel.openingGift.id === bubble.modelData.id
+                                    note: said ? said.note : ""
+                                    failed: said ? said.failed : false
+                                    time: bubble.modelData.state === "failed" ? qsTr("Not sent")
+                                          : bubble.modelData.state === "sending" ? qsTr("Sending…") : panel.timeText(bubble.modelData.at)
+                                    onOpen: panel.openGift(bubble.modelData)
+                                    onUse: panel.useGift(bubble.modelData)
+                                    onCopyCode: panel.copyText(bubble.modelData.gift.code, qsTr("The code"))
                                 }
                             }
 
@@ -1846,7 +1941,7 @@ Popup {
         Rectangle {
             id: sheetView
             anchors.fill: parent
-            visible: panel.sheet !== "" && !!panel.fr && panel.fr.enabled
+            visible: panel.sheet !== "" && panel.sheet !== "gift" && !!panel.fr && panel.fr.enabled
             color: C.Theme.ground
 
             /** Friends picked on the new-group sheet or to add to a group. */
@@ -2285,6 +2380,23 @@ Popup {
                         }
                     }
                 }
+            }
+        }
+
+        // ---------------------------------------------------- a gift for a friend
+        GiftSheet {
+            id: giftSheet
+            objectName: "giftSheet"
+            anchors.fill: parent
+            visible: panel.sheet === "gift" && !!panel.fr && panel.fr.enabled
+            fr: panel.fr
+            onBack: panel.sheet = ""
+            onSent: {
+                const fp = giftSheet.friend ? giftSheet.friend.fp : "";
+                panel.sheet = "";
+                if (fp && panel.chat !== fp)
+                    panel.chat = fp;
+                Qt.callLater(messageList.positionViewAtEnd);
             }
         }
     }

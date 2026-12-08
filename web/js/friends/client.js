@@ -37,6 +37,7 @@ import { QUOTE_BYTES, mentions } from '../chatmarks.js';
 import { MAX_REACTION_KINDS, MAX_REACTIONS_PER_PLAYER, validReaction } from '../proto.js';
 import { DEFAULT_FRIENDS_URL, PAGE_URL } from '../servers.js';
 import { chatHtml, withEmoji } from './chattext.js';
+import { cleanGift, cleanOpened, lineOf, makeGift, makeOpened } from './gift.js';
 import * as fc from './crypto.js';
 import { publicFromPrivate } from './p256.js';
 import { WriteQueue } from './store.js';
@@ -372,9 +373,30 @@ export function cleanReply(p) {
   return out;
 }
 
-/** The start of a message as a reply quotes it: on one line, at most 160 bytes (a card or plan: its text). */
+/** The start of a message as a reply quotes it: on one line, at most 160 bytes (a card or plan: its text; a gift: what it is, never its code). */
 function quoteOf(m) {
-  return cutUtf8(simplified(str(m.text)), QUOTE_BYTES);
+  return cutUtf8(simplified(shownText(m)), QUOTE_BYTES);
+}
+
+/** A gift message in a word or two, without its code (gift.js): for the chat list, notifications, quotes and reports. */
+function giftSummary(m) {
+  const g = isObject(m.gift) ? m.gift : {};
+  return `🎁 ${str(g.name) || lineOf(str(g.what))}`;
+}
+
+/** The text a message stands for outside its bubble: a gift's summary, else its text. */
+function shownText(m) {
+  return isObject(m.gift) ? giftSummary(m) : str(m.text);
+}
+
+/** A gift and a gift's receipt from a payload, as a client keeps them (gift.js). */
+function takeGift(p, m) {
+  delete m.gift;
+  delete m.opened;
+  const gift = cleanGift(p.gift);
+  if (gift) m.gift = gift;
+  const opened = cleanOpened(p.opened);
+  if (opened) m.opened = opened;
 }
 
 /** A plan's answers as sent: one per time, 0 no, 1 maybe, 2 yes (anything else counts as no). */
@@ -884,6 +906,7 @@ export class FriendsClient extends EventTarget {
       const cardTitle = card && typeof card.title === 'string' ? card.title : 'a session';
       let line = !last ? 'No messages yet'
         : last.deleted === true ? 'Message deleted'
+          : isObject(last.gift) ? (last.mine === true ? `You gave a gift: ${giftSummary(last).slice(3)}` : `A gift for you: ${giftSummary(last).slice(3)}`)
           : !card ? str(last.text)
             : last.mine === true ? `You invited them to ${cardTitle}` : `Invites you to ${cardTitle}`;
       // In a group: who wrote it
@@ -1499,8 +1522,18 @@ export class FriendsClient extends EventTarget {
     const me = this.#state.fp;
     const byId = new Map(msgs.map((m) => [str(m.id), m]));
     const nameOf = (fp) => (fp === me ? this.#profileName : nameOr(friends[fp], str(names[fp])));
+    // Gifts opened: a receipt (a message with "opened") from whoever did not give it
+    const opened = new Set();
+    for (const r of msgs) {
+      const gift = r && r.opened ? byId.get(str(r.opened)) : null;
+      if (gift && isObject(gift.gift) && str(gift.from) !== str(r.from)) opened.add(str(r.opened));
+    }
     return msgs.map((m) => {
       const out = { ...m };
+      if (isObject(m.gift)) {
+        out.gift = { ...m.gift };
+        out.giftOpened = opened.has(str(m.id));
+      }
       const from = str(m.from);
       out.name = m.mine === true ? this.#profileName : nameOr(friends[from], str(names[from]));
       out.html = chatHtml(str(m.text));
@@ -1634,6 +1667,33 @@ export class FriendsClient extends EventTarget {
       // The text for whoever shows only text (a notification, an older app)
       await this.#sendMessage(chat, { t: 'join', id: randomId(), at: Date.now(), join: card,
         text: `Invites you to ${card.title ?? 'a session'}` });
+    });
+  }
+
+  /**
+   * A gift for a friend (never a group): a code from Ko-fi with what it is ({code, what, name,
+   * design, note}; gift.js), sealed into their chat as a message whose text carries the code for
+   * an older app. Resolves to false when the chat is no friend's or the gift is not well-formed.
+   */
+  sendGift(chat, gift) {
+    return this.#task(async () => {
+      if (!this.#enabled || this.#group(chat) || !isObject(this.#friendsObj()[chat])) return false;
+      const made = makeGift(isObject(gift) ? gift : {});
+      if (!made) return false;
+      await this.#sendMessage(chat, { t: 'text', id: randomId(), at: Date.now(), gift: made.gift, text: made.text });
+      return true;
+    });
+  }
+
+  /** The receipt for a gift opened here, to its giver: the card shows it opened on both sides. */
+  sendGiftOpened(chat, giftMessage) {
+    return this.#task(async () => {
+      if (!this.#enabled || this.#group(chat)) return;
+      const gift = this.#messageIn(chat, String(giftMessage ?? ''));
+      if (!gift || !isObject(gift.gift) || gift.mine === true) return;
+      const made = makeOpened(str(gift.id), str(gift.gift.name));
+      if (!made) return;
+      await this.#sendMessage(chat, { t: 'text', id: randomId(), at: Date.now(), opened: made.opened, text: made.text });
     });
   }
 
@@ -1838,7 +1898,7 @@ export class FriendsClient extends EventTarget {
       const c = isObject(this.#state.chats) ? this.#state.chats[chat] : null;
       const picked = (c && Array.isArray(c.m) ? c.m : [])
         .filter((m) => list.includes(str(m.id)) && m.mine !== true && m.deleted !== true)
-        .map((m) => ({ from: m.from, at: m.at, text: m.text }));
+        .map((m) => ({ from: m.from, at: m.at, text: shownText(m) }));
       if (!picked.length) return false;
       const text = { why: String(why ?? '').slice(0, 500), by: this.#state.fp, group: !!this.#group(chat), messages: picked };
       const { ok } = await this.#call('report', { text: JSON.stringify(text) });
@@ -3765,11 +3825,13 @@ export class FriendsClient extends EventTarget {
         else if (of.t === 'delete') await this.#applyDelete(to, str(of.msg), this.#state.fp);
         else if (of.t === 'text' || of.t === 'join' || of.t === 'plan') {
           const mine = { ...of, from: this.#state.fp, mine: true, state: 'sent' };
-          for (const key of ['embed', 'reply', 'quote', 'deleted', 'system', 'reactions', 'votes']) delete mine[key];
+          for (const key of ['embed', 'reply', 'quote', 'deleted', 'system', 'reactions', 'votes', 'gift', 'opened']) delete mine[key];
           if (of.t === 'text') {
             const embed = cleanEmbed(of.embed, str(of.text));
             if (Object.keys(embed).length) mine.embed = embed;
             Object.assign(mine, cleanReply(of));
+            // Gifts and their receipts only between two friends, never in a group
+            if (!this.#group(to)) takeGift(of, mine);
           }
           await this.#addMessage(to, mine);
         }
@@ -3865,6 +3927,7 @@ export class FriendsClient extends EventTarget {
         const embed = cleanEmbed(p.embed, m.text);
         if (Object.keys(embed).length) m.embed = embed;
         Object.assign(m, cleanReply(p));
+        takeGift(p, m);
       }
       if (t === 'join') {
         const card = cleanRoom(p.join);
@@ -3878,7 +3941,7 @@ export class FriendsClient extends EventTarget {
       }
       const isNew = !this.#messageIn(from, str(m.id));
       await this.#addMessage(from, m);
-      if (isNew) this.#notify(from, str(f.name), m.text);
+      if (isNew) this.#notify(from, str(f.name), isObject(m.gift) ? `A gift for you: ${giftSummary(m).slice(3)}` : m.text);
     } else if (t === 'unfriend') {
       // Their write token for this identity's inboxes goes too
       if (str(f.my_token)) this.#removeToken(f.my_token);

@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// Gifts between friends: the page's rules (web/js/friends/gift.js) against the cases the desktop
+// app is tested with too (gift-vectors.json; gui/src/friendgift.cpp in test/friends-client).
+// Run: node --experimental-default-type=module --test test/web/
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const G = await import(path.join(here, '..', '..', 'web', 'js', 'friends', 'gift.js'));
+const V = JSON.parse(fs.readFileSync(path.join(here, 'gift-vectors.json'), 'utf8'));
+
+test('codes as typed or pasted', () => {
+  for (const [typed, want] of V.codes) assert.equal(G.normalCode(typed), want, typed);
+});
+
+test('a code found in a pasted e-mail', () => {
+  for (const [text, want] of V.found) assert.equal(G.codeIn(text), want, text);
+});
+
+test('what a gift is', () => {
+  for (const [what, kind, id] of V.kinds) {
+    assert.equal(G.kindOf(what), kind, what);
+    assert.equal(G.idOf(what), id, what);
+  }
+});
+
+test('a received gift is kept only well-formed', () => {
+  for (const [given, want] of V.clean) assert.deepEqual(G.cleanGift(given), want, JSON.stringify(given));
+});
+
+test('whether a code fits the gift chosen', () => {
+  for (const [what, peek, want] of V.fits) assert.equal(G.fits(what, peek), want, `${what} ${JSON.stringify(peek)}`);
+});
+
+test('what a code holds, as a gift', () => {
+  for (const [peek, want] of V.whatOfPeek) assert.equal(G.whatOfPeek(peek), want, JSON.stringify(peek));
+});
+
+test('names and notes are cut to their bytes, never inside a character', () => {
+  const g = G.cleanGift({ v: 1, code: 'ABCD-EFGH-JKLM-NPQR', what: 'four', name: '🎁'.repeat(40), note: 'ü'.repeat(400) });
+  assert.equal(new TextEncoder().encode(g.name).length, 80);
+  assert.equal(g.name, '🎁'.repeat(20));
+  assert.equal(new TextEncoder().encode(g.note).length, 500);
+});
+
+test('the catalogue: a year, any four, each look alone and with its skin, each skin', () => {
+  const list = {
+    looks: [{ id: 'ember', name: 'Ember', kofi: 'aa11bb22cc' }, { id: 'noir', name: 'Noir', kofi: '' }],
+    skins: [{ id: 'ember-glow', name: 'Ember Glow', look: 'ember', kofi: 'dd33ee44ff' }, { id: 'walnut', name: 'Walnut', kofi: '1234567890' },
+      { id: 'Bad Id', name: 'x', kofi: '1234567890' }],
+  };
+  const items = G.catalogue(list);
+  assert.deepEqual(items.map((i) => i.what), ['year', 'four', 'look:ember', 'lookskin:ember', 'skin:ember-glow', 'skin:walnut']);
+  assert.equal(items.find((i) => i.what === 'lookskin:ember').name, 'Ember with Ember Glow');
+  // Each with its price and words, as the app's catalogue
+  assert.deepEqual(items.map((i) => i.price), ['40 €', '9 €', '3 €', '5 €', '3 €', '3 €']);
+  assert.ok(items.every((i) => i.line.length > 0));
+  assert.equal(G.kofiUrl('lookskin:ember', 'aa11bb22cc'), 'https://ko-fi.com/s/aa11bb22cc');
+  assert.equal(G.kofiUrl('four'), 'https://ko-fi.com/s/d33b0bdbf8');
+  assert.equal(G.kofiUrl('year'), 'https://ko-fi.com/s/d164df39ab');
+  assert.equal(G.kofiUrl('skin:x', 'javascript:alert(1)'), G.KOFI_SHOP);
+  assert.equal(G.catalogue(null).length, 2);
+});
+
+test('the message: the gift and a text for older apps that carries the code', () => {
+  const m = G.makeGift({ code: 'abcd efgh jklm npqr', what: 'skin:walnut', name: 'Walnut', design: 'ginger', note: 'For you, Ava' });
+  assert.equal(m.gift.code, 'ABCD-EFGH-JKLM-NPQR');
+  assert.match(m.text, /^🎁 A gift for you: Walnut\nYour code: ABCD-EFGH-JKLM-NPQR\n.*Bought on Ko-fi\.\n\nFor you, Ava$/s);
+  assert.equal(G.makeGift({ code: 'nope', what: 'four' }), null);
+  assert.deepEqual(G.makeOpened('m1', 'Walnut'), { opened: 'm1', text: '🎁 Opened your gift: Walnut' });
+  assert.equal(G.makeOpened(''), null);
+  assert.equal(G.cleanOpened('x'.repeat(65)), '');
+});

@@ -20,6 +20,8 @@ C.SettingsPage {
     description: qsTr("How your controller looks to everybody in your sessions: on their game picture, in their stream and in OBS. A free colour, or one of the project's skins.")
 
     readonly property QtObject skins: Chiaki.skins
+    /** Opened in front of the game (StreamSettingsWindow: a friend's gift to wear). */
+    property bool inSession: false
     readonly property var list: skins ? skins.skins : []
     readonly property var shown: skins ? skins.shown : ({})
     readonly property string mine: skins ? skins.mine : ""

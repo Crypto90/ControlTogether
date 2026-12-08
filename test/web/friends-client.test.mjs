@@ -581,6 +581,25 @@ test('two browsers: a request, statuses, chats, a second device, a new link, unf
     assert.equal(entry(b.chats, 'id', fa).last, 'You invited them to Bob\'s room');
     assert.ok(!texts(a, fb, false).includes('Invites you to No invite'));
 
+    // A gift: Bob gives Alice a skin; the chat list and notifications say what it is, never the code
+    assert.equal(await b.sendGift(fa, { code: 'nope', what: 'four' }), false);
+    assert.equal(await b.sendGift('no-such-friend', { code: 'ABCD-EFGH-JKLM-NPQR', what: 'four' }), false);
+    assert.equal(await b.sendGift(fa, { code: 'abcd efgh jklm npqr', what: 'skin:walnut', name: 'Walnut', design: 'neon', note: 'Happy holidays!' }), true);
+    await settle(b);
+    await refresh(a);
+    const given = a.messages(fb).at(-1);
+    assert.deepEqual(given.gift, { v: 1, code: 'ABCD-EFGH-JKLM-NPQR', what: 'skin:walnut', name: 'Walnut', design: 'neon', note: 'Happy holidays!' });
+    assert.equal(given.giftOpened, false);
+    assert.ok(given.text.includes('ABCD-EFGH-JKLM-NPQR'));
+    assert.equal(entry(a.chats, 'id', fb).last, 'A gift for you: Walnut');
+    assert.equal(entry(b.chats, 'id', fa).last, 'You gave a gift: Walnut');
+    await a.sendGiftOpened(fb, given.id);
+    await settle(a);
+    await refresh(b);
+    assert.equal(a.messages(fb).find((m) => m.id === given.id).giftOpened, true);
+    assert.equal(b.messages(fa).find((m) => m.id === given.id).giftOpened, true);
+    assert.equal(b.messages(fa).at(-1).text, '🎁 Opened your gift: Walnut');
+
     // ---- a second device of Alice, from a backup
     assert.equal(await a.saveBackup('short'), null);
     const backup = await a.saveBackup('correct horse battery');

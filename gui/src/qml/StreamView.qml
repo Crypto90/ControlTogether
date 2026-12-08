@@ -1012,6 +1012,7 @@ Item {
         id: friendsWindow
         view: view
         onSettingsRequested: settingsWindow.page = "friends"
+        onPlaceRequested: (page) => settingsWindow.page = page
     }
 
     // The host's own music, from the room panel: beside the picture, as the friends
