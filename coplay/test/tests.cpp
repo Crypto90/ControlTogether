@@ -3997,7 +3997,8 @@ TEST(net_guests_play_music_to_the_room)
 	const uint8_t mia_slot = slot_of(mia);
 	mia.client->Stop();
 	CHECK(WaitFor([&] { return last(leo).kind == kMusicNone && last(leo).dj == 0; }, 4000));
-	CHECK(h.dj_slot == 0);
+	// The host hears of it after the guests were told (its callback runs once the lock is let go)
+	CHECK(WaitFor([&] { return h.dj_slot == 0; }, 2000));
 	(void)mia_slot;
 
 	// Switched off: Leo's stops at once
