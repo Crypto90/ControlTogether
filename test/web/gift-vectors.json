@@ -1,0 +1,69 @@
+{
+  "about": "Gifts between friends: cases the page (web/js/friends/gift.js) and the desktop app (gui/src/friendgift.cpp) are both tested with.",
+  "codes": [
+    ["ABCD-EFGH-JKLM-NPQR", "ABCD-EFGH-JKLM-NPQR"],
+    ["abcd efgh jklm npqr", "ABCD-EFGH-JKLM-NPQR"],
+    ["  abcdefghjklmnpqr ", "ABCD-EFGH-JKLM-NPQR"],
+    ["ABCD--EFGH JKLM-NPQR", "ABCD-EFGH-JKLM-NPQR"],
+    ["ABCD-EFGH-IJKL-MNOP", ""],
+    ["ABCD-EFGH-JKLM-NPQ0", ""],
+    ["ABCD-EFGH", ""],
+    ["ABCD-EFGH-JKLM-NPQR-STUV", ""],
+    ["", ""]
+  ],
+  "found": [
+    ["Your code: ABCD-EFGH-JKLM-NPQR\nRedeem it in the app.", "ABCD-EFGH-JKLM-NPQR"],
+    ["thanks! code is 23456789abcdefgh, enjoy", "2345-6789-ABCD-EFGH"],
+    ["Order KOFI-1234 for you: wxyz-2345-6789-abcd.", "WXYZ-2345-6789-ABCD"],
+    ["XABCD-EFGH-JKLM-NPQR", ""],
+    ["no code in here at all", ""]
+  ],
+  "kinds": [
+    ["skin:sugar-glaze", "skin", "sugar-glaze"],
+    ["look:gingerbread", "look", "gingerbread"],
+    ["lookskin:gingerbread", "lookskin", "gingerbread"],
+    ["four", "four", ""],
+    ["year", "year", ""],
+    ["skin:", "", ""],
+    ["skin:Sugar", "", ""],
+    ["hat:red", "", ""],
+    ["skin:-x", "", ""],
+    ["four:1", "", ""]
+  ],
+  "clean": [
+    [{"v": 1, "code": "ABCD-EFGH-JKLM-NPQR", "what": "skin:walnut", "name": "Walnut", "design": "neon", "note": "Merry Christmas!\nLeo"},
+     {"v": 1, "code": "ABCD-EFGH-JKLM-NPQR", "what": "skin:walnut", "name": "Walnut", "design": "neon", "note": "Merry Christmas!\nLeo"}],
+    [{"v": 1, "code": "ABCD-EFGH-JKLM-NPQR", "what": "year", "design": "party"},
+     {"v": 1, "code": "ABCD-EFGH-JKLM-NPQR", "what": "year", "name": "", "design": "winter", "note": ""}],
+    [{"v": 1, "code": "ABCD-EFGH-JKLM-NPQR", "what": "four", "name": " Any\t4\u0007 ", "note": "  hi\tyou  "},
+     {"v": 1, "code": "ABCD-EFGH-JKLM-NPQR", "what": "four", "name": "Any 4", "design": "winter", "note": "hi you"}],
+    [{"v": 1, "code": "abcd-efgh-jklm-npqr", "what": "four"}, null],
+    [{"v": 1, "code": "ABCD-EFGH-JKLM-NPQR", "what": "hat:red"}, null],
+    [{"v": 2, "code": "ABCD-EFGH-JKLM-NPQR", "what": "four"}, null],
+    [{"code": "ABCD-EFGH-JKLM-NPQR", "what": "four"}, null],
+    [["ABCD-EFGH-JKLM-NPQR"], null],
+    ["ABCD-EFGH-JKLM-NPQR", null]
+  ],
+  "fits": [
+    ["skin:walnut", {"ok": true, "looks": [], "skins": ["walnut"], "skin_credits": 0, "used": 0}, "ok"],
+    ["skin:walnut", {"ok": true, "looks": [], "skins": ["walnut"], "skin_credits": 0, "used": 2}, "used"],
+    ["skin:walnut", {"ok": true, "looks": [], "skins": ["pixel-quest"], "skin_credits": 0, "used": 0}, "other"],
+    ["look:ember", {"ok": true, "looks": ["ember"], "skins": [], "skin_credits": 0, "used": 0}, "ok"],
+    ["lookskin:ember", {"ok": true, "looks": ["ember"], "skins": ["ember-glow"], "skin_credits": 0, "used": 0}, "ok"],
+    ["lookskin:ember", {"ok": true, "looks": ["ember"], "skins": [], "skin_credits": 0, "used": 0}, "other"],
+    ["four", {"ok": true, "looks": [], "skins": [], "skin_credits": 4, "used": 0}, "ok"],
+    ["four", {"ok": true, "looks": [], "skins": ["walnut"], "skin_credits": 3, "used": 1}, "used"],
+    ["four", {"ok": true, "looks": [], "skins": [], "skin_credits": 1, "used": 0}, "other"],
+    ["year", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Supporter", "used": 0}, "ok"],
+    ["year", {"ok": true, "looks": ["ember"], "skins": [], "skin_credits": 0, "used": 0}, "other"],
+    ["year", {"ok": false}, ""]
+  ],
+  "whatOfPeek": [
+    [{"ok": true, "looks": [], "skins": ["walnut"], "skin_credits": 0}, "skin:walnut"],
+    [{"ok": true, "looks": ["ember"], "skins": [], "skin_credits": 0}, "look:ember"],
+    [{"ok": true, "looks": ["ember"], "skins": ["ember-glow"], "skin_credits": 0}, "lookskin:ember"],
+    [{"ok": true, "looks": [], "skins": [], "skin_credits": 4}, "four"],
+    [{"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Supporter"}, "year"],
+    [{"ok": true, "looks": ["ember", "noir"], "skins": [], "skin_credits": 0}, ""]
+  ]
+}

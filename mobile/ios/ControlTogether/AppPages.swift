@@ -176,6 +176,10 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
     var onClose: (() -> Void)?
     /// A group to show once the page is up (the tests' way to the skins' list).
     var showAtReady: String?
+    /// A code to redeem once the page is up (a friend's gift).
+    private var redeemAtReady: String?
+    /// What redeeming a code with redeem() said: whether it worked, and the page's words.
+    var onRedeemed: ((Bool, String) -> Void)?
     private let files = AppPageFiles()
     private let settings: AppSettings
     private var ready = false
@@ -191,6 +195,11 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
     func close() {
         view.configuration.userContentController.removeScriptMessageHandler(forName: "ct")
         view.removeFromSuperview()
+    }
+
+    /// Redeems a code as one typed under Bought on Ko-fi (a friend's gift), now or once the page is up.
+    func redeem(_ code: String) {
+        if ready { view.evaluateJavaScript("ctLooks.redeem(\(jsQuote(code)))") } else { redeemAtReady = code }
     }
 
     /// What the controller in hand does, for the stage.
@@ -215,6 +224,8 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
         case "ready":
             ready = true
             if let part = showAtReady { view.evaluateJavaScript("ctLooks.show(\(jsQuote(part)))") }
+            if let code = redeemAtReady { view.evaluateJavaScript("ctLooks.redeem(\(jsQuote(code)))") }
+            redeemAtReady = nil
         case "close": onClose?()
         case "call":
             let id = m["id"] as? Int ?? 0
@@ -250,6 +261,11 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
         case "setProofs":
             let lines = (a["proofs"] as? [String] ?? []).filter { $0.hasPrefix("psrpt-o1.") }
             if !lines.isEmpty { settings.proofs = lines.joined(separator: "\n") }
+            done(["ok": true])
+        case "redeemed":
+            let ok = a["ok"] as? Bool ?? false
+            let note = a["note"] as? String ?? ""
+            DispatchQueue.main.async { [weak self] in self?.onRedeemed?(ok, note) }
             done(["ok": true])
         case "open":
             if let s = a["url"] as? String, s.hasPrefix("https://"), let url = URL(string: s) {

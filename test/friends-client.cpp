@@ -24,6 +24,7 @@
 //   friends-client-test <server> --peer <folder> <name> <seconds>
 
 #include "friends.h"
+#include "friendgift.h"
 
 #include <coplay/crypto.h>
 
@@ -31,6 +32,9 @@
 #include <QDateTime>
 #include <QDir>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPainter>
 #include <QUrl>
 #include <QElapsedTimer>
@@ -144,6 +148,56 @@ static QStringList Texts(const FriendsClient &c, const QString &chat, bool mine)
 	return out;
 }
 
+// Gifts: the app's rules (friendgift.cpp) answer as the page's (web/js/friends/gift.js) to the same cases
+static void GiftVectors()
+{
+#ifdef GIFT_VECTORS
+	QFile f(QStringLiteral(GIFT_VECTORS));
+	CHECK(f.open(QIODevice::ReadOnly));
+	const QJsonObject v = QJsonDocument::fromJson(f.readAll()).object();
+	CHECK(!v.isEmpty());
+	for(const QJsonValue &c : v.value(QStringLiteral("codes")).toArray())
+		CHECK(friendgift::NormalCode(c[0].toString()) == c[1].toString());
+	for(const QJsonValue &c : v.value(QStringLiteral("found")).toArray())
+		CHECK(friendgift::CodeIn(c[0].toString()) == c[1].toString());
+	for(const QJsonValue &c : v.value(QStringLiteral("kinds")).toArray())
+		CHECK(friendgift::KindOf(c[0].toString()) == c[1].toString() && friendgift::IdOf(c[0].toString()) == c[2].toString());
+	for(const QJsonValue &c : v.value(QStringLiteral("clean")).toArray())
+	{
+		const QJsonObject got = friendgift::CleanGift(c[0]);
+		const bool same = c[1].isNull() ? got.isEmpty() : got == c[1].toObject();
+		if(!same)
+			std::printf("gift clean: %s -> %s\n", QJsonDocument(QJsonArray{ c[0] }).toJson(QJsonDocument::Compact).constData(),
+				QJsonDocument(got).toJson(QJsonDocument::Compact).constData());
+		CHECK(same);
+	}
+	for(const QJsonValue &c : v.value(QStringLiteral("fits")).toArray())
+		CHECK(friendgift::Fits(c[0].toString(), c[1].toObject()) == c[2].toString());
+	for(const QJsonValue &c : v.value(QStringLiteral("whatOfPeek")).toArray())
+		CHECK(friendgift::WhatOfPeek(c[0].toObject()) == c[1].toString());
+	// Cut to bytes, never inside a character
+	const QJsonObject cut = friendgift::CleanGift(QJsonObject{ { QStringLiteral("v"), 1 }, { QStringLiteral("code"), QStringLiteral("ABCD-EFGH-JKLM-NPQR") },
+		{ QStringLiteral("what"), QStringLiteral("four") }, { QStringLiteral("name"), QString(QStringLiteral("🎁")).repeated(40) } });
+	CHECK(cut.value(QStringLiteral("name")).toString() == QString(QStringLiteral("🎁")).repeated(20));
+	// The catalogue as the page's
+	const QVariantList items = friendgift::Catalogue(
+		{ QVariantMap{ { QStringLiteral("id"), QStringLiteral("ember") }, { QStringLiteral("name"), QStringLiteral("Ember") }, { QStringLiteral("kofi"), QStringLiteral("aa11bb22cc") } },
+			QVariantMap{ { QStringLiteral("id"), QStringLiteral("noir") }, { QStringLiteral("name"), QStringLiteral("Noir") }, { QStringLiteral("kofi"), QString() } } },
+		{ QVariantMap{ { QStringLiteral("id"), QStringLiteral("ember-glow") }, { QStringLiteral("name"), QStringLiteral("Ember Glow") }, { QStringLiteral("look"), QStringLiteral("ember") }, { QStringLiteral("kofi"), QStringLiteral("dd33ee44ff") } },
+			QVariantMap{ { QStringLiteral("id"), QStringLiteral("walnut") }, { QStringLiteral("name"), QStringLiteral("Walnut") }, { QStringLiteral("kofi"), QStringLiteral("1234567890") } } });
+	QStringList whats;
+	for(const QVariant &i : items)
+		whats << i.toMap().value(QStringLiteral("what")).toString();
+	CHECK(whats == QStringList({ QStringLiteral("year"), QStringLiteral("four"), QStringLiteral("look:ember"), QStringLiteral("lookskin:ember"),
+		QStringLiteral("skin:ember-glow"), QStringLiteral("skin:walnut") }));
+	CHECK(friendgift::KofiUrl(QStringLiteral("year"), QString()) == QLatin1String("https://ko-fi.com/s/d164df39ab"));
+	CHECK(friendgift::KofiUrl(QStringLiteral("skin:x"), QStringLiteral("javascript:alert(1)")) == friendgift::KofiShop);
+	const QString text = friendgift::GiftText(friendgift::CleanGift(QJsonObject{ { QStringLiteral("v"), 1 }, { QStringLiteral("code"), QStringLiteral("ABCD-EFGH-JKLM-NPQR") },
+		{ QStringLiteral("what"), QStringLiteral("skin:walnut") }, { QStringLiteral("name"), QStringLiteral("Walnut") }, { QStringLiteral("note"), QStringLiteral("For you, Ava") } }));
+	CHECK(text == QStringLiteral("🎁 A gift for you: Walnut\nYour code: ABCD-EFGH-JKLM-NPQR\nRedeem it in ControlTogether: Settings › Controller skins › Bought on Ko-fi.\n\nFor you, Ava"));
+#endif
+}
+
 static int Peer(const QString &server, const QString &folder, const QString &name, int seconds)
 {
 	FriendsClient peer;
@@ -247,6 +301,7 @@ int main(int argc, char **argv)
 	const QString server = QString::fromLocal8Bit(argv[1]);
 	if(argc >= 6 && std::strcmp(argv[2], "--peer") == 0)
 		return Peer(server, QString::fromLocal8Bit(argv[3]), QString::fromLocal8Bit(argv[4]), std::atoi(argv[5]));
+	GiftVectors();
 	QTemporaryDir dir;
 	CHECK(dir.isValid());
 	// A page with a preview and its picture, beside the friends server
@@ -521,6 +576,49 @@ int main(int argc, char **argv)
 	Refresh({ &b, &a });
 	CHECK(Texts(b, fa, false).contains(QStringLiteral("Now from my laptop")));
 
+	// ---- a gift: Bob gives Alice a skin, both of Alice's devices get the card, one opens it, Bob sees that
+	CHECK(b.sendGift(fa, QVariantMap{ { QStringLiteral("code"), QStringLiteral("abcd efgh jklm npqr") }, { QStringLiteral("what"), QStringLiteral("skin:walnut") },
+		{ QStringLiteral("name"), QStringLiteral("Walnut") }, { QStringLiteral("design"), QStringLiteral("ginger") }, { QStringLiteral("note"), QStringLiteral("Happy holidays!") } }));
+	CHECK(!b.sendGift(fa, QVariantMap{ { QStringLiteral("code"), QStringLiteral("nope") }, { QStringLiteral("what"), QStringLiteral("four") } }));
+	CHECK(!b.sendGift(QStringLiteral("no-such-friend"), QVariantMap{ { QStringLiteral("code"), QStringLiteral("ABCD-EFGH-JKLM-NPQR") }, { QStringLiteral("what"), QStringLiteral("four") } }));
+	Settle({ &b });
+	Refresh({ &a, &a2 });
+	{
+		QVariantMap got;
+		for(const QVariant &m : a.messages(fb))
+			if(m.toMap().contains(QStringLiteral("gift")))
+				got = m.toMap();
+		const QVariantMap gift = got.value(QStringLiteral("gift")).toMap();
+		CHECK(gift.value(QStringLiteral("code")).toString() == QLatin1String("ABCD-EFGH-JKLM-NPQR") && gift.value(QStringLiteral("what")).toString() == QLatin1String("skin:walnut")
+			&& gift.value(QStringLiteral("design")).toString() == QLatin1String("ginger") && gift.value(QStringLiteral("note")).toString() == QLatin1String("Happy holidays!"));
+		CHECK(!got.value(QStringLiteral("giftOpened")).toBool() && got.value(QStringLiteral("text")).toString().contains(QStringLiteral("ABCD-EFGH-JKLM-NPQR")));
+		// The chat list says what it is, never the code
+		const QString line = Entry(a.Chats(), QStringLiteral("id"), fb).value(QStringLiteral("last")).toString();
+		CHECK(line.contains(QStringLiteral("Walnut")) && !line.contains(QStringLiteral("ABCD")));
+		bool on_laptop = false;
+		for(const QVariant &m : a2.messages(fb))
+			on_laptop = on_laptop || m.toMap().value(QStringLiteral("gift")).toMap().value(QStringLiteral("code")).toString() == QLatin1String("ABCD-EFGH-JKLM-NPQR");
+		CHECK(on_laptop);
+		// Bob's own copy keeps the gift too
+		bool own = false;
+		for(const QVariant &m : b.messages(fa))
+			own = own || (m.toMap().value(QStringLiteral("mine")).toBool() && m.toMap().contains(QStringLiteral("gift")));
+		CHECK(own);
+		a.sendGiftOpened(fb, got.value(QStringLiteral("id")).toString());
+		Settle({ &a });
+		Refresh({ &b, &a2 });
+		auto opened = [&](const FriendsClient &c, const QString &chat) {
+			for(const QVariant &m : c.messages(chat))
+				if(m.toMap().value(QStringLiteral("id")) == got.value(QStringLiteral("id")))
+					return m.toMap().value(QStringLiteral("giftOpened")).toBool();
+			return false;
+		};
+		CHECK(opened(a, fb));
+		CHECK(opened(b, fa));
+		CHECK(opened(a2, fb));
+		CHECK(Texts(b, fa, false).contains(QStringLiteral("🎁 Opened your gift: Walnut")));
+	}
+
 	// ---- a reply: the message it answers, and a copy of its start
 	const QString laptop = Entry(b.messages(fa), QStringLiteral("text"), QStringLiteral("Now from my laptop")).value(QStringLiteral("id")).toString();
 	b.send(fa, QStringLiteral("Nice laptop"), laptop);
@@ -617,7 +715,8 @@ int main(int argc, char **argv)
 		a3.SetProfile(QStringLiteral("Alice"), QByteArray());
 		a.startLinking();
 		Settle({ &a });
-		CHECK(a.LinkText().startsWith(QStringLiteral("psrpt://link/")));
+		// Shown the new way since links show as controltogether:// (the old scheme still read)
+		CHECK(a.LinkText().startsWith(QStringLiteral("controltogether://link/")) || a.LinkText().startsWith(QStringLiteral("psrpt://link/")));
 		a3.joinLink(a.LinkText());
 		auto wait_for = [](const std::function<bool()> &done) {
 			QElapsedTimer t;

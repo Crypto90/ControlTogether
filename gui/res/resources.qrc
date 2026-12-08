@@ -109,6 +109,7 @@
     <file alias="ui/gamepad.svg">ui/gamepad.svg</file>
     <file alias="ui/globe.svg">ui/globe.svg</file>
     <file alias="ui/headphones.svg">ui/headphones.svg</file>
+    <file alias="ui/gift.svg">ui/gift.svg</file>
     <file alias="ui/heart.svg">ui/heart.svg</file>
     <file alias="ui/home.svg">ui/home.svg</file>
     <file alias="ui/layers.svg">ui/layers.svg</file>

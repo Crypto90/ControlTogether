@@ -47,6 +47,15 @@ class LooksWeb(
     private var ready = false
     /** A group to show once the page is up (the tests' way to the skins' list). */
     var showAtReady: String? = null
+    /** A code to redeem once the page is up (a friend's gift). */
+    private var redeemAtReady: String? = null
+    /** What redeeming a code with redeem() said: whether it worked, and the page's words. */
+    var onRedeemed: ((ok: Boolean, note: String) -> Unit)? = null
+
+    /** Redeems a code as one typed under Bought on Ko-fi (a friend's gift), now or once the page is up. */
+    fun redeem(code: String) = main.post {
+        if (ready) view.evaluateJavascript("ctLooks.redeem(${JSONObject.quote(code)})", null) else redeemAtReady = code
+    }
 
     val view: WebView = WebView(context).apply {
         settings.javaScriptEnabled = true
@@ -111,6 +120,8 @@ class LooksWeb(
                 "ready" -> main.post {
                     ready = true
                     showAtReady?.let { view.evaluateJavascript("ctLooks.show(${JSONObject.quote(it)})", null) }
+                    redeemAtReady?.let { view.evaluateJavascript("ctLooks.redeem(${JSONObject.quote(it)})", null) }
+                    redeemAtReady = null
                 }
                 "close" -> main.post { onClose() }
                 "call" -> {
@@ -144,6 +155,12 @@ class LooksWeb(
             val list = a.optJSONArray("proofs")
             val lines = (0 until (list?.length() ?: 0)).map { list!!.optString(it) }.filter { it.startsWith("psrpt-o1.") }
             if (lines.isNotEmpty()) keep.proofs = lines.joinToString("\n")
+            JSONObject().put("ok", true)
+        }
+        "redeemed" -> {
+            val ok = a.optBoolean("ok")
+            val note = a.optString("note")
+            main.post { onRedeemed?.invoke(ok, note) }
             JSONObject().put("ok", true)
         }
         "open" -> {

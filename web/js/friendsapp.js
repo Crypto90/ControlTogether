@@ -2,9 +2,11 @@
 // app's screen, with the app around it. What the app and the panel say to each other:
 //
 //   panel -> app  {type: 'ready', secure}        the panel is up (secure: WebCrypto is there)
-//                 {type: 'fetch', id, url, body}  a request to the friends server: the app sends it
-//                                                 without a page's Origin, as the desktop app does,
-//                                                 and answers with ctFetchDone(id, status, text)
+//                 {type: 'fetch', id, url, body, method, binary}  a request to the friends server (or the
+//                                                 looks server, for gifts): the app sends it without a
+//                                                 page's Origin, as the desktop app does, and answers with
+//                                                 ctFetchDone(id, status, text, base64); method "GET" has no
+//                                                 body, binary asks for the bytes as base64 (a picture, a skin)
 //                 {type: 'join', invite, web, title, name}  Join on a friend who hosts
 //                 {type: 'count', news, online, on}  what the Friends buttons show (on: friends are
 //                                                 on here, which the app's checks in the background need;
@@ -14,11 +16,16 @@
 //                                                 (friends/check.js noteFor), for an app in the background
 //                 {type: 'checked', state}        ctFriends.check() is done (its news came as events)
 //                 {type: 'close'}                 the panel was closed
+//                 {type: 'gift', code, id, what}   Open the gift: the app redeems the code on its Controller
+//                                                 skins page and answers with ctFriends.giftOpened(id, ok, note)
+//                 {type: 'giftuse', what}         where an opened gift is used (Controller skins)
+//                 {type: 'open', url}             a link outside the app (Ko-fi, to buy a gift): https only
 //   app -> panel  ctFriends.show(chat), .showLink(link), .setProfile(name, jpegBase64), .setPlaying(game | null),
 //                 .setHosting(card | null) (the session the app hosts: {invite, web, title, host, game, cover,
 //                 console, policy, control, players, max, talk, locked}; friends see it in the status and
 //                 join from there while there is room, and it goes into chats with Invite),
-//                 .check() (a look at the inboxes now: the app was woken in the background)
+//                 .check() (a look at the inboxes now: the app was woken in the background),
+//                 .giftOpened(id, ok, note) (what redeeming a gift's code said)
 //
 // friends.html?check: no panel, one look at the inboxes for an app that is closed or in the
 // background (friends/check.js). The app makes a web view without a window for it, and:
@@ -46,18 +53,21 @@ function post(message) {
 // Requests through the app
 let seq = 0;
 const waiting = new Map();
-window.ctFetchDone = (id, status, text) => {
+window.ctFetchDone = (id, status, text, base64 = '') => {
   const done = waiting.get(id);
   if (!done) return;
   waiting.delete(id);
-  done.resolve({ ok: status >= 200 && status < 300, status, text: async () => text });
+  done.resolve({ ok: status >= 200 && status < 300, status, text: async () => text,
+    arrayBuffer: async () => (bytes(base64) || new Uint8Array(0)).buffer });
 };
 
 function appFetch(url, init = {}) {
   return new Promise((resolve, reject) => {
     const id = ++seq;
     waiting.set(id, { resolve, reject });
-    post({ type: 'fetch', id, url: String(url), body: typeof init.body === 'string' ? init.body : String(init.body || '') });
+    const get = String(init.method || 'POST').toUpperCase() === 'GET';
+    post({ type: 'fetch', id, url: String(url), body: get ? '' : typeof init.body === 'string' ? init.body : String(init.body || ''),
+      method: get ? 'GET' : 'POST', binary: !!init.binary });
     setTimeout(() => {
       if (waiting.delete(id)) reject(new Error('The friends server did not answer.'));
     }, 20000);
@@ -113,6 +123,10 @@ function startPanel() {
       note: noteFor(kind, detail, { group: (more && more.group) || '', words: true }),
     }),
     onClose: () => post({ type: 'close' }),
+    // Gifts open in the app's Controller skins page, which redeems the code; it answers with giftOpened
+    onGift: (g) => post({ type: 'gift', code: g.code, id: g.id, what: g.what }),
+    onGiftUse: (what) => post({ type: 'giftuse', what: what || '' }),
+    onOpenUrl: (url) => post({ type: 'open', url: String(url || '') }),
     notifyWords: () => true,
     // The phone and tablet apps host sessions (the TV's too): friends may join them from the status
     hosts: true,
@@ -121,6 +135,7 @@ function startPanel() {
   panel.fr.addEventListener('hosting', (e) => sawHosting(storage(), e.detail && e.detail.fp));
 
   window.ctFriends = {
+    giftOpened: (id, ok, note) => panel.giftOpened(String(id || ''), !!ok, String(note || '')),
     show: (chat) => {
       setInSettings(false);
       panel.show(chat || '');

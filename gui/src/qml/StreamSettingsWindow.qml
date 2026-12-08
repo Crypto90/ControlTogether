@@ -24,7 +24,7 @@ Window {
 
     /** The stream view: gives the place of the game picture on screen. */
     required property Item view
-    /** The page shown, by the settings window's keys: "voice", "keyboard", "controllers", "friends" or "overlays"; "" when closed. */
+    /** The page shown, by the settings window's keys: "voice", "keyboard", "controllers", "friends", "skins" or "overlays"; "" when closed. */
     property string page: ""
 
     readonly property var pages: ({
@@ -32,6 +32,8 @@ Window {
         keyboard: { title: qsTr("Keyboard & mouse"), file: "settings/KeyboardPage.qml" },
         controllers: { title: qsTr("Controllers"), file: "settings/ControllersPage.qml" },
         friends: { title: qsTr("Friends & chats"), file: "settings/FriendsPage.qml" },
+        // A friend's gift: where it is worn
+        skins: { title: qsTr("Controller skins"), file: "settings/SkinsPage.qml" },
         // The stream menu's Overlays › Options…: what shows on the game picture and in OBS
         overlays: { title: qsTr("Overlays & OBS"), file: "settings/OverlaysPage.qml" }
     })

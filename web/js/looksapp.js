@@ -15,8 +15,11 @@
 //                  setLook {kind, colour, colourDs4, colourXb, shape, skin, version, supporterKey}
 //                  setProofs {proofs}             the looks server's proofs of what this installation bought
 //                  open {url}                     a link (Ko-fi), outside the app
+//                  redeemed {code, ok, note}      what ctLooks.redeem() said (a gift from a friend: the app
+//                                                 hands it on to the friends page, ctFriends.giftOpened)
 //                {type: 'close'}
-//   app -> page  ctLooks.pad({buttons, l2, r2, lx, ly, rx, ry}), ctLooks.held(kind)
+//   app -> page  ctLooks.pad({buttons, l2, r2, lx, ly, rx, ry}), ctLooks.held(kind),
+//                ctLooks.redeem(code)            a code to redeem now (a friend's gift), shown at Bought on Ko-fi
 //                ctLooks.back() -> bool          the remote's Back: the page's window on top closes (as
 //                                                Escape); false when none was open (the app's Back then)
 
@@ -272,6 +275,7 @@ class Page {
 
   async redeem(code) {
     const { status, answer } = await this.server({ action: 'redeem', code });
+    this.noteFailed = !answer || !answer.ok;
     if (!answer || !answer.ok) {
       this.note = this.failure(status, answer);
     } else {
@@ -538,6 +542,18 @@ window.ctLooks = {
     if (!d) return false;
     cancelDialog(d);
     return true;
+  },
+  /**
+   * A code to redeem now: a friend's gift, opened in the friends page. Redeemed as one typed under
+   * Bought on Ko-fi; what that said goes back to the app (call redeemed), and the page shows where
+   * it went (the skins to choose for credits, the skins it brought).
+   */
+  async redeem(code) {
+    const said = await page.redeem(String(code || ''));
+    const ok = !page.noteFailed;
+    call('redeemed', { code: String(code || ''), ok, note: said || '' });
+    window.ctLooks.show(page.credits() > 0 ? 'Controller skins' : 'Bought on Ko-fi');
+    return ok;
   },
   /** To a group by its title ("Controller skins"), once the list is there: the tests' way to it. */
   show(title) {

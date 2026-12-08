@@ -710,6 +710,35 @@ int main(int argc, char **argv)
 	panel->setProperty("sheet", QStringLiteral("plan"));
 	shot(QStringLiteral("friends-plan-new.png"));
 	panel->setProperty("sheet", QString());
+
+	// Gifts: Sam gives Mara a controller skin (wrapped until she opens it), Mara gives Lea any four skins
+	mara.SetLooksUrl(QStringLiteral("http://127.0.0.1:9/")); // the code check finds no server here: nothing said about it
+	sam.sendGift(mara.Fingerprint(), QVariantMap{ { QStringLiteral("code"), QStringLiteral("ABCD-EFGH-JKLM-NPQR") },
+		{ QStringLiteral("what"), QStringLiteral("skin:sugar-glaze") }, { QStringLiteral("name"), QStringLiteral("Sugar Glaze") },
+		{ QStringLiteral("design"), QStringLiteral("ginger") }, { QStringLiteral("note"), QStringLiteral("Merry Christmas, Mara! 🎄") } });
+	mara.sendGift(lea.Fingerprint(), QVariantMap{ { QStringLiteral("code"), QStringLiteral("WXYZ-2345-6789-ABCD") },
+		{ QStringLiteral("what"), QStringLiteral("four") }, { QStringLiteral("name"), QStringLiteral("Any 4 controller skins") },
+		{ QStringLiteral("design"), QStringLiteral("neon") }, { QStringLiteral("note"), QStringLiteral("Pick your favourites") } });
+	Settle({ &sam, &mara });
+	Refresh({ &mara });
+	panel->setProperty("chat", sam.Fingerprint());
+	shot(QStringLiteral("friends-gift-wrapped.png"));
+	panel->setProperty("chat", lea.Fingerprint());
+	shot(QStringLiteral("friends-gift-given.png"));
+	const QVariant for_jonas = QVariantMap{ { QStringLiteral("fp"), jonas.Fingerprint() }, { QStringLiteral("name"), QStringLiteral("Jonas") } };
+	QMetaObject::invokeMethod(panel, "giveGift", Q_ARG(QVariant, for_jonas));
+	shot(QStringLiteral("friends-gift-pick.png"));
+	if(QObject *sheet = panel->findChild<QObject *>(QStringLiteral("giftSheet")))
+	{
+		const QVariant four = QVariantMap{ { QStringLiteral("what"), QStringLiteral("four") },
+			{ QStringLiteral("name"), QStringLiteral("Any 4 controller skins") }, { QStringLiteral("line"), QStringLiteral("Any 4 controller skins of their choice") },
+			{ QStringLiteral("price"), QStringLiteral("9 €") }, { QStringLiteral("kofi"), QStringLiteral("d33b0bdbf8") } };
+		QMetaObject::invokeMethod(sheet, "pick", Q_ARG(QVariant, four));
+		if(QObject *code = sheet->findChild<QObject *>(QStringLiteral("giftCode")))
+			code->setProperty("text", QStringLiteral("Your code: abcd-efgh-jklm-npqr"));
+		shot(QStringLiteral("friends-gift-code.png"));
+	}
+	panel->setProperty("sheet", QString());
 	panel->setProperty("chat", QString());
 	panel->setProperty("tab", 0);
 	// The quick reactions

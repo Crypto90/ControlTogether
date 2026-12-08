@@ -1,0 +1,585 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// Gifts in the friends panel, as the app draws them (GiftPicture.qml, GiftCard.qml, GiftSheet.qml):
+// the picture of what a gift is on its design, the card in a chat (wrapped for whoever gets it until
+// it is opened), and the sheet that gives one: pick it, buy it on Ko-fi, paste the code from Ko-fi's
+// e-mail, wrap it, send it. The rules are gift.js's.
+//
+// The project's looks server answers the list, a look's preview, a skin's file and peek. In a
+// browser the page asks it itself (its origin is allowed there); in the phone and TV apps the app
+// asks for it (`fetch` of the panel), as for the friends server.
+
+import { button, el } from '../dom.js';
+import { icon } from '../menu.js';
+import { readSkinFile } from '../skinrender.js';
+import { SkinPadView } from '../skinpad.js';
+import { DEFAULT_LOOKS_URL } from '../servers.js';
+import { DESIGNS, catalogue, codeIn, fits, kindOf, idOf, kofiUrl, normalCode, whatOfPeek } from './gift.js';
+
+/** The designs' names, as the app's sheet says them. */
+export const DESIGN_NAMES = { winter: 'Winter night', ginger: 'Gingerbread', neon: 'Neon' };
+
+/**
+ * The looks server for gifts: the list of what is out, pictures, and peek. `fetch` as the panel's
+ * (the apps' own, or the browser's).
+ */
+export class GiftSource {
+  constructor(fetchFn = null, url = DEFAULT_LOOKS_URL) {
+    this.fetch = fetchFn || ((u, init) => globalThis.fetch(u, init));
+    this.url = url;
+    this.listed = null;
+    this.listing = null;
+    this.pictures = new Map();
+    this.onChange = null;
+  }
+
+  /** {looks, skins} as the server lists them; {looks: [], skins: []} without an answer. */
+  list() {
+    if (this.listed) return Promise.resolve(this.listed);
+    if (!this.listing) {
+      this.listing = (async () => {
+        try {
+          const r = await this.fetch(`${this.url}?v=1`, { method: 'GET' });
+          const a = r.ok ? JSON.parse(await r.text()) : null;
+          this.listed = a && a.ok ? { looks: Array.isArray(a.looks) ? a.looks : [], skins: Array.isArray(a.skins) ? a.skins : [] } : null;
+        } catch (e) {
+          this.listed = null;
+        }
+        this.listing = null;
+        if (this.listed && this.onChange) this.onChange();
+        return this.listed || { looks: [], skins: [] };
+      })();
+    }
+    return this.listing;
+  }
+
+  /** Everything that can be given, as far as the list is here (the year and any four always). */
+  items() {
+    return catalogue(this.listed);
+  }
+
+  /** {fits, holds, used} for a code and the gift picked (gift.js fits(), whatOfPeek()); fits "" without an answer. */
+  async peek(code, what) {
+    const c = normalCode(code);
+    if (!c) return { fits: 'bad' };
+    try {
+      const r = await this.fetch(this.url, { method: 'POST', body: new URLSearchParams({ v: '1', action: 'peek', code: c }).toString(),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      if (r.status === 404) return { fits: 'unknown' };
+      if (r.status === 410) return { fits: 'replaced' };
+      const a = r.ok ? JSON.parse(await r.text()) : null;
+      if (!a || a.ok !== true) return { fits: '' };
+      return { fits: fits(what, a), holds: whatOfPeek(a), used: Number.isInteger(a.used) ? a.used : 0 };
+    } catch (e) {
+      // A server that does not know peek yet, or no answer: the gift goes without the check
+      return { fits: '' };
+    }
+  }
+
+  /** The bytes of a look's preview or a skin's file, kept for the page's life; null without them. */
+  async bytes(query) {
+    if (this.pictures.has(query)) return this.pictures.get(query);
+    const p = (async () => {
+      try {
+        const r = await this.fetch(`${this.url}?v=1&${query}`, { method: 'GET', binary: true });
+        if (!r.ok) return null;
+        return new Uint8Array(await r.arrayBuffer());
+      } catch (e) {
+        return null;
+      }
+    })();
+    this.pictures.set(query, p);
+    return p;
+  }
+
+  /** A look's preview as a blob: address, or "". */
+  async preview(id) {
+    const key = `preview=${encodeURIComponent(id)}`;
+    const b = await this.bytes(key);
+    if (!b || b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return '';
+    if (!this.previewUrls) this.previewUrls = new Map();
+    if (!this.previewUrls.has(id)) this.previewUrls.set(id, URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })));
+    return this.previewUrls.get(id);
+  }
+
+  /** A skin read and checked (skinrender.js), or null. */
+  async skin(id) {
+    if (!this.skins) this.skins = new Map();
+    if (!this.skins.has(id)) {
+      this.skins.set(id, (async () => {
+        const b = await this.bytes(`skin=${encodeURIComponent(id)}`);
+        const read = b ? await readSkinFile(b) : null;
+        return read && read.skin ? read.skin : null;
+      })());
+    }
+    return this.skins.get(id);
+  }
+}
+
+/**
+ * What a gift is, as a picture on its design: a skin on a controller, a look's preview, the "4" of
+ * any four, the heart of a year. `what` "" is the paper alone.
+ */
+export function giftPicture(source, what, design = 'winter', className = '') {
+  const box = el('div', `gift-pic ${DESIGNS.includes(design) ? design : 'winter'} ${className}`.trim());
+  box.setAttribute('aria-hidden', 'true');
+  const kind = kindOf(what);
+  const id = idOf(what);
+  const sign = (text) => {
+    const s = el('span', 'gift-words', text);
+    box.replaceChildren(s);
+  };
+  if (kind === 'four') sign('4');
+  else if (kind === 'year') sign('♥');
+  else if (kind) box.append(icon('gift', 28, 'gift-sign'));
+  if (!source || !kind || kind === 'four' || kind === 'year') return box;
+  const list = source.listed || { looks: [], skins: [] };
+  const skin = kind === 'skin' ? list.skins.find((s) => s.id === id) : kind === 'lookskin' ? list.skins.find((s) => s.look === id) : null;
+  const lookId = kind === 'look' || kind === 'lookskin' ? id : '';
+  const load = async () => {
+    if (lookId) {
+      const url = await source.preview(lookId);
+      if (url && box.isConnected !== false) {
+        const img = el('img', 'gift-preview');
+        img.alt = '';
+        img.src = url;
+        box.querySelector('.gift-sign')?.remove();
+        box.prepend(img);
+        box.classList.toggle('dim', kind === 'lookskin');
+      }
+    }
+    if (skin) {
+      const read = await source.skin(skin.id);
+      if (read) {
+        const h = box.clientHeight || 56;
+        const w = box.clientWidth || 72;
+        const share = kind === 'lookskin' ? 0.62 : 0.8;
+        const factor = Math.min(w * share, h * 0.92 * 868 / 672) / 807;
+        const pad = new SkinPadView(read, 'ds', factor);
+        pad.el.classList.add('gift-skin');
+        box.querySelector('.gift-sign')?.remove();
+        box.append(pad.el);
+      }
+    }
+  };
+  // Pictures once they come into view: a list of every skin and look asks for them a few at a time
+  if (typeof IntersectionObserver === 'function') {
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      seen.disconnect();
+      load();
+    }, { rootMargin: '200px' });
+    seen.observe(box);
+  } else load();
+  return box;
+}
+
+/** The ribbon and bow over a wrapped gift. */
+function wrapping(design) {
+  const w = el('div', `gift-wrap ${design}`);
+  w.setAttribute('aria-hidden', 'true');
+  for (let i = 0; i < 14; i++) {
+    const star = el('i', 'gift-star');
+    star.style.left = `${(i * 73 + 29) % 97}%`;
+    star.style.top = `${(i * 41 + 17) % 93}%`;
+    if (i % 3 === 0) star.classList.add('big');
+    w.append(star);
+  }
+  w.append(el('i', 'gift-band down'), el('i', 'gift-band across'), el('i', 'gift-bow left'), el('i', 'gift-bow right'), el('i', 'gift-knot'));
+  return w;
+}
+
+/** What a gift is, in a few words: for whoever got it, or for its giver (GiftCard.qml). */
+function lineFor(kind, mine = false) {
+  if (mine) {
+    return {
+      skin: 'A controller skin, theirs for good', look: 'A look for their stream scenes', lookskin: 'A look and its controller skin',
+      four: 'Any four controller skins of their choice', year: 'Every look and every skin for a year, new ones too',
+    }[kind] || '';
+  }
+  return {
+    skin: 'A controller skin, yours for good', look: 'A look for your stream scenes', lookskin: 'A look and its controller skin',
+    four: 'Pick any four controller skins you like', year: 'Every look and every skin for a year, new ones too',
+  }[kind] || '';
+}
+
+function nameFor(gift) {
+  if (gift.name) return gift.name;
+  return { four: 'Any 4 controller skins', year: 'A year as a supporter' }[kindOf(gift.what)] || 'A gift';
+}
+
+/**
+ * A gift in a chat (GiftCard.qml). o: {mine, person, opened, busy, note, failed, time, app (the
+ * phone and TV apps open it; a browser shows where), onOpen, onUse, onCopy, source}.
+ */
+export function giftCard(gift, o) {
+  const kind = kindOf(gift.what);
+  const design = DESIGNS.includes(gift.design) ? gift.design : 'winter';
+  const wrapped = !o.mine && !o.opened;
+  const c = el('div', `gift-card ${design}${wrapped ? ' wrapped' : ''}`);
+  const top = el('div', 'gift-top');
+  top.append(giftPicture(o.source, gift.what, design, 'gift-big'));
+  if (wrapped) top.append(wrapping(design));
+  const body = el('div', 'gift-body');
+  body.append(el('div', 'gift-kicker', o.mine ? `Your gift for ${o.person}` : `A gift from ${o.person}`),
+    el('div', 'gift-name', wrapped ? 'Something for you' : nameFor(gift)),
+    el('div', 'gift-line', wrapped ? 'Open it to see what it is.' : lineFor(kind, o.mine)));
+  if (gift.note) body.append(el('div', 'gift-note', `“${gift.note}”`));
+  if (o.note) body.append(el('div', `gift-said${o.failed ? ' bad' : ''}`, o.note));
+  const foot = el('div', 'gift-foot');
+  if (!o.mine) {
+    const b = button(`${wrapped ? 'brand ' : ''}gift-go`, '', () => (wrapped ? o.onOpen() : o.onUse()));
+    const words = o.busy ? 'Opening…' : wrapped ? (o.app ? 'Open the gift' : 'Open it in the app')
+      : kind === 'four' ? 'Choose your 4' : kind === 'look' ? 'See it in Stream scenes' : kind === 'year' ? 'See your skins' : 'Wear it';
+    if (wrapped) b.append(icon('gift', 16));
+    b.append(el('span', '', words));
+    b.disabled = !!o.busy;
+    foot.append(b);
+  } else {
+    const state = el('span', `gift-state${o.opened ? ' good' : ''}`);
+    state.append(icon(o.opened ? 'check' : 'gift', 14), el('span', '', o.opened ? `${o.person} opened it` : 'Not opened yet'));
+    foot.append(state);
+  }
+  // Opened on another of this player's devices: this one redeems it too (six places a code)
+  const again = !o.mine && o.opened && o.app ? button('gift-again', o.busy ? 'Opening…' : 'Open on this device too', () => o.onOpen()) : null;
+  if (again) again.disabled = !!o.busy;
+  const copy = button('icon-button small gift-copy', '', () => o.onCopy());
+  copy.append(icon('copy', 16));
+  copy.title = 'Copy the code';
+  copy.setAttribute('aria-label', 'Copy the code');
+  foot.append(copy, el('span', 'gift-time', o.time || ''));
+  body.append(foot);
+  if (again) body.append(again);
+  c.append(top, body);
+  return c;
+}
+
+/**
+ * The sheet that gives a friend a gift (GiftSheet.qml): a face of the panel. What was picked and
+ * typed stays per friend while the page is open (and in this browser's storage, so that coming
+ * back from Ko-fi finds it).
+ */
+export class GiftSheet {
+  /**
+   * @param {object} o {source: GiftSource, send: (fp, gift) => Promise<boolean>, back: () => void,
+   *   sent: (fp) => void, open: (url) => void (a link outside: the apps open it themselves),
+   *   field, pillButton, iconButton: the panel's own makers}
+   */
+  constructor(o) {
+    this.o = o;
+    this.friend = null;
+    this.step = 'pick';
+    this.item = null;
+    this.code = '';
+    this.peeked = null;
+    this.peeking = false;
+    this.design = 'winter';
+    this.face = this.build();
+    o.source.onChange = () => this.render();
+  }
+
+  static DRAFTS = 'ct.gift.drafts';
+
+  drafts() {
+    try {
+      const d = JSON.parse(localStorage.getItem(GiftSheet.DRAFTS) || '{}');
+      return d && typeof d === 'object' ? d : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  keep() {
+    if (!this.friend) return;
+    const d = this.drafts();
+    d[this.friend.fp] = { what: this.item ? this.item.what : '', code: this.code || this.codeField.input.value.slice(0, 200), design: this.design,
+      note: this.noteField.input.value, at: Date.now() };
+    // A week at most: a draft is for coming back from Ko-fi
+    for (const [k, v] of Object.entries(d)) if (!v || Date.now() - (v.at || 0) > 7 * 86400000) delete d[k];
+    try {
+      localStorage.setItem(GiftSheet.DRAFTS, JSON.stringify(d));
+    } catch (e) {
+      // Storage full or off: it lasts while the page is open
+    }
+  }
+
+  forget() {
+    const d = this.drafts();
+    if (this.friend) delete d[this.friend.fp];
+    try {
+      localStorage.setItem(GiftSheet.DRAFTS, JSON.stringify(d));
+    } catch (e) {
+      // nothing to forget then
+    }
+  }
+
+  start(friend) {
+    this.friend = friend;
+    this.step = 'pick';
+    this.item = null;
+    this.code = '';
+    this.peeked = null;
+    this.peeking = false;
+    this.design = 'winter';
+    this.search.input.value = '';
+    this.codeField.input.value = '';
+    this.noteField.input.value = '';
+    const d = this.drafts()[friend.fp];
+    this.o.source.list().then(() => {
+      if (this.friend !== friend) return;
+      // The shop is here: a draft's gift is in it now, and its code is asked about for it
+      if (d && d.what && !this.item) {
+        this.item = this.o.source.items().find((i) => i.what === d.what) || null;
+        if (this.item && this.code) this.check();
+      }
+      this.render();
+    });
+    if (d) {
+      this.design = DESIGNS.includes(d.design) ? d.design : 'winter';
+      this.noteField.input.value = d.note || '';
+      this.codeField.input.value = d.code || '';
+      this.item = this.o.source.items().find((i) => i.what === d.what) || null;
+      this.step = d.what || d.code ? 'code' : 'pick';
+      this.typed();
+    }
+    this.render();
+  }
+
+  build() {
+    const f = el('section', 'fr-face fr-sheet gift-sheet');
+    const head = el('div', 'fr-chat-head');
+    this.title = el('b', 'fr-sheet-title');
+    head.append(this.o.iconButton('back', 'Back', () => {
+      if (this.step === 'code' && !this.code) {
+        this.step = 'pick';
+        this.render();
+        return;
+      }
+      this.keep();
+      this.o.back();
+    }), this.title);
+    const scroll = el('div', 'fr-scroll');
+    const col = el('div', 'fr-sheet-col');
+
+    // ---- what to give
+    this.pickBox = el('div', 'gift-pick');
+    this.intro = el('p', 'fr-soft');
+    const searchRow = el('div', 'gift-row');
+    this.search = this.o.field(null, 'Search skins and looks', 60);
+    this.search.input.addEventListener('input', () => this.renderList());
+    searchRow.append(this.search, this.o.pillButton('', 'I have a code', '', () => {
+      this.item = null;
+      this.step = 'code';
+      this.render();
+      this.codeField.input.focus();
+    }));
+    this.list = el('div', 'gift-list');
+    this.list.setAttribute('role', 'list');
+    this.pickBox.append(this.intro, searchRow, this.list);
+
+    // ---- buy, paste, wrap, send
+    this.codeBox = el('div', 'gift-code');
+    this.chosen = el('div', 'gift-chosen');
+    this.buyTitle = step(1, 'Buy it on Ko-fi');
+    this.buy = this.o.pillButton('brand', 'Buy on Ko-fi', 'enter', () => {
+      if (this.item) this.o.open(kofiUrl(this.item.what, this.item.kofi || ''));
+    }, false);
+    this.buy.classList.add('gift-wide');
+    this.buyNote = el('p', 'fr-soft small');
+    this.codeTitle = step(2, 'Paste the code from the e-mail');
+    const codeRow = el('div', 'gift-row');
+    this.codeField = this.o.field(null, 'ABCD-EFGH-JKLM-NPQR', 2000);
+    this.codeField.input.autocapitalize = 'characters';
+    this.codeField.input.addEventListener('input', () => this.typed());
+    const paste = this.o.pillButton('', 'Paste', 'copy', async () => {
+      try {
+        const text = await navigator.clipboard.readText();
+        this.codeField.input.value = text;
+        this.typed();
+      } catch (e) {
+        this.codeField.input.focus();
+      }
+    });
+    codeRow.append(this.codeField, paste);
+    this.status = el('p', 'gift-status');
+    this.instead = this.o.pillButton('primary', '', '', () => {
+      this.item = this.holdsItem();
+      this.check();
+      this.keep();
+      this.render();
+    });
+    this.pickWhat = this.o.pillButton('primary', 'Pick what it is', '', () => {
+      this.step = 'pick';
+      this.render();
+    });
+    this.wrapTitle = step(3, 'Wrap it');
+    this.papers = el('div', 'gift-papers');
+    this.paperButtons = DESIGNS.map((d) => {
+      const b = button('gift-paper', '', () => {
+        this.design = d;
+        this.keep();
+        this.render();
+      });
+      b.append(giftPicture(null, '', d), el('span', '', DESIGN_NAMES[d]));
+      b.setAttribute('aria-label', DESIGN_NAMES[d]);
+      b.dataset.design = d;
+      this.papers.append(b);
+      return b;
+    });
+    this.noteField = this.o.field(null, 'A few words (optional)', 200);
+    this.noteField.input.addEventListener('input', () => this.keep());
+    this.send = this.o.pillButton('brand', 'Send the gift', 'gift', () => this.sendIt(), false);
+    this.send.classList.add('gift-wide', 'gift-send');
+    this.sendNote = el('p', 'fr-soft small');
+    this.codeBox.append(this.chosen, this.buyTitle, this.buy, this.buyNote, this.codeTitle, codeRow, this.status, this.instead,
+      this.pickWhat, this.wrapTitle, this.papers, this.noteField, this.send, this.sendNote);
+
+    col.append(this.pickBox, this.codeBox);
+    scroll.append(col);
+    f.append(head, el('div', 'fr-rule'), scroll);
+    return f;
+  }
+
+  holdsItem() {
+    const h = this.peeked ? this.peeked.holds || '' : '';
+    return h ? this.o.source.items().find((i) => i.what === h) || null : null;
+  }
+
+  typed() {
+    const text = this.codeField.input.value;
+    const found = codeIn(text) || normalCode(text);
+    if (found !== this.code) {
+      this.code = found;
+      this.peeked = null;
+      this.peeking = false;
+      if (found) this.check();
+    }
+    this.keep();
+    this.render();
+  }
+
+  /** Asks what the code holds for the gift picked now; an answer for another code or gift is not taken. */
+  async check() {
+    const code = this.code;
+    const what = this.item ? this.item.what : '';
+    if (!code) return;
+    this.peeking = true;
+    this.peeked = null;
+    this.render();
+    const a = await this.o.source.peek(code, what);
+    if (code !== this.code || what !== (this.item ? this.item.what : '')) return;
+    this.peeking = false;
+    this.peeked = a;
+    // A code bought without picking here first: it says what it is, and is asked again for it
+    if (!this.item) {
+      this.item = this.holdsItem();
+      if (this.item) {
+        this.keep();
+        this.check();
+        return;
+      }
+    }
+    this.render();
+  }
+
+  canSend() {
+    const f = this.peeked ? this.peeked.fits : '';
+    return !!this.item && this.code.length === 19 && !this.peeking && !['other', 'unknown', 'replaced', 'bad'].includes(f);
+  }
+
+  async sendIt() {
+    if (!this.canSend() || this.sending) return;
+    this.sending = true;
+    const ok = await this.o.send(this.friend.fp, { code: this.code, what: this.item.what, name: this.item.name, design: this.design,
+      note: this.noteField.input.value.trim() });
+    this.sending = false;
+    if (!ok) return;
+    this.forget();
+    this.o.sent(this.friend.fp);
+  }
+
+  renderList() {
+    const words = this.search.input.value.trim().toLowerCase();
+    const items = this.o.source.items().filter((i) => !words || `${i.name} ${i.line}`.toLowerCase().includes(words));
+    const groupOf = (i) => (['four', 'year'].includes(kindOf(i.what)) ? 'BUNDLES' : kindOf(i.what) === 'skin' ? 'CONTROLLER SKINS' : 'LOOKS FOR THEIR STREAM');
+    const out = [];
+    let last = '';
+    for (const it of items) {
+      const g = groupOf(it);
+      if (g !== last) out.push(el('h3', 'fr-heading', g));
+      last = g;
+      const b = button('gift-item', '', () => {
+        this.item = it;
+        this.step = 'code';
+        this.keep();
+        if (this.code) this.check();
+        this.render();
+      });
+      b.setAttribute('role', 'listitem');
+      b.setAttribute('aria-label', `${it.name}, ${it.price}`);
+      const words_ = el('span', 'gift-words-col');
+      words_.append(el('b', '', it.name), el('small', '', it.line));
+      b.append(giftPicture(this.o.source, it.what, 'winter', 'gift-thumb'), words_, el('span', 'gift-price', it.price));
+      out.push(b);
+    }
+    if (!items.length) out.push(el('p', 'fr-soft gift-empty', this.o.source.listed || words ? 'Nothing by that name' : 'Loading the shop…'));
+    this.list.replaceChildren(...out);
+  }
+
+  render() {
+    if (!this.friend) return;
+    const name = this.friend.name || 'your friend';
+    this.title.textContent = `A gift for ${name}`;
+    this.pickBox.hidden = this.step !== 'pick';
+    this.codeBox.hidden = this.step !== 'code';
+    if (this.step === 'pick') {
+      this.intro.textContent = `Pick something from the Ko-fi shop. You pay for it on Ko-fi, Ko-fi e-mails you its code, and it goes to ${name} here, wrapped.`;
+      this.renderList();
+      return;
+    }
+    const it = this.item;
+    for (const e of [this.chosen, this.buyTitle, this.buy, this.buyNote, this.wrapTitle, this.papers, this.noteField, this.send, this.sendNote]) e.hidden = !it;
+    if (it) {
+      const words = el('span', 'gift-words-col');
+      words.append(el('b', '', it.name), el('small', '', `${it.price} · ${it.line}`));
+      const change = this.o.pillButton('', 'Change', '', () => {
+        this.step = 'pick';
+        this.render();
+      });
+      this.chosen.replaceChildren(giftPicture(this.o.source, it.what, this.design, 'gift-thumb'), words, change);
+      this.buy.set(`Buy on Ko-fi · ${it.price}`, 'enter');
+      // The way on while there is no code yet; then the code's turn
+      this.buy.classList.toggle('brand', !this.code);
+      this.buyNote.textContent = kindOf(it.what) === 'lookskin'
+        ? 'On Ko-fi, choose “With its controller skin”. Ko-fi e-mails you the code after paying: don\'t redeem it yourself, it\'s theirs.'
+        : 'Ko-fi e-mails you the code after paying: don\'t redeem it yourself, it\'s theirs.';
+      this.noteField.input.placeholder = `A few words for ${name} (optional)`;
+      this.send.set(`Send the gift to ${name}`, 'gift');
+      this.send.disabled = !this.canSend();
+      this.sendNote.textContent = `It goes into your chat, sealed like every message. ${name} opens it with one click and gets it on up to six of their devices.`;
+      for (const b of this.paperButtons) b.classList.toggle('on', b.dataset.design === this.design);
+    }
+    this.codeTitle.querySelector('.gift-step-n').textContent = it ? '2' : '1';
+    const f = this.peeked ? this.peeked.fits : '';
+    const holds = this.holdsItem();
+    const typed = this.codeField.input.value.trim();
+    this.status.className = `gift-status ${f === 'ok' ? 'good' : f === 'used' || this.peeking ? 'soft' : 'bad'}`;
+    this.status.textContent = this.peeking ? 'Looking at the code…'
+      : this.code.length !== 19 ? (typed.length >= 16 ? 'That\'s no code: a code has 16 letters and digits.' : '')
+        : f === 'ok' ? `✓ The code for ${it ? it.name : 'this gift'}, not used yet.`
+          : f === 'used' ? `This code is in use already: ${name} would share it with whoever uses it now (it works on six installations).`
+            : f === 'other' ? (holds ? `This code is for ${holds.name}.` : 'This code is for something else.')
+              : f === 'unknown' ? 'This code isn\'t known. Check it against the e-mail.'
+                : f === 'replaced' ? 'This code was replaced by a newer one. Use the code from the newest e-mail.' : '';
+    this.status.hidden = !this.status.textContent;
+    this.instead.hidden = !(f === 'other' && holds);
+    if (holds) this.instead.set(`Give ${holds.name} instead`, '');
+    this.pickWhat.hidden = !(!it && this.code.length === 19 && !this.peeking && !holds);
+  }
+}
+
+function step(n, text) {
+  const h = el('div', 'gift-step');
+  h.append(el('span', 'gift-step-n', String(n)), el('b', '', text));
+  return h;
+}

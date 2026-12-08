@@ -127,6 +127,7 @@ const ICONS = {
   download: [2, '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'],
   upload: [2, '<path d="M12 15V4M7 9l5-5 5 5M5 20h14"/>'],
   calendar: [2, '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/>'],
+  gift: [2, '<rect x="3" y="8" width="18" height="5" rx="1.5"/><path d="M5 13v6.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V13"/><path d="M12 8v13"/><path d="M12 8C10.5 4.5 7.2 3.6 6.4 5.4 5.6 7.2 8.8 8 12 8z"/><path d="M12 8c1.5-3.5 4.8-4.4 5.6-2.6.8 1.8-2.4 2.6-5.6 2.6z"/>'],
   reply: [2.2, '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'],
   trash: [2, '<path d="M4 7h16M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/>'],
   alert: [2, '<path d="M10.3 4.2 2.6 17.6A2 2 0 0 0 4.3 20.6h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4.5M12 17.2h.01"/>'],

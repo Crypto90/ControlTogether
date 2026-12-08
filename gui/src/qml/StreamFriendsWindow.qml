@@ -23,6 +23,8 @@ Window {
     property bool open: false
     /** Friends settings: the settings over the game (StreamSettingsWindow.qml, its Friends & chats page). */
     signal settingsRequested()
+    /** A settings page to open in front of the game (a gift's skins or scenes). */
+    signal placeRequested(string page)
 
     /** This window holds the controller (StreamView.grabInput) while it shows. */
     property bool holding: false
@@ -88,6 +90,16 @@ Window {
         openSettings: function() {
             win.open = false;
             win.settingsRequested();
+        }
+        // Controller skins open in front of the game; Stream scenes only outside a session
+        openPlace: function(page) {
+            if (page !== "skins") {
+                panel.inform(qsTr("Stream scenes"), qsTr("Your new look waits under Settings › Stream scenes › Look, once you are out of the session."),
+                             { kicker: qsTr("Gift"), icon: "gift" });
+                return;
+            }
+            win.open = false;
+            win.placeRequested(page);
         }
     }
 

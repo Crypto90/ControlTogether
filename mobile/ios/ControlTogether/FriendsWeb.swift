@@ -15,6 +15,10 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
     var onEvent: ((String) -> Void)?
     var onClose: (() -> Void)?
     var onReady: (() -> Void)?
+    /// Open the gift: (code, message id); redeem it on the Controller skins page and answer with giftOpened().
+    var onGift: ((String, String) -> Void)?
+    /// Where an opened gift is used (Controller skins).
+    var onGiftUse: (() -> Void)?
     private(set) var ready = false
     private(set) var secure = false
 
@@ -98,7 +102,17 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
             NSLog("ControlTogether friends: ready, secure context %@", secure ? "yes" : "no")
             onReady?()
         case "fetch":
-            forward(id: m["id"] as? Int ?? 0, url: m["url"] as? String ?? "", body: m["body"] as? String ?? "")
+            forward(id: m["id"] as? Int ?? 0, url: m["url"] as? String ?? "", body: m["body"] as? String ?? "",
+                    get: (m["method"] as? String) == "GET", binary: m["binary"] as? Bool ?? false)
+        case "gift":
+            onGift?(m["code"] as? String ?? "", m["id"] as? String ?? "")
+        case "giftuse":
+            onGiftUse?()
+        case "open":
+            // A link outside (Ko-fi, to buy a gift): https only
+            if let s = m["url"] as? String, s.hasPrefix("https://"), let url = URL(string: s) {
+                UIApplication.shared.open(url)
+            }
         case "join":
             let invite = (m["invite"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (m["web"] as? String ?? "")
             onJoin?(invite)
@@ -121,22 +135,33 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
         }
     }
 
-    /// One request to the friends server, only there: a form, as the page's client writes it.
-    private func forward(id: Int, url: String, body: String) {
+    /// What redeeming a gift's code said (LooksWeb.redeem): its card shows it, and its giver hears it was opened.
+    func giftOpened(id: String, ok: Bool, note: String) {
+        js("ctFriends.giftOpened(\(quote(id)), \(ok), \(quote(note)))")
+    }
+
+    /// One request to the friends server (or the looks server, for gifts): a form, as the page's client
+    /// writes it, or a GET; binary: the bytes as base64 too (a look's preview, a skin's file).
+    private func forward(id: Int, url: String, body: String, get: Bool = false, binary: Bool = false) {
         guard url.hasPrefix("https://"), let u = URL(string: url) else {
-            js("ctFetchDone(\(id), 0, \"\")")
+            js("ctFetchDone(\(id), 0, \"\", \"\")")
             return
         }
         var request = URLRequest(url: u, timeoutInterval: 15)
-        request.httpMethod = "POST"
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpMethod = get ? "GET" : "POST"
         request.setValue("ControlTogether-iOS", forHTTPHeaderField: "User-Agent")
-        request.httpBody = Data(body.utf8)
+        if !get {
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Data(body.utf8)
+        }
         URLSession.shared.dataTask(with: request) { [weak self] data, response, _ in
             guard let self else { return }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            let text = String(data: (data ?? Data()).prefix(512 * 1024), encoding: .utf8) ?? ""
-            self.js("ctFetchDone(\(id), \(status), \(self.quote(text)))")
+            let bytes = data ?? Data()
+            let ok = (200..<300).contains(status)
+            let base64 = binary && ok && bytes.count <= 2 * 1024 * 1024 ? bytes.base64EncodedString() : ""
+            let text = binary && ok ? "" : String(data: bytes.prefix(512 * 1024), encoding: .utf8) ?? ""
+            self.js("ctFetchDone(\(id), \(status), \(self.quote(text)), \(self.quote(base64)))")
         }.resume()
     }
 

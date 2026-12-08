@@ -60,7 +60,7 @@ export function mutedText(until) {
 
 /**
  * The chat's ⋯ menu, in the app's order (FriendsPanel.qml): Members (a group), muting, Plan a
- * time, Safety code (a friend), Report, then Leave (a group) or Remove and Block (a friend).
+ * time, Give a gift and Safety code (a friend), Report, then Leave (a group) or Remove and Block (a friend).
  * Each entry is [label, what]; the panel does what `what` names.
  * @param {{group: boolean, friend: boolean, muted: boolean, checked?: boolean}} c
  */
@@ -71,7 +71,7 @@ export function chatMenuEntries(c) {
   if (c.muted) out.push(['Unmute', 'unmute']);
   else out.push(['Mute for 1 hour', 'mute1'], ['Mute for 8 hours', 'mute8'], ['Mute until I turn it back on', 'muteForever']);
   out.push(['Plan a time…', 'plan']);
-  if (!c.group && c.friend) out.push(['Safety code…', 'safety']);
+  if (!c.group && c.friend) out.push(['Give a gift…', 'gift'], ['Safety code…', 'safety']);
   out.push(['Report…', 'report']);
   if (c.group) out.push(['Leave group…', 'leave']);
   if (!c.group && c.friend) out.push(['Remove as friend…', 'unfriend'], ['Block…', 'block']);

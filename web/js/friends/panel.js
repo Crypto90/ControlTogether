@@ -25,6 +25,7 @@ import { button, el } from '../dom.js';
 import { icon } from '../menu.js';
 import { ask, group, menuUnder, pill, row, toggle } from '../setparts.js';
 import { FriendsClient, MUTE_FOREVER } from './client.js';
+import { GiftSheet, GiftSource, giftCard } from './giftview.js';
 import * as push from './push.js';
 import { IndexedDbStore } from './store.js';
 import * as V from './view.js';
@@ -366,6 +367,12 @@ export class FriendsPanel {
    * @param {boolean} [o.hosts] the app around the panel hosts sessions (the phone and tablet apps):
    *   "Friends can join my sessions" is offered, and a hosted session's card goes into chats (setHosted)
    * @param {boolean} [o.app] in the phone, tablet and TV apps: the friends live on this device, not in a browser
+   * @param {(gift: {code: string, id: string, chat: string, what: string}) => void} [o.onGift] the app opens a gift
+   *   (redeems its code on its Controller skins page) and answers with giftOpened(); without it (a browser)
+   *   the card says to open it in the app
+   * @param {(what: string) => void} [o.onGiftUse] the app shows where an opened gift is used
+   * @param {(url: string) => void} [o.onOpenUrl] the app opens a link outside (Ko-fi): a web view of
+   *   an app may not open windows itself
    */
   constructor(o) {
     this.o = o;
@@ -393,6 +400,10 @@ export class FriendsPanel {
     this.room = null;
     this.hosted = null;
     this.drawn = {};
+    /** Gifts (giftview.js): the looks server for them, the gift being opened, what opening each said. */
+    this.giftSource = new GiftSource(o.fetch ? (url, init) => o.fetch(url, init) : null);
+    this.openingGift = null;
+    this.giftNotes = {};
     /** The browser has a push subscription (notifications while the page is closed). */
     this.pushOn = false;
     /** The friends server was told to forget it while this player is Busy (no pushes then). */
@@ -733,8 +744,26 @@ export class FriendsPanel {
     this.listsFace = this.buildLists();
     this.chatFace = this.buildChat();
     this.sheetFace = this.buildSheet();
+    this.giftSheet = new GiftSheet({
+      source: this.giftSource,
+      send: (fp, gift) => this.fr.sendGift(fp, gift),
+      back: () => {
+        this.sheet = '';
+        this.render();
+        this.focusFirst();
+      },
+      sent: (fp) => {
+        this.sheet = '';
+        this.chat = fp;
+        this.stickToEnd = true;
+        this.render();
+      },
+      open: (url) => (this.o.onOpenUrl ? this.o.onOpenUrl(url) : window.open(url, '_blank', 'noopener')),
+      field, pillButton, iconButton,
+    });
+    this.giftFace = this.giftSheet.face;
     this.setFace = this.buildSettings();
-    this.panel.append(this.offFace, this.listsFace, this.chatFace, this.sheetFace, this.setFace);
+    this.panel.append(this.offFace, this.listsFace, this.chatFace, this.sheetFace, this.giftFace, this.setFace);
     this.root.append(veil, this.panel);
     document.body.append(this.root);
   }
@@ -1080,6 +1109,7 @@ export class FriendsPanel {
       mute8: () => this.fr.setMute(chat, Date.now() + 8 * 3600000),
       muteForever: () => this.fr.setMute(chat, MUTE_FOREVER),
       plan: () => this.openSheet('plan'),
+      gift: () => this.giveGift(f),
       safety: () => this.showSafetyCode(f),
       report: () => this.askReport(),
       leave: () => this.askLeave(g),
@@ -1457,10 +1487,68 @@ export class FriendsPanel {
 
   friendMenu(f) {
     return [
+      ['Give a gift…', () => this.giveGift(f)],
       [f.checked ? 'Safety code (checked)…' : 'Safety code…', () => this.showSafetyCode(f)],
       ['Remove as friend…', () => this.askUnfriend(f)],
       ['Block…', () => this.askBlock(f.fp, f.name)],
     ];
+  }
+
+  // ------------------------------------------------------------ gifts (gift.js, giftview.js)
+
+  giveGift(f) {
+    if (!f || !f.fp) return;
+    this.sheet = 'gift';
+    this.giftSheet.start({ fp: f.fp, name: f.name || '' });
+    this.render();
+  }
+
+  /** Opens a gift: the app redeems it (and says so with giftOpened); a browser says where. */
+  async openGift(m) {
+    if (!m || !m.gift || this.openingGift) return;
+    if (this.o.onGift) {
+      // Opened before (on another device): redeemed here too, without a second receipt to the giver
+      this.openingGift = { chat: this.chat, id: String(m.id), before: m.giftOpened === true };
+      this.o.onGift({ code: m.gift.code, id: String(m.id), chat: this.chat, what: m.gift.what });
+      // No answer from the app (its page closed before it said): the card can be pressed again
+      clearTimeout(this.openingTimer);
+      this.openingTimer = setTimeout(() => {
+        if (this.openingGift && this.openingGift.id === String(m.id)) this.giftOpened(String(m.id), false, '');
+      }, 120000);
+      this.drawn.messages = '';
+      this.render();
+      return;
+    }
+    const code = el('input', 'gift-code-shown');
+    code.readOnly = true;
+    code.value = m.gift.code;
+    code.setAttribute('aria-label', 'The code');
+    const choice = await card('Open it in the app', 'Gifts open in the ControlTogether app, on a computer, phone or tablet: that\'s where '
+      + 'controller skins and looks are worn. Open your friends there, or type this code under Settings › Controller skins › Bought on Ko-fi.',
+    [['Get the app', '', 'get'], ['Copy the code', 'brand', 'copy']], [code]);
+    if (choice === 'copy') this.copyGiftCode(m.gift.code);
+    else if (choice === 'get') window.open('https://controltogether.com/#get', '_blank', 'noopener');
+  }
+
+  /** The app's answer to onGift: the gift was opened (redeemed) or not, and what that said. */
+  giftOpened(id, ok, note = '') {
+    const g = this.openingGift && this.openingGift.id === String(id) ? this.openingGift : null;
+    if (!g) return;
+    this.openingGift = null;
+    clearTimeout(this.openingTimer);
+    this.giftNotes = { ...this.giftNotes, [String(id)]: { note: String(note || ''), failed: !ok } };
+    if (ok && !g.before) this.fr.sendGiftOpened(g.chat, g.id);
+    this.drawn.messages = '';
+    this.render();
+  }
+
+  useGift(m) {
+    if (this.o.onGiftUse) this.o.onGiftUse(m && m.gift ? m.gift.what : '');
+    else info('Wear it in the app', 'Controller skins and looks are worn in the ControlTogether app: Settings › Controller skins.');
+  }
+
+  copyGiftCode(code) {
+    if (navigator.clipboard) navigator.clipboard.writeText(code).catch(() => {});
   }
 
   async showSafetyCode(f) {
@@ -1614,6 +1702,7 @@ export class FriendsPanel {
     // A page of the app's Settings (ctFriends.settings): its settings, whatever was pressed
     if (this.face === 'settings' || inAppSettings()) return this.setFace;
     if (!this.fr.enabled) return this.offFace;
+    if (this.sheet === 'gift') return this.giftFace;
     if (this.sheet) return this.sheetFace;
     return this.chat ? this.chatFace : this.listsFace;
   }
@@ -1621,7 +1710,11 @@ export class FriendsPanel {
   render() {
     if (!this.isOpen) return;
     const face = this.currentFace();
-    for (const f of [this.offFace, this.listsFace, this.chatFace, this.sheetFace, this.setFace]) f.hidden = f !== face;
+    for (const f of [this.offFace, this.listsFace, this.chatFace, this.sheetFace, this.giftFace, this.setFace]) f.hidden = f !== face;
+    if (face === this.giftFace) {
+      this.giftSheet.render();
+      return;
+    }
     if (face === this.offFace) this.renderOff();
     else if (face === this.listsFace) this.renderLists();
     else if (face === this.chatFace) this.renderChat();
@@ -1847,7 +1940,8 @@ export class FriendsPanel {
     // No answering a message that has gone meanwhile
     const reply = this.chatInput.reply;
     if (reply && !messages.some((m) => String(m.id) === reply.id && !m.deleted)) this.chatInput.setReply(null);
-    const key = JSON.stringify([this.chat, messages.map((m) => [m.id, m.state, m.votes, m.name, m.reactions, m.deleted, m.quoted, m.mention]),
+    const key = JSON.stringify([this.chat, messages.map((m) => [m.id, m.state, m.votes, m.name, m.reactions, m.deleted, m.quoted, m.mention,
+      m.giftOpened, this.giftNotes[String(m.id)] || null, !!this.openingGift && this.openingGift.id === String(m.id)]),
       [...readers], lives, person, members, avatars, names, open, new Date(now).toDateString()]);
     if (this.drawn.messages === key) return;
     const otherChat = this.drawn.messagesChat !== this.chat;
@@ -1884,6 +1978,12 @@ export class FriendsPanel {
     } else if (m.join) {
       card = inviteCard(m.join, { mine, person: g ? m.name || 'A member' : person, live, time,
         onJoin: () => this.join(m.join, g ? m.name : person) });
+    } else if (m.gift && !g) {
+      const said = this.giftNotes[String(m.id)] || null;
+      card = giftCard(m.gift, { mine, person: mine ? person : m.name || person, opened: m.giftOpened === true,
+        busy: !!this.openingGift && this.openingGift.id === String(m.id), note: said ? said.note : '', failed: said ? said.failed : false,
+        time, app: !!this.o.onGift, source: this.giftSource,
+        onOpen: () => this.openGift(m), onUse: () => this.useGift(m), onCopy: () => this.copyGiftCode(m.gift.code) });
     }
     // What it answers: the writer's name (one's own in the accent colour) and a line of it
     const q = m.quoted;
@@ -1919,7 +2019,7 @@ export class FriendsPanel {
       },
       // Only where one can still write, as the app; "Replying to yourself" for one's own, as the app says it
       onReply: canWrite ? () => this.chatInput.setReply({ id: key, name: mine ? 'yourself' : m.name || 'a member',
-        text: oneLine(m.text || '') }) : null,
+        text: m.gift ? `🎁 ${m.gift.name || 'A gift'}` : oneLine(m.text || '') }) : null,
       onDelete: mine ? async () => {
         if (await askDelete()) this.fr.deleteMessage(chat, m.id);
       } : null,

@@ -4,6 +4,7 @@
 
 #include "chattext.h"
 #include "coplaylinkpreview.h"
+#include "friendgift.h"
 #include "keystore.h"
 
 #include <coplay/invite.h>
@@ -252,6 +253,22 @@ QString ClipUtf8(const QString &text, size_t max)
 
 /** A quote of a message: the start of its text (a card's or plan's text too), on one line. */
 const size_t kMaxQuoteBytes = 160;
+
+/** A gift message in a word or two, without its code: for the chat list, notifications, quotes and reports. */
+QString GiftSummary(const QJsonObject &m)
+{
+	const QJsonObject gift = m.value(QStringLiteral("gift")).toObject();
+	QString name = gift.value(QStringLiteral("name")).toString();
+	if(name.isEmpty())
+		name = friendgift::LineOf(gift.value(QStringLiteral("what")).toString());
+	return QStringLiteral("🎁 ") + name;
+}
+
+/** The text a message stands for outside its bubble: a gift's summary (never its code), else its text. */
+QString ShownText(const QJsonObject &m)
+{
+	return m.value(QStringLiteral("gift")).isObject() ? GiftSummary(m) : m.value(QStringLiteral("text")).toString();
+}
 const int kMaxIdLength = 64;
 /** Deletes for messages not here yet, kept per chat. */
 const int kGoneKept = 100;
@@ -259,6 +276,19 @@ const int kGoneKept = 100;
 const double kMutedForGood = 9.0e15;
 
 /** What a reply carries (reply, quote) as a friend sent it, checked, into m; nothing if it is not one. */
+/** A gift (a code given to a friend) and a gift's receipt from a payload, as a client keeps them (friendgift.h). */
+void TakeGift(const QJsonObject &p, QJsonObject &m)
+{
+	m.remove(QStringLiteral("gift"));
+	m.remove(QStringLiteral("opened"));
+	const QJsonObject gift = friendgift::CleanGift(p.value(QStringLiteral("gift")));
+	if(!gift.isEmpty())
+		m[QStringLiteral("gift")] = gift;
+	const QString opened = friendgift::CleanOpened(p.value(QStringLiteral("opened")));
+	if(!opened.isEmpty())
+		m[QStringLiteral("opened")] = opened;
+}
+
 void TakeReply(const QJsonObject &p, QJsonObject &m)
 {
 	m.remove(QStringLiteral("reply"));
@@ -1451,6 +1481,8 @@ QVariantList FriendsClient::Chats() const
 		const QString card_title = card.value(QStringLiteral("title")).toString(tr("a session"));
 		QString line = msgs.isEmpty() ? tr("No messages yet")
 			: last.value(QStringLiteral("deleted")).toBool() ? tr("Message deleted")
+			: last.value(QStringLiteral("gift")).isObject() ? (last.value(QStringLiteral("mine")).toBool()
+				? tr("You gave a gift: %1").arg(GiftSummary(last).mid(3)) : tr("A gift for you: %1").arg(GiftSummary(last).mid(3)))
 			: card.isEmpty() ? last.value(QStringLiteral("text")).toString()
 			: last.value(QStringLiteral("mine")).toBool() ? tr("You invited them to %1").arg(card_title) : tr("Invites you to %1").arg(card_title);
 		// In a group: who wrote it
@@ -2185,9 +2217,23 @@ QVariantList FriendsClient::messages(const QString &chat) const
 	QHash<QString, qsizetype> index;
 	for(qsizetype i = 0; i < msgs.size(); i++)
 		index.insert(msgs[i].toObject().value(QStringLiteral("id")).toString(), i);
+	// Gifts opened: a receipt (a message with "opened") from whoever did not give it
+	QSet<QString> opened;
+	for(const QJsonValue &v : msgs)
+	{
+		const QJsonObject r = v.toObject();
+		const QString of = r.value(QStringLiteral("opened")).toString();
+		if(of.isEmpty() || !index.contains(of))
+			continue;
+		const QJsonObject gift = msgs[index.value(of)].toObject();
+		if(gift.value(QStringLiteral("gift")).isObject() && gift.value(QStringLiteral("from")).toString() != r.value(QStringLiteral("from")).toString())
+			opened.insert(of);
+	}
 	for(const QJsonValue &v : msgs)
 	{
 		QVariantMap m = v.toObject().toVariantMap();
+		if(m.contains(QStringLiteral("gift")))
+			m[QStringLiteral("giftOpened")] = opened.contains(m.value(QStringLiteral("id")).toString());
 		const QString from = m.value(QStringLiteral("from")).toString();
 		m[QStringLiteral("name")] = m.value(QStringLiteral("mine")).toBool() ? profile_name : name_of(from);
 		m[QStringLiteral("html")] = chattext::Html(m.value(QStringLiteral("text")).toString(), mention_names);
@@ -2205,7 +2251,7 @@ QVariantList FriendsClient::messages(const QString &chat) const
 				to[QStringLiteral("found")] = true;
 				to[QStringLiteral("deleted")] = gone;
 				to[QStringLiteral("name")] = original.value(QStringLiteral("mine")).toBool() ? profile_name : name_of(original.value(QStringLiteral("from")).toString());
-				to[QStringLiteral("text")] = gone ? tr("Deleted message") : ClipUtf8(original.value(QStringLiteral("text")).toString(), kMaxQuoteBytes);
+				to[QStringLiteral("text")] = gone ? tr("Deleted message") : ClipUtf8(ShownText(original), kMaxQuoteBytes);
 			}
 			else
 			{
@@ -2268,7 +2314,7 @@ void FriendsClient::send(const QString &chat, const QString &text, const QString
 		{
 			payload[QStringLiteral("reply")] = reply;
 			payload[QStringLiteral("quote")] = QJsonObject{ { QStringLiteral("from"), original.value(QStringLiteral("from")).toString() },
-				{ QStringLiteral("text"), ClipUtf8(original.value(QStringLiteral("text")).toString(), kMaxQuoteBytes) } };
+				{ QStringLiteral("text"), ClipUtf8(ShownText(original), kMaxQuoteBytes) } };
 		}
 	}
 	QJsonObject mine = payload;
@@ -2489,6 +2535,120 @@ void FriendsClient::sendJoin(const QString &chat, const QVariantMap &r)
 	SendToChat(chat, payload, [self, chat, id](bool ok) {
 		if(self)
 			self->AddMessage(chat, QJsonObject{ { QStringLiteral("id"), id }, { QStringLiteral("state"), ok ? QStringLiteral("sent") : QStringLiteral("failed") } });
+	});
+}
+
+bool FriendsClient::sendGift(const QString &chat, const QVariantMap &g)
+{
+	// To one friend, never to a group: whoever opens it first would take it
+	if(!enabled || isGroup(chat) || !state.value(QStringLiteral("friends")).toObject().contains(chat))
+		return false;
+	QJsonObject given = QJsonObject::fromVariantMap(g);
+	given[QStringLiteral("v")] = 1;
+	given[QStringLiteral("code")] = friendgift::NormalCode(given.value(QStringLiteral("code")).toString());
+	const QJsonObject gift = friendgift::CleanGift(given);
+	if(gift.isEmpty())
+		return false;
+	QJsonObject payload;
+	payload[QStringLiteral("t")] = QStringLiteral("text");
+	payload[QStringLiteral("id")] = RandomId();
+	payload[QStringLiteral("at")] = static_cast<double>(NowMs());
+	payload[QStringLiteral("gift")] = gift;
+	// For whoever shows only text (an older app): what it is, the code and where to redeem it
+	payload[QStringLiteral("text")] = friendgift::GiftText(gift);
+	QJsonObject mine = payload;
+	mine[QStringLiteral("from")] = OwnFp(state);
+	mine[QStringLiteral("mine")] = true;
+	mine[QStringLiteral("state")] = QStringLiteral("sending");
+	AddMessage(chat, mine);
+	QPointer<FriendsClient> self(this);
+	const QString id = payload.value(QStringLiteral("id")).toString();
+	SendToChat(chat, payload, [self, chat, id](bool ok) {
+		if(self)
+			self->AddMessage(chat, QJsonObject{ { QStringLiteral("id"), id }, { QStringLiteral("state"), ok ? QStringLiteral("sent") : QStringLiteral("failed") } });
+	});
+	return true;
+}
+
+void FriendsClient::sendGiftOpened(const QString &chat, const QString &gift_id)
+{
+	if(!enabled || isGroup(chat))
+		return;
+	const QJsonObject gift = FindMessage(chat, gift_id);
+	if(!gift.value(QStringLiteral("gift")).isObject() || gift.value(QStringLiteral("mine")).toBool())
+		return;
+	QJsonObject payload;
+	payload[QStringLiteral("t")] = QStringLiteral("text");
+	payload[QStringLiteral("id")] = RandomId();
+	payload[QStringLiteral("at")] = static_cast<double>(NowMs());
+	payload[QStringLiteral("opened")] = gift_id;
+	const QString name = gift.value(QStringLiteral("gift")).toObject().value(QStringLiteral("name")).toString();
+	payload[QStringLiteral("text")] = name.isEmpty() ? QStringLiteral("🎁 Opened your gift") : QStringLiteral("🎁 Opened your gift: ") + name;
+	QJsonObject mine = payload;
+	mine[QStringLiteral("from")] = OwnFp(state);
+	mine[QStringLiteral("mine")] = true;
+	mine[QStringLiteral("state")] = QStringLiteral("sending");
+	AddMessage(chat, mine);
+	QPointer<FriendsClient> self(this);
+	const QString id = payload.value(QStringLiteral("id")).toString();
+	SendToChat(chat, payload, [self, chat, id](bool ok) {
+		if(self)
+			self->AddMessage(chat, QJsonObject{ { QStringLiteral("id"), id }, { QStringLiteral("state"), ok ? QStringLiteral("sent") : QStringLiteral("failed") } });
+	});
+}
+
+QVariantList FriendsClient::giftCatalogue(const QVariantList &looks, const QVariantList &skins) const
+{
+	return friendgift::Catalogue(looks, skins);
+}
+
+QVariantMap FriendsClient::giftCode(const QString &text) const
+{
+	const QString code = friendgift::CodeIn(text);
+	return { { QStringLiteral("code"), code.isEmpty() ? friendgift::NormalCode(text) : code } };
+}
+
+QString FriendsClient::giftKofiUrl(const QString &what, const QString &kofi) const
+{
+	return friendgift::KofiUrl(what, kofi);
+}
+
+void FriendsClient::peekGift(const QString &code, const QString &what)
+{
+	const QString normal = friendgift::NormalCode(code);
+	if(normal.isEmpty())
+	{
+		emit giftPeeked(code, QVariantMap{ { QStringLiteral("fits"), QStringLiteral("bad") }, { QStringLiteral("what"), what } });
+		return;
+	}
+	// The looks server (server/looks/psrpt_looks.php), beside the friends server: a server that does
+	// not know peek yet answers 400, and the gift goes without the check
+	QNetworkRequest req(QUrl(looks_url.isEmpty() ? QStringLiteral(PSRPT_SERVER_BASE) + QStringLiteral("psrpt_looks.php") : looks_url));
+	req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+	req.setTransferTimeout(15000);
+	QUrlQuery form;
+	form.addQueryItem(QStringLiteral("v"), QStringLiteral("1"));
+	form.addQueryItem(QStringLiteral("action"), QStringLiteral("peek"));
+	form.addQueryItem(QStringLiteral("code"), normal);
+	QNetworkReply *reply = network->post(req, form.toString(QUrl::FullyEncoded).toUtf8());
+	connect(reply, &QNetworkReply::finished, this, [this, reply, normal, what]() {
+		reply->deleteLater();
+		const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		const QJsonObject a = QJsonDocument::fromJson(reply->readAll()).object();
+		QVariantMap out{ { QStringLiteral("code"), normal }, { QStringLiteral("what"), what } };
+		if(status == 200 && a.value(QStringLiteral("ok")).toBool())
+		{
+			out[QStringLiteral("fits")] = friendgift::Fits(what, a);
+			out[QStringLiteral("holds")] = friendgift::WhatOfPeek(a);
+			out[QStringLiteral("used")] = a.value(QStringLiteral("used")).toInt();
+		}
+		else if(status == 404)
+			out[QStringLiteral("fits")] = QStringLiteral("unknown");
+		else if(status == 410)
+			out[QStringLiteral("fits")] = QStringLiteral("replaced");
+		else
+			out[QStringLiteral("fits")] = QString(); // a server without peek, or no answer: nothing to say
+		emit giftPeeked(normal, out);
 	});
 }
 
@@ -3102,12 +3262,17 @@ void FriendsClient::HandlePayload(const QString &from, const QJsonObject &p, boo
 				mine[QStringLiteral("state")] = QStringLiteral("sent");
 				mine.remove(QStringLiteral("embed"));
 				mine.remove(QStringLiteral("deleted"));
+				mine.remove(QStringLiteral("gift"));
+				mine.remove(QStringLiteral("opened"));
 				TakeReply(of, mine);
 				if(of_t == QLatin1String("text"))
 				{
 					const QJsonObject embed = CleanEmbed(of.value(QStringLiteral("embed")).toObject(), of.value(QStringLiteral("text")).toString());
 					if(!embed.isEmpty())
 						mine[QStringLiteral("embed")] = embed;
+					// Gifts and their receipts only between two friends, never in a group
+					if(!isGroup(to))
+						TakeGift(of, mine);
 				}
 				AddMessage(to, mine);
 			}
@@ -3248,6 +3413,7 @@ void FriendsClient::HandlePayload(const QString &from, const QJsonObject &p, boo
 			const QJsonObject embed = CleanEmbed(p.value(QStringLiteral("embed")).toObject(), m.value(QStringLiteral("text")).toString());
 			if(!embed.isEmpty())
 				m[QStringLiteral("embed")] = embed;
+			TakeGift(p, m);
 		}
 		if(t == QLatin1String("join"))
 		{
@@ -3264,7 +3430,8 @@ void FriendsClient::HandlePayload(const QString &from, const QJsonObject &p, boo
 			m[QStringLiteral("plan")] = plan;
 		}
 		AddMessage(from, m);
-		Notify(from, f.value(QStringLiteral("name")).toString(), m.value(QStringLiteral("text")).toString());
+		Notify(from, f.value(QStringLiteral("name")).toString(),
+			m.value(QStringLiteral("gift")).isObject() ? tr("A gift for you: %1").arg(GiftSummary(m).mid(3)) : m.value(QStringLiteral("text")).toString());
 	}
 	else if(t == QLatin1String("unfriend"))
 	{
@@ -4413,7 +4580,7 @@ void FriendsClient::report(const QString &chat, const QStringList &ids, const QS
 		if(!ids.contains(m.value(QStringLiteral("id")).toString()) || m.value(QStringLiteral("mine")).toBool())
 			continue;
 		picked.append(QJsonObject{ { QStringLiteral("from"), m.value(QStringLiteral("from")) }, { QStringLiteral("at"), m.value(QStringLiteral("at")) },
-			{ QStringLiteral("text"), m.value(QStringLiteral("text")) } });
+			{ QStringLiteral("text"), ShownText(m) } });
 	}
 	if(picked.isEmpty())
 		return;
