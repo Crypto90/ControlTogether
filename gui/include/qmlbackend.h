@@ -321,6 +321,11 @@ public:
     Q_INVOKABLE void switchSource(const QVariantMap &choice);
     /** A session hosts now, so that another source could take its place (switchSource). */
     Q_INVOKABLE bool canSwitchSource() const;
+    /**
+     * While hosting one's console: its stream starts anew with another bit rate (kbit/s; 0 Settings' Stream
+     * quality), the room staying. A few seconds without a picture; the friends wait and come back by themselves.
+     */
+    Q_INVOKABLE void restartConsoleStream(int kbps);
     Q_INVOKABLE void stopSession(bool sleep);
     /** Version of the chiaki-ng this app is built on; the app's own is the application version. */
     QString chiakiVersion() const { return QStringLiteral(CHIAKI_VERSION); }
@@ -505,6 +510,8 @@ private:
     std::shared_ptr<PcPortal> pc_portal_asking;
     /** switchSource() asked: the next createSession() takes the running one's room over instead of refusing. */
     bool switch_pending = false;
+    /** restartConsoleStream(): the console's stream starts anew on purpose (the reconnect's words say so). */
+    bool console_restarting = false;
     struct DisplayServer {
         bool valid = false;
 

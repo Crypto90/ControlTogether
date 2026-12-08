@@ -17,6 +17,8 @@
 //                  open {url}                     a link (Ko-fi), outside the app
 //                {type: 'close'}
 //   app -> page  ctLooks.pad({buttons, l2, r2, lx, ly, rx, ry}), ctLooks.held(kind)
+//                ctLooks.back() -> bool          the remote's Back: the page's window on top closes (as
+//                                                Escape); false when none was open (the app's Back then)
 
 import { el } from './dom.js';
 import './insettings.js';
@@ -27,7 +29,7 @@ import { SkinPadView } from './skinpad.js';
 import { readSkinBody } from './skinrender.js';
 import { REDEEMED_KEY, nextLook, parseList } from './live/lookpacks.js';
 import { teaserCard } from './live/lookcards.js';
-import { moveIn, topDialog } from './padnav.js';
+import { cancelDialog, moveIn, topDialog } from './padnav.js';
 
 const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
 const KOFI_SHOP = 'https://ko-fi.com/crypto90/shop';
@@ -526,6 +528,16 @@ window.ctLooks = {
     const before = page.held;
     page.held = Number(kind) || 0;
     if (before !== page.held) page.draw();
+  },
+  /**
+   * The remote's Back (a TV's has no Escape): the page's window on top (a question, a code to type) closes as
+   * Escape would close it. False when none is open: the app's own Back then (Settings', or the page closes).
+   */
+  back() {
+    const d = topDialog();
+    if (!d) return false;
+    cancelDialog(d);
+    return true;
   },
   /** To a group by its title ("Controller skins"), once the list is there: the tests' way to it. */
   show(title) {

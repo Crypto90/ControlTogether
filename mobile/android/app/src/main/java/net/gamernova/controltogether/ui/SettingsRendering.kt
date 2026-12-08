@@ -314,6 +314,8 @@ private fun SectionPage(
 ) {
     if (section == null) return
     val uri = LocalUriHandler.current
+    // Opens it, or says so where no browser takes it (a TV without one)
+    val linkContext = androidx.compose.ui.platform.LocalContext.current
     LazyColumn(modifier.fillMaxHeight(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)) {
         itemsIndexed(section.groups) { _, group ->
@@ -332,7 +334,7 @@ private fun SectionPage(
                             "amount", "count" -> AmountRow(row, value(row.key)) { write(row.key, it) }
                             "note" -> SNote(row.text)
                             "link" -> SRow(row.title, row.text) {
-                                CtButton(row.title, primary = false, onClick = { runCatching { uri.openUri(row.key) } }, padding = SmallPad)
+                                CtButton(row.title, primary = false, onClick = { openLink(linkContext, row.key) }, padding = SmallPad)
                             }
                             "open" -> SRow(row.title, row.text) {
                                 CtButton("Open…", primary = false, onClick = { open(row.key) }, padding = SmallPad)

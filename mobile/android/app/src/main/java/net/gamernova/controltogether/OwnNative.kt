@@ -28,6 +28,8 @@ object OwnNative {
 
     // ---- one's own game computer
 
+    /** It takes another bit rate while playing (kGcFeatureRate, 1.0.0 and newer): the stream menu's Bit rate. */
+    const val GC_RATE = 1 shl 2
     const val GC_POWER = 1 shl 7
     const val GC_LAUNCH = 1 shl 8
     const val GC_HEVC = 1 shl 9
@@ -38,6 +40,8 @@ object OwnNative {
 
     /** Before it connects: the bit rate (0 Auto), the codecs this device decodes and wants (GC_HEVC, GC_AV1), HDR, matching its screen. */
     external fun gcQuality(handle: Long, kbps: Int, codecs: Int, hdr: Boolean, matchScreen: Boolean)
+    /** While playing: the bit rate from now on (kbit/s, 0 Auto); false where the game computer keeps its own (before 1.0.0). */
+    external fun gcBitrate(handle: Long, kbps: Int): Boolean
     /** Before it connects: what it shares (one of gcTargets' objects as UTF-8 JSON, or empty: its whole screen). */
     external fun gcTarget(handle: Long, json: ByteArray)
     /** Before it connects: asleep, woken first by these adapters (comma-separated). */

@@ -301,7 +301,8 @@ private fun InviteButton(host: HostShare, room: HostRoom) {
                 SmEntry("Share…", icon = "forward") {
                     open = false
                     val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, internet)
-                    context.startActivity(Intent.createChooser(i, "Invite"))
+                    if (runCatching { context.startActivity(Intent.createChooser(i, "Invite")) }.isFailure)
+                        noApp(context, "Nothing here can share it. Copy the invite instead.")
                 }
             }
         }

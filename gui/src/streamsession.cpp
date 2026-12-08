@@ -642,6 +642,8 @@ StreamSession::StreamSession(const StreamSessionConnectInfo &connect_info, QObje
 	chiaki_connect_info.video_profile = connect_info.video_profile;
 	if(!pc_source && !connect_info.coplay_client)
 	{
+		// The room panel's Bit rate: Settings' (Auto) or one chosen while playing
+		pc_bitrate_auto = !connect_info.console_bitrate_chosen;
 		// The console sends what every guest gets through the relay
 		const int asked = static_cast<int>(chiaki_connect_info.video_profile.bitrate);
 		sent_kbps = RelayKbps(asked);
@@ -1158,6 +1160,16 @@ void StreamSession::Stop()
 		return;
 	}
 	chiaki_session_stop(&session);
+}
+
+bool StreamSession::RestartConsoleStream()
+{
+	if(!HasConsole() || pc_source || gc_remote || asleep_room || IsCoPlayGuest() || stop_requested)
+		return false;
+	CHIAKI_LOGI(GetChiakiLog(), "The console's stream starts anew (another bit rate); the room stays");
+	restart_requested = true;
+	chiaki_session_stop(&session);
+	return true;
 }
 
 void StreamSession::CheckVideoStalled()
@@ -2812,10 +2824,10 @@ void StreamSession::Event(ChiakiEvent *event)
 		// Lost rather than ended: whoever owns the session may get it back (see ReconnectWanted()),
 		// and the guests of a shared one are told to wait. A session that never connected is only
 		// worth another try if it is itself an attempt to get one back.
-		reconnect_wanted = console_auto_reconnect && !stop_requested
+		reconnect_wanted = (restart_requested && !stop_requested) || (console_auto_reconnect && !stop_requested
 			&& (connected || reconnect_attempt)
 			&& chiaki_quit_reason_is_error(event->quit.reason)
-			&& event->quit.reason != CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_VERSION_MISMATCH;
+			&& event->quit.reason != CHIAKI_QUIT_REASON_SESSION_REQUEST_RP_VERSION_MISMATCH);
 	}
 	CoPlayOnEvent(event);
 	switch(event->type)

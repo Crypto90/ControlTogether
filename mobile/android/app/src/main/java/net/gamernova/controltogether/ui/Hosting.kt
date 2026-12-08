@@ -75,7 +75,8 @@ private fun Handout(text: String, label: String, shareTitle: String) { // someth
     ButtonRow(Modifier.padding(top = 8.dp)) {
         CtButton("Share", onClick = {
             val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-            context.startActivity(Intent.createChooser(i, shareTitle))
+            // A TV may have nothing to share with: Copy still works
+            if (runCatching { context.startActivity(Intent.createChooser(i, shareTitle)) }.isFailure) noApp(context, "Nothing here can share it. Copy it instead.")
         }, padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp))
         CtButton("Copy", primary = false, onClick = {
             (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(label, text))

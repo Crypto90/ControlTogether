@@ -436,6 +436,15 @@ final class ConsoleSession: ObservableObject {
         withComputer { ct_gc_request_keyframe($0) }
     }
 
+    /// A game computer while playing (the stream menu's Bit rate, the desktop's room panel): kbit/s, 0 Auto,
+    /// from now on; false where it keeps its own (before 1.0.0).
+    @discardableResult
+    func setBitrate(_ kbps: Int) -> Bool {
+        var taken = false
+        withComputer { taken = ct_gc_set_bitrate($0, Int32(kbps)) != 0 }
+        return taken
+    }
+
     private func withComputer(_ f: (OpaquePointer) -> Void) {
         lock.lock()
         defer { lock.unlock() }
@@ -1190,9 +1199,10 @@ struct ConsolePlayView: View {
                 EmptyView()
             }
             OwnNotice(session: session)
+            // At the top in the middle, as a guest's (PlayNotes.swift), the desktop's and the page's: out of the statistics' corner
             WeakConnectionNote(session: session)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .padding(.leading, 24).padding(.top, stats > 0 ? 120 : 24).allowsHitTesting(false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, 58).allowsHitTesting(false)
             if let h = model.hostShare, !menu, !setupOpen {
                 // Friends' webcams over the game while it is shared, as in a session (the display shows them where it runs)
                 if model.hud == nil {
@@ -1311,6 +1321,10 @@ struct ConsolePlayView: View {
             }
             DockLine()
             QualityGroup { menu = false; placebo = true }
+            // A game computer's bit rate while playing (the desktop's room panel has it): 1.0.0 and newer take it at once
+            if session.isComputer && session.gcFeatures & UInt32(CT_GC_FEATURE_RATE) != 0 {
+                GcBitrateMenu(session: session, own: model.own)
+            }
             ControllerMenu(settings: model.settings, onControllers: { menu = false; model.openSettings(at: "controllers") },
                            onKeys: { menu = false; model.openKeys() })
             if model.hud != nil && model.hostShare != nil {

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -41,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -394,13 +394,16 @@ fun SetsGroup() {
             }
         }
     }
-    SGroup("Take your settings along") {
+    // A TV has no file chooser to save to or open from: the group is left out there
+    if (!LocalCtScreen.current.tv) SGroup("Take your settings along") {
         SRow("Take your settings along", "Saves the set in use in a file you open on the other device.", "export import file move settings another device") {
             CtButton("Save to a file…", primary = false, onClick = {
-                runCatching { save.launch("ControlTogether-${shown(sets.current)}.json") }
+                if (runCatching { save.launch("ControlTogether-${shown(sets.current)}.json") }.isFailure)
+                    noApp(context, "This device has no app to save a file with.")
             }, padding = small)
             CtButton("Open a file…", primary = false, onClick = {
-                runCatching { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                if (runCatching { open.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }.isFailure)
+                    noApp(context, "This device has no app to open a file with.")
             }, padding = small)
         }
         if (fileNote.isNotEmpty()) SNote(fileNote)
@@ -435,7 +438,8 @@ private fun Confirm(a: Ask, onClose: () -> Unit) {
 fun LogsGroup() {
     val context = LocalContext.current
     val options = remember { Options(context) }
-    val uri = LocalUriHandler.current
+    // A TV has no browser, no file chooser and nothing to share with: the addresses to type elsewhere instead
+    val tv = LocalCtScreen.current.tv
     var sanitize by remember { mutableStateOf(options.logSanitize) }
     var verbose by remember { mutableStateOf(options.logVerbose) }
     var showing by remember { mutableStateOf(false) }
@@ -443,11 +447,14 @@ fun LogsGroup() {
         SToggle("Hide personal details", "Addresses, invites and account IDs are left out, so logs can be shared.", sanitize,
             keywords = "privacy log sanitize anonymous") { sanitize = it; options.logSanitize = it }
         SToggle("Detailed logs", "Much more detail, for finding problems.", verbose, keywords = "verbose debug log") { verbose = it; options.logVerbose = it }
-        SRow("The log", "What the app did, this time and the time before, with what Android says about it. To read, send or save.", "log file share save bug") {
+        SRow("The log", "What the app did, this time and the time before, with what Android says about it." + if (tv) "" else " To read, send or save.",
+            "log file share save bug") {
             CtButton("See the log", primary = false, onClick = { showing = true }, padding = small)
         }
-        SRow("Report a problem", "On GitHub, opens in your browser. A log from above helps to find it.", "bug issue github report") {
-            CtButton("GitHub", primary = false, onClick = { runCatching { uri.openUri("https://github.com/Crypto90/ControlTogether/issues") } }, padding = small)
+        val issues = "https://github.com/Crypto90/ControlTogether/issues"
+        if (tv) SRow("Report a problem", "On GitHub: ${shownAddress(issues)}. A log from above helps to find it.", "bug issue github report")
+        else SRow("Report a problem", "On GitHub, opens in your browser. A log from above helps to find it.", "bug issue github report") {
+            CtButton("GitHub", primary = false, onClick = { openLink(context, issues) }, padding = small)
         }
     }
     if (showing) LogScreen(sanitize, onClose = { showing = false })
@@ -477,26 +484,38 @@ private fun LogScreen(sanitize: Boolean, onClose: () -> Unit) {
                 }
                 CtButton("Close", primary = false, onClick = onClose, padding = small)
             }
-            ButtonRow(Modifier.padding(vertical = 10.dp)) {
+            // A TV has nothing to send the log with and no file chooser: there it is only read
+            if (!LocalCtScreen.current.tv) ButtonRow(Modifier.padding(vertical = 10.dp)) {
                 CtButton("Share", enabled = text != null, onClick = {
                     val t = text ?: return@CtButton
                     // An intent carries only so much: the newest part, the whole in a file
                     val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "ControlTogether log")
                         .putExtra(Intent.EXTRA_TEXT, if (t.length > 90_000) "…\n" + t.takeLast(90_000) else t)
-                    runCatching { context.startActivity(Intent.createChooser(i, "Send the log")) }
+                    if (runCatching { context.startActivity(Intent.createChooser(i, "Send the log")) }.isFailure)
+                        noApp(context, "This device has no app to send the log with.")
                 }, padding = small)
                 CtButton("Save to a file…", primary = false, enabled = text != null, onClick = {
-                    runCatching { save.launch("ControlTogether-log.txt") }
+                    if (runCatching { save.launch("ControlTogether-log.txt") }.isFailure) noApp(context, "This device has no app to save a file with.")
                 }, padding = small)
-            }
+            } else Spacer(Modifier.height(10.dp))
             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = Ct.headingSoft, modifier = Modifier.padding(bottom = 6.dp))
             val t = text
             if (t == null) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Ct.focus) }
-            else Box(
-                Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(Ct.field).border(1.dp, Ct.line, RoundedCornerShape(12.dp))
-                    .verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(10.dp),
-            ) {
-                Text(t, style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Ct.textSoft), softWrap = false)
+            else {
+                // Nothing in the log to stop on: the box itself is a stop, and the remote's arrows scroll it
+                val down = rememberScrollState()
+                val across = rememberScrollState()
+                val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val focused by interaction.collectIsFocusedAsState()
+                val shape = RoundedCornerShape(12.dp)
+                Box(
+                    Modifier.fillMaxSize().clip(shape).background(Ct.field)
+                        .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else Ct.line, shape)
+                        .remoteScroll(down, across, interaction)
+                        .verticalScroll(down).horizontalScroll(across).padding(10.dp),
+                ) {
+                    Text(t, style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = Ct.textSoft), softWrap = false)
+                }
             }
         }
     }
@@ -505,12 +524,20 @@ private fun LogScreen(sanitize: Boolean, onClose: () -> Unit) {
 /** In Updates, as the desktop's: Support the project, Community. */
 @Composable
 fun HelpRows() {
-    val uri = LocalUriHandler.current
+    val context = LocalContext.current
+    val kofi = "https://ko-fi.com/crypto90"
+    val reddit = "https://www.reddit.com/r/ControlTogether/"
+    // A TV has no browser: the addresses, to be typed elsewhere
+    if (LocalCtScreen.current.tv) {
+        SRow("Support the project", "A coffee on Ko-fi: ${shownAddress(kofi)}", "kofi donate support coffee")
+        SRow("Community", "Questions, news and people to play with, on Reddit: ${shownAddress(reddit)}", "reddit community help questions")
+        return
+    }
     SRow("Support the project", "A coffee on Ko-fi, opens in your browser.", "kofi donate support coffee") {
-        KofiButton { runCatching { uri.openUri("https://ko-fi.com/crypto90") } }
+        KofiButton { openLink(context, kofi) }
     }
     SRow("Community", "Questions, news and people to play with, on Reddit. Opens in your browser.", "reddit community help questions") {
-        CtButton("Reddit", primary = false, onClick = { runCatching { uri.openUri("https://www.reddit.com/r/ControlTogether/") } }, padding = small)
+        CtButton("Reddit", primary = false, onClick = { openLink(context, reddit) }, padding = small)
     }
 }
 
@@ -519,12 +546,20 @@ fun HelpRows() {
 fun CreditsRows() {
     SRow("Built on chiaki-ng", "by Street Pea", "credits chiaki-ng")
     SRow("Fork of Chiaki", "by Florian Markl, at version 2.1.1", "credits chiaki")
-    SRow(
-        "License",
-        "This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License version 3 as published by the Free Software Foundation.\n\n" +
-            "This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.",
-        "license agpl gpl free software",
-    )
+    val license = "This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License version 3 as published by the Free Software Foundation.\n\n" +
+        "This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details."
+    // The page's last words, with nothing to stop on: the text itself is a stop, so the remote can scroll down to it and through it
+    SItem("License", license, "license agpl gpl free software") {
+        val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val focused by interaction.collectIsFocusedAsState()
+        Column(
+            Modifier.fillMaxWidth().focusRing(focused, 10.dp).remoteRead(interaction),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text("License", color = Ct.text, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.ExtraBold, fontFamily = Jakarta)
+            Text(license, color = Ct.textDim, fontSize = 13.sp, lineHeight = 18.sp, fontFamily = Jakarta)
+        }
+    }
 }
 
 /** Ko-fi's button as the desktop's: a heart and the name, in Ko-fi's coral; the remote's focus shows as the app's. */

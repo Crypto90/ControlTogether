@@ -498,13 +498,12 @@ Item {
     }
 
     // The connection is weak (StreamSession's weakConnection, coplay/weaknote.h: over the last ten
-    // seconds more lost than Settings › Sound & Wi-Fi's share, and frames lost for it): a note in the corner
+    // seconds more lost than Settings › Sound & Wi-Fi's share, and frames lost for it): a note at the top
+    // in the middle, as the apps and the page have it, out of the corners the statistics and the display use;
+    // under the note about a caught mouse while that shows
     Rectangle {
-        anchors {
-            right: parent.right
-            top: parent.top
-            margins: 24
-        }
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: caughtNote.visible ? 112 : 64
         height: 40
         width: lossRow.implicitWidth + 32
         radius: 20

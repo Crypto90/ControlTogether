@@ -1380,15 +1380,22 @@ void StreamSession::CoPlayStopHost()
 		coplay->host->Stop();
 }
 
-void StreamSession::CoPlayHandOver(StreamSessionConnectInfo &next)
+void StreamSession::CoPlayRemember(StreamSessionConnectInfo &next)
 {
-	if(!IsCoPlayHosting())
+	if(!coplay || !coplay->host)
 		return;
 	next.coplay_memory = std::make_shared<coplay::HostMemory>(coplay->host->Memory());
 	next.coplay_locked = coplay->locked;
 	next.coplay_max_guests = static_cast<int>(coplay->host->MaxGuests());
 	next.coplay_join_policy = coplay->join_policy;
 	next.coplay_mix_mode = coplay->mix_mode;
+}
+
+void StreamSession::CoPlayHandOver(StreamSessionConnectInfo &next)
+{
+	if(!IsCoPlayHosting())
+		return;
+	CoPlayRemember(next);
 	CHIAKI_LOGI(GetChiakiLog(), "Play Together: another source takes over, the room stays (%zu remembered)",
 		next.coplay_memory->admitted.size());
 	// Now, not when this session is gone: the next one opens the same port at once

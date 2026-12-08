@@ -78,6 +78,8 @@ int ct_console_register_psn(const char *access_token, const char *account_id, co
 /* What a game computer can do (ct_gc_features(); its status' GcFeature bits, docs/game-computer.md). */
 enum
 {
+	/* It takes another bit rate while playing (ct_gc_set_bitrate), 1.0.0 and newer */
+	CT_GC_FEATURE_RATE = 1u << 2,
 	CT_GC_FEATURE_POWER = 1u << 7,
 	CT_GC_FEATURE_LAUNCH = 1u << 8,
 	CT_GC_FEATURE_HEVC = 1u << 9,

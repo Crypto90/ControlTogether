@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -442,7 +441,6 @@ private fun WhiteButton(text: String, onClick: () -> Unit) {
  */
 @Composable
 private fun Footer(narrow: Boolean, onUpdate: () -> Unit) {
-    val uri = LocalUriHandler.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val updater = remember { net.gamernova.controltogether.Updater.get(context) }
     val state by updater.state.collectAsState()
@@ -452,9 +450,12 @@ private fun Footer(narrow: Boolean, onUpdate: () -> Unit) {
         is net.gamernova.controltogether.UpdateState.NeedsPermission -> s.release.version
         else -> ""
     }
-    // The desktop's support pill: Ko-fi's warm red
+    // The desktop's support pill: Ko-fi's warm red. A TV has no browser: the address there, to be typed elsewhere
+    val kofi = "https://ko-fi.com/crypto90"
+    val tv = LocalCtScreen.current.tv
     val support: @Composable () -> Unit = {
-        TintPill("Support the project", Color(0xFFFF5E5B), Color(0xFFFFB3B1), 0.6f, icon = "heart") { runCatching { uri.openUri("https://ko-fi.com/crypto90") } }
+        if (tv) TintPill("Support the project: ${shownAddress(kofi)}", Color(0xFFFF5E5B), Color(0xFFFFB3B1), 0.6f, icon = "heart", onClick = null)
+        else TintPill("Support the project", Color(0xFFFF5E5B), Color(0xFFFFB3B1), 0.6f, icon = "heart", onClick = { openLink(context, kofi) })
     }
     val update: @Composable () -> Unit = {
         if (newer.isNotEmpty()) TintPill("Update available: $newer", Ct.focus, Color(0xFF8EF6FF), 0.55f, onClick = onUpdate)
@@ -478,16 +479,16 @@ private fun Footer(narrow: Boolean, onUpdate: () -> Unit) {
     }
 }
 
-/** The desktop's small coloured pill (MainView.qml's TintPill): Support the project, Update available. */
+/** The desktop's small coloured pill (MainView.qml's TintPill): Support the project, Update available. `onClick` null: only shown. */
 @Composable
-private fun TintPill(text: String, tint: Color, ink: Color, edge: Float, icon: String? = null, onClick: () -> Unit) {
+private fun TintPill(text: String, tint: Color, ink: Color, edge: Float, icon: String? = null, onClick: (() -> Unit)?) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val shape = RoundedCornerShape(999.dp)
     Row(
-        Modifier.remoteReturn().height(34.dp).clip(shape).background(tint.copy(alpha = if (focused) 0.18f else 0.09f))
+        (if (onClick != null) Modifier.remoteReturn() else Modifier).height(34.dp).clip(shape).background(tint.copy(alpha = if (focused) 0.18f else 0.09f))
             .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else tint.copy(alpha = edge), shape)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -1181,11 +1181,20 @@ Rectangle {
                     readonly property bool live: kind === "pc" || kind === "card" || kind === "gc"
                     // While the handle is held: what it says, sent once it is let go
                     property int held: 0
+                    // A console's Fixed chosen, its slider shown, nothing started anew yet
+                    property bool consoleFixed: false
                     Layout.fillWidth: true
                     visible: kind.length > 0
                     spacing: 6
 
                     function choose(kbps) {
+                        // A console takes another bit rate only as its stream starts: it starts anew, the room stays
+                        if (kind === "console") {
+                            if (kbps > 0 && kbps === rate.kbps)
+                                return;
+                            Chiaki.restartConsoleStream(kbps);
+                            return;
+                        }
                         panel.session.setCoPlayBitrate(kbps);
                         if (kind === "pc")
                             Chiaki.settings.coplayPcBitrate = kbps;
@@ -1199,23 +1208,32 @@ Rectangle {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        visible: bitrateBox.live && bitrateBox.kind !== "card"
+                        visible: (bitrateBox.live && bitrateBox.kind !== "card") || (bitrateBox.kind === "console" && !Chiaki.reconnecting)
                         spacing: 12
 
                         C.Segmented {
                             Accessible.name: qsTr("Bit rate")
                             implicitHeight: 36
                             model: [qsTr("Auto"), qsTr("Fixed")]
-                            currentIndex: bitrateBox.rate.auto ? 0 : 1
-                            // Fixed starts where it is now
-                            onActivated: (index) => bitrateBox.choose(index === 0 ? 0
-                                : Math.max(1, Math.round((bitrateBox.rate.kbps || bitrateBox.rate.autoKbps || 10000) / 1000)) * 1000)
+                            currentIndex: bitrateBox.rate.auto && !bitrateBox.consoleFixed ? 0 : 1
+                            // Fixed starts where it is now; a console's only shows its slider (starting its stream
+                            // anew at the same rate would be for nothing), and starts anew once another is chosen
+                            onActivated: (index) => {
+                                if (bitrateBox.kind === "console") {
+                                    bitrateBox.consoleFixed = index === 1;
+                                    if (index === 0 && !bitrateBox.rate.auto)
+                                        bitrateBox.choose(0);
+                                    return;
+                                }
+                                bitrateBox.choose(index === 0 ? 0
+                                    : Math.max(1, Math.round((bitrateBox.rate.kbps || bitrateBox.rate.autoKbps || 10000) / 1000)) * 1000);
+                            }
                         }
 
                         C.ValueSlider {
                             id: bitrateSlider
                             Layout.fillWidth: true
-                            visible: !bitrateBox.rate.auto
+                            visible: !bitrateBox.rate.auto || bitrateBox.consoleFixed
                             Accessible.name: qsTr("Bit rate in Mbit/s")
                             valueWidth: 84
                             from: 1
@@ -1247,7 +1265,8 @@ Rectangle {
                         color: C.Theme.textDim
                         readonly property real mbps: Math.round((bitrateBox.rate.kbps || 0) / 100) / 10
                         text: bitrateBox.kind === "console"
-                              ? qsTr("%1 Mbit/s. A console's is set as its stream starts: Settings, Stream quality.").arg(mbps)
+                              ? (bitrateBox.rate.auto ? qsTr("%1 Mbit/s, as Settings, Stream quality says. Another one starts the console's stream anew: a few seconds without a picture, everybody stays.").arg(mbps)
+                                                      : qsTr("%1 Mbit/s for this session. Another one starts the console's stream anew: a few seconds without a picture, everybody stays.").arg(mbps))
                               : bitrateBox.kind === "gc"
                               ? (bitrateBox.rate.auto ? qsTr("About %1 Mbit/s now, as the network allows. Changes at once.").arg(mbps)
                                                       : qsTr("%1 Mbit/s. Changes at once.").arg(mbps))

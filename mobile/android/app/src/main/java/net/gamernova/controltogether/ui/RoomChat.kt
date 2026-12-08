@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 package net.gamernova.controltogether.ui
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -274,7 +272,7 @@ private fun ChatBubble(
                                 // A TV's OK opens what can be done with it; a finger opens the link
                                 val url = m.embed?.url
                                 if (tv || url == null) bar = true
-                                else runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                else openLink(context, url)
                             },
                             onLongClick = { bar = true },
                         )

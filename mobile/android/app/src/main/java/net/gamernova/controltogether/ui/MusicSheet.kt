@@ -22,6 +22,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -88,9 +89,15 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -150,8 +157,11 @@ fun MusicPlayer(music: OwnMusic, onClose: () -> Unit, modifier: Modifier = Modif
     val wash = remember(bitmap) { bitmap?.let { runCatching { Bitmap.createScaledBitmap(it, 6, 6, true).asImageBitmap() }.getOrNull() } }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { music.addFiles(it) }
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { u -> music.addFolder(u) } }
-    val addSongs = { runCatching { pickFiles.launch(arrayOf("audio/*")) } }
-    val addFolder = { runCatching { pickFolder.launch(null) } }
+    val context = LocalContext.current
+    val addSongs = { if (runCatching { pickFiles.launch(arrayOf("audio/*")) }.isFailure) noApp(context, "This device has no app to choose music with.") }
+    val addFolder = { if (runCatching { pickFolder.launch(null) }.isFailure) noApp(context, "This device has no app to choose a folder with.") }
+    // A TV has no file chooser: songs cannot be added there, so it offers none
+    val canAdd = !LocalCtScreen.current.tv
     val ours = s.on
     val playing = ours && s.playing
 
@@ -216,6 +226,8 @@ fun MusicPlayer(music: OwnMusic, onClose: () -> Unit, modifier: Modifier = Modif
                 enabled = ours && duration > 0,
                 onDrag = { dragging = it ?: -1f },
                 onSeek = { f -> music.seek((f * duration).toLong()); dragging = -1f },
+                // The remote's Left and Right: ten seconds a press
+                step = if (duration > 0) (10_000f / duration).coerceIn(0.01f, 0.25f) else 0.05f,
                 modifier = Modifier.padding(top = 8.dp),
             )
             Row(Modifier.fillMaxWidth()) {
@@ -247,7 +259,7 @@ fun MusicPlayer(music: OwnMusic, onClose: () -> Unit, modifier: Modifier = Modif
                     Text("UP NEXT", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp, color = Ct.headingSoft)
                     Text(listLine(s), fontSize = 12.sp, color = Ct.textDim)
                 }
-                AddPill(onSongs = { addSongs() }, onFolder = { addFolder() }, onClear = { music.clear() })
+                AddPill(canAdd, onSongs = { addSongs() }, onFolder = { addFolder() }, onClear = { music.clear() })
             }
             val listState = rememberLazyListState()
             LaunchedEffect(s.current) { if (s.current >= 0) runCatching { listState.animateScrollToItem(maxOf(0, s.current - 1)) } }
@@ -306,7 +318,7 @@ fun MusicPlayer(music: OwnMusic, onClose: () -> Unit, modifier: Modifier = Modif
 
             when {
                 s.list.isEmpty() -> {
-                    Empty(Modifier.weight(1f).padding(top = 14.dp), onSongs = { addSongs() }, onFolder = { addFolder() })
+                    Empty(Modifier.weight(1f).padding(top = 14.dp), canAdd, onSongs = { addSongs() }, onFolder = { addFolder() })
                     footer()
                 }
                 wide -> Row(Modifier.weight(1f).padding(top = 4.dp)) {
@@ -424,9 +436,9 @@ internal fun CoverArt(image: ImageBitmap?, size: Dp, radius: Dp, glow: Boolean =
     }
 }
 
-/** Nothing yet: where to start. */
+/** Nothing yet: where to start (`canAdd` false: this device cannot choose music files, a TV). */
 @Composable
-private fun Empty(modifier: Modifier, onSongs: () -> Unit, onFolder: () -> Unit) {
+private fun Empty(modifier: Modifier, canAdd: Boolean, onSongs: () -> Unit, onFolder: () -> Unit) {
     Box(
         modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.025f))
             .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp)),
@@ -436,9 +448,12 @@ private fun Empty(modifier: Modifier, onSongs: () -> Unit, onFolder: () -> Unit)
             CoverArt(null, 88.dp, 22.dp)
             Text("Play your music to the room", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Ct.text, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 12.dp))
-            Text("Add songs or a whole folder. MP3, FLAC, M4A, Ogg and WAV; the covers come along.", fontSize = 13.sp, color = Ct.textSoft,
-                textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
-            ButtonRow(Modifier.padding(top = 14.dp), spacing = 8.dp) {
+            Text(
+                if (canAdd) "Add songs or a whole folder. MP3, FLAC, M4A, Ogg and WAV; the covers come along."
+                else "A TV cannot choose music files. Play yours to the room from a phone, a tablet or a computer.",
+                fontSize = 13.sp, color = Ct.textSoft, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp),
+            )
+            if (canAdd) ButtonRow(Modifier.padding(top = 14.dp), spacing = 8.dp) {
                 CtButton("Add songs…", onClick = onSongs, padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp))
                 CtButton("Add a folder…", primary = false, onClick = onFolder, padding = PaddingValues(horizontal = 16.dp, vertical = 9.dp))
             }
@@ -447,11 +462,11 @@ private fun Empty(modifier: Modifier, onSongs: () -> Unit, onFolder: () -> Unit)
 }
 
 @Composable
-private fun AddPill(onSongs: () -> Unit, onFolder: () -> Unit, onClear: () -> Unit) {
+private fun AddPill(canAdd: Boolean, onSongs: () -> Unit, onFolder: () -> Unit, onClear: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box {
+        if (canAdd) Box {
             Row(
                 Modifier.clip(RoundedCornerShape(999.dp)).background(Color.White.copy(alpha = 0.08f))
                     .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
@@ -468,7 +483,7 @@ private fun AddPill(onSongs: () -> Unit, onFolder: () -> Unit, onClear: () -> Un
                 DropdownMenuItem(text = { Text("Add a folder…") }, onClick = { open = false; onFolder() })
             } }
         }
-        Spacer(Modifier.width(6.dp))
+        if (canAdd) Spacer(Modifier.width(6.dp))
         Box {
             RoundIcon(Glyph.MORE, "More", small = true) { more = true }
             DropdownMenu(expanded = more, onDismissRequest = { more = false }) { MenuLayer {
@@ -541,15 +556,42 @@ internal fun MusicBars(playing: Boolean, height: Dp = 12.dp) {
     }
 }
 
-/** How far the song is: the bar fills from purple to cyan; tap or drag along it to go elsewhere. */
+/**
+ * How far the song is: the bar fills from purple to cyan; tap or drag along it to go elsewhere. The
+ * remote stops on it too (the focus ring round its knob): Left and Right move it a `step`, and at
+ * either end the key goes on to what is beside it, as the settings' sliders.
+ */
 @Composable
-private fun SeekBar(fraction: Float, enabled: Boolean, onDrag: (Float?) -> Unit, onSeek: (Float) -> Unit, modifier: Modifier = Modifier) {
+private fun SeekBar(fraction: Float, enabled: Boolean, onDrag: (Float?) -> Unit, onSeek: (Float) -> Unit, step: Float, modifier: Modifier = Modifier) {
     var width by remember { mutableIntStateOf(1) }
     var active by remember { mutableStateOf(false) }
     var last by remember { mutableFloatStateOf(0f) }
-    val thumb by animateFloatAsState(if (active) 7f else 5f, label = "thumb")
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    // Pressed again before the player has caught up: on from where the last press went, not from where it still shows
+    var keyed by remember { mutableFloatStateOf(-1f) }
+    var keyedAt by remember { mutableLongStateOf(0L) }
+    val thumb by animateFloatAsState(if (active || focused) 7f else 5f, label = "thumb")
     Box(
         modifier.fillMaxWidth().height(24.dp).onSizeChanged { width = maxOf(1, it.width) }
+            .onPreviewKeyEvent { e ->
+                if (!enabled || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val dir = when (e.key) {
+                    Key.DirectionLeft -> -1
+                    Key.DirectionRight -> 1
+                    else -> return@onPreviewKeyEvent false
+                }
+                val now = android.os.SystemClock.uptimeMillis()
+                val from = if (keyed >= 0f && now - keyedAt < 1000) keyed else fraction
+                if ((dir < 0 && from <= 0f) || (dir > 0 && from >= 1f)) return@onPreviewKeyEvent false
+                val to = (from + dir * step).coerceIn(0f, 1f)
+                keyed = to
+                keyedAt = now
+                onSeek(to)
+                true
+            }
+            .focusable(enabled, interaction)
+            .semantics { contentDescription = "Where the song is" }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures { o -> onSeek((o.x / width).coerceIn(0f, 1f)) }
@@ -575,6 +617,7 @@ private fun SeekBar(fraction: Float, enabled: Boolean, onDrag: (Float?) -> Unit,
                 val c = Offset(size.width * fraction, y)
                 drawCircle(Cyan.copy(alpha = 0.45f), radius = (thumb + 3f).dp.toPx(), center = c)
                 drawCircle(Color.White, radius = thumb.dp.toPx(), center = c)
+                if (focused) drawCircle(Ct.focus, radius = (thumb + 6f).dp.toPx(), center = c, style = Stroke(2.dp.toPx()))
             }
         }
     }

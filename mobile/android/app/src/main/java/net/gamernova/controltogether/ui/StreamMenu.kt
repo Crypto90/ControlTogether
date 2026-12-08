@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.sp
 import net.gamernova.controltogether.Player
 import kotlin.math.PI
 import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /*
@@ -977,4 +978,42 @@ fun StatsButton(level: Int, onStep: () -> Unit) {
         2 -> "Stream statistics: detailed (next: off)"
         else -> "Stream statistics (next: compact)"
     }, onClick = onStep)
+}
+
+/**
+ * A game computer's bit rate while playing, as the desktop's room panel has it: Auto (it adapts to the
+ * network) or Fixed, 1 to 100 Mbit/s, taken at once and kept in Settings › Game computers for the next time.
+ */
+@Composable
+fun GcBitrateMenu(session: net.gamernova.controltogether.ConsoleSession) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val own = remember { net.gamernova.controltogether.OwnSettings(context) }
+    var kbps by remember { mutableStateOf(own.gcBitrate) }
+    var held by remember { mutableStateOf<Int?>(null) }
+    // Sent once the handle rests a moment
+    LaunchedEffect(held) {
+        val v = held ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(500)
+        kbps = v
+        own.gcBitrate = v
+        session.setBitrate(v)
+        held = null
+    }
+    DockMenu("wifi", if (kbps > 0) "${kbps / 1000} Mbit/s" else "Bit rate: Auto", tip = "The game computer's bit rate") { _ ->
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).widthIn(min = 260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmSegmented(listOf("Auto", "Fixed"), if (kbps > 0) 1 else 0, height = 36.dp, fill = false) {
+                val k = if (it == 0) 0 else maxOf(1, ((session.stats.value?.kbps ?: 15000.0) / 1000).roundToInt()) * 1000
+                kbps = k
+                own.gcBitrate = k
+                session.setBitrate(k)
+            }
+            if (kbps > 0) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val shown = held ?: kbps
+                DockSlider(shown / 1000f, 1f..100f, { held = it.roundToInt() * 1000 }, width = 160.dp)
+                DockValue("${shown / 1000} Mbit/s", width = 84.dp)
+            }
+            Text(if (kbps > 0) "At most this, whatever the network does. Changes at once." else "As the network allows. Changes at once.",
+                color = Ct.textDim, fontSize = 12.sp)
+        }
+    }
 }

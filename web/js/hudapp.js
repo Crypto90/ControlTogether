@@ -24,7 +24,8 @@
 //                   ctHud.tv(on)                a TV's remote is all there is: no arranging (it drags)
 //                   ctHud.back() -> bool        the remote's Back while the display takes touches: what it has
 //                                               open closes (a question of the options, the options, arranging,
-//                                               a big tile in the lobby); false when nothing was
+//                                               a big tile in the lobby); false when nothing was. In
+//                                               Settings › Overlays only naming a preset or "Sure?"
 //                   ctHud.focus()               the remote comes into the display: where it starts in it
 
 import { Hud } from './hud.js';
@@ -357,6 +358,19 @@ window.ctHud = {
   },
   back() {
     let done = false;
+    // Settings › Overlays: the options are the page itself and stay; only what is open in them closes (naming a
+    // preset, the Defaults button's "Sure?"), else false and Settings' own Back goes on
+    if (inSettings()) {
+      if (options.mode) {
+        options.setMode('');
+        options.presets.focus({ preventScroll: true });
+        done = true;
+      } else if (options.sureTimer) {
+        options.unsure();
+        done = true;
+      }
+      return done;
+    }
     if (options.isOpen) {
       if (options.mode) options.setMode('');
       else options.close();

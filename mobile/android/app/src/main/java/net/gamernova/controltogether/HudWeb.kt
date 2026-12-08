@@ -233,6 +233,15 @@ class OverlayOptionsWeb(context: Context) {
         loadUrl("https://appassets.androidplatform.net/assets/web/hud.html?in=settings")
     }
 
+    /**
+     * The remote's Back (a TV's has no Escape): what is open in the options closes (naming a preset, the
+     * Defaults button's "Sure?"); [notDone] when nothing was (Settings' Back then). Without it Back left the page
+     * while a preset was being named.
+     */
+    fun back(notDone: () -> Unit) {
+        view.evaluateJavascript("window.ctHud && ctHud.back && ctHud.back() ? 1 : 0") { r -> if (r?.trim() != "1") notDone() }
+    }
+
     fun destroy() {
         (view.parent as? android.view.ViewGroup)?.removeView(view)
         view.destroy()

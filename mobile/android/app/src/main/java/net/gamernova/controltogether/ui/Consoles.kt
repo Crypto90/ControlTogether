@@ -262,15 +262,24 @@ private fun PsnSignIn(onAccount: (String) -> Unit, onError: (String) -> Unit, on
     val scope = rememberCoroutineScope()
     val away = PsnAway.get(LocalContext.current)
     var working by remember { mutableStateOf(false) }
-    // Sony's own page under the desktop's title bar (PSNLoginDialog): Back leaves it
+    val page = remember { arrayOfNulls<WebView>(1) }
+    var pageBefore by remember { mutableStateOf(false) }
+    // Sony's own page under the desktop's title bar (PSNLoginDialog): its Back leaves it
     CtPage("Log in to PSN", onBack = onClose, layer = "PSN sign-in", header = "Sony's own page: this app gets your account ID, never your password",
         width = 760.dp, scrolls = false) {
+    // The remote's Back on Sony's pages (a TV's remote has no other way back): a page back while there is one,
+    // only then out (CtPage's Back; put in after it, this one is asked first)
+    BackHandler(enabled = pageBefore && !working) { page[0]?.goBack() }
     Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(Color.White)) {
         AndroidView(factory = { context ->
             WebView(context).apply {
+                page[0] = this
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 webViewClient = object : WebViewClient() {
+                    override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                        pageBefore = view.canGoBack()
+                    }
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val url = request.url.toString()
                         if (!url.startsWith(Psn.REDIRECT)) return false
@@ -496,7 +505,8 @@ fun ConsolePlayScreen(
         // A game computer switching modes: the session stays, the picture comes back (the menu goes over it)
         if (playing) OwnSwitchingLayer(session, onMenu = { menu = true }, active = !menu)
         OwnNotice(session, Modifier.align(Alignment.TopCenter))
-        if (playing) WeakConnectionNote(session, Modifier.align(Alignment.TopStart).padding(start = 24.dp, top = if (showStats > 0) 120.dp else 24.dp))
+        // At the top in the middle, as a guest's (PlayNotes.kt), the desktop's and the page's: out of the statistics' corner
+        if (playing) WeakConnectionNote(session, Modifier.align(Alignment.TopCenter).padding(top = 58.dp))
         // Friends' webcams over the game while it is shared, as in a session (the display shows them where it runs)
         if (host != null && playing && !menu && onDisplay == null)
             HostCams(host, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
@@ -622,6 +632,8 @@ private fun OwnMenu(
                 VolumeGroup(volume) { v -> volume = v; keep.gameVolume = v; session.volume = v / 100f }
                 DockLine()
                 QualityGroup(onPlacebo)
+                // A game computer's bit rate while playing (the desktop's room panel has it): 1.0.0 and newer take it at once
+                if (session.computer && (features and net.gamernova.controltogether.OwnNative.GC_RATE) != 0) GcBitrateMenu(session)
                 ControllerMenu(keep, onControllers = { SettingsNav.at("controllers"); onSettings() }, onKeys = onKeys)
                 if (onDisplay != null) OverlaysMenu(onArrange, onDisplay)
             }

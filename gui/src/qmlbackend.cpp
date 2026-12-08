@@ -1400,6 +1400,8 @@ bool QmlBackend::reconnecting() const
 
 QString QmlBackend::reconnectStatus() const
 {
+    if (console_reconnecting && console_restarting)
+        return tr("Starting the console's stream again with the new bit rate…");
     if (console_reconnecting)
         return tr("Connection lost — reconnecting…");
     if (session && session->IsCoPlayReconnecting())
@@ -1462,6 +1464,10 @@ void QmlBackend::consoleReconnectAttempt()
         return;
     console_reconnect_waiting = false;
 
+    // The room as it was comes along: who was let in, who plays, their places (a restart took it before
+    // stopping, with everybody's place; a lost session still knows who was let in and who plays)
+    if (session && !session_info.coplay_memory)
+        session->CoPlayRemember(session_info);
     // The lost session goes, and its successor takes its place before anybody looks
     teardownSession();
     // Straight to the console: it was awake a moment ago
@@ -1472,6 +1478,9 @@ void QmlBackend::consoleReconnectAttempt()
     auto connection = connect(this, &QmlBackend::sessionChanged, this, [&announced]() { announced = true; });
     createSession(session_info);
     disconnect(connection);
+    // The room's memory was for this one alone
+    session_info.coplay_memory.reset();
+    session_info.coplay_locked = false;
     if (session)
         return;
 
@@ -1547,12 +1556,37 @@ void QmlBackend::wakeAsleepConsole(const QString &who)
     session->SetKeepGuests(true);
 }
 
+void QmlBackend::restartConsoleStream(int kbps)
+{
+    if (!session || console_reconnecting || !session->IsCoPlayHosting())
+        return;
+    // Settings' Stream quality for this console at home or away (Auto), or the one chosen
+    const bool ps5 = chiaki_target_is_ps5(session_info.target);
+    const bool away = !session_info.duid.isEmpty();
+    const ChiakiConnectVideoProfile settings_profile = ps5 ? (away ? settings->GetVideoProfileRemotePS5() : settings->GetVideoProfileLocalPS5())
+                                                           : (away ? settings->GetVideoProfileRemotePS4() : settings->GetVideoProfileLocalPS4());
+    StreamSessionConnectInfo next = session_info;
+    next.video_profile.bitrate = kbps > 0 ? static_cast<unsigned int>(std::clamp(kbps, 2000, 100000)) : settings_profile.bitrate;
+    next.console_bitrate_chosen = kbps > 0;
+    // The room as it is now, with everybody's place, before the stream ends
+    session->CoPlayRemember(next);
+    const StreamSessionConnectInfo before = session_info;
+    session_info = next;
+    if (!session->RestartConsoleStream()) {
+        session_info = before;
+        return;
+    }
+    qCInfo(chiakiGui) << "The console's stream starts anew at" << next.video_profile.bitrate << "kbit/s, the room stays";
+    console_restarting = true;
+}
+
 void QmlBackend::stopConsoleReconnect()
 {
     console_reconnect_timer->stop();
     console_reconnect_waiting = false;
     console_reconnect_clock.invalidate();
     console_reconnect_stable.invalidate();
+    console_restarting = false;
     if (!console_reconnecting)
         return;
     console_reconnecting = false;
@@ -1969,6 +2003,7 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
             qCInfo(chiakiGui) << "Connected to the console again after" << console_reconnect_clock.elapsed() << "ms";
             // The clock runs on: a session that is lost again at once does not get all the time anew
             console_reconnecting = false;
+            console_restarting = false;
             console_reconnect_stable.start();
             emit reconnectingChanged();
         }

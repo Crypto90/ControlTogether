@@ -52,6 +52,8 @@ import net.gamernova.controltogether.SettingsNative
 fun JamRow(jam: String, mine: Boolean = false, onChange: () -> Unit = {}, modifier: Modifier = Modifier) {
     if (jam.isEmpty() || !SettingsNative.jamCheck(jam)) return
     val uri = LocalUriHandler.current
+    // Opens it, or says so where no browser takes it (a TV without one)
+    val linkContext = androidx.compose.ui.platform.LocalContext.current
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(30.dp).clip(CircleShape).background(Color(0xFF1ED760)), contentAlignment = Alignment.Center) {
             Text("♪", color = Color(0xFF0C0A1D), fontWeight = FontWeight.Bold)
@@ -63,7 +65,7 @@ fun JamRow(jam: String, mine: Boolean = false, onChange: () -> Unit = {}, modifi
                 style = MaterialTheme.typography.bodySmall)
         }
         CtButton(if (mine) "Change" else "Join the Jam", primary = !mine,
-            onClick = { if (mine) onChange() else runCatching { uri.openUri(jam) } },
+            onClick = { if (mine) onChange() else openLink(linkContext, jam) },
             padding = PaddingValues(horizontal = 14.dp, vertical = 8.dp))
     }
 }

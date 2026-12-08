@@ -77,6 +77,15 @@ class LooksWeb(
 
     fun detached(): WebView = view.also { (it.parent as? ViewGroup)?.removeView(it) }
 
+    /**
+     * The remote's Back (a TV's has no Escape): a window of the page that is open (a question, a code to
+     * type) closes; [notDone] when none was (the app's Back then). Without it Back closed the whole page.
+     */
+    fun back(notDone: () -> Unit) {
+        if (!ready) { notDone(); return }
+        view.evaluateJavascript("window.ctLooks && ctLooks.back && ctLooks.back() ? 1 : 0") { r -> if (r?.trim() != "1") notDone() }
+    }
+
     /** What the controller in hand does, for the stage. */
     fun pad(p: PadState, kind: Int) {
         if (!ready) return
@@ -140,7 +149,9 @@ class LooksWeb(
         "open" -> {
             val url = a.optString("url")
             if (url.startsWith("https://")) main.post {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                // No browser here (a TV): the page's own words stay, the app says why nothing opened
+                if (runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure)
+                    net.gamernova.controltogether.ui.noApp(context, "This device has no browser to open it in: ${net.gamernova.controltogether.ui.shownAddress(url)}")
             }
             JSONObject().put("ok", true)
         }

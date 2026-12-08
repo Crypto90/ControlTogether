@@ -894,6 +894,8 @@ class MainActivity : ComponentActivity() {
     private var settingsLooks: LooksWeb? = null
     /** Settings › Keyboard & mouse while shown (the remote's Back ends a key it waits for first). */
     private var settingsKeys: KeysWeb? = null
+    /** Settings › Overlays while shown (the remote's Back ends naming a preset first). */
+    private var settingsOverlays: OverlayOptionsWeb? = null
 
     /**
      * Settings' pages that are web pages (ui/SettingsWeb.kt), as the desktop's pages: made as each shows,
@@ -932,7 +934,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
             "overlays" -> OverlayOptionsWeb(this).let { o ->
+                settingsOverlays = o
                 web(o.view) {
+                    if (settingsOverlays === o) settingsOverlays = null
                     o.destroy()
                     hud?.reload()
                 }
@@ -2014,13 +2018,19 @@ class MainActivity : ComponentActivity() {
 
     /**
      * The remote's Back: a web page in front that has something of its own open closes that first (the display's
-     * options, arranging or a big tile in the lobby; a key waited for in Keyboard & mouse), else the app's Back.
+     * options, arranging or a big tile in the lobby; a key waited for in Keyboard & mouse; a window of Controller
+     * skins, naming a preset in Overlays, both pages of Settings), else the app's Back. The full-screen Controller
+     * skins asks its page itself (LooksScreen's Back).
      */
     private fun backKey() {
         val app = { onBackPressedDispatcher.onBackPressed() }
         if (hud?.back(app) == true) return
         val keys = keysWeb ?: settingsKeys.takeIf { settingsOpen }
-        if (keys != null) keys.back(app) else app()
+        if (keys != null) { keys.back(app); return }
+        val skins = settingsLooks.takeIf { settingsOpen && looks == null }
+        if (skins != null) { skins.back(app); return }
+        val overlays = settingsOverlays.takeIf { settingsOpen && looks == null }
+        if (overlays != null) overlays.back(app) else app()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

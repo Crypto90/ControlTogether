@@ -572,6 +572,14 @@ class ConsoleSession private constructor(
         if (on) micIn.start() else micIn.stop()
     }
 
+    /**
+     * A game computer while playing (the stream menu's Bit rate, the desktop's room panel): kbit/s, 0 Auto, from
+     * now on; Settings keeps it for the next time. False where it keeps its own (a game computer before 1.0.0).
+     */
+    fun setBitrate(kbps: Int): Boolean = synchronized(lock) {
+        if (handle == 0L || closed || !computer) false else OwnNative.gcBitrate(handle, kbps)
+    }
+
     private fun micSamples(pcm: ShortArray, n: Int, rate: Int) = synchronized(lock) {
         if (handle == 0L || closed) return@synchronized
         if (computer) OwnNative.gcMic(handle, pcm, n, rate) else OwnNative.consoleMic(handle, pcm, n, rate)

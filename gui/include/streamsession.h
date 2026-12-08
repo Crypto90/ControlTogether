@@ -206,6 +206,8 @@ class SdeckHapticsWorker;
 		 */
 		std::shared_ptr<coplay::HostMemory> coplay_memory;
 		bool coplay_locked = false;
+		/** A console's bit rate chosen in the room panel (QmlBackend::restartConsoleStream), not Settings' Stream quality. */
+		bool console_bitrate_chosen = false;
 		/** Who plays when one plays at a time (Settings::GetCoPlayControl()). */
 		QVariantMap coplay_control;
 		/** The supporter key if it is valid now, and the name of one's room link (docs/supporters.md). */
@@ -665,6 +667,8 @@ class StreamSession : public QObject
 		bool console_auto_reconnect = false;
 		bool reconnect_attempt = false;
 		std::atomic<bool> reconnect_wanted{false};
+		/** RestartConsoleStream(): ended on purpose, to start again at once. */
+		std::atomic<bool> restart_requested{false};
 		std::atomic<bool> stop_requested{false};
 		std::atomic<bool> video_stalled{false};
 		std::atomic<uint64_t> last_video_ms{0};
@@ -1270,6 +1274,14 @@ class StreamSession : public QObject
 		 * room size, who gets in, who controls. Call right before this session is taken apart.
 		 */
 		void CoPlayHandOver(StreamSessionConnectInfo &next);
+		/** What CoPlayHandOver() gives `next` about the room, without stopping anything. */
+		void CoPlayRemember(StreamSessionConnectInfo &next);
+		/**
+		 * The console's stream starts anew while the room stays (another bit rate from the room panel):
+		 * it ends as a lost one does (ReconnectWanted()), and its owner makes the next from its connect info.
+		 * False where there is no console stream to start anew.
+		 */
+		bool RestartConsoleStream();
 		bool GetCoPlayConsoleAsleep() const;
 		bool GetCoPlayTalkOnly() const;
 		bool GetCoPlayMayWake() const;

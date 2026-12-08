@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -436,10 +437,18 @@ internal fun ChoiceField(label: String, items: List<Pair<String, String>>, chose
             CtIcon("chevron-down", Modifier.size(16.dp), color = Ct.textSoft)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp).background(Ct.popup)) { MenuLayer {
+            // The remote opens it on the chosen one (as CtDropdown), not at the top of a long list
+            val chosenRequester = remember { FocusRequester() }
+            val moves = remoteMoves()
+            LaunchedEffect(Unit) {
+                withFrameNanos { }
+                if (moves) runCatching { chosenRequester.requestFocus() }
+            }
             items.forEach { (key, text) ->
                 DropdownMenuItem(
                     text = { Text(text, color = if (key == chosen) Color(0xFFCDB6FF) else Ct.text, fontWeight = if (key == chosen) FontWeight.ExtraBold else FontWeight.SemiBold) },
                     onClick = { onPick(key); open = false },
+                    modifier = if (key == chosen) Modifier.focusRequester(chosenRequester) else Modifier,
                 )
             }
         } }
