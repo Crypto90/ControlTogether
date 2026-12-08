@@ -31,13 +31,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    name: Publish web/
+  build:
+    name: Check and pack web/
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -68,6 +65,29 @@ jobs:
         with:
           path: web
 
+  # Publishing in a job of its own, as GitHub's own Pages workflow does, and once more after a wait when
+  # it fails: in the same job right after packing, Pages twice could not find the packed page (on the
+  # merges of PR #20 and #21, 4 Dec 2026: "Fetching artifact metadata failed", then "No artifacts named
+  # github-pages" or "Multiple artifacts … count is 2"), and only a run by hand published it.
+  deploy:
+    name: Publish web/
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.again.outputs.page_url }}
+    steps:
       - name: Publish
         id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Wait a little before trying again
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 45
+
+      - name: Publish, the second time
+        id: again
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
