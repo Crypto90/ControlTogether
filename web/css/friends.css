@@ -1948,3 +1948,8 @@
   letter-spacing: 0.06em;
   text-align: center;
 }
+
+/* Linked Ko-fi purchases in the gift sheet (docs/kofi-link.md) */
+.gift-item.gift-mine { box-shadow: inset 0 0 0 1px rgba(167, 123, 255, 0.35); }
+.gift-item.gift-mine .micon { color: var(--text-soft); flex: none; }
+.gift-link { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; background: var(--card); }

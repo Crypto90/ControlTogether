@@ -19,6 +19,8 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
     var onGift: ((String, String) -> Void)?
     /// Where an opened gift is used (Controller skins).
     var onGiftUse: (() -> Void)?
+    /// This installation's owner token for the looks server (its linked Ko-fi purchases, docs/kofi-link.md).
+    var ownerToken: (() -> String)?
     private(set) var ready = false
     private(set) var secure = false
 
@@ -108,6 +110,8 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
             onGift?(m["code"] as? String ?? "", m["id"] as? String ?? "")
         case "giftuse":
             onGiftUse?()
+        case "identity":
+            js("ctIdentityDone(\(m["id"] as? Int ?? 0), \(quote(ownerToken?() ?? "")))")
         case "open":
             // A link outside (Ko-fi, to buy a gift): https only
             if let s = m["url"] as? String, s.hasPrefix("https://"), let url = URL(string: s) {

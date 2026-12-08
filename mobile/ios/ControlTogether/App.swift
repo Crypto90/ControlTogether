@@ -1205,6 +1205,7 @@ final class AppModel: ObservableObject {
             }
             self.looks?.redeem(code)
         }
+        friends.ownerToken = { [weak self] in self?.settings.ownerToken ?? "" }
         friends.onGiftUse = { [weak self] in
             guard let self else { return }
             self.friendsOpen = false

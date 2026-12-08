@@ -386,6 +386,24 @@ Item {
         friendsPanel.show(fp);
     }
 
+    /** A Ko-fi purchase (Settings › Supporter › Bought on Ko-fi) given to a friend: their gift sheet with it picked. */
+    function giveFromPurchase(f, ref) {
+        friendsPanel.show(f.fp);
+        friendsPanel.giveGift(f, ref);
+    }
+
+    // Something new bought on Ko-fi with the linked address (docs/kofi-link.md): said once, at the foot
+    property int kofiNewSaid: 0
+    Connections {
+        target: Chiaki.settings
+        function onKofiChanged() {
+            const n = Chiaki.settings.kofiNew;
+            if (n > root.kofiNewSaid && !Chiaki.session)
+                toast.show(qsTr("New from Ko-fi"), qsTr("%n purchase(s) waiting under Settings › Supporter › Bought on Ko-fi: use it here or give it to a friend.", "", n));
+            root.kofiNewSaid = n;
+        }
+    }
+
     /** A friend link (from the Join field): the friends, with the link looked up to add them. */
     function showFriendLink(link) {
         friendsPanel.showLink(link);

@@ -130,6 +130,15 @@ class ShopCodes : public QObject
 			int left = -1;
 			/** The ownership proofs of everything this installation owns (redeem, choose, move_confirm, proof). */
 			QStringList proofs;
+			/**
+			 * A linked address's purchases (link_confirm, purchases; docs/kofi-link.md): maps with ref,
+			 * looks, skins, skin_credits, member, used, most, here, given, at.
+			 */
+			QVariantList purchases;
+			bool has_purchases = false;
+			/** give: the new code for the gift, and its ref. */
+			QString code;
+			QString ref;
 		};
 		using Done = std::function<void(const Answer &)>;
 
@@ -147,6 +156,18 @@ class ShopCodes : public QObject
 		void Release(const QString &owner, Done done);
 		/** Fresh ownership proofs of everything this installation owns (kept as with every answer). */
 		void Proof(const QString &owner, Done done);
+		/** Purchases linked by e-mail (docs/kofi-link.md): a number to the address, when it bought anything. */
+		void Link(const QString &owner, const QString &email, Done done);
+		/** The number from the e-mail: this installation is linked; answers with the purchases. */
+		void LinkConfirm(const QString &owner, const QString &number, Done done);
+		/** The linked address's purchases (reason "not_linked" without a link). */
+		void Purchases(const QString &owner, Done done);
+		/** One of them used here: answers as Redeem. */
+		void Use(const QString &owner, const QString &ref, Done done);
+		/** One nobody uses yet, as a gift: a new code (code, ref); again: one given before, once more. */
+		void Give(const QString &owner, const QString &ref, bool again, Done done);
+		/** This installation forgets its link. */
+		void Unlink(const QString &owner, Done done);
 
 	private:
 		void Post(const QByteArray &body, Done done);

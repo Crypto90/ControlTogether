@@ -33,6 +33,7 @@ import { readSkinBody } from './skinrender.js';
 import { REDEEMED_KEY, nextLook, parseList } from './live/lookpacks.js';
 import { teaserCard } from './live/lookcards.js';
 import { cancelDialog, moveIn, topDialog } from './padnav.js';
+import { KofiLink, stateOf, whatOfPurchase } from './kofilink.js';
 
 const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
 const KOFI_SHOP = 'https://ko-fi.com/crypto90/shop';
@@ -165,6 +166,9 @@ class Page {
     this.tryOn = '';
     this.note = '';
     this.identity = null;
+    // Purchases linked by e-mail (docs/kofi-link.md): listed, and used here without a code
+    this.kofi = new KofiLink((fields) => this.server(fields));
+    this.looksNames = {};
     this.pad = null;
     this.held = 0;
     this.dialog = new SkinsDialog({ open: true, addEventListener() {} }, document.getElementById('skins-body'), skins, {
@@ -296,7 +300,9 @@ class Page {
   async choose(id) {
     const code = Object.keys(skins.codes).find((c) => skins.codes[c] > 0);
     if (!code) return;
-    const { status, answer } = await this.server({ action: 'choose', code, skin: id });
+    // A purchase used through the e-mail link has no code here: chosen by its ref
+    const which = code.startsWith('ref:') ? { ref: code.slice(4) } : { code };
+    const { status, answer } = await this.server({ action: 'choose', ...which, skin: id });
     if (!answer || !answer.ok) {
       this.note = this.failure(status, answer);
     } else {
@@ -312,9 +318,10 @@ class Page {
   async sync() {
     for (const [code, credits] of Object.entries(skins.codes)) {
       if (!(credits > 0)) continue;
-      const { answer } = await this.server({ action: 'redeem', code });
+      const { answer } = await this.server(code.startsWith('ref:') ? { action: 'use', ref: code.slice(4) } : { action: 'redeem', code });
       if (answer && answer.ok) this.take(code, answer);
     }
+    if (this.kofi.linked) await this.kofi.refresh();
     const at = Number(skins.get(KEY_PROOFS_AT, '0')) || 0;
     if ((skins.owned.length || Object.keys(skins.codes).length) && Date.now() - at > 6 * 3600 * 1000) {
       const { answer } = await this.server({ action: 'proof' });
@@ -331,6 +338,7 @@ class Page {
     try {
       const a = JSON.parse(r && r.text);
       this.list = Array.isArray(a.skins) ? a.skins.filter((s) => s && typeof s.id === 'string') : [];
+      for (const l of Array.isArray(a.looks) ? a.looks : []) if (l && typeof l.id === 'string') this.looksNames[l.id] = String(l.name || l.id);
       // The skin of next week's look: its tease and the look's day and hint, nothing that names it
       this.nextRaw = parseList(a).next;
       this.listError = '';
@@ -489,6 +497,71 @@ class Page {
     this.draw();
   }
 
+  /** A linked purchase used here: taken as its code's answer would be ("ref:<ref>" in place of the code). */
+  async usePurchase(ref) {
+    const { status, answer } = await this.kofi.use(ref);
+    this.noteFailed = !answer || !answer.ok;
+    if (this.noteFailed) this.note = this.failure(status, answer);
+    else {
+      this.take(`ref:${ref}`, answer);
+      this.note = answer.skin_credits ? `It's yours here: choose ${answer.skin_credits} skin${answer.skin_credits === 1 ? '' : 's'} below.` : 'It\'s yours here.';
+    }
+    await this.kofi.refresh();
+    this.changed();
+  }
+
+  /** A purchase's name: its skins' and looks' names, a pack, a membership. */
+  purchaseName(p) {
+    if (p.member) return `Membership: ${p.member}`;
+    const skinName = (id) => ((this.list || []).find((s) => s.id === id) || {}).name || id;
+    if (p.looks.length) return p.looks.map((id) => this.looksNames[id] || id).join(', ') + (p.skins.length ? ` with ${p.skins.map(skinName).join(', ')}` : '');
+    if (p.skin_credits) return `Any ${p.skin_credits + p.skins.length} controller skins`;
+    return p.skins.map(skinName).join(', ') || 'A Ko-fi purchase';
+  }
+
+  /** Your Ko-fi e-mail (docs/kofi-link.md): the address once, a number, then the purchases. */
+  kofiRows() {
+    const k = this.kofi;
+    const rows = [];
+    const field = el('input', 'gfield');
+    field.setAttribute('aria-label', k.waiting ? 'Number from the e-mail' : 'Your Ko-fi e-mail address');
+    field.placeholder = k.waiting ? 'Number from the e-mail' : 'Your Ko-fi e-mail address';
+    field.inputMode = k.waiting ? 'numeric' : 'email';
+    const go = pill('primary', k.waiting ? 'Link' : 'Send a number', '', async () => {
+      go.disabled = true;
+      if (k.waiting) await k.confirm(field.value);
+      else await k.link(field.value);
+      this.draw();
+    });
+    const controls = k.linked ? [pill('ghost', 'Unlink', '', async () => {
+      await k.unlink();
+      this.draw();
+    })] : [field, go, ...(k.waiting ? [pill('ghost', 'Another address', '', () => {
+      k.restart();
+      this.draw();
+    })] : [])];
+    rows.push(row({
+      title: 'Your Ko-fi e-mail',
+      textMin: 150,
+      subtitle: k.note || (k.linked ? `Linked to ${k.email || 'your address'}. What you buy on Ko-fi with it shows up here by itself. No account, no password: only this device knows the address.`
+        : 'Link the address you pay with on Ko-fi, and your purchases show up here without codes. A number comes to it once; no account, no password.'),
+      controls,
+    }));
+    if (k.linked) {
+      for (const p of k.shown()) {
+        const can = !p.here && !p.given && p.used < p.most;
+        rows.push(row({
+          title: (p.isNew ? '✨ ' : '') + this.purchaseName(p),
+          sub: true,
+          subtitle: stateOf(p) + (p.used === 0 && !p.given && whatOfPurchase(p) ? ' · give it from Friends › a friend › Give a gift' : ''),
+          controls: can ? [pill('primary', 'Use it here', '', () => this.usePurchase(p.ref))] : [],
+        }));
+      }
+      k.seen();
+    }
+    return rows;
+  }
+
   codesGroup() {
     const field = el('input', 'gfield');
     field.placeholder = 'XXXX-XXXX-XXXX-XXXX';
@@ -511,8 +584,11 @@ class Page {
       controls: [field, go],
     })];
     for (const [code, credits] of Object.entries(skins.codes)) {
-      rows.push(row({ title: code, sub: true, subtitle: credits > 0 ? `${credits} skin${credits === 1 ? '' : 's'} left to choose` : 'Redeemed' }));
+      if (code.startsWith('ref:') && !(credits > 0)) continue;
+      rows.push(row({ title: code.startsWith('ref:') ? 'A Ko-fi purchase' : code, sub: true,
+        subtitle: credits > 0 ? `${credits} skin${credits === 1 ? '' : 's'} left to choose` : 'Redeemed' }));
     }
+    rows.push(...this.kofiRows());
     if (!skins.supporter) {
       rows.push(row({ title: 'Any four skins', sub: true, subtitle: 'A pack of four for 9 €: you choose them here.', controls: [pill('ghost', 'On Ko-fi', 'link', () => call('open', { url: KOFI_PACK }))] }));
     }

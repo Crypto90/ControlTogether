@@ -25,6 +25,7 @@
 #include <QApplication>
 #include <QBuffer>
 #include <QClipboard>
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFileDialog>
@@ -744,8 +745,216 @@ void QmlSettings::CheckSupporterValidity()
         emit supporterChanged();
 }
 
+// ------------------------------------------------------------------ purchases linked by e-mail (docs/kofi-link.md)
+
+void QmlSettings::linkKofi(const QString &email)
+{
+    if (kofi_busy)
+        return;
+    // Nothing typed: start again with another address
+    if (email.trimmed().isEmpty()) {
+        kofi_waiting = false;
+        kofi_failed = false;
+        kofi_note.clear();
+        emit kofiChanged();
+        return;
+    }
+    const QString address = AddressIn(email);
+    if (address.isEmpty()) {
+        kofi_failed = true;
+        kofi_note = tr("That is not an e-mail address. Type the one you pay with on Ko-fi.");
+        emit kofiChanged();
+        return;
+    }
+    kofi_busy = true;
+    kofi_note.clear();
+    emit kofiChanged();
+    Shop()->Link(supporter::OwnerToken(settings), address, [this, address](const ShopCodes::Answer &a) {
+        kofi_busy = false;
+        kofi_failed = !a.ok;
+        if (!a.ok) {
+            kofi_note = a.reason == QLatin1String("unavailable") ? tr("The project's server cannot link purchases yet.")
+                                                                 : tr("Nothing could be sent: %1").arg(a.error);
+        } else {
+            // The same answer whether or not the address bought: the server never says which did
+            settings->SetKofiEmail(address);
+            kofi_waiting = true;
+            kofi_note = tr("If this address bought something on Ko-fi, a number is on its way to it. Type it here within an hour.");
+        }
+        emit kofiChanged();
+    });
+}
+
+void QmlSettings::confirmKofi(const QString &number)
+{
+    QString digits = number;
+    digits.remove(QRegularExpression(QStringLiteral("\\s+")));
+    if (kofi_busy)
+        return;
+    if (!QRegularExpression(QStringLiteral("^[0-9]{6}$")).match(digits).hasMatch()) {
+        kofi_failed = true;
+        kofi_note = tr("The number from the e-mail has 6 digits.");
+        emit kofiChanged();
+        return;
+    }
+    kofi_busy = true;
+    emit kofiChanged();
+    Shop()->LinkConfirm(supporter::OwnerToken(settings), digits, [this](const ShopCodes::Answer &a) {
+        kofi_busy = false;
+        kofi_failed = !a.ok;
+        if (!a.ok) {
+            kofi_note = a.reason == QLatin1String("wrong") ? tr("That is not the number from the e-mail (%n more tries).", nullptr, std::max(0, a.left))
+                      : a.reason == QLatin1String("tries") || a.reason == QLatin1String("expired") || a.reason == QLatin1String("none")
+                          ? tr("This number no longer works. Ask for a new one.")
+                          : tr("It could not be linked: %1").arg(a.error);
+            if (a.reason != QLatin1String("wrong"))
+                kofi_waiting = false;
+            emit kofiChanged();
+            return;
+        }
+        kofi_waiting = false;
+        settings->SetKofiLinked(true);
+        // What was there before linking is not new: only what is bought from now on gets the banner
+        QStringList seen;
+        for (const QVariant &v : a.purchases)
+            seen << v.toMap().value(QStringLiteral("ref")).toString();
+        settings->SetKofiSeen(seen);
+        TakePurchases(a.purchases);
+        kofi_note = a.purchases.isEmpty() ? tr("Linked. What you buy on Ko-fi with this address shows up here.")
+                                          : tr("Linked: %n purchase(s) found.", nullptr, a.purchases.size());
+        emit kofiChanged();
+    });
+}
+
+void QmlSettings::TakePurchases(const QVariantList &list)
+{
+    kofi_purchases = list;
+    kofi_asked_ms = QDateTime::currentMSecsSinceEpoch();
+    emit kofiChanged();
+}
+
+void QmlSettings::noteGiven(const QString &code, const QString &name)
+{
+    const QString normal = supporter::CodeIn(code);
+    if (normal.isEmpty())
+        return;
+    QVariantMap given = settings->GetKofiGiven();
+    given[QString::fromLatin1(QCryptographicHash::hash(normal.toUtf8(), QCryptographicHash::Sha256).toHex().left(16))] = name.left(80);
+    // The newest 300 are enough to tell
+    while (given.size() > 300)
+        given.erase(given.begin());
+    settings->SetKofiGiven(given);
+    emit kofiChanged();
+}
+
+QVariantList QmlSettings::kofiPurchases() const
+{
+    const QStringList seen = settings->GetKofiSeen();
+    const QVariantMap given = settings->GetKofiGiven();
+    QVariantList out;
+    for (const QVariant &v : kofi_purchases) {
+        QVariantMap p = v.toMap();
+        const QString ref = p.value(QStringLiteral("ref")).toString();
+        if (given.contains(ref)) {
+            p[QStringLiteral("givenTo")] = given.value(ref).toString();
+            p[QStringLiteral("given")] = true;
+        }
+        p[QStringLiteral("isNew")] = !seen.contains(p.value(QStringLiteral("ref")).toString()) && !p.value(QStringLiteral("here")).toBool()
+            && !p.value(QStringLiteral("given")).toBool() && p.value(QStringLiteral("used")).toInt() == 0;
+        out.append(p);
+    }
+    return out;
+}
+
+int QmlSettings::kofiNew() const
+{
+    int n = 0;
+    for (const QVariant &v : kofiPurchases())
+        n += v.toMap().value(QStringLiteral("isNew")).toBool() ? 1 : 0;
+    return n;
+}
+
+void QmlSettings::seenPurchases()
+{
+    QStringList seen = settings->GetKofiSeen();
+    for (const QVariant &v : kofi_purchases) {
+        const QString ref = v.toMap().value(QStringLiteral("ref")).toString();
+        if (!seen.contains(ref))
+            seen << ref;
+    }
+    settings->SetKofiSeen(seen.mid(std::max<qsizetype>(0, seen.size() - 500)));
+    emit kofiChanged();
+}
+
+void QmlSettings::refreshPurchases()
+{
+    if (!settings->GetKofiLinked() || kofi_busy)
+        return;
+    kofi_asked_ms = QDateTime::currentMSecsSinceEpoch();
+    Shop()->Purchases(supporter::OwnerToken(settings), [this](const ShopCodes::Answer &a) {
+        if (a.ok && a.has_purchases)
+            TakePurchases(a.purchases);
+        else if (a.reason == QLatin1String("not_linked")) {
+            // Unlinked elsewhere (Remove this computer): so it is here
+            settings->SetKofiLinked(false);
+            kofi_purchases.clear();
+            emit kofiChanged();
+        }
+    });
+}
+
+void QmlSettings::RefreshPurchasesIfDue()
+{
+    if (settings->GetKofiLinked() && QDateTime::currentMSecsSinceEpoch() - kofi_asked_ms > 20 * 3600 * 1000LL)
+        refreshPurchases();
+}
+
+void QmlSettings::usePurchase(const QString &ref)
+{
+    if (code_busy || move_busy)
+        return;
+    code_where = QStringLiteral("purchase");
+    code_busy = true;
+    code_note.clear();
+    emit codeChanged();
+    Shop()->Use(supporter::OwnerToken(settings), ref, [this, ref](const ShopCodes::Answer &a) {
+        code_busy = false;
+        if (!a.ok) {
+            code_failed = true;
+            code_note = a.reason == QLatin1String("full") ? tr("This purchase is in use on as many computers as it may be. Remove one of them from your purchases first.")
+                                                          : tr("It could not be used here: %1").arg(a.error);
+            emit codeChanged();
+            return;
+        }
+        // Skins to choose are chosen by the purchase's ref: there is no code here
+        TakeRedeemed(a.looks, a.member, a.key, false, tr("It's yours here."), QStringLiteral("ref:") + ref, a.skins, a.skin_credits);
+        refreshPurchases();
+    });
+}
+
+void QmlSettings::givePurchase(const QString &ref, bool again)
+{
+    Shop()->Give(supporter::OwnerToken(settings), ref, again, [this, ref](const ShopCodes::Answer &a) {
+        emit purchaseGiven(ref, a.ok ? a.code : QString(), a.ok ? QString() : a.error, a.reason);
+        refreshPurchases();
+    });
+}
+
+void QmlSettings::unlinkKofi()
+{
+    Shop()->Unlink(supporter::OwnerToken(settings), nullptr);
+    settings->SetKofiLinked(false);
+    settings->SetKofiSeen(QStringList());
+    kofi_purchases.clear();
+    kofi_waiting = false;
+    kofi_failed = false;
+    kofi_note = tr("Unlinked. What you use here stays.");
+    emit kofiChanged();
+}
+
 void QmlSettings::RenewSupporterKeyIfDue()
 {
+    RefreshPurchasesIfDue();
     // Only a key from a membership's code, never one typed in by hand; once a day while it runs out
     // within 10 days (or has none yet), and not for a key that ran out long ago
     if (!settings->GetSupporterFromCode() || !supporter::Available())

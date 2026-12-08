@@ -1120,6 +1120,7 @@ class MainActivity : ComponentActivity() {
                 }
                 looks?.redeem(code)
             }
+            override fun ownerToken(): String = keep.ownerToken
             override fun onGiftUse(what: String) {
                 friendsOpen = false
                 giftBack = true

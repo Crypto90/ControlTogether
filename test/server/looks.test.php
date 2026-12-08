@@ -1106,7 +1106,91 @@ unlink($work . '/looks/monday-look.psrptpack');
 [$s, , $b] = call($url, 'GET', ['v' => '1']);
 check('a look whose pack is gone takes its skin with it', !in_array('monday-skin', array_column($b['skins'] ?? [], 'id'), true));
 
-// The page for web browsers (PSRPT_LOOKS_ORIGINS): the list, a skin, redeem, peek, choose and renew; nothing else
+// Purchases linked by e-mail (docs/kofi-link.md): a number to the orders' address links an installation,
+// which then lists, uses and gives what the address bought, never seeing one of its codes
+$lk = $mark('linker@example.com');
+[$l1] = $lib('return psrpt_looks_code_create($codes, ["neon-night"], "kofi-order-0300", "", $in[0]);', [$lk]);
+[$l2] = $lib('return psrpt_looks_code_create($codes, ["ember"], "kofi-order-0301", "", $in[0]);', [$lk]);
+$l1 = (string) $l1;
+$l2 = (string) $l2;
+$linker = array_map(fn () => $b64(random_bytes(32)), range(0, 3));
+$ref = fn (string $code): string => substr(hash('sha256', $code), 0, 16);
+$find = fn (array $b, string $r): array => array_values(array_filter($b['purchases'] ?? [], fn ($p) => ($p['ref'] ?? '') === $r))[0] ?? [];
+[$s, $raw] = $post(['action' => 'link', 'owner' => $linker[0], 'email' => 'bought-nothing@example.org']);
+check('linking an address that bought nothing: the usual answer, and no e-mail', $s === 200 && $raw === '{"v":1,"ok":true}' && $mails() === [], [$s, $raw]);
+[$s, $raw] = $post(['action' => 'link', 'owner' => $linker[0], 'email' => ' Linker@Example.com ']);
+$sent = $mails();
+$number = $number_in($sent[0] ?? []);
+check('linking an address that bought: the same answer, and a number to it', $s === 200 && $raw === '{"v":1,"ok":true}' && count($sent) === 1
+    && ($sent[0]['to'] ?? '') === 'Linker@Example.com' && $number !== '', $sent);
+check('the installation keeps a hash of the number, never the number or the address', !preg_match('/(?<![0-9])' . $number . '(?![0-9])/',
+    (string) @file_get_contents($work . '/looks/codes/owners/' . $h($linker[0]) . '.linking'))
+    && strpos((string) @file_get_contents($work . '/looks/codes/owners/' . $h($linker[0]) . '.linking'), 'example') === false);
+[$s, , $b] = $post(['action' => 'purchases', 'owner' => $linker[0]]);
+check('not linked before the number', $s === 404 && ($b['code'] ?? '') === 'not_linked', [$s, $b]);
+[$s, , $b] = $post(['action' => 'link_confirm', 'owner' => $linker[1], 'number' => $number]);
+check('the number links only the app it was asked for on', $s === 404 && ($b['code'] ?? '') === 'none', [$s, $b]);
+[$s, , $b] = $post(['action' => 'link_confirm', 'owner' => $linker[0], 'number' => sprintf('%06d', ((int) $number + 1) % 1000000)]);
+check('a wrong number, with the tries left', $s === 403 && ($b['code'] ?? '') === 'wrong' && ($b['left'] ?? 0) === 4, [$s, $b]);
+[$s, , $b] = $post(['action' => 'link_confirm', 'owner' => $linker[0], 'number' => $number]);
+check('the right number links, and lists what the address bought, without a code', $s === 200 && count($b['purchases'] ?? []) === 2
+    && ($find($b, $ref($l1))['looks'] ?? null) === ['neon-night'] && ($find($b, $ref($l2))['used'] ?? -1) === 0
+    && ($find($b, $ref($l2))['here'] ?? null) === false && strpos(json_encode($b), $l1) === false && strpos(json_encode($b), $l2) === false, $b);
+check('the installation keeps the mark, never the address', strpos((string) @file_get_contents($work . '/looks/codes/owners/' . $h($linker[0]) . '.link'), $lk) !== false
+    && strpos((string) @file_get_contents($work . '/looks/codes/owners/' . $h($linker[0]) . '.link'), 'example') === false);
+[$s] = $post(['action' => 'link_confirm', 'owner' => $linker[0], 'number' => $number]);
+check('a number links once', $s === 404, $s);
+// Used here: as its code would be redeemed
+[$s, , $b] = $post(['action' => 'use', 'owner' => $linker[0], 'ref' => $ref($l1)]);
+check('use redeems a purchase here', $s === 200 && ($b['looks'] ?? null) === ['neon-night'], [$s, $b]);
+[$s, , $b] = $post(['action' => 'purchases', 'owner' => $linker[0]]);
+check('then it is here and in use', ($find($b, $ref($l1))['here'] ?? null) === true && ($find($b, $ref($l1))['used'] ?? 0) === 1, $b);
+foreach (['another address\'s purchase' => $ref($plain), 'a malformed ref' => 'xyz', 'no ref' => ''] as $what => $bad) {
+    [$s] = $post(['action' => 'use', 'owner' => $linker[0], 'ref' => $bad]);
+    [$s2] = $post(['action' => 'give', 'owner' => $linker[0], 'ref' => $bad]);
+    check("neither use nor give for $what", $s === 404 && $s2 === 404, [$s, $s2]);
+}
+[$s, , $b] = $post(['action' => 'use', 'owner' => $linker[1], 'ref' => $ref($l2)]);
+check('nothing for an installation that is not linked', $s === 404 && ($b['code'] ?? '') === 'not_linked', [$s, $b]);
+// Given: a new code for a purchase nobody uses yet; the code from the e-mail stops working
+[$s, , $b] = $post(['action' => 'give', 'owner' => $linker[0], 'ref' => $ref($l1)]);
+check('a purchase in use is not given', $s === 409 && ($b['code'] ?? '') === 'used', [$s, $b]);
+[$s, , $b] = $post(['action' => 'give', 'owner' => $linker[0], 'ref' => $ref($l2)]);
+$gift = (string) ($b['code'] ?? '');
+check('an unused one is given as a new code', $s === 200 && preg_match('/^[2-9A-HJ-NP-Z]{4}(-[2-9A-HJ-NP-Z]{4}){3}$/', $gift) === 1
+    && $gift !== $l2 && ($b['ref'] ?? '') === $ref($gift), [$s, $b]);
+[$s, , $b] = $redeem($l2, $linker[3]);
+check('the old code from the e-mail no longer works', $s === 410 && ($b['code'] ?? '') === 'replaced', [$s, $b]);
+[$s, , $b] = $post(['action' => 'purchases', 'owner' => $linker[0]]);
+check('the list has the gift, given, and no longer the old code', ($find($b, $ref($gift))['given'] ?? null) === true
+    && $find($b, $ref($l2)) === [] && count($b['purchases'] ?? []) === 2, $b);
+[$s, , $b] = $post(['action' => 'give', 'owner' => $linker[0], 'ref' => $ref($gift)]);
+check('given before: not again without saying so', $s === 409 && ($b['code'] ?? '') === 'given', [$s, $b]);
+[$s, , $b] = $redeem($gift, $linker[2]);
+check('the friend opens the gift with the new code', $s === 200 && ($b['looks'] ?? null) === ['ember'], [$s, $b]);
+[$s, , $b] = $post(['action' => 'give', 'owner' => $linker[0], 'ref' => $ref($gift), 'again' => '1']);
+check('a gift opened is in use: not given again, even when asked', $s === 409 && ($b['code'] ?? '') === 'used', [$s, $b]);
+// Any four skins used through the link, without its code: chosen by the purchase's ref
+[$l4] = $lib('return psrpt_looks_code_create($codes, [], "kofi-order-0302", "", $in[0], [], 4);', [$lk]);
+$l4 = (string) $l4;
+[$s, , $b] = $post(['action' => 'use', 'owner' => $linker[0], 'ref' => $ref($l4)]);
+check('any four used through the link', $s === 200 && ($b['skin_credits'] ?? null) === 4, [$s, $b]);
+[$s, , $b] = $post(['action' => 'choose', 'owner' => $linker[0], 'ref' => $ref($l4), 'skin' => 'walnut']);
+check('and chosen by its ref', $s === 200 && ($b['skins'] ?? null) === ['walnut'] && ($b['skin_credits'] ?? null) === 3, [$s, $b]);
+[$s] = $post(['action' => 'choose', 'owner' => $linker[1], 'ref' => $ref($l4), 'skin' => 'walnut']);
+check('not by an installation that is not linked', $s === 404, $s);
+// Unlinked, and released (a computer sold): no more purchases there; what it uses stays
+[$s] = $post(['action' => 'unlink', 'owner' => $linker[0]]);
+[$s2, , $b2] = $post(['action' => 'purchases', 'owner' => $linker[0]]);
+[$s3, , $b3] = $own('neon-night', $linker[0]);
+check('unlinked: no purchases, what it uses stays', $s === 200 && $s2 === 404 && $s3 === 200, [$s, $s2, $s3]);
+touch($work . '/no-mailer');
+[$s, , $b] = $post(['action' => 'link', 'owner' => $linker[0], 'email' => 'linker@example.com']);
+[$s2, , $b2] = $post(['action' => 'link_confirm', 'owner' => $linker[0], 'number' => '123456']);
+check('without a mailer, link and link_confirm answer 501', $s === 501 && $s2 === 501 && ($b['code'] ?? '') === 'unavailable', [$s, $b, $s2]);
+unlink($work . '/no-mailer');
+
+// The page for web browsers (PSRPT_LOOKS_ORIGINS): the list, a skin, redeem, peek, choose, renew and its linked purchases; nothing else
 touch($work . '/page-origins');
 $page = ['Origin: https://play.gamernova.net'];
 $cors = function (string $method, array $fields, array $headers) use ($url): array {
@@ -1130,6 +1214,8 @@ $page_owner = $b64(random_bytes(32));
 check('and redeems', $s === 200 && stripos($head, 'Access-Control-Allow-Origin') !== false, $head);
 [$s, $head] = $cors('POST', ['v' => '1', 'action' => 'peek', 'code' => $code_skin], $page);
 check('and peeks into a code, for a gift', $s === 200 && stripos($head, 'Access-Control-Allow-Origin') !== false, $head);
+[$s, $head] = $cors('POST', ['v' => '1', 'action' => 'purchases', 'owner' => $page_owner], $page);
+check('and asks for its linked purchases, to give them', $s === 404 && stripos($head, 'Access-Control-Allow-Origin') !== false, $head);
 [$s] = $cors('POST', ['v' => '1', 'action' => 'get', 'id' => 'neon-night', 'key' => $ann], $page);
 check('but never a pack', $s === 403);
 [$s] = $cors('GET', ['v' => '1', 'preview' => 'neon-night'], $page);

@@ -107,6 +107,25 @@
 //           and "member" (its tier) for a code with a membership: what a code holds, without redeeming
 //           it and without writing anything (a gift: the giver's app checks the code before sending it
 //           to a friend); errors as redeem (400, 404, 410 "replaced")
+//     v=1 action=link owner=<owner token> email=<address>
+//   answer: {"v":1,"ok":true}, always the same: when the address bought anything, a number of 6 digits goes
+//           to it (PSRPT_LOOKS_LINKS_PER_DAY an address and day, 10 an installation), valid for an hour
+//     v=1 action=link_confirm owner=<owner token> number=<6 digits>
+//   answer: as purchases, the installation now linked to the address (docs/kofi-link.md); or 403 "wrong"
+//           with "left", 403 "tries", 410 "expired", 404 "none", as move_confirm
+//     v=1 action=purchases owner=<owner token>
+//   answer: {"v":1,"ok":true,"purchases":[{"ref","looks","skins","skin_credits","member","used","most","here",
+//           "given","at"}]}, newest first, never a code (ref: the first 16 hex digits of the code's hash);
+//           404 "not_linked" for an installation linked to no address
+//     v=1 action=use owner=<owner token> ref=<ref>
+//   answer: as redeem, for a purchase of the linked address
+//     v=1 action=give owner=<owner token> ref=<ref> [again=1]
+//   answer: {"v":1,"ok":true,"code":"<a new code>","ref":"<its ref>"}: a purchase nobody uses yet, as a gift
+//           (the old code stops working); 409 "used" (somebody uses it), 409 "given" (given before: again=1
+//           gives it once more, and the code given then stops working)
+//     v=1 action=unlink owner=<owner token>
+//   answer: {"v":1,"ok":true}; release unlinks too
+//   (link, link_confirm need PSRPT_LOOKS_MAIL_KEY and PSRPT_LOOKS_MAILER, as lost and move)
 //     v=1 action=renew owner=<owner token>
 //   answer: {"v":1,"ok":true,"member":"active","key":"psrpt-s1...","until":<Unix time>}, or "member"
 //           "ended" (the app keeps its key until it runs out) or "waiting"; 404 with no membership
@@ -124,7 +143,7 @@
 //           410 "expired", 404 "none" (no number for this installation)
 //   (lost, move and move_confirm need PSRPT_LOOKS_MAIL_KEY and PSRPT_LOOKS_MAILER; without them 501
 //    "code":"unavailable")
-//     v=1 action=choose code=<code> owner=<owner token> skin=<id>
+//     v=1 action=choose code=<code> owner=<owner token> skin=<id>     (or ref=<ref> for a linked installation's purchase)
 //   answer: as redeem: one of the code's skin credits spent on a released skin it does not cover yet, for
 //           good and for every installation of the code; 403 "code":"none" without credits left, 409
 //           "code":"covered" for a skin it covers already, 404 for no such skin (or not out yet); 429 after
@@ -134,7 +153,8 @@
 //           codes (a computer being sold or reset); what it installed stays, without updates
 // An owner token is 32 random bytes in base64url that an installation of the app makes once.
 // The page for web browsers (another origin, PSRPT_LOOKS_ORIGINS) may ask for the list, a skin's file,
-// redeem, peek, choose and renew, for the skins of its players; packs and everything else are for the app alone.
+// redeem, peek, choose and renew, for the skins of its players, and link, link_confirm, purchases, use,
+// give and unlink, to give its player's purchases as gifts; packs and everything else are for the app alone.
 // A code notes when each of its installations last asked (redeem, get, renew; at most once a day):
 // a move takes the place of the one seen longest ago, or of one never seen since this was added.
 //
@@ -199,6 +219,8 @@ const PSRPT_SUPPORTER_POOL = '';
 const PSRPT_LOOKS_MAIL_KEY = '';
 /** New codes one e-mail address may ask for per day (UTC); beyond that the same answer, and no mail. */
 const PSRPT_LOOKS_LOST_PER_DAY = 3;
+/** Numbers for linking an app that may be mailed to one address per day (UTC). */
+const PSRPT_LOOKS_LINKS_PER_DAY = 3;
 /** Numbers for moving one code that may be mailed per day (UTC). */
 const PSRPT_LOOKS_MOVES_PER_DAY = 3;
 /** Wrong numbers a move takes before it is void. */
@@ -2100,12 +2122,156 @@ function psrpt_looks_redeemed(string $codes, string $owner, string $code_hash, a
         + ($member !== '' ? psrpt_looks_member_key($codes, $member, $owner, true, time()) : []));
 }
 
+/**
+ * Redeems a code's file for an installation (redeem with the code, use with a linked purchase): this
+ * installation takes one of its places, or has one already. Answers and ends.
+ *
+ * @return never
+ */
+function psrpt_looks_take(string $codes, string $file, string $code_hash, string $owner, array $skins_released): void
+{
+    $locked = psrpt_looks_lock($file, false);
+    if ($locked === null) {
+        psrpt_looks_answer(404, ['ok' => false, 'error' => 'this code is not known; check it against the e-mail']);
+    }
+    [$handle, $record] = $locked;
+    if (isset($record['replaced'])) {
+        psrpt_looks_unlock($handle);
+        psrpt_looks_answer(410, ['ok' => false, 'code' => 'replaced', 'error' => 'this code was replaced by a new one, sent by e-mail; enter the newest code']);
+    }
+    [$looks, $member] = psrpt_looks_code_holds($codes, $record);
+    [$code_skins, $code_credits] = psrpt_looks_code_skins($record);
+    $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
+    if (!$looks && $member === '' && !$code_skins && $code_credits === 0) {
+        psrpt_looks_unlock($handle);
+        psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be read right now, try again']);
+    }
+    $now = time();
+    if (!in_array($owner, $owners, true)) {
+        // A membership of more places (a venue) takes one installation for each
+        $most = psrpt_looks_most($codes, $member);
+        if (count($owners) >= $most) {
+            psrpt_looks_unlock($handle);
+            // Movable here when the buyer can prove the order with its e-mail address (move)
+            psrpt_looks_answer(403, ['ok' => false, 'code' => 'full',
+                'move' => psrpt_looks_mail_setup() !== null && is_string($record['mail'] ?? null) && preg_match('/^[0-9a-f]{64}$/', $record['mail']) === 1,
+                'error' => "this code is already in use on $most computers; it works on no more"]);
+        }
+        $record['owners'] = array_merge($owners, [$owner]);
+        $record['seen'] = [$owner => $now] + psrpt_looks_seen_of($record);
+        if (!psrpt_looks_unlock($handle, $record)) {
+            psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be redeemed right now, try again']);
+        }
+    } elseif (psrpt_looks_seen_stale($record, $owner, $now)) {
+        $record['seen'] = [$owner => $now] + psrpt_looks_seen_of($record);
+        psrpt_looks_unlock($handle, $record);
+    } else {
+        psrpt_looks_unlock($handle);
+    }
+    psrpt_looks_redeemed($codes, $owner, $code_hash, $looks, $member, $record, $skins_released);
+}
+
 /** A code's looks (well-formed ids) and its membership's name, or "". @return array{0: list<string>, 1: string} */
 function psrpt_looks_code_holds(string $codes, array $record): array
 {
     $looks = is_array($record['looks'] ?? null) ? array_values(array_filter($record['looks'], fn ($l) => psrpt_looks_id($l) !== null)) : [];
     $member = is_string($record['member'] ?? null) && psrpt_looks_member_file($codes, $record['member']) !== null ? $record['member'] : '';
     return [$looks, $member];
+}
+
+// ------------------------------------------------------------------ purchases linked by e-mail (docs/kofi-link.md)
+
+/** An installation's file next to its index: "<what>" is "link" (the mail mark it is linked to) or "linking" (a number on its way). */
+function psrpt_looks_link_file(string $codes, string $owner, string $what): string
+{
+    return $codes . DIRECTORY_SEPARATOR . 'owners' . DIRECTORY_SEPARATOR . $owner . '.' . $what;
+}
+
+/** A number for linking, as kept: a hash of it with the installation and the mail mark, never the number. */
+function psrpt_looks_link_hash(string $owner, string $mark, string $number): string
+{
+    return hash('sha256', 'psrpt-looks-link:' . $owner . ':' . $mark . ':' . $number);
+}
+
+/** The mail mark an installation is linked to, or "". */
+function psrpt_looks_linked(string $codes, string $owner): string
+{
+    $kept = json_decode((string) @file_get_contents(psrpt_looks_link_file($codes, $owner, 'link')), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash of the token
+    $mark = is_array($kept) && is_string($kept['mark'] ?? null) ? $kept['mark'] : '';
+    return preg_match('/^[0-9a-f]{64}$/', $mark) ? $mark : '';
+}
+
+/** The codes that work and carry a mail mark: their hash => their record (read without a lock, for listing). @return array<string, array> */
+function psrpt_looks_codes_of_mark(string $codes, string $mark): array
+{
+    $out = [];
+    foreach (glob($codes . DIRECTORY_SEPARATOR . '*.json') ?: [] as $file) {
+        $hash = basename($file, '.json');
+        $raw = preg_match('/^[0-9a-f]{64}$/', $hash) ? @file_get_contents($file) : false;
+        if (!is_string($raw) || strpos($raw, $mark) === false) {
+            continue;
+        }
+        $record = json_decode($raw, true);
+        if (is_array($record) && psrpt_looks_live($record) && is_string($record['mail'] ?? null) && hash_equals($record['mail'], $mark)) {
+            $out[$hash] = $record;
+        }
+    }
+    return $out;
+}
+
+/**
+ * What a linked installation's address bought, newest first, never a code: ref (the first 16 hex
+ * digits of the code's hash), looks, skins (released ones), skin_credits, member (its tier), used
+ * (installations), most, here (this installation has it), given (given away with give).
+ */
+function psrpt_looks_purchases(string $codes, string $owner, string $mark, array $skins_released): array
+{
+    $out = [];
+    foreach (psrpt_looks_codes_of_mark($codes, $mark) as $hash => $record) {
+        [$looks, $member] = psrpt_looks_code_holds($codes, $record);
+        [$skins, $credits] = psrpt_looks_code_skins($record);
+        // As redeem: a look's skin says nothing of itself before the look's day
+        $skins = array_values(array_filter($skins, fn ($s) => isset($skins_released[$s])));
+        if (!$looks && !$skins && $credits === 0 && $member === '') {
+            continue;
+        }
+        $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
+        $tier = $member !== '' ? (string) (psrpt_looks_member_read($codes, $member)['tier'] ?? '') : '';
+        $out[] = ['ref' => substr($hash, 0, 16), 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits,
+            'used' => count($owners), 'most' => psrpt_looks_most($codes, $member), 'here' => in_array($owner, $owners, true),
+            'given' => is_int($record['given'] ?? null), 'at' => (int) ($record['created'] ?? 0)]
+            + ($member !== '' ? ['member' => $tier !== '' ? $tier : 'Supporter'] : []);
+    }
+    usort($out, fn ($a, $b) => $b['at'] <=> $a['at']);
+    return $out;
+}
+
+/** A linked purchase's code file by its ref, when it carries the mark; "" when none or more than one. */
+function psrpt_looks_ref_file(string $codes, string $mark, $ref): string
+{
+    if (!is_string($ref) || !preg_match('/^[0-9a-f]{16}$/', $ref)) {
+        return '';
+    }
+    $files = glob($codes . DIRECTORY_SEPARATOR . $ref . '*.json') ?: [];
+    if (count($files) !== 1 || !preg_match('/^[0-9a-f]{64}$/', basename($files[0], '.json'))) {
+        return '';
+    }
+    $record = json_decode((string) @file_get_contents($files[0]), true);
+    return is_array($record) && is_string($record['mail'] ?? null) && hash_equals($record['mail'], $mark) ? $files[0] : '';
+}
+
+/** For purchases, use, give: the installation and the mark it is linked to, or the answer (400, 404 "not_linked"). @return array{0: string, 1: string} */
+function psrpt_looks_link_ready(string $codes): array
+{
+    $owner = psrpt_looks_owner($_POST['owner'] ?? null);
+    if ($owner === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
+    }
+    $mark = psrpt_looks_linked($codes, $owner);
+    if ($mark === '') {
+        psrpt_looks_answer(404, ['ok' => false, 'code' => 'not_linked', 'error' => 'this installation is linked to no e-mail address']);
+    }
+    return [$owner, $mark];
 }
 
 // ------------------------------------------------------------------ ownership proofs
@@ -2225,7 +2391,7 @@ if (PHP_SAPI === 'cli') {
     exit(psrpt_looks_cli(array_slice((array) ($_SERVER['argv'] ?? []), 1)));
 }
 // Web pages have no business here but the page for web browsers, for the skins of its players
-// (PSRPT_LOOKS_ORIGINS): the list, a skin's file, redeem, peek, choose and renew. The app sends no Origin.
+// (PSRPT_LOOKS_ORIGINS): the list, a skin's file, redeem, peek, choose, renew and the linked purchases. The app sends no Origin.
 if (isset($_SERVER['HTTP_ORIGIN'])) {
     $origin = (string) $_SERVER['HTTP_ORIGIN'];
     $allowed = false;
@@ -2234,7 +2400,7 @@ if (isset($_SERVER['HTTP_ORIGIN'])) {
         $allowed = $allowed || ($page !== '' && strcasecmp($page, $origin) === 0 && preg_match('#^https?://[A-Za-z0-9.:\[\]-]+$#', $origin));
     }
     $what = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? (string) ($_POST['action'] ?? '') : (isset($_GET['preview']) ? 'preview' : 'list');
-    if (!$allowed || !in_array($what, ['list', 'redeem', 'peek', 'choose', 'renew'], true)) {
+    if (!$allowed || !in_array($what, ['list', 'redeem', 'peek', 'choose', 'renew', 'link', 'link_confirm', 'purchases', 'use', 'give', 'unlink'], true)) {
         psrpt_looks_answer(403, ['ok' => false, 'error' => 'the looks are for the app, not for web pages']);
     }
     $GLOBALS['psrpt_looks_cors'] = $origin;
@@ -2306,45 +2472,7 @@ if ($action === 'redeem') {
     if ($code === null) {
         psrpt_looks_answer(400, ['ok' => false, 'error' => 'this is not a code: a code has 16 letters and digits, such as ABCD-EFGH-JKLM-NPQR']);
     }
-    $locked = psrpt_looks_lock(psrpt_looks_code_file($codes, $code), false);
-    if ($locked === null) {
-        psrpt_looks_answer(404, ['ok' => false, 'error' => 'this code is not known; check it against the e-mail']);
-    }
-    [$handle, $record] = $locked;
-    if (isset($record['replaced'])) {
-        psrpt_looks_unlock($handle);
-        psrpt_looks_answer(410, ['ok' => false, 'code' => 'replaced', 'error' => 'this code was replaced by a new one, sent by e-mail; enter the newest code']);
-    }
-    [$looks, $member] = psrpt_looks_code_holds($codes, $record);
-    [$code_skins, $code_credits] = psrpt_looks_code_skins($record);
-    $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
-    if (!$looks && $member === '' && !$code_skins && $code_credits === 0) {
-        psrpt_looks_unlock($handle);
-        psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be read right now, try again']);
-    }
-    $now = time();
-    if (!in_array($owner, $owners, true)) {
-        // A membership of more places (a venue) takes one installation for each
-        $most = psrpt_looks_most($codes, $member);
-        if (count($owners) >= $most) {
-            psrpt_looks_unlock($handle);
-            // Movable here when the buyer can prove the order with its e-mail address (move)
-            psrpt_looks_answer(403, ['ok' => false, 'code' => 'full',
-                'move' => psrpt_looks_mail_setup() !== null && is_string($record['mail'] ?? null) && preg_match('/^[0-9a-f]{64}$/', $record['mail']) === 1,
-                'error' => "this code is already in use on $most computers; it works on no more"]);
-        }
-        $record['owners'] = array_merge($owners, [$owner]);
-        $record['seen'] = [$owner => $now] + psrpt_looks_seen_of($record);
-        if (!psrpt_looks_unlock($handle, $record)) {
-            psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be redeemed right now, try again']);
-        }
-    } elseif (psrpt_looks_seen_stale($record, $owner, $now)) {
-        $record['seen'] = [$owner => $now] + psrpt_looks_seen_of($record);
-        psrpt_looks_unlock($handle, $record);
-    } else {
-        psrpt_looks_unlock($handle);
-    }
-    psrpt_looks_redeemed($codes, $owner, hash('sha256', $code), $looks, $member, $record, $skins_released);
+    psrpt_looks_take($codes, psrpt_looks_code_file($codes, $code), hash('sha256', $code), $owner, $skins_released);
 }
 
 if ($action === 'peek') {
@@ -2381,19 +2509,28 @@ if ($action === 'choose') {
     if ($owner === null) {
         psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
     }
+    // The code, or for a linked installation a purchase's ref (docs/kofi-link.md: used there without its code)
     $code = psrpt_looks_code($_POST['code'] ?? null);
-    if ($code === null) {
+    $code_file = $code !== null ? psrpt_looks_code_file($codes, $code) : '';
+    if ($code === null && isset($_POST['ref'])) {
+        [, $mark] = psrpt_looks_link_ready($codes);
+        $code_file = psrpt_looks_ref_file($codes, $mark, $_POST['ref']);
+        if ($code_file === '') {
+            psrpt_looks_answer(404, ['ok' => false, 'error' => 'this purchase is not known']);
+        }
+    }
+    if ($code_file === '') {
         psrpt_looks_answer(400, ['ok' => false, 'error' => 'this is not a code: a code has 16 letters and digits, such as ABCD-EFGH-JKLM-NPQR']);
     }
     $skin = psrpt_looks_id($_POST['skin'] ?? null);
     if ($skin === null || !isset($skins_released[$skin])) {
         psrpt_looks_answer(404, ['ok' => false, 'error' => 'no such skin']);
     }
-    $code_hash = hash('sha256', $code);
+    $code_hash = basename($code_file, '.json');
     if (!psrpt_looks_limit($codes, 'choose:' . $code_hash, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_CHOOSE_PER_DAY', (string) PSRPT_LOOKS_CHOOSE_PER_DAY)), time())) {
         psrpt_looks_answer(429, ['ok' => false, 'code' => 'rate_limited', 'error' => 'this code chose enough skins for today; try again tomorrow']);
     }
-    $locked = psrpt_looks_lock(psrpt_looks_code_file($codes, $code), false);
+    $locked = psrpt_looks_lock($code_file, false);
     if ($locked === null) {
         psrpt_looks_answer(404, ['ok' => false, 'error' => 'this code is not known; check it against the e-mail']);
     }
@@ -2457,6 +2594,9 @@ if ($action === 'release') {
         psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
     }
     $released = psrpt_looks_release($codes, $owner);
+    // A computer being sold: its link to the buyer's address goes too
+    @unlink(psrpt_looks_link_file($codes, $owner, 'link'));
+    @unlink(psrpt_looks_link_file($codes, $owner, 'linking'));
     if ($released === null) {
         psrpt_looks_answer(503, ['ok' => false, 'error' => 'this computer cannot be removed right now, try again']);
     }
@@ -2596,6 +2736,168 @@ if ($action === 'move_confirm') {
         }
     }
     psrpt_looks_redeemed($codes, $owner, $code_hash, $looks, $member, $record, $skins_released);
+}
+
+if ($action === 'link') {
+    // Linking this installation to the e-mail address of Ko-fi orders: a number goes to the address
+    // when it bought anything. The same answer whatever it finds, given before it looks
+    [$mail_key, $mailer] = psrpt_looks_mail_ready();
+    $owner = psrpt_looks_owner($_POST['owner'] ?? null);
+    if ($owner === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
+    }
+    $address = psrpt_looks_address($_POST['email'] ?? null);
+    if ($address === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'this is not an e-mail address']);
+    }
+    $mark = psrpt_looks_mail_mark($mail_key, $address);
+    psrpt_looks_answer_first(200, ['ok' => true]);
+    $now = time();
+    if (!psrpt_looks_codes_of_mark($codes, $mark)
+        || !psrpt_looks_limit($codes, 'link:' . $mark, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_LINKS_PER_DAY', (string) PSRPT_LOOKS_LINKS_PER_DAY)), $now)
+        || !psrpt_looks_limit($codes, 'linkby:' . $owner, 10, $now)) {
+        exit;
+    }
+    $dir_owners = $codes . DIRECTORY_SEPARATOR . 'owners';
+    if (!is_dir($dir_owners) && !@mkdir($dir_owners, 0700, true) && !is_dir($dir_owners)) {
+        exit;
+    }
+    // A new number replaces one sent before
+    $number = sprintf('%06d', random_int(0, 999999));
+    $pending = ['mark' => $mark, 'number' => psrpt_looks_link_hash($owner, $mark, $number), 'until' => $now + 3600, 'tries' => 0];
+    if (psrpt_looks_replace(psrpt_looks_link_file($codes, $owner, 'linking'), (string) json_encode($pending))) {
+        psrpt_looks_send($mailer, $address, 'Your number for ControlTogether: ' . $number,
+            "Hello,\n\n"
+            . "somebody asked in ControlTogether to link an app to what this address bought on Ko-fi, most likely you.\n\n"
+            . "Your number:\n\n    " . $number . "\n\n"
+            . "Type it in the app within an hour. That app then lists your purchases, shows new ones by itself, and can use them or give them to a friend.\n\n"
+            . "If you did not ask for it, you may ignore this e-mail: nothing is linked without the number.\n\n"
+            . "ControlTogether\nhttps://github.com/Crypto90/ControlTogether\n");
+    }
+    exit;
+}
+
+if ($action === 'link_confirm') {
+    // The number from the e-mail: this installation is linked, and gets the address's purchases
+    psrpt_looks_mail_ready();
+    $owner = psrpt_looks_owner($_POST['owner'] ?? null);
+    if ($owner === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
+    }
+    $number = is_string($_POST['number'] ?? null) ? (string) preg_replace('/\s+/', '', $_POST['number']) : '';
+    if (!preg_match('/^[0-9]{6}$/', $number)) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'the number from the e-mail has 6 digits']);
+    }
+    $none = ['ok' => false, 'code' => 'none', 'error' => 'no number was sent for this app; ask for one'];
+    $locked = psrpt_looks_lock(psrpt_looks_link_file($codes, $owner, 'linking'), false);
+    if ($locked === null) {
+        psrpt_looks_answer(404, $none);
+    }
+    [$handle, $pending] = $locked;
+    $mark = is_string($pending['mark'] ?? null) ? $pending['mark'] : '';
+    if (!preg_match('/^[0-9a-f]{64}$/', $mark) || !is_string($pending['number'] ?? null)) {
+        psrpt_looks_unlock($handle);
+        psrpt_looks_answer(404, $none);
+    }
+    $now = time();
+    $gone = function () use ($handle, $codes, $owner): void {
+        psrpt_looks_unlock($handle);
+        @unlink(psrpt_looks_link_file($codes, $owner, 'linking'));
+    };
+    if ((int) ($pending['until'] ?? 0) < $now) {
+        $gone();
+        psrpt_looks_answer(410, ['ok' => false, 'code' => 'expired', 'error' => 'this number has run out; ask for a new one']);
+    }
+    if (!hash_equals($pending['number'], psrpt_looks_link_hash($owner, $mark, $number))) {
+        $tries = (int) ($pending['tries'] ?? 0) + 1;
+        if ($tries >= PSRPT_LOOKS_MOVE_TRIES) {
+            $gone();
+            psrpt_looks_answer(403, ['ok' => false, 'code' => 'tries', 'error' => 'that was the ' . PSRPT_LOOKS_MOVE_TRIES . 'th wrong number: this one no longer works; ask for a new one']);
+        }
+        $pending['tries'] = $tries;
+        psrpt_looks_unlock($handle, $pending);
+        psrpt_looks_answer(403, ['ok' => false, 'code' => 'wrong', 'left' => PSRPT_LOOKS_MOVE_TRIES - $tries, 'error' => 'this is not the number from the e-mail']);
+    }
+    $gone();
+    if (!psrpt_looks_replace(psrpt_looks_link_file($codes, $owner, 'link'), (string) json_encode(['mark' => $mark, 'at' => $now]))) {
+        psrpt_looks_answer(503, ['ok' => false, 'error' => 'this app cannot be linked right now, try again']);
+    }
+    psrpt_looks_answer(200, ['ok' => true, 'purchases' => psrpt_looks_purchases($codes, $owner, $mark, $skins_released)]);
+}
+
+if ($action === 'purchases') {
+    // What the linked address bought: the app asks at its start and once a day
+    [$owner, $mark] = psrpt_looks_link_ready($codes);
+    if (!psrpt_looks_limit($codes, 'purchases:' . $owner, 200, time())) {
+        psrpt_looks_answer(429, ['ok' => false, 'code' => 'rate_limited', 'error' => 'enough for today; try again tomorrow']);
+    }
+    psrpt_looks_answer(200, ['ok' => true, 'purchases' => psrpt_looks_purchases($codes, $owner, $mark, $skins_released)]);
+}
+
+if ($action === 'use') {
+    // A purchase of the linked address, used here: redeemed as its code would be
+    [$owner, $mark] = psrpt_looks_link_ready($codes);
+    $file = psrpt_looks_ref_file($codes, $mark, $_POST['ref'] ?? null);
+    if ($file === '') {
+        psrpt_looks_answer(404, ['ok' => false, 'code' => 'none', 'error' => 'this purchase is not known']);
+    }
+    psrpt_looks_take($codes, $file, basename($file, '.json'), $owner, $skins_released);
+}
+
+if ($action === 'give') {
+    // A purchase nobody uses yet, as a gift: a new code for it, handed to this app once (it goes into
+    // a chat); the old code, from the e-mail, stops working, so that it cannot be used as well
+    [$owner, $mark] = psrpt_looks_link_ready($codes);
+    $file = psrpt_looks_ref_file($codes, $mark, $_POST['ref'] ?? null);
+    if ($file === '') {
+        psrpt_looks_answer(404, ['ok' => false, 'code' => 'none', 'error' => 'this purchase is not known']);
+    }
+    $now = time();
+    if (!psrpt_looks_limit($codes, 'give:' . $owner, 20, $now)) {
+        psrpt_looks_answer(429, ['ok' => false, 'code' => 'rate_limited', 'error' => 'enough gifts for today; try again tomorrow']);
+    }
+    $locked = psrpt_looks_lock($file, false);
+    if ($locked === null) {
+        psrpt_looks_answer(404, ['ok' => false, 'code' => 'none', 'error' => 'this purchase is not known']);
+    }
+    [$handle, $record] = $locked;
+    $owners = is_array($record['owners'] ?? null) ? array_filter($record['owners'], 'is_string') : [];
+    if (!psrpt_looks_live($record)) {
+        psrpt_looks_unlock($handle);
+        psrpt_looks_answer(404, ['ok' => false, 'code' => 'none', 'error' => 'this purchase is not known']);
+    }
+    if ($owners) {
+        psrpt_looks_unlock($handle);
+        psrpt_looks_answer(409, ['ok' => false, 'code' => 'used', 'error' => 'this purchase is in use already; only one nobody uses can be given']);
+    }
+    if (is_int($record['given'] ?? null) && ($_POST['again'] ?? '') !== '1') {
+        psrpt_looks_unlock($handle);
+        psrpt_looks_answer(409, ['ok' => false, 'code' => 'given', 'error' => 'this purchase was given before; giving it again stops the code given then']);
+    }
+    $new = $record;
+    unset($new['move'], $new['seen']);
+    $new['owners'] = [];
+    $new['created'] = $now;
+    $new['given'] = $now;
+    $code = psrpt_looks_code_store($codes, $new);
+    if ($code === null || !psrpt_looks_unlock($handle, ['v' => 1, 'replaced' => $now])) {
+        if ($code !== null) {
+            @unlink(psrpt_looks_code_file($codes, $code));
+        }
+        psrpt_looks_answer(503, ['ok' => false, 'error' => 'this purchase cannot be given right now, try again']);
+    }
+    psrpt_looks_answer(200, ['ok' => true, 'code' => $code, 'ref' => substr(hash('sha256', $code), 0, 16)]);
+}
+
+if ($action === 'unlink') {
+    // This installation forgets its link (what it uses stays)
+    $owner = psrpt_looks_owner($_POST['owner'] ?? null);
+    if ($owner === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
+    }
+    @unlink(psrpt_looks_link_file($codes, $owner, 'link'));
+    @unlink(psrpt_looks_link_file($codes, $owner, 'linking'));
+    psrpt_looks_answer(200, ['ok' => true]);
 }
 
 if ($action === 'proof') {

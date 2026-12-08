@@ -170,6 +170,15 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool releaseBusy READ releaseBusy NOTIFY codeChanged)
     Q_PROPERTY(QString releaseNote READ releaseNote NOTIFY codeChanged)
     Q_PROPERTY(bool hasPurchases READ hasPurchases NOTIFY codeChanged)
+    // Purchases linked by e-mail (docs/kofi-link.md): no account, a number to the Ko-fi address
+    Q_PROPERTY(bool kofiLinked READ kofiLinked NOTIFY kofiChanged)
+    Q_PROPERTY(QString kofiEmail READ kofiEmail NOTIFY kofiChanged)
+    Q_PROPERTY(bool kofiBusy READ kofiBusy NOTIFY kofiChanged)
+    Q_PROPERTY(bool kofiWaiting READ kofiWaiting NOTIFY kofiChanged)
+    Q_PROPERTY(QString kofiNote READ kofiNote NOTIFY kofiChanged)
+    Q_PROPERTY(bool kofiFailed READ kofiFailed NOTIFY kofiChanged)
+    Q_PROPERTY(QVariantList kofiPurchases READ kofiPurchases NOTIFY kofiChanged)
+    Q_PROPERTY(int kofiNew READ kofiNew NOTIFY kofiChanged)
     /**
      * The look of the week (docs/stream-scenes.md): a notice when a new look comes, also without
      * using stream scenes ("Tell me on Friday"), and a supporter's new looks installed by themselves.
@@ -888,6 +897,29 @@ public:
      * looks stay, without updates; a supporter key from a code goes, since its place goes too.
      */
     Q_INVOKABLE void releasePurchases();
+    /** A number to the Ko-fi address, when it bought anything (the same note whether or not). */
+    Q_INVOKABLE void linkKofi(const QString &email);
+    /** The number from the e-mail: this app is linked, and lists the address's purchases. */
+    Q_INVOKABLE void confirmKofi(const QString &number);
+    /** The purchases again (at start, once a day, when a page shows them). */
+    Q_INVOKABLE void refreshPurchases();
+    /** A purchase used here, as its code would be redeemed (codeWhere "purchase"). */
+    Q_INVOKABLE void usePurchase(const QString &ref);
+    /** A purchase nobody uses as a gift: purchaseGiven(ref, code, error, reason) with a new code. */
+    Q_INVOKABLE void givePurchase(const QString &ref, bool again);
+    Q_INVOKABLE void unlinkKofi();
+    /** The new purchases were seen (the banner goes). */
+    Q_INVOKABLE void seenPurchases();
+    /** A gift's code went to a friend from here: its purchase shows "Given to <name>" and is not offered again. */
+    Q_INVOKABLE void noteGiven(const QString &code, const QString &name);
+    bool kofiLinked() const { return settings->GetKofiLinked(); }
+    QString kofiEmail() const { return settings->GetKofiEmail(); }
+    bool kofiBusy() const { return kofi_busy; }
+    bool kofiWaiting() const { return kofi_waiting; }
+    QString kofiNote() const { return kofi_note; }
+    bool kofiFailed() const { return kofi_failed; }
+    QVariantList kofiPurchases() const;
+    int kofiNew() const;
     int gameComputerCodec() const;
     void setGameComputerCodec(int codec);
     bool gameComputerHdr() const;
@@ -1247,6 +1279,9 @@ signals:
     /** checkSupporterRoomName(): free to take, already one's own, or why it could not be asked. */
     void supporterRoomChecked(const QString &name, bool free, bool yours, const QString &error);
     void codeChanged();
+    void kofiChanged();
+    /** givePurchase's answer: the gift's new code, or why not ("used", "given", ...). */
+    void purchaseGiven(const QString &ref, const QString &code, const QString &error, const QString &reason);
     /** A code brought looks: the project's looks are to be listed again. */
     void codeRedeemed();
     /** A redeemed code's controller skins, and how many it may still choose (LiveSkins::TakeCode). */
@@ -1360,6 +1395,14 @@ private:
     bool move_failed = false;
     bool lost_busy = false;
     QString lost_note;
+    bool kofi_busy = false;
+    bool kofi_waiting = false;
+    bool kofi_failed = false;
+    QString kofi_note;
+    QVariantList kofi_purchases;
+    qint64 kofi_asked_ms = 0;
+    void TakePurchases(const QVariantList &list);
+    void RefreshPurchasesIfDue();
     bool release_busy = false;
     QString release_note;
     /**

@@ -1,6 +1,7 @@
 # Your Ko-fi purchases, linked by e-mail (design)
 
-Status: design, 2026-12-08. Nothing of it is built yet. The open decisions are listed at the end.
+Status: built 2026-12-08 on branch kofi-link; the four decisions at the end were taken as recommended.
+Live once gamernova.net runs this `psrpt_looks.php` (one website-repo update, together with `peek`).
 
 ## Why
 
@@ -78,6 +79,16 @@ the address bought anything (no way to test addresses):
   now. Not linked: a line *Link your Ko-fi e-mail, and what you buy shows up here*.
 - **The page for browsers:** links too, for giving (its gift sheet lists the purchases). Skins are
   still worn in the apps only.
+- **Any four skins used through the link** have no code on the device: their skins are chosen with
+  `choose` and the purchase's `ref` instead of the code (the credits are kept under `ref:<ref>`).
+
+Where it is: server `server/looks/psrpt_looks.php` (`link` … `unlink`, `choose` by `ref`,
+`psrpt_looks_take()` shared with `redeem`), tests in `test/server/looks.test.php`; desktop
+`QmlSettings` (`linkKofi`, `confirmKofi`, `refreshPurchases`, `usePurchase`, `givePurchase`,
+`unlinkKofi`, `noteGiven`), `ShopCodes` (`Link` … `Unlink`), `settings/BoughtGroup.qml`,
+`GiftSheet.qml`, the note in `Main.qml`; page and apps `web/js/kofilink.js` (tests
+`test/web/kofilink.test.mjs`), `looksapp.js` (Bought on Ko-fi), `friends/giftview.js` (the gift
+sheet), the apps' owner token through `friendsapp.js` (`identity`).
 
 ## Safety
 
@@ -89,7 +100,7 @@ the address bought anything (no way to test addresses):
 - Limits per address and per installation, the same answer always, numbers hashed with the
   installation (as Move's).
 
-## Open decisions
+## Decisions (taken as recommended, 2026-12-08)
 
 1. **Something new bought on Ko-fi, on a linked device:** ask each time (**Use it here** / **Give it to a
    friend**, one tap), or use it here by itself? Recommended: ask, so that a gift does not land on the

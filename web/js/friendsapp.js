@@ -20,6 +20,8 @@
 //                                                 skins page and answers with ctFriends.giftOpened(id, ok, note)
 //                 {type: 'giftuse', what}         where an opened gift is used (Controller skins)
 //                 {type: 'open', url}             a link outside the app (Ko-fi, to buy a gift): https only
+//                 {type: 'identity', id}          this installation's owner token for the looks server (its
+//                                                 linked Ko-fi purchases), answered with ctIdentityDone(id, owner)
 //   app -> panel  ctFriends.show(chat), .showLink(link), .setProfile(name, jpegBase64), .setPlaying(game | null),
 //                 .setHosting(card | null) (the session the app hosts: {invite, web, title, host, game, cover,
 //                 console, policy, control, players, max, talk, locked}; friends see it in the status and
@@ -60,6 +62,26 @@ window.ctFetchDone = (id, status, text, base64 = '') => {
   done.resolve({ ok: status >= 200 && status < 300, status, text: async () => text,
     arrayBuffer: async () => (bytes(base64) || new Uint8Array(0)).buffer });
 };
+
+// This installation's owner token for the looks server (its linked Ko-fi purchases), from the app
+let idSeq = 0;
+const idWaiting = new Map();
+window.ctIdentityDone = (id, owner) => {
+  const done = idWaiting.get(id);
+  if (!done) return;
+  idWaiting.delete(id);
+  done(String(owner || ''));
+};
+function appOwner() {
+  return new Promise((resolve) => {
+    const id = ++idSeq;
+    idWaiting.set(id, resolve);
+    post({ type: 'identity', id });
+    setTimeout(() => {
+      if (idWaiting.delete(id)) resolve('');
+    }, 10000);
+  });
+}
 
 function appFetch(url, init = {}) {
   return new Promise((resolve, reject) => {
@@ -127,6 +149,7 @@ function startPanel() {
     onGift: (g) => post({ type: 'gift', code: g.code, id: g.id, what: g.what }),
     onGiftUse: (what) => post({ type: 'giftuse', what: what || '' }),
     onOpenUrl: (url) => post({ type: 'open', url: String(url || '') }),
+    looksOwner: appOwner,
     notifyWords: () => true,
     // The phone and tablet apps host sessions (the TV's too): friends may join them from the status
     hosts: true,

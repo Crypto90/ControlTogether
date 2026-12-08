@@ -26,6 +26,8 @@ import { icon } from '../menu.js';
 import { ask, group, menuUnder, pill, row, toggle } from '../setparts.js';
 import { FriendsClient, MUTE_FOREVER } from './client.js';
 import { GiftSheet, GiftSource, giftCard } from './giftview.js';
+import { KofiLink } from '../kofilink.js';
+import { DEFAULT_LOOKS_URL } from '../servers.js';
 import * as push from './push.js';
 import { IndexedDbStore } from './store.js';
 import * as V from './view.js';
@@ -373,6 +375,8 @@ export class FriendsPanel {
    * @param {(what: string) => void} [o.onGiftUse] the app shows where an opened gift is used
    * @param {(url: string) => void} [o.onOpenUrl] the app opens a link outside (Ko-fi): a web view of
    *   an app may not open windows itself
+   * @param {() => Promise<string>} [o.looksOwner] the app's own owner token for the looks server (its
+   *   purchases); a browser keeps one of its own
    */
   constructor(o) {
     this.o = o;
@@ -404,6 +408,23 @@ export class FriendsPanel {
     this.giftSource = new GiftSource(o.fetch ? (url, init) => o.fetch(url, init) : null);
     this.openingGift = null;
     this.giftNotes = {};
+    // The linked Ko-fi purchases (docs/kofi-link.md), given without a code
+    this.kofi = new KofiLink(async (fields) => {
+      try {
+        const owner = await this.looksOwner();
+        const r = await (o.fetch || ((u, i) => globalThis.fetch(u, i)))(DEFAULT_LOOKS_URL, { method: 'POST',
+          body: new URLSearchParams({ v: '1', owner, ...fields }).toString(), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+        let answer = null;
+        try {
+          answer = JSON.parse(await r.text());
+        } catch (e) {
+          answer = null;
+        }
+        return { status: r.status, answer };
+      } catch (e) {
+        return { status: 0, answer: null };
+      }
+    });
     /** The browser has a push subscription (notifications while the page is closed). */
     this.pushOn = false;
     /** The friends server was told to forget it while this player is Busy (no pushes then). */
@@ -759,6 +780,7 @@ export class FriendsPanel {
         this.render();
       },
       open: (url) => (this.o.onOpenUrl ? this.o.onOpenUrl(url) : window.open(url, '_blank', 'noopener')),
+      kofi: this.kofi,
       field, pillButton, iconButton,
     });
     this.giftFace = this.giftSheet.face;
@@ -1495,6 +1517,22 @@ export class FriendsPanel {
   }
 
   // ------------------------------------------------------------ gifts (gift.js, giftview.js)
+
+  /** This installation's owner token for the looks server: the app's, or this browser's own (made once). */
+  async looksOwner() {
+    if (this.o.looksOwner) return String((await this.o.looksOwner()) || '');
+    try {
+      let t = localStorage.getItem('ct.looks.owner') || '';
+      if (!/^[A-Za-z0-9_-]{43}$/.test(t)) {
+        const raw = crypto.getRandomValues(new Uint8Array(32));
+        t = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        localStorage.setItem('ct.looks.owner', t);
+      }
+      return t;
+    } catch (e) {
+      return '';
+    }
+  }
 
   giveGift(f) {
     if (!f || !f.fp) return;
