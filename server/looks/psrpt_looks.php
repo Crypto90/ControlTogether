@@ -214,7 +214,8 @@ const PSRPT_SUPPORTER_POOL = '';
  * The key of the mail marks: the same as the shop's webhook makes them with (on gamernova.net its
  * PSRPT_KOFI_FINGERPRINT_KEY). Secret. Empty: no lost and no move. With it, the file also needs
  * PSRPT_LOOKS_MAILER in psrpt_looks.config.php: a function (string $to, string $subject, string $text): bool
- * that sends a plain-text e-mail.
+ * that sends a plain-text e-mail; with a fourth parameter, string $html, it gets the same e-mail as HTML too
+ * and sends both (multipart/alternative).
  */
 const PSRPT_LOOKS_MAIL_KEY = '';
 /** New codes one e-mail address may ask for per day (UTC); beyond that the same answer, and no mail. */
@@ -960,7 +961,7 @@ function psrpt_looks_address($text): ?string
 
 /**
  * The key of the mail marks and the mailer, from the settings (the mailer only from psrpt_looks.config.php,
- * as PSRPT_LOOKS_MAILER: a function (string $to, string $subject, string $text): bool). Null without
+ * as PSRPT_LOOKS_MAILER: a function (string $to, string $subject, string $text[, string $html]): bool). Null without
  * either: then the file offers no lost and no move.
  *
  * @return array{0: string, 1: callable}|null
@@ -987,14 +988,228 @@ function psrpt_looks_mail_ready(): array
     return $mail;
 }
 
-/** Sends a plain-text e-mail with the configured mailer; false when it said so, or failed. */
-function psrpt_looks_send(callable $mailer, string $to, string $subject, string $text): bool
+/**
+ * Sends an e-mail with the configured mailer: the plain text always, and the same e-mail as HTML ($html)
+ * to a mailer that takes a fourth parameter for it (one with three sends the text alone, as before).
+ * False when the mailer said so, or failed.
+ */
+function psrpt_looks_send(callable $mailer, string $to, string $subject, string $text, string $html = ''): bool
 {
     try {
-        return $mailer($to, $subject, $text) === true;
+        $takes_html = $html !== '' && (new ReflectionFunction(Closure::fromCallable($mailer)))->getNumberOfParameters() >= 4;
+        return ($takes_html ? $mailer($to, $subject, $text, $html) : $mailer($to, $subject, $text)) === true;
     } catch (Throwable $e) {
         return false;
     }
+}
+
+// ------------------------------------------------------------------ e-mails in the project's own layout
+//
+// The layout of the shop's e-mails with a code (on gamernova.net, api/psrpt_kofi.php): a dark card, a glowing
+// header with the app's icon and name, the number or code large in a box of its own, a quiet footer. The
+// app's colours (Theme.qml and the website's base.css): space #06050f, ground #0c0a1d, card #15122b, purple
+// #8c52ff, violet #a77bff, pink #f0469b, text #f3f1ff, soft #b9b4d6, dim #8f8aad, heading-soft #a9b0ff.
+// Inline styles and tables only, as mail clients need them; no gradient text (Gmail drops it). Every e-mail
+// goes as plain text too, for the mail programs that show no HTML.
+
+/** The project's website: the icon in the header, the app to download, the footer's link. */
+const PSRPT_LOOKS_MAIL_SITE = 'https://controltogether.com';
+
+/** Text for an e-mail's HTML. */
+function psrpt_looks_mail_e(string $text): string
+{
+    return htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+}
+
+/** A paragraph of the body ($html: HTML). */
+function psrpt_looks_mail_p(string $html): string
+{
+    return "<p style='margin: 0 0 16px 0; color: #e7e4fa; font-size: 16px; line-height: 1.7;'>$html</p>";
+}
+
+/** A menu or button of the app, in bold (text). */
+function psrpt_looks_mail_b(string $text): string
+{
+    return "<b style='color: #ffffff;'>" . psrpt_looks_mail_e($text) . '</b>';
+}
+
+/** A number or code, large in its own box: $label over it, $under below it (all text). */
+function psrpt_looks_mail_box(string $label, string $big, string $under, bool $number = false): string
+{
+    return "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='margin: 6px 0 28px 0;'><tr><td align='center' style='padding: 26px 16px 22px 16px; background-color: #15122b; border: 1px solid #8c52ff; border-radius: 18px;'>"
+        . "<div style='font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: #a9b0ff; font-weight: 800;'>" . psrpt_looks_mail_e($label) . '</div>'
+        . '<div' . ($number ? '' : " class='ctm-code'") . " style='margin-top: 10px; white-space: nowrap; font-family: SFMono-Regular, Menlo, Consolas, \"Courier New\", monospace; font-size: " . ($number ? '44px' : '30px')
+        . '; font-weight: 800; letter-spacing: ' . ($number ? '10px' : '3px') . "; color: #ffffff;'>" . psrpt_looks_mail_e($big) . '</div>'
+        . ($under !== '' ? "<div style='margin-top: 10px; font-size: 14px; line-height: 1.5; color: #b9b4d6;'>" . psrpt_looks_mail_e($under) . '</div>' : '')
+        . '</td></tr></table>';
+}
+
+/**
+ * Numbered steps.
+ *
+ * @param list<string> $steps each HTML
+ */
+function psrpt_looks_mail_steps(array $steps): string
+{
+    $rows = '';
+    foreach (array_values($steps) as $i => $html) {
+        $rows .= "<tr><td valign='top' style='width: 42px; padding: 0 0 14px 0;'>"
+            . "<div style='width: 28px; height: 28px; line-height: 28px; border-radius: 14px; background-color: #8c52ff; background-image: linear-gradient(135deg, #8c52ff, #f0469b); color: #ffffff; font-size: 14px; font-weight: 800; text-align: center;'>" . ($i + 1) . '</div></td>'
+            . "<td style='padding: 3px 0 14px 0; color: #e7e4fa; font-size: 16px; line-height: 1.6;'>$html</td></tr>";
+    }
+    return "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='margin: 0 0 14px 0;'>$rows</table>";
+}
+
+/** The one big button. */
+function psrpt_looks_mail_button(string $url, string $label): string
+{
+    return "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='margin: 4px 0 30px 0;'><tr><td align='center'>"
+        . "<a href='" . psrpt_looks_mail_e($url) . "' target='_blank' style='background-color: #8c52ff; background-image: linear-gradient(to right, #8c52ff, #f0469b); color: #ffffff; text-decoration: none; padding: 17px 40px; border-radius: 30px; font-weight: 800; font-size: 16px; display: inline-block; box-shadow: 0 10px 26px rgba(140, 82, 255, 0.45); text-transform: uppercase; letter-spacing: 1px;'>" . psrpt_looks_mail_e($label) . '</a>'
+        . '</td></tr></table>';
+}
+
+/** A quiet box with a title and a line (text): what to do when it was not you. */
+function psrpt_looks_mail_quiet(string $title, string $text): string
+{
+    return "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='margin: 0 0 26px 0;'><tr><td style='padding: 18px 22px; background-color: #110e24; border: 1px solid #2a2250; border-radius: 18px;'>"
+        . "<div style='margin: 0 0 6px 0; color: #ffffff; font-size: 15px; font-weight: 800;'>" . psrpt_looks_mail_e($title) . '</div>'
+        . "<div style='color: #cfcae8; font-size: 15px; line-height: 1.6;'>" . psrpt_looks_mail_e($text) . '</div>'
+        . '</td></tr></table>';
+}
+
+/**
+ * The whole e-mail. $kicker: a short label over the title, $title: the heading, $preview: the line mail
+ * programs show next to the subject, $why: the footer's line (all text); $body: HTML from the parts above.
+ */
+function psrpt_looks_mail_html(string $kicker, string $title, string $preview, string $body, string $why): string
+{
+    $site = PSRPT_LOOKS_MAIL_SITE;
+    $year = gmdate('Y');
+    return "<!DOCTYPE html>
+<html lang='en'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1.0'>
+<meta name='x-apple-disable-message-reformatting'>
+<meta name='color-scheme' content='dark'>
+<meta name='supported-color-schemes' content='dark'>
+<style>
+  @media only screen and (max-width: 520px) {
+    .ctm-head { padding: 36px 18px 30px 18px !important; }
+    .ctm-body { padding: 30px 18px 4px 18px !important; }
+    .ctm-code { font-size: 21px !important; letter-spacing: 1px !important; }
+  }
+</style>
+<title>" . psrpt_looks_mail_e($title) . "</title>
+</head>
+<body style='margin: 0; padding: 0; background-color: #06050f; font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif;'>
+<div style='display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; color: #06050f; opacity: 0;'>" . psrpt_looks_mail_e($preview) . str_repeat('&#8199;&#65279;&#847; ', 40) . "</div>
+<table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' bgcolor='#06050f' style='table-layout: fixed; background-color: #06050f;'><tr><td align='center' style='padding: 44px 10px;'>
+<table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='max-width: 640px; background-color: #0c0a1d; border: 1px solid #3a2a7a; border-radius: 24px; overflow: hidden; box-shadow: 0 20px 50px rgba(140, 82, 255, 0.35); text-align: left;'>
+<tr><td style='height: 4px; line-height: 4px; font-size: 0; background-color: #8c52ff; background-image: linear-gradient(to right, #8c52ff, #f0469b);'>&nbsp;</td></tr>
+<tr><td align='center' class='ctm-head' style='padding: 46px 30px 40px 30px; background-color: #120e2a; background-image: radial-gradient(circle at top center, #3d2187 0%, #120e2a 75%); border-bottom: 1px solid #2a2250;'>
+  <img src='{$site}/img/icon-192.png' width='84' height='84' alt='ControlTogether' style='display: block; margin: 0 auto 18px auto; border: 0; border-radius: 20px;' />
+  <div style='font-size: 30px; font-weight: 900; color: #f3f1ff; letter-spacing: -0.5px; line-height: 1.2;'>Control<span style='color: #f0469b;'>Together</span></div>
+  <div style='margin: 22px 0 0 0;'><span style='display: inline-block; padding: 5px 14px; border-radius: 14px; background-color: #2a1d55; border: 1px solid #5b3fb0; color: #d9ccff; font-size: 12px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase;'>" . psrpt_looks_mail_e($kicker) . "</span></div>
+  <h1 style='margin: 14px 0 0 0; color: #ffffff; font-size: 26px; font-weight: 800; line-height: 1.3;'>" . psrpt_looks_mail_e($title) . "</h1>
+</td></tr>
+<tr><td class='ctm-body' style='padding: 38px 30px 8px 30px; word-break: break-word;'>{$body}</td></tr>
+<tr><td align='center' style='padding: 28px 30px; background-color: #06050f; border-top: 1px solid #1f1a3d; font-size: 12px; color: #8f8aad; line-height: 1.8;'>
+  <p style='margin: 0 0 10px 0;'><a href='{$site}' style='color: #a77bff; text-decoration: none; font-weight: bold;'>ControlTogether</a> &amp; <a href='{$site}/cryptopad/' style='color: #a9b0ff; text-decoration: none; font-weight: bold;'>CryptoPad</a> &middot; free and open source &middot; &copy; {$year}</p>
+  <p style='margin: 0;'>" . psrpt_looks_mail_e($why) . "</p>
+</td></tr>
+</table></td></tr></table>
+</body>
+</html>
+";
+}
+
+/** The plain text's last lines: who sends it, and where the project is. */
+function psrpt_looks_mail_sign(): string
+{
+    return "ControlTogether\n" . PSRPT_LOOKS_MAIL_SITE . "\n";
+}
+/**
+ * The e-mail with new codes for a lost one: [subject, text, HTML]. $words: each new code => what it holds
+ * (psrpt_looks_code_words()).
+ *
+ * @param array<string, string> $words
+ * @return array{0: string, 1: string, 2: string}
+ */
+function psrpt_looks_mail_lost(array $words): array
+{
+    $one = count($words) === 1;
+    $lines = '';
+    $boxes = '';
+    foreach ($words as $code => $what) {
+        $lines .= '    ' . $code . '    ' . $what . "\n";
+        $boxes .= psrpt_looks_mail_box($one ? 'Your new code' : 'A new code', (string) $code, $what !== '' ? 'for ' . $what : '');
+    }
+    $replaces = $one ? 'It replaces your old code, which no longer works.' : 'They replace your old codes, which no longer work.';
+    $kept = 'The computers where you redeemed ' . ($one ? 'it' : 'them') . ' before keep what they have, with updates: nothing to do there.';
+    $where_ct = ['Settings', 'Supporter', 'Bought on Ko-fi'];
+    $where_cp = ['Supporter & purchases', 'Bought on Ko-fi'];
+    $not_you = 'If you did not ask for it, you may ignore this e-mail: only this address gets the new code, and your purchases stay yours.';
+    $text = "Hello,\n\n"
+        . "a new code was asked for in ControlTogether or CryptoPad for what this address bought on Ko-fi, most likely by you.\n\n"
+        . ($one ? "Your new code:\n\n" : "Your new codes:\n\n") . $lines . "\n"
+        . $replaces . ' ' . $kept . "\n"
+        . 'On another computer, enter it in ControlTogether under ' . implode(' > ', $where_ct)
+        . ', or in CryptoPad under ' . implode(' > ', $where_cp) . ", and choose Redeem.\n\n"
+        . $not_you . "\n\n"
+        . psrpt_looks_mail_sign();
+    $html = psrpt_looks_mail_html('Your purchases', $one ? 'Your new code' : 'Your new codes',
+        ($one ? 'Your new code is inside. ' : 'Your new codes are inside. ') . $replaces,
+        psrpt_looks_mail_p('A new code was asked for in ControlTogether or CryptoPad for what this address bought on Ko-fi, most likely by you.')
+        . $boxes
+        . psrpt_looks_mail_p(psrpt_looks_mail_e($replaces . ' ' . $kept))
+        . psrpt_looks_mail_steps([
+            'On another computer, open ' . psrpt_looks_mail_b('ControlTogether') . ' and go to ' . psrpt_looks_mail_b(implode(' → ', $where_ct))
+                . ', or in ' . psrpt_looks_mail_b('CryptoPad') . ' to ' . psrpt_looks_mail_b(implode(' → ', $where_cp)) . '.',
+            'Enter the code and choose ' . psrpt_looks_mail_b('Redeem') . '. Keep this e-mail: you need the code again on a new computer.',
+        ])
+        . psrpt_looks_mail_button(PSRPT_LOOKS_MAIL_SITE . '/#download', 'Get the app')
+        . psrpt_looks_mail_quiet('Not you?', $not_you),
+        'You get this e-mail because a new code was asked for with this address, the one of an order in the ControlTogether shop on Ko-fi.');
+    return [$one ? 'Your new code for ControlTogether' : 'Your new codes for ControlTogether', $text, $html];
+}
+
+/**
+ * The e-mail with a number of six digits: [subject, text, HTML]. $why: "link" (an app linked to the
+ * address's purchases) or "move" (the code ending in $code_end, to another computer).
+ *
+ * @return array{0: string, 1: string, 2: string}
+ */
+function psrpt_looks_mail_number(string $why, string $number, string $code_end = ''): array
+{
+    if ($why === 'move') {
+        $asked = 'Somebody asked in ControlTogether or CryptoPad to move your code ending in ' . $code_end . ' to another computer, most likely you.';
+        $then = 'That computer then takes the place of the one you used longest ago: what that one installed stays there, but gets no more updates.';
+        $type = 'Type it in the app on that computer within an hour.';
+        $not_you = 'If you did not ask for it, you may ignore this e-mail: nothing changes without the number.';
+        $kicker = 'Moving your code';
+        $title = 'Your code, on another computer';
+        $step = 'Type it in the app on that computer, where it asks for the number.';
+        $footer = 'You get this e-mail because this address bought the code in the ControlTogether shop on Ko-fi.';
+    } else {
+        $asked = 'Somebody asked in ControlTogether or CryptoPad to link an app to what this address bought on Ko-fi, most likely you.';
+        $then = 'That app then lists your purchases and shows new ones by itself, with no code to type. It can use them, and ControlTogether can give them to a friend.';
+        $type = 'Type it in the app within an hour.';
+        $not_you = 'If you did not ask for it, you may ignore this e-mail: nothing is linked without the number.';
+        $kicker = 'Your Ko-fi e-mail';
+        $title = 'Link your purchases';
+        $step = 'Type it in the app where you asked for it, and choose ' . psrpt_looks_mail_b('Link') . '.';
+        $footer = 'You get this e-mail because this address bought something in the ControlTogether shop on Ko-fi.';
+    }
+    $text = "Hello,\n\n" . lcfirst($asked) . "\n\n" . "Your number:\n\n    " . $number . "\n\n"
+        . $type . ' ' . $then . "\n\n" . $not_you . "\n\n" . psrpt_looks_mail_sign();
+    $html = psrpt_looks_mail_html($kicker, $title, 'Your number: ' . $number . '. ' . $type,
+        psrpt_looks_mail_p(psrpt_looks_mail_e($asked))
+        . psrpt_looks_mail_box('Your number', $number, 'Valid for one hour', true)
+        . psrpt_looks_mail_steps([$step, psrpt_looks_mail_e($then)])
+        . psrpt_looks_mail_quiet('Not you?', $not_you),
+        $footer);
+    return ['Your number for ControlTogether: ' . $number, $text, $html];
 }
 
 /**
@@ -1038,8 +1253,8 @@ function psrpt_looks_limit(string $codes, string $name, int $most, int $now): bo
     return $ok;
 }
 
-/** What a code holds, in words for an e-mail: its looks' names, and a membership. */
-function psrpt_looks_code_words(array $record, array $names): string
+/** What a code holds, in words for an e-mail: its looks' names, its skins' names ($skin_names, from skins.json), and a membership. */
+function psrpt_looks_code_words(array $record, array $names, array $skin_names = []): string
 {
     $words = [];
     foreach (is_array($record['looks'] ?? null) ? $record['looks'] : [] as $id) {
@@ -1049,7 +1264,7 @@ function psrpt_looks_code_words(array $record, array $names): string
     }
     [$skins, $credits] = psrpt_looks_code_skins($record);
     foreach ($skins as $id) {
-        $words[] = 'the controller skin ' . $id;
+        $words[] = 'the controller skin ' . ($skin_names[$id]['name'] ?? $id);
     }
     if ($credits > 0) {
         $words[] = $credits === 1 ? 'one controller skin to choose' : $credits . ' controller skins to choose';
@@ -1099,21 +1314,13 @@ function psrpt_looks_lost(string $codes, string $dir, string $mark, string $addr
         $made[$hash] = $code;
     }
     $names = psrpt_looks_list($dir);
-    $lines = '';
+    $skin_names = psrpt_looks_skins_list($dir);
+    $words = [];
     foreach ($made as $hash => $code) {
-        $lines .= '    ' . $code . '    ' . psrpt_looks_code_words($found[$hash][1], $names) . "\n";
+        $words[$code] = psrpt_looks_code_words($found[$hash][1], $names, $skin_names);
     }
-    $one = count($made) === 1;
-    $sent = $found && count($made) === count($found) && psrpt_looks_send($mailer, $address,
-        $one ? 'Your new code for ControlTogether' : 'Your new codes for ControlTogether',
-        "Hello,\n\n"
-        . "a new code was asked for in ControlTogether for what this address bought on Ko-fi, most likely by you.\n\n"
-        . ($one ? "Your new code:\n\n" : "Your new codes:\n\n") . $lines . "\n"
-        . ($one ? 'It replaces your old code, which no longer works.' : 'They replace your old codes, which no longer work.')
-        . " The computers where you redeemed it before keep what they have, with updates: nothing to do there.\n"
-        . "On another computer, enter it in the app under Settings > Stream scenes > Look > Redeem a code.\n\n"
-        . "If you did not ask for it, you may ignore this e-mail: only this address gets the new code, and your purchases stay yours.\n\n"
-        . "ControlTogether\nhttps://github.com/Crypto90/ControlTogether\n");
+    [$subject, $text, $html] = psrpt_looks_mail_lost($words);
+    $sent = $found && count($made) === count($found) && psrpt_looks_send($mailer, $address, $subject, $text, $html);
     if (!$sent) {
         foreach ($made as $code) {
             @unlink(psrpt_looks_code_file($codes, $code));
@@ -2654,14 +2861,8 @@ if ($action === 'move') {
     $number = sprintf('%06d', random_int(0, 999999));
     $record['move'] = ['owner' => $owner, 'number' => psrpt_looks_move_hash($code_hash, $owner, $number), 'until' => $now + 3600, 'tries' => 0];
     if (psrpt_looks_unlock($handle, $record)) {
-        psrpt_looks_send($mailer, $address, 'Your number for ControlTogether: ' . $number,
-            "Hello,\n\n"
-            . 'somebody asked in ControlTogether to move your code ending in ' . substr($code, -4) . " to another computer, most likely you.\n\n"
-            . "Your number:\n\n    " . $number . "\n\n"
-            . "Type it in the app on that computer within an hour. That computer then takes the place of the one you used longest ago: "
-            . "what that one installed stays there, but gets no more updates.\n\n"
-            . "If you did not ask for it, you may ignore this e-mail: nothing changes without the number.\n\n"
-            . "ControlTogether\nhttps://github.com/Crypto90/ControlTogether\n");
+        [$subject, $text, $html] = psrpt_looks_mail_number('move', $number, substr($code, -4));
+        psrpt_looks_send($mailer, $address, $subject, $text, $html);
     }
     exit;
 }
@@ -2766,13 +2967,8 @@ if ($action === 'link') {
     $number = sprintf('%06d', random_int(0, 999999));
     $pending = ['mark' => $mark, 'number' => psrpt_looks_link_hash($owner, $mark, $number), 'until' => $now + 3600, 'tries' => 0];
     if (psrpt_looks_replace(psrpt_looks_link_file($codes, $owner, 'linking'), (string) json_encode($pending))) {
-        psrpt_looks_send($mailer, $address, 'Your number for ControlTogether: ' . $number,
-            "Hello,\n\n"
-            . "somebody asked in ControlTogether to link an app to what this address bought on Ko-fi, most likely you.\n\n"
-            . "Your number:\n\n    " . $number . "\n\n"
-            . "Type it in the app within an hour. That app then lists your purchases, shows new ones by itself, and can use them or give them to a friend.\n\n"
-            . "If you did not ask for it, you may ignore this e-mail: nothing is linked without the number.\n\n"
-            . "ControlTogether\nhttps://github.com/Crypto90/ControlTogether\n");
+        [$subject, $text, $html] = psrpt_looks_mail_number('link', $number);
+        psrpt_looks_send($mailer, $address, $subject, $text, $html);
     }
     exit;
 }
