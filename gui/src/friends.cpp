@@ -2613,6 +2613,13 @@ QString FriendsClient::giftKofiUrl(const QString &what, const QString &kofi) con
 	return friendgift::KofiUrl(what, kofi);
 }
 
+QString FriendsClient::giftWhatOf(const QVariantMap &purchase) const
+{
+	QJsonObject p = QJsonObject::fromVariantMap(purchase);
+	p[QStringLiteral("ok")] = true;
+	return friendgift::WhatOfPeek(p);
+}
+
 void FriendsClient::peekGift(const QString &code, const QString &what)
 {
 	const QString normal = friendgift::NormalCode(code);

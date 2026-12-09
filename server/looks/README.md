@@ -357,6 +357,20 @@ POST v=1 action=redeem code=<code> owner=<owner token>
                            and while it is active "key" and "until" (paid until, Unix seconds);
                            403 {"code":"full","move":<bool: movable here>} when its places are taken,
                            410 {"code":"replaced"} for a code a new one replaced
+POST v=1 action=link owner=<owner token> email=<address>
+                           {"v":1,"ok":true} always; a number of 6 digits to an address that bought (docs/kofi-link.md)
+POST v=1 action=link_confirm owner=<owner token> number=<6 digits>
+                           as purchases, the installation now linked; 403 wrong/tries, 410 expired, 404 none
+POST v=1 action=purchases owner=<owner token>
+                           {"v":1,"ok":true,"purchases":[{"ref","looks","skins","skin_credits","member","used","most",
+                           "here","given","at"}]}, never a code; 404 not_linked
+POST v=1 action=use owner=<owner token> ref=<ref>
+                           as redeem, for a linked purchase
+POST v=1 action=give owner=<owner token> ref=<ref> [again=1]
+                           {"v":1,"ok":true,"code","ref"}: a new code for a purchase nobody uses (the old one stops
+                           working); 409 used, 409 given
+POST v=1 action=unlink owner=<owner token>
+                           {"v":1,"ok":true}; release unlinks too
 POST v=1 action=peek code=<code>
                            {"v":1,"ok":true,"looks":[...],"skins":[...],"skin_credits":<n>,"used":<installations>,
                            "most":<places>} and "member" (its tier) for a membership: what the code holds,

@@ -176,10 +176,11 @@ Popup {
     /** What opening each gift said, by its message id: {note, failed}. */
     property var giftNotes: ({})
 
-    function giveGift(f) {
+    /** The gift sheet for a friend; with ref, one of the linked Ko-fi purchases already picked. */
+    function giveGift(f, ref) {
         if (!f || !f.fp)
             return;
-        giftSheet.start({ fp: f.fp, name: f.name || "" });
+        giftSheet.start({ fp: f.fp, name: f.name || "" }, ref || "");
         panel.sheet = "gift";
     }
 

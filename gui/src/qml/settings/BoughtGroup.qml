@@ -1,9 +1,11 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls
 
 import org.streetpea.chiaking
 
 import "../controls" as C
+import ".."
 
 // What was bought on Ko-fi (server/looks/README.md), in one place for looks, controller skins and
 // memberships: a code from an order's e-mail redeemed for this installation (Chiaki.settings.redeemCode),
@@ -54,6 +56,168 @@ C.SettingsGroup {
     // The code just entered is in use on all its computers: moved here with the order's e-mail address
     MoveCodeRow {
         where: "shop"
+    }
+
+    // ---- your Ko-fi e-mail (docs/kofi-link.md): no account, a number to the address; then the purchases
+    // list themselves, new ones show by themselves, and each can be used here or given to a friend
+    readonly property var purchases: Chiaki.settings.kofiLinked ? Chiaki.settings.kofiPurchases || [] : []
+    readonly property var catalogue: Chiaki.friends && Chiaki.friends.giftCatalogue
+        ? Chiaki.friends.giftCatalogue(Chiaki.scenes ? Chiaki.scenes.storeLooks || [] : [], Chiaki.skins ? Chiaki.skins.skins || [] : []) : []
+
+    /** A purchase as a gift's "what" and its name, from the shop's list. */
+    function whatOf(p) {
+        return Chiaki.friends && Chiaki.friends.giftWhatOf ? Chiaki.friends.giftWhatOf(p) : "";
+    }
+    function nameOf(p) {
+        const what = whatOf(p);
+        for (let i = 0; i < catalogue.length; ++i) {
+            if (catalogue[i].what === what && what !== "year")
+                return catalogue[i].name;
+        }
+        if (p.member)
+            return qsTr("Membership: %1").arg(p.member);
+        if (p.skin_credits > 0 && (!p.looks || p.looks.length === 0))
+            return qsTr("Any %n controller skin(s)", "", p.skin_credits + (p.skins ? p.skins.length : 0));
+        return qsTr("A Ko-fi purchase");
+    }
+    function stateOf(p) {
+        if (p.given)
+            return p.givenTo ? qsTr("Given to %1").arg(p.givenTo) : qsTr("Given away");
+        if (p.here)
+            return p.used > 1 ? qsTr("Yours here, and on %n more device(s)", "", p.used - 1) : qsTr("Yours here");
+        if (p.used > 0)
+            return qsTr("In use on %n device(s)", "", p.used);
+        return qsTr("Not used yet");
+    }
+
+    Component.onCompleted: {
+        if (Chiaki.settings.kofiLinked) {
+            Chiaki.settings.refreshPurchases();
+            if (Chiaki.scenes && Chiaki.scenes.refreshStore)
+                Chiaki.scenes.refreshStore();
+            if (Chiaki.skins && Chiaki.skins.refresh)
+                Chiaki.skins.refresh();
+        }
+    }
+    // Seen here: the note of something new goes
+    Component.onDestruction: if (Chiaki.settings.kofiNew > 0) Chiaki.settings.seenPurchases()
+
+    C.SettingsRow {
+        id: linkRow
+        title: qsTr("Your Ko-fi e-mail")
+        subtitle: Chiaki.settings.kofiNote.length > 0 ? Chiaki.settings.kofiNote
+                  : Chiaki.settings.kofiLinked ? qsTr("Linked to %1. What you buy on Ko-fi with it shows up here by itself, to use here or to give to a friend. No account, no password: only this device knows the address.").arg(Chiaki.settings.kofiEmail || qsTr("your address"))
+                  : qsTr("Link the address you pay with on Ko-fi, and your purchases show up here without codes: on a new device, and whatever you buy later. A number comes to that address once; no account, no password.")
+        keywords: qsTr("ko-fi e-mail link purchases account restore new device gift no code")
+        textMinimum: 220
+
+        C.Field {
+            id: linkField
+            visible: !Chiaki.settings.kofiLinked
+            Layout.preferredWidth: 220
+            Accessible.name: Chiaki.settings.kofiWaiting ? qsTr("Number from the e-mail") : qsTr("Your Ko-fi e-mail address")
+            hint: Chiaki.settings.kofiWaiting ? qsTr("Number from the e-mail") : qsTr("Your Ko-fi e-mail address")
+            inputMethodHints: Chiaki.settings.kofiWaiting ? Qt.ImhDigitsOnly : (Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText)
+            onAccepted: if (linkButton.enabled) linkButton.clicked()
+        }
+        C.PillButton {
+            id: linkButton
+            visible: !Chiaki.settings.kofiLinked
+            small: true
+            iconName: Chiaki.settings.kofiWaiting ? "check" : "link"
+            text: Chiaki.settings.kofiBusy ? qsTr("One moment…") : Chiaki.settings.kofiWaiting ? qsTr("Link") : qsTr("Send a number")
+            enabled: !Chiaki.settings.kofiBusy && linkField.text.trim().length > 0
+            onClicked: {
+                if (Chiaki.settings.kofiWaiting)
+                    Chiaki.settings.confirmKofi(linkField.text);
+                else
+                    Chiaki.settings.linkKofi(linkField.text);
+                linkField.text = "";
+            }
+        }
+        C.PillButton {
+            visible: !Chiaki.settings.kofiLinked && Chiaki.settings.kofiWaiting
+            small: true
+            kind: "ghost"
+            text: qsTr("Another address")
+            onClicked: Chiaki.settings.linkKofi("")
+        }
+        C.PillButton {
+            visible: Chiaki.settings.kofiLinked
+            small: true
+            kind: "ghost"
+            text: qsTr("Unlink")
+            onClicked: Chiaki.settings.unlinkKofi()
+        }
+    }
+
+    Repeater {
+        model: bought.purchases
+
+        delegate: C.SettingsRow {
+            id: purchaseRow
+            required property var modelData
+            readonly property string what: bought.whatOf(modelData)
+            readonly property bool canUse: !modelData.here && !modelData.given && modelData.used < modelData.most
+            readonly property bool canGive: modelData.used === 0 && !modelData.given && what.length > 0
+            sub: true
+            title: (modelData.isNew ? "✨ " : "") + bought.nameOf(modelData)
+            subtitle: bought.stateOf(modelData)
+            keywords: qsTr("purchase ko-fi use here give gift")
+            textMinimum: 180
+
+            GiftPicture {
+                Layout.preferredWidth: 64
+                Layout.preferredHeight: 40
+                radius: 8
+                what: purchaseRow.what || (purchaseRow.modelData.member ? "year" : "")
+            }
+            C.PillButton {
+                visible: purchaseRow.canUse
+                small: true
+                kind: "primary"
+                text: Chiaki.settings.codeBusy && Chiaki.settings.codeWhere === "purchase" ? qsTr("One moment…") : qsTr("Use it here")
+                enabled: !Chiaki.settings.codeBusy
+                onClicked: Chiaki.settings.usePurchase(purchaseRow.modelData.ref)
+            }
+            C.PillButton {
+                id: giveButton
+                visible: purchaseRow.canGive
+                small: true
+                kind: "ghost"
+                iconName: "gift"
+                text: qsTr("Give…")
+                onClicked: friendsMenu.popup(giveButton, 0, giveButton.height + 4)
+
+                C.Menu {
+                    id: friendsMenu
+
+                    Repeater {
+                        model: Chiaki.friends && Chiaki.friends.enabled ? Chiaki.friends.friends : []
+
+                        delegate: MenuItem {
+                            required property var modelData
+                            text: modelData.name || qsTr("A friend")
+                            onTriggered: root.giveFromPurchase({ fp: modelData.fp, name: modelData.name || "" }, purchaseRow.modelData.ref)
+                        }
+                    }
+                    MenuItem {
+                        enabled: false
+                        visible: !Chiaki.friends || !Chiaki.friends.enabled || Chiaki.friends.friends.length === 0
+                        height: visible ? implicitHeight : 0
+                        text: qsTr("Add a friend first, under Friends")
+                    }
+                }
+            }
+        }
+    }
+
+    // What using a purchase here said
+    C.SettingsRow {
+        visible: Chiaki.settings.codeWhere === "purchase" && Chiaki.settings.codeNote.length > 0
+        sub: true
+        title: Chiaki.settings.codeFailed ? qsTr("Not used") : qsTr("Done")
+        subtitle: Chiaki.settings.codeWhere === "purchase" ? Chiaki.settings.codeNote : ""
     }
 
     // A lost code: a new one goes to the e-mail address of the order (Chiaki.settings.sendLostCode), for

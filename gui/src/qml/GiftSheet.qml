@@ -31,6 +31,43 @@ Rectangle {
     property bool peeking: false
     /** A draft's gift whose item is not in the list yet (the shop still loading). */
     property string draftWhat: ""
+    /** A linked Ko-fi purchase picked (docs/kofi-link.md): given with its ref, no code to paste. */
+    property string purchaseRef: ""
+    property bool giving: false
+    property string giveNote: ""
+    /** The linked purchases nobody uses yet. */
+    readonly property var purchases: {
+        if (!Chiaki.settings || !Chiaki.settings.kofiLinked)
+            return [];
+        const all = Chiaki.settings.kofiPurchases || [];
+        const out = [];
+        for (let i = 0; i < all.length; ++i) {
+            const p = all[i];
+            const what = fr && fr.giftWhatOf ? fr.giftWhatOf(p) : "";
+            if (p.used === 0 && !p.given && what)
+                out.push({ ref: p.ref, what: what, item: itemFor(what, p) });
+        }
+        return out;
+    }
+
+    /** The shop's entry for a gift, or one made from a purchase (a membership, a look not listed any more). */
+    function itemFor(what, p) {
+        for (let i = 0; i < items.length; ++i) {
+            if (items[i].what === what && (what !== "year" || !p || !p.member))
+                return items[i];
+        }
+        return { what: what, name: p && p.member ? qsTr("Membership: %1").arg(p.member) : qsTr("A Ko-fi purchase"), line: "", price: "", kofi: "" };
+    }
+
+    function choosePurchase(p) {
+        item = p.item;
+        purchaseRef = p.ref;
+        code = "";
+        peek = null;
+        peeking = false;
+        giveNote = "";
+        step = "code";
+    }
 
     readonly property string friendName: friend ? friend.name || qsTr("your friend") : ""
     readonly property var items: fr ? fr.giftCatalogue(Chiaki.scenes ? Chiaki.scenes.storeLooks || [] : [], Chiaki.skins ? Chiaki.skins.skins || [] : []) : []
@@ -57,12 +94,16 @@ Rectangle {
         }
         return null;
     }
-    readonly property bool canSend: !!item && code.length === 19 && !peeking && fits !== "other" && fits !== "unknown" && fits !== "replaced" && fits !== "bad"
+    readonly property bool canSend: purchaseRef ? !!item && !giving
+                                    : !!item && code.length === 19 && !peeking && fits !== "other" && fits !== "unknown" && fits !== "replaced" && fits !== "bad"
 
     color: C.Theme.ground
 
-    function start(f) {
+    function start(f, ref) {
         friend = f;
+        purchaseRef = "";
+        giving = false;
+        giveNote = "";
         const d = f ? drafts[f.fp] : null;
         item = null;
         step = "pick";
@@ -90,6 +131,15 @@ Rectangle {
             Chiaki.scenes.refreshStore();
         if (Chiaki.skins && Chiaki.skins.refresh)
             Chiaki.skins.refresh();
+        if (Chiaki.settings && Chiaki.settings.kofiLinked)
+            Chiaki.settings.refreshPurchases();
+        // From Settings › Bought on Ko-fi: that purchase, picked
+        if (ref) {
+            for (let i = 0; i < purchases.length; ++i) {
+                if (purchases[i].ref === ref)
+                    choosePurchase(purchases[i]);
+            }
+        }
     }
 
     function keep() {
@@ -110,6 +160,7 @@ Rectangle {
 
     function pick(it) {
         item = it;
+        purchaseRef = "";
         draftWhat = "";
         step = "code";
         keep();
@@ -142,13 +193,43 @@ Rectangle {
     function send() {
         if (!canSend)
             return;
-        const ok = fr.sendGift(friend.fp, { code: code, what: item.what, name: item.name, design: design, note: noteField.text.trim() });
+        // A linked purchase: the server makes its gift's code now (the one from the e-mail stops working)
+        if (purchaseRef) {
+            giving = true;
+            giveNote = "";
+            Chiaki.settings.givePurchase(purchaseRef, false);
+            return;
+        }
+        wrapAndSend(code);
+    }
+
+    function wrapAndSend(giftCode) {
+        const ok = fr.sendGift(friend.fp, { code: giftCode, what: item.what, name: item.name, design: design, note: noteField.text.trim() });
         if (!ok)
             return;
+        if (Chiaki.settings && Chiaki.settings.noteGiven)
+            Chiaki.settings.noteGiven(giftCode, friend.name || "");
         const all = Object.assign({}, drafts);
         delete all[friend.fp];
         drafts = all;
         sent();
+    }
+
+    Connections {
+        target: Chiaki.settings || null
+        ignoreUnknownSignals: true
+        function onPurchaseGiven(ref, code, error, reason) {
+            if (ref !== sheet.purchaseRef || !sheet.giving)
+                return;
+            sheet.giving = false;
+            if (code) {
+                sheet.wrapAndSend(code);
+                return;
+            }
+            sheet.giveNote = reason === "used" ? qsTr("This purchase is in use already, so it can't be given.")
+                           : reason === "given" ? qsTr("This purchase was given before.")
+                           : qsTr("It could not be given: %1").arg(error);
+        }
     }
 
     Connections {
@@ -246,6 +327,86 @@ Rectangle {
                         codeField.forceActiveFocus();
                     }
                 }
+            }
+
+            // Linked Ko-fi purchases nobody uses yet: given without a code (docs/kofi-link.md)
+            Text {
+                visible: sheet.purchases.length > 0
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                textFormat: Text.PlainText
+                color: C.Theme.textDim
+                font.pixelSize: 11
+                font.bold: true
+                font.letterSpacing: 1.1
+                font.capitalization: Font.AllUppercase
+                text: qsTr("Your purchases not used yet")
+            }
+            Repeater {
+                model: sheet.purchases
+
+                delegate: ItemDelegate {
+                    id: bought
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 64
+                    padding: 0
+                    onClicked: sheet.choosePurchase(bought.modelData)
+                    Accessible.name: bought.modelData.item.name
+
+                    background: Rectangle {
+                        radius: 12
+                        color: bought.hovered || bought.visualFocus ? C.Theme.cardHigh : C.Theme.card
+                        border.width: bought.visualFocus ? 2 : 1
+                        border.color: bought.visualFocus ? C.Theme.focus : Qt.rgba(167 / 255, 123 / 255, 1, 0.35)
+                    }
+                    contentItem: RowLayout {
+                        spacing: 12
+                        GiftPicture {
+                            Layout.leftMargin: 8
+                            Layout.preferredWidth: 64
+                            Layout.preferredHeight: 48
+                            radius: 9
+                            what: bought.modelData.what
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Text {
+                                Layout.fillWidth: true
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: C.Theme.text
+                                font.pixelSize: 14
+                                font.bold: true
+                                text: bought.modelData.item.name
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: C.Theme.textSoft
+                                font.pixelSize: 12
+                                text: qsTr("Bought already: no code to paste")
+                            }
+                        }
+                        C.Icon {
+                            Layout.rightMargin: 14
+                            iconName: "gift"
+                            size: 18
+                            color: C.Theme.textSoft
+                        }
+                    }
+                }
+            }
+            Text {
+                visible: !!Chiaki.settings && !Chiaki.settings.kofiLinked
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: C.Theme.textDim
+                font.pixelSize: 11
+                text: qsTr("Link your Ko-fi e-mail under Settings › Supporter › Bought on Ko-fi, and what you buy shows up here without a code.")
             }
 
             ListView {
@@ -409,7 +570,8 @@ Rectangle {
                                 elide: Text.ElideRight
                                 color: C.Theme.textSoft
                                 font.pixelSize: 12
-                                text: sheet.item ? sheet.item.price + " · " + sheet.item.line : ""
+                                text: !sheet.item ? "" : sheet.purchaseRef ? qsTr("Bought already") + (sheet.item.line ? " · " + sheet.item.line : "")
+                                      : sheet.item.price + " · " + sheet.item.line
                             }
                         }
                         C.PillButton {
@@ -421,14 +583,25 @@ Rectangle {
                     }
                 }
 
+                // From a linked purchase: nothing to buy or paste
+                Text {
+                    visible: !!sheet.purchaseRef
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: C.Theme.textSoft
+                    font.pixelSize: 12
+                    text: qsTr("From your Ko-fi purchases: no code to paste. Its gift's code is made as you send it, and the code from Ko-fi's e-mail stops working then.")
+                }
+
                 // 1. Buy it
                 StepTitle {
-                    visible: !!sheet.item
+                    visible: !!sheet.item && !sheet.purchaseRef
                     number: 1
                     text: qsTr("Buy it on Ko-fi")
                 }
                 C.PillButton {
-                    visible: !!sheet.item
+                    visible: !!sheet.item && !sheet.purchaseRef
                     Layout.fillWidth: true
                     kind: sheet.code ? "ghost" : "brand"
                     iconName: "external"
@@ -436,7 +609,7 @@ Rectangle {
                     onClicked: Qt.openUrlExternally(sheet.fr.giftKofiUrl(sheet.item.what, sheet.item.kofi || ""))
                 }
                 Text {
-                    visible: !!sheet.item
+                    visible: !!sheet.item && !sheet.purchaseRef
                     Layout.fillWidth: true
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
@@ -449,10 +622,12 @@ Rectangle {
 
                 // 2. The code
                 StepTitle {
+                    visible: !sheet.purchaseRef
                     number: sheet.item ? 2 : 1
                     text: qsTr("Paste the code from the e-mail")
                 }
                 RowLayout {
+                    visible: !sheet.purchaseRef
                     Layout.fillWidth: true
                     spacing: 8
 
@@ -478,7 +653,7 @@ Rectangle {
                 }
                 Text {
                     Layout.fillWidth: true
-                    visible: text.length > 0
+                    visible: text.length > 0 && !sheet.purchaseRef
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     font.pixelSize: 12
@@ -516,7 +691,7 @@ Rectangle {
                 // 3. Wrap it
                 StepTitle {
                     visible: !!sheet.item
-                    number: 3
+                    number: sheet.purchaseRef ? 1 : 3
                     text: qsTr("Wrap it")
                 }
                 RowLayout {
@@ -589,8 +764,17 @@ Rectangle {
                     kind: "brand"
                     iconName: "gift"
                     enabled: sheet.canSend
-                    text: qsTr("Send the gift to %1").arg(sheet.friendName)
+                    text: sheet.giving ? qsTr("Wrapping…") : qsTr("Send the gift to %1").arg(sheet.friendName)
                     onClicked: sheet.send()
+                }
+                Text {
+                    visible: sheet.giveNote.length > 0
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: C.Theme.bad
+                    font.pixelSize: 12
+                    text: sheet.giveNote
                 }
                 Text {
                     visible: !!sheet.item

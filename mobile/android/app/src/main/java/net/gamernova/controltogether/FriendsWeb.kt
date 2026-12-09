@@ -38,6 +38,8 @@ class FriendsWeb(context: Context, private val events: Events) {
         fun onGift(code: String, id: String, what: String) {}
         /** Where an opened gift is used (Controller skins). */
         fun onGiftUse(what: String) {}
+        /** This installation's owner token for the looks server (its linked Ko-fi purchases, docs/kofi-link.md). */
+        fun ownerToken(): String = ""
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -183,6 +185,7 @@ class FriendsWeb(context: Context, private val events: Events) {
                     net.gamernova.controltogether.ui.noApp(appContext, "This device has no browser to open it in: ${net.gamernova.controltogether.ui.shownAddress(url)}")
             }
             "giftuse" -> events.onGiftUse(m.optString("what"))
+            "identity" -> view.evaluateJavascript("ctIdentityDone(${m.optInt("id")}, ${JSONObject.quote(events.ownerToken())})", null)
             "close" -> events.onClose()
         }
     }

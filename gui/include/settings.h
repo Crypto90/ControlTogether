@@ -483,6 +483,16 @@ class Settings : public QObject
 		void SetSkinsShape(const QString &v)	{ settings.setValue("skins/shape", v); }
 		QStringList GetSkinsOwned() const	{ return settings.value("skins/owned").toStringList(); }
 		void SetSkinsOwned(const QStringList &v)	{ settings.setValue("skins/owned", v); }
+		/** Purchases linked by e-mail (docs/kofi-link.md): the address as typed here (shown on this device only), whether linked, the purchases seen. */
+		QString GetKofiEmail() const			{ return settings.value("looks/kofi_email").toString(); }
+		void SetKofiEmail(const QString &v)		{ settings.setValue("looks/kofi_email", v); }
+		bool GetKofiLinked() const			{ return settings.value("looks/kofi_linked", false).toBool(); }
+		void SetKofiLinked(bool v)			{ settings.setValue("looks/kofi_linked", v); }
+		QStringList GetKofiSeen() const		{ return settings.value("looks/kofi_seen").toStringList(); }
+		/** Gifts sent by code from here: the code's ref -> the friend's name (a purchase given so shows as given). */
+		QVariantMap GetKofiGiven() const		{ return settings.value("looks/kofi_given").toMap(); }
+		void SetKofiGiven(const QVariantMap &v)	{ settings.setValue("looks/kofi_given", v); }
+		void SetKofiSeen(const QStringList &v)	{ settings.setValue("looks/kofi_seen", v); }
 		QVariantMap GetSkinCredits() const	{ return settings.value("skins/credits").toMap(); }
 		void SetSkinCredits(const QVariantMap &v)	{ settings.setValue("skins/credits", v); }
 		QString GetSupporterRoomName() const	{ return settings.value("supporter/room_name").toString(); }

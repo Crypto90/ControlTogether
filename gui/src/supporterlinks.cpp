@@ -389,7 +389,8 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 		a.key = o.value(QStringLiteral("key")).toString().trimmed();
 		a.until = static_cast<qint64>(o.value(QStringLiteral("until")).toDouble());
 		a.error = o.value(QStringLiteral("error")).toString();
-		a.reason = o.value(QStringLiteral("code")).toString();
+		// "code" is a reason in an error, a new code in give's answer
+		a.reason = a.ok ? QString() : o.value(QStringLiteral("code")).toString();
 		a.movable = o.value(QStringLiteral("move")).toBool();
 		a.left = o.value(QStringLiteral("left")).toInt(-1);
 		for(const QJsonValue &v : o.value(QStringLiteral("proofs")).toArray())
@@ -402,6 +403,36 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 		// any, from a server that gives out none, leaves them)
 		if(a.ok && self && self->settings && o.contains(QStringLiteral("proofs")) && !a.proofs.isEmpty())
 			supporter::KeepProofs(self->settings, a.proofs);
+		// A linked address's purchases: only well-formed entries, never a code among them
+		static const QRegularExpression ref_re(QStringLiteral("^[0-9a-f]{16}$"));
+		a.has_purchases = o.value(QStringLiteral("purchases")).isArray();
+		for(const QJsonValue &v : o.value(QStringLiteral("purchases")).toArray())
+		{
+			const QJsonObject p = v.toObject();
+			if(!ref_re.match(p.value(QStringLiteral("ref")).toString()).hasMatch())
+				continue;
+			QStringList looks, skins;
+			for(const QJsonValue &l : p.value(QStringLiteral("looks")).toArray())
+				if(id_re.match(l.toString()).hasMatch())
+					looks.append(l.toString());
+			for(const QJsonValue &k : p.value(QStringLiteral("skins")).toArray())
+				if(id_re.match(k.toString()).hasMatch())
+					skins.append(k.toString());
+			a.purchases.append(QVariantMap{ { QStringLiteral("ref"), p.value(QStringLiteral("ref")).toString() },
+				{ QStringLiteral("looks"), looks }, { QStringLiteral("skins"), skins },
+				{ QStringLiteral("skin_credits"), std::max(0, p.value(QStringLiteral("skin_credits")).toInt(0)) },
+				{ QStringLiteral("member"), p.value(QStringLiteral("member")).toString().left(40) },
+				{ QStringLiteral("used"), std::max(0, p.value(QStringLiteral("used")).toInt(0)) },
+				{ QStringLiteral("most"), std::max(0, p.value(QStringLiteral("most")).toInt(0)) },
+				{ QStringLiteral("here"), p.value(QStringLiteral("here")).toBool() },
+				{ QStringLiteral("given"), p.value(QStringLiteral("given")).toBool() },
+				{ QStringLiteral("at"), p.value(QStringLiteral("at")).toDouble() } });
+		}
+		static const QRegularExpression code_re(QStringLiteral("^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$"));
+		if(code_re.match(o.value(QStringLiteral("code")).toString()).hasMatch())
+			a.code = o.value(QStringLiteral("code")).toString();
+		if(ref_re.match(o.value(QStringLiteral("ref")).toString()).hasMatch())
+			a.ref = o.value(QStringLiteral("ref")).toString();
 		if(!a.ok && a.error.isEmpty())
 			a.error = status ? QObject::tr("The project's server answered with %1.").arg(status) : reply->errorString();
 		if(done)
@@ -416,8 +447,9 @@ void ShopCodes::Redeem(const QString &code, const QString &owner, Done done)
 
 void ShopCodes::Choose(const QString &code, const QString &owner, const QString &skin, Done done)
 {
-	Post("v=1&action=choose&code=" + QUrl::toPercentEncoding(code) + "&owner=" + QUrl::toPercentEncoding(owner)
-		+ "&skin=" + QUrl::toPercentEncoding(skin) + Inst(), done);
+	// "ref:<ref>": a purchase used through the e-mail link, chosen by its ref (no code here)
+	const QByteArray which = code.startsWith(QLatin1String("ref:")) ? "ref=" + QUrl::toPercentEncoding(code.mid(4)) : "code=" + QUrl::toPercentEncoding(code);
+	Post("v=1&action=choose&" + which + "&owner=" + QUrl::toPercentEncoding(owner) + "&skin=" + QUrl::toPercentEncoding(skin) + Inst(), done);
 }
 
 void ShopCodes::Renew(const QString &owner, Done done)
@@ -440,6 +472,36 @@ void ShopCodes::MoveConfirm(const QString &code, const QString &owner, const QSt
 {
 	Post("v=1&action=move_confirm&code=" + QUrl::toPercentEncoding(code) + "&owner=" + QUrl::toPercentEncoding(owner)
 		+ "&number=" + QUrl::toPercentEncoding(number) + Inst(), done);
+}
+
+void ShopCodes::Link(const QString &owner, const QString &email, Done done)
+{
+	Post("v=1&action=link&owner=" + QUrl::toPercentEncoding(owner) + "&email=" + QUrl::toPercentEncoding(email), done);
+}
+
+void ShopCodes::LinkConfirm(const QString &owner, const QString &number, Done done)
+{
+	Post("v=1&action=link_confirm&owner=" + QUrl::toPercentEncoding(owner) + "&number=" + QUrl::toPercentEncoding(number), done);
+}
+
+void ShopCodes::Purchases(const QString &owner, Done done)
+{
+	Post("v=1&action=purchases&owner=" + QUrl::toPercentEncoding(owner), done);
+}
+
+void ShopCodes::Use(const QString &owner, const QString &ref, Done done)
+{
+	Post("v=1&action=use&owner=" + QUrl::toPercentEncoding(owner) + "&ref=" + QUrl::toPercentEncoding(ref) + Inst(), done);
+}
+
+void ShopCodes::Give(const QString &owner, const QString &ref, bool again, Done done)
+{
+	Post("v=1&action=give&owner=" + QUrl::toPercentEncoding(owner) + "&ref=" + QUrl::toPercentEncoding(ref) + (again ? "&again=1" : ""), done);
+}
+
+void ShopCodes::Unlink(const QString &owner, Done done)
+{
+	Post("v=1&action=unlink&owner=" + QUrl::toPercentEncoding(owner), done);
 }
 
 void ShopCodes::Release(const QString &owner, Done done)

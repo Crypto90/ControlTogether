@@ -15,6 +15,7 @@ import { readSkinFile } from '../skinrender.js';
 import { SkinPadView } from '../skinpad.js';
 import { DEFAULT_LOOKS_URL } from '../servers.js';
 import { DESIGNS, catalogue, codeIn, fits, kindOf, idOf, kofiUrl, normalCode, whatOfPeek } from './gift.js';
+import { whatOfPurchase } from '../kofilink.js';
 
 /** The designs' names, as the app's sheet says them. */
 export const DESIGN_NAMES = { winter: 'Winter night', ginger: 'Gingerbread', neon: 'Neon' };
@@ -263,6 +264,7 @@ export class GiftSheet {
   /**
    * @param {object} o {source: GiftSource, send: (fp, gift) => Promise<boolean>, back: () => void,
    *   sent: (fp) => void, open: (url) => void (a link outside: the apps open it themselves),
+   *   kofi: KofiLink (../kofilink.js: the linked Ko-fi purchases, given without a code), or null,
    *   field, pillButton, iconButton: the panel's own makers}
    */
   constructor(o) {
@@ -317,6 +319,9 @@ export class GiftSheet {
     this.friend = friend;
     this.step = 'pick';
     this.item = null;
+    this.purchaseRef = '';
+    this.giveNote = '';
+    if (this.o.kofi && this.o.kofi.linked) this.o.kofi.refresh().then(() => this.render());
     this.code = '';
     this.peeked = null;
     this.peeking = false;
@@ -375,11 +380,31 @@ export class GiftSheet {
     }));
     this.list = el('div', 'gift-list');
     this.list.setAttribute('role', 'list');
-    this.pickBox.append(this.intro, searchRow, this.list);
+    // Linked Ko-fi purchases nobody uses yet (docs/kofi-link.md), or the way to link them
+    this.bought = el('div', 'gift-list');
+    this.linkBox = el('div', 'gift-link');
+    this.linkNote = el('p', 'fr-soft small');
+    const linkRow = el('div', 'gift-row');
+    this.linkField = this.o.field(null, 'Your Ko-fi e-mail address', 254);
+    this.linkGo = this.o.pillButton('', 'Send a number', 'link', async () => {
+      const k = this.o.kofi;
+      this.linkGo.disabled = true;
+      if (k.waiting) await k.confirm(this.linkField.input.value);
+      else await k.link(this.linkField.input.value);
+      this.linkField.input.value = '';
+      this.linkGo.disabled = false;
+      this.render();
+    });
+    linkRow.append(this.linkField, this.linkGo);
+    this.linkBox.append(this.linkNote, linkRow);
+    this.pickBox.append(this.intro, this.bought, this.linkBox, searchRow, this.list);
 
     // ---- buy, paste, wrap, send
     this.codeBox = el('div', 'gift-code');
     this.chosen = el('div', 'gift-chosen');
+    this.fromPurchase = el('p', 'fr-soft small');
+    this.fromPurchase.textContent = 'From your Ko-fi purchases: no code to paste. Its gift\'s code is made as you send it, and the code from Ko-fi\'s e-mail stops working then.';
+    this.giveSaid = el('p', 'gift-status bad');
     this.buyTitle = step(1, 'Buy it on Ko-fi');
     this.buy = this.o.pillButton('brand', 'Buy on Ko-fi', 'enter', () => {
       if (this.item) this.o.open(kofiUrl(this.item.what, this.item.kofi || ''));
@@ -431,7 +456,8 @@ export class GiftSheet {
     this.send = this.o.pillButton('brand', 'Send the gift', 'gift', () => this.sendIt(), false);
     this.send.classList.add('gift-wide', 'gift-send');
     this.sendNote = el('p', 'fr-soft small');
-    this.codeBox.append(this.chosen, this.buyTitle, this.buy, this.buyNote, this.codeTitle, codeRow, this.status, this.instead,
+    this.codeRow = codeRow;
+    this.codeBox.append(this.chosen, this.fromPurchase, this.buyTitle, this.buy, this.buyNote, this.codeTitle, codeRow, this.status, this.instead,
       this.pickWhat, this.wrapTitle, this.papers, this.noteField, this.send, this.sendNote);
 
     col.append(this.pickBox, this.codeBox);
@@ -483,6 +509,7 @@ export class GiftSheet {
   }
 
   canSend() {
+    if (this.purchaseRef) return !!this.item && !this.sending;
     const f = this.peeked ? this.peeked.fits : '';
     return !!this.item && this.code.length === 19 && !this.peeking && !['other', 'unknown', 'replaced', 'bad'].includes(f);
   }
@@ -490,12 +517,65 @@ export class GiftSheet {
   async sendIt() {
     if (!this.canSend() || this.sending) return;
     this.sending = true;
-    const ok = await this.o.send(this.friend.fp, { code: this.code, what: this.item.what, name: this.item.name, design: this.design,
+    let code = this.code;
+    // A linked purchase: the server makes its gift's code now (the one from the e-mail stops working)
+    if (this.purchaseRef) {
+      this.render();
+      const given = await this.o.kofi.give(this.purchaseRef);
+      if (!given.code) {
+        this.sending = false;
+        this.giveNote = given.reason === 'used' ? 'This purchase is in use already, so it can\'t be given.'
+          : given.reason === 'given' ? 'This purchase was given before.' : `It could not be given: ${given.error}`;
+        this.render();
+        return;
+      }
+      code = given.code;
+    }
+    const ok = await this.o.send(this.friend.fp, { code, what: this.item.what, name: this.item.name, design: this.design,
       note: this.noteField.input.value.trim() });
     this.sending = false;
     if (!ok) return;
+    if (this.o.kofi) await this.o.kofi.noteGiven(code, this.friend.name || '');
     this.forget();
     this.o.sent(this.friend.fp);
+  }
+
+  /** The linked purchases nobody uses yet, to give without a code; or how to link them. */
+  renderBought() {
+    const k = this.o.kofi;
+    this.linkBox.hidden = !k || k.linked;
+    if (k && !k.linked) {
+      this.linkNote.textContent = k.note || 'Link your Ko-fi e-mail, and what you buy shows up here without a code. A number comes to it once; no account, no password.';
+      this.linkField.input.placeholder = k.waiting ? 'Number from the e-mail' : 'Your Ko-fi e-mail address';
+      this.linkField.input.inputMode = k.waiting ? 'numeric' : 'email';
+      this.linkGo.set(k.waiting ? 'Link' : 'Send a number', k.waiting ? 'check' : 'link');
+    }
+    const out = [];
+    const items = this.o.source.items();
+    for (const p of k && k.linked ? k.shown() : []) {
+      const what = whatOfPurchase(p);
+      if (p.used !== 0 || p.given || !what) continue;
+      const item = items.find((i) => i.what === what && (what !== 'year' || !p.member))
+        || { what, name: p.member ? `Membership: ${p.member}` : 'A Ko-fi purchase', line: '', price: '', kofi: '' };
+      if (!out.length) out.push(el('h3', 'fr-heading', 'YOUR PURCHASES NOT USED YET'));
+      const b = button('gift-item gift-mine', '', () => {
+        this.item = item;
+        this.purchaseRef = p.ref;
+        this.code = '';
+        this.peeked = null;
+        this.peeking = false;
+        this.giveNote = '';
+        this.step = 'code';
+        this.render();
+      });
+      b.setAttribute('aria-label', item.name);
+      const words = el('span', 'gift-words-col');
+      words.append(el('b', '', item.name), el('small', '', 'Bought already: no code to paste'));
+      b.append(giftPicture(this.o.source, what, 'winter', 'gift-thumb'), words, icon('gift', 18));
+      out.push(b);
+    }
+    this.bought.replaceChildren(...out);
+    this.bought.hidden = !out.length;
   }
 
   renderList() {
@@ -510,6 +590,7 @@ export class GiftSheet {
       last = g;
       const b = button('gift-item', '', () => {
         this.item = it;
+        this.purchaseRef = '';
         this.step = 'code';
         this.keep();
         if (this.code) this.check();
@@ -534,14 +615,24 @@ export class GiftSheet {
     this.codeBox.hidden = this.step !== 'code';
     if (this.step === 'pick') {
       this.intro.textContent = `Pick something from the Ko-fi shop. You pay for it on Ko-fi, Ko-fi e-mails you its code, and it goes to ${name} here, wrapped.`;
+      this.renderBought();
       this.renderList();
       return;
     }
     const it = this.item;
     for (const e of [this.chosen, this.buyTitle, this.buy, this.buyNote, this.wrapTitle, this.papers, this.noteField, this.send, this.sendNote]) e.hidden = !it;
+    // From a linked purchase: nothing to buy or paste
+    const fromPurchase = !!this.purchaseRef;
+    this.fromPurchase.hidden = !fromPurchase;
+    for (const e of [this.buyTitle, this.buy, this.buyNote, this.codeTitle, this.codeRow]) if (fromPurchase) e.hidden = true;
+    if (!fromPurchase) this.codeTitle.hidden = this.codeRow.hidden = false;
+    this.wrapTitle.querySelector('.gift-step-n').textContent = fromPurchase ? '1' : '3';
+    this.giveSaid.textContent = this.giveNote || '';
+    this.giveSaid.hidden = !this.giveNote;
+    if (!this.giveSaid.isConnected) this.send.after(this.giveSaid);
     if (it) {
       const words = el('span', 'gift-words-col');
-      words.append(el('b', '', it.name), el('small', '', `${it.price} · ${it.line}`));
+      words.append(el('b', '', it.name), el('small', '', this.purchaseRef ? `Bought already${it.line ? ` · ${it.line}` : ''}` : `${it.price} · ${it.line}`));
       const change = this.o.pillButton('', 'Change', '', () => {
         this.step = 'pick';
         this.render();
@@ -554,7 +645,7 @@ export class GiftSheet {
         ? 'On Ko-fi, choose “With its controller skin”. Ko-fi e-mails you the code after paying: don\'t redeem it yourself, it\'s theirs.'
         : 'Ko-fi e-mails you the code after paying: don\'t redeem it yourself, it\'s theirs.';
       this.noteField.input.placeholder = `A few words for ${name} (optional)`;
-      this.send.set(`Send the gift to ${name}`, 'gift');
+      this.send.set(this.sending && fromPurchase ? 'Wrapping…' : `Send the gift to ${name}`, 'gift');
       this.send.disabled = !this.canSend();
       this.sendNote.textContent = `It goes into your chat, sealed like every message. ${name} opens it with one click and gets it on up to six of their devices.`;
       for (const b of this.paperButtons) b.classList.toggle('on', b.dataset.design === this.design);
@@ -571,7 +662,7 @@ export class GiftSheet {
             : f === 'other' ? (holds ? `This code is for ${holds.name}.` : 'This code is for something else.')
               : f === 'unknown' ? 'This code isn\'t known. Check it against the e-mail.'
                 : f === 'replaced' ? 'This code was replaced by a newer one. Use the code from the newest e-mail.' : '';
-    this.status.hidden = !this.status.textContent;
+    this.status.hidden = !this.status.textContent || fromPurchase;
     this.instead.hidden = !(f === 'other' && holds);
     if (holds) this.instead.set(`Give ${holds.name} instead`, '');
     this.pickWhat.hidden = !(!it && this.code.length === 19 && !this.peeking && !holds);

@@ -206,6 +206,8 @@ class FriendsClient : public QObject
 		Q_INVOKABLE QVariantMap giftCode(const QString &text) const;
 		/** The Ko-fi page to buy a gift on. */
 		Q_INVOKABLE QString giftKofiUrl(const QString &what, const QString &kofi) const;
+		/** What a linked purchase is as a gift ("what"), from its looks, skins, credits and member; "" when it is several things. */
+		Q_INVOKABLE QString giftWhatOf(const QVariantMap &purchase) const;
 		/**
 		 * Asks the looks server what a code holds, redeeming nothing: giftPeeked(code, {fits, holds,
 		 * used, what}), fits "ok", "other", "used", "unknown", "replaced", "bad", or "" (no answer);
