@@ -710,7 +710,7 @@ $number_in = fn (array $mail): string => preg_match('/\b([0-9]{6})\b/', (string)
 // from GitHub or the old name, and the text in it escaped (no tag but the layout's own)
 $html_ok = fn (string $html): bool => strpos($html, '<!DOCTYPE html>') === 0 && strpos($html, 'Control<span style=\'color: #f0469b;\'>Together</span>') !== false
     && strpos($html, "src='https://controltogether.com/img/icon-192.png'") !== false && strpos($html, 'PSRemotePlay') === false
-    && strpos($html, 'github.com') === false && preg_match_all('/<(?!\/?(?:html|head|meta|style|title|body|div|table|tr|td|span|img|h1|p|a|b|br)\b|!DOCTYPE)/', $html) === 0;
+    && strpos($html, 'github.com') === false && preg_match('/&#(?:8199|65279|847|8204|173);/', $html) === 0 && preg_match_all('/<(?!\/?(?:html|head|meta|style|title|body|div|table|tr|td|span|img|h1|p|a|b|br)\b|!DOCTYPE)/', $html) === 0;
 $buyers = array_map(fn () => $b64(random_bytes(32)), range(0, 9));
 $h = fn (string $owner): string => hash('sha256', $owner);
 
