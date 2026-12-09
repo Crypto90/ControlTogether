@@ -76,17 +76,20 @@ C.SettingsGroup {
         }
         if (p.member)
             return qsTr("Membership: %1").arg(p.member);
-        if (p.skin_credits > 0 && (!p.looks || p.looks.length === 0))
-            return qsTr("Any %n controller skin(s)", "", p.skin_credits + (p.skins ? p.skins.length : 0));
+        if (p.skin_credits > 0 && (!p.looks || p.looks.length === 0)) {
+            const n = p.skin_credits + (p.skins ? p.skins.length : 0);
+            return n === 1 ? qsTr("One controller skin of your choice") : qsTr("Any %1 controller skins").arg(n);
+        }
         return qsTr("A Ko-fi purchase");
     }
     function stateOf(p) {
         if (p.given)
             return p.givenTo ? qsTr("Given to %1").arg(p.givenTo) : qsTr("Given away");
         if (p.here)
-            return p.used > 1 ? qsTr("Yours here, and on %n more device(s)", "", p.used - 1) : qsTr("Yours here");
+            return p.used > 2 ? qsTr("Yours here, and on %1 more devices").arg(p.used - 1)
+                : p.used === 2 ? qsTr("Yours here, and on 1 more device") : qsTr("Yours here");
         if (p.used > 0)
-            return qsTr("In use on %n device(s)", "", p.used);
+            return p.used === 1 ? qsTr("In use on 1 device") : qsTr("In use on %1 devices").arg(p.used);
         return qsTr("Not used yet");
     }
 
