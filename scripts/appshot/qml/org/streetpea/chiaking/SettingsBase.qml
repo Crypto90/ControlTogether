@@ -123,6 +123,14 @@ QtObject {
     property bool releaseBusy: false
     property string releaseNote: ""
     property bool hasPurchases: false
+    property bool kofiLinked: false
+    property string kofiEmail: ""
+    property bool kofiBusy: false
+    property bool kofiWaiting: false
+    property string kofiNote: ""
+    property bool kofiFailed: false
+    property var kofiPurchases: []
+    property int kofiNew: 0
     property bool looksTellMe: false
     property bool looksAutoInstall: false
     property bool automationEnabled: false
@@ -136,6 +144,7 @@ QtObject {
     property int gameComputerFps: 0
     property int gameComputerBitrate: 0
     property int coplayPcBitrate: 0
+    property var coplayPcSound: ({})
     property bool coplayPcKeyMouse: false
     property bool coplayPcFrame: false
     property bool coplayCard: false
@@ -312,6 +321,14 @@ QtObject {
     function newMoveNumber() { return undefined; }
     function sendLostCode() { return undefined; }
     function releasePurchases() { return undefined; }
+    function linkKofi() { return undefined; }
+    function confirmKofi() { return undefined; }
+    function refreshPurchases() { return undefined; }
+    function usePurchase() { return undefined; }
+    function givePurchase() { return undefined; }
+    function unlinkKofi() { return undefined; }
+    function seenPurchases() { return undefined; }
+    function noteGiven() { return undefined; }
     function coplayNewKey() { return undefined; }
     function coplayCopyInvite() { return undefined; }
     function coplayLookupPublicAddress() { return undefined; }
@@ -345,6 +362,8 @@ QtObject {
     signal supporterChanged()
     signal supporterRoomChecked(var a0, var a1, var a2, var a3)
     signal codeChanged()
+    signal kofiChanged()
+    signal purchaseGiven(var a0, var a1, var a2, var a3)
     signal codeRedeemed()
     signal skinsRedeemed(var a0, var a1, var a2)
     signal looksWeeklyChanged()
