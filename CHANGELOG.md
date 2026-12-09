@@ -4,7 +4,7 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
-## 1.1.1
+## 1.2.0
 
 - **Share something else while your friends stay.** Hosting, the room panel in the stream menu now says what you share and has **Change…**: the Host page opens over the game with only what to share, another console, this computer, a game computer, or nothing to just talk, and **Share it instead** switches. Your friends wait a moment and come back by themselves, to the room as it was: whoever you let in stays let in, whoever you made watch still watches, everybody keeps their place, and the lock, the room size, who gets in and who controls stay as they were. In the apps the room does not even pause. On an iPhone or iPad This device cannot take the place of the room's game, nor the other way round, since its room lives in iOS's screen broadcast. Friends on an older app leave when the new source sends another kind of picture (from a PS5 to This computer, say); in this version they follow it.
 - **The bit rate while you play.** The room panel's **Bit rate**, Auto or Fixed from 1 to 100 Mbit/s, changes This computer's at once, and a game computer's from 1.0.0 on; Settings keeps it for the next time. A console takes another one only as its stream starts: choosing one starts its stream anew, a few seconds without a picture, and everybody stays. In the apps the same for This device, and for your game computer in its stream menu.
