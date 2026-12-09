@@ -1103,7 +1103,7 @@ function psrpt_looks_mail_html(string $kicker, string $title, string $preview, s
 <title>" . psrpt_looks_mail_e($title) . "</title>
 </head>
 <body style='margin: 0; padding: 0; background-color: #06050f; font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif;'>
-<div style='display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; color: #06050f; opacity: 0;'>" . psrpt_looks_mail_e($preview) . str_repeat('&#8199;&#65279;&#847; ', 40) . "</div>
+<div style='display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; color: #06050f; opacity: 0;'>" . psrpt_looks_mail_e($preview) . "</div>
 <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' bgcolor='#06050f' style='table-layout: fixed; background-color: #06050f;'><tr><td align='center' style='padding: 44px 10px;'>
 <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='max-width: 640px; background-color: #0c0a1d; border: 1px solid #3a2a7a; border-radius: 24px; overflow: hidden; box-shadow: 0 20px 50px rgba(140, 82, 255, 0.35); text-align: left;'>
 <tr><td style='height: 4px; line-height: 4px; font-size: 0; background-color: #8c52ff; background-image: linear-gradient(to right, #8c52ff, #f0469b);'>&nbsp;</td></tr>
