@@ -48,6 +48,13 @@ QtObject {
     function mutedUntil() { return 0; }
     function mentionable() { return []; }
     function sendJoin() { return undefined; }
+    function sendGift() { return false; }
+    function sendGiftOpened() { return undefined; }
+    function giftCatalogue() { return []; }
+    function giftCode() { return ({}); }
+    function giftKofiUrl() { return ""; }
+    function giftWhatOf() { return ""; }
+    function peekGift() { return undefined; }
     function markRead() { return undefined; }
     function createGroup() { return ""; }
     function group() { return ({}); }
@@ -72,6 +79,7 @@ QtObject {
     signal changed()
     signal linkLooked(var a0, var a1, var a2, var a3, var a4, var a5)
     signal requestArrived(var a0, var a1)
+    signal giftPeeked(var a0, var a1)
     signal messageArrived(var a0, var a1, var a2, var a3)
     signal friendHosting(var a0, var a1, var a2)
 }

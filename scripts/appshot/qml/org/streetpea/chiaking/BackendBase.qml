@@ -78,9 +78,14 @@ QtObject {
     function pcLastTarget() { return ({}); }
     function pcGameIn() { return ""; }
     function pcPicture() { return ({}); }
+    function pcSoundPrograms() { return []; }
+    function pcSoundUnsupported() { return ""; }
     function gameComputerPicture() { return ({}); }
     function hostThisComputer() { return undefined; }
     function hostTalk() { return undefined; }
+    function switchSource() { return undefined; }
+    function canSwitchSource() { return false; }
+    function restartConsoleStream() { return undefined; }
     function stopSession() { return undefined; }
     function coplayCancelJoin() { return undefined; }
     function copyOverlayUrl() { return undefined; }

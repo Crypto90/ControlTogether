@@ -32,7 +32,8 @@ $key = function (string $id, int $exp, ?string $with = null) use ($secret, $b64)
 };
 file_put_contents($work . '/revoked.txt', "00000000000000ff\n");
 // The mail marks' key, and a mailer that writes each e-mail into mail.log (as the website's
-// psrpt_looks.config.php gives its own): with a file mail-fails it fails, with no-mailer both are left out
+// psrpt_looks.config.php gives its own), its text and its HTML: with a file mail-fails it fails, with
+// no-mailer both are left out, with text-mailer it is one of three parameters (text only, as before HTML)
 $config = <<<'PHP'
 <?php
 $work = %WORK%;
@@ -44,10 +45,14 @@ return ['PSRPT_LOOKS_DIR' => $work . '/looks', 'PSRPT_SUPPORTER_PUBKEY' => %PUBK
     // A server of its own with no proxy in front: the page's origin back (gamernova.net leaves it to BunkerWeb)
     'PSRPT_LOOKS_CORS' => is_file($work . '/page-origins') ? 'origin' : '',
     'PSRPT_LOOKS_MAIL_KEY' => is_file($work . '/no-mailer') ? '' : 'test-mark-key',
-    'PSRPT_LOOKS_MAILER' => is_file($work . '/no-mailer') ? null : function (string $to, string $subject, string $text) use ($work): bool {
-        return !is_file($work . '/mail-fails')
-            && file_put_contents($work . '/mail.log', json_encode(['to' => $to, 'subject' => $subject, 'text' => $text]) . "\n", FILE_APPEND) !== false;
-    }];
+    'PSRPT_LOOKS_MAILER' => is_file($work . '/no-mailer') ? null : (is_file($work . '/text-mailer')
+        ? function (string $to, string $subject, string $text) use ($work): bool {
+            return file_put_contents($work . '/mail.log', json_encode(['to' => $to, 'subject' => $subject, 'text' => $text, 'html' => null]) . "\n", FILE_APPEND) !== false;
+        }
+        : function (string $to, string $subject, string $text, string $html) use ($work): bool {
+            return !is_file($work . '/mail-fails')
+                && file_put_contents($work . '/mail.log', json_encode(['to' => $to, 'subject' => $subject, 'text' => $text, 'html' => $html]) . "\n", FILE_APPEND) !== false;
+        })];
 PHP;
 file_put_contents($work . '/site/psrpt_looks.config.php', strtr($config, ['%WORK%' => var_export($work, true), '%PUBKEY%' => var_export($public, true)]));
 
@@ -701,6 +706,11 @@ $index_of = fn (string $owner): array => json_decode((string) @file_get_contents
 $post = fn (array $fields) => call($url, 'POST', ['v' => '1'] + $fields);
 $codes_in = fn (string $text): array => preg_match_all('/[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}/', $text, $m) ? $m[0] : [];
 $number_in = fn (array $mail): string => preg_match('/\b([0-9]{6})\b/', (string) ($mail['text'] ?? ''), $m) ? $m[1] : '';
+// An e-mail's HTML in the project's layout: the app's icon and new name, the website in the footer, nothing
+// from GitHub or the old name, and the text in it escaped (no tag but the layout's own)
+$html_ok = fn (string $html): bool => strpos($html, '<!DOCTYPE html>') === 0 && strpos($html, 'Control<span style=\'color: #f0469b;\'>Together</span>') !== false
+    && strpos($html, "src='https://controltogether.com/img/icon-192.png'") !== false && strpos($html, 'PSRemotePlay') === false
+    && strpos($html, 'github.com') === false && preg_match_all('/<(?!\/?(?:html|head|meta|style|title|body|div|table|tr|td|span|img|h1|p|a|b|br)\b|!DOCTYPE)/', $html) === 0;
 $buyers = array_map(fn () => $b64(random_bytes(32)), range(0, 9));
 $h = fn (string $owner): string => hash('sha256', $owner);
 
@@ -757,6 +767,10 @@ foreach (explode("\n", (string) ($sent[0]['text'] ?? '')) as $line) {
         $cm_new = $codes_in($line)[0] ?? '';
     }
 }
+$html = (string) ($sent[0]['html'] ?? '');
+check('the e-mail goes as HTML too, in the layout of the shop\'s e-mails: the same codes, each in its box with what it is for',
+    $html_ok($html) && $codes_in($html) === $new && strpos($html, 'for Neon Night, Ember') !== false
+    && strpos($html, 'Your new codes') !== false, $html);
 [$s, , $b] = $redeem($cm, $buyers[0]);
 [$s2, , $b2] = $redeem($cm2, $buyers[5]);
 check('the old codes no longer redeem, and say they were replaced', $s === 410 && ($b['code'] ?? '') === 'replaced' && $s2 === 410, [$s, $b, $s2]);
@@ -801,6 +815,8 @@ $sent = $mails();
 $number = $number_in($sent[0] ?? []);
 check('the order\'s address: the same answer, and a number of six digits to it', $s === 200 && $raw === $raw_unknown && count($sent) === 1
     && ($sent[0]['to'] ?? '') === 'Buyer@Example.com' && $number !== '', $sent);
+check('the number goes as HTML too, large in its box, with the code\'s last four', $html_ok((string) ($sent[0]['html'] ?? ''))
+    && strpos((string) $sent[0]['html'], '>' . $number . '</div>') !== false && strpos((string) $sent[0]['html'], 'ending in ' . substr($cm, -4)) !== false, $sent);
 check('the code keeps a hash of the number, never the number', !preg_match('/(?<![0-9])' . $number . '(?![0-9])/', (string) file_get_contents($code_path($cm)))
     && ($record_of($cm)['move']['owner'] ?? '') === $h($buyers[3]), $record_of($cm));
 $wrong = sprintf('%06d', ((int) $number + 1) % 1000000);
@@ -1123,6 +1139,19 @@ $sent = $mails();
 $number = $number_in($sent[0] ?? []);
 check('linking an address that bought: the same answer, and a number to it', $s === 200 && $raw === '{"v":1,"ok":true}' && count($sent) === 1
     && ($sent[0]['to'] ?? '') === 'Linker@Example.com' && $number !== '', $sent);
+check('the link\'s number goes as HTML too, large in its box; the text says the same', $html_ok((string) ($sent[0]['html'] ?? ''))
+    && strpos((string) $sent[0]['html'], '>' . $number . '</div>') !== false && strpos((string) $sent[0]['html'], 'Link your purchases') !== false
+    && strpos((string) $sent[0]['text'], "\n    " . $number . "\n") !== false, $sent);
+// A mailer of three parameters (a server set up before the HTML): the same e-mail, as text alone
+touch($work . '/text-mailer');
+[$s, $raw] = $post(['action' => 'link', 'owner' => $linker[0], 'email' => 'Linker@Example.com']);
+$sent2 = $mails();
+unlink($work . '/text-mailer');
+check('a mailer of three parameters still gets the e-mail, as text alone', $s === 200 && count($sent2) === 1 && array_key_exists('html', $sent2[0]) && $sent2[0]['html'] === null
+    && $number_in($sent2[0] ?? []) !== '', $sent2);
+[$s, $raw] = $post(['action' => 'link', 'owner' => $linker[0], 'email' => ' Linker@Example.com ']);
+$sent = $mails();
+$number = $number_in($sent[0] ?? []);
 check('the installation keeps a hash of the number, never the number or the address', !preg_match('/(?<![0-9])' . $number . '(?![0-9])/',
     (string) @file_get_contents($work . '/looks/codes/owners/' . $h($linker[0]) . '.linking'))
     && strpos((string) @file_get_contents($work . '/looks/codes/owners/' . $h($linker[0]) . '.linking'), 'example') === false);

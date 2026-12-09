@@ -515,7 +515,10 @@ class Page {
     if (p.member) return `Membership: ${p.member}`;
     const skinName = (id) => ((this.list || []).find((s) => s.id === id) || {}).name || id;
     if (p.looks.length) return p.looks.map((id) => this.looksNames[id] || id).join(', ') + (p.skins.length ? ` with ${p.skins.map(skinName).join(', ')}` : '');
-    if (p.skin_credits) return `Any ${p.skin_credits + p.skins.length} controller skins`;
+    if (p.skin_credits) {
+      const n = p.skin_credits + p.skins.length;
+      return n === 1 ? 'One controller skin of your choice' : `Any ${n} controller skins`;
+    }
     return p.skins.map(skinName).join(', ') || 'A Ko-fi purchase';
   }
 

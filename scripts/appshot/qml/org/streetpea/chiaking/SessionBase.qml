@@ -8,6 +8,9 @@ QtObject {
     property bool connected: false
     property real measuredBitrate: 0
     property real averagePacketLoss: 0
+    property bool weakConnection: false
+    property var coplayBitrate: ({})
+    property var coplayPcSound: ({})
     property bool muted: false
     property bool cantDisplay: false
     property int framesLost: 0
@@ -108,6 +111,8 @@ QtObject {
     function coplayWake() { return undefined; }
     function setCoPlayPictureChoice() { return undefined; }
     function setCoPlayOfferSmaller() { return undefined; }
+    function setCoPlayBitrate() { return undefined; }
+    function setCoPlayPcSound() { return undefined; }
     function coplayNewInvite() { return undefined; }
     function coplayStartOver() { return undefined; }
     function coplaySendChat() { return undefined; }

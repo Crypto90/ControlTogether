@@ -216,7 +216,10 @@ its **mail mark**, `hash_hmac('sha256', 'psrpt-kofi-email:' . mb_strtolower(trim
 It needs two settings, both only in `psrpt_looks.config.php` (or the key as an environment
 variable): **`PSRPT_LOOKS_MAIL_KEY`**, the key (the website's `PSRPT_KOFI_FINGERPRINT_KEY`), and
 **`PSRPT_LOOKS_MAILER`**, a function `fn(string $to, string $subject, string $text): bool` that
-sends a plain-text e-mail (UTF-8) and says whether it went out. Without both, `lost`, `move` and
+sends a plain-text e-mail (UTF-8) and says whether it went out. With a fourth parameter,
+`string $html`, it gets the same e-mail as HTML too, in the project's own layout (the shop's code
+e-mails' dark card, the app's icon and name, the number or code large in a box), and sends both as
+`multipart/alternative`; a mailer with three parameters keeps sending the text alone. Without both, `lost`, `move` and
 `move_confirm` answer 501 `"code":"unavailable"` and nothing else changes; redeeming then says that a
 full code cannot be moved.
 
@@ -298,7 +301,7 @@ variable wins over the file, and the file over the constant.
 | `PSRPT_LOOKS_OWNERS_PER_CODE` | 6 | Installations one code works on (one place of a membership); ControlTogether and CryptoPad take one each (3 until 2026-12) |
 | `PSRPT_SUPPORTER_POOL` | `pool.txt` in the codes folder | The supporter keys signed ahead |
 | `PSRPT_LOOKS_MAIL_KEY` | (none) | The key of the mail marks: the shop's webhook's (secret); without it no lost and no move |
-| `PSRPT_LOOKS_MAILER` | (none) | Only in `psrpt_looks.config.php`: `fn(string $to, string $subject, string $text): bool`, sends a plain-text e-mail |
+| `PSRPT_LOOKS_MAILER` | (none) | Only in `psrpt_looks.config.php`: `fn(string $to, string $subject, string $text, string $html): bool`, sends the e-mail as text and HTML (with three parameters, text only) |
 | `PSRPT_LOOKS_LOST_PER_DAY` | 3 | New codes one e-mail address may ask for per day (UTC) |
 | `PSRPT_LOOKS_MOVES_PER_DAY` | 3 | Numbers for moving one code per day (UTC) |
 | `PSRPT_LOOKS_TEASE_BYTES` | 2048 | Only as the constant: the most a next look's tease may weigh |
