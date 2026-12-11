@@ -153,12 +153,14 @@
 .chat .msg b { font-weight: 800; margin-right: 6px; }
 
 /* Arranging in the browser */
-#twitch.editing { pointer-events: auto; }
+/* Only the elements take the pointer: the stage lies over the players' cards, which are dragged too */
+#twitch.editing .tw { pointer-events: auto; }
 #twitch.editing .tw { cursor: grab; outline: 3px dashed rgba(0, 242, 255, 0.85); outline-offset: 4px; border-radius: 22px; }
 #twitch.editing .tw.dragging { cursor: grabbing; outline-color: #ffffff; }
 .tw .tag { position: absolute; left: 14px; top: -24px; height: 32px; padding: 0 14px; border-radius: 16px; background: #7ff5ff; display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 800; color: #04262a; white-space: nowrap; z-index: 2; text-shadow: none; }
 .tw .tag img { width: 16px; height: 16px; filter: none !important; }
-.tw .tag.below { top: auto; bottom: -46px; }
+.tw .tag.beside { top: 50%; transform: translateY(-50%); left: calc(100% + 12px); }
+.tw .tag.beside.left { left: auto; right: calc(100% + 12px); }
 .guide { position: absolute; display: none; z-index: 5; }
 .guide.x { top: 0; width: 0; height: 1080px; border-left: 3px dashed rgba(240, 70, 155, 0.95); }
 .guide.y { left: 0; height: 0; width: 1920px; border-top: 3px dashed rgba(240, 70, 155, 0.95); }

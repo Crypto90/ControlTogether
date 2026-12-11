@@ -13,7 +13,9 @@
     l1: 1 << 8, r1: 1 << 9, l3: 1 << 10, r3: 1 << 11,
     options: 1 << 12, share: 1 << 13, touchpad: 1 << 14, ps: 1 << 15,
   };
-  const CONTROLLER_SKIN = { 1: 'PS5', 2: 'Xbox', 4: 'PS4' };
+  // A controller in no colour of its own: white, as the app draws it (PS5 → PS4 (white), Xbox (white) in
+  // padshapes.js); the black ones were all but invisible on a dark game
+  const CONTROLLER_SKIN = { 1: 'PS5', 2: 'Xbox (white)', 4: 'PS4 (white)' };
   const CONTROLLER_SHAPE = { 1: 'ds', 2: 'xb', 4: 'ds4' };
   // A free colour (a PS5 one) on the PS4 and the Xbox controller: the nearest of theirs. The app's
   // and the page's padshapes.js have the same table; test/web/padshapes.test.mjs holds them together.
@@ -58,6 +60,11 @@
   // Arrange mode (?edit=1, opened from the app in an ordinary browser): the cards
   // can be dragged, and where they are dropped is saved in the app
   const editing = params.get('edit') === '1';
+  // Placed freely or arranging: the 1920 x 1080 picture twitch.js fits into the browser source or the
+  // window (its place and scale there); otherwise the browser source itself
+  const view = window.psrptCanvas || { s: 1, x: 0, y: 0, on: false, use: function () {} };
+  const pageWidth = () => view.on ? 1920 : window.innerWidth;
+  const pageHeight = () => view.on ? 1080 : window.innerHeight;
 
   // In the ordinary layout the players flow in one box and the console's controller
   // follows; with free placement the boxes dissolve and every card is placed by itself
@@ -298,6 +305,9 @@
     document.body.classList.toggle('preview', params.get('bg') === 'dark' || editing);
     document.body.classList.toggle('edit', editing);
     root.className = 'layout-' + c.layout + ' style-' + c.style + (state.active ? '' : ' idle') + (c.free ? ' free' : '');
+    // The whole overlay is one 1920 x 1080 picture; a source with ?show= that takes some of it (the
+    // players alone, say) keeps them at their own size, to be put anywhere in OBS
+    view.use(editing || c.free || !params.has('show'));
 
     const wanted = [];
     if (state.active && (c.players || c.pads || c.cams)) {
@@ -465,8 +475,8 @@
   let dragged = null;
 
   function placeCard(card, x, y) {
-    const freeX = Math.max(0, window.innerWidth - card.el.offsetWidth);
-    const freeY = Math.max(0, window.innerHeight - card.el.offsetHeight);
+    const freeX = Math.max(0, pageWidth() - card.el.offsetWidth);
+    const freeY = Math.max(0, pageHeight() - card.el.offsetHeight);
     card.el.style.left = Math.round(Math.max(0, Math.min(1, x)) * freeX) + 'px';
     card.el.style.top = Math.round(Math.max(0, Math.min(1, y)) * freeY) + 'px';
   }
@@ -487,7 +497,7 @@
         placeCard(card, x, y);
         return;
       }
-      if (nextLeft > gap && nextLeft + card.el.offsetWidth > window.innerWidth) {
+      if (nextLeft > gap && nextLeft + card.el.offsetWidth > pageWidth()) {
         nextLeft = gap;
         nextTop += rowHeight + gap;
         rowHeight = 0;
@@ -506,25 +516,25 @@
     let dx = 0, dy = 0;
     box.addEventListener('pointerdown', function (event) {
       dragged = card;
-      dx = event.clientX - box.offsetLeft;
-      dy = event.clientY - box.offsetTop;
+      dx = (event.clientX - view.x) / view.s - box.offsetLeft;
+      dy = (event.clientY - view.y) / view.s - box.offsetTop;
       box.setPointerCapture(event.pointerId);
       box.classList.add('dragging');
       event.preventDefault();
     });
     box.addEventListener('pointermove', function (event) {
       if (dragged !== card) return;
-      const freeX = Math.max(0, window.innerWidth - box.offsetWidth);
-      const freeY = Math.max(0, window.innerHeight - box.offsetHeight);
-      box.style.left = Math.max(0, Math.min(freeX, event.clientX - dx)) + 'px';
-      box.style.top = Math.max(0, Math.min(freeY, event.clientY - dy)) + 'px';
+      const freeX = Math.max(0, pageWidth() - box.offsetWidth);
+      const freeY = Math.max(0, pageHeight() - box.offsetHeight);
+      box.style.left = Math.max(0, Math.min(freeX, (event.clientX - view.x) / view.s - dx)) + 'px';
+      box.style.top = Math.max(0, Math.min(freeY, (event.clientY - view.y) / view.s - dy)) + 'px';
     });
     const drop = function () {
       if (dragged !== card) return;
       dragged = null;
       box.classList.remove('dragging');
-      const freeX = Math.max(1, window.innerWidth - box.offsetWidth);
-      const freeY = Math.max(1, window.innerHeight - box.offsetHeight);
+      const freeX = Math.max(1, pageWidth() - box.offsetWidth);
+      const freeY = Math.max(1, pageHeight() - box.offsetHeight);
       const x = Math.max(0, Math.min(1, box.offsetLeft / freeX));
       const y = Math.max(0, Math.min(1, box.offsetTop / freeY));
       config[card.key + '_x'] = x;

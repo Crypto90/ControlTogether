@@ -49,27 +49,33 @@ struct Element
 	double y;
 };
 
-// First places: as on the design "Twitch elements on the game" (1920 x 1080, 32 from the edges)
+// First places on the 1920 x 1080 picture (32 from the edges), clear of the overlay's own cards: the
+// players along the top left, the console's controller at the bottom left. A column on the right
+// (counters, the latest ones, poll, ad break, prediction), chat and hype train on the left between
+// the players and the console, the goals and charity in the lower middle; 30 px between the boxes
+// for the arrange view's labels. The ones that are off at first sit in the free top middle. The
+// recent events, a line across the whole bottom, are off at first. web/js/live/elements.js and
+// scripts/appshot's twitch.js have the same table.
 const Element kElements[] = {
-	{ "follower", "latest", "heart", true, 1.0, 0.076 },
-	{ "subscriber", "latest", "star", true, 1.0, 0.165 },
-	{ "gift", "latest", "gift", false, 0.0, 0.358 },
-	{ "bits", "latest", "gem", true, 1.0, 0.254 },
-	{ "raid", "latest", "raid", false, 0.0, 0.443 },
-	{ "redemption", "latest", "points", false, 0.0, 0.528 },
-	{ "topcheer", "counters", "crown", false, 0.5, 0.85 },
-	{ "session", "counters", "star", false, 0.5, 0.74 },
+	{ "follower", "latest", "heart", true, 1.0, 0.085 },
+	{ "subscriber", "latest", "star", true, 1.0, 0.193 },
+	{ "gift", "latest", "gift", false, 0.62, 0.21 },
+	{ "bits", "latest", "gem", true, 1.0, 0.301 },
+	{ "raid", "latest", "raid", false, 0.62, 0.315 },
+	{ "redemption", "latest", "points", false, 0.62, 0.42 },
+	{ "topcheer", "counters", "crown", false, 0.62, 0.0 },
+	{ "session", "counters", "star", false, 0.62, 0.105 },
 	{ "viewers", "counters", "viewer", true, 1.0, 0.0 },
 	{ "uptime", "counters", "clock", true, 1.0, 0.06 },
-	{ "goal_follow", "live", "target", true, 0.5, 0.0 },
-	{ "goal_sub", "live", "star", true, 0.5, 0.137 },
-	{ "hype", "live", "hype", true, 0.0, 0.227 },
-	{ "poll", "live", "poll", true, 1.0, 0.5 },
-	{ "prediction", "live", "prediction", true, 1.0, 0.9 },
-	{ "charity", "live", "charity", true, 0.5, 0.275 },
-	{ "adbreak", "live", "ad", true, 0.5, 0.9 },
-	{ "recent", "all", "recent", true, 0.0, 1.0 },
-	{ "chat", "all", "chat", true, 0.0, 0.873 },
+	{ "goal_follow", "live", "target", true, 0.5, 0.836 },
+	{ "goal_sub", "live", "star", true, 0.5, 1.0 },
+	{ "hype", "live", "hype", true, 0.0, 0.655 },
+	{ "poll", "live", "poll", true, 1.0, 0.535 },
+	{ "prediction", "live", "prediction", true, 1.0, 0.99 },
+	{ "charity", "live", "charity", true, 0.5, 0.673 },
+	{ "adbreak", "live", "ad", true, 1.0, 0.738 },
+	{ "recent", "all", "recent", false, 0.0, 1.0 },
+	{ "chat", "all", "chat", true, 0.0, 0.387 },
 };
 
 const Element *Find(const QString &id)
