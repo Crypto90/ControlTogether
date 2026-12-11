@@ -1,8 +1,8 @@
 <div align="center">
 
-[![ControlTogether in under a minute: friends' controllers play one game; shared from a PlayStation, a computer or an Xbox; invited with a link, in the app or a browser; voice chat, webcams and streaming built in](docs/images/intro.webp)](https://www.youtube.com/watch?v=LBGrxeFblS8)
+[![ControlTogether in under a minute: friends' controllers play one game; shared from a PlayStation, a computer or an Xbox; invited with a link, in the app or a browser; voice chat, webcams and streaming built in](docs/images/intro.webp)](https://www.youtube.com/watch?v=iraCKTDi0X8)
 
-▶ **[Watch it with sound on YouTube](https://www.youtube.com/watch?v=LBGrxeFblS8)** · [as a Short, upright](https://www.youtube.com/shorts/EF2nwPJwJUw)
+▶ **[Watch it with sound on YouTube](https://www.youtube.com/watch?v=iraCKTDi0X8)** · [as a Short, upright](https://www.youtube.com/shorts/8OT59pRywWw) · [more on the channel](https://www.youtube.com/@ControlTogether)
 
 <sub>The app's intro film. In the app it plays with music, on the first start and from <b>How it works</b> on the start page.</sub>
 
@@ -652,6 +652,8 @@ Contact: **[crypto90@gamernova.net](mailto:crypto90@gamernova.net)**
 ## 💬 Community and help
 
 - **[r/ControlTogether](https://www.reddit.com/r/ControlTogether/)** on Reddit: questions, guides, news and people to play with. Every release is announced there.
+- **[@controltogether](https://www.instagram.com/controltogether/)** on Instagram: every Friday’s new stream look, and short reels of what you can do together.
+- **[@ControlTogether](https://www.youtube.com/@ControlTogether)** on YouTube: the film in under a minute, every Friday’s new look, and what’s new in each release.
 - **Found a bug?** Report it under [Issues](https://github.com/Crypto90/ControlTogether/issues), with the app's version, your system and, if you can, a log (**Settings → Updates & logs → Log folder**; switch on **Hide personal details** first).
 - In the app, both are one click away: **Settings → Updates & logs → Community** and **Report a problem**.
 
