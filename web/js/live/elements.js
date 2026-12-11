@@ -19,27 +19,27 @@
 
 import { blockedWords, clean, hashText, money, tier, timeMs } from './text.js';
 
-/** Each element: its group, emblem, and first place (the design "Twitch elements on the game"). */
+/** Each element: its group, emblem, and first place (gui/src/twitchelements.cpp's kElements, clear of the overlay's cards). */
 export const ELEMENTS = [
-  ['follower', 'latest', 'heart', true, 1.0, 0.076, 'Latest follower', 'The newest follower’s name'],
-  ['subscriber', 'latest', 'star', true, 1.0, 0.165, 'Latest subscriber', 'Newest sub with tier and months'],
-  ['gift', 'latest', 'gift', false, 0.0, 0.358, 'Latest gift subs', 'Who gifted last, and how many'],
-  ['bits', 'latest', 'gem', true, 1.0, 0.254, 'Latest bits', 'Who cheered last, and how much'],
-  ['raid', 'latest', 'raid', false, 0.0, 0.443, 'Latest raid', 'Who raided last, with how many'],
-  ['redemption', 'latest', 'points', false, 0.0, 0.528, 'Latest redemption', 'Last reward and who took it'],
-  ['topcheer', 'counters', 'crown', false, 0.5, 0.85, 'Top cheerer', 'Most bits this stream or all time'],
-  ['session', 'counters', 'star', false, 0.5, 0.74, 'This stream', 'New followers, subs and bits this stream'],
+  ['follower', 'latest', 'heart', true, 1.0, 0.085, 'Latest follower', 'The newest follower’s name'],
+  ['subscriber', 'latest', 'star', true, 1.0, 0.193, 'Latest subscriber', 'Newest sub with tier and months'],
+  ['gift', 'latest', 'gift', false, 0.62, 0.21, 'Latest gift subs', 'Who gifted last, and how many'],
+  ['bits', 'latest', 'gem', true, 1.0, 0.301, 'Latest bits', 'Who cheered last, and how much'],
+  ['raid', 'latest', 'raid', false, 0.62, 0.315, 'Latest raid', 'Who raided last, with how many'],
+  ['redemption', 'latest', 'points', false, 0.62, 0.42, 'Latest redemption', 'Last reward and who took it'],
+  ['topcheer', 'counters', 'crown', false, 0.62, 0.0, 'Top cheerer', 'Most bits this stream or all time'],
+  ['session', 'counters', 'star', false, 0.62, 0.105, 'This stream', 'New followers, subs and bits this stream'],
   ['viewers', 'counters', 'viewer', true, 1.0, 0.0, 'Viewers', 'How many watch right now'],
   ['uptime', 'counters', 'clock', true, 1.0, 0.06, 'Uptime', 'How long you have been live'],
-  ['goal_follow', 'live', 'target', true, 0.5, 0.0, 'Follower goal', 'Your follower goal as a bar'],
-  ['goal_sub', 'live', 'star', true, 0.5, 0.137, 'Sub goal', 'Your sub goal as a bar'],
-  ['hype', 'live', 'hype', true, 0.0, 0.227, 'Hype train', 'Level, progress and time left'],
-  ['poll', 'live', 'poll', true, 1.0, 0.5, 'Poll', 'The question and live results'],
-  ['prediction', 'live', 'prediction', true, 1.0, 0.9, 'Prediction', 'Both outcomes with points and odds'],
-  ['charity', 'live', 'charity', true, 0.5, 0.275, 'Charity', 'Raised so far and the target'],
-  ['adbreak', 'live', 'ad', true, 0.5, 0.9, 'Ad break', 'Countdown, and when you are back'],
-  ['recent', 'all', 'recent', true, 0.0, 1.0, 'Recent events', 'The last events in one line'],
-  ['chat', 'all', 'chat', true, 0.0, 0.873, 'Twitch chat', 'Chat messages on the game picture'],
+  ['goal_follow', 'live', 'target', true, 0.5, 0.836, 'Follower goal', 'Your follower goal as a bar'],
+  ['goal_sub', 'live', 'star', true, 0.5, 1.0, 'Sub goal', 'Your sub goal as a bar'],
+  ['hype', 'live', 'hype', true, 0.0, 0.655, 'Hype train', 'Level, progress and time left'],
+  ['poll', 'live', 'poll', true, 1.0, 0.535, 'Poll', 'The question and live results'],
+  ['prediction', 'live', 'prediction', true, 1.0, 0.99, 'Prediction', 'Both outcomes with points and odds'],
+  ['charity', 'live', 'charity', true, 0.5, 0.673, 'Charity', 'Raised so far and the target'],
+  ['adbreak', 'live', 'ad', true, 1.0, 0.738, 'Ad break', 'Countdown, and when you are back'],
+  ['recent', 'all', 'recent', false, 0.0, 1.0, 'Recent events', 'The last events in one line'],
+  ['chat', 'all', 'chat', true, 0.0, 0.387, 'Twitch chat', 'Chat messages on the game picture'],
 ].map(([id, group, icon, show, x, y, name, what]) => ({ id, group, icon, show, x, y, name, what }));
 
 const REMEMBERED = ['follower', 'subscriber', 'gift', 'bits', 'raid', 'redemption', 'top_all'];

@@ -10,9 +10,33 @@
   const editing = params.get('edit') === '1';
   const demo = params.get('demo') === '1';
 
+  // The overlay is one 1920 x 1080 picture (and so is the arrange view, ?edit=1, in a browser window
+  // of any size), scaled to fit the browser source or the window with bars around it: the players,
+  // the console's controller and the Twitch elements keep their places and sizes to each other at
+  // any size. A source with ?show= that takes only some of it (overlay.js decides) has the cards at
+  // their own size and the Twitch stage filling the width, as before. The players' cards (#root) are
+  // in the picture from the start; it only changes its look, so their controllers' frames never
+  // load again.
+  const canvas = document.createElement('div');
+  canvas.id = 'canvas';
+  document.body.append(canvas);
+  const root = document.getElementById('root');
+  if (root) canvas.append(root);
   const stage = document.createElement('div');
   stage.id = 'twitch';
-  document.body.append(stage);
+  canvas.append(stage);
+  // A source with ?show= has the Twitch elements only when it names them (?show=players,twitch)
+  if (!editing && params.has('show') && !params.get('show').split(',').map((s) => s.trim()).includes('twitch'))
+    stage.hidden = true;
+  /** Where the 1920 x 1080 picture is in the window, and whether there is one (overlay.js reads it too). */
+  const view = { s: 1, x: 0, y: 0, on: false };
+  view.use = function (on) {
+    if (view.on === !!on) return;
+    view.on = !!on;
+    canvas.classList.toggle('fit', view.on);
+    fit();
+  };
+  window.psrptCanvas = view;
   const guideX = el('div', 'guide x');
   const guideY = el('div', 'guide y');
   const where = el('div', 'where');
@@ -502,8 +526,14 @@
       const h = node.offsetHeight * scale;
       holder.style.left = Math.round(32 + Math.max(0, Math.min(1, pl.x)) * Math.max(0, 1920 - 64 - w)) + 'px';
       holder.style.top = Math.round(32 + Math.max(0, Math.min(1, pl.y)) * Math.max(0, 1080 - 64 - h)) + 'px';
+      // The label stands over its element; at the top edge beside it, on the side towards the middle
+      // (below it, it would lie on the element underneath)
       const tag = holder.querySelector('.tag');
-      if (tag) tag.classList.toggle('below', holder.offsetTop < 70);
+      if (tag) {
+        const top = holder.offsetTop < 70;
+        tag.classList.toggle('beside', top);
+        tag.classList.toggle('left', top && holder.offsetLeft + w / 2 > 960);
+      }
     }
     boxes.forEach((holder, id) => {
       if (!seen.has(id) && dragging !== holder) {
@@ -514,10 +544,22 @@
   }
 
   function fit() {
+    if (view.on) {
+      view.s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+      view.x = Math.round((window.innerWidth - 1920 * view.s) / 2);
+      view.y = Math.round((window.innerHeight - 1080 * view.s) / 2);
+      canvas.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
+      stage.style.transform = '';
+      return;
+    }
     // A 16:9 browser source: the stage fills its width
-    stage.style.transform = `scale(${window.innerWidth / 1920})`;
+    view.s = window.innerWidth / 1920;
+    view.x = view.y = 0;
+    canvas.style.transform = '';
+    stage.style.transform = `scale(${view.s})`;
   }
   window.addEventListener('resize', fit);
+  view.use(editing);
   fit();
 
   // ------------------------------------------------------------------ arranging
@@ -526,10 +568,7 @@
 
   function makeDraggable(holder) {
     let dx = 0, dy = 0;
-    const toStage = (e) => {
-      const s = window.innerWidth / 1920;
-      return { x: e.clientX / s, y: e.clientY / s };
-    };
+    const toStage = (e) => ({ x: (e.clientX - view.x) / view.s, y: (e.clientY - view.y) / view.s });
     holder.addEventListener('pointerdown', (e) => {
       const p = toStage(e);
       dx = p.x - holder.offsetLeft;
@@ -542,7 +581,7 @@
     holder.addEventListener('pointermove', (e) => {
       if (dragging !== holder) return;
       const r = holder.getBoundingClientRect();
-      const s = window.innerWidth / 1920;
+      const s = view.s;
       const w = r.width / s, h = r.height / s;
       const p = toStage(e);
       let x = Math.max(32, Math.min(1920 - 32 - w, p.x - dx));
@@ -552,7 +591,7 @@
       boxes.forEach((other) => {
         if (other === holder) return;
         const o = other.getBoundingClientRect();
-        const ox = o.left / s, ow = o.width / s, oy = o.top / s, oh = o.height / s;
+        const ox = (o.left - view.x) / s, ow = o.width / s, oy = (o.top - view.y) / s, oh = o.height / s;
         for (const [mine, theirs] of [[x, ox], [x + w, ox + ow], [x, ox + ow], [x + w, ox]]) {
           if (Math.abs(mine - theirs) < bx) { bx = Math.abs(mine - theirs); x += theirs - mine; lineX = theirs; }
         }
@@ -578,7 +617,7 @@
       dragging = null;
       holder.classList.remove('dragging');
       guideX.style.display = guideY.style.display = where.style.display = 'none';
-      const s = window.innerWidth / 1920;
+      const s = view.s;
       const r = holder.getBoundingClientRect();
       const w = r.width / s, h = r.height / s;
       const id = holder.dataset.id;

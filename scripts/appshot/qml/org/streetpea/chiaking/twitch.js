@@ -5,13 +5,13 @@
 
 // id, shown by default, x, y (kElements)
 const ELEMENTS = [
-    ["follower", true, 1.0, 0.076], ["subscriber", true, 1.0, 0.165], ["gift", false, 0.0, 0.358],
-    ["bits", true, 1.0, 0.254], ["raid", false, 0.0, 0.443], ["redemption", false, 0.0, 0.528],
-    ["topcheer", false, 0.5, 0.85], ["session", false, 0.5, 0.74], ["viewers", true, 1.0, 0.0],
-    ["uptime", true, 1.0, 0.06], ["goal_follow", true, 0.5, 0.0], ["goal_sub", true, 0.5, 0.137],
-    ["hype", true, 0.0, 0.227], ["poll", true, 1.0, 0.5], ["prediction", true, 1.0, 0.9],
-    ["charity", true, 0.5, 0.275], ["adbreak", true, 0.5, 0.9], ["recent", true, 0.0, 1.0],
-    ["chat", true, 0.0, 0.873]
+    ["follower", true, 1.0, 0.085], ["subscriber", true, 1.0, 0.193], ["gift", false, 0.62, 0.21],
+    ["bits", true, 1.0, 0.301], ["raid", false, 0.62, 0.315], ["redemption", false, 0.62, 0.42],
+    ["topcheer", false, 0.62, 0.0], ["session", false, 0.62, 0.105], ["viewers", true, 1.0, 0.0],
+    ["uptime", true, 1.0, 0.06], ["goal_follow", true, 0.5, 0.836], ["goal_sub", true, 0.5, 1.0],
+    ["hype", true, 0.0, 0.655], ["poll", true, 1.0, 0.535], ["prediction", true, 1.0, 0.99],
+    ["charity", true, 0.5, 0.673], ["adbreak", true, 1.0, 0.738], ["recent", false, 0.0, 1.0],
+    ["chat", true, 0.0, 0.387]
 ];
 
 function values(show) {

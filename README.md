@@ -477,7 +477,7 @@ You do not need friends in the session to use this for your stream.
   <img src="docs/images/screenshots/obs-overlay.jpg" alt="The OBS overlay over the game: the players with their batteries, a webcam, everybody's controller, the controller the game gets, and the latest chat messages" width="820">
 </div>
 
-What the overlay shows, how it looks and where everything sits is set in the app, also from the stream menu during play, and OBS follows at once. To place things yourself, switch on **Place every player and the console's controller freely** and press **Arrange in the browser**.
+What the overlay shows, how it looks and where everything sits is set in the app, also from the stream menu during play, and OBS follows at once. To place things yourself, switch on **Place every player and the console's controller freely** and press **Arrange in the browser**. The overlay is one 1920 × 1080 picture, scaled to the size of the browser source, and the browser shows it the same way at any window size: what you arrange there is what the stream shows.
 
 <details>
 <summary><b>Several sources showing different parts</b></summary>
@@ -490,6 +490,7 @@ Add to the overlay address:
 | `?show=pads` | each player's controller |
 | `?show=cams` | the webcams |
 | `?show=combined` | the combined controller the game gets |
+| `?show=twitch` | the Twitch elements (a source with `?show=` has them only when it names them) |
 | `&voice=0` | keeps this source silent |
 | `&style=glass`, `&style=solid` | boxes around the players instead of the transparent look |
 | `&battery=0` | hides the controller battery |

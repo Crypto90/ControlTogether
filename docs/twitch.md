@@ -102,6 +102,14 @@ everywhere: on the game picture (`gui/src/qml/scenes/TwitchLayer.qml` inside `St
 so also in the app's own stream) and on the OBS overlay page (`gui/res/overlay/twitch.js`).
 They are dragged on the game picture (stream menu → Overlays → Arrange, with lines that catch
 the edges of the others) or in the browser (`?edit=1`, saved through `/layout?tw_<id>_x=…`).
+The first places (`kElements`, the same in `web/js/live/elements.js`) keep clear of the OBS
+overlay's own cards, the players along the top left and the console's controller at the bottom
+left: a column on the right, chat and hype train on the left between them, the goals and charity
+in the lower middle, 30 px apart for the arrange view's labels. The recent events (a line across
+the whole bottom) start switched off. On the OBS page the players' cards and the elements are one
+1920 × 1080 picture scaled into the browser source, and the arrange view draws that picture into a
+window of any size with bars around it; a source with `?show=` keeps its cards at their own size
+and has the elements only with `?show=…,twitch`.
 The look is the overlay's: on the game picture the display's, in OBS the overlay's.
 
 "Latest" ones are remembered across streams (`twitch_latest/*`); this stream's counts start

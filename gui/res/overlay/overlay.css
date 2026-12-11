@@ -28,6 +28,20 @@ body.preview {
   background: radial-gradient(circle, rgb(30, 20, 60) 0%, rgb(5, 5, 20) 100%);
 }
 
+/* The players' cards and the Twitch elements (twitch.js): as if straight in the page, or, placed
+   freely or while arranging, one 1920 x 1080 picture scaled into the browser source */
+#canvas { display: contents; }
+#canvas.fit {
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: 0 0;
+  overflow: hidden;
+}
+
 #root {
   display: flex;
   gap: 14px;
@@ -336,6 +350,17 @@ body.preview {
 }
 .tag.battery.low { background: rgba(240, 70, 110, 0.35); }
 
+/* Arrange mode (?edit=1): the picture OBS gets, 1920 x 1080, scaled into the window (twitch.js) with
+   dark bars around it, so that what is arranged is what the stream shows */
+body.preview.edit {
+  background: #040310;
+}
+
+body.edit #canvas.fit {
+  background: radial-gradient(circle, rgb(30, 20, 60) 0%, rgb(5, 5, 20) 100%);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.16), 0 24px 70px rgba(0, 0, 0, 0.7);
+}
+
 /* Arrange mode (?edit=1) */
 body.edit .card {
   cursor: grab;
@@ -368,6 +393,12 @@ body.edit .pad iframe { pointer-events: none; }
   border: 1px solid var(--gn-primary);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
   pointer-events: none;
+  /* read once; then it would only cover what lies at the bottom of the picture */
+  animation: edit-hint-gone 0.8s ease 9s forwards;
+}
+
+@keyframes edit-hint-gone {
+  to { opacity: 0; visibility: hidden; }
 }
 
 /* "Pixel joined", "Pixel left" */
