@@ -7,6 +7,22 @@
   font-weight: 200 800;
 }
 
+/* The players' cards (overlay.css) and the Twitch elements, made by twitch.js: as if straight in
+   the page, or, placed freely or while arranging, one 1920 x 1080 picture scaled into the browser
+   source. Here and not in overlay.css, since the apps' live pages (web/livetwitch.html) load this
+   file alone and arrange in the same picture. */
+#canvas { display: contents; }
+#canvas.fit {
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: 0 0;
+  overflow: hidden;
+}
+
 #twitch {
   position: absolute;
   left: 0;

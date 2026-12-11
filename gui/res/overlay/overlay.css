@@ -28,19 +28,7 @@ body.preview {
   background: radial-gradient(circle, rgb(30, 20, 60) 0%, rgb(5, 5, 20) 100%);
 }
 
-/* The players' cards and the Twitch elements (twitch.js): as if straight in the page, or, placed
-   freely or while arranging, one 1920 x 1080 picture scaled into the browser source */
-#canvas { display: contents; }
-#canvas.fit {
-  display: block;
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 1920px;
-  height: 1080px;
-  transform-origin: 0 0;
-  overflow: hidden;
-}
+/* #canvas, the 1920 x 1080 picture of the players' cards and the Twitch elements: twitch.css */
 
 #root {
   display: flex;
