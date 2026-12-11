@@ -4,6 +4,10 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.2.2
+
+- **Friends' controllers at rest on Windows.** Sharing This computer or a game computer on Windows, the controllers the app adds for friends read with their sticks a little off centre until somebody pressed something, and the ones nobody held stayed so. Games that add up the sticks of every controller, such as the N64 recomps, made your character walk by itself, more with every free place. They read centred from the start now.
+
 ## 1.2.1
 
 - **The OBS overlay, the same at every size.** The overlay is one 1920 × 1080 picture now, the players, the console's controller and the Twitch elements together, scaled to the browser source: in a source of another size everything keeps its place and size to the rest (before, only the Twitch elements grew and shrank with it). **Arrange in the browser** shows that picture in a window of any size, with bars around it, so what you arrange is what the stream shows; before, in a window that was not 16:9, the players' cards stood larger than the Twitch elements and on top of them. A source with `?show=` (the players alone, say) keeps its cards at their own size as before, and has the Twitch elements only with `?show=…,twitch`.

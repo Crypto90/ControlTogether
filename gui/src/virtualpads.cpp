@@ -727,6 +727,24 @@ static XUSB_REPORT ToXusb(const PadState &p)
 	return r;
 }
 
+/**
+ * A new Xbox 360 controller at rest, as games read it. Until the bus is given a report that differs
+ * from its own empty one, XInput reads the new controller with its sticks off centre (-3356 and
+ * -1869 on a Windows 11 PC, ViGEmBus 1.22), and the empty report a resting player sends is not
+ * passed on, as it is no change. Games that add up all controllers' sticks (the N64 recomps do)
+ * then walk by themselves, more with each controller nobody holds. A report with a stick a hair
+ * off and then the empty one make it read centred.
+ */
+static void SettleXusb(PVIGEM_CLIENT client, PVIGEM_TARGET pad)
+{
+	XUSB_REPORT r;
+	XUSB_REPORT_INIT(&r);
+	r.sThumbLX = 1;
+	vigem_target_x360_update(client, pad, r);
+	XUSB_REPORT_INIT(&r);
+	vigem_target_x360_update(client, pad, r);
+}
+
 /** A DualShock 4's whole report (motion, touchpad) for ViGEm, from coplay's bytes. */
 static DS4_REPORT_EX ToDs4(const PadState &p, uint8_t touch_packet)
 {
@@ -1050,6 +1068,9 @@ void VirtualPads::SetKinds(const std::vector<uint8_t> &asked)
 			}
 			if(!pad)
 				break;
+			// At rest from the start, before anybody can send it a state (Set() waits for the lock)
+			if(kind == coplay::kGcPadXbox360)
+				SettleXusb(client, pad);
 			coplay::GcPadFeedback f;
 			f.kind = kind;
 			plugged.emplace_back(static_cast<int>(d->pads.size()), f);
