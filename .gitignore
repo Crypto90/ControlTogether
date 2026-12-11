@@ -44,3 +44,7 @@ site/
 
 # Claude Code session data
 .claude/
+
+# Python byte code
+__pycache__/
+*.pyc
