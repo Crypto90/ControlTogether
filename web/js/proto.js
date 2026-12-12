@@ -602,7 +602,7 @@ export function helloFrame({ nonce, want, controller, name, avatar, media, batte
   w.bytes(playerId); // 8 random bytes, the same for as long as the page is open
   w.u8(ABILITY_BIG_ROOMS | ABILITY_STATS); // reads rooms of up to MAX_GUESTS guests, says how the picture plays
   // Then, as the app writes them, each part when a later one follows: the supporter key's place (apps
-  // before 1.3.0 sent the key; it opens the project's relay, room links and looks, so it stays empty),
+  // before 1.2.3 sent the key; it opens the project's relay, room links and looks, so it stays empty),
   // how our controller looks, a skin's proof (the page wears none), and the supporter's proof
   const looks = !!(look && look.kind !== LOOK_NONE);
   const proof = typeof supporterProof === 'string' && supporterProof.length > 0 && supporterProof.length <= 1024

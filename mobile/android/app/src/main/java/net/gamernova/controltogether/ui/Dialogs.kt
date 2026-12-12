@@ -383,6 +383,8 @@ class DialogSpec(
     /** The kicker's colour and the light behind the badge instead of the kind's (the card after a good session's pink). */
     val kickerColor: Color? = null,
     val glow: Color? = null,
+    /** How many lines the kicker may take (the card after a good session's names wrap, as on iOS). */
+    val kickerLines: Int = 1,
 ) {
     fun cancel() = if (cancelIsSecondary && secondary != null) onSecondary() else onDismiss()
 }
@@ -442,7 +444,7 @@ fun DialogCard(
             Column(Modifier.weight(1f).padding(top = 1.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (spec.kicker.isNotEmpty())
                     Text(spec.kicker.uppercase(), color = spec.kickerColor ?: kickerOf(spec.kind), fontFamily = Jakarta, fontWeight = FontWeight.ExtraBold,
-                        fontSize = 11.sp, letterSpacing = 1.4.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        fontSize = 11.sp, letterSpacing = 1.4.sp, maxLines = spec.kickerLines, overflow = TextOverflow.Ellipsis)
                 Text(spec.title, color = Ct.text, fontFamily = Jakarta, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, lineHeight = 21.sp)
             }
             if (spec.closeButton) {

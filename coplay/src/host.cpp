@@ -3360,7 +3360,7 @@ bool Host::SkinOwned(const Guest &g, const std::vector<uint8_t> &file, int64_t n
 
 bool Host::SupporterOf(const HelloPayload &hello) const
 {
-	// The proof of 1.3.0 on, then the key older apps send (the heart is all it gives here)
+	// The proof of 1.2.3 on, then the key older apps send (the heart is all it gives here)
 	const int64_t now = static_cast<int64_t>(WallClockMs() / 1000);
 	return (!config.proof_public_key.empty()
 			   && CheckSupporterProof(hello.supporter_proof, hello.supporter_sig, hello.guest_nonce, config.proof_public_key, now))

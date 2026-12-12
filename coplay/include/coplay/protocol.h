@@ -948,7 +948,7 @@ struct HelloPayload
 	/**
 	 * The player's supporter key (supporter.h), or empty. After the abilities: hosts that do
 	 * not know it never read it. The host checks it and only says whether it is valid.
-	 * Apps before 1.3.0 sent it; it opens the project's relay, room links and looks, and a host is
+	 * Apps before 1.2.3 sent it; it opens the project's relay, room links and looks, and a host is
 	 * just another player, so this version sends it empty (supporter_proof instead) and only reads it.
 	 */
 	std::string supporter_key;
@@ -967,10 +967,10 @@ struct HelloPayload
 	std::string ownership_proof;
 	std::array<uint8_t, 64> ownership_sig{};
 	/**
-	 * From 1.3.0: the proof that this player supports the project (ownership.h, "supporter:project",
+	 * From 1.2.3: the proof that this player supports the project (ownership.h, "supporter:project",
 	 * from the looks server for a valid supporter key), and the signature of SupporterChallenge(guest_nonce)
 	 * with the installation's own key. After the skin's proof, which is then written also when empty
-	 * (and the key and the look before it); hosts before 1.3.0 stop reading there. Empty for none.
+	 * (and the key and the look before it); hosts before 1.2.3 stop reading there. Empty for none.
 	 */
 	std::string supporter_proof;
 	std::array<uint8_t, 64> supporter_sig{};
