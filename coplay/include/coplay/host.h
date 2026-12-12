@@ -860,6 +860,8 @@ class Host
 		/** Whether a guest's skin (this file) is theirs to show: a supporter, a valid proof of it, or before proofs are needed. */
 		bool SkinOwned(const Guest &g, const std::vector<uint8_t> &file, int64_t now) const;
 		bool SupporterValid(const std::string &key) const;
+		/** Whether a guest's Hello proves a supporter: its supporter's proof, or the key of an older app. */
+		bool SupporterOf(const HelloPayload &hello) const;
 		bool own_supporter = false;
 
 		/** Friends may control this computer: the host's identity while it asks (SetFriendCheck). */

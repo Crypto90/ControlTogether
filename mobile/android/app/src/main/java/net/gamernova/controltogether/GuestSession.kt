@@ -190,10 +190,13 @@ class OwnLook(
     val colourXb: String = "",
     /** A skin's signed file, for LOOK_SKIN. */
     val skin: ByteArray? = null,
-    val supporterKey: String = "",
+    /** The supporter key is valid now: the Hello carries the supporter's proof of `proofs` (never the key). */
+    val supporter: Boolean = false,
     /** The looks server's proof that this installation bought the skin, and this installation's key. */
     val proof: String = "",
     val seed: ByteArray? = null,
+    /** All the looks server's proofs kept (one per line), where the supporter's is picked from. */
+    val proofs: String = "",
 )
 
 /**
@@ -430,7 +433,9 @@ class GuestSession(
                 (if (!meet) ", without the meeting point" else "") + (if (stun.isNotEmpty()) ", address lookup: $stun" else ""))
             if (look.kind != Native.LOOK_NONE)
                 Native.setLook(h, look.kind, look.colour, look.colourDs4, look.colourXb, look.skin)
-            if (look.supporterKey.isNotEmpty()) Native.setSupporter(h, look.supporterKey)
+            // The heart next to our name: the looks server's proof, which the app asks for (LiveLooks)
+            if (look.supporter && look.seed != null && !Native.setSupporterProof(h, look.proofs, look.seed))
+                AppLog.i("No supporter's proof from the looks server yet: no heart next to our name this time")
             if (look.proof.isNotEmpty() && look.seed != null) Native.setOwnership(h, look.proof, look.seed)
             if (wantInputs) Native.wantInputs(h, true)
             val why = Native.connect(h)

@@ -329,6 +329,13 @@ export class Session {
     const nonce = crypto.getRandomValues(new Uint8Array(16));
     // A host that asks whether we are its friend binds the answer to it (onFriendAsk)
     this.helloNonce = nonce;
+    // That we support the project: the looks server's proof, signed for this Hello (never the key)
+    let supporter = null;
+    try {
+      supporter = this.options.supporterSign ? await this.options.supporterSign(nonce) : null;
+    } catch (e) {
+      supporter = null;
+    }
     const hello = P.helloFrame({
       nonce,
       want: this.want,
@@ -341,7 +348,8 @@ export class Session {
       // How our controller looks: a free colour, or a skin whose file the host fetches from us
       look: this.options.look ? { kind: this.options.look.kind, colour: this.options.look.colour, colourDs4: this.options.look.colourDs4 || '',
         colourXb: this.options.look.colourXb || '', skin: this.options.look.skin ? this.options.look.skin.ref : null } : null,
-      supporterKey: this.options.supporterKey || '',
+      supporterProof: supporter ? supporter.proof : '',
+      supporterSig: supporter ? supporter.sig : null,
     });
     let resolve;
     let reject;

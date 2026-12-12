@@ -76,9 +76,15 @@ bool ProofsNeeded();
  * private half, to sign a Hello with.
  */
 QString InstallationKey(Settings *settings, std::array<uint8_t, 32> *seed = nullptr);
-/** Keeps the proofs the server gave out, all of them at once (it always sends every one there is). */
+/**
+ * Keeps the proofs the server gave out, all of them at once (it always sends every one there is),
+ * and a supporter's proof kept before when they bring none (it comes only with the key, Proof()).
+ */
 void KeepProofs(Settings *settings, const QStringList &proofs);
-/** The kept proof that this installation owns this ("skin" or "look", id), valid now; "" for none. */
+/**
+ * The kept proof that this installation owns this ("skin" or "look", id), valid now; "" for none.
+ * ("supporter", coplay::kSupporterProofId): that it supports the project, for the heart in a session.
+ */
 QString ProofFor(Settings *settings, const QString &kind, const QString &id);
 /** The ids of what this installation has a valid proof for ("skin" or "look"). */
 QStringList Proven(Settings *settings, const QString &kind);
@@ -154,8 +160,11 @@ class ShopCodes : public QObject
 		void MoveConfirm(const QString &code, const QString &owner, const QString &number, Done done);
 		/** This installation gives up its places on all its codes. */
 		void Release(const QString &owner, Done done);
-		/** Fresh ownership proofs of everything this installation owns (kept as with every answer). */
-		void Proof(const QString &owner, Done done);
+		/**
+		 * Fresh ownership proofs of everything this installation owns (kept as with every answer); with
+		 * a supporter key, also the supporter's proof, which a Hello carries instead of the key.
+		 */
+		void Proof(const QString &owner, const QString &supporter_key, Done done);
 		/** Purchases linked by e-mail (docs/kofi-link.md): a number to the address, when it bought anything. */
 		void Link(const QString &owner, const QString &email, Done done);
 		/** The number from the e-mail: this installation is linked; answers with the purchases. */

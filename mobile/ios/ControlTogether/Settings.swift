@@ -176,24 +176,39 @@ final class AppSettings {
         return ["valid": ok, "until": until, "why": String(cString: why)]
     }
 
-    /// One's look for a session, with the skin's file and proof where one is worn and owned.
+    /**
+     * The proofs to keep after the looks server answered with `fresh` (one per line): those, and the
+     * supporter's proof kept so far while it is valid and `fresh` has none (an answer to a request
+     * without the supporter key, as for a code redeemed on the Controller skins page, brings none).
+     */
+    func keepProofs(_ fresh: String) {
+        let kept = proofs
+        // Room for both as they came: what is kept is never longer
+        var out = [CChar](repeating: 0, count: max(32 * 1024, kept.utf8.count + fresh.utf8.count + 2))
+        if ct_proofs_merge(kept, fresh, &out, out.count) != 0 { proofs = String(cString: out) }
+    }
+
+    /// One's look for a session, with the skin's file and proof where one is worn and owned, and whether one supports the project.
     func ownLook() -> OwnLook {
-        let key = !supporterKey.isEmpty && (Self.checkSupporter(supporterKey)["valid"] as? Bool ?? false) ? supporterKey : ""
+        // The supporter's proof goes to the host, never the key (Session)
+        let supporter = !validSupporterKey.isEmpty
+        let kept = proofs
+        let seed = installationSeed
         if lookKind == Int(CT_LOOK_SKIN), !lookSkin.isEmpty,
            let file = try? Data(contentsOf: skinFile(lookSkin, version: lookSkinVersion)), Self.skinOK(file) {
             var proof = ""
-            let seed = installationSeed
             if let seed {
                 var out = [CChar](repeating: 0, count: 512)
-                let ok = seed.withUnsafeBytes { ct_proof_pick(proofs, $0.bindMemory(to: UInt8.self).baseAddress, lookSkin, &out, out.count) }
+                let ok = seed.withUnsafeBytes { ct_proof_pick(kept, $0.bindMemory(to: UInt8.self).baseAddress, lookSkin, &out, out.count) }
                 if ok != 0 { proof = String(cString: out) }
             }
-            return OwnLook(kind: Int32(CT_LOOK_SKIN), skin: file, supporterKey: key, proof: proof, seed: seed)
+            return OwnLook(kind: Int32(CT_LOOK_SKIN), skin: file, proof: proof, supporter: supporter, proofs: kept, seed: seed)
         }
         if lookKind == Int(CT_LOOK_COLOUR) || lookKind == Int(CT_LOOK_COLOURS) {
-            return OwnLook(kind: Int32(lookKind), colour: lookColour, colourDs4: lookColourDs4, colourXb: lookColourXb, supporterKey: key)
+            return OwnLook(kind: Int32(lookKind), colour: lookColour, colourDs4: lookColourDs4, colourXb: lookColourXb,
+                           supporter: supporter, proofs: kept, seed: seed)
         }
-        return OwnLook(supporterKey: key)
+        return OwnLook(supporter: supporter, proofs: kept, seed: seed)
     }
 
     /// A rumble value (0...255) at one of the levels: as the desktop app scales it.

@@ -1800,6 +1800,9 @@ class MainActivity : ComponentActivity() {
         myComputers = gcStore.list()
         hiddenConsoles = own.hidden()
         if (session == null && consoleSession == null && finder == null) startFinder()
+        // At the start and back in front: the supporter's proof for the heart, when the key is valid and the
+        // proof older than six hours (LiveLooks, off the main thread)
+        LiveLooks.refreshSupporterProof(this)
     }
 
     override fun onPause() {

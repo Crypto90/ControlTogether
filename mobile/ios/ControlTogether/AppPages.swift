@@ -257,10 +257,13 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
             settings.lookSkinVersion = a["version"] as? Int ?? 0
             settings.shape = a["shape"] as? String ?? ""
             settings.supporterKey = a["supporterKey"] as? String ?? ""
+            // A new key: its supporter's proof at once, for the heart in the next session
+            LiveLooks.refreshSupporterProof()
             done(["ok": true])
         case "setProofs":
+            // With those kept: an answer the page got without the supporter key (a code redeemed) brings no supporter's proof
             let lines = (a["proofs"] as? [String] ?? []).filter { $0.hasPrefix("psrpt-o1.") }
-            if !lines.isEmpty { settings.proofs = lines.joined(separator: "\n") }
+            if !lines.isEmpty { settings.keepProofs(lines.joined(separator: "\n")) }
             done(["ok": true])
         case "redeemed":
             let ok = a["ok"] as? Bool ?? false

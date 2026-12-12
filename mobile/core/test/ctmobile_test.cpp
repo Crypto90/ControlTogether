@@ -2816,6 +2816,15 @@ int main()
 		CHECK(ct_installation_public(seed, again, sizeof(again)) == 1);
 		CHECK(std::string(pub) == again);
 		CHECK(ct_proof_pick("psrpt-o1.not.one\n", seed, "night-drive", proof, sizeof(proof)) == 0);
+		// No supporter's proof among them: no heart, and nothing of a key in the Hello
+		CHECK(ct_session_set_supporter_proof(s, "psrpt-o1.not.one\n", seed) == 0);
+		CHECK(ct_session_set_supporter_proof(s, nullptr, seed) == 0);
+		// Kept proofs: the fresh ones as they came, nothing broken added back
+		char merged[1024] = "";
+		CHECK(ct_proofs_merge("psrpt-o1.old.one", "psrpt-o1.a.b\npsrpt-o1.c.d\n", merged, sizeof(merged)) == 1);
+		CHECK(std::string(merged) == "psrpt-o1.a.b\npsrpt-o1.c.d");
+		char tiny[4] = "";
+		CHECK(ct_proofs_merge("", "psrpt-o1.a.b", tiny, sizeof(tiny)) == 0);
 	}
 	std::vector<uint8_t> not_a_skin(200, 0x50);
 	CHECK(ct_skin_check(not_a_skin.data(), not_a_skin.size()) == 0);
