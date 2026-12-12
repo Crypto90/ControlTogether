@@ -323,8 +323,10 @@ class Page {
     }
     if (this.kofi.linked) await this.kofi.refresh();
     const at = Number(skins.get(KEY_PROOFS_AT, '0')) || 0;
-    if ((skins.owned.length || Object.keys(skins.codes).length) && Date.now() - at > 6 * 3600 * 1000) {
-      const { answer } = await this.server({ action: 'proof' });
+    if ((skins.owned.length || Object.keys(skins.codes).length || skins.supporter) && Date.now() - at > 6 * 3600 * 1000) {
+      // With the supporter key (to the project's own server only): also the supporter's proof, which a
+      // Hello carries instead of the key; the app keeps it with the others
+      const { answer } = await this.server({ action: 'proof', ...(skins.supporter ? { key: skins.supporterKey } : {}) });
       if (answer && answer.ok && Array.isArray(answer.proofs) && answer.proofs.length) {
         call('setProofs', { proofs: answer.proofs });
         skins.set(KEY_PROOFS_AT, String(Date.now()));

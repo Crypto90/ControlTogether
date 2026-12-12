@@ -45,6 +45,8 @@ return ['PSRPT_LOOKS_DIR' => $work . '/looks', 'PSRPT_SUPPORTER_PUBKEY' => %PUBK
     // A server of its own with no proxy in front: the page's origin back (gamernova.net leaves it to BunkerWeb)
     'PSRPT_LOOKS_CORS' => is_file($work . '/page-origins') ? 'origin' : '',
     'PSRPT_LOOKS_MAIL_KEY' => is_file($work . '/no-mailer') ? '' : 'test-mark-key',
+    // Ownership proofs only where a case below wants them (its key file there)
+    'PSRPT_LOOKS_PROOF_KEY' => is_file($work . '/proof.key') ? $work . '/proof.key' : '',
     'PSRPT_LOOKS_MAILER' => is_file($work . '/no-mailer') ? null : (is_file($work . '/text-mailer')
         ? function (string $to, string $subject, string $text) use ($work): bool {
             return file_put_contents($work . '/mail.log', json_encode(['to' => $to, 'subject' => $subject, 'text' => $text, 'html' => null]) . "\n", FILE_APPEND) !== false;
@@ -1219,7 +1221,54 @@ touch($work . '/no-mailer');
 check('without a mailer, link and link_confirm answer 501', $s === 501 && $s2 === 501 && ($b['code'] ?? '') === 'unavailable', [$s, $b, $s2]);
 unlink($work . '/no-mailer');
 
-// The page for web browsers (PSRPT_LOOKS_ORIGINS): the list, a skin, redeem, peek, choose, renew and its linked purchases; nothing else
+// The supporter's proof (action=proof with the key): what a guest shows a host for the heart next to
+// its name instead of the key, which opens the relay, the room links and the looks and so never goes
+// to another player. Bound to the installation, until the key runs out, with no id of the key's.
+$proof_pair = sodium_crypto_sign_keypair();
+file_put_contents($work . '/proof.key', $b64(sodium_crypto_sign_secretkey($proof_pair)));
+$proof_pub = sodium_crypto_sign_publickey($proof_pair);
+$inst = $b64(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()));
+$proof_owner = $b64(random_bytes(32));
+$key_exp = time() + 3600;
+$supporter_key = $key('b2b2b2b2b2b2b2b2', $key_exp);
+$proofs_of = function ($answer) use ($proof_pub): array {
+    $items = [];
+    foreach ((array) (is_array($answer) ? ($answer['proofs'] ?? []) : []) as $p) {
+        $parts = explode('.', substr((string) $p, 9));
+        $payload = (string) base64_decode(strtr($parts[0] ?? '', '-_', '+/'));
+        $sig = (string) base64_decode(strtr($parts[1] ?? '', '-_', '+/'));
+        $data = json_decode($payload, true);
+        if (strncmp((string) $p, 'psrpt-o1.', 9) === 0 && is_array($data) && strlen($sig) === SODIUM_CRYPTO_SIGN_BYTES
+            && sodium_crypto_sign_verify_detached($sig, $payload, $proof_pub)) {
+            $items[$data['item']] = ['payload' => $payload] + $data;
+        }
+    }
+    return $items;
+};
+$prove = fn (array $more) => call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $proof_owner, 'inst' => $inst] + $more);
+[$s, , $b] = $prove(['key' => $supporter_key]);
+$items = $proofs_of($b);
+$mine = $items['supporter:project'] ?? [];
+check('a supporter gets the supporter\'s proof, signed by the proof key', $s === 200 && $mine !== [], [$s, $b]);
+check('bound to the installation, until the key runs out', ($mine['inst'] ?? '') === $inst && ($mine['exp'] ?? 0) === $key_exp, $mine);
+check('written exactly as coplay reads it, with no id of the key',
+    preg_match('/^\{"v":1,"inst":"[A-Za-z0-9_-]{43}","item":"supporter:project","iat":[0-9]+,"exp":[0-9]+\}$/', (string) ($mine['payload'] ?? '')) === 1
+    && strpos(json_encode($b), 'b2b2b2b2') === false, $mine);
+[$s, , $b] = $prove([]);
+check('without the key no supporter\'s proof', $s === 200 && !isset($proofs_of($b)['supporter:project']) && !isset($b['supporter']), [$s, $b]);
+foreach (['run out' => [$key('b2b2b2b2b2b2b2b2', time() - 10), 'this key has run out'],
+    'withdrawn' => [$key('c3c3c3c3c3c3c3c3', time() + 3600), 'this key was withdrawn'],
+    'forged' => [$key('b2b2b2b2b2b2b2b2', time() + 3600, sodium_crypto_sign_secretkey(sodium_crypto_sign_keypair())), 'this key was not made by the project']]
+    as $what => [$bad, $why]) {
+    [$s, , $b] = $prove(['key' => $bad]);
+    check("none for a key that is $what, and why", $s === 200 && !isset($proofs_of($b)['supporter:project']) && ($b['supporter'] ?? '') === $why, [$s, $b]);
+}
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $proof_owner, 'key' => $supporter_key,
+    'inst' => $b64(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()))]);
+check('not for another installation of the same token', $s === 403 && ($b['code'] ?? '') === 'other_installation', [$s, $b]);
+unlink($work . '/proof.key');
+
+// The page for web browsers (PSRPT_LOOKS_ORIGINS): the list, a skin, redeem, peek, choose, renew, its linked purchases and its proofs; nothing else
 touch($work . '/page-origins');
 $page = ['Origin: https://play.gamernova.net'];
 $cors = function (string $method, array $fields, array $headers) use ($url): array {
@@ -1245,6 +1294,9 @@ check('and redeems', $s === 200 && stripos($head, 'Access-Control-Allow-Origin')
 check('and peeks into a code, for a gift', $s === 200 && stripos($head, 'Access-Control-Allow-Origin') !== false, $head);
 [$s, $head] = $cors('POST', ['v' => '1', 'action' => 'purchases', 'owner' => $page_owner], $page);
 check('and asks for its linked purchases, to give them', $s === 404 && stripos($head, 'Access-Control-Allow-Origin') !== false, $head);
+[$s, $head] = $cors('POST', ['v' => '1', 'action' => 'proof', 'owner' => $page_owner, 'inst' => $inst], $page);
+check('and asks for its proofs, for a supporter\'s heart (none from a server without a proof key)',
+    $s === 503 && stripos($head, 'Access-Control-Allow-Origin') !== false, $head);
 [$s] = $cors('POST', ['v' => '1', 'action' => 'get', 'id' => 'neon-night', 'key' => $ann], $page);
 check('but never a pack', $s === 403);
 [$s] = $cors('GET', ['v' => '1', 'preview' => 'neon-night'], $page);

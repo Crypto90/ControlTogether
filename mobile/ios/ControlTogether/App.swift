@@ -1255,6 +1255,12 @@ final class AppModel: ObservableObject {
         let testing = CommandLine.arguments.contains { $0.hasPrefix("--") }
         introOpen = !testing && UserDefaults.standard.string(forKey: "intro") == "pending"
         startSessionSettings()
+        // Supporters: the looks server's proof for the heart next to our name in others' sessions, at the
+        // start and whenever the app comes back (LiveLooks asks at most every 6 hours for the same key)
+        LiveLooks.refreshSupporterProof()
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            LiveLooks.refreshSupporterProof()
+        }
     }
 
     private var webcam: Webcam?

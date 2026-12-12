@@ -88,6 +88,8 @@ bool ParsePayload(const std::string &p, OwnershipProof &out)
 		kind = "skin";
 	else if(Expect(p, at, "look:"))
 		kind = "look";
+	else if(Expect(p, at, "supporter:"))
+		kind = "supporter";
 	else
 		return false;
 	size_t start = at;
@@ -96,6 +98,8 @@ bool ParsePayload(const std::string &p, OwnershipProof &out)
 	if(at == start)
 		return false;
 	std::string id = p.substr(start, at - start);
+	if(kind == "supporter" && id != kSupporterProofId)
+		return false;
 	int64_t iat = 0, exp = 0;
 	if(!Expect(p, at, "\",\"iat\":") || !ReadNumber(p, at, iat) || !Expect(p, at, ",\"exp\":") || !ReadNumber(p, at, exp)
 		|| !Expect(p, at, "}") || at != p.size())
@@ -205,6 +209,24 @@ std::vector<uint8_t> OwnershipChallenge(const std::array<uint8_t, 16> &guest_non
 	m.insert(m.end(), guest_nonce.begin(), guest_nonce.end());
 	m.insert(m.end(), skin_hash.begin(), skin_hash.end());
 	return m;
+}
+
+std::vector<uint8_t> SupporterChallenge(const std::array<uint8_t, 16> &guest_nonce)
+{
+	static const char words[] = "psrpt-own1 supporter in this hello";
+	std::vector<uint8_t> m(words, words + sizeof(words) - 1);
+	m.insert(m.end(), guest_nonce.begin(), guest_nonce.end());
+	return m;
+}
+
+bool CheckSupporterProof(const std::string &proof, const InstallationSignature &sig, const std::array<uint8_t, 16> &guest_nonce,
+	const std::string &pub_text, int64_t now)
+{
+	if(proof.empty())
+		return false;
+	OwnershipProof p;
+	return CheckOwnershipProof(proof, pub_text, now, &p) == OwnershipCheck::Valid && p.kind == "supporter"
+		&& CheckInstallationSignature(p.installation, SupporterChallenge(guest_nonce), sig);
 }
 
 bool SignWithInstallation(const InstallationPrivateKey &priv, const std::vector<uint8_t> &message, InstallationSignature &sig)

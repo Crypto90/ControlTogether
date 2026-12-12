@@ -221,9 +221,13 @@ struct OwnLook {
     var colourXb = ""
     /// A skin's signed file, for CT_LOOK_SKIN.
     var skin: Data?
-    var supporterKey = ""
-    /// The looks server's proof that this installation bought the skin, and this installation's key.
+    /// The looks server's proof that this installation bought the skin.
     var proof = ""
+    /// A supporter (the key valid now): the host shows a heart for the supporter's proof of `proofs`.
+    /// Never the key itself: it opens the project's relay, room links and looks, and a host is just another player.
+    var supporter = false
+    /// The looks server's proofs this installation keeps (one per line), and its key, which signs the Hello for them.
+    var proofs = ""
     var seed: Data?
 }
 
@@ -569,7 +573,11 @@ final class Session: ObservableObject {
                                         skin.isEmpty ? nil : raw.bindMemory(to: UInt8.self).baseAddress, skin.count)
                 }
             }
-            if !look.supporterKey.isEmpty { ct_session_set_supporter(h, look.supporterKey) }
+            // Supporters: the looks server's proof, bound to this installation and signed for the Hello, for the heart
+            if look.supporter, let seed = look.seed, seed.count == 32 {
+                let found = seed.withUnsafeBytes { ct_session_set_supporter_proof(h, look.proofs, $0.bindMemory(to: UInt8.self).baseAddress) }
+                if found == 0 { AppLog.info("No supporter's proof from the looks server yet: no heart next to our name this time") }
+            }
             if !look.proof.isEmpty, let seed = look.seed, seed.count == 32 {
                 seed.withUnsafeBytes { ct_session_set_ownership(h, look.proof, $0.bindMemory(to: UInt8.self).baseAddress) }
             }

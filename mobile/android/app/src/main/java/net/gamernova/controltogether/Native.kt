@@ -20,8 +20,12 @@ object Native {
     external fun checkStun(stun: String): Boolean
     /** How our controller looks to everybody, before connect(): a LOOK_*, free colours' names, a skin's file. */
     external fun setLook(handle: Long, kind: Int, colour: String, colourDs4: String, colourXb: String, skin: ByteArray?): Boolean
-    /** Our supporter key, before connect(). */
-    external fun setSupporter(handle: Long, key: String)
+    /**
+     * That we support the project, before connect(): of the proofs (one per line) the supporter's one
+     * valid now for this installation, signed with its key (the seed); true if there is one. Never the
+     * key itself: it opens the relay, room links and looks, and a host is just another player.
+     */
+    external fun setSupporterProof(handle: Long, proofs: String, seed: ByteArray): Boolean
     /** With a bought skin, before connect(): its proof and this installation's key. */
     external fun setOwnership(handle: Long, proof: String, seed: ByteArray)
     /** Everybody's inputs (onInputs), for the display on the game picture. */
@@ -35,6 +39,11 @@ object Native {
     external fun installationPublic(seed: ByteArray): String?
     /** Of the proofs (one per line), the one for this installation and skin, valid now. */
     external fun proofPick(proofs: String, seed: ByteArray, skin: String): String?
+    /**
+     * The proofs to keep after the looks server answered (one per line): the fresh ones as they came,
+     * and a supporter's proof of the kept ones still valid when the fresh have none. Null if too long.
+     */
+    external fun proofsMerge(kept: String, fresh: String): String?
     // ---- one's own PS5 or PS4 (the same listener as a friend's session; picture and sound alike)
 
     /** A session with one's own console (its registration from consoleRegister), or 0 and why in error[0]. */

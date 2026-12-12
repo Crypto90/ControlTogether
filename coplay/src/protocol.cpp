@@ -692,16 +692,26 @@ void WriteHello(ByteWriter &w, const HelloPayload &h)
 	w.U64(h.player_id);
 	w.U8(h.abilities);
 	const bool look = h.look.kind != LookKind::None;
-	if(look || (!h.supporter_key.empty() && h.supporter_key.size() <= 255))
+	const bool owned = look && !h.ownership_proof.empty() && h.ownership_proof.size() <= 1024;
+	const bool supporter = !h.supporter_proof.empty() && h.supporter_proof.size() <= 1024;
+	// Each part is written when a later one follows, empty if need be
+	if(look || supporter || (!h.supporter_key.empty() && h.supporter_key.size() <= 255))
 		w.Str8(h.supporter_key.size() <= 255 ? h.supporter_key : std::string());
 	// The look after the key: hosts of 0.8.0 stop reading at the key
-	if(look)
+	if(look || supporter)
 		WriteLook(w, h.look);
 	// Then the skin's ownership proof: hosts before 0.9.8 stop reading at the look
-	if(look && !h.ownership_proof.empty() && h.ownership_proof.size() <= 1024)
+	if(owned || supporter)
 	{
-		w.Str16(h.ownership_proof);
-		w.Bytes(h.ownership_sig.data(), h.ownership_sig.size());
+		static const std::array<uint8_t, 64> none{};
+		w.Str16(owned ? h.ownership_proof : std::string());
+		w.Bytes(owned ? h.ownership_sig.data() : none.data(), none.size());
+	}
+	// Then the supporter's proof: hosts before 1.3.0 stop reading at the skin's
+	if(supporter)
+	{
+		w.Str16(h.supporter_proof);
+		w.Bytes(h.supporter_sig.data(), h.supporter_sig.size());
 	}
 }
 
@@ -743,6 +753,17 @@ bool ReadHello(ByteReader &r, HelloPayload &h)
 		{
 			h.ownership_proof = std::move(proof);
 			h.ownership_sig = sig;
+		}
+	}
+	// Then the supporter's proof and its signature; a broken one counts as none
+	if(r.ok() && r.remaining() > 2)
+	{
+		std::string proof = r.Str16();
+		std::array<uint8_t, 64> sig{};
+		if(r.ok() && proof.size() <= 1024 && r.Bytes(sig.data(), sig.size()))
+		{
+			h.supporter_proof = std::move(proof);
+			h.supporter_sig = sig;
 		}
 	}
 	h.controller = ControllerKindFromWire(controller);

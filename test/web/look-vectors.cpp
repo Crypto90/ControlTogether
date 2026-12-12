@@ -2,7 +2,7 @@
 //
 // Writes with coplay's own code (coplay/src/protocol.cpp) how players' controllers look
 // (PlayerLook, docs/controller-skins.md): session states with and without looks, and Hellos with a
-// look and a supporter key, as JSON. The browser page reads and writes the same in JavaScript
+// look and a supporter's proof, as JSON. The browser page reads and writes the same in JavaScript
 // (web/js/proto.js); test/web/looks.test.mjs expects the same bytes and answers. Made again after a
 // change to either side, with coplay built (build/coplay/libcoplay.a):
 //
@@ -78,10 +78,14 @@ int main()
 	skin.look.colour.clear();
 	skin.look.skin.hash = { 1, 2, 3, 4, 5, 6, 7, 8 };
 	skin.look.skin.size = 0x7918;
-	skin.supporter_key = "psrpt-s1.abc.def";
+	// A supporter's proof and its signature, never the key (docs/supporters.md): the key's place
+	// and the skin's proof before it written empty
+	skin.supporter_proof = "psrpt-o1.abc.def";
+	skin.supporter_sig.fill(0x11);
 	HelloPayload key_only = colour;
 	key_only.look = PlayerLook();
-	key_only.supporter_key = "psrpt-s1.abc.def";
+	key_only.supporter_proof = "psrpt-o1.abc.def";
+	key_only.supporter_sig.fill(0x11);
 	std::vector<uint8_t> h1, h2, h3;
 	ByteWriter w1(h1), w2(h2), w3(h3);
 	WriteHello(w1, colour);
@@ -93,6 +97,6 @@ int main()
 	std::printf("  \"stateLooks\": \"%s\",\n", Hex(looks).c_str());
 	std::printf("  \"helloColour\": \"%s\",\n", Hex(h1).c_str());
 	std::printf("  \"helloSkin\": \"%s\",\n", Hex(h2).c_str());
-	std::printf("  \"helloKeyOnly\": \"%s\"\n}\n", Hex(h3).c_str());
+	std::printf("  \"helloProofOnly\": \"%s\"\n}\n", Hex(h3).c_str());
 	return 0;
 }

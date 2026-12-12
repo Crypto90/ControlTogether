@@ -12,6 +12,7 @@
 #include <coplay/client.h>
 #include <coplay/friends_crypto.h>
 #include <coplay/invite.h>
+#include <coplay/ownership.h>
 
 #include "coplaymeet.h"
 #include "coplayrecent.h"
@@ -135,9 +136,15 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
     config.player_id = coplay_player_id;
     // The picture we ask for: the console's, a smaller one the host makes, or the host decides
     config.picture.choice = static_cast<coplay::PictureChoice>(settings->GetCoPlayPicture());
-    // Supporters: the host shows a heart next to our name (it checks the key itself)
-    if (supporter::Valid(settings->GetSupporterKey()))
-        config.supporter_key = settings->GetSupporterKey().trimmed().toStdString();
+    // Supporters: the host shows a heart next to our name. It gets the looks server's proof, bound to
+    // this installation and signed for the Hello, never the key: that opens the relay, room links and looks
+    if (supporter::Valid(settings->GetSupporterKey())) {
+        const QString proof = supporter::ProofFor(settings, QStringLiteral("supporter"), QString::fromLatin1(coplay::kSupporterProofId));
+        if (!proof.isEmpty() && !supporter::InstallationKey(settings, &config.installation_key).isEmpty()) {
+            config.supporter_proof = proof.toStdString();
+            config.has_installation_key = true;
+        }
+    }
     // How our controller looks to everybody: a free colour, or a skin (the host checks its file)
     {
         QString colour, colour_ds4, colour_xb, proof;
@@ -151,7 +158,7 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
         // A skin bought: its ownership proof, signed for the Hello with this installation's key
         if (look == 2 && !proof.isEmpty()) {
             config.ownership_proof = proof.toStdString();
-            config.has_installation_key = !supporter::InstallationKey(settings, &config.installation_key).isEmpty();
+            config.has_installation_key = !supporter::InstallationKey(settings, &config.installation_key).isEmpty() || config.has_installation_key;
         }
     }
 

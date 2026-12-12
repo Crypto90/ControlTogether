@@ -1047,6 +1047,8 @@ ct_host *ct_host_new(const char *name, const uint8_t *avatar, size_t avatar_size
 	c.join_policy = policy == 2 ? JoinPolicy::Ask : policy == 1 ? JoinPolicy::WatchFirst : JoinPolicy::Open;
 	c.controller = ControllerKind::DualSense;
 	c.supporter_public_key = CTMOBILE_SUPPORTER_PUBKEY;
+	// Guests prove that they support the project with the looks server's proof, not with their key
+	c.proof_public_key = CTMOBILE_PROOF_PUBKEY;
 	// The meeting point: friends elsewhere get in without a forwarded port
 	if(h->cb.http_post)
 	{

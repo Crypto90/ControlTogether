@@ -190,8 +190,12 @@ class Sets(private val context: Context) {
 
     companion object {
         private const val AVATAR = "__avatar"
-        /** Who this installation is to hosts and the looks server, what it bought, the film seen: not a set's. */
-        val INSTALLATION = setOf("player_id", "owner_token", "installation_seed", "proofs", "intro")
+        /**
+         * Who this installation is to hosts and the looks server, what it bought, the film seen: not a set's.
+         * When the supporter's proof was fetched goes with the proofs: in a settings file another device would
+         * take it for its own and wait hours for a proof it does not have.
+         */
+        val INSTALLATION = setOf("player_id", "owner_token", "installation_seed", "proofs", "supporter_proof_at", "supporter_proof_for", "intro")
         /** Settings both apps keep under the same names: what a file from the other kind of device brings. */
         val COMMON = setOf(
             "name", "vol_game", "vol_voice", "vol_music", "meet", "stun", "rumble_level", "stats_level", "stats_items", "look_kind",

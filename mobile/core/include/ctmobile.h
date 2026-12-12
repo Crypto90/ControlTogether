@@ -222,8 +222,14 @@ enum
 int ct_session_set_look(ct_session *session, int kind, const char *colour, const char *colour_ds4, const char *colour_xb,
 	const uint8_t *skin, size_t skin_size);
 
-/* Our supporter key, before ct_session_connect(): the host shows a heart next to our name. */
-void ct_session_set_supporter(ct_session *session, const char *key);
+/*
+ * That we support the project, before ct_session_connect(): of the proofs the looks server gave (one
+ * per line, "psrpt-o1.…"; ct_proof_request() asks for them with the supporter key), the supporter's
+ * proof valid now for this installation, signed for the Hello with its key (`seed`, 32 bytes); the host
+ * shows a heart next to our name. 1 if there is one, else 0. Never the supporter key itself: it opens
+ * the project's relay, room links and looks, and a host is just another player (docs/supporters.md).
+ */
+int ct_session_set_supporter_proof(ct_session *session, const char *proofs, const uint8_t seed[32]);
 
 /*
  * With a bought skin, before ct_session_connect(): the proof that this installation bought it and
@@ -256,6 +262,14 @@ int ct_installation_public(const uint8_t seed[32], char *public_text, size_t pub
  * installation and the skin `skin_id`: into `out`, 1; or 0 if there is none.
  */
 int ct_proof_pick(const char *proofs, const uint8_t seed[32], const char *skin_id, char *out, size_t out_size);
+
+/*
+ * The proofs to keep after the looks server answered action=proof (or another action that brings
+ * proofs): `fresh` (one per line) as they came, and a supporter's proof of `kept` (one per line) that
+ * is still valid when `fresh` has none, for an answer to a request without the key. Into `out`, one
+ * per line; 1, or 0 if it does not fit.
+ */
+int ct_proofs_merge(const char *kept, const char *fresh, char *out, size_t out_size);
 
 /*
  * Mouse and keyboard to the host's computer, where the host lets this player ("keyMouse" of a

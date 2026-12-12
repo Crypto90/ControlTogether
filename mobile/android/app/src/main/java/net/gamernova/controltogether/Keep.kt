@@ -250,10 +250,20 @@ class Keep(private val context: Context) {
     var supporterKey: String
         get() = prefs.getString("supporter_key", "") ?: ""
         set(v) = prefs.edit().putString("supporter_key", v).apply()
-    /** The looks server's proofs of what this installation bought, one per line. */
+    /** The looks server's proofs of what this installation bought, and the supporter's one, one per line. */
     var proofs: String
         get() = prefs.getString("proofs", "") ?: ""
         set(v) = prefs.edit().putString("proofs", v).apply()
+    /**
+     * When the looks server last answered for the supporter's proof (ms), and for which key (its
+     * SHA-256 in hex, never the key): asked again after six hours or for another key (LiveLooks).
+     */
+    var supporterProofAt: Long
+        get() = prefs.getLong("supporter_proof_at", 0L)
+        set(v) = prefs.edit().putLong("supporter_proof_at", v).apply()
+    var supporterProofFor: String
+        get() = prefs.getString("supporter_proof_for", "") ?: ""
+        set(v) = prefs.edit().putString("supporter_proof_for", v).apply()
 
     /** 32 random bytes in base64url, made once: who this installation is to the looks server. */
     val ownerToken: String
@@ -276,19 +286,24 @@ class Keep(private val context: Context) {
 
     fun skinFile(id: String, version: Int): File = File(skinsDir.apply { mkdirs() }, "${id.filter { it.isLetterOrDigit() || it == '-' }}-v$version.psrptskin")
 
-    /** One's look for a session, with the skin's file and proof where one is worn and owned. */
+    /**
+     * One's look for a session, with the skin's file and proof where one is worn and owned, and
+     * whether we support the project: the session shows the supporter's proof for that, never the key.
+     */
     fun ownLook(): OwnLook {
-        val key = supporterKey.takeIf { it.isNotEmpty() && org.json.JSONObject(Native.supporterCheck(it)).optBoolean("valid") } ?: ""
+        val key = supporterKey.trim()
+        val supporter = key.isNotEmpty() && runCatching { org.json.JSONObject(Native.supporterCheck(key)).optBoolean("valid") }.getOrDefault(false)
+        val seed = installationSeed
+        val kept = proofs
         if (lookKind == Native.LOOK_SKIN && lookSkin.isNotEmpty()) {
             val file = skinFile(lookSkin, lookSkinVersion).takeIf { it.exists() }?.readBytes()
-            val seed = installationSeed
-            val proof = if (seed != null) Native.proofPick(proofs, seed, lookSkin) ?: "" else ""
+            val proof = if (seed != null) Native.proofPick(kept, seed, lookSkin) ?: "" else ""
             if (file != null && Native.skinCheck(file))
-                return OwnLook(Native.LOOK_SKIN, skin = file, supporterKey = key, proof = proof, seed = seed)
+                return OwnLook(Native.LOOK_SKIN, skin = file, supporter = supporter, proof = proof, seed = seed, proofs = kept)
         }
         if (lookKind == Native.LOOK_COLOUR || lookKind == Native.LOOK_COLOURS)
-            return OwnLook(lookKind, lookColour, lookColourDs4, lookColourXb, supporterKey = key)
-        return OwnLook(supporterKey = key)
+            return OwnLook(lookKind, lookColour, lookColourDs4, lookColourXb, supporter = supporter, seed = seed, proofs = kept)
+        return OwnLook(supporter = supporter, seed = seed, proofs = kept)
     }
 
     fun avatar(): ByteArray? = avatarFile.takeIf { it.exists() }?.readBytes()

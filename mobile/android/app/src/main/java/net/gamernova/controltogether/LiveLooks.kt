@@ -149,6 +149,82 @@ object LiveLooks {
             LiveSettings.set(context, "looks/proofs_needed", needed)
     }
 
+    // ---- the supporter's proof
+
+    /** A supporter's proof the looks server gave counts as fresh this long; then it is asked for anew. */
+    private const val PROOF_FRESH_MS = 6L * 60 * 60 * 1000
+    /** After a request that got no answer: not again before this for the same key (the server allows 50 a day). */
+    private const val PROOF_RETRY_MS = 10L * 60 * 1000
+    private val proofLock = Any()
+    private var proofRunning = false
+    private var proofAgain = false
+    @Volatile private var proofTried = 0L
+    @Volatile private var proofTriedFor = ""
+
+    /**
+     * The supporter's proof, for the heart next to our name in a friend's session: a guest's Hello
+     * carries it instead of the supporter key, which opens the relay, room links and looks and so only
+     * ever goes to the project's own looks server. Asked for with the key when it is valid now and the
+     * last answer is older than six hours or was for another key; the proofs kept merge with the answer
+     * (Native.proofsMerge). Off the main thread; a call while one runs makes it look once more after.
+     */
+    fun refreshSupporterProof(context: Context) {
+        val app = context.applicationContext
+        synchronized(proofLock) {
+            if (proofRunning) {
+                proofAgain = true
+                return
+            }
+            proofRunning = true
+        }
+        thread(name = "ct-supporter-proof") {
+            while (true) {
+                runCatching { fetchSupporterProof(app) }.onFailure { AppLog.w("The supporter's proof: ${it.message}") }
+                synchronized(proofLock) {
+                    if (!proofAgain) {
+                        proofRunning = false
+                        return@thread
+                    }
+                    proofAgain = false
+                }
+            }
+        }
+    }
+
+    private fun fetchSupporterProof(context: Context) {
+        val keep = Keep(context)
+        val key = keep.supporterKey.trim()
+        if (key.isEmpty() || !runCatching { JSONObject(Native.supporterCheck(key)).optBoolean("valid") }.getOrDefault(false)) return
+        val seed = keep.installationSeed ?: return
+        val inst = Native.installationPublic(seed) ?: return
+        // Which key the proof was asked with, without keeping the key a second time
+        val forKey = java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        val now = System.currentTimeMillis()
+        if (keep.supporterProofFor == forKey && (now - keep.supporterProofAt) in 0 until PROOF_FRESH_MS) return
+        if (proofTriedFor == forKey && (now - proofTried) in 0 until PROOF_RETRY_MS) return
+        proofTried = now
+        proofTriedFor = forKey
+        val enc = { s: String -> URLEncoder.encode(s, "UTF-8") }
+        val body = "v=1&action=proof&owner=${enc(keep.ownerToken)}&inst=${enc(inst)}&key=${enc(key)}"
+        val (status, data, error) = request(LooksWeb.LOOKS_URL, body, 256 * 1024, 20000)
+        val answer = runCatching { JSONObject(String(data, Charsets.UTF_8)) }.getOrNull()
+        if (status != 200 || answer == null || !answer.optBoolean("ok")) {
+            AppLog.i("No supporter's proof from the looks server: " + (answer?.optString("error")?.takeIf { it.isNotEmpty() } ?: error.ifEmpty { "status $status" }))
+            return
+        }
+        answer.optString("supporter").takeIf { it.isNotEmpty() }?.let { AppLog.i("The looks server gave no supporter's proof for this key: $it") }
+        val list = answer.optJSONArray("proofs") ?: JSONArray()
+        // Only proofs, each one line of plain characters (a line break would make it two)
+        val fresh = (0 until list.length()).map { list.optString(it) }
+            .filter { it.startsWith("psrpt-o1.") && it.length <= 400 && it.all { c -> c.code in 33..126 } }
+        // An empty answer leaves the proofs kept as they are, as the Controller skins page does (LooksWeb)
+        if (fresh.isNotEmpty()) keep.proofs = Native.proofsMerge(keep.proofs, fresh.joinToString("\n")) ?: keep.proofs
+        keep.supporterProofAt = now
+        keep.supporterProofFor = forKey
+        sync(context)
+    }
+
     private fun remove(context: Context, id: String) {
         if (!idRe.matches(id)) return
         LooksNative.remove(folder(context).path, id)
