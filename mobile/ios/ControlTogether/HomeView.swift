@@ -92,6 +92,9 @@ struct HomeView: View {
             }
         }
         .onChange(of: scenePhase) { phase in if phase == .active { model.deviceShare.refresh() } }
+        // A page over the start page (Join, Host, You, Add console): the card after a good session waits (SupportNotice.swift)
+        .onChange(of: page != nil || deviceSetup || youOver) { covered in SupportNotice.shared.startPageCovered = covered }
+        .onDisappear { SupportNotice.shared.startPageCovered = false }
         .overlay {
             if deviceSetup {
                 hostPage(startAt: "device")

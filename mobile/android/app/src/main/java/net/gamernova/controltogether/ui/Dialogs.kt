@@ -380,6 +380,9 @@ class DialogSpec(
     val secondaryGlyph: Boolean = cancelIsSecondary,
     /** The body beside the badge under the title; false: across the card (steps, a field, a list). */
     val bodyBesideBadge: Boolean = true,
+    /** The kicker's colour and the light behind the badge instead of the kind's (the card after a good session's pink). */
+    val kickerColor: Color? = null,
+    val glow: Color? = null,
 ) {
     fun cancel() = if (cancelIsSecondary && secondary != null) onSecondary() else onDismiss()
 }
@@ -398,7 +401,7 @@ fun DialogCard(
     val glyphs = padGlyphs()
     val width = maxOf(260.dp, minOf(spec.size.width, maxWidth - 32.dp))
     val shape = RoundedCornerShape(22.dp)
-    val glow = glowOf(spec.kind)
+    val glow = spec.glow ?: glowOf(spec.kind)
     val primaryFocus = remember { FocusRequester() }
     val firstFocus = remember { FocusRequester() }
     val s by rememberUpdatedState(spec)
@@ -438,7 +441,7 @@ fun DialogCard(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f).padding(top = 1.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (spec.kicker.isNotEmpty())
-                    Text(spec.kicker.uppercase(), color = kickerOf(spec.kind), fontFamily = Jakarta, fontWeight = FontWeight.ExtraBold,
+                    Text(spec.kicker.uppercase(), color = spec.kickerColor ?: kickerOf(spec.kind), fontFamily = Jakarta, fontWeight = FontWeight.ExtraBold,
                         fontSize = 11.sp, letterSpacing = 1.4.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(spec.title, color = Ct.text, fontFamily = Jakarta, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, lineHeight = 21.sp)
             }

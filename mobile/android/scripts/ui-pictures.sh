@@ -89,6 +89,9 @@ if [ "$input" = remote ]; then adb shell input keyevent KEYCODE_DPAD_DOWN; adb s
 # The desktop's dialog (ui/Dialogs.kt) over the start page: a question, and help with steps and a command
 open 6 --es page forget; mode; shot 12-question
 open 6 --es page howto; mode; shot 12-howto
+# The card after a good session (ui/SupportCard.kt), with people made up for it; the remote Up onto its ways
+open 6 --es page support; mode; shot 12-support
+if [ "$input" = remote ]; then adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; shot 12-support-lit; fi
 # The desktop's pages over the start page (CtPage): Register, the console's PIN, Pair, What it shares
 for page in register pin pair shares; do open 6 --es page $page; mode; shot "13-$page"; done
 # The AYN Thor's lower screen (413 x 360, as an overlay display of its size on this one): what it shows beside the start page

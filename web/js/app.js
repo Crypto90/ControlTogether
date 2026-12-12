@@ -44,6 +44,7 @@ import { WEAK_DEFAULT_PERCENT, WeakNote } from './weaknote.js';
 import { JoinError, Session } from './session.js';
 import { Skins, checkSupporterKey } from './skins.js';
 import { SupporterProof } from './supporterproof.js';
+import { SessionTally, openSupportNotice, supportNoticeDue, supportNoticeShown } from './supportnotice.js';
 import { readSkinFile } from './skinrender.js';
 import { shownKind } from './padshapes.js';
 import { CLOSED, LOOKING, OPEN, RECENT_KEY, UNKNOWN, addJoined, consoleOf, joinedText, lookForHost, readRecent,
@@ -218,6 +219,9 @@ const skins = new Skins();
 const supporterProof = new SupporterProof();
 // A supporter's proof ahead of the first session, so that joining does not wait for it
 checkSupporterKey(skins.supporterKey).then((c) => (c.valid ? supporterProof.refresh(skins.supporterKey) : null)).catch(() => {});
+// The card after a good session (supportnotice.js): how long and with whom, gathered while it runs
+const supportTally = new SessionTally();
+let supportPending = null;
 let ownLook = { kind: 0 };
 /** The Controller shape this session started with: "" (Automatic), "ds", "ds4" or "xb". */
 let sessionShape = '';
@@ -1503,6 +1507,8 @@ function showJoin(error = '') {
   if (!matchMedia('(pointer: coarse)').matches) $('join-button').focus({ preventScroll: true });
   else if (ui.front.contains(document.activeElement)) document.activeElement.blur();
   if (error) problem.scrollIntoView({ block: 'nearest' });
+  // Back from a long session: the card after it, a moment later (maybeShowSupport says whether)
+  if (supportPending) setTimeout(maybeShowSupport, 800);
 }
 
 /** "You join as": the name, the picture, controller only, and what this browser cannot do. */
@@ -1872,6 +1878,7 @@ async function join(from = {}) {
 
 /** `fresh`: a new join, whose first picture the connecting screen waits for; not getting one back. */
 function enterStage(fresh = false) {
+  if (fresh) supportTally.start();
   ui.front.hidden = true;
   ui.stage.hidden = false;
   connectFailure = null;
@@ -2031,7 +2038,24 @@ function connectAction(id) {
   else show(ui.landing);
 }
 
+/**
+ * The card after a good session: half an hour or more with somebody, at most once in 30 days, never
+ * to a supporter, once the page is back at its join card with nothing else open.
+ */
+function maybeShowSupport() {
+  if (!supportPending || session || joining || ui.join.hidden || document.querySelector('dialog[open]')) return;
+  const pending = supportPending;
+  supportPending = null;
+  skins.refresh().then(() => {
+    if (!supportNoticeDue(localStorage, skins.supporter)) return;
+    supportNoticeShown(localStorage);
+    openSupportNotice({ minutes: pending.minutes, people: pending.people, onGift: () => friends.show() });
+  });
+}
+
 function leaveStage() {
+  const ended = supportTally.end();
+  if (ended) supportPending = ended;
   connectFailure = null;
   if (connect) connect.set('', null);
   ui.stage.classList.remove('connect-up', 'connect-loading');
@@ -2718,6 +2742,7 @@ function stopDesktop() {
 function onState(s) {
   const before = lastState;
   lastState = s;
+  supportTally.see(playersNow());
   updateKeyMouse(s);
   updateDesktop(s);
   showAsleep(s);

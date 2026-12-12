@@ -238,6 +238,23 @@ Running a relay for others, such as the project's relay for supporters, is in
   relay's address instead of yours. The relay knows your address, as your friends
   would without it.
 
+## When friends cannot get in
+
+Most friends get in without a relay, through the meeting point. Some cannot: when
+both routers give every connection a new port, or one blocks this kind of traffic,
+no direct way can be made. A relay gets them in, whatever their routers do, since
+everybody sends to it. The apps say so where it happens:
+
+- **A friend's app or page** that found the host but could not connect ends with
+  "no connection could be made through your two routers", and names the relay
+  (the project's, for supporters, on the host's Host page) among what helps
+  (coplay/src/client.cpp, web/js/session.js).
+- **The host** is told when a friend found the session at the meeting point and no
+  word of theirs arrived within 25 seconds (`HostCallbacks::on_friend_unreached`, at
+  most once in ten minutes): a note in the window, and the stream menu's line about
+  how friends reach you says what a relay does. On a phone the room's page says it.
+  The relay counts from the next time the host shares.
+
 ## Trouble
 
 | The app says… | What to do |

@@ -36,6 +36,8 @@ data class HostRoom(
     val relay: Int = 0,
     val relayError: String = "",
     val relayFallback: Boolean = false,
+    /** A friend found this session at the meeting point and could not get in through the two routers. */
+    val unreached: Boolean = false,
     /** How often the list of public rooms takes a picture of the game (0: never). */
     val previewMs: Int = 0,
     /** The friends who may touch this device's screen. */
@@ -629,7 +631,7 @@ class HostShare(private val context: Context, private val keep: Keep, private va
             mode = o.optString("mode"), locked = o.optBoolean("locked"), players = players, pending = pending,
             invite = invite, web = o.optString("web"), code = o.optString("code"), codeProblem = o.optString("codeProblem"),
             listed = o.optBoolean("listed"), listProblem = o.optString("listProblem"),
-            relay = o.optInt("relay"), relayError = o.optString("relayError"), relayFallback = o.optBoolean("relayFallback"),
+            relay = o.optInt("relay"), relayError = o.optString("relayError"), relayFallback = o.optBoolean("relayFallback"), unreached = o.optBoolean("unreached"),
             previewMs = o.optInt("previewMs"),
             touching = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.filter { it.optBoolean("desktop") }.map { it.optInt("slot") }.toSet(),
             silenced = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.filter { it.optBoolean("silenced") }.map { it.optInt("slot") }.toSet(),

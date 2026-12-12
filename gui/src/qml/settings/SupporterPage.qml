@@ -47,7 +47,7 @@ C.SettingsPage {
     readonly property var perks: [
         { icon: "heart", title: qsTr("A heart next to your name"), text: qsTr("In every session you host or join, for everybody to see.") },
         { icon: "globe", title: qsTr("Your rooms first"), text: qsTr("Your public rooms come first in the room list, with a heart, in the app and in web browsers.") },
-        { icon: "wifi", title: qsTr("The project's relay"), text: qsTr("When your upload is too small for all your friends: Settings › Network & invites › Relay.") },
+        { icon: "wifi", title: qsTr("The project's relay"), text: qsTr("When your upload is too small for all your friends, or their routers cannot reach yours: on the Host page, under Relay.") },
         { icon: "link", title: qsTr("A room link of your own"), text: qsTr("One address that always leads to the session you host, whatever invite it has. Below.") },
         { icon: "broadcast", title: qsTr("Your room link in your stream"), text: qsTr("Play with us and the other scenes show your room link with its QR code: viewers scan it and land in your session.") },
         { icon: "layers", title: qsTr("Every look, and a new one every week"), text: qsTr("Colours, a background and music of their own, in your stream and in OBS: Settings › Stream scenes › Look. They work while you're a supporter, and new ones come to supporters first; a look bought on its own stays yours for good.") },

@@ -69,6 +69,13 @@ class Keep(private val context: Context) {
     var introState: String
         get() = prefs.getString("intro", null) ?: (if (prefs.contains("name") || prefs.contains("recent")) "seen" else "pending").also { introState = it }
         set(v) = prefs.edit().putString("intro", v).apply()
+    /**
+     * When the card after a good session last showed (SupportNotice.kt; ms since 1970, 0 never): at most
+     * once in 30 days for the whole installation, not for each setting set (Sets.INSTALLATION).
+     */
+    var supportNoticeShown: Long
+        get() = prefs.getLong("support_notice_shown", 0L)
+        set(v) = prefs.edit().putLong("support_notice_shown", v).apply()
 
     // ---- Hosting: sharing one's console, game computer or this device with friends
 

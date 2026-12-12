@@ -4,6 +4,7 @@
 #include "coplayaddress.h"
 #include "sessionlog.h"
 #include "autostart.h"
+#include "supporterlinks.h"
 
 #include <QSet>
 #include <QKeySequence>
@@ -15,6 +16,7 @@
 #include <QApplication>
 #include <QCoreApplication>
 #include <QProcess>
+#include <QDateTime>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -241,6 +243,19 @@ void QmlSettings::setStreamerMode(bool enabled)
 {
     settings->SetStreamerMode(enabled);
     emit streamerModeChanged();
+}
+
+bool QmlSettings::supportNoticeDue() const
+{
+    if (supporter::Valid(settings->GetSupporterKey()))
+        return false;
+    const qint64 last = settings->GetSupportNoticeShown();
+    return last <= 0 || QDateTime::currentSecsSinceEpoch() - last >= 30 * 24 * 3600;
+}
+
+void QmlSettings::supportNoticeShown()
+{
+    settings->SetSupportNoticeShown(QDateTime::currentSecsSinceEpoch());
 }
 
 QString QmlSettings::introState() const

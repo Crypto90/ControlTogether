@@ -35,6 +35,7 @@ internal val UI_ICONS: Map<String, List<IconShape>> = mapOf(
     "fullscreen" to listOf(IconShape("M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3", 2.0f)),
     "gamepad" to listOf(IconShape("M7 7h10a5 5 0 0 1 4.9 6l-.8 4a2.6 2.6 0 0 1-4.6 1.1L14.8 16H9.2l-1.7 2.1A2.6 2.6 0 0 1 2.9 17l-.8-4A5 5 0 0 1 7 7z", 1.9f), IconShape("M8 10.5v3M6.5 12h3", 1.9f), IconShape("M15.5 11h.01M17.5 13h.01", 1.9f)),
     "gauge" to listOf(IconShape("M4 18a9 9 0 1 1 16 0", 2.0f), IconShape("m12 14 4-5", 2.0f)),
+    "gift" to listOf(IconShape("M4.5 8.0h15.0a1.5 1.5 0 0 1 1.5 1.5v2.0a1.5 1.5 0 0 1 -1.5 1.5h-15.0a1.5 1.5 0 0 1 -1.5 -1.5v-2.0a1.5 1.5 0 0 1 1.5 -1.5z", 2.0f), IconShape("M5 13v6.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V13", 2.0f), IconShape("M12 8v13", 2.0f), IconShape("M12 8C10.5 4.5 7.2 3.6 6.4 5.4 5.6 7.2 8.8 8 12 8z", 2.0f), IconShape("M12 8c1.5-3.5 4.8-4.4 5.6-2.6.8 1.8-2.4 2.6-5.6 2.6z", 2.0f)),
     "globe" to listOf(IconShape("M3.0 12.0a9.0 9.0 0 1 0 18.0 0a9.0 9.0 0 1 0 -18.0 0z", 2.0f), IconShape("M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18", 2.0f)),
     "hand-on" to listOf(IconShape("M4 9h12l-3.5-3.5M20 15H8l3.5 3.5", 2.2f)),
     "hash" to listOf(IconShape("M9.5 3.5 7.5 20.5M16.5 3.5l-2 17M4.5 8.5h16M3.5 15.5h16", 2.2f)),

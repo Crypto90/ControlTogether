@@ -306,7 +306,7 @@ jobs:
           xcrun simctl spawn "$device" log show --last 2m --predicate 'eventMessage CONTAINS "ControlTogether friends"' --style compact | tail -5 || true
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
           # The desktop's dialog, its pages over the start page and the intro's player (Dialogs.swift, IntroView.swift)
-          for page in forget howto register pin pair shares intro; do
+          for page in forget howto register pin pair shares intro support; do
             xcrun simctl launch "$device" net.gamernova.controltogether --page $page
             sleep 6
             xcrun simctl io "$device" screenshot ../../dist/ios-page-$page.png
@@ -318,7 +318,7 @@ jobs:
             xcrun simctl boot "$ipad"
             xcrun simctl bootstatus "$ipad" -b > /dev/null
             xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
-            for args in "--start" "--page cards" "--friends" "--page forget" "--page howto" "--page register" "--page intro"; do
+            for args in "--start" "--page cards" "--friends" "--page forget" "--page howto" "--page register" "--page intro" "--page support"; do
               xcrun simctl launch "$ipad" net.gamernova.controltogether $args
               sleep 8
               xcrun simctl io "$ipad" screenshot "../../dist/ipad-$(echo $args | tr -d ' -').png"
@@ -478,7 +478,7 @@ jobs:
           ffmpeg -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=60 -t 20 -c:v libx264 -preset ultrafast \
             -tune zerolatency -g 60 -bf 0 -pix_fmt yuv420p -bsf:v h264_mp4toannexb build/test.h264
           # 10.0.2.2 is this machine as the emulator sees it
-          nohup build/coplay/coplay-sim host build/test.h264 --address 10.0.2.2 --port 9295 --name Mika --chat --seconds 2400 \
+          nohup build/coplay/coplay-sim host build/test.h264 --address 10.0.2.2 --port 9295 --name Mika --chat --seconds 3600 \
             > build/host.log 2>&1 &
           for i in $(seq 1 30); do grep -q "Invite:" build/host.log && break; sleep 1; done
           # As people get it: with the project's name (coplay-sim prints the old one, which every version reads)
@@ -487,7 +487,7 @@ jobs:
           # A second host with a still picture (SMPTE bars), for Settings › Picture's renderer (render-check.sh)
           ffmpeg -loglevel error -f lavfi -i smptehdbars=size=1280x720:rate=60 -t 20 -c:v libx264 -preset ultrafast \
             -tune zerolatency -g 60 -bf 0 -pix_fmt yuv420p -bsf:v h264_mp4toannexb build/bars.h264
-          nohup build/coplay/coplay-sim host build/bars.h264 --address 10.0.2.2 --port 9297 --name Bars --seconds 2400 \
+          nohup build/coplay/coplay-sim host build/bars.h264 --address 10.0.2.2 --port 9297 --name Bars --seconds 3600 \
             > build/host-bars.log 2>&1 &
           for i in $(seq 1 30); do grep -q "Invite:" build/host-bars.log && break; sleep 1; done
           grep -oE '(psrpt|controltogether)://[^ ]+' build/host-bars.log | head -1 | sed 's#^psrpt://#controltogether://#' > build/invite-bars.txt

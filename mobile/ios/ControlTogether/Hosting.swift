@@ -73,6 +73,8 @@ final class HostShare: ObservableObject {
     @Published private(set) var relay = 0
     @Published private(set) var relayError = ""
     @Published private(set) var relayFallback = false
+    /// A friend found this session at the meeting point and could not get in through the two routers.
+    @Published private(set) var unreached = false
     /// What the relay's setting said at the start: shared without the relay then.
     @Published private(set) var relayProblem = ""
     @Published private(set) var problem = ""
@@ -505,6 +507,7 @@ final class HostShare: ObservableObject {
         relay = o["relay"] as? Int ?? 0
         relayError = HostShare.plain(o["relayError"] as? String ?? "")
         relayFallback = o["relayFallback"] as? Bool ?? false
+        unreached = o["unreached"] as? Bool ?? false
         let ms = o["previewMs"] as? Int ?? 0
         if ms > 0 && previewMs <= 0 { nextPicture = Date().addingTimeInterval(1.5) }
         previewMs = ms

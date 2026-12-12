@@ -141,6 +141,19 @@ project's own list, never to one you set under **Settings → Network & invites 
 Public rooms**: there your room is listed as before, without the heart. The list
 keeps only that the key was valid, never the key itself.
 
+### After a good session
+
+The apps ask for support once in a while, calmly, at the end of a good evening: after
+a session of half an hour or more with at least one friend, host or guest, a card
+says how long and with whom ("1 h 42 min with Nova, Leo and Mia"), that ControlTogether
+is free and stays so, and shows the ways to help side by side, none above the others:
+a **supporter** (4 € a month), **a controller skin** (from 3 €), **a gift** for one of
+the friends just played with, or **Ko-fi** once. It shows at most once in 30 days, for
+the whole installation (not per setting set), never to a supporter, never over the
+session's own card or another question, and Not now just closes it
+(gui/src/qml/SupportNotice.qml and Main.qml, web/js/supportnotice.js, the phone apps'
+own). Nothing of it goes anywhere: the dates stay on the device.
+
 ## How the keys work
 
 A supporter key is signed by the project, and anybody with the project's public

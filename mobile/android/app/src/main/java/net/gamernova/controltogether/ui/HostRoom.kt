@@ -116,6 +116,9 @@ fun ColumnScope.HostRoomPanel(
         3 -> Note(if (room.relayFallback) "The relay did not take your key: friends join this device directly." else "The relay: ${room.relayError}")
     }
     upnpText(room)?.let { Note(it) }
+    // A friend tried and could not get in: what gets everybody in (it counts from the next time one shares)
+    if (room.unreached && room.relay == 0)
+        Note("A friend found your session but could not get in through the two routers. A relay gets everybody in: the project's, for supporters, on the Host page (from the next time you share).")
 
     // The console asleep: waking it
     val waking by host.waking.collectAsState()

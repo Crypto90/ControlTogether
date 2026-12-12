@@ -417,6 +417,12 @@ public:
     /** Shows the statistics at the level last shown, or hides them (the key for it). */
     Q_INVOKABLE void toggleStreamStats();
     /**
+     * The card after a good session (SupportNotice.qml): whether it may show now (not in the last 30
+     * days, and never to a supporter), and that it showed.
+     */
+    Q_INVOKABLE bool supportNoticeDue() const;
+    Q_INVOKABLE void supportNoticeShown();
+    /**
      * A key pressed in the settings as the statistics' key: QKeySequence's portable text, or empty
      * where it cannot be one (a modifier alone; only letters, digits and F1 to F12 can, so that the
      * system can take it while a game on this computer is in front).
