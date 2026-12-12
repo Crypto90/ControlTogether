@@ -338,6 +338,8 @@ void Host::Fire(Deferred &d)
 		callbacks.on_guests_changed();
 	if(d.reach_changed && callbacks.on_reach_changed)
 		callbacks.on_reach_changed();
+	if(d.friend_unreached && callbacks.on_friend_unreached)
+		callbacks.on_friend_unreached();
 	if(d.sleep_requested && callbacks.on_sleep_requested)
 		callbacks.on_sleep_requested(d.sleep_slot, d.sleep_name);
 	if(d.wake_requested && callbacks.on_wake_requested)
@@ -627,6 +629,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	ByteReader r(payload.data(), payload.size());
 	if(!ReadHello(r, hello))
 		return;
+	last_hello_ms = now_ms;
 
 	// The guest repeats its Hello until it hears a Welcome
 	for(auto &entry : guests)
@@ -1587,13 +1590,47 @@ void Host::Tick(uint64_t now_ms, Deferred &d)
 
 // ------------------------------------------------------------------ joining without a forwarded port
 
+void Host::AwaitFriend(uint64_t peer_id, uint64_t now_ms)
+{
+	if(waiting_since.size() >= kMaxWaiting)
+		waiting_since.erase(waiting_since.begin());
+	waiting_since.emplace(peer_id, now_ms);
+}
+
+void Host::TickUnreached(uint64_t now_ms, Deferred &d)
+{
+	for(auto it = waiting_since.begin(); it != waiting_since.end();)
+	{
+		// A Hello since then: they got through (whether let in or not)
+		if(last_hello_ms >= it->second)
+		{
+			it = waiting_since.erase(it);
+			continue;
+		}
+		if(ElapsedMs(now_ms, it->second) < config.meet.unreached_ms)
+		{
+			++it;
+			continue;
+		}
+		it = waiting_since.erase(it);
+		if(last_unreached_ms == 0 || ElapsedMs(now_ms, last_unreached_ms) >= kUnreachedEveryMs)
+		{
+			last_unreached_ms = now_ms;
+			d.friend_unreached = true;
+			d.logs.push_back("A friend found this host at the meeting point, but nothing of theirs arrived: the two routers could not connect");
+		}
+	}
+}
+
 void Host::TickMeet(uint64_t now_ms, Deferred &d)
 {
 	if(relay_on)
 	{
+		waiting_since.clear();
 		TickMeetRelay(now_ms, d);
 		return;
 	}
+	TickUnreached(now_ms, d);
 	std::vector<Address> servers;
 	if(stun_resolver.Take(servers))
 	{
@@ -1720,6 +1757,7 @@ void Host::OnMeetNotes(const std::vector<MeetNote> &notes)
 				if(punched.size() >= kMaxPunchedGuests)
 					punched.clear();
 				newcomer = true;
+				AwaitFriend(note.peer_id, now_ms);
 			}
 			punched[note.peer_id] = note.seq;
 			for(const MeetCandidate &c : note.candidates)
@@ -3716,6 +3754,7 @@ void Host::OnOtherNotes(const std::vector<std::string> &texts)
 			web_seen.push_back(offer.peer_id);
 			if(web_seen.size() > kMaxWebSeen)
 				web_seen.pop_front();
+			AwaitFriend(offer.peer_id, NowMs());
 		}
 		if(callbacks.on_log)
 			callbacks.on_log("A friend is on the way in from a web browser");
@@ -3851,6 +3890,7 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	ByteReader r(payload, size);
 	if(!ReadHello(r, hello))
 		return;
+	last_hello_ms = now_ms;
 
 	// The guest repeats its Hello until it hears a Welcome
 	if(Guest *known = gate.relay_peer ? FindByRelayPeer(gate.relay_peer) : FindByWebPeer(gate.web_peer))

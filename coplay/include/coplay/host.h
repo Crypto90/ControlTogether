@@ -312,6 +312,12 @@ struct HostCallbacks
 	/** What Host::Reach() says has changed. */
 	std::function<void()> on_reach_changed;
 	/**
+	 * A friend found this host at the meeting point (an app or a browser), and no word of theirs
+	 * arrived within MeetConfig::unreached_ms: the two routers could not connect. A relay gets such friends in
+	 * (docs/relay.md); the app may say so. At most once in kUnreachedEveryMs; never with a relay on.
+	 */
+	std::function<void()> on_friend_unreached;
+	/**
 	 * A guest left and asked for the console to be put to sleep, and guests are allowed to.
 	 * The guest is gone from Guests() by now; nothing else has happened yet.
 	 */
@@ -787,6 +793,7 @@ class Host
 			bool keyframe_needed = false;
 			bool guests_changed = false;
 			bool reach_changed = false;
+			bool friend_unreached = false;
 			/** A guest asked for the console to be put to sleep: its slot and name. */
 			bool sleep_requested = false;
 			bool pending_changed = false;
@@ -1119,6 +1126,16 @@ class Host
 		};
 		std::vector<Punching> punches;
 		std::map<uint64_t, uint32_t> punched; // guest's id -> the counter of its note that was acted on
+		/** Friends seen at the meeting point (an app's note, a browser's offer) and when, until a word of theirs arrives. */
+		std::map<uint64_t, uint64_t> waiting_since;
+		/** When the last Hello arrived, from anybody (admitted or not: it came through); when on_friend_unreached last fired. */
+		uint64_t last_hello_ms = 0;
+		uint64_t last_unreached_ms = 0;
+		static constexpr uint64_t kUnreachedEveryMs = 10 * 60 * 1000;
+		static constexpr size_t kMaxWaiting = 32;
+		/** Under the lock: a friend seen at the meeting point, from now on waited for. */
+		void AwaitFriend(uint64_t peer_id, uint64_t now_ms);
+		void TickUnreached(uint64_t now_ms, Deferred &d);
 		HostReach reach;
 		uint64_t reach_checked_ms = 0;
 

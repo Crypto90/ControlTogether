@@ -306,7 +306,7 @@ jobs:
           xcrun simctl spawn "$device" log show --last 2m --predicate 'eventMessage CONTAINS "ControlTogether friends"' --style compact | tail -5 || true
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
           # The desktop's dialog, its pages over the start page and the intro's player (Dialogs.swift, IntroView.swift)
-          for page in forget howto register pin pair shares intro; do
+          for page in forget howto register pin pair shares intro support; do
             xcrun simctl launch "$device" net.gamernova.controltogether --page $page
             sleep 6
             xcrun simctl io "$device" screenshot ../../dist/ios-page-$page.png
@@ -318,7 +318,7 @@ jobs:
             xcrun simctl boot "$ipad"
             xcrun simctl bootstatus "$ipad" -b > /dev/null
             xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
-            for args in "--start" "--page cards" "--friends" "--page forget" "--page howto" "--page register" "--page intro"; do
+            for args in "--start" "--page cards" "--friends" "--page forget" "--page howto" "--page register" "--page intro" "--page support"; do
               xcrun simctl launch "$ipad" net.gamernova.controltogether $args
               sleep 8
               xcrun simctl io "$ipad" screenshot "../../dist/ipad-$(echo $args | tr -d ' -').png"

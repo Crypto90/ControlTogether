@@ -166,6 +166,8 @@ struct CoPlayState
 	QString room_link_error;
 	/** The host's own supporter key is valid: the heart next to its name. */
 	bool own_supporter = false;
+	/** A friend found this session at the meeting point and never got in (on_friend_unreached). */
+	bool friend_unreached = false;
 	/** Taking turns: tells this player half a minute before their turn (GUI thread). */
 	QTimer *turn_notice = nullptr;
 	/** Whose turn it was when this player was last told that theirs is next. */
@@ -704,6 +706,19 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		QMetaObject::invokeMethod(this, [this] {
 			CoPlayRelayLimit();
 			CoPlayCheckRelayGone();
+			emit CoPlayChanged();
+		}, Qt::QueuedConnection);
+	};
+	// A friend found the session and could not get in: the two routers could not connect. A relay
+	// gets everybody in; the host is the one who can turn it on (for the next time it shares)
+	callbacks.on_friend_unreached = [this] {
+		QMetaObject::invokeMethod(this, [this] {
+			if(!coplay)
+				return;
+			coplay->friend_unreached = true;
+			emit CoPlayNotice(coplay->own_supporter
+				? tr("A friend found your session but could not get in: your two routers could not connect. The project's relay gets everybody in: turn it on on the Host page and share again.")
+				: tr("A friend found your session but could not get in: your two routers could not connect. A relay gets everybody in: the project's is for supporters (ko-fi.com/crypto90), on the Host page."));
 			emit CoPlayChanged();
 		}, Qt::QueuedConnection);
 	};
@@ -1772,6 +1787,9 @@ QString StreamSession::GetCoPlayReachText() const
 			// Forwarded to this computer: friends get in whatever the routers are like
 			if(open)
 				return router;
+			// A friend has already tried and failed: say what gets everybody in
+			if(coplay->friend_unreached)
+				return both(tr("A friend found your session but could not get in through the two routers. A relay gets everybody in: the project's, for supporters, on the Host page (it counts from the next time you share)."), router);
 			if(reach.mapping == coplay::PortMapping::PerDestination)
 				return both(no_public
 					? tr("Your router gives every connection a new port (symmetric NAT). Friends with an ordinary router may still get in.")
@@ -1800,6 +1818,8 @@ bool StreamSession::GetCoPlayReachGood() const
 		return open;
 	if(open && reach.meet != coplay::MeetState::Failed)
 		return true;
+	if(coplay->friend_unreached)
+		return false;
 	return reach.meet == coplay::MeetState::Ok && reach.mapping != coplay::PortMapping::PerDestination
 		&& !(reach.public_address.empty() && reach.stun_silent);
 }

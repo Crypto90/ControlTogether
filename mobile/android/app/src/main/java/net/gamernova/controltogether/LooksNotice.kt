@@ -152,13 +152,19 @@ class LooksNotice(context: Context) {
  * This week's look's page, kept for the activity's life, and laid over everything while its notice
  * shows. `allowed`: the start screen with nothing over it; `inSession`: a session runs (nothing
  * installs by itself then); `onSeeIt`: Settings › Stream scenes at Look; `onSkins`: Controller skins
- * at Bought on Ko-fi; `held`: the kinds of the controllers held.
+ * at Bought on Ko-fi; `held`: the kinds of the controllers held; `onShowing`: whether the notice is
+ * up now (the card after a good session waits for it).
  */
 @Composable
-fun LooksNoticeLayer(allowed: Boolean, inSession: () -> Boolean, held: () -> List<Int>, onSeeIt: () -> Unit, onSkins: () -> Unit) {
+fun LooksNoticeLayer(
+    allowed: Boolean, inSession: () -> Boolean, held: () -> List<Int>, onSeeIt: () -> Unit, onSkins: () -> Unit,
+    onShowing: (Boolean) -> Unit = {},
+) {
     val context = LocalContext.current
     val notice = remember { LooksNotice(context) }
     DisposableEffect(notice) { onDispose { notice.destroy() } }
+    val up = notice.showing
+    LaunchedEffect(up) { onShowing(up) }
     SideEffect {
         notice.onSeeIt = onSeeIt
         LiveLooks.inSession = inSession

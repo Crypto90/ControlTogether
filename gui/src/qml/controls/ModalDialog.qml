@@ -77,6 +77,14 @@ QQC.Dialog {
     property int ring: -1
     /** The ring shows once the arrows, Tab or the controller move it; before, Return still gives the primary. */
     property bool ringShown: false
+    /**
+     * Choices in the body that the ring reaches too (SupportNotice's ways to help): `picks` of them in a
+     * row above the answers. Up moves the ring into the row, Left and Right along it, Down back to the
+     * answers, Return gives picked(index). `pick` is the one ringed, -1 while the ring is on the answers.
+     */
+    property int picks: 0
+    property int pick: -1
+    signal picked(int index)
 
     function glyph(name) {
         if (!glyphs || !name)
@@ -135,6 +143,7 @@ QQC.Dialog {
     onAboutToShow: {
         _restored = false;
         ringShown = false;
+        pick = -1;
         ring = answers.indexOf("primary");
         flick.contentY = 0;
         if (!restoreFocusItem) {
@@ -250,6 +259,31 @@ QQC.Dialog {
             Keys.onPressed: (event) => {
                 const k = event.key;
                 if (!box.takesKeys) {
+                    event.accepted = true;
+                    return;
+                }
+                // The ring in the row of choices (picks): along it, back down to the answers, or one chosen
+                if (box.pick >= 0 && box.pick < box.picks) {
+                    if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+                        box.picked(box.pick);
+                        event.accepted = true;
+                        return;
+                    } else if (k === Qt.Key_Left || k === Qt.Key_Backtab) {
+                        box.pick = Math.max(0, box.pick - 1);
+                        event.accepted = true;
+                        return;
+                    } else if (k === Qt.Key_Right || k === Qt.Key_Tab) {
+                        box.pick = Math.min(box.picks - 1, box.pick + 1);
+                        event.accepted = true;
+                        return;
+                    } else if (k === Qt.Key_Down) {
+                        box.pick = -1;
+                        event.accepted = true;
+                        return;
+                    }
+                } else if (k === Qt.Key_Up && box.picks > 0) {
+                    box.pick = 0;
+                    box.ringShown = true;
                     event.accepted = true;
                     return;
                 }
@@ -498,7 +532,7 @@ QQC.Dialog {
                 kind: "text"
                 text: box.tertiaryText
                 glyph: box.glyph("pyramid")
-                ringed: box.ringShown && box.answers[box.ring] === "tertiary"
+                ringed: box.ringShown && box.pick < 0 && box.answers[box.ring] === "tertiary"
                 onClicked: box.choose("tertiary")
             }
 
@@ -514,7 +548,7 @@ QQC.Dialog {
                     kind: "secondary"
                     text: box.secondaryText
                     glyph: box.glyph(box.secondaryGlyph)
-                    ringed: box.ringShown && box.answers[box.ring] === "secondary"
+                    ringed: box.ringShown && box.pick < 0 && box.answers[box.ring] === "secondary"
                     onClicked: box.choose("secondary")
                 }
 
@@ -526,7 +560,7 @@ QQC.Dialog {
                     opacity: enabled ? 1 : 0.55
                     text: box.primaryText
                     glyph: box.glyph("cross")
-                    ringed: box.ringShown && box.answers[box.ring] === "primary"
+                    ringed: box.ringShown && box.pick < 0 && box.answers[box.ring] === "primary"
                     onClicked: box.choose("primary")
                 }
             }

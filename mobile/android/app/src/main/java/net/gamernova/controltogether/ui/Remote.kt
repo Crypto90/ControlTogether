@@ -96,6 +96,12 @@ private object RemoteLayers {
 }
 
 /**
+ * How many layers are open over the screen now (a page, a question, a sheet, a menu), whether the
+ * remote is in use or not: 0 when nothing is (the card after a good session waits for that).
+ */
+fun layersOverScreen(): Int = (RemoteLayers.open.size - 1).coerceAtLeast(0)
+
+/**
  * A button the remote can come back to: a layer opened from it gives the remote back to it when it
  * closes (CtButton has it; on other buttons that open a layer, before their clickable).
  */

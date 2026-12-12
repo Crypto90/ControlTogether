@@ -705,7 +705,7 @@ Item {
 
     function showWeeklyLookNotice() {
         const look = Chiaki.scenes ? Chiaki.scenes.weeklyNotice : null;
-        if (!look || !look.id || Chiaki.session || weeklyLookNotice.visible || stack.depth > 1
+        if (!look || !look.id || Chiaki.session || weeklyLookNotice.visible || supportNotice.visible || stack.depth > 1
             || !stack.currentItem || stack.currentItem.objectName !== "mainView" || confirmDialog.visible || infoDialog.visible
             || sessionOverDialog.visible || remindDialog.visible || friendsPanel.visible)
             return;
@@ -719,6 +719,82 @@ Item {
         repeat: true
         running: !!(Chiaki.scenes && Chiaki.scenes.weeklyNotice && Chiaki.scenes.weeklyNotice.id)
         onTriggered: root.showWeeklyLookNotice()
+    }
+
+    // The card after a good session (SupportNotice.qml): half an hour or more with somebody, host or
+    // guest, at most once in 30 days and never to a supporter (Chiaki.settings.supportNoticeDue), on
+    // the start page once the session's own card and every question are gone. Who was there is
+    // gathered while it runs: the session's list goes with it.
+    property double supportSessionStart: 0
+    property var supportPeople: []
+    property var supportPending: null
+
+    SupportNotice {
+        id: supportNotice
+        onSupport: Qt.openUrlExternally("https://ko-fi.com/crypto90")
+        onSkins: root.showSettingsDialog("skins")
+        onGift: root.showFriends("")
+    }
+
+    function gatherSupportPeople() {
+        const players = Chiaki.session ? Chiaki.session.coplayPlayers || [] : [];
+        const list = root.supportPeople.slice();
+        for (const p of players) {
+            if (p.you || !p.name)
+                continue;
+            const at = list.findIndex((q) => q.name === p.name);
+            if (at < 0)
+                list.push({ name: p.name, avatarUrl: p.avatarUrl || "" });
+            else if (!list[at].avatarUrl && p.avatarUrl)
+                list[at] = { name: p.name, avatarUrl: p.avatarUrl };
+        }
+        root.supportPeople = list;
+    }
+
+    Timer {
+        interval: 15000
+        repeat: true
+        triggeredOnStart: true
+        running: !!Chiaki.session
+        onTriggered: root.gatherSupportPeople()
+    }
+
+    function supportSessionChanged() {
+        if (Chiaki.session && root.supportSessionStart === 0) {
+            root.supportSessionStart = Date.now();
+            root.supportPeople = [];
+            return;
+        }
+        if (Chiaki.session || Chiaki.reconnecting || root.supportSessionStart === 0)
+            return;
+        const minutes = Math.floor((Date.now() - root.supportSessionStart) / 60000);
+        const people = root.supportPeople;
+        root.supportSessionStart = 0;
+        root.supportPeople = [];
+        if (minutes >= 30 && people.length > 0 && !Chiaki.window.directStream && Chiaki.settings.supportNoticeDue())
+            root.supportPending = { minutes: minutes, people: people };
+    }
+
+    function showSupportNotice() {
+        if (!root.supportPending || Chiaki.session || supportNotice.visible || weeklyLookNotice.visible || stack.depth > 1
+            || !stack.currentItem || stack.currentItem.objectName !== "mainView" || confirmDialog.visible || infoDialog.visible
+            || sessionOverDialog.visible || remindDialog.visible || friendsPanel.visible)
+            return;
+        const pending = root.supportPending;
+        root.supportPending = null;
+        if (!Chiaki.settings.supportNoticeDue())
+            return;
+        supportNotice.minutes = pending.minutes;
+        supportNotice.people = pending.people;
+        supportNotice.open();
+        Chiaki.settings.supportNoticeShown();
+    }
+
+    Timer {
+        interval: 1500
+        repeat: true
+        running: !!root.supportPending
+        onTriggered: root.showSupportNotice()
     }
 
     // The tray (tray.h) has opened the window: for a click on a notification (that chat, or the
@@ -770,6 +846,7 @@ Item {
         }
 
         function onSessionChanged() {
+            root.supportSessionChanged();
             if (!Chiaki.session && !Chiaki.reconnecting && root.updateAfterSession.length > 0) {
                 const version = root.updateAfterSession;
                 root.updateAfterSession = "";

@@ -186,6 +186,11 @@ struct MeetConfig
 	uint32_t punch_ms = 6000;
 	/** How long a guest keeps trying once it has found the host's note. */
 	uint32_t connect_ms = 12000;
+	/**
+	 * How long a host waits for a word of a friend it found at the meeting point before it tells the
+	 * app that the friend could not get through (HostCallbacks::on_friend_unreached).
+	 */
+	uint32_t unreached_ms = 25000;
 
 	bool Enabled() const { return !url.empty() && static_cast<bool>(post); }
 };

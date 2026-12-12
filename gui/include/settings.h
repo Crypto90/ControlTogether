@@ -714,6 +714,12 @@ class Settings : public QObject
 		 */
 		QString GetIntroState() const				{ return default_settings.value("settings/intro").toString(); }
 		void SetIntroState(const QString &state)	{ default_settings.setValue("settings/intro", state); }
+		/**
+		 * When the card after a good session last showed (SupportNotice.qml; Unix seconds, 0 never):
+		 * at most once in 30 days, for the whole app, not for each setting set.
+		 */
+		qint64 GetSupportNoticeShown() const		{ return default_settings.value("settings/support_notice_shown", 0).toLongLong(); }
+		void SetSupportNoticeShown(qint64 at)		{ default_settings.setValue("settings/support_notice_shown", at); }
 		/** The film's sound: on unless it was switched off in the film. */
 		bool GetIntroSound() const					{ return default_settings.value("settings/intro_sound", true).toBool(); }
 		void SetIntroSound(bool on)					{ default_settings.setValue("settings/intro_sound", on); }

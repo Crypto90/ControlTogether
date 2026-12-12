@@ -190,8 +190,11 @@ class Sets(private val context: Context) {
 
     companion object {
         private const val AVATAR = "__avatar"
-        /** Who this installation is to hosts and the looks server, what it bought, the film seen: not a set's. */
-        val INSTALLATION = setOf("player_id", "owner_token", "installation_seed", "proofs", "intro")
+        /**
+         * Who this installation is to hosts and the looks server, what it bought, the film seen, when the card
+         * after a good session last showed: not a set's.
+         */
+        val INSTALLATION = setOf("player_id", "owner_token", "installation_seed", "proofs", "intro", "support_notice_shown")
         /** Settings both apps keep under the same names: what a file from the other kind of device brings. */
         val COMMON = setOf(
             "name", "vol_game", "vol_voice", "vol_music", "meet", "stun", "rumble_level", "stats_level", "stats_items", "look_kind",

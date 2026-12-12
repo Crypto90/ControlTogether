@@ -558,7 +558,9 @@ struct ct_host
 		}
 		j += RoomJson(r);
 		j += ",\"relay\":" + std::to_string(static_cast<int>(r.relay)) + ",\"relayError\":" + Js(r.relay_error);
-		j += ",\"relayFallback\":" + std::string(r.relay_fallback ? "true" : "false") + ExtrasState(this) + "}";
+		j += ",\"relayFallback\":" + std::string(r.relay_fallback ? "true" : "false");
+		// A friend tried and could not get in through the two routers: the app says what a relay does
+		j += ",\"unreached\":" + std::string(friend_unreached ? "true" : "false") + ExtrasState(this) + "}";
 		cb.state(cb.user, j.c_str());
 	}
 
@@ -1014,6 +1016,8 @@ struct ct_host
 	int web_port_wanted = 0;
 	bool upnp_wanted = false;
 	std::atomic<bool> preview_on{true};
+	/** A friend found this session at the meeting point and never got in (on_friend_unreached): "unreached" in the state. */
+	std::atomic<bool> friend_unreached{false};
 	// Under room_mutex: room codes of an earlier invite, to be taken off the list (alias id, token)
 	std::vector<std::pair<std::string, std::string>> codes_dropped;
 	// A shared game computer's one pointer (mouse and keyboard, remote desktop), under pointer_mutex
@@ -1308,6 +1312,10 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 		self->Knocks();
 	};
 	hcb.on_reach_changed = [self] { self->OnReach(); };
+	hcb.on_friend_unreached = [self] {
+		self->friend_unreached = true;
+		self->SendState();
+	};
 	hcb.on_voice = [self](uint8_t slot, const uint8_t *data, size_t size) { self->OnVoice(slot, data, size); };
 	// Friends' webcams, each picture whole
 	hcb.on_cam_frame = [self](uint8_t slot, const std::vector<uint8_t> &jpeg) {

@@ -1697,7 +1697,7 @@ DialogView {
                                                       ? qsTr("For supporters of the project: its server sends the game to every friend, so this computer sends it only once, and a room holds up to 16 players, you included.")
                                                       : relayCard.mode === 2
                                                         ? qsTr("A server of yours sends the game to every friend, so this computer sends it only once, and a room holds up to 16 players, you included.")
-                                                        : qsTr("Friends join this computer directly, and its upload carries them all. A relay helps when it cannot.")
+                                                        : qsTr("Friends join this computer directly, and its upload carries them all. A relay helps when it cannot, or when a friend's router and yours cannot connect.")
                                             }
                                         }
                                     }

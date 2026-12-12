@@ -194,6 +194,9 @@ bool Client::Connect(std::string *error)
 			// that shares from their own computer
 			msg += " What helps: your home Wi-Fi instead of mobile data, or, when the host shares from their own computer, "
 				"them forwarding " + port + " there (Settings → Network & invites), or the same VPN for both of you.";
+			// What always helps, and needs nothing of anybody's router: the host's relay
+			msg += " Or the host shares through a relay (the project's, for supporters, on their Host page): "
+				"then everybody gets in, whatever their routers do.";
 			return msg;
 		}
 		std::string msg = targets.empty() && !lookup_error.empty() ? lookup_error + ". " : std::string();

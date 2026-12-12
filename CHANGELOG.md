@@ -4,6 +4,11 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## Unreleased
+
+- **A thank-you after a good evening.** After a session of half an hour or more with friends, the app shows a calm card, at most once a month and never to supporters: how long you played and with whom, and the ways to help ControlTogether side by side: as a supporter, with a controller skin, or with a gift for one of the friends you just played with. Not now just closes it. In the apps for computers, phones and tablets, and on the page for web browsers.
+- **When a friend cannot get in, the relay is named.** A friend whose router and yours could not connect is told, besides home Wi-Fi, a forwarded port or a VPN, that the host's relay gets everybody in. The host learns of it too: a friend who found the session and never got in brings a note saying what a relay does, and where to turn it on.
+
 ## 1.2.2
 
 - **Friends' controllers at rest on Windows.** Sharing This computer or a game computer on Windows, the controllers the app adds for friends read with their sticks a little off centre until somebody pressed something, and the ones nobody held stayed so. Games that add up the sticks of every controller, such as the N64 recomps, made your character walk by itself, more with every free place. They read centred from the start now.

@@ -5042,3 +5042,148 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   .ct-tip { transition: opacity 120ms linear; transform: none; }
 }
+
+/* ---------------------------------------------------------------- the card after a good session */
+
+/*
+ * As the app's (gui/src/qml/SupportNotice.qml, js/supportnotice.js): who was there, a short line,
+ * and the ways to help side by side, the same size and each its own colour: pink for a supporter,
+ * the brand's violet for a controller skin, gold for a gift.
+ */
+.support-notice {
+  --glow: rgba(255, 107, 140, 0.26);
+  --kicker: #ffb3c4;
+}
+
+.support-notice .modal-badge.app {
+  background: rgba(255, 255, 255, 0.07);
+  padding: 0;
+  overflow: hidden;
+}
+
+.support-notice .modal-badge.app img {
+  width: 100%;
+  height: 100%;
+}
+
+.support-faces {
+  display: flex;
+  margin-bottom: 12px;
+}
+
+.support-face {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  margin-right: -10px;
+  overflow: hidden;
+  border: 3px solid var(--card);
+  background: #2a2350;
+  color: var(--text);
+  font-weight: 800;
+}
+
+.support-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.support-ways {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.support-way {
+  --tint: 255, 107, 140;
+  --ink: #ffb3c4;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 128px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(var(--tint), 0.28);
+  background: rgba(var(--tint), 0.09);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.support-way.w-skin {
+  --tint: 140, 82, 255;
+  --ink: #cdb6ff;
+}
+
+.support-way.w-gift {
+  --tint: 255, 184, 77;
+  --ink: #ffd59a;
+}
+
+.support-way:hover {
+  background: rgba(var(--tint), 0.17);
+  border-color: rgba(var(--tint), 0.55);
+}
+
+.support-way:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+  background: rgba(var(--tint), 0.17);
+}
+
+.support-way-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(var(--tint), 0.2);
+  color: var(--ink);
+  font-size: 17px;
+  line-height: 1;
+}
+
+.support-way-title {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.support-way-line {
+  font-size: 12px;
+  line-height: 1.15;
+  color: var(--text-soft);
+}
+
+@media (max-width: 520px) {
+  .support-ways {
+    grid-template-columns: 1fr;
+  }
+
+  .support-way {
+    min-height: 0;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-areas: "icon title" "icon line";
+    column-gap: 12px;
+    row-gap: 2px;
+    align-items: center;
+  }
+
+  .support-way-icon {
+    grid-area: icon;
+  }
+
+  .support-way-title {
+    grid-area: title;
+  }
+
+  .support-way-line {
+    grid-area: line;
+  }
+}

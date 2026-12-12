@@ -77,6 +77,10 @@ struct HostRoomPanel: View {
         }
         if let line = relayLine { note(line) }
         if let upnp = host.upnpText { note(upnp) }
+        // A friend tried and could not get in: what gets everybody in (it counts from the next time one shares)
+        if host.unreached && host.relay == 0 {
+            note("A friend found your session but could not get in through the two routers. A relay gets everybody in: the project's, for supporters, on the Host page (from the next time you share).")
+        }
     }
 
     /// The console asleep, Open to newcomers, Room size, Who gets in, who knocks.

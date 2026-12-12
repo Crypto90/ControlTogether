@@ -1611,6 +1611,8 @@ struct TestHost
 	std::atomic<int> keyframe_requests{0};
 	std::atomic<int> guest_changes{0};
 	std::atomic<int> reach_changes{0};
+	/** Friends found at the meeting point whose word never came (on_friend_unreached). */
+	std::atomic<int> unreached{0};
 	std::atomic<int> sleep_requests{0};
 	std::atomic<int> pending_changes{0};
 	std::atomic<int> behind{0};
@@ -1651,6 +1653,7 @@ struct TestHost
 			tweak(config);
 		HostCallbacks cb;
 		cb.on_reach_changed = [this] { reach_changes++; };
+		cb.on_friend_unreached = [this] { unreached++; };
 		cb.on_input_changed = [this] { input_changes++; };
 		cb.on_keyframe_needed = [this] { keyframe_requests++; };
 		cb.on_smaller_wanted = [this](bool on) { smaller_wanted = on ? 1 : 0; };
@@ -7354,7 +7357,10 @@ TEST(net_router_with_a_new_port_for_every_destination)
 	FakeMeetingPoint point;
 	EchoStunServer truth, lie;
 	lie.port_offset = 1;
-	TestHost h(4, {}, [&](HostConfig &c) { c.meet = TestMeet(point, { lie.port }); });
+	TestHost h(4, {}, [&](HostConfig &c) {
+		c.meet = TestMeet(point, { lie.port });
+		c.meet.unreached_ms = 1500;
+	});
 	h.host->SetSimulatedFilter(UdpSocket::Filter::AddressAndPort);
 	CHECK(WaitFor([&] { return point.Notes("h") == 1; }, 3000));
 	Invite nameless = h.MakeInvite();
@@ -7375,9 +7381,12 @@ TEST(net_router_with_a_new_port_for_every_destination)
 		CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
 	}
 	CHECK(WaitFor([&] { return h.host->Guests().empty(); }, 3000));
+	// Ann got through: nothing to tell the host
+	SleepMs(1800);
+	CHECK(h.unreached == 0);
 
 	// A guest whose router also looks at the port: no way in, and the guest is told
-	// that the host was found but could not be reached
+	// that the host was found but could not be reached, and that the host's relay would do
 	{
 		TestGuest g(nameless, "Ben", kWantAll, 2000, {}, 0, 1500, [&](ClientConfig &c) {
 			c.meet = TestMeet(point, { truth.port });
@@ -7389,8 +7398,22 @@ TEST(net_router_with_a_new_port_for_every_destination)
 		CHECK(!g.Connect(&error));
 		CHECK(error.find("The host is sharing, but no connection could be made") != std::string::npos);
 		CHECK(error.find("Your own router") == std::string::npos); // the guest's is fine, as far as it can tell
+		CHECK(error.find("relay") != std::string::npos);
 		CHECK(NowMs() - start >= 1900); // it kept trying, and gave up when its time was over
 		CHECK(h.host->Guests().empty());
+		// The host is told that a friend found it and never got in, once
+		CHECK(WaitFor([&] { return h.unreached == 1; }, 4000));
+	}
+	// Not again for a while, however many try
+	{
+		TestGuest g(nameless, "Dan", kWantAll, 2000, {}, 0, 1500, [&](ClientConfig &c) {
+			c.meet = TestMeet(point, { truth.port });
+			c.meet.connect_ms = 900;
+		});
+		g.client->SetSimulatedFilter(UdpSocket::Filter::AddressAndPort);
+		CHECK(!g.Connect());
+		SleepMs(2500);
+		CHECK(h.unreached == 1);
 	}
 
 	// The other way round: the guest's router is the one with a new port every time.

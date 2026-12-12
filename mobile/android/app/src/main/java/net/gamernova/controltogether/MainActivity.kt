@@ -111,7 +111,58 @@ class MainActivity : ComponentActivity() {
         h.onCount = { n -> HostingService.update(this, n) }
         // Friends see the session in our status and join from there, as from the desktop app
         h.onCard = { card -> runOnUiThread { friends?.setHosting(card) } }
+        // The card after a good session: from when sharing has started to Stop sharing, and who came (stopSharing)
+        supportHost?.end()
+        supportHost = SupportTally().also { it.host(lifecycleScope, h) }
         return h
+    }
+
+    // ---- The card after a good session (SupportNotice.kt, ui/SupportCard.kt), as the desktop's Main.qml: half an hour
+    // or more with somebody, as a guest or hosting, at most once in 30 days and never to a supporter. Who was there is
+    // gathered while it runs (the session's list goes with it); the card waits for the start page with nothing over it.
+
+    /** A friend's session now (Join again goes on with it), and sharing from here. */
+    private var supportGuest: SupportTally? = null
+    private var supportHost: SupportTally? = null
+    /** A good session that ended, waiting for the start page; the card up now. */
+    private var supportPending by mutableStateOf<SupportPending?>(null)
+    private var supportCard by mutableStateOf<SupportPending?>(null)
+    /** This week's look's notice is up (LooksNoticeLayer): the card waits for it. */
+    private var looksNoticeUp by mutableStateOf(false)
+
+    /** A session is over: the card waits for the start page where it was a good one and may show. */
+    private fun supportOver(t: SupportTally?) {
+        val done = t?.end() ?: return
+        if (!SupportNotice.due(keep)) return
+        AppLog.i("A good session ended (${done.minutes} min, ${done.people.size} others): the card after it waits for the start page")
+        supportPending = done
+    }
+
+    private fun supportGuestOver() {
+        supportOver(supportGuest)
+        supportGuest = null
+    }
+
+    /** The start page with nothing of ours over it: no session (nor its own end), page, question or intro. */
+    private fun startFree(): Boolean =
+        session == null && consoleSession == null && hostShare == null && !settingsOpen && looks == null
+            && !introOpen && !friendsOpen && pairing == null && registering == null && shareAsk == 0 && !hostAsk
+            && LiveStream.settingsPage == null && !LiveLooks.pageOpen()
+            // nor over a page of the start page's or a console's (its PIN, what it shares, its details)
+            && !net.gamernova.controltogether.ui.HomeTest.sheetOpen && pinFor == null && sharesFor == null && ownInfo == null
+
+    /** The card now, where it may: the start page free, this week's look not up, no question or menu over the screen. */
+    private fun showSupportNotice() {
+        if (supportPending == null || supportCard != null || !startFree() || looksNoticeUp || keysWeb != null || stopAsk != null
+            || reconnectNote != null || switchAsk || net.gamernova.controltogether.ui.layersOverScreen() > 0)
+            return
+        val p = supportPending ?: return
+        supportPending = null
+        // A supporter key put in meanwhile, or another card shown since
+        if (!SupportNotice.due(keep)) return
+        keep.supportNoticeShown = System.currentTimeMillis()
+        AppLog.i("The card after a good session shows")
+        supportCard = p
     }
 
     /** Sharing what plays here (one's console or game computer); it goes on in the background (HostingService). */
@@ -315,6 +366,9 @@ class MainActivity : ComponentActivity() {
         hostWebcam = null
         val wasHosting = hostShare != null
         if (wasHosting) friends?.setHosting(null)
+        // The card after a good session: sharing is over (who came was gathered while it ran)
+        supportOver(supportHost)
+        supportHost = null
         hostShare?.close()
         hostShare = null
         if (wasHosting) ownActivityToFriends()
@@ -1465,7 +1519,7 @@ class MainActivity : ComponentActivity() {
                         padInUse = padInUse,
                         onTouchPad = { touchPad = it; sendPad() },
                         onLeave = { askLeave() },
-                        onAgain = { leave(); join(lastInvite) },
+                        onAgain = { leave(again = true); join(lastInvite, again = true) },
                         onTalk = { talk(it) },
                         onFriends = { openFriends() },
                         onSettings = { settingsOpen = true; syncAway() },
@@ -1592,13 +1646,11 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.LaunchedEffect(liveSettings) { if (liveSettings != null) hud?.away(true) else syncAway() }
                 // ---- end of Going live
                 // ---- The stream scenes' looks (LooksNotice.kt, LiveLooks.kt): this week's look's notice over the
-                // start screen only, never during a session, over another question, the intro or another page
+                // start screen only, never during a session, over another question, the intro or another page (nor
+                // over the card after a good session)
                 LooksNoticeLayer(
-                    allowed = session == null && consoleSession == null && hostShare == null && !settingsOpen && looks == null
-                        && !introOpen && !friendsOpen && pairing == null && registering == null && shareAsk == 0 && !hostAsk
-                        && LiveStream.settingsPage == null && !LiveLooks.pageOpen()
-                        // nor over a page of the start page's or a console's (its PIN, what it shares, its details)
-                        && !net.gamernova.controltogether.ui.HomeTest.sheetOpen && pinFor == null && sharesFor == null && ownInfo == null,
+                    allowed = startFree() && supportCard == null,
+                    onShowing = { looksNoticeUp = it },
                     inSession = { session != null || consoleSession != null || hostShare != null },
                     held = { listOf(pads.kind).filter { it != Native.CONTROLLER_NONE } },
                     onSeeIt = {
@@ -1614,6 +1666,23 @@ class MainActivity : ComponentActivity() {
                     },
                 )
                 // ---- end of the stream scenes' looks
+                // ---- The card after a good session (showSupportNotice): while one waits, every 1.5 seconds whether
+                // the start page is free for it now, as the desktop's; each way closes it and opens its place
+                val supportWaits = supportPending != null
+                androidx.compose.runtime.LaunchedEffect(supportWaits) {
+                    while (supportPending != null) {
+                        kotlinx.coroutines.delay(1500)
+                        showSupportNotice()
+                    }
+                }
+                supportCard?.let { card ->
+                    net.gamernova.controltogether.ui.SupportCard(card,
+                        onSupport = { supportCard = null; net.gamernova.controltogether.ui.openLink(this@MainActivity, SupportNotice.KOFI) },
+                        onSkins = { supportCard = null; openLooks() },
+                        onGift = { supportCard = null; openFriends() },
+                        onClose = { supportCard = null })
+                }
+                // ---- end of the card after a good session
               }
               } // the screen's size
             }
@@ -1646,6 +1715,8 @@ class MainActivity : ComponentActivity() {
             "pin" -> pinFor = MyConsole("", "192.168.1.20", "PS5 Living Room", true, "{}")
             "pair" -> pairing = FoundGameComputer("test", "192.0.2.1", "Steam Deck", "steamdeck", "linux", "", false, false)
             "shares" -> sharesFor = MyGameComputer("test", "192.0.2.1", "Steam Deck", "steamdeck", "")
+            // The card after a good session, with people made up for it (nothing is marked as shown)
+            "support" -> supportCard = SupportPending(102, listOf("Nova", "Leo", "Mia").map { SupportPerson(it, null) })
             "howto", "forget", "cards" -> net.gamernova.controltogether.ui.GridTest.page = page
             else -> net.gamernova.controltogether.ui.HomeTest.page = page
         }
@@ -1706,18 +1777,24 @@ class MainActivity : ComponentActivity() {
 
     /**
      * `remembered`: what Join again keeps (a room link, which leads to whatever its owner hosts then). Recent sessions
-     * keep the invite itself, as the desktop's, so that Open now can look for its host.
+     * keep the invite itself, as the desktop's, so that Open now can look for its host. `again`: Join again or Try
+     * again on the session's own screen, the same session to the card after it (SupportTally goes on).
      */
-    private fun join(invite: String, remembered: String = invite, fromPage: Boolean = false) {
-        if (invite.isBlank())
+    private fun join(invite: String, remembered: String = invite, fromPage: Boolean = false, again: Boolean = false) {
+        if (invite.isBlank()) {
+            if (again) supportGuestOver()
             return
+        }
         // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join)
         val roomLink = RoomLinks.nameIn(invite)
         if (roomLink.isNotEmpty() && Native.readInvite(invite) == null) {
             lifecycleScope.launch {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { RoomLinks.resolve(roomLink) } }
-                    .onSuccess { join(it, remembered = invite.trim(), fromPage = fromPage) }
-                    .onFailure { android.widget.Toast.makeText(this@MainActivity, it.message ?: "The room link could not be looked up.", android.widget.Toast.LENGTH_LONG).show() }
+                    .onSuccess { join(it, remembered = invite.trim(), fromPage = fromPage, again = again) }
+                    .onFailure {
+                        if (again) supportGuestOver()
+                        android.widget.Toast.makeText(this@MainActivity, it.message ?: "The room link could not be looked up.", android.widget.Toast.LENGTH_LONG).show()
+                    }
             }
             return
         }
@@ -1736,6 +1813,10 @@ class MainActivity : ComponentActivity() {
             avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun, look = keep.ownLook(),
             ownMusic = OwnMusic(this, hosting = false), choices = choices)
         s.onEffect = { effect(it) } // the host's console's light bar, triggers and strengths
+        // The card after a good session: this one's time and who is in it, from when it plays (Join again goes on
+        // with the one before; another session instead ends it)
+        if (!again) supportGuestOver()
+        (supportGuest ?: SupportTally().also { supportGuest = it }).guest(lifecycleScope, s)
         // In: the session goes into Recent sessions with its host's name
         lifecycleScope.launch {
             val joined = s.room.first { it != null && it.hostName.isNotBlank() }
@@ -1778,8 +1859,12 @@ class MainActivity : ComponentActivity() {
         updateSecondScreen()
     }
 
-    /** Leaves the session; with `rest` the host's console goes to rest as we go (where our player may). */
-    private fun leave(rest: Boolean = false) {
+    /**
+     * Leaves the session; with `rest` the host's console goes to rest as we go (where our player may). `again`:
+     * for Join again, which goes on with this session for the card after it.
+     */
+    private fun leave(rest: Boolean = false, again: Boolean = false) {
+        if (!again) supportGuestOver()
         stopAsk = null
         letGoKeyMouse()
         webcam?.stop()
@@ -1908,7 +1993,7 @@ class MainActivity : ComponentActivity() {
         when {
             s != null && gameOnSecond -> PlayScreen(
                 session = s, tv = false, padInUse = padInUse,
-                onTouchPad = { touchPad = it; sendPad() }, onLeave = { askLeave() }, onAgain = { leave(); join(lastInvite) },
+                onTouchPad = { touchPad = it; sendPad() }, onLeave = { askLeave() }, onAgain = { leave(again = true); join(lastInvite, again = true) },
                 onTalk = { talk(it) },
                 onFriends = { openFriends() },
                 onSettings = { settingsOpen = true; syncAway() },

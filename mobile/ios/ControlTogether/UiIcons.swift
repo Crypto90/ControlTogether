@@ -43,6 +43,7 @@ enum UiIconData {
         "fullscreen": [IconShape(path: iconFullscreen1(), line: 2)],
         "gamepad": [IconShape(path: iconGamepad1(), line: 1.9), IconShape(path: iconGamepad2(), line: 1.9), IconShape(path: iconGamepad3(), line: 1.9)],
         "gauge": [IconShape(path: iconGauge1(), line: 2), IconShape(path: iconGauge2(), line: 2)],
+        "gift": [IconShape(path: iconGift1(), line: 2), IconShape(path: iconGift2(), line: 2), IconShape(path: iconGift3(), line: 2), IconShape(path: iconGift4(), line: 2), IconShape(path: iconGift5(), line: 2)],
         "globe": [IconShape(path: iconGlobe1(), line: 2), IconShape(path: iconGlobe2(), line: 2)],
         "hand-on": [IconShape(path: iconHandOn1(), line: 2.2)],
         "hash": [IconShape(path: iconHash1(), line: 2.2)],
@@ -658,6 +659,57 @@ enum UiIconData {
         var p = Path()
         p.m(12, 14)
         p.l(16, 9)
+        return p
+    }
+
+    private static func iconGift1() -> Path {
+        var p = Path()
+        p.m(4.5, 8)
+        p.l(19.5, 8)
+        p.c(20.32843, 8, 21, 8.67157, 21, 9.5)
+        p.l(21, 11.5)
+        p.c(21, 12.32843, 20.32843, 13, 19.5, 13)
+        p.l(4.5, 13)
+        p.c(3.67157, 13, 3, 12.32843, 3, 11.5)
+        p.l(3, 9.5)
+        p.c(3, 8.67157, 3.67157, 8, 4.5, 8)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconGift2() -> Path {
+        var p = Path()
+        p.m(5, 13)
+        p.l(5, 19.5)
+        p.c(5, 20.32843, 5.67157, 21, 6.5, 21)
+        p.l(17.5, 21)
+        p.c(18.32843, 21, 19, 20.32843, 19, 19.5)
+        p.l(19, 13)
+        return p
+    }
+
+    private static func iconGift3() -> Path {
+        var p = Path()
+        p.m(12, 8)
+        p.l(12, 21)
+        return p
+    }
+
+    private static func iconGift4() -> Path {
+        var p = Path()
+        p.m(12, 8)
+        p.c(10.5, 4.5, 7.2, 3.6, 6.4, 5.4)
+        p.c(5.6, 7.2, 8.8, 8, 12, 8)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconGift5() -> Path {
+        var p = Path()
+        p.m(12, 8)
+        p.c(13.5, 4.5, 16.8, 3.6, 17.6, 5.4)
+        p.c(18.4, 7.2, 15.2, 8, 12, 8)
+        p.closeSubpath()
         return p
     }
 

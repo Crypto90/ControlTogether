@@ -58,6 +58,11 @@ struct DialogSpec {
     var bodyBesideBadge = true
     /// Pieces under the text (steps, a command), for a box asked for with .ctDialog.
     var pieces: AnyView? = nil
+    /// The kicker's colour and the light behind the badge instead of the kind's (the card after a good session: pink).
+    var kickerColor: Color? = nil
+    var glow: Color? = nil
+    /// Lines the kicker may take: a long one (who played) on a narrow phone.
+    var kickerLines = 1
 
     var isDanger: Bool { danger || kind == .danger }
     var width: CGFloat { (size ?? DialogSize.of(text)).width }
@@ -325,7 +330,8 @@ struct DialogCard<Content: View>: View {
                 DialogBadge(kind: spec.kind, icon: spec.icon)
                 VStack(alignment: .leading, spacing: 3) {
                     if !spec.kicker.isEmpty {
-                        Text(spec.kicker.uppercased()).font(Ct.font(11, .heavy)).tracking(1.4).foregroundColor(kickerOf(spec.kind)).lineLimit(1)
+                        Text(spec.kicker.uppercased()).font(Ct.font(11, .heavy)).tracking(1.4).foregroundColor(spec.kickerColor ?? kickerOf(spec.kind))
+                            .lineLimit(spec.kickerLines).fixedSize(horizontal: false, vertical: true)
                     }
                     Text(spec.title).font(Ct.font(19, .heavy)).foregroundColor(Ct.text).fixedSize(horizontal: false, vertical: true)
                 }
@@ -392,9 +398,12 @@ struct DialogCard<Content: View>: View {
             ZStack(alignment: .topLeading) {
                 LinearGradient(stops: [.init(color: cardTop, location: 0), .init(color: cardMid, location: 0.42), .init(color: cardBottom, location: 1)],
                                startPoint: .top, endPoint: .bottom)
-                // The kind's light from behind the badge
-                RadialGradient(colors: [glowOf(spec.kind), .clear], center: UnitPoint(x: 46 / width, y: 0), startRadius: 0, endRadius: 176)
-                    .offset(y: 26)
+                // The kind's light from behind the badge, centred at 46, 26 as the desktop's and Android's (moved down as a
+                // whole, its top edge showed as a line across the card)
+                GeometryReader { g in
+                    RadialGradient(colors: [spec.glow ?? glowOf(spec.kind), .clear],
+                                   center: UnitPoint(x: 46 / max(1, g.size.width), y: 26 / max(1, g.size.height)), startRadius: 0, endRadius: 176)
+                }
             }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         )

@@ -256,7 +256,9 @@ export class Session {
           + 'That happens when a router gives every connection a new port (mobile networks often do), or blocks this kind of traffic. '
           + 'What helps: your home Wi-Fi instead of mobile data, or, when the host shares from their own computer, '
           + 'them forwarding the port for browsers there (one above their sharing port, UDP 9411 unless they changed it; '
-          + 'Settings → Network & invites in the app), or the same VPN for both of you.', 'routers');
+          + 'Settings → Network & invites in the app), or the same VPN for both of you. '
+          + 'Or the host shares through a relay (the project\'s, for supporters, on their Host page): '
+          + 'then everybody gets in, whatever their routers do.', 'routers');
       }
       if (!answered && elapsed > 20000) {
         if (meetFailures > 3 && !hostSeen) {

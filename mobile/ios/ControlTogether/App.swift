@@ -420,6 +420,8 @@ final class AppModel: ObservableObject {
         d.voiceVolume = { [weak self] in Float(self?.settings.voiceVolume ?? 100) / 100 }
         d.onNotice = { [weak self] line in self?.hostNotice(line) }
         d.onCard = { [weak self] card in self?.friends.setHosting(card) }
+        // The card after a good session (SupportNotice.swift): how long and with whom, while it is shared
+        SupportNotice.shared.watch(device: d)
         return d
     }()
 
@@ -433,6 +435,8 @@ final class AppModel: ObservableObject {
         guard let s = consoleSession, hostShare == nil else { return }
         let h = HostShare(name: name.isEmpty ? "Player" : name, avatar: avatar, choice: choice, settings: settings, audio: s.audio)
         hostShare = h
+        // The card after a good session (SupportNotice.swift): how long and with whom, from now until stopSharing
+        SupportNotice.shared.watch(host: h)
         h.sourceName = s.name
         h.onNotice = { [weak self] line in self?.hostNotice(line) }
         // Friends see the session in our status and join from there, as from the desktop app
@@ -595,6 +599,8 @@ final class AppModel: ObservableObject {
         let was = hostShare != nil
         if was && session == nil { stopHud() }
         if was { friends.setHosting(nil) }
+        // The card after a good session (SupportNotice.swift): half an hour or more with somebody, it waits for the start page
+        if was { SupportNotice.shared.hostLeft() }
         hostShare?.close()
         hostShare = nil
         talkAudio?.stop()
@@ -702,6 +708,7 @@ final class AppModel: ObservableObject {
         talkAudio = audio
         let h = HostShare(name: name.isEmpty ? "Player" : name, avatar: avatar, choice: choice, settings: settings, audio: audio)
         hostShare = h
+        SupportNotice.shared.watch(host: h) // the card after a good session (SupportNotice.swift)
         h.onNotice = { [weak self] line in self?.hostNotice(line) }
         // Friends see the session in our status and join from there, as from the desktop app
         h.onCard = { [weak self] card in self?.friends.setHosting(card) }
@@ -1243,6 +1250,7 @@ final class AppModel: ObservableObject {
                 case "pair": self?.pairingComputer = FoundGameComputer(id: "test", address: "192.0.2.1", name: "Steam Deck", game: "", busy: false, kind: "steamdeck")
                 case "shares": self?.sharesFor = MyGameComputer(id: "test", address: "192.0.2.1", name: "Steam Deck", kind: "steamdeck", pairing: "")
                 case "intro": self?.introOpen = true
+                case "support": SupportNotice.shared.showTest() // the card after a good session, once the start page is free
                 case let page: GridTest.page = page
                 }
             }
@@ -1346,6 +1354,8 @@ final class AppModel: ObservableObject {
             return
         }
         stopFinder()
+        // Another session instead of the one still open: that one is over (the card after a good session)
+        if session != nil { SupportNotice.shared.guestLeft() }
         session?.close()
         lastInvite = remembered ?? invite
         link = ""
@@ -1359,6 +1369,8 @@ final class AppModel: ObservableObject {
                         choices: choices)
         s.controllerOnly = AppOptions.controllerOnly
         session = s
+        // The card after a good session (SupportNotice.swift): how long from when it plays, and with whom
+        SupportNotice.shared.watch(guest: s)
         extrasFor(playing: true)
         applyVolumes()
         // From the Join page: the page stays while the host is looked for and lets us in (as the desktop's);
@@ -1413,8 +1425,11 @@ final class AppModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = true
     }
 
-    /// Leaves the session; with `rest` the host's console goes to rest as we go (where our player may).
-    func leave(rest: Bool = false) {
+    /// Leaves the session; with `rest` the host's console goes to rest as we go (where our player may). `rejoining`: Join
+    /// again follows at once (the same time together for the card after a good session).
+    func leave(rest: Bool = false, rejoining: Bool = false) {
+        // The card after a good session (SupportNotice.swift): half an hour or more with somebody, it waits for the start page
+        SupportNotice.shared.guestLeft(rejoining: rejoining)
         stopAsk = nil
         letGoKeyMouse()
         extrasFor(playing: false)
@@ -1434,7 +1449,7 @@ final class AppModel: ObservableObject {
 
     func again() {
         let invite = lastInvite
-        leave()
+        leave(rejoining: true)
         join(invite)
     }
 
@@ -1847,6 +1862,7 @@ struct RootView: View {
                 model.session == nil && model.consoleSession == nil && model.hostShare == nil && !model.settingsOpen
                     && model.looks == nil && !model.introOpen && !model.friendsOpen && model.registering == nil
                     && model.pairingComputer == nil && LiveStream.shared.settingsPage == nil
+                    && !SupportNotice.shared.up
             })
             .onAppear { LooksNotice.connect(model) }
             // ---- end of the stream scenes' looks
@@ -1865,6 +1881,9 @@ struct RootView: View {
                     .frame(maxHeight: .infinity, alignment: .top).padding(.top, 14)
                     .onTapGesture { model.openFriends(); model.notice = nil }
             }
+            // The card after a good session (SupportNotice.swift): on the start page once nothing is over it (not the
+            // session's end screen, a page, another question or the looks notice), and the app is in front
+            SupportNoticeLayer(allowed: { [model] in model.startPageFree })
             // The app's questions and notes over everything, in the desktop's box (Dialogs.swift)
             DialogHost()
         }
