@@ -483,7 +483,7 @@ export class FriendsPanel {
   }
 
   /**
-   * Friends from the page's other address (../carry.js): "ok" once this browser is one more device
+   * Friends from the page's other address (1.2.2's carry-over): "ok" once this browser is one more device
    * of them here and that is stored, "here" if friends are on here already (one identity per
    * device), "elsewhere" while another tab of this page has them, "bad" if they could not be taken.
    */
