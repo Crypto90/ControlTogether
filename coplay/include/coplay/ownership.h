@@ -16,7 +16,11 @@ namespace coplay {
  * every redeem, choose and move) with a key of its own that signs nothing else.
  *
  *   psrpt-o1.<payload, base64url>.<Ed25519 signature of the payload, base64url>
- *   payload: {"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>","iat":<unix>,"exp":<unix>}
+ *   payload: {"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>"|"supporter:project","iat":<unix>,"exp":<unix>}
+ *
+ * "supporter:project" says that the installation's player supports the project (docs/supporters.md):
+ * the server gives it for a valid supporter key, so that a guest proves that to a host without the
+ * key itself, which opens the project's relay, room links and looks and so never goes to a player.
  *
  * One proof for each thing owned, so that the one for the skin in use fits a guest's Hello. Bound
  * to the installation's own Ed25519 key, made by the app and never leaving it: in a session the
@@ -35,12 +39,14 @@ constexpr char kOwnershipProofPrefix[] = "psrpt-o1.";
 constexpr size_t kMaxOwnershipProofText = 400;
 /** The longest id of a skin or a look in a proof (the server's ids: a-z, 0-9 and -). */
 constexpr size_t kMaxOwnedId = 64;
+/** The id of a supporter's proof: "supporter:project", no id of the supporter's own. */
+constexpr char kSupporterProofId[] = "project";
 
 struct OwnershipProof
 {
 	/** The installation's public key, base64url (43 characters). */
 	std::string installation;
-	/** "skin" or "look". */
+	/** "skin", "look" or "supporter" (whose id is kSupporterProofId). */
 	std::string kind;
 	std::string id;
 	int64_t issued = 0;
@@ -79,6 +85,17 @@ bool InstallationKeyFromText(const std::string &text, InstallationPublicKey &out
  * its Hello's nonce and its skin's hash, so that the signature is of this Hello and this skin.
  */
 std::vector<uint8_t> OwnershipChallenge(const std::array<uint8_t, 16> &guest_nonce, const std::array<uint8_t, 8> &skin_hash);
+/**
+ * What a guest signs with its installation key in its Hello, for its supporter's proof: other words
+ * than OwnershipChallenge()'s and its Hello's nonce, so that the signature is of this Hello.
+ */
+std::vector<uint8_t> SupporterChallenge(const std::array<uint8_t, 16> &guest_nonce);
+/**
+ * Whether `proof` says that the player supports the project, and `sig` is the signature of
+ * SupporterChallenge(guest_nonce) by the installation it names: what a host checks for the heart.
+ */
+bool CheckSupporterProof(const std::string &proof, const InstallationSignature &sig, const std::array<uint8_t, 16> &guest_nonce,
+	const std::string &pub_text, int64_t now);
 bool SignWithInstallation(const InstallationPrivateKey &priv, const std::vector<uint8_t> &message, InstallationSignature &sig);
 bool CheckInstallationSignature(const std::string &installation, const std::vector<uint8_t> &message, const InstallationSignature &sig);
 

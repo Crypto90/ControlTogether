@@ -723,7 +723,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	g->controller = hello.controller;
 	g->battery = hello.battery;
 	g->player_id = hello.player_id;
-	g->supporter = SupporterValid(hello.supporter_key);
+	g->supporter = SupporterOf(hello);
 	g->avatar = hello.avatar;
 	g->look = hello.look;
 	g->skin_ok = false;
@@ -3320,6 +3320,15 @@ bool Host::SkinOwned(const Guest &g, const std::vector<uint8_t> &file, int64_t n
 	return (!id.empty() && id == proof.id) || before;
 }
 
+bool Host::SupporterOf(const HelloPayload &hello) const
+{
+	// The proof of 1.3.0 on, then the key older apps send (the heart is all it gives here)
+	const int64_t now = static_cast<int64_t>(WallClockMs() / 1000);
+	return (!config.proof_public_key.empty()
+			   && CheckSupporterProof(hello.supporter_proof, hello.supporter_sig, hello.guest_nonce, config.proof_public_key, now))
+		|| SupporterValid(hello.supporter_key);
+}
+
 bool Host::SupporterValid(const std::string &key) const
 {
 	if(key.empty() || config.supporter_public_key.empty())
@@ -3932,7 +3941,7 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	g->controller = hello.controller;
 	g->battery = hello.battery;
 	g->player_id = hello.player_id;
-	g->supporter = SupporterValid(hello.supporter_key);
+	g->supporter = SupporterOf(hello);
 	g->avatar = hello.avatar;
 	g->look = hello.look;
 	g->skin_ok = false;

@@ -208,7 +208,23 @@ QString InstallationKey(Settings *settings, std::array<uint8_t, 32> *seed)
 
 void KeepProofs(Settings *settings, const QStringList &proofs)
 {
-	settings->SetValue(QStringLiteral("ownership/proofs"), proofs);
+	// A supporter's proof comes only with the key (action=proof): an answer without one keeps the one kept
+	QStringList keep = proofs;
+	const std::string pub = ProofPublicKey().toStdString();
+	auto supporters = [&pub](const QString &text) {
+		coplay::OwnershipProof proof;
+		return !pub.empty() && coplay::CheckOwnershipProof(text.toStdString(), pub, QDateTime::currentSecsSinceEpoch(), &proof) == coplay::OwnershipCheck::Valid
+			&& proof.kind == "supporter";
+	};
+	if(std::none_of(keep.begin(), keep.end(), supporters))
+	{
+		for(const QString &text : settings->GetValue(QStringLiteral("ownership/proofs")).toStringList())
+		{
+			if(supporters(text))
+				keep.append(text);
+		}
+	}
+	settings->SetValue(QStringLiteral("ownership/proofs"), keep);
 }
 
 QString ProofFor(Settings *settings, const QString &kind, const QString &id)
@@ -509,7 +525,9 @@ void ShopCodes::Release(const QString &owner, Done done)
 	Post("v=1&action=release&owner=" + QUrl::toPercentEncoding(owner), done);
 }
 
-void ShopCodes::Proof(const QString &owner, Done done)
+void ShopCodes::Proof(const QString &owner, const QString &supporter_key, Done done)
 {
-	Post("v=1&action=proof&owner=" + QUrl::toPercentEncoding(owner) + Inst(), done);
+	// The supporter key goes to the project's own looks server only, for the supporter's proof
+	Post("v=1&action=proof&owner=" + QUrl::toPercentEncoding(owner) + Inst()
+		+ (supporter_key.isEmpty() ? QByteArray() : "&key=" + QUrl::toPercentEncoding(supporter_key)), done);
 }

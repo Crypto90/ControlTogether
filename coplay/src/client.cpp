@@ -127,7 +127,10 @@ bool Client::Connect(std::string *error)
 	hello.battery = battery;
 	hello.player_id = config.player_id;
 	hello.abilities = config.abilities;
-	hello.supporter_key = config.supporter_key;
+	// That we support the project: the proof, signed for this Hello with the installation's key (never the key)
+	if(!config.supporter_proof.empty() && config.has_installation_key
+		&& SignWithInstallation(config.installation_key, SupporterChallenge(hello.guest_nonce), hello.supporter_sig))
+		hello.supporter_proof = config.supporter_proof;
 	if(config.look.kind == LookKind::Colour || config.look.kind == LookKind::Colours)
 		hello.look = config.look;
 	else if(config.look.kind == LookKind::Skin && own_skin.Valid())

@@ -41,8 +41,12 @@ struct ClientConfig
 	uint8_t media = 0;
 	/** What the Hello says this app can do (HelloAbilities). Less only to play an older app in tests. */
 	uint8_t abilities = kAbilitiesOfThisVersion;
-	/** Our supporter key (supporter.h), or empty: the host shows a heart next to our name. */
-	std::string supporter_key;
+	/**
+	 * Our supporter's proof (ownership.h, "supporter:project", from the looks server for our supporter
+	 * key), or empty: signed for each Hello with installation_key, the host shows a heart next to our
+	 * name. Never the supporter key itself: it opens the project's relay, room links and looks.
+	 */
+	std::string supporter_proof;
 	/**
 	 * How our controller looks to everybody (docs/controller-skins.md): a free colour, or a skin
 	 * whose signed file (skin.h) is `skin`; the host fetches it from us and checks it.
@@ -51,7 +55,8 @@ struct ClientConfig
 	std::vector<uint8_t> skin;
 	/**
 	 * With a skin: the proof that this installation bought it (ownership.h), and the installation's
-	 * own key, which signs the Hello for it. Without (a supporter key, or none yet): sent as before.
+	 * own key, which signs the Hello for it and for supporter_proof. Without (a supporter, or none
+	 * yet): sent as before.
 	 */
 	std::string ownership_proof;
 	std::array<uint8_t, 32> installation_key{};

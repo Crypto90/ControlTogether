@@ -115,9 +115,21 @@ offline, from the stamp in each look (`licensee`) and the key's date.
 
 ### The heart
 
-A host shows the heart next to a player whose key it has checked, and next to its
+A host shows the heart next to a player who has proven to be a supporter, and next to its
 own name. Hosts and players with a version before 0.7.0 see no hearts. A build of
 somebody else (a fork) knows no supporters.
+
+**The key never goes to another player.** It opens the project's relay, the room links and the
+looks, and a host is just another player, perhaps a stranger in a public room. From 1.3.0 a guest
+proves it instead with the looks server's **supporter's proof** (`supporter:project`,
+[server/looks/README.md](../server/looks/README.md#ownership-proofs)): the app asks for it with the
+key, at the project's own looks server only, a moment after it starts, every 6 hours and when the
+key changes; it is bound to the installation's own key, names nothing of the supporter, and lasts
+as long as the key. In its Hello the guest sends the proof and signs that Hello with its
+installation key (`SupporterChallenge`, coplay/include/coplay/ownership.h), so that a proof copied
+elsewhere proves nothing. The page for web browsers does the same with a key of the browser's own
+(web/js/supporterproof.js). Apps before 1.3.0 sent the key itself; a host still reads it for the
+heart. A host before 1.3.0 shows no heart for a guest of 1.3.0, which sends no key.
 
 ### Supporter rooms first
 

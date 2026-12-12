@@ -44,7 +44,8 @@ import { DesktopControl, KeyMouse, canvasPictureRect } from './keymouse.js';
 import { STATS_COMPACT, STATS_DETAILED, STATS_OFF, compactLine, nextLevel } from './statsline.js';
 import { WEAK_DEFAULT_PERCENT, WeakNote } from './weaknote.js';
 import { JoinError, Session } from './session.js';
-import { Skins } from './skins.js';
+import { Skins, checkSupporterKey } from './skins.js';
+import { SupporterProof } from './supporterproof.js';
 import { readSkinFile } from './skinrender.js';
 import { shownKind } from './padshapes.js';
 import { CLOSED, LOOKING, OPEN, RECENT_KEY, UNKNOWN, addJoined, consoleOf, joinedText, lookForHost, readRecent,
@@ -215,6 +216,10 @@ let lobbyOn = true;
 // (skins.js; skins are chosen in the app only), the look it goes into a session with, and the others'
 // skins that arrived in the session, read and checked
 const skins = new Skins();
+// A supporter's heart in a session: the looks server's proof for this browser, never the key (supporterproof.js)
+const supporterProof = new SupporterProof();
+// A supporter's proof ahead of the first session, so that joining does not wait for it
+checkSupporterKey(skins.supporterKey).then((c) => (c.valid ? supporterProof.refresh(skins.supporterKey) : null)).catch(() => {});
 let ownLook = { kind: 0 };
 /** The Controller shape this session started with: "" (Automatic), "ds", "ds4" or "xb". */
 let sessionShape = '';
@@ -1622,9 +1627,16 @@ function makeSession() {
     name: $('join-name').value.trim(),
     playerId: playerId(),
     avatar,
-    // How our controller looks to everybody, and our supporter key (the host shows the heart)
+    // How our controller looks to everybody, and that we support the project (the host shows the heart):
+    // the looks server's proof, signed for the Hello; the key itself never goes to a host
     look: ownLook.kind ? ownLook : null,
-    supporterKey: skins.supporter ? skins.supporterKey : '',
+    supporterSign: async (nonce) => {
+      await skins.refresh();
+      if (!skins.supporter) return null;
+      // A proof missing or older than 6 hours: asked for now, a few seconds at most
+      await Promise.race([supporterProof.refresh(skins.supporterKey).catch(() => false), new Promise((r) => setTimeout(r, 3000))]);
+      return supporterProof.forHello(nonce);
+    },
     want: wantFlags(),
     // The picture it asks for: the host decides (Auto), its console's own, or a smaller one it makes
     picture: prefs.picture,

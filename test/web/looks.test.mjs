@@ -40,15 +40,20 @@ test('the looks in the session state, as coplay writes them', () => {
   assert.ok(c && !c.hasLooks && c.participants.length === 3);
 });
 
-test('the Hello with a look and a supporter key, as coplay writes it', () => {
+test('the Hello with a look and a supporter\'s proof, as coplay writes it, never a key', () => {
   const base = { nonce: new Uint8Array(16), want: 7, controller: 1, name: 'Ann', avatar: null, media: 0, battery: 255,
     playerId: unhex('0102030405060708') };
   const frame = (o) => hex(P.helloFrame(Object.assign({}, base, o)).subarray(2));
+  const sig = new Uint8Array(64).fill(0x11);
   assert.equal(frame({ look: { kind: P.LOOK_COLOUR, colour: 'PS5 (black)' } }), V.helloColour);
-  assert.equal(frame({ look: { kind: P.LOOK_SKIN, skin: { hash: unhex('0102030405060708'), size: 0x7918, valid: true } }, supporterKey: 'psrpt-s1.abc.def' }), V.helloSkin);
-  assert.equal(frame({ supporterKey: 'psrpt-s1.abc.def' }), V.helloKeyOnly);
-  // Without a look and a key, the Hello of 0.8.0
-  assert.equal(frame({}), V.helloKeyOnly.slice(0, V.helloKeyOnly.length - 2 * (1 + 'psrpt-s1.abc.def'.length)));
+  assert.equal(frame({ look: { kind: P.LOOK_SKIN, skin: { hash: unhex('0102030405060708'), size: 0x7918, valid: true } },
+    supporterProof: 'psrpt-o1.abc.def', supporterSig: sig }), V.helloSkin);
+  assert.equal(frame({ supporterProof: 'psrpt-o1.abc.def', supporterSig: sig }), V.helloProofOnly);
+  // A key given by mistake is never written; a proof without its signature neither
+  assert.equal(frame({ supporterKey: 'psrpt-s1.abc.def' }), frame({}));
+  assert.equal(frame({ supporterProof: 'psrpt-o1.abc.def' }), frame({}));
+  // Without a look and a proof, the Hello of 0.8.0
+  assert.ok(V.helloProofOnly.startsWith(frame({})) && frame({}).endsWith('0102030405060708' + '05'));
   assert.equal(P.cleanLookColour('a\nb'), '');
   assert.equal(P.cleanLookColour('x'.repeat(33)), '');
 });

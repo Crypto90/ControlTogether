@@ -4,6 +4,10 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## Unreleased
+
+- **Your supporter key stays yours.** For the heart next to your name, the app sent your supporter key to the host of every session you joined. That key also opens the project's relay, your room link and your looks, and a host is just another player, sometimes a stranger in a public room. Now the app gets a proof from the project's looks server instead, made for this installation only and signed anew for each session, and sends that: it shows the heart and opens nothing. The page for web browsers does the same. A host with an older version shows no heart for you until it updates.
+
 ## 1.2.2
 
 - **Friends' controllers at rest on Windows.** Sharing This computer or a game computer on Windows, the controllers the app adds for friends read with their sticks a little off centre until somebody pressed something, and the ones nobody held stayed so. Games that add up the sticks of every controller, such as the N64 recomps, made your character walk by itself, more with every free place. They read centred from the start now.

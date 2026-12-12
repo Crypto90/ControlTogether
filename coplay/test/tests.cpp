@@ -2518,23 +2518,45 @@ TEST(net_supporters_get_a_heart_the_host_has_checked)
 	CHECK(GenerateSupporterKeyPair(priv, pub));
 	const int64_t now = static_cast<int64_t>(std::time(nullptr));
 	const std::string good = IssueSupporterKey(priv, NewSupporterId(), now + 3600);
-	const std::string old = IssueSupporterKey(priv, NewSupporterId(), now - 10);
-	SupporterPrivateKey other_priv;
-	SupporterPublicKey other_pub;
-	CHECK(GenerateSupporterKeyPair(other_priv, other_pub));
-	const std::string foreign = IssueSupporterKey(other_priv, NewSupporterId(), now + 3600);
+	// Guests prove it with the looks server's proof, bound to their installation, never with the key
+	std::array<uint8_t, 32> server_seed, other_seed;
+	InstallationPublicKey server_pub, other_pub;
+	CHECK(GenerateInstallationKey(server_seed, server_pub) && GenerateInstallationKey(other_seed, other_pub));
+	InstallationPrivateKey ann_priv, ben_priv, cleo_priv, finn_priv;
+	InstallationPublicKey ann_pub, ben_pub, cleo_pub, finn_pub;
+	CHECK(GenerateInstallationKey(ann_priv, ann_pub) && GenerateInstallationKey(ben_priv, ben_pub)
+		&& GenerateInstallationKey(cleo_priv, cleo_pub) && GenerateInstallationKey(finn_priv, finn_pub));
+	auto proof_for = [&](const InstallationPublicKey &inst, int64_t expires, const std::array<uint8_t, 32> &seed) {
+		OwnershipProof p;
+		p.installation = InstallationKeyToText(inst);
+		p.kind = "supporter";
+		p.id = kSupporterProofId;
+		p.issued = now - 10;
+		p.expires = expires;
+		return IssueOwnershipProof(seed, p);
+	};
+	const std::string ann_proof = proof_for(ann_pub, now + 3600, server_seed);
+	auto with_proof = [](const std::string &proof, const InstallationPrivateKey &key) {
+		return [proof, key](ClientConfig &c) {
+			c.supporter_proof = proof;
+			c.installation_key = key;
+			c.has_installation_key = true;
+		};
+	};
 
-	TestHost h(4, {}, [&](HostConfig &c) {
+	TestHost h(6, {}, [&](HostConfig &c) {
 		c.supporter_public_key = SupporterPublicKeyToText(pub);
+		c.proof_public_key = InstallationKeyToText(server_pub);
 		c.own_supporter_key = good;
 	});
-	auto with_key = [](const std::string &key) { return [key](ClientConfig &c) { c.supporter_key = key; }; };
-	TestGuest a(h.MakeInvite(), "Ann", kWantAll, 3000, {}, 0, 1500, with_key(good));
-	TestGuest b(h.MakeInvite(), "Ben", kWantAll, 3000, {}, 0, 1500, with_key(old));
-	TestGuest c(h.MakeInvite(), "Cleo", kWantAll, 3000, {}, 0, 1500, with_key(foreign));
+	TestGuest a(h.MakeInvite(), "Ann", kWantAll, 3000, {}, 0, 1500, with_proof(ann_proof, ann_priv));
+	// Run out; signed by somebody else; Ann's proof in another installation; none
+	TestGuest b(h.MakeInvite(), "Ben", kWantAll, 3000, {}, 0, 1500, with_proof(proof_for(ben_pub, now - 10, server_seed), ben_priv));
+	TestGuest c(h.MakeInvite(), "Cleo", kWantAll, 3000, {}, 0, 1500, with_proof(proof_for(cleo_pub, now + 3600, other_seed), cleo_priv));
+	TestGuest f(h.MakeInvite(), "Finn", kWantAll, 3000, {}, 0, 1500, with_proof(ann_proof, finn_priv));
 	TestGuest d(h.MakeInvite(), "Dan");
-	CHECK(a.Connect() && b.Connect() && c.Connect() && d.Connect());
-	CHECK(WaitFor([&] { return h.host->Guests().size() == 4; }, 3000));
+	CHECK(a.Connect() && b.Connect() && c.Connect() && f.Connect() && d.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 5; }, 3000));
 	auto heart = [&](TestGuest &g, const std::string &name) {
 		for(const Participant &p : g.LastState().participants)
 		{
@@ -2544,9 +2566,8 @@ TEST(net_supporters_get_a_heart_the_host_has_checked)
 		return -1;
 	};
 	CHECK(WaitFor([&] { return heart(d, "Ann") == 1 && heart(d, "Dan") == 0; }, 2000));
-	// Run out, made by somebody else, or none: no heart
-	CHECK(heart(d, "Ben") == 0 && heart(d, "Cleo") == 0);
-	// The host's own key
+	CHECK(heart(d, "Ben") == 0 && heart(d, "Cleo") == 0 && heart(d, "Finn") == 0);
+	// The host's own key, which never leaves it
 	CHECK(heart(d, "Host") == 1);
 	h.host->SetOwnSupporterKey("");
 	CHECK(WaitFor([&] { return heart(a, "Host") == 0; }, 2000));
@@ -2555,30 +2576,61 @@ TEST(net_supporters_get_a_heart_the_host_has_checked)
 		supporters += g.supporter ? 1 : 0;
 	CHECK(supporters == 1);
 
-	// A host without the project's key shows no hearts at all
+	// A host without the proofs' key shows no hearts for guests
 	TestHost plain;
-	TestGuest e(plain.MakeInvite(), "Eve", kWantAll, 3000, {}, 0, 1500, with_key(good));
+	TestGuest e(plain.MakeInvite(), "Eve", kWantAll, 3000, {}, 0, 1500, with_proof(ann_proof, ann_priv));
 	CHECK(e.Connect());
 	CHECK(WaitFor([&] { return plain.host->Guests().size() == 1; }, 2000));
 	CHECK(!plain.host->Guests()[0].supporter);
 	CHECK(WaitFor([&] { return heart(e, "Eve") == 0; }, 2000));
 
-	// Older hosts read the Hello as before: the key comes after everything they know
+	// The Hello: the proof after everything hosts before 1.3.0 know, the key, the look and the skin's
+	// proof before it written empty; the key itself is never in it
 	HelloPayload hello;
 	hello.name = "Ann";
 	hello.player_id = 7;
-	hello.supporter_key = good;
+	hello.supporter_proof = ann_proof;
+	CHECK(SignWithInstallation(ann_priv, SupporterChallenge(hello.guest_nonce), hello.supporter_sig));
 	std::vector<uint8_t> buf;
 	ByteWriter w(buf);
 	WriteHello(w, hello);
 	HelloPayload back;
 	ByteReader r(buf.data(), buf.size());
-	CHECK(ReadHello(r, back) && back.supporter_key == good && back.player_id == 7);
-	hello.supporter_key.clear();
+	CHECK(ReadHello(r, back) && back.supporter_key.empty() && back.look.kind == LookKind::None && back.ownership_proof.empty()
+		&& back.supporter_proof == ann_proof && back.supporter_sig == hello.supporter_sig && back.player_id == 7);
+	CHECK(CheckSupporterProof(back.supporter_proof, back.supporter_sig, back.guest_nonce, InstallationKeyToText(server_pub), now));
+	// Signed for another Hello, or a proof of a skin: not a supporter's
+	std::array<uint8_t, 16> other_nonce{};
+	other_nonce[0] = 1;
+	CHECK(!CheckSupporterProof(back.supporter_proof, back.supporter_sig, other_nonce, InstallationKeyToText(server_pub), now));
+	OwnershipProof skin;
+	skin.installation = InstallationKeyToText(ann_pub);
+	skin.kind = "skin";
+	skin.id = "walnut";
+	skin.issued = now - 10;
+	skin.expires = now + 3600;
+	CHECK(!CheckSupporterProof(IssueOwnershipProof(server_seed, skin), back.supporter_sig, back.guest_nonce, InstallationKeyToText(server_pub), now));
+	// A supporter's proof with another id is not one
+	OwnershipProof odd = skin;
+	odd.kind = "supporter";
+	odd.id = "0123456789abcdef";
+	CHECK(CheckOwnershipProof(IssueOwnershipProof(server_seed, odd), InstallationKeyToText(server_pub), now) == OwnershipCheck::Malformed);
+	// Without the proof the Hello is as before
+	hello.supporter_proof.clear();
 	std::vector<uint8_t> plain_buf;
 	ByteWriter pw(plain_buf);
 	WriteHello(pw, hello);
-	CHECK(plain_buf.size() + 1 + good.size() == buf.size() && std::equal(plain_buf.begin(), plain_buf.end(), buf.begin()));
+	HelloPayload plain_back;
+	ByteReader pr(plain_buf.data(), plain_buf.size());
+	CHECK(ReadHello(pr, plain_back) && plain_back.supporter_proof.empty() && plain_buf.size() < buf.size());
+	// Older apps' keys are still read, for the heart only
+	hello.supporter_key = good;
+	std::vector<uint8_t> key_buf;
+	ByteWriter kw(key_buf);
+	WriteHello(kw, hello);
+	HelloPayload key_back;
+	ByteReader kr(key_buf.data(), key_buf.size());
+	CHECK(ReadHello(kr, key_back) && key_back.supporter_key == good);
 }
 
 TEST(look_colours_per_controller_and_as_before_without_them)

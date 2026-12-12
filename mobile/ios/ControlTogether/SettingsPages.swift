@@ -268,7 +268,8 @@ enum SettingSets {
     private static var d: UserDefaults { .standard }
     private static let store = UserDefaults(suiteName: "net.gamernova.controltogether.sets") ?? .standard
     /** Who this installation is to hosts and the looks server, what it bought, the film seen: not a set's. */
-    static let installation: Set<String> = ["player_id", "owner_token", "installation_seed", "proofs", "intro", "streamer_mode_seen"]
+    static let installation: Set<String> = ["player_id", "owner_token", "installation_seed", "proofs", "supporter_proof_at",
+                                            "supporter_proof_key", "intro", "streamer_mode_seen"]
     /// Settings both apps keep under the same names: what a file from the other kind of device brings.
     static let common: Set<String> = ["name", "vol_game", "vol_voice", "vol_music", "meet", "stun", "rumble_level", "stats_level",
                                       "stats_items", "look_kind", "look_colour", "look_colour_ds4", "look_colour_xb", "look_shape",

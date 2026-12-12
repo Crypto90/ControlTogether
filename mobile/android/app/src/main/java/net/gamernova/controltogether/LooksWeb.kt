@@ -148,13 +148,20 @@ class LooksWeb(
             keep.lookSkin = skin
             keep.lookSkinVersion = a.optInt("version")
             keep.shape = a.optString("shape")
-            keep.supporterKey = a.optString("supporterKey")
+            val key = a.optString("supporterKey")
+            val newKey = key != keep.supporterKey
+            keep.supporterKey = key
+            // A new key: its supporter's proof now, for the heart in the next session
+            if (newKey) LiveLooks.refreshSupporterProof(context)
             JSONObject().put("ok", true)
         }
         "setProofs" -> {
             val list = a.optJSONArray("proofs")
-            val lines = (0 until (list?.length() ?: 0)).map { list!!.optString(it) }.filter { it.startsWith("psrpt-o1.") }
-            if (lines.isNotEmpty()) keep.proofs = lines.joinToString("\n")
+            val lines = (0 until (list?.length() ?: 0)).map { list!!.optString(it) }
+                .filter { it.startsWith("psrpt-o1.") && it.length <= 400 && it.all { c -> c.code in 33..126 } }
+            // Merged, not replaced: an answer the page got without the supporter key brings no supporter's
+            // proof, and the one kept stays while it is valid (Native.proofsMerge)
+            if (lines.isNotEmpty()) keep.proofs = Native.proofsMerge(keep.proofs, lines.joinToString("\n")) ?: keep.proofs
             JSONObject().put("ok", true)
         }
         "redeemed" -> {

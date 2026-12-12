@@ -1671,20 +1671,16 @@ int ct_session_set_look(ct_session *s, int kind, const char *colour, const char 
 	return 1;
 }
 
-void ct_session_set_supporter(ct_session *s, const char *key)
-{
-	if(s && !s->C())
-		s->config.supporter_key = key ? key : "";
-}
-
 void ct_session_set_ownership(ct_session *s, const char *proof, const uint8_t installation_key[32])
 {
 	if(!s || s->C())
 		return;
 	s->config.ownership_proof = proof ? proof : "";
-	s->config.has_installation_key = installation_key != nullptr && s->config.ownership_proof.size() > 0;
-	if(s->config.has_installation_key)
+	if(installation_key != nullptr && !s->config.ownership_proof.empty())
+	{
 		std::copy(installation_key, installation_key + 32, s->config.installation_key.begin());
+		s->config.has_installation_key = true;
+	}
 }
 
 int64_t UnixNow()
@@ -1753,6 +1749,83 @@ int ct_proof_pick(const char *proofs, const uint8_t seed[32], const char *skin_i
 		at = end + 1;
 	}
 	return 0;
+}
+
+namespace {
+
+/** Each line of `text`, trimmed, that is not empty. */
+std::vector<std::string> ProofLines(const char *text)
+{
+	std::vector<std::string> lines;
+	const std::string all = text ? text : "";
+	size_t at = 0;
+	while(at <= all.size())
+	{
+		size_t end = all.find('\n', at);
+		if(end == std::string::npos)
+			end = all.size();
+		std::string line = all.substr(at, end - at);
+		while(!line.empty() && (line.back() == '\r' || line.back() == ' '))
+			line.pop_back();
+		if(!line.empty())
+			lines.push_back(line);
+		at = end + 1;
+	}
+	return lines;
+}
+
+bool SupporterProofNow(const std::string &line, OwnershipProof *proof = nullptr)
+{
+	OwnershipProof p;
+	if(CheckOwnershipProof(line, CTMOBILE_PROOF_PUBKEY, UnixNow(), &p) != OwnershipCheck::Valid || p.kind != "supporter")
+		return false;
+	if(proof)
+		*proof = p;
+	return true;
+}
+
+} // namespace
+
+int ct_session_set_supporter_proof(ct_session *s, const char *proofs, const uint8_t seed[32])
+{
+	if(!s || s->C() || !seed)
+		return 0;
+	s->config.supporter_proof.clear();
+	char mine[64] = "";
+	if(!ct_installation_public(seed, mine, sizeof(mine)))
+		return 0;
+	for(const std::string &line : ProofLines(proofs))
+	{
+		OwnershipProof proof;
+		if(SupporterProofNow(line, &proof) && proof.installation == mine)
+		{
+			s->config.supporter_proof = line;
+			std::copy(seed, seed + 32, s->config.installation_key.begin());
+			s->config.has_installation_key = true;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+int ct_proofs_merge(const char *kept, const char *fresh, char *out, size_t out_size)
+{
+	std::vector<std::string> keep = ProofLines(fresh);
+	if(std::none_of(keep.begin(), keep.end(), [](const std::string &l) { return SupporterProofNow(l); }))
+	{
+		for(const std::string &line : ProofLines(kept))
+		{
+			if(SupporterProofNow(line))
+				keep.push_back(line);
+		}
+	}
+	std::string all;
+	for(const std::string &line : keep)
+		all += (all.empty() ? "" : "\n") + line;
+	if(!out || all.size() + 1 > out_size)
+		return 0;
+	Copy(all, out, out_size);
+	return 1;
 }
 
 int ct_skin_check(const uint8_t *data, size_t size)

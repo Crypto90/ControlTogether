@@ -583,8 +583,12 @@ export function readLook(r) {
   return { kind: LOOK_NONE };
 }
 
-/** The first message: the version in front, then what a guest says about itself. */
-export function helloFrame({ nonce, want, controller, name, avatar, media, battery, playerId, look, supporterKey }) {
+/**
+ * The first message: the version in front, then what a guest says about itself. `supporterProof` and
+ * `supporterSig` (64 bytes): the looks server's proof that we support the project and its signature for
+ * this Hello (supporterproof.js), for the heart next to our name; never the supporter key itself.
+ */
+export function helloFrame({ nonce, want, controller, name, avatar, media, battery, playerId, look, supporterProof, supporterSig }) {
   const w = new Writer(96);
   w.u8(PT.Hello);
   w.u8(PROTOCOL_VERSION);
@@ -597,11 +601,24 @@ export function helloFrame({ nonce, want, controller, name, avatar, media, batte
   w.u8(battery);
   w.bytes(playerId); // 8 random bytes, the same for as long as the page is open
   w.u8(ABILITY_BIG_ROOMS | ABILITY_STATS); // reads rooms of up to MAX_GUESTS guests, says how the picture plays
-  // The supporter key (the host checks it and shows a heart), then how our controller looks: as the
-  // app sends them, the key written (empty) whenever a look follows
-  const key = typeof supporterKey === 'string' && supporterKey.length <= 255 ? supporterKey : '';
-  if (key || (look && look.kind !== LOOK_NONE)) w.str8(key, 255);
-  if (look && look.kind !== LOOK_NONE) writeLook(w, look);
+  // Then, as the app writes them, each part when a later one follows: the supporter key's place (apps
+  // before 1.3.0 sent the key; it opens the project's relay, room links and looks, so it stays empty),
+  // how our controller looks, a skin's proof (the page wears none), and the supporter's proof
+  const looks = !!(look && look.kind !== LOOK_NONE);
+  const proof = typeof supporterProof === 'string' && supporterProof.length > 0 && supporterProof.length <= 1024
+    && supporterSig instanceof Uint8Array && supporterSig.length === 64 ? supporterProof : '';
+  if (looks || proof) w.str8('', 255);
+  if (looks) writeLook(w, look);
+  else if (proof) {
+    w.u8(LOOK_NONE);
+    w.u8(0);
+  }
+  if (proof) {
+    w.str16('');
+    w.bytes(new Uint8Array(64));
+    w.str16(proof);
+    w.bytes(supporterSig);
+  }
   return w.done();
 }
 
