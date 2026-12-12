@@ -2567,9 +2567,14 @@ function psrpt_looks_owned(string $codes, string $owner, array $skins_released):
  * (coplay's ownership.h checks it, offline, by the public key built into the apps). None without a
  * proof key, without an installation key, or for a token whose installation key is another.
  *
+ * With a supporter key that is valid now ($supporter, psrpt_looks_supporter()'s answer), also the
+ * proof "supporter:project", until the key runs out: a guest shows it to a host for the heart next
+ * to its name, instead of the key, which opens the relay, the room links and the looks and so never
+ * goes to another player. It names no id of the key's.
+ *
  * @return list<string>
  */
-function psrpt_looks_proofs(string $codes, string $owner, $inst_text, array $skins_released, int $now): array
+function psrpt_looks_proofs(string $codes, string $owner, $inst_text, array $skins_released, int $now, ?array $supporter = null): array
 {
     $secret = psrpt_looks_proof_secret();
     $inst = psrpt_looks_inst($inst_text);
@@ -2577,11 +2582,17 @@ function psrpt_looks_proofs(string $codes, string $owner, $inst_text, array $ski
         return [];
     }
     [$looks, $skins] = psrpt_looks_owned($codes, $owner, $skins_released);
-    $items = array_merge(array_map(fn ($s) => 'skin:' . $s, $skins), array_map(fn ($l) => 'look:' . $l, $looks));
     $until = $now + PSRPT_LOOKS_PROOF_DAYS * 86400;
+    $items = [];
+    foreach (array_merge(array_map(fn ($s) => 'skin:' . $s, $skins), array_map(fn ($l) => 'look:' . $l, $looks)) as $item) {
+        $items[] = [$item, $until];
+    }
+    if ($supporter !== null && isset($supporter['exp']) && (int) $supporter['exp'] > $now) {
+        $items[] = ['supporter:project', min($until, (int) $supporter['exp'])];
+    }
     $proofs = [];
-    foreach ($items as $item) {
-        $payload = '{"v":1,"inst":"' . $inst . '","item":"' . $item . '","iat":' . $now . ',"exp":' . $until . '}';
+    foreach ($items as [$item, $exp]) {
+        $payload = '{"v":1,"inst":"' . $inst . '","item":"' . $item . '","iat":' . $now . ',"exp":' . $exp . '}';
         $proofs[] = 'psrpt-o1.' . psrpt_looks_b64url($payload) . '.' . psrpt_looks_b64url(sodium_crypto_sign_detached($payload, $secret));
     }
     return $proofs;
@@ -2598,7 +2609,8 @@ if (PHP_SAPI === 'cli') {
     exit(psrpt_looks_cli(array_slice((array) ($_SERVER['argv'] ?? []), 1)));
 }
 // Web pages have no business here but the page for web browsers, for the skins of its players
-// (PSRPT_LOOKS_ORIGINS): the list, a skin's file, redeem, peek, choose, renew and the linked purchases. The app sends no Origin.
+// (PSRPT_LOOKS_ORIGINS): the list, a skin's file, redeem, peek, choose, renew, the linked purchases and
+// the proofs (a supporter's, for the heart in a session). The app sends no Origin.
 if (isset($_SERVER['HTTP_ORIGIN'])) {
     $origin = (string) $_SERVER['HTTP_ORIGIN'];
     $allowed = false;
@@ -2607,7 +2619,7 @@ if (isset($_SERVER['HTTP_ORIGIN'])) {
         $allowed = $allowed || ($page !== '' && strcasecmp($page, $origin) === 0 && preg_match('#^https?://[A-Za-z0-9.:\[\]-]+$#', $origin));
     }
     $what = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? (string) ($_POST['action'] ?? '') : (isset($_GET['preview']) ? 'preview' : 'list');
-    if (!$allowed || !in_array($what, ['list', 'redeem', 'peek', 'choose', 'renew', 'link', 'link_confirm', 'purchases', 'use', 'give', 'unlink'], true)) {
+    if (!$allowed || !in_array($what, ['list', 'redeem', 'peek', 'choose', 'renew', 'link', 'link_confirm', 'purchases', 'use', 'give', 'unlink', 'proof'], true)) {
         psrpt_looks_answer(403, ['ok' => false, 'error' => 'the looks are for the app, not for web pages']);
     }
     $GLOBALS['psrpt_looks_cors'] = $origin;
@@ -3114,7 +3126,20 @@ if ($action === 'proof') {
     if (!psrpt_looks_inst_bind($codes, $owner, (string) $_POST['inst'])) {
         psrpt_looks_answer(403, ['ok' => false, 'code' => 'other_installation', 'error' => 'this token belongs to another installation']);
     }
-    psrpt_looks_answer(200, ['ok' => true, 'proofs' => psrpt_looks_proofs($codes, $owner, $_POST['inst'], $skins_released, time())]);
+    // With the supporter key (only ever sent here, the project's own server): the supporter's proof too.
+    // A key that is not valid now gives none, and says why, the other proofs still
+    $supporter = null;
+    $supporter_error = null;
+    if (($_POST['key'] ?? '') !== '') {
+        $checked = psrpt_looks_supporter($_POST['key']);
+        if (is_array($checked)) {
+            $supporter = $checked;
+        } else {
+            $supporter_error = $checked;
+        }
+    }
+    psrpt_looks_answer(200, ['ok' => true, 'proofs' => psrpt_looks_proofs($codes, $owner, $_POST['inst'], $skins_released, time(), $supporter)]
+        + ($supporter_error !== null ? ['supporter' => $supporter_error] : []));
 }
 
 if ($action !== 'get') {

@@ -7,8 +7,10 @@
 // supporter key (never by a page), their pictures kept for the pages, and what the pages need to
 // decide which looks may be used: the installed looks, the proofs and whether looks need them, in
 // the live settings. LivePage (and LooksNotice) hand over every message whose type starts with
-// "look", the paths /look/ and /scene/look/, and the sounds "look:<id>/<file>".
+// "look", the paths /look/ and /scene/look/, and the sounds "look:<id>/<file>". And the supporter's
+// proof for the heart in others' sessions (refreshSupporterProof), which goes there instead of the key.
 
+import CryptoKit
 import CTCore
 import Foundation
 import UIKit
@@ -304,6 +306,63 @@ enum LiveLooks {
             }
             try? data.write(to: file)
             done(["ok": true, "data": data.base64EncodedString()])
+        }
+    }
+
+    // ---- the supporter's proof
+
+    /// A request for the supporter's proof is under way.
+    private static var proofAsking = false
+
+    /**
+     * The supporter's proof (docs/supporters.md): while the supporter key is valid, the looks server's
+     * proof "supporter:project" for this installation, which a guest's Hello carries for the heart next
+     * to its name instead of the key (Session): the key opens the project's relay, room links and looks,
+     * and a host is just another player. The key goes to the looks server only. Asked for at the start,
+     * whenever the app comes back and when the key is set, at most every 6 hours for the same key.
+     */
+    static func refreshSupporterProof() {
+        work.async {
+            let settings = AppSettings()
+            let key = settings.validSupporterKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty else { return }
+            // Which key was asked for last, as its hash: the key itself is kept in one place only
+            let mark = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
+            let d = UserDefaults.standard
+            let now = Date().timeIntervalSince1970
+            guard d.string(forKey: "supporter_proof_key") != mark || now - d.double(forKey: "supporter_proof_at") >= 6 * 3600 else { return }
+            let inst = settings.installationPublic
+            guard !inst.isEmpty else { return }
+            lock.lock()
+            let free = !proofAsking
+            proofAsking = true
+            lock.unlock()
+            guard free else { return }
+            let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.~"))
+            let enc = { (s: String) in s.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
+            let body = "v=1&action=proof&owner=\(enc(settings.ownerToken))&inst=\(enc(inst))&key=\(enc(key))"
+            request(LooksWeb.looksURL, body: body, most: 1024 * 1024) { status, data, error in
+                defer {
+                    lock.lock()
+                    proofAsking = false
+                    lock.unlock()
+                }
+                // Not reached: again when the app comes back. Any answer: not again for 6 hours (the server counts the requests)
+                guard status != 0 else { return AppLog.warn("The looks server could not be reached for the supporter's proof: \(error)") }
+                d.set(now, forKey: "supporter_proof_at")
+                d.set(mark, forKey: "supporter_proof_key")
+                guard status == 200, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], o["ok"] as? Bool == true else {
+                    return AppLog.warn("The looks server gave no supporter's proof (\(status))")
+                }
+                if let why = o["supporter"] as? String { AppLog.warn("The looks server gave no supporter's proof: \(why)") }
+                let lines = (o["proofs"] as? [String] ?? []).filter { $0.hasPrefix("psrpt-o1.") && $0.count <= 400 }
+                guard !lines.isEmpty else { return }
+                // On the main thread, as the Controller skins page's proofs: neither drops what the other kept
+                DispatchQueue.main.async {
+                    settings.keepProofs(lines.joined(separator: "\n"))
+                    work.async { sync() }
+                }
+            }
         }
     }
 

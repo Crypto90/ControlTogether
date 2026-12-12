@@ -1211,9 +1211,13 @@ JNIEXPORT jboolean JNICALL FN(setLook)(JNIEnv *env, jobject, jlong h, jint kind,
 		file.empty() ? nullptr : file.data(), file.size()) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT void JNICALL FN(setSupporter)(JNIEnv *env, jobject, jlong h, jstring key)
+/** The supporter's proof for the heart, never the key (ct_session_set_supporter_proof). */
+JNIEXPORT jboolean JNICALL FN(setSupporterProof)(JNIEnv *env, jobject, jlong h, jstring proofs, jbyteArray seed)
 {
-	ct_session_set_supporter(From(h)->session, Str(env, key).c_str());
+	const std::vector<uint8_t> k = Vec(env, seed);
+	if(k.size() != 32)
+		return JNI_FALSE;
+	return ct_session_set_supporter_proof(From(h)->session, Str(env, proofs).c_str(), k.data()) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL FN(setOwnership)(JNIEnv *env, jobject, jlong h, jstring proof, jbyteArray seed)
@@ -1277,6 +1281,17 @@ JNIEXPORT jstring JNICALL FN(proofPick)(JNIEnv *env, jobject, jstring proofs, jb
 	if(k.size() != 32 || !ct_proof_pick(Str(env, proofs).c_str(), k.data(), Str(env, skin).c_str(), out, sizeof(out)))
 		return nullptr;
 	return env->NewStringUTF(out);
+}
+
+/** The proofs to keep after the looks server answered (ct_proofs_merge); null if they do not fit. */
+JNIEXPORT jstring JNICALL FN(proofsMerge)(JNIEnv *env, jobject, jstring kept, jstring fresh)
+{
+	// As long as both together: a proof is some 300 characters, and every skin and look has one
+	const std::string k = Str(env, kept), f = Str(env, fresh);
+	std::vector<char> out(k.size() + f.size() + 2);
+	if(!ct_proofs_merge(k.c_str(), f.c_str(), out.data(), out.size()))
+		return nullptr;
+	return env->NewStringUTF(out.data());
 }
 
 JNIEXPORT void JNICALL FN(setAvatar)(JNIEnv *env, jobject, jlong h, jbyteArray data)

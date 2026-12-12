@@ -6,6 +6,7 @@ The section of a version becomes the "What's new" part of its release notes
 
 ## Unreleased
 
+- **Your supporter key stays yours.** For the heart next to your name, the app sent your supporter key to the host of every session you joined. That key also opens the project's relay, your room link and your looks, and a host is just another player, sometimes a stranger in a public room. Now the app gets a proof from the project's looks server instead, made for this installation only and signed anew for each session, and sends that: it shows the heart and opens nothing. The page for web browsers does the same. A host with an older version shows no heart for you until it updates.
 - **A thank-you after a good evening.** After a session of half an hour or more with friends, the app shows a calm card, at most once a month and never to supporters: how long you played and with whom, and the ways to help ControlTogether side by side: as a supporter, with a controller skin, or with a gift for one of the friends you just played with. Not now just closes it. In the apps for computers, phones and tablets, and on the page for web browsers.
 - **When a friend cannot get in, the relay is named.** A friend whose router and yours could not connect is told, besides home Wi-Fi, a forwarded port or a VPN, that the host's relay gets everybody in. The host learns of it too: a friend who found the session and never got in brings a note saying what a relay does, and where to turn it on.
 

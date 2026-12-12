@@ -8,8 +8,6 @@
 import { Sound } from './audio.js';
 import { base64UrlDecode, base64UrlEncode } from './bytes.js';
 import { CAMERA_SIZES, Camera, makeAvatar } from './camera.js';
-import { carryOrigins } from './carry.js';
-import { CarryOffer } from './carryoffer.js';
 import { mentions, oneLine, placeRoomReaders, roomReactions, roomRunStarts } from './chatmarks.js';
 import { askDelete, chatInputRow, chatMessage, emojiPicker, flashMessage } from './chatview.js';
 import { ConnectScreen, connectPhase, connectView, dotPulse, isTalk } from './connectscreen.js';
@@ -44,7 +42,8 @@ import { DesktopControl, KeyMouse, canvasPictureRect } from './keymouse.js';
 import { STATS_COMPACT, STATS_DETAILED, STATS_OFF, compactLine, nextLevel } from './statsline.js';
 import { WEAK_DEFAULT_PERCENT, WeakNote } from './weaknote.js';
 import { JoinError, Session } from './session.js';
-import { Skins } from './skins.js';
+import { Skins, checkSupporterKey } from './skins.js';
+import { SupporterProof } from './supporterproof.js';
 import { SessionTally, openSupportNotice, supportNoticeDue, supportNoticeShown } from './supportnotice.js';
 import { readSkinFile } from './skinrender.js';
 import { shownKind } from './padshapes.js';
@@ -54,7 +53,7 @@ import { TouchControls } from './touch.js';
 import { TurnNotes, turnTags, whoPlays } from './turns.js';
 import { resolveRoomLink, roomLinkName } from './roomlinks.js';
 import { parseRoomCode, resolveRoomCode } from './roomcode.js';
-import { OLD_PAGE_URL, PAGE_URL } from './servers.js';
+import { PAGE_URL } from './servers.js';
 import { VoiceDialog } from './voicedialog.js';
 import { SkinsDialog } from './skinsdialog.js';
 import { VideoPlayer } from './video.js';
@@ -216,6 +215,10 @@ let lobbyOn = true;
 // (skins.js; skins are chosen in the app only), the look it goes into a session with, and the others'
 // skins that arrived in the session, read and checked
 const skins = new Skins();
+// A supporter's heart in a session: the looks server's proof for this browser, never the key (supporterproof.js)
+const supporterProof = new SupporterProof();
+// A supporter's proof ahead of the first session, so that joining does not wait for it
+checkSupporterKey(skins.supporterKey).then((c) => (c.valid ? supporterProof.refresh(skins.supporterKey) : null)).catch(() => {});
 // The card after a good session (supportnotice.js): how long and with whom, gathered while it runs
 const supportTally = new SessionTally();
 let supportPending = null;
@@ -1628,9 +1631,16 @@ function makeSession() {
     name: $('join-name').value.trim(),
     playerId: playerId(),
     avatar,
-    // How our controller looks to everybody, and our supporter key (the host shows the heart)
+    // How our controller looks to everybody, and that we support the project (the host shows the heart):
+    // the looks server's proof, signed for the Hello; the key itself never goes to a host
     look: ownLook.kind ? ownLook : null,
-    supporterKey: skins.supporter ? skins.supporterKey : '',
+    supporterSign: async (nonce) => {
+      await skins.refresh();
+      if (!skins.supporter) return null;
+      // A proof missing or older than 6 hours: asked for now, a few seconds at most
+      await Promise.race([supporterProof.refresh(skins.supporterKey).catch(() => false), new Promise((r) => setTimeout(r, 3000))]);
+      return supporterProof.forHello(nonce);
+    },
     want: wantFlags(),
     // The picture it asks for: the host decides (Auto), its console's own, or a smaller one it makes
     picture: prefs.picture,
@@ -3918,22 +3928,6 @@ function start() {
   });
   $('friends-button').addEventListener('click', () => friends.show());
   showFriendsCount(0, 0);
-
-  // ------------------------------------------------ what this browser kept at the page's old address
-  // Offered once at the new address (js/carry.js): friends, chats, recent sessions and settings
-  new CarryOffer({
-    origins: carryOrigins(PAGE_URL, OLD_PAGE_URL),
-    oldUrl: OLD_PAGE_URL,
-    friends: (json) => friends.carryIn(json),
-    settled: (ms) => friends.settled(ms),
-    // The friends' card for the new device has the name and picture that came over
-    profile: () => {
-      const stored = recall('psrpt.avatar');
-      const data = stored ? base64UrlDecode(stored) : null;
-      friends.setProfile(recall('psrpt.name'), data && data.length <= P.MAX_AVATAR_SIZE ? data : null);
-    },
-    busy: () => !!(session || joining),
-  });
 
   // ------------------------------------------------ before the game
   // The public rooms: language choice, search and filters

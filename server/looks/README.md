@@ -335,6 +335,12 @@ that a skin or look added to an app's settings by hand stops counting. CryptoPad
   `{"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>","iat":<now>,"exp":<now + 365 days>}`
   signed with Ed25519 (coplay/include/coplay/ownership.h reads it). One for each released skin and
   each look of the installation's live codes; none for a membership (its supporter key is its proof).
+- **A supporter's proof** (`"item":"supporter:project"`, until the key runs out): `action=proof` with
+  the supporter key in `key` adds it when the key is valid now (signed, not withdrawn, not run out);
+  otherwise it adds none and the answer says why in `"supporter"`. A guest's Hello carries it instead
+  of the key, for the heart next to its name (docs/supporters.md, "The heart"): the key opens the
+  relay, the room links and the looks, so it goes to this server only. It names no id of the key's,
+  and nothing of the key is kept. The page for web browsers may ask for it too (`PSRPT_LOOKS_ORIGINS`).
 - **The installation key** is the app's own Ed25519 public key (`inst`, base64url of 32 bytes), sent
   with redeem, choose, move_confirm and proof. The first one an owner token sends stays its own
   (`owners/<owner>.inst`): a token passed on cannot get proofs for other installations.
