@@ -11,7 +11,7 @@ export const SERVER_BASE = 'https://gamernova.net/api/';
 // https://crypto90.github.io/ControlTogether/ (GitHub Pages, which both addresses pass on).
 export const PAGE_URL = 'https://play.controltogether.com/';
 /**
- * The address before PAGE_URL: what a browser kept there can be brought over once (./carry.js).
+ * The address before PAGE_URL, which stays as the fallback: links of 0.7.0 to 0.9.0 lead there.
  * The same as PAGE_URL, or empty, for a page with one address only.
  */
 export const OLD_PAGE_URL = 'https://play.gamernova.net/';
