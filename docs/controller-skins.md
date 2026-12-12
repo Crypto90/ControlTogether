@@ -95,7 +95,7 @@ in a session).
 Your skin travels in the session like your picture: no server is asked while you play, it works on a
 LAN and through the relay, and nobody but the session learns of it.
 
-- A guest's **Hello** carries its look after the supporter key's place (empty from 1.3.0): none, a free colour by its name, or a
+- A guest's **Hello** carries its look after the supporter key's place (empty from 1.2.3): none, a free colour by its name, or a
   skin as a `BlobRef` (the first 8 bytes of its SHA-256 and its size). Each look on the wire is its kind,
   its length and its bytes, so that a kind of a later version is skipped.
 - **A colour for each controller** (since 0.9.8) is kind 3, `LookKind::Colours`: the PS5 colour, the
@@ -182,7 +182,7 @@ showed. Since 0.9.8 the looks server signs what each installation owns, and host
   them, never the key.
 - **In a session**, a guest showing a skin it bought sends the skin's proof in its Hello, and signs
   that Hello and that skin with its installation key (`OwnershipChallenge`). The host shows the skin
-  only from a supporter (the supporter's proof, or the key of an app before 1.3.0) or with such a
+  only from a supporter (the supporter's proof, or the key of an app before 1.2.3) or with such a
   proof (`Host::SkinOwned`): a proof copied into another
   installation, or made up, does not count; nobody learns the key itself.
 - **In the app**, a skin or a look of the project's (a stamped pack) counts as one's own by its proof

@@ -2587,7 +2587,7 @@ TEST(net_supporters_get_a_heart_the_host_has_checked)
 	CHECK(!plain.host->Guests()[0].supporter);
 	CHECK(WaitFor([&] { return heart(e, "Eve") == 0; }, 2000));
 
-	// The Hello: the proof after everything hosts before 1.3.0 know, the key, the look and the skin's
+	// The Hello: the proof after everything hosts before 1.2.3 know, the key, the look and the skin's
 	// proof before it written empty; the key itself is never in it
 	HelloPayload hello;
 	hello.name = "Ann";

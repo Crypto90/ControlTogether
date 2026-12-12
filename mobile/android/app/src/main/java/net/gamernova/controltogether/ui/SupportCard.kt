@@ -85,6 +85,7 @@ fun SupportCard(
             onDismiss = onClose,
             bodyBesideBadge = false,
             kickerColor = Color(0xFFFFB3C4),
+            kickerLines = 2,
             glow = PINK.copy(alpha = 0.26f),
         ),
     ) {

@@ -707,7 +707,7 @@ void WriteHello(ByteWriter &w, const HelloPayload &h)
 		w.Str16(owned ? h.ownership_proof : std::string());
 		w.Bytes(owned ? h.ownership_sig.data() : none.data(), none.size());
 	}
-	// Then the supporter's proof: hosts before 1.3.0 stop reading at the skin's
+	// Then the supporter's proof: hosts before 1.2.3 stop reading at the skin's
 	if(supporter)
 	{
 		w.Str16(h.supporter_proof);
