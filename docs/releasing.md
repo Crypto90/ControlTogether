@@ -404,16 +404,13 @@ folder, so the page is published in one place only and never differs between the
 addresses. Links of apps before 0.7.0 keep leading to the GitHub address, which stays.
 
 The addresses are origins: what a browser keeps for the page (its friends identity,
-recent sessions, settings) is kept apart for each. At play.controltogether.com the page
-offers once to bring over what the browser kept at play.gamernova.net
-(`OLD_PAGE_URL`, `web/carry.html`, [web-guests.md](web-guests.md#the-pages-two-addresses));
-otherwise friends come along with **Link another device** or a backup.
+recent sessions, settings) is kept apart for each: friends come along with **Link another
+device** or a backup ([web-guests.md](web-guests.md#the-pages-two-addresses)).
 
 Every origin of the page is on the list of pages that may use the servers on
 gamernova.net (`PSRPT_*_ORIGINS` in `api/psrpt_*.config.php` there: meet, rooms, links,
 friends, looks). A new address of the page has to be on that list, have its DNS record
-and a BunkerWeb service of its own (with the `/r/` route, and no
-`Cross-Origin-Opener-Policy`, which would cut the carry-over window off from the page)
+and a BunkerWeb service of its own (with the `/r/` route)
 before the app leads anybody to it: the steps for play.controltogether.com are in
 [web-guests.md](web-guests.md#the-pages-two-addresses).
 

@@ -9,7 +9,7 @@
 // What a browser does its own way:
 // - The state is one object in IndexedDB (./store.js), private keys as CryptoKeys in it. Only the
 //   identity's two key pairs and a group's owner key can be exported, because a backup file, a
-//   newly linked device and the page's other address (../carry.js) carry them; the owner key is
+//   newly linked device and the page's other address (1.2.2's carry-over) carry them; the owner key is
 //   kept as the app keeps it (hex).
 // - Its card says device kind 2 (a web browser), its status "web": true.
 // - It asks the server every 30 seconds while the page is visible, every 2 minutes while not.
@@ -462,7 +462,7 @@ async function importIdentity(stored) {
 }
 
 /**
- * What a backup, a linked device and the page's other address (../carry.js) get of a browser's
+ * What a backup, a linked device and the page's other address (1.2.2's carry-over) get of a browser's
  * friends: everything but this device's own keys and conversations, as plain JSON. The identity's
  * two private scalars as hex, as the app writes them (they are made exportable for this); null
  * while friends are off. $myState and $myFree: the status as it is now, the stored one otherwise.
@@ -2557,7 +2557,7 @@ export class FriendsClient extends EventTarget {
   }
 
   /**
-   * The friends of this browser at the page's other address (../carry.js), as friendsBundle()
+   * The friends of this browser at the page's other address (1.2.2's carry-over), as friendsBundle()
    * made them there: this browser becomes one more device of the identity, as with a backup, on
    * the friends server the other address used. Only while friends are off here (one identity per
    * device); false if they are on, another tab has them, or the bundle is none.
