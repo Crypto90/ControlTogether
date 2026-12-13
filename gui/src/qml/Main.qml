@@ -742,11 +742,19 @@ Item {
         for (const p of players) {
             if (p.you || !p.name)
                 continue;
-            const at = list.findIndex((q) => q.name === p.name);
+            let at = list.findIndex((q) => q.name === p.name);
             if (at < 0)
-                list.push({ name: p.name, avatarUrl: p.avatarUrl || "" });
+                at = list.push({ name: p.name, avatarUrl: p.avatarUrl || "" }) - 1;
             else if (!list[at].avatarUrl && p.avatarUrl)
-                list[at] = { name: p.name, avatarUrl: p.avatarUrl };
+                list[at] = Object.assign({}, list[at], { avatarUrl: p.avatarUrl });
+            // Their controller as last seen (SupportNotice draws it in front of their picture): a free
+            // colour, or a skin by its file in the app's store, on the shape of the controller they hold
+            const shape = p.controller === 4 ? "ds4" : p.controller === 2 ? "xb" : "ds";
+            if (p.look === "colour")
+                list[at] = Object.assign({}, list[at], { pad: { kind: "colour", colour: p.lookColour || "", shape: shape,
+                    own: shape === "xb" ? p.lookColourXb || "" : shape === "ds4" ? p.lookColourDs4 || "" : "" }, store: "" });
+            else if (p.look === "skin" && p.skin)
+                list[at] = Object.assign({}, list[at], { pad: { kind: "skin", id: "", shape: shape }, store: p.skin });
         }
         root.supportPeople = list;
     }

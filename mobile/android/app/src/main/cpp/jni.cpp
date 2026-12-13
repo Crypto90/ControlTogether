@@ -983,6 +983,13 @@ JNIEXPORT jboolean JNICALL FN(relayOffered)(JNIEnv *, jobject) { return ct_relay
 
 JNIEXPORT void JNICALL FN(hostRoom)(JNIEnv *env, jobject, jlong h, jstring json) { ct_host_set_room(HostOf(h), Str(env, json).c_str()); }
 JNIEXPORT void JNICALL FN(hostSupporter)(JNIEnv *env, jobject, jlong h, jstring key) { ct_host_set_supporter(HostOf(h), Str(env, key).c_str()); }
+/** The host's controller in front of the cover in the list of public rooms (ct_host_set_pad); `seed` signs a bought skin's proof. */
+JNIEXPORT void JNICALL FN(hostPad)(JNIEnv *env, jobject, jlong h, jint kind, jstring what, jstring own, jstring shape, jstring proof, jbyteArray seed)
+{
+	const std::vector<uint8_t> k = seed ? Vec(env, seed) : std::vector<uint8_t>();
+	ct_host_set_pad(HostOf(h), kind, Str(env, what).c_str(), Str(env, own).c_str(), Str(env, shape).c_str(), Str(env, proof).c_str(),
+		k.size() == 32 ? k.data() : nullptr);
+}
 
 JNIEXPORT void JNICALL FN(hostRoomPicture)(JNIEnv *env, jobject, jlong h, jbyteArray jpeg)
 {

@@ -315,6 +315,15 @@ void QmlBackend::updateFriendsActivity()
     friends_client->SetActivity(activity, room);
 }
 
+void QmlBackend::updateFriendsPad()
+{
+    if (!friends_client)
+        return;
+    // The controller friends see next to the name (docs/friends.md "Their controller"): the skin or
+    // free colour this computer plays with, on its shape
+    friends_client->SetPad(LiveSkins::OwnPad(settings));
+}
+
 void QmlBackend::updateFriendsProfile()
 {
     if (!friends_client)

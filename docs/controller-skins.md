@@ -109,6 +109,38 @@ LAN and through the relay, and nobody but the session learns of it.
 - **Older versions** (0.8.0 and before) stop reading before the looks: they draw everybody in their own
   one colour, as before. Nothing else changes for them, and no protocol version changes.
 
+## Where friends see it
+
+A controller in its look is seen outside sessions too, small and a little tilted, as if put down on the
+table: next to a friend's name, in front of a public room's cover, and with the people on the card after
+a good session. What says it is the same everywhere (`web/js/friends/pad.js`, the app's `padfield.h`):
+
+    {"kind":"skin","id":"night-drive","shape":"ds"}
+    {"kind":"colour","colour":"PS5 (cosmic red)","own":"Xbox (white)","shape":"xb"}
+
+`shape` is the controller shape chosen (Automatic: the PS4's or the Xbox one where only that one has a
+colour of its own, else the PS5 one), `own` that shape's own free colour where it has one. Anything else
+is none. A skin is drawn from its file, which the looks server gives anybody (`?v=1&skin=<id>`); the app
+keeps every released one anyway (Controller skins). The page draws with `padbadge.js`, the app with
+`controls/PadBadge.qml` (PlayerPad, as on the game picture). The phone, tablet and TV apps draw their
+own screens themselves and ask a web view without a window on `padpicture.html` for a picture of it
+(`padpicture.js`), so that there is one drawing of each look.
+
+- **Friends** see it on the friends card's profile, sealed as the name and the picture are
+  ([friends.md](friends.md), "Their controller"). A change goes on the card at once, and each friend
+  gets a note (`{"t":"card"}`) to fetch it again; older apps fetch it before the next message.
+- **A public room** shows its host's ([psrpt_rooms.php](../server/rooms/psrpt_rooms.php), `pad`). A free
+  colour goes with any room. A skin goes with a supporter's room (a supporter has them all), or with the
+  host's ownership proof of it (`pad_proof`, see Ownership) and this installation's signature
+  (`pad_sig`, base64url) of `psrpt-own1 skin in this room`, the room's id and the skin's id: a proof
+  that went to a host in a Hello is of no use there without the installation's key. Proof and
+  signature go only to the project's own list, which keeps neither; anything that does not hold lists
+  the room without a controller.
+- **The card after a good session** ([supporters.md](supporters.md)) shows each player's as last seen
+  in the session, drawn from the session's own copy of a skin.
+- **Get it**: a friend's controller opens bigger with its name. A skin's **Get** leads to Controller
+  skins in the apps and to its item on Ko-fi on the page; a free colour's to one's own colours.
+
 ## The file
 
 One file per skin, `<id>.psrptskin`, at most 48 KB (it travels like a picture):

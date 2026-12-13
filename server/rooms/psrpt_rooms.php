@@ -23,9 +23,12 @@
 //   answer (application/json):
 //     {"v":1,"poll":15000,"rooms":[{"id","title","lang","game","host","players","max",
 //      "policy","control","web","invite","proto","title_id","console","cover","initials","twitch","preview","since",
-//      "supporter"}, ...]}
+//      "supporter","pad"}, ...]}
 //   "preview" is 0, or when the room's host last sent a picture of its game (Unix time).
 //   "supporter": the host supports the project (it sent a valid supporter key); those rooms come first.
+//   "pad": the host's controller in their look, or null (docs/controller-skins.md "Where friends see it"):
+//   {"kind":"colour","colour":"PS5 (cosmic red)","own":"Xbox (white)","shape":"xb"} or
+//   {"kind":"skin","id":"night-drive","shape":"ds"} ("own" only where the shape has a colour of its own).
 //   The picture itself (image/jpeg):
 //     ?v=1&preview=<id>&t=<that time>
 //   "faces": for each player (as "initials"), the name of their picture, or "" for none;
@@ -43,11 +46,17 @@
 //         twitch=<the Twitch logins of the players who stream there right now and want it shown,
 //                 the host first, comma-separated, at most 17, optional>
 //         supporter=<the host's supporter key (docs/supporters.md), optional>
+//         pad=<the host's controller as the list has it ("pad" above), JSON, optional>
+//         pad_proof=<for a skin: the host's ownership proof of it (psrpt-o1..., docs/controller-skins.md)>
+//         pad_sig=<for a skin: the installation's signature (base64url) of "psrpt-own1 skin in this room"
+//                  followed by the room's id and the skin's id, with the key the proof names>
 //   (control: everybody plays at once, one at a time, only the host, or each player on a controller of
 //   their own (a game on the host's computer). A cover can only be
 //   a picture on Sony's image server, so that the list never makes a viewer load anything else.
 //   A supporter key is checked as the room links check it, with the project's public key alone; the
-//   room keeps only the mark, never the key. Without a valid one the room is listed as before.)
+//   room keeps only the mark, never the key. Without a valid one the room is listed as before.
+//   A skin is listed with the room when its proof and signature hold, or in a supporter's room (a
+//   supporter has every skin); a free colour always. Anything else lists the room without one.)
 //     v=1 action=preview id=<16 hex> token=<32 hex> image=<JPEG, base64url without padding>
 //   (a small picture of the game, at most 640x360 and PSRPT_ROOMS_PREVIEW_MAX bytes; only for a
 //   room that is on the list, and at most one every half PSRPT_ROOMS_PREVIEW_MS)
@@ -130,6 +139,12 @@ const PSRPT_ROOMS_CLIENT_HEADER = '';
 const PSRPT_SUPPORTER_PUBKEY = '';
 /** A file with withdrawn supporter ids, one per line: the room links' own. Empty: none. */
 const PSRPT_SUPPORTER_REVOKED = '';
+/**
+ * The public half of the looks server's key for ownership proofs (base64url, 32 bytes), as the
+ * apps have it (PSRPT_PROOF_PUBKEY in CMakeLists.txt): a room shows its host's skin when the host
+ * proves owning it. Empty: only supporters' rooms show skins.
+ */
+const PSRPT_PROOF_PUBKEY = '';
 /**
  * Folder for a count of each day, one small file per day (UTC): how many rooms were listed (and of
  * them supporters' rooms, and on which kind of console), and the most rooms and players at once.
@@ -359,6 +374,87 @@ function psrpt_rooms_supporter($key)
         return 'this key has run out';
     }
     return ['id' => $m[1], 'exp' => (int) $m[2]];
+}
+
+/**
+ * The host's controller in their look, as the friends' profiles have it (web/js/friends/pad.js):
+ * a free colour on a controller's shape, or a skin. A skin needs a supporter's room (a supporter
+ * has every skin) or psrpt_rooms_owns_skin(). Null for none, and for anything that is not one.
+ *
+ * @return array<string, string>|null
+ */
+function psrpt_rooms_pad($json, string $room_id, bool $supporter, $proof, $sig): ?array
+{
+    if (!is_string($json) || $json === '' || strlen($json) > 300) {
+        return null;
+    }
+    $pad = json_decode($json, true);
+    if (!is_array($pad)) {
+        return null;
+    }
+    $shape = $pad['shape'] ?? 'ds';
+    $shape = in_array($shape, ['ds', 'ds4', 'xb'], true) ? $shape : 'ds';
+    $kind = $pad['kind'] ?? '';
+    if ($kind === 'colour') {
+        $colour = $pad['colour'] ?? '';
+        if (!is_string($colour) || !preg_match('/^PS5( \([a-z0-9 ]{1,30}\))?$/', $colour)) {
+            return null;
+        }
+        $out = ['kind' => 'colour', 'colour' => $colour];
+        // The PS4's or the Xbox controller's own free colour, for that shape only
+        $own = $pad['own'] ?? '';
+        $named = $shape === 'xb' ? 'Xbox' : ($shape === 'ds4' ? 'PS4' : '');
+        if ($named !== '' && is_string($own) && preg_match('/^' . $named . '( \([a-z0-9 ]{1,30}\))?$/', $own)) {
+            $out['own'] = $own;
+        }
+        $out['shape'] = $shape;
+        return $out;
+    }
+    $id = $pad['id'] ?? '';
+    if ($kind !== 'skin' || !is_string($id) || !preg_match('/^[a-z0-9][a-z0-9-]{0,39}$/', $id)) {
+        return null;
+    }
+    if (!$supporter && !psrpt_rooms_owns_skin($id, $room_id, $proof, $sig)) {
+        return null;
+    }
+    return ['kind' => 'skin', 'id' => $id, 'shape' => $shape];
+}
+
+/**
+ * Whether the host owns the skin `$id`: its ownership proof (the looks server's, psrpt_looks_proofs(),
+ * checked with PSRPT_PROOF_PUBKEY: this skin, not run out) and the signature of the installation the
+ * proof names over this room and this skin. A proof that went to a host with a hello (coplay's
+ * OwnershipChallenge) is of no use here without the installation's own key.
+ */
+function psrpt_rooms_owns_skin(string $id, string $room_id, $proof, $sig): bool
+{
+    if (!function_exists('sodium_crypto_sign_verify_detached')) {
+        return false;
+    }
+    $pub = psrpt_rooms_b64((string) psrpt_rooms_setting('PSRPT_PROOF_PUBKEY', PSRPT_PROOF_PUBKEY));
+    if ($pub === null || strlen($pub) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
+        return false;
+    }
+    if (!is_string($proof) || strlen($proof) > 600 || strncmp($proof, 'psrpt-o1.', 9) !== 0 || !is_string($sig)) {
+        return false;
+    }
+    $parts = explode('.', substr($proof, 9));
+    if (count($parts) !== 2) {
+        return false;
+    }
+    $payload = psrpt_rooms_b64($parts[0]);
+    $proof_sig = psrpt_rooms_b64($parts[1]);
+    if ($payload === null || $proof_sig === null || strlen($proof_sig) !== SODIUM_CRYPTO_SIGN_BYTES
+        || !preg_match('/^\{"v":1,"inst":"([A-Za-z0-9_-]{43})","item":"skin:([a-z0-9][a-z0-9-]{0,39})","iat":[1-9][0-9]{0,11},"exp":([1-9][0-9]{0,11})\}$/', $payload, $m)
+        || $m[2] !== $id || (int) $m[3] <= time()
+        || !sodium_crypto_sign_verify_detached($proof_sig, $payload, $pub)) {
+        return false;
+    }
+    $inst = psrpt_rooms_b64($m[1]);
+    $room_sig = psrpt_rooms_b64($sig);
+    return $inst !== null && strlen($inst) === SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES
+        && $room_sig !== null && strlen($room_sig) === SODIUM_CRYPTO_SIGN_BYTES
+        && sodium_crypto_sign_verify_detached($room_sig, 'psrpt-own1 skin in this room' . $room_id . $id, $inst);
 }
 
 /** The picture of a room's game next to the room's file: same name, ".jpg". */
@@ -669,6 +765,8 @@ if ($method !== 'POST') {
             'since' => max(0, $now - (int) $room['created']),
             // Its host sent a valid supporter key with its last announcement (only the mark is kept)
             'supporter' => ($room['supporter'] ?? false) === true,
+            // The host's controller, as checked with its last announcement
+            'pad' => is_array($room['pad'] ?? null) ? $room['pad'] : null,
         ];
     }
     // The ones that have room for more first, supporters' rooms first among them, then the ones
@@ -898,6 +996,8 @@ if ($title === null || $title === '' || $host === null || $host === '' || $game 
 // withdrawn or expired one lists the room as before. Checked again with every announcement.
 $supporter_key = $_POST['supporter'] ?? '';
 $supporter = is_string($supporter_key) && $supporter_key !== '' && is_array(psrpt_rooms_supporter($supporter_key));
+// The host's controller: one that does not hold lists the room without it
+$pad = psrpt_rooms_pad($_POST['pad'] ?? '', $id, $supporter, $_POST['pad_proof'] ?? '', $_POST['pad_sig'] ?? '');
 
 $per_address = psrpt_rooms_per_address();
 $by = $existing !== null ? (string) ($existing['by'] ?? '') : ($per_address > 0 ? psrpt_rooms_announcer($dir) : '');
@@ -947,6 +1047,8 @@ $room = [
     'twitch' => $twitch === '' ? [] : array_values(array_unique(explode(',', $twitch))),
     // Only the mark: never the key or its id
     'supporter' => $supporter,
+    // Never the proof or the signature
+    'pad' => $pad,
     'created' => $existing !== null ? (int) $existing['created'] : time(),
     't' => time(),
 ];

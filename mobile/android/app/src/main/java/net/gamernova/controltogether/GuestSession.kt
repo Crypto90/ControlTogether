@@ -40,6 +40,9 @@ data class Player(
     val silenced: Boolean = false,
     /** Left out of the others' streams. */
     val noStreams: Boolean = false,
+    /** Their controller in their look on the shape they hold (PadLook.ofPlayer), and a skin's file's hash. */
+    val pad: PadLook? = null,
+    val skinHash: String = "",
 )
 
 /** One at a time: who plays, who is next, how long is left. */
@@ -98,6 +101,8 @@ data class RoomState(
                     live = p.optBoolean("live"),
                     silenced = p.optBoolean("silenced"),
                     noStreams = p.optBoolean("noStreams"),
+                    pad = PadLook.ofPlayer(p.optJSONObject("look"), p.optInt("controller")),
+                    skinHash = p.optJSONObject("look")?.optString("skin").orEmpty(),
                 )
             }
             val c = o.optJSONObject("control")
@@ -261,6 +266,8 @@ class GuestSession(
     @Volatile private var wantInputs = false
     /** The skins' files that arrived, by hash, for a display that comes later. */
     private val skinFiles = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    /** A player's skin's file by its hash (Player.skinHash), checked; null while it has not come. */
+    fun skinFile(hash: String): ByteArray? = if (hash.isEmpty()) null else skinFiles[hash]
     @Volatile private var lastStateJson = ""
 
     /** Whether the display on the game picture is there: it shows the webcams then (WebcamTiles only without it). */

@@ -1188,6 +1188,8 @@ class MainActivity : ComponentActivity() {
             }
             override fun onReady() {
                 friends?.setProfile(name, avatar)
+                // The controller friends see next to the name, from the start (and when chosen anew: LooksWeb)
+                friends?.setPad(keep.ownPad())
                 friends?.setPlaying(if (session != null) "" else null)
                 hostShare?.friendsCard()?.let { friends?.setHosting(it) }
                 ownActivityToFriends()
@@ -1374,6 +1376,8 @@ class MainActivity : ComponentActivity() {
         // The keys and the mouse as Settings › Keyboard & mouse set them
         keyMouse.applyKeys(keep.keysJson)
         startSessionSettings() // the desktop's session settings (the end of this file)
+        // One's controller chosen anew on Controller skins: friends see it next to the name
+        LooksWeb.onLookChanged = { friends?.setPad(keep.ownPad()) }
         name = prefs.getString("name", null) ?: defaultName()
         avatar = keep.avatar()
         recent = keep.recent()
@@ -1716,7 +1720,12 @@ class MainActivity : ComponentActivity() {
             "pair" -> pairing = FoundGameComputer("test", "192.0.2.1", "Steam Deck", "steamdeck", "linux", "", false, false)
             "shares" -> sharesFor = MyGameComputer("test", "192.0.2.1", "Steam Deck", "steamdeck", "")
             // The card after a good session, with people made up for it (nothing is marked as shown)
-            "support" -> supportCard = SupportPending(102, listOf("Nova", "Leo", "Mia").map { SupportPerson(it, null) })
+            // Each with their controller: free colours on the three shapes (a skin needs a file from a session)
+            "support" -> supportCard = SupportPending(102, listOf(
+                SupportPerson("Nova", null, PadLook.colour("PS5 (cosmic red)", "", "ds")),
+                SupportPerson("Leo", null, PadLook.colour("PS5 (starlight blue)", "Xbox (electric volt)", "xb")),
+                SupportPerson("Mia", null, PadLook.colour("PS5 (nova pink)", "PS4 (gold)", "ds4")),
+            ))
             "howto", "forget", "cards" -> net.gamernova.controltogether.ui.GridTest.page = page
             else -> net.gamernova.controltogether.ui.HomeTest.page = page
         }
@@ -1898,6 +1907,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenOff) }
+        LooksWeb.onLookChanged = null
         HostingService.onStop = null
         DualSense.end()
         pads.stopSensors()

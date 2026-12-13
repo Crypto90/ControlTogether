@@ -108,6 +108,13 @@ class LiveSkins : public QObject
 		static int OwnLook(Settings *settings, QString *colour, QByteArray *file, QString *colour_ds4 = nullptr, QString *colour_xb = nullptr,
 			QString *proof = nullptr);
 		/**
+		 * One's controller as friends and a public room show it (docs/friends.md "Their controller"):
+		 * {kind "skin", id, shape} or {kind "colour", colour, own, shape}, empty for none; on the
+		 * shape chosen (Automatic: the PS4's or the Xbox one where only that one has a colour of its
+		 * own, else the PS5 one). `proof` gets a bought skin's ownership proof.
+		 */
+		static QVariantMap OwnPad(Settings *settings, QString *proof = nullptr);
+		/**
 		 * Whether this installation may show this skin: a supporter's, or bought, by its ownership proof
 		 * (coplay/ownership.h; `proof` gets it), or by the settings' list until proofs are needed.
 		 */

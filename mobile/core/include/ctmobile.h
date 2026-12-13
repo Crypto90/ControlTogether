@@ -541,7 +541,9 @@ void ct_gc_free(ct_gc *gc);
  *    while the list keeps it, else ""),"codeProblem","listed","listProblem","relay" (0 off,
  *    1 connecting, 2 connected, 3 failed),"relayError","relayFallback","source" ("console", "gc",
  *    "device" or ""),"previewMs" (how often the list of public rooms takes a picture, 0 never)};
- *  - chat ({"seq","slot","name","text","own"}), blob (players' pictures by their "avatar" hash),
+ *    Each guest also has "look" as a guest's state has it ({"kind","colour","colourDs4","colourXb","skin"}).
+ *  - chat ({"seq","slot","name","text","own"}), blob (players' pictures by their "avatar" hash, and
+ *    guests' skin files by their look's "skin" hash: ct_skin_check tells them apart),
  *    audio (CT_STREAM_VOICE + slot: friends' voices), cam (friends' webcams), keyframe (ct_host_share_device).
  */
 typedef struct ct_host ct_host;
@@ -586,6 +588,15 @@ void ct_host_room_picture(ct_host *host, const uint8_t *jpeg, size_t size);
 void ct_host_room_faces(ct_host *host, const uint8_t *const *jpegs, const size_t *sizes, size_t count);
 /* The host's supporter key: the heart for everybody, and in the list of public rooms. "" for none. */
 void ct_host_set_supporter(ct_host *host, const char *key);
+/*
+ * The host's controller in its look, shown in front of the game's cover in the list of public rooms
+ * (docs/public-rooms.md "The host's controller"): kind 0 none, 1 a free colour (`what` its name, `own`
+ * the PS4's or the Xbox controller's own for that shape, "" for the nearest), 2 a skin (`what` its id);
+ * `shape` "ds", "ds4" or "xb". A bought skin goes with its ownership proof (`proof`, ct_proof_pick) and
+ * this installation's signature over the room and the skin (`seed`, 32 bytes); a supporter's room needs
+ * neither (ct_host_set_supporter), and without them the list leaves a skin out.
+ */
+void ct_host_set_pad(ct_host *host, int kind, const char *what, const char *own, const char *shape, const char *proof, const uint8_t *seed);
 /* Starts sharing: into `invite` the link for friends (with `address`, this device's own, where one is
  * given; else the meeting point alone finds it; with a relay, the relay's). */
 int ct_host_start(ct_host *host, const char *address, char *invite, size_t invite_size, char *error, size_t error_size);

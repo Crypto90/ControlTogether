@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 
 import org.streetpea.chiaking
 
@@ -11,7 +12,7 @@ C.ModalDialog {
     id: notice
     /** How long the session lasted, in minutes. */
     property int minutes: 0
-    /** The others who played, as the session's list had them: [{ name, avatarUrl }]. */
+    /** The others who played, as the session's list had them: [{ name, avatarUrl, pad, store }] (pad: controls/PadBadge.qml). */
     property var people: []
     /** Ko-fi, the controller skins, and a gift for a friend: Main.qml opens them. */
     signal support()
@@ -68,24 +69,48 @@ C.ModalDialog {
             notice.support();
     }
 
-    // Who was there: their pictures side by side, a little over each other
+    // Who was there: their pictures side by side, a little over each other; with their controllers
+    // (controls/PadBadge.qml), a little apart, each one's controller in front of their picture
+    readonly property bool withPads: notice.shown.some((p) => !!p.pad)
+
     Item {
         visible: notice.shown.length > 0
         width: parent ? parent.width : 452
-        height: visible ? 52 : 0
+        height: visible ? (notice.withPads ? 58 : 52) : 0
 
         Row {
-            spacing: -10
+            spacing: notice.withPads ? 30 : -10
             Repeater {
                 model: notice.shown
-                C.Avatar {
+                Item {
                     required property var modelData
                     width: 44
                     height: 44
-                    source: modelData.avatarUrl || ""
-                    name: modelData.name || ""
-                    ringColor: C.Theme.card
-                    ringWidth: 3
+
+                    C.Avatar {
+                        anchors.fill: parent
+                        source: parent.modelData.avatarUrl || ""
+                        name: parent.modelData.name || ""
+                        ringColor: C.Theme.card
+                        ringWidth: 3
+                    }
+
+                    C.PadBadge {
+                        visible: notice.withPads && ready
+                        width: 38
+                        x: 44 - width + 20
+                        y: 44 - height + 8
+                        rotation: -10
+                        pad: parent.modelData.pad || null
+                        store: parent.modelData.store || ""
+                        layer.enabled: visible
+                        layer.effect: MultiEffect {
+                            shadowEnabled: true
+                            shadowColor: Qt.rgba(0, 0, 0, 0.6)
+                            shadowVerticalOffset: 3
+                            shadowBlur: 0.4
+                        }
+                    }
                 }
             }
         }

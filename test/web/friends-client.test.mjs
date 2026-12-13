@@ -718,6 +718,48 @@ test('two browsers: a request, statuses, chats, a second device, a new link, unf
     assert.deepEqual(early, []);
   });
 
+test('a friend\'s controller: on the card from the start, there at once when it changes, gone when taken away',
+  { timeout: 120000 }, async (t) => {
+    if (!PHP) {
+      t.skip('php is not installed');
+      return;
+    }
+    const { url } = await friendsServer();
+    const a = await makeClient(url, 'Alice');
+    const b = await makeClient(url, 'Bob');
+    // Chosen before friends are on: on the first card
+    await a.setPad({ kind: 'colour', colour: 'PS5 (cosmic red)', shape: 'ds', junk: 1 });
+    await a.enable();
+    await b.enable();
+    await settle(a, b);
+    await befriend(a, b);
+    assert.deepEqual(entry(b.friends, 'fp', a.fingerprint).pad, { kind: 'colour', colour: 'PS5 (cosmic red)', shape: 'ds' });
+    assert.equal(entry(a.friends, 'fp', b.fingerprint).pad, null);
+    // A change: a note to the friends, who fetch the card again
+    await a.setPad({ kind: 'skin', id: 'night-drive', shape: 'xb' });
+    await settle(a, b);
+    await until('Bob sees the skin', async () => {
+      await refresh(b);
+      return entry(b.friends, 'fp', a.fingerprint).pad?.kind === 'skin';
+    });
+    assert.deepEqual(entry(b.friends, 'fp', a.fingerprint).pad, { kind: 'skin', id: 'night-drive', shape: 'xb' });
+    // Kept with the friend: there after a restart of Bob's client too
+    const b2 = new FriendsClient({ timers: false });
+    await b2.setStorage(b.store);
+    await b2.setServer(url);
+    assert.deepEqual(entry(b2.friends, 'fp', a.fingerprint).pad, { kind: 'skin', id: 'night-drive', shape: 'xb' });
+    b2.close();
+    // Taken away
+    await a.setPad(null);
+    await settle(a, b);
+    await until('Bob sees none', async () => {
+      await refresh(b);
+      return entry(b.friends, 'fp', a.fingerprint).pad === null;
+    });
+    a.close();
+    b.close();
+  });
+
 test('friend codes: the next one when another identity has it, none from a server that does not know them, gone when switched off',
   { timeout: 120000 }, async (t) => {
     if (!PHP) {

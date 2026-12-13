@@ -99,6 +99,9 @@ final class HostShare: ObservableObject {
     @Published private(set) var guestsControlMusic = false
     /// The chat's pictures (link previews) by hash.
     @Published private(set) var pictures: [String: Data] = [:]
+    /// Guests' skins' files, by hash (Player.skinHash), checked; on the main thread.
+    private(set) var skinFiles: [String: Data] = [:]
+    func skinFile(_ hash: String) -> Data? { hash.isEmpty ? nil : skinFiles[hash] }
     /// Our messages while their preview is made.
     @Published private(set) var pendingChat: [PendingChat] = []
     private var pendingId = 0
@@ -145,6 +148,7 @@ final class HostShare: ObservableObject {
         didSet {
             guard let d = display else { return }
             for (hash, data) in pictures { d.blob(hash, data, skin: false) }
+            for (hash, data) in skinFiles { d.blob(hash, data, skin: true) }
             if !displayState.isEmpty { d.state(displayState) }
             for (slot, jpeg) in cams { d.cam(slot, jpeg) }
         }
@@ -271,6 +275,15 @@ final class HostShare: ObservableObject {
             let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
             let key = String(cString: hash)
             let bytes = Data(bytes: data, count: size)
+            // A guest's controller skin (the core sends them with the pictures): drawn only when it is the project's
+            if bytes.count > 4, bytes.prefix(4) == Data("PSKN".utf8) {
+                guard ct_skin_check(data, size) != 0 else { return }
+                DispatchQueue.main.async {
+                    h.skinFiles[key] = bytes
+                    h.display?.blob(key, bytes, skin: true)
+                }
+                return
+            }
             h.faces.blob(key, bytes)
             DispatchQueue.main.async {
                 h.pictures[key] = bytes
@@ -311,6 +324,18 @@ final class HostShare: ObservableObject {
         ct_host_set_room(h, choice.room)
         let key = settings.validSupporterKey
         if !key.isEmpty { ct_host_set_supporter(h, key) }
+        // One's controller in front of the cover in the list: a bought skin with its proof, which this
+        // installation's key signs for the room (a supporter's skin needs none)
+        let look = settings.ownLook()
+        if let pad = settings.ownPad(look) {
+            if pad.isSkin, !look.proof.isEmpty, let seed = look.seed, seed.count == 32 {
+                seed.withUnsafeBytes { ct_host_set_pad(h, 2, pad.id, "", pad.shape, look.proof, $0.bindMemory(to: UInt8.self).baseAddress) }
+            } else if pad.isSkin {
+                ct_host_set_pad(h, 2, pad.id, "", pad.shape, "", nil)
+            } else {
+                ct_host_set_pad(h, 1, pad.colour, pad.own, pad.shape, "", nil)
+            }
+        }
         HostShare.roomSetup(h, settings: settings, preview: choice.preview, gameComputer: choice.gameComputer, device: choice.talk)
         // A game computer's modes for friends, and the supporter's room link kept pointing here
         ct_host_set_guests_switch_modes(h, settings.guestsSwitchModes ? 1 : 0)
@@ -484,7 +509,9 @@ final class HostShare: ObservableObject {
             Player(slot: p["slot"] as? Int ?? 0, name: p["name"] as? String ?? "", host: p["host"] as? Bool ?? false,
                    inControl: p["inControl"] as? Bool ?? false, canControl: p["canControl"] as? Bool ?? false,
                    controller: p["controller"] as? Int ?? 0, web: p["web"] as? Bool ?? false, supporter: p["supporter"] as? Bool ?? false,
-                   mayWake: false, battery: p["battery"] as? Int ?? 255, media: p["media"] as? Int ?? 0, avatar: p["avatar"] as? String ?? "")
+                   mayWake: false, battery: p["battery"] as? Int ?? 255, media: p["media"] as? Int ?? 0, avatar: p["avatar"] as? String ?? "",
+                   pad: PadLook.ofPlayer(p["look"], controller: p["controller"] as? Int ?? 0),
+                   skinHash: (p["look"] as? [String: Any])?["skin"] as? String ?? "")
         }
         pending = (o["pending"] as? [[String: Any]] ?? []).map {
             Knock(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", web: $0["web"] as? Bool ?? false)

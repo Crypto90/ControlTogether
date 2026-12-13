@@ -35,6 +35,11 @@ final class AppPageFiles: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }
 
+extension Notification.Name {
+    /// One's look was chosen anew on Controller skins (LooksWeb's setLook): friends see it next to the name.
+    static let ctLookChanged = Notification.Name("ctLookChanged")
+}
+
 /// A string as a JavaScript string's text, quotes included (for the pages' calls; KeysWeb's too).
 func jsQuote(_ s: String) -> String {
     let data = (try? JSONSerialization.data(withJSONObject: [s])) ?? Data("[\"\"]".utf8)
@@ -259,6 +264,8 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
             settings.supporterKey = a["supporterKey"] as? String ?? ""
             // A new key: its supporter's proof at once, for the heart in the next session
             LiveLooks.refreshSupporterProof()
+            // Friends see the controller next to the name (AppModel tells them)
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .ctLookChanged, object: nil) }
             done(["ok": true])
         case "setProofs":
             // With those kept: an answer the page got without the supporter key (a code redeemed) brings no supporter's proof

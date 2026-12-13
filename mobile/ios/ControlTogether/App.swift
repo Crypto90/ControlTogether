@@ -96,6 +96,7 @@ final class AppModel: ObservableObject {
     @Published var consoleSession: ConsoleSession?
     @Published var registering: FoundConsole?
     private var finderWatch: AnyCancellable?
+    private var lookWatch: AnyCancellable?
     // The keyboard and the mouse: a controller (the desktop's converter), or the host's own computer's
     private let keypad = ct_keypad_new()
     private var keyPad = PadState()
@@ -554,7 +555,15 @@ final class AppModel: ObservableObject {
     /// This device's screen for friends: what the broadcast extension is to do, then iOS's window that starts it.
     func shareDevice(_ choice: ShareChoice) {
         let relay = settings.relaySetup
+        // One's controller in front of the cover in the list (HostShare's own does the same): a bought skin with its
+        // proof and this installation's key, which signs it for the room in the extension
+        let look = settings.ownLook()
+        let pad = settings.ownPad(look)
+        let signs = pad?.isSkin == true && !look.proof.isEmpty && look.seed?.count == 32
         deviceShare.ask([
+            "pad": pad?.json ?? [:],
+            "padProof": signs ? look.proof : "",
+            "padSeed": signs ? (look.seed?.base64EncodedString() ?? "") : "",
             "name": name.isEmpty ? "Player" : name,
             "avatar": avatar?.base64EncodedString() ?? "",
             "policy": choice.policy,
@@ -1213,6 +1222,11 @@ final class AppModel: ObservableObject {
             self.looks?.redeem(code)
         }
         friends.ownerToken = { [weak self] in self?.settings.ownerToken ?? "" }
+        // One's controller chosen anew on Controller skins: friends see it next to the name
+        lookWatch = NotificationCenter.default.publisher(for: .ctLookChanged).sink { [weak self] _ in
+            guard let self else { return }
+            self.friends.setPad(self.settings.ownPad())
+        }
         friends.onGiftUse = { [weak self] in
             guard let self else { return }
             self.friendsOpen = false
@@ -1227,6 +1241,8 @@ final class AppModel: ObservableObject {
         friends.onReady = { [weak self] in
             guard let self else { return }
             self.friends.setProfile(name: self.name, avatar: self.avatar)
+            // The controller friends see next to the name, from the start (and when chosen anew: .ctLookChanged)
+            self.friends.setPad(self.settings.ownPad())
             self.friends.setPlaying(self.session != nil ? "" : nil)
             if let card = self.hostShare?.friendsCard() ?? self.deviceShare.host?.friendsCard() { self.friends.setHosting(card) }
             self.ownActivityToFriends()

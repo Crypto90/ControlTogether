@@ -16,8 +16,11 @@ import org.json.JSONObject
  * the app is free, and the ways to help (ui/SupportCard.kt). MainActivity says when it may show.
  */
 
-/** Somebody who was in the session: their name, and their picture where it came (an image file). */
-class SupportPerson(val name: String, val picture: ByteArray?)
+/**
+ * Somebody who was in the session: their name, their picture where it came (an image file), and their
+ * controller as last seen (PadLook, with a skin's file from the session), drawn in front of the picture.
+ */
+class SupportPerson(val name: String, val picture: ByteArray?, val pad: PadLook? = null, val skin: ByteArray? = null)
 
 /** A good session that ended: how long, and the others in it, each once. */
 class SupportPending(val minutes: Int, val people: List<SupportPerson>)
@@ -96,7 +99,7 @@ class SupportTally {
             if (startedAt == 0L) startedAt = now()
             endedAt = 0L
             combine(s.phase, s.room, s.blobs) { phase, room, pictures ->
-                if (room != null) see(room.players.filter { it.slot != room.you }, pictures)
+                if (room != null) see(room.players.filter { it.slot != room.you }, pictures) { s.skinFile(it) }
                 if (phase is Phase.Ended && endedAt == 0L) endedAt = now()
             }.collect { }
         }
@@ -108,19 +111,27 @@ class SupportTally {
         job = scope.launch {
             h.started.first { it }
             if (startedAt == 0L) startedAt = now()
-            combine(h.room, h.pictures) { room, pictures -> see(room.players.filter { !it.host }, pictures) }.collect { }
+            combine(h.room, h.pictures) { room, pictures -> see(room.players.filter { !it.host }, pictures) { h.skinFile(it) } }.collect { }
         }
     }
 
-    /** The others as the session lists them now: each name once, their picture added once it is there. */
-    private fun see(players: List<Player>, pictures: Map<String, ByteArray>) {
+    /**
+     * The others as the session lists them now: each name once, their picture added once it is there,
+     * their controller as last seen (a skin once its file is here: `skinFile` by its hash).
+     */
+    private fun see(players: List<Player>, pictures: Map<String, ByteArray>, skinFile: (String) -> ByteArray?) {
         if (startedAt == 0L) return
         for (p in players) {
             if (p.name.isBlank()) continue
             val picture = if (p.avatar.isNotEmpty()) pictures[p.avatar] else null
-            val at = people.indexOfFirst { it.name == p.name }
-            if (at < 0) people.add(SupportPerson(p.name, picture))
-            else if (people[at].picture == null && picture != null) people[at] = SupportPerson(p.name, picture)
+            val skin = if (p.pad?.skin == true) skinFile(p.skinHash) else null
+            val pad = p.pad?.takeIf { !it.skin || skin != null }
+            var at = people.indexOfFirst { it.name == p.name }
+            if (at < 0) {
+                people.add(SupportPerson(p.name, picture))
+                at = people.size - 1
+            } else if (people[at].picture == null && picture != null) people[at] = SupportPerson(p.name, picture, people[at].pad, people[at].skin)
+            if (pad != null) people[at] = SupportPerson(p.name, people[at].picture, pad, skin)
         }
     }
 

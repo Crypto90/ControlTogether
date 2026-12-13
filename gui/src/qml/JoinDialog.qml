@@ -1713,6 +1713,27 @@ FocusScope {
                                         }
                                     }
                                 }
+
+                                // The host's controller in their look, in front of the cover (docs/controller-skins.md "Where friends see it")
+                                C.PadBadge {
+                                    id: roomPad
+                                    visible: ready
+                                    width: 50
+                                    x: tile.width - width + 6
+                                    y: tile.height - height + 8
+                                    rotation: -9
+                                    // A narrow window: a little smaller, clear of the room's words beside it
+                                    scale: roomCard.narrow ? 0.8 : 1
+                                    transformOrigin: Item.BottomRight
+                                    pad: roomCard.modelData.pad || null
+                                    layer.enabled: visible
+                                    layer.effect: MultiEffect {
+                                        shadowEnabled: true
+                                        shadowColor: Qt.rgba(0, 0, 0, 0.55)
+                                        shadowVerticalOffset: 4
+                                        shadowBlur: 0.45
+                                    }
+                                }
                             }
 
                             ColumnLayout {

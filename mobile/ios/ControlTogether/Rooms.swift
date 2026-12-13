@@ -37,6 +37,8 @@ struct PublicRoom: Identifiable, Equatable {
 
     /// The room's co-play protocol: one of another version of the app cannot be joined.
     var compatible = true
+    /// The host's controller in their look, as the list checked it (docs/public-rooms.md), or nil.
+    var pad: PadLook?
 
     var full: Bool { max > 0 && players >= max }
 }
@@ -88,6 +90,7 @@ enum Rooms {
             room.control = ["turns", "host", "each"].contains(control) ? control : "all"
             room.web = r["web"] as? Bool ?? false
             room.compatible = (r["proto"] as? Int ?? 0) == Int(ct_protocol_version())
+            room.pad = PadLook.of(r["pad"])
             room.since = (r["since"] as? NSNumber)?.intValue ?? 0
             let cover = r["cover"] as? String ?? ""
             room.cover = cover.hasPrefix("https://image.api.playstation.com/") && cover.count < 400 ? cover : ""

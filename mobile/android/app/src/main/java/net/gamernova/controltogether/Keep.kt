@@ -313,6 +313,34 @@ class Keep(private val context: Context) {
         return OwnLook(supporter = supporter, seed = seed, proofs = kept)
     }
 
+    /**
+     * One's controller as friends and a public room show it (PadLook, docs/friends.md "Their
+     * controller"): a skin worn and owned (bought, its proof here, or a supporter's), or a free
+     * colour, on the shape chosen (Automatic: the PS4's or the Xbox one where only that one has a
+     * colour of its own, else the PS5 one, as the desktop's LiveSkins::OwnPad); null for none.
+     * `look` is ownLook() where the caller has it already.
+     */
+    fun ownPad(look: OwnLook = ownLook()): PadLook? {
+        val own = shape.takeIf { it == "ds" || it == "ds4" || it == "xb" }
+            ?: if (look.colourXb.isNotEmpty() && look.colourDs4.isEmpty()) "xb"
+            else if (look.colourDs4.isNotEmpty() && look.colourXb.isEmpty()) "ds4" else "ds"
+        return when (look.kind) {
+            Native.LOOK_SKIN -> if (look.proof.isNotEmpty() || look.supporter) PadLook.skin(lookSkin, own) else null
+            Native.LOOK_COLOUR, Native.LOOK_COLOURS ->
+                PadLook.colour(look.colour, if (own == "xb") look.colourXb else if (own == "ds4") look.colourDs4 else "", own)
+            else -> null
+        }
+    }
+
+    /** A skin kept here (any version of it, the newest), checked; null without one. */
+    fun keptSkin(id: String): ByteArray? {
+        val clean = id.filter { it.isLetterOrDigit() || it == '-' }
+        if (clean.isEmpty()) return null
+        val files = skinsDir.listFiles { f -> f.name.startsWith("$clean-v") && f.name.endsWith(".psrptskin") } ?: return null
+        return files.sortedByDescending { it.name.removePrefix("$clean-v").removeSuffix(".psrptskin").toIntOrNull() ?: 0 }
+            .firstNotNullOfOrNull { f -> runCatching { f.readBytes() }.getOrNull()?.takeIf { Native.skinCheck(it) } }
+    }
+
     fun avatar(): ByteArray? = avatarFile.takeIf { it.exists() }?.readBytes()
 
     fun clearAvatar() {

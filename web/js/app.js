@@ -44,8 +44,10 @@ import { WEAK_DEFAULT_PERCENT, WeakNote } from './weaknote.js';
 import { JoinError, Session } from './session.js';
 import { Skins, checkSupporterKey } from './skins.js';
 import { SupporterProof } from './supporterproof.js';
-import { SessionTally, openSupportNotice, supportNoticeDue, supportNoticeShown } from './supportnotice.js';
-import { readSkinFile } from './skinrender.js';
+import { KOFI_SHOP, SessionTally, openSupportNotice, supportNoticeDue, supportNoticeShown } from './supportnotice.js';
+import { readSkinFile, shapeForController } from './skinrender.js';
+import { GiftSource } from './friends/giftview.js';
+import { padBadge, padOf } from './friends/padbadge.js';
 import { shownKind } from './padshapes.js';
 import { CLOSED, LOOKING, OPEN, RECENT_KEY, UNKNOWN, addJoined, consoleOf, joinedText, lookForHost, readRecent,
   removeRecent, roomOfInvite, writeRecent } from './recent.js';
@@ -75,6 +77,8 @@ const LOCAL_MEET = LOCAL ? PARAMS.get('meet') || '' : '';
 const LOCAL_FRIENDS = LOCAL ? PARAMS.get('friends') || '' : '';
 // Room links of one's own, for trying things out on this machine
 const LOCAL_LINKS = LOCAL ? PARAMS.get('links') || '' : '';
+// A looks server of one's own (players' skins in the room list and on the card), for trying things out on this machine
+const LOCAL_LOOKS = LOCAL ? PARAMS.get('looks') || '' : '';
 /** What opens the stream menu, as the app names it. */
 const MENU_KEY = MAC ? '⌘O' : 'Ctrl+O';
 /** After a lost connection the page keeps trying to get back in for this long. */
@@ -227,6 +231,7 @@ let ownLook = { kind: 0 };
 let sessionShape = '';
 const peerSkins = new Map(); // hash key of a skin's file -> the skin
 function refreshOwnLook() {
+  friendsPad();
   skins.ownLook().then((look) => {
     ownLook = look;
   }).catch(() => {
@@ -619,7 +624,7 @@ function roomLine(room) {
 function roomCover(room) {
   const cover = el('div', 'cover', initialOf(room.game || room.title || '?'));
   cover.setAttribute('aria-hidden', 'true');
-  // The game's name over its picture, where the picture is wide (the cards of a wider window, a room's invite)
+  // The game's name over its picture, where the picture is wide (a room's invite)
   if (room.game) cover.append(el('span', 'gname', room.game));
   if (room.cover) {
     // Only ever Sony's image server (rooms.js), as the page's Content-Security-Policy says
@@ -795,7 +800,16 @@ function roomCard(room) {
     action.append(el('small', 'room-note', !room.compatible ? 'Needs another version of the app' : 'App only'));
   }
 
-  main.append(roomCover(room), body, players, action);
+  // The host's controller in their look, in front of the game's cover (friends/padbadge.js)
+  const cover = roomCover(room);
+  const pad = padOf(room.pad);
+  if (pad) {
+    const box = el('div', 'room-cover-box');
+    const badge = padBadge(looksSource(), pad, 50);
+    badge.classList.add('room-pad');
+    box.append(cover, badge);
+    main.append(box, body, players, action);
+  } else main.append(cover, body, players, action);
   card.append(main);
   // Knocking: who we wait for, and a way out, on the room's own card
   if (here) {
@@ -1042,6 +1056,24 @@ function openFriendsFromAddress() {
 /** The name and picture friends see: the ones of "You join as". */
 function friendsProfile() {
   if (friends) friends.setProfile($('join-name').value.trim() || recall('psrpt.name'), avatar ? avatar.data : null);
+}
+
+/**
+ * The controller friends see next to the name (friends/pad.js): this page's free colour on its
+ * shape (Automatic: the PS4 or the Xbox one where only that one has a colour of its own), none
+ * without one. Skins are the app's (docs/controller-skins.md).
+ */
+function friendsPad() {
+  if (!friends) return;
+  const mine = skins.mine;
+  if (!mine) {
+    friends.setPad(null);
+    return;
+  }
+  const xb = skins.ownColour('xb');
+  const ds4 = skins.ownColour('ds4');
+  const shape = skins.shape || (xb && !ds4 ? 'xb' : ds4 && !xb ? 'ds4' : 'ds');
+  friends.setPad({ kind: 'colour', colour: mine.slice(7), own: shape === 'xb' ? xb : shape === 'ds4' ? ds4 : '', shape });
 }
 
 /**
@@ -2049,7 +2081,7 @@ function maybeShowSupport() {
   skins.refresh().then(() => {
     if (!supportNoticeDue(localStorage, skins.supporter)) return;
     supportNoticeShown(localStorage);
-    openSupportNotice({ minutes: pending.minutes, people: pending.people, onGift: () => friends.show() });
+    openSupportNotice({ minutes: pending.minutes, people: pending.people, source: looksSource(), onGift: () => friends.show() });
   });
 }
 
@@ -2496,6 +2528,31 @@ function playersNow() {
   }));
 }
 
+let looksFiles = null;
+/**
+ * Where the page's controllers come from (public rooms, the card after a good session): the looks
+ * server's list and skin files, the friends panel's own (giftview.js), kept for the page's life.
+ */
+function looksSource() {
+  if (!LOCAL_LOOKS && friends && friends.giftSource) return friends.giftSource;
+  if (!looksFiles) looksFiles = LOCAL_LOOKS ? new GiftSource(null, LOCAL_LOOKS) : new GiftSource();
+  return looksFiles;
+}
+
+/**
+ * A player's controller for the card after a good session (friends/pad.js), on the shape they play
+ * with, and the skin itself when it is here: {pad, skin}, or {} for none.
+ */
+function padOfPlayer(p) {
+  const shape = shapeForController(p.controller);
+  if (p.look === 'colour') {
+    const own = shape === 'xb' ? p.lookColourXb || '' : shape === 'ds4' ? p.lookColourDs4 || '' : '';
+    return { pad: { kind: 'colour', colour: p.lookColour, own, shape } };
+  }
+  const skin = p.look === 'skin' ? peerSkins.get(p.skinKey) || null : null;
+  return skin && skin.id ? { pad: { kind: 'skin', id: skin.id, shape }, skin } : {};
+}
+
 /** A player's look for the display: {look: "colour"|"skin"|"", lookColour, lookColourDs4, lookColourXb, skinKey}. */
 function lookOf(p) {
   const look = p.look || { kind: P.LOOK_NONE };
@@ -2742,7 +2799,7 @@ function stopDesktop() {
 function onState(s) {
   const before = lastState;
   lastState = s;
-  supportTally.see(playersNow());
+  supportTally.see(playersNow().map((p) => ({ ...p, ...padOfPlayer(p) })));
   updateKeyMouse(s);
   updateDesktop(s);
   showAsleep(s);
@@ -3925,7 +3982,14 @@ function start() {
     onNotifications: () => {
       if (generalDialog) generalDialog.refresh();
     },
+    // Get it under a friend's controller: a skin's item on Ko-fi (its code goes into the app), the
+    // colours of this page's own controller for a free colour
+    onPad: (pad, listed) => {
+      if (pad.kind === 'skin') window.open(listed && listed.kofi ? `https://ko-fi.com/s/${listed.kofi}` : KOFI_SHOP, '_blank', 'noopener');
+      else if (skinsDialog) skinsDialog.show();
+    },
   });
+  friendsPad();
   $('friends-button').addEventListener('click', () => friends.show());
   showFriendsCount(0, 0);
 

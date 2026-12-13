@@ -26,6 +26,7 @@ import { icon } from '../menu.js';
 import { ask, group, menuUnder, pill, row, toggle } from '../setparts.js';
 import { FriendsClient, MUTE_FOREVER } from './client.js';
 import { GiftSheet, GiftSource, giftCard } from './giftview.js';
+import { padBadge, padName, padOf } from './padbadge.js';
 import { KofiLink } from '../kofilink.js';
 import { DEFAULT_LOOKS_URL } from '../servers.js';
 import * as push from './push.js';
@@ -377,6 +378,9 @@ export class FriendsPanel {
    *   an app may not open windows itself
    * @param {() => Promise<string>} [o.looksOwner] the app's own owner token for the looks server (its
    *   purchases); a browser keeps one of its own
+   * @param {(pad: object, skin: object|null) => void} [o.onPad] Get it under a friend's controller (pad.js; skin:
+   *   the looks server's entry of a skin, with its Ko-fi code): the app's Controller skins, the page's
+   *   Ko-fi item or its own controller's colours; without it the card has no button
    */
   constructor(o) {
     this.o = o;
@@ -607,6 +611,12 @@ export class FriendsPanel {
       if (this.started) await this.fr.setProfile(this.profile.name, this.profile.small);
     })();
     if (this.isOpen) this.render();
+  }
+
+  /** The own controller in its look (pad.js), as friends see it next to the name; null for none. */
+  setPad(pad) {
+    this.profile.pad = pad || null;
+    this.fr.setPad(this.profile.pad);
   }
 
   /** What this browser is doing, for the status ("Playing … with friends"); empty when nothing. */
@@ -1825,7 +1835,12 @@ export class FriendsPanel {
     this.fill(this.requestsList, JSON.stringify(requests), () => requests.map((r) => this.requestRow(r)));
     this.friendsHead.hidden = friends.length === 0;
     this.noFriends.hidden = friends.length > 0 || requests.length > 0;
-    this.fill(this.friendsList, JSON.stringify(friends), () => friends.map((f) => this.friendRow(f)));
+    // The names of friends' skins come with the looks server's list (once; a list that did not come leaves them out)
+    if (!this.padNamesAsked && friends.some((f) => f.pad && f.pad.kind === 'skin')) {
+      this.padNamesAsked = true;
+      this.giftSource.list().then(() => { if (this.isOpen) this.render(); });
+    }
+    this.fill(this.friendsList, JSON.stringify([friends, !!this.giftSource.listed]), () => friends.map((f) => this.friendRow(f)));
 
     const chats = fr.chats;
     this.newGroupButton.hidden = friends.length === 0;
@@ -1885,6 +1900,9 @@ export class FriendsPanel {
     col.append(name, el('small', f.state === 'offline' ? 'off' : '', V.stateText(f)));
     if (f.free) col.append(el('small', 'free', `Free: ${f.free}`));
     r.append(pic, col);
+    // Their controller in their look, as they play with it: the skin's name on it
+    const pad = padOf(f.pad);
+    if (pad) r.append(this.friendPad(f, pad));
     if (f.room && f.room.invite) {
       const join = pillButton('success', 'Join', '', () => this.join(f.room, f.name));
       join.dataset.key = `join ${f.fp}`;
@@ -1899,6 +1917,54 @@ export class FriendsPanel {
     anchor.append(more);
     r.append(chat, anchor);
     return r;
+  }
+
+  /** A friend's controller, small; it opens bigger with its name (showPad). */
+  friendPad(f, pad) {
+    const b = button('fr-pad', '', () => this.showPad(f, pad, b));
+    b.append(padBadge(this.giftSource, pad, 50));
+    const name = padName(this.giftSource, pad);
+    b.setAttribute('aria-label', name ? `${f.name}'s controller: ${name}` : `${f.name}'s controller`);
+    b.dataset.tip = b.getAttribute('aria-label');
+    b.dataset.key = `pad ${f.fp}`;
+    return b;
+  }
+
+  /** The friend's controller big, its name, and where one gets it (a skin) or picks it (a colour). */
+  showPad(f, pad, from) {
+    const name = padName(this.giftSource, pad);
+    const card = el('div', 'fr-pad-card' + (pad.kind === 'skin' ? ' skin' : ''));
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', `${f.name}'s controller`);
+    const stage = el('div', 'fr-pad-stage');
+    stage.append(padBadge(this.giftSource, pad, 128));
+    const words = el('div', 'fr-pad-words');
+    words.append(el('small', '', `${f.name}'s controller`), el('b', '', name || (pad.kind === 'skin' ? 'A controller skin' : 'A free colour')),
+      el('span', '', pad.kind === 'skin' ? 'A controller skin. Friends and the people you play with see it too.'
+        : 'A free colour, for everybody.'));
+    card.append(stage, words);
+    if (this.o.onPad) {
+      const listed = this.giftSource.listed ? this.giftSource.listed.skins.find((x) => x.id === pad.id) || null : null;
+      const go = pillButton(pad.kind === 'skin' ? 'primary' : '', pad.kind === 'skin' ? `Get ${name || 'this skin'}` : 'Choose a colour', '',
+        () => { close(); this.o.onPad(pad, pad.kind === 'skin' ? listed : null); });
+      card.append(go);
+    }
+    // A click elsewhere closes it (not a press: the rows under it would move before the click lands)
+    const close = (e) => {
+      if (e && (card.contains(e.target) || from.contains(e.target))) return;
+      if (this.padCard === card) this.padCard = null;
+      card.remove();
+      document.removeEventListener('click', close, true);
+    };
+    if (this.padCard) this.padCard.close();
+    card.close = close;
+    document.addEventListener('click', close, true);
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { close(); from.focus(); }
+    });
+    this.padCard = card;
+    from.closest('.fr-friend').after(card);
+    (card.querySelector('button') || card).focus?.();
   }
 
   chatRow(c, state, now) {

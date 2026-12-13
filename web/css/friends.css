@@ -1953,3 +1953,160 @@
 .gift-item.gift-mine { box-shadow: inset 0 0 0 1px rgba(167, 123, 255, 0.35); }
 .gift-item.gift-mine .micon { color: var(--text-soft); flex: none; }
 .gift-link { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; background: var(--card); }
+
+/* ---------------------------------------------------------------- a player's controller */
+
+/* A player's controller in their look, small (padbadge.js): a skin's pictures stacked, or a free
+   colour's sprites, as on the game picture (game.css), here also where game.css is not loaded */
+.pad-badge {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  pointer-events: none;
+}
+.pad-badge .pad {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  flex: none;
+  overflow: hidden;
+  transform: translateY(-50%);
+}
+.pad-badge .pad-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 807px;
+  height: 651px;
+  transform-origin: 0 0;
+}
+.pad-badge .pad-group,
+.pad-badge .pad-sprite {
+  position: absolute;
+}
+.pad-badge .pad-sprite {
+  background-repeat: no-repeat;
+}
+.pad-badge .pad.skin-pad img.sprite {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Next to a friend's name: a little tilted, as if put down on the table; straight under the pointer */
+.fr-pad {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 46px;
+  margin: 0 -2px 0 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+}
+.fr-pad .pad-badge {
+  transform: rotate(-9deg);
+  filter: drop-shadow(0 5px 7px rgba(0, 0, 0, 0.5));
+  transition: transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.fr-pad:hover .pad-badge,
+.fr-pad:focus-visible .pad-badge {
+  transform: rotate(-2deg) scale(1.14);
+}
+.fr-pad:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* The friend's controller big, under their row */
+.fr-pad-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 2px 4px 8px;
+  padding: 12px 14px 14px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 140% at 18% 40%, rgba(140, 82, 255, 0.22), transparent 60%),
+    rgba(255, 255, 255, 0.04);
+  animation: fr-pad-in 0.22s cubic-bezier(0.2, 1.2, 0.4, 1);
+}
+.fr-pad-card.skin {
+  border-color: rgba(255, 184, 77, 0.28);
+  background:
+    radial-gradient(120% 140% at 18% 40%, rgba(255, 184, 77, 0.2), transparent 60%),
+    rgba(255, 255, 255, 0.04);
+}
+.fr-pad-stage {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 132px;
+  height: 104px;
+}
+.fr-pad-stage .pad-badge {
+  transform: rotate(-6deg);
+  filter: drop-shadow(0 10px 14px rgba(0, 0, 0, 0.55));
+}
+.fr-pad-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.fr-pad-words small {
+  font-size: 12px;
+  color: var(--text-soft);
+}
+.fr-pad-words b {
+  font-size: 17px;
+}
+.fr-pad-words span {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-soft);
+}
+.fr-pad-card > button {
+  justify-self: start;
+  align-self: start;
+}
+@keyframes fr-pad-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.97); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fr-pad .pad-badge, .fr-pad-card { transition: none; animation: none; }
+}
+
+/* padpicture.html: one controller laid out to be drawn into a picture for the apps (padpicture.js) */
+.pad-stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.pad-stage .pad {
+  position: relative;
+  overflow: hidden;
+}
+.pad-stage .pad-inner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 807px;
+  height: 651px;
+  transform-origin: 0 0;
+}
+.pad-stage .pad-group,
+.pad-stage .pad-sprite {
+  position: absolute;
+}
+.pad-stage .pad-sprite {
+  background-repeat: no-repeat;
+}

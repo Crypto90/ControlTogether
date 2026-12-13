@@ -38,6 +38,7 @@ import { MAX_REACTION_KINDS, MAX_REACTIONS_PER_PLAYER, validReaction } from '../
 import { DEFAULT_FRIENDS_URL, PAGE_URL } from '../servers.js';
 import { chatHtml, withEmoji } from './chattext.js';
 import { cleanGift, cleanOpened, lineOf, makeGift, makeOpened } from './gift.js';
+import { padField } from './pad.js';
 import * as fc from './crypto.js';
 import { publicFromPrivate } from './p256.js';
 import { WriteQueue } from './store.js';
@@ -552,6 +553,8 @@ export class FriendsClient extends EventTarget {
   #room = null;
   #profileName = '';
   #profileAvatar = null;
+  /** The own controller in its look (pad.js), or null: friends see it next to the name. */
+  #profilePad = null;
   /** Everything kept: the app's state object, with CryptoKeys where the app has hex. */
   #state = {};
   /** Friends' statuses as last read (fp -> status), when each card was fetched (fp -> ms): not kept. */
@@ -694,6 +697,27 @@ export class FriendsClient extends EventTarget {
     return this.#enabled ? this.#publishCard() : Promise.resolve();
   }
 
+  /**
+   * The own controller in its look, as friends see it next to the name (pad.js: a skin or a free
+   * colour on a shape; null for none). A change goes on the card, and the friends are told, so
+   * that it is there at once (docs/friends.md "Their controller").
+   */
+  setPad(pad) {
+    const p = padField(pad);
+    if (JSON.stringify(p) === JSON.stringify(this.#profilePad)) return Promise.resolve();
+    this.#profilePad = p;
+    if (!this.#enabled) return Promise.resolve();
+    return this.#publishCard().then(async () => {
+      // Told once for each change, not for each start of the page: the last one told is kept
+      if (!this.#enabled || JSON.stringify(this.#state.pad ?? null) === JSON.stringify(p)) return;
+      this.#state.pad = p;
+      await this.#save();
+      for (const [fp, f] of Object.entries(this.#friendsObj())) {
+        if (f.state === 'friend') this.#spawn(this.#sendPayload(fp, { t: 'card' }, false));
+      }
+    });
+  }
+
   /** What this browser is doing, for the status: "In a session with friends", a room to join (or null). */
   setActivity(text, room = null) {
     const t = String(text ?? '');
@@ -804,7 +828,7 @@ export class FriendsClient extends EventTarget {
     return this.#enabled ? this.#devicesList.map((d) => ({ ...d })) : [];
   }
 
-  /** Each: fp, name, avatar (data URL), state (online, away, busy, web, offline), activity, room, free, checked, safety. */
+  /** Each: fp, name, avatar (data URL), state (online, away, busy, web, offline), activity, room, free, checked, safety, pad (pad.js, or null). */
   get friends() {
     const out = [];
     if (!this.#enabled) return out;
@@ -822,6 +846,7 @@ export class FriendsClient extends EventTarget {
         free: fresh ? str(st.free) : '',
         checked: f.checked === true,
         safety: this.#safety.get(fp) || '',
+        pad: padField(f.pad),
       });
     }
     // Who plays or is online first, then by name
@@ -3323,6 +3348,7 @@ export class FriendsClient extends EventTarget {
     devices = devices.slice(0, fc.MAX_DEVICES);
     const profile = { name: this.#profileName };
     if (this.#profileAvatar) profile.avatar = standardBase64(this.#profileAvatar);
+    if (this.#profilePad) profile.pad = this.#profilePad;
     const lk = unhex(this.#state.lk, 16) || new Uint8Array(16);
     const card = { seq: seq + 1, devices, profile: await fc.sealProfile(lk, id.fp, JSON.stringify(profile)) };
     const out = await fc.encodeCard(id, card);
@@ -3475,6 +3501,9 @@ export class FriendsClient extends EventTarget {
     f.name = str(profile.name).slice(0, 32);
     const avatar = str(profile.avatar);
     f.avatar = avatar.length <= 16000 ? avatar : '';
+    const pad = padField(profile.pad);
+    if (pad) f.pad = pad;
+    else delete f.pad;
   }
 
   /** A card, from the cache if it was fetched a short while ago, else from the server; null if none. */
@@ -3759,6 +3788,8 @@ export class FriendsClient extends EventTarget {
       out.name = str(profile.name).slice(0, 32);
       const avatar = str(profile.avatar);
       out.avatar = avatar.length <= 16000 ? avatar : '';
+      const pad = padField(profile.pad);
+      if (pad) out.pad = pad;
     }
     return out;
   }
@@ -3809,9 +3840,16 @@ export class FriendsClient extends EventTarget {
       if (waiting.length) this.#spawn(this.#takeGroupNotes(gid, waiting));
       return;
     }
-    // Their card changed (a new device): fetched again before the next message
+    // Their card changed (a new device, their controller): fetched again now, for the name,
+    // the picture and the controller in the list (older apps fetch it before the next message)
     if (t === 'card') {
       this.#cardFetched.delete(from);
+      this.#spawn((async () => {
+        if (await this.#withCard(from)) {
+          this.#changed();
+          await this.#save();
+        }
+      })());
       return;
     }
     if (ownDevice) {

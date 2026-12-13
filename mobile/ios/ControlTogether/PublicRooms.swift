@@ -336,6 +336,12 @@ private struct RoomCard: View {
         }
         .frame(width: live ? 121 : 68, height: 68)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        // The host's controller in their look, in front of the cover's corner (as the page's .room-pad),
+        // tucked in so that it stays clear of the room's words beside it
+        .overlay(alignment: .bottomTrailing) {
+            let narrow = width < 540
+            PadImage(pad: room.pad, width: narrow ? 40 : 50, tilt: -9).offset(x: narrow ? 4 : 6, y: narrow ? 6 : 8)
+        }
     }
 
     private var about: some View {
@@ -523,7 +529,8 @@ enum JoinTest {
     static func demoRooms() -> [PublicRoom] {
         let now = Int(Date().timeIntervalSince1970)
         func room(_ id: String, _ title: String, _ host: String, _ game: String, _ lang: String, _ players: Int, _ max: Int, _ policy: String,
-                  _ control: String, _ console: String, _ web: Bool, _ minutes: Int, _ initials: [String], twitch: [String] = [], supporter: Bool = false) -> PublicRoom {
+                  _ control: String, _ console: String, _ web: Bool, _ minutes: Int, _ initials: [String], twitch: [String] = [], supporter: Bool = false,
+                  pad: PadLook? = nil) -> PublicRoom {
             var r = PublicRoom(id: id, title: title, host: host, game: game, players: players, max: max, policy: policy, console: console,
                                invite: "controltogether://demo-\(id)", supporter: supporter)
             r.lang = lang
@@ -532,12 +539,16 @@ enum JoinTest {
             r.since = now - minutes * 60
             r.initials = initials
             r.twitch = twitch
+            r.pad = pad
             return r
         }
         return [
-            room("a", "Late night boss practice", "Nova", "Hollow Crown", "en", 3, 5, "open", "all", "ps5", true, 42, ["N", "A", "M"], twitch: ["nova"], supporter: true),
-            room("b", "Couch co-op on a Sunday", "Lena", "Wild Grove", "de", 3, 5, "watch", "turns", "xbox", true, 18, ["L", "J", "A"]),
-            room("c", "Speedrun practice", "Ravi", "Neon Runner", "en", 2, 4, "ask", "each", "pc", false, 9, ["R", "O"]),
+            room("a", "Late night boss practice", "Nova", "Hollow Crown", "en", 3, 5, "open", "all", "ps5", true, 42, ["N", "A", "M"], twitch: ["nova"], supporter: true,
+                 pad: PadLook.colour("PS5 (cosmic red)", own: "", shape: "ds")),
+            room("b", "Couch co-op on a Sunday", "Lena", "Wild Grove", "de", 3, 5, "watch", "turns", "xbox", true, 18, ["L", "J", "A"],
+                 pad: PadLook.colour("PS5 (starlight blue)", own: "Xbox (electric volt)", shape: "xb")),
+            room("c", "Speedrun practice", "Ravi", "Neon Runner", "en", 2, 4, "ask", "each", "pc", false, 9, ["R", "O"],
+                 pad: PadLook.colour("PS5 (nova pink)", own: "PS4 (gold)", shape: "ds4")),
             room("d", "First playthrough, be kind", "Kenji", "Astral Drift", "en", 2, 4, "ask", "host", "ps5", false, 7, ["K", "S"]),
             room("e", "Story night, all welcome", "Mia", "Hollow Crown", "fr", 4, 4, "open", "all", "ps4", true, 64, ["M", "J", "P", "E"]),
         ]

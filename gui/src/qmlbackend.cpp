@@ -559,6 +559,9 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     friends_client->SetStorage(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/friends"), friends_secret);
     updateFriendsProfile();
     connect(settings_qml, &QmlSettings::coplayChanged, this, &QmlBackend::updateFriendsProfile);
+    // The controller friends see next to the name: the skin or colour chosen here
+    updateFriendsPad();
+    connect(live_skins, &LiveSkins::changed, this, &QmlBackend::updateFriendsPad);
     // Programs on this computer that run the sessions (docs/automation.md): off unless switched on
     automation = new AutomationServer(this);
     automation->SetAppVersion(QCoreApplication::applicationVersion());

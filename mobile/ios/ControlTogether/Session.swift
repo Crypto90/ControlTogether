@@ -33,6 +33,9 @@ struct Player: Identifiable, Equatable {
     var silenced = false
     /// Left out of the others' streams.
     var noStreams = false
+    /// Their controller in their look on the shape they hold (PadLook.ofPlayer), and a skin's file's hash.
+    var pad: PadLook? = nil
+    var skinHash = ""
 }
 
 /// One at a time: who plays, who is next, how long is left.
@@ -109,7 +112,9 @@ struct RoomState: Equatable {
                     mayWake: p["mayWake"] as? Bool ?? false, battery: p["battery"] as? Int ?? 255,
                     media: p["media"] as? Int ?? 0, avatar: p["avatar"] as? String ?? "", keyMouse: p["keyMouse"] as? Bool ?? false,
                     maySleep: p["maySleep"] as? Bool ?? false, live: p["live"] as? Bool ?? false,
-                    silenced: p["silenced"] as? Bool ?? false, noStreams: p["noStreams"] as? Bool ?? false)
+                    silenced: p["silenced"] as? Bool ?? false, noStreams: p["noStreams"] as? Bool ?? false,
+                    pad: PadLook.ofPlayer(p["look"], controller: p["controller"] as? Int ?? 0),
+                    skinHash: (p["look"] as? [String: Any])?["skin"] as? String ?? "")
             },
             talkOnly: o["talkOnly"] as? Bool ?? false,
             receivedAt: ProcessInfo.processInfo.systemUptime)
@@ -336,6 +341,13 @@ final class Session: ObservableObject {
     private var wantInputsOn = false
     /// The skins' files that arrived and the newest state, for a display that comes later (with lock).
     private var skinFiles: [String: Data] = [:]
+    /// A player's skin's file by its hash (Player.skinHash), checked; nil while it has not come.
+    func skinFile(_ hash: String) -> Data? {
+        guard !hash.isEmpty else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        return skinFiles[hash]
+    }
     private var lastStateJson = ""
 
     /// Hands the display what came before it: the state, the pictures and skins.

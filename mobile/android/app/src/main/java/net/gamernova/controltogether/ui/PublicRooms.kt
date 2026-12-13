@@ -57,6 +57,8 @@ import net.gamernova.controltogether.Options
 import net.gamernova.controltogether.PublicRoom
 import net.gamernova.controltogether.Recent
 import net.gamernova.controltogether.Rooms
+import net.gamernova.controltogether.PadImage
+import net.gamernova.controltogether.PadLook
 import net.gamernova.controltogether.SettingsNative
 
 /*
@@ -330,7 +332,13 @@ private fun RoomCard(r: PublicRoom, now: Long, joining: JoinWait?, onJoin: () ->
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             val about: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
-                RoomTile(r)
+                // The host's controller in their look, in front of the cover's corner (as the page's .room-pad),
+                // tucked in so that it stays clear of the room's words beside it
+                Box {
+                    RoomTile(r)
+                    PadImage(r.pad, if (narrow) 40.dp else 50.dp,
+                        Modifier.align(Alignment.BottomEnd).offset(x = if (narrow) 4.dp else 6.dp, y = if (narrow) 6.dp else 8.dp), tilt = -9f)
+                }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -547,14 +555,17 @@ object JoinTest {
     fun demoRooms(): List<PublicRoom> {
         val now = System.currentTimeMillis() / 1000
         fun room(id: String, title: String, host: String, game: String, lang: String, players: Int, max: Int, policy: String, control: String,
-            console: String, web: Boolean, minutes: Long, initials: List<String>, twitch: List<String> = emptyList(), supporter: Boolean = false) =
+            console: String, web: Boolean, minutes: Long, initials: List<String>, twitch: List<String> = emptyList(), supporter: Boolean = false,
+            pad: PadLook? = null) =
             PublicRoom(id, title, host, game, lang, players, max, policy, control, console, "controltogether://demo-$id", supporter, web,
-                now - minutes * 60, initials = initials, twitch = twitch)
+                now - minutes * 60, initials = initials, twitch = twitch, pad = pad)
         return listOf(
             room("a", "Late night boss practice", "Nova", "Hollow Crown", "en", 3, 5, "open", "all", "ps5", true, 42, listOf("N", "A", "M"),
-                twitch = listOf("nova"), supporter = true),
-            room("b", "Couch co-op on a Sunday", "Lena", "Wild Grove", "de", 3, 5, "watch", "turns", "xbox", true, 18, listOf("L", "J", "A")),
-            room("c", "Speedrun practice", "Ravi", "Neon Runner", "en", 2, 4, "ask", "each", "pc", false, 9, listOf("R", "O")),
+                twitch = listOf("nova"), supporter = true, pad = PadLook.colour("PS5 (cosmic red)", "", "ds")),
+            room("b", "Couch co-op on a Sunday", "Lena", "Wild Grove", "de", 3, 5, "watch", "turns", "xbox", true, 18, listOf("L", "J", "A"),
+                pad = PadLook.colour("PS5 (starlight blue)", "Xbox (electric volt)", "xb")),
+            room("c", "Speedrun practice", "Ravi", "Neon Runner", "en", 2, 4, "ask", "each", "pc", false, 9, listOf("R", "O"),
+                pad = PadLook.colour("PS5 (nova pink)", "PS4 (gold)", "ds4")),
             room("d", "First playthrough, be kind", "Kenji", "Astral Drift", "en", 2, 4, "ask", "host", "ps5", false, 7, listOf("K", "S")),
             room("e", "Story night, all welcome", "Mia", "Hollow Crown", "fr", 4, 4, "open", "all", "ps4", true, 64, listOf("M", "J", "P", "E")),
         )

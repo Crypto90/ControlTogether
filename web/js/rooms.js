@@ -8,6 +8,7 @@
 import { withOldScheme } from './scheme.js';
 import { PROTOCOL_VERSION } from './proto.js';
 import { DEFAULT_ROOMS_URL } from './servers.js';
+import { padField } from './friends/pad.js';
 
 export { DEFAULT_ROOMS_URL };
 // As the list itself takes it: nothing that could end the address inside CSS or HTML
@@ -106,6 +107,8 @@ export async function fetchRooms(url) {
       since: Number(r.since) || 0,
       // Its host supports the project: the list checked the key (a heart, and first in the list)
       supporter: r.supporter === true,
+      // The host's controller in their look (friends/pad.js), as the list checked it; null for none
+      pad: padField(r.pad),
     });
   }
   return { rooms, poll: Math.min(60000, Math.max(5000, Number(answer.poll) || 15000)) };

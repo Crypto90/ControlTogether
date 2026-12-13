@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "coplayrooms.h"
+#include "padfield.h"
 #include "supporterlinks.h"
 
 #include <coplay/invite.h>
 #include <coplay/meet.h>
+#include <coplay/ownership.h>
 #include <coplay/protocol.h>
 #include <coplay/roomcode.h>
 
@@ -396,6 +398,9 @@ void CoPlayRoomList::Refresh(const QString &setting)
 			m[QStringLiteral("faces")] = faces;
 			// The host supports the project: the list checked its key (only the project's own list gets keys)
 			m[QStringLiteral("supporter")] = r.value(QStringLiteral("supporter")).toBool();
+			// The host's controller in their look, as the list checked it (padfield.h)
+			const QJsonObject pad = CleanPad(r.value(QStringLiteral("pad")));
+			m[QStringLiteral("pad")] = pad.isEmpty() ? QVariant() : QVariant(pad.toVariantMap());
 			list.append(m);
 		}
 		rooms = list;
@@ -512,6 +517,16 @@ void CoPlayRoomAnnouncer::SetSupporterKey(const QString &key)
 	supporter_key = CoPlayRooms::IsProjectList(url) ? key.trimmed() : QString();
 }
 
+void CoPlayRoomAnnouncer::SetPad(const QVariantMap &value, const QString &proof, const std::array<uint8_t, 32> &installation, bool has_installation)
+{
+	pad = value;
+	// Never to a list of somebody else's: the proof names this installation's key
+	const bool ours = CoPlayRooms::IsProjectList(url);
+	pad_proof = ours && has_installation ? proof : QString();
+	pad_installation = installation;
+	pad_signed = ours && has_installation && !proof.isEmpty();
+}
+
 void CoPlayRoomAnnouncer::SendFaces()
 {
 	if(!listed || !announced || url.isEmpty() || faces_sent)
@@ -594,6 +609,24 @@ void CoPlayRoomAnnouncer::Announce()
 	// while the key is valid (an older list does not know the field and lists the room as before)
 	if(!supporter_key.isEmpty() && CoPlayRooms::IsProjectList(url) && supporter::Valid(supporter_key))
 		form.addQueryItem(QStringLiteral("supporter"), supporter_key);
+	// The host's controller in front of the game's cover (an older list leaves it out): a bought
+	// skin with its proof and this installation's signature over this room and this skin
+	if(!pad.isEmpty())
+	{
+		form.addQueryItem(QStringLiteral("pad"), QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(pad)).toJson(QJsonDocument::Compact)));
+		const QString skin = pad.value(QStringLiteral("kind")).toString() == QLatin1String("skin") ? pad.value(QStringLiteral("id")).toString() : QString();
+		if(!skin.isEmpty() && pad_signed)
+		{
+			const QByteArray words = QByteArrayLiteral("psrpt-own1 skin in this room") + id.toLatin1() + skin.toLatin1();
+			coplay::InstallationSignature sig{};
+			if(coplay::SignWithInstallation(pad_installation, std::vector<uint8_t>(words.constBegin(), words.constEnd()), sig))
+			{
+				form.addQueryItem(QStringLiteral("pad_proof"), pad_proof);
+				form.addQueryItem(QStringLiteral("pad_sig"), QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(sig.data()), static_cast<int>(sig.size()))
+					.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
+			}
+		}
+	}
 	QNetworkRequest request = Request(QUrl(url));
 	request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
 	// Characters such as "+" and "&" in a title must arrive as they are

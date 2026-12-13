@@ -9,6 +9,8 @@
 #include <coplay/gamecomputer.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
+#include <coplay/crypto.h>
+#include <coplay/ownership.h>
 #include <coplay/roomcode.h>
 
 #include <opus.h>
@@ -1534,6 +1536,35 @@ struct ControlSeen
 		const size_t from = at + key.size() + 4;
 		return state.substr(from, state.find('"', from) - from);
 	}
+	/** The value of `key` in the last announcement sent to the list, its form encoding undone; "" without. */
+	std::string Announced(const std::string &key)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		for(auto it = bodies.rbegin(); it != bodies.rend(); ++it)
+		{
+			if(it->find("action=announce") == std::string::npos)
+				continue;
+			const std::string b = "&" + *it;
+			const size_t at = b.find("&" + key + "=");
+			if(at == std::string::npos)
+				return std::string();
+			const size_t from = at + key.size() + 2;
+			const std::string raw = b.substr(from, b.find('&', from) == std::string::npos ? std::string::npos : b.find('&', from) - from);
+			std::string out;
+			for(size_t i = 0; i < raw.size(); i++)
+			{
+				if(raw[i] == '%' && i + 2 < raw.size())
+				{
+					out += static_cast<char>(std::stoi(raw.substr(i + 1, 2), nullptr, 16));
+					i += 2;
+				}
+				else
+					out += raw[i] == '+' ? ' ' : raw[i];
+			}
+			return out;
+		}
+		return std::string();
+	}
 	/** How many room codes (aliases) were sent to the list. */
 	size_t Codes()
 	{
@@ -2051,6 +2082,39 @@ static void JustTalk()
 	CHECK(WaitFor([&] { return hs.Sent("action=announce"); }, 8000));
 	CHECK(hs.Sent("title=Before%20the%20raid"));
 	CHECK(!hs.Sent("console=ps") && !hs.Sent("console=pc") && !hs.Sent("gc=1"));
+	CHECK(!hs.Sent("pad="));
+	// The host's controller in front of the cover (docs/public-rooms.md): a free colour as it is, the
+	// Xbox's own only on its shape; a bought skin with its proof and this installation's signature over
+	// this room and this skin, as the list checks them (server/rooms/psrpt_rooms.php)
+	ct_host_set_pad(h, 1, "PS5 (cosmic red)", "Xbox (white)", "xb", nullptr, nullptr);
+	CHECK(WaitFor([&] { return hs.Announced("pad") == "{\"kind\":\"colour\",\"colour\":\"PS5 (cosmic red)\",\"own\":\"Xbox (white)\",\"shape\":\"xb\"}"; }, 8000));
+	ct_host_set_pad(h, 1, "PS5", "Xbox (white)", "ds", nullptr, nullptr);
+	CHECK(WaitFor([&] { return hs.Announced("pad") == "{\"kind\":\"colour\",\"colour\":\"PS5\",\"shape\":\"ds\"}"; }, 8000));
+	uint8_t seed[32];
+	char inst[64] = "";
+	CHECK(ct_installation_new(seed, inst, sizeof(inst)) == 1);
+	ct_host_set_pad(h, 2, "night-drive", "", "ds4", "psrpt-o1.payload.signature", seed);
+	CHECK(WaitFor([&] { return hs.Announced("pad") == "{\"kind\":\"skin\",\"id\":\"night-drive\",\"shape\":\"ds4\"}"; }, 8000));
+	CHECK(hs.Announced("pad_proof") == "psrpt-o1.payload.signature");
+	{
+		const std::string id = hs.Announced("id");
+		std::vector<uint8_t> raw;
+		CHECK(id.size() == 16 && coplay::Base64UrlDecode(hs.Announced("pad_sig"), raw) && raw.size() == 64);
+		coplay::InstallationSignature sig{};
+		if(raw.size() == sig.size())
+			std::memcpy(sig.data(), raw.data(), sig.size());
+		const std::string words = "psrpt-own1 skin in this room" + id + "night-drive";
+		CHECK(coplay::CheckInstallationSignature(inst, std::vector<uint8_t>(words.begin(), words.end()), sig));
+		const std::string other = "psrpt-own1 skin in this room" + id + "arcade-candy";
+		CHECK(!coplay::CheckInstallationSignature(inst, std::vector<uint8_t>(other.begin(), other.end()), sig));
+	}
+	// A skin without a proof (a supporter's): the skin alone, the list takes it for a supporter's room
+	ct_host_set_pad(h, 2, "night-drive", "", "ds", "", nullptr);
+	CHECK(WaitFor([&] { return hs.Announced("pad") == "{\"kind\":\"skin\",\"id\":\"night-drive\",\"shape\":\"ds\"}"; }, 8000));
+	CHECK(hs.Announced("pad_proof").empty() && hs.Announced("pad_sig").empty());
+	// Not an id, none
+	ct_host_set_pad(h, 2, "../x", "", "ds", "", nullptr);
+	CHECK(WaitFor([&] { return hs.Announced("pad").empty() && hs.Sent("action=announce"); }, 8000));
 	// There is no console to sleep
 	ct_host_set_console_asleep(h, 1);
 	CHECK(WaitFor([&] { return hs.Says("\"source\":\"talk\"") && hs.Says("\"asleep\":false"); }, 2000));

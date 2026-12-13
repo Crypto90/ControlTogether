@@ -11,6 +11,7 @@
 #include <functional>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 
 class QNetworkAccessManager;
 
@@ -187,6 +188,13 @@ class CoPlayRoomAnnouncer : public QObject
 		 * to the room and lists it first. Any other list never gets it.
 		 */
 		void SetSupporterKey(const QString &key);
+		/**
+		 * The host's controller as the list shows it (LiveSkins::OwnPad; empty for none). A skin
+		 * bought goes with its ownership proof and this installation's signature over the room and
+		 * the skin (docs/controller-skins.md "Where friends see it"), only to the project's own list;
+		 * a supporter's room needs neither.
+		 */
+		void SetPad(const QVariantMap &pad, const QString &proof, const std::array<uint8_t, 32> &installation, bool has_installation);
 
 	signals:
 		void Changed();
@@ -203,6 +211,10 @@ class CoPlayRoomAnnouncer : public QObject
 		QString token;
 		/** Empty unless the list is the project's own. */
 		QString supporter_key;
+		QVariantMap pad;
+		QString pad_proof;
+		std::array<uint8_t, 32> pad_installation{};
+		bool pad_signed = false;
 		Room room;
 		bool have_room = false;
 		bool listed = true;

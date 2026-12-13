@@ -4,6 +4,11 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## Unreleased
+
+- **Your controller, where your friends look.** Next to each friend's name the friends list shows their controller as they play with it, in their skin or free colour, small and a little tilted. Click it to see it bigger with its name; **Get** leads to it (in the apps to Controller skins, on the page to its item on Ko-fi). A public room shows its host's controller in front of the game's cover, and the card after a good session shows each player's in front of their picture. A skin shows in a public room only when its host owns it (or supports the project): the app proves it to the list without sending anything that opens something. In the apps for computers, phones and tablets, and on the page for web browsers. Friends with an older version see no controller until they update.
+- **Public rooms on the page are laid out as in the app.** In a wider browser window the page showed the public rooms as cards in a grid. Now they are rows at every width, as in the app: the game's picture, what the room is, who plays, and Join.
+
 ## 1.2.3
 
 - **Your supporter key stays yours.** For the heart next to your name, the app sent your supporter key to the host of every session you joined. That key also opens the project's relay, your room link and your looks, and a host is just another player, sometimes a stranger in a public room. Now the app gets a proof from the project's looks server instead, made for this installation only and signed anew for each session, and sends that: it shows the heart and opens nothing. The page for web browsers does the same. A host with an older version shows no heart for you until it updates.

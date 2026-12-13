@@ -184,6 +184,13 @@ class HostShare(private val context: Context, private val keep: Keep, private va
             }
             Native.hostRoom(h, setup.roomJson())
             if (keep.supporterKey.isNotBlank()) Native.hostSupporter(h, keep.supporterKey)
+            // One's controller in front of the cover in the list: a bought skin with its proof, which this
+            // installation's key signs for the room (a supporter's skin needs none)
+            val look = keep.ownLook()
+            keep.ownPad(look)?.let { pad ->
+                if (pad.skin) Native.hostPad(h, 2, pad.id, "", pad.shape, look.proof, look.seed.takeIf { look.proof.isNotEmpty() })
+                else Native.hostPad(h, 1, pad.colour, pad.own, pad.shape, "", null)
+            }
             roomSetup(h)
             // A public room shows the game's picture from Sony's catalog
             if (setup.listed && setup.titleId.isNotEmpty()) thread(name = "ct-cover") {
@@ -435,6 +442,7 @@ class HostShare(private val context: Context, private val keep: Keep, private va
             field = value
             value ?: return
             _pictures.value.forEach { (hash, data) -> value.blob(hash, data, false) }
+            skinFiles.forEach { (hash, data) -> value.blob(hash, data, true) }
             if (lastDisplayState.isNotEmpty()) value.state(lastDisplayState)
             _cams.value.forEach { (slot, jpeg) -> value.cam(slot, jpeg) }
         }
@@ -620,7 +628,8 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         val pl = o.optJSONArray("players")
         val players = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.map {
             Player(it.optInt("slot"), it.optString("name"), it.optBoolean("host"), it.optBoolean("inControl"), it.optBoolean("canControl"),
-                it.optInt("controller"), it.optBoolean("web"), it.optBoolean("supporter"), false, it.optInt("battery", 255), it.optInt("media"), it.optString("avatar"))
+                it.optInt("controller"), it.optBoolean("web"), it.optBoolean("supporter"), false, it.optInt("battery", 255), it.optInt("media"), it.optString("avatar"),
+                pad = PadLook.ofPlayer(it.optJSONObject("look"), it.optInt("controller")), skinHash = it.optJSONObject("look")?.optString("skin").orEmpty())
         }
         val pe = o.optJSONArray("pending")
         val pending = (0 until (pe?.length() ?: 0)).map { pe!!.getJSONObject(it) }.map { Knock(it.optString("id"), it.optString("name"), it.optBoolean("web")) }
@@ -685,7 +694,19 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         out.write(pcm, count, channels, rate)
     }
 
+    /** Guests' skins' files, by hash (Player.skinHash), checked. */
+    private val skinFiles = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    fun skinFile(hash: String): ByteArray? = if (hash.isEmpty()) null else skinFiles[hash]
+
     override fun onBlob(hash: String, data: ByteArray) {
+        // A guest's controller skin (the core sends them with the pictures): drawn only when it is the project's
+        if (data.size > 4 && data[0] == 'P'.code.toByte() && data[1] == 'S'.code.toByte() && data[2] == 'K'.code.toByte() && data[3] == 'N'.code.toByte()) {
+            if (Native.skinCheck(data)) {
+                skinFiles[hash] = data
+                display?.blob(hash, data, true)
+            }
+            return
+        }
         _pictures.value = _pictures.value + (hash to data)
         display?.blob(hash, data, false)
         faces()
