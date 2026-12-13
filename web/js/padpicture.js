@@ -12,14 +12,22 @@
 //                                                 shape}); width: the picture's width in pixels;
 //                                                 skinBase64: a skin's file (the looks server's, or a
 //                                                 player's from the session), "" for a free colour
+//                 ctPad.card(id, night, moment)  a picture of the game night (recap.js, 1080 x 1350):
+//                                                 night {minutes, game, console, when (ms), frame
+//                                                 (JPEG base64), people [{name, avatar (JPEG base64),
+//                                                 pad, skin (the file, base64)}], oneself first};
+//                                                 moment null for the evening's card; {numbers,
+//                                                 stars} for "In numbers" (numbers as highlights.js
+//                                                 numbers() gives them, players with their names;
+//                                                 stars [{kind, minute}]); else a moment {kind,
+//                                                 minute, rank, words, frame}
+//   page -> app   {type: 'card', id, png}         the card as a PNG (base64), "" if it could not be drawn
 //
-// A skin is its pictures stacked (skinrender.js), all but the pressed ones and the sticks pushed in;
-// a free colour is the page's own pictures laid out by hud.js (PadView, ShapePadView), each piece
-// drawn where it shows, as the browser lays it out.
+// The drawing itself is padcanvas.js's.
 
-import { readSkinFile, spriteNames, spriteSvg } from './skinrender.js';
-import { freePadView } from './hud.js';
-import { padOf } from './friends/pad.js';
+import { padCanvas } from './padcanvas.js';
+import { readSkinFile } from './skinrender.js';
+import { drawHighlight, drawNumbers, drawRecap } from './recap.js';
 
 function post(message) {
   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
@@ -40,122 +48,10 @@ function bytes(base64) {
   }
 }
 
-/** A picture from an address of the app's own, as a blob of this page (so that the canvas stays readable). */
-async function image(url) {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  return blobImage(await r.blob());
-}
-
-function blobImage(blob) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const address = URL.createObjectURL(blob);
-    img.onload = () => {
-      URL.revokeObjectURL(address);
-      resolve(img);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(address);
-      reject(new Error('a picture did not load'));
-    };
-    img.src = address;
-  });
-}
-
-/** A skin at rest: its pictures, each the whole controller's size, one over the other. */
-async function drawSkin(skin, shape, width) {
-  const s = skin.shapes[shape] ? shape : 'ds';
-  const vb = skin.shapes[s].vb;
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(width);
-  canvas.height = Math.round(width * vb[3] / vb[2]);
-  const ctx = canvas.getContext('2d');
-  const names = spriteNames(skin, s).filter((n) => !n.startsWith('press.') && !/^cap[0-9]+on$/.test(n));
-  for (const name of names) {
-    const img = await blobImage(new Blob([spriteSvg(skin, s, name)], { type: 'image/svg+xml' }));
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  }
-  return canvas;
-}
-
-/** 'url("pad/PS5%20(cosmic%20red)/base.png")' -> its address (a folder's name has brackets in it). */
-function urlOf(background) {
-  const m = /url\("([^"]+)"\)/.exec(background || '') || /url\('([^']+)'\)/.exec(background || '');
-  return m ? m[1] : '';
-}
-
-/** Whether a piece shows: none of it or its parents up to the controller hidden or clear. */
-function shows(node, top) {
-  for (let n = node; n && n !== top.parentNode; n = n.parentNode) {
-    const cs = getComputedStyle(n);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false;
-  }
-  return true;
-}
-
-/** A free colour at rest, as the browser lays out the page's pictures of it. */
-async function drawColour(pad, width) {
-  const view = freePadView(pad.shape, pad.colour, width / 807, pad.own);
-  const holder = document.getElementById('stage');
-  holder.replaceChildren(view.el);
-  const box = view.el.getBoundingClientRect();
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(box.width);
-  canvas.height = Math.round(box.height);
-  const ctx = canvas.getContext('2d');
-  const pictures = new Map();
-  for (const node of view.el.querySelectorAll('.pad-sprite')) {
-    if (!shows(node, view.el)) continue;
-    const cs = getComputedStyle(node);
-    const url = urlOf(cs.backgroundImage);
-    if (!url) continue;
-    if (!pictures.has(url)) pictures.set(url, image(url).catch(() => null));
-    const img = await pictures.get(url);
-    if (!img) continue;
-    const r = node.getBoundingClientRect();
-    const dx = r.left - box.left;
-    const dy = r.top - box.top;
-    // The piece's own size before the drawing is scaled (its style), and how much the drawing is scaled
-    const w = parseFloat(node.style.width) || r.width;
-    const h = parseFloat(node.style.height) || r.height;
-    const scale = r.width / w;
-    const size = cs.backgroundSize;
-    ctx.save();
-    // A mirrored piece (the other trigger or bumper): drawn mirrored around its middle
-    if (/^matrix\(-/.test(cs.transform)) {
-      ctx.translate(dx + r.width / 2, 0);
-      ctx.scale(-1, 1);
-      ctx.translate(-(dx + r.width / 2), 0);
-    }
-    if (size === '100% 100%') ctx.drawImage(img, dx, dy, r.width, r.height);
-    else if (size === 'contain') {
-      const fit = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
-      const fw = img.naturalWidth * fit;
-      const fh = img.naturalHeight * fit;
-      ctx.drawImage(img, dx + (r.width - fw) / 2, dy + (r.height - fh) / 2, fw, fh);
-    } else {
-      // A piece of a sheet of pictures: the part the background position shows, at the drawing's scale
-      const [px, py] = cs.backgroundPosition.split(' ').map((v) => parseFloat(v) || 0);
-      ctx.drawImage(img, -px, -py, w, h, dx, dy, w * scale, h * scale);
-    }
-    ctx.restore();
-  }
-  holder.replaceChildren();
-  return canvas;
-}
-
 /** The PNG of one controller, as base64 with its size; png "" for none. */
 export async function padPicture(padValue, width, skinBytes) {
-  const pad = padOf(padValue);
-  const w = Math.max(16, Math.min(1024, Math.round(Number(width) || 0)));
-  if (!pad) return { png: '', width: 0, height: 0 };
-  let canvas = null;
-  if (pad.kind === 'skin') {
-    const read = skinBytes && skinBytes.length ? await readSkinFile(skinBytes) : null;
-    if (!read || !read.skin) return { png: '', width: 0, height: 0 };
-    canvas = await drawSkin(read.skin, pad.shape, w);
-  } else canvas = await drawColour(pad, w);
+  const canvas = await padCanvas(padValue, width, { skinBytes });
+  if (!canvas) return { png: '', width: 0, height: 0 };
   const url = canvas.toDataURL('image/png');
   return { png: url.slice(url.indexOf(',') + 1), width: canvas.width, height: canvas.height };
 }
@@ -175,4 +71,50 @@ window.ctPad = {
     });
   },
 };
+/** A picture from its JPEG's base64, or null. */
+async function jpeg(base64) {
+  const b = bytes(base64);
+  if (!b || !b.length) return null;
+  try {
+    return await createImageBitmap(new Blob([b], { type: 'image/jpeg' }));
+  } catch (e) {
+    return null;
+  }
+}
+
+/** The game night's card (or a moment's) as a PNG's base64; "" if it could not be drawn. */
+export async function cardPicture(night, moment) {
+  const people = await Promise.all((night.people || []).map(async (p) => {
+    const file = p.skin ? await readSkinFile(bytes(p.skin) || new Uint8Array(0)).catch(() => null) : null;
+    const pic = bytes(p.avatar);
+    return { name: String(p.name || ''), pad: p.pad || null, skin: file && file.skin ? file.skin : null,
+      avatarUrl: pic && pic.length ? URL.createObjectURL(new Blob([pic], { type: 'image/jpeg' })) : '' };
+  }));
+  const base = { minutes: Number(night.minutes) || 0, game: String(night.game || ''), console: String(night.console || ''),
+    when: new Date(Number(night.when) || Date.now()), logo: 'img/logo.svg', people };
+  const canvas = document.createElement('canvas');
+  if (moment && moment.numbers) {
+    await drawNumbers(canvas, base, moment.numbers, Array.isArray(moment.stars) ? moment.stars : []);
+  } else if (moment) {
+    await drawHighlight(canvas, base, { frame: await jpeg(moment.frame), kind: String(moment.kind || ''), minute: Number(moment.minute) || 0,
+      rank: Number(moment.rank) || 1, words: String(moment.words || '') });
+  } else await drawRecap(canvas, { ...base, frame: await jpeg(night.frame) });
+  for (const p of people) if (p.avatarUrl) URL.revokeObjectURL(p.avatarUrl);
+  const url = canvas.toDataURL('image/png');
+  return url.slice(url.indexOf(',') + 1);
+}
+
+window.ctPad.card = (id, night, moment) => {
+  queue = queue.then(async () => {
+    let png = '';
+    try {
+      png = await cardPicture(typeof night === 'string' ? JSON.parse(night) : night,
+        typeof moment === 'string' ? JSON.parse(moment || 'null') : moment);
+    } catch (e) {
+      // none: the app shows the evening without that picture
+    }
+    post({ type: 'card', id: String(id), png });
+  });
+};
+
 post({ type: 'ready' });

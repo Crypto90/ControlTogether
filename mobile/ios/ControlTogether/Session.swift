@@ -339,6 +339,7 @@ final class Session: ObservableObject {
     /// The display on the game picture is there: it shows the webcams then (WebcamTiles only without it).
     @Published private(set) var displayOn = false
     private var wantInputsOn = false
+    private var nightInputsOn = false
     /// The skins' files that arrived and the newest state, for a display that comes later (with lock).
     private var skinFiles: [String: Data] = [:]
     /// A player's skin's file by its hash (Player.skinHash), checked; nil while it has not come.
@@ -371,6 +372,15 @@ final class Session: ObservableObject {
         let h = closed ? nil : handle
         lock.unlock()
         if let h { ct_session_want_inputs(h, on ? 1 : 0) }
+    }
+
+    /// Everybody's inputs while your game night runs (GameNight.swift), from the start: it counts their presses.
+    func nightInputs(_ on: Bool) {
+        lock.lock()
+        nightInputsOn = on
+        let h = closed ? nil : handle
+        lock.unlock()
+        if let h { ct_session_night_inputs(h, on ? 1 : 0) }
     }
 
     init(invite: String, name: String, playerId: UInt64, controller: Int32, avatar: Data? = nil, picture: Int32 = 0,
@@ -595,8 +605,10 @@ final class Session: ObservableObject {
             }
             lock.lock()
             let wantNow = wantInputsOn
+            let nightNow = nightInputsOn
             lock.unlock()
             if wantNow { ct_session_want_inputs(h, 1) }
+            if nightNow { ct_session_night_inputs(h, 1) }
 
             let ok = ct_session_connect(h, &error, error.count) != 0
             lock.lock()
@@ -712,6 +724,25 @@ final class Session: ObservableObject {
 
     /// Going live (LiveStream): the session for its flags (LIVE, left out of streams) and its Twitch login.
     func withLiveHandle(_ body: (OpaquePointer) -> Void) { withHandle(body) }
+
+    /// Your game night (GameNight.swift): this session's half second, as ct_night_step_session says it (0 while it does not run).
+    func nightStep(_ night: OpaquePointer) -> (id: UInt32, lead: UInt32) {
+        var out: (UInt32, UInt32) = (0, 0)
+        withHandle { h in
+            var lead: UInt32 = 0
+            out = (ct_night_step_session(night, h, &lead), lead)
+        }
+        return out
+    }
+
+    /**
+     * A picture of the game for your game night: the picture is decoded by the screen's own layer, so the next key
+     * frame is decoded on its own for it, asked for now (GameNight asks only at the evening's moments).
+     */
+    func still(_ done: @escaping (CGImage?) -> Void) {
+        video.nextStill(done)
+        withHandle { ct_session_request_keyframe($0) }
+    }
 
     func setPad(_ p: PadState) {
         withHandle { h in

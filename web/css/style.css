@@ -4971,3 +4971,126 @@ kbd {
   transform: rotate(-9deg);
   filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
 }
+
+/* Your game night (gamenight.js): the evening's pictures to pick from, a note on the front page */
+.dialog.modal-card.game-night {
+  width: min(1060px, calc(100vw - 32px));
+}
+.game-night {
+  --glow: rgba(140, 82, 255, 0.26);
+  --kicker: #cdb6ff;
+}
+.game-night .modal-badge.app {
+  background: rgba(255, 255, 255, 0.07);
+  padding: 0;
+  overflow: hidden;
+}
+.game-night .modal-badge.app img {
+  width: 100%;
+  height: 100%;
+}
+.game-night .modal-body {
+  padding-left: 0;
+}
+.game-night-picks {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+  margin: 12px 0 4px;
+}
+.game-night-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.game-night-pick canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  border: 2px solid transparent;
+  border-radius: 16px;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.game-night-pick:hover canvas {
+  transform: translateY(-2px);
+}
+.game-night-pick.on canvas {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 4px rgba(0, 242, 255, 0.18);
+}
+.game-night-pick:focus-visible {
+  outline: none;
+}
+.game-night-pick:focus-visible canvas {
+  box-shadow: 0 0 0 4px var(--focus);
+}
+.game-night-pick small {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+}
+.game-night-pick.on small {
+  color: var(--text);
+}
+@media (max-width: 639px) {
+  .game-night-picks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.game-night-note {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: 22px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 12px 10px 12px 18px;
+  border: 1px solid rgba(140, 82, 255, 0.4);
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 160% at 0% 0%, rgba(140, 82, 255, 0.28), transparent 60%),
+    var(--card-high);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  transform: translateX(-50%);
+  animation: game-night-note-in 0.35s cubic-bezier(0.2, 1.2, 0.4, 1);
+}
+.game-night-note-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.game-night-note-words small {
+  color: var(--text-soft);
+  font-size: 12px;
+}
+.game-night-note-x {
+  font-size: 20px;
+  line-height: 1;
+}
+@keyframes game-night-note-in {
+  from { opacity: 0; transform: translate(-50%, 16px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .game-night-note { animation: none; }
+}
+.game-night-more {
+  margin-top: 10px;
+}
+.support-night {
+  margin-top: 12px;
+}

@@ -283,6 +283,12 @@ void ct_session_key_mouse(ct_session *session, int buttons, int move_x, int move
 
 /* Whether to get everybody's inputs (the inputs callback), for the display on the game picture. */
 void ct_session_want_inputs(ct_session *session, int on);
+/*
+ * Your game night (ct_night_*) counts everybody's presses: the host sends everybody's inputs for as long
+ * as the night runs, from the start (before ct_session_connect() too), as the page and the desktop ask
+ * for them; the inputs callback still comes only with ct_session_want_inputs().
+ */
+void ct_session_night_inputs(ct_session *session, int on);
 
 /* Our picture for the others (an image file, at most 48 KB); before ct_session_connect(). */
 void ct_session_set_avatar(ct_session *session, const uint8_t *data, size_t size);
@@ -707,6 +713,38 @@ void ct_host_set_room_preview(ct_host *host, int on);
 int ct_host_set_ports(ct_host *host, int port, int web_port);
 void ct_host_set_public_address(ct_host *host, const char *address);
 void ct_host_set_upnp(ct_host *host, int on);
+
+/* ------------------------------------------------------------------ your game night */
+
+/*
+ * Your game night (docs/supporters.md "Your game night"), as the desktop's and the page's
+ * (web/js/gamenight.js): the evening's best moments by coplay's rule (coplay/highlights.h), while a
+ * friend's session or sharing from here runs. One night for the evening: Join again goes on with it.
+ * The app steps it every half second with the session that runs now; the step takes what that
+ * session heard and saw since the last one (each voice's loudness as it plays, the own one while
+ * the microphone is open, the buttons each player pressed: what ct_session_want_inputs() brings for
+ * a friend's session, everybody's for sharing) and who is there. It returns the id of a moment to
+ * keep a picture of the game for (0: none), from `lead_ms` before now: the app keeps a few pictures
+ * of the last seconds for that, and drops those of ids no longer in ct_night_kept(). Nothing of it
+ * leaves the device.
+ */
+typedef struct ct_night ct_night;
+ct_night *ct_night_new(void);
+uint32_t ct_night_step_session(ct_night *night, ct_session *session, uint32_t *lead_ms);
+uint32_t ct_night_step_host(ct_night *night, ct_host *host, uint32_t *lead_ms);
+/* The ids of the moments kept now, as JSON: [1,4,…]. */
+size_t ct_night_kept(ct_night *night, char *out, size_t size);
+/*
+ * The evening is over: its last round as a moment of its own ("last": its id, for a picture of now;
+ * 0 none), and every moment kept in the order to offer them, the best three first:
+ * {"minutes","last","moments":[{"id","kind","minute","who","words"}],"numbers":{"lengthMs","curve":[0..100
+ * a minute],"laughs","longestQuietMs","players":[{"id","name","talkMs","presses","emotes","loudest"}]}}
+ * ("words": "Nova lost it", "Everybody laughed"; "who": the player id it is about, 0 for everybody;
+ * "numbers": the evening in numbers, as the page's highlights.js numbers() gives them). At the end: the
+ * night is over then (asked again, e.g. its size first with `out` NULL, it gives the same).
+ */
+size_t ct_night_end(ct_night *night, char *out, size_t size);
+void ct_night_free(ct_night *night);
 
 /* ------------------------------------------------------------------ the picture's colours */
 

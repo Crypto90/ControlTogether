@@ -117,6 +117,8 @@ object PadPictures {
     /** Asked by id, and what waits for each picture (by its key, once for all who ask). */
     private val asked = HashMap<String, String>()
     private val waiting = HashMap<String, MutableList<CompletableDeferred<ImageBitmap?>>>()
+    /** The game night's cards asked for (ctPad.card), by id: each its PNG, or null. */
+    private val cards = HashMap<String, CompletableDeferred<ByteArray?>>()
     private val beforeReady = ArrayList<String>()
     private val idle = Runnable { stop() }
 
@@ -149,6 +151,25 @@ object PadPictures {
             main.postDelayed(idle, 120_000)
         }
         return withTimeoutOrNull(15_000) { done.await() }
+    }
+
+    /**
+     * A picture of the game night (GameNight.kt), 1080 x 1350, as the page draws it (js/recap.js through
+     * ctPad.card): `night` {minutes, game, console, when, frame, people}, `moment` null for the evening's
+     * card, {numbers, stars} for "In numbers", else a moment {kind, minute, rank, words, frame}. Its PNG, or null.
+     */
+    suspend fun card(context: Context, night: JSONObject, moment: JSONObject?): ByteArray? {
+        val done = CompletableDeferred<ByteArray?>()
+        withContext(Dispatchers.Main) {
+            val id = "c" + (++seq)
+            cards[id] = done
+            val call = "ctPad.card(${JSONObject.quote(id)}, $night, ${moment ?: "null"})"
+            start(context)
+            if (ready) view?.evaluateJavascript(call, null) else beforeReady.add(call)
+            main.removeCallbacks(idle)
+            main.postDelayed(idle, 120_000)
+        }
+        return withTimeoutOrNull(30_000) { done.await() }
     }
 
     /** A skin's file: kept here, or from the looks server (checked); null when neither has it. */
@@ -218,6 +239,8 @@ object PadPictures {
         asked.clear()
         waiting.values.flatten().forEach { it.complete(null) }
         waiting.clear()
+        cards.values.forEach { it.complete(null) }
+        cards.clear()
     }
 
     private class Bridge {
@@ -229,6 +252,11 @@ object PadPictures {
                     ready = true
                     beforeReady.forEach { view?.evaluateJavascript(it, null) }
                     beforeReady.clear()
+                }
+                "card" -> {
+                    val png = m.optString("png")
+                    val bytes = if (png.isEmpty()) null else runCatching { Base64.decode(png, Base64.DEFAULT) }.getOrNull()
+                    main.post { cards.remove(m.optString("id"))?.complete(bytes) }
                 }
                 "pad" -> {
                     val png = m.optString("png")

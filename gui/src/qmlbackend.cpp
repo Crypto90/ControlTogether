@@ -7,6 +7,7 @@
 #include "livecontroller.h"
 #include "livescenes.h"
 #include "liveskins.h"
+#include "gamenight.h"
 #include "livealerts.h"
 #include "devicecheck.h"
 #include "gamecomputersetup.h"
@@ -50,6 +51,7 @@
 #include <QtGlobal>
 #include <QGuiApplication>
 #include <QClipboard>
+#include <QPointer>
 #include <QPixmap>
 #include <QImageReader>
 #include <QProcessEnvironment>
@@ -515,6 +517,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(settings_qml, &QmlSettings::codeRedeemed, live_scenes, &LiveScenes::CheckSupporter);
     // Controller skins: every one with a valid supporter key; those a code brought, for good
     live_skins = new LiveSkins(settings, this);
+    game_night = new GameNight(this);
     connect(settings_qml, &QmlSettings::supporterChanged, live_skins, &LiveSkins::CheckSupporter);
     connect(settings_qml, &QmlSettings::skinsRedeemed, live_skins, &LiveSkins::TakeCode);
     // New ownership proofs: the looks bought count by them too
@@ -1792,6 +1795,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
 
     try {
         session = new StreamSession(session_info, this);
+        // The evening's moments: this session feeds them while it runs (a reconnect goes on with them)
+        session->SetGameNight(game_night);
         // Friends may control this computer: who is a friend, and the keys that ask them
         session->SetFriends(friends_client);
     } catch (const Exception &e) {
@@ -1849,6 +1854,28 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
                         if (session == picture_session)
                             session->CoPlayRoomPicture(jpeg);
                     });
+                });
+            }
+        }
+
+        // The game night (gamenight.h) wants a picture of the game now and then: about 960 wide, off
+        // this thread, while the frame itself goes on to the screen
+        if (game_night->running() && game_night->TakeFrameRequest()) {
+            AVFrame *copy = av_frame_clone(frame.frame);
+            if (copy) {
+                QPointer<GameNight> night(game_night);
+                QThreadPool::globalInstance()->start([copy, night]() mutable {
+                    const QImage rgb = room_picture_rgb(copy);
+                    av_frame_free(&copy);
+                    if (rgb.isNull() || !night)
+                        return;
+                    QByteArray jpeg;
+                    QBuffer buffer(&jpeg);
+                    buffer.open(QIODevice::WriteOnly);
+                    if (!rgb.scaledToWidth(qMin(960, rgb.width()), Qt::SmoothTransformation).save(&buffer, "JPG", 86))
+                        return;
+                    if (night)
+                        night->AddFrame(jpeg);
                 });
             }
         }

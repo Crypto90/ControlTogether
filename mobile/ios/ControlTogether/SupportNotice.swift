@@ -130,6 +130,8 @@ final class SupportNotice: ObservableObject {
 
     /// The card, while it is up.
     @Published private(set) var showing: SupportVisit?
+    /// The evening's pictures the card offers ("See your game night"), taken when it shows.
+    @Published private(set) var night: NightPending?
     var up: Bool { showing != nil }
     /// A good session's card, waiting for the start page.
     private(set) var waiting: SupportVisit?
@@ -166,12 +168,18 @@ final class SupportNotice: ObservableObject {
 
     /// Joined: the time runs from when it plays, the others as its room lists them (their pictures as they come).
     func watch(guest s: Session) {
+        // Your game night: its moments while it runs (GameNight.swift)
+        GameNight.shared.watch(guest: s)
         guestWatch = [
             s.$phase.sink { [weak self] p in
                 guard let self else { return }
                 switch p {
-                case .playing: self.guest.start()
-                case .ended, .failed: self.guest.stop()
+                case .playing:
+                    self.guest.start()
+                    GameNight.shared.resume()
+                case .ended, .failed:
+                    self.guest.stop()
+                    GameNight.shared.pause()
                 default: break
                 }
             },
@@ -185,13 +193,20 @@ final class SupportNotice: ObservableObject {
     /// Left (Back, Leave, the host ended it, removed); Join again (`rejoining`) goes on with the same time and people.
     func guestLeft(rejoining: Bool = false) {
         guestWatch = []
-        if !rejoining { ended(guest.end()) }
+        if rejoining {
+            GameNight.shared.pause()
+            return
+        }
+        let visit = guest.end()
+        GameNight.shared.end(visit)
+        ended(visit)
     }
 
     // ---- sharing to friends (AppModel.startSharing, startTalk, stopSharing)
 
     func watch(host h: HostShare) {
         host.start()
+        GameNight.shared.watch(host: h)
         hostWatch = h.$players.combineLatest(h.$pictures).sink { [weak self, weak h] players, pictures in
             self?.host.see(players.filter { !$0.host }, pictures: pictures) { h?.skinFile($0) }
         }
@@ -199,7 +214,9 @@ final class SupportNotice: ObservableObject {
 
     func hostLeft() {
         hostWatch = nil
-        ended(host.end())
+        let visit = host.end()
+        GameNight.shared.end(visit)
+        ended(visit)
     }
 
     /// This device's screen shared (the broadcast extension's room, DeviceShare.host): from when it runs until it ends.
@@ -228,10 +245,24 @@ final class SupportNotice: ObservableObject {
         guard test || due() else { return }
         if !test { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.shownKey) }
         test = false
+        night = GameNight.shared.takeForCard()
         showing = visit
     }
 
-    func close() { showing = nil }
+    /// Closed: the evening's pictures it did not open go back to waiting (the note offers them).
+    func close() {
+        showing = nil
+        if let n = night { GameNight.shared.putBack(n) }
+        night = nil
+    }
+
+    /// "See your game night": the card closes, the sheet opens.
+    func openNight() {
+        guard let n = night else { return }
+        night = nil
+        showing = nil
+        GameNight.shared.open(n)
+    }
 
     /// The tests' card (--page support): three made-up friends, 1 h 42 min, each with their controller (free colours on the
     /// three shapes; a skin needs a file from a session).
@@ -301,10 +332,16 @@ struct SupportNoticeLayer: View {
                 }
             if let visit = notice.showing {
                 CtDialogLayer(spec: spec(visit), padLayer: SupportNotice.padLayer) {
-                    SupportCardBody(visit: visit, go: go)
+                    SupportCardBody(visit: visit, go: go, night: openNight)
                 }
             }
         }
+    }
+
+    /// "See your game night" where the card has the evening's pictures.
+    private var openNight: (() -> Void)? {
+        guard notice.night != nil else { return nil }
+        return { notice.openNight() }
     }
 
     private func spec(_ visit: SupportVisit) -> DialogSpec {
@@ -333,6 +370,8 @@ struct SupportNoticeLayer: View {
 private struct SupportCardBody: View {
     let visit: SupportVisit
     let go: (SupportWay) -> Void
+    /// The evening's pictures (GameNight.swift) where there are some: "See your game night" under the ways.
+    var night: (() -> Void)? = nil
     @Environment(\.ctScreen) private var screen
 
     var body: some View {
@@ -370,6 +409,12 @@ private struct SupportCardBody: View {
                         SupportWayTile(way: way, line: way.line(visit.people), row: false) { go(way) }
                     }
                 }
+            }
+            // The evening's pictures, as the page's card offers them
+            if let night {
+                Button("See your game night", action: night)
+                    .buttonStyle(CtButtonStyle(primary: false, h: 16, v: 8))
+                    .padFocus("support.night", layer: SupportNotice.padLayer, radius: 999, night)
             }
         }
     }

@@ -15,6 +15,7 @@
 #include "livecontroller.h"
 #include "livescenes.h"
 #include "liveskins.h"
+#include "gamenight.h"
 #include "livealerts.h"
 #include "devicecheck.h"
 #include "keymouse.h"
@@ -169,6 +170,11 @@ QObject *QmlBackend::hudSettings() const
 QObject *QmlBackend::liveController() const
 {
     return live_controller;
+}
+
+QObject *QmlBackend::gameNightObject() const
+{
+    return game_night;
 }
 
 QObject *QmlBackend::liveSkins() const

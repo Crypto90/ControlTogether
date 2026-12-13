@@ -201,6 +201,9 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         }
     }
 
+    /** Your game night (GameNight.kt): sharing's half second, as Native.nightStepHost says it; 0 once it is over. */
+    fun nightStep(night: Long): Long = synchronized(lock) { if (handle != 0L && !closed) Native.nightStepHost(night, handle) else 0L }
+
     /** While the room is on the list and it takes pictures: one of the game as often as it wants. */
     private fun pictures() = thread(name = "ct-room-picture") {
         var next = 0L

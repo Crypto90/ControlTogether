@@ -113,7 +113,8 @@ function initials(name) {
  * The card: `minutes` and `people` of the session, and what each way opens (`onSkins`, `onGift`; Ko-fi
  * in a new tab by itself). Arrows move between the ways and the answers, as a controller does.
  */
-export function openSupportNotice({ minutes, people, onSkins, onGift, source = null, open = (url) => window.open(url, '_blank', 'noopener') }) {
+export function openSupportNotice({ minutes, people, onSkins, onGift, onNight = null, source = null,
+  open = (url) => window.open(url, '_blank', 'noopener') }) {
   const d = el('dialog', 'dialog modal-card support-notice s-medium');
   d.setAttribute('aria-labelledby', 'support-title');
   d.setAttribute('aria-describedby', 'support-text');
@@ -180,6 +181,15 @@ export function openSupportNotice({ minutes, people, onSkins, onGift, source = n
   const body = el('div', 'modal-body');
   if (faces.childElementCount) body.append(faces);
   body.append(text, ways);
+
+  // The evening's pictures (gamenight.js), where there are some
+  if (onNight) {
+    const night = button('ghost small support-night', 'See your game night', () => {
+      close('night');
+      onNight();
+    });
+    body.append(night);
+  }
 
   const no = button('modal-btn secondary', 'Not now', () => close('no'));
   const yes = button('modal-btn primary', 'Open Ko-fi', () => { open(KOFI); close('kofi'); });

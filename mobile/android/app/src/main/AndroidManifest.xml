@@ -63,6 +63,16 @@
              brings): it keeps a connection to their font provider, and when Play Services restart (an update),
              Android ends every app holding one, ours in the middle of a session. The system's emoji font draws
              them instead. -->
+        <!-- Your game night (ui/GameNightSheet.kt): the picked picture to the share sheet, from the app's cache -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.night"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/night_files" />
+        </provider>
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"

@@ -366,6 +366,30 @@ final class HostShare: ObservableObject {
         }
     }
 
+    /// Your game night (GameNight.swift): sharing's half second, as ct_night_step_host says it (0 once it is over).
+    func nightStep(_ night: OpaquePointer) -> (id: UInt32, lead: UInt32) {
+        var out: (UInt32, UInt32) = (0, 0)
+        withHandle { h in
+            var lead: UInt32 = 0
+            out = (ct_night_step_host(night, h, &lead), lead)
+        }
+        return out
+    }
+
+    /// A picture of what is shared now, for your game night (as for the list's picture of the room); nil without one.
+    func still(_ done: @escaping (CGImage?) -> Void) {
+        guard let take = snapshot else { return done(nil) }
+        take(done)
+    }
+
+    /// The game and its console as the room says them (ct_host_set_room's JSON), for your game night's cards.
+    var nightGame: (game: String, console: String) {
+        guard let d = shareChoice?.room.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any]
+        else { return ("", "") }
+        let console = o["console"] as? String ?? ""
+        return (o["game"] as? String ?? "", ["ps5": "PS5", "ps4": "PS4", "pc": "PC", "xbox": "Xbox"][console] ?? "")
+    }
+
     /// The host while it is there, starting or not (what is safe at any time: the room, its pictures).
     private func withAnyHandle(_ body: (OpaquePointer) -> Void) {
         gate.lock()
