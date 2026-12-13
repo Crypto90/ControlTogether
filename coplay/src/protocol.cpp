@@ -475,6 +475,12 @@ bool ValidWearItem(const std::string &item)
 	return false;
 }
 
+bool WearNeedsProof(const std::string &item)
+{
+	static const char plate[] = "plate:";
+	return item.compare(0, sizeof(plate) - 1, plate) == 0 && !NameplateSold(item.substr(sizeof(plate) - 1));
+}
+
 std::string WornOf(const std::vector<std::string> &wears, const std::string &kind)
 {
 	const std::string prefix = kind + ":";

@@ -143,7 +143,8 @@ final class AppSettings {
     private func platePicked(supporter: Bool, seed: Data?, kept: String) -> String {
         let id = plate
         guard !id.isEmpty, String(cString: ct_nameplate_ids()).split(separator: ",").contains(Substring(id)) else { return "" }
-        if supporter { return id }
+        // A supporter has every one sold; Kindred (Bring your friends) only by its proof
+        if supporter && id != "kindred" { return id }
         guard let seed, seed.count == 32 else { return "" }
         return seed.withUnsafeBytes { ct_plate_owned(id, kept, $0.bindMemory(to: UInt8.self).baseAddress) } != 0 ? id : ""
     }

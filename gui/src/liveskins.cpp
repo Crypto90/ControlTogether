@@ -229,18 +229,24 @@ void LiveSkins::setShape(const QString &value)
 QString LiveSkins::plate() const
 {
 	const QString id = settings->GetSkinsPlate();
-	return coplay::IsNameplateId(id.toStdString()) && (supporter_valid || proven_plates.contains(id)) ? id : QString();
+	return coplay::IsNameplateId(id.toStdString()) && PlateOwned(id) ? id : QString();
 }
 
 void LiveSkins::setPlate(const QString &value)
 {
 	// Only one's own; "" takes it off
-	if(!value.isEmpty() && (!coplay::IsNameplateId(value.toStdString()) || !(supporter_valid || proven_plates.contains(value))))
+	if(!value.isEmpty() && (!coplay::IsNameplateId(value.toStdString()) || !PlateOwned(value)))
 		return;
 	if(value == settings->GetSkinsPlate())
 		return;
 	settings->SetSkinsPlate(value);
 	emit changed();
+}
+
+bool LiveSkins::PlateOwned(const QString &id) const
+{
+	// A supporter has every one sold; Kindred (earned) only by its proof
+	return (supporter_valid && coplay::NameplateSold(id.toStdString())) || proven_plates.contains(id);
 }
 
 QVariantList LiveSkins::plates() const
@@ -249,7 +255,8 @@ QVariantList LiveSkins::plates() const
 	for(const char *id : coplay::kNameplateIds)
 	{
 		const QString name = QString::fromLatin1(id);
-		out.append(QVariantMap{ { QStringLiteral("id"), name }, { QStringLiteral("owned"), supporter_valid || proven_plates.contains(name) } });
+		out.append(QVariantMap{ { QStringLiteral("id"), name }, { QStringLiteral("owned"), PlateOwned(name) },
+			{ QStringLiteral("sold"), coplay::NameplateSold(id) } });
 	}
 	return out;
 }
@@ -262,7 +269,7 @@ QString LiveSkins::OwnPlate(Settings *settings, QString *proof)
 	const QString found = supporter::ProofFor(settings, QStringLiteral("plate"), id);
 	if(proof)
 		*proof = found;
-	return supporter::Valid(settings->GetSupporterKey()) || !found.isEmpty() ? id : QString();
+	return (supporter::Valid(settings->GetSupporterKey()) && coplay::NameplateSold(id.toStdString())) || !found.isEmpty() ? id : QString();
 }
 
 int LiveSkins::OwnShapeKind(Settings *settings)

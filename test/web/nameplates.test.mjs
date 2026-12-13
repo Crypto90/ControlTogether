@@ -53,9 +53,10 @@ test('the app draws with the page\'s own file, in words its engine reads', () =>
   assert.match(read('gui/src/qml/qml.qrc'), /<file>controls\/NameText\.qml<\/file>/);
 });
 
-test('24 nameplates, each whole', () => {
+test('24 nameplates to buy and Kindred, each whole', () => {
   const ids = Object.keys(P.NAMEPLATES);
-  assert.equal(ids.length, 24);
+  assert.equal(ids.length, 25);
+  assert.deepEqual(ids.filter((id) => !P.sold(id)), ['kindred'], 'only Kindred is never sold');
   for (const id of ids) {
     const p = P.NAMEPLATES[id];
     assert.match(id, /^[a-z]+$/, id);
@@ -65,7 +66,7 @@ test('24 nameplates, each whole', () => {
     assert.ok(p.glow, `${id} glow`);
     assert.ok(Array.isArray(p.accent) && p.accent.length >= 1, `${id} accent`);
   }
-  assert.equal(new Set(ids.map((id) => P.NAMEPLATES[id].name)).size, 24, 'names differ');
+  assert.equal(new Set(ids.map((id) => P.NAMEPLATES[id].name)).size, 25, 'names differ');
 });
 
 test('the apps\' C++ knows the same ids, in the same order', () => {

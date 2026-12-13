@@ -39,7 +39,7 @@ class LiveSkins : public QObject
 	 * in a session see it round one's picture and in one's name, while one owns it.
 	 */
 	Q_PROPERTY(QString plate READ plate WRITE setPlate NOTIFY changed)
-	/** Every nameplate: {id, owned}, in the order of coplay/nameplates.h. */
+	/** Every nameplate: {id, owned, sold (false: earned only, Kindred)}, in the order of coplay/nameplates.h. */
 	Q_PROPERTY(QVariantList plates READ plates NOTIFY changed)
 	/** What the others see of it now: {kind: "none"|"colour"|"skin", colour, skin (id), store}. */
 	Q_PROPERTY(QVariantMap shown READ shown NOTIFY changed)
@@ -166,6 +166,7 @@ class LiveSkins : public QObject
 		QStringList proven;
 		/** The nameplates this installation has a valid proof for. */
 		QStringList proven_plates;
+		bool PlateOwned(const QString &id) const;
 		class QTimer *proof_timer = nullptr;
 		bool Owned(const QString &id) const;
 		QString FilePath(const QString &id, int version) const;

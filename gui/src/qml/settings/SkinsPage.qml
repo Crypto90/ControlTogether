@@ -1394,7 +1394,8 @@ C.SettingsPage {
                     Accessible.name: (plate ? plate.name : qsTr("No nameplate")) + (modelData.owned ? "" : ". " + qsTr("Not yours yet"))
                     QQC.ToolTip.visible: hovered && !modelData.owned
                     QQC.ToolTip.delay: 400
-                    QQC.ToolTip.text: qsTr("2 € on Ko-fi, or every nameplate while you're a supporter")
+                    QQC.ToolTip.text: modelData.sold === false ? qsTr("Never sold: bring three friends to ControlTogether (Friends, Bring your friends)")
+                                                               : qsTr("2 € on Ko-fi, or every nameplate while you're a supporter")
                     onClicked: page.skins.plate = modelData.id
 
                     background: Rectangle {

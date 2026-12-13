@@ -968,6 +968,8 @@ struct Wear
 
 /** Whether `item` is one this version knows: "plate:<a nameplate's id>". */
 bool ValidWearItem(const std::string &item);
+/** Whether an item needs its ownership proof also from a supporter: one never sold (Kindred). */
+bool WearNeedsProof(const std::string &item);
 /** Of the items worn, the id of the one of `kind` ("plate"); "" for none. */
 std::string WornOf(const std::vector<std::string> &wears, const std::string &kind);
 

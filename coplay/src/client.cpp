@@ -152,7 +152,7 @@ bool Client::Connect(std::string *error)
 		if(!wear.proof.empty() && config.has_installation_key
 			&& SignWithInstallation(config.installation_key, WearChallenge(hello.guest_nonce, wear.item), signed_wear.sig))
 			signed_wear.proof = wear.proof;
-		else if(hello.supporter_proof.empty())
+		else if(hello.supporter_proof.empty() || WearNeedsProof(wear.item))
 			continue;
 		hello.wears.push_back(std::move(signed_wear));
 	}

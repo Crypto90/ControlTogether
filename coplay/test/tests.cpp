@@ -2702,8 +2702,14 @@ TEST(net_nameplates_everybody_sees_only_what_the_host_checked)
 	TestGuest d(h.MakeInvite(), "Dan", kWantAll, 3000, {}, 0, 1500,
 		wearing("plate:neon", "", dan_priv, proof_for(dan_pub, "supporter", kSupporterProofId, server_seed)));
 	TestGuest e(h.MakeInvite(), "Eve", kWantAll, 3000, {}, 0, 1500, wearing("plate:aurora", proof_for(ann_pub, "plate", "aurora", server_seed), eve_priv));
-	CHECK(a.Connect() && b.Connect() && c.Connect() && d.Connect() && e.Connect());
-	CHECK(WaitFor([&] { return h.host->Guests().size() == 5; }, 3000));
+	// Kindred is never sold: a supporter shows it only with its proof (Bring your friends)
+	InstallationPrivateKey fay_priv;
+	InstallationPublicKey fay_pub;
+	CHECK(GenerateInstallationKey(fay_priv, fay_pub));
+	TestGuest f(h.MakeInvite(), "Fay", kWantAll, 3000, {}, 0, 1500,
+		wearing("plate:kindred", "", fay_priv, proof_for(fay_pub, "supporter", kSupporterProofId, server_seed)));
+	CHECK(a.Connect() && b.Connect() && c.Connect() && d.Connect() && e.Connect() && f.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 6; }, 3000));
 	auto plate = [&](TestGuest &g, const std::string &name) {
 		for(const Participant &p : g.LastState().participants)
 		{
@@ -2713,7 +2719,8 @@ TEST(net_nameplates_everybody_sees_only_what_the_host_checked)
 		return std::string("?");
 	};
 	CHECK(WaitFor([&] { return plate(e, "Ann") == "aurora" && plate(e, "Dan") == "neon"; }, 2000));
-	CHECK(plate(a, "Ben").empty() && plate(a, "Cleo").empty() && plate(a, "Eve").empty());
+	CHECK(plate(a, "Ben").empty() && plate(a, "Cleo").empty() && plate(a, "Eve").empty() && plate(a, "Fay").empty());
+	CHECK(WearNeedsProof("plate:kindred") && !WearNeedsProof("plate:aurora"));
 	// The host's own: one of each kind, and nothing it does not know
 	CHECK(plate(a, "Host") == "royal");
 	for(const Participant &p : a.LastState().participants)
