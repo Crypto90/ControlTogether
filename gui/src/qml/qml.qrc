@@ -113,6 +113,9 @@
     <file>controls/EmoteView.qml</file>
     <file>controls/EmotePicker.qml</file>
     <file>controls/emotemotion.js</file>
+    <file>controls/nameplates.mjs</file>
+    <file>controls/Nameplate.qml</file>
+    <file>controls/NameText.qml</file>
     <file>controls/Avatar.qml</file>
         <file>controls/FormCard.qml</file>
         <file>controls/SettingsSection.qml</file>

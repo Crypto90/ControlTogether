@@ -94,6 +94,8 @@ class FriendsClient : public QObject
 		 * "skin", id, shape} or {kind "colour", colour, own, shape}); empty for none.
 		 */
 		void SetPad(const QVariantMap &pad);
+		/** The own nameplate (coplay/nameplates.h), as friends see it round the picture and in the name; "" for none. */
+		void SetPlate(const QString &id);
 		/** What this computer is doing, for the status: "Playing X on PS5", a room to join. */
 		void SetActivity(const QString &activity, const QVariantMap &room);
 		/** How often to ask the server: the app's window open, or only in the tray. */
@@ -399,6 +401,7 @@ class FriendsClient : public QObject
 		QString profile_name;
 		QByteArray profile_avatar;
 		QJsonObject profile_pad;
+		QString profile_plate;
 		QJsonObject state;
 		/** Friends' statuses, as last read (fp -> status object); not kept. */
 		QHash<QString, QJsonObject> statuses;

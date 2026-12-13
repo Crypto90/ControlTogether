@@ -34,6 +34,13 @@ class LiveSkins : public QObject
 	 * (Xbox). Everybody's apps and pages draw one's controller so, in one's skin or free colour.
 	 */
 	Q_PROPERTY(QString shape READ shape WRITE setShape NOTIFY changed)
+	/**
+	 * One's nameplate (docs/controller-skins.md "Nameplates"): its id, "" for none. Friends and everybody
+	 * in a session see it round one's picture and in one's name, while one owns it.
+	 */
+	Q_PROPERTY(QString plate READ plate WRITE setPlate NOTIFY changed)
+	/** Every nameplate: {id, owned}, in the order of coplay/nameplates.h. */
+	Q_PROPERTY(QVariantList plates READ plates NOTIFY changed)
 	/** What the others see of it now: {kind: "none"|"colour"|"skin", colour, skin (id), store}. */
 	Q_PROPERTY(QVariantMap shown READ shown NOTIFY changed)
 	/** A valid supporter key: every skin is one's own. */
@@ -75,6 +82,9 @@ class LiveSkins : public QObject
 		void setMine(const QString &value);
 		QString shape() const;
 		void setShape(const QString &value);
+		QString plate() const;
+		void setPlate(const QString &value);
+		QVariantList plates() const;
 		QVariantMap shown() const;
 		bool supporter() const;
 		QVariantList credits() const;
@@ -115,6 +125,12 @@ class LiveSkins : public QObject
 		 */
 		static QVariantMap OwnPad(Settings *settings, QString *proof = nullptr);
 		/**
+		 * The nameplate others see (docs/controller-skins.md "Nameplates"): the one chosen, while this
+		 * installation owns it (a supporter's, or bought: `proof` gets its ownership proof "plate:<id>"),
+		 * else "".
+		 */
+		static QString OwnPlate(Settings *settings, QString *proof = nullptr);
+		/**
 		 * Whether this installation may show this skin: a supporter's, or bought, by its ownership proof
 		 * (coplay/ownership.h; `proof` gets it), or by the settings' list until proofs are needed.
 		 */
@@ -148,6 +164,8 @@ class LiveSkins : public QObject
 		bool demo_on = false;
 		/** The skins this installation has a valid proof for (supporter::Proven()). */
 		QStringList proven;
+		/** The nameplates this installation has a valid proof for. */
+		QStringList proven_plates;
 		class QTimer *proof_timer = nullptr;
 		bool Owned(const QString &id) const;
 		QString FilePath(const QString &id, int version) const;

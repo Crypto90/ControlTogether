@@ -5,6 +5,7 @@
 
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QString>
 
 /**
  * A player's controller in their look as a friend's profile and a public room name it (docs/friends.md
@@ -12,5 +13,12 @@
  * colour, own, shape}, checked; empty for none and for anything else.
  */
 QJsonObject CleanPad(const QJsonValue &v);
+
+/**
+ * A player's nameplate as a friend's profile names it (docs/friends.md "Their nameplate", the page's
+ * plateField in web/js/friends/client.js): a nameplate's id (coplay/nameplates.h), "" for none and
+ * for anything else.
+ */
+QString CleanPlate(const QJsonValue &v);
 
 #endif // PADFIELD_H

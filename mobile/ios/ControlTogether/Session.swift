@@ -37,6 +37,8 @@ struct Player: Identifiable, Equatable {
     /// Their controller in their look on the shape they hold (PadLook.ofPlayer), and a skin's file's hash.
     var pad: PadLook? = nil
     var skinHash = ""
+    /// Their nameplate as the host checked it (docs/controller-skins.md "Nameplates"), "" for none.
+    var plate = ""
 }
 
 /// One at a time: who plays, who is next, how long is left.
@@ -115,7 +117,8 @@ struct RoomState: Equatable {
                     maySleep: p["maySleep"] as? Bool ?? false, live: p["live"] as? Bool ?? false,
                     silenced: p["silenced"] as? Bool ?? false, noStreams: p["noStreams"] as? Bool ?? false,
                     pad: PadLook.ofPlayer(p["look"], controller: p["controller"] as? Int ?? 0),
-                    skinHash: (p["look"] as? [String: Any])?["skin"] as? String ?? "")
+                    skinHash: (p["look"] as? [String: Any])?["skin"] as? String ?? "",
+                    plate: p["plate"] as? String ?? "")
             },
             talkOnly: o["talkOnly"] as? Bool ?? false,
             receivedAt: ProcessInfo.processInfo.systemUptime)
@@ -235,6 +238,8 @@ struct OwnLook {
     /// The looks server's proofs this installation keeps (one per line), and its key, which signs the Hello for them.
     var proofs = ""
     var seed: Data?
+    /// Our nameplate while it is ours (Settings.ownPlate()), "" for none: its proof is picked from `proofs`.
+    var plate = ""
 }
 
 /**
@@ -622,6 +627,10 @@ final class Session: ObservableObject {
                 seed.withUnsafeBytes { ct_session_set_emote_proofs(h, look.proofs, $0.bindMemory(to: UInt8.self).baseAddress) }
             }
             ct_session_set_emotes(h, emotePacks.joined(separator: ","), emotePack, emoteWheel ? 1 : 0)
+            // Our nameplate: everybody sees it once the host has checked its proof (a supporter's needs none)
+            if !look.plate.isEmpty, let seed = look.seed, seed.count == 32 {
+                _ = seed.withUnsafeBytes { ct_session_set_plate(h, look.plate, look.proofs, $0.bindMemory(to: UInt8.self).baseAddress) }
+            }
             lock.lock()
             let wantNow = wantInputsOn
             let nightNow = nightInputsOn

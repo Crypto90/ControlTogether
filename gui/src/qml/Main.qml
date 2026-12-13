@@ -776,6 +776,8 @@ Item {
                 own: shape === "xb" ? p.lookColourXb || "" : shape === "ds4" ? p.lookColourDs4 || "" : "" }, store: "" });
         else if (p.look === "skin" && p.skin)
             Object.assign(out, { pad: { kind: "skin", id: "", shape: shape }, store: p.skin });
+        if (p.plate)
+            out.plate = p.plate;
         return out;
     }
 
@@ -812,6 +814,9 @@ Item {
                     own: shape === "xb" ? p.lookColourXb || "" : shape === "ds4" ? p.lookColourDs4 || "" : "" }, store: "" });
             else if (p.look === "skin" && p.skin)
                 list[at] = Object.assign({}, list[at], { pad: { kind: "skin", id: "", shape: shape }, store: p.skin });
+            // Their nameplate round the picture and in the name on the evening's cards
+            if (p.plate)
+                list[at] = Object.assign({}, list[at], { plate: p.plate });
         }
         root.supportPeople = list;
     }

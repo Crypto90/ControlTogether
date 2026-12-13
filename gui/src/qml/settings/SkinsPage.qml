@@ -9,6 +9,7 @@ import org.streetpea.chiaking
 
 import "../controls" as C
 import "../controls/padshapes.js" as Shapes
+import "../controls/nameplates.mjs" as Plates
 
 // Controller skins (docs/controller-skins.md): how one's own controller looks to everybody in a
 // session, on their game picture, in their stream and in OBS: a free colour, or a skin of the
@@ -1347,6 +1348,119 @@ C.SettingsPage {
                 text: qsTr("Redeem a code")
                 iconName: "chevron-right"
                 onClicked: page.openPage("supporter", qsTr("Redeem a code"), false)
+            }
+        }
+    }
+
+    // ---------------------------------------- the nameplate: a frame round one's picture, one's name in its colours
+    C.SettingsGroup {
+        title: qsTr("Nameplate")
+        note: qsTr("Seen by your friends in their list, and by everybody in your sessions: round your picture and in your name.")
+
+        C.SettingsRow {
+            title: qsTr("Your nameplate")
+            subtitle: page.supporter
+                      ? qsTr("A frame round your picture and your name in its colours: your friends see it, and everybody you play with. As a supporter every nameplate is yours.")
+                      : qsTr("A frame round your picture and your name in its colours: your friends see it, and everybody you play with. 2 € each on Ko-fi, yours for good; or every one while you're a supporter.")
+            keywords: qsTr("nameplate frame ring name colour profile picture friends everybody sees")
+            textMinimum: 150
+        }
+
+        Flow {
+            id: plateGrid
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.topMargin: 4
+            Layout.bottomMargin: 8
+            spacing: 10
+            readonly property string chosen: page.skins ? page.skins.plate : ""
+
+            Repeater {
+                model: [{ id: "", owned: true }].concat(page.skins ? page.skins.plates : [])
+
+                QQC.AbstractButton {
+                    id: plateTile
+                    required property var modelData
+                    readonly property bool chosen: plateGrid.chosen === modelData.id
+                    readonly property var plate: Plates.NAMEPLATES[modelData.id] || null
+                    width: 112
+                    height: 132
+                    enabled: modelData.owned
+                    hoverEnabled: true
+                    focusPolicy: Qt.StrongFocus
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.checked: chosen
+                    Accessible.name: (plate ? plate.name : qsTr("No nameplate")) + (modelData.owned ? "" : ". " + qsTr("Not yours yet"))
+                    QQC.ToolTip.visible: hovered && !modelData.owned
+                    QQC.ToolTip.delay: 400
+                    QQC.ToolTip.text: qsTr("2 € on Ko-fi, or every nameplate while you're a supporter")
+                    onClicked: page.skins.plate = modelData.id
+
+                    background: Rectangle {
+                        radius: 14
+                        color: plateTile.chosen ? Qt.rgba(1, 1, 1, 0.08) : plateTile.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+                        border.width: plateTile.chosen || plateTile.visualFocus ? 2 : 0
+                        border.color: C.Theme.focus
+                    }
+
+                    contentItem: Item {
+                        opacity: plateTile.modelData.owned ? 1 : 0.55
+
+                        C.Avatar {
+                            id: platePicture
+                            width: 52
+                            height: 52
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 22
+                            source: Chiaki.settings.coplayAvatarUrl
+                            name: Chiaki.settings.coplayName || "?"
+                        }
+
+                        C.Nameplate {
+                            anchors.centerIn: platePicture
+                            radius: 26
+                            plateId: plateTile.modelData.id
+                            running: plateTile.hovered || plateTile.chosen
+                        }
+
+                        C.NameText {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 88
+                            maxWidth: parent.width - 12
+                            pixelSize: 14
+                            plainColor: C.Theme.text
+                            text: Chiaki.settings.coplayName || qsTr("You")
+                            plateId: plateTile.modelData.id
+                        }
+
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 110
+                            spacing: 3
+
+                            C.Icon {
+                                visible: !plateTile.modelData.owned || plateTile.chosen
+                                anchors.verticalCenter: parent.verticalCenter
+                                iconName: plateTile.chosen ? "check" : "lock"
+                                size: 11
+                                color: plateTile.chosen ? C.Theme.focus : C.Theme.textDim
+                            }
+
+                            Text {
+                                textFormat: Text.PlainText
+                                font.pixelSize: 11
+                                font.weight: Font.Bold
+                                color: plateTile.chosen ? C.Theme.focus : C.Theme.textDim
+                                text: plateTile.plate ? plateTile.plate.name : qsTr("None")
+                            }
+                        }
+                    }
+
+                    HoverHandler {
+                        cursorShape: plateTile.modelData.owned ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    }
+                }
             }
         }
     }

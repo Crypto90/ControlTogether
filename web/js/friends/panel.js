@@ -27,6 +27,7 @@ import { ask, group, menuUnder, pill, row, toggle } from '../setparts.js';
 import { FriendsClient, MUTE_FOREVER } from './client.js';
 import { GiftSheet, GiftSource, giftCard } from './giftview.js';
 import { padBadge, padName, padOf } from './padbadge.js';
+import { plateFrame, plateName } from '../plateview.js';
 import { KofiLink } from '../kofilink.js';
 import { DEFAULT_LOOKS_URL } from '../servers.js';
 import * as push from './push.js';
@@ -118,6 +119,20 @@ function avatar(size) {
     face.classList.toggle('picture', ok);
     dot.hidden = !presence;
     dot.className = `fr-dot ${V.stateTone(presence)}`;
+  };
+  // A nameplate's frame round the picture (plateview.js), under the status dot; '' for none
+  let plateId = '';
+  let frame = null;
+  a.setPlate = (id, hover = null) => {
+    const want = typeof id === 'string' ? id : '';
+    if (want === plateId) return;
+    plateId = want;
+    if (frame) {
+      frame.stop();
+      frame.remove();
+    }
+    frame = plateFrame(want, size, { hover });
+    if (frame) a.insertBefore(frame, dot);
   };
   return a;
 }
@@ -617,6 +632,13 @@ export class FriendsPanel {
   setPad(pad) {
     this.profile.pad = pad || null;
     this.fr.setPad(this.profile.pad);
+  }
+
+  /** The own nameplate (nameplates.js id, '' for none), as friends see it round the picture and in the name. */
+  setPlate(id) {
+    this.profile.plate = typeof id === 'string' ? id : '';
+    this.fr.setPlate(this.profile.plate);
+    if (this.isOpen) this.render();
   }
 
   /** What this browser is doing, for the status ("Playing … with friends"); empty when nothing. */
@@ -1796,7 +1818,9 @@ export class FriendsPanel {
   renderLists() {
     const fr = this.fr;
     this.ownAvatar.set(this.profile.avatarUrl, this.profile.name || '?', V.ownPresence(fr.myState));
+    this.ownAvatar.setPlate(this.profile.plate || '', this.ownAvatar);
     this.ownName.textContent = this.profile.name || 'No name yet';
+    plateName(this.ownName, this.profile.name ? this.profile.plate || '' : '');
     if (this.stateSelect.value !== fr.myState) this.stateSelect.value = fr.myState;
     if (document.activeElement !== this.freeField.input && this.freeField.input.value !== fr.myFree) this.freeField.input.value = fr.myFree;
     this.offline.hidden = fr.online;
@@ -1887,9 +1911,11 @@ export class FriendsPanel {
     });
     const pic = avatar(40);
     pic.set(f.avatar, f.name, f.state);
+    // Their nameplate: its frame round the picture (moving where the pointer is), its colours in the name
+    pic.setPlate(f.plate, r);
     const col = el('div', 'fr-friend-words');
     const name = el('div', 'fr-friend-name');
-    name.append(el('b', '', f.name || 'A friend'));
+    name.append(plateName(el('b', '', f.name || 'A friend'), f.name ? f.plate : ''));
     if (f.checked) {
       const shield = icon('shield', 13, 'fr-checked');
       shield.removeAttribute('aria-hidden');

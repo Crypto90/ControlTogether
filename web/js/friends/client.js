@@ -39,6 +39,7 @@ import { DEFAULT_FRIENDS_URL, PAGE_URL } from '../servers.js';
 import { chatHtml, withEmoji } from './chattext.js';
 import { cleanGift, cleanOpened, lineOf, makeGift, makeOpened } from './gift.js';
 import { padField } from './pad.js';
+import { nameplateOf } from '../nameplates.js';
 import * as fc from './crypto.js';
 import { publicFromPrivate } from './p256.js';
 import { WriteQueue } from './store.js';
@@ -520,6 +521,11 @@ function pictureUrl(avatar) {
   return text && /^[A-Za-z0-9+/]+={0,2}$/.test(text) ? `data:image/jpeg;base64,${text}` : '';
 }
 
+/** A profile's "plate": a nameplate's id (nameplates.js) as it is, else ''. */
+function plateField(v) {
+  return typeof v === 'string' && nameplateOf(v) ? v : '';
+}
+
 function avatarUrl(f) {
   return pictureUrl(f.avatar);
 }
@@ -555,6 +561,8 @@ export class FriendsClient extends EventTarget {
   #profileAvatar = null;
   /** The own controller in its look (pad.js), or null: friends see it next to the name. */
   #profilePad = null;
+  /** The own nameplate's id (nameplates.js), or '': friends see its frame and colours. */
+  #profilePlate = '';
   /** Everything kept: the app's state object, with CryptoKeys where the app has hex. */
   #state = {};
   /** Friends' statuses as last read (fp -> status), when each card was fetched (fp -> ms): not kept. */
@@ -718,6 +726,26 @@ export class FriendsClient extends EventTarget {
     });
   }
 
+  /**
+   * The own nameplate (nameplates.js: its id, '' for none), as friends see it round the picture and
+   * in the name (docs/friends.md "Their nameplate"). Told like the controller.
+   */
+  setPlate(id) {
+    const p = plateField(id);
+    if (p === this.#profilePlate) return Promise.resolve();
+    this.#profilePlate = p;
+    if (!this.#enabled) return Promise.resolve();
+    return this.#publishCard().then(async () => {
+      if (!this.#enabled || (this.#state.plate || '') === p) return;
+      if (p) this.#state.plate = p;
+      else delete this.#state.plate;
+      await this.#save();
+      for (const [fp, f] of Object.entries(this.#friendsObj())) {
+        if (f.state === 'friend') this.#spawn(this.#sendPayload(fp, { t: 'card' }, false));
+      }
+    });
+  }
+
   /** What this browser is doing, for the status: "In a session with friends", a room to join (or null). */
   setActivity(text, room = null) {
     const t = String(text ?? '');
@@ -828,7 +856,7 @@ export class FriendsClient extends EventTarget {
     return this.#enabled ? this.#devicesList.map((d) => ({ ...d })) : [];
   }
 
-  /** Each: fp, name, avatar (data URL), state (online, away, busy, web, offline), activity, room, free, checked, safety, pad (pad.js, or null). */
+  /** Each: fp, name, avatar (data URL), state (online, away, busy, web, offline), activity, room, free, checked, safety, pad (pad.js, or null), plate (nameplates.js id, or ''). */
   get friends() {
     const out = [];
     if (!this.#enabled) return out;
@@ -847,6 +875,7 @@ export class FriendsClient extends EventTarget {
         checked: f.checked === true,
         safety: this.#safety.get(fp) || '',
         pad: padField(f.pad),
+        plate: plateField(f.plate),
       });
     }
     // Who plays or is online first, then by name
@@ -3349,6 +3378,7 @@ export class FriendsClient extends EventTarget {
     const profile = { name: this.#profileName };
     if (this.#profileAvatar) profile.avatar = standardBase64(this.#profileAvatar);
     if (this.#profilePad) profile.pad = this.#profilePad;
+    if (this.#profilePlate) profile.plate = this.#profilePlate;
     const lk = unhex(this.#state.lk, 16) || new Uint8Array(16);
     const card = { seq: seq + 1, devices, profile: await fc.sealProfile(lk, id.fp, JSON.stringify(profile)) };
     const out = await fc.encodeCard(id, card);
@@ -3504,6 +3534,9 @@ export class FriendsClient extends EventTarget {
     const pad = padField(profile.pad);
     if (pad) f.pad = pad;
     else delete f.pad;
+    const plate = plateField(profile.plate);
+    if (plate) f.plate = plate;
+    else delete f.plate;
   }
 
   /** A card, from the cache if it was fetched a short while ago, else from the server; null if none. */
@@ -3790,6 +3823,8 @@ export class FriendsClient extends EventTarget {
       out.avatar = avatar.length <= 16000 ? avatar : '';
       const pad = padField(profile.pad);
       if (pad) out.pad = pad;
+      const plate = plateField(profile.plate);
+      if (plate) out.plate = plate;
     }
     return out;
   }

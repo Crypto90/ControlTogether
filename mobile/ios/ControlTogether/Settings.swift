@@ -129,6 +129,24 @@ final class AppSettings {
     var supporterKey: String { get { d.string(forKey: "supporter_key") ?? "" } set { d.set(newValue, forKey: "supporter_key") } }
     /// The looks server's proofs of what this installation bought, one per line.
     var proofs: String { get { d.string(forKey: "proofs") ?? "" } set { d.set(newValue, forKey: "proofs") } }
+    /// One's nameplate as chosen on Controller skins ("" for none); shown only while one owns it (ownPlate()).
+    var plate: String { get { d.string(forKey: "plate") ?? "" } set { d.set(newValue, forKey: "plate") } }
+
+    /**
+     * The nameplate friends and everybody in a session see (docs/controller-skins.md "Nameplates"): the
+     * one chosen, while it is one's own (a supporter's, or by a proof kept here); "" for none.
+     */
+    func ownPlate() -> String {
+        platePicked(supporter: !validSupporterKey.isEmpty, seed: installationSeed, kept: proofs)
+    }
+
+    private func platePicked(supporter: Bool, seed: Data?, kept: String) -> String {
+        let id = plate
+        guard !id.isEmpty, String(cString: ct_nameplate_ids()).split(separator: ",").contains(Substring(id)) else { return "" }
+        if supporter { return id }
+        guard let seed, seed.count == 32 else { return "" }
+        return seed.withUnsafeBytes { ct_plate_owned(id, kept, $0.bindMemory(to: UInt8.self).baseAddress) } != 0 ? id : ""
+    }
 
     /// 32 random bytes in base64url, made once: who this installation is to the looks server.
     var ownerToken: String {
@@ -202,13 +220,14 @@ final class AppSettings {
                 let ok = seed.withUnsafeBytes { ct_proof_pick(kept, $0.bindMemory(to: UInt8.self).baseAddress, lookSkin, &out, out.count) }
                 if ok != 0 { proof = String(cString: out) }
             }
-            return OwnLook(kind: Int32(CT_LOOK_SKIN), skin: file, proof: proof, supporter: supporter, proofs: kept, seed: seed)
+            return OwnLook(kind: Int32(CT_LOOK_SKIN), skin: file, proof: proof, supporter: supporter, proofs: kept, seed: seed,
+                           plate: platePicked(supporter: supporter, seed: seed, kept: kept))
         }
         if lookKind == Int(CT_LOOK_COLOUR) || lookKind == Int(CT_LOOK_COLOURS) {
             return OwnLook(kind: Int32(lookKind), colour: lookColour, colourDs4: lookColourDs4, colourXb: lookColourXb,
-                           supporter: supporter, proofs: kept, seed: seed)
+                           supporter: supporter, proofs: kept, seed: seed, plate: platePicked(supporter: supporter, seed: seed, kept: kept))
         }
-        return OwnLook(supporter: supporter, proofs: kept, seed: seed)
+        return OwnLook(supporter: supporter, proofs: kept, seed: seed, plate: platePicked(supporter: supporter, seed: seed, kept: kept))
     }
 
     /**

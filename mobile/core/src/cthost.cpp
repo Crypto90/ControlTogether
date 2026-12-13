@@ -17,6 +17,7 @@
 #include <coplay/desktop.h>
 #include <coplay/friends_crypto.h>
 #include <coplay/host.h>
+#include <coplay/nameplates.h>
 #include <coplay/invite.h>
 #include <coplay/meet.h>
 #include <coplay/ownership.h>
@@ -471,6 +472,8 @@ struct ct_host
 	bool room_poke = false;
 	RoomText room;
 	std::string supporter_key;
+	/** The host's own nameplate (ct_host_set_plate), "" for none. */
+	std::string plate;
 	/**
 	 * The host's controller as the list shows it (ct_host_set_pad): its JSON ("" for none), and for a
 	 * bought skin its id, its ownership proof and this installation's key, which signs it for the room.
@@ -538,11 +541,16 @@ struct ct_host
 		if(!cb.state || !host)
 			return;
 		const std::vector<GuestInfo> guests = host->Guests();
+		std::string own_plate;
+		{
+			std::lock_guard<std::mutex> lock(room_mutex);
+			own_plate = plate;
+		}
 		std::string j = "{\"you\":0,\"mode\":\"" + std::string(ModeOf(host->GetMixMode())) + "\"";
 		j += ",\"locked\":" + std::string(host->Locked() ? "true" : "false");
 		j += ",\"players\":[{\"slot\":0,\"name\":" + Js(name) + ",\"host\":true,\"canControl\":true,\"inControl\":"
 			+ (host->HostInControl() ? "true" : "false") + ",\"avatar\":\"" + BlobHex(host->OwnAvatar()) + "\""
-			+ ",\"media\":" + std::to_string(host->LocalMedia()) + "}";
+			+ ",\"media\":" + std::to_string(host->LocalMedia()) + ",\"plate\":" + Js(own_plate) + "}";
 		for(const GuestInfo &g : guests)
 		{
 			j += ",{\"slot\":" + std::to_string(g.slot) + ",\"name\":" + Js(g.name) + ",\"host\":false";
@@ -553,6 +561,7 @@ struct ct_host
 			j += ",\"rtt\":" + std::to_string(g.rtt_ms) + ",\"web\":" + std::string(g.web ? "true" : "false");
 			j += ",\"supporter\":" + std::string(g.supporter ? "true" : "false");
 			j += ",\"desktop\":" + std::string(g.desktop ? "true" : "false") + PlayerJson(g);
+			j += ",\"plate\":" + Js(WornOf(g.wears, "plate"));
 			j += ",\"avatar\":\"" + BlobHex(g.avatar) + "\"}";
 		}
 		j += "],\"pending\":[";
@@ -1341,6 +1350,24 @@ void ct_host_set_supporter(ct_host *h, const char *key)
 	else
 		h->config.own_supporter_key = k;
 	h->room_wake.notify_all();
+}
+
+void ct_host_set_plate(ct_host *h, const char *id)
+{
+	if(!h)
+		return;
+	const std::string plate = id && IsNameplateId(id) ? id : "";
+	std::vector<std::string> wears;
+	if(!plate.empty())
+		wears.push_back("plate:" + plate);
+	{
+		std::lock_guard<std::mutex> lock(h->room_mutex);
+		h->plate = plate;
+	}
+	if(h->host)
+		h->host->SetOwnWears(wears);
+	else
+		h->config.own_wears = wears;
 }
 
 namespace {

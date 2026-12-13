@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "liveskins.h"
+
+#include <coplay/nameplates.h>
 #include <QTimer>
 #include "settings.h"
 #include "skins.h"
@@ -41,6 +43,7 @@ LiveSkins::LiveSkins(Settings *settings, QObject *parent)
 {
 	supporter_valid = supporter::Valid(settings->GetSupporterKey());
 	proven = supporter::Proven(settings, QStringLiteral("skin"));
+	proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
 	LoadKept();
 	// Fresh ownership proofs a moment after the start, and every 6 hours (they last a year)
 	proof_timer = new QTimer(this);
@@ -115,6 +118,7 @@ void LiveSkins::RefreshProofs()
 		if(!a.ok)
 			return;
 		proven = supporter::Proven(settings, QStringLiteral("skin"));
+		proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
 		emit proofsChanged();
 		emit changed();
 	});
@@ -220,6 +224,45 @@ void LiveSkins::setShape(const QString &value)
 		return;
 	settings->SetSkinsShape(clean);
 	emit changed();
+}
+
+QString LiveSkins::plate() const
+{
+	const QString id = settings->GetSkinsPlate();
+	return coplay::IsNameplateId(id.toStdString()) && (supporter_valid || proven_plates.contains(id)) ? id : QString();
+}
+
+void LiveSkins::setPlate(const QString &value)
+{
+	// Only one's own; "" takes it off
+	if(!value.isEmpty() && (!coplay::IsNameplateId(value.toStdString()) || !(supporter_valid || proven_plates.contains(value))))
+		return;
+	if(value == settings->GetSkinsPlate())
+		return;
+	settings->SetSkinsPlate(value);
+	emit changed();
+}
+
+QVariantList LiveSkins::plates() const
+{
+	QVariantList out;
+	for(const char *id : coplay::kNameplateIds)
+	{
+		const QString name = QString::fromLatin1(id);
+		out.append(QVariantMap{ { QStringLiteral("id"), name }, { QStringLiteral("owned"), supporter_valid || proven_plates.contains(name) } });
+	}
+	return out;
+}
+
+QString LiveSkins::OwnPlate(Settings *settings, QString *proof)
+{
+	const QString id = settings->GetSkinsPlate();
+	if(!coplay::IsNameplateId(id.toStdString()))
+		return QString();
+	const QString found = supporter::ProofFor(settings, QStringLiteral("plate"), id);
+	if(proof)
+		*proof = found;
+	return supporter::Valid(settings->GetSupporterKey()) || !found.isEmpty() ? id : QString();
 }
 
 int LiveSkins::OwnShapeKind(Settings *settings)
@@ -349,6 +392,7 @@ QVariantMap LiveSkins::describe(const QString &store) const
 void LiveSkins::CheckSupporter()
 {
 	proven = supporter::Proven(settings, QStringLiteral("skin"));
+	proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
 	const bool valid = supporter::Valid(settings->GetSupporterKey());
 	if(valid == supporter_valid)
 		return;
@@ -504,6 +548,7 @@ void LiveSkins::Fetch(const QString &id, int version)
 void LiveSkins::TakeCode(const QString &code, const QStringList &got, int credits)
 {
 	proven = supporter::Proven(settings, QStringLiteral("skin"));
+	proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
 	QStringList owned = settings->GetSkinsOwned();
 	bool changed_any = false;
 	for(const QString &id : got)

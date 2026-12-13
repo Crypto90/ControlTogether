@@ -117,6 +117,11 @@ struct HostConfig
 	std::function<std::string(const std::vector<uint8_t> &file)> skin_id_of;
 	PlayerLook own_look;
 	std::vector<uint8_t> own_skin;
+	/**
+	 * What the host wears that everybody sees (protocol.h, Wear: "plate:<id>"), as its app checked
+	 * it owns it; Host::SetOwnWears() changes it.
+	 */
+	std::vector<std::string> own_wears;
 	/** Turns: how long a player has to pick up before their turn passes on (Host::SetSkipAbsent()). */
 	uint32_t turn_pick_up_ms = kTurnPickUpMs;
 	/** Lets friends in without a forwarded port (meet.h). Off unless a URL and a way to ask it are given. */
@@ -220,6 +225,8 @@ struct GuestInfo
 	bool supporter = false;
 	/** How its controller looks to everybody: a skin only once it is here and checked; see Host::Skin(). */
 	PlayerLook look;
+	/** What it wears that everybody sees, checked (protocol.h, Participant::wears). */
+	std::vector<std::string> wears;
 	/** The picture it gets, and why; picture_known: its app can choose (it sent PictureUp). */
 	PictureStep picture = PictureStep::Original;
 	PictureReason picture_reason = PictureReason::Chosen;
@@ -576,6 +583,8 @@ class Host
 		ControlState Control();
 		/** The host's own supporter key (empty: none); everybody sees the heart while it is valid. */
 		void SetOwnSupporterKey(const std::string &key);
+		/** What the host wears that everybody sees ("plate:<id>"; HostConfig::own_wears), told to everybody. */
+		void SetOwnWears(const std::vector<std::string> &wears);
 		/**
 		 * Lets a guest use mouse and keyboard (on_key_mouse), or not; everybody's list says so.
 		 * New guests get what SetKeyMouseForNewcomers() says.
@@ -634,6 +643,8 @@ class Host
 		BlobData Avatar(const BlobHash &hash);
 		/** The host's own look as everybody sees it: a skin only if its file was the project's. */
 		PlayerLook OwnLook();
+		/** What the host wears that everybody sees (SetOwnWears()). */
+		std::vector<std::string> OwnWears();
 
 		/** How friends elsewhere can reach this host; see HostCallbacks::on_reach_changed. */
 		HostReach Reach();
@@ -693,6 +704,8 @@ class Host
 			std::string ownership_proof;
 			std::array<uint8_t, 64> ownership_sig{};
 			std::array<uint8_t, 16> hello_nonce{};
+			/** What its Hello says it wears, checked (WearsOf()). */
+			std::vector<std::string> wears;
 			/**
 			 * Friends may control this computer: the challenge of the asks on this connection (made
 			 * once), the ask itself, when the next one goes and when a proof may be checked next;
@@ -883,6 +896,8 @@ class Host
 		bool SupporterValid(const std::string &key) const;
 		/** Whether a guest's Hello proves a supporter: its supporter's proof, or the key of an older app. */
 		bool SupporterOf(const HelloPayload &hello) const;
+		/** Of what a Hello says the guest wears, what it owns (by its proof, or as a supporter): one of each kind. */
+		std::vector<std::string> WearsOf(const HelloPayload &hello, bool supporter) const;
 		bool own_supporter = false;
 
 		/** Friends may control this computer: the host's identity while it asks (SetFriendCheck). */

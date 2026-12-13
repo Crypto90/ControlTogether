@@ -23,6 +23,8 @@ struct SupportPerson: Equatable {
     var picture: Data?
     var pad: PadLook?
     var skin: Data?
+    /// Their nameplate on the evening's cards, "" for none.
+    var plate = ""
 }
 
 /// A session over: how long it lasted and the others in it.
@@ -63,6 +65,7 @@ final class SupportTally {
                 people.append(SupportPerson(name: p.name, picture: picture))
                 i = people.count - 1
             }
+            if !p.plate.isEmpty { people[i].plate = p.plate }
             guard let pad = p.pad else { continue }
             let skin = pad.isSkin ? skinFile(p.skinHash) : nil
             if pad.isSkin && skin == nil { continue }

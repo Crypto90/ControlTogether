@@ -303,6 +303,11 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
             // Friends see the controller next to the name (AppModel tells them)
             DispatchQueue.main.async { NotificationCenter.default.post(name: .ctLookChanged, object: nil) }
             done(["ok": true])
+        case "setPlate":
+            settings.plate = String((a["id"] as? String ?? "").filter { ("a"..."z").contains($0) }.prefix(16))
+            // Friends see it round the picture and in the name (AppModel tells them)
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .ctLookChanged, object: nil) }
+            done(["ok": true])
         case "setProofs":
             // With those kept: an answer the page got without the supporter key (a code redeemed) brings no supporter's proof
             let lines = (a["proofs"] as? [String] ?? []).filter { $0.hasPrefix("psrpt-o1.") }

@@ -401,6 +401,11 @@ BackendBase {
         shown: elite ? ({ kind: "colour", colour: "PS5 (cosmic red)", colourDs4: "", colourXb: "Xbox (elite series 2)" })
                      : ({ kind: "colour", colour: "PS5 (cosmic red)", colourDs4: "", colourXb: "Xbox (white)" })
         demo: true
+        // Nameplates: Aurora on, three more one's own (settings:skins:plates scrolls down to them)
+        plate: "aurora"
+        plates: ["aurora", "laurel", "neon", "ember", "frost", "pixel", "galaxy", "sweetheart", "sakura", "deepsea", "thunder", "royal",
+            "orbit", "slime", "jungle", "turbo", "rhythm", "jewel", "winter", "kitty", "imp", "angel", "glitch", "sunburst"]
+            .map((id) => ({ id: id, owned: ["aurora", "galaxy", "thunder", "kitty"].includes(id) }))
     }
 
     // Friends: who is around tonight, and the chats with them
@@ -417,13 +422,13 @@ BackendBase {
         friendCode: "4821 0397 5562"
         myState: "online"
         friends: [
-            { fp: "fp-nova", name: "Nova", avatar: chiaki.people + "nova.jpg", state: "online", checked: true,
+            { fp: "fp-nova", name: "Nova", avatar: chiaki.people + "nova.jpg", state: "online", checked: true, plate: "galaxy",
               activity: "Playing Hollow Crown with Alex", room: null, free: "" },
-            { fp: "fp-leo", name: "Leo", avatar: chiaki.people + "leo.jpg", state: "online", checked: true,
+            { fp: "fp-leo", name: "Leo", avatar: chiaki.people + "leo.jpg", state: "online", checked: true, plate: "sweetheart",
               activity: "", room: { title: "Friday racing", invite: "https://play.controltogether.com/#demo" }, free: "" },
             { fp: "fp-mia", name: "Mia", avatar: chiaki.people + "mia.jpg", state: "web", checked: true,
               activity: "", room: null, free: "" },
-            { fp: "fp-ravi", name: "Ravi", avatar: chiaki.people + "ravi.jpg", state: "away", checked: false,
+            { fp: "fp-ravi", name: "Ravi", avatar: chiaki.people + "ravi.jpg", state: "away", checked: false, plate: "thunder",
               activity: "", room: null, free: "Free after 9" },
             { fp: "fp-sam", name: "Sam", avatar: "", state: "offline", checked: false,
               activity: "", room: null, free: "" }

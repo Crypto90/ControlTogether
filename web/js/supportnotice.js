@@ -63,6 +63,7 @@ export class SessionTally {
       else if (!this.people[at].avatarUrl && p.avatarUrl) this.people[at] = { ...this.people[at], avatarUrl: p.avatarUrl };
       const pad = padOf(p.pad);
       if (pad) this.people[at] = { ...this.people[at], pad, skin: pad.kind === 'skin' ? p.skin || null : null };
+      if (p.plate) this.people[at] = { ...this.people[at], plate: p.plate };
     }
   }
 

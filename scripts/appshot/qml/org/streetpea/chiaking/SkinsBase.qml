@@ -5,6 +5,8 @@ QtObject {
     property var skins: []
     property string mine: ""
     property string shape: ""
+    property string plate: ""
+    property var plates: []
     property var shown: ({})
     property bool supporter: false
     property var credits: []
