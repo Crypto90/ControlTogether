@@ -66,3 +66,24 @@ test('a room is a supporter\'s only when the list says true', async () => {
     globalThis.fetch = before;
   }
 });
+
+test('a room\'s host controller: only one the page can draw, checked as a friend\'s', async () => {
+  const listed = (extra) => ({ id: '0123456789abcdef', title: 'T', lang: 'en', game: '', host: 'H', players: 1, max: 4, policy: 'ask',
+    control: 'all', web: true, invite: 'psrpt://-/AAAAAAAAAAAAAAAAAAAAAA', proto: 0, since: 1, ...extra });
+  const before = globalThis.fetch;
+  globalThis.fetch = async () => ({ json: async () => ({ v: 1, ok: true, poll: 15000, rooms: [
+    listed({ pad: { kind: 'skin', id: 'night-drive', shape: 'ds4' } }),
+    listed({ pad: { kind: 'colour', colour: 'PS5 (cosmic red)', own: 'Xbox (white)', shape: 'xb' } }),
+    listed({ pad: { kind: 'colour', colour: 'Gold' } }), listed({ pad: { kind: 'skin', id: '../x' } }), listed({ pad: 'skin' }), listed({}),
+  ] }) });
+  try {
+    const { rooms: read } = await fetchRooms('https://example.org/psrpt_rooms.php');
+    assert.deepEqual(read.map((r) => r.pad), [
+      { kind: 'skin', id: 'night-drive', shape: 'ds4' },
+      { kind: 'colour', colour: 'PS5 (cosmic red)', own: 'Xbox (white)', shape: 'xb' },
+      null, null, null, null,
+    ]);
+  } finally {
+    globalThis.fetch = before;
+  }
+});

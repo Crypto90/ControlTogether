@@ -223,6 +223,11 @@ class SdeckHapticsWorker;
 		QString coplay_look_colour_ds4;
 		QString coplay_look_colour_xb;
 		QByteArray coplay_skin;
+		/** One's controller as a public room shows it (LiveSkins::OwnPad), a bought skin's proof, the key that signs for it. */
+		QVariantMap coplay_pad;
+		QString coplay_pad_proof;
+		std::array<uint8_t, 32> coplay_installation{};
+		bool coplay_has_installation = false;
 		/** The player's picture as image file bytes; shown to the others and in the overlay. */
 		QByteArray coplay_avatar;
 		// Talking to and seeing the other players

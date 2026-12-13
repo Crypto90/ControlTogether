@@ -221,6 +221,21 @@ final class SampleHandler: RPBroadcastSampleHandler {
             // The supporter's room link, kept pointing at this sharing
             if let link = setup["roomLink"] as? String, !link.isEmpty { ct_host_set_room_link(h, link, setup["roomLinkSpelling"] as? String ?? "") }
         }
+        // One's controller in front of the cover in the list (as HostShare in the app): a bought skin with its proof,
+        // signed for the room with the installation's key the app handed over
+        if let pad = setup["pad"] as? [String: Any], let kind = pad["kind"] as? String {
+            let shape = pad["shape"] as? String ?? "ds"
+            if kind == "skin" {
+                let proof = setup["padProof"] as? String ?? ""
+                if let seed = (setup["padSeed"] as? String).flatMap({ Data(base64Encoded: $0) }), seed.count == 32, !proof.isEmpty {
+                    seed.withUnsafeBytes { ct_host_set_pad(h, 2, pad["id"] as? String ?? "", "", shape, proof, $0.bindMemory(to: UInt8.self).baseAddress) }
+                } else {
+                    ct_host_set_pad(h, 2, pad["id"] as? String ?? "", "", shape, "", nil)
+                }
+            } else if kind == "colour" {
+                ct_host_set_pad(h, 1, pad["colour"] as? String ?? "", pad["own"] as? String ?? "", shape, "", nil)
+            }
+        }
         // The Network page's ports, address and UPnP, and the live picture in the list (HostShare.roomSetup in the app)
         if ct_host_set_ports(h, Int32(setup["port"] as? Int ?? 0), Int32(setup["webPort"] as? Int ?? 0)) == 0 { _ = ct_host_set_ports(h, 0, 0) }
         ct_host_set_public_address(h, setup["address"] as? String ?? "")

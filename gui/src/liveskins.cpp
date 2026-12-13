@@ -282,6 +282,28 @@ int LiveSkins::OwnLook(Settings *settings, QString *colour, QByteArray *file, QS
 	return 2;
 }
 
+QVariantMap LiveSkins::OwnPad(Settings *settings, QString *proof)
+{
+	QString colour, colour_ds4, colour_xb, own_proof;
+	const int look = OwnLook(settings, &colour, nullptr, &colour_ds4, &colour_xb, &own_proof);
+	QString shape = settings->GetSkinsShape();
+	if(shape != QLatin1String("ds") && shape != QLatin1String("ds4") && shape != QLatin1String("xb"))
+		shape = !colour_xb.isEmpty() && colour_ds4.isEmpty() ? QStringLiteral("xb")
+			: !colour_ds4.isEmpty() && colour_xb.isEmpty() ? QStringLiteral("ds4") : QStringLiteral("ds");
+	if(look == 2)
+	{
+		if(proof)
+			*proof = own_proof;
+		return { { QStringLiteral("kind"), QStringLiteral("skin") }, { QStringLiteral("id"), settings->GetSkinsMine().mid(5) },
+			{ QStringLiteral("shape"), shape } };
+	}
+	if(look == 1 || look == 3)
+		return { { QStringLiteral("kind"), QStringLiteral("colour") }, { QStringLiteral("colour"), colour },
+			{ QStringLiteral("own"), shape == QLatin1String("xb") ? colour_xb : shape == QLatin1String("ds4") ? colour_ds4 : QString() },
+			{ QStringLiteral("shape"), shape } };
+	return QVariantMap();
+}
+
 int LiveSkins::OwnLookKind() const
 {
 	const QString kind = shown().value(QStringLiteral("kind")).toString();

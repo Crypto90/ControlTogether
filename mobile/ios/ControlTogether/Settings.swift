@@ -211,6 +211,27 @@ final class AppSettings {
         return OwnLook(supporter: supporter, proofs: kept, seed: seed)
     }
 
+    /**
+     * One's controller as friends and a public room show it (PadLook, docs/friends.md "Their
+     * controller"): a skin worn and owned (bought, its proof here, or a supporter's), or a free colour,
+     * on the shape chosen (Automatic: the PS4's or the Xbox one where only that one has a colour of its
+     * own, else the PS5 one, as the desktop's LiveSkins::OwnPad); nil for none.
+     */
+    func ownPad(_ given: OwnLook? = nil) -> PadLook? {
+        let look = given ?? ownLook()
+        let chosen = shape
+        let own = chosen == "ds" || chosen == "ds4" || chosen == "xb" ? chosen
+            : !look.colourXb.isEmpty && look.colourDs4.isEmpty ? "xb" : !look.colourDs4.isEmpty && look.colourXb.isEmpty ? "ds4" : "ds"
+        switch Int(look.kind) {
+        case Int(CT_LOOK_SKIN):
+            return look.proof.isEmpty && !look.supporter ? nil : PadLook.skin(lookSkin, shape: own)
+        case Int(CT_LOOK_COLOUR), Int(CT_LOOK_COLOURS):
+            return PadLook.colour(look.colour, own: own == "xb" ? look.colourXb : own == "ds4" ? look.colourDs4 : "", shape: own)
+        default:
+            return nil
+        }
+    }
+
     /// A rumble value (0...255) at one of the levels: as the desktop app scales it.
     static func rumble(_ level: Int, _ value: Int) -> Int {
         let v: Int

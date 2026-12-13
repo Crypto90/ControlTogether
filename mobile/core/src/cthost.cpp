@@ -17,6 +17,7 @@
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/meet.h>
+#include <coplay/ownership.h>
 #include <coplay/relay.h>
 #include <coplay/roomcode.h>
 #include <coplay/stun.h>
@@ -461,6 +462,15 @@ struct ct_host
 	bool room_poke = false;
 	RoomText room;
 	std::string supporter_key;
+	/**
+	 * The host's controller as the list shows it (ct_host_set_pad): its JSON ("" for none), and for a
+	 * bought skin its id, its ownership proof and this installation's key, which signs it for the room.
+	 */
+	std::string pad_json;
+	std::string pad_skin;
+	std::string pad_proof;
+	InstallationPrivateKey pad_seed{};
+	bool pad_signs = false;
 	std::string rooms_url;
 	// The list's side of the room (only the room thread changes these, under room_mutex)
 	std::string room_id = RandomHex(8);
@@ -659,6 +669,27 @@ struct ct_host
 	}
 
 	/** The room as the list takes it (gui/src/coplayrooms.cpp, CoPlayRoomAnnouncer::Announce). */
+	/**
+	 * The host's controller for the list (docs/public-rooms.md "The host's controller"): its JSON, and for
+	 * a bought skin its proof with this installation's signature over the room and the skin (the list
+	 * checks both; a supporter's room needs neither). `fields` gets them; nothing for none.
+	 */
+	void PadFields(std::vector<std::pair<std::string, std::string>> &f, const std::string &json, const std::string &skin,
+		const std::string &proof, const InstallationPrivateKey &seed, bool signs)
+	{
+		if(json.empty())
+			return;
+		f.push_back({"pad", json});
+		if(skin.empty() || proof.empty() || !signs)
+			return;
+		const std::string words = "psrpt-own1 skin in this room" + room_id + skin;
+		InstallationSignature sig{};
+		if(!SignWithInstallation(seed, std::vector<uint8_t>(words.begin(), words.end()), sig))
+			return;
+		f.push_back({"pad_proof", proof});
+		f.push_back({"pad_sig", Base64UrlEncode(sig.data(), sig.size())});
+	}
+
 	std::string AnnounceForm(const RoomText &r, const std::string &code_inv, const std::string &web, const std::string &supporter)
 	{
 		const std::vector<GuestInfo> guests = host->Guests();
@@ -684,6 +715,10 @@ struct ct_host
 			f.push_back({"gc", "1"});
 		if(!key.empty())
 			f.push_back({"supporter", key});
+		{
+			std::lock_guard<std::mutex> lock(room_mutex);
+			PadFields(f, pad_json, pad_skin, pad_proof, pad_seed, pad_signs);
+		}
 		return Form(f);
 	}
 
@@ -952,15 +987,20 @@ struct ct_host
 
 	std::set<std::string> blobs_sent;
 
-	/** Players' pictures the app has not had yet, by their hash. */
+	/** Players' pictures and skins the app has not had yet, by their hash. */
 	void SendBlobs()
 	{
 		if(!cb.blob || !host)
 			return;
 		std::vector<BlobRef> refs;
 		for(const GuestInfo &g : host->Guests())
+		{
 			if(g.avatar.Valid())
 				refs.push_back(g.avatar);
+			// Their skin's file, for their controller in the app (the app tells it from a picture by checking it)
+			if(g.look.kind == LookKind::Skin && g.look.skin.Valid())
+				refs.push_back(g.look.skin);
+		}
 		const BlobRef own = host->OwnAvatar();
 		if(own.Valid())
 			refs.push_back(own);
@@ -1238,6 +1278,58 @@ void ct_host_set_supporter(ct_host *h, const char *key)
 		h->host->SetOwnSupporterKey(k);
 	else
 		h->config.own_supporter_key = k;
+	h->room_wake.notify_all();
+}
+
+namespace {
+
+/** A skin's id as the looks server writes them. */
+bool PadSkinId(const std::string &id)
+{
+	if(id.empty() || id.size() > 40 || id[0] == '-')
+		return false;
+	for(char c : id)
+		if(!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'))
+			return false;
+	return true;
+}
+
+} // namespace
+
+void ct_host_set_pad(ct_host *h, int kind, const char *what, const char *own, const char *shape, const char *proof, const uint8_t *seed)
+{
+	if(!h)
+		return;
+	std::string sh = shape ? shape : "";
+	if(sh != "ds4" && sh != "xb")
+		sh = "ds";
+	std::string json, skin, kept_proof;
+	if(kind == 2 && what && PadSkinId(what))
+	{
+		skin = what;
+		json = "{\"kind\":\"skin\",\"id\":" + Js(skin) + ",\"shape\":" + Js(sh) + "}";
+		kept_proof = proof && std::strlen(proof) <= 600 ? proof : "";
+	}
+	else if(kind == 1 && what)
+	{
+		const std::string colour = CleanLookColour(what);
+		const std::string mine = sh == "ds" ? std::string() : CleanLookColour(own ? own : "");
+		if(!colour.empty())
+			json = "{\"kind\":\"colour\",\"colour\":" + Js(colour) + (mine.empty() ? std::string() : ",\"own\":" + Js(mine))
+				+ ",\"shape\":" + Js(sh) + "}";
+	}
+	{
+		std::lock_guard<std::mutex> lock(h->room_mutex);
+		h->pad_json = json;
+		h->pad_skin = skin;
+		h->pad_proof = kept_proof;
+		h->pad_signs = seed && !kept_proof.empty();
+		if(h->pad_signs)
+			std::memcpy(h->pad_seed.data(), seed, h->pad_seed.size());
+		else
+			h->pad_seed.fill(0);
+		h->room_changed = true;
+	}
 	h->room_wake.notify_all();
 }
 
@@ -1692,7 +1784,13 @@ const char *ct_host::Bool(bool b) { return b ? "true" : "false"; }
 
 std::string ct_host::PlayerJson(const GuestInfo &g)
 {
-	return std::string(",\"silenced\":") + Bool((g.media & kMediaSilenced) != 0) + ",\"keyMouse\":" + Bool(g.key_mouse);
+	// How their controller looks, as a guest's state has it (ctmobile.cpp): a free colour, or a skin
+	// once its file is here and checked (it comes as a blob, SendBlobs)
+	const PlayerLook &look = g.look;
+	return std::string(",\"silenced\":") + Bool((g.media & kMediaSilenced) != 0) + ",\"keyMouse\":" + Bool(g.key_mouse)
+		+ ",\"look\":{\"kind\":" + std::to_string(static_cast<int>(look.kind)) + ",\"colour\":" + Js(look.colour)
+		+ ",\"colourDs4\":" + Js(look.colour_ds4) + ",\"colourXb\":" + Js(look.colour_xb)
+		+ ",\"skin\":\"" + (look.kind == LookKind::Skin ? BlobHex(look.skin) : std::string()) + "\"}";
 }
 
 size_t ct_host::GuestLimit()

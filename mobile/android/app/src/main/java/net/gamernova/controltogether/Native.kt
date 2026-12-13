@@ -129,6 +129,8 @@ object Native {
     /** The room for invites and the list of public rooms (JSON: public, title, game, lang, console, titleId, gc). */
     external fun hostRoom(host: Long, json: String)
     external fun hostSupporter(host: Long, key: String)
+    /** The host's controller for the list of public rooms: kind 0 none, 1 a free colour (what, own), 2 a skin (what: its id). */
+    external fun hostPad(host: Long, kind: Int, what: String, own: String, shape: String, proof: String, seed: ByteArray?)
     /** A public room's picture of the game (JPEG, at most 640 x 360 and 48 KB), and the players' pictures (64 x 64 JPEGs, null for none). */
     external fun hostRoomPicture(host: Long, jpeg: ByteArray)
     external fun hostRoomFaces(host: Long, faces: Array<ByteArray?>)

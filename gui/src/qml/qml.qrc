@@ -103,6 +103,7 @@
     <file>controls/PadView.qml</file>
     <file>controls/SkinPad.qml</file>
     <file>controls/PlayerPad.qml</file>
+    <file>controls/PadBadge.qml</file>
     <file>controls/PadShape.qml</file>
     <file>controls/padshapes.js</file>
     <file>controls/Avatar.qml</file>

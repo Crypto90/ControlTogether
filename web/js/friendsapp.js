@@ -23,6 +23,7 @@
 //                 {type: 'identity', id}          this installation's owner token for the looks server (its
 //                                                 linked Ko-fi purchases), answered with ctIdentityDone(id, owner)
 //   app -> panel  ctFriends.show(chat), .showLink(link), .setProfile(name, jpegBase64), .setPlaying(game | null),
+//                 .setPad(pad | null) (the app's own controller as friends see it: friends/pad.js),
 //                 .setHosting(card | null) (the session the app hosts: {invite, web, title, host, game, cover,
 //                 console, policy, control, players, max, talk, locked}; friends see it in the status and
 //                 join from there while there is room, and it goes into chats with Invite),
@@ -148,6 +149,8 @@ function startPanel() {
     // Gifts open in the app's Controller skins page, which redeems the code; it answers with giftOpened
     onGift: (g) => post({ type: 'gift', code: g.code, id: g.id, what: g.what }),
     onGiftUse: (what) => post({ type: 'giftuse', what: what || '' }),
+    // Get it under a friend's controller: the app's Controller skins, as for a gift that was opened
+    onPad: (pad) => post({ type: 'giftuse', what: pad && pad.kind === 'skin' ? `skin:${pad.id}` : 'skin:' }),
     onOpenUrl: (url) => post({ type: 'open', url: String(url || '') }),
     looksOwner: appOwner,
     notifyWords: () => true,
@@ -179,6 +182,7 @@ function startPanel() {
     },
     showLink: (link) => panel.showLink(link),
     setProfile: (name, jpegBase64) => panel.setProfile(name, bytes(jpegBase64)),
+    setPad: (pad) => panel.setPad(pad && typeof pad === 'object' ? pad : null),
     setActivity: (text) => panel.setActivity(text || ''),
     /** In a friend's session (the game's name, or empty), as the page and the desktop app say it; null: in none. */
     setPlaying: (game) => {

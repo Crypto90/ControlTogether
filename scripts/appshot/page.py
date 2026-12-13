@@ -46,28 +46,36 @@ FACES = {"nova": "0000000000000a01", "leo": "0000000000000a02", "mia": "00000000
          "lena": "0000000000000a04", "ravi": "0000000000000a05"}
 
 
+# The skins the made-up hosts play with: the project's own signed files, released ones only
+SKINS = {"night-drive": "Night Drive", "velvet-crown": "Velvet Crown"}
+SKIN_FILES = ROOT / "promo" / "skins" / "signed-2026-11-26"
+
+
 def rooms(now):
     """The app's made-up rooms, in the list's own words (policy ask/watch/open, control all/turns/host/each)."""
     def room(n, title, host, game, console, lang, policy, control, players, most, initials, faces, picture,
-             web=False, supporter=False, twitch=(), minutes=1):
-        return {
+             web=False, supporter=False, twitch=(), minutes=1, pad=None):
+        return {"pad": pad, **{
             "id": f"{n:016x}", "title": title, "host": host, "game": game, "console": console, "lang": lang,
             "policy": policy, "control": control, "players": players, "max": most, "web": web,
             "invite": f"controltogether://-/demo{n}", "proto": proto(), "initials": "".join(initials),
             "faces": [FACES.get(f, "") for f in faces], "preview": now - 30, "picture_file": picture,
             "twitch": list(twitch), "supporter": supporter, "since": minutes * 60,
-        }
+        }}
     return [
         room(1, "Late night boss practice", "Nova", "Hollow Crown", "ps5", "en", "open", "all", 3, 5, "NLM",
-             ["nova", "leo", "mia"], "tower", web=True, supporter=True, twitch=["nova_plays"], minutes=42),
+             ["nova", "leo", "mia"], "tower", web=True, supporter=True, twitch=["nova_plays"], minutes=42,
+             pad={"kind": "skin", "id": "night-drive", "shape": "ds"}),
         room(2, "Couch co-op on a Sunday", "Lena", "Wild Grove", "xbox", "de", "watch", "turns", 3, 5, "LRA",
-             ["lena", "ravi", ""], "grove", web=True, minutes=18),
+             ["lena", "ravi", ""], "grove", web=True, minutes=18,
+             pad={"kind": "colour", "colour": "PS5", "own": "Xbox (white)", "shape": "xb"}),
         room(3, "First playthrough, be kind", "Kenji", "Astral Drift", "ps5", "en", "ask", "host", 2, 4, "KS",
-             ["", ""], "astral", minutes=7),
+             ["", ""], "astral", minutes=7, pad={"kind": "skin", "id": "velvet-crown", "shape": "ds"}),
         room(4, "Speedrun practice", "Ravi", "Neon Runner", "pc", "en", "ask", "each", 2, 4, "RO",
              ["ravi", ""], "runner", minutes=25),
         room(5, "Story night, all welcome", "Mia", "Hollow Crown", "ps4", "fr", "open", "all", 4, 4, "MJPE",
-             ["mia", "", "", ""], "dusk", web=True, minutes=63),
+             ["mia", "", "", ""], "dusk", web=True, minutes=63,
+             pad={"kind": "colour", "colour": "PS5 (nova pink)", "own": "PS4 (gold)", "shape": "ds4"}),
     ]
 
 
@@ -91,10 +99,18 @@ class Handler(SimpleHTTPRequestHandler):
         if url.path == "/start":
             # the page as Mia left it: her name and picture kept, as the page keeps them (localStorage)
             face = base64.urlsafe_b64encode((DATA / "people" / "mia.jpg").read_bytes()).decode().rstrip("=")
-            page = f"/?rooms=http://127.0.0.1:{self.server.server_address[1]}/rooms.php"
+            here = f"http://127.0.0.1:{self.server.server_address[1]}"
+            page = f"/?rooms={here}/rooms.php&looks={here}/looks.php"
             script = (f"localStorage.setItem('psrpt.name','Mia');localStorage.setItem('psrpt.avatar','{face}');"
                       f"location.replace({json.dumps(page)});")
             return self.send(f"<!doctype html><script>{script}</script>".encode(), "text/html")
+        if url.path == "/looks.php":
+            # The looks server as the page asks it: the list's names, and a skin's signed file
+            q = parse_qs(url.query)
+            if "skin" in q and q["skin"][0] in SKINS:
+                return self.send((SKIN_FILES / f"{q['skin'][0]}.psrptskin").read_bytes(), "application/octet-stream")
+            return self.send(json.dumps({"v": 1, "ok": True, "looks": [],
+                                         "skins": [{"id": k, "name": v} for k, v in SKINS.items()]}).encode(), "application/json")
         if url.path != "/rooms.php":
             return super().do_GET()
         q = parse_qs(url.query)

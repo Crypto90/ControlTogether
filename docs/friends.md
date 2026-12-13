@@ -141,6 +141,12 @@ in the tray, and moderation: blocking people, and removing and banning them from
   app runs (every 2 minutes in the tray), at once when the friends list opens.
 - **Who sees it:** **Show my status** (to all friends, or to nobody), **Show what I play**
   on/off.
+- **Their controller:** next to each friend's name, their controller in their look (a skin or a free
+  colour, on the shape they play with), small and a little tilted; a click shows it bigger with its
+  name, and **Get** leads to it ([controller-skins.md](controller-skins.md), "Where friends see it").
+  It is part of the profile on the friends card (`"pad"`), sealed as the name and the picture are, so
+  offline friends show theirs too. A change goes on the card and each friend gets a note to fetch it
+  again at once (told once for each change: the last one told is kept).
 
 ### 4. Messages and group chats
 

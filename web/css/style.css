@@ -1404,89 +1404,9 @@ h3 {
   text-align: right;
 }
 
-
-
-/* The game's name over a room's picture: on the cards of a wider window and over a room's invite */
+/* The game's name over a room's picture: only over a room's invite (a room in the list says it in its line) */
 .cover .gname {
   display: none;
-}
-
-/* A wider window: the public rooms as cards in a grid, the game's picture across the top */
-@media (min-width: 720px) {
-  #rooms-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-    gap: 16px;
-  }
-
-  #rooms-list .room {
-    gap: 0;
-    padding: 0;
-    overflow: hidden;
-  }
-
-  #rooms-list .room-main {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto 1fr auto;
-    grid-template-areas: "cover cover" "body body" "players action";
-    flex: 1 1 auto;
-    gap: 0;
-    align-items: center;
-  }
-
-  #rooms-list .room .cover {
-    grid-area: cover;
-    width: 100%;
-    height: 120px;
-    border-radius: 0;
-    color: rgba(255, 255, 255, 0.4);
-    font-size: 52px;
-  }
-
-  #rooms-list .cover .gname {
-    display: block;
-  }
-
-  /* "Live" in the corner above, the game's name below */
-  #rooms-list .live-badge {
-    top: 10px;
-    bottom: auto;
-    left: 10px;
-  }
-
-  #rooms-list .room-body {
-    grid-area: body;
-    align-self: start;
-    padding: 12px 14px 4px;
-  }
-
-  #rooms-list .room-players {
-    grid-area: players;
-    flex-direction: row;
-    align-items: center;
-    justify-content: flex-start;
-    min-width: 0;
-    padding: 8px 14px 14px;
-  }
-
-  #rooms-list .room-action {
-    grid-area: action;
-    padding: 8px 14px 14px;
-  }
-
-  #rooms-list .room .wait-strip {
-    margin: 0 12px 12px;
-  }
-
-  #rooms-list .rooms-empty,
-  #rooms-list .rooms-show-all {
-    grid-column: 1 / -1;
-  }
-
-  #rooms-list .skeleton .room-body {
-    gap: 10px;
-    padding: 14px;
-  }
 }
 
 .cover .gname {
@@ -5005,4 +4925,49 @@ kbd {
   .support-way-line {
     grid-area: line;
   }
+}
+
+/* With their controllers (padbadge.js): a little apart, each one's controller in front of their picture */
+.support-faces.pads {
+  gap: 30px;
+  margin-bottom: 16px;
+}
+.support-faces.pads .support-face {
+  margin-right: 0;
+}
+.support-who {
+  position: relative;
+  display: inline-block;
+}
+.support-who .pad-badge {
+  position: absolute;
+  right: -20px;
+  bottom: -8px;
+  transform: rotate(-10deg);
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6));
+}
+
+/* A public room: the host's controller in their look, in front of the game's cover */
+.room-cover-box {
+  position: relative;
+  flex: none;
+}
+@media (max-width: 639px) {
+  .room-cover-box {
+    align-self: start;
+  }
+  /* A phone: a little smaller, clear of the room's words beside it */
+  .room-cover-box .room-pad {
+    right: -4px;
+    bottom: -6px;
+    transform: rotate(-9deg) scale(0.8);
+    transform-origin: 100% 100%;
+  }
+}
+.room-cover-box .room-pad {
+  position: absolute;
+  right: -6px;
+  bottom: -8px;
+  transform: rotate(-9deg);
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.55));
 }

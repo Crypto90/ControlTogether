@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "friends.h"
+#include "padfield.h"
 
 #include "chattext.h"
 #include "coplaylinkpreview.h"
@@ -234,6 +235,11 @@ void RefreshProfile(QJsonObject &state, const QString &fp, const fc::Card &card)
 	f[QStringLiteral("name")] = profile.value(QStringLiteral("name")).toString().left(32);
 	const QString avatar = profile.value(QStringLiteral("avatar")).toString();
 	f[QStringLiteral("avatar")] = avatar.size() <= 16000 ? avatar : QString();
+	const QJsonObject pad = CleanPad(profile.value(QStringLiteral("pad")));
+	if(pad.isEmpty())
+		f.remove(QStringLiteral("pad"));
+	else
+		f[QStringLiteral("pad")] = pad;
 	friends[fp] = f;
 	state[QStringLiteral("friends")] = friends;
 }
@@ -607,6 +613,37 @@ void FriendsClient::SetProfile(const QString &name, const QByteArray &avatar_jpe
 		PublishCard();
 }
 
+void FriendsClient::SetPad(const QVariantMap &pad)
+{
+	const QJsonObject p = CleanPad(QJsonObject::fromVariantMap(pad));
+	if(p == profile_pad)
+		return;
+	profile_pad = p;
+	if(!enabled)
+		return;
+	// On the card, and the friends told once for each change (not for each start of the app): the
+	// last one told is kept (docs/friends.md "Their controller")
+	QPointer<FriendsClient> self(this);
+	PublishCard(QString(), [self, p] {
+		if(!self || !self->enabled)
+			return;
+		const QJsonValue told = self->state.value(QStringLiteral("pad"));
+		if((told.isObject() ? told.toObject() : QJsonObject()) == p)
+			return;
+		if(p.isEmpty())
+			self->state.remove(QStringLiteral("pad"));
+		else
+			self->state[QStringLiteral("pad")] = p;
+		self->Save();
+		const QJsonObject friends = self->state.value(QStringLiteral("friends")).toObject();
+		for(auto it = friends.constBegin(); it != friends.constEnd(); ++it)
+		{
+			if(it.value().toObject().value(QStringLiteral("state")).toString() == QLatin1String("friend"))
+				self->SendPayload(it.key(), QJsonObject{ { QStringLiteral("t"), QStringLiteral("card") } }, false);
+		}
+	});
+}
+
 void FriendsClient::SetActivity(const QString &text, const QVariantMap &r)
 {
 	const QVariantMap clean = r.isEmpty() ? QVariantMap() : CleanRoom(QJsonObject::fromVariantMap(r)).toVariantMap();
@@ -933,6 +970,8 @@ void FriendsClient::PublishCard(const QString &without, std::function<void()> af
 		profile[QStringLiteral("name")] = profile_name;
 		if(!profile_avatar.isEmpty())
 			profile[QStringLiteral("avatar")] = QString::fromLatin1(profile_avatar.toBase64());
+		if(!profile_pad.isEmpty())
+			profile[QStringLiteral("pad")] = profile_pad;
 		fc::SealProfile(lk, id.fp, QJsonDocument(profile).toJson(QJsonDocument::Compact).toStdString(), card.profile);
 		fc::Bytes out;
 		if(!fc::EncodeCard(id, card, out))
@@ -1385,6 +1424,8 @@ QVariantList FriendsClient::Friends() const
 		m[QStringLiteral("room")] = fresh && st.contains(QStringLiteral("room")) ? st.value(QStringLiteral("room")).toObject().toVariantMap() : QVariant();
 		m[QStringLiteral("free")] = fresh ? st.value(QStringLiteral("free")).toString() : QString();
 		m[QStringLiteral("checked")] = f.value(QStringLiteral("checked")).toBool();
+		const QJsonObject pad = CleanPad(f.value(QStringLiteral("pad")));
+		m[QStringLiteral("pad")] = pad.isEmpty() ? QVariant() : QVariant(pad.toVariantMap());
 		fc::Id16 theirs{};
 		UnB64(it.key(), theirs);
 		m[QStringLiteral("safety")] = QString::fromStdString(fc::SafetyCode(own, theirs));
@@ -3234,14 +3275,23 @@ void FriendsClient::HandlePayload(const QString &from, const QJsonObject &p, boo
 			record[QStringLiteral("name")] = profile.value(QStringLiteral("name")).toString().left(32);
 			const QString avatar = profile.value(QStringLiteral("avatar")).toString();
 			record[QStringLiteral("avatar")] = avatar.size() <= 16000 ? avatar : QString();
+			const QJsonObject pad = CleanPad(profile.value(QStringLiteral("pad")));
+			if(!pad.isEmpty())
+				record[QStringLiteral("pad")] = pad;
 		}
 		return true;
 	};
 
-	// Their card changed (a new device): fetched again before the next message
+	// Their card changed (a new device, their controller): fetched again now, for the name, the
+	// picture and the controller in the list (older apps fetch it before the next message)
 	if(t == QLatin1String("card"))
 	{
 		card_fetched.remove(from);
+		QPointer<FriendsClient> self(this);
+		WithCard(from, [self](bool ok, const fc::Card &) {
+			if(self && ok)
+				emit self->changed();
+		});
 		return;
 	}
 	if(own_device)

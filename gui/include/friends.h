@@ -89,6 +89,11 @@ class FriendsClient : public QObject
 		void SetServer(const QString &url);
 		/** The name and picture (a JPEG) friends see, from the player's profile. */
 		void SetProfile(const QString &name, const QByteArray &avatar_jpeg);
+		/**
+		 * The own controller in its look, as friends see it next to the name (PadField(): {kind
+		 * "skin", id, shape} or {kind "colour", colour, own, shape}); empty for none.
+		 */
+		void SetPad(const QVariantMap &pad);
 		/** What this computer is doing, for the status: "Playing X on PS5", a room to join. */
 		void SetActivity(const QString &activity, const QVariantMap &room);
 		/** How often to ask the server: the app's window open, or only in the tray. */
@@ -393,6 +398,7 @@ class FriendsClient : public QObject
 		QVariantMap room;
 		QString profile_name;
 		QByteArray profile_avatar;
+		QJsonObject profile_pad;
 		QJsonObject state;
 		/** Friends' statuses, as last read (fp -> status object); not kept. */
 		QHash<QString, QJsonObject> statuses;

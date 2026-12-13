@@ -34,6 +34,8 @@ data class PublicRoom(
     val twitch: List<String> = emptyList(),
     /** The room's co-play protocol: one of another version of the app cannot be joined. */
     val compatible: Boolean = true,
+    /** The host's controller in their look, as the list checked it (docs/public-rooms.md), or null. */
+    val pad: PadLook? = null,
 ) {
     val full: Boolean get() = max > 0 && players >= max
 }
@@ -122,7 +124,7 @@ object Rooms {
         return room.copy(
             web = r.optBoolean("web"), since = r.optLong("since"), cover = cover, picture = picture,
             initials = initials, faces = faces, twitch = twitch,
-            compatible = r.optInt("proto") == protocol,
+            compatible = r.optInt("proto") == protocol, pad = PadLook.of(r.optJSONObject("pad")),
             title = room.title.take(60), game = room.game.take(80), host = room.host.take(32), lang = room.lang.take(2),
             policy = room.policy.takeIf { it == "watch" || it == "open" } ?: "ask",
             control = room.control.takeIf { it == "turns" || it == "host" || it == "each" } ?: "all",

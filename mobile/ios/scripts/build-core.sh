@@ -199,7 +199,7 @@ done
 # ---- The page's parts in the app: Friends, the display on the game picture, Controller skins, Keyboard & mouse (project.yml: build/web)
 rm -rf "$OUT/web"
 mkdir -p "$OUT/web"
-(cd "$ROOT/web" && cp -R friends.html hud.html looks.html keys.html css js fonts img pad "$OUT/web/")
+(cd "$ROOT/web" && cp -R friends.html hud.html looks.html keys.html padpicture.html css js fonts img pad "$OUT/web/")
 # Going live (web/js/live/bridge.js): its pages, the desktop's own OBS pages for the scenes, the alerts
 # and the Twitch elements with their icons, and the alerts' sounds and the scenes' music
 (cd "$ROOT/web" && cp live.html livesettings.html livescene.html livealerts.html livetwitch.html looknotice.html "$OUT/web/")

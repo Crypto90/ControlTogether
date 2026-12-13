@@ -38,6 +38,8 @@ class LooksWeb(
 ) {
     companion object {
         const val LOOKS_URL = "https://gamernova.net/api/psrpt_looks.php"
+        /** One's look was chosen anew (setLook): the app tells friends (FriendsWeb.setPad); on the main thread. */
+        @Volatile var onLookChanged: (() -> Unit)? = null
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -153,6 +155,8 @@ class LooksWeb(
             keep.supporterKey = key
             // A new key: its supporter's proof now, for the heart in the next session
             if (newKey) LiveLooks.refreshSupporterProof(context)
+            // Friends see the controller next to the name
+            main.post { onLookChanged?.invoke() }
             JSONObject().put("ok", true)
         }
         "setProofs" -> {

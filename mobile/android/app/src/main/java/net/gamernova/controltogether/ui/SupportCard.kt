@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.gamernova.controltogether.SupportNotice
 import net.gamernova.controltogether.SupportPending
+import net.gamernova.controltogether.PadImage
 import net.gamernova.controltogether.SupportPerson
 
 /** The card's own pink: its kicker, and the light behind the app's icon. */
@@ -89,10 +91,18 @@ fun SupportCard(
             glow = PINK.copy(alpha = 0.26f),
         ),
     ) {
-        // Who was there: their pictures side by side, a little over each other
+        // Who was there: their pictures side by side, a little over each other; with their controllers
+        // (the page's .support-who), a little apart, each one's controller in front of their picture
         val shown = pending.people.take(5)
+        val pads = shown.any { it.pad != null }
+        // (the controllers reach 8 into the space under the row: the card keeps its height on a short screen)
         if (shown.isNotEmpty()) Box(Modifier.height(44.dp)) {
-            shown.forEachIndexed { i, p -> SupportFace(p, Modifier.padding(start = (34 * i).dp)) }
+            shown.forEachIndexed { i, p ->
+                Box(Modifier.padding(start = ((if (pads) 74 else 34) * i).dp)) {
+                    SupportFace(p)
+                    if (pads) PadImage(p.pad, 38.dp, Modifier.offset(x = 26.dp, y = 22.dp), tilt = -10f, skin = p.skin, shadow = 3.dp)
+                }
+            }
         }
         Text("Free and without ads, and it stays that way. Every bit of support keeps it going, once or every month:",
             color = Ct.textSoft, fontFamily = Jakarta, fontSize = 15.sp, lineHeight = 19.5.sp)

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Controls.Material
+import QtQuick.Effects
 
 import org.streetpea.chiaking
 
@@ -541,6 +542,119 @@ Popup {
             }
             panel.looking = true;
             panel.fr.lookUp(text);
+        }
+    }
+
+    // ---- a friend's controller big (docs/friends.md "Their controller"): under their row, with its
+    // name, and where one gets it (a skin) or picks one (a colour): Settings › Controller skins
+
+    Popup {
+        id: padCard
+        property var friend: null
+        property var pad: null
+        property string name: ""
+        readonly property bool skin: !!pad && pad.kind === "skin"
+
+        function openFor(f, badge, row) {
+            friend = f;
+            pad = f.pad || null;
+            name = badge.name;
+            parent = panel.contentItem;
+            width = row.width - 8;
+            const at = row.mapToItem(panel.contentItem, 4, row.height + 2);
+            x = at.x;
+            y = Math.max(8, Math.min(at.y, panel.contentItem.height - implicitHeight - 8));
+            open();
+        }
+
+        padding: 0
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        enter: Transition {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 160 }
+            NumberAnimation { property: "scale"; from: 0.97; to: 1; duration: 220; easing.type: Easing.OutBack }
+        }
+        background: Rectangle {
+            radius: 18
+            border.width: 1
+            border.color: padCard.skin ? Qt.rgba(1, 184 / 255, 77 / 255, 0.3) : C.Theme.lineStrong
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: padCard.skin ? "#3a2c2a" : "#2a2150" }
+                GradientStop { position: 0.55; color: C.Theme.popup }
+            }
+        }
+
+        contentItem: RowLayout {
+            spacing: 12
+
+            Item {
+                Layout.preferredWidth: 140
+                Layout.preferredHeight: 112
+                Layout.leftMargin: 4
+
+                C.PadBadge {
+                    anchors.centerIn: parent
+                    width: 128
+                    pad: padCard.pad
+                    rotation: -6
+                    layer.enabled: true
+                    layer.effect: MultiEffect {
+                        shadowEnabled: true
+                        shadowColor: Qt.rgba(0, 0, 0, 0.55)
+                        shadowVerticalOffset: 10
+                        shadowBlur: 0.7
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 12
+                Layout.bottomMargin: 14
+                Layout.rightMargin: 14
+                spacing: 2
+
+                Label {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    font.pixelSize: 12
+                    color: C.Theme.textSoft
+                    text: qsTr("%1's controller").arg(padCard.friend ? padCard.friend.name || qsTr("A friend") : "")
+                }
+
+                Label {
+                    textFormat: Text.PlainText
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    font.pixelSize: 17
+                    font.bold: true
+                    color: C.Theme.text
+                    text: padCard.name !== "" ? padCard.name : padCard.skin ? qsTr("A controller skin") : qsTr("A free colour")
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 12
+                    lineHeight: 1.15
+                    color: C.Theme.textSoft
+                    text: padCard.skin ? qsTr("A controller skin. Friends and the people you play with see it too.")
+                                       : qsTr("A free colour, for everybody.")
+                }
+
+                C.PillButton {
+                    Layout.topMargin: 6
+                    kind: padCard.skin ? "primary" : "ghost"
+                    small: true
+                    text: padCard.skin ? qsTr("Get %1").arg(padCard.name !== "" ? padCard.name : qsTr("this skin")) : qsTr("Choose a colour")
+                    onClicked: {
+                        padCard.close();
+                        panel.openPlace("skins");
+                    }
+                }
+            }
         }
     }
 
@@ -1308,6 +1422,48 @@ Popup {
                                             font.pixelSize: 12
                                             color: C.Theme.focus
                                             text: qsTr("Free: %1").arg(row.modelData.free || "")
+                                        }
+                                    }
+
+                                    // Their controller in their look, a little tilted, as if put down on the
+                                    // table; straight under the pointer, and bigger with its name on a click
+                                    AbstractButton {
+                                        id: rowPad
+                                        visible: rowBadge.ready
+                                        Layout.preferredWidth: 60
+                                        Layout.preferredHeight: 46
+                                        focusPolicy: Qt.StrongFocus
+                                        hoverEnabled: true
+                                        Accessible.name: rowBadge.name !== "" ? qsTr("%1's controller: %2").arg(row.modelData.name).arg(rowBadge.name)
+                                                                            : qsTr("%1's controller").arg(row.modelData.name)
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 500
+                                        ToolTip.text: Accessible.name
+                                        onClicked: padCard.openFor(row.modelData, rowBadge, row)
+                                        background: Rectangle {
+                                            radius: 12
+                                            color: "transparent"
+                                            border.width: rowPad.visualFocus ? 2 : 0
+                                            border.color: C.Theme.focus
+                                        }
+                                        contentItem: Item {
+                                            C.PadBadge {
+                                                id: rowBadge
+                                                anchors.centerIn: parent
+                                                width: 50
+                                                pad: row.modelData.pad || null
+                                                rotation: rowPad.hovered || rowPad.visualFocus ? -2 : -9
+                                                scale: rowPad.hovered || rowPad.visualFocus ? 1.14 : 1
+                                                Behavior on rotation { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
+                                                Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
+                                                layer.enabled: true
+                                                layer.effect: MultiEffect {
+                                                    shadowEnabled: true
+                                                    shadowColor: Qt.rgba(0, 0, 0, 0.5)
+                                                    shadowVerticalOffset: 4
+                                                    shadowBlur: 0.45
+                                                }
+                                            }
                                         }
                                     }
 

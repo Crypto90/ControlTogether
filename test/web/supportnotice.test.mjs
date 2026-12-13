@@ -18,6 +18,20 @@ function memoryStorage() {
   return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) };
 }
 
+test('each one\'s controller as last seen, with the skin itself; none for the ones without', () => {
+  const t = new SessionTally();
+  const skin = { id: 'night-drive', version: 1, shapes: {} };
+  t.start(0);
+  t.see([{ name: 'Nova', pad: { kind: 'colour', colour: 'PS5 (cosmic red)', shape: 'ds' } }, { name: 'Leo' }, { name: 'Mia', pad: { kind: 'bad' } }]);
+  t.see([{ name: 'Nova', pad: { kind: 'skin', id: 'night-drive', shape: 'xb' }, skin }, { name: 'Leo' }]);
+  const { people } = t.end(SUPPORT_MIN_MS);
+  assert.deepEqual(people, [
+    { name: 'Nova', avatarUrl: '', pad: { kind: 'skin', id: 'night-drive', shape: 'xb' }, skin },
+    { name: 'Leo', avatarUrl: '' },
+    { name: 'Mia', avatarUrl: '' },
+  ]);
+});
+
 test('half an hour or more with somebody, each one once', () => {
   const t = new SessionTally();
   assert.equal(t.end(1000), null); // never started

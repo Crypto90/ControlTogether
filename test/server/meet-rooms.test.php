@@ -39,11 +39,23 @@ $key = function (string $id, int $exp, ?string $with = null) use ($secret, $b64)
     $payload = '{"v":1,"id":"' . $id . '","exp":' . $exp . '}';
     return 'psrpt-s1.' . $b64($payload) . '.' . $b64(sodium_crypto_sign_detached($payload, $with ?? $secret));
 };
+// The looks server's key for ownership proofs (a pair of the test's own too), and an installation's
+$proof_pair = sodium_crypto_sign_keypair();
+$proof_public = $b64(sodium_crypto_sign_publickey($proof_pair));
+$install_pair = sodium_crypto_sign_keypair();
+$proof = function (string $item, int $exp, ?string $inst = null, ?string $with = null) use ($proof_pair, $install_pair, $b64): string {
+    $payload = '{"v":1,"inst":"' . ($inst ?? $b64(sodium_crypto_sign_publickey($install_pair))) . '","item":"' . $item . '","iat":' . (time() - 60)
+        . ',"exp":' . $exp . '}';
+    return 'psrpt-o1.' . $b64($payload) . '.' . $b64(sodium_crypto_sign_detached($payload, $with ?? sodium_crypto_sign_secretkey($proof_pair)));
+};
+$room_sig = fn(string $room_id, string $skin, ?string $with = null): string
+    => $b64(sodium_crypto_sign_detached('psrpt-own1 skin in this room' . $room_id . $skin, $with ?? sodium_crypto_sign_secretkey($install_pair)));
 mkdir($work . '/supporters', 0700, true);
 copy($root . '/server/rooms/psrpt_rooms.php', $work . '/supporters/psrpt_rooms.php');
 file_put_contents($work . '/revoked.txt', "00000000000000ff\n");
 file_put_contents($work . '/supporters/psrpt_rooms.config.php', "<?php return ['PSRPT_ROOMS_DIR' => " . var_export($work . '/rooms2', true)
     . ", 'PSRPT_SUPPORTER_PUBKEY' => " . var_export($public, true) . ", 'PSRPT_SUPPORTER_REVOKED' => " . var_export($work . '/revoked.txt', true)
+    . ", 'PSRPT_PROOF_PUBKEY' => " . var_export($proof_public, true)
     . ", 'PSRPT_ROOMS_STATS_DIR' => " . var_export($work . '/stats2', true) . "];\n");
 
 // The third site: both as they come, with only their folders set: they count nothing
@@ -229,8 +241,8 @@ $valid = $key('a1a1a1a1a1a1a1a1', time() + 3600);
 check('supporters: a list without the project\'s public key takes a room with a key as any other', $s === 200, [$s, $b]);
 $list = json_decode(call($base . 'psrpt_rooms.php', 'GET')[1], true)['rooms'] ?? [];
 check('supporters: ... and marks no room', count($list) === 2 && array_column($list, 'supporter') === [false, false], $list);
-check('supporters: every field of before is still there, and only "supporter" is new',
-    count($list) > 0 && array_keys($list[0]) === array_merge($before, ['supporter']), $list[0] ?? null);
+check('supporters: every field of before is still there, and only "supporter" and "pad" are new',
+    count($list) > 0 && array_keys($list[0]) === array_merge($before, ['supporter', 'pad']), $list[0] ?? null);
 
 $rooms2 = $base2 . 'psrpt_rooms.php';
 $room_ids = [];
@@ -313,7 +325,68 @@ check('rooms count: game computers are a part of the computers (pc and xbox), no
     ($counts['rooms'] ?? null) === 14 && ($counts['on_pc'] ?? null) === 2 && ($counts['on_xbox'] ?? null) === 1
     && ($counts['on_gc'] ?? null) === 2 && ($counts['on_ps5'] ?? null) === 2, $counts);
 $list = json_decode(call($rooms2, 'GET')[1], true)['rooms'] ?? [];
-check('game computer: the list itself says nothing new', count($list) > 0 && array_keys($list[0]) === array_merge($before, ['supporter']), $list[0] ?? null);
+check('game computer: the list itself says nothing new', count($list) > 0 && array_keys($list[0]) === array_merge($before, ['supporter', 'pad']), $list[0] ?? null);
+
+// ------------------------------------------------------------------ the host's controller
+
+// A free colour goes with any room; a skin with its proof and the installation's signature over
+// this room, or in a supporter's room; anything else lists the room without one (docs/controller-skins.md "Where friends see it")
+$pad_of = function (string $what) use ($rooms2, &$room_ids) {
+    foreach (json_decode(call($rooms2, 'GET')[1], true)['rooms'] ?? [] as $r) {
+        if ($r['id'] === $room_ids[$what]) {
+            return $r['pad'];
+        }
+    }
+    return 'not listed';
+};
+$skin = fn(string $id, string $shape = 'ds'): string => json_encode(['kind' => 'skin', 'id' => $id, 'shape' => $shape]);
+$announce('colour', ['pad' => json_encode(['kind' => 'colour', 'colour' => 'PS5 (cosmic red)', 'own' => 'Xbox (white)', 'shape' => 'xb'])]);
+check('pad: a free colour on the Xbox with its own colour is listed as it is', $pad_of('colour')
+    === ['kind' => 'colour', 'colour' => 'PS5 (cosmic red)', 'own' => 'Xbox (white)', 'shape' => 'xb'], $pad_of('colour'));
+$announce('colour ds', ['pad' => json_encode(['kind' => 'colour', 'colour' => 'PS5', 'own' => 'Xbox (white)', 'shape' => 'ds'])]);
+check('pad: the Xbox\'s own colour does not go with the PS5 shape', $pad_of('colour ds') === ['kind' => 'colour', 'colour' => 'PS5', 'shape' => 'ds'],
+    $pad_of('colour ds'));
+$room_ids['owned'] = bin2hex(random_bytes(8));
+[$s] = call($rooms2, 'POST', ['pad' => $skin('night-drive'), 'pad_proof' => $proof('skin:night-drive', time() + 3600),
+    'pad_sig' => $room_sig($room_ids['owned'], 'night-drive')] + room($room_ids['owned'], str_repeat(substr($room_ids['owned'], 0, 8), 4)));
+check('pad: a skin with its proof and the signature over the room is listed', $s === 200
+    && $pad_of('owned') === ['kind' => 'skin', 'id' => 'night-drive', 'shape' => 'ds'], $pad_of('owned'));
+$other_pair = sodium_crypto_sign_keypair();
+$bad_skins = [
+    'no proof' => [],
+    'a proof of another skin' => ['pad_proof' => $proof('skin:arcade-candy', time() + 3600)],
+    'a proof of a look' => ['pad_proof' => $proof('look:night-drive', time() + 3600)],
+    'a proof run out' => ['pad_proof' => $proof('skin:night-drive', time() - 5)],
+    'a proof not made by the project' => ['pad_proof' => $proof('skin:night-drive', time() + 3600, null, sodium_crypto_sign_secretkey($other_pair))],
+    'a proof of another installation' => ['pad_proof' => $proof('skin:night-drive', time() + 3600, $b64(sodium_crypto_sign_publickey($other_pair)))],
+    'a signature over another room' => ['pad_proof' => $proof('skin:night-drive', time() + 3600), 'sig_room' => '0123456789abcdef'],
+    'no signature' => ['pad_proof' => $proof('skin:night-drive', time() + 3600), 'no_sig' => true],
+];
+foreach ($bad_skins as $what => $how) {
+    $room_ids[$what] = bin2hex(random_bytes(8));
+    $fields = ['pad' => $skin('night-drive')];
+    if (isset($how['pad_proof'])) {
+        $fields['pad_proof'] = $how['pad_proof'];
+    }
+    if (!isset($how['no_sig'])) {
+        $fields['pad_sig'] = $room_sig($how['sig_room'] ?? $room_ids[$what], 'night-drive');
+    }
+    [$s] = call($rooms2, 'POST', $fields + room($room_ids[$what], str_repeat(substr($room_ids[$what], 0, 8), 4)));
+    check("pad: a skin with $what lists the room without a controller", $s === 200 && $pad_of($what) === null, [$s, $pad_of($what)]);
+}
+$announce('supporter skin', ['supporter' => $valid, 'pad' => $skin('velvet-crown', 'ds4')]);
+check('pad: a supporter\'s room shows any skin without a proof', $pad_of('supporter skin') === ['kind' => 'skin', 'id' => 'velvet-crown', 'shape' => 'ds4'],
+    $pad_of('supporter skin'));
+foreach (['not json' => '{kind', 'a skin id with dots' => $skin('../x'), 'a colour not ours' => json_encode(['kind' => 'colour', 'colour' => 'Gold']),
+    'another kind' => json_encode(['kind' => 'look', 'id' => 'x']), 'a list' => '[1,2]'] as $what => $bad) {
+    [$s] = $announce($what, ['supporter' => $valid, 'pad' => $bad]);
+    check("pad: $what lists the room without a controller", $s === 200 && $pad_of($what) === null, [$s, $pad_of($what)]);
+}
+$stored = '';
+foreach (glob($work . '/rooms2/*') ?: [] as $file) {
+    $stored .= (string) @file_get_contents($file);
+}
+check('pad: no proof or signature is kept', strpos($stored, 'psrpt-o1.') === false && strpos($stored, '"pad":{"kind":"skin","id":"night-drive"') !== false);
 
 // ------------------------------------------------------------------ nothing counted without the setting
 

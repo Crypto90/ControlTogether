@@ -968,6 +968,8 @@ void StreamSession::CoPlayStartRoom(const StreamSessionConnectInfo &connect_info
 	coplay->room = new CoPlayRoomAnnouncer(url, this);
 	// A supporter's room has a heart and comes first in the project's own list (no other list gets the key)
 	coplay->room->SetSupporterKey(connect_info.coplay_supporter_key);
+	// The host's controller in front of the game's cover
+	coplay->room->SetPad(connect_info.coplay_pad, connect_info.coplay_pad_proof, connect_info.coplay_installation, connect_info.coplay_has_installation);
 	connect(coplay->room, &CoPlayRoomAnnouncer::Changed, this, [this]() {
 		if(!coplay || !coplay->room)
 			return;

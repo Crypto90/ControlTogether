@@ -16,10 +16,13 @@ import Combine
 import SwiftUI
 import UIKit
 
-/// Somebody who was in the session: their name and picture (as the room had it), kept after it.
+/// Somebody who was in the session: their name and picture (as the room had it), and their controller as last seen
+/// (PadLook, with a skin's file from the session), drawn in front of the picture; kept after it.
 struct SupportPerson: Equatable {
     let name: String
     var picture: Data?
+    var pad: PadLook?
+    var skin: Data?
 }
 
 /// A session over: how long it lasted and the others in it.
@@ -47,15 +50,24 @@ final class SupportTally {
         if startedAt != nil && stoppedAt == nil { stoppedAt = now }
     }
 
-    /// The others as the session lists them now; each name once, a picture that came later added.
-    func see(_ players: [Player], pictures: [String: Data]) {
+    /// The others as the session lists them now; each name once, a picture that came later added, their controller
+    /// as last seen (a skin once its file is here: `skinFile` by its hash).
+    func see(_ players: [Player], pictures: [String: Data], skinFile: (String) -> Data? = { _ in nil }) {
         for p in players where !p.name.isEmpty {
             let picture = p.avatar.isEmpty ? nil : pictures[p.avatar]
-            if let i = people.firstIndex(where: { $0.name == p.name }) {
+            let i: Int
+            if let at = people.firstIndex(where: { $0.name == p.name }) {
+                i = at
                 if people[i].picture == nil, let picture { people[i].picture = picture }
             } else {
                 people.append(SupportPerson(name: p.name, picture: picture))
+                i = people.count - 1
             }
+            guard let pad = p.pad else { continue }
+            let skin = pad.isSkin ? skinFile(p.skinHash) : nil
+            if pad.isSkin && skin == nil { continue }
+            people[i].pad = pad
+            people[i].skin = skin
         }
     }
 
@@ -163,9 +175,9 @@ final class SupportNotice: ObservableObject {
                 default: break
                 }
             },
-            s.$room.combineLatest(s.$blobs).sink { [weak self] room, blobs in
+            s.$room.combineLatest(s.$blobs).sink { [weak self, weak s] room, blobs in
                 guard let self, let room else { return }
-                self.guest.see(room.players.filter { $0.slot != room.you }, pictures: blobs)
+                self.guest.see(room.players.filter { $0.slot != room.you }, pictures: blobs) { s?.skinFile($0) }
             },
         ]
     }
@@ -180,8 +192,8 @@ final class SupportNotice: ObservableObject {
 
     func watch(host h: HostShare) {
         host.start()
-        hostWatch = h.$players.combineLatest(h.$pictures).sink { [weak self] players, pictures in
-            self?.host.see(players.filter { !$0.host }, pictures: pictures)
+        hostWatch = h.$players.combineLatest(h.$pictures).sink { [weak self, weak h] players, pictures in
+            self?.host.see(players.filter { !$0.host }, pictures: pictures) { h?.skinFile($0) }
         }
     }
 
@@ -197,8 +209,8 @@ final class SupportNotice: ObservableObject {
             if let h {
                 guard !self.device.running else { return }
                 self.device.start()
-                self.devicePlayers = h.$players.combineLatest(h.$pictures).sink { [weak self] players, pictures in
-                    self?.device.see(players.filter { !$0.host }, pictures: pictures)
+                self.devicePlayers = h.$players.combineLatest(h.$pictures).sink { [weak self, weak h] players, pictures in
+                    self?.device.see(players.filter { !$0.host }, pictures: pictures) { h?.skinFile($0) }
                 }
             } else if self.device.running {
                 self.devicePlayers = nil
@@ -221,10 +233,15 @@ final class SupportNotice: ObservableObject {
 
     func close() { showing = nil }
 
-    /// The tests' card (--page support): three made-up friends, 1 h 42 min.
+    /// The tests' card (--page support): three made-up friends, 1 h 42 min, each with their controller (free colours on the
+    /// three shapes; a skin needs a file from a session).
     func showTest() {
         test = true
-        waiting = SupportVisit(minutes: 102, people: ["Nova", "Leo", "Mia"].map { SupportPerson(name: $0) })
+        waiting = SupportVisit(minutes: 102, people: [
+            SupportPerson(name: "Nova", pad: PadLook.colour("PS5 (cosmic red)", own: "", shape: "ds")),
+            SupportPerson(name: "Leo", pad: PadLook.colour("PS5 (starlight blue)", own: "Xbox (electric volt)", shape: "xb")),
+            SupportPerson(name: "Mia", pad: PadLook.colour("PS5 (nova pink)", own: "PS4 (gold)", shape: "ds4")),
+        ])
     }
 }
 
@@ -324,13 +341,19 @@ private struct SupportCardBody: View {
         let inner = max(260, min(DialogSize.medium.width, screen.width - 32)) - 48
         let row = inner >= 3 * 126 + 2 * 10
         VStack(alignment: .leading, spacing: 14) {
-            // Who was there: their pictures side by side, a little over each other
+            // Who was there: their pictures side by side, a little over each other; with their controllers (the page's
+            // .support-who), a little apart, each one's controller in front of their picture
             if !visit.people.isEmpty {
-                HStack(spacing: -10) {
+                let pads = visit.people.prefix(5).contains { $0.pad != nil }
+                HStack(spacing: pads ? 30 : -10) {
                     ForEach(Array(visit.people.prefix(5).enumerated()), id: \.offset) { _, p in
                         SupportFace(person: p)
+                            .overlay(alignment: .bottomTrailing) {
+                                if pads { PadImage(pad: p.pad, width: 38, tilt: -10, skin: p.skin, shadow: 3).offset(x: 20, y: 8) }
+                            }
                     }
                 }
+                // (the controllers reach 8 into the space under the row: the card keeps its height on a short screen)
             }
             Text("Free and without ads, and it stays that way. Every bit of support keeps it going, once or every month:")
                 .font(Ct.font(15)).foregroundColor(Ct.textSoft).lineSpacing(4).fixedSize(horizontal: false, vertical: true)

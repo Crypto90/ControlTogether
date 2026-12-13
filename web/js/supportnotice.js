@@ -5,6 +5,8 @@
 // join card. Who played and for how long, that ControlTogether is free, and the ways to help side by
 // side, each its own colour: a supporter, a controller skin, a gift for a friend; or Ko-fi once.
 
+import { padBadge } from './friends/padbadge.js';
+import { padOf } from './friends/pad.js';
 import { button, el } from './dom.js';
 
 export const KEY_SUPPORT_SHOWN = 'psrpt.supportNoticeShown';
@@ -48,14 +50,19 @@ export class SessionTally {
     this.people = [];
   }
 
-  /** The others as the session lists them now: [{name, avatarUrl}]; each name once. */
+  /**
+   * The others as the session lists them now: [{name, avatarUrl}], with their controller as last
+   * seen where they have one (pad: friends/pad.js; skin: its file read, for a skin); each name once.
+   */
   see(players) {
     if (!this.running) return;
     for (const p of players || []) {
       if (!p || p.you || !p.name) continue;
-      const at = this.people.findIndex((q) => q.name === p.name);
-      if (at < 0) this.people.push({ name: p.name, avatarUrl: p.avatarUrl || '' });
-      else if (!this.people[at].avatarUrl && p.avatarUrl) this.people[at] = { name: p.name, avatarUrl: p.avatarUrl };
+      let at = this.people.findIndex((q) => q.name === p.name);
+      if (at < 0) at = this.people.push({ name: p.name, avatarUrl: p.avatarUrl || '' }) - 1;
+      else if (!this.people[at].avatarUrl && p.avatarUrl) this.people[at] = { ...this.people[at], avatarUrl: p.avatarUrl };
+      const pad = padOf(p.pad);
+      if (pad) this.people[at] = { ...this.people[at], pad, skin: pad.kind === 'skin' ? p.skin || null : null };
     }
   }
 
@@ -106,7 +113,7 @@ function initials(name) {
  * The card: `minutes` and `people` of the session, and what each way opens (`onSkins`, `onGift`; Ko-fi
  * in a new tab by itself). Arrows move between the ways and the answers, as a controller does.
  */
-export function openSupportNotice({ minutes, people, onSkins, onGift, open = (url) => window.open(url, '_blank', 'noopener') }) {
+export function openSupportNotice({ minutes, people, onSkins, onGift, source = null, open = (url) => window.open(url, '_blank', 'noopener') }) {
   const d = el('dialog', 'dialog modal-card support-notice s-medium');
   d.setAttribute('aria-labelledby', 'support-title');
   d.setAttribute('aria-describedby', 'support-text');
@@ -124,8 +131,11 @@ export function openSupportNotice({ minutes, people, onSkins, onGift, open = (ur
   const head = el('div', 'modal-head');
   head.append(badge, titles);
 
-  // Who was there: their pictures side by side, a little over each other
+  // Who was there: their pictures side by side, a little over each other; with their controllers
+  // (padbadge.js: a skin the session had, or a free colour), a little apart, each controller in front
   const faces = el('div', 'support-faces');
+  const pads = (people || []).some((p) => p.pad);
+  faces.classList.toggle('pads', pads);
   for (const p of (people || []).slice(0, 5)) {
     const face = el('span', 'support-face');
     face.title = p.name;
@@ -139,7 +149,14 @@ export function openSupportNotice({ minutes, people, onSkins, onGift, open = (ur
       });
       face.append(img);
     } else face.textContent = initials(p.name);
-    faces.append(face);
+    if (!pads) {
+      faces.append(face);
+      continue;
+    }
+    const who = el('span', 'support-who');
+    who.append(face);
+    if (p.pad) who.append(padBadge(source, p.pad, 38, p.skin || null));
+    faces.append(who);
   }
 
   const text = el('p', '', 'Free and without ads, and it stays that way. Every bit of support keeps it going, once or every month:');
