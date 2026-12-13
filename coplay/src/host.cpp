@@ -3435,7 +3435,7 @@ std::vector<std::string> Host::WearsOf(const HelloPayload &hello, bool supporter
 		const std::string kind = wear.item.substr(0, wear.item.find(':'));
 		if(!WornOf(out, kind).empty())
 			continue;
-		if(supporter
+		if((supporter && !WearNeedsProof(wear.item))
 			|| (!config.proof_public_key.empty()
 				&& CheckWearProof(wear.proof, wear.sig, hello.guest_nonce, wear.item, config.proof_public_key, now)))
 			out.push_back(wear.item);

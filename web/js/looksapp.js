@@ -35,7 +35,7 @@ import { REDEEMED_KEY, nextLook, parseList } from './live/lookpacks.js';
 import { teaserCard } from './live/lookcards.js';
 import { cancelDialog, moveIn, topDialog } from './padnav.js';
 import { KofiLink, stateOf, whatOfPurchase } from './kofilink.js';
-import { NAMEPLATES, nameplateOf } from './nameplates.js';
+import { NAMEPLATES, nameplateOf, sold } from './nameplates.js';
 import { plateFrame, plateName } from './plateview.js';
 
 const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
@@ -434,7 +434,8 @@ class Page {
   }
 
   ownsPlate(id) {
-    return !id || skins.supporter || this.ownedPlates.includes(id);
+    // A supporter has every one sold; Kindred (Bring your friends) only by its proof
+    return !id || (skins.supporter && sold(id)) || this.ownedPlates.includes(id);
   }
 
   /** The nameplate worn: one's choice, while it is one's own. */
@@ -477,19 +478,20 @@ class Page {
     b.type = 'button';
     b.setAttribute('role', 'radio');
     b.setAttribute('aria-checked', chosen ? 'true' : 'false');
-    b.setAttribute('aria-label', owned ? name : `${name}, not yours yet: 2 € on Ko-fi`);
+    const earned = !!id && !sold(id);
+    b.setAttribute('aria-label', owned ? name : earned ? `${name}, not yours yet: bring three friends` : `${name}, not yours yet: 2 € on Ko-fi`);
     const face = el('span', 'plate-face');
     const disc = el('span', 'plate-disc');
     face.append(disc);
     const frame = plateFrame(id, 52, { hover: b });
     if (frame) face.append(frame);
     const label = plateName(el('b', 'plate-name', name), id);
-    const line = el('small', 'plate-line', chosen ? 'In use' : owned ? 'Use' : '2 € · Ko-fi');
+    const line = el('small', 'plate-line', chosen ? 'In use' : owned ? 'Use' : earned ? 'Bring 3 friends' : '2 € · Ko-fi');
     b.append(face, label, line);
     b.addEventListener('click', () => {
       if (owned) {
         if (!chosen) this.setPlate(id);
-      } else call('open', { url: KOFI_SHOP });
+      } else if (!earned) call('open', { url: KOFI_SHOP });
     });
     return b;
   }

@@ -1894,8 +1894,8 @@ int ct_session_set_plate(ct_session *s, const char *id, const char *proofs, cons
 	Wear wear;
 	wear.item = std::string("plate:") + id;
 	wear.proof = PlateProof(id, proofs, seed);
-	// A supporter's needs no proof: the supporter's proof covers it
-	if(wear.proof.empty() && s->config.supporter_proof.empty())
+	// A supporter's needs no proof: the supporter's proof covers it (not one never sold: Kindred)
+	if(wear.proof.empty() && (s->config.supporter_proof.empty() || !NameplateSold(id)))
 		return 0;
 	if(!wear.proof.empty())
 	{

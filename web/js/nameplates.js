@@ -15,7 +15,7 @@
 /**
  * The nameplates: id -> {name, ring (the frame's colours, clockwise from the top), glow (its light),
  * text (the name's colours, left to right), deco (what sits on the ring: DECO below), accent (the
- * decoration's own colours)}.
+ * decoration's own colours), exclusive (never sold: Kindred, of Bring your friends' set)}.
  */
 export const NAMEPLATES = {
   aurora: { name: 'Aurora', ring: ['#00f2ff', '#8c52ff', '#f0469b', '#ffd166', '#00f2ff'], glow: 'rgba(140, 82, 255, 0.65)',
@@ -66,7 +66,16 @@ export const NAMEPLATES = {
     text: ['#00ffd5', '#ffffff', '#ff2a6d'], deco: 'glitch', accent: ['#00ffd5', '#ff2a6d'] },
   sunburst: { name: 'Sunburst', ring: ['#fff3c4', '#ffb300', '#ff6f00', '#ffb300', '#fff3c4'], glow: 'rgba(255, 179, 0, 0.6)',
     text: ['#fff3c4', '#ffb300', '#ff8a3d'], deco: 'rays', accent: ['#ffcc33', '#fff3c4'] },
+  // Bring your friends' own (docs/friends.md): four lights, the one who brought them and the three who
+  // came, linked by threads, gathering now and then
+  kindred: { name: 'Kindred', ring: ['#ffd59a', '#ffb84d', '#f0469b', '#8c52ff', '#ffd59a'], glow: 'rgba(255, 184, 77, 0.6)',
+    text: ['#ffd59a', '#ff8cc6', '#b89bff'], deco: 'kindred', accent: ['#ffb84d', '#f0469b', '#8c52ff', '#4dd0e1'], exclusive: true },
 };
+
+/** Whether a nameplate is sold (on Ko-fi), not only earned (Kindred). */
+export function sold(id) {
+  return Object.prototype.hasOwnProperty.call(NAMEPLATES, id) && !NAMEPLATES[id].exclusive;
+}
 
 /** A nameplate by its id, or null. */
 export function nameplateOf(id) {
@@ -134,6 +143,60 @@ function glint(ctx, x, y, s, colour = 'rgba(255, 255, 255, 0.95)') {
 
 /** Each decoration: (ctx, plate, cx, cy, r (the picture), rr (the ring's middle), w (its width), t). */
 const DECO = {
+  kindred(ctx, p, cx, cy, r, rr, w, t) {
+    // Four lights round the top, now spread, now gathered close (a breath every four seconds)
+    const breath = 0.5 - 0.5 * Math.cos(((t * 0.25) % 1) * Math.PI * 2);
+    const near = breath * breath;
+    const gap = Math.PI * 0.42 * (1 - near) + 0.3 * near;
+    const middle = -Math.PI / 2 + Math.sin(t * 0.5) * 0.35;
+    const out = rr + w * 0.95;
+    const at = [0, 1, 2, 3].map((i) => middle + (i - 1.5) * gap);
+    // The threads between them, just outside the ring
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.shadowColor = p.glow;
+    ctx.shadowBlur = w * 1.2;
+    for (let i = 0; i < 3; i++) {
+      const [x0, y0] = around(cx, cy, out, at[i]);
+      const [x1, y1] = around(cx, cy, out, at[i + 1]);
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, p.accent[i]);
+      g.addColorStop(1, p.accent[i + 1]);
+      ctx.strokeStyle = g;
+      ctx.lineWidth = Math.max(1, w * 0.3);
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.arc(cx, cy, out, at[i], at[i + 1]);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // The lights: a colour each, a white heart of light
+    for (let i = 0; i < 4; i++) {
+      const [x, y] = around(cx, cy, out, at[i]);
+      const s = w * (0.8 + 0.1 * Math.sin(t * 3 + i * 1.7));
+      ctx.fillStyle = p.accent[i];
+      ctx.shadowColor = p.accent[i];
+      ctx.shadowBlur = w * 1.6;
+      ctx.beginPath();
+      ctx.arc(x, y, s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      glint(ctx, x - s * 0.25, y - s * 0.25, s * 0.75);
+    }
+    // Gathered: a small heart rises over them
+    if (near > 0.6) {
+      // It grows as it rises, and is there whole only where they are closest
+      const k = Math.min(1, (near - 0.6) / 0.35);
+      const [hx, hy] = around(cx, cy, out + w * (1.8 + k), middle);
+      ctx.globalAlpha = Math.min(1, k * 1.6);
+      ctx.fillStyle = '#ff8cc6';
+      ctx.shadowColor = 'rgba(255, 140, 198, 0.9)';
+      ctx.shadowBlur = w * 1.5;
+      heart(ctx, hx, hy + w * 0.4, w * (0.6 + 0.9 * k));
+      ctx.fill();
+    }
+    ctx.restore();
+  },
   shimmer(ctx, p, cx, cy, r, rr, w, t) {
     const [x, y] = around(cx, cy, rr, -Math.PI / 2 + t * 1.4);
     glint(ctx, x, y, w * 2.4);

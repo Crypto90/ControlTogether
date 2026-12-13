@@ -20,10 +20,21 @@ constexpr const char *kNameplateIds[] = {
 	"aurora", "laurel", "neon", "ember", "frost", "pixel", "galaxy", "sweetheart",
 	"sakura", "deepsea", "thunder", "royal", "orbit", "slime", "jungle", "turbo",
 	"rhythm", "jewel", "winter", "kitty", "imp", "angel", "glitch", "sunburst",
+	// Never sold: Bring your friends' (docs/friends.md)
+	"kindred",
 };
 constexpr size_t kNameplateCount = sizeof(kNameplateIds) / sizeof(kNameplateIds[0]);
 /** The longest id. */
 constexpr size_t kMaxNameplateId = 16;
+
+/**
+ * Whether a nameplate is sold (Ko-fi; and so every supporter's). Kindred is not: it is earned with
+ * Bring your friends, and shows only with its ownership proof, a supporter's too.
+ */
+inline bool NameplateSold(const std::string &id)
+{
+	return id != "kindred";
+}
 
 /** Whether `id` is a nameplate's id. */
 inline bool IsNameplateId(const std::string &id)

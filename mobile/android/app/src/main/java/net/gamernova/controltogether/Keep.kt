@@ -279,7 +279,8 @@ class Keep(private val context: Context) {
     private fun platePicked(supporter: Boolean, seed: ByteArray?, kept: String): String {
         val id = plate
         if (id.isEmpty() || id !in Native.nameplateIds().split(',')) return ""
-        if (supporter) return id
+        // A supporter has every one sold; Kindred (Bring your friends) only by its proof
+        if (supporter && id != "kindred") return id
         return if (seed != null && Native.plateOwned(id, kept, seed)) id else ""
     }
 
