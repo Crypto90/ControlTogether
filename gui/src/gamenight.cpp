@@ -99,7 +99,7 @@ void GameNight::KeepFrame(uint32_t id, qint64 at)
 	const Frame *best = nullptr;
 	for(const Frame &f : ring)
 	{
-		if(!best || std::llabs(f.at - want) < std::llabs(best->at - want))
+		if(!best || qAbs(f.at - want) < qAbs(best->at - want))
 			best = &f;
 	}
 	if(best)

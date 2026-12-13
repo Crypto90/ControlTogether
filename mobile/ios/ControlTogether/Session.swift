@@ -5,6 +5,7 @@
 // speaker, takes the controller, and publishes what happens for the views.
 
 import CTCore
+import CoreGraphics
 import Foundation
 
 struct Player: Identifiable, Equatable {
