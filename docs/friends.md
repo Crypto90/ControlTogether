@@ -150,6 +150,9 @@ in the tray, and moderation: blocking people, and removing and banning them from
 
 ### 4. Messages and group chats
 
+- **Their nameplate:** round each friend's picture, their nameplate's frame, and their name in its
+  colours (docs/controller-skins.md "Nameplates"), as `"plate":"<id>"` on the card's profile, sealed
+  with the rest and told as the controller is. An id the app does not know is none.
 - **Private chats, the way Signal does them.** Between every device of one friend and every device
   of the other there is a conversation of its own:
   - It starts with **X3DH**: the first device fetches the other's card, signed prekey and one

@@ -130,6 +130,9 @@ class FriendsWeb(context: Context, private val events: Events) {
     /** One's controller as friends see it next to the name (Keep.ownPad), or none. */
     fun setPad(pad: PadLook?) = js("ctFriends.setPad(${pad?.json()?.toString() ?: "null"})")
 
+    /** One's nameplate as friends see it round the picture and in the name ("" for none). */
+    fun setPlate(id: String) = js("ctFriends.setPlate(${JSONObject.quote(id)})")
+
     /** In a friend's session (the game's name, or empty), or in none (null). */
     fun setPlaying(game: String?) = js("ctFriends.setPlaying(${if (game == null) "null" else JSONObject.quote(game)})")
 

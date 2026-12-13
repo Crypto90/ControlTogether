@@ -2,6 +2,8 @@
 
 #include "padfield.h"
 
+#include <coplay/nameplates.h>
+
 #include <QJsonObject>
 #include <QRegularExpression>
 
@@ -40,4 +42,10 @@ QJsonObject CleanPad(const QJsonValue &v)
 		out[QStringLiteral("own")] = own;
 	out[QStringLiteral("shape")] = shape;
 	return out;
+}
+
+QString CleanPlate(const QJsonValue &v)
+{
+	const QString id = v.toString();
+	return coplay::IsNameplateId(id.toStdString()) ? id : QString();
 }

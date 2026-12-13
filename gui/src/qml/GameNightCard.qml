@@ -4,6 +4,7 @@ import QtQuick.Effects
 import org.streetpea.chiaking
 
 import "controls" as C
+import "controls/nameplates.mjs" as Plates
 
 // A picture of a game night (gamenight.h), 1080 x 1350, as the page's web/js/recap.js draws it, to
 // the pixel where it can: the evening's card (the game as it was, how long, everybody), a moment's
@@ -24,7 +25,7 @@ Item {
     property string consoleName: ""
     property int minutes: 0
     property date day: new Date()
-    /** Everybody, oneself first: [{name, avatarUrl, pad, store}] (pad: controls/PadBadge.qml). */
+    /** Everybody, oneself first: [{name, avatarUrl, pad, store, plate}] (pad: controls/PadBadge.qml; plate: controls/Nameplate.qml). */
     property var people: []
     // A moment's card
     property string momentKind: ""
@@ -294,10 +295,12 @@ Item {
             ctx.textAlign = "center";
             ctx.textBaseline = "alphabetic";
             ctx.font = font(700, Math.round(card.face * 0.23));
-            ctx.fillStyle = card.textColour;
             for (let i = 0; i < card.shown.length; i++) {
                 const cx = card.slotX(i) + card.slot / 2;
-                ctx.fillText(fit(ctx, card.shown[i].name || "A friend", card.slot + 10), cx, card.peopleTop + card.face + card.face * 0.52);
+                // In their nameplate's colours, as the page's recap.js draws it (nameplates.mjs fillName)
+                const name = card.shown[i].name || "";
+                Plates.fillName(ctx, name ? Plates.nameplateOf(card.shown[i].plate || "") : null, fit(ctx, name || "A friend", card.slot + 10),
+                    cx, card.peopleTop + card.face + card.face * 0.52, card.textColour);
             }
         }
 
@@ -531,6 +534,14 @@ Item {
                 name: who.modelData.name || ""
                 ringColor: card.ground
                 ringWidth: who.ring
+            }
+
+            // Their nameplate round the picture, as the page draws it (recap.js people())
+            C.Nameplate {
+                x: who.cx - width / 2
+                y: who.cy - height / 2
+                radius: card.face / 2 + 2
+                plateId: who.modelData.plate || ""
             }
 
             C.PadBadge {

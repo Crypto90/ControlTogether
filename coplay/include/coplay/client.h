@@ -62,6 +62,12 @@ struct ClientConfig
 	std::array<uint8_t, 32> installation_key{};
 	bool has_installation_key = false;
 	/**
+	 * What we wear that everybody sees (protocol.h, Wear: "plate:<id>"), each with its ownership proof
+	 * (empty as a supporter: supporter_proof covers it); the Hello signs each proof with
+	 * installation_key. What does not fit the Hello's one packet is left out, the last first.
+	 */
+	std::vector<Wear> wears;
+	/**
 	 * Our friends identity and our friends (their keys, from their cards), for a host that asks
 	 * whether we are its friend (FriendAsk, docs/friends-protocol.md "Friends in a session"): we
 	 * answer only a host on this list whose signature in the ask is good, and only it can read the

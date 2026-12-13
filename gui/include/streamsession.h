@@ -227,6 +227,8 @@ class SdeckHapticsWorker;
 		/** One's controller as a public room shows it (LiveSkins::OwnPad), a bought skin's proof, the key that signs for it. */
 		QVariantMap coplay_pad;
 		QString coplay_pad_proof;
+		/** One's nameplate as everybody sees it (LiveSkins::OwnPlate), "" for none. */
+		QString coplay_plate;
 		std::array<uint8_t, 32> coplay_installation{};
 		bool coplay_has_installation = false;
 		/** The player's picture as image file bytes; shown to the others and in the overlay. */

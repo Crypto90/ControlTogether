@@ -20,7 +20,7 @@ import org.json.JSONObject
  * Somebody who was in the session: their name, their picture where it came (an image file), and their
  * controller as last seen (PadLook, with a skin's file from the session), drawn in front of the picture.
  */
-class SupportPerson(val name: String, val picture: ByteArray?, val pad: PadLook? = null, val skin: ByteArray? = null)
+class SupportPerson(val name: String, val picture: ByteArray?, val pad: PadLook? = null, val skin: ByteArray? = null, val plate: String = "")
 
 /** A good session that ended: how long, and the others in it, each once. */
 class SupportPending(val minutes: Int, val people: List<SupportPerson>)
@@ -130,8 +130,10 @@ class SupportTally {
             if (at < 0) {
                 people.add(SupportPerson(p.name, picture))
                 at = people.size - 1
-            } else if (people[at].picture == null && picture != null) people[at] = SupportPerson(p.name, picture, people[at].pad, people[at].skin)
-            if (pad != null) people[at] = SupportPerson(p.name, people[at].picture, pad, skin)
+            } else if (people[at].picture == null && picture != null) people[at] = SupportPerson(p.name, picture, people[at].pad, people[at].skin, people[at].plate)
+            if (pad != null) people[at] = SupportPerson(p.name, people[at].picture, pad, skin, people[at].plate)
+            // Their nameplate on the evening's cards
+            if (p.plate.isNotEmpty()) people[at] = SupportPerson(p.name, people[at].picture, people[at].pad, people[at].skin, p.plate)
         }
     }
 

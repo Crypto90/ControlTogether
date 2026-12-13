@@ -184,6 +184,8 @@ class HostShare(private val context: Context, private val keep: Keep, private va
             }
             Native.hostRoom(h, setup.roomJson())
             if (keep.supporterKey.isNotBlank()) Native.hostSupporter(h, keep.supporterKey)
+            // One's nameplate, which the app checked one owns: everybody sees it
+            Native.hostPlate(h, keep.ownPlate())
             // One's controller in front of the cover in the list: a bought skin with its proof, which this
             // installation's key signs for the room (a supporter's skin needs none)
             val look = keep.ownLook()
@@ -655,7 +657,8 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         val players = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.map {
             Player(it.optInt("slot"), it.optString("name"), it.optBoolean("host"), it.optBoolean("inControl"), it.optBoolean("canControl"),
                 it.optInt("controller"), it.optBoolean("web"), it.optBoolean("supporter"), false, it.optInt("battery", 255), it.optInt("media"), it.optString("avatar"),
-                pad = PadLook.ofPlayer(it.optJSONObject("look"), it.optInt("controller")), skinHash = it.optJSONObject("look")?.optString("skin").orEmpty())
+                pad = PadLook.ofPlayer(it.optJSONObject("look"), it.optInt("controller")), skinHash = it.optJSONObject("look")?.optString("skin").orEmpty(),
+                plate = it.optString("plate"))
         }
         val pe = o.optJSONArray("pending")
         val pending = (0 until (pe?.length() ?: 0)).map { pe!!.getJSONObject(it) }.map { Knock(it.optString("id"), it.optString("name"), it.optBoolean("web")) }

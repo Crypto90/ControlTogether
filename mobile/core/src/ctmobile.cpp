@@ -11,6 +11,7 @@
 #include <coplay/client.h>
 #include <coplay/invite.h>
 #include <coplay/meet.h>
+#include <coplay/nameplates.h>
 #include <coplay/ownership.h>
 #include <coplay/roomcode.h>
 #include <coplay/skin.h>
@@ -201,6 +202,8 @@ std::string StateJson(const SessionState &s, const PictureState *picture)
 		j += ",\"colour\":" + Quote(p.look.colour) + ",\"colourDs4\":" + Quote(p.look.colour_ds4);
 		j += ",\"colourXb\":" + Quote(p.look.colour_xb);
 		j += ",\"skin\":\"" + (p.look.kind == LookKind::Skin ? BlobHex(p.look.skin) : std::string()) + "\"}";
+		// Their nameplate, as the host checked it ("" for none)
+		j += ",\"plate\":" + Quote(WornOf(p.wears, "plate"));
 		j += "}";
 	}
 	j += "]}";
@@ -1843,6 +1846,65 @@ bool SupporterProofNow(const std::string &line, OwnershipProof *proof = nullptr)
 }
 
 } // namespace
+
+const char *ct_nameplate_ids(void)
+{
+	static const std::string ids = [] {
+		std::string out;
+		for(const char *id : kNameplateIds)
+			out += (out.empty() ? "" : ",") + std::string(id);
+		return out;
+	}();
+	return ids.c_str();
+}
+
+namespace {
+
+/** Of the proofs (one per line), the one for nameplate `id` valid now for this installation; "" for none. */
+std::string PlateProof(const char *id, const char *proofs, const uint8_t seed[32])
+{
+	char mine[64] = "";
+	if(!id || !seed || !IsNameplateId(id) || !ct_installation_public(seed, mine, sizeof(mine)))
+		return std::string();
+	const int64_t now = UnixNow();
+	for(const std::string &line : ProofLines(proofs))
+	{
+		OwnershipProof proof;
+		if(CheckOwnershipProof(line, CTMOBILE_PROOF_PUBKEY, now, &proof) == OwnershipCheck::Valid && proof.installation == mine
+			&& proof.kind == "plate" && proof.id == id)
+			return line;
+	}
+	return std::string();
+}
+
+} // namespace
+
+int ct_plate_owned(const char *id, const char *proofs, const uint8_t seed[32])
+{
+	return PlateProof(id, proofs, seed).empty() ? 0 : 1;
+}
+
+int ct_session_set_plate(ct_session *s, const char *id, const char *proofs, const uint8_t seed[32])
+{
+	if(!s || s->C())
+		return 0;
+	s->config.wears.clear();
+	if(!id || !IsNameplateId(id))
+		return 0;
+	Wear wear;
+	wear.item = std::string("plate:") + id;
+	wear.proof = PlateProof(id, proofs, seed);
+	// A supporter's needs no proof: the supporter's proof covers it
+	if(wear.proof.empty() && s->config.supporter_proof.empty())
+		return 0;
+	if(!wear.proof.empty())
+	{
+		std::copy(seed, seed + 32, s->config.installation_key.begin());
+		s->config.has_installation_key = true;
+	}
+	s->config.wears.push_back(std::move(wear));
+	return 1;
+}
 
 int ct_session_set_supporter_proof(ct_session *s, const char *proofs, const uint8_t seed[32])
 {

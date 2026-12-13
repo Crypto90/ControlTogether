@@ -27,6 +27,8 @@ PadView 1.0 PadView.qml
 SkinPad 1.0 SkinPad.qml
 PlayerPad 1.0 PlayerPad.qml
 PadBadge 1.0 PadBadge.qml
+Nameplate 1.0 Nameplate.qml
+NameText 1.0 NameText.qml
 PadShape 1.0 PadShape.qml
 PillButton 1.0 PillButton.qml
 PopupCard 1.0 PopupCard.qml

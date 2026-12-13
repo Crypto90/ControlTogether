@@ -294,13 +294,14 @@ final class GameNight: ObservableObject {
     // ---- what ctPad.card takes (web/js/padpicture.js)
 
     /// The night: oneself first, with one's name, picture and controller (a skin's file from the app), then everybody.
-    static func cardNight(_ p: NightPending, name: String, picture: Data?, pad: PadLook?, skin: Data?) -> String {
-        func person(_ name: String, _ picture: Data?, _ pad: PadLook?, _ skin: Data?) -> [String: Any] {
-            var o: [String: Any] = ["name": name, "avatar": picture?.base64EncodedString() ?? "", "skin": skin?.base64EncodedString() ?? ""]
+    static func cardNight(_ p: NightPending, name: String, picture: Data?, pad: PadLook?, skin: Data?, plate: String = "") -> String {
+        func person(_ name: String, _ picture: Data?, _ pad: PadLook?, _ skin: Data?, _ plate: String) -> [String: Any] {
+            var o: [String: Any] = ["name": name, "avatar": picture?.base64EncodedString() ?? "", "skin": skin?.base64EncodedString() ?? "",
+                                    "plate": plate]
             if let pad, let d = pad.jsonText.data(using: .utf8), let j = try? JSONSerialization.jsonObject(with: d) { o["pad"] = j }
             return o
         }
-        let people = [person(name, picture, pad, skin)] + p.people.map { person($0.name, $0.picture, $0.pad, $0.skin) }
+        let people = [person(name, picture, pad, skin, plate)] + p.people.map { person($0.name, $0.picture, $0.pad, $0.skin, $0.plate) }
         let o: [String: Any] = ["minutes": p.minutes, "game": p.game, "console": p.console, "when": Int(p.when.timeIntervalSince1970 * 1000),
                                 "frame": p.gameJpeg?.base64EncodedString() ?? "", "people": people]
         return (try? JSONSerialization.data(withJSONObject: o)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
@@ -348,7 +349,8 @@ struct GameNightLayer: View {
             }
             if let p = night.sheet {
                 GameNightSheet(pending: p, night: GameNight.cardNight(p, name: model.nightName, picture: model.nightPicture,
-                                                                     pad: model.nightPad, skin: model.nightSkin)) { night.sheet = nil }
+                                                                     pad: model.nightPad, skin: model.nightSkin,
+                                                                     plate: model.settings.ownPlate())) { night.sheet = nil }
             }
         }
         .animation(.easeOut(duration: 0.3), value: night.note)

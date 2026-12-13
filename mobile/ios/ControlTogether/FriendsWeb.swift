@@ -68,6 +68,8 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
     }
     /// One's controller as friends see it next to the name (AppSettings.ownPad), or none.
     func setPad(_ pad: PadLook?) { js("ctFriends.setPad(\(pad?.jsonText ?? "null"))") }
+    /// One's nameplate as friends see it round the picture and in the name ("" for none).
+    func setPlate(_ id: String) { js("ctFriends.setPlate(\"\(id.filter { ("a"..."z").contains($0) })\")") }
     /// In a friend's session (the game's name, or empty), or in none (nil).
     func setPlaying(_ game: String?) { js("ctFriends.setPlaying(\(game.map { quote($0) } ?? "null"))") }
     /// What we do, as the status says it ("Playing Astro Bot on PS5"), "" for nothing.

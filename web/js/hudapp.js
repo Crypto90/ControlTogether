@@ -195,6 +195,8 @@ function playerOf(p, s) {
     controller: p.controller,
     live: (p.media & P.MEDIA_LIVE) !== 0,
     avatarUrl: p.avatar ? blobUrls.get(p.avatar) || '' : '',
+    // Their nameplate round the picture and in the name, as the host checked it
+    plate: typeof p.plate === 'string' ? p.plate : '',
     ...lookPart,
   };
 }

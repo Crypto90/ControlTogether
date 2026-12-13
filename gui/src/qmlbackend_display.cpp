@@ -334,6 +334,8 @@ void QmlBackend::updateFriendsPad()
     // The controller friends see next to the name (docs/friends.md "Their controller"): the skin or
     // free colour this computer plays with, on its shape
     friends_client->SetPad(LiveSkins::OwnPad(settings));
+    // And the nameplate round the picture and in the name (docs/friends.md "Their nameplate")
+    friends_client->SetPlate(LiveSkins::OwnPlate(settings));
 }
 
 void QmlBackend::updateFriendsProfile()

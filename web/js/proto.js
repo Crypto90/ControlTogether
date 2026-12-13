@@ -5,6 +5,7 @@
 // Every message on the data channel is one byte of type and the payload.
 
 import { Reader, Writer } from './bytes.js';
+import { nameplateOf } from './nameplates.js';
 
 export const PROTOCOL_VERSION = 5;
 
@@ -699,11 +700,66 @@ export function readState(payload) {
       }
       // Whether we may control the host's computer (remote desktop, from 0.9.8)
       if (r.ok && r.remaining > 0) s.desktop = (r.u8() & 1) !== 0;
+      if (!r.ok) s.desktop = false;
+      // What players wear that everybody sees (from 1.3.0): something broken costs only that
+      if (r.ok && r.remaining > 0) readWears(r, s.participants);
+      return finishState(s);
     }
   }
   if (!r.ok) s.desktop = false;
+  return finishState(s);
+}
+
+/** The state's last touches: every player's nameplate ('' for none), the desktop as true or false. */
+function finishState(s) {
   s.desktop = !!s.desktop;
+  for (const p of s.participants) {
+    if (!Array.isArray(p.wears)) p.wears = [];
+    p.plate = wornOf(p.wears, 'plate');
+  }
   return s;
+}
+
+/** At most this many items worn for each player (coplay protocol.h kMaxWears), each at most this long. */
+const MAX_WEARS = 4;
+const MAX_WEAR_ITEM = 48;
+
+/** Whether an item worn is one this page knows ("plate:<a nameplate's id>"; coplay ValidWearItem). */
+export function validWearItem(item) {
+  if (typeof item !== 'string' || item.length > MAX_WEAR_ITEM) return false;
+  if (item.startsWith('plate:')) return !!nameplateOf(item.slice(6));
+  return false;
+}
+
+/** Of the items worn, the id of the one of `kind` ('plate'); '' for none. */
+export function wornOf(wears, kind) {
+  const prefix = `${kind}:`;
+  for (const item of wears || []) {
+    if (item.length > prefix.length && item.startsWith(prefix) && validWearItem(item)) return item.slice(prefix.length);
+  }
+  return '';
+}
+
+/** The session state's items worn (after the desktop byte); something broken leaves every player's as none. */
+function readWears(r, participants) {
+  const players = r.u8();
+  if (!r.ok || players > MAX_GUESTS + 1) return;
+  const got = [];
+  for (let i = 0; i < players; i++) {
+    const slot = r.u8();
+    const n = r.u8();
+    if (!r.ok || n > MAX_WEARS) return;
+    const items = [];
+    for (let k = 0; k < n; k++) {
+      const item = r.str8();
+      if (!r.ok) return;
+      if (validWearItem(item)) items.push(item);
+    }
+    got.push([slot, items]);
+  }
+  for (const [slot, items] of got) {
+    for (const p of participants) if (p.slot === slot) p.wears = items;
+  }
 }
 
 // ------------------------------------------------------------------ who plays, one at a time

@@ -179,7 +179,7 @@ class MainActivity : ComponentActivity() {
     private fun nightCards(p: NightPending): org.json.JSONObject {
         val pad = keep.ownPad()
         val skin = if (pad?.skin == true) keep.keptSkin(pad.id) else null
-        return GameNight.cardNight(p, name.ifBlank { defaultName() }, avatar, pad, skin)
+        return GameNight.cardNight(p, name.ifBlank { defaultName() }, avatar, pad, skin, keep.ownPlate())
     }
 
     /** The start page with nothing of ours over it: no session (nor its own end), page, question or intro. */
@@ -1241,6 +1241,7 @@ class MainActivity : ComponentActivity() {
                 friends?.setProfile(name, avatar)
                 // The controller friends see next to the name, from the start (and when chosen anew: LooksWeb)
                 friends?.setPad(keep.ownPad())
+                friends?.setPlate(keep.ownPlate())
                 friends?.setPlaying(if (session != null) "" else null)
                 hostShare?.friendsCard()?.let { friends?.setHosting(it) }
                 ownActivityToFriends()
@@ -1428,7 +1429,10 @@ class MainActivity : ComponentActivity() {
         keyMouse.applyKeys(keep.keysJson)
         startSessionSettings() // the desktop's session settings (the end of this file)
         // One's controller chosen anew on Controller skins: friends see it next to the name
-        LooksWeb.onLookChanged = { friends?.setPad(keep.ownPad()) }
+        LooksWeb.onLookChanged = {
+            friends?.setPad(keep.ownPad())
+            friends?.setPlate(keep.ownPlate())
+        }
         name = prefs.getString("name", null) ?: defaultName()
         avatar = keep.avatar()
         recent = keep.recent()

@@ -240,6 +240,11 @@ void RefreshProfile(QJsonObject &state, const QString &fp, const fc::Card &card)
 		f.remove(QStringLiteral("pad"));
 	else
 		f[QStringLiteral("pad")] = pad;
+	const QString plate = CleanPlate(profile.value(QStringLiteral("plate")));
+	if(plate.isEmpty())
+		f.remove(QStringLiteral("plate"));
+	else
+		f[QStringLiteral("plate")] = plate;
 	friends[fp] = f;
 	state[QStringLiteral("friends")] = friends;
 }
@@ -644,6 +649,33 @@ void FriendsClient::SetPad(const QVariantMap &pad)
 	});
 }
 
+void FriendsClient::SetPlate(const QString &id)
+{
+	const QString p = CleanPlate(id);
+	if(p == profile_plate)
+		return;
+	profile_plate = p;
+	if(!enabled)
+		return;
+	// Like the controller: on the card, and the friends told once for each change
+	QPointer<FriendsClient> self(this);
+	PublishCard(QString(), [self, p] {
+		if(!self || !self->enabled || self->state.value(QStringLiteral("plate")).toString() == p)
+			return;
+		if(p.isEmpty())
+			self->state.remove(QStringLiteral("plate"));
+		else
+			self->state[QStringLiteral("plate")] = p;
+		self->Save();
+		const QJsonObject friends = self->state.value(QStringLiteral("friends")).toObject();
+		for(auto it = friends.constBegin(); it != friends.constEnd(); ++it)
+		{
+			if(it.value().toObject().value(QStringLiteral("state")).toString() == QLatin1String("friend"))
+				self->SendPayload(it.key(), QJsonObject{ { QStringLiteral("t"), QStringLiteral("card") } }, false);
+		}
+	});
+}
+
 void FriendsClient::SetActivity(const QString &text, const QVariantMap &r)
 {
 	const QVariantMap clean = r.isEmpty() ? QVariantMap() : CleanRoom(QJsonObject::fromVariantMap(r)).toVariantMap();
@@ -972,6 +1004,8 @@ void FriendsClient::PublishCard(const QString &without, std::function<void()> af
 			profile[QStringLiteral("avatar")] = QString::fromLatin1(profile_avatar.toBase64());
 		if(!profile_pad.isEmpty())
 			profile[QStringLiteral("pad")] = profile_pad;
+		if(!profile_plate.isEmpty())
+			profile[QStringLiteral("plate")] = profile_plate;
 		fc::SealProfile(lk, id.fp, QJsonDocument(profile).toJson(QJsonDocument::Compact).toStdString(), card.profile);
 		fc::Bytes out;
 		if(!fc::EncodeCard(id, card, out))
@@ -1426,6 +1460,7 @@ QVariantList FriendsClient::Friends() const
 		m[QStringLiteral("checked")] = f.value(QStringLiteral("checked")).toBool();
 		const QJsonObject pad = CleanPad(f.value(QStringLiteral("pad")));
 		m[QStringLiteral("pad")] = pad.isEmpty() ? QVariant() : QVariant(pad.toVariantMap());
+		m[QStringLiteral("plate")] = CleanPlate(f.value(QStringLiteral("plate")));
 		fc::Id16 theirs{};
 		UnB64(it.key(), theirs);
 		m[QStringLiteral("safety")] = QString::fromStdString(fc::SafetyCode(own, theirs));
@@ -3278,6 +3313,9 @@ void FriendsClient::HandlePayload(const QString &from, const QJsonObject &p, boo
 			const QJsonObject pad = CleanPad(profile.value(QStringLiteral("pad")));
 			if(!pad.isEmpty())
 				record[QStringLiteral("pad")] = pad;
+			const QString plate = CleanPlate(profile.value(QStringLiteral("plate")));
+			if(!plate.isEmpty())
+				record[QStringLiteral("plate")] = plate;
 		}
 		return true;
 	};

@@ -2667,6 +2667,8 @@ function playersNow() {
     // 0: no controller at all (the keyboard and the controls on the screen count as one)
     controller: p.controller,
     avatarUrl: p.avatar.valid ? (blobUrls.get(P.hashKey(p.avatar.hash)) || '') : '',
+    // Their nameplate round the picture and in the name, as the host checked it ('' for none)
+    plate: p.plate || '',
     // How their controller looks: a free colour, or a skin once it is here and checked
     ...lookOf(p),
   }));

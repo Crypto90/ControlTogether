@@ -24,6 +24,7 @@
 //                                                 linked Ko-fi purchases), answered with ctIdentityDone(id, owner)
 //   app -> panel  ctFriends.show(chat), .showLink(link), .setProfile(name, jpegBase64), .setPlaying(game | null),
 //                 .setPad(pad | null) (the app's own controller as friends see it: friends/pad.js),
+//                 .setPlate(id) (the app's own nameplate as friends see it: nameplates.js, '' for none),
 //                 .setHosting(card | null) (the session the app hosts: {invite, web, title, host, game, cover,
 //                 console, policy, control, players, max, talk, locked}; friends see it in the status and
 //                 join from there while there is room, and it goes into chats with Invite),
@@ -183,6 +184,7 @@ function startPanel() {
     showLink: (link) => panel.showLink(link),
     setProfile: (name, jpegBase64) => panel.setProfile(name, bytes(jpegBase64)),
     setPad: (pad) => panel.setPad(pad && typeof pad === 'object' ? pad : null),
+    setPlate: (id) => panel.setPlate(typeof id === 'string' ? id : ''),
     setActivity: (text) => panel.setActivity(text || ''),
     /** In a friend's session (the game's name, or empty), as the page and the desktop app say it; null: in none. */
     setPlaying: (game) => {
