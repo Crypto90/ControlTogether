@@ -5,12 +5,13 @@ import org.streetpea.chiaking
 import "controls" as C
 
 // What a gift is, as a picture (friendgift.h): a controller skin drawn on a controller, a look's
-// preview, the "4" of any four skins, the heart of a year as a supporter. Over the gift's design
+// preview, a set of matching skins (a pair turned to each other, four fanned out as a hand of
+// cards), the "4" of any four skins, the heart of a year as a supporter. Over the gift's design
 // (winter, ginger, neon: the colours of controltogether.com/gift). Fills its size.
 Item {
     id: pic
 
-    /** The gift's "what": skin:<id>, look:<id>, lookskin:<id>, four, year. */
+    /** The gift's "what": skin:<id>, look:<id>, lookskin:<id>, match:<set>, four, year. */
     property string what: ""
     /** winter, ginger or neon. */
     property string design: "winter"
@@ -99,6 +100,42 @@ Item {
         layer.enabled: true
     }
 
+    /** A set's skins (a gift of matching skins), in the list's order. */
+    readonly property var members: {
+        if (kind !== "match")
+            return [];
+        const list = Chiaki.skins ? Chiaki.skins.skins || [] : [];
+        return list.filter((s) => s.set === itemId);
+    }
+    readonly property bool membersHere: members.length > 0 && members.every((s) => (s.store || "").length > 0)
+
+    // A set of matching skins: a pair turned to each other, four fanned out as a hand of cards
+    Item {
+        id: set
+        anchors.fill: parent
+        visible: pic.kind === "match" && pic.membersHere
+        readonly property int n: pic.members.length
+        // each controller as wide as the set fits: a pair side by side, four overlapping
+        readonly property real each: n > 2 ? Math.min(pic.width * 0.34, pic.height * 0.62 * 868 / 672) : Math.min(pic.width * 0.46, pic.height * 0.8 * 868 / 672)
+
+        Repeater {
+            model: pic.members
+
+            C.SkinPad {
+                required property var modelData
+                required property int index
+                readonly property real at: index - (set.n - 1) / 2
+                x: (set.width - width) / 2 + at * (set.n > 2 ? set.each * 0.4 : set.each * 0.92)
+                y: (set.height - height) / 2 + (set.n > 2 ? Math.abs(at) * set.each * 0.03 - set.each * 0.04 : 0)
+                z: index
+                rotation: set.n > 2 ? at * 9 : at * 14
+                transformOrigin: set.n > 2 ? Item.Bottom : Item.Center
+                store: modelData.store || ""
+                factor: set.each / 807
+            }
+        }
+    }
+
     C.SkinPad {
         id: pad
         anchors.centerIn: parent
@@ -112,7 +149,7 @@ Item {
     Item {
         id: words
         anchors.fill: parent
-        visible: pic.kind === "four" || pic.kind === "year" || (pic.kind === "skin" && !pad.visible)
+        visible: pic.kind === "four" || pic.kind === "year" || (pic.kind === "skin" && !pad.visible) || (pic.kind === "match" && !set.visible)
                  || (pic.kind === "look" && preview.status !== Image.Ready) || (pic.kind === "lookskin" && preview.status !== Image.Ready && !pad.visible)
 
         Text {

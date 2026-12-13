@@ -48,14 +48,17 @@ Item {
     readonly property string line: mine ? (kind === "skin" ? qsTr("A controller skin, theirs for good")
                                            : kind === "look" ? qsTr("A look for their stream scenes")
                                            : kind === "lookskin" ? qsTr("A look and its controller skin")
+                                           : kind === "match" ? qsTr("Matching controller skins: now you match")
                                            : kind === "four" ? qsTr("Any four controller skins of their choice")
                                            : kind === "year" ? qsTr("Every look and every skin for a year, new ones too") : "")
                                    : kind === "skin" ? qsTr("A controller skin, yours for good")
                                    : kind === "look" ? qsTr("A look for your stream scenes")
                                    : kind === "lookskin" ? qsTr("A look and its controller skin")
+                                   : kind === "match" ? qsTr("Matching controller skins: pick yours, and you match %1").arg(person)
                                    : kind === "four" ? qsTr("Pick any four controller skins you like")
                                    : kind === "year" ? qsTr("Every look and every skin for a year, new ones too") : ""
     readonly property string useText: kind === "four" ? qsTr("Choose your 4")
+                                      : kind === "match" ? qsTr("Pick yours")
                                       : kind === "look" ? qsTr("See it in Stream scenes")
                                       : kind === "year" ? qsTr("See your skins") : qsTr("Wear it")
 

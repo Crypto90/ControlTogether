@@ -24,7 +24,8 @@ class LiveSkins : public QObject
 	Q_OBJECT
 	/**
 	 * The released skins: {id, name, family, look, owned, store}, store the id of its file in
-	 * skins::Store once it is here (for image://skin/), "" while it is fetched.
+	 * skins::Store once it is here (for image://skin/), "" while it is fetched. A matching skin
+	 * also has its set: set, setName, setOf (2 or 4 friends), setKofi, setAbout.
 	 */
 	Q_PROPERTY(QVariantList skins READ skins NOTIFY changed)
 	/** One's own look: "" (none), "colour:<free colour>" or "skin:<id>". */
