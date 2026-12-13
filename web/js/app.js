@@ -44,6 +44,8 @@ import { WEAK_DEFAULT_PERCENT, WeakNote } from './weaknote.js';
 import { JoinError, Session } from './session.js';
 import { Skins, checkSupporterKey } from './skins.js';
 import { SupporterProof } from './supporterproof.js';
+import { EmoteSounds, ownedPacks } from './emotes.js';
+import { emotePackList } from './emotepacks.js';
 import { KOFI_SHOP, SessionTally, openSupportNotice, supportNoticeDue, supportNoticeShown } from './supportnotice.js';
 import { readSkinFile, shapeForController } from './skinrender.js';
 import { GiftSource } from './friends/giftview.js';
@@ -221,6 +223,56 @@ let lobbyOn = true;
 const skins = new Skins();
 // A supporter's heart in a session: the looks server's proof for this browser, never the key (supporterproof.js)
 const supporterProof = new SupporterProof();
+
+// ------------------------------------------------------------------ emotes (emotes.js)
+//
+// Somebody's emote at their name and over the picture, with its sound (each person mutes theirs);
+// ours from the stream menu, the keys 1 to 8 and the controller (Create held, then the D-pad or a
+// face button). The page buys no packs: the free one, every pack for a supporter (its Hello proves it).
+const emoteSounds = new EmoteSounds();
+/** Whether this session's Hello proved that we support the project. */
+let emoteSupporter = false;
+
+function emotePack() {
+  let pack = 'free';
+  try {
+    pack = localStorage.getItem('psrpt.emotePack') || 'free';
+  } catch (e) {
+    // A browser that keeps nothing: the free pack
+  }
+  return ownedPacks(emoteSupporter).includes(pack) ? pack : 'free';
+}
+
+function chooseEmotePack(pack) {
+  try {
+    localStorage.setItem('psrpt.emotePack', pack);
+  } catch (e) {
+    // kept for this visit only
+  }
+  showEmotePicker();
+}
+
+function sendEmote(pack, index) {
+  return !!session && ownedPacks(emoteSupporter).includes(pack) && session.sendEmote(pack, index);
+}
+
+function onEmote(e) {
+  const known = hud.emote(e);
+  if (known) emoteSounds.play(e.pack, known.emote.id);
+}
+
+/** What the controller's button held is called, and its face buttons' symbols. */
+function emoteHold() {
+  const kind = pad ? pad.kind : 0;
+  return { holdName: kind === P.CONTROLLER_DUALSENSE ? 'Create' : kind === P.CONTROLLER_DUALSHOCK4 ? 'Share' : 'View',
+    padKind: kind === P.CONTROLLER_DUALSENSE || kind === P.CONTROLLER_DUALSHOCK4 ? 'ps' : 'xbox' };
+}
+
+function showEmotePicker() {
+  if (!menu) return;
+  menu.setEmotes(!!session && !!lastState, { owned: ownedPacks(emoteSupporter), packId: emotePack(), soundsOn: emoteSounds.on,
+    holdName: emoteHold().holdName, controller: !!(pad && pad.kind) });
+}
 // A supporter's proof ahead of the first session, so that joining does not wait for it
 checkSupporterKey(skins.supporterKey).then((c) => (c.valid ? supporterProof.refresh(skins.supporterKey) : null)).catch(() => {});
 // The card after a good session (supportnotice.js): how long and with whom, gathered while it runs
@@ -1671,7 +1723,9 @@ function makeSession() {
       if (!skins.supporter) return null;
       // A proof missing or older than 6 hours: asked for now, a few seconds at most
       await Promise.race([supporterProof.refresh(skins.supporterKey).catch(() => false), new Promise((r) => setTimeout(r, 3000))]);
-      return supporterProof.forHello(nonce);
+      const signed = await supporterProof.forHello(nonce);
+      emoteSupporter = !!signed;
+      return signed;
     },
     want: wantFlags(),
     // The picture it asks for: the host decides (Auto), its console's own, or a smaller one it makes
@@ -1711,6 +1765,7 @@ function makeSession() {
     onChat,
     onChatFailed: chatFailed,
     onChatMarks,
+    onEmote,
     onBlob,
     onCamFragment,
     onClosed,
@@ -2356,6 +2411,8 @@ function padTick() {
     }
   }
   const state = pad.read();
+  // The controller's emote wheel while Create is held
+  hud.setEmoteWheel({ ...pad.emoteCombo.wheel(performance.now()), ...emoteHold() });
   // The buttons as they are on the controller, also while its D-pad swipes on the touchpad
   const raw = pad.rawButtons !== undefined ? pad.rawButtons : state.buttons;
   shownController(session);
@@ -2799,6 +2856,7 @@ function stopDesktop() {
 function onState(s) {
   const before = lastState;
   lastState = s;
+  if (!before) showEmotePicker();
   supportTally.see(playersNow().map((p) => ({ ...p, ...padOfPlayer(p) })));
   updateKeyMouse(s);
   updateDesktop(s);
@@ -3741,6 +3799,12 @@ function keyLabel(code) {
 
 function start() {
   pad = new Pad(typing);
+  // Create held in a session: the emote wheel (controllers.js EmoteCombo)
+  pad.emotesActive = () => !!session && !!lastState && !menu.open;
+  pad.emoteCombo.send = sendEmote;
+  pad.emoteCombo.packs = () => ownedPacks(emoteSupporter);
+  pad.emoteCombo.packNow = emotePack;
+  pad.emoteCombo.packChosen = chooseEmotePack;
   touch = new TouchControls(ui.touch, ui.screen);
   pad.touch = touch;
   pad.dualsense = dualsense;
@@ -3806,6 +3870,27 @@ function start() {
   });
   menu = new StreamMenu($('menu'), {
     onLeave: askLeave,
+    // An emote from the picker: back to the game, where it plays
+    onEmote: (pack, index) => {
+      if (sendEmote(pack, index)) menu.close();
+    },
+    onEmotePack: chooseEmotePack,
+    onEmoteSounds: () => {
+      emoteSounds.on = !emoteSounds.on;
+      showEmotePicker();
+    },
+    onEmoteGet: (pack) => {
+      // The pack's own Ko-fi item once the looks server names it; the window opened at once (a pop-up
+      // blocker lets only a click's own window through), its address set when the list answers
+      const w = window.open('', '_blank');
+      if (w) w.opener = null;
+      emotePackList().then((list) => {
+        const kofi = list.get(pack) && list.get(pack).kofi;
+        const url = kofi && /^[a-z0-9]{1,40}$/i.test(kofi) ? `https://ko-fi.com/s/${kofi}` : KOFI_SHOP;
+        if (w) w.location.href = url;
+        else window.open(url, '_blank', 'noopener');
+      });
+    },
     onChat: () => {
       menu.close();
       openChat(true);
@@ -4352,6 +4437,14 @@ function start() {
   // ------------------------------------------------ keys and the mouse
   window.addEventListener('keydown', (e) => {
     if (ui.stage.hidden) return;
+    // 1 to 8 in a session: an emote of the chosen pack, unless the keyboard plays with that key
+    const digit = /^(?:Digit|Numpad)([1-8])$/.exec(e.code);
+    if (digit && session && lastState && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !typing() && !menu.open
+        && !friends.isOpen && ui.chat.hidden && !(pad && pad.keyboardOn && pad.keypad.bound('k:' + e.code))) {
+      e.preventDefault();
+      if (!e.repeat) sendEmote(emotePack(), Number(digit[1]) - 1);
+      return;
+    }
     // When it did not work: Return joins again (or goes back), Escape goes back, as the app's screen
     if (connectFailure) {
       if (e.key === 'Escape') {

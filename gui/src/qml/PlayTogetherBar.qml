@@ -18,6 +18,8 @@ Rectangle {
 
     /** Open the big chat (StreamChatPanel). */
     signal chatRequested()
+    /** An emote went from the picker: the menu goes, so that it is seen playing. */
+    signal emoteSent()
     /** Friends: the friends panel beside the picture (StreamFriendsWindow.qml). */
     signal friendsRequested()
     /** The host's music player beside the picture (StreamMusicWindow.qml). */
@@ -816,6 +818,28 @@ Rectangle {
                         tip: qsTr("New invite")
                         onClicked: panel.openMenu(newInviteMenu, newInviteButton, "below")
                     }
+                }
+
+                // Reactions: an emote at your name and over everybody's picture (keys 1 to 8, or
+                // the controller's Create held with the D-pad or a face button)
+                C.EmotePicker {
+                    id: emotePicker
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    visible: panel.active
+                    owned: panel.active ? panel.session.coplayEmotePacks() : ["free"]
+                    packId: Chiaki.settings.coplayEmotePack
+                    soundsOn: Chiaki.settings.coplayEmoteSounds
+                    showControllerHint: Chiaki.controllers.length > 0 && Chiaki.settings.coplayEmoteCombo
+                    holdName: panel.session && panel.session.coplayEmoteWheel.holdName ? panel.session.coplayEmoteWheel.holdName : "Create"
+                    onPackChosen: (pack) => Chiaki.settings.coplayEmotePack = pack
+                    onSoundsToggled: Chiaki.settings.coplayEmoteSounds = !Chiaki.settings.coplayEmoteSounds
+                    onSent: (pack, index) => {
+                        // Back to the game, where it plays
+                        if (panel.session.coplaySendEmote(pack, index))
+                            panel.emoteSent();
+                    }
+                    onGetPack: (pack) => Qt.openUrlExternally(Chiaki.emotes ? Chiaki.emotes.shop(pack) : "https://ko-fi.com/crypto90/shop")
                 }
 
                 // What the room's music is now: the same card for everybody, with the controls for

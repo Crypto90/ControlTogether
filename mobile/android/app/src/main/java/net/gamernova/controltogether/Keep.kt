@@ -228,6 +228,13 @@ class Keep(private val context: Context) {
     var lobby: Boolean
         get() = prefs.getBoolean("lobby", true)
         set(v) = prefs.edit().putBoolean("lobby", v).apply()
+    /** Emotes: the pack the controller's wheel sends from (the picker's and the wheel's last); the wheel on or off. */
+    var emotePack: String
+        get() = prefs.getString("emote_pack", "free") ?: "free"
+        set(v) = prefs.edit().putString("emote_pack", v).apply()
+    var emoteWheel: Boolean
+        get() = prefs.getBoolean("emote_wheel", true)
+        set(v) = prefs.edit().putBoolean("emote_wheel", v).apply()
 
     // ---- Controller skins (looks.html says what is chosen; the app keeps what a session needs)
 

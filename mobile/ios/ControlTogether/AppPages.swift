@@ -53,6 +53,8 @@ func makeView(_ handler: WKScriptMessageHandler, files: AppPageFiles, page: Stri
     config.setURLSchemeHandler(files, forURLScheme: "ctapp")
     config.userContentController.add(handler, name: "ct")
     config.websiteDataStore = .default()
+    // The display plays the emotes' sounds the others send, without a tap first
+    if page == "hud.html" { config.mediaTypesRequiringUserActionForPlayback = [] }
     let v = WKWebView(frame: .zero, configuration: config)
     v.isOpaque = false
     v.backgroundColor = clear ? .clear : UIColor(red: 0x0C / 255, green: 0x0A / 255, blue: 0x1D / 255, alpha: 1)
@@ -73,6 +75,9 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
     var onWant: ((Bool) -> Void)?
     /// A tap on the Just talk lobby's room: the session's menu, please.
     var onMenu: (() -> Void)?
+    /// An emote chosen in the display's picker (ctHud.react): to send; the picker's or the wheel's pack chosen: to keep.
+    var onEmote: ((String, Int) -> Void)?
+    var onEmotePack: ((String) -> Void)?
     private let files = AppPageFiles()
     private var ready = false
     private var waiting: [String] = []
@@ -109,6 +114,21 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
         js("ctHud.blob(\(jsQuote(hash)), \(jsQuote(data.base64EncodedString())), \(skin))")
     }
     func cam(_ slot: Int, _ jpeg: Data) { latest("ctHud.cam(\(slot), \(jsQuote(jpeg.base64EncodedString())))") }
+    func emote(_ json: String) {
+        if json.contains("\"wheel\"") {
+            // The controller's wheel: the newest only (it comes with each press while it plays)
+            latest("ctHud.emoteWheel && ctHud.emoteWheel(\(json))")
+        } else if json.contains("\"chosen\"") {
+            if let data = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let pack = o["chosen"] as? String, !pack.isEmpty {
+                DispatchQueue.main.async { [weak self] in self?.onEmotePack?(pack) }
+            }
+        } else {
+            js("ctHud.emote && ctHud.emote(\(json))")
+        }
+    }
+    /// The stream menu's React: the picker on the display ({owned, packId, controller}).
+    func react(_ json: String) { js("ctHud.react && ctHud.react(\(json))") }
 
     // From the app
     func talking(_ slots: Set<Int>) { js("ctHud.talking([\(slots.map(String.init).joined(separator: ","))])") }
@@ -156,6 +176,17 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
             onWant?(m["inputs"] as? Bool ?? false)
         case "menu":
             onMenu?()
+        case "emote":
+            onEmote?(m["pack"] as? String ?? "free", (m["index"] as? NSNumber)?.intValue ?? 0)
+        case "emotePack":
+            if let pack = m["pack"] as? String { onEmotePack?(pack) }
+        case "emoteGet":
+            if let url = Emotes.shop(m["pack"] as? String ?? "") { UIApplication.shared.open(url) }
+        case "emotePackWanted":
+            // A premium pack's pictures and sounds: its file, checked here, handed to the display
+            if let pack = m["pack"] as? String {
+                Emotes.wantPack(pack) { [weak self] data in self?.js("ctHud.emotePack(\(jsQuote(data.base64EncodedString())))") }
+            }
         case "touch":
             touching = m["on"] as? Bool ?? false
         default:

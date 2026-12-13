@@ -226,6 +226,16 @@
     return e;
   }
 
+  // For the emotes (index.html): a player's picture on their card, their name as the overlay shows it
+  window.psrptAvatarOf = function (slot) {
+    const card = cards.get('p' + slot);
+    return card && card.avatar.offsetParent ? card.avatar : null;
+  };
+  window.psrptNameOf = function (slot) {
+    const p = (state.players || []).find(function (x) { return x.slot === slot; });
+    return p && p.name ? p.name : 'Player ' + (slot + 1);
+  };
+
   function createCard(key) {
     const card = { key: key, skin: null, ready: false, pad: null };
     card.el = el('div', 'card');
@@ -689,6 +699,10 @@
     // The Twitch elements are drawn by twitch.js
     source.addEventListener('twitch', function (event) {
       if (window.psrptTwitch) window.psrptTwitch(JSON.parse(event.data));
+    });
+    // Somebody's emote (OverlayServer::OnEmote): drawn by the page's own module (index.html, /js/emotes.js)
+    source.addEventListener('emote', function (event) {
+      if (window.psrptEmotes) window.psrptEmotes.add(JSON.parse(event.data));
     });
     source.addEventListener('chat', function (event) {
       const list = JSON.parse(event.data) || [];

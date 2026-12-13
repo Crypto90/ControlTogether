@@ -16,11 +16,14 @@ namespace coplay {
  * every redeem, choose and move) with a key of its own that signs nothing else.
  *
  *   psrpt-o1.<payload, base64url>.<Ed25519 signature of the payload, base64url>
- *   payload: {"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>"|"supporter:project","iat":<unix>,"exp":<unix>}
+ *   payload: {"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>"|"emote:<pack>"|"supporter:project","iat":<unix>,"exp":<unix>}
  *
  * "supporter:project" says that the installation's player supports the project (docs/supporters.md):
  * the server gives it for a valid supporter key, so that a guest proves that to a host without the
  * key itself, which opens the project's relay, room links and looks and so never goes to a player.
+ *
+ * "emote:<pack>" says that the installation's player owns a pack of emotes (protocol.h, EmoteUp); a
+ * guest sends it with each emote of that pack, signed for the session (EmoteChallenge).
  *
  * One proof for each thing owned, so that the one for the skin in use fits a guest's Hello. Bound
  * to the installation's own Ed25519 key, made by the app and never leaving it: in a session the
@@ -46,7 +49,7 @@ struct OwnershipProof
 {
 	/** The installation's public key, base64url (43 characters). */
 	std::string installation;
-	/** "skin", "look" or "supporter" (whose id is kSupporterProofId). */
+	/** "skin", "look", "emote" or "supporter" (whose id is kSupporterProofId). */
 	std::string kind;
 	std::string id;
 	int64_t issued = 0;
@@ -96,6 +99,18 @@ std::vector<uint8_t> SupporterChallenge(const std::array<uint8_t, 16> &guest_non
  */
 bool CheckSupporterProof(const std::string &proof, const InstallationSignature &sig, const std::array<uint8_t, 16> &guest_nonce,
 	const std::string &pub_text, int64_t now);
+/**
+ * What a guest signs with its installation key for an emote of a pack it owns (EmoteUp::sig): other
+ * words again, its Hello's nonce and the pack, so that the signature is of this session and this pack.
+ */
+std::vector<uint8_t> EmoteChallenge(const std::array<uint8_t, 16> &guest_nonce, const std::string &pack);
+/**
+ * Whether `proof` says that the player owns the emote pack `pack`, and `sig` is the signature of
+ * EmoteChallenge(guest_nonce, pack) by the installation it names: what a host checks before it
+ * passes an emote of that pack on.
+ */
+bool CheckEmoteProof(const std::string &proof, const InstallationSignature &sig, const std::array<uint8_t, 16> &guest_nonce,
+	const std::string &pack, const std::string &pub_text, int64_t now);
 bool SignWithInstallation(const InstallationPrivateKey &priv, const std::vector<uint8_t> &message, InstallationSignature &sig);
 bool CheckInstallationSignature(const std::string &installation, const std::vector<uint8_t> &message, const InstallationSignature &sig);
 

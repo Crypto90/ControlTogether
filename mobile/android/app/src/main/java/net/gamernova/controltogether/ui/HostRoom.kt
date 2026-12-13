@@ -64,6 +64,8 @@ fun ColumnScope.HostRoomPanel(
     onFriends: () -> Unit,
     onChat: () -> Unit,
     onMusic: () -> Unit,
+    /** Emotes: the picker on the game picture (the menu goes first). */
+    onReact: () -> Unit = {},
     onStop: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -223,6 +225,7 @@ fun ColumnScope.HostRoomPanel(
     if (onCamera != null && host.device)
         PanelHint("Your webcam goes to your friends while ControlTogether is in front.")
     ButtonRow(spacing = 8.dp) {
+        PanelPill("React", "heart", onClick = onReact)
         PanelPill("Voice & webcam…", "sliders", onClick = onVoiceSettings)
         PanelPill("Friends", "people", onClick = onFriends)
         PanelPill("Music…", "music", onClick = onMusic)

@@ -27,8 +27,24 @@
 //                                               a big tile in the lobby); false when nothing was. In
 //                                               Settings › Overlays only naming a preset or "Sure?"
 //                   ctHud.focus()               the remote comes into the display: where it starts in it
+//                   ctHud.emote(json)           somebody's emote, ours too: {slot, id, pack, index} (ct_callbacks.emote),
+//                                               played with its sound unless ctHud.emoteSounds(false)
+//                   ctHud.emoteWheel(json)      the controller's wheel while Create is held ({wheel: {...}}, ct_emote_pad)
+//                   ctHud.react(json)           the app's menu asks to send one: the picker over the picture,
+//                                               {owned, packId, soundsOn, holdName, controller}; closes by itself
+//                   ctHud.emotePack(base64)     a premium emote pack's file the app has fetched and checked
+//                                               (ct_emote_pack_check), after an emotePackWanted or before
+//   display -> app  {type: 'emote', pack, index}   one chosen in the picker (ct_session_emote, ct_host_emote)
+//                   {type: 'emotePack', pack}   the picker's or the wheel's pack chosen (kept by the app)
+//                   {type: 'emoteSounds', on}   the picker's sound switch
+//                   {type: 'emoteGet', pack}    "Get it" on a pack not owned
+//                   {type: 'emotePackWanted', pack}  a premium pack's pictures and sounds are needed: the app
+//                                               fetches its file from the looks server (or has it) and
+//                                               hands it over with ctHud.emotePack; nothing if it cannot
 
 import { Hud } from './hud.js';
+import { EmotePicker, EmoteSounds } from './emotes.js';
+import { addEmotePack, readEmotePackBody, setEmotePackSource } from './emotepacks.js';
 import { inSettings } from './insettings.js';
 import { Lobby } from './lobby.js';
 import { OverlayOptions } from './options.js';
@@ -45,6 +61,9 @@ function post(message) {
     window.CtNative.post(JSON.stringify(message));
   }
 }
+
+// The app fetches and checks the premium emote packs (the web view cannot check their signature)
+setEmotePackSource((pack) => post({ type: 'emotePackWanted', pack }));
 
 function bytes(base64) {
   const text = atob(base64 || '');
@@ -77,8 +96,46 @@ const lobby = new Lobby(document.getElementById('lobby'));
 let lobbyOn = true;
 let lobbyNote = 'No game is shared · tap the room for the menu';
 
+// Emotes: their sounds here (the app's setting says whether), and the picker the app's menu opens
+const emoteSounds = new EmoteSounds();
+let emoteSoundsOn = true;
+let reactState = { owned: ['free'], packId: 'free', soundsOn: true, holdName: 'Create', controller: false };
+const reactSheet = document.createElement('div');
+reactSheet.className = 'gpanel emote-sheet';
+reactSheet.hidden = true;
+const picker = new EmotePicker({
+  onSend: (pack, index) => {
+    post({ type: 'emote', pack, index });
+    closeReact();
+  },
+  onPack: (pack) => {
+    reactState.packId = pack;
+    picker.update(reactState);
+    post({ type: 'emotePack', pack });
+  },
+  onSounds: () => {
+    reactState.soundsOn = !reactState.soundsOn;
+    emoteSoundsOn = reactState.soundsOn;
+    picker.update(reactState);
+    post({ type: 'emoteSounds', on: reactState.soundsOn });
+  },
+  onGet: (pack) => post({ type: 'emoteGet', pack }),
+});
+reactSheet.append(picker.el);
+// A tap beside the picker closes it
+const reactVeil = document.createElement('div');
+reactVeil.className = 'emote-sheet-veil';
+reactVeil.hidden = true;
+reactVeil.addEventListener('pointerdown', () => closeReact());
+document.querySelector('.stage').append(reactVeil, reactSheet);
+function closeReact() {
+  reactSheet.hidden = true;
+  reactVeil.hidden = true;
+  syncTouch();
+}
+
 function syncTouch() {
-  const on = hud.editing || options.isOpen || lobby.shown;
+  const on = hud.editing || options.isOpen || lobby.shown || !reactSheet.hidden;
   if (on === touching) return;
   touching = on;
   post({ type: 'touch', on });
@@ -200,6 +257,7 @@ let tv = false;
 
 /** What takes the remote's arrows now: the options, the arrange bar, the lobby; null: nothing of the display's. */
 function remoteScope() {
+  if (!reactSheet.hidden) return reactSheet;
   if (options.isOpen) return $('options');
   if (hud.editing) return hud.root;
   if (lobby.shown) return $('lobby');
@@ -371,7 +429,10 @@ window.ctHud = {
       }
       return done;
     }
-    if (options.isOpen) {
+    if (!reactSheet.hidden) {
+      closeReact();
+      done = true;
+    } else if (options.isOpen) {
       if (options.mode) options.setMode('');
       else options.close();
       done = true;
@@ -397,6 +458,36 @@ window.ctHud = {
     const first = scope.querySelector('.gpanel-close, button, input, select, [tabindex]');
     if (first) first.focus({ preventScroll: true });
   },
+  emote(json) {
+    const e = typeof json === 'string' ? JSON.parse(json) : json;
+    const known = hud.emote(e);
+    if (known && emoteSoundsOn) emoteSounds.play(e.pack, known.emote.id);
+  },
+  emoteWheel(json) {
+    const w = typeof json === 'string' ? JSON.parse(json) : json;
+    const wheel = w.wheel || w;
+    hud.setEmoteWheel({ ...wheel, litAt: performance.now() - (wheel.litAgo || 0), holdName: reactState.holdName,
+      padKind: reactState.holdName === 'View' ? 'xbox' : 'ps' });
+  },
+  emoteSounds(on) {
+    emoteSoundsOn = !!on;
+    reactState.soundsOn = emoteSoundsOn;
+  },
+  emotePack(base64) {
+    if (!base64) return;
+    readEmotePackBody(bytes(base64)).then((read) => {
+      if (read.pack) addEmotePack(read.pack);
+    });
+  },
+  react(json) {
+    const s = typeof json === 'string' ? JSON.parse(json) : json;
+    reactState = { ...reactState, ...s };
+    emoteSoundsOn = reactState.soundsOn !== false;
+    picker.update(reactState);
+    reactSheet.hidden = false;
+    reactVeil.hidden = false;
+    syncTouch();
+  },
   lobby(on, note) {
     lobbyOn = !!on;
     if (note) lobbyNote = note;
@@ -412,6 +503,7 @@ window.ctHud = {
     camUrls.clear();
     skins.clear();
     options.close();
+    closeReact();
     hud.clear();
   },
 };

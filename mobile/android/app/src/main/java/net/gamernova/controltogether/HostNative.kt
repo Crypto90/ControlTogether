@@ -37,6 +37,10 @@ object HostNative {
     /** Mode switch for guests: friends switch the game computer's modes and use Steam's menus too. */
     external fun guestsSwitchModes(host: Long, on: Boolean)
     external fun react(host: Long, seq: Int, emoji: ByteArray, on: Boolean)
+    /** The host's own emote (a pack it owns, 0..7); false sooner than a second after the last. */
+    external fun emote(host: Long, pack: ByteArray, index: Int): Boolean
+    /** The controller's emote wheel while shared: the packs we may send ("free,neon"), the one chosen last, on or off. */
+    external fun setEmotes(host: Long, packs: ByteArray, pack: ByteArray, wheel: Boolean)
     external fun chatDelete(host: Long, seq: Int)
     external fun chatRead(host: Long, seq: Int)
     /** Each guest's numbers (JSON, ct_host_guest_stats_json), their line with `items` (CT_GUEST_*). */

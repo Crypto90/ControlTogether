@@ -26,12 +26,22 @@ object Native {
      * key itself: it opens the relay, room links and looks, and a host is just another player.
      */
     external fun setSupporterProof(handle: Long, proofs: String, seed: ByteArray): Boolean
+    /** Emotes (ctmobile.h): the packs this installation may send, as JSON ["free", ...]. */
+    external fun emotePacks(proofs: String, seed: ByteArray?): String
+    /** Before connecting: the proofs of the packs bought, signed for the session with the installation's key. */
+    external fun setEmoteProofs(handle: Long, proofs: String, seed: ByteArray)
+    /** The controller's emote wheel: the packs we may send ("free,neon"), the one chosen last, on or off. */
+    external fun setEmotes(handle: Long, packs: String, pack: String, wheel: Boolean)
+    /** Our emote (a pack, 0..7); false sooner than a second after the last. */
+    external fun emote(handle: Long, pack: String, index: Int): Boolean
     /** With a bought skin, before connect(): its proof and this installation's key. */
     external fun setOwnership(handle: Long, proof: String, seed: ByteArray)
     /** Everybody's inputs (onInputs), for the display on the game picture. */
     external fun wantInputs(handle: Long, on: Boolean)
     /** Whether a skin's file is the project's. */
     external fun skinCheck(data: ByteArray): Boolean
+    /** A premium emote pack's file is the project's (ct_emote_pack_check). */
+    external fun emotePackCheck(data: ByteArray): Boolean
     /** A supporter key as typed: {"valid","until","why"}. */
     external fun supporterCheck(key: String): String
     /** A new installation key (its seed), and its public half as the looks server names it. */
@@ -289,6 +299,8 @@ interface SessionListener {
     fun onInputs(json: ByteArray)
     /** One's own console says something (JSON with "event"): its login PIN wanted, its LED, its triggers. */
     fun onConsole(json: ByteArray)
+    /** Somebody's emote, ours too, or the controller's emote wheel (JSON, ct_callbacks.emote). */
+    fun onEmote(json: ByteArray) {}
     /** One POST to the meeting point: "status\nbody" as bytes, or null when no answer came. */
     fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
 }
@@ -317,4 +329,6 @@ interface HostListener {
     fun onMarks(json: ByteArray) {}
     /** Somebody knocks, a friend asks to wake the console, the last one out put it to rest (JSON with "event"). */
     fun onEvent(json: ByteArray)
+    /** Somebody's emote, ours too, or the controller's emote wheel (JSON, ct_callbacks.emote). */
+    fun onEmote(json: ByteArray) {}
 }

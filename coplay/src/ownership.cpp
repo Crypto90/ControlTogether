@@ -90,6 +90,8 @@ bool ParsePayload(const std::string &p, OwnershipProof &out)
 		kind = "look";
 	else if(Expect(p, at, "supporter:"))
 		kind = "supporter";
+	else if(Expect(p, at, "emote:"))
+		kind = "emote";
 	else
 		return false;
 	size_t start = at;
@@ -227,6 +229,26 @@ bool CheckSupporterProof(const std::string &proof, const InstallationSignature &
 	OwnershipProof p;
 	return CheckOwnershipProof(proof, pub_text, now, &p) == OwnershipCheck::Valid && p.kind == "supporter"
 		&& CheckInstallationSignature(p.installation, SupporterChallenge(guest_nonce), sig);
+}
+
+std::vector<uint8_t> EmoteChallenge(const std::array<uint8_t, 16> &guest_nonce, const std::string &pack)
+{
+	static const char words[] = "psrpt-own1 emote pack in this session";
+	std::vector<uint8_t> m(words, words + sizeof(words) - 1);
+	m.insert(m.end(), guest_nonce.begin(), guest_nonce.end());
+	m.push_back(static_cast<uint8_t>(pack.size()));
+	m.insert(m.end(), pack.begin(), pack.end());
+	return m;
+}
+
+bool CheckEmoteProof(const std::string &proof, const InstallationSignature &sig, const std::array<uint8_t, 16> &guest_nonce,
+	const std::string &pack, const std::string &pub_text, int64_t now)
+{
+	if(proof.empty() || pack.empty())
+		return false;
+	OwnershipProof p;
+	return CheckOwnershipProof(proof, pub_text, now, &p) == OwnershipCheck::Valid && p.kind == "emote" && p.id == pack
+		&& CheckInstallationSignature(p.installation, EmoteChallenge(guest_nonce, pack), sig);
 }
 
 bool SignWithInstallation(const InstallationPrivateKey &priv, const std::vector<uint8_t> &message, InstallationSignature &sig)

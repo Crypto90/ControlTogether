@@ -557,3 +557,114 @@ export function generalPrefEntry(name, value) {
     default: return null;
   }
 }
+
+// ------------------------------------------------------------------ the emote wheel
+
+const EMOTE_DPAD = [P.BTN.DpadUp, P.BTN.DpadRight, P.BTN.DpadDown, P.BTN.DpadLeft];
+/** Triangle, Circle, Cross, Square: the face buttons where the D-pad's directions are (Y, B, A, X). */
+const EMOTE_FACE = [P.BTN.Triangle, P.BTN.Circle, P.BTN.Cross, P.BTN.Square];
+const EMOTE_WHEEL_BUTTONS = EMOTE_DPAD.concat(EMOTE_FACE, [P.BTN.L1, P.BTN.R1]).reduce((a, b) => a | b, 0);
+/** Held this long, the wheel shows (a quicker emote shows it as it goes). */
+export const EMOTE_WHEEL_AFTER_MS = 220;
+/** Let go without an emote: Create reaches the game as a press this long. */
+export const CREATE_TAP_MS = 90;
+
+/**
+ * Create (Share, View) held in a session: the emote wheel, as the app does it (StreamSession::EmoteCombo).
+ * Create and what goes down while it is held stay out of the game; what was held before goes on. The
+ * D-pad sends emotes 1 to 4 (up, right, down, left), the face buttons 5 to 8 (Triangle, Circle, Cross,
+ * Square), L1 and R1 switch packs. Let go without an emote, the game gets a short press of Create.
+ */
+export class EmoteCombo {
+  constructor() {
+    this.enabled = true;
+    /** @type {function(string, number): boolean} sends an emote; false when it did not go */
+    this.send = () => false;
+    /** @type {function(): string[]} the packs this player may send, in their order */
+    this.packs = () => ['free'];
+    /** @type {function(): string} the pack chosen last */
+    this.packNow = () => 'free';
+    /** @type {function(string): void} another pack chosen on the wheel */
+    this.packChosen = () => {};
+    this.reset();
+  }
+
+  reset() {
+    this.held = false;
+    this.used = false;
+    this.before = 0;
+    this.seen = 0;
+    this.since = 0;
+    this.lit = -1;
+    this.litAt = 0;
+    this.pack = '';
+    this.tapUntil = 0;
+    this.pressedOnce = false;
+  }
+
+  /** What the HUD shows: {shown, pack, lit, litAt, more}. */
+  wheel(now) {
+    return {
+      shown: this.held && (this.pressedOnce || now - this.since >= EMOTE_WHEEL_AFTER_MS),
+      pack: this.pack || this.packNow(), lit: this.lit, litAt: this.litAt, more: this.packs().length > 1,
+    };
+  }
+
+  /**
+   * Before the state goes to the game: changed in place and returned.
+   * @param {object} pad a P.emptyPad()-shaped state
+   * @param {number} now milliseconds (performance.now())
+   * @param {boolean} active a session where emotes go (not the lobby, not alone)
+   */
+  apply(pad, now, active = true) {
+    const on = this.enabled && active;
+    const create = (pad.buttons & P.BTN.Share) !== 0;
+    if (on && create && !this.held) {
+      this.reset();
+      this.held = true;
+      this.since = now;
+      this.before = pad.buttons & ~P.BTN.Share;
+      this.pack = this.packNow();
+    }
+    if (this.held) {
+      if (on && create) {
+        pad.buttons &= ~P.BTN.Share;
+        this.before &= pad.buttons;
+        const fresh = pad.buttons & EMOTE_WHEEL_BUTTONS & ~this.before;
+        const pressed = fresh & ~this.seen;
+        this.seen = fresh;
+        pad.buttons &= ~fresh;
+        if (pressed) {
+          this.pressedOnce = true;
+          const packs = this.packs();
+          if (pressed & (P.BTN.L1 | P.BTN.R1)) {
+            const at = Math.max(0, packs.indexOf(this.pack));
+            this.pack = packs[(at + ((pressed & P.BTN.R1) ? 1 : packs.length - 1)) % packs.length] || 'free';
+            this.packChosen(this.pack);
+            this.used = true;
+            this.lit = -1;
+          }
+          for (let i = 0; i < 8; i++) {
+            if (pressed & (i < 4 ? EMOTE_DPAD[i] : EMOTE_FACE[i - 4])) {
+              this.used = true;
+              if (this.send(this.pack, i)) {
+                this.lit = i;
+                this.litAt = now;
+              }
+              break;
+            }
+          }
+        }
+      } else {
+        const tap = on && !this.used;
+        this.held = false;
+        if (tap) this.tapUntil = now + CREATE_TAP_MS;
+      }
+    }
+    if (this.tapUntil) {
+      if (now < this.tapUntil) pad.buttons |= P.BTN.Share;
+      else this.tapUntil = 0;
+    }
+    return pad;
+  }
+}

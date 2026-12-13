@@ -309,6 +309,8 @@ struct HostCallbacks
 	std::function<void(const BlobRef &)> on_chat_image;
 	/** Somebody read further or reacted to a message; see Host::GetChatMarks(). */
 	std::function<void()> on_chat_marks;
+	/** Somebody's emote, passed on to everybody; the host's own (SendEmote()) too. */
+	std::function<void(const Emote &)> on_emote;
 	/** What Host::Reach() says has changed. */
 	std::function<void()> on_reach_changed;
 	/**
@@ -463,6 +465,12 @@ class Host
 		 * could not be sent
 		 */
 		ChatMessage SendChat(const std::string &text, const ChatEmbed &embed, const std::vector<uint8_t> &image, uint32_t reply = 0);
+		/**
+		 * The host's own emote (protocol.h, EmoteUp): to everybody, and back through on_emote. Whether
+		 * the host owns the pack is its app's to know. @return false if it came sooner than kEmoteGapMs
+		 * after the last one, or is no emote
+		 */
+		bool SendEmote(const std::string &pack, uint8_t index);
 		/** The picture of a link preview, or null if it is not (yet) here. */
 		BlobData ChatImage(const BlobHash &hash);
 		/** The host has read the chat up to this message. */
@@ -743,6 +751,11 @@ class Host
 			bool web_behind_told = false;
 			/** Its supporter key was valid when it joined. */
 			bool supporter = false;
+			/** Its last emote passed on: its number and when; the packs it has proven it owns. */
+			bool have_emote = false;
+			uint16_t last_emote_id = 0;
+			uint64_t last_emote_ms = 0;
+			std::set<std::string> emote_packs;
 			/** The number of the last ControlUp acted on. */
 			bool have_control_seq = false;
 			uint16_t last_control_seq = 0;
@@ -825,6 +838,7 @@ class Host
 			std::vector<std::pair<uint8_t, std::vector<uint8_t>>> voice; // slot, Opus frame
 			std::vector<std::pair<uint8_t, std::vector<uint8_t>>> cams;  // slot, picture
 			std::vector<ChatMessage> chats;
+			std::vector<Emote> emotes;
 			std::vector<BlobRef> chat_images;
 			bool chat_marks_changed = false;
 			std::vector<KeyMouseUpdate> key_mouse;
@@ -972,6 +986,10 @@ class Host
 		/** Adds a message to the log and sends it to every guest. */
 		void PostChat(ChatMessage &m, uint64_t now_ms);
 		void SendChatTo(Guest &g, uint32_t seq, uint64_t now_ms, bool history);
+		/** An emote to everybody (now and once more in kEmoteRepeatMs) and to the host's app. */
+		void PassEmote(const Emote &e, uint64_t now_ms, Deferred &d);
+		void SendEmoteToAll(const std::vector<uint8_t> &payload);
+		void RepeatEmotes(uint64_t now_ms);
 		void ResendChats(uint64_t now_ms);
 		/** Keeps the pictures of link previews to a few. */
 		void TrackChatImage(const BlobHash &hash);
@@ -1098,6 +1116,11 @@ class Host
 		/** Who deleted which message (its writer), while it would still be in the log. */
 		std::map<uint32_t, uint8_t> chat_deleted_by;
 		uint32_t chat_mark_seq = 0;
+		/** The host's own emotes: their count, when the last one went; emotes to send once more, when. */
+		uint16_t own_emote_id = 0;
+		uint64_t own_emote_ms = 0;
+		bool own_emote_sent = false;
+		std::vector<std::pair<uint64_t, std::vector<uint8_t>>> emote_repeats;
 		BlobStore chat_blobs;
 		std::deque<BlobHash> chat_blob_order;
 		std::map<BlobHash, uint32_t> chat_blob_from; // picture -> conn_id of the guest that has it

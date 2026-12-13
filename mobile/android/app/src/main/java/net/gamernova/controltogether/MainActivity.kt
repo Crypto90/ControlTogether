@@ -1031,8 +1031,11 @@ class MainActivity : ComponentActivity() {
 
     private fun startHud(s: GuestSession) {
         stopHud()
-        val h = HudWeb(this, onWant = { session?.wantInputs(it) }, onTouch = {}, onGone = { stopHud() }, onMenu = { playAsks.menuOpen++ })
+        val h = HudWeb(this, onWant = { session?.wantInputs(it) }, onTouch = {}, onGone = { stopHud() }, onMenu = { playAsks.menuOpen++ },
+            onEmote = { pack, index -> session?.emote(pack, index) },
+            onEmotePack = { pack -> keep.emotePack = pack; session?.chooseEmotePack(pack) })
         hud = h
+        Emotes.hud = h
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(h.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         h.tv(tv)
@@ -1059,8 +1062,11 @@ class MainActivity : ComponentActivity() {
     private fun startHostHud(h: HostShare) {
         if (hostHudOf === h && hud != null) return
         stopHud()
-        val hw = HudWeb(this, onWant = {}, onTouch = {}, onGone = { stopHud() }, onMenu = { playAsks.menuToggle++ })
+        val hw = HudWeb(this, onWant = {}, onTouch = {}, onGone = { stopHud() }, onMenu = { playAsks.menuToggle++ },
+            onEmote = { pack, index -> h.emote(pack, index) },
+            onEmotePack = { pack -> h.setEmotePack(pack) })
         hud = hw
+        Emotes.hud = hw
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(hw.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         hw.tv(tv)
@@ -1103,6 +1109,7 @@ class MainActivity : ComponentActivity() {
             it.view.destroy()
         }
         hud = null
+        Emotes.hud = null
     }
 
     /** The display steps back while something of the app's is in front of the game. */
@@ -1822,6 +1829,9 @@ class MainActivity : ComponentActivity() {
             avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun, look = keep.ownLook(),
             ownMusic = OwnMusic(this, hosting = false), choices = choices)
         s.onEffect = { effect(it) } // the host's console's light bar, triggers and strengths
+        // Emotes: the pack the wheel sends from, the wheel on or off (Settings), as kept
+        s.emotePack = keep.emotePack
+        s.emoteWheel = keep.emoteWheel
         // The card after a good session: this one's time and who is in it, from when it plays (Join again goes on
         // with the one before; another session instead ends it)
         if (!again) supportGuestOver()
@@ -2230,6 +2240,17 @@ class MainActivity : ComponentActivity() {
                 setCapture(keyMouse.aiming)
                 return true
             }
+        }
+        // 1 to 8 in a session, a key the keyboard does not play with (that was the game's, above): an emote of
+        // the chosen pack, as the desktop's keys and the page's
+        if ((session != null || hostShare != null) && !friendsOpen && !menuFront && HidKeys.isKeyboard(event.device)
+            && event.keyCode >= KeyEvent.KEYCODE_1 && event.keyCode <= KeyEvent.KEYCODE_8
+            && !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed && !event.isShiftPressed) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                val index = event.keyCode - KeyEvent.KEYCODE_1
+                session?.let { it.emote(it.emotePack, index) } ?: hostShare?.let { it.emote(it.keepPack(), index) }
+            }
+            return true
         }
         val s = session
         if ((s != null || consoleSession != null) && pads.isPad(event.device)) {

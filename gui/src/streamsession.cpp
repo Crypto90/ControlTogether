@@ -1339,6 +1339,9 @@ void StreamSession::HandleMouseMoveEvent(QMouseEvent *event, qreal width, qreal 
 
 void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 {
+	// 1 to 8 in a session: an emote, unless the keyboard plays with that key
+	if(EmoteKey(event))
+		return;
 	// Which key is which button is KeyMouse's to know; what comes of it arrives in KeyMouseChanged()
 	if(!keyboard_controller_enabled || !key_mouse)
 		return;
@@ -1771,6 +1774,8 @@ void StreamSession::SendFeedbackState()
 			chiaki_controller_state_set_idle(&keymouse_state);
 		}
 	}
+	// In a session, Create held is the emote wheel: it and what is pressed with it stay out of the game
+	EmoteCombo(&state);
 	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.buttons & dpad_touch_shortcut4)))
 	{
 		if(!dpad_regular_touch_switched)

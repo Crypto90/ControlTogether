@@ -147,6 +147,12 @@ export class Session {
     this.readFirstMs = 0;
     this.reactionsOut = [];
     this.deletesOut = [];
+    // Emotes (coplay protocol.h): our count (from a random start, as a player who comes back starts
+    // elsewhere), when the last went, ours to send once more, and who sent what lately (each once)
+    this.emoteId = (Math.random() * 0x10000) | 0;
+    this.emoteSentMs = -Infinity;
+    this.emoteRepeats = [];
+    this.emotesSeen = [];
     /** Handing control on: sent a few times, until the state shows it is done. */
     this.controlSeq = 0;
     this.controlOut = null;
@@ -622,6 +628,35 @@ export class Session {
     this.send(P.chatSeenFrame(seq));
   }
 
+  /**
+   * An emote of ours (a pack's id and its 0..7), to everybody through the host and to onEmote right
+   * away; sent once more a moment later. A pack other than the free one only a supporter sends here
+   * (the Hello's proof says so; the page buys none). False sooner than a second after the last one.
+   */
+  sendEmote(pack, index) {
+    if (!this.connected || this.closed || !this.welcome || !P.validEmotePack(pack) || !(index >= 0 && index < P.EMOTES_PER_PACK)) return false;
+    const now = nowMs();
+    if (now - this.emoteSentMs < P.EMOTE_GAP_MS) return false;
+    this.emoteSentMs = now;
+    this.emoteId = (this.emoteId + 1) & 0xffff;
+    const payload = P.emoteUpFrame(this.emoteId, pack, index);
+    this.send(payload);
+    this.emoteRepeats.push({ at: now + P.EMOTE_REPEAT_MS, payload });
+    const e = { slot: this.welcome.slot, id: this.emoteId, pack, index };
+    this.emoteIsNew(e.slot, e.id, now);
+    if (this.h.onEmote) this.h.onEmote({ ...e, mine: true });
+    return true;
+  }
+
+  /** Whether an emote (slot, id) is new here: each comes twice. */
+  emoteIsNew(slot, id, now) {
+    this.emotesSeen = this.emotesSeen.filter((s) => now - s.at < 10000);
+    if (this.emotesSeen.some((s) => s.slot === slot && s.id === id)) return false;
+    this.emotesSeen.push({ slot, id, at: now });
+    if (this.emotesSeen.length > 64) this.emotesSeen.shift();
+    return true;
+  }
+
   /** This player's reaction to a message, given or taken back; sent again until the host shows it. */
   react(seq, emoji, on) {
     if (!this.connected || this.closed || !seq || !P.validReaction(emoji)) return;
@@ -922,6 +957,13 @@ export class Session {
         if (chunk) this.onBlobChunk(chunk);
         break;
       }
+      case P.PT.Emote: {
+        // Somebody's emote (it comes twice): each once
+        const e = P.readEmote(payload);
+        if (!e || !this.emoteIsNew(e.slot, e.id, now)) break;
+        if (this.h.onEmote) this.h.onEmote({ ...e, mine: !!this.welcome && e.slot === this.welcome.slot });
+        break;
+      }
       case P.PT.FriendAsk:
         this.onFriendAsk(payload, now);
         break;
@@ -1029,6 +1071,11 @@ export class Session {
       this.sendPing();
     }
     if (this.want & P.WANT_VIDEO) this.sendStats(now);
+    if (this.emoteRepeats.length) {
+      const due = this.emoteRepeats.filter((r) => now >= r.at);
+      this.emoteRepeats = this.emoteRepeats.filter((r) => now < r.at);
+      for (const r of due) this.send(r.payload);
+    }
 
     if (this.inputBurst > 0) {
       if (now - this.lastInputMs >= INPUT_BURST_SPACING_MS) {

@@ -753,4 +753,5 @@ private class LiveFan(private val hud: DisplayFeed?) : DisplayFeed {
     override fun inputs(json: String) { hud?.inputs(json); LiveStream.feedInputs(json) }
     override fun blob(hash: String, data: ByteArray, skin: Boolean) { hud?.blob(hash, data, skin); LiveStream.feedBlob(hash, data, skin) }
     override fun cam(slot: Int, jpeg: ByteArray) { hud?.cam(slot, jpeg); LiveStream.feedCam(slot, jpeg) }
+    override fun emote(json: String) { hud?.emote(json) }
 }

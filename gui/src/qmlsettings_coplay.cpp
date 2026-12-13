@@ -1876,6 +1876,45 @@ void QmlSettings::setCoplayMusicVolume(int percent)
     emit coplayMusicChanged();
 }
 
+bool QmlSettings::coplayEmoteSounds() const
+{
+    return settings->GetCoPlayEmoteSounds();
+}
+
+void QmlSettings::setCoplayEmoteSounds(bool on)
+{
+    if (on == settings->GetCoPlayEmoteSounds())
+        return;
+    settings->SetCoPlayEmoteSounds(on);
+    emit coplayChanged();
+}
+
+bool QmlSettings::coplayEmoteCombo() const
+{
+    return settings->GetCoPlayEmoteCombo();
+}
+
+void QmlSettings::setCoplayEmoteCombo(bool on)
+{
+    if (on == settings->GetCoPlayEmoteCombo())
+        return;
+    settings->SetCoPlayEmoteCombo(on);
+    emit coplayChanged();
+}
+
+QString QmlSettings::coplayEmotePack() const
+{
+    return settings->GetCoPlayEmotePack();
+}
+
+void QmlSettings::setCoplayEmotePack(const QString &pack)
+{
+    if (pack == settings->GetCoPlayEmotePack() || pack.isEmpty() || pack.size() > 32)
+        return;
+    settings->SetCoPlayEmotePack(pack);
+    emit coplayChanged();
+}
+
 bool QmlSettings::coplayMusicMuted() const
 {
     return settings->GetCoPlayMusicMuted();

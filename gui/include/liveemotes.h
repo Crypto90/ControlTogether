@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+#ifndef CHIAKI_LIVEEMOTES_H
+#define CHIAKI_LIVEEMOTES_H
+
+#include <QByteArray>
+#include <QHash>
+#include <QObject>
+#include <QSet>
+#include <QString>
+
+class QNetworkAccessManager;
+
+/**
+ * The premium emote packs' pictures and sounds (docs/emotes.md): one signed file a pack (coplay/emotepack.h)
+ * from the project's looks server (server/looks/README.md "Emote packs"), checked and kept in the data
+ * folder (emotes/), so that a session needs no server. The free pack is the app's own (qrc:/emotes/free,
+ * :/sounds/emotes/free). Who may send a pack's emotes is the ownership proofs' business, not this.
+ * QML: Chiaki.emotes.
+ */
+class LiveEmotes : public QObject
+{
+	Q_OBJECT
+	/** Goes up whenever a pack arrives: QML reads it with picture() so that its pictures follow. */
+	Q_PROPERTY(int revision READ revision NOTIFY changed)
+
+	public:
+		/** content_key: the project's (PSRPT_SKIN_PUBKEY) unless given, as test/emotepacks.cpp does. */
+		explicit LiveEmotes(QObject *parent = nullptr, const QString &content_key = QString());
+
+		int revision() const { return rev; }
+
+		/**
+		 * An emote's picture for an Image: the free pack's from the resources, a premium pack's as a data
+		 * URL once its file is here, else "" (and its pack is fetched).
+		 */
+		Q_INVOKABLE QString picture(const QString &pack, const QString &emote);
+		/** Where "Get it" goes: the pack's Ko-fi item once the server names it, else the shop. */
+		Q_INVOKABLE QString shop(const QString &pack) const;
+		/** Fetches a pack that is not here yet (an emote of it arrived, its tab was opened). */
+		Q_INVOKABLE void want(const QString &pack);
+		/** The released packs, asked of the server again (at start, then now and then). */
+		Q_INVOKABLE void refresh();
+
+		/** An emote's picture (SVG) and its sound (MP3), for the overlay and the sounds; empty if not here. */
+		QByteArray Picture(const QString &pack, const QString &emote) const;
+		QByteArray Sound(const QString &pack, const QString &emote) const;
+
+	signals:
+		void changed();
+
+	private:
+		struct Pack
+		{
+			int version = 0;
+			QHash<QString, QByteArray> pictures;
+			QHash<QString, QByteArray> sounds;
+		};
+
+		static QString Folder();
+		static QString FilePath(const QString &id, int version);
+		void LoadKept();
+		/** Checks a file (signature, form) and takes its pack; false with why otherwise. */
+		bool Take(const QByteArray &file, const QString &id, QString *why);
+		void Fetch(const QString &id, int version);
+
+		QString key;
+		QNetworkAccessManager *net = nullptr;
+		QHash<QString, Pack> packs;
+		/** What the server lists: id -> version (packs with their file there), and the Ko-fi codes. */
+		QHash<QString, int> listed;
+		QHash<QString, QString> kofi;
+		QSet<QString> fetching;
+		qint64 listed_at = 0;
+		bool listing = false;
+		int rev = 0;
+};
+
+#endif // CHIAKI_LIVEEMOTES_H

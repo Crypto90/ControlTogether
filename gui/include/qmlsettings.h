@@ -274,6 +274,10 @@ class QmlSettings : public QObject
     Q_PROPERTY(int coplayVoiceVolume READ coplayVoiceVolume WRITE setCoplayVoiceVolume NOTIFY coplayChanged)
     Q_PROPERTY(int coplayMusicVolume READ coplayMusicVolume WRITE setCoplayMusicVolume NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayMusicMuted READ coplayMusicMuted WRITE setCoplayMusicMuted NOTIFY coplayChanged)
+    /** Emotes in a session: their sounds here, the controller's Create held for the wheel, the pack of the keys and the wheel. */
+    Q_PROPERTY(bool coplayEmoteSounds READ coplayEmoteSounds WRITE setCoplayEmoteSounds NOTIFY coplayChanged)
+    Q_PROPERTY(bool coplayEmoteCombo READ coplayEmoteCombo WRITE setCoplayEmoteCombo NOTIFY coplayChanged)
+    Q_PROPERTY(QString coplayEmotePack READ coplayEmotePack WRITE setCoplayEmotePack NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayMusicDuck READ coplayMusicDuck WRITE setCoplayMusicDuck NOTIFY coplayChanged)
     /** Friends may switch a SteamOS game computer between Game Mode and Desktop Mode (off at first). */
     Q_PROPERTY(bool coplayGuestsSwitchModes READ coplayGuestsSwitchModes WRITE setCoplayGuestsSwitchModes NOTIFY coplayChanged)
@@ -1087,6 +1091,12 @@ public:
     void setCoplayMusicVolume(int percent);
     bool coplayMusicMuted() const;
     void setCoplayMusicMuted(bool on);
+    bool coplayEmoteSounds() const;
+    void setCoplayEmoteSounds(bool on);
+    bool coplayEmoteCombo() const;
+    void setCoplayEmoteCombo(bool on);
+    QString coplayEmotePack() const;
+    void setCoplayEmotePack(const QString &pack);
     bool coplayMusicDuck() const;
     void setCoplayMusicDuck(bool on);
     bool coplayGuestsSwitchModes() const;

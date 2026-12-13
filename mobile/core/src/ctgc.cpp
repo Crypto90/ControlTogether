@@ -424,6 +424,13 @@ void ct_gc_set_pad(ct_gc *gc, const ct_pad *p, int kind)
 		ctguest::Remember(gc, *p, kind); // with the touchpad and motion of ct_gc_set_touches() and the rest
 	if(!gc || !p || !gc->started)
 		return;
+	// Shared, with friends in the room: Create held is the emote wheel, which stays out of the game
+	ct_pad wheel = *p;
+	if(gc->share.load())
+	{
+		ctinternal::HostEmotePad(wheel);
+		p = &wheel;
+	}
 	PadState s;
 	s.buttons = p->buttons;
 	s.l2 = p->l2;

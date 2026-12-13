@@ -260,6 +260,12 @@ protocol DisplayFeed: AnyObject {
     func inputs(_ json: String)
     func blob(_ hash: String, _ data: Data, skin: Bool)
     func cam(_ slot: Int, _ jpeg: Data)
+    /// Somebody's emote, ours too, or the controller's emote wheel (JSON, ct_callbacks.emote).
+    func emote(_ json: String)
+}
+
+extension DisplayFeed {
+    func emote(_ json: String) {}
 }
 
 final class Session: ObservableObject {
@@ -528,6 +534,13 @@ final class Session: ObservableObject {
                 guard let json else { return }
                 Session.of(user).addChat(String(cString: json))
             }
+            // Everybody's emotes, ours too, and the controller's wheel: to the display
+            cb.emote = { user, json in
+                guard let json else { return }
+                let text = String(cString: json)
+                let s = Session.of(user)
+                DispatchQueue.main.async { s.display?.emote(text) }
+            }
             cb.ended = { user, reason in
                 AppLog.info("The session ended (reason \(reason))")
                 Session.of(user).publish { $0.rejoin = ""; $0.phase = .ended(reason) }
@@ -593,6 +606,11 @@ final class Session: ObservableObject {
             if !look.proof.isEmpty, let seed = look.seed, seed.count == 32 {
                 seed.withUnsafeBytes { ct_session_set_ownership(h, look.proof, $0.bindMemory(to: UInt8.self).baseAddress) }
             }
+            // Emotes: the packs bought (their proofs, signed for the session), and the controller's wheel
+            if let seed = look.seed, seed.count == 32 {
+                seed.withUnsafeBytes { ct_session_set_emote_proofs(h, look.proofs, $0.bindMemory(to: UInt8.self).baseAddress) }
+            }
+            ct_session_set_emotes(h, emotePacks.joined(separator: ","), emotePack, emoteWheel ? 1 : 0)
             lock.lock()
             let wantNow = wantInputsOn
             lock.unlock()
@@ -759,6 +777,26 @@ final class Session: ObservableObject {
         withHandle { _ = ct_session_chat_reply($0, t, UInt32(seq)) }
     }
     func react(_ seq: Int, _ emoji: String, _ on: Bool) { withHandle { ct_session_react($0, UInt32(seq), emoji, on ? 1 : 0) } }
+
+    /// Emotes: the packs we may send, the one the wheel and the picker send from, the wheel on or off (settings).
+    lazy var emotePacks: [String] = Emotes.packs(proofs: look.proofs, seed: look.seed)
+    var emotePack = "free"
+    var emoteWheel = true
+
+    func setEmotePack(_ pack: String) {
+        emotePack = pack
+        let packs = emotePacks.joined(separator: ",")
+        let wheel: Int32 = emoteWheel ? 1 : 0
+        withHandle { ct_session_set_emotes($0, packs, pack, wheel) }
+    }
+
+    /// Our emote: to everybody, and back on the display at once. False sooner than a second after the last.
+    @discardableResult func emote(_ pack: String, _ index: Int) -> Bool {
+        guard emotePacks.contains(pack) else { return false }
+        var sent = false
+        withHandle { sent = ct_session_emote($0, pack, Int32(index)) != 0 }
+        return sent
+    }
 
     /// Mute a player just for us, or hear them again (the core drops their voice, nor lets it lower the music).
     func muteForMe(_ slot: Int, _ on: Bool) {

@@ -731,6 +731,10 @@ void ct_console_set_pad(ct_console *c, const ct_pad *p)
 	// Shared: the host mixes ours with the guests' and gives the console that (ctinternal::ConsoleMixed)
 	if(coplay::Host *h = c->share.load())
 	{
+		// Create held with friends in the room: the emote wheel, which stays out of the game
+		ct_pad wheel = *p;
+		ctinternal::HostEmotePad(wheel);
+		p = &wheel;
 		PadState s;
 		s.buttons = p->buttons;
 		s.l2 = p->l2;

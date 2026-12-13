@@ -258,6 +258,13 @@ void ct_host_set_guests_switch_modes(ct_host *host, int on);
  * in the form a guest's does.
  */
 void ct_host_react(ct_host *host, uint32_t seq, const char *emoji, int on);
+/* The host's own emote (a pack it owns, 0..7): to everybody, and to callbacks.emote at once. 0 sooner than a second after the last. */
+int ct_host_emote(ct_host *host, const char *pack, int index);
+/*
+ * The host's controller emote wheel (as ct_session_set_emotes): ct_console_set_pad and ct_gc_set_pad apply it
+ * while the console or the game computer is shared and friends are in the room.
+ */
+void ct_host_set_emotes(ct_host *host, const char *packs, const char *pack, int wheel);
 void ct_host_chat_delete(ct_host *host, uint32_t seq);
 void ct_host_chat_read(ct_host *host, uint32_t seq);
 

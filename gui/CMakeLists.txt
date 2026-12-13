@@ -71,7 +71,9 @@ set(SOURCE_FILES
 	include/skins.h
 	src/skins.cpp
 	include/liveskins.h
+	include/liveemotes.h
 	src/liveskins.cpp
+	src/liveemotes.cpp
 	include/skinprovider.h
 	src/skinprovider.cpp
 	include/scenepacks.h
@@ -159,6 +161,7 @@ set(SOURCE_FILES
 	include/coplaylinkpreview.h
 	src/coplaylinkpreview.cpp
 	src/streamsession_chat.cpp
+	src/streamsession_emotes.cpp
 	src/coplayaddress.cpp
 	src/coplaymeet.cpp
 	src/coplayrooms.cpp

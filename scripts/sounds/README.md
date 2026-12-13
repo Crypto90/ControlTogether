@@ -9,3 +9,4 @@ timing from `gui/src/qml/intro/IntroFilm.qml`.
     python3 make_alert_sounds.py OUT_DIR [name ...]
     python3 make_scene_music.py OUT_DIR [name ...]
     python3 make_intro_sound.py OUT_DIR
+    python3 make_emote_sounds.py OUT_DIR [pack/name ...]   (the emotes' sounds, OUT_DIR/<pack>/<name>.wav; then MP3, see NOTICE.md)

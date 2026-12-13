@@ -49,6 +49,9 @@ extension AppSettings {
     var keysJson: String { get { text("keys_json", "") } set { put(newValue, "keys_json") } }
     /// Just talk: the lobby (true) or the plain view.
     var lobby: Bool { get { flag("lobby", true) } set { put(newValue, "lobby") } }
+    /// Emotes: the pack the controller's wheel and the picker send from (their last), the wheel on or off.
+    var emotePack: String { get { text("emote_pack", "free") } set { put(newValue, "emote_pack") } }
+    var emoteWheel: Bool { get { flag("emote_wheel", true) } set { put(newValue, "emote_wheel") } }
 }
 
 /// A controller's buttons in the desktop's numbering, as its lists have them (play_menu_buttons, play_dpad_buttons).

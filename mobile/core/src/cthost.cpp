@@ -11,6 +11,7 @@
 #include "ctguest_internal.h"
 #include "ctroom_internal.h"
 #include "ctlive_internal.h"
+#include "ctemotes.h"
 
 #include <coplay/desktop.h>
 #include <coplay/friends_crypto.h>
@@ -436,6 +437,13 @@ struct ct_host
 	MixMode mix_before_device = MixMode::Together;
 	/** No game at all (ct_host_share_talk): the players only talk, see each other and write. */
 	bool talk = false;
+	/** The controller's emote wheel (ct_emote_pad, ct_host_set_emotes), and how many friends are in the room. */
+	ctemotes::Combo emote_combo;
+	std::mutex emote_mutex;
+	std::string emote_packs = "free";
+	std::string emote_pack = "free";
+	bool emote_wheel = true;
+	std::atomic<int> guest_count{0};
 	std::string twitch; // ct_host_set_twitch: ours for the room list, first in it
 	std::shared_ptr<HostExtras> extras = NewHostExtras();
 
@@ -1072,6 +1080,54 @@ struct ct_host
 #endif
 };
 
+namespace {
+/** The host that shares now (one at a time in an app): its wheel for the console's and the game computer's pads. */
+std::mutex g_emote_host_mutex;
+ct_host *g_emote_host = nullptr;
+} // namespace
+
+namespace ctinternal {
+
+ctemotes::Combo *HostEmoteCombo(ct_host *h)
+{
+	return h ? &h->emote_combo : nullptr;
+}
+
+void HostEmotePad(ct_pad &pad)
+{
+	std::lock_guard<std::mutex> hold(g_emote_host_mutex);
+	ct_host *h = g_emote_host;
+	if(!h)
+		return;
+	std::string packs, pack;
+	bool wheel;
+	{
+		std::lock_guard<std::mutex> lock(h->emote_mutex);
+		packs = h->emote_packs;
+		pack = h->emote_pack;
+		wheel = h->emote_wheel;
+	}
+	char chosen[40] = "";
+	ct_emote_pad(nullptr, h, &pad, wheel && h->host && h->guest_count.load() > 0, packs.c_str(), pack.c_str(), chosen, sizeof(chosen));
+	if(chosen[0])
+	{
+		{
+			std::lock_guard<std::mutex> lock(h->emote_mutex);
+			h->emote_pack = chosen;
+		}
+		if(h->cb.emote)
+			h->cb.emote(h->cb.user, (std::string("{\"chosen\":\"") + chosen + "\"}").c_str());
+	}
+}
+
+const ct_callbacks &HostCallbacks(ct_host *h)
+{
+	return h->cb;
+}
+
+} // namespace ctinternal
+
+
 extern "C" {
 
 ct_host *ct_host_new(const char *name, const uint8_t *avatar, size_t avatar_size, int max_guests, int policy,
@@ -1397,6 +1453,8 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 			self->cb.keyframe(self->cb.user);
 	};
 	hcb.on_guests_changed = [self] {
+		if(self->host)
+			self->guest_count = static_cast<int>(self->host->Guests().size());
 		self->SendBlobs();
 		self->SendState();
 		self->RoomChanged();
@@ -1424,6 +1482,14 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 		const std::string j = "{\"seq\":" + std::to_string(m.seq) + ",\"slot\":" + std::to_string(m.slot) + ",\"name\":" + Js(m.name)
 			+ ",\"text\":" + Js(m.text) + ",\"own\":" + (m.slot == 0 ? "true" : "false") + "}";
 		self->cb.chat(self->cb.user, j.c_str());
+	};
+	// Everybody's emotes, ours too: to the display
+	hcb.on_emote = [self](const Emote &e) {
+		if(!self->cb.emote)
+			return;
+		const std::string j = "{\"slot\":" + std::to_string(e.slot) + ",\"id\":" + std::to_string(e.id) + ",\"pack\":" + Js(e.pack)
+			+ ",\"index\":" + std::to_string(e.index) + ",\"mine\":" + (e.slot == 0 ? "true" : "false") + "}";
+		self->cb.emote(self->cb.user, j.c_str());
 	};
 	// The room's extras: friends' presses of our music, a friend's music, the chat with its previews
 	ctinternal::HostRoomHooks(self, hcb);
@@ -1735,6 +1801,11 @@ void ct_host_free(ct_host *h)
 {
 	if(!h)
 		return;
+	{
+		std::lock_guard<std::mutex> hold(g_emote_host_mutex);
+		if(g_emote_host == h)
+			g_emote_host = nullptr;
+	}
 	ctlive::SourceGone(h);
 	ExtrasStop(h);
 	{
@@ -3100,6 +3171,27 @@ void ct_host_set_guests_switch_modes(ct_host *h, int on)
 	// Steam's menus may be open right now: the friends' controllers reach them, or no longer
 	ExtrasPads(h);
 	h->SendState();
+}
+
+void ct_host_set_emotes(ct_host *h, const char *packs, const char *pack, int wheel)
+{
+	if(!h)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->emote_mutex);
+		h->emote_packs = packs ? packs : "free";
+		h->emote_pack = pack && *pack ? pack : "free";
+		h->emote_wheel = wheel != 0;
+	}
+	std::lock_guard<std::mutex> hold(g_emote_host_mutex);
+	g_emote_host = h;
+}
+
+int ct_host_emote(ct_host *h, const char *pack, int index)
+{
+	if(!h || !h->host || !pack || index < 0 || index >= kEmotesPerPack)
+		return 0;
+	return h->host->SendEmote(pack, static_cast<uint8_t>(index)) ? 1 : 0;
 }
 
 void ct_host_react(ct_host *h, uint32_t seq, const char *emoji, int on)

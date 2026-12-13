@@ -45,13 +45,19 @@
 //                         looks.json and only once its pack is there, never on a day of its own; the
 //                         others on "from", or at once without one; "about": one line about the skin,
 //                         at most 240 characters, for the project's website, optional)
+//     emotes.json        the premium emote packs of a session (web/js/emotemotion.js):
+//                        {"emotes":[{"id":"neon","name":"Neon Nights","version":1,"kofi":"..."}, ...]}, listed at
+//                        once or from a "from" day on, for the apps' "Get it" (ko-fi.com/s/<kofi>) and their files;
+//                        "free" is everybody's, in the apps, never here
+//     <id>.psrptemote    an emote pack's pictures and sounds, signed with the project's content key (made with
+//                        promo/emotes/make-packs.cjs; this file hands it out, it does not check it)
 //     <id>.psrptskin     the skin's file, signed with the project's content key (made with
 //                        promo/skins/make-skins.cjs; this file hands it out, it does not check it)
 //     <id>-tease.png     for a skin made for a look, optional: its tease as a look's (at most 12 x 7
 //                        and 2 KB), shown with the look's hint ahead of the look's day
 // The codes folder (PSRPT_LOOKS_CODES_DIR; unless set, "codes" in the looks folder) holds what
 // was bought on Ko-fi. None of it can be made again: keep the folder, and back it up.
-//     <sha256 of the code>.json      {"v":1,"looks":["neon-night"],"skins":["night-drive"],"skin_credits":<n>,
+//     <sha256 of the code>.json      {"v":1,"looks":["neon-night"],"skins":["night-drive"],"skin_credits":<n>,"emotes":["neon"],
 //                                     "order":"<sha256 of the order id>","created":<Unix time>,
 //                                     "owners":["<sha256 of an owner token>", ...],"member":"<a membership's name>",
 //                                     "mail":"<the mail mark of the order's e-mail address>",
@@ -87,16 +93,20 @@
 //                          never the skin's id, name, version or Ko-fi item)
 //                          and "skins":[{"id","name","version","family","look","size","kofi","about"}], the released skins
 //                          ("about" only when skins.json has one; nothing of a skin before its day, this line neither)
+//                          and "emotes":[{"id","name","kofi","version","size"}], the released emote packs of
+//                          emotes.json ("size" once its file is there)
 //     ?v=1&preview=<id>    a released look's preview, image/jpeg
 //     ?v=1&skin=<id>       a released skin's file, to anybody (the app's picker draws not-owned skins from it)
+//     ?v=1&emote=<id>      a released emote pack's file, to anybody (everybody in a session draws everybody's emotes)
 // The app (POST, form fields):
 //     v=1 action=get id=<id> key=<supporter key>
 //     v=1 action=get id=<id> owner=<owner token>      (a look that a code redeemed there covers)
 //   answer: the pack itself (application/octet-stream), or {"v":1,"ok":false,"error":"..."}
 //   (429 once the key or the installation fetched PSRPT_LOOKS_PER_KEY_DAY packs today, UTC)
 //     v=1 action=redeem code=<XXXX-XXXX-XXXX-XXXX> owner=<owner token>
-//   answer: {"v":1,"ok":true,"looks":["neon-night", ...],"skins":[...],"skin_credits":<n>} with the looks the
-//           code covers, the released skins it covers and the skins it may still choose; and for a
+//   answer: {"v":1,"ok":true,"looks":["neon-night", ...],"skins":[...],"skin_credits":<n>,"emotes":[...]} with the
+//           looks the code covers, the released skins it covers, the skins it may still choose and its emote
+//           packs; and for a
 //           code with a membership "member" ("active", "ended", "waiting" or "full") and while it is
 //           active "key" (a supporter key) and "until" (paid until, Unix time); or an error
 //   (403 "code":"full" once PSRPT_LOOKS_OWNERS_PER_CODE other installations redeemed it, with
@@ -173,7 +183,8 @@
 //
 // For whoever runs it, on the command line (as the web server's user):
 //     php psrpt_looks.php issue <order> <id> [<id> ...]    a new code for these looks (skins as skin:<id>, skins to
-//                                                          choose as credits:<n>), printed (for a
+//                                                          choose as credits:<n>, emote packs as emote:<id>
+//                                                          from emotes.json), printed (for a
 //                                                          buyer whose e-mail got lost: <order> is the
 //                                                          Ko-fi transaction id)
 //     php psrpt_looks.php find <o-... | order>             the codes behind a stamp or an order
@@ -666,6 +677,45 @@ function psrpt_looks_skins_released(string $dir, array $released_looks): array
     return $out;
 }
 
+/**
+ * The released emote packs (emotes.json), by id: {"id","name","kofi","version"} and "size" once the pack's
+ * signed file (<id>.psrptemote) is there. A pack with a "from" day comes on that day, like a look; "free"
+ * is everybody's, in the apps, and never one of them.
+ *
+ * @return array<string, array{id: string, name: string, kofi: string, version: int, size?: int}>
+ */
+function psrpt_looks_emotes_list(string $dir): array
+{
+    $data = json_decode((string) @file_get_contents($dir . DIRECTORY_SEPARATOR . 'emotes.json'), true);
+    $today = gmdate('Y-m-d');
+    $out = [];
+    foreach (is_array($data) && is_array($data['emotes'] ?? null) ? $data['emotes'] : [] as $pack) {
+        $id = is_array($pack) ? psrpt_looks_id($pack['id'] ?? null) : null;
+        if ($id === null || $id === 'free') {
+            continue;
+        }
+        $from = is_string($pack['from'] ?? null) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $pack['from']) ? $pack['from'] : '';
+        if ($from > $today) {
+            continue;
+        }
+        $kofi = is_string($pack['kofi'] ?? null) && preg_match('/^[0-9a-z]{1,40}$/i', $pack['kofi']) ? $pack['kofi'] : '';
+        $name = is_string($pack['name'] ?? null) ? substr(trim($pack['name']), 0, 60) : $id;
+        $version = is_int($pack['version'] ?? null) && $pack['version'] >= 1 ? $pack['version'] : 1;
+        // basename(): an id never names another folder
+        $file = $dir . DIRECTORY_SEPARATOR . basename($id) . '.psrptemote';
+        $out[$id] = ['id' => $id, 'name' => $name !== '' ? $name : $id, 'kofi' => $kofi, 'version' => $version]
+            + (is_file($file) ? ['size' => (int) filesize($file)] : []);
+    }
+    return $out;
+}
+
+/** A code's emote packs (well-formed ids, never "free"). @return list<string> */
+function psrpt_looks_code_emotes(array $record): array
+{
+    return is_array($record['emotes'] ?? null)
+        ? array_values(array_unique(array_filter($record['emotes'], fn ($e) => psrpt_looks_id($e) !== null && $e !== 'free'))) : [];
+}
+
 /** A code's skins (well-formed ids) and its credits for skins still to choose. @return array{0: list<string>, 1: int} */
 function psrpt_looks_code_skins(array $record): array
 {
@@ -720,14 +770,17 @@ function psrpt_looks_stamp(string $order_hash): string
  * hash), and for a membership ($member: its name, psrpt_looks_member_pay()) when given: 16 of the
  * 32 letters, 80 bits from the system's random source. $mail is the mail mark of the order's e-mail
  * address (psrpt_looks_mail_mark(), 64 hex digits; the shop's webhook makes it): with it the buyer
- * can get a new code and move it to a new computer by themselves. Gives the code, or null when it
- * could not be stored.
+ * can get a new code and move it to a new computer by themselves. $emotes: emote packs it holds
+ * (emotes.json's ids). Gives the code, or null when it could not be stored.
  */
-function psrpt_looks_code_create(string $codes, array $looks, string $order, string $member = '', string $mail = '', array $skins = [], int $skin_credits = 0): ?string
+function psrpt_looks_code_create(string $codes, array $looks, string $order, string $member = '', string $mail = '', array $skins = [], int $skin_credits = 0,
+    array $emotes = []): ?string
 {
+    $emotes = psrpt_looks_code_emotes(['emotes' => $emotes]);
     return psrpt_looks_code_store($codes, ['v' => 1, 'looks' => array_values($looks), 'order' => hash('sha256', $order), 'created' => time(), 'owners' => []]
         + ($skins ? ['skins' => array_values(array_filter($skins, fn ($s) => psrpt_looks_id($s) !== null))] : [])
         + ($skin_credits > 0 ? ['skin_credits' => min(1000, $skin_credits)] : [])
+        + ($emotes ? ['emotes' => $emotes] : [])
         + (preg_match('/^[0-9a-f]{64}$/', $member) ? ['member' => $member] : [])
         + (preg_match('/^[0-9a-f]{64}$/', $mail) ? ['mail' => $mail] : []));
 }
@@ -869,11 +922,12 @@ function psrpt_looks_index_change(string $codes, string $owner, string $add, str
     return psrpt_looks_unlock($handle, $list === $before ? null : ['codes' => $list]);
 }
 
-/** A code that works: not replaced by a new one, and with looks or a membership. */
+/** A code that works: not replaced by a new one, and with looks, skins, emote packs or a membership. */
 function psrpt_looks_live(array $record): bool
 {
     return !isset($record['replaced']) && ((is_array($record['looks'] ?? null) && $record['looks']) || is_string($record['member'] ?? null)
-        || (is_array($record['skins'] ?? null) && $record['skins']) || (is_int($record['skin_credits'] ?? null) && $record['skin_credits'] > 0));
+        || (is_array($record['skins'] ?? null) && $record['skins']) || (is_int($record['skin_credits'] ?? null) && $record['skin_credits'] > 0)
+        || psrpt_looks_code_emotes($record));
 }
 
 /** When a code last saw each of its installations: [owner hash => Unix time]. @return array<string, int> */
@@ -1253,8 +1307,8 @@ function psrpt_looks_limit(string $codes, string $name, int $most, int $now): bo
     return $ok;
 }
 
-/** What a code holds, in words for an e-mail: its looks' names, its skins' names ($skin_names, from skins.json), and a membership. */
-function psrpt_looks_code_words(array $record, array $names, array $skin_names = []): string
+/** What a code holds, in words for an e-mail: its looks' names, its skins' names ($skin_names, from skins.json), its emote packs' ($emote_names, emotes.json), and a membership. */
+function psrpt_looks_code_words(array $record, array $names, array $skin_names = [], array $emote_names = []): string
 {
     $words = [];
     foreach (is_array($record['looks'] ?? null) ? $record['looks'] : [] as $id) {
@@ -1268,6 +1322,9 @@ function psrpt_looks_code_words(array $record, array $names, array $skin_names =
     }
     if ($credits > 0) {
         $words[] = $credits === 1 ? 'one controller skin to choose' : $credits . ' controller skins to choose';
+    }
+    foreach (psrpt_looks_code_emotes($record) as $id) {
+        $words[] = 'the emotes ' . ($emote_names[$id]['name'] ?? $id);
     }
     if (is_string($record['member'] ?? null)) {
         $words[] = 'your membership\'s supporter key';
@@ -1315,9 +1372,10 @@ function psrpt_looks_lost(string $codes, string $dir, string $mark, string $addr
     }
     $names = psrpt_looks_list($dir);
     $skin_names = psrpt_looks_skins_list($dir);
+    $emote_names = psrpt_looks_emotes_list($dir);
     $words = [];
     foreach ($made as $hash => $code) {
-        $words[$code] = psrpt_looks_code_words($found[$hash][1], $names, $skin_names);
+        $words[$code] = psrpt_looks_code_words($found[$hash][1], $names, $skin_names, $emote_names);
     }
     [$subject, $text, $html] = psrpt_looks_mail_lost($words);
     $sent = $found && count($made) === count($found) && psrpt_looks_send($mailer, $address, $subject, $text, $html);
@@ -2172,8 +2230,10 @@ function psrpt_looks_cli(array $args): int
         // Looks by their ids, skins as skin:<id>, skins to choose as credits:<n>
         $known = psrpt_looks_list($dir);
         $known_skins = psrpt_looks_skins_list($dir);
+        $known_emotes = psrpt_looks_emotes_list($dir);
         $looks = [];
         $skins = [];
+        $emotes = [];
         $credits = 0;
         foreach (array_slice($args, 2) as $id) {
             $id = (string) $id;
@@ -2181,20 +2241,22 @@ function psrpt_looks_cli(array $args): int
                 $credits += (int) $m[1];
             } elseif (strncmp($id, 'skin:', 5) === 0 && isset($known_skins[substr($id, 5)])) {
                 $skins[substr($id, 5)] = substr($id, 5);
+            } elseif (strncmp($id, 'emote:', 6) === 0 && isset($known_emotes[substr($id, 6)])) {
+                $emotes[substr($id, 6)] = substr($id, 6);
             } elseif (isset($known[$id])) {
                 $looks[$id] = $id;
             } else {
-                fwrite(STDERR, 'looks.json has no look "' . $id . '" (skins as skin:<id> from skins.json, skins to choose as credits:<n>)' . "\n");
+                fwrite(STDERR, 'looks.json has no look "' . $id . '" (skins as skin:<id> from skins.json, skins to choose as credits:<n>, emote packs as emote:<id> from emotes.json)' . "\n");
                 return 1;
             }
         }
-        $code = psrpt_looks_code_create($codes, array_values($looks), trim((string) $args[1]), '', '', array_values($skins), $credits);
+        $code = psrpt_looks_code_create($codes, array_values($looks), trim((string) $args[1]), '', '', array_values($skins), $credits, array_values($emotes));
         if ($code === null) {
             fwrite(STDERR, "the code could not be stored in $codes\n");
             return 1;
         }
-        fwrite(STDOUT, $code . "\n" . 'for ' . implode(', ', array_merge($looks, array_map(fn ($s) => 'skin ' . $s, $skins)))
-            . ($credits > 0 ? ($looks || $skins ? ', ' : '') . $credits . ' skin(s) to choose' : '')
+        fwrite(STDOUT, $code . "\n" . 'for ' . implode(', ', array_merge($looks, array_map(fn ($s) => 'skin ' . $s, $skins), array_map(fn ($e) => 'emotes ' . $e, $emotes)))
+            . ($credits > 0 ? ($looks || $skins || $emotes ? ', ' : '') . $credits . ' skin(s) to choose' : '')
             . '; its packs name ' . psrpt_looks_stamp(hash('sha256', trim((string) $args[1]))) . "\n");
         return 0;
     }
@@ -2207,7 +2269,8 @@ function psrpt_looks_cli(array $args): int
                 continue;
             }
             $found++;
-            fwrite(STDOUT, $file . "\n    " . implode(', ', array_filter((array) ($record['looks'] ?? []), 'is_string'))
+            fwrite(STDOUT, $file . "\n    " . implode(', ', array_merge(array_filter((array) ($record['looks'] ?? []), 'is_string'),
+                array_map(fn ($e) => 'emotes ' . $e, psrpt_looks_code_emotes($record))))
                 . '; made ' . gmdate('Y-m-d H:i', (int) ($record['created'] ?? 0)) . ' UTC; on ' . count((array) ($record['owners'] ?? []))
                 . ' installation(s); ' . (is_string($record['mail'] ?? null) ? 'with' : 'without') . ' the mark of its e-mail address; its packs name '
                 . psrpt_looks_stamp($order) . "\n");
@@ -2325,6 +2388,7 @@ function psrpt_looks_redeemed(string $codes, string $owner, string $code_hash, a
     [$skins, $credits] = psrpt_looks_code_skins($record);
     $skins = array_values(array_filter($skins, fn ($s) => isset($skins_released[$s])));
     psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits,
+        'emotes' => psrpt_looks_code_emotes($record),
         'proofs' => psrpt_looks_proofs($codes, $owner, $_POST['inst'] ?? null, $skins_released, time())]
         + ($member !== '' ? psrpt_looks_member_key($codes, $member, $owner, true, time()) : []));
 }
@@ -2349,7 +2413,7 @@ function psrpt_looks_take(string $codes, string $file, string $code_hash, string
     [$looks, $member] = psrpt_looks_code_holds($codes, $record);
     [$code_skins, $code_credits] = psrpt_looks_code_skins($record);
     $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
-    if (!$looks && $member === '' && !$code_skins && $code_credits === 0) {
+    if (!$looks && $member === '' && !$code_skins && $code_credits === 0 && !psrpt_looks_code_emotes($record)) {
         psrpt_looks_unlock($handle);
         psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be read right now, try again']);
     }
@@ -2428,7 +2492,7 @@ function psrpt_looks_codes_of_mark(string $codes, string $mark): array
 
 /**
  * What a linked installation's address bought, newest first, never a code: ref (the first 16 hex
- * digits of the code's hash), looks, skins (released ones), skin_credits, member (its tier), used
+ * digits of the code's hash), looks, skins (released ones), skin_credits, emotes, member (its tier), used
  * (installations), most, here (this installation has it), given (given away with give).
  */
 function psrpt_looks_purchases(string $codes, string $owner, string $mark, array $skins_released): array
@@ -2439,12 +2503,13 @@ function psrpt_looks_purchases(string $codes, string $owner, string $mark, array
         [$skins, $credits] = psrpt_looks_code_skins($record);
         // As redeem: a look's skin says nothing of itself before the look's day
         $skins = array_values(array_filter($skins, fn ($s) => isset($skins_released[$s])));
-        if (!$looks && !$skins && $credits === 0 && $member === '') {
+        $emotes = psrpt_looks_code_emotes($record);
+        if (!$looks && !$skins && $credits === 0 && $member === '' && !$emotes) {
             continue;
         }
         $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
         $tier = $member !== '' ? (string) (psrpt_looks_member_read($codes, $member)['tier'] ?? '') : '';
-        $out[] = ['ref' => substr($hash, 0, 16), 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits,
+        $out[] = ['ref' => substr($hash, 0, 16), 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits, 'emotes' => $emotes,
             'used' => count($owners), 'most' => psrpt_looks_most($codes, $member), 'here' => in_array($owner, $owners, true),
             'given' => is_int($record['given'] ?? null), 'at' => (int) ($record['created'] ?? 0)]
             + ($member !== '' ? ['member' => $tier !== '' ? $tier : 'Supporter'] : []);
@@ -2539,11 +2604,16 @@ function psrpt_looks_inst_bind(string $codes, string $owner, string $inst): bool
     return hash_equals($kept, $inst);
 }
 
-/** What an installation owns now: the looks and the released skins of its live codes. @return array{0: list<string>, 1: list<string>} */
+/**
+ * What an installation owns now: the looks, the released skins and the emote packs of its live codes.
+ *
+ * @return array{0: list<string>, 1: list<string>, 2: list<string>}
+ */
 function psrpt_looks_owned(string $codes, string $owner, array $skins_released): array
 {
     $looks = [];
     $skins = [];
+    $emotes = [];
     foreach (psrpt_looks_index($codes, $owner) as $code_hash) {
         $record = json_decode((string) @file_get_contents($codes . DIRECTORY_SEPARATOR . $code_hash . '.json'), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - 64 hex digits (psrpt_looks_index()), in the codes folder
         if (!is_array($record) || !psrpt_looks_live($record) || !in_array($owner, is_array($record['owners'] ?? null) ? $record['owners'] : [], true)) {
@@ -2557,20 +2627,24 @@ function psrpt_looks_owned(string $codes, string $owner, array $skins_released):
                 $skins[$skin] = $skin;
             }
         }
+        foreach (psrpt_looks_code_emotes($record) as $pack) {
+            $emotes[$pack] = $pack;
+        }
     }
-    return [array_values($looks), array_values($skins)];
+    return [array_values($looks), array_values($skins), array_values($emotes)];
 }
 
 /**
- * One signed proof for each skin and look the installation owns: "psrpt-o1.<payload>.<signature>",
- * the payload {"v":1,"inst":"<its key>","item":"skin:<id>"|"look:<id>","iat":<now>,"exp":<until>}
+ * One signed proof for each skin, look and emote pack the installation owns: "psrpt-o1.<payload>.<signature>",
+ * the payload {"v":1,"inst":"<its key>","item":"skin:<id>"|"look:<id>"|"emote:<id>","iat":<now>,"exp":<until>}
  * (coplay's ownership.h checks it, offline, by the public key built into the apps). None without a
  * proof key, without an installation key, or for a token whose installation key is another.
  *
  * With a supporter key that is valid now ($supporter, psrpt_looks_supporter()'s answer), also the
  * proof "supporter:project", until the key runs out: a guest shows it to a host for the heart next
  * to its name, instead of the key, which opens the relay, the room links and the looks and so never
- * goes to another player. It names no id of the key's.
+ * goes to another player. It names no id of the key's. A supporter has every emote pack: a host takes
+ * that from the supporter's proof, so there is no "emote:" proof for packs a code does not hold.
  *
  * @return list<string>
  */
@@ -2581,10 +2655,11 @@ function psrpt_looks_proofs(string $codes, string $owner, $inst_text, array $ski
     if ($secret === null || $inst === null || !psrpt_looks_inst_bind($codes, $owner, $inst)) {
         return [];
     }
-    [$looks, $skins] = psrpt_looks_owned($codes, $owner, $skins_released);
+    [$looks, $skins, $emotes] = psrpt_looks_owned($codes, $owner, $skins_released);
     $until = $now + PSRPT_LOOKS_PROOF_DAYS * 86400;
     $items = [];
-    foreach (array_merge(array_map(fn ($s) => 'skin:' . $s, $skins), array_map(fn ($l) => 'look:' . $l, $looks)) as $item) {
+    foreach (array_merge(array_map(fn ($s) => 'skin:' . $s, $skins), array_map(fn ($l) => 'look:' . $l, $looks),
+        array_map(fn ($e) => 'emote:' . $e, $emotes)) as $item) {
         $items[] = [$item, $until];
     }
     if ($supporter !== null && isset($supporter['exp']) && (int) $supporter['exp'] > $now) {
@@ -2668,9 +2743,27 @@ if ($method !== 'POST') {
         readfile($file); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in skins.json, under basename()
         exit;
     }
+    if (isset($_GET['emote'])) {
+        // A released emote pack's file, to anybody: everybody in a session draws the emotes sent there
+        $id = psrpt_looks_id($_GET['emote']);
+        $emotes = psrpt_looks_emotes_list($dir);
+        if ($id === null || !isset($emotes[$id]['size'])) {
+            psrpt_looks_answer(404, ['ok' => false, 'error' => 'no such emote pack']);
+        }
+        $file = $dir . DIRECTORY_SEPARATOR . basename($id) . '.psrptemote';
+        psrpt_looks_cors_header();
+        header('Content-Type: application/octet-stream');
+        header('Content-Length: ' . (string) filesize($file)); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in emotes.json, under basename()
+        header('Cache-Control: public, max-age=3600');
+        header('X-Content-Type-Options: nosniff');
+        header("Content-Security-Policy: default-src 'none'");
+        readfile($file); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in emotes.json, under basename()
+        exit;
+    }
     // The next look: its day, its hint and its tease, nothing that names it (psrpt_looks_next())
     $next = psrpt_looks_next($dir);
-    psrpt_looks_answer(200, ['ok' => true, 'looks' => array_values($released), 'skins' => array_values($skins_released)]
+    psrpt_looks_answer(200, ['ok' => true, 'looks' => array_values($released), 'skins' => array_values($skins_released),
+        'emotes' => array_values(psrpt_looks_emotes_list($dir))]
         + ($next !== null ? ['next' => $next] : []));
 }
 
@@ -2717,7 +2810,7 @@ if ($action === 'peek') {
     $code_skins = array_values(array_filter($code_skins, fn ($s) => isset($skins_released[$s])));
     $tier = $member !== '' ? (string) (psrpt_looks_member_read($codes, $member)['tier'] ?? '') : '';
     psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks, 'skins' => $code_skins, 'skin_credits' => $code_credits,
-        'used' => count($owners), 'most' => psrpt_looks_most($codes, $member)]
+        'emotes' => psrpt_looks_code_emotes($record), 'used' => count($owners), 'most' => psrpt_looks_most($codes, $member)]
         + ($member !== '' ? ['member' => $tier !== '' ? $tier : 'Supporter'] : []));
 }
 

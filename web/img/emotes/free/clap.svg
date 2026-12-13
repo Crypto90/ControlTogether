@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="128" height="128">
+<!-- ControlTogether emote "Applause" (free pack). Project artwork, AGPL. -->
+<defs>
+<linearGradient id="skin" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#ffe680"/><stop offset="0.6" stop-color="#ffc43d"/><stop offset="1" stop-color="#ff9f1c"/>
+</linearGradient>
+<linearGradient id="cuff" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0" stop-color="#a979ff"/><stop offset="1" stop-color="#6a35e0"/>
+</linearGradient>
+<g id="fingers">
+<rect x="-17" y="-34" width="8.5" height="40" rx="4.25"/>
+<rect x="-8.5" y="-40" width="8.5" height="46" rx="4.25"/>
+<rect x="0" y="-38" width="8.5" height="44" rx="4.25"/>
+<rect x="8.5" y="-31" width="8.5" height="37" rx="4.25"/>
+</g>
+<rect id="thumb" x="-4.5" y="-17" width="9" height="30" rx="4.5" transform="translate(17 16) rotate(32)"/>
+<g id="hand">
+<use xlink:href="#fingers"/>
+<rect x="-17" y="-8" width="34" height="42" rx="12"/>
+<use xlink:href="#thumb"/>
+<rect x="-18" y="30" width="36" height="16" rx="5"/>
+</g>
+<g id="pair">
+<use xlink:href="#hand" transform="translate(37 72) rotate(18)"/>
+<use xlink:href="#hand" transform="translate(91 72) rotate(-18) scale(-1 1)"/>
+</g>
+<g id="lines">
+<path d="M64 6 V16 M52 10 L56.5 18 M76 10 L71.5 18"/>
+</g>
+<g id="painted">
+<g fill="url(#skin)" stroke="#d27f12" stroke-width="2.2"><use xlink:href="#fingers"/></g>
+<rect x="-17" y="-8" width="34" height="42" rx="12" fill="url(#skin)"/>
+<path d="M-12 2 Q0 9 12 2" fill="none" stroke="#d27f12" stroke-width="2.2" stroke-linecap="round" opacity="0.55"/>
+<use xlink:href="#thumb" fill="url(#skin)" stroke="#d27f12" stroke-width="2.2"/>
+<ellipse cx="-12.7" cy="-22" rx="2" ry="6" fill="#ffffff" opacity="0.5"/>
+<rect x="-18" y="30" width="36" height="16" rx="5" fill="url(#cuff)"/>
+<rect x="-14" y="33" width="4" height="10" rx="2" fill="#ffffff" opacity="0.3"/>
+</g>
+</defs>
+<g transform="translate(2.29 2.53) scale(0.949)">
+<use xlink:href="#pair" fill="#120827" stroke="#120827" stroke-width="12" stroke-linejoin="round" opacity="0.3" transform="translate(2 3)"/>
+<use xlink:href="#lines" fill="none" stroke="#120827" stroke-width="11" stroke-linecap="round" opacity="0.3" transform="translate(2 3)"/>
+<use xlink:href="#pair" fill="#ffffff" stroke="#ffffff" stroke-width="12" stroke-linejoin="round"/>
+<use xlink:href="#lines" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>
+<use xlink:href="#lines" fill="none" stroke="#ff8a1c" stroke-width="4.5" stroke-linecap="round"/>
+<use xlink:href="#painted" transform="translate(37 72) rotate(18)"/>
+<use xlink:href="#painted" transform="translate(91 72) rotate(-18) scale(-1 1)"/>
+</g>
+</svg>

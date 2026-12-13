@@ -1266,6 +1266,65 @@ foreach (['run out' => [$key('b2b2b2b2b2b2b2b2', time() - 10), 'this key has run
 [$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $proof_owner, 'key' => $supporter_key,
     'inst' => $b64(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()))]);
 check('not for another installation of the same token', $s === 403 && ($b['code'] ?? '') === 'other_installation', [$s, $b]);
+
+// Emote packs (emotes.json; their pictures and sounds in signed files, <id>.psrptemote): listed for the
+// apps' "Get it" and their files, a code holds them as "emotes", and each one owned is an ownership proof
+// "emote:<id>" a guest shows a host
+file_put_contents($work . '/looks/emotes.json', json_encode(['emotes' => [
+    ['id' => 'neon', 'name' => 'Neon Nights', 'kofi' => 'abc123def0', 'version' => 2],
+    ['id' => 'pixel', 'name' => 'Pixel Party', 'from' => gmdate('Y-m-d', time() + 86400 * 3)],
+    ['id' => 'free', 'name' => 'Everybody\'s'],
+    ['id' => '../up', 'name' => 'Escape'],
+]]));
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+check('the list names the released emote packs, never a later one, the free one or a broken id', $s === 200
+    && ($b['emotes'] ?? null) === [['id' => 'neon', 'name' => 'Neon Nights', 'kofi' => 'abc123def0', 'version' => 2]], [$s, $b['emotes'] ?? null]);
+[$s] = call($url, 'GET', ['v' => '1', 'emote' => 'neon']);
+check('no file for a pack whose file is not there yet', $s === 404, $s);
+$pack_file = "PSEM\x01" . str_repeat("\x07", 64) . "\x00\x00\x10\x00" . random_bytes(500);
+file_put_contents($work . '/looks/neon.psrptemote', $pack_file);
+file_put_contents($work . '/looks/pixel.psrptemote', $pack_file);
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+check('with its file, the pack says how large it is', $s === 200
+    && ($b['emotes'] ?? null) === [['id' => 'neon', 'name' => 'Neon Nights', 'kofi' => 'abc123def0', 'version' => 2, 'size' => strlen($pack_file)]], [$s, $b['emotes'] ?? null]);
+[$s, $raw, , $type] = call($url, 'GET', ['v' => '1', 'emote' => 'neon']);
+check('a released pack\'s file goes to anybody, as it is', $s === 200 && $raw === $pack_file && strpos((string) $type, 'application/octet-stream') === 0, [$s, $type]);
+[$s] = call($url, 'GET', ['v' => '1', 'emote' => 'pixel']);
+[$s2] = call($url, 'GET', ['v' => '1', 'emote' => '../neon']);
+[$s3] = call($url, 'GET', ['v' => '1', 'emote' => 'free']);
+check('never a pack before its day, another folder or the free one', $s === 404 && $s2 === 404 && $s3 === 404, [$s, $s2, $s3]);
+unlink($work . '/looks/pixel.psrptemote');
+[$st, $out, $err] = $cli(['issue', 'kofi-order-0401', 'emote:neon']);
+check('the operator issues a code for an emote pack', $st === 0 && preg_match($code_re, $out, $m) === 1 && strpos($out, 'emotes neon') !== false, [$st, $out, $err]);
+$code_emotes = $m[0] ?? '';
+[$st, $out] = $cli(['issue', 'kofi-order-0402', 'neon-night', 'emote:neon', 'emote:neon']);
+check('with a look, the pack once', $st === 0 && preg_match($code_re, $out, $m) === 1, [$st, $out]);
+$code_look_emotes = $m[0] ?? '';
+[$st, , $err] = $cli(['issue', 'kofi-order-0403', 'emote:gold']);
+[$st2] = $cli(['issue', 'kofi-order-0404', 'emote:free']);
+check('no code for a pack emotes.json does not have, nor for the free one', $st === 1 && $st2 === 1 && strpos($err, 'emote:<id>') !== false, [$st, $st2, $err]);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'peek', 'code' => $code_look_emotes]);
+check('a peek says which packs a code holds', $s === 200 && ($b['emotes'] ?? null) === ['neon'] && ($b['looks'] ?? null) === ['neon-night'], [$s, $b]);
+$emote_inst = $b64(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()));
+$emote_owner = $b64(random_bytes(32));
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'redeem', 'code' => $code_emotes, 'owner' => $emote_owner, 'inst' => $emote_inst]);
+$items = $proofs_of($b);
+check('a code of a pack alone works: redeemed, it says the pack, with its proof', $s === 200 && ($b['emotes'] ?? null) === ['neon']
+    && ($b['looks'] ?? null) === [] && isset($items['emote:neon']) && count($items) === 1, [$s, $b]);
+check('the pack\'s proof written exactly as coplay reads it, for this installation',
+    preg_match('/^\{"v":1,"inst":"[A-Za-z0-9_-]{43}","item":"emote:neon","iat":[0-9]+,"exp":[0-9]+\}$/', (string) ($items['emote:neon']['payload'] ?? '')) === 1
+    && ($items['emote:neon']['inst'] ?? '') === $emote_inst, $items);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $emote_owner, 'inst' => $emote_inst]);
+check('and again whenever the app asks for its proofs', $s === 200 && isset($proofs_of($b)['emote:neon']), [$s, $b]);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $proof_owner, 'inst' => $inst, 'key' => $supporter_key]);
+check('a supporter gets no pack\'s proof: the supporter\'s proof covers every pack', $s === 200 && isset($proofs_of($b)['supporter:project'])
+    && !array_filter(array_keys($proofs_of($b)), fn ($i) => strncmp($i, 'emote:', 6) === 0), [$s, $b]);
+unlink($work . '/looks/emotes.json');
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+check('without emotes.json the list has none', $s === 200 && ($b['emotes'] ?? null) === [], [$s, $b['emotes'] ?? null]);
+[$s] = call($url, 'GET', ['v' => '1', 'emote' => 'neon']);
+check('nor a file', $s === 404, $s);
+unlink($work . '/looks/neon.psrptemote');
 unlink($work . '/proof.key');
 
 // The page for web browsers (PSRPT_LOOKS_ORIGINS): the list, a skin, redeem, peek, choose, renew, its linked purchases and its proofs; nothing else
