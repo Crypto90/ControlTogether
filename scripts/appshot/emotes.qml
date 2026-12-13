@@ -18,6 +18,8 @@ Item {
     property string pack: "free"
     /** The packs the reel goes through, in turn. */
     property string packs: "free,neon"
+    /** The reel's label of what it shows ("none": without, as for a shop's pictures). */
+    property string caption: "mockup"
     /** The stand-in's page (Chiaki.page reads it from the arguments): "stream" for the reel. */
     property string page: ""
 
@@ -220,7 +222,7 @@ Item {
 
     // What the film shows now (the mockup's own words, not the app's)
     Rectangle {
-        visible: stage.part === "reel"
+        visible: stage.part === "reel" && stage.caption !== "none"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: 18
