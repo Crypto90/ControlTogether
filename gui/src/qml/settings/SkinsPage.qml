@@ -1179,7 +1179,7 @@ C.SettingsPage {
             title: qsTr("Skins")
             subtitle: page.supporter
                       ? qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. As a supporter every skin is yours, also the new ones.")
-                      : qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. The project's skins are 3 € each on Ko-fi, any four of your choice 9 €, and stay yours for good; or every one while you're a supporter.")
+                      : qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. The project's skins are 3 € each on Ko-fi, any four of your choice 9 €, matching sets with a code for each friend 5 € for two or 9 € for four, and stay yours for good; or every one while you're a supporter.")
             keywords: qsTr("controller skin look colour own everybody sees ko-fi")
             textMinimum: 150
 

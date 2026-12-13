@@ -25,6 +25,10 @@ Qt's `rcc`:
     (cd gui/res && "$RCC" -binary resources.qrc -o ../../build/appshot/resources.rcc \
                 && "$RCC" -binary overlay/overlay.qrc -o ../../build/appshot/overlay.rcc)
 
+On this Mac the toolchain needs the libc++ headers and OpenSSL 3 (for the skins' signature check):
+`-DCMAKE_CXX_FLAGS="-nostdinc++ -isystem /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/c++/v1"
+-DOPENSSL_ROOT_DIR=/opt/homebrew/opt/openssl@3`.
+
 `render.sh` looks for it at `build/appshot/appshot` (or `APPSHOT=`). The web page, the OBS overlay
 and the drawings are taken by Google Chrome without a window (`CHROME=` for another path);
 `ffmpeg`, `cwebp` and `sips` (macOS) cut and convert.
@@ -59,7 +63,13 @@ streaming, Twitch, friends, …). Here they are QML objects in `qml/org/streetpe
   `TwitchElements::sample()`); the scenes' data as `LiveScenes` builds it. Which page is rendered
   is `Chiaki.page`, so the data can differ per picture (`onAir`, `turns`).
 - `providers.cpp` gives the pages the app's `QmlSvgProvider`, webcams from `data/cams/<slot>.jpg`
-  and the QR code of the join page (`third-party/qrcodegen`, as `LiveScenes` makes it).
+  and the QR code of the join page (`third-party/qrcodegen`, as `LiveScenes` makes it), and the
+  controller skins drawn by the app's own code (`gui/src/skins.cpp`, its `image://skin/` provider) from
+  real skin files: every `.psrptskin` in `APPSHOT_SKINS`, checked with `APPSHOT_SKIN_PUBKEY`. A new
+  design's mockup is signed with a key made for it (`promo/skins/make-skins.cjs keygen` into a scratch
+  folder, then `build --key … --out …`), never the project's content key. `page=settings:skins:sets`
+  (the skins page with the looks', the matching and the other families) and `page=gift…` list them in
+  `Chiaki.skins`; without `APPSHOT_SKINS` the cards stay empty.
 - `data/`: the people's pictures (`people/`) and webcams (`cams/<slot>.jpg`), the game picture
   and the rooms' live pictures. The people are the webcams of the website's "Like on the same
   couch", each in a room of their own with a headset on: `people.html` draws them, `people.py`

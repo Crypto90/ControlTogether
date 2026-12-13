@@ -45,6 +45,11 @@
 //                         looks.json and only once its pack is there, never on a day of its own; the
 //                         others on "from", or at once without one; "about": one line about the skin,
 //                         at most 240 characters, for the project's website, optional)
+//                        and matching skins, which come in sets: "set":"perfect-fit" on each skin of a set, and
+//                        "sets":[{"id":"perfect-fit","name":"Perfect Fit","of":2,"kofi":"...","about":"..."}]
+//                        ("of": 2 or 4, the friends a set's item is for: it gives a code for each, every code
+//                         holding the whole set, psrpt_looks_set_codes_create(); a set is out once all its
+//                         skins are, and has exactly "of" of them; a set's skin is no look's)
 //     emotes.json        the premium emote packs of a session (web/js/emotemotion.js):
 //                        {"emotes":[{"id":"neon","name":"Neon Nights","version":1,"kofi":"..."}, ...]}, listed at
 //                        once or from a "from" day on, for the apps' "Get it" (ko-fi.com/s/<kofi>) and their files;
@@ -58,6 +63,7 @@
 // The codes folder (PSRPT_LOOKS_CODES_DIR; unless set, "codes" in the looks folder) holds what
 // was bought on Ko-fi. None of it can be made again: keep the folder, and back it up.
 //     <sha256 of the code>.json      {"v":1,"looks":["neon-night"],"skins":["night-drive"],"skin_credits":<n>,"emotes":["neon"],
+//                                     "set":"<a set of matching skins: this code is one of its codes>",
 //                                     "order":"<sha256 of the order id>","created":<Unix time>,
 //                                     "owners":["<sha256 of an owner token>", ...],"member":"<a membership's name>",
 //                                     "mail":"<the mail mark of the order's e-mail address>",
@@ -91,8 +97,10 @@
 //                          "next":{...,"skin":{"tease":"<base64 of the PNG>"}} when a skin of skins.json is
 //                          made for that look and <skin id>-tease.png is such a picture: only its tease,
 //                          never the skin's id, name, version or Ko-fi item)
-//                          and "skins":[{"id","name","version","family","look","size","kofi","about"}], the released skins
-//                          ("about" only when skins.json has one; nothing of a skin before its day, this line neither)
+//                          and "skins":[{"id","name","version","family","look","set","size","kofi","about"}], the released skins
+//                          ("about" only when skins.json has one; nothing of a skin before its day, this line neither;
+//                          "set" for a matching skin), "sets":[{"id","name","of","kofi","about"}] the sets whose
+//                          skins are all out (no "sets" when there is none),
 //                          and "emotes":[{"id","name","kofi","version","size"}], the released emote packs of
 //                          emotes.json ("size" once its file is there)
 //     ?v=1&preview=<id>    a released look's preview, image/jpeg
@@ -114,7 +122,7 @@
 //    installation for each. 410 "code":"replaced" for a code that lost replaced by a new one)
 //     v=1 action=peek code=<code>
 //   answer: {"v":1,"ok":true,"looks":[...],"skins":[...],"skin_credits":<n>,"used":<installations>,"most":<n>}
-//           and "member" (its tier) for a code with a membership: what a code holds, without redeeming
+//           and "member" (its tier) for a code with a membership, "set" for one of a set's codes: what a code holds, without redeeming
 //           it and without writing anything (a gift: the giver's app checks the code before sending it
 //           to a friend); errors as redeem (400, 404, 410 "replaced")
 //     v=1 action=link owner=<owner token> email=<address>
@@ -155,7 +163,8 @@
 //    "code":"unavailable")
 //     v=1 action=choose code=<code> owner=<owner token> skin=<id>     (or ref=<ref> for a linked installation's purchase)
 //   answer: as redeem: one of the code's skin credits spent on a released skin it does not cover yet, for
-//           good and for every installation of the code; 403 "code":"none" without credits left, 409
+//           good and for every installation of the code; 403 "code":"set" for a matching skin (it comes only
+//           with its set), 403 "code":"none" without credits left, 409
 //           "code":"covered" for a skin it covers already, 404 for no such skin (or not out yet); 429 after
 //           PSRPT_LOOKS_CHOOSE_PER_DAY a code and day
 //     v=1 action=release owner=<owner token>
@@ -184,7 +193,8 @@
 // For whoever runs it, on the command line (as the web server's user):
 //     php psrpt_looks.php issue <order> <id> [<id> ...]    a new code for these looks (skins as skin:<id>, skins to
 //                                                          choose as credits:<n>, emote packs as emote:<id>
-//                                                          from emotes.json), printed (for a
+//                                                          from emotes.json; or set:<id> alone, a set's codes,
+//                                                          one for each friend), printed (for a
 //                                                          buyer whose e-mail got lost: <order> is the
 //                                                          Ko-fi transaction id)
 //     php psrpt_looks.php find <o-... | order>             the codes behind a stamp or an order
@@ -609,14 +619,16 @@ function psrpt_looks_released(string $dir): array
 
 /**
  * Every skin of skins.json with a well-formed id: "look" the look it is made for (it comes out with it),
- * "from" its own day for any other ("" at once).
+ * "from" its own day for any other ("" at once), "set" the set of matching skins it belongs to ("" none;
+ * a set skins.json's "sets" names, psrpt_looks_sets_list(), and never a look's skin).
  *
- * @return array<string, array{id: string, name: string, version: int, family: string, look: string, from: string, kofi: string, about: string}>
+ * @return array<string, array{id: string, name: string, version: int, family: string, look: string, from: string, kofi: string, about: string, set: string}>
  */
 function psrpt_looks_skins_list(string $dir): array
 {
     $raw = @file_get_contents($dir . DIRECTORY_SEPARATOR . 'skins.json');
     $data = is_string($raw) ? json_decode($raw, true) : null;
+    $sets = psrpt_looks_sets_list($dir);
     $skins = [];
     foreach (is_array($data) && is_array($data['skins'] ?? null) ? $data['skins'] : [] as $skin) {
         if (!is_array($skin)) {
@@ -636,6 +648,7 @@ function psrpt_looks_skins_list(string $dir): array
         $about = is_string($skin['about'] ?? null) ? preg_replace('/[\x00-\x1F\x7F\s]+/u', ' ', $skin['about']) : '';
         $about = trim(is_string($about) ? $about : '');
         $about = function_exists('mb_substr') ? mb_substr($about, 0, 240) : substr($about, 0, 240);
+        $set = isset($skin['set']) ? psrpt_looks_id($skin['set']) : '';
         $skins[$id] = [
             'id' => $id,
             'name' => $name !== '' ? $name : $id,
@@ -646,9 +659,87 @@ function psrpt_looks_skins_list(string $dir): array
             'from' => $look !== '' ? '' : $from,
             'kofi' => is_string($kofi) && preg_match('/^[a-z0-9]{1,40}$/i', $kofi) ? strtolower($kofi) : '',
             'about' => $about,
+            // A matching skin: only of a set skins.json has, and never a look's
+            'set' => $set !== null && $set !== '' && $look === '' && isset($sets[$set]) ? $set : '',
         ];
     }
     return $skins;
+}
+
+/**
+ * The sets of matching skins in skins.json ("sets"): id, name, "of" (2 or 4: the friends its item is
+ * for, a code each), its Ko-fi item, one line about it. Whether a set is out: psrpt_looks_sets_released().
+ *
+ * @return array<string, array{id: string, name: string, of: int, kofi: string, about: string}>
+ */
+function psrpt_looks_sets_list(string $dir): array
+{
+    $raw = @file_get_contents($dir . DIRECTORY_SEPARATOR . 'skins.json');
+    $data = is_string($raw) ? json_decode($raw, true) : null;
+    $sets = [];
+    foreach (is_array($data) && is_array($data['sets'] ?? null) ? $data['sets'] : [] as $set) {
+        if (!is_array($set)) {
+            continue;
+        }
+        $id = psrpt_looks_id($set['id'] ?? null);
+        $of = $set['of'] ?? null;
+        if ($id === null || ($of !== 2 && $of !== 4)) {
+            continue;
+        }
+        $name = is_string($set['name'] ?? null) ? trim($set['name']) : '';
+        $name = function_exists('mb_substr') ? mb_substr($name, 0, 60) : substr($name, 0, 60);
+        $about = is_string($set['about'] ?? null) ? preg_replace('/[\x00-\x1F\x7F\s]+/u', ' ', $set['about']) : '';
+        $about = trim(is_string($about) ? $about : '');
+        $about = function_exists('mb_substr') ? mb_substr($about, 0, 240) : substr($about, 0, 240);
+        $kofi = $set['kofi'] ?? null;
+        $sets[$id] = [
+            'id' => $id,
+            'name' => $name !== '' ? $name : $id,
+            'of' => $of,
+            'kofi' => is_string($kofi) && preg_match('/^[a-z0-9]{1,40}$/i', $kofi) ? strtolower($kofi) : '',
+            'about' => $about,
+        ];
+    }
+    return $sets;
+}
+
+/**
+ * The skins of each set (psrpt_looks_skins_list()'s order), whether out or not: set id => skin ids.
+ *
+ * @return array<string, list<string>>
+ */
+function psrpt_looks_set_members(array $skins): array
+{
+    $out = [];
+    foreach ($skins as $id => $skin) {
+        if (($skin['set'] ?? '') !== '') {
+            $out[$skin['set']][] = (string) $id;
+        }
+    }
+    return $out;
+}
+
+/**
+ * The sets that are out: every one of its skins out ($skins_released, psrpt_looks_skins_released(),
+ * which lists a set's skins only together), exactly as many as its "of". Before that a set says
+ * nothing of itself, as a skin does not.
+ *
+ * @return array<string, array{id: string, name: string, of: int, kofi?: string, about?: string}>
+ */
+function psrpt_looks_sets_released(string $dir, array $skins_released): array
+{
+    $members = psrpt_looks_set_members(psrpt_looks_skins_list($dir));
+    $out = [];
+    foreach (psrpt_looks_sets_list($dir) as $id => $set) {
+        $skins = $members[$id] ?? [];
+        if (count($skins) !== $set['of'] || array_diff($skins, array_keys($skins_released))) {
+            continue;
+        }
+        $out[$id] = ['id' => $id, 'name' => $set['name'], 'of' => $set['of']]
+            + ($set['kofi'] !== '' ? ['kofi' => $set['kofi']] : [])
+            + ($set['about'] !== '' ? ['about' => $set['about']] : []);
+    }
+    return $out;
 }
 
 /**
@@ -660,7 +751,8 @@ function psrpt_looks_skins_released(string $dir, array $released_looks): array
 {
     $today = gmdate('Y-m-d');
     $out = [];
-    foreach (psrpt_looks_skins_list($dir) as $id => $skin) {
+    $list = psrpt_looks_skins_list($dir);
+    foreach ($list as $id => $skin) {
         $file = $dir . DIRECTORY_SEPARATOR . basename($id) . '.psrptskin';
         if ($skin['look'] !== '' ? !isset($released_looks[$skin['look']]) : $skin['from'] > $today) {
             continue;
@@ -670,9 +762,19 @@ function psrpt_looks_skins_released(string $dir, array $released_looks): array
         }
         $out[$id] = ['id' => $id, 'name' => $skin['name'], 'version' => $skin['version'], 'family' => $skin['family']]
             + ($skin['look'] !== '' ? ['look' => $skin['look']] : [])
+            + ($skin['set'] !== '' ? ['set' => $skin['set']] : [])
             + ['size' => (int) filesize($file)]
             + ($skin['kofi'] !== '' ? ['kofi' => $skin['kofi']] : [])
             + ($skin['about'] !== '' ? ['about' => $skin['about']] : []);
+    }
+    // A matching skin comes out with its whole set: every skin of the set out, exactly as many as it is for
+    $sets = psrpt_looks_sets_list($dir);
+    foreach (psrpt_looks_set_members($list) as $set => $members) {
+        if (count($members) !== ($sets[$set]['of'] ?? 0) || array_diff($members, array_keys($out))) {
+            foreach ($members as $id) {
+                unset($out[$id]);
+            }
+        }
     }
     return $out;
 }
@@ -783,6 +885,44 @@ function psrpt_looks_code_create(string $codes, array $looks, string $order, str
         + ($emotes ? ['emotes' => $emotes] : [])
         + (preg_match('/^[0-9a-f]{64}$/', $member) ? ['member' => $member] : [])
         + (preg_match('/^[0-9a-f]{64}$/', $mail) ? ['mail' => $mail] : []));
+}
+
+/**
+ * The codes of a set of matching skins bought with this order: one for each friend the set is for
+ * (its "of": two or four), each holding every skin of the set (out or not yet: a skin says nothing of
+ * itself before its day), each its own code with its own six installations, all with the order's
+ * mail mark. The shop's webhook mails them together: one for the buyer, the others to give. Gives the
+ * codes, or null when the set is not in skins.json or a code could not be stored (then none is kept).
+ *
+ * @return list<string>|null
+ */
+function psrpt_looks_set_codes_create(string $codes, string $dir, string $set, string $order, string $mail = ''): ?array
+{
+    $sets = psrpt_looks_sets_list($dir);
+    $members = psrpt_looks_set_members(psrpt_looks_skins_list($dir))[$set] ?? [];
+    if (!isset($sets[$set]) || count($members) !== $sets[$set]['of']) {
+        return null;
+    }
+    $made = [];
+    for ($i = 0; $i < $sets[$set]['of']; $i++) {
+        $code = psrpt_looks_code_store($codes, ['v' => 1, 'looks' => [], 'skins' => $members, 'set' => $set, 'order' => hash('sha256', $order),
+            'created' => time(), 'owners' => []] + (preg_match('/^[0-9a-f]{64}$/', $mail) ? ['mail' => $mail] : []));
+        if ($code === null) {
+            foreach ($made as $old) {
+                @unlink(psrpt_looks_code_file($codes, $old));
+            }
+            return null;
+        }
+        $made[] = $code;
+    }
+    return $made;
+}
+
+/** The set of matching skins a code is one of the codes of, or "". */
+function psrpt_looks_code_set(array $record): string
+{
+    $set = isset($record['set']) ? psrpt_looks_id($record['set']) : null;
+    return $set !== null ? $set : '';
 }
 
 /** Stores a code's record under a new code it makes for it; gives the code, or null when it could not be stored. */
@@ -1307,8 +1447,12 @@ function psrpt_looks_limit(string $codes, string $name, int $most, int $now): bo
     return $ok;
 }
 
-/** What a code holds, in words for an e-mail: its looks' names, its skins' names ($skin_names, from skins.json), its emote packs' ($emote_names, emotes.json), and a membership. */
-function psrpt_looks_code_words(array $record, array $names, array $skin_names = [], array $emote_names = []): string
+/**
+ * What a code holds, in words for an e-mail: its looks' names, its skins' names ($skin_names, from
+ * skins.json), its emote packs' ($emote_names, emotes.json), a set of matching skins by its name
+ * ($set_names, psrpt_looks_sets_list()), and a membership.
+ */
+function psrpt_looks_code_words(array $record, array $names, array $skin_names = [], array $emote_names = [], array $set_names = []): string
 {
     $words = [];
     foreach (is_array($record['looks'] ?? null) ? $record['looks'] : [] as $id) {
@@ -1317,6 +1461,14 @@ function psrpt_looks_code_words(array $record, array $names, array $skin_names =
         }
     }
     [$skins, $credits] = psrpt_looks_code_skins($record);
+    $set = psrpt_looks_code_set($record);
+    if ($set !== '') {
+        $of = array_map(fn ($id) => $skin_names[$id]['name'] ?? $id, $skins);
+        $last = array_pop($of);
+        $words[] = 'the matching skins ' . ($set_names[$set]['name'] ?? $set)
+            . ($last !== null ? ' (' . ($of ? implode(', ', $of) . ' and ' : '') . $last . ')' : '');
+        $skins = [];
+    }
     foreach ($skins as $id) {
         $words[] = 'the controller skin ' . ($skin_names[$id]['name'] ?? $id);
     }
@@ -1373,9 +1525,10 @@ function psrpt_looks_lost(string $codes, string $dir, string $mark, string $addr
     $names = psrpt_looks_list($dir);
     $skin_names = psrpt_looks_skins_list($dir);
     $emote_names = psrpt_looks_emotes_list($dir);
+    $set_names = psrpt_looks_sets_list($dir);
     $words = [];
     foreach ($made as $hash => $code) {
-        $words[$code] = psrpt_looks_code_words($found[$hash][1], $names, $skin_names, $emote_names);
+        $words[$code] = psrpt_looks_code_words($found[$hash][1], $names, $skin_names, $emote_names, $set_names);
     }
     [$subject, $text, $html] = psrpt_looks_mail_lost($words);
     $sent = $found && count($made) === count($found) && psrpt_looks_send($mailer, $address, $subject, $text, $html);
@@ -2227,6 +2380,18 @@ function psrpt_looks_cli(array $args): int
     $codes = psrpt_looks_codes_dir($dir);
     $command = (string) ($args[0] ?? '');
     if ($command === 'issue' && count($args) >= 3 && trim((string) $args[1]) !== '') {
+        // A set of matching skins alone: its codes, one for each friend
+        if (count($args) === 3 && strncmp((string) $args[2], 'set:', 4) === 0) {
+            $set = substr((string) $args[2], 4);
+            $made = psrpt_looks_set_codes_create($codes, $dir, $set, trim((string) $args[1]));
+            if ($made === null) {
+                fwrite(STDERR, 'skins.json has no set "' . $set . '" with all its skins, or the codes could not be stored in ' . $codes . "\n");
+                return 1;
+            }
+            fwrite(STDOUT, implode("\n", $made) . "\n" . 'for the set ' . $set . ', a code for each friend (every code holds the whole set); their packs name '
+                . psrpt_looks_stamp(hash('sha256', trim((string) $args[1]))) . "\n");
+            return 0;
+        }
         // Looks by their ids, skins as skin:<id>, skins to choose as credits:<n>
         $known = psrpt_looks_list($dir);
         $known_skins = psrpt_looks_skins_list($dir);
@@ -2246,7 +2411,7 @@ function psrpt_looks_cli(array $args): int
             } elseif (isset($known[$id])) {
                 $looks[$id] = $id;
             } else {
-                fwrite(STDERR, 'looks.json has no look "' . $id . '" (skins as skin:<id> from skins.json, skins to choose as credits:<n>, emote packs as emote:<id> from emotes.json)' . "\n");
+                fwrite(STDERR, 'looks.json has no look "' . $id . '" (skins as skin:<id> from skins.json, skins to choose as credits:<n>, emote packs as emote:<id> from emotes.json, a set as set:<id> alone)' . "\n");
                 return 1;
             }
         }
@@ -2387,9 +2552,11 @@ function psrpt_looks_redeemed(string $codes, string $owner, string $code_hash, a
     // Only skins that are out: a code for a look's skin says nothing of it before the look's day
     [$skins, $credits] = psrpt_looks_code_skins($record);
     $skins = array_values(array_filter($skins, fn ($s) => isset($skins_released[$s])));
+    $set = psrpt_looks_code_set($record);
     psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits,
         'emotes' => psrpt_looks_code_emotes($record),
         'proofs' => psrpt_looks_proofs($codes, $owner, $_POST['inst'] ?? null, $skins_released, time())]
+        + ($set !== '' && $skins ? ['set' => $set] : [])
         + ($member !== '' ? psrpt_looks_member_key($codes, $member, $owner, true, time()) : []));
 }
 
@@ -2492,7 +2659,7 @@ function psrpt_looks_codes_of_mark(string $codes, string $mark): array
 
 /**
  * What a linked installation's address bought, newest first, never a code: ref (the first 16 hex
- * digits of the code's hash), looks, skins (released ones), skin_credits, emotes, member (its tier), used
+ * digits of the code's hash), looks, skins (released ones), skin_credits, emotes, set (one of a set's codes), member (its tier), used
  * (installations), most, here (this installation has it), given (given away with give).
  */
 function psrpt_looks_purchases(string $codes, string $owner, string $mark, array $skins_released): array
@@ -2509,9 +2676,11 @@ function psrpt_looks_purchases(string $codes, string $owner, string $mark, array
         }
         $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
         $tier = $member !== '' ? (string) (psrpt_looks_member_read($codes, $member)['tier'] ?? '') : '';
+        $set = psrpt_looks_code_set($record);
         $out[] = ['ref' => substr($hash, 0, 16), 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits, 'emotes' => $emotes,
             'used' => count($owners), 'most' => psrpt_looks_most($codes, $member), 'here' => in_array($owner, $owners, true),
             'given' => is_int($record['given'] ?? null), 'at' => (int) ($record['created'] ?? 0)]
+            + ($set !== '' && $skins ? ['set' => $set] : [])
             + ($member !== '' ? ['member' => $tier !== '' ? $tier : 'Supporter'] : []);
     }
     usort($out, fn ($a, $b) => $b['at'] <=> $a['at']);
@@ -2707,6 +2876,7 @@ if ($dir === '' || !is_dir($dir)) {
 psrpt_looks_deny($dir);
 $released = psrpt_looks_released($dir);
 $skins_released = psrpt_looks_skins_released($dir, $released);
+$sets_released = psrpt_looks_sets_released($dir, $skins_released);
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($method !== 'POST') {
@@ -2764,6 +2934,7 @@ if ($method !== 'POST') {
     $next = psrpt_looks_next($dir);
     psrpt_looks_answer(200, ['ok' => true, 'looks' => array_values($released), 'skins' => array_values($skins_released),
         'emotes' => array_values(psrpt_looks_emotes_list($dir))]
+        + ($sets_released ? ['sets' => array_values($sets_released)] : [])
         + ($next !== null ? ['next' => $next] : []));
 }
 
@@ -2809,8 +2980,11 @@ if ($action === 'peek') {
     // As redeem: a look's skin says nothing of itself before the look's day
     $code_skins = array_values(array_filter($code_skins, fn ($s) => isset($skins_released[$s])));
     $tier = $member !== '' ? (string) (psrpt_looks_member_read($codes, $member)['tier'] ?? '') : '';
+    // One of a set's codes: a gift of matching skins names its set (once its skins are out)
+    $set = psrpt_looks_code_set($record);
     psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks, 'skins' => $code_skins, 'skin_credits' => $code_credits,
         'emotes' => psrpt_looks_code_emotes($record), 'used' => count($owners), 'most' => psrpt_looks_most($codes, $member)]
+        + ($set !== '' && $code_skins ? ['set' => $set] : [])
         + ($member !== '' ? ['member' => $tier !== '' ? $tier : 'Supporter'] : []));
 }
 
@@ -2837,6 +3011,10 @@ if ($action === 'choose') {
     $skin = psrpt_looks_id($_POST['skin'] ?? null);
     if ($skin === null || !isset($skins_released[$skin])) {
         psrpt_looks_answer(404, ['ok' => false, 'error' => 'no such skin']);
+    }
+    // A matching skin comes only with its set: a code for each friend
+    if (isset($skins_released[$skin]['set'])) {
+        psrpt_looks_answer(403, ['ok' => false, 'code' => 'set', 'error' => 'this skin comes only with its set of matching skins']);
     }
     $code_hash = basename($code_file, '.json');
     if (!psrpt_looks_limit($codes, 'choose:' . $code_hash, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_CHOOSE_PER_DAY', (string) PSRPT_LOOKS_CHOOSE_PER_DAY)), time())) {

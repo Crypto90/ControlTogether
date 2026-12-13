@@ -268,8 +268,11 @@ a code that is not known, was replaced, or holds something else. A gift is a `te
 `gift` = `{"v": 1, "code", "what", "name", "design", "note"}`:
 
 - `code`: `XXXX-XXXX-XXXX-XXXX` of `2-9`, `A-H`, `J-N`, `P-Z` (as the looks server writes it);
-- `what`: `skin:<id>`, `look:<id>`, `lookskin:<id>` (a look with its skin), `four` (any four skins),
-  `year` (a year as a supporter); an id is 1 to 40 of `a-z`, `0-9`, `-`, not starting with `-`;
+- `what`: `skin:<id>`, `look:<id>`, `lookskin:<id>` (a look with its skin), `match:<set>` (one code of a
+  set of matching skins: the set's item gives a code for each friend, every code holding the whole set,
+  and `peek` names the set as `"set"`), `four` (any four skins), `year` (a year as a supporter); an id is
+  1 to 40 of `a-z`, `0-9`, `-`, not starting with `-`. An app older than `match:` keeps such a gift as
+  text: the code, where to redeem it and the note;
 - `name` (at most 80 bytes, one line), `design` (`winter`, `ginger` or `neon`; anything else is
   `winter`), `note` (the giver's words, at most 500 bytes, line breaks kept).
 

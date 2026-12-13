@@ -418,7 +418,7 @@ class Page {
       textMin: 150,
       subtitle: supporter ? 'Every skin is yours as a supporter. Everybody in your sessions sees the one you wear.'
         : credits ? `You may choose ${credits} more skin${credits === 1 ? '' : 's'} with your code: try one on, then choose it. It stays yours.`
-          : 'Each 3 € on Ko-fi, any four for 9 €, or all of them with a membership. Try one on to see it on your controller.',
+          : 'Each 3 € on Ko-fi, any four for 9 €, matching sets with a code for each friend 5 € for two or 9 € for four, or all of them with a membership. Try one on to see it on your controller.',
       controls: supporter ? [] : [pill('ghost', 'Ko-fi shop', 'link', () => call('open', { url: KOFI_SHOP }))],
     });
     const rows = [intro];
@@ -590,6 +590,9 @@ class Page {
   purchaseName(p) {
     if (p.member) return `Membership: ${p.member}`;
     const skinName = (id) => ((this.list || []).find((s) => s.id === id) || {}).name || id;
+    // One of a set's codes: the set's name, as its gift says it
+    const ofSet = p.set ? (this.list || []).find((s) => s.set === p.set) : null;
+    if (ofSet) return `${ofSet.setName}: matching skins`;
     if (p.looks.length) return p.looks.map((id) => this.looksNames[id] || id).join(', ') + (p.skins.length ? ` with ${p.skins.map(skinName).join(', ')}` : '');
     if (p.skin_credits) {
       const n = p.skin_credits + p.skins.length;

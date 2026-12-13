@@ -184,12 +184,26 @@ static void GiftVectors()
 		{ QVariantMap{ { QStringLiteral("id"), QStringLiteral("ember") }, { QStringLiteral("name"), QStringLiteral("Ember") }, { QStringLiteral("kofi"), QStringLiteral("aa11bb22cc") } },
 			QVariantMap{ { QStringLiteral("id"), QStringLiteral("noir") }, { QStringLiteral("name"), QStringLiteral("Noir") }, { QStringLiteral("kofi"), QString() } } },
 		{ QVariantMap{ { QStringLiteral("id"), QStringLiteral("ember-glow") }, { QStringLiteral("name"), QStringLiteral("Ember Glow") }, { QStringLiteral("look"), QStringLiteral("ember") }, { QStringLiteral("kofi"), QStringLiteral("dd33ee44ff") } },
-			QVariantMap{ { QStringLiteral("id"), QStringLiteral("walnut") }, { QStringLiteral("name"), QStringLiteral("Walnut") }, { QStringLiteral("kofi"), QStringLiteral("1234567890") } } });
-	QStringList whats;
+			QVariantMap{ { QStringLiteral("id"), QStringLiteral("walnut") }, { QStringLiteral("name"), QStringLiteral("Walnut") }, { QStringLiteral("kofi"), QStringLiteral("1234567890") } },
+			// A set's skins: the set has the item, a code for each friend
+			QVariantMap{ { QStringLiteral("id"), QStringLiteral("golden-hour") }, { QStringLiteral("name"), QStringLiteral("Golden Hour") }, { QStringLiteral("set"), QStringLiteral("perfect-fit") },
+				{ QStringLiteral("setName"), QStringLiteral("Perfect Fit") }, { QStringLiteral("setOf"), 2 }, { QStringLiteral("setKofi"), QStringLiteral("ab12cd34ef") } },
+			QVariantMap{ { QStringLiteral("id"), QStringLiteral("blue-hour") }, { QStringLiteral("name"), QStringLiteral("Blue Hour") }, { QStringLiteral("set"), QStringLiteral("perfect-fit") },
+				{ QStringLiteral("setName"), QStringLiteral("Perfect Fit") }, { QStringLiteral("setOf"), 2 }, { QStringLiteral("setKofi"), QStringLiteral("ab12cd34ef") } },
+			QVariantMap{ { QStringLiteral("id"), QStringLiteral("ace-of-hearts") }, { QStringLiteral("name"), QStringLiteral("Ace of Hearts") }, { QStringLiteral("set"), QStringLiteral("four-of-a-kind") },
+				{ QStringLiteral("setName"), QStringLiteral("Four of a Kind") }, { QStringLiteral("setOf"), 4 }, { QStringLiteral("setKofi"), QStringLiteral("fe98dc76ba") } },
+			QVariantMap{ { QStringLiteral("id"), QStringLiteral("no-item") }, { QStringLiteral("name"), QStringLiteral("No Item") }, { QStringLiteral("set"), QStringLiteral("no-item-yet") },
+				{ QStringLiteral("setName"), QStringLiteral("No Item Yet") }, { QStringLiteral("setOf"), 2 }, { QStringLiteral("setKofi"), QString() } } });
+	QStringList whats, prices;
 	for(const QVariant &i : items)
+	{
 		whats << i.toMap().value(QStringLiteral("what")).toString();
-	CHECK(whats == QStringList({ QStringLiteral("year"), QStringLiteral("four"), QStringLiteral("look:ember"), QStringLiteral("lookskin:ember"),
-		QStringLiteral("skin:ember-glow"), QStringLiteral("skin:walnut") }));
+		prices << i.toMap().value(QStringLiteral("price")).toString();
+	}
+	CHECK(whats == QStringList({ QStringLiteral("year"), QStringLiteral("four"), QStringLiteral("match:perfect-fit"), QStringLiteral("match:four-of-a-kind"),
+		QStringLiteral("look:ember"), QStringLiteral("lookskin:ember"), QStringLiteral("skin:ember-glow"), QStringLiteral("skin:walnut") }));
+	CHECK(prices == QStringList({ QStringLiteral("40 €"), QStringLiteral("9 €"), QStringLiteral("5 €"), QStringLiteral("9 €"), QStringLiteral("3 €"),
+		QStringLiteral("5 €"), QStringLiteral("3 €"), QStringLiteral("3 €") }));
 	CHECK(friendgift::KofiUrl(QStringLiteral("year"), QString()) == QLatin1String("https://ko-fi.com/s/d164df39ab"));
 	CHECK(friendgift::KofiUrl(QStringLiteral("skin:x"), QStringLiteral("javascript:alert(1)")) == friendgift::KofiShop);
 	const QString text = friendgift::GiftText(friendgift::CleanGift(QJsonObject{ { QStringLiteral("v"), 1 }, { QStringLiteral("code"), QStringLiteral("ABCD-EFGH-JKLM-NPQR") },
