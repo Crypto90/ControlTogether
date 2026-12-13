@@ -425,7 +425,7 @@ BackendBase {
             ["forged-iron", "Forged Iron", "own", ""], ["carbon-racer", "Carbon Racer", "own", ""], ["prism-foil", "Prism Foil", "own", ""], ["pixel-quest", "Pixel Quest", "own", ""]
         ].map((q) => Object.assign({ id: q[0], name: q[1], family: q[2], look: q[4] || "", lookName: q[5] || "", version: 1, kofi: "", lookKofi: "",
                                      owned: q[0] === "night-drive", store: (typeof appshotSkins !== "undefined" && appshotSkins[q[0]]) || "" },
-                                   q[3] ? Object.assign({ set: q[3] }, setNames[q[3]]) : {}))
+                                   q[3] ? Object.assign({ set: q[3] }, setNames[q[3]]) : {}, q[2] === "friends" ? { earned: true } : {}))
         skins: drawn ? drawnList : []
         function describe(store) {
             return (typeof appshotSkinInfo !== "undefined" && appshotSkinInfo[store]) || ({});

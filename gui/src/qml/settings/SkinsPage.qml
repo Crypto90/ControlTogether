@@ -146,7 +146,7 @@ C.SettingsPage {
     /** The families, as the shop has them. */
     readonly property var families: [
         { key: "look", title: qsTr("From our looks"), note: qsTr("Each in the spirit of one of our stream looks, and out on the same day as its look. 3 € on its own, or 5 € together with its look: the look's item on Ko-fi, “With its controller skin”.") },
-        { key: "friends", title: qsTr("Earned with friends"), note: qsTr("Never sold. A badge for bringing people together: yours once three friends you invited to ControlTogether have played with you.") },
+        { key: "friends", title: qsTr("Earned with friends"), note: qsTr("Never sold, not even to supporters: the controller skin of the Kindred set, yours with all of the set once three friends you invited to ControlTogether have played with you.") },
         { key: "matching", title: qsTr("Matching, for friends"), note: qsTr("Sets of skins that belong together, for two or for four. One item brings a code for each of you, and every code holds the whole set: each picks a skin of it, and you match in every session.") },
         { key: "classic", title: qsTr("Inspired by classics"), note: qsTr("Real controllers and colours of their time, never copied: our own names, no logos.") },
         { key: "own", title: qsTr("Our own"), note: qsTr("Materials no controller is made of.") }
@@ -169,9 +169,9 @@ C.SettingsPage {
         return Shapes.colourName(c);
     }
 
-    /** The skin earned by bringing friends: never sold, never chosen with credits. */
+    /** A skin earned, never sold (Kindred, of Bring your friends' set): never chosen with credits either. */
     function earned(skin) {
-        return !!skin && skin.family === "friends";
+        return !!skin && skin.earned === true;
     }
     /** A matching skin: one of a set, had only with its set (a code for each friend). */
     function inSet(skin) {
@@ -1535,7 +1535,7 @@ C.SettingsPage {
                     font.pixelSize: 13
                     font.weight: Font.ExtraBold
                     color: C.Theme.headingSoft
-                    text: page.supporter ? qsTr("%1, included for you").arg(familyBox.modelData.title) : familyBox.modelData.title
+                    text: page.supporter && familyBox.modelData.key !== "friends" ? qsTr("%1, included for you").arg(familyBox.modelData.title) : familyBox.modelData.title
                 }
 
                 Text {

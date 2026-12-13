@@ -71,10 +71,10 @@ export function platesOfProofs(proofs) {
   return [...out];
 }
 const FAMILIES = [['look', 'From our looks'], ['friends', 'Earned with friends'], ['matching', 'Matching, for friends'], ['classic', 'Inspired by classics'], ['own', 'Our own']];
-const EARNED_NOTE = 'Never sold. A badge for bringing people together: yours once three friends you invited to ControlTogether have played with you.';
+const EARNED_NOTE = 'Never sold, not even to supporters: the controller skin of the Kindred set, yours with all of the set once three friends you invited to ControlTogether have played with you.';
 const EARNED_HOW = 'Earned, never sold: invite three friends, and once they have played with you, it is yours.';
-/** The skin earned by bringing friends: never sold, never chosen with credits. */
-const earned = (s) => !!s && s.family === 'friends';
+/** A skin earned, never sold (Kindred, of Bring your friends' set): never chosen with credits either. */
+const earned = (s) => !!s && s.earned === true;
 const MATCHING_NOTE = 'Sets of skins that belong together, for two or for four. One item brings a code for each of you, and every code holds the whole set: each picks a skin of it, and you match in every session.';
 
 /** A matching skin: one of a set, had only with its set (a code for each friend). */

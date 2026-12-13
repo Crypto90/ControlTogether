@@ -495,6 +495,9 @@ void LiveSkins::refresh()
 				{ QStringLiteral("version"), std::max(1, s.value(QStringLiteral("version")).toInt(1)) },
 				{ QStringLiteral("kofi"), kofiOf(s) }, { QStringLiteral("lookKofi"), kofiOf(of_look) },
 				{ QStringLiteral("lookName"), of_look.value(QStringLiteral("name")).toString().left(60) } };
+			// Earned, never sold (the Kindred set): the page says how to earn it
+			if(s.value(QStringLiteral("earned")).toBool())
+				line.insert(QStringLiteral("earned"), true);
 			const QJsonObject of_set = sets.value(s.value(QStringLiteral("set")).toString());
 			if(!of_set.isEmpty())
 			{
