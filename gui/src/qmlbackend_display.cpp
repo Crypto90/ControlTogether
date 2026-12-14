@@ -122,6 +122,8 @@ void QmlBackend::initDisplays()
         { "scale", 30 },
         { "layout", QString("row") },
         { "notices", true },
+        // Who comes in arrives over the stream in their entrance (docs/entrances.md)
+        { "entrances", true },
         // The latest chat messages, for the viewers
         { "chat", true },
         // Free placement: every player's card and the console's controller where they were dragged to

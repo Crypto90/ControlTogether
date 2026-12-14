@@ -28,6 +28,7 @@ const listeners = new Set();
 let looksUrl = DEFAULT_LOOKS_URL;
 let listing = null;
 let source = null;
+let artBase = '';
 
 function fromB64u(text) {
   const b = atob(String(text).replace(/-/g, '+').replace(/_/g, '/'));
@@ -147,6 +148,11 @@ export function setEntranceSource(ask) {
   source = ask;
 }
 
+/** The OBS overlay: every drawing from the app (`<base><entrance>/<piece>.svg`), none fetched here. */
+export function setEntranceArtBase(base) {
+  artBase = base || '';
+}
+
 /** The released entrances of the looks server (id -> {version, size, kofi, earned}), asked once a visit. */
 export function entranceList() {
   if (!listing) {
@@ -163,7 +169,7 @@ export function entranceList() {
 
 /** Fetches an entrance if this visit has none of it yet. */
 export function wantEntrance(id) {
-  if (id === 'hello' || !ID.test(String(id)) || entrances.has(id) || asked.has(id)) return;
+  if (id === 'hello' || !ID.test(String(id)) || entrances.has(id) || asked.has(id) || artBase) return;
   asked.set(id, true);
   if (source) {
     source(id);
@@ -188,11 +194,12 @@ export function wantEntrance(id) {
 
 /** Whether an entrance can be drawn now: the free one always, another once its file is here. */
 export function entranceReady(id) {
-  return id === 'hello' || entrances.has(id);
+  return id === 'hello' || entrances.has(id) || !!artBase;
 }
 
 /** The url of one of an entrance's drawings: the free one's file, another's once it is here, or ''. */
 export function entranceArtUrl(id, piece) {
+  if (artBase) return `${artBase}${encodeURIComponent(id)}/${encodeURIComponent(piece)}.svg`;
   if (id === 'hello') return `img/entrances/hello/${encodeURIComponent(piece)}.svg`;
   const e = entrances.get(id);
   return (e && e.art.get(piece)) || '';

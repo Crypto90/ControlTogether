@@ -1022,6 +1022,13 @@ C.SettingsPage {
                 }
 
                 Chip {
+                    text: qsTr("Entrances")
+                    keywords: qsTr("entrances arrival animation somebody comes in obs overlay stream")
+                    checked: page.obs.entrances !== false
+                    onToggled: (on) => page.setObs("entrances", on)
+                }
+
+                Chip {
                     text: qsTr("The chat")
                     keywords: qsTr("chat messages viewers obs overlay")
                     checked: page.obs.chat !== false
