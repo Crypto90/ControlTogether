@@ -866,15 +866,49 @@ function psrpt_looks_stamp(string $order_hash): string
  * (emotes.json's ids). Gives the code, or null when it could not be stored.
  */
 function psrpt_looks_code_create(string $codes, array $looks, string $order, string $member = '', string $mail = '', array $skins = [], int $skin_credits = 0,
-    array $emotes = []): ?string
+    array $emotes = [], array $plates = [], array $entrances = []): ?string
 {
     $emotes = psrpt_looks_code_emotes(['emotes' => $emotes]);
+    // A look's full set on Ko-fi (promo/looks/RULES.md "Full set") brings its nameplate and its entrance too
+    $plates = array_values(array_unique(array_filter($plates, fn ($p) => psrpt_looks_plate_id($p) !== null)));
+    $entrances = array_values(array_unique(array_filter($entrances, fn ($e) => psrpt_looks_id($e) !== null)));
     return psrpt_looks_code_store($codes, ['v' => 1, 'looks' => array_values($looks), 'order' => hash('sha256', $order), 'created' => time(), 'owners' => []]
         + ($skins ? ['skins' => array_values(array_filter($skins, fn ($s) => psrpt_looks_id($s) !== null))] : [])
         + ($skin_credits > 0 ? ['skin_credits' => min(1000, $skin_credits)] : [])
         + ($emotes ? ['emotes' => $emotes] : [])
+        + ($plates ? ['plates' => $plates] : [])
+        + ($entrances ? ['entrances' => $entrances] : [])
         + (preg_match('/^[0-9a-f]{64}$/', $member) ? ['member' => $member] : [])
         + (preg_match('/^[0-9a-f]{64}$/', $mail) ? ['mail' => $mail] : []));
+}
+
+/**
+ * A look's own pieces of its full set (promo/looks/RULES.md "Full set"), for a set sold as a look's Ko-fi item:
+ * its nameplate (the one of plates.json with that "look", else the built-in nameplate of the look's id, as
+ * Ember's and Sweetheart's), its emote pack (emotes.json's with that "look") and its entrance (entrances.json's,
+ * {"entrances":[{"id","look",...}]}). '' for a piece it has none of (yet); an earned one is never a look's to sell.
+ *
+ * @return array{plate: string, emotes: string, entrance: string}
+ */
+function psrpt_looks_look_pieces(string $dir, string $look): array
+{
+    $of = function (string $file, string $key) use ($dir, $look): string {
+        $data = json_decode((string) @file_get_contents($dir . DIRECTORY_SEPARATOR . $file), true);
+        foreach (is_array($data) && is_array($data[$key] ?? null) ? $data[$key] : [] as $entry) {
+            if (is_array($entry) && ($entry['look'] ?? null) === $look && ($entry['earned'] ?? false) !== true) {
+                $id = $key === 'plates' ? psrpt_looks_plate_id($entry['id'] ?? null) : psrpt_looks_id($entry['id'] ?? null);
+                if ($id !== null && $id !== 'free') {
+                    return $id;
+                }
+            }
+        }
+        return '';
+    };
+    $plate = $of('plates.json', 'plates');
+    if ($plate === '' && $look !== 'kindred' && in_array($look, PSRPT_LOOKS_PLATES, true)) {
+        $plate = $look;
+    }
+    return ['plate' => $plate, 'emotes' => $of('emotes.json', 'emotes'), 'entrance' => $of('entrances.json', 'entrances')];
 }
 
 /**
