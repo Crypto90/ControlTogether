@@ -25,7 +25,8 @@ import { button, el } from '../dom.js';
 import { icon } from '../menu.js';
 import { ask, group, menuUnder, pill, row, toggle } from '../setparts.js';
 import { FriendsClient, MUTE_FOREVER } from './client.js';
-import { GiftSheet, GiftSource, giftCard } from './giftview.js';
+import { GiftSource, giftCard } from './giftview.js';
+import { ShopView } from '../shopview.js';
 import { padBadge, padName, padOf } from './padbadge.js';
 import { plateFrame, plateName } from '../plateview.js';
 import { drawFrame, nameplateOf } from '../nameplates.js';
@@ -738,6 +739,7 @@ export class FriendsPanel {
 
   close() {
     if (!this.isOpen || inAppSettings()) return;
+    if (this.shop.open) this.shop.close();
     this.isOpen = false;
     clearInterval(this.nowTimer);
     this.root.classList.remove('shown');
@@ -813,10 +815,11 @@ export class FriendsPanel {
     this.listsFace = this.buildLists();
     this.chatFace = this.buildChat();
     this.sheetFace = this.buildSheet();
-    this.giftSheet = new GiftSheet({
+    // The gift shop (../shopview.js): over the whole window, the panel behind it
+    this.shop = new ShopView({
       source: this.giftSource,
       send: (fp, gift) => this.fr.sendGift(fp, gift),
-      back: () => {
+      closed: () => {
         this.sheet = '';
         this.render();
         this.focusFirst();
@@ -829,12 +832,10 @@ export class FriendsPanel {
       },
       open: (url) => (this.o.onOpenUrl ? this.o.onOpenUrl(url) : window.open(url, '_blank', 'noopener')),
       kofi: this.kofi,
-      field, pillButton, iconButton,
     });
-    this.giftFace = this.giftSheet.face;
     this.setFace = this.buildSettings();
-    this.panel.append(this.offFace, this.listsFace, this.chatFace, this.sheetFace, this.giftFace, this.setFace);
-    this.root.append(veil, this.panel);
+    this.panel.append(this.offFace, this.listsFace, this.chatFace, this.sheetFace, this.setFace);
+    this.root.append(veil, this.panel, this.shop.el);
     document.body.append(this.root);
   }
 
@@ -844,19 +845,24 @@ export class FriendsPanel {
     if (e.key === 'Escape' && !e.defaultPrevented) {
       e.preventDefault();
       e.stopPropagation();
-      // An emoji picker of the chat first
+      // The shop over the panel first, then an emoji picker of the chat
+      if (this.shop.open) {
+        this.shop.close();
+        return;
+      }
       if (this.closeChatPickers()) return;
       this.close();
       return;
     }
-    // The keys stay in the panel while it is open
+    // The keys stay in the panel (or the shop over it) while it is open
     if (e.key === 'Tab') {
-      const items = Array.from(this.currentFace().querySelectorAll('button, input, select, a[href]'))
+      const box = this.shop.open ? this.shop.el : this.currentFace();
+      const items = Array.from(box.querySelectorAll('button, input, select, a[href]'))
         .filter((n) => !n.disabled && n.getClientRects().length > 0 && !n.closest('[inert]'));
       if (!items.length) return;
       const first = items[0];
       const last = items[items.length - 1];
-      if (!this.panel.contains(document.activeElement)) {
+      if (!(this.shop.open ? this.shop.el : this.panel).contains(document.activeElement)) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
       } else if (e.shiftKey && document.activeElement === first) {
@@ -1749,7 +1755,9 @@ export class FriendsPanel {
   giveGift(f) {
     if (!f || !f.fp) return;
     this.sheet = 'gift';
-    this.giftSheet.start({ fp: f.fp, name: f.name || '' });
+    // What the friend has already (their apps told it: docs/friends-protocol.md "Owned"), so nothing comes twice
+    this.shop.start({ mode: 'friend', friend: { fp: f.fp, name: f.name || '', owned: f.owned || null },
+      who: { name: f.name || '', picture: SAFE_PICTURE.test(f.avatar || '') ? f.avatar : '', plate: f.plate || '' } });
     this.render();
   }
 
@@ -1952,19 +1960,16 @@ export class FriendsPanel {
     // A page of the app's Settings (ctFriends.settings): its settings, whatever was pressed
     if (this.face === 'settings' || inAppSettings()) return this.setFace;
     if (!this.fr.enabled) return this.offFace;
-    if (this.sheet === 'gift') return this.giftFace;
-    if (this.sheet) return this.sheetFace;
+    // The gift shop is over the window: the panel shows what it showed
+    if (this.sheet && this.sheet !== 'gift') return this.sheetFace;
     return this.chat ? this.chatFace : this.listsFace;
   }
 
   render() {
     if (!this.isOpen) return;
     const face = this.currentFace();
-    for (const f of [this.offFace, this.listsFace, this.chatFace, this.sheetFace, this.giftFace, this.setFace]) f.hidden = f !== face;
-    if (face === this.giftFace) {
-      this.giftSheet.render();
-      return;
-    }
+    for (const f of [this.offFace, this.listsFace, this.chatFace, this.sheetFace, this.setFace]) f.hidden = f !== face;
+    if (this.shop.open) this.shop.render();
     if (face === this.offFace) this.renderOff();
     else if (face === this.listsFace) this.renderLists();
     else if (face === this.chatFace) this.renderChat();

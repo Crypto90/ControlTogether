@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// The shop (docs/shop.md): what the gift shop and one's own shop show, from the things that can be
+// bought (the catalogue of friends/gift.js, or the desktop app's friendgift::Catalogue: the same
+// entries). Its shelves, a look's own page with each way to get it, the newest looks up front, and,
+// bought for oneself, what is one's own already. Words and drawing are each app's; the choices are
+// here, once: the desktop app reads this file word for word (gui/src/qml/controls/shopmodel.mjs,
+// test/web/shopmodel.test.mjs), so it is written in JavaScript the app's engine reads (no spread,
+// no ?. and no ??).
+
+/** The shelves in their order: key, title (titleMine bought for oneself), the line beside it. */
+export const SHELVES = [
+  { key: 'sets', title: 'Full sets', titleMine: 'Full sets', line: 'Every piece of a look, for 9 €' },
+  { key: 'looks', title: 'Looks', titleMine: 'Looks', line: 'For the stream scenes' },
+  { key: 'plates', title: 'Nameplates', titleMine: 'Nameplates', line: 'Round the picture, wherever you play' },
+  { key: 'emotes', title: 'Emote packs', titleMine: 'Emote packs', line: '8 emotes each, with their sounds' },
+  { key: 'entrances', title: 'Entrances', titleMine: 'Entrances', line: 'Arriving in a session' },
+  { key: 'skins', title: 'Controller skins', titleMine: 'Controller skins', line: 'On the controller, in every session' },
+  { key: 'more', title: 'Bigger gifts', titleMine: 'Bundles', line: 'Any four skins, or a year of everything' },
+];
+
+/** A look's ways to get it, in the order its page shows them. */
+export const OPTION_ORDER = ['set', 'lookskin', 'look', 'plate', 'emotes', 'entrance'];
+
+/** The words of a look's ways, on its page (for a friend; "mine" for oneself). */
+export const OPTION_WORDS = {
+  set: { name: 'The whole set', line: 'Look, skin, nameplate, 8 emotes, entrance' },
+  lookskin: { name: 'Look with its controller skin', line: 'Stream scenes and controller' },
+  look: { name: 'Just the look', line: 'The stream scenes' },
+  plate: { name: 'Nameplate', line: 'Round the picture and name' },
+  emotes: { name: 'Emotes', line: '8 emotes with their sounds' },
+  entrance: { name: 'Entrance', line: 'How they arrive in a session' },
+};
+
+function kindOf(what) {
+  const s = String(what || '');
+  const at = s.indexOf(':');
+  return at > 0 ? s.slice(0, at) : s;
+}
+
+function idOf(what) {
+  const s = String(what || '');
+  const at = s.indexOf(':');
+  return at > 0 ? s.slice(at + 1) : '';
+}
+
+/** The shelf an item stands on. */
+export function shelfOf(item) {
+  const kind = kindOf(item.what);
+  if (kind === 'set') return 'sets';
+  if (kind === 'look' || kind === 'lookskin') return 'looks';
+  if (kind === 'plate') return 'plates';
+  if (kind === 'emotes') return 'emotes';
+  if (kind === 'entrance') return 'entrances';
+  if (kind === 'skin') return 'skins';
+  if (kind === 'four' || kind === 'year') return 'more';
+  return '';
+}
+
+/** The look an item belongs to ('' for one of its own: a skin without a look, a pack of its own, four, year). */
+function lookOfItem(item) {
+  const kind = kindOf(item.what);
+  if (kind === 'set' || kind === 'look' || kind === 'lookskin') return idOf(item.what);
+  if (kind === 'plate' || kind === 'emotes' || kind === 'entrance') return item.option ? item.look || '' : '';
+  return '';
+}
+
+/**
+ * A look's own page: its name, its day and each way to get it, in OPTION_ORDER. [] of options
+ * when nothing of it can be bought.
+ * @param {Array} items the catalogue
+ * @param {string} look the look's id
+ */
+export function lookPage(items, look) {
+  const options = [];
+  for (let k = 0; k < OPTION_ORDER.length; k++) {
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (kindOf(it.what) === OPTION_ORDER[k] && lookOfItem(it) === look) {
+        options.push(it);
+        break;
+      }
+    }
+  }
+  return options;
+}
+
+/**
+ * What a card stands for and the page it opens: a look's whole set, the look itself (one card a
+ * look, its best way first chosen), a piece of a look (its page, that piece chosen), or an item of its
+ * own (its own page, no options).
+ */
+function cardOf(item, look, name, line, price) {
+  return { what: item.what, name: name, line: line, price: price, look: look, choose: item.what, kind: kindOf(item.what) };
+}
+
+/** Whether a look counts as new: out at most 7 days before today (YYYY-MM-DD). */
+export function isNew(from, today) {
+  if (!from || !today) return false;
+  const a = Date.parse(from + 'T00:00:00Z');
+  const b = Date.parse(today + 'T00:00:00Z');
+  return !isNaN(a) && !isNaN(b) && b >= a && b - a < 7 * 86400000;
+}
+
+/**
+ * The newest looks that can be bought, for the banner: [{look, name, from, what, price}] at most
+ * `most`, newest first. A look without a day (one of the first ones) comes after every dated one.
+ * @param {Array} items the catalogue
+ * @param {Array} looks the looks as the server lists them ({id, name, from, earned})
+ */
+export function newest(items, looks, most) {
+  const out = [];
+  const list = (Array.isArray(looks) ? looks : []).filter((l) => l && !l.earned && typeof l.id === 'string');
+  list.sort((a, b) => String(b.from || '').localeCompare(String(a.from || '')));
+  for (let i = 0; i < list.length && out.length < (most || 3); i++) {
+    const options = lookPage(items, list[i].id);
+    if (!options.length) continue;
+    out.push({ look: list[i].id, name: list[i].name || options[0].name, from: list[i].from || '', what: options[0].what, price: options[0].price,
+      options: options });
+  }
+  return out;
+}
+
+/**
+ * The shop's shelves: [{key, title, line, cards}] with each card {what, name, line, price, look,
+ * choose, kind, mine, isNew}; empty shelves left out.
+ * @param {Array} items the catalogue
+ * @param {object} o {looks: the server's looks (for their names and days), today: 'YYYY-MM-DD',
+ *   words: a search ('' for all), only: one shelf's key ('' for all), owns: (what) => bool for
+ *   oneself (null for a friend), supporter: true when everything is one's own}
+ */
+export function shelves(items, o) {
+  o = o || {};
+  const looks = Array.isArray(o.looks) ? o.looks : [];
+  const dayOf = (id) => {
+    for (let i = 0; i < looks.length; i++) if (looks[i] && looks[i].id === id) return looks[i].from || '';
+    return '';
+  };
+  const words = String(o.words || '').trim().toLowerCase();
+  const out = [];
+  for (let s = 0; s < SHELVES.length; s++) {
+    const shelf = SHELVES[s];
+    if (o.only && o.only !== shelf.key) continue;
+    const cards = [];
+    const seenLooks = {};
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (shelfOf(it) !== shelf.key) continue;
+      const look = lookOfItem(it);
+      let card;
+      if (shelf.key === 'looks') {
+        // One card a look: the look itself, its page chosen on the look with its skin if there is one
+        if (seenLooks[look]) continue;
+        seenLooks[look] = true;
+        const options = lookPage(items, look);
+        let own = null;
+        let both = null;
+        for (let k = 0; k < options.length; k++) {
+          if (kindOf(options[k].what) === 'look') own = options[k];
+          if (kindOf(options[k].what) === 'lookskin') both = options[k];
+        }
+        const base = own || it;
+        card = cardOf(base, look, base.name, both ? 'With its controller skin, or the look alone' : base.line,
+          both ? 'from ' + base.price : base.price);
+        card.choose = (both || base).what;
+        card.mine = mineOf(items, base.what, o);
+      } else if (shelf.key === 'sets') {
+        card = cardOf(it, look, it.name.replace(/, the whole set$/, ''), 'Look, skin, nameplate, emotes, entrance', it.price);
+      } else {
+        const named = it.name.replace(/ (nameplate|emotes|entrance)$/, '');
+        card = cardOf(it, look, named, it.line, it.price);
+      }
+      card.isNew = !!look && isNew(dayOf(look), o.today);
+      if (card.mine === undefined) card.mine = mineOf(items, it.what, o);
+      if (words && (card.name + ' ' + card.line + ' ' + it.name).toLowerCase().indexOf(words) < 0) continue;
+      cards.push(card);
+    }
+    // A look's things newest first (a look without a day after the dated ones), the rest as listed
+    if (shelf.key === 'sets' || shelf.key === 'looks' || shelf.key === 'plates' || shelf.key === 'emotes') {
+      const at = {};
+      for (let i = 0; i < cards.length; i++) at[cards[i].what] = i;
+      cards.sort((a, b) => {
+        const da = a.look ? dayOf(a.look) : '';
+        const db = b.look ? dayOf(b.look) : '';
+        return da === db ? at[a.what] - at[b.what] : db.localeCompare(da);
+      });
+    }
+    if (cards.length) out.push({ key: shelf.key, title: shelf.title, line: shelf.line, cards: cards });
+  }
+  return out;
+}
+
+/**
+ * Whether something is one's own already, bought for oneself: "included" (a supporter's), "yours",
+ * or "" (not yet, or bought for a friend). A look with its skin is one's own when both are; a whole
+ * set when the look, its skin and each piece of it on its page are. Any four skins and a year can
+ * always be bought again.
+ * @param {object} o {owns: (what) => bool for look:, skin:, plate:, emotes:, entrance:; supporter}
+ */
+export function mineOf(items, what, o) {
+  if (!o || typeof o.owns !== 'function') return '';
+  const kind = kindOf(what);
+  if (kind === 'four' || kind === 'year') return '';
+  if (o.supporter) return 'included';
+  if (kind === 'lookskin' || kind === 'set') {
+    const id = idOf(what);
+    if (!o.owns('look:' + id)) return '';
+    let item = null;
+    for (let i = 0; i < items.length; i++) if (items[i].what === what) item = items[i];
+    if (item && item.skin && !o.owns('skin:' + item.skin)) return '';
+    if (kind === 'set') {
+      const options = lookPage(items, id);
+      for (let i = 0; i < options.length; i++) {
+        const k = kindOf(options[i].what);
+        if ((k === 'plate' || k === 'emotes' || k === 'entrance') && !o.owns(options[i].what)) return '';
+      }
+    }
+    return 'yours';
+  }
+  return o.owns(what) ? 'yours' : '';
+}
+
+/** How many cards each shelf has (for the shelf buttons), with "all". */
+export function counts(items, o) {
+  const all = shelves(items, { looks: o && o.looks, today: o && o.today });
+  const out = { all: 0 };
+  for (let i = 0; i < all.length; i++) {
+    out[all[i].key] = all[i].cards.length;
+    out.all += all[i].cards.length;
+  }
+  return out;
+}

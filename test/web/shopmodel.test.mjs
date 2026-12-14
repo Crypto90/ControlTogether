@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// The shop's choices (web/js/shopmodel.js), the same file in the desktop app
+// (gui/src/qml/controls/shopmodel.mjs): shelves, a look's page, the newest looks, what is one's own.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as S from '../../web/js/shopmodel.js';
+import { catalogue } from '../../web/js/friends/gift.js';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+
+const list = {
+  looks: [{ id: 'lighthouse', name: 'Lighthouse', kofi: 'bb22cc33dd', from: '2026-12-11' }, { id: 'gingerbread', name: 'Gingerbread', kofi: 'aa11bb22cc', from: '2026-12-04' },
+    { id: 'noir', name: 'Noir', kofi: 'cc33dd44ee' }, { id: 'kindred', name: 'Kindred', kofi: '', earned: true, from: '2026-12-14' }],
+  skins: [{ id: 'harbour-light', name: 'Lighthouse', look: 'lighthouse', kofi: 'dd44ee55ff' }, { id: 'sugar-glaze', name: 'Gingerbread', look: 'gingerbread', kofi: 'ee55ff66aa' },
+    { id: 'walnut', name: 'Walnut', kofi: 'ff66aa77bb' }],
+};
+const pieces = [
+  { kind: 'plate', id: 'lighthouse', name: 'Lighthouse', look: 'lighthouse' }, { kind: 'plate', id: 'gingerbread', name: 'Gingerbread', look: 'gingerbread' },
+  { kind: 'emotes', id: 'lighthouse', name: 'Lighthouse', look: 'lighthouse' }, { kind: 'emotes', id: 'neon', name: 'Neon Nights', kofi: '1122334455' },
+];
+const items = catalogue(list, pieces);
+
+test('the app chooses with the page\'s own file, in words its engine reads', () => {
+  const page = read('web/js/shopmodel.js');
+  assert.equal(read('gui/src/qml/controls/shopmodel.mjs'), page, 'copy web/js/shopmodel.js to gui/src/qml/controls/shopmodel.mjs');
+  assert.ok(!/\.\.\.[A-Za-z_({[]/.test(page), 'no spread');
+  assert.ok(!/\?\.|\?\?/.test(page.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')), 'no ?. and no ??');
+  assert.match(read('gui/src/qml/qml.qrc'), /<file>controls\/shopmodel\.mjs<\/file>/);
+});
+
+test('shelves: full sets, one card a look, nameplates, emote packs, skins, bundles', () => {
+  const shelves = S.shelves(items, { looks: list.looks, today: '2026-12-14' });
+  assert.deepEqual(shelves.map((s) => s.key), ['sets', 'looks', 'plates', 'emotes', 'skins', 'more']);
+  const of = (k) => shelves.find((s) => s.key === k).cards;
+  assert.deepEqual(of('sets').map((c) => [c.name, c.price, c.isNew]), [['Lighthouse', '9 €', true]]);
+  assert.deepEqual(of('looks').map((c) => [c.name, c.price, c.choose]), [['Lighthouse', 'from 3 €', 'lookskin:lighthouse'],
+    ['Gingerbread', 'from 3 €', 'lookskin:gingerbread'], ['Noir', '3 €', 'look:noir']]);
+  assert.deepEqual(of('plates').map((c) => [c.name, c.look]), [['Lighthouse', 'lighthouse'], ['Gingerbread', 'gingerbread']]);
+  assert.deepEqual(of('emotes').map((c) => [c.name, c.look]), [['Lighthouse', 'lighthouse'], ['Neon Nights', '']]);
+  // Newest first: Gingerbread (4 December) after Lighthouse (11 December), Noir (no day) last
+  assert.deepEqual(S.shelves(items, { looks: [list.looks[2], list.looks[1], list.looks[0]] }).find((s) => s.key === 'looks').cards.map((c) => c.name),
+    ['Lighthouse', 'Gingerbread', 'Noir']);
+  assert.deepEqual(of('skins').map((c) => c.name), ['Lighthouse', 'Gingerbread', 'Walnut']);
+  assert.deepEqual(of('more').map((c) => c.what), ['year', 'four']);
+  assert.ok(!shelves.some((s) => s.cards.some((c) => c.look === 'kindred')), 'never Kindred');
+});
+
+test('a look\'s page: each way to get it, the whole set first', () => {
+  assert.deepEqual(S.lookPage(items, 'lighthouse').map((i) => [i.what, i.price]), [['set:lighthouse', '9 €'], ['lookskin:lighthouse', '5 €'],
+    ['look:lighthouse', '3 €'], ['plate:lighthouse', '2 €'], ['emotes:lighthouse', '2 €']]);
+  assert.deepEqual(S.lookPage(items, 'noir').map((i) => i.what), ['look:noir']);
+  assert.deepEqual(S.lookPage(items, 'nothing'), []);
+});
+
+test('the newest looks first, a look without a day after them, never an earned one', () => {
+  assert.deepEqual(S.newest(items, list.looks, 3).map((n) => [n.look, n.what]), [['lighthouse', 'set:lighthouse'], ['gingerbread', 'lookskin:gingerbread'],
+    ['noir', 'look:noir']]);
+  assert.equal(S.newest(items, list.looks, 1).length, 1);
+  assert.ok(S.isNew('2026-12-11', '2026-12-14') && !S.isNew('2026-12-04', '2026-12-14') && !S.isNew('2026-12-18', '2026-12-14') && !S.isNew('', '2026-12-14'));
+});
+
+test('for oneself: what is one\'s own already, a whole set only with each piece', () => {
+  const have = new Set(['look:lighthouse', 'skin:harbour-light', 'plate:lighthouse']);
+  const o = { owns: (w) => have.has(w) };
+  assert.equal(S.mineOf(items, 'look:lighthouse', o), 'yours');
+  assert.equal(S.mineOf(items, 'lookskin:lighthouse', o), 'yours');
+  assert.equal(S.mineOf(items, 'set:lighthouse', o), '', 'its emotes are missing');
+  have.add('emotes:lighthouse');
+  assert.equal(S.mineOf(items, 'set:lighthouse', o), 'yours');
+  assert.equal(S.mineOf(items, 'lookskin:gingerbread', o), '');
+  assert.equal(S.mineOf(items, 'four', o), '', 'any four can be bought again');
+  assert.equal(S.mineOf(items, 'skin:walnut', { owns: () => false, supporter: true }), 'included');
+  assert.equal(S.mineOf(items, 'skin:walnut', null), '', 'for a friend nothing is one\'s own');
+  const mine = S.shelves(items, { looks: list.looks, owns: o.owns });
+  assert.equal(mine.find((s) => s.key === 'looks').cards[0].mine, 'yours');
+});
+
+test('a search and one shelf', () => {
+  assert.deepEqual(S.shelves(items, { words: 'neon' }).map((s) => [s.key, s.cards.map((c) => c.name)]), [['emotes', ['Neon Nights']]]);
+  assert.deepEqual(S.shelves(items, { only: 'skins' }).map((s) => s.key), ['skins']);
+  assert.deepEqual(S.shelves(items, { words: 'nothing like it' }), []);
+  const n = S.counts(items, { looks: list.looks });
+  assert.equal(n.sets, 1);
+  assert.equal(n.all, 1 + 3 + 2 + 2 + 3 + 2);
+});

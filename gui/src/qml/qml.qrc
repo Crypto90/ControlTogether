@@ -116,6 +116,7 @@
     <file>controls/EmotePicker.qml</file>
     <file>controls/emotemotion.js</file>
     <file>controls/nameplates.mjs</file>
+    <file>controls/shopmodel.mjs</file>
     <file>controls/Nameplate.qml</file>
     <file>controls/NameText.qml</file>
     <file>controls/Avatar.qml</file>
