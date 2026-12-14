@@ -401,6 +401,10 @@ linked to them (docs/friends.md "Bring your friends").
   minutes played with the one whose card carried `r`, signs `psrpt-vouch1 <r>` with its key. Each
   installation once in its life (`vouched/<hash>`), never the inviter's own (`owners/<owner>.inst`), at
   most `PSRPT_LOOKS_VOUCHES_PER_DAY` (10) from one network a day.
+- **An earned look** (Kindred): its line in `looks.json` has `"earned": true`. It is listed as earned, without a
+  Ko-fi item; `action=get` never hands it out for a supporter key (403 `earned`), only to an installation whose
+  code covers it (the set's code). The apps show "Bring 3 friends" in place of a price, leave it out of the
+  weekly notice and of a supporter's automatic installs. Its line goes in only once this version is live.
 - The set comes with the third vouch once they came from at least two networks and on at least two days
   (UTC). Kept until then: a keyed hash of each one's network (`invites/salt`) and its day; after, only how
   many they were. The server never learns who the friends are or who brought whom beyond the code.

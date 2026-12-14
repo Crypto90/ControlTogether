@@ -151,6 +151,8 @@ Answer Parse(const QJsonObject &answer, const QDate &today_utc)
 			{ QStringLiteral("kofi"), kofi_re.match(kofi).hasMatch() ? kofi : QString() },
 			{ QStringLiteral("from"), Day(from).isValid() ? from : QString() },
 			{ QStringLiteral("accent"), colour_re.match(accent).hasMatch() ? accent.toLower() : QString() },
+			// Earned with friends, never sold (Kindred): no Ko-fi, no supporter key, no weekly notice
+			{ QStringLiteral("earned"), look.value(QStringLiteral("earned")).toBool() },
 		});
 	}
 	SortNewestFirst(out.looks);
@@ -187,7 +189,8 @@ QString NoticeFor(const QVariantList &looks, const QDate &today_utc, const QStri
 	{
 		const QVariantMap look = v.toMap();
 		const QString id = look.value(QStringLiteral("id")).toString();
-		if(IsNew(Day(look.value(QStringLiteral("from")).toString()), today_utc) && !noticed.contains(id) && !tried.contains(id))
+		if(!look.value(QStringLiteral("earned")).toBool() && IsNew(Day(look.value(QStringLiteral("from")).toString()), today_utc)
+			&& !noticed.contains(id) && !tried.contains(id))
 			return id;
 	}
 	return QString();
@@ -205,7 +208,8 @@ QStringList ToInstall(const QVariantList &looks, const QDate &today_utc, const Q
 			if(look.value(QStringLiteral("update")).toBool())
 				updates.append(id);
 		}
-		else if(IsNew(Day(look.value(QStringLiteral("from")).toString()), today_utc) && !came.contains(id))
+		else if(!look.value(QStringLiteral("earned")).toBool() && IsNew(Day(look.value(QStringLiteral("from")).toString()), today_utc)
+			&& !came.contains(id))
 			fresh.append(id);
 	}
 	return fresh + updates;

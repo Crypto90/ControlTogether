@@ -1449,6 +1449,21 @@ check('the Kindred set, of every kind one, the inviter\'s already', is_array($re
 check('its nameplate\'s proof comes with the others', $s === 200 && isset($proofs_of($b)['plate:kindred']), [$s, $b]);
 [, , [$s, , $b]] = $friend('192.0.2.5');
 check('later friends change nothing', $s === 200 && ($b['done'] ?? null) === true, [$s, $b]);
+// The Kindred look is earned: listed as such with no Ko-fi item, never a supporter key's, the inviter's by the set's code
+$looks_before = (string) file_get_contents($work . '/looks/looks.json');
+$listed = json_decode($looks_before, true);
+$listed['looks'][] = ['id' => 'kindred', 'name' => 'Kindred', 'version' => 1, 'from' => '2020-01-01', 'earned' => true, 'kofi' => 'shouldvanish'];
+file_put_contents($work . '/looks/looks.json', json_encode($listed));
+file_put_contents($work . '/looks/kindred.psrptpack', json_encode(['psrptpack' => 1, 'id' => 'kindred', 'name' => 'Kindred', 'files' => []]));
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+$kindred_line = array_values(array_filter($b['looks'] ?? [], fn ($l) => ($l['id'] ?? '') === 'kindred'))[0] ?? [];
+check('an earned look is listed as earned, with no Ko-fi item', ($kindred_line['earned'] ?? null) === true && !isset($kindred_line['kofi']), $kindred_line);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'get', 'id' => 'kindred', 'key' => $ann]);
+check('a supporter key does not get it', $s === 403 && ($b['code'] ?? '') === 'earned', [$s, $b]);
+[$s, $raw] = call($url, 'POST', ['v' => '1', 'action' => 'get', 'id' => 'kindred', 'owner' => $inviter]);
+check('the one who brought their friends does, by the set\'s code', $s === 200 && strpos($raw, '"id":"kindred"') !== false, [$s, substr($raw, 0, 80)]);
+file_put_contents($work . '/looks/looks.json', $looks_before);
+unlink($work . '/looks/kindred.psrptpack');
 unlink($work . '/proof.key');
 
 check('the folder is never served', is_file($work . '/looks/.htaccess'));
