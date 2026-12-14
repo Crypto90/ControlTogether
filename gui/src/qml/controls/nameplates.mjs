@@ -37,7 +37,7 @@ export const NAMEPLATES = {
     text: ['#ffc2dc', '#ff6fa3'], deco: 'hearts', accent: ['#ff4f8b', '#ffc2dc'], look: 'sweetheart' },
   sakura: { name: 'Sakura', ring: ['#ffe4ef', '#ffb3cf', '#f48fb1', '#ffb3cf', '#ffe4ef'], glow: 'rgba(255, 179, 207, 0.55)',
     text: ['#ffe4ef', '#ff9fc2'], deco: 'petals', accent: ['#ffc6dc', '#ff9fc2'] },
-  deepsea: { name: 'Deep Sea', ring: ['#00e5ff', '#0091ea', '#01579b', '#0091ea', '#00e5ff'], glow: 'rgba(0, 170, 255, 0.6)',
+  deepsea: { name: 'Abyss', ring: ['#00e5ff', '#0091ea', '#01579b', '#0091ea', '#00e5ff'], glow: 'rgba(0, 170, 255, 0.6)',
     text: ['#9ff4ff', '#3fc3ff'], deco: 'bubbles', accent: ['#c9fbff'] },
   thunder: { name: 'Thunder', ring: ['#fff59d', '#ffd400', '#3d5afe', '#ffd400', '#fff59d'], glow: 'rgba(255, 212, 0, 0.6)',
     text: ['#fff59d', '#ffd400', '#8ea2ff'], deco: 'bolts', accent: ['#ffe94d', '#ffffff'] },
