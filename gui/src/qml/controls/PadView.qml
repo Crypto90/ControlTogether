@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 
 // A DualSense that shows what is being pressed, for the display on top of the
 // game picture. Drawn with the sprites of CryptoPad's PS5 skins (the same ones
@@ -12,6 +13,11 @@ Item {
     property string skin: "PS5"
     /** Size relative to the sprites' own 807 x 651. */
     property real factor: 0.22
+    /**
+     * Its pictures read in the background, for a page of many (Controller skins' cards): drawn as they
+     * come, only those that show (no pressed ones while nothing is pressed), the body at the size drawn.
+     */
+    property bool asynchronous: false
 
     readonly property string dir: "qrc:/overlay/cryptopad/static/images/" + skin + "/"
     // Only the white, the black and the red one bring every picture themselves. The other
@@ -51,7 +57,9 @@ Item {
 
     component Sprite: Image {
         property string file
-        source: (padView.complete || file === "base.png" || file === "button.png" ? padView.dir : padView.whiteDir) + file
+        source: padView.asynchronous && !(visible && opacity > 0) ? ""
+                : (padView.complete || file === "base.png" || file === "button.png" ? padView.dir : padView.whiteDir) + file
+        asynchronous: padView.asynchronous
         smooth: true
         mipmap: true
     }
@@ -90,6 +98,8 @@ Item {
             file: "base.png"
             width: 807
             height: 651
+            sourceSize: padView.asynchronous ? Qt.size(Math.ceil(807 * padView.factor * Screen.devicePixelRatio),
+                                                       Math.ceil(651 * padView.factor * Screen.devicePixelRatio)) : undefined
         }
 
         // Triggers fade in with how far they are pulled

@@ -147,6 +147,7 @@ struct HomeView: View {
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.leading, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            WeekPill(short: true)
             newDot(CtIconButton(icon: "play", label: "How it works", size: 42) { model.introOpen = true })
             profile(small: true)
             CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
@@ -165,6 +166,7 @@ struct HomeView: View {
             .padding(.leading, 12).padding(.trailing, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
+                WeekPill(short: false)
                 newDot(Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
                     .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 12)))
                 profile(small: false)
@@ -191,6 +193,7 @@ struct HomeView: View {
                 newDot(Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
                     .buttonStyle(CtButtonStyle(primary: false, h: 14, v: 10))
                     .fixedSize())
+                WeekPill(short: true).padding(.leading, 8)
                 Spacer(minLength: 8)
                 CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
                 CtIconButton(icon: "sliders", label: "Settings", size: 42) { model.settingsOpen = true }
@@ -551,5 +554,85 @@ private struct UpdatePill: View {
                 if let url = URL(string: page) { openURL(url) }
             }
         }
+    }
+}
+
+/// "New this week" (the desktop's WeekBanner.qml): this week's look as itself, a small banner of its own picture
+/// (the motif's side, darkened where the words stand), its name in its colour, its controller skin standing at the
+/// banner's edge like a sticker. Opens the look's window (LooksNotice). While that window was not seen here, a light
+/// at its corner and a ring in the look's colour call in two calm steps. Nothing without a look of this week.
+/// `short`: the name alone (a phone, a narrow window).
+struct WeekPill: View {
+    @ObservedObject private var notice = LooksNotice.shared
+    let short: Bool
+    @State private var lit = true
+    // Two calm steps, as the desktop's: no animation that keeps the screen drawing
+    private let tick = Timer.publish(every: 0.9, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        if let week = notice.week {
+            let tint = week.color
+            let calling = !week.noticed
+            let ground = Color(red: 8 / 255, green: 7 / 255, blue: 18 / 255)
+            let skinRoom: CGFloat = week.skin != nil ? 40 : 0
+            Button { notice.openWeek() } label: {
+                ZStack(alignment: .leading) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !short {
+                            Text("NEW THIS WEEK").font(Ct.font(9, .heavy)).tracking(1.4)
+                                .foregroundColor(Self.lighter(tint, 0.25))
+                        }
+                        Text(week.name).font(Ct.font(short ? 14 : 15, .heavy)).lineLimit(1)
+                            .foregroundStyle(LinearGradient(colors: [.white, Self.lighter(tint, 0.3)], startPoint: .leading, endPoint: .trailing))
+                    }
+                    .padding(.leading, skinRoom + 16).padding(.trailing, short ? 26 : 60)
+                    .frame(height: 40)
+                    .background(
+                        ZStack {
+                            if let picture = week.picture {
+                                GeometryReader { geo in
+                                    // The motif's side, large, its middle right of the banner
+                                    let h = geo.size.height * 3.6
+                                    let w = h * 16 / 9
+                                    Image(uiImage: picture).resizable().aspectRatio(contentMode: .fill)
+                                        .frame(width: w, height: h)
+                                        .offset(x: geo.size.width * 0.84 - w * 0.86, y: geo.size.height * 0.5 - h * 0.46)
+                                }
+                            } else {
+                                tint.opacity(0.18)
+                            }
+                            LinearGradient(stops: [.init(color: ground.opacity(0.9), location: 0), .init(color: ground.opacity(0.5), location: 0.6),
+                                                   .init(color: ground.opacity(0), location: 1)], startPoint: .leading, endPoint: .trailing)
+                        }
+                    )
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(tint.opacity(0.5), lineWidth: 1))
+                    .overlay(alignment: .topTrailing) {
+                        if calling {
+                            Circle().fill(tint).frame(width: 8, height: 8).opacity(lit ? 1 : 0.35).padding(.top, 7).padding(.trailing, 9)
+                        }
+                    }
+                    .padding(3)
+                    .overlay(Capsule().stroke(calling && lit ? tint.opacity(0.55) : .clear, lineWidth: 2))
+                    // Its controller skin, a sticker at the banner's edge
+                    if let skin = week.skin {
+                        Image(uiImage: skin).resizable().aspectRatio(contentMode: .fit).frame(width: 58)
+                            .rotationEffect(.degrees(-14)).offset(x: -5)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .accessibilityLabel("New this week: \(week.name)")
+            .accessibilityHint("This week's look and its controller skin")
+            .onReceive(tick) { _ in lit = week.noticed ? true : !lit }
+        }
+    }
+
+    /// A colour mixed towards white, as the desktop's Qt.tint for the banner's words.
+    static func lighter(_ c: Color, _ by: CGFloat) -> Color {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return Color(red: r + (1 - r) * by, green: g + (1 - g) * by, blue: b + (1 - b) * by)
     }
 }

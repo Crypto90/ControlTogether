@@ -166,6 +166,9 @@ class HostShare(private val context: Context, private val keep: Keep, private va
     val pending: StateFlow<List<PendingLine>> = _pending
     private var pendingKey = 0
     private val mic = MicIn { pcm, count, rate -> synchronized(lock) { if (handle != 0L) Native.hostMic(handle, pcm, count, rate) } }
+    /** Emotes: the packs we may send (our proofs; a supporter every one). Above init: roomSetup reads it there,
+     *  and Kotlin sets properties up in the order they are written (below it, the lazy was still null). */
+    val emotePacks: List<String> by lazy { Emotes.packs(keep.proofs, keep.installationSeed) }
 
     init {
         val relay = keep.relayMode
@@ -505,9 +508,6 @@ class HostShare(private val context: Context, private val keep: Keep, private va
     /** A friend asks to wake the sleeping console; the last one out put it to rest (their name). */
     var onWake: ((String) -> Unit)? = null
     var onSlept: ((String) -> Unit)? = null
-
-    /** Emotes: the packs we may send (our proofs; a supporter every one). */
-    val emotePacks: List<String> by lazy { Emotes.packs(keep.proofs, keep.installationSeed) }
 
     /** The pack the wheel and the picker send from, as kept. */
     fun keepPack(): String = keep.emotePack
