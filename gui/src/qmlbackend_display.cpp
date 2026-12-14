@@ -18,6 +18,7 @@
 #include "livescenes.h"
 #include "liveskins.h"
 #include "liveemotes.h"
+#include "liveentrances.h"
 #include "gamenight.h"
 #include "livealerts.h"
 #include "devicecheck.h"
@@ -83,6 +84,8 @@ void QmlBackend::initDisplays()
         { "solo", false },
         // "Pixel joined", "Pixel left"
         { "notices", true },
+        // Somebody coming in arrives over the picture, in the entrance they chose (docs/entrances.md)
+        { "entrances", true },
         // New chat messages for a few seconds, bottom left
         { "chat", true },
         // Everybody's controller as one row, or each one placed by itself
@@ -101,7 +104,7 @@ void QmlBackend::initDisplays()
         Preset(tr("Players in a row along the top"), { { "vertical", false }, { "cams_show", false }, { "players_x", 0.5 } }),
         Preset(tr("Each controller by itself"), { { "pads_show", true }, { "pads_separate", true }, { "combined_show", true } }),
         Preset(tr("Console controller only"), { { "players_show", false }, { "cams_show", false }, { "combined_show", true }, { "solo", true } }),
-        Preset(tr("Nothing"), { { "players_show", false }, { "cams_show", false }, { "notices", false } }),
+        Preset(tr("Nothing"), { { "players_show", false }, { "cams_show", false }, { "notices", false }, { "entrances", false } }),
     };
     hud_settings = new PresetSettings(settings, "hud", hud_keys, hud_builtin, this);
 
@@ -121,6 +124,8 @@ void QmlBackend::initDisplays()
         { "scale", 30 },
         { "layout", QString("row") },
         { "notices", true },
+        // Who comes in arrives over the stream in their entrance (docs/entrances.md)
+        { "entrances", true },
         // The latest chat messages, for the viewers
         { "chat", true },
         // Free placement: every player's card and the console's controller where they were dragged to
@@ -183,6 +188,11 @@ QObject *QmlBackend::gameNightObject() const
 QObject *QmlBackend::liveSkins() const
 {
     return live_skins;
+}
+
+QObject *QmlBackend::liveEntrances() const
+{
+    return live_entrances;
 }
 
 QObject *QmlBackend::liveEmotes() const

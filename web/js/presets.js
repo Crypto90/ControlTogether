@@ -46,6 +46,8 @@ export const HUD_KEYS = (() => {
     key('solo', false),
     // "Pixel joined", "Pixel left"
     key('notices', true),
+    // Somebody coming in arrives over the picture, in the entrance they chose (docs/entrances.md)
+    key('entrances', true),
     // New chat messages for a few seconds, bottom left
     key('chat', true),
     // Everybody's controller as one row, or each one placed by itself
@@ -67,7 +69,7 @@ export const HUD_PRESETS = [
   { name: 'Players in a row along the top', vertical: false, cams_show: false, players_x: 0.5 },
   { name: 'Each controller by itself', pads_show: true, pads_separate: true, combined_show: true },
   { name: 'Console controller only', players_show: false, cams_show: false, combined_show: true, solo: true },
-  { name: 'Nothing', players_show: false, cams_show: false, notices: false },
+  { name: 'Nothing', players_show: false, cams_show: false, notices: false, entrances: false },
 ];
 
 /** The controller colours the app offers for this display, by the folder of their pictures. */

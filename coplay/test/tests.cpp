@@ -2980,6 +2980,49 @@ TEST(skin_files_are_the_projects_or_nothing)
 	CHECK(SignSkinFile(priv, huge).empty());
 }
 
+TEST(entrance_files_are_the_projects_and_never_a_pack_or_a_skin)
+{
+	SkinPrivateKey priv, other_priv;
+	SkinPublicKey pub, other_pub;
+	CHECK(GenerateSupporterKeyPair(priv, pub) && GenerateSupporterKeyPair(other_priv, other_pub));
+	std::vector<uint8_t> body(150000, 0x3c);
+	body[0] = 0;
+	body[1] = 0x06;
+	body[2] = 0;
+	body[3] = 0;
+	const std::vector<uint8_t> file = SignEntranceFile(priv, body);
+	CHECK(file.size() == kEmotePackHeaderSize + body.size() && std::memcmp(file.data(), "PSEN", 4) == 0 && file[4] == kEntranceFormat);
+	CHECK(CheckEntranceFile(file.data(), file.size(), pub) == EmotePackCheck::Valid);
+	CHECK(CheckEntranceFile(file, SupporterPublicKeyToText(pub)) == EmotePackCheck::Valid);
+	CHECK(CheckEntranceFile(file.data(), file.size(), other_pub) == EmotePackCheck::BadSignature);
+	CHECK(CheckEntranceFile(file, "") == EmotePackCheck::NoPublicKey);
+	CHECK(EntranceFileBody(file) == body);
+	for(size_t at : { size_t(4), size_t(5), size_t(70), file.size() - 1 })
+	{
+		std::vector<uint8_t> bad = file;
+		bad[at] ^= 1;
+		CHECK(CheckEntranceFile(bad.data(), bad.size(), pub) != EmotePackCheck::Valid);
+	}
+	// Signed with the same content key: an entrance is never a pack, a pack never an entrance, and a
+	// file renamed to the other kind fails its signature
+	const std::vector<uint8_t> pack = SignEmotePackFile(priv, body);
+	CHECK(CheckEntranceFile(pack.data(), pack.size(), pub) == EmotePackCheck::Malformed);
+	CHECK(CheckEmotePackFile(file.data(), file.size(), pub) == EmotePackCheck::Malformed);
+	CHECK(EmotePackFileBody(file).empty() && EntranceFileBody(pack).empty());
+	std::vector<uint8_t> renamed = pack;
+	std::memcpy(renamed.data(), "PSEN", 4);
+	CHECK(CheckEntranceFile(renamed.data(), renamed.size(), pub) == EmotePackCheck::BadSignature);
+	CHECK(CheckSkinFile(file.data(), file.size(), pub) == SkinCheck::Malformed);
+	// Too large for an entrance (a pack may be larger)
+	std::vector<uint8_t> big(kMaxEntranceFileSize, 1);
+	big[0] = 0;
+	big[1] = 0x10;
+	big[2] = 0;
+	big[3] = 0;
+	CHECK(SignEntranceFile(priv, big).empty());
+	CHECK(std::string(EntranceCheckText(EmotePackCheck::Malformed)) == "this is not an entrance");
+}
+
 TEST(emote_pack_files_are_the_projects_and_never_a_skin)
 {
 	SkinPrivateKey priv, other_priv;

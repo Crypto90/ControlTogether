@@ -8,6 +8,7 @@
 #include "livescenes.h"
 #include "liveskins.h"
 #include "liveemotes.h"
+#include "liveentrances.h"
 #include "gamenight.h"
 #include "supporterlinks.h"
 #include "livealerts.h"
@@ -530,8 +531,11 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     twitch = new TwitchClient(settings, this);
     // The premium emote packs' pictures and sounds, fetched and kept (docs/emotes.md)
     live_emotes = new LiveEmotes(this);
+    // The premium entrances' drawings and sounds, fetched and kept (docs/entrances.md)
+    live_entrances = new LiveEntrances(this);
     live_alerts = new LiveAlerts(settings, live_scenes, this);
     live_alerts->SetEmotes(live_emotes);
+    live_alerts->SetEntrances(live_entrances);
     connect(twitch, &TwitchClient::Event, live_alerts, &LiveAlerts::OnTwitchEvent);
     // The chat sound is for the room's chat too
     connect(this, &QmlBackend::sessionChanged, live_alerts, [this](StreamSession *s) {

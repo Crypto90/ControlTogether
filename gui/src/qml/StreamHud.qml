@@ -9,6 +9,7 @@ import org.streetpea.chiaking
 
 import "controls" as C
 import "controls/emotemotion.js" as Motion
+import "controls/entrancemotion.js" as Entrance
 import "scenes"
 
 // The display on top of the game picture: who is playing, their webcams, what
@@ -962,17 +963,26 @@ Item {
         if (!shared) {
             knownPlayers = {};
             knownReady = false;
+            entranceQueue = [];
+            entranceNow = null;
             return;
         }
         let now = {};
         for (let i = 0; i < players.length; ++i)
             now[players[i].slot] = players[i].name || qsTr("Player %1").arg(players[i].slot + 1);
-        // Not for everybody who was already there when we came in
-        if (knownReady && cfg.notices) {
-            for (let slot in now) {
-                if (!(slot in knownPlayers))
-                    toasts.append({ text: qsTr("%1 joined").arg(now[slot]), joined: true });
+        // Not for everybody who was already there when we came in: who comes in arrives in their
+        // entrance, which says who it is; a note only without one
+        if (knownReady) {
+            for (let i = 0; i < players.length; ++i) {
+                if (players[i].slot in knownPlayers)
+                    continue;
+                if (cfg.entrances !== false)
+                    arrive(players[i]);
+                else if (cfg.notices)
+                    toasts.append({ text: qsTr("%1 joined").arg(now[players[i].slot]), joined: true });
             }
+        }
+        if (knownReady && cfg.notices) {
             for (let slot in knownPlayers) {
                 if (!(slot in now))
                     toasts.append({ text: qsTr("%1 left").arg(knownPlayers[slot]), joined: false });
@@ -981,6 +991,68 @@ Item {
         knownPlayers = now;
         if (players.length > 0)
             knownReady = true;
+    }
+
+    // ------------------------------------------------------------ entrances (docs/entrances.md)
+
+    /** Arrivals waiting their turn ({entrance, name, picture, accent, seed, asked}) and the one playing. */
+    property var entranceQueue: []
+    property var entranceNow: null
+    property real entranceElapsed: -1
+    /** A colour a seat, for the name until nameplates give one. */
+    readonly property var entranceAccents: ["#5ff0ff", "#ff5fa2", "#34d399", "#ffd84d", "#c77dff", "#8c52ff", "#ff8a3d", "#4dd0e1"]
+
+    function arrive(p) {
+        const id = Entrance.entranceOf(p.entrance || "hello").id;
+        if (id !== "hello" && Chiaki.entrances)
+            Chiaki.entrances.want(id);
+        const q = entranceQueue.slice();
+        q.push({ entrance: id, name: p.name || qsTr("Player %1").arg(p.slot + 1), picture: p.avatarUrl || "",
+                 accent: entranceAccents[p.slot % entranceAccents.length], seed: p.slot * 7 + q.length, asked: Date.now() });
+        entranceQueue = q.slice(-6);
+    }
+
+    // One at a time; a premium one waits a moment for its file, then plays as Pop in rather than not at all
+    FrameAnimation {
+        running: hud.entranceNow !== null || hud.entranceQueue.length > 0
+        onTriggered: {
+            const now = Date.now();
+            if (!hud.entranceNow && hud.entranceQueue.length > 0) {
+                const next = hud.entranceQueue[0];
+                const ready = !Chiaki.entrances || Chiaki.entrances.ready(next.entrance);
+                if (!ready && now - next.asked < 1500)
+                    return;
+                hud.entranceQueue = hud.entranceQueue.slice(1);
+                hud.entranceNow = Object.assign({}, next, { entrance: ready ? next.entrance : "hello", start: now });
+                if (Chiaki.alerts)
+                    Chiaki.alerts.playEntrance(hud.entranceNow.entrance);
+            }
+            if (hud.entranceNow) {
+                const t = (now - hud.entranceNow.start) / 1000;
+                if (t > Entrance.ENTRANCE_SECONDS) {
+                    hud.entranceNow = null;
+                    hud.entranceElapsed = -1;
+                } else {
+                    hud.entranceElapsed = t;
+                }
+            }
+        }
+    }
+
+    C.EntranceView {
+        anchors.fill: parent
+        z: 6
+        visible: hud.entranceNow !== null && hud.entranceElapsed >= 0
+        entrance: hud.entranceNow ? hud.entranceNow.entrance : "hello"
+        elapsed: hud.entranceNow ? hud.entranceElapsed : -1
+        seed: hud.entranceNow ? hud.entranceNow.seed : 0
+        name: hud.entranceNow ? hud.entranceNow.name : ""
+        picture: hud.entranceNow ? hud.entranceNow.picture : ""
+        accent: hud.entranceNow ? hud.entranceNow.accent : "#8c52ff"
+        atY: 0.3
+        // the banner a twelfth of the picture's height, never so wide that it leaves it
+        unit: Math.min(hud.height * 0.08, hud.width / 7.4)
+        art: (e, piece) => Chiaki.entrances ? Chiaki.entrances.picture(e, piece) : ""
     }
 
     ListModel {

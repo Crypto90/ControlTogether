@@ -10,6 +10,7 @@ QtObject {
     property int videoPreset: 0
     property bool directStream: false
     property int runtimeRendererBackend: 0
+    property var quickWindow: null
     property real queueDepthAverage: 0
     property real pendingFrameAge: 0
     function toggleFullscreen() { return undefined; }

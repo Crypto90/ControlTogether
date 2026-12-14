@@ -3967,6 +3967,8 @@ function start() {
 
   // ------------------------------------------------ the display, the menu, the options
   hud = new Hud($('hud'), hudSettings);
+  // Entrances play their sounds with the emotes' (their switch is the picker's)
+  hud.setEntranceSounds(emoteSounds.on);
   lobby = new Lobby($('lobby'));
   connect = new ConnectScreen(ui.connect, { onAction: connectAction });
   hud.skinOf = (player) => (player && player.skinKey ? peerSkins.get(player.skinKey) || null : null);
@@ -3986,6 +3988,7 @@ function start() {
     onEmotePack: chooseEmotePack,
     onEmoteSounds: () => {
       emoteSounds.on = !emoteSounds.on;
+      if (hud) hud.setEntranceSounds(emoteSounds.on);
       showEmotePicker();
     },
     onEmoteGet: (pack) => {

@@ -187,6 +187,11 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
             } else if let url = Emotes.shop(pack) {
                 UIApplication.shared.open(url)
             }
+        case "entranceWanted":
+            // A premium entrance's drawings and sound: its file, checked here, handed to the display
+            if let entrance = m["entrance"] as? String {
+                Entrances.want(entrance) { [weak self] data in self?.js("ctHud.entrance(\(jsQuote(data.base64EncodedString())))") }
+            }
         case "emotePackWanted":
             // A premium pack's pictures and sounds: its file, checked here, handed to the display
             if let pack = m["pack"] as? String {

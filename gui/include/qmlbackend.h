@@ -97,6 +97,8 @@ class QmlBackend : public QObject
     Q_PROPERTY(QObject* skins READ liveSkins CONSTANT)
     // The premium emote packs' pictures and sounds (docs/emotes.md)
     Q_PROPERTY(QObject* emotes READ liveEmotes CONSTANT)
+    // The premium entrances' drawings and sounds (docs/entrances.md)
+    Q_PROPERTY(QObject* entrances READ liveEntrances CONSTANT)
     /** Your game night (gamenight.h): the evening's moments and pictures, across reconnects. */
     Q_PROPERTY(QObject* gameNight READ gameNightObject CONSTANT)
     // The player's Twitch account and its events, and the alerts made of them
@@ -349,6 +351,7 @@ public:
     QObject *liveScenes() const;
     QObject *liveSkins() const;
     QObject *liveEmotes() const;
+    QObject *liveEntrances() const;
     QObject *gameNightObject() const;
     class LiveSkins *LiveSkinsBackend() const { return live_skins; }
     QObject *twitchClient() const;
@@ -669,6 +672,7 @@ private:
     class LiveScenes *live_scenes = {};
     class LiveSkins *live_skins = {};
     class LiveEmotes *live_emotes = {};
+    class LiveEntrances *live_entrances = {};
     class GameNight *game_night = {};
     class TwitchClient *twitch = {};
     class LiveAlerts *live_alerts = {};

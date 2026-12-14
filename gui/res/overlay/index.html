@@ -47,5 +47,15 @@
       nameOf: (slot) => (window.psrptNameOf ? window.psrptNameOf(slot) : 'Player ' + (slot + 1)),
     });
   </script>
+  <!-- Entrances: who comes in arrives over the stream (no sound here: the app's own reaches the stream) -->
+  <script type="module">
+    import { EntranceLayer } from '/js/entrances.js';
+    import { setEntranceArtBase } from '/js/entrancefiles.js';
+    setEntranceArtBase('/img/entrances/');
+    const layer = new EntranceLayer();
+    layer.muted = true;
+    document.body.append(layer.el);
+    window.psrptEntrances = layer;
+  </script>
 </body>
 </html>

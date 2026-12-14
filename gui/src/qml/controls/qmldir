@@ -64,3 +64,4 @@ ProgressSteps 1.0 ProgressSteps.qml
 ProgressDialog 1.0 ProgressDialog.qml
 EmoteView 1.0 EmoteView.qml
 EmotePicker 1.0 EmotePicker.qml
+EntranceView 1.0 EntranceView.qml

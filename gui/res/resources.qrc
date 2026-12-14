@@ -22,6 +22,7 @@
     <file alias="music-brb.flac">sounds/music-brb.flac</file>
     <file alias="music-ending.flac">sounds/music-ending.flac</file>
     <file alias="intro.flac">sounds/intro.flac</file>
+    <file alias="entrances/hello.mp3">../../web/sounds/entrances/hello.mp3</file>
     <file alias="emotes/free/gg.mp3">../../web/sounds/emotes/free/gg.mp3</file>
     <file alias="emotes/free/laugh.mp3">../../web/sounds/emotes/free/laugh.mp3</file>
     <file alias="emotes/free/fire.mp3">../../web/sounds/emotes/free/fire.mp3</file>
@@ -62,6 +63,9 @@
     <file alias="target.svg">twitch/target.svg</file>
     <file alias="viewer.svg">twitch/viewer.svg</file>
     <file alias="vip.svg">twitch/vip.svg</file>
+  </qresource>
+  <qresource prefix="/entrances">
+    <file alias="hello/plate.svg">../../web/img/entrances/hello/plate.svg</file>
   </qresource>
   <qresource prefix="/emotes">
     <file alias="free/gg.svg">../../web/img/emotes/free/gg.svg</file>

@@ -2089,6 +2089,14 @@ int ct_emote_pack_check(const uint8_t *data, size_t size)
 	return CheckEmotePackFile(file, CTMOBILE_SKIN_PUBKEY) == EmotePackCheck::Valid ? 1 : 0;
 }
 
+int ct_entrance_check(const uint8_t *data, size_t size)
+{
+	if(!data || !size || size > kMaxEntranceFileSize)
+		return 0;
+	const std::vector<uint8_t> file(data, data + size);
+	return CheckEntranceFile(file, CTMOBILE_SKIN_PUBKEY) == EmotePackCheck::Valid ? 1 : 0;
+}
+
 void ct_session_want_inputs(ct_session *s, int on)
 {
 	if(!s)

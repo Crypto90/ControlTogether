@@ -11,6 +11,7 @@
 const MOVE_ICON = '<svg width="12" height="12" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><path d="M60 10 V110 M10 60 H110 M60 10 L40 30 M60 10 L80 30 M60 110 L40 90 M60 110 L80 90 M10 60 L30 40 M10 60 L30 80 M110 60 L90 40 M110 60 L90 80" stroke="#04262a" stroke-width="12" fill="none" stroke-linecap="round"/></svg>';
 import { button, el } from './dom.js';
 import { EmoteLayer } from './emotes.js';
+import { EntranceLayer } from './entrances.js';
 import { SkinPadView } from './skinpad.js';
 import { shapeForController } from './skinrender.js';
 import { PAD_BITS, PAD_SHAPES, padFolder } from './padshapes.js';
@@ -311,6 +312,9 @@ const playerName = (p) => p.name || `Player ${p.slot + 1}`;
 
 // ------------------------------------------------------------------ the display
 
+/** A colour a seat, for an entrance's name until nameplates give one (StreamHud.qml's). */
+const ENTRANCE_ACCENTS = ['#5ff0ff', '#ff5fa2', '#34d399', '#ffd84d', '#c77dff', '#8c52ff', '#ff8a3d', '#4dd0e1'];
+
 export class Hud {
   /**
    * @param {HTMLElement} root fills the game picture
@@ -351,7 +355,9 @@ export class Hud {
     this.toasts = el('div', 'hud-toasts');
     this.notes = el('div', 'hud-notes');
     this.card = this.buildCard();
-    root.append(this.veil, this.layer, this.toasts, this.notes, this.card);
+    // Who comes in arrives over the picture in their entrance (entrances.js, docs/entrances.md)
+    this.entrances = new EntranceLayer();
+    root.append(this.veil, this.layer, this.entrances.el, this.toasts, this.notes, this.card);
 
     this.playersEl = this.element('players', 'Players');
     this.camsEl = this.element('cams', 'Webcams');
@@ -578,12 +584,35 @@ export class Hud {
       return;
     }
     const now = new Map(this.players.map((p) => [p.slot, playerName(p)]));
+    // Who comes in arrives in their entrance, which says who it is; a note only without one
+    if (this.knownReady) {
+      for (const p of this.players) {
+        if (this.known.has(p.slot)) continue;
+        if (this.cfg.entrances !== false) this.arrive(p);
+        else if (this.cfg.notices) this.toast(`${playerName(p)} joined`, true);
+      }
+    }
     if (this.knownReady && this.cfg.notices) {
-      for (const [slot, name] of now) if (!this.known.has(slot)) this.toast(`${name} joined`, true);
       for (const [slot, name] of this.known) if (!now.has(slot)) this.toast(`${name} left`, false);
     }
     this.known = now;
     if (this.players.length > 0) this.knownReady = true;
+  }
+
+  /** Somebody came in: their entrance (Pop in unless they wear another), their name, picture and a colour. */
+  arrive(p) {
+    this.entrances.play({
+      entrance: p.entrance || 'hello',
+      name: playerName(p),
+      picture: p.avatarUrl || '',
+      accent: ENTRANCE_ACCENTS[p.slot % ENTRANCE_ACCENTS.length],
+      seed: p.slot * 7 + Date.now() % 97,
+    });
+  }
+
+  /** Whether entrances play their sounds (they follow the emotes' sound switch). */
+  setEntranceSounds(on) {
+    this.entrances.muted = !on;
   }
 
   /** @param {Set<number>} talking the places of those who are heard right now */
@@ -925,6 +954,7 @@ export class Hud {
   /** The session is over: nothing is left standing. */
   clear() {
     this.emoteLayer.clear();
+    this.entrances.clear();
     this.players = [];
     this.shared = false;
     this.exclusive = false;

@@ -257,6 +257,13 @@ int ct_skin_check(const uint8_t *data, size_t size);
 int ct_emote_pack_check(const uint8_t *data, size_t size);
 
 /*
+ * Whether a premium entrance's file (from the looks server, server/looks/README.md "Entrances") is the
+ * project's: signed with the same content key and well-formed (coplay/emotepack.h "PSEN"). The display
+ * plays only checked entrances (ctHud.entrance).
+ */
+int ct_entrance_check(const uint8_t *data, size_t size);
+
+/*
  * A supporter key as typed: 1 if it is valid now (`until` its end, Unix seconds), else 0 and in
  * `why` what is wrong with it, in words for people (docs/supporters.md).
  */

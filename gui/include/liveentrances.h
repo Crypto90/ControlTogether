@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+#ifndef CHIAKI_LIVEENTRANCES_H
+#define CHIAKI_LIVEENTRANCES_H
+
+#include <QByteArray>
+#include <QHash>
+#include <QObject>
+#include <QSet>
+#include <QString>
+
+class QNetworkAccessManager;
+
+/**
+ * The premium entrances' drawings and sounds (docs/entrances.md): one signed file an entrance
+ * (coplay/emotepack.h "PSEN") from the project's looks server (server/looks/README.md "Entrances"),
+ * checked and kept in the data folder (entrances/), so that a session needs no server. The free one
+ * (Pop in) is the app's own (qrc:/entrances/hello, :/sounds/entrances/hello.mp3). Who may arrive with
+ * which is the ownership proofs' business, not this. QML: Chiaki.entrances.
+ */
+class LiveEntrances : public QObject
+{
+	Q_OBJECT
+	/** Goes up whenever an entrance arrives: QML reads it with picture() so that its drawings follow. */
+	Q_PROPERTY(int revision READ revision NOTIFY changed)
+
+	public:
+		/** content_key: the project's (PSRPT_SKIN_PUBKEY) unless given, as the tests do. */
+		explicit LiveEntrances(QObject *parent = nullptr, const QString &content_key = QString());
+
+		int revision() const { return rev; }
+
+		/**
+		 * One of an entrance's drawings for an Image: Pop in's from the resources, a premium one's as a
+		 * data URL once its file is here, else "" (and its file is fetched).
+		 */
+		Q_INVOKABLE QString picture(const QString &entrance, const QString &piece);
+		/** Whether an entrance can be drawn now: Pop in always, another once its file is here. */
+		Q_INVOKABLE bool ready(const QString &entrance) const;
+		/** Where "Get it" goes: the entrance's Ko-fi item once the server names it, else the shop. */
+		Q_INVOKABLE QString shop(const QString &entrance) const;
+		/** Fetches an entrance that is not here yet (somebody arrived with it, it was chosen). */
+		Q_INVOKABLE void want(const QString &entrance);
+		/** The released entrances, asked of the server again (at start, then now and then). */
+		Q_INVOKABLE void refresh();
+
+		/** A drawing (SVG) and the sound (MP3) of an entrance, for the sounds; empty if not here. */
+		QByteArray Picture(const QString &entrance, const QString &piece) const;
+		QByteArray Sound(const QString &entrance) const;
+
+		/** Checks a file (signature, form) and takes its entrance; false with why otherwise. */
+		bool Take(const QByteArray &file, const QString &id, QString *why);
+
+	signals:
+		void changed();
+
+	private:
+		struct Entrance
+		{
+			int version = 0;
+			QHash<QString, QByteArray> art;
+			QByteArray sound;
+		};
+
+		static QString Folder();
+		static QString FilePath(const QString &id, int version);
+		void LoadKept();
+		void Fetch(const QString &id, int version);
+
+		QString key;
+		QNetworkAccessManager *net = nullptr;
+		QHash<QString, Entrance> entrances;
+		/** What the server lists: id -> version (entrances with their file there), and the Ko-fi codes. */
+		QHash<QString, int> listed;
+		QHash<QString, QString> kofi;
+		QSet<QString> fetching;
+		qint64 listed_at = 0;
+		bool listing = false;
+		int rev = 0;
+};
+
+#endif // CHIAKI_LIVEENTRANCES_H
