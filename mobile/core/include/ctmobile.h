@@ -255,6 +255,13 @@ int ct_skin_check(const uint8_t *data, size_t size);
  * reads only checked packs (ctHud.emotePack).
  */
 int ct_emote_pack_check(const uint8_t *data, size_t size);
+/**
+ * A look's emote pack (its file's data, docs/emotes.md): its eight emotes' ids and their feelings ("gg", "laugh",
+ * "cheer", "surprise" or empty), each comma-separated, so that the packs you may send (ct_emote_packs), the
+ * names of what arrives and your game night know it. Hand it over for each pack file the app keeps, once
+ * checked (ct_emote_pack_check). 1 if taken.
+ */
+int ct_emote_pack_data(const char *pack, const char *emotes, const char *feelings);
 
 /*
  * Whether a premium entrance's file (from the looks server, server/looks/README.md "Entrances") is the

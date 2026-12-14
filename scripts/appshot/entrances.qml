@@ -8,6 +8,8 @@ import "../../gui/src/qml/controls/entrancemotion.js" as Motion
 //   part=board   every entrance at six moments of its motion, one row each
 //   part=reel    a function of t: one entrance after another over the stream view, each for another
 //                player coming in (for a film with their sounds; caption=none leaves the label out)
+//   sets=a,b     the looks' entrances that come as data instead (promo/sets/<look>/entrance.json, its
+//                drawings and typeface in promo/sets/<look>/entrance/, private; QML_XHR_ALLOW_FILE_READ=1)
 //   FILMSHOT_SETTLE=300 QML_IMPORT_PATH=$PWD/scripts/appshot/qml:$PWD/gui/src/qml build/appshot/appshot \
 //     scripts/appshot/entrances.qml 1500 1300 shot out.png 0 part=board
 Item {
@@ -28,8 +30,43 @@ Item {
     readonly property var moments: [0.3, 0.75, 1.1, 1.6, 2.4, 3.45]
     /** The entrances' drawings: private ones in promo/entrances/art (the free one too, until it is approved). */
     readonly property url artBase: Qt.resolvedUrl("../../promo/entrances/art/")
+    readonly property url setsBase: Qt.resolvedUrl("../../promo/sets/")
     function art(entrance, piece) {
+        if (stage.setIds.indexOf(entrance) >= 0)
+            return stage.setsBase + entrance + "/entrance/" + piece + ".svg";
         return stage.artBase + entrance + "/" + piece + ".svg";
+    }
+
+    /** The looks' entrances as data (their entrance.json), and their typefaces. */
+    property string sets: ""
+    readonly property var setIds: sets.split(",").filter((s) => !!s)
+    readonly property var setData: {
+        const out = [];
+        for (const id of setIds) {
+            const r = new XMLHttpRequest();
+            r.open("GET", stage.setsBase + id + "/entrance.json", false);
+            r.send();
+            try {
+                out.push(JSON.parse(r.responseText));
+            } catch (e) {
+                console.warn("entrances.qml: no entrance.json for", id);
+            }
+        }
+        return out;
+    }
+    readonly property var list: setIds.length ? Motion.setEntranceData(setData).filter((e) => setIds.indexOf(e.id) >= 0) : Motion.ENTRANCES
+    property var fonts: ({})
+    Instantiator {
+        model: stage.setIds
+        delegate: FontLoader {
+            required property string modelData
+            source: stage.setsBase + modelData + "/entrance/font.ttf"
+            onStatusChanged: if (status === FontLoader.Ready) {
+                const f = Object.assign({}, stage.fonts);
+                f[modelData] = font.family;
+                stage.fonts = f;
+            }
+        }
     }
 
     Image {
@@ -47,7 +84,7 @@ Item {
         sourceComponent: App.Main {}
     }
     Repeater {
-        model: stage.part === "reel" ? Motion.ENTRANCES : []
+        model: stage.part === "reel" ? stage.list : []
         C.EntranceView {
             required property var modelData
             required property int index
@@ -59,12 +96,13 @@ Item {
             picture: Qt.resolvedUrl("data/people/" + stage.people[index].pic + ".jpg")
             accent: stage.people[index].accent
             art: stage.art
+            lookFont: stage.fonts[modelData.id] || ""
             atY: 0.42
             unit: stage.height * 0.08
         }
     }
     Rectangle {
-        readonly property int now: Math.max(0, Math.min(Motion.ENTRANCES.length - 1, Math.floor((stage.t - 0.2) / stage.step)))
+        readonly property int now: Math.max(0, Math.min(stage.list.length - 1, Math.floor((stage.t - 0.2) / stage.step)))
         visible: stage.part === "reel" && stage.caption !== "none"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
@@ -79,8 +117,8 @@ Item {
             color: "white"
             font.pixelSize: 14
             font.weight: Font.Bold
-            readonly property var e: Motion.ENTRANCES[parent.now]
-            text: "Mockup · entrance " + e.name + (e.earned ? " (earned)" : e.premium ? " (premium)" : " (free)")
+            readonly property var e: stage.list[parent.now]
+            text: !e ? "" : "Mockup · entrance " + e.name + (e.earned ? " (earned)" : e.premium ? " (premium)" : " (free)")
         }
     }
 
@@ -112,7 +150,7 @@ Item {
             }
         }
         Repeater {
-            model: stage.part === "board" ? Motion.ENTRANCES : []
+            model: stage.part === "board" ? stage.list : []
             Row {
                 id: line
                 required property var modelData
@@ -158,6 +196,7 @@ Item {
                             picture: Qt.resolvedUrl("data/people/" + stage.people[line.index].pic + ".jpg")
                             accent: stage.people[line.index].accent
                             art: stage.art
+                            lookFont: stage.fonts[line.modelData.id] || ""
                             atX: 0.47
                             atY: 0.5
                             unit: 34

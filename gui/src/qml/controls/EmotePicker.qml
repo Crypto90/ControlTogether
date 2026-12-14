@@ -27,7 +27,11 @@ Column {
     signal soundsToggled()
     signal getPack(string pack)
 
-    readonly property var packs: Motion.EMOTE_PACKS
+    /** Every pack this app knows (its own and the looks' that came as data), the player's own first. */
+    readonly property var packs: {
+        const all = Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : []);
+        return all.filter((p) => owned.indexOf(p.id) >= 0).concat(all.filter((p) => owned.indexOf(p.id) < 0));
+    }
     readonly property var pack: packs.find((p) => p.id === packId) || packs[0]
     readonly property bool mine: owned.indexOf(pack.id) >= 0
     /** The tile trying an emote (a pack not owned), and since when. */

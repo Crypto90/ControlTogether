@@ -289,7 +289,14 @@ BackendBase {
         readonly property url art: Qt.resolvedUrl("../../../../../../promo/emotes/packs/")
         // Kindred (earned, approved 2026-12-14) is kept in promo/kindred until its signed file is made
         readonly property url drafts: Qt.resolvedUrl("../../../../../../promo/kindred/packs/")
-        function picture(pack, emote) { return (pack === "kindred" ? drafts : art) + pack + "/" + emote + ".svg" }
+        // The looks' packs (promo/sets/<look>/emotes, the look sets' sources) for any pack not of the eight
+        readonly property url sets: Qt.resolvedUrl("../../../../../../promo/sets/")
+        readonly property var own: ["neon", "pixel", "comic", "critters", "space", "snacks", "quest"]
+        function picture(pack, emote) {
+            if (pack === "kindred")
+                return drafts + pack + "/" + emote + ".svg";
+            return own.indexOf(pack) >= 0 ? art + pack + "/" + emote + ".svg" : sets + pack + "/emotes/" + emote + ".svg";
+        }
         function shop(pack) { return "https://ko-fi.com/crypto90/shop" }
         function want(pack) {}
     }

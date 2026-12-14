@@ -1414,6 +1414,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The looks' emote packs (their data) known before a session asks which packs we may send
+        Emotes.prime(this)
         enableEdgeToEdge()
         // The log (Settings › Logs), streamer mode and the microphone's cleaning, read from the start
         AppLog.start(this); Options.start(this)

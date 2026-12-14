@@ -25,7 +25,7 @@
 //                   {p, o}), a colour over it (wash {o, c}), copies of other drawings beside it
 //                   (ghosts [{a, dx, dy, o}])
 //   avatar          {x, y, d, o, s, r, shape ('round', 'square'), pixels (0: sharp), ring {c, w, p, o}}
-//   title           {x, y, size, font ('sans', 'pixel'), track, o, fill (colours top to bottom), glow
+//   title           {x, y, size, font ('sans', 'pixel', 'look': the look's own face), track, o, fill (colours top to bottom), glow
 //                   {c, o, r}, shadow {dx, dy, c, o}, letters [{o, dx, dy, s, r, ch}] (ch: shown for a
 //                   moment instead of the letter), cursor {o, at} (after `at` letters), sub {text, o,
 //                   dx, dy, c, track, font}}
@@ -58,6 +58,11 @@ const ENTRANCES = [
   { id: 'kindred', name: 'Kindred', premium: true, earned: true, color: '#f0469b', plate: { w: 5.8, h: 1.24 } },
 ];
 
+/** The entrances that came as data (below), by id. */
+const DATA_ENTRANCES = new Map();
+let entranceSource = null;
+let entranceCache = null;
+
 /** An entrance that is earned and never sold (Kindred): no Ko-fi item, and a supporter needs its proof too. */
 function entranceEarned(id) {
   const e = ENTRANCES.find((x) => x.id === id);
@@ -66,7 +71,73 @@ function entranceEarned(id) {
 
 /** The entrance of an id, or the free one for an id this version does not know. */
 function entranceOf(id) {
-  return ENTRANCES.find((e) => e.id === id) || ENTRANCES[0];
+  return ENTRANCES.find((e) => e.id === id) || DATA_ENTRANCES.get(id) || ENTRANCES[0];
+}
+
+// ------------------------------------------------------------------ entrances that come as data
+
+/**
+ * The entrances after the ones above (every look's own) come as data: the entrance's signed file
+ * (docs/entrances.md) names it and its look, a style of this file's (STYLES: "cafe", "beam", ...) with the
+ * colours it takes ("palette", by the style's names), the line over the name ("sub", the look's own words),
+ * the plate's size, and carries its drawings, its sound and the look's typeface (the title's font is then
+ * "look": the app shows it in that face). So a new look's entrance needs no new app.
+ */
+const HEX6 = /^#[0-9a-f]{6}$/i;
+const ID = /^[a-z0-9-]{1,32}$/;
+
+/** An entrance file's JSON as an entrance of this list, or null. */
+function entranceData(json) {
+  if (!json || typeof json !== 'object' || !ID.test(json.id) || ENTRANCES.some((e) => e.id === json.id)) return null;
+  if (typeof json.name !== 'string' || !json.name.trim() || json.name.length > 40) return null;
+  if (typeof json.style !== 'string' || !/^[a-z]{1,24}$/.test(json.style)) return null;
+  const palette = {};
+  if (json.palette !== undefined) {
+    if (!json.palette || typeof json.palette !== 'object' || Array.isArray(json.palette)) return null;
+    const pairs = Object.entries(json.palette);
+    if (pairs.length > 24) return null;
+    for (const [k, c] of pairs) {
+      if (!/^[a-z][a-z0-9]{0,23}$/.test(k) || !HEX6.test(c)) return null;
+      palette[k] = c.toLowerCase();
+    }
+  }
+  const pl = json.plate;
+  if (!pl || !(pl.w >= 3 && pl.w <= 7.2) || !(pl.h >= 0.8 && pl.h <= 1.8)) return null;
+  const sub = json.sub === undefined ? '' : json.sub;
+  if (typeof sub !== 'string' || sub.length > 32) return null;
+  const color = json.color === undefined ? '#8c52ff' : json.color;
+  if (!HEX6.test(color)) return null;
+  const look = json.look === undefined ? '' : json.look;
+  if (look !== '' && !ID.test(look)) return null;
+  return {
+    id: json.id, name: json.name.trim(), premium: true, data: true, earned: false, look, color, style: json.style,
+    palette, sub: sub.trim(), plate: { w: pl.w, h: pl.h },
+  };
+}
+
+/** The entrances that came as data, from their files' JSON (replacing the ones before). Returns allEntrances(). */
+function setEntranceData(list) {
+  if (list === entranceSource) return allEntrances();
+  entranceSource = list;
+  DATA_ENTRANCES.clear();
+  entranceCache = null;
+  for (const json of Array.isArray(list) ? list : []) addEntranceData(json);
+  return allEntrances();
+}
+
+/** One entrance's data from its file's JSON. Whether it was taken. */
+function addEntranceData(json) {
+  const e = entranceData(json);
+  if (!e) return false;
+  DATA_ENTRANCES.set(e.id, e);
+  entranceCache = null;
+  return true;
+}
+
+/** Every entrance this app knows: its own, then those that came as data (by name). */
+function allEntrances() {
+  if (!entranceCache) entranceCache = ENTRANCES.concat([...DATA_ENTRANCES.values()].sort((a, b) => a.name.localeCompare(b.name)));
+  return entranceCache;
 }
 
 // ------------------------------------------------------------------ easing and chance
@@ -1170,6 +1241,251 @@ function kindred(f, t, seed) {
   }
 }
 
+// ------------------------------------------------------------------ the looks' styles
+
+/** A look's palette: its file's colours over the style's own. */
+function paletteOf(own, given) {
+  return Object.assign({}, own, given || {});
+}
+
+/** Where the i-th of n letters of the name sits, roughly (u, from the picture's side), for bits along it. */
+function letterX(i, n) {
+  const w = Math.min(0.34, LAYOUT.title.max / Math.max(1, n));
+  return LAYOUT.title.x + (i + 0.5) * w;
+}
+
+/**
+ * Café: a chalk menu board in a wooden frame slides along the wall under two pendant lamps that swing in;
+ * the picture sits in a cup on its saucer with steam curling off it, and the name is chalked onto the
+ * board letter by letter, a little chalk dust at each. Notes of the café's music drift past.
+ * Drawings: plate (the board), lamp, cup (the saucer ring round the picture), steam, note.
+ */
+const CAFE = {
+  lamp: '#ffd9a0', pool: '#ffb766', chalk: '#f4efe4', chalk2: '#d9cfbd', dust: '#efe7d8', sub: '#e8b27a',
+  ring: '#f8e8d0', cord: '#2a1a10', glow: '#ffcf8a',
+};
+
+function cafe(f, t, seed, A, name, given) {
+  const C = paletteOf(CAFE, given);
+  const P = LAYOUT.plateX;
+  const ax = LAYOUT.avatar.x;
+  const inn = outCubic(seg(t, 0, 0.5));
+  const gone = seg(t, 3.3, 3.8);
+  f.dim = 0.5 * inn * (1 - gone);
+  f.vig = 0.78 * inn * (1 - gone);
+
+  // Two pendant lamps come down on their cords and swing a little; warm pools of light under them
+  const away = inCubic(seg(t, 3.15, 3.65));
+  [[P - 1.55, 0.0], [P + 1.95, 0.12]].forEach(([lx, d], k) => {
+    const down = outBack(seg(t, 0.05 + d, 0.6 + d), 1.4);
+    const ly = lerp(-5.4, -1.32, down) - 4.2 * away;
+    const sw = 4 * Math.sin(t * 1.7 + k * 1.3) * (0.6 + 0.4 * (1 - seg(t, 0.6, 2.0)));
+    const on = seg(t, 0.45 + d, 0.75 + d) * (1 - away);
+    f.back.push({ k: 'line', pts: [lx, ly - 0.3, lx + Math.sin(sw * DEG) * -4.6, ly - 4.9], w: 0.018, c: C.cord, o: 0.9 * seg(t, 0.05, 0.2) });
+    f.back.push({ k: 'glow', x: lx, y: ly + 1.05, w: 3.4, h: 2.6, c: C.pool, o: 0.32 * on });
+    f.back.push({ k: 'glow', x: lx, y: ly + 0.25, w: 0.9, h: 0.7, c: C.lamp, o: 0.85 * on });
+    f.back.push({ a: 'lamp', x: lx + Math.sin(sw * DEG) * 0.3, y: ly, w: 0.95, h: 0.86, r: sw, o: seg(t, 0.05, 0.25) * (1 - away) });
+  });
+
+  // The board slides in from the right along the wall, stops with a little rock; at the end it slides on
+  const STOP = 0.95;
+  const inP = seg(t, 0.3, STOP);
+  const out = inCubic(seg(t, 3.18, 3.62));
+  const k = t - STOP;
+  f.group.x = lerp(7.5, 0, outCubic(inP)) - 8.5 * out;
+  f.group.r = k < 0 ? lerp(-3, -1, inP) : -2.2 * Math.exp(-5 * k) * Math.sin(k * 13);
+  f.group.y = k < 0 ? 0 : -0.04 * Math.exp(-7 * k) * Math.abs(Math.sin(k * 15));
+  f.group.o = seg(t, 0.3, 0.42) * (1 - seg(t, 3.5, 3.62));
+  if (k > 0) {
+    f.shake = { x: 0.03 * Math.exp(-14 * k) * Math.sin(k * 60), y: 0 };
+    // chalk dust shaken off the board's edges as it stops
+    const R = rng(seed, 21);
+    for (let i = 0; i < 18; i++) {
+      const left = i % 3 !== 0;
+      const x0 = left ? P - 2.9 + R() * 0.3 : P + 2.6 + R() * 0.3;
+      const y0 = lerp(-0.6, 0.6, R());
+      const life = lerp(0.7, 1.3, R());
+      if (k >= life) continue;
+      f.front.push({
+        k: 'dot', x: thrown(x0, (left ? -1 : 1) * lerp(0.3, 1.2, R()), 0, 2.5, k), y: thrown(y0, -lerp(0, 0.5, R()), 0.9, 2.5, k),
+        s: lerp(0.04, 0.1, R()) * (1 + k), c: C.dust, o: 0.6 * (1 - seg(k, life * 0.4, life)),
+      });
+    }
+  }
+
+  // The picture in a cup on its saucer; steam curls up off it
+  f.avatar.ring = { c: C.ring, w: 0.06, p: outCubic(seg(t, STOP - 0.1, STOP + 0.4)), o: 1 };
+  f.gback.push({ a: 'cup', x: ax, y: 0.05, w: 1.95, h: 1.95, o: 1 });
+  const R2 = rng(seed, 22);
+  for (let i = 0; i < 4; i++) {
+    const at = 1.1 + i * 0.5 + R2() * 0.2;
+    const tau = t - at;
+    const life = 1.5;
+    if (tau <= 0 || tau >= life) continue;
+    const q = tau / life;
+    f.gfront.push({
+      a: 'steam', x: ax + (i % 2 ? 0.12 : -0.1) + Math.sin(tau * 2.6 + i) * 0.12, y: -0.75 - q * 1.15, w: 0.5, h: 0.9,
+      r: Math.sin(tau * 2 + i) * 10, sx: i % 2 ? -1 : 1, sy: 1, o: 0.75 * Math.sin(Math.PI * q) * (1 - out),
+    });
+  }
+
+  // The name, chalked onto the board: each letter comes with a tremble and a little dust
+  const T = f.title;
+  T.font = 'look';
+  T.fill = [C.chalk, C.chalk2];
+  T.glow = { c: C.glow, o: 0.12, r: 0.12 };
+  T.shadow = { dx: 0.01, dy: 0.025, c: '#000000', o: 0.35 };
+  T.sub.c = C.sub;
+  T.sub.o = seg(t, STOP + 0.05, STOP + 0.3) * (1 - seg(t, 3.2, 3.35));
+  T.sub.dx = (1 - outCubic(seg(t, STOP + 0.05, STOP + 0.35))) * 0.25;
+  const n = T.letters.length;
+  const step = Math.min(0.09, 0.9 / Math.max(1, n));
+  const write0 = STOP + 0.15;
+  eachLetter(T, t, write0, step, 0.16, (L, p, i) => {
+    L.o = clamp(p * 2.2);
+    L.dy = (1 - p) * 0.04;
+    L.r = (1 - p) * (i % 2 ? 4 : -4);
+    L.s = lerp(1.08, 1, p);
+  });
+  const R3 = rng(seed, 23);
+  for (let i = 0; i < n; i++) {
+    const tau = t - (write0 + i * step + 0.05);
+    const x = letterX(i, n);
+    for (let j = 0; j < 2; j++) {
+      const vx = (R3() - 0.5) * 0.5;
+      const vy = lerp(0.1, 0.4, R3());
+      if (tau <= 0 || tau >= 0.7) continue;
+      f.gfront.push({ k: 'dot', x: x + vx * tau, y: 0.32 + vy * tau, s: 0.035, c: C.dust, o: 0.7 * (1 - tau / 0.7) });
+    }
+  }
+
+  // Notes of the café's music drift up past the board
+  const R4 = rng(seed, 24);
+  for (let i = 0; i < 6; i++) {
+    const at = lerp(1.1, 2.6, R4());
+    const x0 = P + lerp(-1.5, 3.2, R4());
+    const tau = t - at;
+    const life = 1.3;
+    const s = lerp(0.3, 0.42, R4());
+    const ph = R4() * 6.283;
+    if (tau <= 0 || tau >= life) continue;
+    f.front.push({
+      a: 'note', x: x0 + Math.sin(tau * 3 + ph) * 0.15, y: -0.55 - tau * 0.75, w: s, h: s * 1.3, r: Math.sin(tau * 3.5 + ph) * 14,
+      o: Math.sin(Math.PI * (tau / life)) * 0.9,
+    });
+  }
+}
+
+/**
+ * Beam: a stormy night at sea. Rain slants through the dark; a lighthouse's beam sweeps in from the right,
+ * and where it passes the brass plate in its rope and the name light up, the picture in a porthole. A gull
+ * crosses the light; at the end the beam swings away and the dark takes it back.
+ * Drawings: plate (the brass plate laid in rope), porthole (round the picture), gull.
+ */
+const BEAM = {
+  night: '#061016', beam: '#fff1c4', core: '#fffaf0', rain: '#bcd8e2', fog: '#2c5560', gold: '#f2c46a',
+  gold2: '#c9902e', ink: '#fff6dc', sub: '#f2c46a', ring: '#e8c06a', glint: '#fff2d0',
+};
+
+function beam(f, t, seed, A, name, given) {
+  const C = paletteOf(BEAM, given);
+  const P = LAYOUT.plateX;
+  const ax = LAYOUT.avatar.x;
+  const inn = outCubic(seg(t, 0, 0.45));
+  const gone = seg(t, 3.3, 3.8);
+  f.dim = 0.66 * inn * (1 - gone);
+  f.vig = 0.95 * inn * (1 - gone);
+
+  // Rain slanting down through it all
+  const R = rng(seed, 31);
+  const rainO = seg(t, 0, 0.4) * (1 - seg(t, 3.4, 3.8));
+  for (let i = 0; i < 46; i++) {
+    const x0 = lerp(-7.5, 8.5, R());
+    const sp = lerp(5.5, 8.5, R());
+    const ph = R();
+    const len = lerp(0.22, 0.42, R());
+    const y = ((ph * 7 + t * sp) % 7) - 3.5;
+    f.back.push({ k: 'streak', x: x0 - (y + 3.5) * 0.28, y, len, r: 105, w: 0.012, c: C.rain, o: 0.32 * rainO });
+  }
+  // Low fog drifting
+  for (let i = 0; i < 3; i++) {
+    f.back.push({ k: 'glow', x: lerp(-4, 4, i / 2) + Math.sin(t * 0.4 + i) * 0.6, y: 1.3, w: 5.5, h: 1.4, c: C.fog, o: 0.45 * inn * (1 - gone) });
+  }
+
+  // The beam: from the lighthouse far off to the right, sweeping across to the left, then back to rest
+  // behind the plate, breathing; at the end it swings away to the left
+  const sx = P + 6.8;
+  const sy = -2.2;
+  const sweep = inOut(seg(t, 0.2, 1.35));
+  const back = inOut(seg(t, 1.35, 2.1));
+  const leave = inCubic(seg(t, 3.0, 3.55));
+  let tx = lerp(P + 5.5, P - 4.2, sweep);
+  tx = lerp(tx, P + 0.6, back);
+  tx = lerp(tx, P - 7.5, leave);
+  const ty = lerp(0.25, 0.1, back);
+  const bo = seg(t, 0.15, 0.35) * (1 - seg(t, 3.35, 3.6));
+  const breathe = 1 + 0.08 * Math.sin(t * 3.1);
+  f.back.push({ k: 'shaft', x1: sx, y1: sy, w1: 0.28, x2: tx, y2: ty, w2: 3.2 * breathe, c: C.beam, o: 0.22 * bo });
+  f.back.push({ k: 'shaft', x1: sx, y1: sy, w1: 0.12, x2: tx, y2: ty, w2: 1.4 * breathe, c: C.core, o: 0.2 * bo });
+  f.back.push({ k: 'glow', x: sx, y: sy, w: 1.6, h: 1.6, c: C.core, o: 0.8 * bo });
+  f.back.push({ k: 'glow', x: tx, y: ty + 0.2, w: 4.2, h: 2.4, c: C.beam, o: 0.24 * bo });
+  // rain caught in the light shines
+  const R5 = rng(seed, 35);
+  for (let i = 0; i < 14; i++) {
+    const u = lerp(0.35, 1, R5());
+    const ph = R5();
+    const y0 = lerp(sy, ty, u);
+    const x0 = lerp(sx, tx, u) + (R5() - 0.5) * 2.2 * u;
+    const yy = y0 + ((ph * 1.6 + t * 6) % 1.6) - 0.8;
+    f.back.push({ k: 'streak', x: x0, y: yy, len: 0.3, r: 105, w: 0.018, c: C.core, o: 0.55 * bo });
+  }
+
+  // How lit the plate is: where the beam has passed (and stays while it rests behind it)
+  const passed = clamp((P + 3.2 - lerp(P + 5.5, P - 4.2, sweep)) / 6.4);
+  const lit = Math.max(passed, back) * (1 - leave * 0.9);
+  const PL = f.plate;
+  PL.o = seg(t, 0.25, 0.5) * (1 - seg(t, 3.45, 3.7));
+  PL.wash = { o: 0.78 * (1 - lit), c: C.night };
+  PL.sheen = { p: clamp(1 - (tx - (P - 3)) / 6), o: 0.55 * bo * (1 - back) };
+  PL.edge = { o: 0, c: C.gold };
+  f.group.o = 1;
+  f.group.y = Math.sin(t * 1.4) * 0.03 * seg(t, 0.5, 1.2);
+  f.group.r = Math.sin(t * 1.1) * 0.6 * seg(t, 0.5, 1.2);
+
+  // The picture behind a porthole's glass, its brass catching the light
+  f.avatar.o = seg(t, 0.25, 0.5) * (1 - seg(t, 3.45, 3.7));
+  f.avatar.ring = { c: C.ring, w: 0.05, p: 1, o: lit };
+  f.gfront.push({ a: 'porthole', x: ax, y: 0, w: 1.86, h: 1.86, o: f.avatar.o });
+  twinkles(f.front, rng(seed, 36), 6, t, 1.2, 3.0, { x0: -2.9, x1: 3.2, y0: -0.8, y1: 0.8 }, C.glint, 0.24);
+
+  // The name lights up letter by letter as the beam passes over it
+  const T = f.title;
+  T.font = 'look';
+  T.fill = [C.ink, C.gold, C.gold2];
+  T.shadow = { dx: 0, dy: 0.035, c: '#000000', o: 0.7 };
+  const n = T.letters.length;
+  T.glow = { c: C.gold, o: 0.45 * lit, r: 0.16 };
+  T.sub.c = C.sub;
+  T.sub.o = lit * (1 - seg(t, 3.2, 3.4));
+  const beamAt = lerp(P + 5.5, P - 4.2, sweep);
+  T.letters.forEach((L, i) => {
+    const x = letterX(i, n);
+    const hit = clamp((x + 0.4 - beamAt) / 0.8);
+    const q = Math.max(hit, back);
+    L.o = (0.18 + 0.82 * q) * (1 - seg(t, 3.3 + i * 0.01, 3.5 + i * 0.01));
+    L.s = 1 + 0.12 * Math.sin(Math.PI * hit) * (1 - back);
+  });
+
+  // A gull crosses the light
+  const g = seg(t, 1.5, 3.3);
+  if (g > 0 && g < 1) {
+    const flap = Math.sin(t * 13);
+    f.front.push({ a: 'gull', x: lerp(-5.2, 5.6, g), y: -1.55 - Math.sin(g * 3.1) * 0.35, w: 0.9, h: 0.5, r: -6 + flap * 3, sy: 0.75 + 0.25 * flap, o: 0.95 });
+  }
+}
+
+const STYLES = { cafe, beam };
+
 const MOVES = { hello, spotlight, warp, royal, thunder, ninja, pixel, kindred };
 
 /**
@@ -1187,6 +1503,11 @@ function entranceFrame(id, t, seed, name, accent) {
     f.plate.o = 0;
     return f;
   }
-  MOVES[def.id](f, t, seed | 0, A, name || '');
+  if (def.data) {
+    if (def.sub) f.title.sub.text = def.sub.toUpperCase();
+    (STYLES[def.style] || hello)(f, t, seed | 0, A, name || '', def.palette);
+  } else {
+    MOVES[def.id](f, t, seed | 0, A, name || '');
+  }
   return f;
 }

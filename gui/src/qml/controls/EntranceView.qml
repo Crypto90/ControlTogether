@@ -26,6 +26,8 @@ Item {
     property real unit: 66
     /** The url of one of the entrance's drawings: a function (entrance, piece). */
     property var art: null
+    /** The look's own typeface (a family loaded from the entrance's file) for a title in the font "look". */
+    property string lookFont: ""
 
     readonly property var frame: elapsed < 0 || elapsed > Motion.ENTRANCE_SECONDS ? null
         : Motion.entranceFrame(entrance, elapsed, seed, name, accent.toString())
@@ -711,6 +713,7 @@ Item {
                 id: title
                 readonly property var td: view.frame ? view.frame.title : null
                 readonly property bool pixelFont: !!td && td.font === "pixel"
+                readonly property string family: !!td && td.font === "look" && view.lookFont ? view.lookFont : ""
                 readonly property var chars: Array.from(view.name || "")
                 readonly property real baseSize: td ? td.size * view.u : 10
                 readonly property real fit: Math.min(1, (Motion.LAYOUT.title.max * view.u) / Math.max(1, natural.advanceWidth + chars.length * (td ? td.track * view.u : 0)))
@@ -726,7 +729,8 @@ Item {
                 TextMetrics {
                     id: natural
                     font.pixelSize: title.baseSize
-                    font.weight: Font.Black
+                    font.weight: title.family ? Font.Normal : Font.Black
+                    font.family: title.family || Qt.application.font.family
                     text: view.name
                 }
 
@@ -744,7 +748,8 @@ Item {
                         text: parent.sd ? parent.sd.text : ""
                         color: parent.sd ? parent.sd.c : "white"
                         font.pixelSize: Motion.LAYOUT.sub.size * view.u
-                        font.weight: Font.Bold
+                        font.weight: title.family ? Font.Normal : Font.Bold
+                        font.family: title.family || Qt.application.font.family
                         font.letterSpacing: parent.sd ? parent.sd.track * view.u : 0
                     }
                     Item {
@@ -808,7 +813,8 @@ Item {
                                 text: ld && ld.ch ? ld.ch : title.chars[index]
                                 color: "white"
                                 font.pixelSize: title.px
-                                font.weight: Font.Black
+                                font.weight: title.family ? Font.Normal : Font.Black
+                                font.family: title.family || Qt.application.font.family
                                 opacity: ld ? ld.o : 1
                                 transform: [
                                     Scale { origin.x: letter.width / 2; origin.y: letter.height * 0.6; xScale: letter.ld ? letter.ld.s : 1; yScale: letter.ld ? letter.ld.s : 1 },

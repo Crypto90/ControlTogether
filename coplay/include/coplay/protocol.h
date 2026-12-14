@@ -1455,6 +1455,18 @@ extern const EmotePackNames kEmotePacks[];
 extern const size_t kEmotePackCount;
 /** The id of a pack's emote ("fire"), or "" for one this version does not know. */
 std::string EmoteName(const std::string &pack, uint8_t index);
+/**
+ * The packs that come as data (every look's own pack: its signed file names its emotes and their feelings),
+ * told by the app once it has a pack's file (gui/src/liveemotes.cpp, the phone apps' ct_emote_pack_data), so
+ * that EmoteName, EmoteNightName and EmotePackIds know them too. A pack of the table above is never replaced.
+ * emotes: kEmotesPerPack ids; feelings: "gg", "laugh", "cheer", "surprise" or "" for each. Thread safe.
+ * Returns whether the pack was taken.
+ */
+bool SetEmotePackData(const std::string &pack, const std::vector<std::string> &emotes, const std::vector<std::string> &feelings);
+/** Every pack's id this app knows: the table's, then those that came as data (in the order they came). */
+std::vector<std::string> EmotePackIds();
+/** What your game night reads of an emote (coplay/highlights.h): its feeling where its pack names one ("cheer"), else its id. */
+std::string EmoteNightName(const std::string &pack, uint8_t index);
 
 struct EmoteUp
 {

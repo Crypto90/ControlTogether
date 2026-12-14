@@ -1524,7 +1524,7 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	// Everybody's emotes, ours too: to the display
 	hcb.on_emote = [self](const Emote &e) {
 		// Your game night counts it (coplay/highlights.h: the same feeling from two or more is a moment)
-		self->ears.Emote(e.slot, EmoteName(e.pack, e.index));
+		self->ears.Emote(e.slot, EmoteNightName(e.pack, e.index));
 		if(!self->cb.emote)
 			return;
 		const std::string j = "{\"slot\":" + std::to_string(e.slot) + ",\"id\":" + std::to_string(e.id) + ",\"pack\":" + Js(e.pack)

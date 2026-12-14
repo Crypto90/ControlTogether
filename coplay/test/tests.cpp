@@ -12,6 +12,7 @@
 #include <coplay/gamecomputer.h>
 #include <coplay/gamecomputer_pads.h>
 #include <coplay/gamecomputer_steam.h>
+#include <coplay/highlights.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/media.h>
@@ -15182,6 +15183,46 @@ TEST(net_relay_sends_each_picture_up_once)
 
 
 // ---------------------------------------------------------------- emotes
+
+TEST(look_packs_come_as_data_with_their_names_and_feelings)
+{
+	using namespace coplay;
+	const std::vector<std::string> names = { "onthehouse", "fullofbeans", "doubleshot", "perfectpour", "wideawake", "spilled", "brewing", "tipjar" };
+	const std::vector<std::string> feelings = { "gg", "laugh", "cheer", "cheer", "surprise", "", "", "cheer" };
+	// unknown until its file's data is told
+	CHECK(EmoteName("coffee-house", 0).empty());
+	CHECK(EmoteNightName("coffee-house", 0).empty());
+	CHECK(SetEmotePackData("coffee-house", names, feelings));
+	CHECK(EmoteName("coffee-house", 0) == "onthehouse");
+	CHECK(EmoteName("coffee-house", 7) == "tipjar");
+	CHECK(EmoteName("coffee-house", 8).empty());
+	// the game night reads the feeling where the pack names one, else the id
+	CHECK(EmoteNightName("coffee-house", 1) == "laugh");
+	CHECK(EmoteNightName("coffee-house", 5) == "spilled");
+	CHECK(Highlights::Feeling(EmoteNightName("coffee-house", 2)) == Highlights::Kind::Cheer);
+	CHECK(Highlights::Feeling(EmoteNightName("coffee-house", 4)) == Highlights::Kind::Surprise);
+	CHECK(Highlights::Feeling(EmoteNightName("coffee-house", 0)) == Highlights::Kind::GG);
+	// the app's own packs keep their names and come first; a look's after them, once
+	CHECK(EmoteNightName("free", 2) == "fire");
+	std::vector<std::string> ids = EmotePackIds();
+	CHECK(ids.front() == "free");
+	CHECK(std::count(ids.begin(), ids.end(), "coffee-house") == 1);
+	CHECK(SetEmotePackData("coffee-house", names, feelings));
+	ids = EmotePackIds();
+	CHECK(std::count(ids.begin(), ids.end(), "coffee-house") == 1);
+	// never one of the app's own, nor a malformed one
+	CHECK(!SetEmotePackData("free", names, feelings));
+	CHECK(!SetEmotePackData("kindred", names, feelings));
+	CHECK(EmoteName("free", 0) == "gg");
+	CHECK(!SetEmotePackData("Bad Id", names, feelings));
+	CHECK(!SetEmotePackData("short", { "a", "b" }, { "", "" }));
+	std::vector<std::string> odd = feelings;
+	odd[3] = "angry";
+	CHECK(!SetEmotePackData("odd", names, odd));
+	std::vector<std::string> spaced = names;
+	spaced[0] = "on the house";
+	CHECK(!SetEmotePackData("spaced", spaced, feelings));
+}
 
 TEST(emote_packets_round_trip)
 {

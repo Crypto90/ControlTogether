@@ -11,7 +11,8 @@
 // around it: {k, x, y, s, r, o, c} with k one of "spark", "ember", "heart", "tear", "line",
 // "zig", "puff", "dot", "ring", "glow"; x and y their centre and s their size, in the same
 // units; c a colour where the kind takes one (dot, line, ring, glow, spark, pixel). "pixel" is a square
-// with sharp corners, "zee" a sleepy Z.
+// with sharp corners, "zee" a sleepy Z. Hearts and tears keep their own pink and blue unless `tinted`
+// (a pack's data recoloured them, or a look's motion means its colour): then they are c too.
 
 /** How long an emote stays over the picture, in seconds. */
 export const EMOTE_SECONDS = 2.4;
@@ -140,20 +141,109 @@ export const EMOTE_PACKS = [
 
 /** A pack that is earned and never sold (Kindred): no Ko-fi item, and a supporter needs its proof too. */
 export function packEarned(packId) {
-  const pack = EMOTE_PACKS.find((p) => p.id === packId);
+  const pack = packOf(packId);
   return !!(pack && pack.earned);
 }
 
 /** Whether a pack's bits have the stickers' white edge (not the neon signs' nor the pixels'). */
 export function bitsEdged(packId) {
+  const pack = packOf(packId);
+  if (pack && pack.data) return pack.bits === 'edged';
   return packId !== 'neon' && packId !== 'pixel';
 }
 
 /** {pack, emote, index} of a pack's id and an emote's number, or null for one this version does not know. */
 export function emoteOf(packId, index) {
-  const pack = EMOTE_PACKS.find((p) => p.id === packId);
+  const pack = packOf(packId);
   if (!pack || !(index >= 0 && index < pack.emotes.length)) return null;
   return { pack, emote: pack.emotes[index], index };
+}
+
+// ------------------------------------------------------------------ packs that come as data
+
+/**
+ * The packs after the ones above (every look's own pack) come as data: the pack's signed file (docs/emotes.md)
+ * names the pack and, for each emote, its name, its colour, its motion (one of this file's, as
+ * "<pack>.<emote>", e.g. "kindred.hug" or "look.steam"), the colours its bits take instead of the motion's own
+ * ("recolor", up to eight "#rrggbb": "#rrggbb"), and its feeling for the game night ("gg", "laugh", "cheer",
+ * "surprise" or none). So a new pack needs no new app: the apps hand each file's JSON to setPackData().
+ */
+const DATA_PACKS = new Map();
+let dataSource = null;
+let allCache = null;
+const HEX = /^#[0-9a-f]{6}$/i;
+const PART = /^[a-z0-9-]{1,32}$/;
+const FEELING_WORDS = ['gg', 'laugh', 'cheer', 'surprise'];
+
+/** A pack file's JSON as a pack of this list ({id, name, premium, data, look, bits, emotes}), or null. */
+export function packData(json) {
+  if (!json || typeof json !== 'object' || !PART.test(json.id) || json.id === 'free') return null;
+  if (typeof json.name !== 'string' || !json.name.trim() || json.name.length > 40) return null;
+  if (!Array.isArray(json.emotes) || json.emotes.length !== 8) return null;
+  const emotes = [];
+  for (const e of json.emotes) {
+    if (!e || !PART.test(e.id) || typeof e.name !== 'string' || !e.name.trim() || e.name.length > 32) return null;
+    if (!HEX.test(e.color) || typeof e.motion !== 'string' || !/^[a-z0-9]{1,16}\.[a-z0-9]{1,24}$/.test(e.motion)) return null;
+    const recolor = {};
+    if (e.recolor !== undefined) {
+      if (!e.recolor || typeof e.recolor !== 'object' || Array.isArray(e.recolor)) return null;
+      const pairs = Object.entries(e.recolor);
+      if (pairs.length > 8) return null;
+      for (const [from, to] of pairs) {
+        if (!HEX.test(from) || !HEX.test(to)) return null;
+        recolor[from.toLowerCase()] = to.toLowerCase();
+      }
+    }
+    const feeling = e.feeling === undefined ? '' : e.feeling;
+    if (feeling !== '' && !FEELING_WORDS.includes(feeling)) return null;
+    emotes.push({ id: e.id, name: e.name.trim(), color: e.color, motion: e.motion, recolor, feeling });
+  }
+  if (new Set(emotes.map((e) => e.id)).size !== 8) return null;
+  const bits = json.bits === undefined ? 'edged' : json.bits;
+  if (!['edged', 'neon', 'pixel'].includes(bits)) return null;
+  const look = json.look === undefined ? '' : json.look;
+  if (look !== '' && !PART.test(look)) return null;
+  return { id: json.id, name: json.name.trim(), premium: true, data: true, earned: false, look, bits, emotes };
+}
+
+/**
+ * The packs that came as data, from their files' JSON: replaces the ones before, skips what is not a pack and
+ * any pack this file has of its own. Cheap to call again with the same list. Returns allPacks().
+ * @param {Array<object>} list
+ */
+export function setPackData(list) {
+  if (list === dataSource) return allPacks();
+  dataSource = list;
+  DATA_PACKS.clear();
+  for (const json of Array.isArray(list) ? list : []) addPackData(json);
+  return allPacks();
+}
+
+/** One pack's data, from its file's JSON (the page's packs come one by one). Whether it was taken. */
+export function addPackData(json) {
+  const pack = packData(json);
+  if (!pack || EMOTE_PACKS.some((p) => p.id === pack.id)) return false;
+  DATA_PACKS.set(pack.id, pack);
+  allCache = null;
+  return true;
+}
+
+/** Every pack this app knows: its own, then those that came as data (by name). */
+export function allPacks() {
+  if (!allCache) allCache = EMOTE_PACKS.concat([...DATA_PACKS.values()].sort((a, b) => a.name.localeCompare(b.name)));
+  return allCache;
+}
+
+/** A pack by its id, its own or one that came as data, or null. */
+export function packOf(packId) {
+  return EMOTE_PACKS.find((p) => p.id === packId) || DATA_PACKS.get(packId) || null;
+}
+
+/** An emote's feeling for the game night ("gg", "laugh", "cheer", "surprise") if its pack names one, or ''. */
+export function emoteFeeling(packId, emoteId) {
+  const pack = DATA_PACKS.get(packId);
+  const emote = pack && pack.emotes.find((e) => e.id === emoteId);
+  return emote ? emote.feeling : '';
 }
 
 // ------------------------------------------------------------------ easing
@@ -1167,10 +1257,147 @@ const KINDRED = {
   },
 };
 
+// ------------------------------------------------------------------ for the looks' packs
+
+/**
+ * Motions made for the looks' own packs, to be named as "look.<name>" (a look's pack may name any motion of
+ * this file). In plain colours the pack's file recolours.
+ */
+/** The bits pushed since `from` take their colour, hearts and tears too (a look's motion means it). */
+function tinted(fx, from) {
+  for (let i = from; i < fx.length; ++i) fx[i].tinted = true;
+}
+
+const LOOK = {
+  // Pops in and settles with a little bob, a soft burst of sparks (and what a pack's motion falls back to
+  // in an app that does not know it yet)
+  pop(t, f, seed) {
+    f.sx = f.sy = outBack(t / 0.24, 2.2);
+    f.y = -0.03 * Math.sin(Math.max(0, t - 0.4) * 4);
+    burst(f.fx, t, 0.18, 0.6, 7, 'spark', 0.38, 0.95, 0.14, ['#ffd84d', '#ffffff'], seed, 0.2);
+  },
+  // Something hot and calm: settles with a slow sway while soft puffs of steam rise off its top
+  steam(t, f, seed) {
+    f.sx = f.sy = outBack(t / 0.3, 1.7) * (1 + 0.03 * Math.sin(t * 3.2));
+    f.r = 3.5 * Math.sin(t * 2.2);
+    thrown(f.fx, t, {
+      k: 'puff', n: 6, t0: 0.25, every: 0.24, life: 1.0, x0: 0, y0: -0.42, vx: 0, vy: -0.42, g: 0,
+      spread: 0.3, size: 0.16, sway: 0.09, colors: ['#ffffff'], seed,
+    });
+  },
+  // Wired: pops in fast and buzzes, zigzags of energy flying off twice
+  jitter(t, f, seed) {
+    f.sx = f.sy = outBack(t / 0.16, 2.6) * (1 + 0.05 * bump(t - 0.2, 0.12) + 0.05 * bump(t - 0.62, 0.12));
+    const buzz = t > 0.18 && t < 1.3 ? fall(t - 0.18, 0.7) : 0;
+    f.x = 0.03 * Math.sin(t * 92) * buzz;
+    f.r = 4 * Math.sin(t * 61) * buzz;
+    burst(f.fx, t, 0.2, 0.5, 6, 'zig', 0.42, 0.95, 0.16, ['#ffd84d', '#ffffff'], seed, 0.3);
+    burst(f.fx, t, 0.62, 0.5, 6, 'zig', 0.42, 0.95, 0.14, ['#ffd84d', '#ffffff'], seed + 1, 0.8);
+  },
+  // Knocked over: tips into its pose (drawn tipped to the right), lands with a jolt, and what was in it
+  // splashes out to the right and down (drops and a few specks, in the drink's colour)
+  spill(t, f, seed) {
+    const land = 0.3;
+    f.o = clamp(t / 0.06);
+    f.r = t < land ? lerp(-32, 0, outCubic(t / land)) : 6 * fall(t - land, 0.12) * Math.cos((t - land) * 30);
+    f.sx = t < land ? 1 : 1 + 0.1 * fall(t - land, 0.1);
+    f.sy = t < land ? 1 : 1 - 0.1 * fall(t - land, 0.1);
+    const from = f.fx.length;
+    thrown(f.fx, t, {
+      k: 'tear', n: 7, t0: land, every: 0.035, life: 0.75, x0: 0.25, y0: 0.15, vx: 0.85, vy: -0.6, g: 3.4,
+      spread: 0.7, size: 0.15, colors: ['#8a5a3a', '#c98a5a'], seed,
+    });
+    thrown(f.fx, t, {
+      k: 'dot', n: 5, t0: land + 0.02, every: 0.05, life: 0.6, x0: 0.3, y0: 0.3, vx: 0.6, vy: -0.3, g: 2.6,
+      spread: 0.6, size: 0.06, colors: ['#c98a5a'], seed: seed + 1,
+    });
+    tinted(f.fx, from);
+  },
+  // On a rough sea: rocks to and fro on the swell, and spray flies up off the top twice
+  wave(t, f, seed) {
+    f.sx = f.sy = outBack(t / 0.24, 1.8);
+    const roll = t < 0.2 ? 0 : Math.sin((t - 0.2) * 5.5) * (0.5 + 0.5 * fall(t - 0.2, 1.2));
+    f.r = 9 * roll;
+    f.y = -0.04 * Math.abs(Math.sin((t - 0.2) * 5.5)) * (t > 0.2 ? 1 : 0);
+    const from = f.fx.length;
+    for (const [k, at] of [0.32, 0.9].entries()) {
+      thrown(f.fx, t, {
+        k: 'tear', n: 5, t0: at, every: 0.03, life: 0.7, x0: 0.2, y0: -0.4, vx: 0, vy: -0.9, g: 3.2,
+        spread: 1.3, size: 0.13, colors: ['#6fc8d0', '#cfe8f0'], seed: seed + k,
+      });
+    }
+    tinted(f.fx, from);
+  },
+  // Dropped in from above: falls, lands with a squash and a bounce, sparkles fly off at the landing
+  drop(t, f, seed) {
+    const land = 0.28;
+    f.o = clamp(t / 0.05);
+    f.y = t < land ? lerp(-0.7, 0, inQuad(t / land)) : -0.07 * bump(t - land - 0.06, 0.22);
+    f.sx = t < land ? 0.94 : 1 + 0.16 * fall(t - land, 0.09) * Math.cos((t - land) * 26);
+    f.sy = t < land ? 1.08 : 1 - 0.16 * fall(t - land, 0.09) * Math.cos((t - land) * 26);
+    ring(f.fx, t, land, 0.4, 0.6, 1.5, '#ffd84d');
+    burst(f.fx, t, land, 0.6, 8, 'spark', 0.38, 1.0, 0.15, ['#ffd84d', '#ffffff'], seed, 0.4);
+  },
+  // Something drops into it from above, twice (coins into a jar): it gives a little each time, and sparkles
+  coin(t, f, seed) {
+    f.sx = f.sy = outBack(t / 0.24, 2.2) * (1 - 0.06 * bump(t - 0.55, 0.12) - 0.06 * bump(t - 0.95, 0.12));
+    for (const [k, at] of [0.3, 0.7].entries()) {
+      const p = (t - at) / 0.25;
+      if (p >= 0 && p < 1) f.fx.push({ k: 'dot', x: 0.04 * (k ? -1 : 1), y: lerp(-0.95, -0.3, inQuad(p)), s: 0.11, r: 0, o: 1, c: '#ffd84d' });
+      burst(f.fx, t, at + 0.25, 0.45, 5, 'spark', 0.32, 0.75, 0.12, ['#ffd84d', '#ffffff'], seed + k, 0.5 * k);
+    }
+  },
+  // Hung from its top and rung: swings to and fro, a ring going out at each end of the swing
+  swing(t, f, seed) {
+    f.sx = f.sy = outBack(t / 0.2, 2);
+    const a = t < 0.2 ? 0 : 22 * Math.sin((t - 0.2) * 9) * Math.exp(-(t - 0.2) / 0.9);
+    f.r = a;
+    const rad = (a * Math.PI) / 180;
+    f.x = 0.5 * Math.sin(rad);
+    f.y = 0.5 * (1 - Math.cos(rad));
+    for (const at of [0.37, 0.72, 1.07]) ring(f.fx, t, at, 0.5, 0.7, 1.6, '#ffd84d');
+    burst(f.fx, t, 0.37, 0.5, 6, 'spark', 0.4, 0.95, 0.13, ['#ffd84d', '#ffffff'], seed, 0);
+  },
+  // Rung: tilts quickly to and fro about its middle, a ring going out with each stroke, sparks at the first
+  ring(t, f, seed) {
+    f.sx = f.sy = outBack(t / 0.2, 2);
+    f.r = t < 0.25 ? 0 : 11 * Math.sin((t - 0.25) * 15) * Math.exp(-(t - 0.25) / 0.7);
+    for (const at of [0.3, 0.51, 0.72]) ring(f.fx, t, at, 0.5, 0.65, 1.6, '#ffd84d');
+    burst(f.fx, t, 0.3, 0.5, 6, 'spark', 0.4, 0.95, 0.13, ['#ffd84d', '#ffffff'], seed, 0);
+  },
+  // A light that keeps burning: rises in softly, a warm glow breathing behind it, a few motes drifting up
+  glow(t, f, seed) {
+    f.o = clamp(t / 0.25);
+    f.sx = f.sy = 0.9 + 0.1 * outCubic(t / 0.4);
+    f.y = 0.04 * Math.sin(t * 2.4);
+    f.fx.push({ k: 'glow', x: 0, y: 0.02, s: 1.4, r: 0, o: clamp((t - 0.1) / 0.4) * (0.45 + 0.15 * Math.sin(t * 3.4)), c: '#ffd84d' });
+    thrown(f.fx, t, {
+      k: 'dot', n: 5, t0: 0.4, every: 0.3, life: 1.0, x0: 0, y0: -0.2, vx: 0, vy: -0.35, g: 0,
+      spread: 0.5, size: 0.05, sway: 0.06, colors: ['#ffd84d'], seed,
+    });
+  },
+  // A beacon: pops up, its light flashes twice, rays of sparks going out from the top each time
+  beacon(t, f, seed) {
+    f.sx = f.sy = outBack(t / 0.24, 2);
+    for (const at of [0.3, 0.85]) {
+      const p = (t - at) / 0.5;
+      if (p >= 0 && p < 1) f.fx.push({ k: 'glow', x: 0, y: -0.25, s: lerp(0.6, 1.7, outCubic(p)), r: 0, o: 0.8 * (1 - p), c: '#ffd84d' });
+      burst(f.fx, t, at, 0.55, 8, 'spark', 0.35, 1.05, 0.14, ['#ffd84d', '#ffffff'], seed + (at > 0.5 ? 1 : 0), 0.2);
+    }
+  },
+};
+
 const MOTIONS = {
   free: FREE, neon: NEON, pixel: PIXEL, comic: COMIC, critters: CRITTERS, space: SPACE, snacks: SNACKS, quest: QUEST,
-  kindred: KINDRED,
+  kindred: KINDRED, look: LOOK,
 };
+
+/** A motion by its name ("<pack>.<emote>"), or null. */
+function motionNamed(name) {
+  const dot = name.indexOf('.');
+  const group = MOTIONS[name.slice(0, dot)];
+  return (group && Object.prototype.hasOwnProperty.call(group, name.slice(dot + 1)) && group[name.slice(dot + 1)]) || null;
+}
 
 /**
  * The emote at `t` seconds after it was sent, before anything that moves it over the picture.
@@ -1181,9 +1408,27 @@ const MOTIONS = {
  */
 export function emoteFrame(packId, emoteId, t, seed) {
   const f = { x: 0, y: 0, sx: 1, sy: 1, r: 0, o: 1, fx: [] };
-  const pack = MOTIONS[packId];
-  const move = pack && pack[emoteId];
+  const own = MOTIONS[packId];
+  let move = own && packId !== 'look' && Object.prototype.hasOwnProperty.call(own, emoteId) ? own[emoteId] : null;
+  let recolor = null;
+  if (!move) {
+    const pack = DATA_PACKS.get(packId);
+    const emote = pack && pack.emotes.find((e) => e.id === emoteId);
+    if (emote) {
+      move = motionNamed(emote.motion) || LOOK.pop;
+      recolor = emote.recolor;
+    }
+  }
   if (move && t >= 0) move(t, f, seed | 0);
+  if (recolor) {
+    for (const b of f.fx) {
+      const to = b.c && recolor[b.c.toLowerCase()];
+      if (to) {
+        b.c = to;
+        b.tinted = true;
+      }
+    }
+  }
   return f;
 }
 

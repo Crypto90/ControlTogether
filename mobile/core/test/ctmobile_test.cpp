@@ -2891,6 +2891,11 @@ int main()
 		CHECK(ct_emote_packs("psrpt-o1.not.one\n", seed, packs, sizeof(packs)) > 0 && std::string(packs) == "[\"free\"]");
 		char tiny[4] = "";
 		CHECK(ct_emote_packs(nullptr, seed, tiny, sizeof(tiny)) == 8 && std::strlen(tiny) < sizeof(tiny));
+		// A look's pack, its data handed over by the app: one of the packs, its names for the game night
+		CHECK(ct_emote_pack_data("ct-look", "a,b,c,d,e,f,g,h", "gg,laugh,cheer,,surprise,,,cheer") == 1);
+		CHECK(ct_emote_pack_data("ct-look-short", "a,b", ",") == 0);
+		CHECK(ct_emote_pack_data("free", "a,b,c,d,e,f,g,h", ",,,,,,,") == 0);
+		CHECK(coplay::EmoteNightName("ct-look", 1) == "laugh" && coplay::EmoteName("ct-look", 1) == "b");
 		ct_session_set_emote_proofs(s, "psrpt-o1.not.one\n", seed);
 		// Not connected: nothing goes
 		CHECK(ct_session_emote(s, "free", 0) == 0);

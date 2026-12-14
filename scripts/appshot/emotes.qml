@@ -9,6 +9,8 @@ import "../../gui/src/qml/controls/emotemotion.js" as Motion
 //   part=reel packs=a,b    a function of t: the emotes of those packs one after another over the game
 //                          picture, as the stream view shows them (for a film with their sounds)
 //   part=menu-<pack>       the stream menu's picker on that pack, an emote being tried
+//   sets=a,b               the looks' packs that come as data (promo/sets/<look>/pack.json and emotes/, private;
+//                          QML_XHR_ALLOW_FILE_READ=1 lets it read them), to be named in pack= and packs=
 //   FILMSHOT_SETTLE=300 QML_IMPORT_PATH=$PWD/scripts/appshot/qml:$PWD/gui/src/qml build/appshot/appshot \
 //     scripts/appshot/emotes.qml 1180 1200 shot out.png 0 part=board pack=free
 Item {
@@ -23,7 +25,24 @@ Item {
     /** The stand-in's page (Chiaki.page reads it from the arguments): "stream" for the reel. */
     property string page: ""
 
-    readonly property var packInfo: Motion.EMOTE_PACKS.find((p) => p.id === stage.pack)
+    /** The looks' packs as data: their pack.json, read from the private sources. */
+    property string sets: ""
+    readonly property var setData: {
+        const out = [];
+        for (const id of sets.split(",").filter((s) => !!s)) {
+            const r = new XMLHttpRequest();
+            r.open("GET", Qt.resolvedUrl("../../promo/sets/" + id + "/pack.json"), false);
+            r.send();
+            try {
+                out.push(JSON.parse(r.responseText));
+            } catch (e) {
+                console.warn("emotes.qml: no pack.json for", id);
+            }
+        }
+        return out;
+    }
+    readonly property var known: Motion.setPackData(setData)
+    readonly property var packInfo: (known, Motion.packOf(stage.pack))
     readonly property var moments: [0.06, 0.16, 0.26, 0.42, 0.7, 1.0, 1.4]
 
     Image {
@@ -48,7 +67,7 @@ Item {
      *  pack's eight 1.3 s apart, a pause between packs (the same times scripts reading it use). */
     readonly property real step: 1.3
     readonly property real packSeconds: 7 * step + 2.1
-    readonly property var reelPacks: packs.split(",").map((id) => Motion.EMOTE_PACKS.find((p) => p.id === id)).filter((p) => !!p)
+    readonly property var reelPacks: (known, packs.split(",").map((id) => Motion.packOf(id)).filter((p) => !!p))
     readonly property var script: {
         const out = [];
         reelPacks.forEach((p, k) => p.emotes.forEach((e, i) => out.push({
@@ -94,7 +113,7 @@ Item {
             required property var modelData
             required property int index
             readonly property real since: stage.t - modelData.at
-            readonly property var info: Motion.EMOTE_PACKS.find((p) => p.id === modelData.pack).emotes.find((e) => e.id === modelData.emote)
+            readonly property var info: Motion.packOf(modelData.pack).emotes.find((e) => e.id === modelData.emote)
             readonly property var av: stage.avatars[modelData.slot] || null
             readonly property var chip: Motion.chipFrame(since)
             readonly property var lift: Motion.floatFrame(since)

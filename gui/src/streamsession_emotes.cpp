@@ -56,12 +56,12 @@ QStringList StreamSession::coplayEmotePacks() const
 	QStringList packs;
 	const bool all = coplayEmoteSupporter();
 	const QStringList proven = app_settings ? supporter::Proven(app_settings, QStringLiteral("emote")) : QStringList();
-	for(size_t i = 0; i < coplay::kEmotePackCount; i++)
+	// The app's own packs and the looks' (their files' data, coplay::SetEmotePackData by LiveEmotes)
+	for(const std::string &pack : coplay::EmotePackIds())
 	{
-		const coplay::EmotePackNames &pack = coplay::kEmotePacks[i];
-		const QString id = QString::fromLatin1(pack.id);
+		const QString id = QString::fromStdString(pack);
 		// A supporter has every pack but an earned one (Kindred), which needs its proof like anybody's
-		if(id == QLatin1String(coplay::kFreeEmotePack) || (all && !coplay::EmotePackEarned(pack.id)) || proven.contains(id))
+		if(id == QLatin1String(coplay::kFreeEmotePack) || (all && !coplay::EmotePackEarned(pack)) || proven.contains(id))
 			packs.append(id);
 	}
 	return packs;
@@ -99,8 +99,9 @@ void StreamSession::CoPlayOnEmote(const coplay::Emote &e)
 	emote.insert(QStringLiteral("pack"), QString::fromStdString(e.pack));
 	emote.insert(QStringLiteral("index"), e.index);
 	emote.insert(QStringLiteral("mine"), static_cast<int>(e.slot) == CoPlayOwnSlot());
-	// Your game night counts it, and two or more of the same feeling make a moment (coplay/highlights.h)
-	CoPlayNightEmote(e.slot, id);
+	// Your game night counts it, and two or more of the same feeling make a moment (coplay/highlights.h); a
+	// look's pack names its emotes' feelings itself
+	CoPlayNightEmote(e.slot, QString::fromStdString(coplay::EmoteNightName(e.pack, e.index)));
 	emit coplayEmote(emote);
 }
 

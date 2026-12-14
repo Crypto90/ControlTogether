@@ -6,6 +6,7 @@
 #include <coplay/ownership.h>
 
 #include <cmath>
+#include <mutex>
 
 namespace coplay {
 
@@ -1300,14 +1301,101 @@ const EmotePackNames kEmotePacks[] = {
 };
 const size_t kEmotePackCount = sizeof(kEmotePacks) / sizeof(kEmotePacks[0]);
 
-std::string EmoteName(const std::string &pack, uint8_t index)
+namespace {
+
+struct DataPack
+{
+	std::string id;
+	std::vector<std::string> emotes;
+	std::vector<std::string> feelings;
+};
+
+std::mutex data_packs_mutex;
+std::vector<DataPack> data_packs;
+
+bool OwnPack(const std::string &pack)
 {
 	for(size_t i = 0; i < kEmotePackCount; i++)
 	{
-		if(pack == kEmotePacks[i].id && index < kEmotesPerPack)
+		if(pack == kEmotePacks[i].id)
+			return true;
+	}
+	return false;
+}
+
+} // namespace
+
+std::string EmoteName(const std::string &pack, uint8_t index)
+{
+	if(index >= kEmotesPerPack)
+		return std::string();
+	for(size_t i = 0; i < kEmotePackCount; i++)
+	{
+		if(pack == kEmotePacks[i].id)
 			return kEmotePacks[i].emotes[index];
 	}
+	std::lock_guard<std::mutex> lock(data_packs_mutex);
+	for(const DataPack &p : data_packs)
+	{
+		if(p.id == pack)
+			return p.emotes[index];
+	}
 	return std::string();
+}
+
+bool SetEmotePackData(const std::string &pack, const std::vector<std::string> &emotes, const std::vector<std::string> &feelings)
+{
+	if(!ValidEmotePack(pack) || OwnPack(pack) || emotes.size() != kEmotesPerPack || feelings.size() != kEmotesPerPack)
+		return false;
+	DataPack p;
+	p.id = pack;
+	for(size_t i = 0; i < kEmotesPerPack; i++)
+	{
+		// an emote's id is as a pack's: a-z, 0-9 and -
+		if(!ValidEmotePack(emotes[i]))
+			return false;
+		const std::string &f = feelings[i];
+		if(!(f.empty() || f == "gg" || f == "laugh" || f == "cheer" || f == "surprise"))
+			return false;
+		p.emotes.push_back(emotes[i]);
+		p.feelings.push_back(f);
+	}
+	std::lock_guard<std::mutex> lock(data_packs_mutex);
+	for(DataPack &old : data_packs)
+	{
+		if(old.id == pack)
+		{
+			old = std::move(p);
+			return true;
+		}
+	}
+	data_packs.push_back(std::move(p));
+	return true;
+}
+
+std::vector<std::string> EmotePackIds()
+{
+	std::vector<std::string> out;
+	for(size_t i = 0; i < kEmotePackCount; i++)
+		out.push_back(kEmotePacks[i].id);
+	std::lock_guard<std::mutex> lock(data_packs_mutex);
+	for(const DataPack &p : data_packs)
+		out.push_back(p.id);
+	return out;
+}
+
+std::string EmoteNightName(const std::string &pack, uint8_t index)
+{
+	if(index < kEmotesPerPack && !OwnPack(pack))
+	{
+		std::lock_guard<std::mutex> lock(data_packs_mutex);
+		for(const DataPack &p : data_packs)
+		{
+			if(p.id == pack)
+				return p.feelings[index].empty() ? p.emotes[index] : p.feelings[index];
+		}
+	}
+	return EmoteName(pack, index);
 }
 
 bool EmotePackEarned(const std::string &pack)

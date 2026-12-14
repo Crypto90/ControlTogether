@@ -45,8 +45,8 @@ import { JoinError, Session } from './session.js';
 import { Skins, checkSupporterKey } from './skins.js';
 import { SupporterProof } from './supporterproof.js';
 import { EmoteSounds, ownedPacks } from './emotes.js';
-import { emotePackList } from './emotepacks.js';
-import { emoteOf, packEarned } from './emotemotion.js';
+import { emotePackList, wantReleasedPacks } from './emotepacks.js';
+import { emoteFeeling, emoteOf, packEarned } from './emotemotion.js';
 import { KOFI_SHOP, SessionTally, openSupportNotice, supportNoticeDue, supportNoticeShown } from './supportnotice.js';
 import { GameNight, gameNightNote, openGameNight } from './gamenight.js';
 import { lengthText } from './recap.js';
@@ -265,7 +265,9 @@ function sendEmote(pack, index) {
 function onEmote(e) {
   // Your game night counts it: the same feeling from two or more is a moment (highlights.js)
   const sent = emoteOf(e.pack, e.index);
-  if (sent && gameNight.running && nightEmotes.length < 64) nightEmotes.push({ id: e.slot + 1, name: sent.emote.id });
+  if (sent && gameNight.running && nightEmotes.length < 64) {
+    nightEmotes.push({ id: e.slot + 1, name: emoteFeeling(e.pack, sent.emote.id) || sent.emote.id });
+  }
   const known = hud.emote(e);
   if (known) emoteSounds.play(e.pack, known.emote.id);
 }
@@ -1746,6 +1748,8 @@ function makeSession() {
       await Promise.race([supporterProof.refresh(skins.supporterKey).catch(() => false), new Promise((r) => setTimeout(r, 3000))]);
       const signed = await supporterProof.forHello(nonce);
       emoteSupporter = !!signed;
+      // a supporter has every look's pack too: their files name them (emotepacks.js)
+      if (emoteSupporter) wantReleasedPacks();
       return signed;
     },
     want: wantFlags(),

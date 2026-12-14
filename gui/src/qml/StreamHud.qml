@@ -826,6 +826,8 @@ Item {
     // over the game picture, rising a little with their name under it, in lanes side by side. How they
     // move is the page's (controls/emotemotion.js); their sound is LiveAlerts::OnEmote's.
 
+    /** The looks' packs that came as data, known to the motions (emotemotion.js) before one of them arrives. */
+    readonly property var emotePacks: Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : [])
     /** The emotes playing now, the newest last: {key, slot, pack, emote, start (ms), seed, lane}. */
     property var emotes: []
     property real emoteNow: 0
@@ -833,7 +835,7 @@ Item {
     readonly property var emoteLanes: [0.36, 0.62, 0.48, 0.7, 0.3, 0.56, 0.42, 0.66]
 
     function emoteColor(e) {
-        const pack = Motion.EMOTE_PACKS.find((p) => p.id === e.pack);
+        const pack = Motion.packOf(e.pack);
         const info = pack ? pack.emotes.find((x) => x.id === e.emote) : null;
         return info ? info.color : hud.accent;
     }

@@ -8,7 +8,7 @@
 // server once needed (emotepacks.js). The phone and TV apps show the same through hud.html.
 
 import { el } from './dom.js';
-import { CHIP_SECONDS, EMOTE_PACKS, EMOTE_SECONDS, bitsEdged, chipFrame, emoteFrame, emoteOf, floatFrame } from './emotemotion.js';
+import { CHIP_SECONDS, EMOTE_PACKS, EMOTE_SECONDS, allPacks, bitsEdged, chipFrame, emoteFrame, emoteOf, floatFrame, packOf } from './emotemotion.js';
 import { emotePicture, emoteSound, onEmotePacks, wantEmotePack } from './emotepacks.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -144,7 +144,7 @@ export class EmoteView {
     }
     if (path) {
       const stroked = b.k === 'zig' || b.k === 'puff' || b.k === 'zee';
-      const tint = b.k === 'heart' ? '#ff4f7b' : b.k === 'tear' ? '#4fb8ff' : b.c;
+      const tint = b.tinted ? b.c : b.k === 'heart' ? '#ff4f7b' : b.k === 'tear' ? '#4fb8ff' : b.c;
       slot.edge.setAttribute('fill', 'none');
       slot.edge.setAttribute('stroke', free ? '#fff' : stroked ? alpha(tint, 0.35) : 'none');
       slot.edge.setAttribute('stroke-width', stroked ? '6' : '3');
@@ -211,7 +211,7 @@ export class EmoteSounds {
   }
 
   play(pack, id) {
-    const known = EMOTE_PACKS.find((p) => p.id === pack);
+    const known = packOf(pack);
     if (!this.on || !known || !known.emotes.some((e) => e.id === id)) return;
     const url = emoteSound(pack, id);
     if (!url) {
@@ -249,7 +249,8 @@ export class EmoteSounds {
  * @param {string[]} [proven] pack ids with an ownership proof
  */
 export function ownedPacks(supporter, proven = []) {
-  return EMOTE_PACKS.filter((p) => !p.premium || (supporter && !p.earned) || proven.includes(p.id)).map((p) => p.id);
+  // the app's own packs and the looks' that came as data (a supporter's are fetched: wantReleasedPacks())
+  return allPacks().filter((p) => !p.premium || (supporter && !p.earned) || proven.includes(p.id)).map((p) => p.id);
 }
 
 /**
@@ -296,7 +297,7 @@ export class EmoteWheel {
   update(w, now = performance.now()) {
     this.el.hidden = !w.shown;
     if (!w.shown) return;
-    const pack = EMOTE_PACKS.find((p) => p.id === w.pack) || EMOTE_PACKS[0];
+    const pack = packOf(w.pack) || EMOTE_PACKS[0];
     this.holdText.textContent = w.holdName || 'Create';
     this.packRow.hidden = !w.more;
     this.packName.textContent = (pack.premium ? '✦ ' : '') + pack.name;
@@ -499,7 +500,7 @@ export class EmotePicker {
   }
 
   get pack() {
-    return EMOTE_PACKS.find((p) => p.id === this.packId) || EMOTE_PACKS[0];
+    return packOf(this.packId) || EMOTE_PACKS[0];
   }
 
   get mine() {
@@ -542,7 +543,10 @@ export class EmotePicker {
   /** @param {{owned?: string[], packId?: string, soundsOn?: boolean, holdName?: string, controller?: boolean}} s */
   update(s) {
     Object.assign(this, Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)));
-    this.tabs.replaceChildren(...EMOTE_PACKS.map((p) => {
+    // every pack this page knows (its own, the looks' that came as data), the player's own first
+    const all = allPacks();
+    const order = all.filter((p) => this.owned.includes(p.id)).concat(all.filter((p) => !this.owned.includes(p.id)));
+    this.tabs.replaceChildren(...order.map((p) => {
       // Every pack's picture for its tab: the packs come once the picker is used
       wantEmotePack(p.id);
       const locked = p.premium && !this.owned.includes(p.id);

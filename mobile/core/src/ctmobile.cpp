@@ -745,7 +745,7 @@ ClientCallbacks ct_session::Callbacks()
 	cb.on_chat_marks = [s] { s->OnMarks(); };
 	cb.on_emote = [s](const Emote &e) {
 		// Your game night counts it (coplay/highlights.h: the same feeling from two or more is a moment)
-		s->ears.Emote(e.slot, EmoteName(e.pack, e.index));
+		s->ears.Emote(e.slot, EmoteNightName(e.pack, e.index));
 		if(!s->cb.emote)
 			return;
 		Client *c = s->C();
@@ -1965,12 +1965,12 @@ size_t ct_emote_packs(const char *proofs, const uint8_t seed[32], char *out, siz
 			owned.insert(p.id);
 	}
 	std::string json = "[";
-	// The packs in their order (coplay::kEmotePacks, as web/js/emotemotion.js has them)
-	for(size_t i = 0; i < kEmotePackCount; i++)
+	// The packs in their order (coplay::kEmotePacks, as web/js/emotemotion.js has them), then the looks' packs
+	// whose files the app has handed over (ct_emote_pack_data)
+	for(const std::string &pack : EmotePackIds())
 	{
-		const char *pack = kEmotePacks[i].id;
 		// A supporter has every pack but an earned one (Kindred), which needs its proof like anybody's
-		if(std::string(pack) == coplay::kFreeEmotePack || (supporter && !coplay::EmotePackEarned(pack)) || owned.count(pack))
+		if(pack == coplay::kFreeEmotePack || (supporter && !coplay::EmotePackEarned(pack)) || owned.count(pack))
 			json += std::string(json.size() > 1 ? "," : "") + "\"" + pack + "\"";
 	}
 	json += "]";
@@ -2089,6 +2089,24 @@ int ct_emote_pack_check(const uint8_t *data, size_t size)
 		return 0;
 	const std::vector<uint8_t> file(data, data + size);
 	return CheckEmotePackFile(file, CTMOBILE_SKIN_PUBKEY) == EmotePackCheck::Valid ? 1 : 0;
+}
+
+int ct_emote_pack_data(const char *pack, const char *emotes, const char *feelings)
+{
+	if(!pack || !emotes || !feelings)
+		return 0;
+	auto split = [](const char *text) {
+		std::vector<std::string> out(1);
+		for(const char *c = text; *c; c++)
+		{
+			if(*c == ',')
+				out.emplace_back();
+			else
+				out.back() += *c;
+		}
+		return out;
+	};
+	return SetEmotePackData(pack, split(emotes), split(feelings)) ? 1 : 0;
 }
 
 int ct_entrance_check(const uint8_t *data, size_t size)
