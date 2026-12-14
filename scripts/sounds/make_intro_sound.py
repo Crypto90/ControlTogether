@@ -19,6 +19,9 @@ offsets written in the film and have to be changed with them.
 
     python3 make_intro_sound.py OUT_DIR
 
+Made soft like the alert sounds (make_alert_sounds.soft(): no high, piercing tones; the rings' bells
+play the tune an octave below the written notes).
+
 Writes intro.wav: 48 kHz stereo 24 bit, -18 LUFS, peaks below -1.5 dBFS. The app
 ships it as 16-bit FLAC (gui/res/sounds/intro.flac):
 
@@ -89,7 +92,8 @@ TUNE = [
 
 
 def bell(name, vel=0.8):
-    return cached(('bell', name, vel), lambda: E.glock(N(name), vel, seed=3))
+    # An octave below the written note: the tune keeps its shape under soft()'s ceiling (A5)
+    return cached(('bell', name, vel), lambda: E.glock(N(name) / 2, vel, seed=3))
 
 
 def wood(name, vel=0.6):
@@ -323,7 +327,8 @@ def build():
 if __name__ == '__main__':
     out = sys.argv[1] if len(sys.argv) > 1 else '.'
     os.makedirs(out, exist_ok=True)
-    y, gr = build()
+    with E.soft():                      # no high, piercing tones (make_alert_sounds.soft)
+        y, gr = build()
     E.write_wav24(os.path.join(out, 'intro.wav'), y)
     print(f'intro  {len(y) / SR:5.2f} s  {E.lufs(y):6.1f} LUFS  peak {20 * np.log10(np.max(np.abs(y))):5.1f} dBFS  '
           f'limiter {gr:4.1f} dB  dc {np.mean(y):+.4f}', flush=True)

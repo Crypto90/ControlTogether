@@ -26,8 +26,10 @@ Each alert has its own instrument and its own gesture, matching what happened:
 
 Writes 48 kHz stereo 24-bit WAV files, each mastered to the same loudness
 (EBU R128 / ITU BS.1770 integrated loudness) with peaks below -1.5 dBFS.
+Every sound is made soft, without high, piercing tones (soft(), below).
 Needs only numpy.
 """
+import inspect
 import os
 import sys
 import wave
@@ -1106,6 +1108,110 @@ def adbreak():
     return m.render('room', post=lambda st: tape_stop(lofi(st), 0.8, 0.75), target=-17.0)
 
 
+# ================================================================ soft: no high, piercing tones
+
+# The project's owner, 2026-12-14: "i dont like those high pitched tones". So the app's own sounds are made
+# soft: the high voices play their notes folded down by octaves to A5 (880 Hz) at most (the tune keeps its
+# steps, only its height changes), the noises (sparkles, swishes, the cymbal, claps, cracks) lose everything
+# above 1.8 kHz, and every mix gets a gentle EQ before it is mastered (two low-passes, 2.6 and 3.8 kHz, and a
+# small dip at 2.65 kHz), so each sound keeps its loudness. The voices themselves stay as they are, for the
+# scene music and anyone else who uses them; soft() changes them only while the app's sounds are made.
+
+SOFT_CEIL = 880.0
+SOFT_HIGH = ('soft_note', 'glock', 'crystal', 'musicbox', 'bubble_note', 'blip', 'zip_up', 'tick', 'pop', 'whistle')
+SOFT_NOISE = ('glint', 'confetti', 'air_burst', 'whoosh', 'cymbal', 'crack', 'clap', 'grains', 'riser_tone', 'fill_glide')
+SOFT_FREQ_ARGS = ('f', 'f0', 'f1', 'freqs')
+
+
+def soft_fold(f):
+    """A frequency (or a list of them) folded down by octaves until it is at most SOFT_CEIL."""
+    if isinstance(f, (list, tuple)):
+        return type(f)(soft_fold(x) for x in f)
+    f = float(f)
+    while f > SOFT_CEIL:
+        f /= 2
+    return f
+
+
+def soft_curve():
+    return chain(lp(2600, 2), lp(3800, 2), bell_db(2650, -4.0, 0.7))
+
+
+def _soft_high(fn):
+    """The voice with every frequency it is given, and its default frequency when it is given none, folded.
+    A lower note rings longer; it is cut to the length the written note has, with a short fade, so every sound
+    keeps its length."""
+    params = inspect.signature(fn).parameters
+    names = list(params)
+
+    def voice(*a, **kw):
+        fa, fkw = list(a), dict(kw)
+        for i, nm in enumerate(names[:len(a)]):
+            if nm in SOFT_FREQ_ARGS:
+                fa[i] = soft_fold(a[i])
+        for nm in SOFT_FREQ_ARGS:
+            if nm in kw:
+                fkw[nm] = soft_fold(kw[nm])
+            elif nm in params and names.index(nm) >= len(a) and isinstance(params[nm].default, (int, float)):
+                fkw[nm] = soft_fold(params[nm].default)
+        y = np.asarray(fn(*fa, **fkw), float)
+        n0 = len(fn(*a, **kw))
+        if len(y) > n0:
+            y = y[:n0].copy()
+            k = max(1, min(n0 // 4, n_of(0.15)))
+            fade = np.cos(0.5 * np.pi * np.arange(k) / k) ** 2
+            y[-k:] *= fade[:, None] if y.ndim == 2 else fade
+        return y
+    return voice
+
+
+def _soft_noise(fn, cut=1800.0):
+    """The noise with everything above `cut` taken away."""
+    def voice(*a, **kw):
+        return eq(np.asarray(fn(*a, **kw), float), lp(cut, 2))
+    return voice
+
+
+class soft:
+    """While it is open (`with soft():`), the app's sounds are made soft (see above); afterwards every voice
+    and Mix.render are as they were."""
+
+    def __enter__(self):
+        g = globals()
+        self.saved = {nm: g[nm] for nm in SOFT_HIGH + SOFT_NOISE}
+        for nm in SOFT_HIGH:
+            g[nm] = _soft_high(self.saved[nm])
+        for nm in SOFT_NOISE:
+            g[nm] = _soft_noise(self.saved[nm])
+        self.render = Mix.render
+        render = self.render
+
+        def soft_render(mix, room=None, ret=1.0, post=None, target=-16.0):
+            return render(mix, room, ret, lambda st: eq(post(st) if post else st, soft_curve()), target)
+        Mix.render = soft_render
+        return self
+
+    def __exit__(self, *exc):
+        globals().update(self.saved)
+        Mix.render = self.render
+        return False
+
+
+def make(name):
+    """One of the app's sounds as it ships: made soft, and held to the length and the loudness of the sound as
+    written (lower notes and their room ring a little longer). (samples, limiter gain)"""
+    y0, _ = SOUNDS[name]()
+    with soft():
+        y, gr = SOUNDS[name]()
+    if len(y) > len(y0):
+        y = fade_tail(y[:len(y0)], 250)
+    y = y * 10 ** ((lufs(y0) - lufs(y)) / 20)
+    if np.max(np.abs(y)) > 10 ** (-1.5 / 20):
+        y, g = limiter(y, -1.5)
+        gr = max(gr, g)
+    return y, gr
+
+
 SOUNDS = {
     'follow': follow, 'subscribe': subscribe, 'resub': resub, 'giftsubs': giftsubs, 'bits': bits,
     'raid': raid, 'channelpoints': channelpoints, 'hypetrain': hypetrain, 'poll': poll,
@@ -1129,7 +1235,7 @@ if __name__ == '__main__':
     names = sys.argv[2:] or list(SOUNDS)
     os.makedirs(out, exist_ok=True)
     for name in names:
-        y, gr = SOUNDS[name]()
+        y, gr = make(name)
         write_wav24(os.path.join(out, name + '.wav'), y)
         print(f'{name:14s} {len(y) / SR:5.2f} s  {lufs(y):6.1f} LUFS  peak {20 * np.log10(np.max(np.abs(y))):5.1f} dBFS  '
               f'limiter {gr:4.1f} dB  dc {np.mean(y):+.4f}', flush=True)
