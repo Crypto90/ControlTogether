@@ -161,3 +161,63 @@ test('an entrance\'s drawings and sound once it is here; those waiting are told'
   assert.equal(F.entranceArtUrl('royal', 'nope'), '');
   assert.ok(F.entranceSound('royal').startsWith('blob:'));
 });
+
+// ---------------------------------------------------------------- who arrives (web/js/hud.js)
+
+const { Hud } = await import(path.join(web, 'hud.js'));
+
+/** The part of a Hud that notice() uses: players, who was there, its settings, notes and entrances. */
+function display(cfg) {
+  const h = Object.create(Hud.prototype);
+  h.players = [];
+  h.shared = false;
+  h.known = null;
+  h.knownReady = false;
+  Object.defineProperty(h, 'cfg', { value: cfg, writable: true });
+  h.notes = [];
+  h.toast = (text) => h.notes.push(text);
+  h.plays = [];
+  h.entrances = { play: (who) => h.plays.push(who) };
+  h.see = (players) => {
+    h.players = players;
+    h.shared = players.length > 0;
+    h.notice();
+  };
+  return h;
+}
+
+const ALEX = { slot: 0, name: 'Alex', avatarUrl: 'a.jpg' };
+const MIA = { slot: 1, name: 'Mia', avatarUrl: 'm.jpg', entrance: 'royal' };
+const LEO = { slot: 2, name: 'Leo' };
+
+test('who comes in after us arrives in their entrance, Pop in unless they wear another; nobody who was there', () => {
+  const h = display({ notices: true, entrances: true });
+  h.see([ALEX, LEO]);
+  assert.deepEqual(h.plays, [], 'everybody who was there when we came in');
+  h.see([ALEX, LEO, MIA]);
+  assert.equal(h.plays.length, 1);
+  assert.equal(h.plays[0].entrance, 'royal');
+  assert.equal(h.plays[0].name, 'Mia');
+  assert.equal(h.plays[0].picture, 'm.jpg');
+  assert.match(h.plays[0].accent, /^#[0-9a-f]{6}$/);
+  assert.deepEqual(h.notes, [], 'the entrance says who came: no note as well');
+  h.see([ALEX, MIA]);
+  assert.deepEqual(h.notes, ['Leo left']);
+  h.see([ALEX, MIA, LEO]);
+  assert.equal(h.plays[1].entrance, 'hello');
+});
+
+test('entrances switched off: the note says who came, as before; with notes off too, nothing', () => {
+  const h = display({ notices: true, entrances: false });
+  h.see([ALEX]);
+  h.see([ALEX, MIA]);
+  assert.deepEqual(h.plays, []);
+  assert.deepEqual(h.notes, ['Mia joined']);
+  const quiet = display({ notices: false, entrances: false });
+  quiet.see([ALEX]);
+  quiet.see([ALEX, MIA]);
+  assert.deepEqual(quiet.plays, []);
+  assert.deepEqual(quiet.notes, []);
+  // The Nothing look keeps entrances off
+  assert.equal(read('web/js/presets.js').includes("notices: false, entrances: false"), true);
+});

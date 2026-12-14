@@ -293,8 +293,19 @@ BackendBase {
         function shop(pack) { return "https://ko-fi.com/crypto90/shop" }
         function want(pack) {}
     }
+    // The premium entrances' drawings, from their private sources (promo/entrances/art, not in the repository)
+    // where this checkout has them, as the app has them once their files are here
+    entrances: QtObject {
+        readonly property int revision: 0
+        readonly property url art: Qt.resolvedUrl("../../../../../../promo/entrances/art/")
+        function picture(entrance, piece) { return art + entrance + "/" + piece + ".svg" }
+        function ready(entrance) { return true }
+        function shop(entrance) { return "https://ko-fi.com/crypto90/shop" }
+        function want(entrance) {}
+        function refresh() {}
+    }
     // Your game night (gamenight.h): nothing is counted here; gamenight.qml gives the picker its evening
-    property var gameNight: QtObject {
+    gameNight: QtObject {
         property bool running: false
         function start() {}
         function finish() { return ({}); }

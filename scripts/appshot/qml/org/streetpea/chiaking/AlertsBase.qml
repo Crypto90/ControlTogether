@@ -17,4 +17,5 @@ QtObject {
     function chooseSoundFile() { return undefined; }
     function preview() { return undefined; }
     function setSound() { return undefined; }
+    function playEntrance() { return undefined; }
 }

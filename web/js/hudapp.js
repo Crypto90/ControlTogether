@@ -122,6 +122,7 @@ const picker = new EmotePicker({
   onSounds: () => {
     reactState.soundsOn = !reactState.soundsOn;
     emoteSoundsOn = reactState.soundsOn;
+    hud.setEntranceSounds(emoteSoundsOn);
     picker.update(reactState);
     post({ type: 'emoteSounds', on: reactState.soundsOn });
   },
@@ -477,6 +478,7 @@ window.ctHud = {
   },
   emoteSounds(on) {
     emoteSoundsOn = !!on;
+    hud.setEntranceSounds(emoteSoundsOn);
     reactState.soundsOn = emoteSoundsOn;
   },
   emotePack(base64) {
@@ -495,6 +497,7 @@ window.ctHud = {
     const s = typeof json === 'string' ? JSON.parse(json) : json;
     reactState = { ...reactState, ...s };
     emoteSoundsOn = reactState.soundsOn !== false;
+    hud.setEntranceSounds(emoteSoundsOn);
     picker.update(reactState);
     reactSheet.hidden = false;
     reactVeil.hidden = false;
