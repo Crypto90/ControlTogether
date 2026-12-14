@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QSet>
 #include <QString>
+#include <QVariantList>
 
 class QNetworkAccessManager;
 
