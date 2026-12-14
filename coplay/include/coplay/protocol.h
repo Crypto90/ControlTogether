@@ -1400,6 +1400,22 @@ bool ValidEmotePack(const std::string &pack);
  */
 bool EmotePackEarned(const std::string &pack);
 
+/**
+ * A pack and its emotes in their order, as web/js/emotemotion.js has them (test/web/emotes.test.mjs keeps the
+ * two alike): the desktop's and the phones' list of packs and the names your game night reads
+ * (coplay/highlights.h). The pictures are web/img/emotes/<pack>/<id>.svg, a premium pack's in its signed file.
+ */
+struct EmotePackNames
+{
+	const char *id;
+	const char *emotes[kEmotesPerPack];
+};
+/** Every pack this version knows, the free one first. */
+extern const EmotePackNames kEmotePacks[];
+extern const size_t kEmotePackCount;
+/** The id of a pack's emote ("fire"), or "" for one this version does not know. */
+std::string EmoteName(const std::string &pack, uint8_t index);
+
 struct EmoteUp
 {
 	/** Counts up with each emote of this guest; the host acts on each once. */

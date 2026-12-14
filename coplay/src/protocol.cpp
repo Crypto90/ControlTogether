@@ -1143,6 +1143,29 @@ bool ReadMusicControl(ByteReader &r, MusicControl &c)
 	return r.ok() && c.action >= kMusicPlay && c.action <= kMusicPlayNext;
 }
 
+const EmotePackNames kEmotePacks[] = {
+	{ "free", { "gg", "laugh", "fire", "heart", "wow", "thumbs", "clap", "shock" } },
+	{ "neon", { "crown", "skull", "popcorn", "salt", "bolt", "snail", "rage", "party" } },
+	{ "pixel", { "heart", "coin", "trophy", "skull", "star", "potion", "sword", "ghost" } },
+	{ "comic", { "pow", "boom", "yes", "nooo", "oof", "lol", "omg", "nice" } },
+	{ "critters", { "cat", "dog", "frog", "panda", "bunny", "fox", "penguin", "hamster" } },
+	{ "space", { "rocket", "ufo", "alien", "planet", "blackhole", "astronaut", "meteor", "shooting" } },
+	{ "snacks", { "pizza", "donut", "coffee", "taco", "chili", "icecream", "cookie", "cake" } },
+	{ "quest", { "nat20", "nat1", "chest", "dragon", "shield", "wand", "scroll", "levelup" } },
+	{ "kindred", { "highfive", "squad", "backup", "match", "hug", "playertwo", "bff", "cheers" } },
+};
+const size_t kEmotePackCount = sizeof(kEmotePacks) / sizeof(kEmotePacks[0]);
+
+std::string EmoteName(const std::string &pack, uint8_t index)
+{
+	for(size_t i = 0; i < kEmotePackCount; i++)
+	{
+		if(pack == kEmotePacks[i].id && index < kEmotesPerPack)
+			return kEmotePacks[i].emotes[index];
+	}
+	return std::string();
+}
+
 bool EmotePackEarned(const std::string &pack)
 {
 	return pack == "kindred";

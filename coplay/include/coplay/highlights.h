@@ -433,16 +433,24 @@ class Highlights
 			return tallies.back();
 		}
 
-		/** Which feeling an emote is: GG, a laugh, cheering, surprise; the rest none (Loud stands for none). */
+		/**
+		 * Which feeling an emote is, by its id in its pack (coplay::kEmotePacks): GG, a laugh, cheering,
+		 * surprise; the rest none (Loud stands for none). web/js/highlights.js feeling() has the same lists.
+		 */
 		static Kind Feeling(const std::string &name)
 		{
-			if(name == "gg")
+			if(name == "gg" || name == "trophy" || name == "crown")
 				return Kind::GG;
-			if(name == "haha")
+			if(name == "laugh" || name == "lol" || name == "cat")
 				return Kind::Laugh;
-			if(name == "fire" || name == "heart" || name == "thumbs" || name == "applause" || name == "champion" || name == "clutch" || name == "party")
+			if(name == "fire" || name == "heart" || name == "thumbs" || name == "clap" || name == "bolt" || name == "party" ||
+				name == "star" || name == "yes" || name == "nice" || name == "pow" || name == "boom" || name == "penguin" ||
+				name == "bunny" || name == "rocket" || name == "shooting" || name == "cake" || name == "pizza" || name == "nat20" ||
+				name == "levelup" || name == "highfive" || name == "squad" || name == "cheers" || name == "hug" || name == "bff" ||
+				name == "match" || name == "backup")
 				return Kind::Cheer;
-			if(name == "wow" || name == "shock" || name == "popcorn")
+			if(name == "wow" || name == "shock" || name == "omg" || name == "popcorn" || name == "frog" || name == "ufo" ||
+				name == "meteor" || name == "ghost" || name == "dragon" || name == "nooo")
 				return Kind::Surprise;
 			return Kind::Loud;
 		}
