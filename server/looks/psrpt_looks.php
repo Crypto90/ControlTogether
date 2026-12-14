@@ -264,7 +264,7 @@ const PSRPT_LOOKS_TEASE_BYTES = 2048;
  */
 const PSRPT_LOOKS_PLATES = ['aurora', 'laurel', 'neon', 'ember', 'frost', 'pixel', 'galaxy', 'sweetheart', 'sakura', 'deepsea',
     'thunder', 'royal', 'orbit', 'slime', 'jungle', 'turbo', 'rhythm', 'jewel', 'winter', 'kitty', 'imp', 'angel', 'glitch',
-    'sunburst', 'kindred'];
+    'sunburst', 'kindred', 'coffee-house', 'spectrum', 'quest-map', 'crystal-cave', 'midnight-circuit', 'carnaval'];
 /**
  * Bring your friends (docs/friends.md "Bring your friends"): the Kindred set comes once this many new
  * friends' installations have each played 20 minutes with the one who brought them, from at least

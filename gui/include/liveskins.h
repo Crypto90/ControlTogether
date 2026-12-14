@@ -4,6 +4,7 @@
 #define CHIAKI_LIVESKINS_H
 
 #include <QObject>
+#include <QSet>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
@@ -167,6 +168,8 @@ class LiveSkins : public QObject
 		/** The nameplates this installation has a valid proof for. */
 		QStringList proven_plates;
 		bool PlateOwned(const QString &id) const;
+		/** The looks out now (the looks server's list): a look's own nameplate shows only once its look is. */
+		QSet<QString> looks_out;
 		class QTimer *proof_timer = nullptr;
 		bool Owned(const QString &id) const;
 		QString FilePath(const QString &id, int version) const;

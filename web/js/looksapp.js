@@ -464,7 +464,9 @@ class Page {
     grid.setAttribute('role', 'radiogroup');
     grid.setAttribute('aria-label', 'Your nameplate');
     const worn = this.plate;
-    for (const id of ['', ...Object.keys(NAMEPLATES)]) grid.append(this.plateTile(id, worn));
+    // A look's own nameplate never before its look is out (the looks server's list)
+    const out = (id) => !NAMEPLATES[id] || !NAMEPLATES[id].look || Object.prototype.hasOwnProperty.call(this.looksNames || {}, NAMEPLATES[id].look);
+    for (const id of ['', ...Object.keys(NAMEPLATES)].filter(out)) grid.append(this.plateTile(id, worn));
     g.card.append(grid);
     return g;
   }

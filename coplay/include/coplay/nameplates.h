@@ -22,10 +22,12 @@ constexpr const char *kNameplateIds[] = {
 	"rhythm", "jewel", "winter", "kitty", "imp", "angel", "glitch", "sunburst",
 	// Never sold: Bring your friends' (docs/friends.md)
 	"kindred",
+	// The looks' own, each of its look's full set (promo/looks/RULES.md "Full set")
+	"coffee-house", "spectrum", "quest-map", "crystal-cave", "midnight-circuit", "carnaval",
 };
 constexpr size_t kNameplateCount = sizeof(kNameplateIds) / sizeof(kNameplateIds[0]);
 /** The longest id. */
-constexpr size_t kMaxNameplateId = 16;
+constexpr size_t kMaxNameplateId = 32;
 
 /**
  * Whether a nameplate is sold (Ko-fi; and so every supporter's). Kindred is not: it is earned with
@@ -34,6 +36,23 @@ constexpr size_t kMaxNameplateId = 16;
 inline bool NameplateSold(const std::string &id)
 {
 	return id != "kindred";
+}
+
+/** From this place in kNameplateIds on, each nameplate is a stream look's own, its id the look's. */
+constexpr size_t kNameplatesOfLooksFrom = 25;
+
+/**
+ * The look whose own a nameplate is ("" for the others): shown and chosen only once that look is out,
+ * never before it (as a look's controller skin).
+ */
+inline std::string NameplateLook(const std::string &id)
+{
+	for(size_t i = kNameplatesOfLooksFrom; i < kNameplateCount; i++)
+	{
+		if(id == kNameplateIds[i])
+			return id;
+	}
+	return std::string();
 }
 
 /** Whether `id` is a nameplate's id. */
