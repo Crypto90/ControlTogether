@@ -672,14 +672,17 @@ Item {
         available: !hud.separatePads
 
         Row {
+            id: padsRow
             spacing: 10
 
             Repeater {
                 model: hud.padPlayers
 
+                // On one line at the bottom: a shorter controller (a PS4's) keeps its name level with the others'
                 Column {
                     id: padColumn
                     required property var modelData
+                    y: padsRow.height - height
                     spacing: 2
 
                     C.PlayerPad {
