@@ -453,8 +453,6 @@ int main(int argc, char **argv)
 		Settle({ &a, &b });
 		Refresh({ &b, &a, &b });
 		CHECK(!a.ShareOwned() && !Entry(b.Friends(), QStringLiteral("fp"), fa).value(QStringLiteral("owned")).isValid());
-		a.SetShareOwned(true);
-		Settle({ &a, &b });
 	}
 
 	// ---- friends in a session (Friends may control this computer): what the session gets of them
@@ -942,7 +940,8 @@ int main(int argc, char **argv)
 		// Bob leaves: the admin takes him out
 		b.leaveGroup(gid);
 		Settle({ &b });
-		for(int round = 0; round < 2; round++)
+		// Until the admin has taken him out (a few rounds: notes in the inboxes come in their own time)
+		for(int round = 0; round < 6 && (round < 2 || a.group(gid).value(QStringLiteral("members")).toList().size() != 1); round++)
 			Refresh({ &a, &a2, &b });
 		CHECK(b.group(gid).value(QStringLiteral("left")).toBool());
 		CHECK(a.group(gid).value(QStringLiteral("members")).toList().size() == 1);
