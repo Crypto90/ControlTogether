@@ -336,6 +336,7 @@ variable wins over the file, and the file over the constant.
 | `PSRPT_LOOKS_CHOOSE_PER_DAY` | 20 | Skins one code may choose with its credits per day (UTC) |
 | `PSRPT_LOOKS_PROOF_KEY` | (none) | The file with the secret proof key ("Ownership proofs" below), made with `php psrpt_looks.php proofkey <file>`; without it no proofs are given out |
 | `PSRPT_LOOKS_ORIGINS` | (none) | The page for web browsers, comma-separated origins (`https://play.controltogether.com, https://play.gamernova.net, https://crypto90.github.io`): it may ask for the list, a skin, redeem, peek, choose and renew; everything else stays the app's |
+| `PSRPT_LOOKS_CLIENT_HEADER` | (none) | The header a proxy in front names the caller's address in (`X-Forwarded-For`); only Bring your friends' networks use it, as a keyed hash of a /24 or /48 |
 | `PSRPT_LOOKS_CORS` | (none) | `Access-Control-Allow-Origin` for those pages: `origin` sends the asking page's origin back, or a fixed value; leave it empty when a reverse proxy adds the header (two of them and browsers refuse the answer) |
 
 Another file of the project's own can use its functions without answering a request: it defines
@@ -360,11 +361,12 @@ that a skin or look added to an app's settings by hand stops counting. CryptoPad
   (`PSRPT_PROOF_PUBKEY` in CMakeLists.txt, and CryptoPad's). It refuses to overwrite a key: a new one
   makes every proof given out so far worthless. Back the file up with the codes folder.
 - **A proof** is `psrpt-o1.<payload>.<signature>`, base64url, the payload
-  `{"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>"|"emote:<id>","iat":<now>,"exp":<now + 365 days>}`
+  `{"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>"|"emote:<id>"|"plate:<id>","iat":<now>,"exp":<now + 365 days>}`
   signed with Ed25519 (coplay/include/coplay/ownership.h reads it). One for each released skin, each
-  look and each emote pack of the installation's live codes; none for a membership (its supporter key
-  is its proof). A guest sends a pack's proof with each emote of it, signed for the session
-  (coplay EmoteChallenge), and the host passes the emote on only with it.
+  look, each emote pack and each nameplate of the installation's live codes; none for a membership (its
+  supporter key is its proof). A guest sends a pack's proof with each emote of it, signed for the session
+  (coplay EmoteChallenge), and the host passes the emote on only with it. A nameplate's proof goes in
+  the guest's Hello, signed for it (coplay WearChallenge).
 - **A supporter's proof** (`"item":"supporter:project"`, until the key runs out): `action=proof` with
   the supporter key in `key` adds it when the key is valid now (signed, not withdrawn, not run out);
   otherwise it adds none and the answer says why in `"supporter"`. A guest's Hello carries it instead
@@ -378,6 +380,30 @@ that a skin or look added to an app's settings by hand stops counting. CryptoPad
   `[]` without a proof key or an installation key), and `action=proof owner=<token> inst=<key>` gives
   them fresh: the app asks a moment after it starts and every 6 hours (at most
   `PSRPT_LOOKS_PROOFS_PER_DAY`, 50, a day).
+
+## Nameplates
+
+A code's `"plates"` are nameplates (`PSRPT_LOOKS_PLATES`, the apps' `coplay/include/coplay/nameplates.h`):
+drawn by the apps themselves, so there is no file. Redeemed, the answer names them (`"plates"`) and the
+proofs prove each (`plate:<id>`). By hand: `php psrpt_looks.php issue <order> plate:aurora plate:imp`.
+Kindred is never sold; Bring your friends gives it.
+
+## Bring your friends
+
+One who brings three friends new to ControlTogether gets the Kindred set, one piece of every premium kind
+(`PSRPT_LOOKS_KINDRED`: the skin, nameplate, emotes, entrance and look "kindred"), as one code already
+linked to them (docs/friends.md "Bring your friends").
+
+- `action=invite owner=<token>`: one's invite code `r` (10 letters, made the first time), how many new
+  friends have vouched (`friends`, at most 3), and `rewarded` with the set's `code` once it is one's. The
+  app puts `r` on its friend card, sealed as the rest of the card.
+- `action=vouch r=<code> inst=<installation key> sig=<signature>`: a new friend's installation, after 20
+  minutes played with the one whose card carried `r`, signs `psrpt-vouch1 <r>` with its key. Each
+  installation once in its life (`vouched/<hash>`), never the inviter's own (`owners/<owner>.inst`), at
+  most `PSRPT_LOOKS_VOUCHES_PER_DAY` (10) from one network a day.
+- The set comes with the third vouch once they came from at least two networks and on at least two days
+  (UTC). Kept until then: a keyed hash of each one's network (`invites/salt`) and its day; after, only how
+  many they were. The server never learns who the friends are or who brought whom beyond the code.
 
 ## Protocol
 

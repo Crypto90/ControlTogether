@@ -41,6 +41,8 @@ return ['PSRPT_LOOKS_DIR' => $work . '/looks', 'PSRPT_SUPPORTER_PUBKEY' => %PUBK
     'PSRPT_LOOKS_PER_KEY_DAY' => 3, 'PSRPT_LOOKS_MOVES_PER_DAY' => 5, 'PSRPT_LOOKS_CHOOSE_PER_DAY' => 6,
     // Three places here, as the cases below count them; without the setting a code takes six (checked below)
     'PSRPT_LOOKS_OWNERS_PER_CODE' => 3,
+    // Bring your friends' networks: a test's own header names the caller's address
+    'PSRPT_LOOKS_CLIENT_HEADER' => 'X-Test-Client',
     'PSRPT_LOOKS_ORIGINS' => is_file($work . '/page-origins') ? 'https://play.gamernova.net, https://crypto90.github.io/' : '',
     // A server of its own with no proxy in front: the page's origin back (gamernova.net leaves it to BunkerWeb)
     'PSRPT_LOOKS_CORS' => is_file($work . '/page-origins') ? 'origin' : '',
@@ -1374,6 +1376,81 @@ check('a web page is refused', $s === 403, $s);
 [$s, $raw] = call($url, 'POST', ['v' => '1', 'action' => 'get', 'id' => 'neon-night', 'key' => $ann], ['Origin: https://evil.example']);
 check('also with a valid key', $s === 403 && $raw !== $pack, $s);
 
+// Nameplates (docs/controller-skins.md "Nameplates"): a code of them, its proofs "plate:<id>"; and
+// Bring your friends (docs/friends.md): an invite code, new friends' installations vouching once
+// each, from two networks over two days, and the Kindred set as one code linked to the inviter
+file_put_contents($work . '/proof.key', $b64(sodium_crypto_sign_secretkey($proof_pair)));
+[$st, $out, $err] = $cli(['issue', 'kofi-plate-0001', 'plate:aurora', 'plate:imp']);
+check('the operator issues a code for nameplates', $st === 0 && preg_match($code_re, $out, $m) === 1 && strpos($out, 'nameplate aurora') !== false, [$st, $out, $err]);
+$plate_code = $m[0] ?? '';
+[$st, , $err] = $cli(['issue', 'kofi-plate-0002', 'plate:nope']);
+check('not a nameplate there is none of', $st === 1, [$st, $err]);
+$plate_owner = $b64(random_bytes(32));
+$plate_inst = $b64(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()));
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'redeem', 'code' => $plate_code, 'owner' => $plate_owner, 'inst' => $plate_inst]);
+$items = $proofs_of($b);
+check('redeemed, it names its nameplates and proves each', $s === 200 && ($b['plates'] ?? null) === ['aurora', 'imp']
+    && isset($items['plate:aurora'], $items['plate:imp']) && ($items['plate:aurora']['inst'] ?? '') === $plate_inst, [$s, $b]);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $plate_owner, 'inst' => $plate_inst]);
+check('and its proofs come again with action=proof', $s === 200 && isset($proofs_of($b)['plate:aurora']), [$s, $b]);
+
+$inviter = $b64(random_bytes(32));
+$inviter_pair = sodium_crypto_sign_keypair();
+$inviter_inst = $b64(sodium_crypto_sign_publickey($inviter_pair));
+call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $inviter, 'inst' => $inviter_inst]);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'invite', 'owner' => $inviter]);
+$r = (string) ($b['r'] ?? '');
+check('one\'s invite code, nobody vouched yet', $s === 200 && preg_match('/^[2-9a-hjkmnp-z]{10}$/', $r) === 1 && ($b['friends'] ?? -1) === 0
+    && ($b['rewarded'] ?? null) === false, [$s, $b]);
+[, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'invite', 'owner' => $inviter]);
+check('the same code every time', ($b['r'] ?? '') === $r, $b);
+$friend = function (string $network, ?string $code = null, ?string $secret_key = null) use ($url, $b64, &$r): array {
+    $pair = sodium_crypto_sign_keypair();
+    $inst = $b64(sodium_crypto_sign_publickey($pair));
+    $code = $code ?? $r;
+    $sig = $b64(sodium_crypto_sign_detached('psrpt-vouch1 ' . $code, $secret_key ?? sodium_crypto_sign_secretkey($pair)));
+    return [$inst, $sig, call($url, 'POST', ['v' => '1', 'action' => 'vouch', 'r' => $code, 'inst' => $inst, 'sig' => $sig], ['X-Test-Client: ' . $network])];
+};
+[, , [$s, , $b]] = $friend('203.0.113.7', null, sodium_crypto_sign_secretkey(sodium_crypto_sign_keypair()));
+check('a vouch signed by another key counts for nothing', $s === 400, [$s, $b]);
+[, , [$s, , $b]] = $friend('203.0.113.7', 'zzzzzzzzzz');
+check('nor one for an invite there is none of', $s === 404 && ($b['code'] ?? '') === 'unknown', [$s, $b]);
+$own_sig = $b64(sodium_crypto_sign_detached('psrpt-vouch1 ' . $r, sodium_crypto_sign_secretkey($inviter_pair)));
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'vouch', 'r' => $r, 'inst' => $inviter_inst, 'sig' => $own_sig], ['X-Test-Client: 203.0.113.7']);
+check('the inviter\'s own installation never vouches', $s === 403 && ($b['code'] ?? '') === 'own', [$s, $b]);
+[$first_inst, $first_sig, [$s, , $b]] = $friend('203.0.113.7');
+check('a new friend vouches', $s === 200 && ($b['ok'] ?? null) === true && ($b['done'] ?? null) === false, [$s, $b]);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'vouch', 'r' => $r, 'inst' => $first_inst, 'sig' => $first_sig], ['X-Test-Client: 198.51.100.9']);
+check('an installation vouches once in its life', $s === 409 && ($b['code'] ?? '') === 'already', [$s, $b]);
+[, , [$s, , $b]] = $friend('203.0.113.80');
+[, , [$s2, , $b2]] = $friend('203.0.113.99');
+check('three from one network on one day: not yet', $s === 200 && $s2 === 200 && ($b2['done'] ?? null) === false, [$s, $b, $s2, $b2]);
+[, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'invite', 'owner' => $inviter]);
+check('three have vouched, not rewarded yet', ($b['friends'] ?? 0) === 3 && ($b['rewarded'] ?? null) === false && !isset($b['code']), $b);
+$invite_file = $work . '/looks/codes/invites/o-' . hash('sha256', $inviter) . '.json';
+$kept = json_decode((string) file_get_contents($invite_file), true);
+check('of the friends only a network\'s keyed hash and a day are kept', is_array($kept) && count($kept['vouches'] ?? []) === 3
+    && strpos((string) json_encode($kept), '203.0.113') === false && strpos((string) json_encode($kept), $first_inst) === false, $kept);
+// The first came yesterday (the file as a day later would have it)
+$kept['vouches'][0]['d'] = gmdate('Y-m-d', time() - 86400);
+file_put_contents($invite_file, json_encode($kept));
+[, , [$s, , $b]] = $friend('198.51.100.20');
+check('a fourth from another network, on another day than the first: the set', $s === 200 && ($b['done'] ?? null) === true, [$s, $b]);
+[, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'invite', 'owner' => $inviter]);
+$kindred = (string) ($b['code'] ?? '');
+check('the inviter learns it with its code', ($b['rewarded'] ?? null) === true && preg_match($code_re, $kindred) === 1, $b);
+$kept = json_decode((string) file_get_contents($invite_file), true);
+check('and of the friends nothing stays but how many they were', is_array($kept) && !isset($kept['vouches']) && ($kept['friends'] ?? 0) === 4, $kept);
+$record = json_decode((string) file_get_contents($work . '/looks/codes/' . hash('sha256', $kindred) . '.json'), true);
+check('the Kindred set, of every kind one, the inviter\'s already', is_array($record) && ($record['skins'] ?? []) === ['kindred']
+    && ($record['plates'] ?? []) === ['kindred'] && ($record['emotes'] ?? []) === ['kindred'] && ($record['entrances'] ?? []) === ['kindred']
+    && ($record['looks'] ?? []) === ['kindred'] && ($record['owners'] ?? []) === [hash('sha256', $inviter)], $record);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $inviter, 'inst' => $inviter_inst]);
+check('its nameplate\'s proof comes with the others', $s === 200 && isset($proofs_of($b)['plate:kindred']), [$s, $b]);
+[, , [$s, , $b]] = $friend('192.0.2.5');
+check('later friends change nothing', $s === 200 && ($b['done'] ?? null) === true, [$s, $b]);
+unlink($work . '/proof.key');
+
 check('the folder is never served', is_file($work . '/looks/.htaccess'));
 $text = (string) @file_get_contents($log);
 check('no warning, notice or error', preg_match('/(Warning|Notice|Deprecated|Fatal error|Parse error)/', $text) === 0, $text);
@@ -1381,6 +1458,7 @@ check('no key in the folder', strpos(implode('', array_map('file_get_contents', 
 
 proc_terminate($process);
 proc_close($process);
+
 $remove = function (string $path) use (&$remove): void {
     if (is_dir($path) && !is_link($path)) {
         foreach (scandir($path) ?: [] as $n) {
