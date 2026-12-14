@@ -501,6 +501,7 @@
 .look-show .ls-back {
   position: absolute;
   inset: 0;
+  z-index: 0;
   overflow: hidden;
   pointer-events: none;
 }
@@ -516,15 +517,15 @@
   transform-origin: right center;
 }
 
-/* Upright: the picture's right part, where each look's motif is (its own words stand at its left) */
-.look-show:not(.ls-wide) .ls-picture {
-  object-position: 80% center;
-}
-
 @keyframes ls-breathe {
   to {
     transform: scale(1.03);
   }
+}
+
+/* Upright: the picture's right part, where each look's motif is (its own words stand at its left) */
+.look-show:not(.ls-wide) .ls-picture {
+  object-position: 80% center;
 }
 
 .look-show .ls-shade {
@@ -534,6 +535,7 @@
 
 .look-show .ls-hero {
   position: relative;
+  z-index: 1;
   flex: none;
 }
 
@@ -703,6 +705,7 @@
 }
 
 .look-show .modal-foot.ls-foot {
+  z-index: 1;
   align-items: center;
   margin: 22px 0 0;
   padding: 0 24px 20px;
