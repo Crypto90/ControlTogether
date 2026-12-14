@@ -1353,6 +1353,22 @@ void LiveScenes::InstallStore(const QString &id, bool use, bool by_itself)
 	const QString key = settings->GetSupporterKey();
 	if(store_busy.contains(id))
 		return;
+	// An earned look (Kindred) comes only with its code, never with the supporter key
+	bool earned = false;
+	for(const QVariant &v : store_list)
+	{
+		if(v.toMap().value(QStringLiteral("id")).toString() == id)
+			earned = v.toMap().value(QStringLiteral("earned")).toBool();
+	}
+	if(!owned && earned)
+	{
+		if(!by_itself)
+		{
+			store_problem = tr("This look is earned with friends: Friends, Bring your friends.");
+			emit storeChanged();
+		}
+		return;
+	}
 	if(!owned && !supporter::Valid(key))
 	{
 		if(by_itself)

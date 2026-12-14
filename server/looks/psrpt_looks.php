@@ -476,7 +476,12 @@ function psrpt_looks_list(string $dir): array
             'kofi' => is_string($kofi) && preg_match('/^[a-z0-9]{1,40}$/i', $kofi) ? strtolower($kofi) : '',
             'hint' => psrpt_looks_hint($look['hint'] ?? null, $id, $name !== '' ? $name : $id),
             'accent' => is_string($look['accent'] ?? null) && preg_match('/^#[0-9a-f]{6}$/i', $look['accent']) ? strtolower($look['accent']) : '',
+            // Earned, never sold (Kindred, of Bring your friends' set): no Ko-fi item, never a supporter key's
+            'earned' => ($look['earned'] ?? false) === true,
         ];
+        if ($looks[$id]['earned']) {
+            $looks[$id]['kofi'] = '';
+        }
     }
     return $looks;
 }
@@ -628,7 +633,8 @@ function psrpt_looks_released(string $dir): array
             'size' => (int) filesize($pack),
             'preview' => is_file($dir . DIRECTORY_SEPARATOR . basename($id) . '.jpg'),
         ] + ($look['kofi'] !== '' ? ['kofi' => $look['kofi']] : [])
-            + ($look['accent'] !== '' ? ['colors' => ['accent' => $look['accent']]] : []);
+            + ($look['accent'] !== '' ? ['colors' => ['accent' => $look['accent']]] : [])
+            + ($look['earned'] ? ['earned' => true] : []);
     }
     return $released;
 }
@@ -3530,6 +3536,10 @@ if (($_POST['key'] ?? '') === '' && ($_POST['owner'] ?? '') !== '') {
     $supporter = psrpt_looks_supporter($_POST['key'] ?? null);
     if (is_string($supporter)) {
         psrpt_looks_answer(403, ['ok' => false, 'error' => $supporter]);
+    }
+    // An earned look (Kindred) is never a supporter key's: only a code covers it (Bring your friends)
+    if (!empty($released[$id]['earned'])) {
+        psrpt_looks_answer(403, ['ok' => false, 'code' => 'earned', 'error' => 'this look is earned with friends, not a supporter\'s']);
     }
     $licensee = $supporter['id'];
     $count_name = 'psrpt-looks:' . $supporter['id'];
