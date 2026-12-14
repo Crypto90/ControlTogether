@@ -479,50 +479,253 @@
 
 /* ------------------------------------------------------------------ this week's look's notice */
 
+/* A showcase of the look's whole set, as one card (js/weekshow.js, the desktop's WeeklyLookNotice.qml):
+   the look's picture over the whole card, the pieces over it, the line and the answers on its dark end */
+
 .look-notice-app {
   background: transparent;
 }
 
-.look-notice .notice-picture {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 2 / 1;
-  border-radius: 14px;
-  overflow: hidden;
-  background: var(--accent, #8c52ff);
+.dialog.modal-card.look-show {
+  width: min(780px, calc(100vw - 32px));
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: color-mix(in srgb, var(--accent, #8c52ff) 18%, #06050e);
 }
 
-.look-notice .notice-picture img {
+.dialog.modal-card.look-show::before {
+  display: none;
+}
+
+.look-show .ls-back {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.look-show .ls-picture {
+  position: absolute;
+  right: 0;
+  top: -3%;
+  width: 112%;
+  height: 106%;
+  object-fit: cover;
+  animation: ls-breathe 25s ease-in-out infinite alternate;
+  transform-origin: right center;
+}
+
+/* Upright: the picture's right part, where each look's motif is (its own words stand at its left) */
+.look-show:not(.ls-wide) .ls-picture {
+  object-position: 80% center;
+}
+
+@keyframes ls-breathe {
+  to {
+    transform: scale(1.03);
+  }
+}
+
+.look-show .ls-shade {
+  position: absolute;
+  inset: 0;
+}
+
+.look-show .ls-hero {
+  position: relative;
+  flex: none;
+}
+
+.look-show .ls-entrance {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.look-show .ls-titles {
+  position: absolute;
+  left: 20px;
+  top: 22px;
+  right: 60px;
+}
+
+.look-show.ls-wide .ls-titles {
+  left: 24px;
+  top: 28px;
+  right: auto;
+  width: 48%;
+}
+
+.look-show .ls-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: var(--accent-light, #ffffff);
+}
+
+.dialog.modal-card.look-show h2.ls-name {
+  margin: 2px 0 0;
+  font-size: var(--name-size, 48px);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: 0;
+  background: linear-gradient(90deg, #ffffff, var(--accent-light, #ffffff));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.look-show .ls-line {
+  margin: 2px 0 0;
+  font-size: 14px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.look-show .ls-callout {
+  position: absolute;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--accent-light, #ffffff);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.look-show .ls-callout.ls-left {
+  transform: none;
+}
+
+.look-show .ls-skin {
+  position: absolute;
+  filter: drop-shadow(0 10px 16px rgba(5, 3, 20, 0.85));
+  transform-origin: center;
+  pointer-events: none;
+}
+
+.look-show .ls-emote {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.look-show .ls-you {
+  position: absolute;
+  left: 20px;
+  bottom: 18px;
+}
+
+.look-show.ls-wide .ls-you {
+  left: 24px;
+  bottom: 22px;
+}
+
+.look-show .ls-you > .ls-callout {
+  position: static;
+  transform: none;
+  margin-bottom: 8px;
+}
+
+.look-show .ls-you-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.look-show .ls-avatar {
+  position: relative;
+  flex: none;
+  border-radius: 50%;
+  background: #2a2350;
+}
+
+.look-show .ls-avatar img {
   width: 100%;
   height: 100%;
+  border-radius: 50%;
   object-fit: cover;
 }
 
-.look-notice .notice-art {
-  position: relative;
-  margin: 4px 0 6px;
+.look-show .ls-avatar-letter {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-weight: 800;
+  font-size: 1.4em;
+  color: #ffffff;
 }
 
-.look-notice .notice-art.with-skin {
-  padding-bottom: 14%;
+.look-show .ls-you-name {
+  font-weight: 800;
+  white-space: nowrap;
+  max-width: 50vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.look-notice .notice-skin {
+.look-show .ls-x {
   position: absolute;
   right: 16px;
-  bottom: 0;
-  filter: drop-shadow(0 8px 12px rgba(5, 3, 20, 0.85));
+  top: 14px;
+  width: 34px;
+  height: 34px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 17px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.38);
+  color: #ffffff;
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
 }
 
-.look-notice .modal-badge.app {
-  background: rgba(255, 255, 255, 0.07);
-  padding: 0;
+.look-show .ls-x:hover {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.look-show .ls-x:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.look-show .modal-foot.ls-foot {
+  align-items: center;
+  margin: 22px 0 0;
+  padding: 0 24px 20px;
+}
+
+.look-show .ls-note {
+  flex: 1 1 220px;
+  margin: 0 auto 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-soft);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.look-notice .modal-badge.app img {
-  width: 100%;
-  height: 100%;
+.look-show .ls-note:empty {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .look-show .ls-picture {
+    animation: none;
+  }
 }

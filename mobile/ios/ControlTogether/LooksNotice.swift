@@ -24,6 +24,8 @@ final class LooksNotice: NSObject, ObservableObject, WKScriptMessageHandler {
     @Published private(set) var week: WeekLook?
     /// See it: Settings › Stream scenes at Look.
     var onSeeIt: (() -> Void)?
+    /// Your name and picture, for the showcase (connect()).
+    var me: () -> (String, Data?) = { ("", nil) }
     private let files = LivePageFiles()
     private var ready = false
     private var observer: NSObjectProtocol?
@@ -49,6 +51,10 @@ final class LooksNotice: NSObject, ObservableObject, WKScriptMessageHandler {
         observer = NotificationCenter.default.addObserver(forName: LiveSettings.didChange, object: nil, queue: .main) { [weak self] _ in
             self?.pushSettings()
         }
+    }
+
+    private func js(_ code: String) {
+        if ready { view.evaluateJavaScript(code) }
     }
 
     private func pushSettings() {
@@ -83,6 +89,8 @@ final class LooksNotice: NSObject, ObservableObject, WKScriptMessageHandler {
             model?.openLooks()
             model?.looks?.showAtReady = "Bought on Ko-fi"
         }
+        // Your name and picture for the showcase (looknotice.js asks with "me")
+        shared.me = { [weak model] in (model?.name ?? "", model?.avatar) }
         shared.onSeeIt = {
             LiveStream.shared.openSettings()
             LiveStream.shared.settingsPage?.js("location.hash='#looks'")
@@ -106,6 +114,26 @@ final class LooksNotice: NSObject, ObservableObject, WKScriptMessageHandler {
             let skin = (m["skin"] as? String).flatMap { Data(base64Encoded: $0) }.flatMap { UIImage(data: $0) }
             week = id.isEmpty ? nil : WeekLook(id: id, name: m["name"] as? String ?? "", accent: m["accent"] as? String ?? "",
                                                noticed: m["noticed"] as? Bool ?? true, picture: picture, skin: skin)
+        // The showcase: your name and picture, the looks' own nameplates, the look's premium emotes and
+        // entrance to be seen (their files fetched and checked here, as for a session's display)
+        case "me":
+            let (name, avatar) = me()
+            let picture = avatar.map { "data:image/jpeg;base64," + $0.base64EncodedString() } ?? ""
+            js("ctLive.me(\(liveJson(["name": name.isEmpty ? "Player" : name, "avatar": picture])))")
+        case "plates":
+            guard let url = URL(string: LooksWeb.looksURL + "?v=1") else { break }
+            URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+                guard let data, data.count <= 1024 * 1024, let text = String(data: data, encoding: .utf8) else { return }
+                DispatchQueue.main.async { self?.js("ctLive.plates(\(jsQuote(text)))") }
+            }.resume()
+        case "emotePackWanted":
+            if let pack = m["pack"] as? String {
+                Emotes.wantPack(pack) { [weak self] data in self?.js("ctLive.emotePack(\(jsQuote(data.base64EncodedString())))") }
+            }
+        case "entranceWanted":
+            if let entrance = m["entrance"] as? String {
+                Entrances.want(entrance) { [weak self] data in self?.js("ctLive.entrance(\(jsQuote(data.base64EncodedString())))") }
+            }
         case "look-notice-close":
             showing = false
         case "look-see":
