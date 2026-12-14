@@ -1167,6 +1167,354 @@ const DECO = {
       ctx.fill();
     }
   },
+  lotus(ctx, p, cx, cy, r, rr, w, t) {
+    // Lotus pads and a blooming lotus at the foot of the ring, koi gliding round it, ripples spreading
+    for (const [a, size] of [[Math.PI * 0.68, 1.6], [Math.PI * 0.3, 1.3]]) {
+      const [x, y] = around(cx, cy, rr + w * 1.1, a);
+      ctx.fillStyle = '#1f7a5a';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.arc(x, y, w * size, a + 0.3, a + Math.PI * 2 - 0.3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(232, 255, 244, 0.3)';
+      ctx.lineWidth = Math.max(1, w * 0.08);
+      for (let k = 0; k < 5; k++) {
+        const v = a + 0.6 + k * 1.1;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + Math.cos(v) * w * size * 0.9, y + Math.sin(v) * w * size * 0.9);
+        ctx.stroke();
+      }
+    }
+    // The flower: pointed petals in layers, opening and closing a little
+    const [fx, fy] = around(cx, cy, rr + w * 0.7, Math.PI * 0.5);
+    const open = 0.85 + 0.1 * Math.sin(t * 0.8);
+    for (const [n, len, colour] of [[7, 2.7, p.accent[0]], [5, 2.0, '#ffd8e8']]) {
+      for (let k = 0; k < n; k++) {
+        const a = -Math.PI / 2 + (k - (n - 1) / 2) * (0.42 * open);
+        ctx.save();
+        ctx.translate(fx, fy);
+        ctx.rotate(a + Math.PI / 2);
+        ctx.fillStyle = colour;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(w * 0.7, -w * len * 0.6, 0, -w * len);
+        ctx.quadraticCurveTo(-w * 0.7, -w * len * 0.6, 0, 0);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    glint(ctx, fx, fy - w * 0.3, w * 0.5, 'rgba(255, 220, 120, 0.9)');
+    // Two koi going round, under and over the ring
+    for (const [speed, phase, colour] of [[0.5, 0, p.accent[2]], [0.5, Math.PI, '#ffffff']]) {
+      const a = phase + t * speed;
+      const [kx, ky] = around(cx, cy, rr + w * 2.7, a);
+      ctx.save();
+      ctx.translate(kx, ky);
+      ctx.rotate(a + Math.PI);
+      const wag = Math.sin(t * 6 + phase) * 0.35;
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      oval(ctx, 0, 0, w * 0.68, w * 1.4, 0);
+      ctx.fill();
+      ctx.save();
+      ctx.translate(0, -w * 1.3);
+      ctx.rotate(wag);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(w * 0.7, -w * 1.0);
+      ctx.lineTo(-w * 0.7, -w * 1.0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      if (colour === '#ffffff') {
+        ctx.fillStyle = p.accent[2];
+        ctx.beginPath();
+        ctx.arc(0, w * 0.3, w * 0.34, 0, Math.PI * 2);
+        ctx.arc(w * 0.15, -w * 0.5, w * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    // A ripple spreading from where a koi rose
+    const k = (t * 0.4) % 1;
+    const [rx, ry] = around(cx, cy, rr + w * 2.7, -Math.PI * 0.25);
+    ctx.strokeStyle = `rgba(232, 255, 244, ${(0.5 * (1 - k)).toFixed(3)})`;
+    ctx.lineWidth = Math.max(1, w * 0.12);
+    ctx.beginPath();
+    oval(ctx, rx, ry, w * (0.5 + k * 2.6), w * (0.25 + k * 1.3), 0);
+    ctx.stroke();
+  },
+  citrus(ctx, p, cx, cy, r, rr, w, t) {
+    // Citrus wheels tumbling round the ring, an ice cube, bubbles fizzing up
+    const wheel = (x, y, s, rind, flesh, turn) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(turn);
+      ctx.fillStyle = rind;
+      ctx.beginPath();
+      ctx.arc(0, 0, s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fffbe0';
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.86, 0, Math.PI * 2);
+      ctx.fill();
+      for (let k = 0; k < 8; k++) {
+        const a0 = (k / 8) * Math.PI * 2 + 0.06, a1 = ((k + 1) / 8) * Math.PI * 2 - 0.06;
+        ctx.fillStyle = flesh;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos((a0 + a1) / 2) * s * 0.12, Math.sin((a0 + a1) / 2) * s * 0.12);
+        ctx.arc(0, 0, s * 0.76, a0, a1);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+    const slices = [[-Math.PI * 0.78, 1.5, '#4f7f18', p.accent[0]], [-Math.PI * 0.2, 1.3, '#e0700a', p.accent[1]], [Math.PI * 0.75, 1.2, '#e0b800', '#ffe14d']];
+    slices.forEach(([a, size, rind, flesh], i) => {
+      const [x, y] = around(cx, cy, rr + w * 1.3, a + Math.sin(t * 0.6 + i) * 0.06);
+      wheel(x, y, w * size, rind, flesh, t * (0.5 + i * 0.2) + i);
+    });
+    // An ice cube on the lower right, catching light
+    const [ix, iy] = around(cx, cy, rr + w * 1.2, Math.PI * 0.3);
+    ctx.save();
+    ctx.translate(ix, iy);
+    ctx.rotate(0.35 + Math.sin(t * 0.7) * 0.08);
+    ctx.fillStyle = 'rgba(220, 245, 255, 0.35)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.lineWidth = Math.max(1, w * 0.12);
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.9, -w * 0.9);
+    ctx.lineTo(w * 0.9, -w * 0.9);
+    ctx.lineTo(w * 0.9, w * 0.9);
+    ctx.lineTo(-w * 0.9, w * 0.9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    glint(ctx, ix - w * 0.4, iy - w * 0.4, w * 0.7);
+    // Fizz
+    for (let i = 0; i < 8; i++) {
+      const k = (t * 0.5 + i * 0.13) % 1;
+      const x = cx + (i % 2 ? 1 : -1) * (rr + w * (0.8 + (i % 3) * 0.7)) + Math.sin(t * 3 + i) * w * 0.3;
+      const y = cy + rr * 0.6 - k * rr * 1.8;
+      ctx.strokeStyle = `rgba(240, 255, 200, ${(0.8 * (1 - k)).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, w * 0.1);
+      ctx.beginPath();
+      ctx.arc(x, y, w * (0.2 + (i % 3) * 0.1), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  },
+  ferns(ctx, p, cx, cy, r, rr, w, t) {
+    // Frost ferns creeping over the ring from the upper right, lit rose by the dawn
+    const grow = 0.75 + 0.25 * Math.sin(t * 0.35);
+    const fern = (x, y, a, len, depth) => {
+      if (depth === 0 || len < w * 0.25) return;
+      const x1 = x + Math.cos(a) * len, y1 = y + Math.sin(a) * len;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      // Little fronds both sides along it
+      const steps = 4;
+      for (let k = 1; k <= steps; k++) {
+        const f = k / (steps + 1);
+        const bx = x + (x1 - x) * f, by = y + (y1 - y) * f;
+        fern(bx, by, a - 0.85, len * 0.42 * (1 - f * 0.5), depth - 1);
+        fern(bx, by, a + 0.85, len * 0.42 * (1 - f * 0.5), depth - 1);
+      }
+    };
+    ctx.lineCap = 'round';
+    for (const [angle, out, dir, len] of [[-Math.PI * 0.32, 0.4, -Math.PI * 0.1, 6.6], [-Math.PI * 0.55, 0.4, -Math.PI * 0.62, 5.6],
+      [Math.PI * 0.05, 0.4, Math.PI * 0.16, 5.2], [Math.PI * 0.82, 0.4, Math.PI * 0.95, 4.4]]) {
+      const [x, y] = around(cx, cy, rr + w * out, angle);
+      const g = ctx.createLinearGradient(x, y, x + Math.cos(dir) * w * len, y + Math.sin(dir) * w * len);
+      g.addColorStop(0, 'rgba(233, 244, 255, 0.95)');
+      g.addColorStop(1, 'rgba(246, 168, 189, 0.8)');
+      ctx.strokeStyle = g;
+      ctx.lineWidth = Math.max(1, w * 0.17);
+      ctx.shadowColor = 'rgba(159, 208, 245, 0.8)';
+      ctx.shadowBlur = w * 0.6;
+      fern(x, y, dir, w * len * grow, 3);
+    }
+    ctx.shadowBlur = 0;
+    // A dawn-rose glow on the right edge of the ring
+    const [gx, gy] = around(cx, cy, rr, -Math.PI * 0.1);
+    glint(ctx, gx, gy, w * 2.2, 'rgba(246, 183, 160, 0.55)');
+  },
+  icing(ctx, p, cx, cy, r, rr, w, t) {
+    // Royal icing piped round the ring in loops, a gingerbread star and a peppermint swirl, sugar sparkles
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(1, w * 0.26);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    const n = 26;
+    for (let i = 0; i <= n * 4; i++) {
+      const a = (i / (n * 4)) * Math.PI * 2;
+      const bump = Math.abs(Math.sin(i * Math.PI / 4)) * w * 0.55;
+      const [x, y] = around(cx, cy, rr + w * 0.75 + bump, a);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    // The gingerbread star, iced
+    const [sx, sy] = around(cx, cy, rr + w * 1.6, -Math.PI * 0.72);
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(Math.sin(t * 0.9) * 0.12);
+    ctx.beginPath();
+    for (let k = 0; k < 10; k++) {
+      const a = (k / 10) * Math.PI * 2 - Math.PI / 2;
+      const len = k % 2 ? w * 0.95 : w * 2.1;
+      ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+    }
+    ctx.closePath();
+    ctx.fillStyle = '#b8743a';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(1, w * 0.18);
+    ctx.stroke();
+    ctx.fillStyle = p.accent[0];
+    ctx.beginPath();
+    ctx.arc(0, 0, w * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    // A peppermint swirl, turning
+    const [mx, my] = around(cx, cy, rr + w * 1.5, Math.PI * 0.22);
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.rotate(t * 0.8);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(0, 0, w * 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = p.accent[0];
+    for (let k = 0; k < 6; k++) {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, w * 1.3, (k / 6) * Math.PI * 2, (k / 6) * Math.PI * 2 + 0.45);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    for (let i = 0; i < 5; i++) {
+      const lit = (Math.sin(t * 2.5 + i * 1.9) + 1) / 2;
+      const [x, y] = around(cx, cy, rr + w * 1.25, i * 1.3 + 0.4);
+      if (lit > 0.6) glint(ctx, x, y, w * 0.7 * lit, 'rgba(255, 224, 112, 0.9)');
+    }
+  },
+  beacon(ctx, p, cx, cy, r, rr, w, t) {
+    // A little lighthouse at the lower right, its beam sweeping across the top through the fog
+    const [lx, ly] = around(cx, cy, rr + w * 2.0, Math.PI * 0.2);
+    const tall = w * 5.6;
+    const top = ly - tall;
+    // The beam first, behind the tower: a wide soft wedge turning
+    const a = -Math.PI * 0.5 + Math.sin(t * 0.6) * 1.1;
+    const g = ctx.createRadialGradient(lx, top, 0, lx, top, rr * 2.4);
+    g.addColorStop(0, 'rgba(255, 242, 208, 0.75)');
+    g.addColorStop(1, 'rgba(255, 242, 208, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(lx, top);
+    ctx.arc(lx, top, rr * 2.4, a - 0.16, a + 0.16);
+    ctx.closePath();
+    ctx.fill();
+    // The tower: red and white bands, the lantern room on top
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(lx - w * 1.15, ly);
+    ctx.lineTo(lx - w * 0.7, top + w * 0.6);
+    ctx.lineTo(lx + w * 0.7, top + w * 0.6);
+    ctx.lineTo(lx + w * 1.15, ly);
+    ctx.closePath();
+    ctx.clip();
+    for (let k = 0; k < 6; k++) {
+      ctx.fillStyle = k % 2 ? '#fff2d0' : p.accent[1];
+      ctx.fillRect(lx - w * 1.3, top + w * 0.6 + k * (tall - w * 0.6) / 6, w * 2.6, (tall - w * 0.6) / 6 + 1);
+    }
+    ctx.restore();
+    ctx.fillStyle = '#2a3a40';
+    ctx.fillRect(lx - w * 0.75, top - w * 0.2, w * 1.5, w * 0.9);
+    glint(ctx, lx, top + w * 0.25, w * 1.3, 'rgba(255, 242, 208, 0.95)');
+    ctx.fillStyle = p.accent[1];
+    ctx.beginPath();
+    ctx.moveTo(lx - w * 0.9, top - w * 0.2);
+    ctx.lineTo(lx, top - w * 1.1);
+    ctx.lineTo(lx + w * 0.9, top - w * 0.2);
+    ctx.closePath();
+    ctx.fill();
+    // Fog drifting low, and the rock it stands on
+    ctx.fillStyle = '#16262c';
+    ctx.beginPath();
+    oval(ctx, lx, ly + w * 0.2, w * 2.0, w * 0.6, 0);
+    ctx.fill();
+    for (let k = 0; k < 3; k++) {
+      const [fx, fy] = around(cx, cy, rr + w * 1.2, Math.PI * (0.45 + k * 0.18));
+      const fg = ctx.createRadialGradient(fx + Math.sin(t * 0.5 + k) * w, fy, 0, fx, fy, w * 2.4);
+      fg.addColorStop(0, 'rgba(111, 200, 208, 0.4)');
+      fg.addColorStop(1, 'rgba(111, 200, 208, 0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(fx, fy, w * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  },
+  flowercrown(ctx, p, cx, cy, r, rr, w, t) {
+    // A midsummer flower crown woven over the top of the ring, birch leaves, the bonfire's glow below
+    const flowers = ['#ffffff', p.accent[1], '#ffd25a', p.accent[0], '#ffffff', p.accent[1], '#ffd25a'];
+    flowers.forEach((colour, i) => {
+      const a = -Math.PI / 2 + (i - (flowers.length - 1) / 2) * 0.32;
+      const [x, y] = around(cx, cy, rr + w * 0.3, a);
+      // Leaves between the flowers
+      ctx.fillStyle = '#5a9a4a';
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(a + Math.PI / 2 + 0.6);
+      ctx.beginPath();
+      oval(ctx, w * 0.9, 0, w * 0.6, w * 0.28, 0.2);
+      ctx.fill();
+      ctx.restore();
+      const s = w * (0.55 + (i % 2) * 0.15) * (1 + 0.05 * Math.sin(t * 1.5 + i));
+      for (let q = 0; q < 6; q++) {
+        const pa = (q / 6) * Math.PI * 2 + i;
+        ctx.fillStyle = colour;
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(pa) * s * 0.75, y + Math.sin(pa) * s * 0.75, s * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#ffb030';
+      ctx.beginPath();
+      ctx.arc(x, y, s * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    // The bonfire's glow below the ring, flickering, a few sparks rising past it
+    const [bx, by] = around(cx, cy, rr + w * 1.2, Math.PI / 2);
+    const flick = 0.8 + 0.2 * Math.sin(t * 7) * Math.sin(t * 3.1);
+    glint(ctx, bx, by, w * 4.4 * flick, 'rgba(255, 138, 58, 0.85)');
+    // Little flames licking up
+    for (let i = 0; i < 3; i++) {
+      const h = w * (1.6 + 0.5 * Math.sin(t * 6 + i * 2.1)) * (i === 1 ? 1.4 : 1);
+      const fx = bx + (i - 1) * w * 0.8;
+      const g = ctx.createLinearGradient(fx, by + w * 0.6, fx, by + w * 0.6 - h);
+      g.addColorStop(0, '#ffe070');
+      g.addColorStop(0.5, p.accent[0]);
+      g.addColorStop(1, 'rgba(255, 90, 40, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(fx - w * 0.5, by + w * 0.6);
+      ctx.quadraticCurveTo(fx - w * 0.4, by + w * 0.6 - h * 0.6, fx + Math.sin(t * 5 + i) * w * 0.2, by + w * 0.6 - h);
+      ctx.quadraticCurveTo(fx + w * 0.4, by + w * 0.6 - h * 0.6, fx + w * 0.5, by + w * 0.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    for (let i = 0; i < 7; i++) {
+      const k = (t * 0.6 + i * 0.15) % 1;
+      const x = bx + Math.sin(t * 2 + i * 2) * w * 2;
+      const y = by - k * w * 5;
+      glint(ctx, x, y, w * 0.5 * (1 - k), 'rgba(255, 200, 120, 0.95)');
+    }
+  },
   kindred(ctx, p, cx, cy, r, rr, w, t) {
     // Four lights round the top, now spread, now gathered close (a breath every four seconds)
     const breath = 0.5 - 0.5 * Math.cos(((t * 0.25) % 1) * Math.PI * 2);
