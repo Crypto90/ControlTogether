@@ -23,14 +23,14 @@ class LiveEmotes : public QObject
 	/** Goes up whenever a pack arrives: QML reads it with picture() so that its pictures follow. */
 	Q_PROPERTY(int revision READ revision NOTIFY changed)
 	/** The released packs as the server lists them: [{id, name, kofi, look, earned}] (a look's own pack names its look). */
-	Q_PROPERTY(QVariantList packs READ packs NOTIFY changed)
+	Q_PROPERTY(QVariantList packs READ packList NOTIFY changed)
 
 	public:
 		/** content_key: the project's (PSRPT_SKIN_PUBKEY) unless given, as test/emotepacks.cpp does. */
 		explicit LiveEmotes(QObject *parent = nullptr, const QString &content_key = QString());
 
 		int revision() const { return rev; }
-		QVariantList packs() const { return pack_list; }
+		QVariantList packList() const { return pack_list; }
 
 		/**
 		 * An emote's picture for an Image: the free pack's from the resources, a premium pack's as a data
