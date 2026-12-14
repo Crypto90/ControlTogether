@@ -26,7 +26,7 @@ export const NAMEPLATES = {
   neon: { name: 'Neon Pulse', ring: ['#00f2ff', '#00f2ff', '#ff2bd6', '#ff2bd6', '#00f2ff'], glow: 'rgba(0, 242, 255, 0.75)',
     text: ['#5ff8ff', '#ff6be3'], deco: 'double', accent: ['#ff2bd6'] },
   ember: { name: 'Ember', ring: ['#ffd36e', '#ff7a2f', '#e3262f', '#ff7a2f', '#ffd36e'], glow: 'rgba(255, 106, 47, 0.6)',
-    text: ['#ffd36e', '#ff7a2f', '#ff4b3e'], deco: 'sparks', accent: ['#ffd36e', '#ff7a2f'] },
+    text: ['#ffd36e', '#ff7a2f', '#ff4b3e'], deco: 'sparks', accent: ['#ffd36e', '#ff7a2f'], look: 'ember' },
   frost: { name: 'Frost', ring: ['#ffffff', '#bfe9ff', '#6cc4ff', '#bfe9ff', '#ffffff'], glow: 'rgba(140, 210, 255, 0.6)',
     text: ['#ffffff', '#b8e6ff', '#7fcbff'], deco: 'crystals', accent: ['#ffffff', '#bfe9ff'] },
   pixel: { name: 'Pixel', ring: ['#39ff8f', '#39ff8f', '#ffe14d', '#ff5e9c', '#39ff8f'], glow: 'rgba(57, 255, 143, 0.5)',
@@ -34,7 +34,7 @@ export const NAMEPLATES = {
   galaxy: { name: 'Galaxy', ring: ['#1b0f4a', '#5b2bd6', '#c06bff', '#3c7bff', '#1b0f4a'], glow: 'rgba(120, 80, 255, 0.7)',
     text: ['#c9b5ff', '#8fb3ff', '#ffffff'], deco: 'stars', accent: ['#ffffff', '#cfe0ff'] },
   sweetheart: { name: 'Sweetheart', ring: ['#ff9ac7', '#ff4f8b', '#d81b60', '#ff4f8b', '#ff9ac7'], glow: 'rgba(255, 79, 139, 0.6)',
-    text: ['#ffc2dc', '#ff6fa3'], deco: 'hearts', accent: ['#ff4f8b', '#ffc2dc'] },
+    text: ['#ffc2dc', '#ff6fa3'], deco: 'hearts', accent: ['#ff4f8b', '#ffc2dc'], look: 'sweetheart' },
   sakura: { name: 'Sakura', ring: ['#ffe4ef', '#ffb3cf', '#f48fb1', '#ffb3cf', '#ffe4ef'], glow: 'rgba(255, 179, 207, 0.55)',
     text: ['#ffe4ef', '#ff9fc2'], deco: 'petals', accent: ['#ffc6dc', '#ff9fc2'] },
   deepsea: { name: 'Deep Sea', ring: ['#00e5ff', '#0091ea', '#01579b', '#0091ea', '#00e5ff'], glow: 'rgba(0, 170, 255, 0.6)',
@@ -169,6 +169,24 @@ function heart(ctx, x, y, s) {
 
 function around(cx, cy, r, a) {
   return [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+}
+
+/** A #rrggbb colour at an opacity, as rgba() (a gradient into it keeps its hue, never darkens). */
+function faded(hex, alpha) {
+  const n = parseInt(String(hex).slice(1, 7), 16) || 0;
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/** A flare's four thin points round (x, y). */
+function spikesAt(ctx, x, y, len, colour, width) {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = width;
+  ctx.beginPath();
+  ctx.moveTo(x - len, y);
+  ctx.lineTo(x + len, y);
+  ctx.moveTo(x, y - len);
+  ctx.lineTo(x, y + len);
+  ctx.stroke();
 }
 
 /** A soft dot of light. */
@@ -460,6 +478,309 @@ const DECO = {
       ctx.fillRect(-w * 0.35, -w * 0.18, w * 0.7, w * 0.36);
       ctx.restore();
     }
+  },
+  lanterns(ctx, p, cx, cy, r, rr, w, t) {
+    // Two red lanterns with gold tassels hanging from the upper ring, swaying; gold sparks drifting up
+    for (const [side, phase] of [[-1, 0], [1, 1.7]]) {
+      const [rx, ry] = around(cx, cy, rr + w * 0.4, -Math.PI / 2 + side * 0.62);
+      const ax = rx + side * w * 2.4, ay = ry - w * 0.2;
+      // The cord from the ring out to where the lantern hangs
+      ctx.strokeStyle = '#ffc24a';
+      ctx.lineWidth = Math.max(1, w * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.quadraticCurveTo(rx + side * w * 1.2, ry + w * 0.5, ax, ay);
+      ctx.stroke();
+      const sway = Math.sin(t * 1.6 + phase) * 0.22;
+      ctx.save();
+      ctx.translate(ax, ay);
+      ctx.rotate(sway);
+      const hang = w * 1.4;
+      ctx.strokeStyle = '#ffc24a';
+      ctx.lineWidth = Math.max(1, w * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, hang);
+      ctx.stroke();
+      // The lantern: a red body lit from inside, gold caps
+      const ly = hang + w * 1.25;
+      const g = ctx.createRadialGradient(0, ly, 0, 0, ly, w * 1.6);
+      g.addColorStop(0, '#ffb030');
+      g.addColorStop(0.45, p.accent[0]);
+      g.addColorStop(1, '#7a1a10');
+      ctx.fillStyle = g;
+      ctx.shadowColor = 'rgba(255, 120, 40, 0.8)';
+      ctx.shadowBlur = w * 1.5;
+      ctx.beginPath();
+      oval(ctx, 0, ly, w * 1.25, w * 1.1, 0);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      // Ribs of the paper
+      ctx.strokeStyle = 'rgba(122, 26, 16, 0.6)';
+      ctx.lineWidth = Math.max(1, w * 0.1);
+      for (const k of [-0.5, 0, 0.5]) {
+        ctx.beginPath();
+        ctx.moveTo(k * w * 1.25, ly - w * 1.0);
+        ctx.quadraticCurveTo(k * w * 2.0, ly, k * w * 1.25, ly + w * 1.0);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#ffc24a';
+      ctx.fillRect(-w * 0.55, ly - w * 1.25, w * 1.1, w * 0.32);
+      ctx.fillRect(-w * 0.55, ly + w * 0.95, w * 1.1, w * 0.32);
+      // The tassel
+      ctx.strokeStyle = '#ffc24a';
+      ctx.lineWidth = Math.max(1, w * 0.12);
+      for (let k = -2; k <= 2; k++) {
+        ctx.beginPath();
+        ctx.moveTo(0, ly + w * 1.27);
+        ctx.lineTo(k * w * 0.12 + Math.sin(t * 2 + k) * w * 0.08, ly + w * 2.4);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    for (let i = 0; i < 5; i++) {
+      const k = (t * 0.4 + i * 0.21) % 1;
+      const x = cx + Math.sin(i * 2.3 + t) * rr * 0.9;
+      const y = cy - rr - k * w * 5;
+      glint(ctx, x, y, w * 0.45 * (1 - k), 'rgba(255, 194, 74, 0.9)');
+    }
+  },
+  corona(ctx, p, cx, cy, r, rr, w, t) {
+    // A total eclipse round the picture: pearly corona streamers, pink prominences, the diamond ring
+    ctx.lineCap = 'round';
+    const n = 22;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.sin(i * 7.1) * 0.08;
+      const len = w * (1.6 + 1.4 * Math.abs(Math.sin(i * 2.7 + t * 0.4)));
+      const [x0, y0] = around(cx, cy, rr + w * 0.4, a);
+      const [x1, y1] = around(cx, cy, rr + w * 0.4 + len, a + Math.sin(t * 0.3 + i) * 0.05);
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, 'rgba(255, 248, 240, 0.75)');
+      g.addColorStop(1, 'rgba(200, 208, 255, 0)');
+      ctx.strokeStyle = g;
+      ctx.lineWidth = Math.max(1, w * (0.18 + (i % 3) * 0.08));
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+    // Prominences: small pink arcs on the rim
+    for (const a of [Math.PI * 0.85, Math.PI * 1.9]) {
+      const [x, y] = around(cx, cy, rr + w * 0.3, a);
+      ctx.strokeStyle = p.accent[1];
+      ctx.shadowColor = p.accent[1];
+      ctx.shadowBlur = w;
+      ctx.lineWidth = Math.max(1, w * 0.3);
+      ctx.beginPath();
+      ctx.arc(x, y, w * 0.6, a - Math.PI * 0.9, a + Math.PI * 0.9);
+      ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+    // The diamond ring: one bright bead going round slowly, flaring now and then
+    const [dx, dy] = around(cx, cy, rr, -Math.PI * 0.25 + t * 0.15);
+    const flare = 0.7 + 0.5 * Math.max(0, Math.sin(t * 1.3));
+    glint(ctx, dx, dy, w * 1.8 * flare);
+    spikesAt(ctx, dx, dy, w * 3 * flare, 'rgba(255, 255, 255, 0.8)', Math.max(1, w * 0.12));
+  },
+  hazard(ctx, p, cx, cy, r, rr, w, t) {
+    // Caution stripes on the lower ring, four bolts, welding sparks at one spot, a hologram scan
+    const from = Math.PI * 0.1, to = Math.PI * 0.9;
+    const n = 14;
+    const band = rr + w * 1.15;
+    ctx.lineWidth = w * 1.5;
+    ctx.strokeStyle = '#1a1d24';
+    ctx.beginPath();
+    ctx.arc(cx, cy, band, from, to);
+    ctx.stroke();
+    for (let i = 0; i < n; i += 2) {
+      const a0 = from + (to - from) * (i / n), a1 = from + (to - from) * ((i + 1) / n);
+      // A slanted stripe: from the outer edge at a0 to the inner at a1
+      const [x0, y0] = around(cx, cy, band + w * 0.75, a0);
+      const [x1, y1] = around(cx, cy, band + w * 0.75, a1);
+      const [x2, y2] = around(cx, cy, band - w * 0.75, a1 + 0.08);
+      const [x3, y3] = around(cx, cy, band - w * 0.75, a0 + 0.08);
+      ctx.fillStyle = p.accent[0];
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.lineTo(x3, y3);
+      ctx.closePath();
+      ctx.fill();
+    }
+    for (const a of [-Math.PI * 0.25, -Math.PI * 0.75, Math.PI * 0.08, Math.PI * 0.92]) {
+      const [x, y] = around(cx, cy, rr, a);
+      ctx.fillStyle = '#9ab0c4';
+      ctx.beginPath();
+      ctx.arc(x, y, w * 0.42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#3a4450';
+      ctx.lineWidth = Math.max(1, w * 0.12);
+      ctx.beginPath();
+      ctx.moveTo(x - w * 0.25, y);
+      ctx.lineTo(x + w * 0.25, y);
+      ctx.stroke();
+    }
+    // Sparks of welding, spraying from the upper right
+    const [sx, sy] = around(cx, cy, rr, -Math.PI * 0.35);
+    for (let i = 0; i < 14; i++) {
+      const k = (t * 1.8 + i * 0.09) % 1;
+      const a = -Math.PI * 0.35 + (i - 6.5) * 0.16;
+      const x = sx + Math.cos(a) * k * w * 7;
+      const y = sy + Math.sin(a) * k * w * 7 + k * k * w * 4.5;
+      ctx.strokeStyle = k < 0.4 ? '#ffffff' : p.accent[0];
+      ctx.globalAlpha = 1 - k;
+      ctx.lineWidth = Math.max(1, w * 0.24);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - Math.cos(a) * w * 0.9, y - Math.sin(a) * w * 0.9);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    glint(ctx, sx, sy, w * 2.2, 'rgba(255, 255, 255, 0.95)');
+    // The hologram's scan: a cyan arc sweeping the upper ring
+    const scan = -Math.PI * 0.9 + ((t * 0.5) % 1) * Math.PI * 0.8;
+    ctx.strokeStyle = p.accent[1];
+    ctx.shadowColor = p.accent[1];
+    ctx.shadowBlur = w * 1.2;
+    ctx.lineWidth = Math.max(1, w * 0.3);
+    ctx.beginPath();
+    ctx.arc(cx, cy, rr + w * 1.1, scan, scan + 0.35);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  },
+  kites(ctx, p, cx, cy, r, rr, w, t) {
+    // Two paper kites flying up and out on their strings, ribbon tails waving
+    for (const [side, colour, tail, size, phase] of [[1, p.accent[0], p.accent[1], 1.25, 0], [-1, p.accent[2], p.accent[0], 1.0, 1.4]]) {
+      const [ax, ay] = around(cx, cy, rr, -Math.PI / 2 + side * 0.45);
+      const kx = ax + side * w * (3.2 + Math.sin(t * 0.9 + phase) * 0.5);
+      const ky = ay - w * (4.2 + Math.cos(t * 1.1 + phase) * 0.4);
+      // The string
+      ctx.strokeStyle = 'rgba(255, 251, 232, 0.6)';
+      ctx.lineWidth = Math.max(1, w * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.quadraticCurveTo(ax + side * w * 0.6, ay - w * 2.5, kx, ky + w * size);
+      ctx.stroke();
+      // The tail: a ribbon of little bows
+      for (let i = 1; i <= 4; i++) {
+        const tx = kx - side * w * 0.2 * i + Math.sin(t * 3 + i + phase) * w * 0.35;
+        const ty = ky + w * size + w * 0.75 * i;
+        ctx.fillStyle = i % 2 ? tail : 'rgba(255, 251, 232, 0.9)';
+        ctx.beginPath();
+        ctx.moveTo(tx - w * 0.35, ty - w * 0.18);
+        ctx.lineTo(tx + w * 0.35, ty + w * 0.18);
+        ctx.lineTo(tx + w * 0.35, ty - w * 0.18);
+        ctx.lineTo(tx - w * 0.35, ty + w * 0.18);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // The kite: a diamond of paper on two crossed sticks
+      ctx.save();
+      ctx.translate(kx, ky);
+      ctx.rotate(side * 0.25 + Math.sin(t * 1.3 + phase) * 0.12);
+      const s = w * size;
+      ctx.fillStyle = colour;
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.4)';
+      ctx.shadowBlur = w * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 1.5);
+      ctx.lineTo(s * 1.05, -s * 0.2);
+      ctx.lineTo(0, s * 1.2);
+      ctx.lineTo(-s * 1.05, -s * 0.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 1.5);
+      ctx.lineTo(s * 1.05, -s * 0.2);
+      ctx.lineTo(0, -s * 0.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(122, 90, 8, 0.8)';
+      ctx.lineWidth = Math.max(1, w * 0.1);
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 1.5);
+      ctx.lineTo(0, s * 1.2);
+      ctx.moveTo(-s * 1.05, -s * 0.2);
+      ctx.lineTo(s * 1.05, -s * 0.2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  },
+  clover(ctx, p, cx, cy, r, rr, w, t) {
+    // Shamrocks on the ring, a violet clover blossom, dewdrops that catch the light in turn
+    const leaf = (x, y, s, turn) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(turn);
+      for (let k = 0; k < 3; k++) {
+        ctx.save();
+        ctx.rotate((k / 3) * Math.PI * 2);
+        const g = ctx.createLinearGradient(0, 0, 0, -s * 1.1);
+        g.addColorStop(0, '#1b6b45');
+        g.addColorStop(1, p.accent[0]);
+        ctx.fillStyle = g;
+        heart(ctx, 0, -s * 0.55, s * 0.62);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    };
+    const spots = [[Math.PI * 0.75, 1.25], [Math.PI * 0.25, 1.0], [-Math.PI * 0.62, 1.1], [Math.PI * 1.05, 0.85]];
+    spots.forEach(([a, size], i) => {
+      const [x, y] = around(cx, cy, rr + w * 0.25, a);
+      leaf(x, y, w * size * 1.9, a + Math.sin(t * 0.9 + i) * 0.12);
+    });
+    // The blossom: a violet head of little petals
+    const [bx, by] = around(cx, cy, rr + w * 0.1, -Math.PI * 0.2);
+    for (let k = 0; k < 9; k++) {
+      const a = (k / 9) * Math.PI * 2;
+      ctx.fillStyle = k % 2 ? p.accent[1] : '#ecdcf8';
+      ctx.beginPath();
+      ctx.arc(bx + Math.cos(a) * w * 0.8, by + Math.sin(a) * w * 0.8, w * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Dew on the leaves
+    spots.forEach(([a], i) => {
+      const [x, y] = around(cx, cy, rr + w * 0.25, a);
+      const dx = x + w * 0.4, dy = y - w * 0.5;
+      ctx.fillStyle = 'rgba(230, 242, 236, 0.35)';
+      ctx.beginPath();
+      ctx.arc(dx, dy, w * 0.32, 0, Math.PI * 2);
+      ctx.fill();
+      const lit = (Math.sin(t * 2.2 + i * 1.7) + 1) / 2;
+      if (lit > 0.6) glint(ctx, dx - w * 0.1, dy - w * 0.1, w * 0.6 * lit);
+    });
+  },
+  powder(ctx, p, cx, cy, r, rr, w, t) {
+    // Clouds of colour powder bursting out round the ring in turn, grains drifting from them
+    const colours = p.accent;
+    for (let i = 0; i < 4; i++) {
+      const k = (t * 0.35 + i * 0.25) % 1;
+      const a = -Math.PI * 0.8 + i * (Math.PI * 0.53) + Math.sin(i * 4.1) * 0.2;
+      const [x, y] = around(cx, cy, rr + w * (0.6 + k * 2.2), a);
+      const size = w * (2.2 + k * 3.4);
+      const c = colours[i % colours.length];
+      const g = ctx.createRadialGradient(x, y, 0, x, y, size);
+      g.addColorStop(0, c);
+      g.addColorStop(0.55, faded(c, 0.55));
+      g.addColorStop(1, faded(c, 0));
+      ctx.globalAlpha = 0.95 * (1 - k * 0.7);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, size, 0, Math.PI * 2);
+      ctx.fill();
+      // Grains
+      ctx.fillStyle = c;
+      for (let j = 0; j < 6; j++) {
+        const ga = a + (j - 2.5) * 0.18;
+        const [gx, gy] = around(cx, cy, rr + w * (1 + k * 3.4 + (j % 3) * 0.5), ga);
+        ctx.fillRect(gx, gy, Math.max(1, w * 0.3), Math.max(1, w * 0.3));
+      }
+    }
+    ctx.globalAlpha = 1;
   },
   kindred(ctx, p, cx, cy, r, rr, w, t) {
     // Four lights round the top, now spread, now gathered close (a breath every four seconds)
