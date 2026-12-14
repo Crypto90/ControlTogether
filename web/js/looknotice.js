@@ -40,7 +40,11 @@ function weekLook() {
 }
 
 let weekSent = '';
-/** This week's look's controller skin at rest, drawn once per look (padcanvas.js, as the friends list's). */
+/**
+ * This week's look's controller skin at rest, drawn once per look (padcanvas.js, as the friends list's):
+ * a small picture for the banner, kept in memory (the app neither writes it to a file); a preview shows,
+ * it never grants (docs/stream-scenes.md "The look's set on a stage").
+ */
 const weekSkins = new Map();
 async function weekSkin(id) {
   if (weekSkins.has(id)) return weekSkins.get(id);
@@ -48,7 +52,7 @@ async function weekSkin(id) {
   try {
     const found = await lookSkin(id);
     const s = found ? store.skins.find((k) => k.family === 'look' && k.look === id) : null;
-    const canvas = found && s ? await padCanvas({ kind: 'skin', id: s.id, shape: await padShape() }, 240, { skin: found.skin }) : null;
+    const canvas = found && s ? await padCanvas({ kind: 'skin', id: s.id, shape: await padShape() }, 180, { skin: found.skin }) : null;
     if (canvas) {
       const url = canvas.toDataURL('image/png');
       png = url.slice(url.indexOf(',') + 1);
