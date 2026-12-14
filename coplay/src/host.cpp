@@ -1384,8 +1384,9 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			// Each once (it comes twice), at most one a second (a little early for packets on the way)
 			if(g.have_emote && (up.id == g.last_emote_id || now_ms - g.last_emote_ms + kEmoteGapSlackMs < kEmoteGapMs))
 				break;
-			// A pack of its own: free, every pack for a supporter, or one it proves it owns in this session
-			if(up.pack != kFreeEmotePack && !g.supporter && !g.emote_packs.count(up.pack))
+			// A pack of its own: free, every pack for a supporter (but an earned one: Kindred), or one it proves
+			// it owns in this session
+			if(up.pack != kFreeEmotePack && !(g.supporter && !EmotePackEarned(up.pack)) && !g.emote_packs.count(up.pack))
 			{
 				const int64_t now_s = static_cast<int64_t>(WallClockMs() / 1000);
 				if(config.proof_public_key.empty()

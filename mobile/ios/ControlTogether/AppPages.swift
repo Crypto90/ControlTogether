@@ -181,7 +181,12 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
         case "emotePack":
             if let pack = m["pack"] as? String { onEmotePack?(pack) }
         case "emoteGet":
-            if let url = Emotes.shop(m["pack"] as? String ?? "") { UIApplication.shared.open(url) }
+            let pack = m["pack"] as? String ?? ""
+            if Emotes.earned.contains(pack) {
+                Emotes.bringFriends?()
+            } else if let url = Emotes.shop(pack) {
+                UIApplication.shared.open(url)
+            }
         case "emotePackWanted":
             // A premium pack's pictures and sounds: its file, checked here, handed to the display
             if let pack = m["pack"] as? String {

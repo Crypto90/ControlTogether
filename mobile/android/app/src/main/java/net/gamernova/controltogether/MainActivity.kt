@@ -1036,6 +1036,7 @@ class MainActivity : ComponentActivity() {
             onEmotePack = { pack -> keep.emotePack = pack; session?.chooseEmotePack(pack) })
         hud = h
         Emotes.hud = h
+        Emotes.bringFriends = { runOnUiThread { openFriends() } }
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(h.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         h.tv(tv)

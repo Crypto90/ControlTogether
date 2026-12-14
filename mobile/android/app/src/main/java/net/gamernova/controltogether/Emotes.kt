@@ -21,6 +21,10 @@ import kotlin.concurrent.thread
 object Emotes {
     /** The display now (MainActivity sets it while a session shows one). */
     @Volatile var hud: HudWeb? = null
+    /** Opens one's friends (MainActivity): an earned pack's button, to bring three friends. */
+    @Volatile var bringFriends: (() -> Unit)? = null
+    /** Packs that are earned, never sold (Kindred, web/js/emotemotion.js `earned`). */
+    val EARNED = setOf("kindred")
     private val main = Handler(Looper.getMainLooper())
 
     /** The packs we may send, as the core finds them in the looks server's proofs: the free one first. */

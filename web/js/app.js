@@ -46,6 +46,7 @@ import { Skins, checkSupporterKey } from './skins.js';
 import { SupporterProof } from './supporterproof.js';
 import { EmoteSounds, ownedPacks } from './emotes.js';
 import { emotePackList } from './emotepacks.js';
+import { packEarned } from './emotemotion.js';
 import { KOFI_SHOP, SessionTally, openSupportNotice, supportNoticeDue, supportNoticeShown } from './supportnotice.js';
 import { readSkinFile, shapeForController } from './skinrender.js';
 import { GiftSource } from './friends/giftview.js';
@@ -3880,6 +3881,12 @@ function start() {
       showEmotePicker();
     },
     onEmoteGet: (pack) => {
+      // An earned pack (Kindred) is never sold: its button opens one's friends, to bring three
+      if (packEarned(pack)) {
+        menu.close();
+        if (friends) friends.show();
+        return;
+      }
       // The pack's own Ko-fi item once the looks server names it; the window opened at once (a pop-up
       // blocker lets only a click's own window through), its address set when the list answers
       const w = window.open('', '_blank');

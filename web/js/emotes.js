@@ -242,8 +242,14 @@ export class EmoteSounds {
 }
 
 /** The packs one may send: the free one, and every pack for a supporter (the page buys none). */
-export function ownedPacks(supporter) {
-  return EMOTE_PACKS.filter((p) => !p.premium || supporter).map((p) => p.id);
+/**
+ * The packs this player may send: the free one, every premium one for a supporter but an earned one
+ * (Kindred), and those it has the proof of.
+ * @param {boolean} supporter
+ * @param {string[]} [proven] pack ids with an ownership proof
+ */
+export function ownedPacks(supporter, proven = []) {
+  return EMOTE_PACKS.filter((p) => !p.premium || (supporter && !p.earned) || proven.includes(p.id)).map((p) => p.id);
 }
 
 /**
@@ -576,6 +582,10 @@ export class EmotePicker {
     if (this.controller) this.hint.append('Keys ', b('1'), '–', b('8'), ' · on a controller hold ', b(this.holdName), ', then the D-pad or a face button');
     else this.hint.append('Keys ', b('1'), '–', b('8'), ' send one');
     this.get.hidden = this.mine;
-    this.getLine.textContent = `${pack.name} is for supporters on the page, or in the app on Ko-fi: then everybody sees yours`;
+    // Kindred is earned, never sold: three friends who come and play with you
+    this.getLine.textContent = pack.earned
+      ? `${pack.name} is earned: bring three friends who come and play with you, then everybody sees yours`
+      : `${pack.name} is for supporters on the page, or in the app on Ko-fi: then everybody sees yours`;
+    this.getButton.textContent = pack.earned ? 'Bring 3 friends' : 'Get it';
   }
 }

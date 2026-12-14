@@ -262,7 +262,10 @@ Column {
                     wrapMode: Text.WordWrap
                     color: Theme.textSoft
                     font.pixelSize: 11
-                    text: qsTr("Get %1 on Ko-fi, or every pack as a supporter: then everybody sees yours").arg(picker.pack.name)
+                    // Kindred is earned, never sold: three friends who come and play with you
+                    text: picker.pack.earned
+                        ? qsTr("%1 is earned: bring three friends who come and play with you, then everybody sees yours").arg(picker.pack.name)
+                        : qsTr("Get %1 on Ko-fi, or every pack as a supporter: then everybody sees yours").arg(picker.pack.name)
                 }
             }
 
@@ -272,7 +275,7 @@ Column {
                 small: true
                 implicitHeight: 28
                 iconName: "gift"
-                text: qsTr("Get it")
+                text: picker.pack.earned ? qsTr("Bring 3 friends") : qsTr("Get it")
                 onClicked: picker.getPack(picker.pack.id)
             }
         }

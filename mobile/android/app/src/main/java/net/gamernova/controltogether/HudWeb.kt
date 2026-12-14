@@ -209,7 +209,7 @@ class HudWeb(
                     "menu" -> onMenu()
                     "emote" -> onEmote(m.optString("pack"), m.optInt("index"))
                     "emotePack" -> onEmotePack(m.optString("pack"))
-                    "emoteGet" -> runCatching {
+                    "emoteGet" -> if (m.optString("pack") in Emotes.EARNED) Emotes.bringFriends?.invoke() else runCatching {
                         view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
                             android.net.Uri.parse(Emotes.shop(m.optString("pack")))).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                     }

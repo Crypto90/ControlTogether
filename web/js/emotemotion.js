@@ -122,7 +122,27 @@ export const EMOTE_PACKS = [
       { id: 'levelup', name: 'Level up', color: '#16b86a' },
     ],
   },
+  {
+    // Kindred: earned, never sold (Bring your friends: three friends who came and played); a supporter
+    // has it only by earning it too
+    id: 'kindred', name: 'Kindred', premium: true, earned: true, emotes: [
+      { id: 'highfive', name: 'High five', color: '#ffb84d' },
+      { id: 'squad', name: 'Squad up', color: '#4dd0e1' },
+      { id: 'backup', name: 'Got your back', color: '#8c52ff' },
+      { id: 'match', name: 'Perfect match', color: '#ffd59a' },
+      { id: 'hug', name: 'Big hug', color: '#f0469b' },
+      { id: 'playertwo', name: 'Player two', color: '#4dd0e1' },
+      { id: 'bff', name: 'Best friends', color: '#f0469b' },
+      { id: 'cheers', name: 'Cheers', color: '#ffb84d' },
+    ],
+  },
 ];
+
+/** A pack that is earned and never sold (Kindred): no Ko-fi item, and a supporter needs its proof too. */
+export function packEarned(packId) {
+  const pack = EMOTE_PACKS.find((p) => p.id === packId);
+  return !!(pack && pack.earned);
+}
 
 /** Whether a pack's bits have the stickers' white edge (not the neon signs' nor the pixels'). */
 export function bitsEdged(packId) {
@@ -1060,8 +1080,96 @@ const QUEST = {
   },
 };
 
+// ------------------------------------------------------------------ Kindred
+
+const KINDRED_COLOURS = ['#ffd59a', '#ffb84d', '#f0469b', '#8c52ff'];
+
+/** The four lights of Kindred going round it, linked. */
+function fourLights(fx, t, t0, r, speed) {
+  if (t < t0) return;
+  const p = clamp((t - t0) / 0.3);
+  for (let i = 0; i < 4; ++i) {
+    const a = (t - t0) * speed + i * Math.PI / 2;
+    fx.push({ k: 'dot', x: Math.cos(a) * r, y: Math.sin(a) * r * 0.9, s: 0.09, r: 0, o: p, c: KINDRED_COLOURS[i] });
+  }
+}
+
+const KINDRED = {
+  highfive(t, f, seed) {
+    const hit = 0.24;
+    f.sx = t < hit ? lerp(1.35, 1, inQuad(t / hit)) : 1 + 0.12 * fall(t - hit, 0.1);
+    f.sy = t < hit ? lerp(0.85, 1, inQuad(t / hit)) : 1 - 0.08 * fall(t - hit, 0.1);
+    f.o = clamp(t / 0.06);
+    ring(f.fx, t, hit, 0.4, 0.6, 1.6, '#ffd59a');
+    burst(f.fx, t, hit, 0.6, 9, 'spark', 0.4, 1.0, 0.15, ['#ffd59a', '#4dd0e1', '#f0469b'], seed, 0);
+  },
+  squad(t, f, seed) {
+    f.sx = f.sy = outBack(t / 0.25, 2);
+    f.r = 360 * outCubic(clamp((t - 0.22) / 0.6));
+    fourLights(f.fx, t, 0.6, 0.66, 3.2);
+    thrown(f.fx, t, {
+      k: 'heart', n: 3, t0: 0.85, every: 0.25, life: 0.8, x0: 0, y0: -0.3, vx: 0, vy: -0.7, g: 0,
+      spread: 0.5, size: 0.13, sway: 0.05, colors: ['#f0469b'], seed,
+    });
+  },
+  backup(t, f, seed) {
+    f.y = lerp(0.45, 0, outBack(clamp(t / 0.3), 2));
+    f.o = clamp(t / 0.06);
+    f.sx = f.sy = 1 + 0.08 * bump(t - 0.3, 0.2);
+    ring(f.fx, t, 0.3, 0.4, 0.6, 1.5, '#8c52ff');
+    burst(f.fx, t, 0.32, 0.6, 6, 'heart', 0.4, 0.95, 0.13, ['#f0469b', '#ffd59a'], seed, 0);
+  },
+  match(t, f, seed) {
+    const click = 0.3;
+    f.sx = t < click ? lerp(1.3, 1, outCubic(t / click)) : 1 - 0.06 * fall(t - click, 0.08);
+    f.sy = t < click ? 1 : 1 + 0.06 * fall(t - click, 0.08);
+    f.o = clamp(t / 0.06);
+    burst(f.fx, t, click, 0.5, 8, 'spark', 0.35, 0.95, 0.14, ['#ffd59a', '#ffffff', '#4dd0e1'], seed, 0.4);
+    thrown(f.fx, t, {
+      k: 'heart', n: 2, t0: click + 0.1, every: 0.3, life: 0.9, x0: 0, y0: -0.45, vx: 0, vy: -0.6, g: 0,
+      spread: 0.3, size: 0.14, sway: 0.05, colors: ['#f0469b'], seed: seed + 1,
+    });
+  },
+  hug(t, f, seed) {
+    f.sx = f.sy = outBack(t / 0.22, 2);
+    const squeeze = bump(t - 0.3, 0.25) + bump(t - 0.7, 0.25);
+    f.sx *= 1 - 0.1 * squeeze;
+    f.sy *= 1 + 0.06 * squeeze;
+    thrown(f.fx, t, {
+      k: 'heart', n: 6, t0: 0.3, every: 0.13, life: 0.9, x0: 0, y0: -0.4, vx: 0, vy: -0.75, g: 0,
+      spread: 1.0, size: 0.15, sway: 0.07, colors: ['#f0469b', '#ffb84d', '#8c52ff'], seed,
+    });
+  },
+  playertwo(t, f, seed) {
+    f.sx = f.sy = outBack(t / 0.22, 2);
+    f.y = -0.08 * (bump(t - 0.25, 0.2) + bump(t - 0.55, 0.2) + bump(t - 0.85, 0.2));
+    f.r = 4 * Math.sin(t * 10) * fall(t - 0.25, 0.8) * (t > 0.25 ? 1 : 0);
+    fourLights(f.fx, t, 0.3, 0.7, 2.6);
+    burst(f.fx, t, 0.25, 0.5, 6, 'spark', 0.4, 0.9, 0.12, ['#4dd0e1', '#ffd59a'], seed, 0.3);
+  },
+  bff(t, f, seed) {
+    f.sx = f.sy = outBack(t / 0.22, 2) * (1 + 0.1 * (bump(t - 0.3, 0.16) + bump(t - 0.5, 0.16) + bump(t - 0.95, 0.16) + bump(t - 1.15, 0.16)));
+    thrown(f.fx, t, {
+      k: 'heart', n: 4, t0: 0.35, every: 0.22, life: 0.9, x0: 0, y0: -0.4, vx: 0, vy: -0.7, g: 0,
+      spread: 0.9, size: 0.13, sway: 0.06, colors: ['#f0469b', '#8c52ff'], seed,
+    });
+  },
+  cheers(t, f, seed) {
+    const clink = 0.28;
+    f.o = clamp(t / 0.06);
+    f.sx = f.sy = outBack(t / 0.22, 2);
+    f.r = t < clink ? lerp(-10, 0, outCubic(t / clink)) : 6 * Math.sin((t - clink) * 22) * fall(t - clink, 0.15);
+    burst(f.fx, t, clink, 0.45, 7, 'spark', 0.3, 0.8, 0.13, ['#ffffff', '#ffd59a'], seed, 0);
+    thrown(f.fx, t, {
+      k: 'dot', n: 7, t0: clink + 0.05, every: 0.1, life: 0.8, x0: 0, y0: -0.35, vx: 0, vy: -0.7, g: 0,
+      spread: 0.7, size: 0.06, sway: 0.05, colors: ['#4dd0e1', '#ffffff'], seed: seed + 1,
+    });
+  },
+};
+
 const MOTIONS = {
   free: FREE, neon: NEON, pixel: PIXEL, comic: COMIC, critters: CRITTERS, space: SPACE, snacks: SNACKS, quest: QUEST,
+  kindred: KINDRED,
 };
 
 /**

@@ -38,6 +38,7 @@ const EmotePack kEmotePacks[] = {
 	{ "space", { "rocket", "ufo", "alien", "planet", "blackhole", "astronaut", "meteor", "shooting" } },
 	{ "snacks", { "pizza", "donut", "coffee", "taco", "chili", "icecream", "cookie", "cake" } },
 	{ "quest", { "nat20", "nat1", "chest", "dragon", "shield", "wand", "scroll", "levelup" } },
+	{ "kindred", { "highfive", "squad", "backup", "match", "hug", "playertwo", "bff", "cheers" } },
 };
 
 /** The id of a pack's emote ("fire"), or "" for one this version does not know. */
@@ -84,7 +85,8 @@ QStringList StreamSession::coplayEmotePacks() const
 	for(const EmotePack &pack : kEmotePacks)
 	{
 		const QString id = QString::fromLatin1(pack.id);
-		if(id == QLatin1String(coplay::kFreeEmotePack) || all || proven.contains(id))
+		// A supporter has every pack but an earned one (Kindred), which needs its proof like anybody's
+		if(id == QLatin1String(coplay::kFreeEmotePack) || (all && !coplay::EmotePackEarned(pack.id)) || proven.contains(id))
 			packs.append(id);
 	}
 	return packs;
@@ -101,7 +103,8 @@ bool StreamSession::coplaySendEmote(const QString &pack, int index)
 {
 	if(!IsCoPlayActive() || index < 0 || index >= coplay::kEmotesPerPack || !coplayEmotePacks().contains(pack))
 		return false;
-	// A pack bought: its proof, which the guest's connection signs for this session (a supporter needs none)
+	// A pack bought or earned: its proof, which the guest's connection signs for this session (a supporter needs
+	// none, but for an earned pack)
 	std::string proof;
 	if(pack != QLatin1String(coplay::kFreeEmotePack) && app_settings && !IsCoPlayHosting())
 		proof = supporter::ProofFor(app_settings, QStringLiteral("emote"), pack).toStdString();

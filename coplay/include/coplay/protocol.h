@@ -1394,6 +1394,12 @@ constexpr uint32_t kEmoteRepeatMs = 120;
 /** Whether `pack` can be a pack's id: 1 to kMaxEmotePack of a-z, 0-9 and -. */
 bool ValidEmotePack(const std::string &pack);
 
+/**
+ * A pack that is earned and never sold (Kindred, earned with Bring your friends): a supporter does not have
+ * it by being one, and needs its ownership proof like anybody else.
+ */
+bool EmotePackEarned(const std::string &pack);
+
 struct EmoteUp
 {
 	/** Counts up with each emote of this guest; the host acts on each once. */

@@ -1075,6 +1075,7 @@ final class AppModel: ObservableObject {
         h.onMenu = { [weak self] in self?.playAsks.menuOpen += 1 }
         // Emotes: one chosen in the display's picker, the pack chosen there or on the controller's wheel
         h.onEmote = { [weak s] pack, index in s?.emote(pack, index) }
+        Emotes.bringFriends = { [weak self] in DispatchQueue.main.async { self?.openFriends() } }
         h.onEmotePack = { [weak self, weak s] pack in
             self?.settings.emotePack = pack
             s?.setEmotePack(pack)

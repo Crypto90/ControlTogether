@@ -839,7 +839,13 @@ Rectangle {
                         if (panel.session.coplaySendEmote(pack, index))
                             panel.emoteSent();
                     }
-                    onGetPack: (pack) => Qt.openUrlExternally(Chiaki.emotes ? Chiaki.emotes.shop(pack) : "https://ko-fi.com/crypto90/shop")
+                    // An earned pack (Kindred) is never sold: its button opens one's friends, to bring three
+                    onGetPack: (pack) => {
+                        if (pack === "kindred")
+                            panel.friendsRequested();
+                        else
+                            Qt.openUrlExternally(Chiaki.emotes ? Chiaki.emotes.shop(pack) : "https://ko-fi.com/crypto90/shop");
+                    }
                 }
 
                 // What the room's music is now: the same card for everybody, with the controls for

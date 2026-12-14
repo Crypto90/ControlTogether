@@ -107,6 +107,11 @@ enum Emotes {
         return URL(string: kofi.isEmpty ? "https://ko-fi.com/crypto90/shop" : "https://ko-fi.com/s/\(kofi)")
     }
 
+    /// Packs that are earned, never sold (Kindred, web/js/emotemotion.js `earned`): their button opens one's friends.
+    static let earned: Set<String> = ["kindred"]
+    /// Opens one's friends (App): an earned pack's button, to bring three friends.
+    static var bringFriends: (() -> Void)?
+
     /// What the display's picker shows (ctHud.react): the packs owned, the one chosen last, whether a controller is there.
     static func reactJson(owned: [String], pack: String, controller: Bool) -> String {
         let o: [String: Any] = ["owned": owned, "packId": owned.contains(pack) ? pack : "free", "controller": controller]

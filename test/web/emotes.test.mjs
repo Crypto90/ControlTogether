@@ -208,6 +208,25 @@ test('the app knows the packs and their emotes in the page\'s order', () => {
   assert.deepEqual([...core.matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]), M.EMOTE_PACKS.map((p) => p.id));
 });
 
+test('an earned pack (Kindred) is never a supporter\'s by being one, in every app', async () => {
+  const { ownedPacks } = await import(path.join(web, 'emotes.js'));
+  const earned = M.EMOTE_PACKS.filter((p) => p.earned).map((p) => p.id);
+  assert.deepEqual(earned, ['kindred']);
+  assert.ok(M.packEarned('kindred') && !M.packEarned('neon') && !M.packEarned('free') && !M.packEarned('nope'));
+  const premium = M.EMOTE_PACKS.filter((p) => p.premium && !p.earned).map((p) => p.id);
+  assert.deepEqual(ownedPacks(false), ['free']);
+  assert.deepEqual(ownedPacks(true), ['free', ...premium]);
+  assert.deepEqual(ownedPacks(true, ['kindred']), ['free', ...premium, 'kindred']);
+  assert.deepEqual(ownedPacks(false, ['kindred', 'neon']), ['free', 'neon', 'kindred']);
+  // The host's rule, the desktop's and the phones' own lists, and the phones' "Bring 3 friends"
+  assert.match(read('coplay/src/protocol.cpp'), /bool EmotePackEarned\(const std::string &pack\)\n\{\n\treturn pack == "kindred";\n\}/);
+  assert.match(read('coplay/src/host.cpp'), /!\(g\.supporter && !EmotePackEarned\(up\.pack\)\)/);
+  assert.match(read('gui/src/streamsession_emotes.cpp'), /\(all && !coplay::EmotePackEarned\(pack\.id\)\)/);
+  assert.match(read('mobile/core/src/ctmobile.cpp'), /\(supporter && !coplay::EmotePackEarned\(pack\)\)/);
+  assert.match(read('mobile/android/app/src/main/java/net/gamernova/controltogether/Emotes.kt'), /val EARNED = setOf\("kindred"\)/);
+  assert.match(read('mobile/ios/ControlTogether/Emotes.swift'), /static let earned: Set<String> = \["kindred"\]/);
+});
+
 test('the free pack\'s pictures and sounds are the apps\' own; a premium pack\'s are in its signed file only', () => {
   const qrc = read('gui/res/resources.qrc');
   for (const pack of M.EMOTE_PACKS) {

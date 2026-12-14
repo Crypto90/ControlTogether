@@ -287,7 +287,9 @@ BackendBase {
     emotes: QtObject {
         readonly property int revision: 0
         readonly property url art: Qt.resolvedUrl("../../../../../../promo/emotes/packs/")
-        function picture(pack, emote) { return art + pack + "/" + emote + ".svg" }
+        // Kindred (earned, approved 2026-12-14) is kept in promo/kindred until its signed file is made
+        readonly property url drafts: Qt.resolvedUrl("../../../../../../promo/kindred/packs/")
+        function picture(pack, emote) { return (pack === "kindred" ? drafts : art) + pack + "/" + emote + ".svg" }
         function shop(pack) { return "https://ko-fi.com/crypto90/shop" }
         function want(pack) {}
     }

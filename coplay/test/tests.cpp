@@ -15226,13 +15226,21 @@ TEST(net_emotes_of_a_pack_only_from_who_owns_it)
 	CHECK(sue.client->SendEmote("neon", 6));
 	CHECK(WaitFor([&] { return CountEmotes(dan.Emotes(), slot_of(sue), "neon", 6) == 1; }, 1000));
 	SleepMs(kEmoteGapMs);
+	// ...but not Kindred: it is earned (Bring your friends), never sold, and needs its proof from her too
+	CHECK(EmotePackEarned("kindred") && !EmotePackEarned("neon") && !EmotePackEarned(kFreeEmotePack));
+	CHECK(sue.client->SendEmote("kindred", 2));
+	SleepMs(kEmoteGapMs);
+	CHECK(CountEmotes(dan.Emotes(), slot_of(sue), "kindred", 2) == 0);
+	CHECK(sue.client->SendEmote("kindred", 3, proof_for(sue_pub, "emote", "kindred", server_seed)));
+	CHECK(WaitFor([&] { return CountEmotes(dan.Emotes(), slot_of(sue), "kindred", 3) == 1; }, 1000));
+	SleepMs(kEmoteGapMs);
 	CHECK(ben.client->SendEmote(kFreeEmotePack, 1));
 	CHECK(WaitFor([&] { return CountEmotes(dan.Emotes(), slot_of(ben), "free", 1) == 1; }, 1000));
 	SleepMs(300);
 	CHECK(CountEmotes(dan.Emotes(), slot_of(ben), "neon", 1) == 0);
 	CHECK(CountEmotes(dan.Emotes(), slot_of(cleo), "neon", 1) == 0);
 	CHECK(CountEmotes(dan.Emotes(), slot_of(ann), "gold", 1) == 0);
-	CHECK(dan.Emotes().size() == 4);
+	CHECK(dan.Emotes().size() == 5);
 
 	// A host without the proofs' key passes no pack but the free one
 	TestHost plain;

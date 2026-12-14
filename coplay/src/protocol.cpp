@@ -1143,6 +1143,11 @@ bool ReadMusicControl(ByteReader &r, MusicControl &c)
 	return r.ok() && c.action >= kMusicPlay && c.action <= kMusicPlayNext;
 }
 
+bool EmotePackEarned(const std::string &pack)
+{
+	return pack == "kindred";
+}
+
 bool ValidEmotePack(const std::string &pack)
 {
 	if(pack.empty() || pack.size() > kMaxEmotePack)
