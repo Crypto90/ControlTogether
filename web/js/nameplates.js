@@ -1307,100 +1307,252 @@ const DECO = {
     }
   },
   ferns(ctx, p, cx, cy, r, rr, w, t) {
-    // Frost ferns creeping over the ring from the upper right, lit rose by the dawn
-    const grow = 0.75 + 0.25 * Math.sin(t * 0.35);
-    const fern = (x, y, a, len, depth) => {
-      if (depth === 0 || len < w * 0.25) return;
-      const x1 = x + Math.cos(a) * len, y1 = y + Math.sin(a) * len;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-      // Little fronds both sides along it
-      const steps = 4;
-      for (let k = 1; k <= steps; k++) {
-        const f = k / (steps + 1);
-        const bx = x + (x1 - x) * f, by = y + (y1 - y) * f;
-        fern(bx, by, a - 0.85, len * 0.42 * (1 - f * 0.5), depth - 1);
-        fern(bx, by, a + 0.85, len * 0.42 * (1 - f * 0.5), depth - 1);
+    // Frost ferns on a window pane: long feathered fronds growing along the ring in curves, rime on its rim,
+    // ice crystals twinkling at their tips, lit rose by the dawn
+    const grow = 0.9 + 0.1 * Math.sin(t * 0.35);
+    ctx.lineCap = 'round';
+    const frond = (a0, a1, d0, d1, size) => {
+      const n = 24;
+      const pts = [];
+      for (let i = 0; i <= n; i++) {
+        const f = i / n;
+        pts.push(around(cx, cy, rr + w * (d0 + (d1 - d0) * f), a0 + (a1 - a0) * grow * f));
       }
-    };
-    ctx.lineCap = 'round';
-    for (const [angle, out, dir, len] of [[-Math.PI * 0.32, 0.4, -Math.PI * 0.1, 6.6], [-Math.PI * 0.55, 0.4, -Math.PI * 0.62, 5.6],
-      [Math.PI * 0.05, 0.4, Math.PI * 0.16, 5.2], [Math.PI * 0.82, 0.4, Math.PI * 0.95, 4.4]]) {
-      const [x, y] = around(cx, cy, rr + w * out, angle);
-      const g = ctx.createLinearGradient(x, y, x + Math.cos(dir) * w * len, y + Math.sin(dir) * w * len);
+      const g = ctx.createLinearGradient(pts[0][0], pts[0][1], pts[n][0], pts[n][1]);
       g.addColorStop(0, 'rgba(233, 244, 255, 0.95)');
-      g.addColorStop(1, 'rgba(246, 168, 189, 0.8)');
+      g.addColorStop(1, 'rgba(246, 168, 189, 0.9)');
       ctx.strokeStyle = g;
-      ctx.lineWidth = Math.max(1, w * 0.17);
-      ctx.shadowColor = 'rgba(159, 208, 245, 0.8)';
-      ctx.shadowBlur = w * 0.6;
-      fern(x, y, dir, w * len * grow, 3);
-    }
-    ctx.shadowBlur = 0;
-    // A dawn-rose glow on the right edge of the ring
-    const [gx, gy] = around(cx, cy, rr, -Math.PI * 0.1);
-    glint(ctx, gx, gy, w * 2.2, 'rgba(246, 183, 160, 0.55)');
-  },
-  icing(ctx, p, cx, cy, r, rr, w, t) {
-    // Royal icing piped round the ring in loops, a gingerbread star and a peppermint swirl, sugar sparkles
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = Math.max(1, w * 0.26);
-    ctx.lineCap = 'round';
+      ctx.shadowColor = 'rgba(159, 208, 245, 0.9)';
+      ctx.shadowBlur = w * 0.5;
+      ctx.lineWidth = Math.max(1, w * 0.13);
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+      // Barbs both sides, leaning to the tip, shorter toward it and on the side facing the picture; each feathered
+      ctx.lineWidth = Math.max(0.75, w * 0.075);
+      ctx.beginPath();
+      for (let i = 1; i < n; i++) {
+        const [x, y] = pts[i];
+        const [nx, ny] = pts[i + 1];
+        const dir = Math.atan2(ny - y, nx - x);
+        const base = Math.hypot(x - cx, y - cy);
+        for (const side of [-1, 1]) {
+          const b = dir + side * 0.7;
+          let len = w * (0.35 + size * (1 - i / n));
+          if (Math.hypot(x + Math.cos(b) * len - cx, y + Math.sin(b) * len - cy) < base) len *= 0.35;
+          const bx = x + Math.cos(b) * len, by = y + Math.sin(b) * len;
+          ctx.moveTo(x, y);
+          ctx.lineTo(bx, by);
+          for (const q of [0.3, 0.55, 0.8]) {
+            const fx = x + (bx - x) * q, fy = y + (by - y) * q;
+            const fl = len * 0.34 * (1.1 - q * 0.6);
+            ctx.moveTo(fx, fy);
+            ctx.lineTo(fx + Math.cos(b + 0.6) * fl, fy + Math.sin(b + 0.6) * fl);
+            ctx.moveTo(fx, fy);
+            ctx.lineTo(fx + Math.cos(b - 0.6) * fl, fy + Math.sin(b - 0.6) * fl);
+          }
+        }
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      return pts[n];
+    };
+    const tips = [frond(-Math.PI * 0.04, -Math.PI * 0.5, 1.3, 3.0, 2.7), frond(-Math.PI * 0.62, -Math.PI * 0.98, 1.3, 2.7, 2.3),
+      frond(Math.PI * 0.04, Math.PI * 0.25, 1.2, 2.2, 1.7), frond(Math.PI * 1.02, Math.PI * 0.8, 1.2, 2.3, 1.8)];
+    // Rime on the rim of the ring, over the top
+    ctx.strokeStyle = 'rgba(240, 248, 255, 0.45)';
+    ctx.lineWidth = Math.max(0.75, w * 0.06);
     ctx.beginPath();
-    const n = 26;
-    for (let i = 0; i <= n * 4; i++) {
-      const a = (i / (n * 4)) * Math.PI * 2;
-      const bump = Math.abs(Math.sin(i * Math.PI / 4)) * w * 0.55;
-      const [x, y] = around(cx, cy, rr + w * 0.75 + bump, a);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    for (let i = 0; i < 60; i++) {
+      const a = -Math.PI * 1.02 + i * (Math.PI * 1.2 / 60);
+      const len = w * (0.12 + 0.22 * Math.abs(Math.sin(i * 2.3)));
+      const [x0, y0] = around(cx, cy, rr + w * 0.5, a);
+      const [x1, y1] = around(cx, cy, rr + w * 0.5 - len, a + Math.sin(i * 1.7) * 0.05);
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
     }
     ctx.stroke();
-    // The gingerbread star, iced
-    const [sx, sy] = around(cx, cy, rr + w * 1.6, -Math.PI * 0.72);
+    // Six-pointed ice crystals at the tips, twinkling in turn
+    tips.forEach(([x, y], i) => {
+      const tw = (Math.sin(t * 2 + i * 1.7) + 1) / 2;
+      const s = w * (0.45 + 0.25 * tw);
+      glint(ctx, x, y, w * (0.6 + 0.6 * tw), 'rgba(246, 183, 160, 0.6)');
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(t * 0.3 + i);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.55 + 0.45 * tw).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, w * 0.1);
+      ctx.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const a = (k * Math.PI) / 3;
+        ctx.moveTo(-Math.cos(a) * s, -Math.sin(a) * s);
+        ctx.lineTo(Math.cos(a) * s, Math.sin(a) * s);
+      }
+      ctx.stroke();
+      ctx.restore();
+    });
+  },
+  icing(ctx, p, cx, cy, r, rr, w, t) {
+    // An iced gingerbread biscuit: spice flecks in the baked ring, royal icing piped round it in scallops with sugar
+    // pearls, a gingerbread figure waving, an iced star, a star anise and a turning peppermint
+    for (let i = 0; i < 34; i++) {
+      const [x, y] = around(cx, cy, rr + w * 0.32 * Math.sin(i * 2.7), i * 0.19 + Math.sin(i) * 0.05);
+      ctx.fillStyle = 'rgba(80, 36, 12, 0.45)';
+      ctx.beginPath();
+      ctx.arc(x, y, w * (0.05 + 0.04 * Math.abs(Math.sin(i * 1.3))), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const n = 18;
+    const R = rr + w * 0.62;
+    const piping = (dy, colour, width) => {
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+        const [x0, y0] = around(cx, cy + dy, R, a0);
+        const [x1, y1] = around(cx, cy + dy, R, a1);
+        const [mx, my] = around(cx, cy + dy, R + w * 1.0, (a0 + a1) / 2);
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(mx, my, x1, y1);
+      }
+      ctx.stroke();
+    };
+    piping(w * 0.16, 'rgba(50, 20, 6, 0.6)', Math.max(1, w * 0.36));
+    piping(0, '#ffffff', Math.max(1, w * 0.3));
+    for (let i = 0; i < n; i++) {
+      const [x, y] = around(cx, cy, R, (i / n) * Math.PI * 2);
+      ctx.fillStyle = i % 2 ? p.accent[0] : '#ffffff';
+      ctx.beginPath();
+      ctx.arc(x, y, w * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.beginPath();
+      ctx.arc(x - w * 0.09, y - w * 0.09, w * 0.09, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // The iced star, upper left
+    const [sx, sy] = around(cx, cy, rr + w * 2.7, -Math.PI * 0.76);
     ctx.save();
     ctx.translate(sx, sy);
     ctx.rotate(Math.sin(t * 0.9) * 0.12);
-    ctx.beginPath();
-    for (let k = 0; k < 10; k++) {
-      const a = (k / 10) * Math.PI * 2 - Math.PI / 2;
-      const len = k % 2 ? w * 0.95 : w * 2.1;
-      ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
-    }
-    ctx.closePath();
+    star(ctx, 0, 0, w * 1.9, w * 0.85);
     ctx.fillStyle = '#b8743a';
     ctx.fill();
+    ctx.strokeStyle = 'rgba(80, 36, 12, 0.6)';
+    ctx.lineWidth = Math.max(1, w * 0.12);
+    ctx.stroke();
+    star(ctx, 0, 0, w * 1.45, w * 0.62);
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = Math.max(1, w * 0.18);
+    ctx.lineWidth = Math.max(1, w * 0.16);
     ctx.stroke();
     ctx.fillStyle = p.accent[0];
     ctx.beginPath();
-    ctx.arc(0, 0, w * 0.35, 0, Math.PI * 2);
+    ctx.arc(0, 0, w * 0.32, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-    // A peppermint swirl, turning
-    const [mx, my] = around(cx, cy, rr + w * 1.5, Math.PI * 0.22);
+    // A star anise, upper right
+    const [ax, ay] = around(cx, cy, rr + w * 2.3, -Math.PI * 0.28);
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(0.3 + t * 0.15);
+    for (let k = 0; k < 8; k++) {
+      ctx.save();
+      ctx.rotate((k * Math.PI) / 4);
+      ctx.fillStyle = '#6a3418';
+      ctx.beginPath();
+      oval(ctx, w * 0.8, 0, w * 0.78, w * 0.4, 0);
+      ctx.fill();
+      ctx.fillStyle = '#d39a5a';
+      ctx.beginPath();
+      oval(ctx, w * 0.9, 0, w * 0.28, w * 0.16, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    // A peppermint, lower left, turning
+    const [mx, my] = around(cx, cy, rr + w * 2.0, Math.PI * 0.8);
     ctx.save();
     ctx.translate(mx, my);
     ctx.rotate(t * 0.8);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(0, 0, w * 1.3, 0, Math.PI * 2);
+    ctx.arc(0, 0, w * 1.25, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = p.accent[0];
     for (let k = 0; k < 6; k++) {
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.arc(0, 0, w * 1.3, (k / 6) * Math.PI * 2, (k / 6) * Math.PI * 2 + 0.45);
+      ctx.arc(0, 0, w * 1.25, (k / 6) * Math.PI * 2, (k / 6) * Math.PI * 2 + 0.5);
       ctx.closePath();
       ctx.fill();
     }
     ctx.restore();
+    glint(ctx, mx - w * 0.45, my - w * 0.45, w * 0.6, 'rgba(255, 255, 255, 0.8)');
+    // The gingerbread figure, lower right, waving
+    const s = w * 2.0;
+    const [gx, gy] = around(cx, cy, rr + w * 3.0, Math.PI * 0.2);
+    const wave = Math.sin(t * 3) * 0.35;
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.rotate(-0.12);
+    ctx.strokeStyle = '#b8743a';
+    ctx.fillStyle = '#b8743a';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = s * 0.48;
+    ctx.beginPath();
+    ctx.moveTo(0, s * 0.15);
+    ctx.lineTo(-s * 0.42, s * 0.95);
+    ctx.moveTo(0, s * 0.15);
+    ctx.lineTo(s * 0.42, s * 0.95);
+    ctx.moveTo(0, -s * 0.38);
+    ctx.lineTo(-s * 0.78, -s * 0.08);
+    ctx.moveTo(0, -s * 0.38);
+    ctx.lineTo(Math.cos(-0.9 + wave) * s * 0.8, -s * 0.38 + Math.sin(-0.9 + wave) * s * 0.8);
+    ctx.stroke();
+    ctx.beginPath();
+    oval(ctx, 0, -s * 0.12, s * 0.42, s * 0.52, 0);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -s * 0.98, s * 0.46, 0, Math.PI * 2);
+    ctx.fill();
+    // Icing: squiggles at the hands and feet, eyes, a smile, red buttons
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(1, s * 0.07);
+    const squiggle = (x, y, a) => {
+      ctx.beginPath();
+      for (let k = -2; k <= 2; k++) {
+        const px = x + Math.cos(a + Math.PI / 2) * k * s * 0.07 + Math.cos(a) * (k % 2 ? s * 0.06 : -s * 0.06);
+        const py = y + Math.sin(a + Math.PI / 2) * k * s * 0.07 + Math.sin(a) * (k % 2 ? s * 0.06 : -s * 0.06);
+        if (k === -2) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    };
+    squiggle(-s * 0.36, s * 0.83, Math.atan2(0.8, -0.42));
+    squiggle(s * 0.36, s * 0.83, Math.atan2(0.8, 0.42));
+    squiggle(-s * 0.66, -s * 0.12, Math.atan2(0.3, -0.78));
+    squiggle(Math.cos(-0.9 + wave) * s * 0.68, -s * 0.38 + Math.sin(-0.9 + wave) * s * 0.68, -0.9 + wave);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-s * 0.16, -s * 1.05, s * 0.07, 0, Math.PI * 2);
+    ctx.arc(s * 0.16, -s * 1.05, s * 0.07, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -s * 0.92, s * 0.2, 0.25, Math.PI - 0.25);
+    ctx.stroke();
+    ctx.fillStyle = p.accent[0];
+    for (const by of [-s * 0.32, -s * 0.06]) {
+      ctx.beginPath();
+      ctx.arc(0, by, s * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    // Sugar sparkling here and there
     for (let i = 0; i < 5; i++) {
       const lit = (Math.sin(t * 2.5 + i * 1.9) + 1) / 2;
-      const [x, y] = around(cx, cy, rr + w * 1.25, i * 1.3 + 0.4);
+      const [x, y] = around(cx, cy, rr + w * 1.4, i * 1.3 + 0.4);
       if (lit > 0.6) glint(ctx, x, y, w * 0.7 * lit, 'rgba(255, 224, 112, 0.9)');
     }
   },
