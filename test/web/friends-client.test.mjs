@@ -760,6 +760,63 @@ test('a friend\'s controller: on the card from the start, there at once when it 
     b.close();
   });
 
+test('a friend\'s nameplate, and Bring your friends: the invite on the card, who came, time played, one vouch',
+  { timeout: 120000 }, async (t) => {
+    if (!PHP) {
+      t.skip('php is not installed');
+      return;
+    }
+    const { url } = await friendsServer();
+    const nova = await makeClient(url, 'Nova');
+    const leo = await makeClient(url, 'Leo');
+    await nova.setPlate('aurora');
+    await nova.setInvite('k7m2p9x4qa');
+    await nova.setInvite('not an invite');
+    await nova.setInvite('k7m2p9x4qa');
+    await nova.enable();
+    await leo.enable();
+    await settle(nova, leo);
+    // Leo is new here and adds Nova with her link: he came through her, and she learns it
+    await befriend(leo, nova);
+    assert.equal(entry(leo.friends, 'fp', nova.fingerprint).plate, 'aurora');
+    assert.equal(entry(nova.friends, 'fp', leo.fingerprint).plate, '');
+    assert.deepEqual(leo.bring.came, { fp: nova.fingerprint, name: 'Nova', r: 'k7m2p9x4qa', minutes: 0, vouched: false });
+    assert.deepEqual(nova.bring.brought.map((f) => [f.name, f.minutes, f.done]), [['Leo', 0, false]]);
+    // Playing together: counted for both, by the names in the session
+    const vouches = [];
+    leo.addEventListener('vouch', (e) => vouches.push(e.detail));
+    for (let i = 0; i < 39; i++) {
+      await leo.played(['Nova', 'Mia'], 30000);
+      await nova.played(['Leo'], 30000);
+    }
+    assert.equal(leo.bring.came.minutes, 19);
+    assert.equal(vouches.length, 0);
+    await leo.played(['Mia'], 30000);
+    assert.equal(leo.bring.came.minutes, 19, 'not without Nova');
+    await leo.played(['Nova'], 30000);
+    await nova.played(['Leo'], 30000);
+    assert.deepEqual(vouches, [{ fp: nova.fingerprint, r: 'k7m2p9x4qa' }]);
+    assert.deepEqual(nova.bring.brought.map((f) => [f.minutes, f.done]), [[20, true]]);
+    // Until the app has vouched, asked again with more time; then never
+    await leo.played(['Nova'], 30000);
+    assert.equal(vouches.length, 2);
+    await leo.vouched(nova.fingerprint);
+    await leo.played(['Nova'], 30000);
+    assert.equal(vouches.length, 2);
+    assert.equal(leo.bring.came.vouched, true);
+    // Not new any more: a third one's invite brings nothing
+    const mia = await makeClient(url, 'Mia');
+    await mia.setInvite('a2b3c4d5e6');
+    await mia.enable();
+    await settle(mia, leo);
+    await befriend(leo, mia);
+    assert.equal(leo.bring.came.fp, nova.fingerprint);
+    assert.deepEqual(mia.bring.brought, []);
+    nova.close();
+    leo.close();
+    mia.close();
+  });
+
 test('friend codes: the next one when another identity has it, none from a server that does not know them, gone when switched off',
   { timeout: 120000 }, async (t) => {
     if (!PHP) {

@@ -1879,6 +1879,26 @@ std::string PlateProof(const char *id, const char *proofs, const uint8_t seed[32
 
 } // namespace
 
+int ct_vouch_sign(const uint8_t seed[32], const char *r, char *inst, size_t inst_size, char *sig, size_t sig_size)
+{
+	// Only an invite code: 10 of 2-9 and a-z without i, l, o (never anything else signed with this key)
+	const std::string code = r ? r : "";
+	static const std::string letters = "23456789abcdefghjkmnpqrstuvwxyz";
+	if(!seed || code.size() != 10 || code.find_first_not_of(letters) != std::string::npos)
+		return 0;
+	InstallationPrivateKey priv;
+	std::copy(seed, seed + 32, priv.begin());
+	InstallationPublicKey pub;
+	InstallationSignature signature;
+	const std::string words = "psrpt-vouch1 " + code;
+	if(!InstallationPublicFromPrivate(priv, pub)
+		|| !SignWithInstallation(priv, std::vector<uint8_t>(words.begin(), words.end()), signature))
+		return 0;
+	Copy(InstallationKeyToText(pub), inst, inst_size);
+	Copy(Base64UrlEncode(signature.data(), signature.size()), sig, sig_size);
+	return 1;
+}
+
 int ct_plate_owned(const char *id, const char *proofs, const uint8_t seed[32])
 {
 	return PlateProof(id, proofs, seed).empty() ? 0 : 1;

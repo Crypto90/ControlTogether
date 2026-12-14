@@ -21,4 +21,7 @@ QJsonObject CleanPad(const QJsonValue &v);
  */
 QString CleanPlate(const QJsonValue &v);
 
+/** An invite code of Bring your friends as a profile names it (the looks server's: 10 of 2-9 and a-z without i, l, o), "" for anything else. */
+QString CleanInvite(const QJsonValue &v);
+
 #endif // PADFIELD_H

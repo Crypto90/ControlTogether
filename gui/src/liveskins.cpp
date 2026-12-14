@@ -112,7 +112,8 @@ void LiveSkins::RefreshProofs()
 	// Only in a build that knows proofs, and only where something was bought here or for a supporter
 	// (the supporter's proof: a guest's Hello carries it instead of the key, docs/supporters.md)
 	if(supporter::ProofPublicKey().isEmpty()
-		|| (!supporter_valid && settings->GetSkinsOwned().isEmpty() && settings->GetLooksRedeemed().isEmpty() && settings->GetSkinCredits().isEmpty()))
+		|| (!supporter_valid && settings->GetSkinsOwned().isEmpty() && settings->GetLooksRedeemed().isEmpty() && settings->GetSkinCredits().isEmpty()
+			&& proven_plates.isEmpty()))
 		return;
 	shop->Proof(supporter::OwnerToken(settings), supporter_valid ? settings->GetSupporterKey().trimmed() : QString(), [this](const ShopCodes::Answer &a) {
 		if(!a.ok)

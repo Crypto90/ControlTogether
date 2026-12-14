@@ -1225,6 +1225,14 @@ Popup {
                             }
                         }
 
+                        // Bring your friends: the Kindred set for three new friends (BringFriendsCard.qml)
+                        BringFriendsCard {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 10
+                            fr: panel.fr
+                            onCopyLink: (text) => panel.copyText(text, "link")
+                        }
+
                         // Requests: theirs to answer, ours waiting
                         Heading {
                             visible: panel.fr.requests.length > 0

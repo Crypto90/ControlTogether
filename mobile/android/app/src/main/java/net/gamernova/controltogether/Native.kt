@@ -41,6 +41,8 @@ object Native {
      * kept ones (signed with this installation's key) or as a supporter; false if neither (none is sent).
      */
     external fun setPlate(handle: Long, id: String, proofs: String, seed: ByteArray): Boolean
+    /** Bring your friends: [installation key, signature] of "psrpt-vouch1 <r>" (ct_vouch_sign), or null for a malformed code. */
+    external fun vouchSign(seed: ByteArray, r: String): Array<String>?
     /** The nameplates' ids, comma-separated, in their order (ct_nameplate_ids). */
     external fun nameplateIds(): String
     /** Whether a kept proof says this installation owns nameplate `id`. */

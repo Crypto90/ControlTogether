@@ -44,6 +44,13 @@ QJsonObject CleanPad(const QJsonValue &v)
 	return out;
 }
 
+QString CleanInvite(const QJsonValue &v)
+{
+	static const QRegularExpression re(QStringLiteral("^[2-9a-hjkmnp-z]{10}$"));
+	const QString r = v.toString();
+	return re.match(r).hasMatch() ? r : QString();
+}
+
 QString CleanPlate(const QJsonValue &v)
 {
 	const QString id = v.toString();

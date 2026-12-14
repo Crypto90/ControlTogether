@@ -421,6 +421,10 @@ BackendBase {
         online: true
         friendCode: "4821 0397 5562"
         myState: "online"
+        // Bring your friends: Nova came and played 20 minutes, Leo is on his way
+        invite: ({ r: "k7m2p9x4qa", rewarded: false, code: "" })
+        bring: ({ brought: [{ fp: "fp-nova", name: "Nova", avatar: chiaki.people + "nova.jpg", minutes: 20, done: true },
+            { fp: "fp-leo", name: "Leo", avatar: chiaki.people + "leo.jpg", minutes: 12, done: false }], came: null })
         friends: [
             { fp: "fp-nova", name: "Nova", avatar: chiaki.people + "nova.jpg", state: "online", checked: true, plate: "galaxy",
               activity: "Playing Hollow Crown with Alex", room: null, free: "" },
