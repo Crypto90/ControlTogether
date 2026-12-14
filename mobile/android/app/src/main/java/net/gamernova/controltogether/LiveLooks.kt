@@ -101,6 +101,43 @@ object LiveLooks {
         return true
     }
 
+    /**
+     * A look's set as it stands for this player (Stream scenes' Use the whole set, setstage.js): of
+     * its controller skin (`skin`, `version`, `skinEarned`), nameplate (`plate`) and emote pack
+     * (`pack`) whether each is one's own (a supporter's but an earned one, or by its proof here) and in
+     * use. `use`: the owned ones put in use first (the skin needs its file here). Each stays changeable
+     * on its own afterwards. The entrance joins once one can choose one's own.
+     */
+    private fun lookSet(context: Context, a: JSONObject, use: Boolean): JSONObject {
+        val keep = Keep(context)
+        val own = keep.ownLook()
+        val seed = own.seed
+        val form = Regex("^[a-z0-9][a-z0-9-]{0,39}$")
+        val skin = a.optString("skin").takeIf { form.matches(it) } ?: ""
+        val version = a.optInt("version")
+        val plate = a.optString("plate").takeIf { form.matches(it) } ?: ""
+        val pack = a.optString("pack").takeIf { form.matches(it) } ?: ""
+        val skinOwned = skin.isNotEmpty() && ((own.supporter && !a.optBoolean("skinEarned")) ||
+            (seed != null && !Native.proofPick(own.proofs, seed, skin).isNullOrEmpty()))
+        val plateOwned = plate.isNotEmpty() && ((own.supporter && plate != "kindred") ||
+            (seed != null && Native.plateOwned(plate, own.proofs, seed)))
+        val packOwned = pack.isNotEmpty() && pack in Emotes.packs(own.proofs, seed)
+        if (use) {
+            if (skinOwned && version > 0 && keep.skinFile(skin, version).exists()) {
+                keep.lookKind = Native.LOOK_SKIN
+                keep.lookSkin = skin
+                keep.lookSkinVersion = version
+            }
+            if (plateOwned) keep.plate = plate
+            if (packOwned) keep.emotePack = pack
+        }
+        fun piece(owned: Boolean, inUse: Boolean) = JSONObject().put("owned", owned).put("inUse", inUse)
+        return JSONObject().put("ok", true)
+            .put("skin", piece(skinOwned, skin.isNotEmpty() && keep.lookKind == Native.LOOK_SKIN && keep.lookSkin == skin))
+            .put("plate", piece(plateOwned, plate.isNotEmpty() && keep.plate == plate))
+            .put("pack", piece(packOwned, pack.isNotEmpty() && keep.emotePack == pack))
+    }
+
     /** A look's picture as the app keeps it (/look/-preview/<id>), for the start screen's "New this week"; null without. */
     fun previewFile(context: Context, id: String): File? {
         if (!idRe.matches(id)) return null
@@ -155,6 +192,8 @@ object LiveLooks {
         "preview" -> JSONObject().put("ok", preview(context, a.optString("id"), a.optInt("version", 1)))
         "skinFile" -> skinFile(context, a.optString("id"), a.optInt("version"))
         "shape" -> JSONObject().put("shape", Keep(context).shape).put("held", JSONArray(heldKinds()))
+        "setState" -> lookSet(context, a, false)
+        "useSet" -> lookSet(context, a, true)
         "open" -> {
             open(context, a.optString("url"))
             JSONObject().put("ok", true)

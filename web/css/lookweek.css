@@ -898,3 +898,58 @@ button.ss-piece:hover {
   background: transparent;
   color: var(--text-dim, #8a84a8);
 }
+
+.ss-use {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent, #00f2ff) 30%, rgba(255, 255, 255, 0.08));
+  background: color-mix(in srgb, var(--accent, #00f2ff) 7%, rgba(255, 255, 255, 0.02));
+}
+
+.ss-use-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ss-use-title {
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.ss-use-line {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-soft);
+}
+
+.ss-use-button {
+  flex: none;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 19px;
+  background: linear-gradient(90deg, var(--button-from, #8c52ff), var(--button-to, #ff4fa3));
+  color: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ss-use-button:disabled {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-soft);
+  cursor: default;
+}
+
+.ss-use-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}

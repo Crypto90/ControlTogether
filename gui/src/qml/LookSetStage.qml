@@ -60,6 +60,37 @@ Item {
     readonly property var emotePack: lookId ? EmoteMotion.EMOTE_PACKS.find((p) => p.look === lookId || p.id === lookId) || null : null
     readonly property var entrance: lookId ? EntranceMotion.ENTRANCES.find((e) => e.look === lookId || e.id === lookId) || null : null
 
+    // ---- Use the whole set (Settings › Stream scenes): of its pieces, which are one's own and in use.
+    // Each stays changeable on its own afterwards; the entrance joins once one can choose one's own.
+    readonly property bool skinOwned: !!skin && !!skin.owned
+    readonly property bool skinInUse: !!skin && (Chiaki.skins ? Chiaki.skins.mine : "") === "skin:" + skin.id
+    readonly property bool plateOwned: plateId.length > 0 && ((Chiaki.skins ? Chiaki.skins.plates : []).find((p) => p.id === plateId) || {}).owned === true
+    readonly property bool plateInUse: plateId.length > 0 && (Chiaki.skins ? Chiaki.skins.plate : "") === plateId
+    readonly property bool packOwned: {
+        if (!emotePack || !Chiaki.skins)
+            return false;
+        // Asked again when the supporter key or the proofs change, which the skins' list follows
+        const ownership = [Chiaki.skins.skins, Chiaki.skins.supporter];
+        return ownership.length > 0 && Chiaki.skins.emotePackOwned(emotePack.id);
+    }
+    readonly property bool packInUse: !!emotePack && Chiaki.settings.coplayEmotePack === emotePack.id
+    /** The set's pieces this look has: {name, owned, inUse}. */
+    readonly property var setPieces: [
+        { name: qsTr("controller skin"), has: !!skin, owned: skinOwned, inUse: skinInUse },
+        { name: qsTr("nameplate"), has: plateId.length > 0, owned: plateOwned, inUse: plateInUse },
+        { name: qsTr("emotes"), has: !!emotePack, owned: packOwned, inUse: packInUse }
+    ].filter((p) => p.has)
+
+    /** Puts in use every piece of the set that is one's own. */
+    function useWholeSet() {
+        if (stage.skinOwned && !stage.skinInUse)
+            Chiaki.skins.mine = "skin:" + stage.skin.id;
+        if (stage.plateOwned && !stage.plateInUse)
+            Chiaki.skins.plate = stage.plateId;
+        if (stage.packOwned && !stage.packInUse)
+            Chiaki.settings.coplayEmotePack = stage.emotePack.id;
+    }
+
     // ---- what plays now
     property var pad: null
     property int emoteIndex: 0

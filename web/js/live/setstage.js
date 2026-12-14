@@ -82,7 +82,18 @@ export class SetStage {
     this.stage.append(this.screen, this.you, this.skinBox, this.status);
     this.piecesHead = el('div', 'ss-pieces-head', "In this look's set");
     this.pieces = el('div', 'ss-pieces');
-    this.el.append(this.stage, this.piecesHead, this.pieces);
+    // Use the whole set: what of it is one's own, in use at once (each stays changeable on its own)
+    this.use = el('div', 'ss-use');
+    const useText = el('div', 'ss-use-text');
+    this.useTitle = el('div', 'ss-use-title', 'Use the whole set');
+    this.useLine = el('div', 'ss-use-line', '');
+    useText.append(this.useTitle, this.useLine);
+    this.useButton = el('button', 'ss-use-button', 'Use the set');
+    this.useButton.type = 'button';
+    this.useButton.addEventListener('click', () => this.useSet());
+    this.use.append(useText, this.useButton);
+    this.use.hidden = true;
+    this.el.append(this.stage, this.piecesHead, this.pieces, this.use);
 
     this.stopTold = wantSetFiles((what) => {
       if (what === 'me') this.setMe(setMe());
@@ -138,7 +149,10 @@ export class SetStage {
     this.skinAsked = '';
     this.drawYou();
     this.drawPieces(null);
+    this.state = null;
+    this.drawUse();
     this.loadSkin(id);
+    this.askState();
     this.started = performance.now();
     this.emotesFrom = this.started;
     this.layout();
@@ -153,7 +167,9 @@ export class SetStage {
     const read = f && f.ok ? await readSkinBody(bytes(f.data)) : null;
     if (!read || !read.skin || this.id !== id) return;
     this.skin = { name: s.name, skin: read.skin, shape };
+    this.skinEntry = s;
     this.drawPieces(s.name);
+    this.askState();
     this.layout();
   }
 
@@ -203,6 +219,59 @@ export class SetStage {
       }
       return chip;
     }));
+  }
+
+  /** What the app is asked about the set's pieces: their ids (the skin's with its version). */
+  setArgs() {
+    const s = this.set || {};
+    const k = this.skinEntry || (this.skins() || []).find((x) => x.family === 'look' && x.look === this.id) || null;
+    return { skin: k ? k.id : '', version: k ? Number(k.version) || 0 : 0, skinEarned: !!(k && k.earned),
+      plate: s.plate || '', pack: s.pack ? s.pack.id : '' };
+  }
+
+  /** Whether each piece is one's own and in use (the app knows: proofs, the supporter key, what is chosen). */
+  async askState() {
+    const id = this.id;
+    const r = await lookCall('setState', this.setArgs(), 10000);
+    if (this.id !== id) return;
+    this.state = r && r.ok ? r : null;
+    this.drawUse();
+  }
+
+  async useSet() {
+    const id = this.id;
+    this.useButton.disabled = true;
+    const r = await lookCall('useSet', this.setArgs(), 10000);
+    if (this.id !== id) return;
+    this.state = r && r.ok ? r : this.state;
+    this.drawUse(!!(r && r.ok));
+  }
+
+  /** Use the whole set: its title, a line saying what it puts on and what is not one's own yet, the button. */
+  drawUse(justUsed = false) {
+    const look = this.look();
+    const st = this.state;
+    const s = this.set || {};
+    const pieces = [
+      { key: 'skin', has: !!this.setArgs().skin, name: 'controller skin' },
+      { key: 'plate', has: !!s.plate, name: 'nameplate' },
+      { key: 'pack', has: !!s.pack, name: 'emotes' },
+    ].filter((p) => p.has);
+    if (!look || !st || !pieces.length) {
+      this.use.hidden = true;
+      return;
+    }
+    const owned = pieces.filter((p) => st[p.key] && st[p.key].owned);
+    const notOwned = pieces.filter((p) => !(st[p.key] && st[p.key].owned));
+    const toUse = owned.filter((p) => !st[p.key].inUse);
+    const list = (xs) => (xs.length < 2 ? xs.map((p) => p.name).join('') : `${xs.slice(0, -1).map((p) => p.name).join(', ')} and ${xs[xs.length - 1].name}`);
+    this.use.hidden = false;
+    let line = `${look.name}'s ${list(pieces)} at once, with its look. Each stays changeable on its own.`;
+    if (notOwned.length) line += ` Not yours yet: the ${list(notOwned)}.`;
+    if (!owned.length) line = `${look.name}'s ${list(pieces)} aren't yours yet: they come with the look's set.`;
+    this.useLine.textContent = line;
+    this.useButton.disabled = !toUse.length;
+    this.useButton.textContent = toUse.length ? 'Use the set' : owned.length ? (justUsed ? 'Done' : 'In use') : 'Not yours yet';
   }
 
   /** Where everything stands, for the stage's width now (LookSetStage.qml's measures). */

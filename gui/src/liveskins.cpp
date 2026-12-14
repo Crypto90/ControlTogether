@@ -3,6 +3,7 @@
 #include "liveskins.h"
 
 #include <coplay/nameplates.h>
+#include <coplay/protocol.h>
 #include <QTimer>
 #include "settings.h"
 #include "skins.h"
@@ -242,6 +243,17 @@ void LiveSkins::setPlate(const QString &value)
 		return;
 	settings->SetSkinsPlate(value);
 	emit changed();
+}
+
+bool LiveSkins::emotePackOwned(const QString &pack) const
+{
+	if(pack.isEmpty() || !coplay::ValidEmotePack(pack.toStdString()))
+		return false;
+	if(pack == QLatin1String(coplay::kFreeEmotePack))
+		return true;
+	if(supporter_valid && !coplay::EmotePackEarned(pack.toStdString()))
+		return true;
+	return supporter::Proven(settings, QStringLiteral("emote")).contains(pack);
 }
 
 bool LiveSkins::PlateEarned(const QString &id) const

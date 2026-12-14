@@ -23,6 +23,7 @@ QtObject {
     function refresh() { return undefined; }
     function choose() { return undefined; }
     function describe() { return ({}); }
+    function emotePackOwned() { return false; }
     signal changed()
     signal proofsChanged()
 }

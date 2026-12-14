@@ -926,6 +926,37 @@ C.SettingsPage {
             }
         }
 
+        // Use the whole set: the look's pieces that are one's own, in use at once (each stays changeable on
+        // its own); those not one's own yet are named, and stay to buy
+        C.SettingsRow {
+            id: useSetRow
+            readonly property var pieces: lookStage.setPieces
+            readonly property var owned: pieces.filter((p) => p.owned)
+            readonly property var notOwned: pieces.filter((p) => !p.owned)
+            readonly property var toUse: owned.filter((p) => !p.inUse)
+            function names(list) {
+                const n = list.map((p) => p.name);
+                return n.length < 2 ? n.join("") : qsTr("%1 and %2").arg(n.slice(0, -1).join(", ")).arg(n[n.length - 1]);
+            }
+            visible: !!sceneStage.look && pieces.length > 0
+            title: qsTr("Use the whole set")
+            subtitle: !sceneStage.look ? ""
+                      : useSetRow.owned.length === 0
+                        ? qsTr("%1's %2 aren't yours yet: they come with the look's set.").arg(sceneStage.look.name).arg(useSetRow.names(useSetRow.pieces))
+                        : qsTr("%1's %2 at once, with its look. Each stays changeable on its own.").arg(sceneStage.look.name).arg(useSetRow.names(useSetRow.pieces))
+                          + (useSetRow.notOwned.length > 0 ? " " + qsTr("Not yours yet: the %1.").arg(useSetRow.names(useSetRow.notOwned)) : "")
+            keywords: qsTr("whole set use all skin nameplate emotes entrance")
+            textMinimum: 150
+
+            C.PillButton {
+                small: true
+                kind: useSetRow.toUse.length > 0 ? "primary" : "ghost"
+                enabled: useSetRow.toUse.length > 0
+                text: useSetRow.toUse.length > 0 ? qsTr("Use the set") : useSetRow.owned.length > 0 ? qsTr("In use") : qsTr("Not yours yet")
+                onClicked: lookStage.useWholeSet()
+            }
+        }
+
         C.SettingsRow {
             id: looksRow
             /** The chosen look while it is locked (Chiaki.scenes.lockedLook): why the scenes show the app's own, said here only. */

@@ -107,6 +107,12 @@ class LiveSkins : public QObject
 		Q_INVOKABLE void choose(const QString &code_end, const QString &skin);
 		/** What QML needs to stack a skin of skins::Store (skins::Store::Describe). */
 		Q_INVOKABLE QVariantMap describe(const QString &store) const;
+		/**
+		 * Whether one may send from an emote pack (docs/emotes.md): the free one, a supporter's every one
+		 * but an earned one (Kindred), or one whose proof is kept here (StreamSession::coplayEmotePacks
+		 * outside a session). Stream scenes' Use the whole set asks it.
+		 */
+		Q_INVOKABLE bool emotePackOwned(const QString &pack) const;
 
 		/** What a redeemed code brought (QmlSettings::TakeRedeemed): its skins, and how many it may still choose. */
 		void TakeCode(const QString &code, const QStringList &skins, int credits);
