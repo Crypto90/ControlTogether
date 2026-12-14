@@ -250,6 +250,12 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
         if ready { view.evaluateJavaScript("ctLooks.redeem(\(jsQuote(code)))") } else { redeemAtReady = code }
     }
 
+    /// The shop for oneself (web/js/shopview.js), at once or as soon as the page is there.
+    private var shopAtReady: (String, String)?
+    func shop(_ only: String, _ what: String) {
+        if ready { view.evaluateJavaScript("ctLooks.shop(\(jsQuote(only)), \(jsQuote(what)))") } else { shopAtReady = (only, what) }
+    }
+
     /// What the controller in hand does, for the stage.
     func pad(_ p: PadState, kind: Int32) {
         guard ready else { return }
@@ -272,6 +278,8 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
         case "ready":
             ready = true
             if let part = showAtReady { view.evaluateJavaScript("ctLooks.show(\(jsQuote(part)))") }
+            if let s = shopAtReady { view.evaluateJavaScript("ctLooks.shop(\(jsQuote(s.0)), \(jsQuote(s.1)))") }
+            shopAtReady = nil
             if let code = redeemAtReady { view.evaluateJavaScript("ctLooks.redeem(\(jsQuote(code)))") }
             redeemAtReady = nil
         case "close": onClose?()

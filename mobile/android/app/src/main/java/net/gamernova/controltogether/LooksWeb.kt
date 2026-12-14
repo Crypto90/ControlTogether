@@ -59,6 +59,13 @@ class LooksWeb(
         if (ready) view.evaluateJavascript("ctLooks.redeem(${JSONObject.quote(code)})", null) else redeemAtReady = code
     }
 
+    /** The shop for oneself (web/js/shopview.js), at once or as soon as the page is there. */
+    private var shopAtReady: Pair<String, String>? = null
+    fun shop(only: String, what: String) = main.post {
+        if (ready) view.evaluateJavascript("ctLooks.shop(${JSONObject.quote(only)}, ${JSONObject.quote(what)})", null)
+        else shopAtReady = only to what
+    }
+
     val view: WebView = WebView(context).apply {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
@@ -124,6 +131,8 @@ class LooksWeb(
                     showAtReady?.let { view.evaluateJavascript("ctLooks.show(${JSONObject.quote(it)})", null) }
                     redeemAtReady?.let { view.evaluateJavascript("ctLooks.redeem(${JSONObject.quote(it)})", null) }
                     redeemAtReady = null
+                    shopAtReady?.let { view.evaluateJavascript("ctLooks.shop(${JSONObject.quote(it.first)}, ${JSONObject.quote(it.second)})", null) }
+                    shopAtReady = null
                 }
                 "close" -> main.post { onClose() }
                 "call" -> {

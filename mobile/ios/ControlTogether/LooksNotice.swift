@@ -74,6 +74,11 @@ final class LooksNotice: NSObject, ObservableObject, WKScriptMessageHandler {
             model?.openLooks()
             model?.looks?.showAtReady = "Bought on Ko-fi"
         }
+        LiveLooks.openShop = { [weak model] only, what in
+            LiveStream.shared.closeSettings()
+            model?.openLooks()
+            model?.looks?.shop(only, what)
+        }
         shared.onSeeIt = {
             LiveStream.shared.openSettings()
             LiveStream.shared.settingsPage?.js("location.hash='#looks'")

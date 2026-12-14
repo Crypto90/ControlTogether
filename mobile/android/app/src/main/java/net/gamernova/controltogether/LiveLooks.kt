@@ -40,6 +40,8 @@ object LiveLooks {
     @Volatile var heldKinds: () -> List<Int> = { emptyList() }
     /** Set by the app: Settings › Controller skins at Bought on Ko-fi (Redeem a code). */
     @Volatile var openSkins: (() -> Unit)? = null
+    /** Set by the app: the shop for oneself on Controller skins (a shelf, or one thing's page). */
+    @Volatile var openShop: ((String, String) -> Unit)? = null
     /**
      * Set where the live settings page opens (livesettings.html#looks: Stream scenes at its Look), for
      * this week's look's See it; without it See it opens the app's Settings.
@@ -65,6 +67,11 @@ object LiveLooks {
                 }
             }
             "look-open-skins" -> main.post { openSkins?.invoke() }
+            "look-open-shop" -> {
+                val only = message.optString("only")
+                val what = message.optString("what")
+                main.post { openShop?.invoke(only, what) }
+            }
             "look-remove" -> {
                 val id = message.optString("id")
                 thread(name = "ct-looks") { remove(app, id) }

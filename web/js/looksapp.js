@@ -809,6 +809,10 @@ const super_setKey = (key) => Skins.prototype.setSupporterKey.call(skins, key).t
 
 const page = new Page();
 window.ctLooks = {
+  /** The shop for oneself (the Stream scenes page asks the app for it): on a shelf, or at one thing's page. */
+  shop(only, what) {
+    page.openShop(String(only || ''), String(what || ''));
+  },
   pad(state) {
     page.pad = typeof state === 'string' ? JSON.parse(state) : state;
   },
