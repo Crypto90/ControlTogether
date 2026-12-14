@@ -241,7 +241,9 @@ class Page {
   }
 
   owns(id) {
-    return skins.supporter || skins.owned.includes(id);
+    // A supporter has every skin, but an earned one (Kindred) only as anybody else does: by its code's proof
+    const earnedOne = earned((this.list || []).find((s) => s.id === id));
+    return (skins.supporter && !earnedOne) || skins.owned.includes(id);
   }
 
   credits() {
