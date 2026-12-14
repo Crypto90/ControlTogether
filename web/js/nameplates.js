@@ -782,6 +782,391 @@ const DECO = {
     }
     ctx.globalAlpha = 1;
   },
+  eggs(ctx, p, cx, cy, r, rr, w, t) {
+    // Three folk-painted eggs nestled at the foot of the ring, wobbling, a blossom sprig on top
+    const egg = (x, y, s, turn, base, band, dots) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(turn);
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 1.3);
+      ctx.bezierCurveTo(s * 0.95, -s * 1.3, s * 1.05, s * 0.9, 0, s * 0.95);
+      ctx.bezierCurveTo(-s * 1.05, s * 0.9, -s * 0.95, -s * 1.3, 0, -s * 1.3);
+      ctx.closePath();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = base;
+      ctx.fillRect(-s * 1.2, -s * 1.4, s * 2.4, s * 2.5);
+      // A painted band with a zigzag, and dots above and below it
+      ctx.fillStyle = band;
+      ctx.fillRect(-s * 1.2, -s * 0.18, s * 2.4, s * 0.42);
+      ctx.strokeStyle = '#eafff6';
+      ctx.lineWidth = Math.max(1, s * 0.12);
+      ctx.beginPath();
+      for (let k = 0; k <= 8; k++) ctx.lineTo(-s * 1.2 + k * s * 0.3, k % 2 ? -s * 0.1 : s * 0.16);
+      ctx.stroke();
+      ctx.fillStyle = dots;
+      for (let k = -2; k <= 2; k++) {
+        ctx.beginPath();
+        ctx.arc(k * s * 0.4, -s * 0.62, s * 0.11, 0, Math.PI * 2);
+        ctx.arc(k * s * 0.4 + s * 0.2, s * 0.55, s * 0.11, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      // A shine
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+      ctx.beginPath();
+      oval(ctx, -s * 0.35, -s * 0.6, s * 0.18, s * 0.38, -0.3);
+      ctx.fill();
+      ctx.restore();
+    };
+    const eggsAt = [[Math.PI * 0.68, 1.5, p.accent[0], p.accent[1], '#ffd25a'], [Math.PI * 0.5, 1.75, p.accent[1], '#ffd25a', p.accent[0]],
+      [Math.PI * 0.32, 1.45, '#ffd25a', p.accent[0], p.accent[1]]];
+    eggsAt.forEach(([a, size, base, band, dots], i) => {
+      const [x, y] = around(cx, cy, rr + w * 0.9, a);
+      egg(x, y, w * size, (a - Math.PI / 2) * 0.6 + Math.sin(t * 2.2 + i * 1.4) * 0.08, base, band, dots);
+    });
+    // A blossom sprig on the top of the ring: pale blossoms on a twig
+    const [tx, ty] = around(cx, cy, rr + w * 0.2, -Math.PI * 0.62);
+    ctx.strokeStyle = '#6a4a2a';
+    ctx.lineWidth = Math.max(1, w * 0.2);
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.quadraticCurveTo(tx + w * 1.5, ty - w * 1.6, tx + w * 3.4, ty - w * 1.4);
+    ctx.stroke();
+    for (let k = 0; k < 4; k++) {
+      const bx = tx + w * (0.9 + k * 0.8), by = ty - w * (1.0 + Math.sin(k * 1.7) * 0.5);
+      for (let q = 0; q < 5; q++) {
+        const a = (q / 5) * Math.PI * 2 + t * 0.2;
+        ctx.fillStyle = '#ffe0d8';
+        ctx.beginPath();
+        ctx.arc(bx + Math.cos(a) * w * 0.32, by + Math.sin(a) * w * 0.32, w * 0.24, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#ffd25a';
+      ctx.beginPath();
+      ctx.arc(bx, by, w * 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  },
+  azulejo(ctx, p, cx, cy, r, rr, w, t) {
+    // Blue-and-white tiles round the lower ring, an orange with leaves on top, white blossoms falling
+    const n = 9;
+    for (let i = 0; i < n; i++) {
+      const a = Math.PI * 0.12 + i * (Math.PI * 0.76 / (n - 1));
+      const [x, y] = around(cx, cy, rr + w * 0.95, a);
+      const s = w * 0.85;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(a + Math.PI / 4);
+      ctx.fillStyle = '#f2efe4';
+      ctx.fillRect(-s, -s, s * 2, s * 2);
+      ctx.fillStyle = p.accent[1];
+      ctx.beginPath();
+      for (let q = 0; q < 4; q++) {
+        ctx.save();
+        ctx.rotate((q * Math.PI) / 2);
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(s * 0.7, -s * 0.15, 0, -s * 0.85);
+        ctx.quadraticCurveTo(-s * 0.7, -s * 0.15, 0, 0);
+        ctx.restore();
+      }
+      ctx.fill();
+      ctx.strokeStyle = p.accent[1];
+      ctx.lineWidth = Math.max(1, s * 0.12);
+      ctx.strokeRect(-s * 0.92, -s * 0.92, s * 1.84, s * 1.84);
+      ctx.restore();
+    }
+    // The orange on the upper right, two leaves
+    const [ox, oy] = around(cx, cy, rr + w * 0.8, -Math.PI * 0.3);
+    const sway = Math.sin(t * 1.2) * 0.1;
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(ox, oy - w * 1.1);
+      ctx.rotate(side * 0.7 + sway);
+      ctx.fillStyle = '#2f7a3a';
+      ctx.beginPath();
+      oval(ctx, 0, -w * 0.9, w * 0.45, w * 1.0, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+    const og = ctx.createRadialGradient(ox - w * 0.5, oy - w * 0.5, 0, ox, oy, w * 1.5);
+    og.addColorStop(0, '#ffd2a0');
+    og.addColorStop(0.5, p.accent[0]);
+    og.addColorStop(1, '#b25418');
+    ctx.fillStyle = og;
+    ctx.beginPath();
+    ctx.arc(ox, oy, w * 1.4, 0, Math.PI * 2);
+    ctx.fill();
+    // Blossoms falling past the left side
+    for (let i = 0; i < 4; i++) {
+      const k = (t * 0.25 + i * 0.27) % 1;
+      const x = cx - rr - w * (1 + (i % 2) * 1.5) + Math.sin(t * 1.5 + i) * w * 0.6;
+      const y = cy - rr * 0.8 + k * rr * 1.8;
+      ctx.globalAlpha = 1 - k;
+      for (let q = 0; q < 5; q++) {
+        const a = (q / 5) * Math.PI * 2 + t + i;
+        ctx.fillStyle = '#f2efe4';
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(a) * w * 0.25, y + Math.sin(a) * w * 0.25, w * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+  },
+  honeycomb(ctx, p, cx, cy, r, rr, w, t) {
+    // Wax cells on the lower right of the ring, honey dripping, a bee flying a figure of eight
+    const hex = (x, y, s, fill) => {
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + Math.PI / 6;
+        ctx.lineTo(x + Math.cos(a) * s, y + Math.sin(a) * s);
+      }
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.strokeStyle = '#7a4a04';
+      ctx.lineWidth = Math.max(1, s * 0.16);
+      ctx.stroke();
+    };
+    const s = w * 0.95;
+    const [hx, hy] = around(cx, cy, rr + w * 0.6, Math.PI * 0.18);
+    const cells = [[0, 0], [1, 0], [0.5, 1], [-0.5, 1], [1.5, 1], [0, 2], [1, 2]];
+    cells.forEach(([q, r2], i) => {
+      const x = hx + (q - 0.5) * s * 1.73, y = hy + (r2 - 1) * s * 1.5;
+      const full = (i + Math.floor(t * 0.7)) % 3 !== 0;
+      const g = ctx.createRadialGradient(x - s * 0.3, y - s * 0.3, 0, x, y, s);
+      g.addColorStop(0, full ? '#fff0c0' : '#e8b860');
+      g.addColorStop(1, full ? p.accent[0] : '#b07818');
+      hex(x, y, s, g);
+    });
+    // A drop of honey running down and falling
+    const k = (t * 0.4) % 1;
+    const [dx, dy] = around(cx, cy, rr + w * 0.2, Math.PI * 0.55);
+    const len = k < 0.6 ? k / 0.6 * w * 2.2 : w * 2.2;
+    const fall = k < 0.6 ? 0 : (k - 0.6) / 0.4 * w * 5;
+    ctx.fillStyle = p.accent[0];
+    ctx.beginPath();
+    ctx.moveTo(dx - w * 0.3, dy);
+    ctx.quadraticCurveTo(dx, dy + len, dx + w * 0.3, dy);
+    ctx.fill();
+    ctx.globalAlpha = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+    ctx.beginPath();
+    ctx.arc(dx, dy + len + fall, w * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    // The bee
+    const u = t * 1.1;
+    const bx = cx + Math.sin(u) * (rr + w * 2.2);
+    const by = cy - rr * 0.55 + Math.sin(u * 2) * w * 1.6;
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(Math.cos(u) * 0.4);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+    const flap = Math.sin(t * 40) * 0.3;
+    ctx.beginPath();
+    oval(ctx, -w * 0.25, -w * 0.55, w * 0.35, w * 0.55, -0.5 + flap);
+    oval(ctx, w * 0.25, -w * 0.55, w * 0.35, w * 0.55, 0.5 - flap);
+    ctx.fill();
+    ctx.fillStyle = p.accent[0];
+    ctx.beginPath();
+    oval(ctx, 0, 0, w * 0.75, w * 0.5, 0);
+    ctx.fill();
+    ctx.fillStyle = '#2a1a04';
+    ctx.fillRect(-w * 0.2, -w * 0.48, w * 0.18, w * 0.96);
+    ctx.fillRect(w * 0.18, -w * 0.45, w * 0.16, w * 0.9);
+    ctx.restore();
+  },
+  tulips(ctx, p, cx, cy, r, rr, w, t) {
+    // A row of tulips growing up from the foot of the ring, swaying; a windmill turning on the right
+    // Two little beds of them beside the foot of the ring, outside it
+    const blooms = [[-1, 0, p.accent[0], 1.15], [-1, 1, '#ff9ab8', 0.95], [-1, 2, '#ffd25a', 0.8],
+      [1, 0, '#ff9ab8', 1.1], [1, 1, p.accent[0], 1.25], [1, 2, '#ffd25a', 0.85]];
+    blooms.forEach(([side, k, colour, size], i) => {
+      const [ex, ey] = around(cx, cy, rr + w * 0.5, Math.PI / 2 - side * 0.62);
+      const bx = ex + side * w * (0.6 + k * 1.25);
+      const by = ey + w * (0.6 - k * 0.55);
+      const sway = Math.sin(t * 1.3 + i * 0.9) * 0.12;
+      const top = by + w * (0.2 - 2.4 * size);
+      const tx = bx + Math.sin(sway) * w * 2.4 * size;
+      ctx.strokeStyle = p.accent[1];
+      ctx.lineWidth = Math.max(1, w * 0.22);
+      ctx.beginPath();
+      ctx.moveTo(bx, by + w * 0.8);
+      ctx.quadraticCurveTo(bx, by - w, tx, top);
+      ctx.stroke();
+      // A leaf
+      ctx.fillStyle = p.accent[1];
+      ctx.beginPath();
+      oval(ctx, bx + w * 0.4, by, w * 0.3, w * 0.9, 0.5);
+      ctx.fill();
+      // The cup of the bloom
+      const s = w * 0.75 * size;
+      ctx.save();
+      ctx.translate(tx, top);
+      ctx.rotate(sway);
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.moveTo(-s, -s * 0.4);
+      ctx.quadraticCurveTo(-s, s * 1.1, 0, s * 1.1);
+      ctx.quadraticCurveTo(s, s * 1.1, s, -s * 0.4);
+      ctx.lineTo(s * 0.5, 0);
+      ctx.lineTo(0, -s * 0.6);
+      ctx.lineTo(-s * 0.5, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.beginPath();
+      oval(ctx, -s * 0.35, s * 0.3, s * 0.18, s * 0.45, 0.2);
+      ctx.fill();
+      ctx.restore();
+    });
+    // The windmill: a tower and four sails turning
+    const [mx, my] = around(cx, cy, rr + w * 2.4, -Math.PI * 0.28);
+    ctx.fillStyle = '#8a7aa8';
+    ctx.beginPath();
+    ctx.moveTo(mx - w * 0.6, my + w * 2.2);
+    ctx.lineTo(mx - w * 0.35, my);
+    ctx.lineTo(mx + w * 0.35, my);
+    ctx.lineTo(mx + w * 0.6, my + w * 2.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#fff4f6';
+    ctx.lineWidth = Math.max(1, w * 0.18);
+    for (let k = 0; k < 4; k++) {
+      const a = t * 0.9 + (k * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(mx, my);
+      ctx.lineTo(mx + Math.cos(a) * w * 2, my + Math.sin(a) * w * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 244, 246, 0.35)';
+      ctx.beginPath();
+      ctx.moveTo(mx + Math.cos(a) * w * 0.6, my + Math.sin(a) * w * 0.6);
+      ctx.lineTo(mx + Math.cos(a) * w * 2, my + Math.sin(a) * w * 2);
+      ctx.lineTo(mx + Math.cos(a + 0.28) * w * 1.9, my + Math.sin(a + 0.28) * w * 1.9);
+      ctx.closePath();
+      ctx.fill();
+    }
+  },
+  bluebells(ctx, p, cx, cy, r, rr, w, t) {
+    // Bluebell stems arching over both sides with hanging bells, sunbeams through, pollen drifting
+    for (const side of [-1, 1]) {
+      // From the lower ring, arching out and up on the outside, the bells hanging away from the picture
+      const [bx, by] = around(cx, cy, rr + w * 0.3, Math.PI / 2 - side * 0.75);
+      const tipx = bx + side * w * 4.4, tipy = by - w * 6.2;
+      ctx.strokeStyle = p.accent[1];
+      ctx.lineWidth = Math.max(1, w * 0.28);
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.quadraticCurveTo(bx + side * w * 5, by - w * 1.6, tipx, tipy);
+      ctx.stroke();
+      for (let k = 0; k < 5; k++) {
+        const f = 0.35 + k * 0.15;
+        // Along the arch, a little more down each one
+        // On the quadratic arch (control point as drawn), outside the ring
+        const ctlx = bx + side * w * 5, ctly = by - w * 1.6;
+        const x = (1 - f) * (1 - f) * bx + 2 * (1 - f) * f * ctlx + f * f * tipx;
+        const y = (1 - f) * (1 - f) * by + 2 * (1 - f) * f * ctly + f * f * tipy;
+        const swing = Math.sin(t * 1.6 + k + side) * 0.18;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(side * 0.3 + swing);
+        ctx.strokeStyle = p.accent[1];
+        ctx.lineWidth = Math.max(1, w * 0.1);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, w * 0.5);
+        ctx.stroke();
+        const s = w * (0.85 - k * 0.06);
+        ctx.fillStyle = p.accent[0];
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.6, w * 0.5);
+        ctx.quadraticCurveTo(-s * 0.7, w * 0.5 + s * 1.4, -s * 1.0, w * 0.5 + s * 1.6);
+        ctx.lineTo(s * 1.0, w * 0.5 + s * 1.6);
+        ctx.quadraticCurveTo(s * 0.7, w * 0.5 + s * 1.4, s * 0.6, w * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+    // Sunbeams slanting down on the ring from the upper left, ending on it, never over the face
+    ctx.save();
+    ctx.globalAlpha = 0.22 + 0.08 * Math.sin(t * 0.7);
+    ctx.fillStyle = '#ffe9a8';
+    for (let k = 0; k < 3; k++) {
+      const a = -Math.PI * 0.82 + k * 0.16;
+      const [x0, y0] = around(cx, cy, rr + w * 5, a - 0.25);
+      const [x1, y1] = around(cx, cy, rr + w * 0.4, a);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x0 + w * 0.9, y0 - w * 0.3);
+      ctx.lineTo(x1 + w * 0.5, y1 - w * 0.2);
+      ctx.lineTo(x1, y1);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    for (let i = 0; i < 6; i++) {
+      const k = (t * 0.12 + i * 0.17) % 1;
+      const x = cx - rr * 0.9 + k * rr * 1.2 + Math.sin(t + i) * w * 0.4;
+      const y = cy - rr - w * 2 + k * rr * 0.6;
+      glint(ctx, x, y, w * 0.35, 'rgba(255, 233, 168, 0.9)');
+    }
+  },
+  balloons(ctx, p, cx, cy, r, rr, w, t) {
+    // Two hot-air balloons rising beside the ring, bobbing, their striped envelopes over little baskets
+    const balloon = (x, y, s, colours) => {
+      ctx.save();
+      ctx.translate(x, y);
+      // Ropes to the basket
+      ctx.strokeStyle = 'rgba(255, 242, 228, 0.7)';
+      ctx.lineWidth = Math.max(1, s * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.55, s * 0.9);
+      ctx.lineTo(-s * 0.25, s * 1.55);
+      ctx.moveTo(s * 0.55, s * 0.9);
+      ctx.lineTo(s * 0.25, s * 1.55);
+      ctx.stroke();
+      ctx.fillStyle = '#7a3a14';
+      ctx.fillRect(-s * 0.3, s * 1.5, s * 0.6, s * 0.45);
+      // The envelope, in stripes
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(0, -s * 1.35);
+      ctx.bezierCurveTo(s * 1.4, -s * 1.3, s * 1.2, s * 0.4, s * 0.45, s * 0.95);
+      ctx.lineTo(-s * 0.45, s * 0.95);
+      ctx.bezierCurveTo(-s * 1.2, s * 0.4, -s * 1.4, -s * 1.3, 0, -s * 1.35);
+      ctx.closePath();
+      ctx.clip();
+      for (let k = -3; k <= 3; k++) {
+        ctx.fillStyle = colours[(k + 3) % colours.length];
+        ctx.fillRect(k * s * 0.38 - s * 0.19, -s * 1.5, s * 0.38, s * 2.6);
+      }
+      // Its roundness
+      const g = ctx.createRadialGradient(-s * 0.4, -s * 0.6, 0, 0, -s * 0.2, s * 1.6);
+      g.addColorStop(0, 'rgba(255, 255, 255, 0.35)');
+      g.addColorStop(1, 'rgba(10, 14, 32, 0.35)');
+      ctx.fillStyle = g;
+      ctx.fillRect(-s * 1.5, -s * 1.5, s * 3, s * 2.6);
+      ctx.restore();
+      ctx.restore();
+    };
+    const [lx, ly] = around(cx, cy, rr + w * 2.6, -Math.PI * 0.82);
+    const [rx, ry] = around(cx, cy, rr + w * 3.0, -Math.PI * 0.2);
+    balloon(lx, ly + Math.sin(t * 0.9) * w * 0.6, w * 1.85, [p.accent[0], '#fff2e4', p.accent[1]]);
+    balloon(rx, ry + Math.sin(t * 0.9 + 1.8) * w * 0.6, w * 1.4, [p.accent[1], '#ffd86a', p.accent[2]]);
+    // A soft dawn mist along the foot of the ring
+    for (let k = 0; k < 3; k++) {
+      const [mx, my] = around(cx, cy, rr + w * 0.8, Math.PI * (0.32 + k * 0.18));
+      const g = ctx.createRadialGradient(mx + Math.sin(t * 0.4 + k) * w, my, 0, mx, my, w * 2.6);
+      g.addColorStop(0, 'rgba(255, 242, 228, 0.35)');
+      g.addColorStop(1, 'rgba(255, 242, 228, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(mx, my, w * 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  },
   kindred(ctx, p, cx, cy, r, rr, w, t) {
     // Four lights round the top, now spread, now gathered close (a breath every four seconds)
     const breath = 0.5 - 0.5 * Math.cos(((t * 0.25) % 1) * Math.PI * 2);
