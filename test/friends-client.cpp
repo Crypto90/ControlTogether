@@ -184,13 +184,15 @@ static void GiftVectors()
 	const QVariantList items = friendgift::Catalogue(
 		{ QVariantMap{ { QStringLiteral("id"), QStringLiteral("ember") }, { QStringLiteral("name"), QStringLiteral("Ember") }, { QStringLiteral("kofi"), QStringLiteral("aa11bb22cc") } },
 			QVariantMap{ { QStringLiteral("id"), QStringLiteral("noir") }, { QStringLiteral("name"), QStringLiteral("Noir") }, { QStringLiteral("kofi"), QString() } } },
-		{ QVariantMap{ { QStringLiteral("id"), QStringLiteral("ember-glow") }, { QStringLiteral("name"), QStringLiteral("Ember Glow") }, { QStringLiteral("look"), QStringLiteral("ember") }, { QStringLiteral("kofi"), QStringLiteral("dd33ee44ff") } },
+		{ QVariantMap{ { QStringLiteral("id"), QStringLiteral("ember-glow") }, { QStringLiteral("name"), QStringLiteral("Ember") }, { QStringLiteral("look"), QStringLiteral("ember") }, { QStringLiteral("kofi"), QStringLiteral("dd33ee44ff") } },
 			QVariantMap{ { QStringLiteral("id"), QStringLiteral("walnut") }, { QStringLiteral("name"), QStringLiteral("Walnut") }, { QStringLiteral("kofi"), QStringLiteral("1234567890") } } });
 	QStringList whats;
 	for(const QVariant &i : items)
 		whats << i.toMap().value(QStringLiteral("what")).toString();
 	CHECK(whats == QStringList({ QStringLiteral("year"), QStringLiteral("four"), QStringLiteral("look:ember"), QStringLiteral("lookskin:ember"),
 		QStringLiteral("skin:ember-glow"), QStringLiteral("skin:walnut") }));
+	// A look's skin carries the look's name: the two together name it once, then the types
+	CHECK(items.at(3).toMap().value(QStringLiteral("name")).toString() == QLatin1String("Ember look with controller skin"));
 	// A look's own pieces: each on its own item or its look's, its whole set once its emote pack is out, never anything earned
 	auto map = [](std::initializer_list<std::pair<QString, QVariant>> l) {
 		QVariantMap m;
