@@ -19,6 +19,8 @@
     <file>StreamChatPanel.qml</file>
     <file>RoomChat.qml</file>
     <file>FriendsPanel.qml</file>
+    <file>BringFriendsCard.qml</file>
+    <file>BringEarnedDialog.qml</file>
     <file>StreamFriendsWindow.qml</file>
     <file>StreamMusicWindow.qml</file>
     <file>InviteCard.qml</file>
@@ -114,6 +116,9 @@
     <file>controls/EmoteView.qml</file>
     <file>controls/EmotePicker.qml</file>
     <file>controls/emotemotion.js</file>
+    <file>controls/nameplates.mjs</file>
+    <file>controls/Nameplate.qml</file>
+    <file>controls/NameText.qml</file>
     <file>controls/Avatar.qml</file>
         <file>controls/FormCard.qml</file>
         <file>controls/SettingsSection.qml</file>

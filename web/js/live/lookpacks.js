@@ -338,6 +338,8 @@ export function parseList(answer, today = todayUtc()) {
       kofi: /^[a-z0-9]{1,40}$/.test(String(l.kofi || '')) ? l.kofi : '',
       from: day(l.from) ? l.from : '',
       accent: isColor(accent) ? accent.toLowerCase() : '',
+      // Earned with friends, never sold (Kindred): no Ko-fi, no supporter key, no weekly notice
+      earned: l.earned === true,
     });
   }
   const out = { looks: sortNewestFirst(looks), next: null, skins: [] };
@@ -422,7 +424,7 @@ export function nextLook(next, now = new Date(), r = region()) {
 /** The first new look of the list neither noticed nor tried (weeklylook::NoticeFor), or "". */
 export function noticeFor(looks, today, noticed, tried) {
   for (const l of looks || []) {
-    if (isNew(l.from, today) && !list(noticed).includes(l.id) && !list(tried).includes(l.id)) return l.id;
+    if (!l.earned && isNew(l.from, today) && !list(noticed).includes(l.id) && !list(tried).includes(l.id)) return l.id;
   }
   return '';
 }
@@ -434,7 +436,7 @@ export function toInstall(store, today, came) {
   for (const l of store || []) {
     if (l.installed) {
       if (l.update) updates.push(l.id);
-    } else if (isNew(l.from, today) && !list(came).includes(l.id)) {
+    } else if (!l.earned && isNew(l.from, today) && !list(came).includes(l.id)) {
       fresh.push(l.id);
     }
   }

@@ -658,6 +658,9 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	config.own_look.colour_ds4 = connect_info.coplay_look_colour_ds4.toStdString();
 	config.own_look.colour_xb = connect_info.coplay_look_colour_xb.toStdString();
 	config.own_skin.assign(connect_info.coplay_skin.constBegin(), connect_info.coplay_skin.constEnd());
+	// One's nameplate, which this app checked one owns: everybody sees it
+	if(!connect_info.coplay_plate.isEmpty())
+		config.own_wears = { "plate:" + connect_info.coplay_plate.toStdString() };
 	coplay->own_supporter = !connect_info.coplay_supporter_key.isEmpty();
 	if(coplay->own_supporter && supporter::ValidName(connect_info.coplay_room_name))
 	{
@@ -2888,6 +2891,7 @@ void StreamSession::CoPlayUpdatePlayers()
 			const coplay::PlayerLook own = coplay->host->OwnLook();
 			LookToMap(me, own, own.kind == coplay::LookKind::Skin ? coplay->host->Avatar(own.skin.hash) : nullptr);
 		}
+		me["plate"] = QString::fromStdString(coplay::WornOf(coplay->host->OwnWears(), "plate"));
 		MediaToMap(me, coplay->host->LocalMedia());
 		me["mutedHere"] = false;
 		players.append(me);
@@ -2909,6 +2913,7 @@ void StreamSession::CoPlayUpdatePlayers()
 			p["avatar"] = AvatarId(g.avatar);
 			p["avatarUrl"] = g.avatar.Valid() ? AvatarUrl(coplay->host->Avatar(g.avatar.hash)) : QString();
 			LookToMap(p, g.look, g.look.kind == coplay::LookKind::Skin ? coplay->host->Avatar(g.look.skin.hash) : nullptr);
+			p["plate"] = QString::fromStdString(coplay::WornOf(g.wears, "plate"));
 			MediaToMap(p, g.media);
 			p["twitch"] = QString::fromStdString(g.twitch);
 			p["mutedHere"] = coplay->voice->PlayerMuted(g.slot);
@@ -3545,6 +3550,8 @@ void StreamSession::CoPlayStartGuest()
 				: p.slot == your_slot && coplay->own_skin && p.look.skin == coplay->own_look.skin ? coplay->own_skin
 				: coplay->client->Avatar(p.look.skin.hash);
 			LookToMap(m, p.look, skin_file);
+			// Their nameplate, as the host checked it
+			m["plate"] = QString::fromStdString(coplay::WornOf(p.wears, "plate"));
 			MediaToMap(m, p.media);
 			m["mutedHere"] = coplay->voice->PlayerMuted(p.slot);
 			players.append(m);

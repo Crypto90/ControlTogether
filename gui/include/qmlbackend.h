@@ -685,6 +685,10 @@ private:
     /** The name and a small picture of the profile, for the friends' card. */
     void updateFriendsProfile();
     void updateFriendsPad();
+    /** Bring your friends: our invite code and how far it is, from the looks server, onto the friend card. */
+    void bringRefresh();
+    class ShopCodes *bring_shop = {};
+    bool bring_asked = false;
     /** What this computer does, for the friends' status: the game, the session to join. */
     void updateFriendsActivity();
     class PresetSettings *overlay_settings = {};

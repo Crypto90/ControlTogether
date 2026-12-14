@@ -166,3 +166,70 @@ body.hud-app .hud.touch-inset .hud-notes {
   transform: translateX(-50%);
   align-items: center;
 }
+
+/* ---- the nameplate: a frame round one's picture and one's name in its colours (looksapp.js platesGroup) */
+.plate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+  padding: 4px 14px 14px;
+}
+
+.plate-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 132px;
+  padding: 16px 6px 10px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.plate-tile:hover,
+.plate-tile:focus-visible {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.plate-tile.chosen {
+  border-color: var(--focus, #22d3ee);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.plate-tile.locked .plate-face,
+.plate-tile.locked .plate-name {
+  opacity: 0.55;
+}
+
+.plate-face {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 14px;
+}
+
+.plate-disc {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--brand-from, #8c52ff), var(--brand-to, #f0469b));
+}
+
+.plate-name {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.plate-line {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-dim, #8f8aad);
+}
+
+.plate-tile.chosen .plate-line {
+  color: var(--focus, #22d3ee);
+}

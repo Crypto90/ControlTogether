@@ -20,7 +20,7 @@ import org.json.JSONObject
  * Somebody who was in the session: their name, their picture where it came (an image file), and their
  * controller as last seen (PadLook, with a skin's file from the session), drawn in front of the picture.
  */
-class SupportPerson(val name: String, val picture: ByteArray?, val pad: PadLook? = null, val skin: ByteArray? = null)
+class SupportPerson(val name: String, val picture: ByteArray?, val pad: PadLook? = null, val skin: ByteArray? = null, val plate: String = "")
 
 /** A good session that ended: how long, and the others in it, each once. */
 class SupportPending(val minutes: Int, val people: List<SupportPerson>)
@@ -84,6 +84,19 @@ class SupportTally {
     private var endedAt = 0L
     private val people = ArrayList<SupportPerson>()
     private var job: Job? = null
+    /** The others' names as the session lists them now (Bring your friends counts the time with them). */
+    @Volatile private var namesNow: List<String> = emptyList()
+
+    /** Every half minute while it plays: who else is in it (MainActivity hands it to the friends page). */
+    private fun CoroutineScope.tick(onPlayed: ((List<String>, Long) -> Unit)?) {
+        if (onPlayed == null) return
+        launch {
+            while (true) {
+                kotlinx.coroutines.delay(30_000)
+                if (startedAt != 0L && endedAt == 0L && namesNow.isNotEmpty()) onPlayed(namesNow, 30_000)
+            }
+        }
+    }
 
     private fun now() = SystemClock.elapsedRealtime()
 
@@ -91,11 +104,12 @@ class SupportTally {
      * A friend's session: from the first time it plays (joining again by itself goes on in the same
      * session; Join again and Try again bring the next one here, which goes on from the same start).
      */
-    fun guest(scope: CoroutineScope, s: GuestSession) {
+    fun guest(scope: CoroutineScope, s: GuestSession, onPlayed: ((List<String>, Long) -> Unit)? = null) {
         job?.cancel()
         job = scope.launch {
             val p = s.phase.first { it is Phase.Playing || it is Phase.Failed || it is Phase.Ended }
             if (p !is Phase.Playing) return@launch
+            tick(onPlayed)
             if (startedAt == 0L) startedAt = now()
             endedAt = 0L
             combine(s.phase, s.room, s.blobs) { phase, room, pictures ->
@@ -106,10 +120,11 @@ class SupportTally {
     }
 
     /** Sharing from here (one's console or game computer, this device, Just talk): from when it has started to Stop sharing. */
-    fun host(scope: CoroutineScope, h: HostShare) {
+    fun host(scope: CoroutineScope, h: HostShare, onPlayed: ((List<String>, Long) -> Unit)? = null) {
         job?.cancel()
         job = scope.launch {
             h.started.first { it }
+            tick(onPlayed)
             if (startedAt == 0L) startedAt = now()
             combine(h.room, h.pictures) { room, pictures -> see(room.players.filter { !it.host }, pictures) { h.skinFile(it) } }.collect { }
         }
@@ -121,6 +136,7 @@ class SupportTally {
      */
     private fun see(players: List<Player>, pictures: Map<String, ByteArray>, skinFile: (String) -> ByteArray?) {
         if (startedAt == 0L) return
+        namesNow = players.map { it.name }.filter { it.isNotBlank() }
         for (p in players) {
             if (p.name.isBlank()) continue
             val picture = if (p.avatar.isNotEmpty()) pictures[p.avatar] else null
@@ -130,14 +146,17 @@ class SupportTally {
             if (at < 0) {
                 people.add(SupportPerson(p.name, picture))
                 at = people.size - 1
-            } else if (people[at].picture == null && picture != null) people[at] = SupportPerson(p.name, picture, people[at].pad, people[at].skin)
-            if (pad != null) people[at] = SupportPerson(p.name, people[at].picture, pad, skin)
+            } else if (people[at].picture == null && picture != null) people[at] = SupportPerson(p.name, picture, people[at].pad, people[at].skin, people[at].plate)
+            if (pad != null) people[at] = SupportPerson(p.name, people[at].picture, pad, skin, people[at].plate)
+            // Their nameplate on the evening's cards
+            if (p.plate.isNotEmpty()) people[at] = SupportPerson(p.name, people[at].picture, people[at].pad, people[at].skin, p.plate)
         }
     }
 
     /** The session is over: how long and with whom where it was half an hour or more with somebody; else null. */
     fun end(): SupportPending? {
         job?.cancel()
+        namesNow = emptyList()
         job = null
         if (startedAt == 0L) return null
         val ms = (if (endedAt != 0L) endedAt else now()) - startedAt

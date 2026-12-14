@@ -196,6 +196,37 @@ none of CryptoPad's pictures (the free colours keep those, gui/res/overlay/NOTIC
 files is not part of the open-source licence (its `licence` says so); the format, the renderer and the
 code that reads them are.
 
+## Nameplates
+
+A nameplate is a frame round a player's picture and their name in its colours: 24 of them, each with
+its own shape and motion (Aurora's colours turn, Galaxy's stars twinkle, Sweetheart's hearts beat,
+Sakura's petals fall, Imp has horns, Glitch jumps…). Friends see it in their list, everybody in a
+session at the player's name, and the evening's cards of [Your game night](supporters.md) show it.
+
+- **One drawing.** `web/js/nameplates.js` draws every frame and name on a canvas (`drawFrame`,
+  `fillName`), with only what the browser's canvas and the app's QML Canvas both draw alike; the app
+  loads the very same file as `gui/src/qml/controls/nameplates.mjs` (`Nameplate.qml`, `NameText.qml`).
+  `test/web/nameplates.test.mjs` holds the two copies, and the ids in `coplay/include/coplay/nameplates.h`,
+  together. The page and the phones' web views use `plateview.js` (a canvas over the picture, the name
+  in CSS colours). In lists a frame moves only under the pointer; in a session gently, always.
+- **The looks' own**: every look has a nameplate of its own (its full set, promo/looks/RULES.md). Those
+  come as data from the looks server (`plates` in its list, from `plates.json`: colours, name and the
+  name of a decoration the apps know), out with their look and never before it, so that a new look's
+  nameplate needs no new app; only a new kind of decoration does. An app that does not know a
+  decoration draws the ring alone. Hosts check a plate item by its form and its proof.
+- **Choosing**: in the apps on Controller skins, under Nameplate (the desktop's `SkinsPage.qml`, the
+  phones' `looksapp.js`). Like the premium skins, not on the page.
+- **Owning**: 2 € each on Ko-fi, every one for supporters. A nameplate bought is an ownership proof
+  `plate:<id>` (see Ownership); the app shows its choice only while it owns it (`LiveSkins::OwnPlate`,
+  the phones' `ownPlate()` with `ct_plate_owned`).
+- **Friends** see it on the friends card's profile as `"plate":"<id>"`, sealed with the rest
+  ([friends.md](friends.md), "Their nameplate"), told like the controller.
+- **In a session**: what a player wears that everybody sees goes as an item `kind:id` (`protocol.h`,
+  `Wear`; nameplates are `plate:<id>`). A guest's Hello carries it after the supporter's proof, each
+  with its proof signed for that Hello (`WearChallenge`); a supporter's needs none. The host passes on
+  only what it checked (`Host::WearsOf`), one of each kind, and sends everybody's in the session state
+  after the desktop byte. Older apps read neither and show plain names.
+
 ## Ownership
 
 Until 0.9.8 a skin counted as one's own by a list in the app's settings (`skins/owned`), and hosts

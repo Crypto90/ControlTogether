@@ -791,6 +791,8 @@ Item {
                 own: shape === "xb" ? p.lookColourXb || "" : shape === "ds4" ? p.lookColourDs4 || "" : "" }, store: "" });
         else if (p.look === "skin" && p.skin)
             Object.assign(out, { pad: { kind: "skin", id: "", shape: shape }, store: p.skin });
+        if (p.plate)
+            out.plate = p.plate;
         return out;
     }
 
@@ -827,6 +829,9 @@ Item {
                     own: shape === "xb" ? p.lookColourXb || "" : shape === "ds4" ? p.lookColourDs4 || "" : "" }, store: "" });
             else if (p.look === "skin" && p.skin)
                 list[at] = Object.assign({}, list[at], { pad: { kind: "skin", id: "", shape: shape }, store: p.skin });
+            // Their nameplate round the picture and in the name on the evening's cards
+            if (p.plate)
+                list[at] = Object.assign({}, list[at], { plate: p.plate });
         }
         root.supportPeople = list;
     }
@@ -837,6 +842,43 @@ Item {
         triggeredOnStart: true
         running: !!Chiaki.session
         onTriggered: root.gatherSupportPeople()
+    }
+
+    // Bring your friends (docs/friends.md): every half minute of a session, who else is in it,
+    // counted with the friends who came through one's link and the one one came through
+    Timer {
+        interval: 30000
+        repeat: true
+        running: !!Chiaki.session && !!Chiaki.friends
+        onTriggered: {
+            const players = Chiaki.session ? Chiaki.session.coplayPlayers || [] : [];
+            const names = players.filter((p) => !p.you && p.name).map((p) => p.name);
+            if (names.length > 0)
+                Chiaki.friends.played(names, 30000);
+        }
+    }
+
+    // The Kindred set became one's: said once (Put it on: the code redeemed, Controller skins)
+    BringEarnedDialog {
+        id: bringEarned
+        onPutOn: (code) => {
+            if (Chiaki.settings && Chiaki.settings.redeemCode)
+                Chiaki.settings.redeemCode(code, "shop");
+            root.showSettingsDialog("skins");
+        }
+    }
+
+    Connections {
+        target: Chiaki.friends
+        function onChanged() {
+            const i = Chiaki.friends.invite || {};
+            if (!i.rewarded || !i.code || Chiaki.settings.bringShown())
+                return;
+            Chiaki.settings.setBringShown();
+            bringEarned.friends = (Chiaki.friends.bring || {}).brought || [];
+            bringEarned.code = i.code;
+            bringEarned.open();
+        }
     }
 
     function supportSessionChanged() {

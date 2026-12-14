@@ -14,6 +14,7 @@ import { EmoteLayer } from './emotes.js';
 import { SkinPadView } from './skinpad.js';
 import { shapeForController } from './skinrender.js';
 import { PAD_BITS, PAD_SHAPES, padFolder } from './padshapes.js';
+import { plateFrame, plateName } from './plateview.js';
 
 // ------------------------------------------------------------------ one controller
 
@@ -241,6 +242,8 @@ function avatar(size, ringWidth) {
   face.style.fontSize = Math.round((size - inset * 2) * 0.46) + 'px';
   a.style.borderWidth = ringWidth + 'px';
   a.append(face);
+  let plateId = '';
+  let frame = null;
   return {
     el: a,
     set(url, name) {
@@ -250,6 +253,18 @@ function avatar(size, ringWidth) {
     },
     ring(color) {
       a.style.borderColor = color || 'transparent';
+    },
+    /** Their nameplate's frame round the picture (plateview.js), moving gently; '' for none. */
+    plate(id) {
+      const want = typeof id === 'string' ? id : '';
+      if (want === plateId) return;
+      plateId = want;
+      if (frame) {
+        frame.stop();
+        frame.remove();
+      }
+      frame = plateFrame(want, size, { always: true, fps: 24 });
+      if (frame) a.append(frame);
     },
   };
 }
@@ -662,8 +677,9 @@ export class Hud {
       const a = avatar(34, 2);
       a.set(p.avatarUrl || '', p.name || '');
       a.el.hidden = !cfg.avatars;
+      if (cfg.avatars) a.plate(p.plate || '');
       const column = el('div', 'hud-chip-text');
-      const name = el('div', 'hud-chip-name', playerName(p));
+      const name = plateName(el('div', 'hud-chip-name', playerName(p)), p.plate || '');
       name.hidden = !cfg.names;
       const tags = el('div', 'hud-chip-tags');
       if (p.player > 0) tags.append(el('span', 'hud-tag-player', `P${p.player}`));

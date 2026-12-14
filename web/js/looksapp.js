@@ -14,6 +14,7 @@
 //                  checkSupporter {key} -> {valid, until, why}
 //                  setLook {kind, colour, colourDs4, colourXb, shape, skin, version, supporterKey}
 //                  setProofs {proofs}             the looks server's proofs of what this installation bought
+//                  setPlate {id}                  one's nameplate ('' for none): friends and the next session see it
 //                  open {url}                     a link (Ko-fi), outside the app
 //                  redeemed {code, ok, note}      what ctLooks.redeem() said (a gift from a friend: the app
 //                                                 hands it on to the friends page, ctFriends.giftOpened)
@@ -34,6 +35,8 @@ import { REDEEMED_KEY, nextLook, parseList } from './live/lookpacks.js';
 import { teaserCard } from './live/lookcards.js';
 import { cancelDialog, moveIn, topDialog } from './padnav.js';
 import { KofiLink, stateOf, whatOfPurchase } from './kofilink.js';
+import { addPlates, allPlates, nameplateOf, sold } from './nameplates.js';
+import { plateFrame, plateName } from './plateview.js';
 
 const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
 const KOFI_SHOP = 'https://ko-fi.com/crypto90/shop';
@@ -43,6 +46,29 @@ const KEY_OWNED = 'ct.skins.owned';
 const KEY_CODES = 'ct.skins.codes';
 const KEY_FROM_CODE = 'ct.supporter.fromCode';
 const KEY_PROOFS_AT = 'ct.skins.proofsAt';
+const KEY_PLATE = 'ct.skins.plate';
+const KEY_PLATES = 'ct.skins.plates';
+
+/**
+ * The nameplates the looks server's proofs say this installation owns ("plate:<id>"): read from
+ * the proofs' own words for the list here; the app checks each proof's signature before a session
+ * shows the plate (ct_plate_owned, ct_session_set_plate).
+ */
+export function platesOfProofs(proofs) {
+  const out = new Set();
+  for (const proof of Array.isArray(proofs) ? proofs : []) {
+    const parts = typeof proof === 'string' && proof.startsWith('psrpt-o1.') ? proof.slice(9).split('.') : [];
+    if (parts.length !== 2) continue;
+    try {
+      const payload = JSON.parse(atob(parts[0].replace(/-/g, '+').replace(/_/g, '/')));
+      const m = typeof payload.item === 'string' ? /^plate:([a-z0-9][a-z0-9-]{0,31})$/.exec(payload.item) : null;
+      if (m && !(payload.exp && payload.exp * 1000 < Date.now())) out.add(m[1]);
+    } catch (e) {
+      // not one
+    }
+  }
+  return [...out];
+}
 const FAMILIES = [['look', 'From our looks'], ['classic', 'Inspired by classics'], ['own', 'Our own']];
 
 function post(message) {
@@ -258,7 +284,11 @@ class Page {
       skins.set(REDEEMED_KEY, JSON.stringify([...new Set([...had, ...a.looks.filter((id) => typeof id === 'string')])]));
     }
     skins.setCode(code, a.skin_credits || 0);
-    if (Array.isArray(a.proofs) && a.proofs.length) call('setProofs', { proofs: a.proofs });
+    if (Array.isArray(a.proofs) && a.proofs.length) {
+      call('setProofs', { proofs: a.proofs });
+      this.keepPlates(platesOfProofs(a.proofs));
+    }
+    if (Array.isArray(a.plates)) this.keepPlates(a.plates.filter((id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(id)));
     if (a.member === 'active' && a.key && (!skins.supporter || skins.get(KEY_FROM_CODE, ''))) {
       skins.set(KEY_FROM_CODE, '1');
       super_setKey(a.key);
@@ -323,12 +353,13 @@ class Page {
     }
     if (this.kofi.linked) await this.kofi.refresh();
     const at = Number(skins.get(KEY_PROOFS_AT, '0')) || 0;
-    if ((skins.owned.length || Object.keys(skins.codes).length || skins.supporter) && Date.now() - at > 6 * 3600 * 1000) {
+    if ((skins.owned.length || Object.keys(skins.codes).length || skins.supporter || this.ownedPlates.length) && Date.now() - at > 6 * 3600 * 1000) {
       // With the supporter key (to the project's own server only): also the supporter's proof, which a
       // Hello carries instead of the key; the app keeps it with the others
       const { answer } = await this.server({ action: 'proof', ...(skins.supporter ? { key: skins.supporterKey } : {}) });
       if (answer && answer.ok && Array.isArray(answer.proofs) && answer.proofs.length) {
         call('setProofs', { proofs: answer.proofs });
+        this.keepPlates(platesOfProofs(answer.proofs));
         skins.set(KEY_PROOFS_AT, String(Date.now()));
       }
     }
@@ -340,6 +371,8 @@ class Page {
     try {
       const a = JSON.parse(r && r.text);
       this.list = Array.isArray(a.skins) ? a.skins.filter((s) => s && typeof s.id === 'string') : [];
+      // The looks' own nameplates, out with their looks (nameplates.js draws them from these data)
+      addPlates(a.plates);
       for (const l of Array.isArray(a.looks) ? a.looks : []) if (l && typeof l.id === 'string') this.looksNames[l.id] = String(l.name || l.id);
       // The skin of next week's look: its tease and the look's day and hint, nothing that names it
       this.nextRaw = parseList(a).next;
@@ -382,7 +415,88 @@ class Page {
   // ------------------------------------------------------------ the groups
 
   groups() {
-    return [this.skinsGroup(), this.codesGroup()];
+    return [this.skinsGroup(), this.platesGroup(), this.codesGroup()];
+  }
+
+  // ------------------------------------------------------------ the nameplate
+
+  /** The nameplates bought here (by their proofs, or a code's answer); a supporter has every one. */
+  get ownedPlates() {
+    try {
+      const v = JSON.parse(skins.get(KEY_PLATES, '[]'));
+      return Array.isArray(v) ? v.filter((id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(id)) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  keepPlates(ids) {
+    if (!ids.length) return;
+    skins.set(KEY_PLATES, JSON.stringify([...new Set([...this.ownedPlates, ...ids])]));
+  }
+
+  ownsPlate(id) {
+    // A supporter has every one sold; Kindred (Bring your friends) only by its proof
+    return !id || (skins.supporter && sold(id)) || this.ownedPlates.includes(id);
+  }
+
+  /** The nameplate worn: one's choice, while it is one's own. */
+  get plate() {
+    const id = skins.get(KEY_PLATE, '');
+    return nameplateOf(id) && this.ownsPlate(id) ? id : '';
+  }
+
+  setPlate(id) {
+    skins.set(KEY_PLATE, id);
+    call('setPlate', { id });
+    this.draw();
+  }
+
+  platesGroup() {
+    const supporter = skins.supporter;
+    const rows = [row({
+      title: 'Your nameplate',
+      textMin: 150,
+      subtitle: supporter ? 'A frame round your picture and your name in its colours: your friends see it, and everybody you play with. As a supporter every nameplate is yours.'
+        : 'A frame round your picture and your name in its colours: your friends see it, and everybody you play with. 2 € each on Ko-fi, yours for good; or every one while you\'re a supporter.',
+      controls: supporter ? [] : [pill('ghost', 'Ko-fi shop', 'link', () => call('open', { url: KOFI_SHOP }))],
+    })];
+    const g = group('Nameplate', rows);
+    const grid = el('div', 'plate-grid');
+    grid.setAttribute('role', 'radiogroup');
+    grid.setAttribute('aria-label', 'Your nameplate');
+    const worn = this.plate;
+    // The apps' own and the looks' own the server listed (only those out, with their looks)
+    for (const id of ['', ...Object.keys(allPlates())]) grid.append(this.plateTile(id, worn));
+    g.card.append(grid);
+    return g;
+  }
+
+  plateTile(id, worn) {
+    const owned = this.ownsPlate(id);
+    const chosen = worn === id;
+    const plate = nameplateOf(id);
+    const name = plate ? plate.name : 'None';
+    const b = el('button', 'plate-tile' + (chosen ? ' chosen' : '') + (owned ? '' : ' locked'));
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', chosen ? 'true' : 'false');
+    const earned = !!id && !sold(id);
+    b.setAttribute('aria-label', owned ? name : earned ? `${name}, not yours yet: bring three friends` : `${name}, not yours yet: 2 € on Ko-fi`);
+    const face = el('span', 'plate-face');
+    const disc = el('span', 'plate-disc');
+    face.append(disc);
+    const frame = plateFrame(id, 52, { hover: b });
+    if (frame) face.append(frame);
+    const label = plateName(el('b', 'plate-name', name), id);
+    const line = el('small', 'plate-line', chosen ? 'In use' : owned ? 'Use' : earned ? 'Bring 3 friends' : '2 € · Ko-fi');
+    b.append(face, label, line);
+    b.addEventListener('click', () => {
+      if (owned) {
+        if (!chosen) this.setPlate(id);
+      } else if (!earned) call('open', { url: KOFI_SHOP });
+    });
+    return b;
   }
 
   skinsGroup() {

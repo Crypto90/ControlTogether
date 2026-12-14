@@ -63,6 +63,13 @@ class FriendsClient : public QObject
 	Q_PROPERTY(QString fingerprint READ Fingerprint NOTIFY changed)
 	/** Each: fp, name, avatar (data URL), state ("online", "away", "busy", "web", "offline"), activity, room (map or null), free, checked, safety. */
 	Q_PROPERTY(QVariantList friends READ Friends NOTIFY changed)
+	/**
+	 * Bring your friends (docs/friends.md): {brought: [{fp, name, avatar, minutes, done}], came: {fp,
+	 * name, r, minutes, vouched} or null}, as the page's FriendsClient.bring.
+	 */
+	Q_PROPERTY(QVariantMap bring READ Bring NOTIFY changed)
+	/** Bring your friends as the looks server says (SetBringState): {r, rewarded, code}; empty before it answered. */
+	Q_PROPERTY(QVariantMap invite READ Invite NOTIFY changed)
 	/** Each: fp, name, avatar, text, incoming (bool), at. */
 	Q_PROPERTY(QVariantList requests READ Requests NOTIFY changed)
 	/** Each: fp, name. */
@@ -94,6 +101,22 @@ class FriendsClient : public QObject
 		 * "skin", id, shape} or {kind "colour", colour, own, shape}); empty for none.
 		 */
 		void SetPad(const QVariantMap &pad);
+		/** The own nameplate (coplay/nameplates.h), as friends see it round the picture and in the name; "" for none. */
+		void SetPlate(const QString &id);
+		/**
+		 * Bring your friends as the looks server says: one's invite code (on the card, for new friends),
+		 * whether the Kindred set is ours, and its code.
+		 */
+		void SetBringState(const QString &r, bool rewarded, const QString &code);
+		QVariantMap Invite() const { return invite_state; }
+		QVariantMap Bring() const;
+		/**
+		 * Some time played together in a session with these players (their names): the friends of Bring
+		 * your friends among them get it; the one we came through, at 20 minutes, is due a vouch (vouchDue).
+		 */
+		Q_INVOKABLE void played(const QStringList &names, int ms);
+		/** The one we came through was vouched for (or never can be): asked no more. */
+		Q_INVOKABLE void vouched(const QString &fp);
 		/** What this computer is doing, for the status: "Playing X on PS5", a room to join. */
 		void SetActivity(const QString &activity, const QVariantMap &room);
 		/** How often to ask the server: the app's window open, or only in the tray. */
@@ -273,6 +296,8 @@ class FriendsClient : public QObject
 		Q_INVOKABLE bool restoreBackup(const QString &path, const QString &passphrase);
 
 	signals:
+		/** Bring your friends: 20 minutes with the friend we came through; the app vouches with its installation key. */
+		void vouchDue(const QString &fp, const QString &r);
 		void changed();
 		void linkLooked(bool ok, const QString &fp, const QString &name, const QString &avatar, const QString &error, const QString &link);
 		/** For notifications: a request came, a message came, a friend started hosting. */
@@ -399,6 +424,11 @@ class FriendsClient : public QObject
 		QString profile_name;
 		QByteArray profile_avatar;
 		QJsonObject profile_pad;
+		QString profile_plate;
+		QString profile_invite;
+		QVariantMap invite_state;
+		/** New to ControlTogether: friends came on here lately, and no friend yet but maybe `fp`. */
+		bool IsNew(const QString &fp) const;
 		QJsonObject state;
 		/** Friends' statuses, as last read (fp -> status object); not kept. */
 		QHash<QString, QJsonObject> statuses;

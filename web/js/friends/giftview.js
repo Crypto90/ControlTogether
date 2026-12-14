@@ -16,6 +16,7 @@ import { SkinPadView } from '../skinpad.js';
 import { DEFAULT_LOOKS_URL } from '../servers.js';
 import { DESIGNS, catalogue, codeIn, fits, kindOf, idOf, kofiUrl, normalCode, whatOfPeek } from './gift.js';
 import { whatOfPurchase } from '../kofilink.js';
+import { addPlates } from '../nameplates.js';
 
 /** The designs' names, as the app's sheet says them. */
 export const DESIGN_NAMES = { winter: 'Winter night', ginger: 'Gingerbread', neon: 'Neon' };
@@ -43,6 +44,8 @@ export class GiftSource {
           const r = await this.fetch(`${this.url}?v=1`, { method: 'GET' });
           const a = r.ok ? JSON.parse(await r.text()) : null;
           this.listed = a && a.ok ? { looks: Array.isArray(a.looks) ? a.looks : [], skins: Array.isArray(a.skins) ? a.skins : [] } : null;
+          // The looks' own nameplates, drawn from these data (nameplates.js)
+          if (a && a.ok) addPlates(a.plates);
         } catch (e) {
           this.listed = null;
         }

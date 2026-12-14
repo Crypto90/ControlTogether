@@ -23,6 +23,8 @@ struct SupportPerson: Equatable {
     var picture: Data?
     var pad: PadLook?
     var skin: Data?
+    /// Their nameplate on the evening's cards, "" for none.
+    var plate = ""
 }
 
 /// A session over: how long it lasted and the others in it.
@@ -39,6 +41,9 @@ final class SupportTally {
     private var people: [SupportPerson] = []
 
     var running: Bool { startedAt != nil }
+    /// Playing now (started, not stopped), and the others' names as the session lists them now (Bring your friends).
+    var playing: Bool { startedAt != nil && stoppedAt == nil }
+    private(set) var namesNow: [String] = []
 
     /// It plays (again): the time runs from the first time.
     func start(_ now: Date = Date()) {
@@ -53,6 +58,7 @@ final class SupportTally {
     /// The others as the session lists them now; each name once, a picture that came later added, their controller
     /// as last seen (a skin once its file is here: `skinFile` by its hash).
     func see(_ players: [Player], pictures: [String: Data], skinFile: (String) -> Data? = { _ in nil }) {
+        namesNow = players.map { $0.name }.filter { !$0.isEmpty }
         for p in players where !p.name.isEmpty {
             let picture = p.avatar.isEmpty ? nil : pictures[p.avatar]
             let i: Int
@@ -63,6 +69,7 @@ final class SupportTally {
                 people.append(SupportPerson(name: p.name, picture: picture))
                 i = people.count - 1
             }
+            if !p.plate.isEmpty { people[i].plate = p.plate }
             guard let pad = p.pad else { continue }
             let skin = pad.isSkin ? skinFile(p.skinHash) : nil
             if pad.isSkin && skin == nil { continue }
@@ -73,6 +80,7 @@ final class SupportTally {
 
     /// The session over: its minutes and people (nil when it never played); the tally starts again empty.
     func end(_ now: Date = Date()) -> SupportVisit? {
+        namesNow = []
         let from = startedAt
         let until = stoppedAt ?? now
         let seen = people
@@ -140,6 +148,15 @@ final class SupportNotice: ObservableObject {
     /// The tests' card (--page support): shown whenever it was last.
     private var test = false
 
+    /// Bring your friends: every half minute of a session, who else is in it (AppModel hands it to the friends page).
+    var onPlayed: (([String], Int) -> Void)?
+    private lazy var playedTimer: Timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+        guard let self else { return }
+        for t in [self.guest, self.host, self.device] where t.playing && !t.namesNow.isEmpty {
+            self.onPlayed?(t.namesNow, 30000)
+        }
+    }
+
     private let settings = AppSettings()
     private let guest = SupportTally()
     private let host = SupportTally()
@@ -168,6 +185,7 @@ final class SupportNotice: ObservableObject {
 
     /// Joined: the time runs from when it plays, the others as its room lists them (their pictures as they come).
     func watch(guest s: Session) {
+        _ = playedTimer
         // Your game night: its moments while it runs (GameNight.swift)
         GameNight.shared.watch(guest: s)
         guestWatch = [
@@ -205,6 +223,7 @@ final class SupportNotice: ObservableObject {
     // ---- sharing to friends (AppModel.startSharing, startTalk, stopSharing)
 
     func watch(host h: HostShare) {
+        _ = playedTimer
         host.start()
         GameNight.shared.watch(host: h)
         hostWatch = h.$players.combineLatest(h.$pictures).sink { [weak self, weak h] players, pictures in
