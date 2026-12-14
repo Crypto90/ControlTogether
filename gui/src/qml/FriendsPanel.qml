@@ -196,7 +196,8 @@ Popup {
 
     function useGift(m) {
         const kind = m && m.gift ? (m.gift.what || "").split(":")[0] : "";
-        openPlace(kind === "look" ? "scenes" : "skins");
+        // A look and its whole set in Stream scenes; skins and nameplates in Controller skins
+        openPlace(kind === "look" || kind === "set" ? "scenes" : "skins");
     }
 
     function giftNoteOf(id) {

@@ -22,7 +22,13 @@ test('addresses, purchases and what they are as gifts', async () => {
   assert.equal(K.addressIn('not an address'), '');
   assert.equal(K.cleanPurchase({ ref: 'zz' }), null);
   const p = K.cleanPurchase({ ref: '0123456789abcdef', looks: ['ember', 'Bad Id'], skins: ['ember-glow'], skin_credits: -1, used: 0, most: 6, here: 1, code: 'ABCD-EFGH-JKLM-NPQR' });
-  assert.deepEqual(p, { ref: '0123456789abcdef', looks: ['ember'], skins: ['ember-glow'], skin_credits: 0, member: '', used: 0, most: 6, here: false, given: false, at: 0 });
+  assert.deepEqual(p, { ref: '0123456789abcdef', looks: ['ember'], skins: ['ember-glow'], skin_credits: 0, emotes: [], plates: [], entrances: [],
+    member: '', used: 0, most: 6, here: false, given: false, at: 0 });
+  // A full set's pieces and a piece alone: kept, and a piece alone is a gift
+  const piece = K.cleanPurchase({ ref: '0123456789abcdef', plates: ['coffee-house', 'Bad Id'], emotes: [], entrances: [] });
+  assert.deepEqual(piece.plates, ['coffee-house']);
+  assert.equal(K.whatOfPurchase(piece), 'plate:coffee-house');
+  assert.equal(K.whatOfPurchase({ ...p, skins: ['ember-glow'], plates: ['ember'], emotes: ['ember'], entrances: ['ember'] }), 'set:ember');
   assert.equal(K.whatOfPurchase(p), 'lookskin:ember');
   assert.equal(K.whatOfPurchase({ ...p, looks: [], skins: [], skin_credits: 4 }), 'four');
   assert.equal(K.whatOfPurchase({ ...p, member: 'Supporter' }), 'year');

@@ -49,15 +49,25 @@ Item {
                                            : kind === "look" ? qsTr("A look for their stream scenes")
                                            : kind === "lookskin" ? qsTr("A look and its controller skin")
                                            : kind === "four" ? qsTr("Any four controller skins of their choice")
-                                           : kind === "year" ? qsTr("Every look and every skin for a year, new ones too") : "")
+                                           : kind === "year" ? qsTr("Every look and every skin for a year, new ones too")
+                                           : kind === "set" ? qsTr("The look with its controller skin, nameplate, emotes and entrance")
+                                           : kind === "plate" ? qsTr("A nameplate round their picture and name")
+                                           : kind === "emotes" ? qsTr("8 emotes for them to send in every session")
+                                           : kind === "entrance" ? qsTr("How they arrive in every session") : "")
                                    : kind === "skin" ? qsTr("A controller skin, yours for good")
                                    : kind === "look" ? qsTr("A look for your stream scenes")
                                    : kind === "lookskin" ? qsTr("A look and its controller skin")
                                    : kind === "four" ? qsTr("Pick any four controller skins you like")
-                                   : kind === "year" ? qsTr("Every look and every skin for a year, new ones too") : ""
+                                   : kind === "year" ? qsTr("Every look and every skin for a year, new ones too")
+                                   : kind === "set" ? qsTr("The look with its controller skin, nameplate, emotes and entrance")
+                                   : kind === "plate" ? qsTr("A nameplate round your picture and name")
+                                   : kind === "emotes" ? qsTr("8 emotes to send in every session")
+                                   : kind === "entrance" ? qsTr("How you arrive in every session") : ""
     readonly property string useText: kind === "four" ? qsTr("Choose your 4")
-                                      : kind === "look" ? qsTr("See it in Stream scenes")
+                                      : kind === "look" || kind === "set" ? qsTr("See it in Stream scenes")
                                       : kind === "year" ? qsTr("See your skins") : qsTr("Wear it")
+    /** Emotes and an entrance are simply there in every session: nothing to put on. */
+    readonly property bool usable: kind !== "emotes" && kind !== "entrance"
 
     implicitWidth: 340
     implicitHeight: shape.height
@@ -259,7 +269,7 @@ Item {
 
                 // Whoever got it: open it, then use it
                 C.PillButton {
-                    visible: !card.mine
+                    visible: !card.mine && (card.wrapped || card.usable)
                     Layout.fillWidth: true
                     implicitHeight: 40
                     kind: card.wrapped ? "brand" : "ghost"
@@ -268,6 +278,27 @@ Item {
                     text: card.busy ? qsTr("Opening…") : card.wrapped ? qsTr("Open the gift") : card.useText
                     Accessible.description: card.name
                     onClicked: card.wrapped ? card.open() : card.use()
+                }
+
+                // Emotes or an entrance, opened: theirs in every session
+                Row {
+                    visible: !card.mine && !card.wrapped && !card.usable
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    C.Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        iconName: "check"
+                        size: 14
+                        color: C.Theme.good
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        color: C.Theme.good
+                        font.pixelSize: 12
+                        text: qsTr("Yours in every session")
+                    }
                 }
 
                 // The giver: whether it was opened

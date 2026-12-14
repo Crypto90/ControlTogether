@@ -743,7 +743,10 @@ function psrpt_looks_emotes_list(string $dir): array
         $version = is_int($pack['version'] ?? null) && $pack['version'] >= 1 ? $pack['version'] : 1;
         // basename(): an id never names another folder
         $file = $dir . DIRECTORY_SEPARATOR . basename($id) . '.psrptemote';
+        // A look's own pack names its look (its whole set is given as one gift); an earned one is never sold
+        $look = psrpt_looks_id($pack['look'] ?? null);
         $out[$id] = ['id' => $id, 'name' => $name !== '' ? $name : $id, 'kofi' => $kofi, 'version' => $version]
+            + ($look !== null ? ['look' => $look] : []) + (($pack['earned'] ?? false) === true ? ['earned' => true] : [])
             + (is_file($file) ? ['size' => (int) filesize($file)] : []);
     }
     return $out;
@@ -762,6 +765,13 @@ function psrpt_looks_code_skins(array $record): array
     $skins = is_array($record['skins'] ?? null) ? array_values(array_filter($record['skins'], fn ($s) => psrpt_looks_id($s) !== null)) : [];
     $credits = is_int($record['skin_credits'] ?? null) ? max(0, min(1000, $record['skin_credits'])) : 0;
     return [$skins, $credits];
+}
+
+/** A code's entrances (well-formed ids; a look's full set brings its own). @return list<string> */
+function psrpt_looks_code_entrances(array $record): array
+{
+    return is_array($record['entrances'] ?? null)
+        ? array_values(array_unique(array_filter($record['entrances'], fn ($e) => psrpt_looks_id($e) !== null))) : [];
 }
 
 /** A code's nameplates (PSRPT_LOOKS_PLATES, or a look's own of plates.json: any well-formed id). @return list<string> */
@@ -1072,7 +1082,7 @@ function psrpt_looks_live(array $record): bool
 {
     return !isset($record['replaced']) && ((is_array($record['looks'] ?? null) && $record['looks']) || is_string($record['member'] ?? null)
         || (is_array($record['skins'] ?? null) && $record['skins']) || (is_int($record['skin_credits'] ?? null) && $record['skin_credits'] > 0)
-        || psrpt_looks_code_emotes($record) || psrpt_looks_code_plates($record));
+        || psrpt_looks_code_emotes($record) || psrpt_looks_code_plates($record) || psrpt_looks_code_entrances($record));
 }
 
 /** When a code last saw each of its installations: [owner hash => Unix time]. @return array<string, int> */
@@ -2551,7 +2561,7 @@ function psrpt_looks_redeemed(string $codes, string $owner, string $code_hash, a
     [$skins, $credits] = psrpt_looks_code_skins($record);
     $skins = array_values(array_filter($skins, fn ($s) => isset($skins_released[$s])));
     psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits,
-        'emotes' => psrpt_looks_code_emotes($record), 'plates' => psrpt_looks_code_plates($record),
+        'emotes' => psrpt_looks_code_emotes($record), 'plates' => psrpt_looks_code_plates($record), 'entrances' => psrpt_looks_code_entrances($record),
         'proofs' => psrpt_looks_proofs($codes, $owner, $_POST['inst'] ?? null, $skins_released, time())]
         + ($member !== '' ? psrpt_looks_member_key($codes, $member, $owner, true, time()) : []));
 }
@@ -2576,7 +2586,8 @@ function psrpt_looks_take(string $codes, string $file, string $code_hash, string
     [$looks, $member] = psrpt_looks_code_holds($codes, $record);
     [$code_skins, $code_credits] = psrpt_looks_code_skins($record);
     $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
-    if (!$looks && $member === '' && !$code_skins && $code_credits === 0 && !psrpt_looks_code_emotes($record) && !psrpt_looks_code_plates($record)) {
+    if (!$looks && $member === '' && !$code_skins && $code_credits === 0 && !psrpt_looks_code_emotes($record) && !psrpt_looks_code_plates($record)
+        && !psrpt_looks_code_entrances($record)) {
         psrpt_looks_unlock($handle);
         psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be read right now, try again']);
     }
@@ -2667,12 +2678,15 @@ function psrpt_looks_purchases(string $codes, string $owner, string $mark, array
         // As redeem: a look's skin says nothing of itself before the look's day
         $skins = array_values(array_filter($skins, fn ($s) => isset($skins_released[$s])));
         $emotes = psrpt_looks_code_emotes($record);
-        if (!$looks && !$skins && $credits === 0 && $member === '' && !$emotes) {
+        $plates = psrpt_looks_code_plates($record);
+        $entrances = psrpt_looks_code_entrances($record);
+        if (!$looks && !$skins && $credits === 0 && $member === '' && !$emotes && !$plates && !$entrances) {
             continue;
         }
         $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
         $tier = $member !== '' ? (string) (psrpt_looks_member_read($codes, $member)['tier'] ?? '') : '';
         $out[] = ['ref' => substr($hash, 0, 16), 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits, 'emotes' => $emotes,
+            'plates' => $plates, 'entrances' => $entrances,
             'used' => count($owners), 'most' => psrpt_looks_most($codes, $member), 'here' => in_array($owner, $owners, true),
             'given' => is_int($record['given'] ?? null), 'at' => (int) ($record['created'] ?? 0)]
             + ($member !== '' ? ['member' => $tier !== '' ? $tier : 'Supporter'] : []);
@@ -3241,7 +3255,8 @@ if ($action === 'peek') {
     $code_skins = array_values(array_filter($code_skins, fn ($s) => isset($skins_released[$s])));
     $tier = $member !== '' ? (string) (psrpt_looks_member_read($codes, $member)['tier'] ?? '') : '';
     psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks, 'skins' => $code_skins, 'skin_credits' => $code_credits,
-        'emotes' => psrpt_looks_code_emotes($record), 'used' => count($owners), 'most' => psrpt_looks_most($codes, $member)]
+        'emotes' => psrpt_looks_code_emotes($record), 'plates' => psrpt_looks_code_plates($record), 'entrances' => psrpt_looks_code_entrances($record),
+        'used' => count($owners), 'most' => psrpt_looks_most($codes, $member)]
         + ($member !== '' ? ['member' => $tier !== '' ? $tier : 'Supporter'] : []));
 }
 

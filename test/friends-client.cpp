@@ -35,6 +35,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QPainter>
 #include <QUrl>
 #include <QElapsedTimer>
@@ -190,6 +191,34 @@ static void GiftVectors()
 		whats << i.toMap().value(QStringLiteral("what")).toString();
 	CHECK(whats == QStringList({ QStringLiteral("year"), QStringLiteral("four"), QStringLiteral("look:ember"), QStringLiteral("lookskin:ember"),
 		QStringLiteral("skin:ember-glow"), QStringLiteral("skin:walnut") }));
+	// A look's own pieces: each on its own item or its look's, its whole set once its emote pack is out, never anything earned
+	auto map = [](std::initializer_list<std::pair<QString, QVariant>> l) {
+		QVariantMap m;
+		for(const auto &p : l)
+			m.insert(p.first, p.second);
+		return m;
+	};
+	const QVariantList pieced = friendgift::Catalogue(
+		{ map({ { "id", "ember" }, { "name", "Ember" }, { "kofi", "aa11bb22cc" } }), map({ { "id", "lighthouse" }, { "name", "Lighthouse" }, { "kofi", "bb22cc33dd" } }),
+			map({ { "id", "kindred" }, { "name", "Kindred" }, { "kofi", "" }, { "earned", true } }) },
+		{ map({ { "id", "harbour-light" }, { "name", "Lighthouse" }, { "look", "lighthouse" }, { "kofi", "cc33dd44ee" } }) },
+		{ map({ { "kind", "plate" }, { "id", "ember" }, { "name", "Ember" }, { "look", "ember" } }),
+			map({ { "kind", "plate" }, { "id", "lighthouse" }, { "name", "Lighthouse" }, { "look", "lighthouse" } }),
+			map({ { "kind", "emotes" }, { "id", "lighthouse" }, { "name", "Lighthouse" }, { "look", "lighthouse" } }),
+			map({ { "kind", "emotes" }, { "id", "neon" }, { "name", "Neon Nights" }, { "kofi", "ee55ff66aa" } }),
+			map({ { "kind", "entrance" }, { "id", "pop-in" }, { "name", "Pop in" } }),
+			map({ { "kind", "plate" }, { "id", "kindred" }, { "name", "Kindred" }, { "look", "kindred" }, { "earned", true } }) });
+	QStringList own;
+	for(const QVariant &i : pieced)
+	{
+		const QVariantMap m = i.toMap();
+		if(QRegularExpression(QStringLiteral("^(set|plate|emotes|entrance):")).match(m.value("what").toString()).hasMatch())
+			own << m.value("what").toString() + '|' + m.value("name").toString() + '|' + m.value("price").toString() + '|' + m.value("kofi").toString()
+				+ '|' + m.value("option").toString();
+	}
+	CHECK(own == QStringList({ QStringLiteral("set:lighthouse|Lighthouse, the whole set|9 €|bb22cc33dd|Full set"),
+		QStringLiteral("plate:ember|Ember nameplate|2 €|aa11bb22cc|Nameplate"), QStringLiteral("plate:lighthouse|Lighthouse nameplate|2 €|bb22cc33dd|Nameplate"),
+		QStringLiteral("emotes:lighthouse|Lighthouse emotes|2 €|bb22cc33dd|Emote pack"), QStringLiteral("emotes:neon|Neon Nights emotes|2 €|ee55ff66aa|") }));
 	CHECK(friendgift::KofiUrl(QStringLiteral("year"), QString()) == QLatin1String("https://ko-fi.com/s/d164df39ab"));
 	CHECK(friendgift::KofiUrl(QStringLiteral("skin:x"), QStringLiteral("javascript:alert(1)")) == friendgift::KofiShop);
 	const QString text = friendgift::GiftText(friendgift::CleanGift(QJsonObject{ { QStringLiteral("v"), 1 }, { QStringLiteral("code"), QStringLiteral("ABCD-EFGH-JKLM-NPQR") },

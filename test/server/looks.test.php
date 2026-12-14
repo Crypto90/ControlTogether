@@ -1442,6 +1442,13 @@ check('by hand too: an entrance of entrances.json, with a look and skins to choo
     && strpos($out, '2 skin(s) to choose') !== false, [$st, $out]);
 [$st] = $cli(['issue', 'kofi-set-0003', 'entrance:nope']);
 check('not an entrance there is none of', $st === 1, $st);
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+check('the list names a look\'s own pack\'s look, and an earned pack as earned', $s === 200
+    && ($b['emotes'] ?? null) === [['id' => 'neon-signs', 'name' => 'Neon Signs', 'kofi' => '', 'version' => 1, 'look' => 'neon-night'],
+        ['id' => 'kindred', 'name' => 'Kindred', 'kofi' => '', 'version' => 1, 'look' => 'kindred', 'earned' => true]], [$s, $b['emotes'] ?? null]);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'peek', 'code' => (string) $set_code]);
+check('peek names a full set\'s emote pack, nameplate and entrance too (for gifts)', $s === 200 && ($b['emotes'] ?? null) === ['neon-signs']
+    && ($b['plates'] ?? null) === ['neon-night'] && ($b['entrances'] ?? null) === ['neon-arrival'], [$s, $b]);
 unlink($work . '/looks/emotes.json');
 unlink($work . '/looks/entrances.json');
 

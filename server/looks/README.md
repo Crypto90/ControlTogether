@@ -450,8 +450,9 @@ POST v=1 action=give owner=<owner token> ref=<ref> [again=1]
 POST v=1 action=unlink owner=<owner token>
                            {"v":1,"ok":true}; release unlinks too
 POST v=1 action=peek code=<code>
-                           {"v":1,"ok":true,"looks":[...],"skins":[...],"skin_credits":<n>,"used":<installations>,
-                           "most":<places>} and "member" (its tier) for a membership: what the code holds,
+                           {"v":1,"ok":true,"looks":[...],"skins":[...],"skin_credits":<n>,"emotes":[...],
+                           "plates":[...],"entrances":[...],"used":<installations>,"most":<places>} and "member"
+                           (its tier) for a membership: what the code holds,
                            redeeming nothing and writing nothing (a gift: the giver's app checks the code
                            before it goes to a friend, docs/friends-protocol.md "Gifts"); 400, 404, 410 as redeem
 POST v=1 action=renew owner=<owner token>

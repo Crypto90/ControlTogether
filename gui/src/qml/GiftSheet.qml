@@ -70,7 +70,20 @@ Rectangle {
     }
 
     readonly property string friendName: friend ? friend.name || qsTr("your friend") : ""
-    readonly property var items: fr ? fr.giftCatalogue(Chiaki.scenes ? Chiaki.scenes.storeLooks || [] : [], Chiaki.skins ? Chiaki.skins.skins || [] : []) : []
+
+    /** A look's own pieces the app knows, for the gift list: the looks' nameplates and the emote packs (friendgift.h). */
+    function giftPieces() {
+        const out = [];
+        const plates = Chiaki.skins ? Chiaki.skins.servedPlates || [] : [];
+        for (let i = 0; i < plates.length; ++i)
+            out.push({ kind: "plate", id: plates[i].id, name: plates[i].name || "", look: plates[i].look || "" });
+        const packs = Chiaki.emotes ? Chiaki.emotes.packs || [] : [];
+        for (let i = 0; i < packs.length; ++i)
+            out.push({ kind: "emotes", id: packs[i].id, name: packs[i].name || "", look: packs[i].look || "", kofi: packs[i].kofi || "", earned: !!packs[i].earned });
+        return out;
+    }
+    readonly property var items: fr ? fr.giftCatalogue(Chiaki.scenes ? Chiaki.scenes.storeLooks || [] : [], Chiaki.skins ? Chiaki.skins.skins || [] : [],
+                                                       giftPieces()) : []
     readonly property var shown: {
         const words = search.text.trim().toLowerCase();
         const out = [];
@@ -615,9 +628,9 @@ Rectangle {
                     wrapMode: Text.Wrap
                     color: C.Theme.textSoft
                     font.pixelSize: 12
-                    text: sheet.item && sheet.item.what.indexOf("lookskin:") === 0
-                          ? qsTr("On Ko-fi, choose “With its controller skin”. Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.")
-                          : qsTr("Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.")
+                    // Bought as an option of the look's item: which one to choose there
+                    text: (sheet.item && sheet.item.option ? qsTr("On Ko-fi, choose “%1”.").arg(sheet.item.option) + " " : "")
+                          + qsTr("Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.")
                 }
 
                 // 2. The code

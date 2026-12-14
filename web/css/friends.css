@@ -1707,6 +1707,33 @@
   object-fit: cover;
 }
 .gift-pic.dim .gift-preview { filter: brightness(0.78); }
+/* A nameplate or emote pack in front of its look: the look further back (GiftPicture.qml) */
+.gift-pic.dimmer .gift-preview { filter: brightness(0.66); }
+.gift-pic .gift-plate {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* Three of a pack's emotes, the middle one in front */
+.gift-pic .gift-emotes {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 66%;
+  max-width: 100%;
+}
+.gift-pic .gift-emote {
+  height: 80%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  margin: 0 -7%;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.35));
+}
+.gift-pic .gift-emote.e0 { transform: rotate(-10deg); }
+.gift-pic .gift-emote.e1 { height: 100%; position: relative; z-index: 1; }
+.gift-pic .gift-emote.e2 { transform: rotate(10deg); }
 .gift-pic .pad.skin-pad { position: relative; flex: none; }
 .gift-pic .pad.skin-pad img.sprite {
   position: absolute;
