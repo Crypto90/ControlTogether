@@ -81,13 +81,27 @@ C.SettingsPage {
         return shape === "ds4" ? qsTr("PS4") : shape === "xb" ? qsTr("Xbox") : qsTr("PS5");
     }
 
-    // The stage's controller, as often as it is drawn: by itself (Demo), or as the controller held does
+    // The stage's controller, as often as it is drawn: by itself (Demo), or as the controller held does.
+    // Only while one sees the page: SettingsView switches off the pages not shown (enabled), and the main
+    // window's own scene is drawn offscreen (Chiaki.window.quickWindow), so that its window never counts
+    // as visible: there the app's window does. In front of the game (StreamSettingsWindow) its own does.
+    readonly property bool onScreen: {
+        const w = page.Window.window;
+        if (!w)
+            return false;
+        if (w.visible)
+            return true;
+        const app = Chiaki.window;
+        return !!app && w === app.quickWindow && app.visible && app.visibility !== Window.Minimized;
+    }
     Timer {
         interval: 16
         repeat: true
-        running: page.visible && page.Window.window !== null && page.Window.window.visible
+        running: page.visible && page.enabled && page.onScreen
         onTriggered: page.stagePad = page.demo ? Shapes.demoPad(Date.now() / 1000)
                                                 : page.heldController ? page.heldController.padNow() : null
+        // Back to rest when it stops, not frozen in the middle of a press
+        onRunningChanged: if (!running) page.stagePad = null
     }
     /** The skin of next week's look, by its tease, the look's hint and day alone (LiveSkins::nextSkin). */
     readonly property var nextSkin: skins ? (skins.nextSkin || {}) : ({})
@@ -230,6 +244,7 @@ C.SettingsPage {
                 store: card.modelData.store || ""
                 shape: page.shape
                 factor: 0.2
+                onlyShown: true
                 opacity: card.owned ? 1 : 0.9
             }
 
@@ -645,6 +660,8 @@ C.SettingsPage {
                 shapeOverride: free.shape
                 colours: page.colours
                 factor: 0.2
+                // A hundred cards: their pictures come in the background, not before the page
+                asynchronous: true
                 opacity: free.folder.length > 0 ? 1 : 0.55
             }
 

@@ -71,6 +71,8 @@ extern "C" {
 #include <QtQuick/qsgtexture_platform.h>
 #include <QQmlEngine>
 #include <QQmlComponent>
+#include <QQmlIncubationController>
+#include <QScreen>
 #include <QQuickRenderTarget>
 #include <QQuickRenderControl>
 #include <QQuickGraphicsDevice>
@@ -3335,6 +3337,41 @@ private:
     QWindow *window = {};
 };
 
+// The QML engine's work in the background (asynchronous Loaders: Settings makes its pages so) in
+// slices of a third of a frame, with a third of a frame between them for the frames themselves, as
+// Qt's own controller does beside a render loop. The window drawn through the RenderControl has no
+// render loop and so no controller of its own: without one, "asynchronous" happens at once, all of it
+// (Settings made its 26 other pages in one go while it slid in, 1 to 1.5 s with nothing drawn).
+class SlicedIncubationController : public QObject, public QQmlIncubationController
+{
+public:
+    explicit SlicedIncubationController(QObject *parent)
+        : QObject(parent)
+    {
+        const QScreen *screen = QGuiApplication::primaryScreen();
+        const qreal hz = screen && screen->refreshRate() > 1 ? screen->refreshRate() : 60;
+        slice_ms = qMax(1, int(1000 / hz / 3));
+        timer.setSingleShot(true);
+        timer.setTimerType(Qt::PreciseTimer);
+        connect(&timer, &QTimer::timeout, this, [this] {
+            incubateFor(slice_ms);
+            if (incubatingObjectCount())
+                timer.start(slice_ms);
+        });
+    }
+
+protected:
+    void incubatingObjectCountChanged(int count) override
+    {
+        if (count > 0 && !timer.isActive())
+            timer.start(0);
+    }
+
+private:
+    int slice_ms = 5;
+    QTimer timer;
+};
+
 QmlMainWindow::QmlMainWindow(Settings *settings, bool exit_app_on_stream_exit)
     : QWindow()
     , settings(settings)
@@ -6105,8 +6142,11 @@ renderer_backend_ready:
     qml_engine->addImageProvider(QStringLiteral("musiccover"), new MusicCoverProvider);
     // Controller skins on the game picture and in the settings (controls/SkinPad.qml)
     qml_engine->addImageProvider(QStringLiteral("skin"), new SkinImageProvider);
-    if (!qml_engine->incubationController())
-        qml_engine->setIncubationController(quick_window->incubationController());
+    // The render control's window has none (no render loop): then the engine's work in slices of our own
+    if (!qml_engine->incubationController()) {
+        QQmlIncubationController *controller = quick_window->incubationController();
+        qml_engine->setIncubationController(controller ? controller : new SlicedIncubationController(this));
+    }
     connect(qml_engine, &QQmlEngine::quit, this, &QWindow::close);
 
     backend = new QmlBackend(settings, this);
