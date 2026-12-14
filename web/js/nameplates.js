@@ -203,6 +203,263 @@ function glint(ctx, x, y, s, colour = 'rgba(255, 255, 255, 0.95)') {
 // ------------------------------------------------------------------ what sits on the ring
 
 /** Each decoration: (ctx, plate, cx, cy, r (the picture), rr (the ring's middle), w (its width), t). */
+/** A jigsaw frame round the ring for a pair's two nameplates: pieces of sky over sea, one missing, the partner's
+ *  piece floating beside the gap. day: a sunset sky with a sun; otherwise a night sky with a moon and stars. */
+function jigsawFrame(ctx, p, cx, cy, rr, w, t, day) {
+  const n = 10;
+  const rin = rr + w * 0.5, rout = rr + w * 2.1, mid = (rin + rout) / 2;
+  const kr = (rout - rin) * 0.28;
+  const step = (Math.PI * 2) / n;
+  const edge = (k) => -Math.PI / 2 + k * step;
+  // The gap: upper right for the day piece, upper left for the night one, so the two fit side by side
+  const gap = day ? 1 : 8;
+  const sky = ctx.createLinearGradient(0, cy - rout, 0, cy + rout);
+  sky.addColorStop(0, p.ring[0]);
+  sky.addColorStop(0.5, p.accent[0]);
+  sky.addColorStop(1, p.accent[2]);
+  const knob = (k) => {
+    const a = edge(k);
+    const sgn = k % 2 ? 1 : -1;
+    const [mx, my] = around(cx, cy, mid, a);
+    const tx = -Math.sin(a) * sgn, ty = Math.cos(a) * sgn;
+    return { a, sgn, x: mx + tx * kr * 0.8, y: my + ty * kr * 0.8, fx: tx, fy: ty };
+  };
+  const cut = (k) => {
+    const c = knob(k);
+    const [n1x, n1y] = around(cx, cy, mid - kr * 0.55, c.a);
+    const [n2x, n2y] = around(cx, cy, mid + kr * 0.55, c.a);
+    const t1 = Math.atan2(n1y - c.y, n1x - c.x), t2 = Math.atan2(n2y - c.y, n2x - c.x);
+    const far = Math.atan2(c.fy, c.fx);
+    const norm = (v) => ((v % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const anti = !(norm(far - t1) < norm(t2 - t1));
+    const [ix, iy] = around(cx, cy, rin, c.a);
+    const [ox, oy] = around(cx, cy, rout, c.a);
+    ctx.moveTo(ix, iy);
+    ctx.lineTo(n1x, n1y);
+    ctx.arc(c.x, c.y, kr, t1, t2, anti);
+    ctx.lineTo(ox, oy);
+  };
+  // The pieces: one band of sky and sea, the window kept clear
+  ctx.fillStyle = sky;
+  ctx.beginPath();
+  ctx.arc(cx, cy, rout, 0, Math.PI * 2);
+  ctx.arc(cx, cy, rin, 0, Math.PI * 2, true);
+  ctx.fill();
+  // The light in the sky: a low sun, or a moon with stars
+  const [lx, ly] = around(cx, cy, mid, -Math.PI / 2 + (day ? -0.25 : 0.25));
+  if (day) {
+    glint(ctx, lx, ly, w * 1.4, 'rgba(255, 240, 176, 0.9)');
+    ctx.fillStyle = '#fff6d0';
+    ctx.beginPath();
+    ctx.arc(lx, ly, w * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    glint(ctx, lx, ly, w * 1.1, 'rgba(220, 230, 255, 0.7)');
+    ctx.fillStyle = '#eef2ff';
+    ctx.beginPath();
+    ctx.arc(lx, ly, w * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 7; i++) {
+      const tw = 0.5 + 0.5 * Math.sin(t * 2 + i * 1.9);
+      const [sx, sy] = around(cx, cy, rin + (rout - rin) * (0.25 + 0.5 * ((i * 0.37) % 1)), -Math.PI * (0.95 - i * 0.13));
+      glint(ctx, sx, sy, w * 0.2 * (0.5 + tw), 'rgba(255, 255, 255, 0.9)');
+    }
+  }
+  // Glitter on the sea in the lower pieces
+  for (let i = 0; i < 6; i++) {
+    const lit = Math.max(0, Math.sin(t * 2.2 + i * 1.7));
+    const [gx, gy] = around(cx, cy, mid + (i % 2 ? 0.3 : -0.3) * w, Math.PI * (0.2 + i * 0.12));
+    glint(ctx, gx, gy, w * 0.35 * lit, day ? 'rgba(255, 236, 190, 0.9)' : 'rgba(210, 225, 255, 0.85)');
+  }
+  // The missing piece: night shows through, the neighbours' knobs reaching into it
+  ctx.fillStyle = '#0c0a16';
+  ctx.beginPath();
+  ctx.arc(cx, cy, rout + 1, edge(gap), edge(gap + 1));
+  ctx.arc(cx, cy, rin - 1, edge(gap + 1), edge(gap), true);
+  ctx.closePath();
+  ctx.fill();
+  for (const k of [gap, gap + 1]) {
+    const c = knob(k);
+    const intoGap = (k === gap && c.sgn > 0) || (k === gap + 1 && c.sgn < 0);
+    ctx.fillStyle = intoGap ? sky : '#0c0a16';
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, kr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // The cuts between the pieces and the frame's edges
+  ctx.strokeStyle = 'rgba(20, 12, 30, 0.75)';
+  ctx.lineWidth = Math.max(1, w * 0.09);
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let k = 0; k < n; k++) cut(k);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, rout, edge(gap + 1), edge(gap) + Math.PI * 2);
+  ctx.moveTo(cx + Math.cos(edge(gap)) * rin, cy + Math.sin(edge(gap)) * rin);
+  ctx.arc(cx, cy, rin, edge(gap), edge(gap + 1), false);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, rin, edge(gap + 1), edge(gap) + Math.PI * 2);
+  ctx.stroke();
+  // The partner's piece, floating out beside the gap, turning a little
+  const ga = (edge(gap) + edge(gap + 1)) / 2;
+  const [fx, fy] = around(cx, cy, rout + w * 1.7 + Math.sin(t * 1.4) * w * 0.25, ga);
+  const sz = w * 1.25;
+  ctx.save();
+  ctx.translate(fx, fy);
+  ctx.rotate(ga + Math.PI / 2 + Math.sin(t * 0.9) * 0.18);
+  const pg = ctx.createLinearGradient(0, -sz, 0, sz);
+  pg.addColorStop(0, '#ffffff');
+  pg.addColorStop(0.4, p.accent[1]);
+  pg.addColorStop(1, p.accent[1]);
+  ctx.fillStyle = pg;
+  ctx.strokeStyle = 'rgba(20, 12, 30, 0.75)';
+  ctx.lineWidth = Math.max(1, w * 0.09);
+  ctx.beginPath();
+  ctx.moveTo(-sz, -sz);
+  ctx.lineTo(-sz * 0.3, -sz);
+  ctx.arc(0, -sz - sz * 0.22, sz * 0.34, Math.PI * 0.75, Math.PI * 0.25, false);
+  ctx.lineTo(sz, -sz);
+  ctx.lineTo(sz, -sz * 0.3);
+  ctx.arc(sz + sz * 0.22, 0, sz * 0.34, Math.PI * 1.25, Math.PI * 0.75, false);
+  ctx.lineTo(sz, sz);
+  ctx.lineTo(-sz, sz);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+  glint(ctx, fx - sz * 0.4, fy - sz * 0.4, w * 0.5 * (0.6 + 0.4 * Math.sin(t * 2)), 'rgba(255, 255, 255, 0.8)');
+}
+
+/** A suit's pip at (x, y), about 2s tall, in its colour. */
+function suitPip(ctx, suit, x, y, s, colour) {
+  ctx.fillStyle = colour;
+  if (suit === 'hearts') {
+    heart(ctx, x, y + s * 0.35, s * 0.95);
+    ctx.fill();
+  } else if (suit === 'diamonds') {
+    ctx.beginPath();
+    ctx.moveTo(x, y - s);
+    ctx.lineTo(x + s * 0.72, y);
+    ctx.lineTo(x, y + s);
+    ctx.lineTo(x - s * 0.72, y);
+    ctx.closePath();
+    ctx.fill();
+  } else if (suit === 'clubs') {
+    ctx.beginPath();
+    ctx.arc(x, y - s * 0.45, s * 0.42, 0, Math.PI * 2);
+    ctx.moveTo(x - s * 0.06 + s * 0.42, y + s * 0.12);
+    ctx.arc(x - s * 0.48, y + s * 0.12, s * 0.42, 0, Math.PI * 2);
+    ctx.moveTo(x + s * 0.48 + s * 0.42, y + s * 0.12);
+    ctx.arc(x + s * 0.48, y + s * 0.12, s * 0.42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + s * 0.3, y + s * 0.95);
+    ctx.lineTo(x - s * 0.3, y + s * 0.95);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.save();
+    ctx.translate(x, y - s * 0.05);
+    ctx.rotate(Math.PI);
+    heart(ctx, 0, s * 0.35, s * 0.95);
+    ctx.fill();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.moveTo(x, y + s * 0.1);
+    ctx.lineTo(x + s * 0.3, y + s * 0.95);
+    ctx.lineTo(x - s * 0.3, y + s * 0.95);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+/** The four aces fanned out by the ring, the wearer's own on top, and a stack of chips in its colours. */
+function acesFan(ctx, p, cx, cy, rr, w, t, suit) {
+  const ink = (su) => (su === 'hearts' || su === 'diamonds' ? '#d42a3c' : '#1c1c26');
+  const order = ['spades', 'hearts', 'clubs', 'diamonds'].filter((su) => su !== suit);
+  const wC = w * 3.0, hC = w * 4.2;
+  const [px, py] = around(cx, cy, rr + w * 0.4, -Math.PI * 0.25);
+  const base = -Math.PI * 0.24 + Math.PI / 2;
+  const card = (su, a, lift, top) => {
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(a);
+    ctx.translate(0, -lift);
+    const x0 = -wC / 2, y0 = -hC, rad = wC * 0.14;
+    ctx.beginPath();
+    ctx.moveTo(x0 + rad, y0);
+    ctx.lineTo(x0 + wC - rad, y0);
+    ctx.quadraticCurveTo(x0 + wC, y0, x0 + wC, y0 + rad);
+    ctx.lineTo(x0 + wC, -rad);
+    ctx.quadraticCurveTo(x0 + wC, 0, x0 + wC - rad, 0);
+    ctx.lineTo(x0 + rad, 0);
+    ctx.quadraticCurveTo(x0, 0, x0, -rad);
+    ctx.lineTo(x0, y0 + rad);
+    ctx.quadraticCurveTo(x0, y0, x0 + rad, y0);
+    ctx.closePath();
+    ctx.fillStyle = '#fbf6ea';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+    ctx.shadowBlur = w * 0.4;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = top ? p.accent[1] : 'rgba(60, 50, 40, 0.45)';
+    ctx.lineWidth = Math.max(1, w * (top ? 0.1 : 0.06));
+    ctx.stroke();
+    // The corner: an A and a small pip under it
+    const ax = x0 + wC * 0.2, ay = y0 + wC * 0.24;
+    ctx.strokeStyle = ink(su);
+    ctx.lineWidth = Math.max(1, w * 0.08);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(ax - wC * 0.08, ay + wC * 0.1);
+    ctx.lineTo(ax, ay - wC * 0.1);
+    ctx.lineTo(ax + wC * 0.08, ay + wC * 0.1);
+    ctx.moveTo(ax - wC * 0.045, ay + wC * 0.03);
+    ctx.lineTo(ax + wC * 0.045, ay + wC * 0.03);
+    ctx.stroke();
+    suitPip(ctx, su, ax, ay + wC * 0.3, wC * 0.08, ink(su));
+    // The ace's big pip in the middle
+    suitPip(ctx, su, 0, -hC * 0.48, wC * 0.26, ink(su));
+    ctx.restore();
+  };
+  card(order[0], base - 0.54, 0, false);
+  card(order[1], base - 0.18, 0, false);
+  card(order[2], base + 0.54, 0, false);
+  card(suit, base + 0.18, w * (0.35 + 0.2 * Math.sin(t * 1.6)), true);
+  // A twinkle on the own ace
+  const tw = Math.max(0, Math.sin(t * 2.2));
+  const [sx, sy] = around(cx, cy, rr + w * 4.6, -Math.PI * 0.2);
+  glint(ctx, sx, sy, w * 0.6 * tw);
+  spikesAt(ctx, sx, sy, w * 0.8 * tw, 'rgba(255, 255, 255, 0.9)', Math.max(1, w * 0.05));
+  // Chips stacked at the lower left, in the suit's two colours
+  const [qx, qy] = around(cx, cy, rr + w * 2.4, Math.PI * 0.8);
+  const cr = w * 1.5;
+  for (let k = 0; k < 4; k++) {
+    const y = qy - k * w * 0.48;
+    const colour = k % 2 ? p.accent[1] : p.accent[0];
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.beginPath();
+    oval(ctx, qx, y + w * 0.18, cr, cr * 0.4, 0);
+    ctx.fill();
+    ctx.fillStyle = colour;
+    ctx.beginPath();
+    oval(ctx, qx, y, cr, cr * 0.4, 0);
+    ctx.fill();
+    // The edge spots
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    for (let q = 0; q < 6; q++) {
+      const a = (q / 6) * Math.PI * 2 + k;
+      ctx.beginPath();
+      oval(ctx, qx + Math.cos(a) * cr * 0.8, y + Math.sin(a) * cr * 0.32, w * 0.2, w * 0.09, a);
+      ctx.fill();
+    }
+  }
+  const topY = qy - 3 * w * 0.48;
+  suitPip(ctx, suit, qx, topY, w * 0.36, 'rgba(255, 255, 255, 0.85)');
+}
+
 const DECO = {
   // ---- the looks' own
   steam(ctx, p, cx, cy, r, rr, w, t) {
@@ -3593,6 +3850,26 @@ const DECO = {
       ctx.lineTo(x - len, y);
       ctx.stroke();
     }
+  },
+  puzzleday(ctx, p, cx, cy, r, rr, w, t) {
+    // Golden Hour: a jigsaw of the sea at sunset round the ring, one piece missing, Blue Hour's piece beside it
+    jigsawFrame(ctx, p, cx, cy, rr, w, t, true);
+  },
+  puzzlenight(ctx, p, cx, cy, r, rr, w, t) {
+    // Blue Hour: the same jigsaw at night, its gap mirrored, Golden Hour's piece beside it
+    jigsawFrame(ctx, p, cx, cy, rr, w, t, false);
+  },
+  acehearts(ctx, p, cx, cy, r, rr, w, t) {
+    acesFan(ctx, p, cx, cy, rr, w, t, 'hearts');
+  },
+  acediamonds(ctx, p, cx, cy, r, rr, w, t) {
+    acesFan(ctx, p, cx, cy, rr, w, t, 'diamonds');
+  },
+  aceclubs(ctx, p, cx, cy, r, rr, w, t) {
+    acesFan(ctx, p, cx, cy, rr, w, t, 'clubs');
+  },
+  acespades(ctx, p, cx, cy, r, rr, w, t) {
+    acesFan(ctx, p, cx, cy, rr, w, t, 'spades');
   },
   kindred(ctx, p, cx, cy, r, rr, w, t) {
     // Four lights round the top, now spread, now gathered close (a breath every four seconds)
