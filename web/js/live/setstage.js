@@ -42,13 +42,15 @@ async function padShape() {
 
 /**
  * The stage and the set's pieces under it. `look()` gives the look in use ({id, name, colors,
- * previewUrl}) or null for the app's own; `skins()` the skins' list (the looks' own: family "look").
+ * previewUrl}) or null for the app's own; `skins()` the skins' list (the looks' own: family "look");
+ * `listed(id)` the look as the project's list has it ({kofi, shopUrl, earned}) or null.
  * update() when the look may have changed.
  */
 export class SetStage {
-  constructor({ look, skins }) {
+  constructor({ look, skins, listed = () => null }) {
     this.look = look;
     this.skins = skins;
+    this.listed = listed;
     this.id = null;
     this.me = { name: 'You', picture: null };
     this.view = null;
@@ -91,7 +93,17 @@ export class SetStage {
     this.useButton = el('button', 'ss-use-button', 'Use the set');
     this.useButton.type = 'button';
     this.useButton.addEventListener('click', () => this.useSet());
-    this.use.append(useText, this.useButton);
+    // The look's Ko-fi item: the full set, or each missing piece on its own
+    this.getButton = el('button', 'ss-get-button', 'Get the full set');
+    this.getButton.type = 'button';
+    this.getButton.hidden = true;
+    this.getButton.addEventListener('click', () => {
+      const l = this.listed(this.id) || {};
+      if (l.kofi) lookCall('open', { url: l.shopUrl || `https://ko-fi.com/s/${encodeURIComponent(l.kofi)}` });
+    });
+    const buttons = el('div', 'ss-use-buttons');
+    buttons.append(this.getButton, this.useButton);
+    this.use.append(useText, buttons);
     this.use.hidden = true;
     this.el.append(this.stage, this.piecesHead, this.pieces, this.use);
 
@@ -267,9 +279,13 @@ export class SetStage {
     const list = (xs) => (xs.length < 2 ? xs.map((p) => p.name).join('') : `${xs.slice(0, -1).map((p) => p.name).join(', ')} and ${xs[xs.length - 1].name}`);
     this.use.hidden = false;
     let line = `${look.name}'s ${list(pieces)} at once, with its look. Each stays changeable on its own.`;
+    const l = this.listed(this.id) || {};
     if (notOwned.length) line += ` Not yours yet: the ${list(notOwned)}.`;
     if (!owned.length) line = `${look.name}'s ${list(pieces)} aren't yours yet: they come with the look's set.`;
+    // Kindred: earned with friends, never sold
+    if (notOwned.length && l.earned) line += " They're earned, never sold: bring 3 friends (Friends › Bring your friends).";
     this.useLine.textContent = line;
+    this.getButton.hidden = !(notOwned.length && !l.earned && l.kofi);
     this.useButton.disabled = !toUse.length;
     this.useButton.textContent = toUse.length ? 'Use the set' : owned.length ? (justUsed ? 'Done' : 'In use') : 'Not yours yet';
   }

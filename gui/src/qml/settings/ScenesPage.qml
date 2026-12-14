@@ -934,6 +934,12 @@ C.SettingsPage {
             readonly property var owned: pieces.filter((p) => p.owned)
             readonly property var notOwned: pieces.filter((p) => !p.owned)
             readonly property var toUse: owned.filter((p) => !p.inUse)
+            /** The look as the project's list has it: its Ko-fi item (`kofi`, sold with each piece and as the full set), earned or not. */
+            readonly property var listed: sceneStage.look ? (page.storeById[sceneStage.look.id] || {}) : ({})
+            /** Earned with friends, never sold (Kindred): no Ko-fi, three friends brought. */
+            readonly property bool earned: !!useSetRow.listed.earned
+            /** What is missing can be bought: the look's own Ko-fi item (a look without one: no link). */
+            readonly property bool buyable: useSetRow.notOwned.length > 0 && !useSetRow.earned && (useSetRow.listed.kofi || "").length > 0
             function names(list) {
                 const n = list.map((p) => p.name);
                 return n.length < 2 ? n.join("") : qsTr("%1 and %2").arg(n.slice(0, -1).join(", ")).arg(n[n.length - 1]);
@@ -945,8 +951,18 @@ C.SettingsPage {
                         ? qsTr("%1's %2 aren't yours yet: they come with the look's set.").arg(sceneStage.look.name).arg(useSetRow.names(useSetRow.pieces))
                         : qsTr("%1's %2 at once, with its look. Each stays changeable on its own.").arg(sceneStage.look.name).arg(useSetRow.names(useSetRow.pieces))
                           + (useSetRow.notOwned.length > 0 ? " " + qsTr("Not yours yet: the %1.").arg(useSetRow.names(useSetRow.notOwned)) : "")
+                          + (useSetRow.notOwned.length > 0 && useSetRow.earned ? " " + qsTr("They're earned, never sold: bring 3 friends (Friends › Bring your friends).") : "")
             keywords: qsTr("whole set use all skin nameplate emotes entrance")
             textMinimum: 150
+
+            // The look's Ko-fi item: the full set, or each missing piece on its own
+            C.PillButton {
+                visible: useSetRow.buyable
+                small: true
+                iconName: "external"
+                text: qsTr("Get the full set")
+                onClicked: Qt.openUrlExternally(useSetRow.listed.shopUrl || ("https://ko-fi.com/s/" + useSetRow.listed.kofi))
+            }
 
             C.PillButton {
                 small: true

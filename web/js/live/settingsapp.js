@@ -402,7 +402,8 @@ function scenesPage() {
   looks.refresh().then(() => looks.refreshStore());
 
   // The look in use on a stage, its whole set (the desktop's LookSetStage.qml)
-  const stage = new SetStage({ look: () => chosenLook(values, localRedeemed()).look, skins: () => looks.skins });
+  const stage = new SetStage({ look: () => chosenLook(values, localRedeemed()).look, skins: () => looks.skins,
+    listed: (id) => looks.store().find((l) => l.id === id) || null });
   bind(() => stage.update());
 
   const brand = toggle('The app\'s name in the scenes', !!values('scenes/show_brand'), (on) => set('scenes/show_brand', on));
