@@ -177,9 +177,9 @@ C.ModalDialog {
                         centerY: heroItem.h * 0.2
                         focalX: heroItem.w * 0.24
                         focalY: heroItem.h * 0.2
-                        centerRadius: heroItem.w * 0.5
+                        centerRadius: heroItem.w * 0.6
                         GradientStop { position: 0; color: Qt.rgba(6 / 255, 5 / 255, 14 / 255, 0.98) }
-                        GradientStop { position: 0.7; color: Qt.rgba(6 / 255, 5 / 255, 14 / 255, 0.95) }
+                        GradientStop { position: 0.75; color: Qt.rgba(6 / 255, 5 / 255, 14 / 255, 0.95) }
                         GradientStop { position: 1; color: "transparent" }
                     }
                     PathRectangle { width: heroItem.w; height: heroItem.h }

@@ -294,7 +294,7 @@ export class WeekShow {
     this.shade.style.background = [
       `radial-gradient(${w * 0.36}px ${w * 0.36}px at ${sxp}% ${syp}%, ${rgba(this.accent, 0.4)}, ${rgba(this.accent, 0.1)} 55%, transparent)`,
       `linear-gradient(180deg, transparent ${(h * 0.66 / full) * 100}%, ${dark} 0.6) ${(h / full) * 100}%, ${dark} 0.9) 100%)`,
-      `radial-gradient(${w * 0.5}px ${w * 0.5}px at 24% ${(h * 0.2 / full) * 100}%, ${dark} 0.98), ${dark} 0.95) 70%, transparent)`,
+      `radial-gradient(${w * 0.6}px ${w * 0.6}px at 24% ${(h * 0.2 / full) * 100}%, ${dark} 0.98), ${dark} 0.95) 75%, transparent)`,
       wide ? `linear-gradient(90deg, ${dark} 0.92), ${dark} 0.72) 42%, ${dark} 0.35) 75%, ${dark} 0.2))`
         : `linear-gradient(180deg, ${dark} 0.74), ${dark} 0.52) 30%, ${dark} 0.64) 60%, ${dark} 0.82))`,
     ].join(', ');
