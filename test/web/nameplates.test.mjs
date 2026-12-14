@@ -133,7 +133,7 @@ test('players\' nameplates in the session state, as the app writes them (wear-ve
 });
 
 test('the looks\' own nameplates come as data from the looks server, drawn with a decoration the app knows', () => {
-  const served = ['steam', 'prism', 'route', 'geode', 'trails', 'plumes', 'lanterns', 'corona', 'hazard', 'kites', 'clover', 'powder', 'eggs', 'azulejo', 'honeycomb', 'tulips', 'bluebells', 'balloons', 'lotus', 'citrus', 'ferns', 'icing', 'beacon', 'flowercrown', 'synthwave', 'peaks', 'fireflies', 'planet', 'artdeco', 'branch', 'jellies', 'blinds', 'matrix', 'raindrops', 'dunes', 'gumballs'].map((deco, i) => ({
+  const served = ['steam', 'prism', 'route', 'geode', 'trails', 'plumes', 'lanterns', 'corona', 'hazard', 'kites', 'clover', 'powder', 'eggs', 'azulejo', 'honeycomb', 'tulips', 'bluebells', 'balloons', 'lotus', 'citrus', 'ferns', 'icing', 'beacon', 'flowercrown', 'synthwave', 'peaks', 'fireflies', 'planet', 'artdeco', 'branch', 'jellies', 'blinds', 'matrix', 'raindrops', 'dunes', 'gumballs', 'nebula', 'gears', 'curtains', 'mirrorball', 'storm', 'chrome'].map((deco, i) => ({
     id: `look-${deco}`, name: `Look ${i}`, look: `look-${deco}`, deco, ring: ['#f8e8d0', '#d9955a', '#7a4a24'],
     glow: 'rgba(217, 149, 90, 0.55)', text: ['#ffe4c8', '#e8b27a'], accent: ['#f8e8d0', '#5a3418', '#3f9a6a', '#4cc9ff', '#9d8bff', '#ffd166'] }));
   const bad = [
