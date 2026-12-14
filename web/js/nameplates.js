@@ -2668,11 +2668,11 @@ const DECO = {
   curtains(ctx, p, cx, cy, r, rr, w, t) {
     // A royal stage: crimson velvet curtains drawn back to both sides of the ring, a gold-fringed valance swagged
     // over the top, gold tassels, a warm spotlight glow behind
-    glint(ctx, cx, cy - rr * 0.2, rr + w * 3, 'rgba(244, 214, 140, 0.18)');
-    const top = cy - rr - w * 2.6;
+    glint(ctx, cx, cy - rr * 0.2, rr + w * 2, 'rgba(244, 214, 140, 0.18)');
+    const top = cy - rr - w * 1.6;
     const curtain = (side) => {
-      const outer = cx + side * (rr + w * 5);
-      const inner = cx + side * (rr + w * 1.0);
+      const outer = cx + side * (rr + w * 3.2);
+      const inner = cx + side * (rr + w * 0.6);
       const tie = cy + rr * 0.25;
       const g = ctx.createLinearGradient(outer, 0, inner, 0);
       g.addColorStop(0, 'rgba(90, 14, 30, 0)');
@@ -2683,38 +2683,38 @@ const DECO = {
       ctx.beginPath();
       ctx.moveTo(outer, top);
       ctx.lineTo(cx + side * (rr * 0.35), top);
-      ctx.quadraticCurveTo(inner, cy - rr * 0.4, cx + side * (rr + w * 1.6), tie);
-      ctx.quadraticCurveTo(cx + side * (rr + w * 1.2), cy + rr * 0.8, cx + side * (rr + w * 2.2), cy + rr + w * 1.2);
+      ctx.quadraticCurveTo(inner, cy - rr * 0.4, cx + side * (rr + w * 1.1), tie);
+      ctx.quadraticCurveTo(cx + side * (rr + w * 0.8), cy + rr * 0.75, cx + side * (rr + w * 1.5), cy + rr + w * 0.5);
       // A hem in soft folds out to the side
-      for (let k = 1; k <= 4; k++) {
-        const x = cx + side * (rr + w * (2.2 + k * 0.7));
-        ctx.quadraticCurveTo(x - side * w * 0.35, cy + rr + w * (1.2 + (k % 2 ? 0.45 : -0.1)), x, cy + rr + w * 1.2);
+      for (let k = 1; k <= 3; k++) {
+        const x = cx + side * (rr + w * (1.5 + k * 0.55));
+        ctx.quadraticCurveTo(x - side * w * 0.28, cy + rr + w * (0.5 + (k % 2 ? 0.35 : -0.08)), x, cy + rr + w * 0.5);
       }
-      ctx.lineTo(outer, cy + rr + w * 0.6);
+      ctx.lineTo(outer, cy + rr + w * 0.2);
       ctx.closePath();
       ctx.fill();
       // Folds
       ctx.strokeStyle = 'rgba(40, 4, 12, 0.45)';
       ctx.lineWidth = Math.max(1, w * 0.14);
-      for (let k = 1; k <= 3; k++) {
-        const x = outer - side * k * w * 0.95;
+      for (let k = 1; k <= 2; k++) {
+        const x = outer - side * k * w * 0.8;
         ctx.beginPath();
-        ctx.moveTo(x, top + w * 1.2);
-        ctx.quadraticCurveTo(x - side * w * 0.6, tie, x + side * w * 0.2, cy + rr + w * 1.1);
+        ctx.moveTo(x, top + w * 0.9);
+        ctx.quadraticCurveTo(x - side * w * 0.45, tie, x + side * w * 0.15, cy + rr + w * 0.4);
         ctx.stroke();
       }
       // The tassel at the tie-back
-      const [tx, ty] = [cx + side * (rr + w * 1.7), tie];
+      const [tx, ty] = [cx + side * (rr + w * 1.2), tie];
       ctx.fillStyle = p.accent[1];
       ctx.beginPath();
-      ctx.arc(tx, ty, w * 0.42, 0, Math.PI * 2);
+      ctx.arc(tx, ty, w * 0.34, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = p.accent[1];
       ctx.lineWidth = Math.max(1, w * 0.07);
       ctx.beginPath();
       for (let k = -2; k <= 2; k++) {
-        ctx.moveTo(tx, ty + w * 0.3);
-        ctx.lineTo(tx + k * w * 0.14 + Math.sin(t * 1.5 + k) * w * 0.05, ty + w * 1.3);
+        ctx.moveTo(tx, ty + w * 0.25);
+        ctx.lineTo(tx + k * w * 0.11 + Math.sin(t * 1.5 + k) * w * 0.04, ty + w * 1.0);
       }
       ctx.stroke();
     };
@@ -2722,19 +2722,19 @@ const DECO = {
     curtain(1);
     // The valance: swags of velvet across the top with gold fringe
     const swags = 3;
-    const left = cx - rr - w * 4.2, right = cx + rr + w * 4.2;
+    const left = cx - rr - w * 2.9, right = cx + rr + w * 2.9;
     // The gold rod the valance hangs from
     ctx.strokeStyle = p.accent[1];
     ctx.lineCap = 'round';
-    ctx.lineWidth = Math.max(1, w * 0.28);
+    ctx.lineWidth = Math.max(1, w * 0.22);
     ctx.beginPath();
-    ctx.moveTo(left - w * 0.4, top - w * 0.7);
-    ctx.lineTo(right + w * 0.4, top - w * 0.7);
+    ctx.moveTo(left - w * 0.3, top - w * 0.55);
+    ctx.lineTo(right + w * 0.3, top - w * 0.55);
     ctx.stroke();
-    for (const x of [left - w * 0.4, right + w * 0.4]) {
+    for (const x of [left - w * 0.3, right + w * 0.3]) {
       ctx.fillStyle = p.accent[1];
       ctx.beginPath();
-      ctx.arc(x, top - w * 0.7, w * 0.35, 0, Math.PI * 2);
+      ctx.arc(x, top - w * 0.55, w * 0.28, 0, Math.PI * 2);
       ctx.fill();
     }
     const span = (right - left) / swags;
@@ -2742,27 +2742,27 @@ const DECO = {
       const x0 = left + k * span, x1 = x0 + span;
       ctx.fillStyle = '#9a2238';
       ctx.beginPath();
-      ctx.moveTo(x0, top - w * 0.6);
-      ctx.lineTo(x1, top - w * 0.6);
-      ctx.lineTo(x1, top + w * 0.2);
-      ctx.quadraticCurveTo((x0 + x1) / 2, top + w * 2.2, x0, top + w * 0.2);
+      ctx.moveTo(x0, top - w * 0.5);
+      ctx.lineTo(x1, top - w * 0.5);
+      ctx.lineTo(x1, top + w * 0.1);
+      ctx.quadraticCurveTo((x0 + x1) / 2, top + w * 1.5, x0, top + w * 0.1);
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = p.accent[1];
-      ctx.lineWidth = Math.max(1, w * 0.16);
+      ctx.lineWidth = Math.max(1, w * 0.13);
       ctx.beginPath();
-      ctx.moveTo(x1, top + w * 0.2);
-      ctx.quadraticCurveTo((x0 + x1) / 2, top + w * 2.2, x0, top + w * 0.2);
+      ctx.moveTo(x1, top + w * 0.1);
+      ctx.quadraticCurveTo((x0 + x1) / 2, top + w * 1.5, x0, top + w * 0.1);
       ctx.stroke();
       // Fringe hanging from it
       ctx.lineWidth = Math.max(1, w * 0.06);
       ctx.beginPath();
-      for (let q = 1; q < 12; q++) {
-        const f = q / 12;
+      for (let q = 1; q < 10; q++) {
+        const f = q / 10;
         const x = x0 + (x1 - x0) * f;
-        const y = top + w * 0.2 + (1 - (2 * f - 1) * (2 * f - 1)) * w * 1.0;
+        const y = top + w * 0.1 + (1 - (2 * f - 1) * (2 * f - 1)) * w * 0.7;
         ctx.moveTo(x, y);
-        ctx.lineTo(x, y + w * 0.5);
+        ctx.lineTo(x, y + w * 0.38);
       }
       ctx.stroke();
     }
