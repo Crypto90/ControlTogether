@@ -410,6 +410,8 @@
 
 .hud-pads {
   display: flex;
+  /* On one line at the bottom: a shorter controller (a PS4's) keeps its name level with the others' */
+  align-items: flex-end;
   gap: 10px;
 }
 
