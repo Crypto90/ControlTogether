@@ -1437,6 +1437,11 @@ foreach ($set_files as $f) {
 check('a full set\'s code holds the look, its skin, emote pack, nameplate and entrance', is_array($set_found)
     && ($set_found['looks'] ?? null) === ['neon-night'] && ($set_found['skins'] ?? null) === ['night-drive'] && ($set_found['emotes'] ?? null) === ['neon-signs']
     && ($set_found['plates'] ?? null) === ['neon-night'] && ($set_found['entrances'] ?? null) === ['neon-arrival'], $set_found);
+[$st, $out] = $cli(['issue', 'kofi-set-0002', 'neon-night', 'entrance:neon-arrival', 'credits:2']);
+check('by hand too: an entrance of entrances.json, with a look and skins to choose', $st === 0 && strpos($out, 'entrance neon-arrival') !== false
+    && strpos($out, '2 skin(s) to choose') !== false, [$st, $out]);
+[$st] = $cli(['issue', 'kofi-set-0003', 'entrance:nope']);
+check('not an entrance there is none of', $st === 1, $st);
 unlink($work . '/looks/emotes.json');
 unlink($work . '/looks/entrances.json');
 

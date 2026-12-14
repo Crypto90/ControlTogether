@@ -2370,7 +2370,8 @@ function psrpt_looks_cli(array $args): int
     $codes = psrpt_looks_codes_dir($dir);
     $command = (string) ($args[0] ?? '');
     if ($command === 'issue' && count($args) >= 3 && trim((string) $args[1]) !== '') {
-        // Looks by their ids, skins as skin:<id>, skins to choose as credits:<n>, nameplates as plate:<id>
+        // Looks by their ids, skins as skin:<id>, skins to choose as credits:<n>, nameplates as plate:<id>,
+        // emote packs as emote:<id>, entrances as entrance:<id> (of entrances.json)
         $known = psrpt_looks_list($dir);
         $known_skins = psrpt_looks_skins_list($dir);
         $known_emotes = psrpt_looks_emotes_list($dir);
@@ -2378,7 +2379,16 @@ function psrpt_looks_cli(array $args): int
         $skins = [];
         $emotes = [];
         $plates = [];
+        $entrances = [];
         $credits = 0;
+        $entrance_data = json_decode((string) @file_get_contents($dir . DIRECTORY_SEPARATOR . 'entrances.json'), true);
+        $known_entrances = [];
+        foreach (is_array($entrance_data) && is_array($entrance_data['entrances'] ?? null) ? $entrance_data['entrances'] : [] as $entry) {
+            $entrance = is_array($entry) ? psrpt_looks_id($entry['id'] ?? null) : null;
+            if ($entrance !== null && ($entry['earned'] ?? false) !== true) {
+                $known_entrances[$entrance] = true;
+            }
+        }
         foreach (array_slice($args, 2) as $id) {
             $id = (string) $id;
             if (preg_match('/^credits:([1-9][0-9]{0,2})$/', $id, $m)) {
@@ -2390,25 +2400,24 @@ function psrpt_looks_cli(array $args): int
             } elseif (strncmp($id, 'plate:', 6) === 0 && (in_array(substr($id, 6), PSRPT_LOOKS_PLATES, true)
                 || isset(psrpt_looks_plates_released($dir, psrpt_looks_released($dir))[substr($id, 6)]))) {
                 $plates[substr($id, 6)] = substr($id, 6);
+            } elseif (strncmp($id, 'entrance:', 9) === 0 && isset($known_entrances[substr($id, 9)])) {
+                $entrances[substr($id, 9)] = substr($id, 9);
             } elseif (isset($known[$id])) {
                 $looks[$id] = $id;
             } else {
-                fwrite(STDERR, 'looks.json has no look "' . $id . '" (skins as skin:<id> from skins.json, skins to choose as credits:<n>, emote packs as emote:<id> from emotes.json, nameplates as plate:<id>)' . "\n");
+                fwrite(STDERR, 'looks.json has no look "' . $id . '" (skins as skin:<id> from skins.json, skins to choose as credits:<n>, emote packs as emote:<id> from emotes.json, nameplates as plate:<id>, entrances as entrance:<id> from entrances.json)' . "\n");
                 return 1;
             }
         }
-        // A code with nameplates is a set code (no credits in one); the rest as before
-        $code = $plates && $credits === 0
-            ? psrpt_looks_code_create_set($codes, trim((string) $args[1]),
-                ['looks' => array_values($looks), 'skins' => array_values($skins), 'plates' => array_values($plates), 'emotes' => array_values($emotes)])
-            : ($plates ? null : psrpt_looks_code_create($codes, array_values($looks), trim((string) $args[1]), '', '', array_values($skins), $credits, array_values($emotes)));
+        $code = psrpt_looks_code_create($codes, array_values($looks), trim((string) $args[1]), '', '', array_values($skins), $credits, array_values($emotes),
+            array_values($plates), array_values($entrances));
         if ($code === null) {
             fwrite(STDERR, "the code could not be stored in $codes\n");
             return 1;
         }
         fwrite(STDOUT, $code . "\n" . 'for ' . implode(', ', array_merge($looks, array_map(fn ($s) => 'skin ' . $s, $skins), array_map(fn ($e) => 'emotes ' . $e, $emotes),
-            array_map(fn ($p) => 'nameplate ' . $p, $plates)))
-            . ($credits > 0 ? ($looks || $skins || $emotes ? ', ' : '') . $credits . ' skin(s) to choose' : '')
+            array_map(fn ($p) => 'nameplate ' . $p, $plates), array_map(fn ($e) => 'entrance ' . $e, $entrances)))
+            . ($credits > 0 ? ($looks || $skins || $emotes || $plates || $entrances ? ', ' : '') . $credits . ' skin(s) to choose' : '')
             . '; its packs name ' . psrpt_looks_stamp(hash('sha256', trim((string) $args[1]))) . "\n");
         return 0;
     }
