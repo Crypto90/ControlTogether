@@ -92,6 +92,13 @@
 .shop-dot::after { content: ""; width: 7px; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.3); transition: width 0.2s; }
 .shop-dot.on::after { width: 20px; background: #f2c46a; }
 
+/* The next look, still to come */
+.shop-next-look { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 0 14px; height: 52px; border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); color: #f2c46a; }
+.shop-next-look[hidden] { display: none; }
+.shop-next-words { flex: 1; min-width: 0; color: var(--text-soft); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shop-next-look small { color: var(--text-dim); font-size: 12px; white-space: nowrap; }
+
 /* Bought already, nobody uses it; linking the Ko-fi e-mail */
 .shop-bought-list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .shop-bought-list[hidden], .shop-link[hidden] { display: none; }

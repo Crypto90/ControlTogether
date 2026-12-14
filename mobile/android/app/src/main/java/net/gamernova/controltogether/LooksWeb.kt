@@ -138,7 +138,7 @@ class LooksWeb(
     private fun call(name: String, a: JSONObject): JSONObject? = when (name) {
         "identity" -> JSONObject().put("owner", keep.ownerToken)
             .put("inst", keep.installationSeed?.let { Native.installationPublic(it) } ?: "")
-        "fetch" -> fetch(a.optString("url"), a.optString("body"))
+        "fetch" -> fetch(a.optString("url"), a.optString("body"), a.optBoolean("binary"))
         "skinFile" -> skinFile(a.optString("id"), a.optInt("version"))
         "checkSupporter" -> JSONObject(Native.supporterCheck(a.optString("key")))
         "setLook" -> {
@@ -193,9 +193,12 @@ class LooksWeb(
     }
 
     /** To the looks server only: POST with a body, GET without. */
-    private fun fetch(url: String, body: String): JSONObject {
+    private fun fetch(url: String, body: String, binary: Boolean = false): JSONObject {
         if (!url.startsWith(LOOKS_URL)) return JSONObject().put("status", 0).put("text", "")
         val (status, data) = request(url, body)
+        // binary: a look's preview for the shop (web/js/shopview.js), as base64
+        if (binary) return JSONObject().put("status", status)
+            .put("base64", android.util.Base64.encodeToString(data.take(2 * 1024 * 1024).toByteArray(), android.util.Base64.NO_WRAP))
         return JSONObject().put("status", status).put("text", String(data.take(1024 * 1024).toByteArray(), Charsets.UTF_8))
     }
 

@@ -288,8 +288,14 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
         case "identity":
             done(["owner": settings.ownerToken, "inst": settings.installationPublic])
         case "fetch":
+            // binary: a look's preview for the shop (web/js/shopview.js), as base64
+            let binary = a["binary"] as? Bool ?? false
             fetch(a["url"] as? String ?? "", body: a["body"] as? String ?? "") { status, data in
-                done(["status": status, "text": String(data: data.prefix(1024 * 1024), encoding: .utf8) ?? ""])
+                if binary {
+                    done(["status": status, "base64": data.prefix(2 * 1024 * 1024).base64EncodedString()])
+                } else {
+                    done(["status": status, "text": String(data: data.prefix(1024 * 1024), encoding: .utf8) ?? ""])
+                }
             }
         case "skinFile":
             skinFile(a["id"] as? String ?? "", version: a["version"] as? Int ?? 0, done: done)

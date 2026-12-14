@@ -47,7 +47,9 @@ export class GiftSource {
           const r = await this.fetch(`${this.url}?v=1`, { method: 'GET' });
           const a = r.ok ? JSON.parse(await r.text()) : null;
           const arr = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
-          this.listed = a && a.ok ? { looks: arr(a.looks), skins: arr(a.skins), plates: arr(a.plates), emotes: arr(a.emotes) } : null;
+          this.listed = a && a.ok ? { looks: arr(a.looks), skins: arr(a.skins), plates: arr(a.plates), emotes: arr(a.emotes),
+            // The next look: its day and hint, nothing that names it (the shop's "Next look")
+            next: a.next && typeof a.next === 'object' ? a.next : null } : null;
           // The looks' own nameplates, drawn from these data (nameplates.js)
           if (a && a.ok) addPlates(a.plates);
         } catch (e) {

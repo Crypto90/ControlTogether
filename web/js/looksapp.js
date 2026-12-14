@@ -38,6 +38,8 @@ import { KofiLink, stateOf, whatOfPurchase } from './kofilink.js';
 import { addPlates, allPlates, nameplateOf, sold } from './nameplates.js';
 import { plateFrame, plateName } from './plateview.js';
 import { keepOwned, ownedFrom, ownedOfProofs } from './ownedhere.js';
+import { ShopView } from './shopview.js';
+import { GiftSource } from './friends/giftview.js';
 
 const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
 const KOFI_SHOP = 'https://ko-fi.com/crypto90/shop';
@@ -260,10 +262,48 @@ class Page {
     }
   }
 
-  /** What this app owns, for its friends panel to tell the friends (ownedhere.js). */
-  noteOwned() {
+  /** What this app owns: for its friends panel to tell the friends (ownedhere.js), and the shop's "Yours". */
+  ownedNow() {
     const o = ownedFrom({ skins: skins.owned, looks: this.redeemedLooks, plates: this.ownedPlates, supporter: !!skins.supporter });
-    keepOwned({ items: [...new Set([...o.items, ...this.proven])].sort(), all: o.all });
+    return { items: [...new Set([...o.items, ...this.proven])].sort(), all: o.all };
+  }
+
+  noteOwned() {
+    keepOwned(this.ownedNow());
+  }
+
+  /**
+   * The shop for oneself (shopview.js): on a shelf, or at one thing's page. Its list, pictures and
+   * peeks come through the app (call fetch, binary for pictures), as the rest of this page's.
+   */
+  openShop(only = '', what = '') {
+    if (!this.shop) {
+      const fetchFn = async (url, init = {}) => {
+        const r = await call('fetch', { url: String(url), body: init.body ? String(init.body) : '', binary: !!init.binary });
+        const status = r ? Number(r.status) || 0 : 0;
+        return { ok: status >= 200 && status < 300, status, text: async () => (r && r.text) || '',
+          arrayBuffer: async () => (r && r.base64 ? bytes(r.base64).buffer : new ArrayBuffer(0)) };
+      };
+      this.shop = new ShopView({
+        source: new GiftSource(fetchFn, LOOKS_URL),
+        open: (url) => call('open', { url }),
+        kofi: this.kofi,
+        redeem: async (code) => {
+          const text = await this.redeem(code);
+          return { ok: !this.noteFailed, text };
+        },
+        use: async (ref) => {
+          await this.usePurchase(ref);
+          return { answer: { ok: !this.noteFailed } };
+        },
+        owns: (w) => this.ownedNow().items.includes(w),
+        supporter: () => !!skins.supporter,
+        wear: () => this.changed(),
+        closed: () => this.changed(),
+      });
+      document.body.append(this.shop.el);
+    }
+    this.shop.start({ mode: 'me', only, what, who: null });
   }
 
   draw() {
@@ -502,16 +542,16 @@ class Page {
       title: 'Your nameplate',
       textMin: 150,
       subtitle: supporter ? 'A frame round your picture and your name in its colours: your friends see it, and everybody you play with. As a supporter every nameplate is yours.'
-        : 'A frame round your picture and your name in its colours: your friends see it, and everybody you play with. 2 € each on Ko-fi, yours for good; or every one while you\'re a supporter.',
-      controls: supporter ? [] : [pill('ghost', 'Ko-fi shop', 'link', () => call('open', { url: KOFI_SHOP }))],
+        : 'A frame round your picture and your name in its colours: your friends see it, and everybody you play with. Yours show here; every one is in the Shop.',
+      controls: [pill(supporter ? 'ghost' : 'brand', 'Shop', 'gift', () => this.openShop('plates'))],
     })];
     const g = group('Nameplate', rows);
     const grid = el('div', 'plate-grid');
     grid.setAttribute('role', 'radiogroup');
     grid.setAttribute('aria-label', 'Your nameplate');
     const worn = this.plate;
-    // The apps' own and the looks' own the server listed (only those out, with their looks)
-    for (const id of ['', ...Object.keys(allPlates())]) grid.append(this.plateTile(id, worn));
+    // One's own (the apps' and the looks' the server listed): the others are in the shop
+    for (const id of ['', ...Object.keys(allPlates())]) if (!id || this.ownsPlate(id)) grid.append(this.plateTile(id, worn));
     g.card.append(grid);
     return g;
   }
@@ -538,7 +578,7 @@ class Page {
     b.addEventListener('click', () => {
       if (owned) {
         if (!chosen) this.setPlate(id);
-      } else if (!earned) call('open', { url: KOFI_SHOP });
+      } else if (!earned) this.openShop('', `plate:${id}`);
     });
     return b;
   }
@@ -551,15 +591,15 @@ class Page {
       textMin: 150,
       subtitle: supporter ? 'Every skin is yours as a supporter. Everybody in your sessions sees the one you wear.'
         : credits ? `You may choose ${credits} more skin${credits === 1 ? '' : 's'} with your code: try one on, then choose it. It stays yours.`
-          : 'Each 3 € on Ko-fi, any four for 9 €, or all of them with a membership. Try one on to see it on your controller.',
-      controls: supporter ? [] : [pill('ghost', 'Ko-fi shop', 'link', () => call('open', { url: KOFI_SHOP }))],
+          : 'Your skins, on your controller in every session. Every skin is in the Shop: each 3 €, any four for 9 €.',
+      controls: [pill(supporter ? 'ghost' : 'brand', 'Shop', 'gift', () => this.openShop('skins'))],
     });
     const rows = [intro];
     const trying = this.tryOn ? (this.list || []).find((s) => s.id === this.tryOn) : null;
     if (trying) {
       const controls = [];
       if (credits > 0 && !this.owns(trying.id)) controls.push(pill('primary', `Choose it · ${credits} left`, '', () => this.confirmChoose(trying)));
-      if (!this.owns(trying.id)) controls.push(pill('ghost', 'Get it · 3 €', 'link', () => call('open', { url: trying.kofi ? 'https://ko-fi.com/s/' + trying.kofi : KOFI_SHOP })));
+      if (!this.owns(trying.id)) controls.push(pill('ghost', 'Get it · 3 €', 'gift', () => this.openShop('', `skin:${trying.id}`)));
       controls.push(pill('ghost', 'Take it off', '', () => {
         this.tryOn = '';
         this.draw();
@@ -588,8 +628,13 @@ class Page {
     if (this.list === null) g.card.append(el('p', 'skin-section-note', 'Looking for the skins…'));
     else if (this.listError) g.card.append(el('p', 'skin-section-note', this.listError));
     const nextSkin = nextLook(this.nextRaw);
+    // One's own; with skins still to choose by a code, every one (tried on, then chosen); the rest is in the shop
+    const shown = (sk) => credits > 0 || this.owns(sk.id);
+    if (this.list && this.list.length && !this.list.some(shown)) {
+      g.card.append(el('p', 'skin-section-note', 'No skins of your own yet. Browse them all in the Shop.'));
+    }
     for (const [family, title] of FAMILIES) {
-      const list = (this.list || []).filter((s) => (s.family || 'own') === family);
+      const list = (this.list || []).filter((s) => (s.family || 'own') === family && shown(s));
       // The looks' skins start with the one of next week's look, teased, as the Look page does
       const teased = family === 'look' && !!nextSkin && !!nextSkin.skinTease;
       if (!list.length && !teased) continue;

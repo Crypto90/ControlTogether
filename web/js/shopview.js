@@ -14,6 +14,7 @@ import { whatOfPurchase } from './kofilink.js';
 import { SkinPadView } from './skinpad.js';
 import { plateFrame } from './plateview.js';
 import { OPTION_WORDS, SHELVES, counts, isNew, lookPage, mineOf, newest, shelves } from './shopmodel.js';
+import { nextLook } from './live/lookpacks.js';
 
 const DRAFTS = 'ct.gift.drafts';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -298,10 +299,11 @@ export class ShopView {
     // ---- the shop itself
     this.body = el('div', 'shop-body');
     this.hero = el('div', 'shop-hero');
+    this.next = el('div', 'shop-next-look');
     this.bought = el('div', 'shop-bought-list');
     this.linkBox = this.buildLink();
     this.shelvesBox = el('div', 'shop-shelves');
-    this.body.append(this.hero, this.bought, this.linkBox, this.shelvesBox);
+    this.body.append(this.hero, this.next, this.bought, this.linkBox, this.shelvesBox);
 
     // ---- a look's or an item's page
     this.pageVeil = el('div', 'shop-page-veil');
@@ -541,6 +543,7 @@ export class ShopView {
     this.forChip.append(el('span', '', 'for'), el('b', '', friend ? name : 'you'));
     this.renderChips();
     this.renderHero();
+    this.renderNext();
     this.renderBought();
     this.renderShelves();
     this.renderPage();
@@ -647,6 +650,18 @@ export class ShopView {
     });
     if (all.length < 2) dots.hidden = true;
     this.hero.replaceChildren(pic, words_, show, dots);
+  }
+
+  /** The next look, still to come: its day and hint, nothing that names it (its skin and pieces neither). */
+  renderNext() {
+    const listed = this.o.source.listed;
+    const n = listed && listed.next ? nextLook(listed.next) : null;
+    this.next.hidden = !n || !!this.only || !!this.search.input.value.trim();
+    if (this.next.hidden) return;
+    const all = this.mode === 'me' && this.o.supporter && this.o.supporter();
+    const side = this.mode === 'friend' ? `Give it from ${n.weekday}` : all ? `Yours on ${n.weekday}` : '';
+    this.next.replaceChildren(icon('calendar', 18), el('span', 'shop-next-words', `Next look ${n.when} (${n.day})${n.hint ? ` · ${n.hint}` : ''}`),
+      ...(side ? [el('small', '', side)] : []));
   }
 
   startHero() {
