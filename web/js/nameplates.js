@@ -1793,52 +1793,71 @@ const DECO = {
     }
   },
   peaks(ctx, p, cx, cy, r, rr, w, t) {
-    // Northern lights hanging over the ring in curtains, mint into violet, and snow-capped peaks below on both sides
+    // Northern lights across the sky over the ring: bands waving from side to side, each with a bright mint hem low
+    // down and its light rising from it, fading into violet; snow-capped peaks below on both sides
     ctx.lineCap = 'round';
-    const veil = ctx.createRadialGradient(cx, cy, rr + w * 0.9, cx, cy, rr + w * 5);
-    veil.addColorStop(0, faded(p.accent[1], 0.6));
-    veil.addColorStop(0.45, 'rgba(90, 239, 196, 0.32)');
-    veil.addColorStop(0.75, 'rgba(179, 155, 255, 0.2)');
-    veil.addColorStop(1, 'rgba(179, 155, 255, 0)');
-    const curtain = (phase, from, to) => {
-      const steps = 36;
-      const inner = [], outer = [];
+    const x0 = cx - rr - w * 5.2, x1 = cx + rr + w * 5.2;
+    const mint = [90, 239, 196], violet = [179, 155, 255];
+    const band = (phase, lift, height, strength) => {
+      const steps = 48;
+      const hem = [], tall = [];
       for (let i = 0; i <= steps; i++) {
         const f = i / steps;
-        const a = -Math.PI * from + f * Math.PI * (from - to);
-        const fold = Math.sin(f * 7 + t * 0.8 + phase) * 0.5 + Math.sin(f * 17 - t * 1.1 + phase) * 0.15;
-        const d = rr + w * (1.1 + 0.6 * fold);
-        inner.push(around(cx, cy, d, a));
-        outer.push(around(cx, cy, d + w * (1.6 + 1.4 * (0.5 + 0.5 * Math.sin(f * 4 - t * 0.5 + phase))), a + fold * 0.03));
+        const x = x0 + (x1 - x0) * f;
+        const u = (x - cx) / (x1 - cx);
+        hem.push([x, cy - rr - w * lift + u * u * rr * 0.85 + Math.sin(f * 5.5 + t * 0.6 + phase) * w * 0.55]);
+        tall.push(w * height * (0.55 + 0.45 * Math.sin(f * 4.1 - t * 0.45 + phase)) * (1 - 0.45 * u * u));
       }
-      ctx.fillStyle = veil;
+      // Its light, in layers rising from the hem, mint into violet, fading as it goes up
+      const layers = 7;
+      for (let k = 0; k < layers; k++) {
+        const lo = k / layers, hi = (k + 1) / layers;
+        const m = (k + 0.5) / layers;
+        const c = mint.map((v, j) => Math.round(v + (violet[j] - v) * m));
+        // Fade in at both ends of the band
+        ctx.fillStyle = `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${(strength * 0.6 * (1 - m) * (1 - m) + 0.05).toFixed(3)})`;
+        ctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const e = Math.min(1, Math.min(i, steps - i) / 8);
+          const [x, y] = hem[i];
+          const yy = y - tall[i] * lo * e;
+          if (i) ctx.lineTo(x, yy);
+          else ctx.moveTo(x, yy);
+        }
+        for (let i = steps; i >= 0; i--) {
+          const e = Math.min(1, Math.min(i, steps - i) / 8);
+          ctx.lineTo(hem[i][0], hem[i][1] - tall[i] * hi * e);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Rays standing in it, of many heights
+      ctx.strokeStyle = `rgba(205, 255, 238, ${(0.1 * strength).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, w * 0.3);
+      ctx.shadowColor = 'rgba(205, 255, 238, 0.5)';
+      ctx.shadowBlur = w * 0.5;
       ctx.beginPath();
-      inner.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-      for (let i = steps; i >= 0; i--) ctx.lineTo(outer[i][0], outer[i][1]);
-      ctx.closePath();
-      ctx.fill();
-      // Its folds: faint rays of light hanging in it, of many lengths
-      ctx.strokeStyle = 'rgba(190, 255, 235, 0.22)';
-      ctx.lineWidth = Math.max(1, w * 0.1);
-      ctx.beginPath();
-      for (let i = 0; i <= steps; i += 1) {
-        const k = 0.3 + 0.7 * Math.abs(Math.sin(i * 1.93 + phase));
-        ctx.moveTo(inner[i][0], inner[i][1]);
-        ctx.lineTo(inner[i][0] + (outer[i][0] - inner[i][0]) * k, inner[i][1] + (outer[i][1] - inner[i][1]) * k);
+      for (let i = 3; i <= steps - 3; i += 2) {
+        const k = 0.35 + 0.65 * Math.abs(Math.sin(i * 1.93 + phase + t * 0.3));
+        ctx.moveTo(hem[i][0], hem[i][1]);
+        ctx.lineTo(hem[i][0], hem[i][1] - tall[i] * k);
       }
       ctx.stroke();
-      // Its bright lower hem
-      ctx.strokeStyle = faded(p.accent[1], 0.85);
+      // The bright hem
+      ctx.strokeStyle = faded(p.accent[1], 0.55 * strength);
       ctx.shadowColor = faded(p.accent[1], 0.9);
-      ctx.shadowBlur = w * 0.6;
-      ctx.lineWidth = Math.max(1, w * 0.12);
+      ctx.shadowBlur = w * 1.0;
+      ctx.lineWidth = Math.max(1, w * 0.18);
       ctx.beginPath();
-      inner.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      for (let i = 2; i <= steps - 2; i++) {
+        if (i === 2) ctx.moveTo(hem[i][0], hem[i][1]);
+        else ctx.lineTo(hem[i][0], hem[i][1]);
+      }
       ctx.stroke();
       ctx.shadowBlur = 0;
     };
-    curtain(0, 0.95, 0.42);
-    curtain(2.1, 0.62, 0.08);
+    band(1.7, 2.3, 4.0, 0.6);
+    band(0, 1.2, 3.6, 1);
     // Peaks: a range each side of the ring's foot, dark with snow on the tops
     const base = cy + rr * 0.85;
     const range = (pts) => {
@@ -2001,7 +2020,7 @@ const DECO = {
     }
   },
   artdeco(ctx, p, cx, cy, r, rr, w, t) {
-    // Art deco in gold: a sunburst fanning over the ring in fine rays, stepped arcs, ziggurat wings on the sides,
+    // Art deco in gold: a sunburst fanning over the ring in fine rays, an arc at its foot, ziggurat wings on the sides,
     // a diamond below, a sheen of light sweeping across it
     const sweep = -Math.PI * 0.95 + ((t * 0.25) % 1.4) * Math.PI;
     const gold = (a, base) => {
@@ -2021,8 +2040,8 @@ const DECO = {
       ctx.lineTo(x1, y1);
       ctx.stroke();
     }
-    // Stepped arcs over the fan
-    for (const [d, width] of [[0.75, 0.16], [3.7, 0.12], [4.1, 0.08]]) {
+    // A fine arc at the fan's foot
+    for (const [d, width] of [[0.75, 0.16]]) {
       ctx.strokeStyle = faded(p.accent[0], 0.95);
       ctx.lineWidth = Math.max(1, w * width);
       ctx.beginPath();
