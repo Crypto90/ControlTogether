@@ -29,7 +29,6 @@ Item {
         width: Math.min(name.maxWidth, implicitWidth)
         elide: Text.ElideRight
         color: name.plate ? "white" : name.plainColor
-        font.family: "Plus Jakarta Sans"
         font.pixelSize: name.pixelSize
         font.weight: name.weight
         // With a nameplate only its shape is used, as the mask of the colours below

@@ -20,11 +20,14 @@
 //                                                 skins page and answers with ctFriends.giftOpened(id, ok, note)
 //                 {type: 'giftuse', what}         where an opened gift is used (Controller skins)
 //                 {type: 'open', url}             a link outside the app (Ko-fi, to buy a gift): https only
+//                 {type: 'vouch', id, r}          Bring your friends: the app signs "psrpt-vouch1 <r>" with its
+//                                                 installation key (ct_vouch_sign), answered with ctVouchDone(id, inst, sig)
 //                 {type: 'identity', id}          this installation's owner token for the looks server (its
 //                                                 linked Ko-fi purchases), answered with ctIdentityDone(id, owner)
 //   app -> panel  ctFriends.show(chat), .showLink(link), .setProfile(name, jpegBase64), .setPlaying(game | null),
 //                 .setPad(pad | null) (the app's own controller as friends see it: friends/pad.js),
 //                 .setPlate(id) (the app's own nameplate as friends see it: nameplates.js, '' for none),
+//                 .played(names, ms) (Bring your friends: time in a session with these players),
 //                 .setHosting(card | null) (the session the app hosts: {invite, web, title, host, game, cover,
 //                 console, policy, control, players, max, talk, locked}; friends see it in the status and
 //                 join from there while there is room, and it goes into chats with Invite),
@@ -40,6 +43,7 @@
 //   app -> page   ctFriendsCheck.run(name)
 
 import { FriendsPanel } from './friends/panel.js';
+import { DEFAULT_LOOKS_URL } from './servers.js';
 import { setInSettings } from './insettings.js';
 import { FriendsClient } from './friends/client.js';
 import { checkOnce, keepHosting, noteFor, readHosting, sawHosting } from './friends/check.js';
@@ -74,6 +78,36 @@ window.ctIdentityDone = (id, owner) => {
   idWaiting.delete(id);
   done(String(owner || ''));
 };
+// Bring your friends: the app's installation key signs the vouch (only an invite code, ct_vouch_sign)
+const vouchWaiting = new Map();
+window.ctVouchDone = (id, inst, sig) => {
+  const done = vouchWaiting.get(id);
+  if (!done) return;
+  vouchWaiting.delete(id);
+  done({ inst: String(inst || ''), sig: String(sig || '') });
+};
+function appVouch(r) {
+  return new Promise((resolve) => {
+    const id = ++idSeq;
+    vouchWaiting.set(id, resolve);
+    post({ type: 'vouch', id, r });
+    setTimeout(() => {
+      if (vouchWaiting.delete(id)) resolve({ inst: '', sig: '' });
+    }, 10000);
+  });
+}
+
+/** One request to the looks server through the app: its answer's JSON, or null. */
+async function looksPost(fields) {
+  try {
+    const r = await appFetch(DEFAULT_LOOKS_URL, { method: 'POST', body: new URLSearchParams({ v: '1', ...fields }).toString(),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    return JSON.parse(await r.text());
+  } catch (e) {
+    return null;
+  }
+}
+
 function appOwner() {
   return new Promise((resolve) => {
     const id = ++idSeq;
@@ -154,10 +188,30 @@ function startPanel() {
     onPad: (pad) => post({ type: 'giftuse', what: pad && pad.kind === 'skin' ? `skin:${pad.id}` : 'skin:' }),
     onOpenUrl: (url) => post({ type: 'open', url: String(url || '') }),
     looksOwner: appOwner,
+    // Bring your friends: the invite (the looks server, with the app's owner token), the vouch signed
+    // by the app's installation key, and the set put on in the app's Controller skins (as a gift)
+    onBring: async () => {
+      const owner = await appOwner();
+      const a = owner ? await looksPost({ action: 'invite', owner }) : null;
+      if (a && a.ok === true && typeof a.r === 'string') {
+        panel.setBring({ r: a.r, rewarded: a.rewarded === true, code: typeof a.code === 'string' ? a.code : '' });
+      }
+    },
+    onVouch: async (r) => {
+      const { inst, sig } = await appVouch(r);
+      if (!inst || !sig) return false;
+      const a = await looksPost({ action: 'vouch', r, inst, sig });
+      return !!a && (a.ok === true || ['already', 'own', 'unknown'].includes(a.code));
+    },
+    onEarned: (code) => post({ type: 'gift', code, id: 'kindred', what: 'set' }),
     notifyWords: () => true,
     // The phone and tablet apps host sessions (the TV's too): friends may join them from the status
     hosts: true,
   });
+  // Bring your friends: how far it is, again every hour (first when friends come on: onBring)
+  setInterval(() => {
+    if (panel.fr.enabled) panel.o.onBring();
+  }, 3600 * 1000);
   // A friend who starts hosting while the app looks: the checks in the background do not tell it again
   panel.fr.addEventListener('hosting', (e) => sawHosting(storage(), e.detail && e.detail.fp));
 
@@ -185,6 +239,8 @@ function startPanel() {
     setProfile: (name, jpegBase64) => panel.setProfile(name, bytes(jpegBase64)),
     setPad: (pad) => panel.setPad(pad && typeof pad === 'object' ? pad : null),
     setPlate: (id) => panel.setPlate(typeof id === 'string' ? id : ''),
+    /** Bring your friends: some time played in a session with these players (their names), counted with friends. */
+    played: (names, ms) => panel.played(Array.isArray(names) ? names.map(String) : [], Number(ms) || 0),
     setActivity: (text) => panel.setActivity(text || ''),
     /** In a friend's session (the game's name, or empty), as the page and the desktop app say it; null: in none. */
     setPlaying: (game) => {

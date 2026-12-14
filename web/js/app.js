@@ -2627,6 +2627,15 @@ function applyFeedback(f, force) {
 }
 
 /** Everybody in the session, the way the display and the menu want them. */
+/** Bring your friends: this browser's invite code and how far it is (the looks server's), onto the friends card and panel. */
+function bringRefresh() {
+  // Only with friends on: an invite goes on the friend card
+  if (!friends || !friends.fr || !friends.fr.enabled) return;
+  supporterProof.invite().then((state) => {
+    if (state && friends) friends.setBring(state);
+  }).catch(() => {});
+}
+
 function playersNow() {
   const s = lastState;
   if (!s) return [];
@@ -4171,8 +4180,18 @@ function start() {
       if (pad.kind === 'skin') window.open(listed && listed.kofi ? `https://ko-fi.com/s/${listed.kofi}` : KOFI_SHOP, '_blank', 'noopener');
       else if (skinsDialog) skinsDialog.show();
     },
+    // Bring your friends: 20 minutes played with the friend we came through, vouched for with this browser's key
+    onVouch: (r) => supporterProof.vouch(r),
+    onBring: () => bringRefresh(),
   });
   friendsPad();
+  setInterval(bringRefresh, 3600 * 1000);
+  // Bring your friends counts the time played together: every half minute in a session, who else is in it
+  setInterval(() => {
+    if (!session || !session.welcome || !lastState) return;
+    const names = playersNow().filter((p) => !p.you).map((p) => p.name);
+    if (names.length) friends.played(names, 30000);
+  }, 30000);
   $('friends-button').addEventListener('click', () => friends.show());
   showFriendsCount(0, 0);
 

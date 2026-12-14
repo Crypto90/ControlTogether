@@ -258,6 +258,16 @@ void QmlSettings::supportNoticeShown()
     settings->SetSupportNoticeShown(QDateTime::currentSecsSinceEpoch());
 }
 
+bool QmlSettings::bringShown() const
+{
+    return settings->GetValue(QStringLiteral("friends/bring_shown"), false).toBool();
+}
+
+void QmlSettings::setBringShown()
+{
+    settings->SetValue(QStringLiteral("friends/bring_shown"), true);
+}
+
 QString QmlSettings::introState() const
 {
     return settings->GetIntroState();

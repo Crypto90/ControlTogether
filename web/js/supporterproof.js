@@ -152,6 +152,43 @@ export class SupporterProof {
     }
   }
 
+  /** One request to the looks server with these fields; its answer's JSON, or null. */
+  async post(fields) {
+    try {
+      const r = await this.fetcher(this.url, { method: 'POST', body: new URLSearchParams({ v: '1', ...fields }),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      const a = await r.json();
+      return a && typeof a === 'object' ? a : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** Bring your friends (docs/friends.md): this browser's invite code, how many vouched, the set's code once ours; null when out of reach. */
+  async invite() {
+    const a = await this.post({ action: 'invite', owner: this.owner() });
+    return a && a.ok === true && typeof a.r === 'string' ? { r: a.r, friends: Number(a.friends) || 0, rewarded: a.rewarded === true,
+      code: typeof a.code === 'string' ? a.code : '' } : null;
+  }
+
+  /**
+   * Vouches, as a friend new to ControlTogether who played 20 minutes with the one whose invite code
+   * `r` is: signed with this browser's key. True when it counts (or never can: vouched already, one's
+   * own, no such invite), false to try again later.
+   */
+  async vouch(r) {
+    const mine = await this.installation();
+    if (!mine || typeof r !== 'string') return false;
+    let sig;
+    try {
+      sig = new Uint8Array(await this.subtle.sign({ name: 'Ed25519' }, mine.privateKey, new TextEncoder().encode(`psrpt-vouch1 ${r}`)));
+    } catch (e) {
+      return false;
+    }
+    const a = await this.post({ action: 'vouch', r, inst: mine.pub, sig: base64UrlEncode(sig) });
+    return !!a && (a.ok === true || ['already', 'own', 'unknown'].includes(a.code));
+  }
+
   /** For a Hello: {proof, sig} signed for its `nonce`, or null without a valid proof. */
   async forHello(nonce) {
     const proof = await this.kept();

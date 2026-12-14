@@ -28,6 +28,8 @@ import { FriendsClient, MUTE_FOREVER } from './client.js';
 import { GiftSheet, GiftSource, giftCard } from './giftview.js';
 import { padBadge, padName, padOf } from './padbadge.js';
 import { plateFrame, plateName } from '../plateview.js';
+import { drawFrame, nameplateOf } from '../nameplates.js';
+import { BRING_MINUTES } from './client.js';
 import { KofiLink } from '../kofilink.js';
 import { DEFAULT_LOOKS_URL } from '../servers.js';
 import * as push from './push.js';
@@ -462,6 +464,14 @@ export class FriendsPanel {
     this.fr.addEventListener('request', (e) => this.event('request', e.detail));
     this.fr.addEventListener('message', (e) => this.event('message', e.detail));
     this.fr.addEventListener('hosting', (e) => this.event('hosting', e.detail));
+    // Bring your friends: 20 minutes played with the one we came through, vouched for by the app or page
+    this.fr.addEventListener('vouch', (e) => {
+      const d = e.detail;
+      if (!this.o.onVouch || !d) return;
+      Promise.resolve(this.o.onVouch(d.r)).then((done) => {
+        if (done) this.fr.vouched(d.fp);
+      }).catch(() => {});
+    });
     document.addEventListener('visibilitychange', () => {
       if (this.isOpen) this.render();
     });
@@ -760,6 +770,12 @@ export class FriendsPanel {
       this.subscribe().then(() => this.notified());
     }
     if (!this.fr.enabled) this.pushTried = false;
+    // Friends came on: Bring your friends' invite, once each time (the app or page asks the looks server)
+    if (this.fr.enabled && !this.bringAsked && this.o.onBring) {
+      this.bringAsked = true;
+      this.o.onBring();
+    }
+    if (!this.fr.enabled) this.bringAsked = false;
     if (this.fr.enabled && this.pendingLink && this.isOpen) this.takePendingLink();
     if (this.o.onCount) this.o.onCount(this.news, this.online);
     if (this.isOpen) this.render();
@@ -954,6 +970,8 @@ export class FriendsPanel {
     this.listScroll = el('div', 'fr-scroll');
     this.friendsTab = el('div', 'fr-tab');
     this.friendsTab.append(this.buildAdd());
+    this.bringCard = this.buildBring();
+    this.friendsTab.append(this.bringCard);
     this.requestsHead = heading('REQUESTS');
     this.requestsList = el('div', 'fr-list');
     this.requestsList.dataset.name = 'requests';
@@ -1025,6 +1043,168 @@ export class FriendsPanel {
     c.append(el('div', 'fr-card-title', 'Add a friend'), this.linkField, this.lookErrorLine, this.lookedRow, this.noteField,
       this.alreadyLine, this.requestButton, el('div', 'fr-rule'), this.codeRow, mine);
     return c;
+  }
+
+  // ------------------------------------------------------------ Bring your friends (docs/friends.md)
+
+  /**
+   * The card at the top of the list: the Kindred set for three friends new to ControlTogether who
+   * each play 20 minutes with one; who came so far and how long they played; one's link to share.
+   * Shown while the looks server gave an invite code and the set is not one's yet (setBring()).
+   */
+  buildBring() {
+    const c = el('section', 'fr-bring');
+    c.setAttribute('aria-label', 'Bring your friends');
+    c.hidden = true;
+    const prize = document.createElement('canvas');
+    prize.className = 'fr-bring-prize';
+    prize.setAttribute('aria-hidden', 'true');
+    this.bringPrize = prize;
+    const words = el('div', 'fr-bring-words');
+    words.append(el('div', 'fr-bring-kick', 'BRING YOUR FRIENDS'), el('b', 'fr-bring-title', 'The Kindred set, never sold'),
+      el('p', '', `Invite three friends who are new to ControlTogether. Once each has played with you for ${BRING_MINUTES} minutes, the whole set is yours.`));
+    const pieces = el('div', 'fr-bring-pieces');
+    for (const word of ['Skin', 'Nameplate', 'Emotes', 'Entrance', 'Look']) pieces.append(el('span', '', word));
+    this.bringSlots = el('div', 'fr-bring-slots');
+    this.bringHow = el('p', 'fr-bring-how', 'Give a friend your friend link. When they are new to ControlTogether and add you with it, they count once they have played with you for '
+      + `${BRING_MINUTES} minutes, in your session or theirs. Three friends, from more than one home and on more than one day, bring you the set: `
+      + 'a controller skin, a nameplate, emotes, an entrance and a stream look, made for it and never sold, not even to supporters.');
+    this.bringHow.hidden = true;
+    const share = pillButton('primary', 'Share your friend link', '', () => this.shareLink(share));
+    const how = pillButton('', 'How it works', '', () => {
+      this.bringHow.hidden = !this.bringHow.hidden;
+      how.setAttribute('aria-expanded', String(!this.bringHow.hidden));
+    });
+    how.setAttribute('aria-expanded', 'false');
+    const buttons = el('div', 'fr-bring-buttons');
+    buttons.append(share, how);
+    c.append(prize, words, pieces, this.bringSlots, buttons, this.bringHow);
+    return c;
+  }
+
+  /**
+   * Bring your friends from the app or page: {r, rewarded, code} of the looks server's invite; null
+   * hides the card. The set's code, the first time it is there, opens the card that says so.
+   */
+  setBring(state) {
+    this.bring = state && typeof state.r === 'string' ? { r: state.r, rewarded: !!state.rewarded } : null;
+    if (this.bring) this.fr.setInvite(this.bring.r);
+    if (this.isOpen) this.render();
+    if (state && state.rewarded && typeof state.code === 'string' && state.code && !recall('ct.bring.shown')) this.showEarned(state.code);
+  }
+
+  /** Some time played together in a session with these players (their names): Bring your friends counts it. */
+  played(names, ms) {
+    return this.fr.played(names, ms);
+  }
+
+  /**
+   * The set is one's: the friends who came, the five pieces, and Put it on (the apps: their
+   * Controller skins with the code; the page: the code to enter in the app).
+   */
+  showEarned(code) {
+    remember('ct.bring.shown', '1');
+    const d = el('dialog', 'dialog ask-card fr-earned');
+    d.setAttribute('aria-label', 'The Kindred set is yours');
+    const faces = el('div', 'fr-earned-faces');
+    for (const f of this.fr.bring.brought.slice(0, 3)) {
+      const pic = avatar(52);
+      pic.set(f.avatar, f.name);
+      faces.append(pic);
+    }
+    const names = this.fr.bring.brought.slice(0, 3).map((f) => f.name).filter((n) => n);
+    const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] || 'Your friends';
+    const pieces = el('div', 'fr-bring-pieces fr-earned-pieces');
+    for (const word of ['Controller skin', 'Nameplate', '8 emotes', 'Entrance', 'Stream look']) pieces.append(el('span', '', word));
+    const words = this.o.onEarned
+      ? `${who} came because of you. Five pieces nobody can buy, and everybody you play with sees them.`
+      : `${who} came because of you. Five pieces nobody can buy. They are for the app: in Controller skins, Redeem a code, enter ${code}.`;
+    const close = () => d.close();
+    const later = pillButton('', 'Later', '', close, false);
+    const put = pillButton('primary', this.o.onEarned ? 'Put it on' : 'Copy the code', '', async () => {
+      if (this.o.onEarned) this.o.onEarned(code);
+      else await copyText(code);
+      close();
+    }, false);
+    const buttons = el('div', 'fr-bring-buttons fr-earned-buttons');
+    buttons.append(later, put);
+    d.append(el('div', 'fr-bring-kick', 'YOU BROUGHT YOUR FRIENDS'), el('h2', '', 'The Kindred set is yours'), faces, el('p', '', words), pieces, buttons);
+    d.addEventListener('close', () => d.remove());
+    document.body.append(d);
+    d.showModal();
+  }
+
+  /** One's friend link: shared where the system can, else copied (for the app or a web browser). */
+  async shareLink(from) {
+    const link = this.fr.webLink || this.fr.link;
+    if (navigator.share && link) {
+      try {
+        await navigator.share({ title: 'Play with me on ControlTogether', url: link });
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+      }
+    }
+    menuUnder(from, [
+      ['For the app', () => this.copy(this.fr.link, 'link')],
+      ['For a web browser', () => this.copy(this.fr.webLink, 'link')],
+    ]);
+  }
+
+  renderBring() {
+    const c = this.bringCard;
+    c.hidden = !this.bring || this.bring.rewarded;
+    if (c.hidden) return;
+    const { brought } = this.fr.bring;
+    const key = JSON.stringify(brought);
+    if (key !== this.bringKey) {
+      this.bringKey = key;
+      const slots = [];
+      for (let i = 0; i < 3; i++) {
+        const f = brought[i];
+        const slot = el('span', 'fr-bring-slot' + (f ? (f.done ? ' done' : ' half') : ''));
+        if (f && f.avatar) slot.style.backgroundImage = `url("${f.avatar}")`;
+        else slot.textContent = f ? (f.name || '?').charAt(0).toUpperCase() : String(i + 1);
+        slot.setAttribute('aria-hidden', 'true');
+        slots.push(slot);
+      }
+      const done = brought.filter((f) => f.done).length;
+      const playing = brought.find((f) => !f.done);
+      const line = el('small', '', `${Math.min(done, 3)} of 3` + (playing ? ` · ${playing.name || 'A friend'}: ${playing.minutes} of ${BRING_MINUTES} min` : ''));
+      this.bringSlots.replaceChildren(...slots, line);
+      this.bringSlots.setAttribute('aria-label', line.textContent);
+    }
+    if (!this.bringDrawn) {
+      this.bringDrawn = true;
+      const ctx = this.bringPrize.getContext('2d');
+      const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1));
+      this.bringPrize.width = 128 * dpr;
+      this.bringPrize.height = 128 * dpr;
+      if (ctx) {
+        ctx.scale(dpr, dpr);
+        const face = new Image();
+        const draw = () => {
+          ctx.clearRect(0, 0, 128, 128);
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(64, 64, 34, 0, Math.PI * 2);
+          ctx.clip();
+          if (face.complete && face.naturalWidth) ctx.drawImage(face, 30, 30, 68, 68);
+          else {
+            const g = ctx.createLinearGradient(0, 30, 0, 98);
+            g.addColorStop(0, '#8c52ff');
+            g.addColorStop(1, '#f0469b');
+            ctx.fillStyle = g;
+            ctx.fillRect(30, 30, 68, 68);
+          }
+          ctx.restore();
+          drawFrame(ctx, nameplateOf('kindred'), 64, 64, 34, 2.0);
+        };
+        face.onload = draw;
+        if (this.profile.avatarUrl) face.src = this.profile.avatarUrl;
+        draw();
+      }
+    }
   }
 
   /** Copies the own code or link; its title says Copied for a moment. */
@@ -1857,6 +2037,7 @@ export class FriendsPanel {
 
     this.requestsHead.hidden = requests.length === 0;
     this.fill(this.requestsList, JSON.stringify(requests), () => requests.map((r) => this.requestRow(r)));
+    this.renderBring();
     this.friendsHead.hidden = friends.length === 0;
     this.noFriends.hidden = friends.length > 0 || requests.length > 0;
     // The names of friends' skins come with the looks server's list (once; a list that did not come leaves them out)

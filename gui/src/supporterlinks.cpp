@@ -7,6 +7,8 @@
 
 #include <coplay/supporter.h>
 #include <coplay/ownership.h>
+#include <coplay/crypto.h>
+#include <coplay/nameplates.h>
 
 #include <QDateTime>
 #include <QJsonArray>
@@ -401,6 +403,19 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 				a.skins.append(v.toString());
 		}
 		a.skin_credits = std::max(0, o.value(QStringLiteral("skin_credits")).toInt(0));
+		for(const QJsonValue &v : o.value(QStringLiteral("plates")).toArray())
+		{
+			if(coplay::IsNameplateId(v.toString().toStdString()))
+				a.plates.append(v.toString());
+		}
+		// Bring your friends (action=invite)
+		static const QRegularExpression invite_re(QStringLiteral("^[2-9a-hjkmnp-z]{10}$"));
+		if(a.ok && invite_re.match(o.value(QStringLiteral("r")).toString()).hasMatch())
+		{
+			a.invite = o.value(QStringLiteral("r")).toString();
+			a.friends = std::clamp(o.value(QStringLiteral("friends")).toInt(0), 0, 3);
+			a.rewarded = o.value(QStringLiteral("rewarded")).toBool();
+		}
 		a.member = o.value(QStringLiteral("member")).toString();
 		a.key = o.value(QStringLiteral("key")).toString().trimmed();
 		a.until = static_cast<qint64>(o.value(QStringLiteral("until")).toDouble());
@@ -523,6 +538,30 @@ void ShopCodes::Unlink(const QString &owner, Done done)
 void ShopCodes::Release(const QString &owner, Done done)
 {
 	Post("v=1&action=release&owner=" + QUrl::toPercentEncoding(owner), done);
+}
+
+void ShopCodes::Invite(const QString &owner, Done done)
+{
+	Post("v=1&action=invite&owner=" + QUrl::toPercentEncoding(owner), done);
+}
+
+void ShopCodes::Vouch(const QString &r, Done done)
+{
+	// This installation's key signs only an invite code: "psrpt-vouch1 <r>"
+	static const QRegularExpression invite_re(QStringLiteral("^[2-9a-hjkmnp-z]{10}$"));
+	std::array<uint8_t, 32> seed{};
+	const QString inst = settings ? supporter::InstallationKey(settings, &seed) : QString();
+	coplay::InstallationSignature sig{};
+	const std::string words = "psrpt-vouch1 " + r.toStdString();
+	if(!invite_re.match(r).hasMatch() || inst.isEmpty()
+		|| !coplay::SignWithInstallation(seed, std::vector<uint8_t>(words.begin(), words.end()), sig))
+	{
+		if(done)
+			done(Answer());
+		return;
+	}
+	Post("v=1&action=vouch&r=" + r.toLatin1() + "&inst=" + QUrl::toPercentEncoding(inst)
+		+ "&sig=" + QByteArray::fromStdString(coplay::Base64UrlEncode(sig.data(), sig.size())), done);
 }
 
 void ShopCodes::Proof(const QString &owner, const QString &supporter_key, Done done)

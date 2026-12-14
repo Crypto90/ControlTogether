@@ -5,6 +5,8 @@
 
 #include "qmlbackend.h"
 #include "friends.h"
+#include "supporterlinks.h"
+#include <QPointer>
 #include "gamecomputersetup.h"
 #include <QApplication>
 #include <QBuffer>
@@ -336,6 +338,17 @@ void QmlBackend::updateFriendsPad()
     friends_client->SetPad(LiveSkins::OwnPad(settings));
     // And the nameplate round the picture and in the name (docs/friends.md "Their nameplate")
     friends_client->SetPlate(LiveSkins::OwnPlate(settings));
+}
+
+void QmlBackend::bringRefresh()
+{
+    if (!friends_client || !friends_client->Enabled())
+        return;
+    QPointer<FriendsClient> fr(friends_client);
+    bring_shop->Invite(supporter::OwnerToken(settings), [fr](const ShopCodes::Answer &a) {
+        if (fr && !a.invite.isEmpty())
+            fr->SetBringState(a.invite, a.rewarded, a.code);
+    });
 }
 
 void QmlBackend::updateFriendsProfile()

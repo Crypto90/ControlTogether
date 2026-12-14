@@ -282,6 +282,12 @@ int ct_proof_pick(const char *proofs, const uint8_t seed[32], const char *skin_i
  */
 const char *ct_nameplate_ids(void);
 /*
+ * Bring your friends (docs/friends.md): this installation's word that it played 20 minutes with the
+ * one whose invite code `r` is ("psrpt-vouch1 <r>", signed with its key `seed`), for the looks
+ * server's action=vouch: its public key and the signature, base64url. 0 for a malformed code.
+ */
+int ct_vouch_sign(const uint8_t seed[32], const char *r, char *inst, size_t inst_size, char *sig, size_t sig_size);
+/*
  * Whether this installation owns nameplate `id`: a proof for "plate:<id>" valid now among `proofs`
  * (one per line), for this installation (`seed`); a supporter owns every one (the app knows that).
  */

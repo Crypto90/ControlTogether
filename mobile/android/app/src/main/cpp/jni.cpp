@@ -1314,6 +1314,19 @@ JNIEXPORT jboolean JNICALL FN(setPlate)(JNIEnv *env, jobject, jlong h, jstring i
 
 JNIEXPORT jstring JNICALL FN(nameplateIds)(JNIEnv *env, jobject) { return env->NewStringUTF(ct_nameplate_ids()); }
 
+/** Bring your friends' vouch: [installation key, signature] (ct_vouch_sign), or null. */
+JNIEXPORT jobjectArray JNICALL FN(vouchSign)(JNIEnv *env, jobject, jbyteArray seed, jstring r)
+{
+	const std::vector<uint8_t> k = Vec(env, seed);
+	char inst[64] = "", sig[128] = "";
+	if(k.size() != 32 || !ct_vouch_sign(k.data(), Str(env, r).c_str(), inst, sizeof(inst), sig, sizeof(sig)))
+		return nullptr;
+	jobjectArray out = env->NewObjectArray(2, env->FindClass("java/lang/String"), nullptr);
+	env->SetObjectArrayElement(out, 0, env->NewStringUTF(inst));
+	env->SetObjectArrayElement(out, 1, env->NewStringUTF(sig));
+	return out;
+}
+
 /** Whether a proof among the kept ones says this installation owns nameplate `id` (ct_plate_owned). */
 JNIEXPORT jboolean JNICALL FN(plateOwned)(JNIEnv *env, jobject, jstring id, jstring proofs, jbyteArray seed)
 {
