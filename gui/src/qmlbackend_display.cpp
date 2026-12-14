@@ -340,6 +340,27 @@ void QmlBackend::updateFriendsPad()
     friends_client->SetPlate(LiveSkins::OwnPlate(settings));
 }
 
+void QmlBackend::updateFriendsOwned()
+{
+    if (!friends_client)
+        return;
+    // What this computer owns, so that friends give nothing twice: what its codes brought and the
+    // looks server's proofs say; a supporter has everything sold (Kindred only by its proof)
+    QStringList items;
+    auto add = [&items](const QString &kind, const QStringList &ids) {
+        for (const QString &id : ids)
+            items.append(kind + QLatin1Char(':') + id);
+    };
+    add(QStringLiteral("skin"), settings->GetSkinsOwned());
+    add(QStringLiteral("skin"), supporter::Proven(settings, QStringLiteral("skin")));
+    add(QStringLiteral("look"), settings->GetLooksRedeemed());
+    add(QStringLiteral("look"), supporter::Proven(settings, QStringLiteral("look")));
+    add(QStringLiteral("plate"), supporter::Proven(settings, QStringLiteral("plate")));
+    add(QStringLiteral("emotes"), supporter::Proven(settings, QStringLiteral("emote")));
+    add(QStringLiteral("entrance"), supporter::Proven(settings, QStringLiteral("entrance")));
+    friends_client->SetOwned(items, supporter::Valid(settings->GetSupporterKey()));
+}
+
 void QmlBackend::bringRefresh()
 {
     if (!friends_client || !friends_client->Enabled())

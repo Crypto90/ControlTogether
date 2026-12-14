@@ -439,6 +439,24 @@ int main(int argc, char **argv)
 	const QString safety = Entry(a.Friends(), QStringLiteral("fp"), fb).value(QStringLiteral("safety")).toString();
 	CHECK(safety.size() == 29 && safety == Entry(b.Friends(), QStringLiteral("fp"), fa).value(QStringLiteral("safety")).toString());
 
+	// ---- what a friend owns (docs/friends-protocol.md "Owned"): told, junk left out, forgotten once switched off
+	{
+		a.SetOwned({ QStringLiteral("skin:walnut"), QStringLiteral("look:ember"), QStringLiteral("Bad Item"), QStringLiteral("plate:aurora") }, false);
+		Settle({ &a, &b });
+		Refresh({ &b, &a, &b });
+		const QVariantMap owned = Entry(b.Friends(), QStringLiteral("fp"), fa).value(QStringLiteral("owned")).toMap();
+		CHECK(owned.value(QStringLiteral("items")).toStringList() == QStringList({ QStringLiteral("look:ember"), QStringLiteral("plate:aurora"), QStringLiteral("skin:walnut") }));
+		CHECK(!owned.value(QStringLiteral("all")).toBool());
+		CHECK(!Entry(a.Friends(), QStringLiteral("fp"), fb).value(QStringLiteral("owned")).isValid());
+		CHECK(a.ShareOwned());
+		a.SetShareOwned(false);
+		Settle({ &a, &b });
+		Refresh({ &b, &a, &b });
+		CHECK(!a.ShareOwned() && !Entry(b.Friends(), QStringLiteral("fp"), fa).value(QStringLiteral("owned")).isValid());
+		a.SetShareOwned(true);
+		Settle({ &a, &b });
+	}
+
 	// ---- friends in a session (Friends may control this computer): what the session gets of them
 	{
 		namespace fc = coplay::friends;

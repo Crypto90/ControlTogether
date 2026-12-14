@@ -760,6 +760,48 @@ test('a friend\'s controller: on the card from the start, there at once when it 
     b.close();
   });
 
+test('what a friend owns: told on becoming friends and when it changes, junk left out, forgotten once switched off',
+  { timeout: 120000 }, async (t) => {
+    if (!PHP) {
+      t.skip('php is not installed');
+      return;
+    }
+    const { url } = await friendsServer();
+    const a = await makeClient(url, 'Alice');
+    const b = await makeClient(url, 'Bob');
+    // Known before friends: told with the friends key
+    await a.setOwned({ items: ['skin:walnut', 'look:ember', 'Bad Item', 'hat:red', 'plate:aurora'], all: false });
+    await a.enable();
+    await b.enable();
+    await settle(a, b);
+    await befriend(a, b);
+    await until('Bob knows what Alice owns', async () => {
+      await refresh(b);
+      return !!entry(b.friends, 'fp', a.fingerprint).owned;
+    });
+    assert.deepEqual(entry(b.friends, 'fp', a.fingerprint).owned, { items: ['look:ember', 'plate:aurora', 'skin:walnut'], all: false });
+    assert.equal(entry(a.friends, 'fp', b.fingerprint).owned, null, 'Bob\'s browser owns nothing it could tell');
+    // A change: told again
+    await a.setOwned({ items: ['skin:walnut', 'look:ember', 'plate:aurora', 'emotes:neon'], all: true });
+    await settle(a, b);
+    await until('Bob sees the change', async () => {
+      await refresh(b);
+      return entry(b.friends, 'fp', a.fingerprint).owned?.all === true;
+    });
+    assert.ok(entry(b.friends, 'fp', a.fingerprint).owned.items.includes('emotes:neon'));
+    // Switched off: the friends forget it
+    assert.equal(a.shareOwned, true);
+    await a.setShareOwned(false);
+    assert.equal(a.shareOwned, false);
+    await settle(a, b);
+    await until('Bob forgot it', async () => {
+      await refresh(b);
+      return entry(b.friends, 'fp', a.fingerprint).owned === null;
+    });
+    a.close();
+    b.close();
+  });
+
 test('a friend\'s nameplate, and Bring your friends: the invite on the card, who came, time played, one vouch',
   { timeout: 120000 }, async (t) => {
     if (!PHP) {

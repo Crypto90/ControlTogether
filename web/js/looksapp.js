@@ -37,6 +37,7 @@ import { cancelDialog, moveIn, topDialog } from './padnav.js';
 import { KofiLink, stateOf, whatOfPurchase } from './kofilink.js';
 import { addPlates, allPlates, nameplateOf, sold } from './nameplates.js';
 import { plateFrame, plateName } from './plateview.js';
+import { keepOwned, ownedFrom, ownedOfProofs } from './ownedhere.js';
 
 const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
 const KOFI_SHOP = 'https://ko-fi.com/crypto90/shop';
@@ -48,6 +49,8 @@ const KEY_FROM_CODE = 'ct.supporter.fromCode';
 const KEY_PROOFS_AT = 'ct.skins.proofsAt';
 const KEY_PLATE = 'ct.skins.plate';
 const KEY_PLATES = 'ct.skins.plates';
+/** What the looks server's proofs name (ownedhere.js), kept for the list of what this app owns. */
+const KEY_PROVEN = 'ct.skins.proven';
 
 /**
  * The nameplates the looks server's proofs say this installation owns ("plate:<id>"): read from
@@ -224,6 +227,39 @@ class Page {
   changed() {
     this.draw();
     this.push();
+    this.noteOwned();
+  }
+
+  /** The things the proofs name, kept with those of earlier proofs. */
+  keepProven(proofs) {
+    const had = this.proven;
+    const now = [...new Set([...had, ...ownedOfProofs(proofs)])];
+    if (now.length !== had.length) skins.set(KEY_PROVEN, JSON.stringify(now));
+  }
+
+  get proven() {
+    try {
+      const v = JSON.parse(skins.get(KEY_PROVEN, '[]'));
+      return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  /** The looks redeemed here, by their ids. */
+  get redeemedLooks() {
+    try {
+      const v = JSON.parse(skins.get(REDEEMED_KEY, '[]'));
+      return Array.isArray(v) ? v.filter((id) => typeof id === 'string') : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  /** What this app owns, for its friends panel to tell the friends (ownedhere.js). */
+  noteOwned() {
+    const o = ownedFrom({ skins: skins.owned, looks: this.redeemedLooks, plates: this.ownedPlates, supporter: !!skins.supporter });
+    keepOwned({ items: [...new Set([...o.items, ...this.proven])].sort(), all: o.all });
   }
 
   draw() {
@@ -287,6 +323,7 @@ class Page {
     if (Array.isArray(a.proofs) && a.proofs.length) {
       call('setProofs', { proofs: a.proofs });
       this.keepPlates(platesOfProofs(a.proofs));
+      this.keepProven(a.proofs);
     }
     if (Array.isArray(a.plates)) this.keepPlates(a.plates.filter((id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(id)));
     if (a.member === 'active' && a.key && (!skins.supporter || skins.get(KEY_FROM_CODE, ''))) {
@@ -360,6 +397,7 @@ class Page {
       if (answer && answer.ok && Array.isArray(answer.proofs) && answer.proofs.length) {
         call('setProofs', { proofs: answer.proofs });
         this.keepPlates(platesOfProofs(answer.proofs));
+        this.keepProven(answer.proofs);
         skins.set(KEY_PROOFS_AT, String(Date.now()));
       }
     }

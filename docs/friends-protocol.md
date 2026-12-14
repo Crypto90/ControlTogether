@@ -293,6 +293,20 @@ as opened when its chat has a receipt for it from somebody else than its giver; 
 their devices see it that way. A browser does not redeem (skins are worn in the apps): its card says
 to open it in the app and shows the code.
 
+**Owned** (`t: "owned"`, to each friend, never to a group): what the sender's app owns, so that a
+friend's gift shop marks it ("Has it") and gives nothing twice (`web/js/shopview.js`, `Shop.qml`).
+`{"t": "owned", "items": ["look:<id>", "skin:<id>", "plate:<id>", "emotes:<id>", "entrance:<id>"],
+"all": true | false}`: `all` for a supporter, who has everything sold (an earned piece such as
+Kindred is in `items` only by its proof); at most 600 items. A client keeps only well-formed items,
+sorted, as the friend's `owned`, and drops it for `{"t": "owned", "off": true}`. It is sent to every
+friend whenever the list changes, and to a new friend with the friends key (or the accept); never
+while it is not known (a web browser owns nothing it could tell). On unless the player switches it
+off (Settings › Friends & chats › Show what I own): then `off` goes to every friend once. It is a
+note between friends only: the card, which anybody with the friend link can read, does not carry it.
+The apps make the list from their codes and the looks server's proofs (desktop:
+`QmlBackend::updateFriendsOwned`; phones: `web/js/ownedhere.js`, kept by the Controller skins page
+and told by the friends panel of the same app).
+
 ## Status
 
 - **Friends key**: `FK_epoch = Rand(32)`, sent to every friend as `fk` when they become friends and

@@ -573,6 +573,18 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // The controller friends see next to the name: the skin or colour chosen here
     updateFriendsPad();
     connect(live_skins, &LiveSkins::changed, this, &QmlBackend::updateFriendsPad);
+    // What this computer owns, for the friends' gift shop (told once for each change, also once friends come on)
+    updateFriendsOwned();
+    connect(live_skins, &LiveSkins::changed, this, &QmlBackend::updateFriendsOwned);
+    connect(settings_qml, &QmlSettings::codeRedeemed, this, &QmlBackend::updateFriendsOwned);
+    connect(settings_qml, &QmlSettings::supporterChanged, this, &QmlBackend::updateFriendsOwned);
+    // Once friends come on (not at each of their many changes)
+    connect(friends_client, &FriendsClient::changed, this, [this] {
+        const bool on = friends_client->Enabled();
+        if (on && !friends_owned_on)
+            updateFriendsOwned();
+        friends_owned_on = on;
+    });
     // Bring your friends (docs/friends.md): the invite when friends come on and every hour; the vouch,
     // signed with this installation's key, once we played 20 minutes with the friend we came through
     bring_shop = new ShopCodes(settings, this);

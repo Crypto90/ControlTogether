@@ -685,6 +685,10 @@ private:
     /** The name and a small picture of the profile, for the friends' card. */
     void updateFriendsProfile();
     void updateFriendsPad();
+    /** What this computer owns, told to the friends (docs/friends-protocol.md "Owned"). */
+    void updateFriendsOwned();
+    /** Whether friends were on at the last change (updateFriendsOwned once they come on). */
+    bool friends_owned_on = false;
     /** Bring your friends: our invite code and how far it is, from the looks server, onto the friend card. */
     void bringRefresh();
     class ShopCodes *bring_shop = {};

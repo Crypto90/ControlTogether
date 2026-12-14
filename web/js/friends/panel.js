@@ -1544,6 +1544,9 @@ export class FriendsPanel {
     this.joinSwitch = toggle('Friends can join my sessions', true, (on) => {
       this.fr.friendsJoin = on ? 'always' : 'never';
     });
+    this.ownedSwitch = toggle('Show what I own', true, (on) => {
+      this.fr.setShareOwned(on);
+    });
     this.seeGroup = group('What friends see', [
       row({ title: 'Show my status', subtitle: 'Online, away or busy, and when you are free. Off: you look offline to everybody and still see your friends.', switch: this.statusSwitch }),
       row({ title: 'Show what I play', subtitle: 'The game and the console, e.g. “Playing Astro Bot on PS5”.', switch: this.gameSwitch }),
@@ -1551,6 +1554,10 @@ export class FriendsPanel {
       ...(this.o.hosts ? [row({ title: 'Friends can join my sessions',
         subtitle: 'While you host, friends see your session with Join. They come in as the session\'s Who gets in says: Ask to join, Join as viewers or Join and play.',
         switch: this.joinSwitch })] : []),
+      // The apps own what they redeem; a browser owns nothing it could show (docs/friends-protocol.md "Owned")
+      ...(this.o.hosts ? [row({ title: 'Show what I own',
+        subtitle: 'Your looks, skins, nameplates, emotes and entrances, so that nobody gives you something twice. As a supporter, friends see that you have everything.',
+        switch: this.ownedSwitch })] : []),
     ]);
 
     // (Notifications are under General, as the app has them: js/generaldialog.js)
@@ -2476,6 +2483,7 @@ export class FriendsPanel {
     this.gameSwitch.checked = fr.showGame;
     this.readSwitch.checked = fr.readReceipts;
     this.joinSwitch.checked = fr.friendsJoin !== 'never';
+    this.ownedSwitch.checked = fr.shareOwned;
 
     // The own devices
     this.devicesGroup.hidden = !on;
