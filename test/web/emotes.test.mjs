@@ -198,14 +198,16 @@ test('the app moves its emotes with the page\'s own functions', () => {
 });
 
 test('the app knows the packs and their emotes in the page\'s order', () => {
-  const cpp = read('gui/src/streamsession_emotes.cpp');
+  // One table for the desktop, the phones and your game night (coplay::kEmotePacks)
+  const cpp = read('coplay/src/protocol.cpp');
   const table = [...cpp.matchAll(/\{ "([a-z0-9-]+)", \{ ((?:"[a-z0-9-]+"(?:, )?){8}) \} \}/g)]
     .map((m) => ({ id: m[1], emotes: [...m[2].matchAll(/"([a-z0-9-]+)"/g)].map((x) => x[1]) }));
   assert.deepEqual(table, M.EMOTE_PACKS.map((p) => ({ id: p.id, emotes: p.emotes.map((e) => e.id) })));
   assert.equal(M.EMOTE_PACKS[0].id, 'free');
-  // The phone core's list (which packs a supporter has) in the same order
-  const core = read('mobile/core/src/ctmobile.cpp').match(/kPacks\[\] = \{ ([^}]*) \}/)[1];
-  assert.deepEqual([...core.matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]), M.EMOTE_PACKS.map((p) => p.id));
+  // The desktop and the phone core read it, they keep no list of their own
+  assert.match(read('gui/src/streamsession_emotes.cpp'), /coplay::kEmotePacks\[i\]/);
+  assert.match(read('mobile/core/src/ctmobile.cpp'), /kEmotePacks\[i\]\.id/);
+  assert.doesNotMatch(read('mobile/core/src/ctmobile.cpp'), /kPacks\[\] = \{/);
 });
 
 test('an earned pack (Kindred) is never a supporter\'s by being one, in every app', async () => {
@@ -280,4 +282,25 @@ test('each emote moves, throws its bits within its time, and the same every time
   assert.equal(M.emoteOf('neon', 4).emote.id, 'bolt');
   assert.equal(M.emoteOf('later-pack', 0), null);
   assert.equal(M.emoteOf('free', 8), null);
+});
+
+test('your game night knows each emote\'s feeling by its id, the same in the core and on the page', async () => {
+  const H = await import(path.join(web, 'highlights.js'));
+  const ids = new Set(M.EMOTE_PACKS.flatMap((p) => p.emotes.map((e) => e.id)));
+  const seen = new Set();
+  const cpp = read('coplay/include/coplay/highlights.h');
+  const body = cpp.slice(cpp.indexOf('static Kind Feeling('), cpp.indexOf('static void Offer('));
+  const kinds = { gg: 'GG', laugh: 'Laugh', cheer: 'Cheer', surprise: 'Surprise' };
+  for (const [kind, names] of Object.entries(H.FEELINGS)) {
+    for (const n of names) {
+      assert.ok(ids.has(n), `${n} is no emote`);
+      assert.ok(!seen.has(n), `${n} twice`);
+      seen.add(n);
+    }
+    const block = body.match(new RegExp(`if\\(([^)]*)\\)\\s*return Kind::${kinds[kind]};`))[1];
+    assert.deepEqual([...block.matchAll(/name == "([a-z0-9-]+)"/g)].map((m) => m[1]), names, kind);
+  }
+  // Every free emote that is a feeling is one; an emote of no feeling counts for no moment
+  for (const id of ['gg', 'laugh', 'fire', 'heart', 'wow', 'thumbs', 'clap', 'shock']) assert.ok(seen.has(id), id);
+  assert.ok(!seen.has('rage') && !seen.has('salt'));
 });

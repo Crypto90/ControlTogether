@@ -741,6 +741,8 @@ ClientCallbacks ct_session::Callbacks()
 	cb.on_chat = [s](const ChatMessage &m) { s->OnChat(m); };
 	cb.on_chat_marks = [s] { s->OnMarks(); };
 	cb.on_emote = [s](const Emote &e) {
+		// Your game night counts it (coplay/highlights.h: the same feeling from two or more is a moment)
+		s->ears.Emote(e.slot, EmoteName(e.pack, e.index));
 		if(!s->cb.emote)
 			return;
 		Client *c = s->C();
@@ -1866,8 +1868,6 @@ int ct_session_set_supporter_proof(ct_session *s, const char *proofs, const uint
 
 size_t ct_emote_packs(const char *proofs, const uint8_t seed[32], char *out, size_t size)
 {
-	// The packs in their order (web/js/emotemotion.js; test/web/emotes.test.mjs keeps them alike)
-	static const char *const kPacks[] = { "free", "neon", "pixel", "comic", "critters", "space", "snacks", "quest", "kindred" };
 	char mine[64] = "";
 	const bool inst = seed && ct_installation_public(seed, mine, sizeof(mine));
 	bool supporter = false;
@@ -1883,8 +1883,10 @@ size_t ct_emote_packs(const char *proofs, const uint8_t seed[32], char *out, siz
 			owned.insert(p.id);
 	}
 	std::string json = "[";
-	for(const char *pack : kPacks)
+	// The packs in their order (coplay::kEmotePacks, as web/js/emotemotion.js has them)
+	for(size_t i = 0; i < kEmotePackCount; i++)
 	{
+		const char *pack = kEmotePacks[i].id;
 		// A supporter has every pack but an earned one (Kindred), which needs its proof like anybody's
 		if(std::string(pack) == coplay::kFreeEmotePack || (supporter && !coplay::EmotePackEarned(pack)) || owned.count(pack))
 			json += std::string(json.size() > 1 ? "," : "") + "\"" + pack + "\"";

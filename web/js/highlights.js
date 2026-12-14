@@ -24,12 +24,20 @@ export function leadMs(kind) {
   return { laugh: 1500, loud: 1000, lostIt: 1000, calm: 500, gg: 2000, cheer: 2000, surprise: 1500 }[kind] || 0;
 }
 
-/** Which feeling an emote is: GG, a laugh, cheering, surprise; the rest none ("loud" stands for none). */
+/**
+ * Which feeling an emote is, by its id in its pack (emotemotion.js EMOTE_PACKS): GG, a laugh, cheering, surprise;
+ * the rest none ("loud" stands for none). coplay/highlights.h Feeling() has the same lists.
+ */
+export const FEELINGS = {
+  gg: ['gg', 'trophy', 'crown'],
+  laugh: ['laugh', 'lol', 'cat'],
+  cheer: ['fire', 'heart', 'thumbs', 'clap', 'bolt', 'party', 'star', 'yes', 'nice', 'pow', 'boom', 'penguin', 'bunny',
+    'rocket', 'shooting', 'cake', 'pizza', 'nat20', 'levelup', 'highfive', 'squad', 'cheers', 'hug', 'bff', 'match', 'backup'],
+  surprise: ['wow', 'shock', 'omg', 'popcorn', 'frog', 'ufo', 'meteor', 'ghost', 'dragon', 'nooo'],
+};
+
 function feeling(name) {
-  if (name === 'gg') return 'gg';
-  if (name === 'haha') return 'laugh';
-  if (['fire', 'heart', 'thumbs', 'applause', 'champion', 'clutch', 'party'].includes(name)) return 'cheer';
-  if (['wow', 'shock', 'popcorn'].includes(name)) return 'surprise';
+  for (const [kind, names] of Object.entries(FEELINGS)) if (names.includes(name)) return kind;
   return 'loud';
 }
 

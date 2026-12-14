@@ -255,6 +255,8 @@ struct CoPlayState
 	QTimer *night_timer = nullptr;
 	QHash<int, uint32_t> night_buttons;
 	QHash<int, uint32_t> night_presses;
+	/** The emotes sent since the last half second, for your game night (CoPlayNightEmote). */
+	std::vector<coplay::Highlights::Emote> night_emotes;
 	int night_ticks = 0;
 	bool hud_wants_inputs = false;
 	bool voice_wanted = true;
@@ -4802,8 +4804,20 @@ void StreamSession::CoPlayNightTick()
 		seen.push_back(s);
 	}
 	coplay->night_presses.clear();
-	// Emotes join here with the session's emotes (one hook, empty until then)
-	game_night->Sample(seen, {});
+	// The emotes sent in it: two or more of the same feeling make a moment
+	std::vector<coplay::Highlights::Emote> emotes;
+	emotes.swap(coplay->night_emotes);
+	game_night->Sample(seen, emotes);
+}
+
+void StreamSession::CoPlayNightEmote(int slot, const QString &id)
+{
+	if(!coplay || slot < 0 || id.isEmpty() || coplay->night_emotes.size() >= 64)
+		return;
+	coplay::Highlights::Emote e;
+	e.id = static_cast<uint32_t>(slot) + 1;
+	e.name = id.toStdString();
+	coplay->night_emotes.push_back(e);
 }
 
 QVariantMap StreamSession::coplayOwnPlayer()
