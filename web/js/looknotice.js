@@ -16,13 +16,9 @@
 //                start screen's "New this week", id "" for none; as the desktop's Main.qml weeklyLook and
 //                WeekBanner.qml): preview true once its picture is kept by the app (/look/-preview/<id>),
 //                skin its controller skin at rest as a PNG (base64, clear background), "" without
-//                {type:'me'} (your name and picture for the showcase), {type:'plates'} (the looks
-//                server's list, for the look's nameplate), {type:'emotePackWanted', pack},
-//                {type:'entranceWanted', entrance} (a premium pack's or entrance's file, to be seen)
+//                and what the showcase needs to show the look's set (js/live/setfiles.js)
 //   app -> page  ctLive.settings(all), ctLive.lookDone(id, result), ctLive.lookNoticeOpen(),
-//                ctLive.lookWeekOpen() (its window at any time, from "New this week"),
-//                ctLive.me({name, avatar}) (avatar a data: url or ""), ctLive.plates(text),
-//                ctLive.emotePack(base64), ctLive.entrance(base64) (the files, checked by the app)
+//                ctLive.lookWeekOpen() (its window at any time, from "New this week")
 
 import { on, post } from './live/bridge.js';
 import { LiveSettings } from './live/store.js';
@@ -32,14 +28,7 @@ import { shapeOfKind } from './padshapes.js';
 import { readSkinBody } from './skinrender.js';
 import { padCanvas } from './padcanvas.js';
 import { WeekShow } from './weekshow.js';
-import { addEmotePack, readEmotePackBody, setEmotePackSource } from './emotepacks.js';
-import { addEntrance, readEntranceBody, setEntranceSource } from './entrancefiles.js';
-import { addPlates } from './nameplates.js';
-
-// The look's premium emotes and entrance, to be seen: the app fetches and checks their files, as for a
-// session's display (hudapp.js), and hands them over (ctLive.emotePack, ctLive.entrance)
-setEmotePackSource((pack) => post({ type: 'emotePackWanted', pack }));
-setEntranceSource((entrance) => post({ type: 'entranceWanted', entrance }));
+import { setMe, wantSetFiles } from './live/setfiles.js';
 
 const settings = new LiveSettings();
 const values = settings.get;
@@ -169,7 +158,14 @@ async function open(look) {
     e.preventDefault();
     d.close('no');
   });
+  // Your name and picture, and the looks' own nameplates, from the app
+  const stopTold = wantSetFiles((what) => {
+    if (what === 'me') show.setMe(setMe());
+    else show.platesChanged();
+  });
+  if (setMe()) show.setMe(setMe());
   d.addEventListener('close', () => {
+    stopTold();
     show.stop();
     dialog = null;
     d.remove();
@@ -181,9 +177,6 @@ async function open(look) {
   if (look.preview) store.preview({ id: look.id, preview: true, version: look.version }).then(() => show.layout());
   show.start();
   yes.focus();
-  // Your name and picture, and the looks' own nameplates, from the app
-  post({ type: 'me' });
-  post({ type: 'plates' });
 
   // The skin made for it, large in front, playing by itself
   const [found, shape] = await Promise.all([lookSkin(look.id), padShape()]);
@@ -232,31 +225,6 @@ on('lookWeekOpen', () => {
   tellWeek();
   open({ id: w.id, name: w.name, previewUrl: w.previewUrl, preview: w.preview, version: w.version,
     accent: w.accent, hint: next.hint || '', weekday: next.weekday || '' });
-});
-
-on('me', (me) => {
-  if (dialog) dialog.show.setMe(me || {});
-});
-
-on('plates', (text) => {
-  try {
-    const body = JSON.parse(text);
-    if (addPlates(body && body.plates) && dialog) dialog.show.platesChanged();
-  } catch (e) {
-    // not the list: nothing new
-  }
-});
-
-on('emotePack', (base64) => {
-  readEmotePackBody(bytes(base64)).then((read) => {
-    if (read.pack) addEmotePack(read.pack);
-  });
-});
-
-on('entrance', (base64) => {
-  readEntranceBody(bytes(base64)).then((read) => {
-    if (read.entrance) addEntrance(read.entrance);
-  });
 });
 
 on('lookNoticeOpen', () => {

@@ -18,6 +18,7 @@ import { INPUTS, TRIGGERS, ViewerActions } from './actions.js';
 import { chosenLook } from './lookpacks.js';
 import { LookStore, localRedeemed } from './lookstore.js';
 import { lookGroup as makeLookGroup } from './lookcards.js';
+import { SetStage } from './setstage.js';
 import { el, button } from '../dom.js';
 import { group, pill, row, segmented, slider, toggle } from '../setparts.js';
 import { moveIn } from '../padnav.js';
@@ -400,6 +401,10 @@ function scenesPage() {
   });
   looks.refresh().then(() => looks.refreshStore());
 
+  // The look in use on a stage, its whole set (the desktop's LookSetStage.qml)
+  const stage = new SetStage({ look: () => chosenLook(values, localRedeemed()).look, skins: () => looks.skins });
+  bind(() => stage.update());
+
   const brand = toggle('The app\'s name in the scenes', !!values('scenes/show_brand'), (on) => set('scenes/show_brand', on));
   const brandRow = row({ title: 'The app\'s name in the scenes', switch: brand });
   bind(() => {
@@ -470,7 +475,7 @@ function scenesPage() {
   return {
     title: 'Stream scenes',
     text: 'Pictures for your stream that are not the game: starting soon, a lobby with everybody\'s webcams, be right back, play with us, technical difficulties and thanks for watching. Pick one in the session\'s menu under Scenes; the app fills in the players, the game and the room.',
-    parts: [once, lookGroup, group('', [brandRow]), whileStreaming, music, texts],
+    parts: [once, stage.el, lookGroup, group('', [brandRow]), whileStreaming, music, texts],
   };
 }
 

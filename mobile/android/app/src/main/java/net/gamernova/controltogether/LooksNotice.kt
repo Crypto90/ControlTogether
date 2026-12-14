@@ -114,10 +114,6 @@ class LooksNotice(context: Context) {
         if (ready) view.evaluateJavascript("ctLive.settings(${LiveSettings.all(app)})", null)
     }
 
-    private fun js(code: String) {
-        if (ready) view.evaluateJavascript(code, null)
-    }
-
     fun detached(): WebView = view.also { (it.parent as? ViewGroup)?.removeView(it) }
 
     /** The activity is gone: so is the page. */
@@ -173,31 +169,6 @@ class LooksNotice(context: Context) {
                 val skin = bitmap(runCatching { android.util.Base64.decode(m.optString("skin"), android.util.Base64.DEFAULT) }.getOrNull()
                     ?.takeIf { it.isNotEmpty() })
                 WeekLook(id, m.optString("name"), m.optString("accent"), m.optBoolean("noticed", true), picture, skin)
-            }
-            // The showcase: your name and picture, the looks' own nameplates, the look's premium emotes and
-            // entrance to be seen (their files fetched and checked here, as for a session's display)
-            "me" -> {
-                val prefs = app.getSharedPreferences("controltogether", Context.MODE_PRIVATE)
-                val name = prefs.getString("name", null)?.takeIf { it.isNotBlank() }
-                    ?: android.os.Build.MODEL?.takeIf { it.isNotBlank() && it.length <= 24 } ?: "Player"
-                val avatar = runCatching { Keep(app).avatar() }.getOrNull()
-                    ?.let { "data:image/jpeg;base64," + android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) } ?: ""
-                js("ctLive.me(${JSONObject().put("name", name).put("avatar", avatar)})")
-            }
-            "plates" -> Thread {
-                val text = runCatching {
-                    val c = java.net.URL("${LooksWeb.LOOKS_URL}?v=1").openConnection() as java.net.HttpURLConnection
-                    c.connectTimeout = 15000
-                    c.readTimeout = 20000
-                    c.inputStream.use { it.readBytes().take(1024 * 1024).toByteArray().toString(Charsets.UTF_8) }
-                }.getOrNull() ?: return@Thread
-                main.post { js("ctLive.plates(${JSONObject.quote(text)})") }
-            }.start()
-            "emotePackWanted" -> Emotes.wantPack(app, m.optString("pack")) { data ->
-                js("ctLive.emotePack(${JSONObject.quote(android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP))})")
-            }
-            "entranceWanted" -> Entrances.want(app, m.optString("entrance")) { data ->
-                js("ctLive.entrance(${JSONObject.quote(android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP))})")
             }
             "look-notice-close" -> showing = false
             "look-see" -> {

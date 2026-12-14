@@ -48,6 +48,9 @@ enum LiveLooks {
         return dir
     }
 
+    /// Set by the app (LooksNotice.connect): your name and picture, for a look's set shown.
+    static var me: () -> (String, Data?) = { ("", nil) }
+
     /// A message of a page whose type starts with "look": true when it was one of the looks'.
     static func handle(_ message: [String: Any], reply: @escaping (String) -> Void) -> Bool {
         switch message["type"] as? String ?? "" {
@@ -68,6 +71,27 @@ enum LiveLooks {
             work.async { remove(id) }
         case "look-install":
             break // not used by the pages (bridge.js): installs go through look-call
+        // A look's set shown (this week's showcase, Stream scenes' stage): your name and picture, the
+        // looks server's list for a look's nameplate, a premium emote pack's or entrance's file, fetched
+        // and checked as for a session's display, only to be seen
+        case "look-me":
+            let (name, avatar) = me()
+            let picture = avatar.map { "data:image/jpeg;base64," + $0.base64EncodedString() } ?? ""
+            DispatchQueue.main.async { reply("ctLive.me(\(liveJson(["name": name.isEmpty ? "Player" : name, "avatar": picture])))") }
+        case "look-plates":
+            guard let url = URL(string: LooksWeb.looksURL + "?v=1") else { break }
+            URLSession.shared.dataTask(with: url) { data, _, _ in
+                guard let data, data.count <= 1024 * 1024, let text = String(data: data, encoding: .utf8) else { return }
+                DispatchQueue.main.async { reply("ctLive.plates(\(jsQuote(text)))") }
+            }.resume()
+        case "look-emote-pack":
+            if let pack = message["pack"] as? String {
+                Emotes.wantPack(pack) { data in reply("ctLive.emotePack(\(jsQuote(data.base64EncodedString())))") }
+            }
+        case "look-entrance":
+            if let entrance = message["entrance"] as? String {
+                Entrances.want(entrance) { data in reply("ctLive.entrance(\(jsQuote(data.base64EncodedString())))") }
+            }
         default:
             return false
         }

@@ -732,3 +732,169 @@
     animation: none;
   }
 }
+
+/* ------------------------------------------------------------------ the look in use on a stage */
+
+/* Settings › Stream scenes (js/live/setstage.js, the desktop's LookSetStage.qml): the look's picture as a
+   screen on the stage's floor, its skin beside it, you with its nameplate, its entrance over the screen */
+
+.ss-wrap {
+  margin: 4px 14px 14px;
+}
+
+.ss-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  background:
+    radial-gradient(calc(var(--floor-w, 600px) / 2) 46px at 50% var(--floor, 80%), rgba(0, 0, 0, 0.55), transparent 70%),
+    radial-gradient(120% 70% at 50% 100%, color-mix(in srgb, var(--accent, #00f2ff) 14%, #141a26), transparent 70%),
+    linear-gradient(180deg, #0b0e15, #10141d);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ss-screen {
+  position: absolute;
+  padding: 2px;
+  border-radius: 10px;
+  border: 1px solid #3a4256;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.ss-picture,
+.ss-entrance {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+  border-radius: 8px;
+}
+
+.ss-picture {
+  object-fit: cover;
+}
+
+.ss-entrance {
+  pointer-events: none;
+}
+
+.ss-you {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: rgba(12, 14, 19, 0.82);
+  border: 1px solid #323a4c;
+  box-sizing: border-box;
+}
+
+.ss-avatar {
+  position: relative;
+  flex: none;
+  border-radius: 50%;
+  background: #2a2350;
+}
+
+.ss-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.ss-avatar-letter {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.ss-you-name {
+  font-weight: 800;
+  white-space: nowrap;
+  max-width: 40vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ss-emote {
+  position: absolute;
+  pointer-events: none;
+}
+
+.ss-skin {
+  position: absolute;
+  filter: drop-shadow(0 8px 12px rgba(5, 3, 20, 0.85));
+  pointer-events: none;
+}
+
+.ss-status {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 12px 0 10px;
+  border-radius: 12px;
+  background: rgba(12, 14, 19, 0.72);
+  border: 1px solid #262c3a;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-soft);
+}
+
+.ss-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent, #00f2ff);
+}
+
+.ss-pieces-head {
+  margin: 12px 2px 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--text-dim, #8a84a8);
+}
+
+.ss-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ss-piece {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  border: 1px solid color-mix(in srgb, var(--accent, #00f2ff) 45%, transparent);
+  background: color-mix(in srgb, var(--accent, #00f2ff) 12%, transparent);
+  color: color-mix(in srgb, var(--accent, #00f2ff) 55%, #ffffff);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+button.ss-piece {
+  cursor: pointer;
+}
+
+button.ss-piece:hover {
+  background: color-mix(in srgb, var(--accent, #00f2ff) 22%, transparent);
+}
+
+.ss-piece.coming {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: transparent;
+  color: var(--text-dim, #8a84a8);
+}

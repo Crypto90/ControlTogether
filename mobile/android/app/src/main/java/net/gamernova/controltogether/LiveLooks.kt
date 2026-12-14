@@ -70,6 +70,32 @@ object LiveLooks {
                 thread(name = "ct-looks") { remove(app, id) }
             }
             "look-install" -> {} // not used by the pages (bridge.js): installs go through look-call
+            // A look's set shown (this week's showcase, Stream scenes' stage): your name and picture, the
+            // looks server's list for a look's nameplate, a premium emote pack's or entrance's file,
+            // fetched and checked as for a session's display, only to be seen
+            "look-me" -> {
+                val prefs = app.getSharedPreferences("controltogether", Context.MODE_PRIVATE)
+                val name = prefs.getString("name", null)?.takeIf { it.isNotBlank() }
+                    ?: android.os.Build.MODEL?.takeIf { it.isNotBlank() && it.length <= 24 } ?: "Player"
+                val avatar = runCatching { Keep(app).avatar() }.getOrNull()
+                    ?.let { "data:image/jpeg;base64," + android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) } ?: ""
+                main.post { reply("ctLive.me(${JSONObject().put("name", name).put("avatar", avatar)})") }
+            }
+            "look-plates" -> thread(name = "ct-looks") {
+                val text = runCatching {
+                    val c = java.net.URL("${LooksWeb.LOOKS_URL}?v=1").openConnection() as java.net.HttpURLConnection
+                    c.connectTimeout = 15000
+                    c.readTimeout = 20000
+                    c.inputStream.use { it.readBytes().take(1024 * 1024).toByteArray().toString(Charsets.UTF_8) }
+                }.getOrNull() ?: return@thread
+                main.post { reply("ctLive.plates(${JSONObject.quote(text)})") }
+            }
+            "look-emote-pack" -> Emotes.wantPack(app, message.optString("pack")) { data ->
+                reply("ctLive.emotePack(${JSONObject.quote(android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP))})")
+            }
+            "look-entrance" -> Entrances.want(app, message.optString("entrance")) { data ->
+                reply("ctLive.entrance(${JSONObject.quote(android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP))})")
+            }
             else -> return false
         }
         return true
