@@ -147,6 +147,9 @@ class ShopCodes : public QObject
 			QString ref;
 			/** The nameplates the code covers (redeem). */
 			QStringList plates;
+			/** The code's emote packs and entrances (redeem, use). */
+			QStringList emotes;
+			QStringList entrances;
 			/** invite (Bring your friends): our invite code, how many new friends vouched, whether the set is ours. */
 			QString invite;
 			int friends = 0;

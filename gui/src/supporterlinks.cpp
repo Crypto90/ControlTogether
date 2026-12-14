@@ -408,6 +408,16 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 			if(coplay::NameplateIdForm(v.toString().toStdString()))
 				a.plates.append(v.toString());
 		}
+		for(const QJsonValue &v : o.value(QStringLiteral("emotes")).toArray())
+		{
+			if(id_re.match(v.toString()).hasMatch())
+				a.emotes.append(v.toString());
+		}
+		for(const QJsonValue &v : o.value(QStringLiteral("entrances")).toArray())
+		{
+			if(id_re.match(v.toString()).hasMatch())
+				a.entrances.append(v.toString());
+		}
 		// Bring your friends (action=invite)
 		static const QRegularExpression invite_re(QStringLiteral("^[2-9a-hjkmnp-z]{10}$"));
 		if(a.ok && invite_re.match(o.value(QStringLiteral("r")).toString()).hasMatch())

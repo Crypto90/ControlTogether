@@ -190,6 +190,7 @@ const skins = new AppSkins();
 class Page {
   constructor() {
     this.list = null; // the looks server's skins: [{id, name, version, family, kofi, about}]
+    this.earnedLooks = new Set();
     this.listError = '';
     this.read = new Map(); // id -> the skin, read (null while it is fetched)
     this.tryOn = '';
@@ -217,7 +218,10 @@ class Page {
   }
 
   owns(id) {
-    return skins.supporter || skins.owned.includes(id);
+    // A supporter has every skin sold; an earned look's (Kindred) only by its own code
+    const skin = this.list ? this.list.find((x) => x.id === id) : null;
+    const earned = id === 'kindred' || !!(skin && this.earnedLooks.has(skin.look));
+    return (skins.supporter && !earned) || skins.owned.includes(id);
   }
 
   credits() {
@@ -412,6 +416,8 @@ class Page {
       // The looks' own nameplates, out with their looks (nameplates.js draws them from these data)
       addPlates(a.plates);
       for (const l of Array.isArray(a.looks) ? a.looks : []) if (l && typeof l.id === 'string') this.looksNames[l.id] = String(l.name || l.id);
+      // Earned looks (Kindred): their skins are never a supporter's
+      this.earnedLooks = new Set((Array.isArray(a.looks) ? a.looks : []).filter((l) => l && l.earned === true).map((l) => l.id));
       // The skin of next week's look: its tease and the look's day and hint, nothing that names it
       this.nextRaw = parseList(a).next;
       this.listError = '';

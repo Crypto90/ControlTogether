@@ -94,8 +94,10 @@ QVariantList LiveSkins::skins() const
 
 bool LiveSkins::Owned(const QString &id) const
 {
-	// A supporter's, or bought: by its proof, or by the settings' list until proofs are needed
-	return supporter_valid || proven.contains(id) || (!supporter::ProofsNeeded() && settings->GetSkinsOwned().contains(id));
+	// A supporter's (an earned look's skin, Kindred, only by its proof), or bought: by its proof, or by
+	// the settings' list until proofs are needed
+	const bool earned = earned_skins.contains(id) || id == QLatin1String("kindred");
+	return (supporter_valid && !earned) || proven.contains(id) || (!supporter::ProofsNeeded() && settings->GetSkinsOwned().contains(id));
 }
 
 bool LiveSkins::OwnsSkin(Settings *settings, const QString &id, QString *proof)
@@ -103,7 +105,8 @@ bool LiveSkins::OwnsSkin(Settings *settings, const QString &id, QString *proof)
 	const QString found = supporter::ProofFor(settings, QStringLiteral("skin"), id);
 	if(proof)
 		*proof = found;
-	return supporter::Valid(settings->GetSupporterKey()) || !found.isEmpty()
+	// Kindred is earned with friends: never a supporter's
+	return (supporter::Valid(settings->GetSupporterKey()) && id != QLatin1String("kindred")) || !found.isEmpty()
 		|| (!supporter::ProofsNeeded() && settings->GetSkinsOwned().contains(id));
 }
 
@@ -469,6 +472,13 @@ void LiveSkins::refresh()
 		}
 		for(const QJsonValue &v : o.value(QStringLiteral("looks")).toArray())
 			looks.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject());
+		earned_skins.clear();
+		for(const QJsonValue &v : o.value(QStringLiteral("skins")).toArray())
+		{
+			const QString look = v.toObject().value(QStringLiteral("look")).toString();
+			if(looks.value(look).value(QStringLiteral("earned")).toBool())
+				earned_skins.insert(v.toObject().value(QStringLiteral("id")).toString());
+		}
 		// Only what the server lists is out: a look's skin comes with its look, never before
 		QVariantList fresh;
 		QJsonArray keep;

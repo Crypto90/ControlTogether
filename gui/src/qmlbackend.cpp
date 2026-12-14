@@ -525,6 +525,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // New ownership proofs: the looks bought count by them too
     connect(live_skins, &LiveSkins::proofsChanged, live_scenes, &LiveScenes::CheckSupporter);
     connect(settings_qml, &QmlSettings::codeRedeemed, live_skins, &LiveSkins::CheckSupporter);
+    // Nameplates, emote packs and entrances a code brought: their proofs are new
+    connect(settings_qml, &QmlSettings::piecesRedeemed, live_skins, &LiveSkins::CheckSupporter);
     // The look of the week: Tell me on Friday, a supporter's looks by themselves
     connect(settings_qml, &QmlSettings::looksWeeklyChanged, live_scenes, &LiveScenes::WeeklySettingsChanged);
     twitch = new TwitchClient(settings, this);
@@ -577,6 +579,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     updateFriendsOwned();
     connect(live_skins, &LiveSkins::changed, this, &QmlBackend::updateFriendsOwned);
     connect(settings_qml, &QmlSettings::codeRedeemed, this, &QmlBackend::updateFriendsOwned);
+    connect(settings_qml, &QmlSettings::piecesRedeemed, this, &QmlBackend::updateFriendsOwned);
     connect(settings_qml, &QmlSettings::supporterChanged, this, &QmlBackend::updateFriendsOwned);
     // Once friends come on (not at each of their many changes)
     connect(friends_client, &FriendsClient::changed, this, [this] {

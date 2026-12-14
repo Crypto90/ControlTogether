@@ -340,12 +340,10 @@ void QmlBackend::updateFriendsPad()
     friends_client->SetPlate(LiveSkins::OwnPlate(settings));
 }
 
-void QmlBackend::updateFriendsOwned()
+QVariantMap QmlBackend::owned() const
 {
-    if (!friends_client)
-        return;
-    // What this computer owns, so that friends give nothing twice: what its codes brought and the
-    // looks server's proofs say; a supporter has everything sold (Kindred only by its proof)
+    // What this computer owns (the shop's "Yours", and what friends are told): what its codes brought
+    // and the looks server's proofs say; a supporter has everything sold (Kindred only by its proof)
     QStringList items;
     auto add = [&items](const QString &kind, const QStringList &ids) {
         for (const QString &id : ids)
@@ -358,7 +356,20 @@ void QmlBackend::updateFriendsOwned()
     add(QStringLiteral("plate"), supporter::Proven(settings, QStringLiteral("plate")));
     add(QStringLiteral("emotes"), supporter::Proven(settings, QStringLiteral("emote")));
     add(QStringLiteral("entrance"), supporter::Proven(settings, QStringLiteral("entrance")));
-    friends_client->SetOwned(items, supporter::Valid(settings->GetSupporterKey()));
+    items.removeDuplicates();
+    items.sort();
+    return { { QStringLiteral("items"), items }, { QStringLiteral("all"), supporter::Valid(settings->GetSupporterKey()) } };
+}
+
+void QmlBackend::updateFriendsOwned()
+{
+    const QVariantMap o = owned();
+    if (o != owned_last) {
+        owned_last = o;
+        emit ownedChanged();
+    }
+    if (friends_client)
+        friends_client->SetOwned(o.value(QStringLiteral("items")).toStringList(), o.value(QStringLiteral("all")).toBool());
 }
 
 void QmlBackend::bringRefresh()
