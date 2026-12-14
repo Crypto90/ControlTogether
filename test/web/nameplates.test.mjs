@@ -133,7 +133,7 @@ test('players\' nameplates in the session state, as the app writes them (wear-ve
 });
 
 test('the looks\' own nameplates come as data from the looks server, drawn with a decoration the app knows', () => {
-  const served = ['steam', 'prism', 'route', 'geode', 'trails', 'plumes'].map((deco, i) => ({
+  const served = ['steam', 'prism', 'route', 'geode', 'trails', 'plumes', 'lanterns', 'corona', 'hazard', 'kites', 'clover', 'powder'].map((deco, i) => ({
     id: `look-${deco}`, name: `Look ${i}`, look: `look-${deco}`, deco, ring: ['#f8e8d0', '#d9955a', '#7a4a24'],
     glow: 'rgba(217, 149, 90, 0.55)', text: ['#ffe4c8', '#e8b27a'], accent: ['#f8e8d0', '#5a3418', '#3f9a6a', '#4cc9ff', '#9d8bff', '#ffd166'] }));
   const bad = [
@@ -143,7 +143,7 @@ test('the looks\' own nameplates come as data from the looks server, drawn with 
     'not an object', null,
   ];
   assert.equal(P.addPlates([...served, ...bad, { id: 'new-deco', name: 'Newer', deco: 'from-a-later-app', ring: ['#123456', '#654321'],
-    glow: 'rgba(0, 0, 0, 0.5)', text: ['#ffffff', '#eeeeee'], earned: true }]), 7);
+    glow: 'rgba(0, 0, 0, 0.5)', text: ['#ffffff', '#eeeeee'], earned: true }]), served.length + 1);
   assert.equal(P.nameplateOf('aurora').name, 'Aurora', 'the apps\' own stay theirs');
   assert.equal(P.nameplateOf('Bad Id'), null);
   assert.equal(P.nameplateOf('no-colours'), null);
