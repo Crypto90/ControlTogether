@@ -1973,13 +1973,13 @@ const DECO = {
     dot(qx - 3 * px, qy - 3 * px, '#fff0b8');
     ringAt(true);
     // The ship, upright, flying round the ring, its flame flickering
-    const ship = ['...X...', '..XXX..', '..XWX..', '.XXXXX.', 'XXRXRXX', 'X.XXX.X'];
+    const ship = ['___X___', '__XXX__', '__XWX__', '_XXXXX_', 'XXRXRXX', 'X_XXX_X'];
     const a = t * 0.55 + Math.PI * 0.6;
     const [sx, sy] = around(cx, cy, rr + w * 2.4, a);
     ship.forEach((row, j) => {
       for (let i = 0; i < row.length; i++) {
         const c = row[i];
-        if (c === '.') continue;
+        if (c === '_') continue;
         dot(sx + (i - 3) * px, sy + (j - 3) * px, c === 'W' ? '#ffffff' : c === 'R' ? p.accent[1] : '#62d0ff');
       }
     });
