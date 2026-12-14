@@ -1513,6 +1513,31 @@ check('an earned look is listed as earned, with no Ko-fi item', ($kindred_line['
 check('a supporter key does not get it', $s === 403 && ($b['code'] ?? '') === 'earned', [$s, $b]);
 [$s, $raw] = call($url, 'POST', ['v' => '1', 'action' => 'get', 'id' => 'kindred', 'owner' => $inviter]);
 check('the one who brought their friends does, by the set\'s code', $s === 200 && strpos($raw, '"id":"kindred"') !== false, [$s, substr($raw, 0, 80)]);
+// A vouch's network is forgotten 30 days after it: its hash goes, and it keeps counting as a network of its own
+[$forgot] = $lib('$now = gmmktime(12, 0, 0, 3, 1, 2027);
+    return [psrpt_looks_vouches_forget([["n" => "aa", "d" => "2027-01-10"], ["n" => "aa", "d" => "2027-01-11"], ["n" => "bb", "d" => "2027-01-12"],
+        ["n" => "bb", "d" => "2027-02-25"], ["n" => "cc", "d" => "2027-02-26"]], $now),
+        psrpt_looks_vouch_networks(psrpt_looks_vouches_forget([["n" => "aa", "d" => "2027-01-10"], ["n" => "aa", "d" => "2027-01-11"],
+        ["n" => "bb", "d" => "2027-01-12"], ["n" => "bb", "d" => "2027-02-25"], ["n" => "cc", "d" => "2027-02-26"]], $now))];');
+check('old vouches lose their network and keep their day; one per forgotten network still counts', ($forgot[0] ?? null) === [
+    ['n' => '', 'd' => '2027-01-10', 'x' => 1], ['n' => '', 'd' => '2027-01-11'], ['n' => '', 'd' => '2027-01-12'],
+    ['n' => 'bb', 'd' => '2027-02-25'], ['n' => 'cc', 'd' => '2027-02-26']], $forgot);
+check('so the networks still number three (aa forgotten, bb and cc known)', ($forgot[1] ?? null) === 3, $forgot);
+@mkdir($work . '/looks/codes/invites', 0700, true);
+file_put_contents($work . '/looks/codes/invites/o-' . str_repeat('ab', 32) . '.json', json_encode(['r' => 'zzzzzzzzzz', 'made' => 1,
+    'vouches' => [['n' => str_repeat('f', 64), 'd' => '2020-01-01']]]));
+file_put_contents($work . '/looks/codes/invites/o-' . str_repeat('cd', 32) . '.json', json_encode(['r' => 'yyyyyyyyyy', 'made' => 1, 'friends' => 3,
+    'code' => 'X', 'rewarded' => 1]));
+@unlink($work . '/looks/codes/invites/swept');
+[$swept] = $lib('psrpt_looks_invites_sweep($codes, time()); return [json_decode((string) file_get_contents($codes . "/invites/o-' . str_repeat('ab', 32) . '.json"), true),
+    (string) file_get_contents($codes . "/invites/swept")];');
+check('the daily sweep forgets old networks of invites nobody vouched for again', ($swept[0]['vouches'] ?? null) === [['n' => '', 'd' => '2020-01-01', 'x' => 1]]
+    && ($swept[1] ?? '') === gmdate('Y-m-d'), $swept);
+check('and leaves a rewarded one as it is', (string) file_get_contents($work . '/looks/codes/invites/o-' . str_repeat('cd', 32) . '.json')
+    === json_encode(['r' => 'yyyyyyyyyy', 'made' => 1, 'friends' => 3, 'code' => 'X', 'rewarded' => 1]));
+unlink($work . '/looks/codes/invites/o-' . str_repeat('ab', 32) . '.json');
+unlink($work . '/looks/codes/invites/o-' . str_repeat('cd', 32) . '.json');
+
 file_put_contents($work . '/looks/looks.json', $looks_before);
 unlink($work . '/looks/kindred.psrptpack');
 unlink($work . '/proof.key');

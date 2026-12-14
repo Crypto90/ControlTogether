@@ -413,7 +413,9 @@ linked to them (docs/friends.md "Bring your friends").
   code covers it (the set's code). The apps show "Bring 3 friends" in place of a price, leave it out of the
   weekly notice and of a supporter's automatic installs. Its line goes in only once this version is live.
 - The set comes with the third vouch once they came from at least two networks and on at least two days
-  (UTC). Kept until then: a keyed hash of each one's network (`invites/salt`) and its day; after, only how
+  (UTC). Kept until then: a keyed hash of each one's network (salt in `invites/salt`) and its day, the hash for
+  at most 30 days (`PSRPT_LOOKS_VOUCH_NETWORK_DAYS`; a vouch older than that keeps counting as one network, and a
+  sweep on the day's first invite or vouch request forgets them in every invite); after the set is given, only how
   many they were. The server never learns who the friends are or who brought whom beyond the code.
 
 ## Protocol

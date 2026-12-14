@@ -279,6 +279,8 @@ const PSRPT_LOOKS_PLATES = ['aurora', 'laurel', 'neon', 'ember', 'frost', 'pixel
 const PSRPT_LOOKS_INVITE_FRIENDS = 3;
 const PSRPT_LOOKS_INVITE_NETWORKS = 2;
 const PSRPT_LOOKS_INVITE_DAYS = 2;
+/** Days a vouch's network (its keyed hash) is kept; after them only that it counted as a network stays. */
+const PSRPT_LOOKS_VOUCH_NETWORK_DAYS = 30;
 const PSRPT_LOOKS_VOUCHES_PER_DAY = 10;
 /** The header a proxy in front names the caller's address in (the friends server's PSRPT_FRIENDS_CLIENT_HEADER); "" for none. */
 const PSRPT_LOOKS_CLIENT_HEADER = '';
@@ -2968,6 +2970,81 @@ function psrpt_looks_vouch_words(string $r): string
  *
  * @return array{0: int, 1: array<string, mixed>}
  */
+/**
+ * An invite's vouches with the network of each one older than PSRPT_LOOKS_VOUCH_NETWORK_DAYS forgotten: its hash
+ * goes, its day stays, and one vouch of each forgotten network that no newer vouch shares keeps counting as a
+ * network of its own ("x").
+ *
+ * @param list<array<string, mixed>> $vouches
+ * @return list<array<string, mixed>>
+ */
+function psrpt_looks_vouches_forget(array $vouches, int $now): array
+{
+    $cut = gmdate('Y-m-d', $now - PSRPT_LOOKS_VOUCH_NETWORK_DAYS * 86400);
+    $kept = [];
+    foreach ($vouches as $vouch) {
+        $net = (string) ($vouch['n'] ?? '');
+        if ($net !== '' && (string) ($vouch['d'] ?? '') >= $cut) {
+            $kept[$net] = true;
+        }
+    }
+    $counted = [];
+    foreach ($vouches as $i => $vouch) {
+        $net = (string) ($vouch['n'] ?? '');
+        if ($net === '' || (string) ($vouch['d'] ?? '') >= $cut) {
+            continue;
+        }
+        $vouches[$i] = ['n' => '', 'd' => (string) ($vouch['d'] ?? '')] + (!isset($kept[$net]) && !isset($counted[$net]) ? ['x' => 1] : []);
+        $counted[$net] = true;
+    }
+    return array_values($vouches);
+}
+
+/** How many networks an invite's vouches came from: those still known, and one for each forgotten one that counted. */
+function psrpt_looks_vouch_networks(array $vouches): int
+{
+    $known = array_filter(array_map(fn ($v) => is_array($v) ? (string) ($v['n'] ?? '') : '', $vouches), fn ($n) => $n !== '');
+    return count(array_unique($known)) + count(array_filter($vouches, fn ($v) => is_array($v) && ($v['x'] ?? 0) === 1));
+}
+
+/**
+ * Forgets the old vouches' networks in every invite not rewarded yet (psrpt_looks_vouches_forget()), at most once
+ * a day: on the day's first invite or vouch request, so that an invite nobody vouches for again forgets them too.
+ */
+function psrpt_looks_invites_sweep(string $codes, int $now): void
+{
+    $dir = psrpt_looks_invites_dir($codes);
+    if ($dir === null) {
+        return;
+    }
+    $today = gmdate('Y-m-d', $now);
+    $mark = @fopen($dir . DIRECTORY_SEPARATOR . 'swept', 'c+');
+    if ($mark === false || !flock($mark, LOCK_EX | LOCK_NB)) {
+        if ($mark !== false) {
+            fclose($mark);
+        }
+        return;
+    }
+    if (trim((string) stream_get_contents($mark)) !== $today) {
+        foreach (glob($dir . DIRECTORY_SEPARATOR . 'o-*.json') ?: [] as $file) {
+            $locked = psrpt_looks_lock($file, false);
+            if ($locked === null) {
+                continue;
+            }
+            [$handle, $record] = $locked;
+            $vouches = is_array($record['vouches'] ?? null) ? array_values(array_filter($record['vouches'], 'is_array')) : [];
+            $forgot = psrpt_looks_vouches_forget($vouches, $now);
+            psrpt_looks_unlock($handle, !is_string($record['code'] ?? null) && $forgot !== $vouches ? ['vouches' => $forgot] + $record : null);
+        }
+        ftruncate($mark, 0);
+        rewind($mark);
+        fwrite($mark, $today);
+        fflush($mark);
+    }
+    flock($mark, LOCK_UN);
+    fclose($mark);
+}
+
 function psrpt_looks_vouch(string $codes, string $r, string $inst, string $sig, string $network, int $now): array
 {
     $dir = psrpt_looks_invites_dir($codes);
@@ -3010,10 +3087,10 @@ function psrpt_looks_vouch(string $codes, string $r, string $inst, string $sig, 
         psrpt_looks_unlock($handle);
         return [200, ['ok' => true, 'done' => true]];
     }
-    $vouches = is_array($record['vouches'] ?? null) ? array_values(array_filter($record['vouches'], 'is_array')) : [];
+    $vouches = psrpt_looks_vouches_forget(is_array($record['vouches'] ?? null) ? array_values(array_filter($record['vouches'], 'is_array')) : [], $now);
     $vouches[] = ['n' => $network, 'd' => gmdate('Y-m-d', $now)];
     $record['vouches'] = $vouches;
-    $networks = count(array_unique(array_map(fn ($v) => (string) ($v['n'] ?? ''), $vouches)));
+    $networks = psrpt_looks_vouch_networks($vouches);
     $days = count(array_unique(array_map(fn ($v) => (string) ($v['d'] ?? ''), $vouches)));
     if (count($vouches) >= PSRPT_LOOKS_INVITE_FRIENDS && $networks >= PSRPT_LOOKS_INVITE_NETWORKS && $days >= PSRPT_LOOKS_INVITE_DAYS) {
         $code = psrpt_looks_code_create_set($codes, 'kindred:' . $owner, PSRPT_LOOKS_KINDRED, [$owner]);
@@ -3561,6 +3638,7 @@ if ($action === 'invite') {
     if ($owner === null) {
         psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no token of its own; update the app']);
     }
+    psrpt_looks_invites_sweep($codes, time());
     $state = psrpt_looks_invite($codes, $owner);
     if ($state === null) {
         psrpt_looks_answer(503, ['ok' => false, 'error' => 'invites cannot be kept right now, try again']);
@@ -3575,7 +3653,10 @@ if ($action === 'vouch') {
     if ($r === null || $inst === null || !is_string($_POST['sig'] ?? null)) {
         psrpt_looks_answer(400, ['ok' => false, 'error' => 'the app sent no invite or no installation key; update the app']);
     }
-    [$status, $answer] = psrpt_looks_vouch($codes, $r, $inst, (string) $_POST['sig'], psrpt_looks_network($dir), time());
+    psrpt_looks_invites_sweep($codes, time());
+    // The network's keyed hash, with the salt kept beside the invites (invites/salt)
+    $invites = psrpt_looks_invites_dir($codes);
+    [$status, $answer] = psrpt_looks_vouch($codes, $r, $inst, (string) $_POST['sig'], $invites === null ? '' : psrpt_looks_network($invites), time());
     psrpt_looks_answer($status, $answer);
 }
 
