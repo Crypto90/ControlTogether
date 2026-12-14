@@ -2693,6 +2693,14 @@ const DECO = {
       ctx.lineTo(outer, cy + rr + w * 0.2);
       ctx.closePath();
       ctx.fill();
+      // Gold trim down the curtain's inner edge
+      ctx.strokeStyle = p.accent[1];
+      ctx.lineWidth = Math.max(1, w * 0.12);
+      ctx.beginPath();
+      ctx.moveTo(cx + side * (rr * 0.35), top);
+      ctx.quadraticCurveTo(inner, cy - rr * 0.4, cx + side * (rr + w * 1.1), tie);
+      ctx.quadraticCurveTo(cx + side * (rr + w * 0.8), cy + rr * 0.75, cx + side * (rr + w * 1.5), cy + rr + w * 0.5);
+      ctx.stroke();
       // Folds
       ctx.strokeStyle = 'rgba(40, 4, 12, 0.45)';
       ctx.lineWidth = Math.max(1, w * 0.14);
@@ -2965,24 +2973,50 @@ const DECO = {
   lagoon(ctx, p, cx, cy, r, rr, w, t) {
     // High noon at the sea: a dazzling sun at the upper right, palm fronds reaching in from the upper left,
     // turquoise waves lapping round the ring's foot with white foam
-    const [sx, sy] = around(cx, cy, rr + w * 2.2, -Math.PI * 0.25);
-    glint(ctx, sx, sy, w * 3, 'rgba(255, 227, 166, 0.55)');
-    ctx.fillStyle = '#fff6d8';
+    const [sx, sy] = around(cx, cy, rr + w * 2.3, -Math.PI * 0.25);
+    glint(ctx, sx, sy, w * 3.2, 'rgba(255, 227, 166, 0.5)');
+    // Soft rays turning slowly round the sun
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(t * 0.15);
+    ctx.fillStyle = 'rgba(255, 236, 180, 0.4)';
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      const len = w * (2.0 + (k % 2) * 0.7);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a - 0.09) * w * 1.15, Math.sin(a - 0.09) * w * 1.15);
+      ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+      ctx.lineTo(Math.cos(a + 0.09) * w * 1.15, Math.sin(a + 0.09) * w * 1.15);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    const disc = ctx.createRadialGradient(sx - w * 0.3, sy - w * 0.3, 0, sx, sy, w * 1.15);
+    disc.addColorStop(0, '#ffffff');
+    disc.addColorStop(1, '#ffe3a6');
+    ctx.fillStyle = disc;
     ctx.beginPath();
-    ctx.arc(sx, sy, w * 1.1, 0, Math.PI * 2);
+    ctx.arc(sx, sy, w * 1.15, 0, Math.PI * 2);
     ctx.fill();
-    spikesAt(ctx, sx, sy, w * (1.8 + 0.3 * Math.sin(t * 2)), 'rgba(255, 246, 216, 0.8)', Math.max(1, w * 0.08));
     // A palm at the left: a curved ringed trunk rising beside the ring, a crown of drooping fronds swaying
     const baseX = cx - rr - w * 2.6, baseY = cy + rr * 0.55;
     const topX = cx - rr - w * 0.9, topY = cy - rr * 0.62;
     const ctlX = cx - rr - w * 3.4, ctlY = cy - rr * 0.1;
     ctx.lineCap = 'round';
     ctx.strokeStyle = '#8a6a3a';
-    ctx.lineWidth = Math.max(1, w * 0.55);
-    ctx.beginPath();
-    ctx.moveTo(baseX, baseY);
-    ctx.quadraticCurveTo(ctlX, ctlY, topX, topY);
-    ctx.stroke();
+    // The trunk, tapering up
+    for (let i = 0; i < 10; i++) {
+      const f0 = i / 10, f1 = (i + 1) / 10;
+      const ax = (1 - f0) * (1 - f0) * baseX + 2 * (1 - f0) * f0 * ctlX + f0 * f0 * topX;
+      const ay = (1 - f0) * (1 - f0) * baseY + 2 * (1 - f0) * f0 * ctlY + f0 * f0 * topY;
+      const bx2 = (1 - f1) * (1 - f1) * baseX + 2 * (1 - f1) * f1 * ctlX + f1 * f1 * topX;
+      const by2 = (1 - f1) * (1 - f1) * baseY + 2 * (1 - f1) * f1 * ctlY + f1 * f1 * topY;
+      ctx.lineWidth = Math.max(1, w * (0.75 - f0 * 0.35));
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx2, by2);
+      ctx.stroke();
+    }
     ctx.strokeStyle = 'rgba(60, 40, 20, 0.6)';
     ctx.lineWidth = Math.max(1, w * 0.08);
     ctx.beginPath();
@@ -3032,30 +3066,70 @@ const DECO = {
       ctx.arc(topX + dx * w, topY + dy * w, w * 0.3, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Waves round the foot: three bands of turquoise with foam on their crests
-    const bands = [[1.0, '#0b6aa6'], [0.6, p.accent[0]], [0.2, '#3fdccf']];
-    bands.forEach(([d, colour], k) => {
-      ctx.strokeStyle = colour;
-      ctx.lineWidth = Math.max(1, w * 0.55);
+    // The lagoon across the ring's foot: turquoise water with a moving wave line, foam on it, sun glitter, its ends
+    // tapering away; a little mound of white sand under the palm
+    const seaTop = cy + rr * 0.62, seaBottom = cy + rr + w * 1.2;
+    const sx0 = cx - rr - w * 4, sx1 = cx + rr + w * 4;
+    // How far up the water reaches at x: full in the middle, easing smoothly down to nothing at both ends
+    const reach = (x) => {
+      const f = Math.max(0, Math.min(1, (x - sx0) / (w * 4.5), (sx1 - x) / (w * 4.5)));
+      return f * f * (3 - 2 * f);
+    };
+    const crest = (x, k) => {
+      const y = seaTop + k * w * 0.75 + Math.sin(x / w * (0.9 - k * 0.2) + t * (1.6 + k * 0.5) + k * 2.1) * w * 0.2;
+      return seaBottom - (seaBottom - y) * reach(x);
+    };
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(sx0 - w, seaTop - w * 3, sx1 - sx0 + w * 2, seaBottom - seaTop + w * 6);
+    ctx.arc(cx, cy, rr + w * 0.5, 0, Math.PI * 2, true);
+    ctx.clip();
+    // Two waves: the far one pale turquoise, the near one deeper, each with foam riding its crest
+    for (const [k, top, mid] of [[0, 'rgba(95, 225, 214, 0.75)', 'rgba(31, 181, 232, 0.5)'], [1, 'rgba(31, 181, 232, 0.9)', 'rgba(11, 106, 166, 0.55)']]) {
+      const sea = ctx.createLinearGradient(0, seaTop + k * w * 0.6, 0, seaBottom);
+      sea.addColorStop(0, top);
+      sea.addColorStop(0.6, mid);
+      sea.addColorStop(1, 'rgba(11, 106, 166, 0)');
+      ctx.fillStyle = sea;
       ctx.beginPath();
-      for (let i = 0; i <= 30; i++) {
-        const f = i / 30;
-        const a = Math.PI * (0.12 + f * 0.76);
-        const [x, y] = around(cx, cy, rr + w * (0.9 + d) + Math.sin(f * 14 + t * 2 + k) * w * 0.2, a);
-        if (i) ctx.lineTo(x, y);
-        else ctx.moveTo(x, y);
+      ctx.moveTo(sx0, seaBottom);
+      for (let x = sx0; x <= sx1 + 0.01; x += w * 0.2) ctx.lineTo(x, crest(x, k));
+      ctx.lineTo(sx1, seaBottom);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${k ? 0.75 : 0.9})`;
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(1, w * (k ? 0.14 : 0.18));
+      ctx.beginPath();
+      let on = false;
+      for (let x = sx0 + w * 2.5; x <= sx1 - w * 2.5; x += w * 0.2) {
+        if (reach(x) < 0.5) {
+          on = false;
+          continue;
+        }
+        const y = crest(x, k);
+        if (!on) {
+          ctx.moveTo(x, y);
+          on = true;
+        } else ctx.lineTo(x, y);
       }
       ctx.stroke();
-    });
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-    for (let i = 0; i < 9; i++) {
-      const f = (i + 0.5) / 9;
-      const a = Math.PI * (0.14 + f * 0.72);
-      const [x, y] = around(cx, cy, rr + w * 0.85 + Math.sin(f * 14 + t * 2) * w * 0.2, a);
-      ctx.beginPath();
-      ctx.arc(x, y, w * (0.14 + 0.1 * Math.abs(Math.sin(t * 2 + i))), 0, Math.PI * 2);
-      ctx.fill();
     }
+    for (let i = 0; i < 5; i++) {
+      const lit = Math.max(0, Math.sin(t * 2.6 + i * 1.9));
+      const x = cx + rr * 0.15 + i * w * 1.1;
+      glint(ctx, x, crest(x, 1) + w * 0.45, w * 0.5 * lit, 'rgba(255, 255, 255, 0.95)');
+    }
+    ctx.restore();
+    const sand = ctx.createLinearGradient(0, baseY - w * 0.4, 0, baseY + w * 0.6);
+    sand.addColorStop(0, '#fff0d0');
+    sand.addColorStop(1, '#e0b878');
+    ctx.fillStyle = sand;
+    ctx.beginPath();
+    ctx.moveTo(baseX - w * 1.8, baseY + w * 0.6);
+    ctx.quadraticCurveTo(baseX - w * 0.4, baseY - w * 0.6, baseX + w * 1.6, baseY + w * 0.6);
+    ctx.closePath();
+    ctx.fill();
   },
   rosewindow(ctx, p, cx, cy, r, rr, w, t) {
     // A rose window: the ring at its heart, pointed panes of ruby, sapphire and emerald glass leaded round it, the
@@ -3064,6 +3138,15 @@ const DECO = {
     const inner = rr + w * 0.5, outer = rr + w * 1.6;
     const glass = [p.accent[1], p.accent[0], '#3fcf8e', p.accent[0]];
     const lead = '#1a1620';
+    // Stone behind the glass, so the spaces between the panes are tracery, not night
+    const stone = ctx.createRadialGradient(cx, cy, inner, cx, cy, outer + w * 1.1);
+    stone.addColorStop(0, '#3a3442');
+    stone.addColorStop(1, '#24202c');
+    ctx.fillStyle = stone;
+    ctx.beginPath();
+    ctx.arc(cx, cy, outer + w * 1.1, 0, Math.PI * 2);
+    ctx.arc(cx, cy, inner, 0, Math.PI * 2, true);
+    ctx.fill();
     for (let i = 0; i < n; i++) {
       const a0 = (i / n) * Math.PI * 2 - Math.PI / 2, a1 = ((i + 1) / n) * Math.PI * 2 - Math.PI / 2;
       const mid = (a0 + a1) / 2;
@@ -3087,7 +3170,7 @@ const DECO = {
       const glow = 0.6 + 0.4 * Math.max(0, Math.sin(t * 0.8 - i * 0.52));
       const [gx, gy] = around(cx, cy, (inner + outer) / 2, mid);
       const g = ctx.createRadialGradient(gx, gy, 0, gx, gy, w * 1.4);
-      g.addColorStop(0, faded('#ffffff', 0.35 * glow));
+      g.addColorStop(0, faded('#ffffff', 0.16 * glow));
       g.addColorStop(0.35, glass[i % glass.length]);
       g.addColorStop(1, glass[i % glass.length]);
       ctx.globalAlpha = 0.55 + 0.45 * glow;
@@ -3109,11 +3192,29 @@ const DECO = {
       ctx.quadraticCurveTo(gx, gy + 0, zx, zy);
       ctx.stroke();
     }
-    // The stone round it
-    ctx.strokeStyle = '#5a5462';
-    ctx.lineWidth = Math.max(1, w * 0.2);
+    // Little round lights of gold glass between the panes' tips
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+      const [ox, oy] = around(cx, cy, outer + w * 0.55, a);
+      const lit = 0.7 + 0.3 * Math.max(0, Math.sin(t * 0.8 - i * 0.52 + 0.26));
+      ctx.fillStyle = faded('#e7c05a', lit);
+      ctx.beginPath();
+      ctx.arc(ox, oy, w * 0.27, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = lead;
+      ctx.lineWidth = Math.max(1, w * 0.08);
+      ctx.stroke();
+    }
+    // The stone ring round it, with a worn highlight
+    ctx.strokeStyle = '#6a6272';
+    ctx.lineWidth = Math.max(1, w * 0.28);
     ctx.beginPath();
-    ctx.arc(cx, cy, outer + w * 1.05, 0, Math.PI * 2);
+    ctx.arc(cx, cy, outer + w * 1.1, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.lineWidth = Math.max(1, w * 0.06);
+    ctx.beginPath();
+    ctx.arc(cx, cy, outer + w * 1.0, Math.PI * 1.05, Math.PI * 1.75);
     ctx.stroke();
     // Dust in the coloured light, glinting as it drifts
     for (let i = 0; i < 6; i++) {
@@ -3172,10 +3273,18 @@ const DECO = {
     ctx.quadraticCurveTo(bx + W * 0.25, by - H - w * 0.6, bx, by - H - w * 1.4);
     ctx.quadraticCurveTo(bx - W * 0.25, by - H - w * 0.6, bx - W / 2 - w * 0.5, by - H + w * 0.1);
     ctx.fill();
-    // Snow drift at its foot
-    ctx.beginPath();
-    oval(ctx, bx, by + w * 0.1, W * 0.75, w * 0.45, 0);
-    ctx.fill();
+    // Icicles along the eaves
+    ctx.fillStyle = 'rgba(230, 240, 255, 0.9)';
+    for (let k = 0; k < 7; k++) {
+      const x = bx - W / 2 + (k + 0.5) * (W / 7);
+      const len = w * (0.25 + 0.2 * Math.abs(Math.sin(k * 2.3)));
+      ctx.beginPath();
+      ctx.moveTo(x - w * 0.09, by - H + w * 0.05);
+      ctx.lineTo(x + w * 0.09, by - H + w * 0.05);
+      ctx.lineTo(x, by - H + w * 0.05 + len);
+      ctx.closePath();
+      ctx.fill();
+    }
     // Smoke from the chimney
     for (let i = 0; i < 4; i++) {
       const k = (t * 0.35 + i * 0.25) % 1;
@@ -3203,6 +3312,26 @@ const DECO = {
     }
     ctx.fillStyle = '#3a2418';
     ctx.fillRect(fx - w * 0.22, fy - w * 0.2, w * 0.44, w * 0.7);
+    // Snow on the ground from the fir to the cabin, under the ring, the window's warm light on it
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cx - rr - w * 8, cy - rr, (rr + w * 8) * 2, rr * 2 + w * 6);
+    ctx.arc(cx, cy, rr + w * 0.5, 0, Math.PI * 2, true);
+    ctx.clip();
+    const g0 = Math.min(fy, by) + w * 0.2;
+    const snow = ctx.createLinearGradient(0, g0 - w * 0.5, 0, g0 + w * 2.2);
+    snow.addColorStop(0, '#f4f7ff');
+    snow.addColorStop(1, 'rgba(200, 214, 240, 0)');
+    ctx.fillStyle = snow;
+    ctx.beginPath();
+    ctx.moveTo(fx - w * 3.4, g0 + w * 2.2);
+    ctx.quadraticCurveTo(fx - w * 2.6, g0 - w * 0.2, fx, g0 + w * 0.15);
+    ctx.quadraticCurveTo(cx, g0 + w * 0.9, bx, by + w * 0.05);
+    ctx.quadraticCurveTo(bx + W * 0.9, by - w * 0.3, bx + W * 0.9 + w * 1.2, g0 + w * 2.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    glint(ctx, bx, by + w * 0.4, w * 1.6 * flick, 'rgba(255, 200, 116, 0.35)');
     // Snow falling
     for (let i = 0; i < 12; i++) {
       const k = (t * 0.15 + i * 0.083) % 1;
@@ -3231,16 +3360,35 @@ const DECO = {
         twig(x1, y1, a + 0.45, len * 0.55, width * 0.6, depth - 1);
       }
     };
-    const [bx, by] = around(cx, cy, rr + w * 0.8, -Math.PI * 0.85);
-    twig(bx, by, -Math.PI * 0.4, w * 3.6, w * 0.65, 3);
+    // The huge moon behind the branch
+    const [mx, my] = around(cx, cy, rr + w * 2.6, -Math.PI * 0.72);
+    glint(ctx, mx, my, w * 4, 'rgba(255, 230, 170, 0.3)');
+    const moon = ctx.createRadialGradient(mx - w * 0.5, my - w * 0.5, 0, mx, my, w * 2.1);
+    moon.addColorStop(0, '#fff6dc');
+    moon.addColorStop(1, '#f0d898');
+    ctx.fillStyle = moon;
+    ctx.beginPath();
+    ctx.arc(mx, my, w * 2.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(200, 170, 110, 0.35)';
+    ctx.beginPath();
+    ctx.arc(mx + w * 0.6, my + w * 0.4, w * 0.45, 0, Math.PI * 2);
+    ctx.arc(mx - w * 0.7, my + w * 0.6, w * 0.3, 0, Math.PI * 2);
+    ctx.arc(mx - w * 0.1, my - w * 0.9, w * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#1a0e1e';
+    const [bx, by] = around(cx, cy, rr + w * 0.8, -Math.PI * 0.88);
+    twig(bx, by, -Math.PI * 0.42, w * 3.8, w * 0.65, 3);
     // Bats
     for (let i = 0; i < 3; i++) {
-      const a = t * 0.5 + i * 2.1;
-      const x = cx + Math.cos(a) * (rr + w * (2.6 + i * 0.5));
-      const y = cy - rr * 0.6 + Math.sin(a * 2) * w * 1.2 - i * w * 0.6;
+      // Each on its own loop over the top of the ring, never across the picture
+      const a = -Math.PI / 2 + Math.sin(t * 0.45 + i * 2.1) * 1.15;
+      const [x, y] = around(cx, cy, rr + w * (2.4 + i * 0.7) + Math.sin(t * 1.3 + i) * w * 0.4, a);
       const flap = Math.sin(t * 12 + i * 2) * 0.6;
       const s = w * (1.1 - i * 0.18);
-      ctx.fillStyle = '#2a1636';
+      ctx.fillStyle = '#1e1028';
+      ctx.strokeStyle = 'rgba(192, 140, 255, 0.55)';
+      ctx.lineWidth = Math.max(1, w * 0.06);
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.quadraticCurveTo(x - s, y - s * (0.6 + flap), x - s * 2, y - s * flap * 0.5);
@@ -3250,6 +3398,7 @@ const DECO = {
       ctx.quadraticCurveTo(x + s * 1.3, y + s * 0.1, x + s * 2, y - s * flap * 0.5);
       ctx.quadraticCurveTo(x + s, y - s * (0.6 + flap), x, y);
       ctx.fill();
+      ctx.stroke();
     }
     // Fog drifting low
     for (let k = 0; k < 4; k++) {
@@ -3356,6 +3505,37 @@ const DECO = {
     ctx.beginPath();
     ctx.arc(cx, cy, rr + w * 0.62, 0, Math.PI * 2);
     ctx.stroke();
+    // A speech bubble with a bang, bobbing at the upper right
+    const [qx, qy0] = around(cx, cy, rr + w * 3.2, -Math.PI * 0.27);
+    const qy = qy0 + Math.sin(t * 2.2) * w * 0.2;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#111014';
+    ctx.lineWidth = Math.max(1, w * 0.18);
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    oval(ctx, qx, qy, w * 1.55, w * 1.15, 0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(qx - w * 0.9, qy + w * 0.6);
+    ctx.lineTo(qx - w * 1.9, qy + w * 1.6);
+    ctx.lineTo(qx - w * 0.3, qy + w * 1.0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    oval(ctx, qx, qy, w * 1.45, w * 1.05, 0);
+    ctx.fill();
+    ctx.fillStyle = p.accent[0];
+    ctx.beginPath();
+    ctx.moveTo(qx - w * 0.2, qy - w * 0.72);
+    ctx.lineTo(qx + w * 0.2, qy - w * 0.72);
+    ctx.lineTo(qx + w * 0.1, qy + w * 0.22);
+    ctx.lineTo(qx - w * 0.1, qy + w * 0.22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(qx, qy + w * 0.55, w * 0.16, 0, Math.PI * 2);
+    ctx.fill();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.lineCap = 'round';
     for (let k = 0; k < 5; k++) {
