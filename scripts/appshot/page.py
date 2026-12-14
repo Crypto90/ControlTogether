@@ -47,7 +47,7 @@ FACES = {"nova": "0000000000000a01", "leo": "0000000000000a02", "mia": "00000000
 
 
 # The skins the made-up hosts play with: the project's own signed files, released ones only
-SKINS = {"night-drive": "Night Drive", "velvet-crown": "Velvet Crown"}
+SKINS = {"night-drive": "Neon Night", "velvet-crown": "Royal Velvet"}
 SKIN_FILES = ROOT / "promo" / "skins" / "signed-2026-11-26"
 
 

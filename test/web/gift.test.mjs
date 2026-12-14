@@ -51,12 +51,12 @@ test('names and notes are cut to their bytes, never inside a character', () => {
 test('the catalogue: a year, any four, each look alone and with its skin, each skin', () => {
   const list = {
     looks: [{ id: 'ember', name: 'Ember', kofi: 'aa11bb22cc' }, { id: 'noir', name: 'Noir', kofi: '' }],
-    skins: [{ id: 'ember-glow', name: 'Ember Glow', look: 'ember', kofi: 'dd33ee44ff' }, { id: 'walnut', name: 'Walnut', kofi: '1234567890' },
+    skins: [{ id: 'ember-glow', name: 'Ember', look: 'ember', kofi: 'dd33ee44ff' }, { id: 'walnut', name: 'Walnut', kofi: '1234567890' },
       { id: 'Bad Id', name: 'x', kofi: '1234567890' }],
   };
   const items = G.catalogue(list);
   assert.deepEqual(items.map((i) => i.what), ['year', 'four', 'look:ember', 'lookskin:ember', 'skin:ember-glow', 'skin:walnut']);
-  assert.equal(items.find((i) => i.what === 'lookskin:ember').name, 'Ember with Ember Glow');
+  assert.equal(items.find((i) => i.what === 'lookskin:ember').name, 'Ember look with controller skin');
   // Each with its price and words, as the app's catalogue
   assert.deepEqual(items.map((i) => i.price), ['40 €', '9 €', '3 €', '5 €', '3 €', '3 €']);
   assert.ok(items.every((i) => i.line.length > 0));
