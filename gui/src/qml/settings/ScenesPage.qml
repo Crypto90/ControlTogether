@@ -7,6 +7,7 @@ import QtQuick.Controls as QQC
 import org.streetpea.chiaking
 
 import "../controls" as C
+import ".." as App
 
 // Stream scenes: Starting soon, Lobby, Be right back, Play with us, Technical difficulties
 // and Thanks for watching. Chosen in the stream menu (Scenes); shown in the app's own live
@@ -849,6 +850,81 @@ C.SettingsPage {
         note: qsTr("Colours, a background and music of their own, in your stream and in OBS alike.")
         /** Why the last look could not be installed; empty when it could. */
         property string problem: ""
+
+        // The look in use on a stage, its whole set (LookSetStage.qml): its scenes live, its controller
+        // skin, you with its nameplate and emotes, its entrance. The scenes go round by themselves, one
+        // every few seconds, until one is picked under it. Made only while the page is shown
+        // (SettingsView switches the others off)
+        Item {
+            id: sceneStage
+            /** The scene on the stage. */
+            property string scene: "starting"
+            /** Picked by hand: it stays. */
+            property bool held: false
+            readonly property var list: (page.scenes ? page.scenes.scenes : []).filter((s) => s.id !== "game")
+            /** The look in use: an installed one ({id, name, colors, …}), or null for the app's own. */
+            readonly property var look: {
+                const id = page.scenes ? page.scenes.look : "";
+                const l = id ? (page.scenes.looks || []).find((x) => x.id === id) || null : null;
+                return l ? Object.assign({ accent: (page.storeById[l.id] || {}).accent || (l.colors || {}).accent || "" }, l) : null;
+            }
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.topMargin: 12
+            implicitHeight: lookStage.height + 12 + chips.implicitHeight + (setPieces.visible ? 10 + setPieces.implicitHeight : 0)
+
+            Timer {
+                interval: 6000
+                repeat: true
+                running: !sceneStage.held && page.visible && page.enabled
+                onTriggered: {
+                    const ids = sceneStage.list.map((s) => s.id);
+                    sceneStage.scene = ids[(ids.indexOf(sceneStage.scene) + 1) % ids.length] || "starting";
+                }
+            }
+
+            App.LookSetStage {
+                id: lookStage
+                width: parent.width
+                height: implicitHeight
+                look: sceneStage.look
+                live: true
+                scene: sceneStage.scene
+                active: page.visible && page.enabled
+                status: sceneStage.look ? qsTr("%1 · in use").arg(sceneStage.look.name) : qsTr("ControlTogether · the app's own look")
+            }
+
+            // The six scenes: the one on the stage lit
+            Flow {
+                id: chips
+                y: lookStage.height + 12
+                width: parent.width
+                spacing: 8
+
+                Repeater {
+                    model: sceneStage.list
+
+                    C.ChipToggle {
+                        required property var modelData
+                        text: modelData.name
+                        checked: sceneStage.scene === modelData.id
+                        onClicked: {
+                            sceneStage.scene = modelData.id;
+                            sceneStage.held = true;
+                            checked = Qt.binding(() => sceneStage.scene === modelData.id);
+                        }
+                    }
+                }
+            }
+
+            App.LookSetPieces {
+                id: setPieces
+                y: chips.y + chips.implicitHeight + 10
+                width: parent.width
+                stage: lookStage
+            }
+        }
 
         C.SettingsRow {
             id: looksRow

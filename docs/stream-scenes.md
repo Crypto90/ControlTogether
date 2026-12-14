@@ -101,6 +101,29 @@ addresses (with Copy), and every text. Texts take `{game}`, `{host}`, `{me}`,
 `{players}` and `{channel}`; a line whose name is not known is left out. They are kept in
 `scenes/<key>` of the settings.
 
+### The look's set on a stage
+
+Settings → Stream scenes shows the look in use on a stage above the looks (`LookSetStage.qml`; on
+the phones `web/js/setstage.js`), and this week's look's window shows the week's look the same way:
+its scene as a screen standing on the stage's floor (drawn live by the app's own scenes for the look
+in use, the six scenes in turn or the one picked under it; for a look not installed, the server's
+picture of it), its controller skin standing beside it and playing by itself, you as everybody sees
+you with it (your picture in its nameplate, your name in its colours, its emotes rising from you), and
+its entrance playing over the screen as the look comes on. A line under it names what the set brings,
+each piece lit where the look has it and "coming" where its set is still being made; Emotes and
+Entrance play theirs again. A look's own pieces are found by its id: the skin of family `look`, a
+nameplate the looks server lists with `look` (or the app's own of its id), an emote pack and an
+entrance whose `look` it is (or of its id).
+
+**A preview shows; it never grants.** Nothing on the stage is worn, sent or chosen: the stream's
+scene, OBS and the other players see nothing of it, and every use of a premium piece in a session
+still needs its ownership proof, checked by the host (server/looks/README.md, "Ownership proofs").
+A look that is not here is only the server's public picture of it: its pack (scenes, alerts, music,
+typeface) is never fetched for a preview. Skins, emote packs and entrances are drawn from the signed
+files the apps keep to show other players' pieces in a session anyway, so a preview hands out nothing
+a session does not; on the phones the skin of "New this week" travels to the app as a small picture,
+in memory only, never written to a file.
+
 ## Looks
 
 **Settings → Stream scenes → Look** gives the scenes another look: other colours, a

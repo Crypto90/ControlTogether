@@ -30,6 +30,7 @@ PadBadge 1.0 PadBadge.qml
 Nameplate 1.0 Nameplate.qml
 NameText 1.0 NameText.qml
 PadShape 1.0 PadShape.qml
+StageGround 1.0 StageGround.qml
 PillButton 1.0 PillButton.qml
 PopupCard 1.0 PopupCard.qml
 RadioButton 1.0 RadioButton.qml
