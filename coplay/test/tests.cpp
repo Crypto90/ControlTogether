@@ -21,6 +21,7 @@
 #include <coplay/relay.h>
 #include <coplay/roomcode.h>
 #include <coplay/skin.h>
+#include <coplay/emotepack.h>
 #include <coplay/socket.h>
 #include <coplay/stun.h>
 #include <coplay/supporter.h>
@@ -1634,6 +1635,7 @@ struct TestHost
 	std::vector<std::pair<uint8_t, std::vector<uint8_t>>> cams;  // slot, picture
 	std::vector<ChatMessage> chats;
 	std::vector<BlobRef> chat_images;
+	std::vector<Emote> emotes;
 	/** Guests that proved who they are on the friends list (on_friend_proven): slot, fingerprint. */
 	std::vector<std::pair<uint8_t, std::array<uint8_t, 16>>> friends_proven;
 	/** Called after a proof is recorded, as the app's own decision would be (whether it is a friend). */
@@ -1705,6 +1707,10 @@ struct TestHost
 			std::lock_guard<std::mutex> lock(mutex);
 			chat_images.push_back(ref);
 		};
+		cb.on_emote = [this](const Emote &e) {
+			std::lock_guard<std::mutex> lock(mutex);
+			emotes.push_back(e);
+		};
 		cb.on_friend_proven = [this](uint8_t slot, const std::string &, const std::array<uint8_t, 16> &fp) {
 			std::function<void(uint8_t, const std::array<uint8_t, 16> &)> then;
 			{
@@ -1737,6 +1743,12 @@ struct TestHost
 		invite.secret = config.secret;
 		return invite;
 	}
+
+	std::vector<Emote> Emotes()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return emotes;
+	}
 };
 
 struct TestGuest
@@ -1762,6 +1774,7 @@ struct TestGuest
 	std::vector<ChatMessage> chats;
 	std::vector<BlobRef> chat_images;
 	std::vector<PictureState> pictures;
+	std::vector<Emote> emotes;
 
 	~TestGuest() { client->Stop(); } // callbacks use the members below
 
@@ -1861,6 +1874,10 @@ struct TestGuest
 				std::lock_guard<std::mutex> lock(mutex);
 				chat_images.push_back(ref);
 			};
+			cb.on_emote = [this](const Emote &e) {
+				std::lock_guard<std::mutex> lock(mutex);
+				emotes.push_back(e);
+			};
 			client->Start(cb);
 		}
 		return ok;
@@ -1891,6 +1908,12 @@ struct TestGuest
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		return chats;
+	}
+
+	std::vector<Emote> Emotes()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return emotes;
 	}
 
 	size_t CamCount(int slot = -1)
@@ -2789,6 +2812,58 @@ TEST(skin_files_are_the_projects_or_nothing)
 	std::vector<uint8_t> huge(100, 1);
 	huge[0] = 0x7f;
 	CHECK(SignSkinFile(priv, huge).empty());
+}
+
+TEST(emote_pack_files_are_the_projects_and_never_a_skin)
+{
+	SkinPrivateKey priv, other_priv;
+	SkinPublicKey pub, other_pub;
+	CHECK(GenerateSupporterKeyPair(priv, pub) && GenerateSupporterKeyPair(other_priv, other_pub));
+	std::vector<uint8_t> body(200000, 0x5a);
+	body[0] = 0;
+	body[1] = 0x08;
+	body[2] = 0;
+	body[3] = 0;
+	const std::vector<uint8_t> file = SignEmotePackFile(priv, body);
+	CHECK(file.size() == kEmotePackHeaderSize + body.size() && std::memcmp(file.data(), "PSEM", 4) == 0 && file[4] == kEmotePackFormat);
+	CHECK(CheckEmotePackFile(file.data(), file.size(), pub) == EmotePackCheck::Valid);
+	CHECK(CheckEmotePackFile(file, SupporterPublicKeyToText(pub)) == EmotePackCheck::Valid);
+	CHECK(CheckEmotePackFile(file.data(), file.size(), other_pub) == EmotePackCheck::BadSignature);
+	CHECK(CheckEmotePackFile(file, "") == EmotePackCheck::NoPublicKey);
+	CHECK(EmotePackFileBody(file) == body);
+	// Any byte changed, in the header or the body
+	for(size_t at : { size_t(4), size_t(5), size_t(70), file.size() - 1 })
+	{
+		std::vector<uint8_t> bad = file;
+		bad[at] ^= 1;
+		CHECK(CheckEmotePackFile(bad.data(), bad.size(), pub) != EmotePackCheck::Valid);
+	}
+	// Signed with the same content key, a skin is never a pack, nor a pack a skin
+	std::vector<uint8_t> small(3000, 0x11);
+	small[0] = 0;
+	small[1] = 0;
+	small[2] = 0x20;
+	small[3] = 0;
+	const std::vector<uint8_t> skin = SignSkinFile(priv, small);
+	CHECK(!skin.empty() && CheckEmotePackFile(skin.data(), skin.size(), pub) == EmotePackCheck::Malformed);
+	std::vector<uint8_t> renamed = skin;
+	std::memcpy(renamed.data(), "PSEM", 4);
+	CHECK(CheckEmotePackFile(renamed.data(), renamed.size(), pub) == EmotePackCheck::BadSignature);
+	const std::vector<uint8_t> small_pack = SignEmotePackFile(priv, small);
+	CHECK(CheckSkinFile(small_pack.data(), small_pack.size(), pub) == SkinCheck::Malformed);
+	// Cut short, too large, or unpacking to more than a pack may
+	CHECK(CheckEmotePackFile(file.data(), kEmotePackHeaderSize + 5, pub) == EmotePackCheck::Malformed);
+	std::vector<uint8_t> big(kMaxEmotePackSize, 1);
+	big[0] = 0;
+	big[1] = 0x10;
+	big[2] = 0;
+	big[3] = 0;
+	CHECK(SignEmotePackFile(priv, big).empty());
+	big.resize(kMaxEmotePackSize - kEmotePackHeaderSize);
+	CHECK(!SignEmotePackFile(priv, big).empty());
+	std::vector<uint8_t> huge(100, 1);
+	huge[0] = 0x7f;
+	CHECK(SignEmotePackFile(priv, huge).empty());
 }
 
 TEST(net_skins_reach_everybody_once_the_host_has_checked_them)
@@ -14894,6 +14969,288 @@ TEST(net_relay_sends_each_picture_up_once)
 	CHECK(sa.substr(a0).find_first_not_of('s') == std::string::npos);
 	const std::string sc = FrameSources(c, console, smaller);
 	CHECK(sc.find_first_not_of('o') == std::string::npos);
+}
+
+
+// ---------------------------------------------------------------- emotes
+
+TEST(emote_packets_round_trip)
+{
+	EmoteUp up;
+	up.id = 0xBEEF;
+	up.pack = "neon";
+	up.index = 7;
+	up.proof = "psrpt-o1.abc.def";
+	for(size_t i = 0; i < up.sig.size(); i++)
+		up.sig[i] = static_cast<uint8_t>(i * 3);
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteEmoteUp(w, up);
+	ByteReader r(buf.data(), buf.size());
+	EmoteUp back;
+	CHECK(ReadEmoteUp(r, back) && back.id == up.id && back.pack == "neon" && back.index == 7 && back.proof == up.proof
+		&& back.sig == up.sig);
+
+	// The free pack goes without proof and signature: small
+	EmoteUp free_up;
+	free_up.id = 1;
+	free_up.pack = kFreeEmotePack;
+	free_up.index = 0;
+	std::vector<uint8_t> small;
+	ByteWriter sw(small);
+	WriteEmoteUp(sw, free_up);
+	CHECK(small.size() == 2 + 1 + 4 + 1 + 2);
+	ByteReader sr(small.data(), small.size());
+	CHECK(ReadEmoteUp(sr, back) && back.proof.empty() && back.pack == "free");
+
+	Emote e;
+	e.slot = 3;
+	e.id = 42;
+	e.pack = "free";
+	e.index = 5;
+	std::vector<uint8_t> eb;
+	ByteWriter ew(eb);
+	WriteEmote(ew, e);
+	// What a later version adds after it is not read
+	eb.push_back(0x99);
+	ByteReader er(eb.data(), eb.size());
+	Emote eback;
+	CHECK(ReadEmote(er, eback) && eback.slot == 3 && eback.id == 42 && eback.pack == "free" && eback.index == 5);
+
+	// No such emote: a ninth, a pack's id that cannot be one, cut short
+	auto reads = [](const std::string &pack, uint8_t index) {
+		Emote x;
+		x.pack = pack;
+		x.index = index;
+		std::vector<uint8_t> b;
+		ByteWriter xw(b);
+		WriteEmote(xw, x);
+		ByteReader xr(b.data(), b.size());
+		Emote y;
+		return ReadEmote(xr, y);
+	};
+	CHECK(reads("neon-2", 7));
+	CHECK(!reads("neon", kEmotesPerPack));
+	CHECK(!reads("", 0) && !reads("Neon", 0) && !reads("ne on", 0) && !reads(std::string(kMaxEmotePack + 1, 'a'), 0));
+	ByteReader cut(buf.data(), buf.size() - 10);
+	CHECK(!ReadEmoteUp(cut, back));
+}
+
+TEST(emote_pack_proofs_are_for_one_pack_one_installation_one_session)
+{
+	std::array<uint8_t, 32> server_seed;
+	InstallationPublicKey server_pub;
+	InstallationPrivateKey ann_priv, ben_priv;
+	InstallationPublicKey ann_pub, ben_pub;
+	CHECK(GenerateInstallationKey(server_seed, server_pub) && GenerateInstallationKey(ann_priv, ann_pub)
+		&& GenerateInstallationKey(ben_priv, ben_pub));
+	const std::string pub_text = InstallationKeyToText(server_pub);
+	const int64_t now = static_cast<int64_t>(std::time(nullptr));
+	OwnershipProof p;
+	p.installation = InstallationKeyToText(ann_pub);
+	p.kind = "emote";
+	p.id = "neon";
+	p.issued = now - 10;
+	p.expires = now + 3600;
+	const std::string proof = IssueOwnershipProof(server_seed, p);
+	OwnershipProof read;
+	CHECK(CheckOwnershipProof(proof, pub_text, now, &read) == OwnershipCheck::Valid && read.kind == "emote" && read.id == "neon");
+
+	std::array<uint8_t, 16> nonce{}, other_nonce{};
+	RandomBytes(nonce.data(), nonce.size());
+	RandomBytes(other_nonce.data(), other_nonce.size());
+	InstallationSignature sig, ben_sig, other_pack_sig;
+	CHECK(SignWithInstallation(ann_priv, EmoteChallenge(nonce, "neon"), sig));
+	CHECK(SignWithInstallation(ben_priv, EmoteChallenge(nonce, "neon"), ben_sig));
+	CHECK(SignWithInstallation(ann_priv, EmoteChallenge(nonce, "gold"), other_pack_sig));
+	CHECK(CheckEmoteProof(proof, sig, nonce, "neon", pub_text, now));
+	// Another pack, another session, another installation, too late, another kind of proof
+	CHECK(!CheckEmoteProof(proof, sig, nonce, "gold", pub_text, now));
+	CHECK(!CheckEmoteProof(proof, other_pack_sig, nonce, "gold", pub_text, now));
+	CHECK(!CheckEmoteProof(proof, sig, other_nonce, "neon", pub_text, now));
+	CHECK(!CheckEmoteProof(proof, ben_sig, nonce, "neon", pub_text, now));
+	CHECK(!CheckEmoteProof(proof, sig, nonce, "neon", pub_text, now + 7200));
+	p.kind = "skin";
+	CHECK(!CheckEmoteProof(IssueOwnershipProof(server_seed, p), sig, nonce, "neon", pub_text, now));
+	// Not the words of the other challenges
+	CHECK(EmoteChallenge(nonce, "neon") != SupporterChallenge(nonce));
+	CHECK(EmoteChallenge(nonce, "neon") != EmoteChallenge(nonce, "neon2"));
+	CHECK(!CheckEmoteProof("", sig, nonce, "neon", pub_text, now));
+}
+
+/** How many of these emotes (slot, pack, index) there are. */
+static size_t CountEmotes(const std::vector<Emote> &list, uint8_t slot, const std::string &pack, uint8_t index)
+{
+	size_t n = 0;
+	for(const Emote &e : list)
+		n += e.slot == slot && e.pack == pack && e.index == index;
+	return n;
+}
+
+TEST(net_emotes_reach_everybody_once)
+{
+	TestHost h;
+	TestGuest a(h.MakeInvite(), "Ann");
+	TestGuest b(h.MakeInvite(), "Ben");
+	CHECK(a.Connect() && b.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	const uint8_t sa = a.client->Welcome().slot;
+
+	// Ann's: at once on her own screen, then at Ben's and the host's, each once though sent twice
+	CHECK(a.client->SendEmote(kFreeEmotePack, 2));
+	CHECK(CountEmotes(a.Emotes(), sa, "free", 2) == 1);
+	CHECK(WaitFor([&] { return CountEmotes(b.Emotes(), sa, "free", 2) == 1 && CountEmotes(h.Emotes(), sa, "free", 2) == 1; }, 1000));
+	SleepMs(3 * kEmoteRepeatMs + 100);
+	CHECK(CountEmotes(a.Emotes(), sa, "free", 2) == 1 && CountEmotes(b.Emotes(), sa, "free", 2) == 1);
+	CHECK(CountEmotes(h.Emotes(), sa, "free", 2) == 1);
+
+	// No more than one a second
+	CHECK(!a.client->SendEmote(kFreeEmotePack, 3));
+	CHECK(!a.client->SendEmote(kFreeEmotePack, 9));
+	CHECK(!a.client->SendEmote("Not A Pack", 1));
+
+	// The host's own, to everybody
+	CHECK(h.host->SendEmote(kFreeEmotePack, 0));
+	CHECK(!h.host->SendEmote(kFreeEmotePack, 1));
+	CHECK(CountEmotes(h.Emotes(), 0, "free", 0) == 1);
+	CHECK(WaitFor([&] { return CountEmotes(a.Emotes(), 0, "free", 0) == 1 && CountEmotes(b.Emotes(), 0, "free", 0) == 1; }, 1000));
+
+	// A second later both may again; a pack this app may not know is passed on all the same
+	SleepMs(kEmoteGapMs);
+	CHECK(a.client->SendEmote(kFreeEmotePack, 3));
+	CHECK(h.host->SendEmote("from-later", 1));
+	CHECK(WaitFor([&] { return CountEmotes(b.Emotes(), sa, "free", 3) == 1 && CountEmotes(b.Emotes(), 0, "from-later", 1) == 1; }, 1000));
+	SleepMs(300);
+	CHECK(b.Emotes().size() == 4);
+}
+
+TEST(net_host_passes_one_emote_a_second_of_each_player_and_each_once)
+{
+	TestHost h;
+	TestGuest watcher(h.MakeInvite(), "Watcher");
+	CHECK(watcher.Connect());
+	RawGuest m;
+	CHECK(m.Join(h.MakeInvite()));
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	const uint8_t slot = m.welcome.slot;
+	auto send = [&](uint16_t id, uint8_t index) {
+		EmoteUp up;
+		up.id = id;
+		up.pack = kFreeEmotePack;
+		up.index = index;
+		std::vector<uint8_t> payload;
+		ByteWriter w(payload);
+		WriteEmoteUp(w, up);
+		m.Send(PacketType::EmoteUp, payload);
+	};
+	// A guest that does not wait: of five in a row, one; the same one again counts once
+	send(10, 1);
+	send(10, 1);
+	send(11, 2);
+	send(12, 3);
+	send(13, 4);
+	CHECK(WaitFor([&] { return CountEmotes(watcher.Emotes(), slot, "free", 1) == 1; }, 1000));
+	SleepMs(400);
+	CHECK(watcher.Emotes().size() == 1 && h.Emotes().size() == 1);
+	// It passes the one it takes on to the sender as well
+	std::vector<uint8_t> payload;
+	CHECK(m.Receive(PacketType::Emote, payload, 1000));
+	ByteReader r(payload.data(), payload.size());
+	Emote e;
+	CHECK(ReadEmote(r, e) && e.slot == slot && e.id == 10 && e.index == 1);
+	// A second on, the next
+	SleepMs(kEmoteGapMs);
+	send(14, 5);
+	CHECK(WaitFor([&] { return CountEmotes(watcher.Emotes(), slot, "free", 5) == 1; }, 1000));
+	// What is no emote, or a type this host does not know, changes nothing: the guest stays
+	m.Send(PacketType::EmoteUp, { 0, 1, 4, 'f', 'r', 'e', 'e', 8, 0, 0 });
+	m.Send(static_cast<PacketType>(0x3E), { 1, 2, 3 });
+	SleepMs(300);
+	CHECK(watcher.Emotes().size() == 2 && h.host->Guests().size() == 2);
+}
+
+TEST(net_emotes_of_a_pack_only_from_who_owns_it)
+{
+	std::array<uint8_t, 32> server_seed, other_seed;
+	InstallationPublicKey server_pub, other_pub;
+	CHECK(GenerateInstallationKey(server_seed, server_pub) && GenerateInstallationKey(other_seed, other_pub));
+	InstallationPrivateKey ann_priv, ben_priv, cleo_priv, sue_priv;
+	InstallationPublicKey ann_pub, ben_pub, cleo_pub, sue_pub;
+	CHECK(GenerateInstallationKey(ann_priv, ann_pub) && GenerateInstallationKey(ben_priv, ben_pub)
+		&& GenerateInstallationKey(cleo_priv, cleo_pub) && GenerateInstallationKey(sue_priv, sue_pub));
+	const int64_t now = static_cast<int64_t>(std::time(nullptr));
+	auto proof_for = [&](const InstallationPublicKey &inst, const std::string &kind, const std::string &id,
+						 const std::array<uint8_t, 32> &seed) {
+		OwnershipProof p;
+		p.installation = InstallationKeyToText(inst);
+		p.kind = kind;
+		p.id = id;
+		p.issued = now - 10;
+		p.expires = now + 3600;
+		return IssueOwnershipProof(seed, p);
+	};
+	const std::string ann_neon = proof_for(ann_pub, "emote", "neon", server_seed);
+	auto with_key = [](const InstallationPrivateKey &key, const std::string &supporter_proof = std::string()) {
+		return [key, supporter_proof](ClientConfig &c) {
+			c.installation_key = key;
+			c.has_installation_key = true;
+			c.supporter_proof = supporter_proof;
+		};
+	};
+	TestHost h(6, {}, [&](HostConfig &c) { c.proof_public_key = InstallationKeyToText(server_pub); });
+	TestGuest ann(h.MakeInvite(), "Ann", kWantAll, 3000, {}, 0, 1500, with_key(ann_priv));
+	TestGuest ben(h.MakeInvite(), "Ben", kWantAll, 3000, {}, 0, 1500, with_key(ben_priv));
+	TestGuest cleo(h.MakeInvite(), "Cleo", kWantAll, 3000, {}, 0, 1500, with_key(cleo_priv));
+	// A supporter has every pack: her Hello proved it, her emotes need no proof of their own
+	TestGuest sue(h.MakeInvite(), "Sue", kWantAll, 3000, {}, 0, 1500,
+		with_key(sue_priv, proof_for(sue_pub, "supporter", kSupporterProofId, server_seed)));
+	TestGuest dan(h.MakeInvite(), "Dan");
+	CHECK(ann.Connect() && ben.Connect() && cleo.Connect() && sue.Connect() && dan.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 5; }, 3000));
+	auto slot_of = [](TestGuest &g) { return g.client->Welcome().slot; };
+
+	// Ann owns Neon Nights: hers pass, twice in a row too (the proof is checked once a session)
+	CHECK(ann.client->SendEmote("neon", 4, ann_neon));
+	CHECK(WaitFor([&] { return CountEmotes(dan.Emotes(), slot_of(ann), "neon", 4) == 1; }, 1000));
+	SleepMs(kEmoteGapMs);
+	CHECK(ann.client->SendEmote("neon", 5, ann_neon));
+	CHECK(WaitFor([&] { return CountEmotes(dan.Emotes(), slot_of(ann), "neon", 5) == 1; }, 1000));
+	// Ben has no proof, Cleo has Ann's in her installation, Ann's proof is not for another pack:
+	// they show only on their own screens
+	CHECK(ben.client->SendEmote("neon", 1));
+	CHECK(cleo.client->SendEmote("neon", 1, ann_neon));
+	SleepMs(kEmoteGapMs);
+	CHECK(ann.client->SendEmote("gold", 1, ann_neon));
+	CHECK(CountEmotes(ben.Emotes(), slot_of(ben), "neon", 1) == 1);
+	// Sue supports the project; and everybody's free ones pass
+	CHECK(sue.client->SendEmote("neon", 6));
+	CHECK(WaitFor([&] { return CountEmotes(dan.Emotes(), slot_of(sue), "neon", 6) == 1; }, 1000));
+	SleepMs(kEmoteGapMs);
+	// ...but not Kindred: it is earned (Bring your friends), never sold, and needs its proof from her too
+	CHECK(EmotePackEarned("kindred") && !EmotePackEarned("neon") && !EmotePackEarned(kFreeEmotePack));
+	CHECK(sue.client->SendEmote("kindred", 2));
+	SleepMs(kEmoteGapMs);
+	CHECK(CountEmotes(dan.Emotes(), slot_of(sue), "kindred", 2) == 0);
+	CHECK(sue.client->SendEmote("kindred", 3, proof_for(sue_pub, "emote", "kindred", server_seed)));
+	CHECK(WaitFor([&] { return CountEmotes(dan.Emotes(), slot_of(sue), "kindred", 3) == 1; }, 1000));
+	SleepMs(kEmoteGapMs);
+	CHECK(ben.client->SendEmote(kFreeEmotePack, 1));
+	CHECK(WaitFor([&] { return CountEmotes(dan.Emotes(), slot_of(ben), "free", 1) == 1; }, 1000));
+	SleepMs(300);
+	CHECK(CountEmotes(dan.Emotes(), slot_of(ben), "neon", 1) == 0);
+	CHECK(CountEmotes(dan.Emotes(), slot_of(cleo), "neon", 1) == 0);
+	CHECK(CountEmotes(dan.Emotes(), slot_of(ann), "gold", 1) == 0);
+	CHECK(dan.Emotes().size() == 5);
+
+	// A host without the proofs' key passes no pack but the free one
+	TestHost plain;
+	TestGuest a2(plain.MakeInvite(), "Ann", kWantAll, 3000, {}, 0, 1500, with_key(ann_priv));
+	TestGuest d2(plain.MakeInvite(), "Dan");
+	CHECK(a2.Connect() && d2.Connect());
+	CHECK(WaitFor([&] { return plain.host->Guests().size() == 2; }, 2000));
+	CHECK(a2.client->SendEmote("neon", 4, ann_neon));
+	SleepMs(400);
+	CHECK(d2.Emotes().empty());
 }
 
 int main(int argc, char **argv)

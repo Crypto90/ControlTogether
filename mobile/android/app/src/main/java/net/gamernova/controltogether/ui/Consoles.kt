@@ -61,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.gamernova.controltogether.ConsoleSession
+import net.gamernova.controltogether.Emotes
 import net.gamernova.controltogether.ConsoleStore
 import net.gamernova.controltogether.FoundConsole
 import net.gamernova.controltogether.FoundGameComputer
@@ -618,7 +619,8 @@ private fun OwnMenu(
         madeBy = madeByLine(),
         panel = {
             if (host != null) HostRoomPanel(host, onTalk = onHostTalk, onCamera = onHostCamera, onVoiceSettings = { SettingsNav.at("voice"); onSettings() }, onFriends = onFriends,
-                onChat = onChat, onMusic = onMusic, onStop = { onClose(); onStopSharing() })
+                onChat = onChat, onMusic = onMusic, onStop = { onClose(); onStopSharing() },
+                onReact = { onClose(); Emotes.react(host.emotePacks, host.keepPack(), true) })
             else {
                 PanelHeader(null, null, "Play Together", "Only you play now.")
                 Text("Share it: friends join with the app or in a web browser, play along with their own controllers, talk and use the webcam.",

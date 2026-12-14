@@ -87,6 +87,18 @@ JNIEXPORT void JNICALL FN(react)(JNIEnv *env, jobject, jlong h, jint seq, jbyteA
 }
 
 JNIEXPORT void JNICALL FN(chatDelete)(JNIEnv *, jobject, jlong h, jint seq) { ct_host_chat_delete(H(h), static_cast<uint32_t>(seq)); }
+
+// ---- emotes: ours, and the controller's wheel on the console's or game computer's pad while shared
+
+JNIEXPORT jboolean JNICALL FN(emote)(JNIEnv *env, jobject, jlong h, jbyteArray pack, jint index)
+{
+	return ct_host_emote(H(h), Text(env, pack).c_str(), index) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL FN(setEmotes)(JNIEnv *env, jobject, jlong h, jbyteArray packs, jbyteArray pack, jboolean wheel)
+{
+	ct_host_set_emotes(H(h), Text(env, packs).c_str(), Text(env, pack).c_str(), wheel ? 1 : 0);
+}
 JNIEXPORT void JNICALL FN(chatRead)(JNIEnv *, jobject, jlong h, jint seq) { ct_host_chat_read(H(h), static_cast<uint32_t>(seq)); }
 
 // ---- the statistics of each guest

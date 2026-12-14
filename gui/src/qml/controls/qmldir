@@ -60,3 +60,5 @@ Toast 1.0 Toast.qml
 PanelFrame 1.0 PanelFrame.qml
 ProgressSteps 1.0 ProgressSteps.qml
 ProgressDialog 1.0 ProgressDialog.qml
+EmoteView 1.0 EmoteView.qml
+EmotePicker 1.0 EmotePicker.qml

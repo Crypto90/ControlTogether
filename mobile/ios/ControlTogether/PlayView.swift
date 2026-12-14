@@ -383,6 +383,8 @@ struct PlayView: View {
             // Voice & webcam in Settings, as the desktop's; Friends; the room's music for us
             let hostMusic = (r.players.first(where: { $0.host }).map { $0.media & 64 != 0 } ?? false) || (session.music?.kind ?? 0) != 0
             Flow(spacing: 8) {
+                // Emotes: the picker on the game picture (an emote at your name and over everybody's picture)
+                PanelPill(text: "React", icon: "heart", id: "play.react") { menu = false; model.react() }
                 PanelPill(text: "Voice & webcam…", icon: "sliders", id: "play.voicesettings") { menu = false; model.openSettings(at: "voice") }
                 PanelPill(text: "Friends", icon: "people", id: "play.friends") { menu = false; model.openFriends() }
                 if hostMusic {

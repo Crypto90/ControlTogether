@@ -32,6 +32,10 @@ class HudWeb(
     private val onGone: () -> Unit = {},
     /** A tap on the Just talk lobby's room: the session's menu, please. */
     private val onMenu: () -> Unit = {},
+    /** An emote chosen in the display's picker (ctHud.react): to send. */
+    private val onEmote: (String, Int) -> Unit = { _, _ -> },
+    /** The picker's or the controller wheel's pack chosen: to keep. */
+    private val onEmotePack: (String) -> Unit = {},
 ) : DisplayFeed {
     private val main = Handler(Looper.getMainLooper())
     private val loader = WebViewAssetLoader.Builder()
@@ -52,6 +56,8 @@ class HudWeb(
         settings.domStorageEnabled = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
+        // The emotes' sounds come from the others, without a tap here
+        settings.mediaPlaybackRequiresUserGesture = false
         setBackgroundColor(Color.TRANSPARENT)
         isFocusable = false
         webViewClient = object : WebViewClient() {
@@ -97,6 +103,9 @@ class HudWeb(
 
     private fun b64(data: ByteArray) = Base64.encodeToString(data, Base64.NO_WRAP)
 
+    /** A premium emote pack's file, checked (Emotes.wantPack): its pictures and sounds for the display. */
+    fun emotePack(data: ByteArray) = js("ctHud.emotePack(${JSONObject.quote(b64(data))})")
+
     // ---- from the session (its threads)
 
     override fun state(json: String) = js("ctHud.state(${JSONObject.quote(json)})")
@@ -109,6 +118,18 @@ class HudWeb(
     override fun cam(slot: Int, jpeg: ByteArray) {
         latest("ctHud.cam($slot, ${JSONObject.quote(b64(jpeg))})")
     }
+    override fun emote(json: String) {
+        when {
+            // The controller's wheel: the newest only (it comes with each press while it plays)
+            json.contains("\"wheel\"") -> latest("ctHud.emoteWheel && ctHud.emoteWheel($json)")
+            json.contains("\"chosen\"") -> runCatching { JSONObject(json).optString("chosen") }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }?.let { p -> main.post { onEmotePack(p) } }
+            else -> js("ctHud.emote && ctHud.emote($json)")
+        }
+    }
+
+    /** The stream menu's React: the picker on the display ({owned, packId, controller}). */
+    fun react(json: String) = js("ctHud.react && ctHud.react($json)")
 
     // ---- from the app
 
@@ -186,6 +207,14 @@ class HudWeb(
                     // Also while the stream's page wants them (LiveStream)
                     "want" -> onWant(LiveStream.hudWant(m.optBoolean("inputs")))
                     "menu" -> onMenu()
+                    "emote" -> onEmote(m.optString("pack"), m.optInt("index"))
+                    "emotePack" -> onEmotePack(m.optString("pack"))
+                    "emoteGet" -> if (m.optString("pack") in Emotes.EARNED) Emotes.bringFriends?.invoke() else runCatching {
+                        view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(Emotes.shop(m.optString("pack")))).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    // A premium pack's pictures and sounds: its file, checked here, handed to the display
+                    "emotePackWanted" -> Emotes.wantPack(view.context, m.optString("pack")) { emotePack(it) }
                     "touch" -> {
                         touching = m.optBoolean("on")
                         view.isFocusable = touching

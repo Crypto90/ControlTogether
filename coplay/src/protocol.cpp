@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <coplay/protocol.h>
+#include <coplay/ownership.h>
 
 #include <cmath>
 
@@ -1140,6 +1141,62 @@ bool ReadMusicControl(ByteReader &r, MusicControl &c)
 	c.track = r.U32();
 	c.position_ms = r.U32();
 	return r.ok() && c.action >= kMusicPlay && c.action <= kMusicPlayNext;
+}
+
+bool EmotePackEarned(const std::string &pack)
+{
+	return pack == "kindred";
+}
+
+bool ValidEmotePack(const std::string &pack)
+{
+	if(pack.empty() || pack.size() > kMaxEmotePack)
+		return false;
+	for(char c : pack)
+	{
+		if(!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'))
+			return false;
+	}
+	return true;
+}
+
+void WriteEmoteUp(ByteWriter &w, const EmoteUp &e)
+{
+	w.U16(e.id);
+	w.Str8(e.pack);
+	w.U8(e.index);
+	const std::string proof = e.proof.size() <= kMaxOwnershipProofText ? e.proof : std::string();
+	w.Str16(proof);
+	if(!proof.empty())
+		w.Bytes(e.sig.data(), e.sig.size());
+}
+
+bool ReadEmoteUp(ByteReader &r, EmoteUp &e)
+{
+	e.id = r.U16();
+	e.pack = r.Str8();
+	e.index = r.U8();
+	e.proof = r.Str16();
+	if(!e.proof.empty() && !r.Bytes(e.sig.data(), e.sig.size()))
+		return false;
+	return r.ok() && ValidEmotePack(e.pack) && e.index < kEmotesPerPack && e.proof.size() <= kMaxOwnershipProofText;
+}
+
+void WriteEmote(ByteWriter &w, const Emote &e)
+{
+	w.U8(e.slot);
+	w.U16(e.id);
+	w.Str8(e.pack);
+	w.U8(e.index);
+}
+
+bool ReadEmote(ByteReader &r, Emote &e)
+{
+	e.slot = r.U8();
+	e.id = r.U16();
+	e.pack = r.Str8();
+	e.index = r.U8();
+	return r.ok() && ValidEmotePack(e.pack) && e.index < kEmotesPerPack;
 }
 
 bool ReadMusicNow(ByteReader &r, MusicNow &m)

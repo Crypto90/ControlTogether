@@ -17,7 +17,15 @@
 #include <string>
 #include <vector>
 
+namespace ctemotes { struct Combo; }
+
 namespace ctinternal {
+
+/** The host's controller emote wheel and its callbacks (cthost.cpp), for ct_emote_pad. */
+ctemotes::Combo *HostEmoteCombo(ct_host *host);
+/** The sharing host's emote wheel on the host's own pad (ct_console_set_pad, ct_gc_set_pad), when there is one. */
+void HostEmotePad(ct_pad &pad);
+const ct_callbacks &HostCallbacks(ct_host *host);
 
 /** ct_set_weak_warning's share (per cent), for the "Weak connection" note of every stats JSON. */
 double WeakWarningPercent();

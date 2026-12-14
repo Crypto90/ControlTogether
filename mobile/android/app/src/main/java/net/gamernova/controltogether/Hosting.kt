@@ -392,6 +392,8 @@ class HostShare(private val context: Context, private val keep: Keep, private va
 
     /** Before sharing starts: the Network page's ports, address and UPnP, and the room's choices kept from the last time. */
     private fun roomSetup(h: Long) {
+        // Emotes: the packs we may send, the one chosen last, the controller's wheel while shared
+        HostNative.setEmotes(h, emotePacks.joinToString(",").toByteArray(), keep.emotePack.toByteArray(), keep.emoteWheel)
         if (!Native.hostPorts(h, keep.hostPort, keep.hostWebPort)) Native.hostPorts(h, 0, 0)
         Native.hostPublicAddress(h, keep.hostAddress)
         Native.hostUpnp(h, keep.hostUpnp)
@@ -501,6 +503,27 @@ class HostShare(private val context: Context, private val keep: Keep, private va
     /** A friend asks to wake the sleeping console; the last one out put it to rest (their name). */
     var onWake: ((String) -> Unit)? = null
     var onSlept: ((String) -> Unit)? = null
+
+    /** Emotes: the packs we may send (our proofs; a supporter every one). */
+    val emotePacks: List<String> by lazy { Emotes.packs(keep.proofs, keep.installationSeed) }
+
+    /** The pack the wheel and the picker send from, as kept. */
+    fun keepPack(): String = keep.emotePack
+
+    fun setEmotePack(pack: String) {
+        keep.emotePack = pack
+        call { HostNative.setEmotes(it, emotePacks.joinToString(",").toByteArray(), pack.toByteArray(), keep.emoteWheel) }
+    }
+
+    /** Our emote: to everybody, and back on the display at once. False sooner than a second after the last. */
+    fun emote(pack: String, index: Int): Boolean {
+        val h = handle
+        return h != 0L && pack in emotePacks && HostNative.emote(h, pack.toByteArray(), index)
+    }
+
+    override fun onEmote(json: ByteArray) {
+        display?.emote(String(json, Charsets.UTF_8))
+    }
 
     override fun onEvent(json: ByteArray) {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return

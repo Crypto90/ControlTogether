@@ -75,6 +75,10 @@ export const PT = {
   FriendProof: 0x35,
   /** How the picture arrives and plays here (statsFrame), once a second, for the host's statistics. From 1.0.1. */
   StatsUp: 0x36,
+  /** An emote of ours (emoteUpFrame), sent twice; the host passes one a second of each player on. Older hosts ignore it. From 1.3.0. */
+  EmoteUp: 0x37,
+  /** host -> guest: somebody's emote, the host's own too (readEmote), sent twice: each (slot, id) once. From 1.3.0. */
+  Emote: 0x38,
   Bye: 0x40,
   BlobRequest: 0x41,
   BlobChunk: 0x42,
@@ -1145,6 +1149,56 @@ export function validReaction(emoji) {
 /** The chat is read up to this message (the host's numbering). */
 export function chatSeenFrame(seq) {
   return u32Frame(PT.ChatSeen, seq);
+}
+
+// ------------------------------------------------------------------ emotes (coplay protocol.h)
+
+/** The pack everybody has; eight to a pack; one a second of each player; each sent twice, this far apart. */
+export const FREE_EMOTE_PACK = 'free';
+export const EMOTES_PER_PACK = 8;
+export const MAX_EMOTE_PACK = 32;
+export const EMOTE_GAP_MS = 1000;
+export const EMOTE_REPEAT_MS = 120;
+
+/** Whether this can be a pack's id: 1 to 32 of a-z, 0-9 and -. */
+export function validEmotePack(pack) {
+  return typeof pack === 'string' && /^[a-z0-9-]{1,32}$/.test(pack);
+}
+
+/**
+ * EmoteUp: u16 id, str8 pack, u8 index, str16 proof, and with a proof its 64-byte signature (the
+ * installation's of emoteChallenge(); a pack other than the free one from a player who is no supporter).
+ */
+export function emoteUpFrame(id, pack, index, proof = '', sig = null) {
+  const proofBytes = proof && sig && sig.length === 64 ? utf8.encode(proof) : new Uint8Array(0);
+  const w = new Writer(8 + pack.length + proofBytes.length + 64);
+  w.u8(PT.EmoteUp);
+  w.u16(id & 0xffff);
+  w.str8(pack, MAX_EMOTE_PACK);
+  w.u8(index);
+  w.u16(proofBytes.length);
+  w.bytes(proofBytes);
+  if (proofBytes.length) w.bytes(sig);
+  return w.done();
+}
+
+/** Emote: u8 slot, u16 id, str8 pack, u8 index. @returns {{slot: number, id: number, pack: string, index: number}|null} */
+export function readEmote(payload) {
+  const r = new Reader(payload);
+  const e = { slot: r.u8(), id: r.u16(), pack: r.str8(), index: r.u8() };
+  return r.ok && validEmotePack(e.pack) && e.index < EMOTES_PER_PACK ? e : null;
+}
+
+/** What a guest signs for an emote of a pack it owns: the words, its Hello's nonce, the pack (ownership.cpp EmoteChallenge). */
+export function emoteChallenge(nonce, pack) {
+  const words = utf8.encode('psrpt-own1 emote pack in this session');
+  const name = utf8.encode(pack);
+  const m = new Uint8Array(words.length + nonce.length + 1 + name.length);
+  m.set(words, 0);
+  m.set(nonce, words.length);
+  m[words.length + nonce.length] = name.length;
+  m.set(name, words.length + nonce.length + 1);
+  return m;
 }
 
 /** A reaction given or taken back (ChatReactUp: u32 seq, u8 on, str8 emoji). */

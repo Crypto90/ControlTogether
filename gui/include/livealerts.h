@@ -104,6 +104,13 @@ class LiveAlerts : public QObject
 		void OnChatMessage();
 		/** A message of the room's chat (StreamSession::coplayChatMessage): others' only. */
 		void OnRoomChat(const QVariantMap &message);
+		/**
+		 * Somebody's emote in the session, ours too (StreamSession::coplayEmote): its sound here
+		 * (web/sounds/emotes/<pack>/<id>.mp3), unless emote sounds are off (Settings::GetCoPlayEmoteSounds()).
+		 */
+		void OnEmote(const QVariantMap &emote);
+		/** Where the premium emote packs' sounds are (the free pack's are the app's own). */
+		void SetEmotes(class LiveEmotes *e) { emotes = e; }
 		/** A viewer's text made safe to show: one line, no control characters, blocked words hidden, at most max. */
 		QString Clean(const QString &text, int max) const;
 
@@ -114,6 +121,7 @@ class LiveAlerts : public QObject
 		void styleChanged();
 
 	private:
+		class LiveEmotes *emotes = nullptr;
 		struct Alert
 		{
 			QVariantMap data;

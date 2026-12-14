@@ -7,6 +7,7 @@
 #include "livecontroller.h"
 #include "livescenes.h"
 #include "liveskins.h"
+#include "liveemotes.h"
 #include "gamenight.h"
 #include "livealerts.h"
 #include "devicecheck.h"
@@ -526,12 +527,18 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // The look of the week: Tell me on Friday, a supporter's looks by themselves
     connect(settings_qml, &QmlSettings::looksWeeklyChanged, live_scenes, &LiveScenes::WeeklySettingsChanged);
     twitch = new TwitchClient(settings, this);
+    // The premium emote packs' pictures and sounds, fetched and kept (docs/emotes.md)
+    live_emotes = new LiveEmotes(this);
     live_alerts = new LiveAlerts(settings, live_scenes, this);
+    live_alerts->SetEmotes(live_emotes);
     connect(twitch, &TwitchClient::Event, live_alerts, &LiveAlerts::OnTwitchEvent);
     // The chat sound is for the room's chat too
     connect(this, &QmlBackend::sessionChanged, live_alerts, [this](StreamSession *s) {
-        if (s)
-            connect(s, &StreamSession::coplayChatMessage, live_alerts, &LiveAlerts::OnRoomChat, Qt::UniqueConnection);
+        if (!s)
+            return;
+        connect(s, &StreamSession::coplayChatMessage, live_alerts, &LiveAlerts::OnRoomChat, Qt::UniqueConnection);
+        // and the emotes' sounds
+        connect(s, &StreamSession::coplayEmote, live_alerts, &LiveAlerts::OnEmote, Qt::UniqueConnection);
     });
     // Public rooms say when their host is live on Twitch, if the host wants that
     auto room_stream = [this]() {

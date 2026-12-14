@@ -156,6 +156,34 @@ each skin made for a look its `<id>-tease.png` (see [The next look](#the-next-lo
   `GET ?v=1&skin=<id>` hands out a released skin's file to anybody: it travels to everybody in a
   session anyway, and the app's picker draws skins from it before they are bought.
 
+### Emote packs
+
+The emotes of a session (an emote at a player's name and over everybody's picture,
+web/js/emotemotion.js, docs/emotes.md) come eight to a pack. The free pack is in the apps; each premium
+pack's pictures and sounds are one signed file, `<id>.psrptemote`, which this server hands out.
+`emotes.json` in the looks folder lists the packs that can be bought (never `free`, which is everybody's):
+
+```json
+{"emotes":[{"id":"neon","name":"Neon Nights","version":1,"kofi":"..."},
+           {"id":"pixel","name":"Pixel Party","version":1,"kofi":"...","from":"2027-01-08"}, ...]}
+```
+
+- Both are made by `node promo/emotes/make-packs.cjs build --key ~/PSRemotePlayTogether-skins.key` (the
+  skins' content key; private, like the skins' sources): copy `build/emotes/*.psrptemote` and
+  `emotes.json` into the looks folder. A pack with a `from` day comes on that day, as a look does; a new
+  `version` makes the apps fetch its file again.
+- `GET ?v=1` lists the released ones as `"emotes"` (id, name, kofi, version, and `size` once the file is
+  there), for the apps' "Get it" and their files; `GET ?v=1&emote=<id>` is a released pack's file, to
+  anybody: everybody in a session draws everybody's emotes. The apps check its signature
+  (coplay/emotepack.h: `"PSEM"`, the format, Ed25519 over the rest, then the JSON as qCompress writes it)
+  and keep it.
+- A code holds packs as `"emotes":["neon"]` (`php psrpt_looks.php issue <order> emote:neon`, or the shop's
+  webhook with `psrpt_looks_code_create(..., $emotes)`, by the item's `kofi` code); redeem, peek and
+  purchases say them as `"emotes"`, and a code of packs alone works. Each pack owned is an ownership proof
+  `emote:<id>` (below).
+- A supporter has every pack: the host takes that from the supporter's proof, so there is no `emote:`
+  proof for packs a code does not hold.
+
 ## The codes folder
 
 `PSRPT_LOOKS_CODES_DIR` (unless set, `codes` in the looks folder) holds the codes. Unlike the packs
@@ -332,9 +360,11 @@ that a skin or look added to an app's settings by hand stops counting. CryptoPad
   (`PSRPT_PROOF_PUBKEY` in CMakeLists.txt, and CryptoPad's). It refuses to overwrite a key: a new one
   makes every proof given out so far worthless. Back the file up with the codes folder.
 - **A proof** is `psrpt-o1.<payload>.<signature>`, base64url, the payload
-  `{"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>","iat":<now>,"exp":<now + 365 days>}`
-  signed with Ed25519 (coplay/include/coplay/ownership.h reads it). One for each released skin and
-  each look of the installation's live codes; none for a membership (its supporter key is its proof).
+  `{"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>"|"emote:<id>","iat":<now>,"exp":<now + 365 days>}`
+  signed with Ed25519 (coplay/include/coplay/ownership.h reads it). One for each released skin, each
+  look and each emote pack of the installation's live codes; none for a membership (its supporter key
+  is its proof). A guest sends a pack's proof with each emote of it, signed for the session
+  (coplay EmoteChallenge), and the host passes the emote on only with it.
 - **A supporter's proof** (`"item":"supporter:project"`, until the key runs out): `action=proof` with
   the supporter key in `key` adds it when the key is valid now (signed, not withdrawn, not run out);
   otherwise it adds none and the answer says why in `"supporter"`. A guest's Hello carries it instead

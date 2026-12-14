@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="128" height="128">
+<!-- ControlTogether emote "GG" (free pack). Project artwork, AGPL. -->
+<defs>
+<linearGradient id="tag" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#b07cff"/><stop offset="0.5" stop-color="#7b3dff"/><stop offset="1" stop-color="#1fb6ff"/>
+</linearGradient>
+<linearGradient id="star" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff6b0"/><stop offset="1" stop-color="#ffc93c"/>
+</linearGradient>
+<path id="spark" d="M0 -12 Q1.8 -1.8 12 0 Q1.8 1.8 0 12 Q-1.8 1.8 -12 0 Q-1.8 -1.8 0 -12 Z"/>
+</defs>
+<g transform="rotate(-8 64 64)">
+<rect x="11" y="35" width="106" height="64" rx="21" fill="#120827" opacity="0.32" transform="translate(2 4)"/>
+<rect x="11" y="33" width="106" height="64" rx="21" fill="#ffffff"/>
+<rect x="17" y="39" width="94" height="52" rx="16" fill="url(#tag)"/>
+<path d="M33 39 H95 A16 16 0 0 1 111 55 V58 C88 50 50 50 17 61 V55 A16 16 0 0 1 33 39 Z" fill="#ffffff" opacity="0.2"/>
+<path d="M17 76 C50 86 84 86 111 74 V75 A16 16 0 0 1 95 91 H33 A16 16 0 0 1 17 75 Z" fill="#1a0b3d" opacity="0.18"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="10" transform="translate(13.6 0) skewX(-12)">
+<g stroke="#2a1446" transform="translate(1.6 3)">
+<path d="M53.9 54.1 A14 14 0 1 0 58 65 L47.5 65"/>
+<path d="M89.9 54.1 A14 14 0 1 0 94 65 L83.5 65"/>
+</g>
+<g stroke="#ffffff">
+<path d="M53.9 54.1 A14 14 0 1 0 58 65 L47.5 65"/>
+<path d="M89.9 54.1 A14 14 0 1 0 94 65 L83.5 65"/>
+</g>
+</g>
+</g>
+<g transform="translate(106 27)">
+<use xlink:href="#spark" fill="#ffffff" stroke="#ffffff" stroke-width="7" stroke-linejoin="round"/>
+<use xlink:href="#spark" fill="url(#star)"/>
+</g>
+<g transform="translate(20 98) scale(0.6)">
+<use xlink:href="#spark" fill="#ffffff" stroke="#ffffff" stroke-width="8" stroke-linejoin="round"/>
+<use xlink:href="#spark" fill="#7ff5ff"/>
+</g>
+</svg>

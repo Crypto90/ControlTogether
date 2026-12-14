@@ -6,6 +6,7 @@
   <title>Play Together overlay</title>
   <link rel="stylesheet" href="/overlay.css">
   <link rel="stylesheet" href="/twitch.css">
+  <link rel="stylesheet" href="/css/emotes.css">
 </head>
 <body>
   <!--
@@ -35,5 +36,16 @@
   <div id="root"></div>
   <script src="/twitch.js"></script>
   <script src="/overlay.js"></script>
+  <!-- Emotes: at the player's card and over the picture, as the app's display shows them (no sound here) -->
+  <script type="module">
+    import { EmoteLayer } from '/js/emotes.js';
+    import { setEmotePictureBase } from '/js/emotepacks.js';
+    // Every emote's picture from the app, premium packs' too (they are kept there, not fetched here)
+    setEmotePictureBase('/img/emotes/');
+    window.psrptEmotes = new EmoteLayer(document.getElementById('root'), {
+      chipOf: (slot) => (window.psrptAvatarOf ? window.psrptAvatarOf(slot) : null),
+      nameOf: (slot) => (window.psrptNameOf ? window.psrptNameOf(slot) : 'Player ' + (slot + 1)),
+    });
+  </script>
 </body>
 </html>

@@ -569,6 +569,15 @@ class Settings : public QObject
 		/** The room's music is switched off here (and not sent here at all). */
 		bool GetCoPlayMusicMuted() const		{ return settings.value("coplay/music_muted", false).toBool(); }
 		void SetCoPlayMusicMuted(bool on)		{ settings.setValue("coplay/music_muted", on); }
+		/** The emotes' sounds here (everybody's, our own too); their pictures always show. */
+		bool GetCoPlayEmoteSounds() const		{ return settings.value("coplay/emote_sounds", true).toBool(); }
+		void SetCoPlayEmoteSounds(bool on)		{ settings.setValue("coplay/emote_sounds", on); }
+		/** Holding Create (Share, View) on a controller opens the emote wheel; it then stays out of the game. */
+		bool GetCoPlayEmoteCombo() const		{ return settings.value("coplay/emote_combo", true).toBool(); }
+		void SetCoPlayEmoteCombo(bool on)		{ settings.setValue("coplay/emote_combo", on); }
+		/** The pack the keys 1 to 8 and the wheel send from (web/js/emotemotion.js). */
+		QString GetCoPlayEmotePack() const		{ return settings.value("coplay/emote_pack", QStringLiteral("free")).toString(); }
+		void SetCoPlayEmotePack(const QString &pack)	{ settings.setValue("coplay/emote_pack", pack); }
 		/** The music goes down while somebody else talks. */
 		bool GetCoPlayMusicDuck() const			{ return settings.value("coplay/music_duck", true).toBool(); }
 		/** Friends in the room may switch a SteamOS game computer between Game Mode and Desktop Mode. */

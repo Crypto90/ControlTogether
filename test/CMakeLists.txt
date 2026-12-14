@@ -78,6 +78,18 @@ if(TARGET coplay AND Qt6Svg_FOUND)
 	add_test(NAME skins COMMAND skins-unit "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endif()
 
+# Premium emote packs: a kept file the project signed gives its pictures and sounds, nothing else does
+# (gui/src/liveemotes.cpp, docs/emotes.md)
+find_package(Qt6 QUIET COMPONENTS Network)
+if(TARGET coplay AND Qt6Network_FOUND)
+	add_executable(emotepacks-unit emotepacks.cpp "${CMAKE_SOURCE_DIR}/gui/src/liveemotes.cpp"
+		"${CMAKE_SOURCE_DIR}/gui/include/liveemotes.h")
+	target_include_directories(emotepacks-unit PRIVATE "${CMAKE_SOURCE_DIR}/gui/include")
+	target_link_libraries(emotepacks-unit coplay Qt6::Core Qt6::Network)
+	set_target_properties(emotepacks-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON AUTOMOC ON)
+	add_test(NAME emotepacks COMMAND emotepacks-unit)
+endif()
+
 target_link_libraries(chiaki-unit chiaki-lib munit)
 
 if(CHIAKI_ENABLE_FFMPEG_DECODER)

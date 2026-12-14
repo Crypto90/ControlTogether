@@ -14,6 +14,10 @@ BackendBase {
     readonly property url covers: Qt.resolvedUrl("../../../../data/covers/")
 
     settings: SettingsBase {
+        // Emotes: their sounds on, the controller's wheel on, the free pack
+        coplayEmoteSounds: true
+        coplayEmoteCombo: true
+        coplayEmotePack: "free"
         // settings:quality:gc: a game computer's picture in 4K at 120, Auto, HEVC and HDR, its screen matched
         gameComputerHeight: chiaki.page === "settings:quality:gc" ? 2160 : 1080
         gameComputerFps: chiaki.page === "settings:quality:gc" ? 120 : 60
@@ -179,6 +183,9 @@ BackendBase {
     hudInline: true
     readonly property var demoSession: SessionBase {
         connected: true
+        // Emotes: the free pack only (Neon Nights shows as a pack to try)
+        coplayEmoteWheel: ({ shown: false, pack: "free", lit: -1, litAt: 0, holdName: "Create", padKind: "ps" })
+        function coplayEmotePacks() { return ["free"]; }
         // The host plays its own music to the room (the music player's pictures: data/covers)
         coplayMusicShared: !chiaki.gcEvening
         coplayMusicFiles: true
@@ -275,6 +282,17 @@ BackendBase {
         }
     }
     property var updater: QtObject { property bool possible: true }
+    // The premium emote packs' pictures, from their private sources (promo/emotes/packs, not in the
+    // repository) where this checkout has them; none otherwise, as the app before its packs arrive
+    emotes: QtObject {
+        readonly property int revision: 0
+        readonly property url art: Qt.resolvedUrl("../../../../../../promo/emotes/packs/")
+        // Kindred (earned, approved 2026-12-14) is kept in promo/kindred until its signed file is made
+        readonly property url drafts: Qt.resolvedUrl("../../../../../../promo/kindred/packs/")
+        function picture(pack, emote) { return (pack === "kindred" ? drafts : art) + pack + "/" + emote + ".svg" }
+        function shop(pack) { return "https://ko-fi.com/crypto90/shop" }
+        function want(pack) {}
+    }
     // Your game night (gamenight.h): nothing is counted here; gamenight.qml gives the picker its evening
     property var gameNight: QtObject {
         property bool running: false

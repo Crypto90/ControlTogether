@@ -39,6 +39,7 @@
     <file>RemindDialog.qml</file>
     <file>WeeklyLookNotice.qml</file>
     <file>SupportNotice.qml</file>
+    <file>EmoteWheel.qml</file>
     <file>GameNight.qml</file>
     <file>GameNightCard.qml</file>
     <file>GameNightNote.qml</file>
@@ -109,6 +110,9 @@
     <file>controls/PadBadge.qml</file>
     <file>controls/PadShape.qml</file>
     <file>controls/padshapes.js</file>
+    <file>controls/EmoteView.qml</file>
+    <file>controls/EmotePicker.qml</file>
+    <file>controls/emotemotion.js</file>
     <file>controls/Avatar.qml</file>
         <file>controls/FormCard.qml</file>
         <file>controls/SettingsSection.qml</file>

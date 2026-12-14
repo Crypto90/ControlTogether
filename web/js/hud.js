@@ -10,6 +10,7 @@
 /** The app's move arrows (gui/res/twitch/move.svg) on the title of an element while arranging. */
 const MOVE_ICON = '<svg width="12" height="12" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><path d="M60 10 V110 M10 60 H110 M60 10 L40 30 M60 10 L80 30 M60 110 L40 90 M60 110 L80 90 M10 60 L30 40 M10 60 L30 80 M110 60 L90 40 M110 60 L90 80" stroke="#04262a" stroke-width="12" fill="none" stroke-linecap="round"/></svg>';
 import { button, el } from './dom.js';
+import { EmoteLayer } from './emotes.js';
 import { SkinPadView } from './skinpad.js';
 import { shapeForController } from './skinrender.js';
 import { PAD_BITS, PAD_SHAPES, padFolder } from './padshapes.js';
@@ -342,6 +343,17 @@ export class Hud {
     this.padsEl = this.element('pads', "Everybody's controller");
     this.combinedEl = this.element('combined', 'What the console gets');
     this.ownPads = new Map(); // slot -> element, while every controller is placed by itself
+    // Emotes: at the players' names and over the picture, and the controller's wheel (emotes.js)
+    this.emoteLayer = new EmoteLayer(root, {
+      chipOf: (slot) => {
+        const chip = (this.chips || []).find((c) => c.slot === slot);
+        return chip && !chip.avatar.el.hidden && !this.playersEl.outer.hidden ? chip.avatar.el : null;
+      },
+      nameOf: (slot) => {
+        const p = this.players.find((x) => x.slot === slot);
+        return p ? playerName(p) : `Player ${slot + 1}`;
+      },
+    });
 
     this.onKey = (e) => {
       if (this.editing && e.key === 'Escape') {
@@ -880,8 +892,23 @@ export class Hud {
     setTimeout(() => note.remove(), 7700);
   }
 
+  /**
+   * Somebody's emote, ours too ({slot, id, pack, index}): at their name and over the picture; not
+   * while arranging. @returns {{pack: object, emote: object}|null} what it is, null for one not known here
+   */
+  emote(e) {
+    if (this.editing) return null;
+    return this.emoteLayer.add(e);
+  }
+
+  /** The controller's emote wheel (controllers.js EmoteCombo.wheel(), with holdName and padKind). */
+  setEmoteWheel(w) {
+    this.emoteLayer.setWheel(w);
+  }
+
   /** The session is over: nothing is left standing. */
   clear() {
+    this.emoteLayer.clear();
     this.players = [];
     this.shared = false;
     this.exclusive = false;

@@ -306,6 +306,7 @@ void QmlBackend::coplayCancelJoin()
 void QmlBackend::initOverlay()
 {
     overlay = new OverlayServer(settings, this);
+    overlay->SetEmotes(live_emotes);
     overlay->SetScenes(live_scenes);
     overlay->SetAlerts(live_alerts);
     overlay->SetTwitchElements(twitch_elements);

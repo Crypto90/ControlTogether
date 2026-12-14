@@ -228,6 +228,8 @@ interface DisplayFeed {
     fun inputs(json: String)
     fun blob(hash: String, data: ByteArray, skin: Boolean)
     fun cam(slot: Int, jpeg: ByteArray)
+    /** Somebody's emote, ours too, or the controller's emote wheel (JSON, ct_callbacks.emote). */
+    fun emote(json: String) {}
 }
 
 class GuestSession(
@@ -451,6 +453,9 @@ class GuestSession(
             if (look.supporter && look.seed != null && !Native.setSupporterProof(h, look.proofs, look.seed))
                 AppLog.i("No supporter's proof from the looks server yet: no heart next to our name this time")
             if (look.proof.isNotEmpty() && look.seed != null) Native.setOwnership(h, look.proof, look.seed)
+            // Emotes: the packs bought (their proofs, signed for the session), and the controller's wheel
+            if (look.seed != null) Native.setEmoteProofs(h, look.proofs, look.seed)
+            Native.setEmotes(h, emotePacks.joinToString(","), emotePack, emoteWheel)
             if (wantInputs) Native.wantInputs(h, true)
             if (nightInputs) Native.nightInputs(h, true)
             val why = Native.connect(h)
@@ -783,6 +788,25 @@ class GuestSession(
     fun deleteMessage(seq: Int) = synchronized(lock) { if (started && !closed) Native.chatDelete(handle, seq) }
 
     fun reply(text: String, seq: Int) = say(text, seq)
+
+    /** Emotes: the packs we may send, the one the wheel and the picker send from, the wheel on or off (Keep). */
+    val emotePacks: List<String> by lazy { Emotes.packs(look.proofs, look.seed) }
+    @Volatile var emotePack: String = "free"
+    @Volatile var emoteWheel: Boolean = true
+
+    fun chooseEmotePack(pack: String) = synchronized(lock) {
+        emotePack = pack
+        if (started && !closed) Native.setEmotes(handle, emotePacks.joinToString(","), pack, emoteWheel)
+    }
+
+    /** Our emote: to everybody, and back on the display at once. False sooner than a second after the last. */
+    fun emote(pack: String, index: Int): Boolean = synchronized(lock) {
+        started && !closed && pack in emotePacks && Native.emote(handle, pack, index)
+    }
+
+    override fun onEmote(json: ByteArray) {
+        display?.emote(String(json, Charsets.UTF_8))
+    }
 
     fun react(seq: Int, emoji: String, on: Boolean) = synchronized(lock) {
         if (started && !closed) Native.react(handle, seq, emoji.toByteArray(Charsets.UTF_8), on)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "overlayserver.h"
+#include "liveemotes.h"
 #include "skins.h"
 #include "livescenes.h"
 #include "livealerts.h"
@@ -96,6 +97,27 @@ void OverlayServer::SetSession(StreamSession *new_session)
 {
 	session = new_session;
 	UpdateVoiceTap();
+	// Emotes at once, to the overlay pages (not the scenes' or the alerts'): they play there over the stream
+	if(session)
+		connect(session, &StreamSession::coplayEmote, this, &OverlayServer::OnEmote, Qt::UniqueConnection);
+}
+
+void OverlayServer::OnEmote(const QVariantMap &emote)
+{
+	if(event_clients.isEmpty())
+		return;
+	QJsonObject e;
+	e.insert(QStringLiteral("slot"), emote.value(QStringLiteral("slot")).toInt());
+	e.insert(QStringLiteral("id"), emote.value(QStringLiteral("id")).toInt());
+	e.insert(QStringLiteral("pack"), emote.value(QStringLiteral("pack")).toString());
+	e.insert(QStringLiteral("emote"), emote.value(QStringLiteral("emote")).toString());
+	e.insert(QStringLiteral("index"), emote.value(QStringLiteral("index")).toInt());
+	const QByteArray json = QJsonDocument(e).toJson(QJsonDocument::Compact);
+	for(QTcpSocket *socket : std::as_const(event_clients))
+	{
+		if(!scene_clients.contains(socket) && !alert_clients.contains(socket) && socket->bytesToWrite() < 256 * 1024)
+			SendEvent(socket, "emote", json);
+	}
 }
 
 void OverlayServer::UpdateVoiceTap()
@@ -324,6 +346,21 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 		Respond(socket, 200, "application/json", twitch_elements ? twitch_elements->PageJson() : QByteArray("{}"));
 	else if(path == "/twitch.css" || path == "/twitch.js")
 		ServeResource(socket, path, false);
+	// Emotes (the page's own drawing of them, web/js/emotes.js), their pictures from the app: the free
+	// pack's resources, a premium pack's kept file (LiveEmotes)
+	else if(path == "/js/emotes.js" || path == "/js/emotemotion.js" || path == "/js/dom.js" || path == "/css/emotes.css"
+		|| path == "/js/emotepacks.js" || path == "/js/servers.js" || path == "/js/skinrender.js")
+		ServeResource(socket, path, false);
+	else if(path.startsWith("/img/emotes/"))
+	{
+		static const QRegularExpression name("^/img/emotes/([a-z0-9-]+)/([a-z0-9-]+)\\.svg$");
+		const QRegularExpressionMatch m = name.match(path);
+		const QByteArray svg = m.hasMatch() && emotes ? emotes->Picture(m.captured(1), m.captured(2)) : QByteArray();
+		if(svg.isEmpty())
+			Respond(socket, 404, "text/plain", "Not found");
+		else
+			Respond(socket, 200, "image/svg+xml", svg);
+	}
 	// Twitch alerts: /alerts, transparent, one card at a time with its sound
 	else if(path == "/alerts")
 		ServeResource(socket, "/alerts.html", false);

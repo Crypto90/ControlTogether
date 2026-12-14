@@ -704,6 +704,9 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	callbacks.on_chat_marks = [this]() {
 		QMetaObject::invokeMethod(this, [this] { CoPlayOnChatMarks(); }, Qt::QueuedConnection);
 	};
+	callbacks.on_emote = [this](const coplay::Emote &e) {
+		QMetaObject::invokeMethod(this, [this, e] { CoPlayOnEmote(e); }, Qt::QueuedConnection);
+	};
 	ChiakiLog *session_log = GetChiakiLog();
 	callbacks.on_log = [session_log](const std::string &line) {
 		CHIAKI_LOGI(session_log, "Play Together: %s", line.c_str());
@@ -1163,6 +1166,15 @@ void StreamSession::CoPlaySendReaction(uint32_t seq, const std::string &emoji, b
 		coplay->host->React(seq, emoji, on);
 	else if(IsCoPlayGuest() && coplay->client)
 		coplay->client->React(seq, emoji, on);
+}
+
+bool StreamSession::CoPlaySendEmoteToRoom(const std::string &pack, uint8_t index, const std::string &proof)
+{
+	if(IsCoPlayHosting())
+		return coplay->host->SendEmote(pack, index);
+	if(IsCoPlayGuest() && coplay->client)
+		return coplay->client->SendEmote(pack, index, proof);
+	return false;
 }
 
 void StreamSession::CoPlaySendDelete(uint32_t seq)
@@ -3745,6 +3757,9 @@ void StreamSession::CoPlayStartGuest()
 	};
 	callbacks.on_chat_marks = [this]() {
 		QMetaObject::invokeMethod(this, [this] { CoPlayOnChatMarks(); }, Qt::QueuedConnection);
+	};
+	callbacks.on_emote = [this](const coplay::Emote &e) {
+		QMetaObject::invokeMethod(this, [this, e] { CoPlayOnEmote(e); }, Qt::QueuedConnection);
 	};
 	callbacks.on_disconnected = [this](coplay::DisconnectReason reason) {
 		// On the receiving thread, which ends as soon as this returns

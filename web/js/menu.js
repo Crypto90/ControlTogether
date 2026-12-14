@@ -11,6 +11,7 @@
 // full screen and the numbers of the connection.
 
 import { splitMentions } from './chatmarks.js';
+import { EmotePicker } from './emotes.js';
 import { RUMBLE_NAMES } from './controllers.js';
 import { button, el } from './dom.js';
 import { BTN, CONTROLLER_XBOX } from './proto.js';
@@ -321,7 +322,15 @@ export class StreamMenu {
     // Just talk: the lobby or the plain view, as the app's Scenes have them
     this.lobbyRow = this.switchRow('Lobby', () => h.onLobby());
     this.buildMusicNow(h);
-    room.append(roomHead, this.musicNow, this.asleepRow, this.lobbyRow, this.desktopRow, this.keyMouseRow, this.pictureRow);
+    // Reactions: an emote at your name and over everybody's picture (the app's EmotePicker)
+    this.emotePicker = new EmotePicker({
+      onSend: (pack, index) => this.h.onEmote && this.h.onEmote(pack, index),
+      onPack: (pack) => this.h.onEmotePack && this.h.onEmotePack(pack),
+      onSounds: () => this.h.onEmoteSounds && this.h.onEmoteSounds(),
+      onGet: (pack) => this.h.onEmoteGet && this.h.onEmoteGet(pack),
+    });
+    this.emotePicker.el.hidden = true;
+    room.append(roomHead, this.emotePicker.el, this.musicNow, this.asleepRow, this.lobbyRow, this.desktopRow, this.keyMouseRow, this.pictureRow);
 
     // Who plays when one plays at a time: whose turn, its clock, handing on (js/turns.js)
     this.whoBox = el('div', 'mwho');
@@ -1184,6 +1193,16 @@ export class StreamMenu {
   }
 
   /** New messages in the chat: how many, or "@" when one of them names this player (PlayTogetherBar). */
+  /**
+   * The emote picker: shown in a session with others; {owned, packId, soundsOn, holdName, controller}.
+   * @param {boolean} shown
+   * @param {object} [state]
+   */
+  setEmotes(shown, state = {}) {
+    this.emotePicker.el.hidden = !shown;
+    if (shown) this.emotePicker.update(state);
+  }
+
   setUnread(count, mention = false) {
     this.unreadPill.hidden = count <= 0;
     this.unreadPill.textContent = mention ? '@' : count > 99 ? '99+' : String(count);

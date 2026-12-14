@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="128" height="128">
+<!-- ControlTogether emote "Fire" (free pack). Project artwork, AGPL. -->
+<defs>
+<linearGradient id="outer" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ff2e55"/><stop offset="0.45" stop-color="#ff5a1f"/><stop offset="1" stop-color="#ff9d1c"/>
+</linearGradient>
+<linearGradient id="mid" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#ff9a1c"/><stop offset="1" stop-color="#ffd84a"/>
+</linearGradient>
+<linearGradient id="core" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#fff3a6"/><stop offset="1" stop-color="#ffffff"/>
+</linearGradient>
+<path id="flame" d="M64 9 C73 30 97 38 101 66 C105 95 87 117 64 117 C40 117 23 99 27 72 C29 58 37 50 43 39 C46 51 50 57 56 60 C52 43 56 25 64 9 Z"/>
+</defs>
+<use xlink:href="#flame" fill="#120827" stroke="#120827" stroke-width="12" stroke-linejoin="round" opacity="0.3" transform="translate(2 4)"/>
+<use xlink:href="#flame" fill="#ffffff" stroke="#ffffff" stroke-width="12" stroke-linejoin="round"/>
+<use xlink:href="#flame" fill="url(#outer)"/>
+<path d="M64 9 C73 30 97 38 101 66 C102 74 101 82 98 88 C96 66 80 54 74 38 C70 28 66 20 64 9 Z" fill="#ffffff" opacity="0.18"/>
+<path d="M64 43 C71 56 85 64 85 85 C85 101 75 109 64 109 C52 109 43 101 43 87 C43 77 49 70 53 64 C55 72 58 74 62 76 C60 64 60 54 64 43 Z" fill="url(#mid)"/>
+<path d="M64 73 C68.5 81 75 87 75 95 C75 102 70 106 64 106 C58 106 53.5 102 53.5 95.5 C53.5 88 60 82 64 73 Z" fill="url(#core)"/>
+<ellipse cx="44" cy="80" rx="4" ry="9" transform="rotate(18 44 80)" fill="#ffffff" opacity="0.28"/>
+</svg>

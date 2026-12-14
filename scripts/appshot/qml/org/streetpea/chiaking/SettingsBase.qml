@@ -202,6 +202,9 @@ QtObject {
     property int coplayVoiceVolume: 0
     property int coplayMusicVolume: 0
     property bool coplayMusicMuted: false
+    property bool coplayEmoteSounds: false
+    property bool coplayEmoteCombo: false
+    property string coplayEmotePack: ""
     property bool coplayMusicDuck: false
     property bool coplayGuestsSwitchModes: false
     property bool coplayMusicInStreams: false

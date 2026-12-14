@@ -5,6 +5,7 @@
 #include "ctroom_internal.h"
 #include "ctlive_internal.h"
 #include "ctguest_internal.h"
+#include "ctemotes.h"
 #include "ctnight_internal.h"
 
 #include <coplay/client.h>
@@ -13,6 +14,7 @@
 #include <coplay/ownership.h>
 #include <coplay/roomcode.h>
 #include <coplay/skin.h>
+#include <coplay/emotepack.h>
 #include <coplay/stun.h>
 #include <coplay/supporter.h>
 
@@ -217,6 +219,13 @@ struct ct_session
 {
 	ct_callbacks cb{};
 	ClientConfig config;
+	/** Emotes: the proof of each pack bought (ct_session_set_emote_proofs), the controller's wheel. */
+	std::mutex emote_mutex;
+	std::map<std::string, std::string> emote_proofs;
+	ctemotes::Combo emote_combo;
+	std::string emote_packs = "free";
+	std::string emote_pack = "free";
+	bool emote_wheel = true;
 	/**
 	 * The connection now: made by ct_session_connect() (so that what is set before, our picture,
 	 * goes into its Hello), and again by joining again after a drop. Every one made is kept until
@@ -731,6 +740,15 @@ ClientCallbacks ct_session::Callbacks()
 	cb.on_haptics = [s](const uint8_t *d, size_t n) { ctinternal::HapticsOut(s->cb, d, n); };
 	cb.on_chat = [s](const ChatMessage &m) { s->OnChat(m); };
 	cb.on_chat_marks = [s] { s->OnMarks(); };
+	cb.on_emote = [s](const Emote &e) {
+		if(!s->cb.emote)
+			return;
+		Client *c = s->C();
+		const bool mine = c && e.slot == c->Welcome().slot;
+		const std::string j = "{\"slot\":" + std::to_string(e.slot) + ",\"id\":" + std::to_string(e.id) + ",\"pack\":\"" + e.pack
+			+ "\",\"index\":" + std::to_string(e.index) + ",\"mine\":" + (mine ? "true" : "false") + "}";
+		s->cb.emote(s->cb.user, j.c_str());
+	};
 	cb.on_avatar = [s](const BlobRef &b) { s->OnBlob(b, false); };
 	cb.on_skin = [s](const BlobRef &b) { s->OnBlob(b, false); };
 	cb.on_inputs = [s](const InputsSnapshot &in) {
@@ -1030,10 +1048,34 @@ void ct_session_start(ct_session *s)
 	s->SendPad();
 }
 
-void ct_session_set_pad(ct_session *s, const ct_pad *pad)
+void ct_session_set_pad(ct_session *s, const ct_pad *in)
 {
-	if(!s || !pad)
+	if(!s || !in)
 		return;
+	// Create held in the session: the emote wheel (ct_emote_pad); it and what goes down with it stay ours
+	ct_pad wheel_pad = *in;
+	const ct_pad *pad = &wheel_pad;
+	{
+		std::string packs, pack;
+		bool wheel;
+		{
+			std::lock_guard<std::mutex> lock(s->emote_mutex);
+			packs = s->emote_packs;
+			pack = s->emote_pack;
+			wheel = s->emote_wheel;
+		}
+		char chosen[40] = "";
+		ct_emote_pad(s, nullptr, &wheel_pad, wheel && s->C() != nullptr, packs.c_str(), pack.c_str(), chosen, sizeof(chosen));
+		if(chosen[0])
+		{
+			{
+				std::lock_guard<std::mutex> lock(s->emote_mutex);
+				s->emote_pack = chosen;
+			}
+			if(s->cb.emote)
+				s->cb.emote(s->cb.user, (std::string("{\"chosen\":\"") + chosen + "\"}").c_str());
+		}
+	}
 	{
 		std::lock_guard<std::mutex> lock(s->pad_mutex);
 		s->pad.buttons = pad->buttons;
@@ -1822,6 +1864,113 @@ int ct_session_set_supporter_proof(ct_session *s, const char *proofs, const uint
 	return 0;
 }
 
+size_t ct_emote_packs(const char *proofs, const uint8_t seed[32], char *out, size_t size)
+{
+	// The packs in their order (web/js/emotemotion.js; test/web/emotes.test.mjs keeps them alike)
+	static const char *const kPacks[] = { "free", "neon", "pixel", "comic", "critters", "space", "snacks", "quest", "kindred" };
+	char mine[64] = "";
+	const bool inst = seed && ct_installation_public(seed, mine, sizeof(mine));
+	bool supporter = false;
+	std::set<std::string> owned;
+	for(const std::string &line : ProofLines(proofs))
+	{
+		OwnershipProof p;
+		if(!inst || CheckOwnershipProof(line, CTMOBILE_PROOF_PUBKEY, UnixNow(), &p) != OwnershipCheck::Valid || p.installation != mine)
+			continue;
+		if(p.kind == "supporter")
+			supporter = true;
+		else if(p.kind == "emote")
+			owned.insert(p.id);
+	}
+	std::string json = "[";
+	for(const char *pack : kPacks)
+	{
+		// A supporter has every pack but an earned one (Kindred), which needs its proof like anybody's
+		if(std::string(pack) == coplay::kFreeEmotePack || (supporter && !coplay::EmotePackEarned(pack)) || owned.count(pack))
+			json += std::string(json.size() > 1 ? "," : "") + "\"" + pack + "\"";
+	}
+	json += "]";
+	if(out && size > 0)
+		Copy(json, out, size);
+	return json.size();
+}
+
+void ct_session_set_emote_proofs(ct_session *s, const char *proofs, const uint8_t seed[32])
+{
+	if(!s || !seed)
+		return;
+	char mine[64] = "";
+	if(!ct_installation_public(seed, mine, sizeof(mine)))
+		return;
+	std::lock_guard<std::mutex> lock(s->emote_mutex);
+	s->emote_proofs.clear();
+	for(const std::string &line : ProofLines(proofs))
+	{
+		OwnershipProof p;
+		if(CheckOwnershipProof(line, CTMOBILE_PROOF_PUBKEY, UnixNow(), &p) == OwnershipCheck::Valid && p.kind == "emote"
+			&& p.installation == mine)
+			s->emote_proofs[p.id] = line;
+	}
+	// Signs an emote of a pack bought for the session (before the connection is made, as the Hello's proofs)
+	if(!s->emote_proofs.empty() && !s->C())
+	{
+		std::copy(seed, seed + 32, s->config.installation_key.begin());
+		s->config.has_installation_key = true;
+	}
+}
+
+void ct_session_set_emotes(ct_session *s, const char *packs, const char *pack, int wheel)
+{
+	if(!s)
+		return;
+	std::lock_guard<std::mutex> lock(s->emote_mutex);
+	s->emote_packs = packs ? packs : "free";
+	s->emote_pack = pack && *pack ? pack : "free";
+	s->emote_wheel = wheel != 0;
+}
+
+int ct_session_emote(ct_session *s, const char *pack, int index)
+{
+	Client *c = s ? s->C() : nullptr;
+	if(!c || !pack || index < 0 || index >= coplay::kEmotesPerPack)
+		return 0;
+	std::string proof;
+	{
+		std::lock_guard<std::mutex> lock(s->emote_mutex);
+		const auto at = s->emote_proofs.find(pack);
+		if(at != s->emote_proofs.end())
+			proof = at->second;
+	}
+	return c->SendEmote(pack, static_cast<uint8_t>(index), proof) ? 1 : 0;
+}
+
+void ct_emote_pad(ct_session *s, ct_host *h, ct_pad *pad, int active, const char *packs, const char *pack, char *chosen, size_t chosen_size)
+{
+	if(chosen && chosen_size)
+		chosen[0] = '\0';
+	if(!pad || (!s && !h))
+		return;
+	ctemotes::Combo *combo = s ? &s->emote_combo : ctinternal::HostEmoteCombo(h);
+	const ct_callbacks &cb = s ? s->cb : ctinternal::HostCallbacks(h);
+	if(!combo)
+		return;
+	const std::vector<std::string> list = ctemotes::Packs(packs);
+	std::string picked;
+	const uint64_t now = SteadyMs();
+	combo->Apply(pad->buttons, now, active != 0, list, pack ? pack : "free",
+		[s, h](const std::string &p, int i) { return (s ? ct_session_emote(s, p.c_str(), i) : ct_host_emote(h, p.c_str(), i)) != 0; },
+		&picked);
+	if(chosen && chosen_size && !picked.empty())
+		Copy(picked, chosen, chosen_size);
+	// The display hears of the wheel when it changes, and while it plays an emote
+	const std::string wheel = combo->WheelJson(now, list.size());
+	if(cb.emote && (wheel != combo->told || combo->lit >= 0))
+	{
+		combo->told = wheel;
+		cb.emote(cb.user, wheel.c_str());
+	}
+}
+
 int ct_proofs_merge(const char *kept, const char *fresh, char *out, size_t out_size)
 {
 	std::vector<std::string> keep = ProofLines(fresh);
@@ -1848,6 +1997,14 @@ int ct_skin_check(const uint8_t *data, size_t size)
 		return 0;
 	const std::vector<uint8_t> file(data, data + size);
 	return CheckSkinFile(file, CTMOBILE_SKIN_PUBKEY) == SkinCheck::Valid ? 1 : 0;
+}
+
+int ct_emote_pack_check(const uint8_t *data, size_t size)
+{
+	if(!data || !size || size > kMaxEmotePackSize)
+		return 0;
+	const std::vector<uint8_t> file(data, data + size);
+	return CheckEmotePackFile(file, CTMOBILE_SKIN_PUBKEY) == EmotePackCheck::Valid ? 1 : 0;
 }
 
 void ct_session_want_inputs(ct_session *s, int on)

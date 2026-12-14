@@ -41,6 +41,10 @@ class OverlayServer : public QObject
 		/** Starts, stops or moves the server to match the settings, and tells open pages about new options. */
 		void ApplySettings();
 		void SetSession(StreamSession *session);
+		/** Somebody's emote (StreamSession::coplayEmote): an "emote" event to the overlay pages. */
+		void OnEmote(const QVariantMap &emote);
+		/** Where the premium emote packs' pictures are, for the overlay's emotes. */
+		void SetEmotes(class LiveEmotes *e) { emotes = e; }
 		/** The stream scenes, for the scene pages (/scene/<id>). */
 		void SetScenes(LiveScenes *scenes);
 		/** The Twitch alerts, for the alerts page (/alerts). */
@@ -69,6 +73,7 @@ class OverlayServer : public QObject
 		void LayoutEdited(const QVariantMap &values);
 
 	private:
+		class LiveEmotes *emotes = nullptr;
 		void OnNewConnection();
 		void OnReadyRead(QTcpSocket *socket);
 		void Handle(QTcpSocket *socket, const QByteArray &method, const QString &path, const QString &query);

@@ -290,6 +290,7 @@ struct Session
 {
 	jobject listener = nullptr; // global
 	jmethodID on_waiting, on_state, on_chat, on_audio, on_rumble, on_ended, http_post, on_blob, on_marks, on_cam, on_music, on_inputs, on_console;
+	jmethodID on_emote = nullptr;
 	jshortArray pcm = nullptr; // global, reused
 	ct_session *session = nullptr;
 	/** One's own console instead of a friend's session (ct_console_*): the same picture and sound. */
@@ -401,6 +402,7 @@ void OnBlob(void *user, const char *hash, const uint8_t *data, size_t size)
 		env->ExceptionClear();
 }
 void OnChat(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_chat, json); }
+void OnEmote(void *user, const char *json) { CallBytes(Session::Of(user), Session::Of(user)->on_emote, json); }
 
 void OnVideoConfig(void *user, int codec, int width, int height, const uint8_t *data, size_t size)
 {
@@ -512,6 +514,7 @@ Session *NewSession(JNIEnv *env, jobject listener)
 	s->on_music = env->GetMethodID(c, "onMusic", "([B)V");
 	s->on_inputs = env->GetMethodID(c, "onInputs", "([B)V");
 	s->on_console = env->GetMethodID(c, "onConsole", "([B)V");
+	s->on_emote = env->GetMethodID(c, "onEmote", "([B)V");
 	s->pcm = static_cast<jshortArray>(env->NewGlobalRef(env->NewShortArray(5760 * 2)));
 	return s;
 }
@@ -527,6 +530,7 @@ ct_callbacks CallbacksOf(Session *s)
 	cb.video_frame = OnVideoFrame;
 	cb.audio = OnAudio;
 	cb.chat = OnChat;
+	cb.emote = OnEmote;
 	cb.rumble = OnRumble;
 	cb.ended = OnEnded;
 	cb.blob = OnBlob;
@@ -803,6 +807,7 @@ struct HostJni
 	jmethodID on_state = nullptr, on_chat = nullptr, on_audio = nullptr, on_blob = nullptr, on_keyframe = nullptr, on_pointer = nullptr,
 		on_cam = nullptr, http_post = nullptr, on_event = nullptr;
 	jmethodID on_marks = nullptr; // the chat's read marks, reactions, deleted messages
+	jmethodID on_emote = nullptr; // everybody's emotes and the controller's wheel
 	jshortArray pcm = nullptr; // friends' voices, handed over in one array
 	std::mutex pcm_mutex;
 };
@@ -933,12 +938,14 @@ JNIEXPORT jlong JNICALL FN(hostNew)(JNIEnv *env, jobject, jstring name, jbyteArr
 	h->http_post = env->GetMethodID(c, "httpPost", "(Ljava/lang/String;Ljava/lang/String;I)[B");
 	h->on_marks = env->GetMethodID(c, "onMarks", "([B)V");
 	h->on_event = env->GetMethodID(c, "onEvent", "([B)V");
+	h->on_emote = env->GetMethodID(c, "onEmote", "([B)V");
 	h->pcm = static_cast<jshortArray>(env->NewGlobalRef(env->NewShortArray(5760 * 2)));
 	ct_callbacks cb{};
 	cb.user = h;
 	cb.http_post = HostHttpPost;
 	cb.state = [](void *u, const char *json) { HostCall(static_cast<HostJni *>(u), static_cast<HostJni *>(u)->on_state, json); };
 	cb.chat = [](void *u, const char *json) { HostCall(static_cast<HostJni *>(u), static_cast<HostJni *>(u)->on_chat, json); };
+	cb.emote = [](void *u, const char *json) { HostCall(static_cast<HostJni *>(u), static_cast<HostJni *>(u)->on_emote, json); };
 	cb.audio = HostAudio;
 	cb.blob = HostBlob;
 	cb.keyframe = HostKeyframe;
@@ -1260,6 +1267,32 @@ JNIEXPORT jboolean JNICALL FN(setLook)(JNIEnv *env, jobject, jlong h, jint kind,
 		file.empty() ? nullptr : file.data(), file.size()) ? JNI_TRUE : JNI_FALSE;
 }
 
+/** Emotes: the packs this installation may send (JSON), the proofs of those bought, our emote, the controller's wheel. */
+JNIEXPORT jstring JNICALL FN(emotePacks)(JNIEnv *env, jobject, jstring proofs, jbyteArray seed)
+{
+	const std::vector<uint8_t> k = Vec(env, seed);
+	char out[256] = "";
+	ct_emote_packs(Str(env, proofs).c_str(), k.size() == 32 ? k.data() : nullptr, out, sizeof(out));
+	return env->NewStringUTF(out);
+}
+
+JNIEXPORT void JNICALL FN(setEmoteProofs)(JNIEnv *env, jobject, jlong h, jstring proofs, jbyteArray seed)
+{
+	const std::vector<uint8_t> k = Vec(env, seed);
+	if(k.size() == 32)
+		ct_session_set_emote_proofs(From(h)->session, Str(env, proofs).c_str(), k.data());
+}
+
+JNIEXPORT void JNICALL FN(setEmotes)(JNIEnv *env, jobject, jlong h, jstring packs, jstring pack, jboolean wheel)
+{
+	ct_session_set_emotes(From(h)->session, Str(env, packs).c_str(), Str(env, pack).c_str(), wheel ? 1 : 0);
+}
+
+JNIEXPORT jboolean JNICALL FN(emote)(JNIEnv *env, jobject, jlong h, jstring pack, jint index)
+{
+	return ct_session_emote(From(h)->session, Str(env, pack).c_str(), index) ? JNI_TRUE : JNI_FALSE;
+}
+
 /** The supporter's proof for the heart, never the key (ct_session_set_supporter_proof). */
 JNIEXPORT jboolean JNICALL FN(setSupporterProof)(JNIEnv *env, jobject, jlong h, jstring proofs, jbyteArray seed)
 {
@@ -1291,6 +1324,12 @@ JNIEXPORT jboolean JNICALL FN(skinCheck)(JNIEnv *env, jobject, jbyteArray data)
 {
 	const std::vector<uint8_t> b = Vec(env, data);
 	return ct_skin_check(b.data(), b.size()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL FN(emotePackCheck)(JNIEnv *env, jobject, jbyteArray data)
+{
+	const std::vector<uint8_t> b = Vec(env, data);
+	return ct_emote_pack_check(b.data(), b.size()) ? JNI_TRUE : JNI_FALSE;
 }
 
 /** {"valid","until","why"} */

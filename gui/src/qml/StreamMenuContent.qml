@@ -774,6 +774,7 @@ FocusScope {
         opacity: streamMenu.reveal
         transform: Translate { x: streamMenu.narrow ? 0 : (1 - streamMenu.reveal) * 40; y: streamMenu.narrow ? (1 - streamMenu.reveal) * 16 : 0 }
         onChatRequested: streamMenu.chatRequested()
+        onEmoteSent: streamMenu.closeRequested()
         onFriendsRequested: streamMenu.friendsRequested()
         onMusicRequested: streamMenu.musicRequested()
         onVoiceSettingsRequested: streamMenu.voiceSettingsRequested()

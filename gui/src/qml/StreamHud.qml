@@ -8,6 +8,7 @@ import QtQuick.Shapes
 import org.streetpea.chiaking
 
 import "controls" as C
+import "controls/emotemotion.js" as Motion
 import "scenes"
 
 // The display on top of the game picture: who is playing, their webcams, what
@@ -139,7 +140,8 @@ Item {
      */
     readonly property bool shown: allowed && !!session && (editing || playersElement.wanted || camsElement.wanted || padsElement.wanted
                                       || combinedElement.wanted || (separatePads && cfg.pads_show && players.length > 0)
-                                      || toasts.count > 0 || chatNotes.count > 0 || twitchLayer.shown)
+                                      || toasts.count > 0 || chatNotes.count > 0 || twitchLayer.shown || emotes.length > 0
+                                      || (!broadcast && !!session && !!session.coplayEmoteWheel.shown))
     visible: shown
 
     Keys.onEscapePressed: editing = false
@@ -445,6 +447,7 @@ Item {
 
                         // Picture or initial; the ring lights up while talking
                         C.Avatar {
+                            id: chipAvatar
                             visible: hud.cfg.avatars
                             anchors.verticalCenter: parent.verticalCenter
                             width: 34
@@ -453,6 +456,34 @@ Item {
                             name: chip.modelData.name || ""
                             ringWidth: 2
                             ringColor: chip.isTalking ? hud.green : "transparent"
+
+                            // An emote of theirs: the ring in its colour, the emote bursting out of the picture
+                            readonly property var emote: hud.chipEmote(chip.modelData.slot)
+                            readonly property real since: emote ? (hud.emoteNow - emote.start) / 1000 : 0
+                            readonly property var lift: Motion.chipFrame(since)
+                            Rectangle {
+                                visible: !!chipAvatar.emote
+                                anchors.centerIn: parent
+                                width: parent.width + 6
+                                height: width
+                                radius: width / 2
+                                color: "transparent"
+                                border.width: 3
+                                border.color: chipAvatar.emote ? hud.emoteColor(chipAvatar.emote) : "transparent"
+                                opacity: chipAvatar.lift.ring
+                            }
+                            C.EmoteView {
+                                visible: !!chipAvatar.emote
+                                anchors.centerIn: parent
+                                anchors.verticalCenterOffset: chipAvatar.lift.y * size
+                                size: 46
+                                scale: chipAvatar.lift.s
+                                opacity: chipAvatar.lift.o
+                                pack: chipAvatar.emote ? chipAvatar.emote.pack : "free"
+                                emote: chipAvatar.emote ? chipAvatar.emote.emote : "gg"
+                                seed: chipAvatar.emote ? chipAvatar.emote.seed + 1 : 0
+                                elapsed: chipAvatar.emote ? chipAvatar.since : -1
+                            }
                         }
 
                         Column {
@@ -762,6 +793,143 @@ Item {
                     text: qsTr("Console")
                 }
             }
+        }
+    }
+
+    // ------------------------------------------------------------ emotes
+    //
+    // Somebody's emote, ours too (StreamSession::coplayEmote): at their name (the chip's picture) and
+    // over the game picture, rising a little with their name under it, in lanes side by side. How they
+    // move is the page's (controls/emotemotion.js); their sound is LiveAlerts::OnEmote's.
+
+    /** The emotes playing now, the newest last: {key, slot, pack, emote, start (ms), seed, lane}. */
+    property var emotes: []
+    property real emoteNow: 0
+    property int emoteCount: 0
+    readonly property var emoteLanes: [0.36, 0.62, 0.48, 0.7, 0.3, 0.56, 0.42, 0.66]
+
+    function emoteColor(e) {
+        const pack = Motion.EMOTE_PACKS.find((p) => p.id === e.pack);
+        const info = pack ? pack.emotes.find((x) => x.id === e.emote) : null;
+        return info ? info.color : hud.accent;
+    }
+    /** The newest emote of a player that still plays at their name, or null. */
+    function chipEmote(slot) {
+        for (let i = emotes.length - 1; i >= 0; --i) {
+            const e = emotes[i];
+            if (e.slot === slot && emoteNow - e.start < Motion.CHIP_SECONDS * 1000)
+                return e;
+        }
+        return null;
+    }
+    function nameOf(slot) {
+        const p = players.find((x) => x.slot === slot);
+        return p ? (p.name || qsTr("Player %1").arg(slot + 1)) : qsTr("Player %1").arg(slot + 1);
+    }
+
+    Connections {
+        target: hud.session
+        function onCoplayEmote(e) {
+            if (hud.editing || !hud.shared)
+                return;
+            const now = Date.now();
+            const list = hud.emotes.filter((x) => now - x.start < Motion.EMOTE_SECONDS * 1000);
+            hud.emoteCount++;
+            list.push({ key: hud.emoteCount, slot: e.slot, pack: e.pack, emote: e.emote, start: now,
+                        seed: (e.id * 7919 + e.slot * 131) | 0, lane: hud.emoteCount % hud.emoteLanes.length });
+            while (list.length > 12)
+                list.shift();
+            hud.emoteNow = now;
+            hud.emotes = list;
+        }
+    }
+
+    FrameAnimation {
+        running: hud.emotes.length > 0
+        onTriggered: {
+            const now = Date.now();
+            hud.emoteNow = now;
+            if (hud.emotes.every((x) => now - x.start >= Motion.EMOTE_SECONDS * 1000))
+                hud.emotes = [];
+        }
+    }
+
+    Item {
+        id: emoteLayer
+        anchors.fill: parent
+        z: 5
+
+        Repeater {
+            model: hud.emotes
+
+            Item {
+                id: flying
+                required property var modelData
+                readonly property real since: (hud.emoteNow - modelData.start) / 1000
+                readonly property var lift: Motion.floatFrame(since)
+                readonly property real size: Math.round(Math.max(84, Math.min(150, hud.height * 0.16)))
+                visible: since < Motion.EMOTE_SECONDS
+                x: Math.round(hud.width * hud.emoteLanes[modelData.lane] - size / 2)
+                y: Math.round(hud.height * 0.5 - size / 2 + lift.y * size)
+                width: size
+                height: size
+                scale: lift.s
+                opacity: lift.o
+
+                C.EmoteView {
+                    anchors.centerIn: parent
+                    size: flying.size
+                    pack: flying.modelData.pack
+                    emote: flying.modelData.emote
+                    seed: flying.modelData.seed
+                    elapsed: flying.since
+                }
+
+                // Whose: their name under it, with the emote's colour
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.bottom
+                    anchors.topMargin: 10
+                    width: emoteName.implicitWidth + 30
+                    height: 26
+                    radius: 13
+                    color: hud.glass
+                    border.width: 1
+                    border.color: Qt.rgba(1, 1, 1, 0.16)
+                    opacity: flying.lift.label
+
+                    Rectangle {
+                        x: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 7
+                        height: 7
+                        radius: 3.5
+                        color: hud.emoteColor(flying.modelData)
+                    }
+                    Text {
+                        id: emoteName
+                        x: 22
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: "white"
+                        font.pixelSize: 13
+                        font.weight: Font.ExtraBold
+                        text: hud.nameOf(flying.modelData.slot)
+                    }
+                }
+            }
+        }
+
+        // Create (Share, View) held on a controller: the eight of the pack, where the thumbs are
+        EmoteWheel {
+            readonly property var w: hud.session ? hud.session.coplayEmoteWheel : ({})
+            visible: !hud.broadcast && !!w.shown
+            anchors.centerIn: parent
+            packId: w.pack || "free"
+            holdName: w.holdName || "Create"
+            padKind: w.padKind || "ps"
+            lit: (w.lit !== undefined && hud.emoteNow - (w.litAt || 0) < 1600) ? w.lit : -1
+            litElapsed: lit >= 0 ? Math.max(0, (hud.emoteNow - (w.litAt || 0)) / 1000) : -1
+            more: hud.session ? hud.session.coplayEmotePacks().length > 1 : false
         }
     }
 

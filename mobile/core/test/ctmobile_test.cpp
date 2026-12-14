@@ -2890,8 +2890,65 @@ int main()
 		char tiny[4] = "";
 		CHECK(ct_proofs_merge("", "psrpt-o1.a.b", tiny, sizeof(tiny)) == 0);
 	}
+	// Emotes: the free pack always; a pack only with its proof, every one with a supporter's proof
+	// (this build's proof key; none here without one); the controller's wheel on a pad
+	{
+		uint8_t seed[32] = {};
+		char pub[64] = "", packs[128] = "";
+		CHECK(ct_installation_new(seed, pub, sizeof(pub)) == 1);
+		CHECK(ct_emote_packs(nullptr, seed, packs, sizeof(packs)) == 8);
+		CHECK(std::string(packs) == "[\"free\"]");
+		CHECK(ct_emote_packs("psrpt-o1.not.one\n", seed, packs, sizeof(packs)) > 0 && std::string(packs) == "[\"free\"]");
+		char tiny[4] = "";
+		CHECK(ct_emote_packs(nullptr, seed, tiny, sizeof(tiny)) == 8 && std::strlen(tiny) < sizeof(tiny));
+		ct_session_set_emote_proofs(s, "psrpt-o1.not.one\n", seed);
+		// Not connected: nothing goes
+		CHECK(ct_session_emote(s, "free", 0) == 0);
+		CHECK(ct_host_emote(nullptr, "free", 0) == 0);
+		// Create held: it and what goes down with it stay out of the game; let go with nothing sent (none went:
+		// not connected, but a press was made), no Create for the game
+		const uint32_t share = 1u << 13, up = 1u << 6, cross = 1u << 0, r1 = 1u << 9;
+		char chosen[32] = "x";
+		ct_pad pad{};
+		pad.buttons = cross;
+		ct_emote_pad(s, nullptr, &pad, 1, "free,neon", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == cross && chosen[0] == '\0');
+		pad.buttons = cross | share;
+		ct_emote_pad(s, nullptr, &pad, 1, "free,neon", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == cross);
+		pad.buttons = cross | share | up;
+		ct_emote_pad(s, nullptr, &pad, 1, "free,neon", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == cross);
+		pad.buttons = cross | share | r1;
+		ct_emote_pad(s, nullptr, &pad, 1, "free,neon", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == cross && std::string(chosen) == "neon");
+		pad.buttons = cross;
+		ct_emote_pad(s, nullptr, &pad, 1, "free,neon", "neon", chosen, sizeof(chosen));
+		CHECK(pad.buttons == cross);
+		// A press of Create alone: the game gets it when let go, for a moment
+		pad.buttons = share;
+		ct_emote_pad(s, nullptr, &pad, 1, "free", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == 0);
+		pad.buttons = 0;
+		ct_emote_pad(s, nullptr, &pad, 1, "free", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == share);
+		std::this_thread::sleep_for(std::chrono::milliseconds(120));
+		pad.buttons = 0;
+		ct_emote_pad(s, nullptr, &pad, 1, "free", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == 0);
+		// Not in a session with others (or switched off): Create is the game's
+		pad.buttons = share | up;
+		ct_emote_pad(s, nullptr, &pad, 0, "free", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == (share | up));
+	}
 	std::vector<uint8_t> not_a_skin(200, 0x50);
 	CHECK(ct_skin_check(not_a_skin.data(), not_a_skin.size()) == 0);
+	// An emote pack is checked the same way (coplay/emotepack.h): nothing that is not the project's passes
+	std::vector<uint8_t> not_a_pack(4000, 0x5a);
+	std::memcpy(not_a_pack.data(), "PSEM\x01", 5);
+	CHECK(ct_emote_pack_check(not_a_pack.data(), not_a_pack.size()) == 0);
+	CHECK(ct_emote_pack_check(not_a_skin.data(), not_a_skin.size()) == 0);
+	CHECK(ct_emote_pack_check(nullptr, 10) == 0);
 	CHECK(ct_session_set_look(s, CT_LOOK_COLOUR, "PS5 (cosmic red)", "", "", nullptr, 0) == 1);
 	CHECK(ct_session_connect(s, err, sizeof(err)) == 1);
 	CHECK(ct_session_set_network(s, 1, "") == 0); // too late once connected
