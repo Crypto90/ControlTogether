@@ -3029,34 +3029,45 @@ const DECO = {
     }
     ctx.stroke();
     const sway = Math.sin(t * 1.1) * 0.06;
-    const fronds = [[-2.7, 3.6], [-2.15, 4.0], [-1.6, 3.4], [-1.05, 3.8], [-0.45, 3.4], [0.15, 2.8]];
-    fronds.forEach(([a, len], k) => {
+    // Fronds: a drooping spine each, with pointed leaflets along both sides, lit on top and shaded below
+    const leaflet = (x, y, a, len, colour) => {
+      const wid = len * 0.2;
+      const tx = x + Math.cos(a) * len, ty = y + Math.sin(a) * len;
+      const nx = -Math.sin(a) * wid, ny = Math.cos(a) * wid;
+      const mx = x + Math.cos(a) * len * 0.45, my = y + Math.sin(a) * len * 0.45;
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(mx + nx, my + ny, tx, ty);
+      ctx.quadraticCurveTo(mx - nx, my - ny, x, y);
+      ctx.fill();
+    };
+    const fronds = [[-2.75, 4.0], [-2.1, 4.4], [-1.45, 3.9], [-0.8, 4.3], [-0.1, 3.6]];
+    // The back ones first, darker, then the front ones
+    [1, 3, 0, 2, 4].forEach((k) => {
+      const [a, len] = fronds[k];
       const dir = a + sway * (k % 2 ? 1 : -1);
       const L = w * len;
-      const ex = topX + Math.cos(dir) * L, ey = topY + Math.sin(dir) * L + L * 0.45;
-      const mx = topX + Math.cos(dir) * L * 0.6, my = topY + Math.sin(dir) * L * 0.6 - L * 0.12;
-      ctx.strokeStyle = '#2f7a3a';
-      ctx.lineWidth = Math.max(1, w * 0.14);
-      ctx.beginPath();
-      ctx.moveTo(topX, topY);
-      ctx.quadraticCurveTo(mx, my, ex, ey);
-      ctx.stroke();
-      ctx.strokeStyle = k % 2 ? '#3e9c4a' : '#4fb562';
-      ctx.lineWidth = Math.max(1, w * 0.13);
-      ctx.beginPath();
-      for (let i = 2; i <= 11; i++) {
-        const f = i / 12;
+      const ex = topX + Math.cos(dir) * L, ey = topY + Math.sin(dir) * L + L * 0.55;
+      const mx = topX + Math.cos(dir) * L * 0.55, my = topY + Math.sin(dir) * L * 0.55 - L * 0.18;
+      const back = k % 2 === 1;
+      for (let i = 1; i <= 14; i++) {
+        const f = i / 15;
         const x = (1 - f) * (1 - f) * topX + 2 * (1 - f) * f * mx + f * f * ex;
         const y = (1 - f) * (1 - f) * topY + 2 * (1 - f) * f * my + f * f * ey;
         const tx = 2 * (1 - f) * (mx - topX) + 2 * f * (ex - mx), ty = 2 * (1 - f) * (my - topY) + 2 * f * (ey - my);
         const along = Math.atan2(ty, tx);
-        const leaf = w * (1.4 * (1 - f) + 0.35);
-        for (const side of [-1, 1]) {
-          const la = along + side * 1.0;
-          ctx.moveTo(x, y);
-          ctx.lineTo(x + Math.cos(la) * leaf, y + Math.sin(la) * leaf + leaf * 0.55);
-        }
+        const len2 = w * (1.5 * Math.sin(Math.PI * Math.min(1, f * 1.15)) + 0.35);
+        // Leaflets lean toward the tip and hang down a little
+        const down = Math.cos(along) > 0 ? 0.35 : -0.35;
+        leaflet(x, y, along - 0.75 + down * 0.4, len2, back ? '#24622e' : '#2f7a3a');
+        leaflet(x, y, along + 0.75 + down * 0.4, len2, back ? '#2f7a3a' : '#4fb562');
       }
+      ctx.strokeStyle = back ? '#1e4a24' : '#2a6a30';
+      ctx.lineWidth = Math.max(1, w * 0.12);
+      ctx.beginPath();
+      ctx.moveTo(topX, topY);
+      ctx.quadraticCurveTo(mx, my, ex, ey);
       ctx.stroke();
     });
     // Coconuts under the crown
@@ -3380,25 +3391,59 @@ const DECO = {
     const [bx, by] = around(cx, cy, rr + w * 0.8, -Math.PI * 0.88);
     twig(bx, by, -Math.PI * 0.42, w * 3.8, w * 0.65, 3);
     // Bats
+    // A bat: body, head with ears, scalloped wings beating between level and raised, eyes glowing
+    const bat = (x, y, s, flap) => {
+      // flap: 0 wings level, 1 raised high
+      const tipY = y - s * (0.05 + 0.75 * flap);
+      const arch = y - s * (0.5 + 0.4 * flap);
+      ctx.beginPath();
+      for (const side of [-1, 1]) {
+        ctx.moveTo(x + side * s * 0.15, y - s * 0.15);
+        ctx.quadraticCurveTo(x + side * s * 0.95, arch - s * 0.2, x + side * s * 2.0, tipY);
+        // Back along the lower edge in three scallops
+        let px = x + side * s * 2.0, py = tipY;
+        for (const [fx, lift] of [[1.5, 0.55], [1.0, 0.38], [0.45, 0.25]]) {
+          const qx = x + side * s * fx;
+          const qy = y + s * 0.3 + (tipY - y) * (fx / 2.0) * 0.6;
+          ctx.quadraticCurveTo((px + qx) / 2, (py + qy) / 2 - s * lift * 0.5, qx, qy);
+          px = qx;
+          py = qy;
+        }
+        ctx.quadraticCurveTo(x + side * s * 0.25, y + s * 0.1, x + side * s * 0.15, y - s * 0.15);
+      }
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      oval(ctx, x, y + s * 0.05, s * 0.32, s * 0.48, 0);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - s * 0.27, y - s * 0.38);
+      ctx.lineTo(x - s * 0.22, y - s * 0.9);
+      ctx.lineTo(x - s * 0.06, y - s * 0.58);
+      ctx.lineTo(x + s * 0.06, y - s * 0.58);
+      ctx.lineTo(x + s * 0.22, y - s * 0.9);
+      ctx.lineTo(x + s * 0.27, y - s * 0.38);
+      ctx.quadraticCurveTo(x, y - s * 0.1, x - s * 0.27, y - s * 0.38);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(x, y - s * 0.42, s * 0.27, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffb65c';
+      ctx.beginPath();
+      ctx.arc(x - s * 0.1, y - s * 0.45, s * 0.06, 0, Math.PI * 2);
+      ctx.arc(x + s * 0.1, y - s * 0.45, s * 0.06, 0, Math.PI * 2);
+      ctx.fill();
+    };
     for (let i = 0; i < 3; i++) {
       // Each on its own loop over the top of the ring, never across the picture
       const a = -Math.PI / 2 + Math.sin(t * 0.45 + i * 2.1) * 1.15;
       const [x, y] = around(cx, cy, rr + w * (2.4 + i * 0.7) + Math.sin(t * 1.3 + i) * w * 0.4, a);
-      const flap = Math.sin(t * 12 + i * 2) * 0.6;
-      const s = w * (1.1 - i * 0.18);
       ctx.fillStyle = '#1e1028';
       ctx.strokeStyle = 'rgba(192, 140, 255, 0.55)';
       ctx.lineWidth = Math.max(1, w * 0.06);
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.quadraticCurveTo(x - s, y - s * (0.6 + flap), x - s * 2, y - s * flap * 0.5);
-      ctx.quadraticCurveTo(x - s * 1.3, y + s * 0.1, x - s * 1.1, y + s * 0.4);
-      ctx.quadraticCurveTo(x - s * 0.5, y + s * 0.1, x, y + s * 0.4);
-      ctx.quadraticCurveTo(x + s * 0.5, y + s * 0.1, x + s * 1.1, y + s * 0.4);
-      ctx.quadraticCurveTo(x + s * 1.3, y + s * 0.1, x + s * 2, y - s * flap * 0.5);
-      ctx.quadraticCurveTo(x + s, y - s * (0.6 + flap), x, y);
-      ctx.fill();
-      ctx.stroke();
+      bat(x, y, w * (1.3 - i * 0.2), 0.5 + 0.5 * Math.sin(t * 10 + i * 2));
     }
     // Fog drifting low
     for (let k = 0; k < 4; k++) {
