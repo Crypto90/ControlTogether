@@ -159,7 +159,8 @@ QVariantList Catalogue(const QVariantList &looks, const QVariantList &skins)
 		auto s = skinOfLook.constFind(id);
 		if(s != skinOfLook.constEnd() && WhatRe().match(QStringLiteral("skin:") + s->value("id").toString()).hasMatch())
 		{
-			QVariantMap both = entry(QStringLiteral("lookskin:") + id, name + QStringLiteral(" with ") + s->value("name").toString(), kofi);
+			// One name for a look's whole set (its skin is called as the look): the name once, then the two types
+			QVariantMap both = entry(QStringLiteral("lookskin:") + id, name + QStringLiteral(" look with controller skin"), kofi);
 			both.insert("look", id);
 			both.insert("skin", s->value("id"));
 			out.append(both);

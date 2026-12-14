@@ -97,7 +97,8 @@ export function catalogue(list) {
     out.push({ what: `look:${l.id}`, name: l.name, line: lineOf(`look:${l.id}`), price: priceOf(`look:${l.id}`), kofi: l.kofi, look: l.id });
     const s = skinOfLook.get(l.id);
     if (s && WHAT.test(`skin:${s.id}`)) {
-      out.push({ what: `lookskin:${l.id}`, name: `${l.name} with ${s.name}`, line: lineOf(`lookskin:${l.id}`), price: priceOf(`lookskin:${l.id}`),
+      // One name for a look's whole set (its skin is called as the look): the name once, then the two types
+      out.push({ what: `lookskin:${l.id}`, name: `${l.name} look with controller skin`, line: lineOf(`lookskin:${l.id}`), price: priceOf(`lookskin:${l.id}`),
         kofi: l.kofi, look: l.id, skin: s.id });
     }
   }
