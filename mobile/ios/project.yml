@@ -82,6 +82,7 @@ targets:
         NSLocalNetworkUsageDescription: ControlTogether connects you with friends in the same network who share their game.
         NSCameraUsageDescription: ControlTogether shows your webcam to the players of a session, once you switch it on.
         NSMicrophoneUsageDescription: ControlTogether uses your microphone for the voice chat with the players of a session, once you switch it on.
+        NSPhotoLibraryAddUsageDescription: ControlTogether saves the picture of your game night you choose in Photos.
         # Sharing one's console goes on while another app is in front, as long as its sound plays;
         # friends' news: iOS's looks now and then while the app is closed (FriendsNotify.swift)
         UIBackgroundModes:

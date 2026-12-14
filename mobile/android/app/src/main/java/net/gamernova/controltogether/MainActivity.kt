@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -114,6 +115,9 @@ class MainActivity : ComponentActivity() {
         // The card after a good session: from when sharing has started to Stop sharing, and who came (stopSharing)
         supportHost?.end()
         supportHost = SupportTally().also { it.host(lifecycleScope, h) }
+        // Your game night: its moments while sharing runs (GameNight.kt)
+        nightHost?.end(null)
+        nightHost = GameNight().also { it.host(lifecycleScope, h) }
         return h
     }
 
@@ -130,17 +134,52 @@ class MainActivity : ComponentActivity() {
     /** This week's look's notice is up (LooksNoticeLayer): the card waits for it. */
     private var looksNoticeUp by mutableStateOf(false)
 
-    /** A session is over: the card waits for the start page where it was a good one and may show. */
-    private fun supportOver(t: SupportTally?) {
-        val done = t?.end() ?: return
-        if (!SupportNotice.due(keep)) return
+    /**
+     * A session is over: the card waits for the start page where it was a good one and may show; a good one's game
+     * night (its pictures) waits too, for the card's "See your game night" or a note of its own.
+     */
+    private fun supportOver(t: SupportTally?, n: GameNight?) {
+        val done = t?.end()
+        n?.end(done)?.let {
+            AppLog.i("A good session ended: its game night waits (${it.moments.size} moments)")
+            nightPending = it
+        }
+        if (done == null || !SupportNotice.due(keep)) return
         AppLog.i("A good session ended (${done.minutes} min, ${done.people.size} others): the card after it waits for the start page")
         supportPending = done
     }
 
     private fun supportGuestOver() {
-        supportOver(supportGuest)
+        supportOver(supportGuest, nightGuest)
         supportGuest = null
+        nightGuest = null
+    }
+
+    // ---- Your game night (GameNight.kt, ui/GameNightSheet.kt), as the page's: the evening's moments while a session
+    // runs; after a good one its pictures wait for the card's "See your game night" or a note on the start page
+
+    private var nightGuest: GameNight? = null
+    private var nightHost: GameNight? = null
+    /** A good evening's pictures waiting; the note up now; the sheet up now; the card's own (its button). */
+    private var nightPending by mutableStateOf<NightPending?>(null)
+    private var nightNote by mutableStateOf<NightPending?>(null)
+    private var nightSheet by mutableStateOf<NightPending?>(null)
+    private var nightOfCard by mutableStateOf<NightPending?>(null)
+
+    /** The note now, where it may: no card waiting, the start page free. */
+    private fun showNightNote() {
+        if (nightPending == null || supportPending != null || supportCard != null || nightSheet != null || !startFree() || looksNoticeUp
+            || keysWeb != null || stopAsk != null || reconnectNote != null || switchAsk || net.gamernova.controltogether.ui.layersOverScreen() > 0)
+            return
+        nightNote = nightPending
+        nightPending = null
+    }
+
+    /** The evening as the cards draw it: oneself first, with one's name, picture and controller. */
+    private fun nightCards(p: NightPending): org.json.JSONObject {
+        val pad = keep.ownPad()
+        val skin = if (pad?.skin == true) keep.keptSkin(pad.id) else null
+        return GameNight.cardNight(p, name.ifBlank { defaultName() }, avatar, pad, skin)
     }
 
     /** The start page with nothing of ours over it: no session (nor its own end), page, question or intro. */
@@ -162,6 +201,9 @@ class MainActivity : ComponentActivity() {
         if (!SupportNotice.due(keep)) return
         keep.supportNoticeShown = System.currentTimeMillis()
         AppLog.i("The card after a good session shows")
+        // The evening's pictures go with it (its "See your game night")
+        nightOfCard = nightPending
+        nightPending = null
         supportCard = p
     }
 
@@ -366,9 +408,10 @@ class MainActivity : ComponentActivity() {
         hostWebcam = null
         val wasHosting = hostShare != null
         if (wasHosting) friends?.setHosting(null)
-        // The card after a good session: sharing is over (who came was gathered while it ran)
-        supportOver(supportHost)
+        // The card after a good session and the game night: sharing is over (who came was gathered while it ran)
+        supportOver(supportHost, nightHost)
         supportHost = null
+        nightHost = null
         hostShare?.close()
         hostShare = null
         if (wasHosting) ownActivityToFriends()
@@ -1688,13 +1731,45 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 supportCard?.let { card ->
+                    // Closed without its game night: the note offers it still
+                    val closed = { supportCard = null; nightOfCard?.let { nightPending = it }; nightOfCard = null }
                     net.gamernova.controltogether.ui.SupportCard(card,
-                        onSupport = { supportCard = null; net.gamernova.controltogether.ui.openLink(this@MainActivity, SupportNotice.KOFI) },
-                        onSkins = { supportCard = null; openLooks() },
-                        onGift = { supportCard = null; openFriends() },
-                        onClose = { supportCard = null })
+                        onSupport = { closed(); net.gamernova.controltogether.ui.openLink(this@MainActivity, SupportNotice.KOFI) },
+                        onSkins = { closed(); openLooks() },
+                        onGift = { closed(); openFriends() },
+                        onClose = closed,
+                        onNight = nightOfCard?.let { n -> { supportCard = null; nightOfCard = null; nightSheet = n } })
                 }
                 // ---- end of the card after a good session
+                // ---- Your game night: the note on the start page while one waits (every 1.5 seconds whether it may
+                // show), and the sheet with the evening's pictures
+                val nightWaits = nightPending != null
+                androidx.compose.runtime.LaunchedEffect(nightWaits) {
+                    while (nightPending != null) {
+                        kotlinx.coroutines.delay(1500)
+                        showNightNote()
+                    }
+                }
+                nightNote?.let { n ->
+                    androidx.compose.foundation.layout.Box(
+                        androidx.compose.ui.Modifier.fillMaxSize().padding(16.dp),
+                        contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
+                    ) {
+                        net.gamernova.controltogether.ui.GameNightNote(
+                            onOpen = { nightNote = null; nightSheet = n },
+                            onClose = { nightNote = null },
+                            modifier = androidx.compose.ui.Modifier.widthIn(max = 560.dp),
+                        )
+                    }
+                    androidx.compose.runtime.LaunchedEffect(n) {
+                        kotlinx.coroutines.delay(60_000)
+                        if (nightNote === n) nightNote = null
+                    }
+                }
+                nightSheet?.let { n ->
+                    net.gamernova.controltogether.ui.GameNightSheet(n, androidx.compose.runtime.remember(n) { nightCards(n) }, onClose = { nightSheet = null })
+                }
+                // ---- end of your game night
               }
               } // the screen's size
             }
@@ -1734,6 +1809,8 @@ class MainActivity : ComponentActivity() {
                 SupportPerson("Leo", null, PadLook.colour("PS5 (starlight blue)", "Xbox (electric volt)", "xb")),
                 SupportPerson("Mia", null, PadLook.colour("PS5 (nova pink)", "PS4 (gold)", "ds4")),
             ))
+            // Your game night's sheet, with a made-up evening (its cards drawn by the page as in a real one)
+            "gamenight" -> nightSheet = GameNight.demo()
             "howto", "forget", "cards" -> net.gamernova.controltogether.ui.GridTest.page = page
             else -> net.gamernova.controltogether.ui.HomeTest.page = page
         }
@@ -1837,6 +1914,7 @@ class MainActivity : ComponentActivity() {
         // with the one before; another session instead ends it)
         if (!again) supportGuestOver()
         (supportGuest ?: SupportTally().also { supportGuest = it }).guest(lifecycleScope, s)
+        (nightGuest ?: GameNight().also { nightGuest = it }).guest(lifecycleScope, s)
         // In: the session goes into Recent sessions with its host's name
         lifecycleScope.launch {
             val joined = s.room.first { it != null && it.hostName.isNotBlank() }

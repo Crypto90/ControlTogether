@@ -12,6 +12,7 @@
 #include "ctroom_internal.h"
 #include "ctlive_internal.h"
 #include "ctemotes.h"
+#include "ctnight_internal.h"
 
 #include <coplay/desktop.h>
 #include <coplay/friends_crypto.h>
@@ -520,6 +521,8 @@ struct ct_host
 	double mic_phase = 0;
 	std::mutex voice_mutex;
 	std::map<uint8_t, OpusDecoder *> voices;
+	/** What sharing heard and saw for the game night (ct_night_step_host): friends' voices, the own one, everybody's buttons. */
+	ctnight::Ears ears;
 
 	~ct_host()
 	{
@@ -989,6 +992,9 @@ struct ct_host
 		}
 		if(frames > 0)
 			ctlive::Sound(CT_LIVE_VOICE, slot, out.data(), static_cast<size_t>(frames), 1, 48000);
+		// How loud, for the game night
+		if(frames > 0)
+			ears.Voice(slot, out.data(), static_cast<size_t>(frames));
 		if(frames > 0)
 			cb.audio(cb.user, CT_STREAM_VOICE + slot, out.data(), static_cast<size_t>(frames), 1, 48000);
 	}
@@ -1443,7 +1449,12 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 		c.web.port = 0;
 	}
 	HostCallbacks hcb;
-	hcb.on_input_changed = [self] { self->Mixed(); };
+	hcb.on_input_changed = [self] {
+		// Each player's buttons, for the game night (each newly pressed one counts once)
+		for(const PlayerInput &p : self->host->Inputs().players)
+			self->ears.Buttons(p.slot, p.buttons);
+		self->Mixed();
+	};
 	hcb.on_keyframe_needed = [self] {
 		if(self->console)
 			ctinternal::ConsoleKeyframe(self->console);
@@ -1684,6 +1695,8 @@ void ct_host_mic(ct_host *h, const int16_t *pcm, size_t frames, int rate)
 	if(!h->mic_open || h->mic_muted)
 		return;
 	ctlive::Sound(CT_LIVE_MIC, 0, pcm, frames, 1, rate);
+	// The own voice, for the game night: only while the microphone is open and not muted
+	h->ears.Self(pcm, frames);
 	if(!h->mic_encoder)
 	{
 		int err = 0;
@@ -3429,3 +3442,23 @@ void ct_host_set_twitch(ct_host *h, const char *login)
 }
 
 } // extern "C"
+
+uint32_t ct_night_step_host(ct_night *night, ct_host *h, uint32_t *lead_ms)
+{
+	if(lead_ms)
+		*lead_ms = 0;
+	if(!night || !h || !h->host)
+		return 0;
+	// Who is there: oneself (the host, slot 0, playing where a console or game computer is shared) and the friends in
+	std::vector<ctnight::Who> who;
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		who.push_back({ 0, h->name, h->console != nullptr || h->gc != nullptr });
+	}
+	for(const GuestInfo &g : h->host->Guests())
+		who.push_back({ g.slot, g.name, g.controller != ControllerKind::None && g.can_control });
+	// One's own buttons are not reported as they change (only the friends' are): looked at each step too
+	for(const PlayerInput &p : h->host->Inputs().players)
+		h->ears.Buttons(p.slot, p.buttons);
+	return night->Step(who, 0, h->ears, lead_ms);
+}

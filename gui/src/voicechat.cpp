@@ -311,6 +311,14 @@ void VoiceChat::ProcessFrame(int16_t *frame)
 	int level = LevelOf(frame, kFrameSamples, &rms);
 	own_level = level;
 	own_level_ms = now;
+	// Our own loudness for the game night's highlights: only what the others could hear
+	if(!mic_muted)
+	{
+		QMutexLocker loud_locker(&own_loud_mutex);
+		const double norm = rms / 32768.0;
+		own_loud_sum += norm * norm * kFrameSamples;
+		own_loud_count += kFrameSamples;
+	}
 	if(rms >= kGateRms)
 		loud_until_ms = now + kHangoverMs;
 	if(mic_muted || now > loud_until_ms || !encoder)
@@ -448,8 +456,12 @@ void VoiceChat::PushVoice(int slot, const uint8_t *data, size_t size)
 	int samples = opus_decode(p.decoder, data, static_cast<opus_int32>(size), pcm, kFrameSamples * 6, 0);
 	if(samples <= 0)
 		return;
-	p.level = LevelOf(pcm, static_cast<size_t>(samples));
+	double rms = 0.0;
+	p.level = LevelOf(pcm, static_cast<size_t>(samples), &rms);
 	p.level_ms = NowMs();
+	const double norm = rms / 32768.0;
+	p.loud_sum += norm * norm * samples;
+	p.loud_count += static_cast<uint64_t>(samples);
 	for(int i = 0; i < samples; i++)
 	{
 		if(p.fill == p.ring.size())
@@ -483,6 +495,27 @@ void VoiceChat::ForgetPlayer(int slot)
 	p.playing = false;
 	p.muted = false;
 	p.level = 0;
+	p.loud_sum = 0;
+	p.loud_count = 0;
+}
+
+void VoiceChat::TakeLoudness(double others[kMaxPlayers], double *own)
+{
+	{
+		QMutexLocker locker(&play_mutex);
+		for(int i = 0; i < kMaxPlayers; i++)
+		{
+			Player &p = players[i];
+			others[i] = p.loud_count && !p.muted ? std::min(1.0, std::sqrt(p.loud_sum / static_cast<double>(p.loud_count)) * 3.0) : 0.0;
+			p.loud_sum = 0;
+			p.loud_count = 0;
+		}
+	}
+	QMutexLocker locker(&own_loud_mutex);
+	if(own)
+		*own = own_loud_count && !mic_muted ? std::min(1.0, std::sqrt(own_loud_sum / static_cast<double>(own_loud_count)) * 3.0) : 0.0;
+	own_loud_sum = 0;
+	own_loud_count = 0;
 }
 
 int VoiceChat::Level(int slot) const

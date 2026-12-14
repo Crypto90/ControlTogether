@@ -266,6 +266,7 @@ class GuestSession(
     /** The display on the game picture, while there is one. */
     @Volatile var display: DisplayFeed? = null
     @Volatile private var wantInputs = false
+    @Volatile private var nightInputs = false
     /** The skins' files that arrived, by hash, for a display that comes later. */
     private val skinFiles = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     /** A player's skin's file by its hash (Player.skinHash), checked; null while it has not come. */
@@ -302,6 +303,12 @@ class GuestSession(
     fun wantInputs(on: Boolean) = synchronized(lock) {
         wantInputs = on
         if (handle != 0L && !closed) Native.wantInputs(handle, on)
+    }
+
+    /** Everybody's inputs while your game night runs (GameNight.kt), from the start: it counts their presses. */
+    fun nightInputs(on: Boolean) = synchronized(lock) {
+        nightInputs = on
+        if (handle != 0L && !closed) Native.nightInputs(handle, on)
     }
     /** Each sound's volume, 0..1: the game, the voices, the room's music. */
     @Volatile var gameVolume = 1f
@@ -450,6 +457,7 @@ class GuestSession(
             if (look.seed != null) Native.setEmoteProofs(h, look.proofs, look.seed)
             Native.setEmotes(h, emotePacks.joinToString(","), emotePack, emoteWheel)
             if (wantInputs) Native.wantInputs(h, true)
+            if (nightInputs) Native.nightInputs(h, true)
             val why = Native.connect(h)
             var leave = false
             synchronized(lock) {
@@ -508,6 +516,23 @@ class GuestSession(
         surface = s
         if (started && !closed)
             Native.setSurface(handle, s)
+    }
+
+    /** Your game night (GameNight.kt): this session's half second, as Native.nightStep says it; 0 while it does not run. */
+    fun nightStep(night: Long): Long = synchronized(lock) {
+        if (started && !closed && handle != 0L) Native.nightStep(night, handle) else 0L
+    }
+
+    /** What the picture shows now, `w` x `h` (the picture's shape is 16:9), for your game night; null without a picture. */
+    fun snapshot(w: Int = 960, h: Int = 540, done: (android.graphics.Bitmap?) -> Unit) {
+        val s = synchronized(lock) { surface }
+        if (s == null || !s.isValid) return done(null)
+        val bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        runCatching {
+            android.view.PixelCopy.request(s, bitmap, { result ->
+                done(if (result == android.view.PixelCopy.SUCCESS) bitmap else null)
+            }, android.os.Handler(android.os.Looper.getMainLooper()))
+        }.onFailure { done(null) }
     }
 
     /** A surface went away: only if it is the one in use (a new one on the other screen may already have come). */

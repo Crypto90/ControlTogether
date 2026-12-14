@@ -153,7 +153,51 @@ the friends just played with, or **Ko-fi** once. It shows at most once in 30 day
 the whole installation (not per setting set), never to a supporter, never over the
 session's own card or another question, and Not now just closes it
 (gui/src/qml/SupportNotice.qml and Main.qml, web/js/supportnotice.js, the phone apps'
-own). Nothing of it goes anywhere: the dates stay on the device.
+own). Nothing of it goes anywhere: the dates stay on the device. When the evening has
+pictures (below), the card also has **See your game night**.
+
+### Your game night
+
+For everybody, supporters too: after the same good evening (half an hour or more with at
+least one other person, counted for each player from when they came to when they left; a
+short drop and rejoin is the same evening), a note says "Your game night is ready" and
+opens pictures to keep or to share, 1080 × 1350 each:
+
+- **The evening**: the game as it was, its name and console, the day, how long, everybody
+  with their picture and their controller in their look.
+- **In numbers**: how lively each minute was as a curve, the best moments as stars on it,
+  how long each one talked and how many buttons they pressed as bars, a few kind awards
+  (Button wizard, Loudest laugh, Most to say, Emote star) and a few numbers.
+- **The best three moments**, each with the game at that moment and what made it one; then
+  **More moments**, the evening's other kept ones in its order (up to ten in all).
+
+How the moments are found (coplay/include/coplay/highlights.h, the same in
+web/js/highlights.js; test/web/highlights.test.mjs checks that both pick the same from the
+same evenings): every half second the session tells how loud each voice is (the RMS of what
+plays, times three, at most 1; nobody muted or not heard), how many buttons each one
+pressed, which emotes were sent, and who is there. A player's loudness and pace count
+against their own usual. The kinds: everybody laughed, it got loud, *Nova lost it*, the calm
+before the storm, the wildest minute, all hands on deck, *Leo's big moment*, GG all round,
+everybody cheered, nobody saw that coming; for a calm evening also the whole crew, *Mia
+joined the party* and the last round. Only the best moment of each three minutes is kept,
+with a picture of the game from a moment before it (a laugh comes after what was funny);
+the best three are the strongest, each kind once where the evening has others.
+
+Everything stays on the device: the voices are measured as they play, the pictures are
+made and kept in memory, nothing is stored or sent, and the pictures go nowhere unless the
+player saves or shares one (the page: a download, or the browser's own sharing; the desktop
+app: Save picture… and Copy picture; the phone and tablet apps: Save and the system's Share).
+Each counts everybody's buttons: guests ask the host for everybody's inputs while the evening
+is noted, not only while the controllers show on the picture.
+
+Where each app takes the pictures: the page and the desktop app keep the last few seconds of
+the game, one picture a second, and take a moment's picture from just before it; Android
+does the same (sharing its own screen, only at each moment, so as not to slow the stream).
+iPhone and iPad draw the game in the system's own layer: they take a picture when a moment
+comes (at most one every 20 seconds), so theirs shows it a moment after. The phone and
+tablet apps draw the cards themselves with the page's drawing (padpicture.html, `ctPad.card`);
+the desktop app with GameNightCard.qml, the same layout. Sharing an iPhone's own screen (the
+broadcast extension) has no game night yet.
 
 ## How the keys work
 

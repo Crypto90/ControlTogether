@@ -18,6 +18,9 @@ C.ModalDialog {
     signal support()
     signal skins()
     signal gift()
+    /** The evening's pictures are there (gamenight.h): a way to them under the ways to help. */
+    property bool nightReady: false
+    signal night()
 
     readonly property var shown: (notice.people || []).slice(0, 5)
     readonly property string names: {
@@ -201,6 +204,17 @@ C.ModalDialog {
                     onClicked: notice.go(tile.modelData.go)
                 }
             }
+        }
+    }
+
+    // The evening's pictures (GameNight.qml), where there are some
+    C.PillButton {
+        visible: notice.nightReady
+        small: true
+        text: qsTr("See your game night")
+        onClicked: {
+            notice.close();
+            notice.night();
         }
     }
 }

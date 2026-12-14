@@ -627,9 +627,37 @@ export class VideoPlayer {
     }
     const decoded = this.decodedAt.get(frame);
     if (decoded !== undefined) this.frameAgeMs = performance.now() - decoded;
+    // Asked for a picture of the game (gamenight.js): this frame, smaller, before it goes
+    if (this.grabs && this.grabs.length) {
+      const asked = this.grabs.splice(0);
+      const width = Math.min(w, Math.max(...asked.map((a) => a.width)));
+      const height = Math.max(1, Math.round(width * h / w));
+      const copy = frame.clone();
+      createImageBitmap(copy, { resizeWidth: width, resizeHeight: height, resizeQuality: 'medium' })
+        .then((bmp) => asked.forEach((a) => a.resolve(bmp)), () => asked.forEach((a) => a.resolve(null)))
+        .finally(() => copy.close());
+    }
     frame.close();
     this.stats.shown++;
     if (this.handlers.onShown) this.handlers.onShown();
+  }
+
+  /**
+   * A picture of the game as the next frame shows it, `width` pixels wide at most (its own height): an
+   * ImageBitmap, or null (none comes within a second, or the browser cannot make one).
+   */
+  grab(width = 960) {
+    return new Promise((resolve) => {
+      if (!this.grabs) this.grabs = [];
+      const asked = { width, resolve };
+      this.grabs.push(asked);
+      setTimeout(() => {
+        const at = this.grabs.indexOf(asked);
+        if (at < 0) return;
+        this.grabs.splice(at, 1);
+        resolve(null);
+      }, 1000);
+    });
   }
 
   /** HQ + spatial on or off (each player's own choice, off by default). */

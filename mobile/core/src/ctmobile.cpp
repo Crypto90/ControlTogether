@@ -6,6 +6,7 @@
 #include "ctlive_internal.h"
 #include "ctguest_internal.h"
 #include "ctemotes.h"
+#include "ctnight_internal.h"
 
 #include <coplay/client.h>
 #include <coplay/invite.h>
@@ -255,6 +256,8 @@ struct ct_session
 	std::vector<int16_t> pcm;
 	OpusDecoder *music = nullptr;
 	std::map<uint8_t, OpusDecoder *> voices;
+	/** What the session heard and saw for the game night (ct_night_step_session): voices, the own one, buttons. */
+	ctnight::Ears ears;
 	// The room's music while someone talks: its gain now, and until when each player was heard
 	float music_gain = 1.0f;
 	std::map<uint8_t, uint64_t> heard_until;
@@ -266,6 +269,9 @@ struct ct_session
 	bool music_on = true;
 	bool cams = true;
 	bool inputs = false;
+	/** Your game night notes everybody's presses (ct_session_night_inputs): the inputs come, the callback only for `inputs`. */
+	bool night_inputs = false;
+	std::atomic<bool> inputs_to_app{false};
 	uint8_t media = 0;
 	std::atomic<bool> voices_heard{true};
 	std::atomic<bool> duck{true};
@@ -339,7 +345,7 @@ struct ct_session
 			want |= kWantMusic;
 		if(cams)
 			want |= kWantCams;
-		if(inputs)
+		if(inputs || night_inputs)
 			want |= kWantInputs;
 		return static_cast<uint8_t>(want);
 	}
@@ -419,6 +425,8 @@ struct ct_session
 				// marks a speaker, and for a moment after
 				if(ctguest::LevelOf(out.data(), out.size()) > 12)
 					heard_until[static_cast<uint8_t>(stream - CT_STREAM_VOICE)] = now + 450;
+				// How loud, for the game night (only voices heard here come this far)
+				ears.Voice(static_cast<uint8_t>(stream - CT_STREAM_VOICE), out.data(), out.size());
 			}
 			else if(stream == CT_STREAM_MUSIC)
 			{
@@ -744,7 +752,11 @@ ClientCallbacks ct_session::Callbacks()
 	cb.on_avatar = [s](const BlobRef &b) { s->OnBlob(b, false); };
 	cb.on_skin = [s](const BlobRef &b) { s->OnBlob(b, false); };
 	cb.on_inputs = [s](const InputsSnapshot &in) {
-		if(!s->cb.inputs)
+		// The buttons each player pressed, for the game night
+		for(const PlayerInput &p : in.players)
+			s->ears.Buttons(p.slot, p.buttons);
+		// Asked for by the night only: nothing for the display
+		if(!s->cb.inputs || !s->inputs_to_app)
 			return;
 		auto one = [](const PlayerInput &p) {
 			return "\"buttons\":" + std::to_string(p.buttons) + ",\"l2\":" + std::to_string(p.l2) + ",\"r2\":" + std::to_string(p.r2)
@@ -1149,6 +1161,8 @@ void ct_session_mic(ct_session *s, const int16_t *pcm, size_t frames, int rate)
 	if(!s->mic_open || s->mic_muted || !c->IsConnected())
 		return;
 	ctlive::Sound(CT_LIVE_MIC, 0, pcm, frames, 1, rate);
+	// The own voice, for the game night: only while the microphone is open and not muted
+	s->ears.Self(pcm, frames);
 	if(!s->mic_encoder)
 	{
 		int err = 0;
@@ -2000,6 +2014,18 @@ void ct_session_want_inputs(ct_session *s, int on)
 	{
 		std::lock_guard<std::mutex> lock(s->choice_mutex);
 		s->inputs = on != 0;
+		s->inputs_to_app = on != 0;
+	}
+	s->ApplyWant();
+}
+
+void ct_session_night_inputs(ct_session *s, int on)
+{
+	if(!s)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(s->choice_mutex);
+		s->night_inputs = on != 0;
 	}
 	s->ApplyWant();
 }
@@ -2091,3 +2117,23 @@ void ct_session_set_twitch(ct_session *s, const char *login)
 }
 
 } // extern "C"
+
+uint32_t ct_night_step_session(ct_night *night, ct_session *s, uint32_t *lead_ms)
+{
+	if(lead_ms)
+		*lead_ms = 0;
+	if(!night || !s)
+		return 0;
+	// Who is there, as the session lists them now: a player with a controller who may play counts for "all hands"
+	std::vector<ctnight::Who> who;
+	uint8_t you = 0;
+	{
+		std::lock_guard<std::mutex> lock(s->mutex);
+		if(!s->has_state)
+			return 0;
+		you = s->state.your_slot;
+		for(const Participant &p : s->state.participants)
+			who.push_back({ p.slot, p.name, p.controller != ControllerKind::None && (p.flags & kParticipantCanControl) != 0 });
+	}
+	return night->Step(who, you, s->ears, lead_ms);
+}

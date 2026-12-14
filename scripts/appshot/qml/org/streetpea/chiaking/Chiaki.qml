@@ -293,6 +293,14 @@ BackendBase {
         function shop(pack) { return "https://ko-fi.com/crypto90/shop" }
         function want(pack) {}
     }
+    // Your game night (gamenight.h): nothing is counted here; gamenight.qml gives the picker its evening
+    property var gameNight: QtObject {
+        property bool running: false
+        function start() {}
+        function finish() { return ({}); }
+        function discard() {}
+        function copyPicture(image) { return false; }
+    }
     property var thisComputer: QtObject {
         property bool showHint: false
         property bool busy: false

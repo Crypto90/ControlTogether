@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Your game night's picture, shared from the app's cache (ui/GameNightSheet.kt share()) -->
+<paths>
+    <cache-path name="night" path="night/" />
+</paths>

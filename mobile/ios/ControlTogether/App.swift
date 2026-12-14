@@ -1303,6 +1303,7 @@ final class AppModel: ObservableObject {
                 case "shares": self?.sharesFor = MyGameComputer(id: "test", address: "192.0.2.1", name: "Steam Deck", kind: "steamdeck", pairing: "")
                 case "intro": self?.introOpen = true
                 case "support": SupportNotice.shared.showTest() // the card after a good session, once the start page is free
+                case "gamenight": GameNight.shared.showTest() // your game night's sheet, with a made-up evening
                 case let page: GridTest.page = page
                 }
             }
@@ -1945,6 +1946,8 @@ struct RootView: View {
             // The card after a good session (SupportNotice.swift): on the start page once nothing is over it (not the
             // session's end screen, a page, another question or the looks notice), and the app is in front
             SupportNoticeLayer(allowed: { [model] in model.startPageFree })
+            // Your game night (GameNight.swift): its note on the start page once nothing is over it, and its sheet
+            GameNightLayer(allowed: { [model] in model.startPageFree })
             // The app's questions and notes over everything, in the desktop's box (Dialogs.swift)
             DialogHost()
         }

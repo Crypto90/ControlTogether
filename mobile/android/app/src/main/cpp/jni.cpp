@@ -1005,6 +1005,48 @@ JNIEXPORT void JNICALL FN(hostRoomPicture)(JNIEnv *env, jobject, jlong h, jbyteA
 		ct_host_room_picture(HostOf(h), j.data(), j.size());
 }
 
+/* Your game night (ct_night_*, ctmobile.h): one for the evening, stepped with the session that runs now. */
+static ct_night *NightOf(jlong n) { return reinterpret_cast<ct_night *>(n); }
+
+JNIEXPORT jlong JNICALL FN(nightNew)(JNIEnv *, jobject) { return reinterpret_cast<jlong>(ct_night_new()); }
+
+/** A friend's session's half second: the moment's id in the upper 32 bits, its picture's lead (ms) in the lower. */
+JNIEXPORT jlong JNICALL FN(nightStep)(JNIEnv *, jobject, jlong night, jlong h)
+{
+	Session *s = h ? From(h) : nullptr;
+	if(!night || !s || !s->session)
+		return 0;
+	uint32_t lead = 0;
+	const uint32_t id = ct_night_step_session(NightOf(night), s->session, &lead);
+	return static_cast<jlong>((static_cast<uint64_t>(id) << 32) | lead);
+}
+
+/** Sharing from here: the same. */
+JNIEXPORT jlong JNICALL FN(nightStepHost)(JNIEnv *, jobject, jlong night, jlong h)
+{
+	if(!night || !HostOf(h))
+		return 0;
+	uint32_t lead = 0;
+	const uint32_t id = ct_night_step_host(NightOf(night), HostOf(h), &lead);
+	return static_cast<jlong>((static_cast<uint64_t>(id) << 32) | lead);
+}
+
+JNIEXPORT jbyteArray JNICALL FN(nightKept)(JNIEnv *env, jobject, jlong night)
+{
+	char buf[512];
+	ct_night_kept(NightOf(night), buf, sizeof(buf));
+	return Bytes(env, buf);
+}
+
+JNIEXPORT jbyteArray JNICALL FN(nightEnd)(JNIEnv *env, jobject, jlong night)
+{
+	std::string out(ct_night_end(NightOf(night), nullptr, 0) + 1, '\0');
+	ct_night_end(NightOf(night), &out[0], out.size());
+	return Bytes(env, out.c_str());
+}
+
+JNIEXPORT void JNICALL FN(nightFree)(JNIEnv *, jobject, jlong night) { ct_night_free(NightOf(night)); }
+
 JNIEXPORT void JNICALL FN(hostRoomFaces)(JNIEnv *env, jobject, jlong h, jobjectArray faces)
 {
 	const jsize n = faces ? env->GetArrayLength(faces) : 0;
@@ -1265,6 +1307,12 @@ JNIEXPORT void JNICALL FN(setOwnership)(JNIEnv *env, jobject, jlong h, jstring p
 	const std::vector<uint8_t> k = Vec(env, seed);
 	if(k.size() == 32)
 		ct_session_set_ownership(From(h)->session, Str(env, proof).c_str(), k.data());
+}
+
+JNIEXPORT void JNICALL FN(nightInputs)(JNIEnv *, jobject, jlong h, jboolean on)
+{
+	if(From(h)->session)
+		ct_session_night_inputs(From(h)->session, on ? 1 : 0);
 }
 
 JNIEXPORT void JNICALL FN(wantInputs)(JNIEnv *, jobject, jlong h, jboolean on)
