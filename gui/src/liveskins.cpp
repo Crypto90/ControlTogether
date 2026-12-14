@@ -256,6 +256,10 @@ QVariantList LiveSkins::plates() const
 	for(const char *id : coplay::kNameplateIds)
 	{
 		const QString name = QString::fromLatin1(id);
+		// A look's own nameplate never before its look (owned or not)
+		const std::string look = coplay::NameplateLook(id);
+		if(!look.empty() && !looks_out.contains(QString::fromStdString(look)))
+			continue;
 		out.append(QVariantMap{ { QStringLiteral("id"), name }, { QStringLiteral("owned"), PlateOwned(name) },
 			{ QStringLiteral("sold"), coplay::NameplateSold(id) } });
 	}
@@ -440,6 +444,9 @@ void LiveSkins::refresh()
 			return kofi_re.match(kofi).hasMatch() ? kofi : QString();
 		};
 		QHash<QString, QJsonObject> looks;
+		looks_out.clear();
+		for(const QJsonValue &v : o.value(QStringLiteral("looks")).toArray())
+			looks_out.insert(v.toObject().value(QStringLiteral("id")).toString());
 		for(const QJsonValue &v : o.value(QStringLiteral("looks")).toArray())
 			looks.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject());
 		// Only what the server lists is out: a look's skin comes with its look, never before

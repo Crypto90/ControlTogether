@@ -160,7 +160,7 @@ class LooksWeb(
             JSONObject().put("ok", true)
         }
         "setPlate" -> {
-            keep.plate = a.optString("id").filter { it in 'a'..'z' }.take(16)
+            keep.plate = a.optString("id").filter { it in 'a'..'z' || it == '-' }.take(32)
             // Friends see it round the picture and in the name
             main.post { onLookChanged?.invoke() }
             JSONObject().put("ok", true)

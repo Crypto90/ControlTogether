@@ -15,7 +15,8 @@
 /**
  * The nameplates: id -> {name, ring (the frame's colours, clockwise from the top), glow (its light),
  * text (the name's colours, left to right), deco (what sits on the ring: DECO below), accent (the
- * decoration's own colours), exclusive (never sold: Kindred, of Bring your friends' set)}.
+ * decoration's own colours), exclusive (never sold: Kindred, of Bring your friends' set), look (the
+ * stream look whose full set it belongs to: promo/looks/RULES.md "Full set")}.
  */
 export const NAMEPLATES = {
   aurora: { name: 'Aurora', ring: ['#00f2ff', '#8c52ff', '#f0469b', '#ffd166', '#00f2ff'], glow: 'rgba(140, 82, 255, 0.65)',
@@ -70,6 +71,20 @@ export const NAMEPLATES = {
   // came, linked by threads, gathering now and then
   kindred: { name: 'Kindred', ring: ['#ffd59a', '#ffb84d', '#f0469b', '#8c52ff', '#ffd59a'], glow: 'rgba(255, 184, 77, 0.6)',
     text: ['#ffd59a', '#ff8cc6', '#b89bff'], deco: 'kindred', accent: ['#ffb84d', '#f0469b', '#8c52ff', '#4dd0e1'], exclusive: true },
+  // ---- the looks' own (each look's full set: its colours, material and motif)
+  'coffee-house': { name: 'Coffee House', ring: ['#f8e8d0', '#d9955a', '#7a4a24', '#3f9a6a', '#f8e8d0'], glow: 'rgba(217, 149, 90, 0.55)',
+    text: ['#ffe4c8', '#e8b27a', '#d9955a'], deco: 'steam', accent: ['#f8e8d0', '#5a3418', '#3f9a6a'], look: 'coffee-house' },
+  spectrum: { name: 'Spectrum', ring: ['#ff5c8a', '#ffb36b', '#ffd166', '#7cf0a0', '#4cc9ff', '#9d8bff', '#ff5c8a'],
+    glow: 'rgba(157, 139, 255, 0.6)', text: ['#ffb36b', '#ff5c8a', '#9d8bff'], deco: 'prism',
+    accent: ['#ff5c8a', '#ffb36b', '#ffd166', '#7cf0a0', '#4cc9ff', '#9d8bff'], look: 'spectrum' },
+  'quest-map': { name: 'Quest Map', ring: ['#f4e4c4', '#c07a50', '#8a5a30', '#c07a50', '#f4e4c4'], glow: 'rgba(232, 194, 122, 0.5)',
+    text: ['#f4e4c4', '#e8c27a', '#e86a5a'], deco: 'route', accent: ['#c03048', '#f4e4c4', '#3a7a9a'], look: 'quest-map' },
+  'crystal-cave': { name: 'Crystal Cave', ring: ['#e8f4ff', '#b070ff', '#4a1a8a', '#ffc838', '#e8f4ff'], glow: 'rgba(176, 112, 255, 0.65)',
+    text: ['#e8f4ff', '#d080ff', '#ffc838'], deco: 'geode', accent: ['#b070ff', '#ffc838', '#e8f4ff', '#d080ff'], look: 'crystal-cave' },
+  'midnight-circuit': { name: 'Midnight Circuit', ring: ['#1f7aff', '#0e3a7a', '#1a1d24', '#0e3a7a', '#1f7aff'], glow: 'rgba(31, 122, 255, 0.65)',
+    text: ['#ffffff', '#7ad0ff', '#c8ff3a'], deco: 'trails', accent: ['#1f7aff', '#b8f020', '#ffffff'], look: 'midnight-circuit' },
+  carnaval: { name: 'Carnaval', ring: ['#e83fd0', '#7a5cff', '#1fc8b4', '#7a5cff', '#e83fd0'], glow: 'rgba(232, 63, 208, 0.6)',
+    text: ['#fff0c0', '#ff7ac0', '#b08cff'], deco: 'plumes', accent: ['#e83fd0', '#1fc8b4', '#7a5cff', '#fff0c0'], look: 'carnaval' },
 };
 
 /** Whether a nameplate is sold (on Ko-fi), not only earned (Kindred). */
@@ -143,6 +158,281 @@ function glint(ctx, x, y, s, colour = 'rgba(255, 255, 255, 0.95)') {
 
 /** Each decoration: (ctx, plate, cx, cy, r (the picture), rr (the ring's middle), w (its width), t). */
 const DECO = {
+  // ---- the looks' own
+  steam(ctx, p, cx, cy, r, rr, w, t) {
+    // Steam curling up from the top of the cup's rim, three wisps; two coffee beans on the ring below
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const x0 = cx + (i - 1) * w * 2.2;
+      const phase = (t * 0.45 + i * 0.33) % 1;
+      const y0 = cy - rr - w * 0.4 - phase * w * 1.2;
+      const g = ctx.createLinearGradient(0, y0, 0, y0 - w * 6);
+      g.addColorStop(0, 'rgba(248, 232, 208, 0)');
+      g.addColorStop(0.25, 'rgba(248, 232, 208, ' + (0.75 * (1 - phase * 0.6)).toFixed(3) + ')');
+      g.addColorStop(1, 'rgba(248, 232, 208, 0)');
+      ctx.strokeStyle = g;
+      ctx.lineWidth = Math.max(1, w * 0.42);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      const sway = Math.sin(t * 1.3 + i) * w * 0.9;
+      ctx.bezierCurveTo(x0 + w * 1.4 + sway, y0 - w * 1.8, x0 - w * 1.4 + sway, y0 - w * 3.6, x0 + sway * 0.6, y0 - w * 5.6);
+      ctx.stroke();
+    }
+    for (const [a, turn] of [[Math.PI * 0.68, 0.5], [Math.PI * 0.32, -0.6]]) {
+      const [x, y] = around(cx, cy, rr + w * 0.15, a);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(turn + Math.sin(t * 1.1) * 0.08);
+      ctx.fillStyle = p.accent[1];
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+      ctx.shadowBlur = w * 0.6;
+      ctx.beginPath();
+      oval(ctx, 0, 0, w * 1.15, w * 0.8, 0);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      // The bean's crease
+      ctx.strokeStyle = 'rgba(248, 232, 208, 0.55)';
+      ctx.lineWidth = Math.max(1, w * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.8, 0);
+      ctx.bezierCurveTo(-w * 0.3, -w * 0.35, w * 0.3, w * 0.35, w * 0.8, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+  },
+  prism(ctx, p, cx, cy, r, rr, w, t) {
+    // A glass prism on top of the ring: a white beam goes in, the spectrum fans out over the ring
+    const px = cx, py = cy - rr - w * 1.1;
+    const s = w * 1.9;
+    const fan = 0.18 + 0.05 * Math.sin(t * 1.5);
+    for (let i = 0; i < 6; i++) {
+      const a = -0.15 + (i - 2.5) * fan * 0.5;
+      ctx.strokeStyle = p.accent[i];
+      ctx.globalAlpha = 0.8;
+      ctx.lineWidth = Math.max(1, w * 0.35);
+      ctx.beginPath();
+      ctx.moveTo(px + s * 0.3, py + s * 0.1);
+      ctx.lineTo(px + s * 0.3 + Math.cos(a) * w * 5.5, py + s * 0.1 + Math.sin(a) * w * 5.5 + w * 1.4);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // The beam coming in from the upper left
+    const beam = ctx.createLinearGradient(px - w * 6, py - w * 2.5, px, py);
+    beam.addColorStop(0, 'rgba(255, 255, 255, 0)');
+    beam.addColorStop(1, 'rgba(255, 255, 255, 0.95)');
+    ctx.strokeStyle = beam;
+    ctx.lineWidth = Math.max(1, w * 0.4);
+    ctx.beginPath();
+    ctx.moveTo(px - w * 6, py - w * 2.5);
+    ctx.lineTo(px - s * 0.2, py);
+    ctx.stroke();
+    // The prism itself: clear glass with a bright edge
+    ctx.beginPath();
+    ctx.moveTo(px, py - s * 0.75);
+    ctx.lineTo(px + s * 0.75, py + s * 0.55);
+    ctx.lineTo(px - s * 0.75, py + s * 0.55);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(220, 235, 255, 0.28)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = Math.max(1, w * 0.22);
+    ctx.stroke();
+    // Light caught by the ring, running round it
+    for (let i = 0; i < 3; i++) {
+      const [x, y] = around(cx, cy, rr, t * 0.9 + i * (Math.PI * 2 / 3));
+      glint(ctx, x, y, w * 1.1, 'rgba(255, 255, 255, 0.8)');
+    }
+  },
+  route(ctx, p, cx, cy, r, rr, w, t) {
+    // A dotted route walked round the ring to a red X, a compass star on top
+    const out = rr + w * 1.15;
+    const from = Math.PI * 0.85, to = Math.PI * 2.2;
+    const walked = ((t * 0.12) % 1);
+    const dots = 16;
+    for (let i = 0; i < dots; i++) {
+      const k = i / (dots - 1);
+      if (k > walked + 0.25) break;
+      const [x, y] = around(cx, cy, out + Math.sin(k * 9) * w * 0.35, from + (to - from) * k);
+      ctx.fillStyle = 'rgba(244, 228, 196, ' + (0.45 + 0.5 * Math.min(1, (walked + 0.25 - k) * 4)).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(x, y, Math.max(1, w * 0.2), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // X marks the spot
+    const [xx, xy] = around(cx, cy, out, to);
+    ctx.strokeStyle = p.accent[0];
+    ctx.lineWidth = Math.max(1.5, w * 0.42);
+    ctx.lineCap = 'round';
+    ctx.shadowColor = 'rgba(192, 48, 72, 0.8)';
+    ctx.shadowBlur = w;
+    const xs = w * 0.85;
+    ctx.beginPath();
+    ctx.moveTo(xx - xs, xy - xs);
+    ctx.lineTo(xx + xs, xy + xs);
+    ctx.moveTo(xx + xs, xy - xs);
+    ctx.lineTo(xx - xs, xy + xs);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    // The compass rose's star at the top, turning a little as if found north
+    const [sx, sy] = around(cx, cy, rr + w * 0.2, -Math.PI / 2);
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(Math.sin(t * 0.8) * 0.15);
+    ctx.fillStyle = p.accent[1];
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+      const len = i % 2 === 0 ? w * 2.1 : w * 0.7;
+      ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = p.accent[0];
+    ctx.beginPath();
+    ctx.moveTo(0, -w * 2.1);
+    ctx.lineTo(w * 0.45, 0);
+    ctx.lineTo(-w * 0.45, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  },
+  geode(ctx, p, cx, cy, r, rr, w, t) {
+    // Crystal clusters growing on the ring from below, amethyst and citrine, light running in them
+    const clusters = [[Math.PI * 0.72, 0, 3], [Math.PI * 0.28, 1, 3], [Math.PI * 1.08, 0, 2], [Math.PI * -0.08, 1, 2]];
+    for (const [a, colour, n] of clusters) {
+      const [bx, by] = around(cx, cy, rr, a);
+      for (let k = 0; k < n; k++) {
+        const tilt = a + (k - (n - 1) / 2) * 0.38;
+        const len = w * (n === 3 ? 4.2 - Math.abs(k - 1) * 1.1 : 2.9 - k * 0.6);
+        const dirx = Math.cos(tilt), diry = Math.sin(tilt);
+        const nx = -diry, ny = dirx;
+        const hw = w * 0.62;
+        const tipx = bx + dirx * len, tipy = by + diry * len;
+        const g = ctx.createLinearGradient(bx, by, tipx, tipy);
+        g.addColorStop(0, colour === 0 ? '#4a1a8a' : '#a06a10');
+        g.addColorStop(0.6, p.accent[colour]);
+        g.addColorStop(1, p.accent[2]);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(bx + nx * hw, by + ny * hw);
+        ctx.lineTo(bx + nx * hw + dirx * len * 0.75, by + ny * hw + diry * len * 0.75);
+        ctx.lineTo(tipx, tipy);
+        ctx.lineTo(bx - nx * hw + dirx * len * 0.75, by - ny * hw + diry * len * 0.75);
+        ctx.lineTo(bx - nx * hw, by - ny * hw);
+        ctx.closePath();
+        ctx.fill();
+        // The facet's bright edge
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = Math.max(1, w * 0.12);
+        ctx.beginPath();
+        ctx.moveTo(bx + dirx * len * 0.2, by + diry * len * 0.2);
+        ctx.lineTo(tipx, tipy);
+        ctx.stroke();
+        // A sparkle that runs up a crystal now and then
+        const run = (t * 0.6 + k * 0.3 + a) % 1.6;
+        if (run < 1) glint(ctx, bx + dirx * len * run, by + diry * len * run, w * 0.9);
+      }
+    }
+  },
+  trails(ctx, p, cx, cy, r, rr, w, t) {
+    // Long-exposure light trails racing round: a blue one and a lime one, each with a long fading tail
+    ctx.lineCap = 'round';
+    for (const [colour, speed, lane, start] of [[p.accent[0], 1.6, 0.0, 0], [p.accent[1], 1.25, 1.05, 2.2]]) {
+      const head = start + t * speed;
+      const out = rr + w * (0.1 + lane);
+      const parts = 14;
+      for (let i = 0; i < parts; i++) {
+        const a0 = head - (i + 1) * 0.11, a1 = head - i * 0.11;
+        ctx.strokeStyle = colour;
+        ctx.globalAlpha = Math.pow(1 - i / parts, 1.6);
+        ctx.lineWidth = Math.max(1, w * (0.55 - i * 0.025));
+        ctx.shadowColor = colour;
+        ctx.shadowBlur = w * 1.2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, out, a0, a1);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      const [hx, hy] = around(cx, cy, out, head);
+      glint(ctx, hx, hy, w * 0.9);
+    }
+    ctx.shadowBlur = 0;
+    // A gauge's ticks on top
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.lineWidth = Math.max(1, w * 0.16);
+    for (let i = 0; i < 7; i++) {
+      const a = -Math.PI / 2 + (i - 3) * 0.14;
+      const [x0, y0] = around(cx, cy, rr - w * 0.9, a);
+      const [x1, y1] = around(cx, cy, rr - w * (i % 3 === 0 ? 1.7 : 1.35), a);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+  },
+  plumes(ctx, p, cx, cy, r, rr, w, t) {
+    // Feather plumes fanning out at both upper sides, sequins round the ring, confetti falling
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 3; k++) {
+        const base = around(cx, cy, rr, -Math.PI / 2 + side * (0.95 + k * 0.22));
+        const ang = -Math.PI / 2 + side * (0.75 + k * 0.42) + Math.sin(t * 1.4 + k + side) * 0.06;
+        const len = w * (5.6 - k * 0.9);
+        const tipx = base[0] + Math.cos(ang) * len, tipy = base[1] + Math.sin(ang) * len;
+        const colour = p.accent[(k + (side > 0 ? 1 : 0)) % 3];
+        // The quill and its barbs
+        ctx.strokeStyle = colour;
+        ctx.lineCap = 'round';
+        for (let b = 1; b < 12; b++) {
+          const f = b / 12;
+          const x = base[0] + (tipx - base[0]) * f, y = base[1] + (tipy - base[1]) * f;
+          const spread = w * 1.25 * Math.sin(f * Math.PI) * (1 - f * 0.25);
+          const nx = -Math.sin(ang), ny = Math.cos(ang);
+          ctx.globalAlpha = 0.85;
+          ctx.lineWidth = Math.max(1, w * 0.18);
+          ctx.beginPath();
+          ctx.moveTo(x + nx * spread, y + ny * spread);
+          ctx.quadraticCurveTo(x + Math.cos(ang) * w * 0.4, y + Math.sin(ang) * w * 0.4, x - nx * spread, y - ny * spread);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        // The eye of a peacock feather on the longest
+        if (k === 0) {
+          ctx.fillStyle = p.accent[1];
+          ctx.beginPath();
+          ctx.arc(tipx - Math.cos(ang) * w * 0.9, tipy - Math.sin(ang) * w * 0.9, w * 0.55, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = p.accent[2];
+          ctx.beginPath();
+          ctx.arc(tipx - Math.cos(ang) * w * 0.9, tipy - Math.sin(ang) * w * 0.9, w * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    // Sequins round the lower ring, catching the light in turn
+    for (let i = 0; i < 9; i++) {
+      const a = Math.PI * 0.15 + i * (Math.PI * 0.7 / 8);
+      const [x, y] = around(cx, cy, rr, a);
+      const lit = (Math.sin(t * 3 + i * 1.3) + 1) / 2;
+      ctx.fillStyle = p.accent[i % 3];
+      ctx.beginPath();
+      ctx.arc(x, y, w * 0.38, 0, Math.PI * 2);
+      ctx.fill();
+      if (lit > 0.8) glint(ctx, x, y, w * 0.9 * lit);
+    }
+    // Confetti drifting down past the sides
+    for (let i = 0; i < 6; i++) {
+      const k = (t * 0.35 + i * 0.17) % 1;
+      const x = cx + (i % 2 ? 1 : -1) * (rr + w * (1.2 + (i % 3))) + Math.sin(t * 2 + i) * w * 0.5;
+      const y = cy - rr + k * rr * 2;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(t * 3 + i);
+      ctx.globalAlpha = 1 - k * 0.7;
+      ctx.fillStyle = p.accent[i % 4];
+      ctx.fillRect(-w * 0.35, -w * 0.18, w * 0.7, w * 0.36);
+      ctx.restore();
+    }
+  },
   kindred(ctx, p, cx, cy, r, rr, w, t) {
     // Four lights round the top, now spread, now gathered close (a breath every four seconds)
     const breath = 0.5 - 0.5 * Math.cos(((t * 0.25) % 1) * Math.PI * 2);

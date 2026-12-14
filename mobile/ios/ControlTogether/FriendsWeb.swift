@@ -71,7 +71,7 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
     /// One's controller as friends see it next to the name (AppSettings.ownPad), or none.
     func setPad(_ pad: PadLook?) { js("ctFriends.setPad(\(pad?.jsonText ?? "null"))") }
     /// One's nameplate as friends see it round the picture and in the name ("" for none).
-    func setPlate(_ id: String) { js("ctFriends.setPlate(\"\(id.filter { ("a"..."z").contains($0) })\")") }
+    func setPlate(_ id: String) { js("ctFriends.setPlate(\"\(id.filter { ("a"..."z").contains($0) || $0 == "-" })\")") }
     /// Bring your friends: some time in a session with these players (their names).
     func played(_ names: [String], ms: Int) {
         let list = (try? JSONSerialization.data(withJSONObject: names)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"

@@ -304,7 +304,7 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
             DispatchQueue.main.async { NotificationCenter.default.post(name: .ctLookChanged, object: nil) }
             done(["ok": true])
         case "setPlate":
-            settings.plate = String((a["id"] as? String ?? "").filter { ("a"..."z").contains($0) }.prefix(16))
+            settings.plate = String((a["id"] as? String ?? "").filter { ("a"..."z").contains($0) || $0 == "-" }.prefix(32))
             // Friends see it round the picture and in the name (AppModel tells them)
             DispatchQueue.main.async { NotificationCenter.default.post(name: .ctLookChanged, object: nil) }
             done(["ok": true])

@@ -53,27 +53,30 @@ test('the app draws with the page\'s own file, in words its engine reads', () =>
   assert.match(read('gui/src/qml/qml.qrc'), /<file>controls\/NameText\.qml<\/file>/);
 });
 
-test('24 nameplates to buy and Kindred, each whole', () => {
+test('24 nameplates to buy, Kindred, and the looks\' own, each whole', () => {
   const ids = Object.keys(P.NAMEPLATES);
-  assert.equal(ids.length, 25);
+  assert.equal(ids.indexOf('kindred'), 24, 'the 24 first, then Kindred');
   assert.deepEqual(ids.filter((id) => !P.sold(id)), ['kindred'], 'only Kindred is never sold');
+  for (const id of ids.slice(25)) assert.equal(P.NAMEPLATES[id].look, id, `${id} is its look's`);
   for (const id of ids) {
     const p = P.NAMEPLATES[id];
-    assert.match(id, /^[a-z]+$/, id);
+    assert.match(id, /^[a-z]+(-[a-z]+)*$/, id);
     assert.ok(p.name && typeof p.name === 'string', `${id} name`);
     assert.ok(Array.isArray(p.ring) && p.ring.length >= 2, `${id} ring`);
     assert.ok(Array.isArray(p.text) && p.text.length >= 2 && p.text.length <= 3, `${id} text colours`);
     assert.ok(p.glow, `${id} glow`);
     assert.ok(Array.isArray(p.accent) && p.accent.length >= 1, `${id} accent`);
   }
-  assert.equal(new Set(ids.map((id) => P.NAMEPLATES[id].name)).size, 25, 'names differ');
+  assert.equal(new Set(ids.map((id) => P.NAMEPLATES[id].name)).size, ids.length, 'names differ');
 });
 
 test('the apps\' C++ knows the same ids, in the same order', () => {
   const header = read('coplay/include/coplay/nameplates.h');
   const block = /kNameplateIds\[\] = \{([^}]*)\}/.exec(header)[1];
-  const ids = [...block.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
+  const ids = [...block.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
   assert.deepEqual(ids, Object.keys(P.NAMEPLATES));
+  const looksFrom = Number(/kNameplatesOfLooksFrom = (\d+)/.exec(header)[1]);
+  assert.equal(looksFrom, Object.keys(P.NAMEPLATES).findIndex((id) => P.NAMEPLATES[id].look), 'the looks\' own from the same place');
   const longest = Number(/kMaxNameplateId = (\d+)/.exec(header)[1]);
   assert.ok(ids.every((id) => id.length <= longest));
 });
