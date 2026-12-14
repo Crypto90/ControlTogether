@@ -7,6 +7,8 @@
 #include <QObject>
 #include <QSet>
 #include <QString>
+#include <QVariantList>
+#include <QVariantMap>
 
 class QNetworkAccessManager;
 
@@ -22,12 +24,22 @@ class LiveEntrances : public QObject
 	Q_OBJECT
 	/** Goes up whenever an entrance arrives: QML reads it with picture() so that its drawings follow. */
 	Q_PROPERTY(int revision READ revision NOTIFY changed)
+	/**
+	 * The looks' entrances that came as data: each file's JSON without its drawings, sound and typeface (its
+	 * name, look, style, colours, words, plate), for entrancemotion.js setEntranceData().
+	 */
+	Q_PROPERTY(QVariantList entrances READ entranceData NOTIFY changed)
 
 	public:
 		/** content_key: the project's (PSRPT_SKIN_PUBKEY) unless given, as the tests do. */
 		explicit LiveEntrances(QObject *parent = nullptr, const QString &content_key = QString());
 
 		int revision() const { return rev; }
+		QVariantList entranceData() const;
+		/** The family of a look entrance's own typeface (the title's font "look"), or "". */
+		Q_INVOKABLE QString font(const QString &entrance) const;
+		/** A look entrance's typeface file (TTF), for the overlay; empty if none. */
+		QByteArray Font(const QString &entrance) const;
 
 		/**
 		 * One of an entrance's drawings for an Image: Pop in's from the resources, a premium one's as a
@@ -59,6 +71,10 @@ class LiveEntrances : public QObject
 			int version = 0;
 			QHash<QString, QByteArray> art;
 			QByteArray sound;
+			/** A look's entrance: the JSON without drawings, sound and typeface; its typeface and its family. */
+			QVariantMap data;
+			QByteArray font;
+			QString family;
 		};
 
 		static QString Folder();

@@ -10,6 +10,7 @@
 // visit as blob URLs and decoded pictures for the canvas (entrances.js). The phone and TV apps check
 // files natively and hand them over checked (ctHud.entrance): setEntranceSource().
 
+import { addEntranceData, entranceData } from './entrancemotion.js';
 import { DEFAULT_LOOKS_URL } from './servers.js';
 import { SKIN_PUBLIC_KEY } from './skinrender.js';
 
@@ -20,6 +21,8 @@ const ID = /^[a-z0-9-]{1,32}$/;
 
 /** id -> {version, art: Map(piece -> url), sound: url} */
 const entrances = new Map();
+/** id -> the family name of a look's typeface, once the browser has it (entranceFont) */
+const fonts = new Map();
 /** id -> true while it is being fetched, false once it could not be */
 const asked = new Map();
 /** url -> HTMLImageElement, decoded once for the canvas */
@@ -56,6 +59,10 @@ function checkEntrance(json) {
   for (const piece of pieces) {
     if (!ID.test(piece) || svgProblem(json.art[piece])) return { error: 'this entrance is damaged' };
   }
+  // A look's entrance comes as data (entrancemotion.js entranceData: its style, colours, words and the look's
+  // typeface): all of it, or it is damaged
+  if (json.style !== undefined && !entranceData(json)) return { error: 'this entrance is damaged' };
+  if (json.font !== undefined && (typeof json.font !== 'string' || json.font.length > 400 * 1024)) return { error: 'this entrance is damaged' };
   return { entrance: json };
 }
 
@@ -127,6 +134,16 @@ export function addEntrance(json) {
   for (const [piece, svg] of Object.entries(json.art)) art.set(piece, URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })));
   const sound = URL.createObjectURL(new Blob([fromB64(json.sound)], { type: 'audio/mpeg' }));
   entrances.set(json.id, { version: json.version, art, sound });
+  // a look's entrance: its style and colours for the motion, its typeface for the name
+  if (json.style !== undefined) addEntranceData(json);
+  if (typeof json.font === 'string' && typeof FontFace !== 'undefined' && typeof document !== 'undefined') {
+    const family = `ct-look-${json.id}`;
+    new FontFace(family, fromB64(json.font)).load().then((face) => {
+      document.fonts.add(face);
+      fonts.set(json.id, family);
+      for (const fn of [...listeners]) fn(json.id);
+    }).catch(() => {});
+  }
   asked.delete(json.id);
   for (const fn of [...listeners]) fn(json.id);
 }
@@ -217,6 +234,12 @@ export function entranceArt(id, piece) {
     images.set(url, img);
   }
   return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+/** The family of a look entrance's own typeface once it is loaded (the title's font "look"), or ''. */
+export function entranceFont(id) {
+  if (artBase) return `ct-look-${id}`;
+  return fonts.get(id) || '';
 }
 
 /** An entrance's sound, as entranceArtUrl(). */

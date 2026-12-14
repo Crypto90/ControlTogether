@@ -948,6 +948,10 @@ Item {
                     source: fill
                     maskEnabled: true
                     maskSource: letters
+                    // a letter's own opacity through the mask (the default makes any of it whole), as the page's
+                    // canvas draws it
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1
                 }
             }
 

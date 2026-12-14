@@ -6,7 +6,7 @@
 // them one after another as people come in.
 
 import { ENTRANCE_SECONDS, LAYOUT, entranceFrame, entranceOf, pixelText } from './entrancemotion.js';
-import { entranceArt, entranceReady, entranceSound, onEntrances, wantEntrance } from './entrancefiles.js';
+import { entranceArt, entranceFont, entranceReady, entranceSound, onEntrances, wantEntrance } from './entrancefiles.js';
 
 const KINDS = ['glow', 'shaft', 'art', 'ring', 'streak', 'line', 'confetti', 'dot', 'glint', 'bulb', 'pix', 'heart'];
 const STAR = 'M12 0 Q13.4 10.6 24 12 Q13.4 13.4 12 24 Q10.6 13.4 0 12 Q10.6 10.6 12 0 Z';
@@ -419,8 +419,8 @@ function fontFamily() {
 }
 
 /** Letters drawn one by one, with spacing; ch stands in for a letter while it decodes. */
-function letterLayout(ctx, chars, px, track) {
-  ctx.font = `900 ${px}px ${fontFamily()}`;
+function letterLayout(ctx, chars, px, track, face) {
+  ctx.font = face ? `400 ${px}px "${face}"` : `900 ${px}px ${fontFamily()}`;
   const out = [];
   let x = 0;
   for (const ch of chars) {
@@ -431,8 +431,10 @@ function letterLayout(ctx, chars, px, track) {
   return { letters: out, width: Math.max(0, x - track) };
 }
 
-function title(ctx, f, u, name) {
+function title(ctx, f, u, name, lookFont) {
   const T = f.title;
+  // a look's entrance names you in the look's own typeface, once the browser has it
+  const face = T && T.font === 'look' && lookFont ? lookFont : '';
   if (!T || !(T.o > 0.001)) return;
   const chars = Array.from(name || '');
   const pad = u * 0.7;
@@ -454,7 +456,7 @@ function title(ctx, f, u, name) {
         for (const [cx, cy] of l.cells) ctx.fillRect((l.x + cx) * c, (cy - 3.5) * c, c + 0.3, c + 0.3);
       }
     } else {
-      ctx.font = `700 ${LAYOUT.sub.size * u}px ${fontFamily()}`;
+      ctx.font = face ? `400 ${LAYOUT.sub.size * u}px "${face}"` : `700 ${LAYOUT.sub.size * u}px ${fontFamily()}`;
       ctx.textBaseline = 'middle';
       let x = 0;
       for (const ch of Array.from(S.text)) {
@@ -477,11 +479,11 @@ function title(ctx, f, u, name) {
     width = pl.w * cell;
   } else {
     const probe = canvasFor('probe', 1, 1).getContext('2d');
-    layout = letterLayout(probe, chars, baseSize, T.track * u);
+    layout = letterLayout(probe, chars, baseSize, T.track * u, face);
     const fit = Math.min(1, (LAYOUT.title.max * u) / Math.max(1, layout.width));
     if (fit < 1) {
       px = baseSize * fit;
-      layout = letterLayout(probe, chars, px, T.track * u);
+      layout = letterLayout(probe, chars, px, T.track * u, face);
     }
     width = layout.width;
   }
@@ -499,7 +501,7 @@ function title(ctx, f, u, name) {
       for (const [cx, cy] of l.cells) lc.fillRect(pad + (l.x + cx) * cell + L.dx * u, mid - cell * 3.5 + cy * cell + L.dy * u, cell + 0.4, cell + 0.4);
     });
   } else {
-    lc.font = `900 ${px}px ${fontFamily()}`;
+    lc.font = face ? `400 ${px}px "${face}"` : `900 ${px}px ${fontFamily()}`;
     lc.textAlign = 'center';
     lc.textBaseline = 'middle';
     chars.forEach((ch, i) => {
@@ -588,7 +590,7 @@ function title(ctx, f, u, name) {
  * drawing as a loaded picture or null; `picture` is the player's (an HTMLImageElement or null).
  */
 export function drawEntrance(ctx, frame, o) {
-  const { w, h, u, atX = 0.5, atY = 0.32, art, picture, name, pixelArt = false } = o;
+  const { w, h, u, atX = 0.5, atY = 0.32, art, picture, name, pixelArt = false, lookFont = '' } = o;
   const f = frame;
   if (f.dim > 0) {
     ctx.fillStyle = `rgba(0,0,0,${f.dim})`;
@@ -620,7 +622,7 @@ export function drawEntrance(ctx, frame, o) {
     plate(ctx, f, u, art, pixelArt);
     pieces(ctx, f.gmid, u, art);
     avatar(ctx, f, u, picture, name);
-    title(ctx, f, u, name);
+    title(ctx, f, u, name, lookFont);
     pieces(ctx, f.gfront, u, art);
     ctx.restore();
   }
@@ -654,7 +656,8 @@ export class EntranceLayer {
 
   /** Somebody came in: {entrance, name, picture (url), accent, seed}. */
   play(who) {
-    const id = entranceOf(who.entrance).id;
+    // a look's entrance may not be known yet: it is fetched, and plays once its file is here (or Pop in)
+    const id = typeof who.entrance === 'string' && /^[a-z0-9-]{1,32}$/.test(who.entrance) ? who.entrance : 'hello';
     if (id !== 'hello') wantEntrance(id);
     this.queue.push(Object.assign({}, who, { entrance: id, asked: performance.now() }));
     if (this.queue.length > 6) this.queue.splice(0, this.queue.length - 6);
@@ -741,7 +744,7 @@ export class EntranceLayer {
     const u = Math.min(h * 0.08, w / 7.4);
     drawEntrance(ctx, entranceFrame(n.entrance, elapsed, n.seed || 0, n.name || '', n.accent || '#8c52ff'), {
       w, h, u, atY: this.atY, name: n.name || '', picture: n.img, pixelArt: n.entrance === 'pixel',
-      art: (piece) => entranceArt(n.entrance, piece),
+      art: (piece) => entranceArt(n.entrance, piece), lookFont: entranceFont(n.entrance),
     });
   }
 }

@@ -71,11 +71,38 @@
   <script type="module">
     import { EntranceLayer } from '/js/entrances.js';
     import { setEntranceArtBase } from '/js/entrancefiles.js';
+    import { entranceOf, setEntranceData } from '/js/entrancemotion.js';
     setEntranceArtBase('/img/entrances/');
+    // The looks' entrances come as data (style, colours, words) with their typefaces: asked of the app now,
+    // and again when somebody arrives with one it did not have
+    let asked = 0;
+    async function entranceData() {
+      asked = Date.now();
+      try {
+        const r = await fetch('/entrances/list.json', { cache: 'no-cache' });
+        if (!r.ok) return;
+        const list = await r.json();
+        setEntranceData(list);
+        for (const e of list) {
+          const face = new FontFace(`ct-look-${e.id}`, `url(/entrances/font/${encodeURIComponent(e.id)}.ttf)`);
+          face.load().then((f) => document.fonts.add(f)).catch(() => {});
+        }
+      } catch (e) {
+        // the app is away: Pop in and the app's own still play
+      }
+    }
+    entranceData();
     const layer = new EntranceLayer();
     layer.muted = true;
     document.body.append(layer.el);
-    window.psrptEntrances = layer;
+    window.psrptEntrances = {
+      el: layer.el,
+      play: async (n) => {
+        if (n && n.entrance && n.entrance !== 'hello' && entranceOf(n.entrance).id !== n.entrance && Date.now() - asked > 2000) await entranceData();
+        return layer.play(n);
+      },
+      clear: () => layer.clear && layer.clear(),
+    };
   </script>
 </body>
 </html>

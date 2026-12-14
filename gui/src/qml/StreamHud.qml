@@ -1007,8 +1007,12 @@ Item {
     /** A colour a seat, for the name until nameplates give one. */
     readonly property var entranceAccents: ["#5ff0ff", "#ff5fa2", "#34d399", "#ffd84d", "#c77dff", "#8c52ff", "#ff8a3d", "#4dd0e1"]
 
+    /** The looks' entrances that came as data (their style, colours, words), known to the motion before one plays. */
+    readonly property var entranceData: Entrance.setEntranceData(Chiaki.entrances ? Chiaki.entrances.entrances : [])
+
     function arrive(p) {
-        const id = Entrance.entranceOf(p.entrance || "hello").id;
+        // a look's entrance may not be known yet: it is fetched, and plays once its file is here
+        const id = p.entrance && /^[a-z0-9-]{1,32}$/.test(p.entrance) ? p.entrance : "hello";
         if (id !== "hello" && Chiaki.entrances)
             Chiaki.entrances.want(id);
         const q = entranceQueue.slice();
@@ -1058,6 +1062,7 @@ Item {
         // the banner a twelfth of the picture's height, never so wide that it leaves it
         unit: Math.min(hud.height * 0.08, hud.width / 7.4)
         art: (e, piece) => Chiaki.entrances ? Chiaki.entrances.picture(e, piece) : ""
+        lookFont: hud.entranceNow && Chiaki.entrances ? (hud.entranceData, Chiaki.entrances.font(hud.entranceNow.entrance)) : ""
     }
 
     ListModel {
