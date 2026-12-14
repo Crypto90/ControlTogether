@@ -11,8 +11,13 @@
 // notice may show (never during a session, over another question, the intro or another page):
 //   page -> app  {type:'ready', page:'notice'}, {type:'set', key, value} (as the live pages),
 //                {type:'look-call', ...} (js/live/bridge.js), {type:'look-notice-want', id} ("" none),
-//                {type:'look-notice-close'}, {type:'look-see'} (Settings › Stream scenes at Look)
-//   app -> page  ctLive.settings(all), ctLive.lookDone(id, result), ctLive.lookNoticeOpen()
+//                {type:'look-notice-close'}, {type:'look-see'} (Settings › Stream scenes at Look),
+//                {type:'look-week', id, name, accent, noticed, preview, skin} (this week's look for the
+//                start screen's "New this week", id "" for none; as the desktop's Main.qml weeklyLook and
+//                WeekBanner.qml): preview true once its picture is kept by the app (/look/-preview/<id>),
+//                skin its controller skin at rest as a PNG (base64, clear background), "" without
+//   app -> page  ctLive.settings(all), ctLive.lookDone(id, result), ctLive.lookNoticeOpen(),
+//                ctLive.lookWeekOpen() (its window at any time, from "New this week")
 
 import { on, post } from './live/bridge.js';
 import { LiveSettings } from './live/store.js';
@@ -22,15 +27,65 @@ import { el, button } from './dom.js';
 import { demoPad, shapeOfKind } from './padshapes.js';
 import { SkinPadView } from './skinpad.js';
 import { readSkinBody } from './skinrender.js';
+import { padCanvas } from './padcanvas.js';
 
 const settings = new LiveSettings();
 const values = settings.get;
 let ready = false;
 let dialog = null;
 
+/** This week's look: the newest of the project's looks out within the last 7 days, or null. */
+function weekLook() {
+  return store.store().find((l) => l.isNew) || null;
+}
+
+let weekSent = '';
+/**
+ * This week's look's controller skin at rest, drawn once per look (padcanvas.js, as the friends list's):
+ * a small picture for the banner, kept in memory (the app neither writes it to a file); a preview shows,
+ * it never grants (docs/stream-scenes.md "The look's set on a stage").
+ */
+const weekSkins = new Map();
+async function weekSkin(id) {
+  if (weekSkins.has(id)) return weekSkins.get(id);
+  let png = '';
+  try {
+    const found = await lookSkin(id);
+    const s = found ? store.skins.find((k) => k.family === 'look' && k.look === id) : null;
+    const canvas = found && s ? await padCanvas({ kind: 'skin', id: s.id, shape: await padShape() }, 180, { skin: found.skin }) : null;
+    if (canvas) {
+      const url = canvas.toDataURL('image/png');
+      png = url.slice(url.indexOf(',') + 1);
+    }
+  } catch (e) {
+    png = '';
+  }
+  weekSkins.set(id, png);
+  return png;
+}
+
+/**
+ * The start screen's "New this week": what it shows, said again only when it changed. Its picture
+ * is fetched for the app's cache first, its skin drawn, so that the banner has them at once.
+ */
+async function tellWeek() {
+  const w = weekLook();
+  if (w && w.preview) await store.preview(w);
+  const skin = w ? await weekSkin(w.id) : '';
+  const msg = w ? { type: 'look-week', id: w.id, name: w.name || '', accent: w.accent || '', noticed: !!w.noticed, preview: !!w.preview }
+    : { type: 'look-week', id: '', name: '', accent: '', noticed: true, preview: false };
+  const key = JSON.stringify(msg) + skin.length;
+  if (key === weekSent) return;
+  weekSent = key;
+  post(Object.assign(msg, { skin }));
+}
+
 const store = new LookStore({
   values, set: settings.set, brain: true,
-  onChange: () => { if (dialog) dialog.refresh(); },
+  onChange: () => {
+    if (dialog) dialog.refresh();
+    tellWeek();
+  },
   // The notice waits for the start screen: the app says when it may show (lookNoticeOpen)
   onNotice: (n) => post({ type: 'look-notice-want', id: n ? n.id : '' }),
 });
@@ -206,12 +261,30 @@ settings.onChange((keys) => {
   if (!ready) return;
   if (keys.includes('looks/tell_me') || keys.includes('looks/auto_install')) store.weeklySettingsChanged();
   else if (dialog) dialog.refresh();
+  if (keys.includes('looks/noticed')) tellWeek();
+});
+
+// "New this week" on the start screen: this week's look's window at any time, then not again by itself
+on('lookWeekOpen', () => {
+  const w = weekLook();
+  if (dialog) return;
+  // Nothing to show after all (the list changed meanwhile): the app takes its layer away again
+  if (!w) {
+    post({ type: 'look-notice-close' });
+    return;
+  }
+  const next = store.next() || {};
+  store.noticeShown(w.id);
+  tellWeek();
+  open({ id: w.id, name: w.name, previewUrl: w.previewUrl, preview: w.preview, version: w.version,
+    accent: w.accent, hint: next.hint || '', weekday: next.weekday || '' });
 });
 
 on('lookNoticeOpen', () => {
   const look = store.notice;
   if (!look || dialog) return;
   store.noticeShown(look.id);
+  tellWeek();
   open(look);
 });
 

@@ -82,6 +82,12 @@ object LiveLooks {
         return true
     }
 
+    /** A look's picture as the app keeps it (/look/-preview/<id>), for the start screen's "New this week"; null without. */
+    fun previewFile(context: Context, id: String): File? {
+        if (!idRe.matches(id)) return null
+        return previews(context.applicationContext).listFiles { f -> f.name.startsWith("$id-v") }?.maxByOrNull { it.lastModified() }
+    }
+
     /** /look/<id>/<file>, /scene/look/background/<id>/<file> and /look/-preview/<id>; null for anything else. */
     fun serve(context: Context, path: String): WebResourceResponse? {
         val app = context.applicationContext

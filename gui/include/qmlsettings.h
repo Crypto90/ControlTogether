@@ -1452,6 +1452,16 @@ private:
     CoPlayRecent *coplay_recent = {};
     /** Why switching the start with the computer failed the last time; empty if it worked. */
     QString start_with_computer_error;
+    /**
+     * Start with the computer as the system said last (autostart::IsOn, autostart::Note), asked off the
+     * GUI thread by askStartWithComputer(): a Mac asks smd each time, 100 ms and more, and Settings ›
+     * General read it six times as it opened.
+     */
+    bool start_with_computer_on = false;
+    QString start_with_computer_note;
+    bool start_with_computer_asking = false;
+    bool start_with_computer_again = false;
+    void askStartWithComputer();
     QStringList audio_in_devices;
     QStringList audio_out_devices;
 };

@@ -71,6 +71,11 @@ class QmlMainWindow : public QWindow
     Q_PROPERTY(VideoPreset videoPreset READ videoPreset WRITE setVideoPreset NOTIFY videoPresetChanged)
     Q_PROPERTY(bool directStream READ directStream NOTIFY directStreamChanged)
     Q_PROPERTY(int runtimeRendererBackend READ runtimeRendererBackend CONSTANT)
+    /**
+     * The window the app's QML is drawn into: offscreen, through a render control, so it never counts as
+     * visible itself (this window does). An item's Window.window is this one in the main window.
+     */
+    Q_PROPERTY(QObject *quickWindow READ quickWindowObject CONSTANT)
     Q_PROPERTY(double queueDepthAverage READ queueDepthAverage NOTIFY queueDepthAverageChanged)
     Q_PROPERTY(double pendingFrameAge READ pendingFrameAge NOTIFY pendingFrameAgeChanged)
 
@@ -124,6 +129,7 @@ public:
 
     bool directStream() const;
     int runtimeRendererBackend() const { return static_cast<int>(render_backend); }
+    QObject *quickWindowObject() const { return quick_window; }
     bool loadingTransitionComplete() const { return loading_transition_complete.loadAcquire() != 0; }
 
     bool keepVideo() const;

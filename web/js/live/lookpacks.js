@@ -385,6 +385,7 @@ export function storeLooks(looks, ctx) {
   }
   const redeemed = list(c.redeemed);
   const tried = list(c.tried);
+  const noticed = list(c.noticed);
   const byThemselves = list(c.byThemselves);
   const busy = c.busy || new Set();
   const today = c.today || todayUtc();
@@ -404,6 +405,7 @@ export function storeLooks(looks, ctx) {
     m.day = day(m.from) ? shortDay(m.from, c.region) : '';
     m.isNew = fresh;
     m.tried = tried.includes(id);
+    m.noticed = noticed.includes(id);
     m.ribbon = fresh && (!installed.has(id) || !tried.includes(id));
     m.byItself = installed.has(id) && byThemselves.includes(id);
     if (!m.accent) m.accent = accents.get(id) || '';

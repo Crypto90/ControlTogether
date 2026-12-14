@@ -78,6 +78,8 @@ QmlSettings::QmlSettings(Settings *settings, QObject *parent)
     connect(CoPlayRoomList::Instance(), &CoPlayRoomList::Changed, this, &QmlSettings::coplayRoomsChanged);
     coplay_recent = new CoPlayRecent(settings, this);
     connect(coplay_recent, &CoPlayRecent::Changed, this, &QmlSettings::coplayRecentChanged);
+    // Whether the app starts with the computer, asked in the background (a Mac's answer takes 100 ms and more)
+    askStartWithComputer();
     // A supporter key from a membership asks for the next one by itself (qmlsettings_coplay.cpp)
     StartSupporterRenewal();
 }
@@ -307,15 +309,46 @@ void QmlSettings::setUpdateCheckEnabled(bool enabled)
 
 bool QmlSettings::startWithComputer() const
 {
-    return autostart::IsOn();
+    return start_with_computer_on;
 }
 
 void QmlSettings::setStartWithComputer(bool on)
 {
     start_with_computer_error.clear();
-    if (!autostart::Set(on, settings->GetStartInTray(), &start_with_computer_error) && start_with_computer_error.isEmpty())
+    if (autostart::Set(on, settings->GetStartInTray(), &start_with_computer_error))
+        start_with_computer_on = on;
+    else if (start_with_computer_error.isEmpty())
         start_with_computer_error = tr("That did not work.");
     emit trayChanged();
+    // What the system made of it (a Mac may wait for the player's OK in System Settings)
+    askStartWithComputer();
+}
+
+void QmlSettings::askStartWithComputer()
+{
+    // One question at a time; a refresh meanwhile asks again once it is answered
+    if (start_with_computer_asking) {
+        start_with_computer_again = true;
+        return;
+    }
+    start_with_computer_asking = true;
+    using Answer = QPair<bool, QString>;
+    auto watcher = new QFutureWatcher<Answer>(this);
+    connect(watcher, &QFutureWatcher<Answer>::finished, this, [this, watcher]() {
+        watcher->deleteLater();
+        const Answer answer = watcher->result();
+        start_with_computer_asking = false;
+        const bool changed = answer.first != start_with_computer_on || answer.second != start_with_computer_note;
+        start_with_computer_on = answer.first;
+        start_with_computer_note = answer.second;
+        if (changed)
+            emit trayChanged();
+        if (start_with_computer_again) {
+            start_with_computer_again = false;
+            askStartWithComputer();
+        }
+    });
+    watcher->setFuture(QtConcurrent::run([]() { return Answer(autostart::IsOn(), autostart::Note()); }));
 }
 
 bool QmlSettings::startWithComputerPossible() const
@@ -330,12 +363,12 @@ QString QmlSettings::startWithComputerNote() const
         return why;
     if (!start_with_computer_error.isEmpty())
         return start_with_computer_error;
-    return autostart::Note();
+    return start_with_computer_note;
 }
 
 void QmlSettings::refreshStartWithComputer()
 {
-    emit trayChanged();
+    askStartWithComputer();
 }
 
 bool QmlSettings::startInTray() const
@@ -349,7 +382,7 @@ void QmlSettings::setStartInTray(bool on)
         return;
     settings->SetStartInTray(on);
     // The flag is part of the entry (not on a Mac, where the app looks how it was opened)
-    if (autostart::IsOn())
+    if (start_with_computer_on)
         autostart::Set(true, on);
     emit trayChanged();
 }
