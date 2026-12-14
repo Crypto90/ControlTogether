@@ -192,6 +192,13 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
             if let pack = m["pack"] as? String {
                 Emotes.wantPack(pack) { [weak self] data in self?.js("ctHud.emotePack(\(jsQuote(data.base64EncodedString())))") }
             }
+        case "plates":
+            // A look's own nameplate in the session: the looks server's list, its text to the page
+            guard let url = URL(string: LooksWeb.looksURL + "?v=1") else { break }
+            URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+                guard let data, data.count <= 1024 * 1024, let text = String(data: data, encoding: .utf8) else { return }
+                DispatchQueue.main.async { self?.js("ctHud.plates(\(jsQuote(text)))") }
+            }.resume()
         case "touch":
             touching = m["on"] as? Bool ?? false
         default:

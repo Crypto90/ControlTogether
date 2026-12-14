@@ -209,6 +209,11 @@ session at the player's name, and the evening's cards of [Your game night](suppo
   `test/web/nameplates.test.mjs` holds the two copies, and the ids in `coplay/include/coplay/nameplates.h`,
   together. The page and the phones' web views use `plateview.js` (a canvas over the picture, the name
   in CSS colours). In lists a frame moves only under the pointer; in a session gently, always.
+- **The looks' own**: every look has a nameplate of its own (its full set, promo/looks/RULES.md). Those
+  come as data from the looks server (`plates` in its list, from `plates.json`: colours, name and the
+  name of a decoration the apps know), out with their look and never before it, so that a new look's
+  nameplate needs no new app; only a new kind of decoration does. An app that does not know a
+  decoration draws the ring alone. Hosts check a plate item by its form and its proof.
 - **Choosing**: in the apps on Controller skins, under Nameplate (the desktop's `SkinsPage.qml`, the
   phones' `looksapp.js`). Like the premium skins, not on the page.
 - **Owning**: 2 € each on Ko-fi, every one for supporters. A nameplate bought is an ownership proof

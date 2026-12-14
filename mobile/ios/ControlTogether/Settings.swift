@@ -142,7 +142,8 @@ final class AppSettings {
 
     private func platePicked(supporter: Bool, seed: Data?, kept: String) -> String {
         let id = plate
-        guard !id.isEmpty, String(cString: ct_nameplate_ids()).split(separator: ",").contains(Substring(id)) else { return "" }
+        // The apps' own or a look's own of the looks server's list: by its form (the proof says whose it is)
+        guard !id.isEmpty, id.range(of: "^[a-z0-9][a-z0-9-]{0,31}$", options: .regularExpression) != nil else { return "" }
         // A supporter has every one sold; Kindred (Bring your friends) only by its proof
         if supporter && id != "kindred" { return id }
         guard let seed, seed.count == 32 else { return "" }

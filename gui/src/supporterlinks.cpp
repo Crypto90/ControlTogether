@@ -405,7 +405,7 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 		a.skin_credits = std::max(0, o.value(QStringLiteral("skin_credits")).toInt(0));
 		for(const QJsonValue &v : o.value(QStringLiteral("plates")).toArray())
 		{
-			if(coplay::IsNameplateId(v.toString().toStdString()))
+			if(coplay::NameplateIdForm(v.toString().toStdString()))
 				a.plates.append(v.toString());
 		}
 		// Bring your friends (action=invite)

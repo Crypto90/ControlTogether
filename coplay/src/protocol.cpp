@@ -471,7 +471,7 @@ bool ValidWearItem(const std::string &item)
 		return false;
 	static const char plate[] = "plate:";
 	if(item.compare(0, sizeof(plate) - 1, plate) == 0)
-		return IsNameplateId(item.substr(sizeof(plate) - 1));
+		return NameplateIdForm(item.substr(sizeof(plate) - 1));
 	return false;
 }
 

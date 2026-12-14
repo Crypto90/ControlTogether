@@ -22,8 +22,6 @@ constexpr const char *kNameplateIds[] = {
 	"rhythm", "jewel", "winter", "kitty", "imp", "angel", "glitch", "sunburst",
 	// Never sold: Bring your friends' (docs/friends.md)
 	"kindred",
-	// The looks' own, each of its look's full set (promo/looks/RULES.md "Full set")
-	"coffee-house", "spectrum", "quest-map", "crystal-cave", "midnight-circuit", "carnaval",
 };
 constexpr size_t kNameplateCount = sizeof(kNameplateIds) / sizeof(kNameplateIds[0]);
 /** The longest id. */
@@ -38,24 +36,25 @@ inline bool NameplateSold(const std::string &id)
 	return id != "kindred";
 }
 
-/** From this place in kNameplateIds on, each nameplate is a stream look's own, its id the look's. */
-constexpr size_t kNameplatesOfLooksFrom = 25;
-
 /**
- * The look whose own a nameplate is ("" for the others): shown and chosen only once that look is out,
- * never before it (as a look's controller skin).
+ * Whether `id` can be a nameplate's id: one of the apps' own above, or a look's own of the looks
+ * server's list (promo/looks/RULES.md "Full set"; drawn from its data, server/looks/README.md): a-z,
+ * 0-9 and -, at most kMaxNameplateId. Which one it is, and whether one owns it, the apps and the
+ * ownership proof tell.
  */
-inline std::string NameplateLook(const std::string &id)
+inline bool NameplateIdForm(const std::string &id)
 {
-	for(size_t i = kNameplatesOfLooksFrom; i < kNameplateCount; i++)
+	if(id.empty() || id.size() > kMaxNameplateId || id[0] == '-')
+		return false;
+	for(char c : id)
 	{
-		if(id == kNameplateIds[i])
-			return id;
+		if(!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'))
+			return false;
 	}
-	return std::string();
+	return true;
 }
 
-/** Whether `id` is a nameplate's id. */
+/** Whether `id` is one of the apps' own nameplates' ids (not a look's of the server's list). */
 inline bool IsNameplateId(const std::string &id)
 {
 	if(id.empty() || id.size() > kMaxNameplateId)

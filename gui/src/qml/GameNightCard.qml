@@ -299,6 +299,8 @@ Item {
                 const cx = card.slotX(i) + card.slot / 2;
                 // In their nameplate's colours, as the page's recap.js draws it (nameplates.mjs fillName)
                 const name = card.shown[i].name || "";
+                if (Chiaki.skins)
+                    Plates.addPlates(Chiaki.skins.servedPlates || []);
                 Plates.fillName(ctx, name ? Plates.nameplateOf(card.shown[i].plate || "") : null, fit(ctx, name || "A friend", card.slot + 10),
                     cx, card.peopleTop + card.face + card.face * 0.52, card.textColour);
             }

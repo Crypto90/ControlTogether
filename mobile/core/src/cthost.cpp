@@ -1356,7 +1356,7 @@ void ct_host_set_plate(ct_host *h, const char *id)
 {
 	if(!h)
 		return;
-	const std::string plate = id && IsNameplateId(id) ? id : "";
+	const std::string plate = id && NameplateIdForm(id) ? id : "";
 	std::vector<std::string> wears;
 	if(!plate.empty())
 		wears.push_back("plate:" + plate);

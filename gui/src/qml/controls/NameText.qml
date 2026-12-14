@@ -1,6 +1,8 @@
 import QtQuick
 import QtQuick.Effects
 
+import org.streetpea.chiaking
+
 import "nameplates.mjs" as Plates
 
 // A player's name in their nameplate's colours (docs/controller-skins.md "Nameplates"), as the page
@@ -17,7 +19,12 @@ Item {
     property color plainColor: "#f3f1ff"
     property real maxWidth: 400
 
-    readonly property var plate: Plates.nameplateOf(plateId)
+    /** The looks' own nameplates the looks server lists (LiveSkins.servedPlates), known before drawing. */
+    property var served: Chiaki.skins ? Chiaki.skins.servedPlates : []
+    readonly property var plate: {
+        Plates.addPlates(served || []);
+        return Plates.nameplateOf(plateId);
+    }
 
     implicitWidth: label.implicitWidth
     implicitHeight: label.implicitHeight

@@ -230,13 +230,13 @@ void LiveSkins::setShape(const QString &value)
 QString LiveSkins::plate() const
 {
 	const QString id = settings->GetSkinsPlate();
-	return coplay::IsNameplateId(id.toStdString()) && PlateOwned(id) ? id : QString();
+	return coplay::NameplateIdForm(id.toStdString()) && PlateOwned(id) ? id : QString();
 }
 
 void LiveSkins::setPlate(const QString &value)
 {
 	// Only one's own; "" takes it off
-	if(!value.isEmpty() && (!coplay::IsNameplateId(value.toStdString()) || !PlateOwned(value)))
+	if(!value.isEmpty() && (!coplay::NameplateIdForm(value.toStdString()) || !PlateOwned(value)))
 		return;
 	if(value == settings->GetSkinsPlate())
 		return;
@@ -244,24 +244,39 @@ void LiveSkins::setPlate(const QString &value)
 	emit changed();
 }
 
+bool LiveSkins::PlateEarned(const QString &id) const
+{
+	if(!coplay::NameplateSold(id.toStdString()))
+		return true;
+	for(const QVariant &v : served_plates)
+	{
+		const QVariantMap p = v.toMap();
+		if(p.value(QStringLiteral("id")).toString() == id)
+			return p.value(QStringLiteral("earned")).toBool();
+	}
+	return false;
+}
+
 bool LiveSkins::PlateOwned(const QString &id) const
 {
-	// A supporter has every one sold; Kindred (earned) only by its proof
-	return (supporter_valid && coplay::NameplateSold(id.toStdString())) || proven_plates.contains(id);
+	// A supporter has every one sold; an earned one (Kindred) only by its proof
+	return (supporter_valid && !PlateEarned(id)) || proven_plates.contains(id);
 }
 
 QVariantList LiveSkins::plates() const
 {
 	QVariantList out;
+	// The apps' own, then the looks' own the server lists (only those out, with their looks)
+	QStringList ids;
 	for(const char *id : coplay::kNameplateIds)
+		ids.append(QString::fromLatin1(id));
+	for(const QVariant &v : served_plates)
+		ids.append(v.toMap().value(QStringLiteral("id")).toString());
+	for(const QString &name : ids)
 	{
-		const QString name = QString::fromLatin1(id);
-		// A look's own nameplate never before its look (owned or not)
-		const std::string look = coplay::NameplateLook(id);
-		if(!look.empty() && !looks_out.contains(QString::fromStdString(look)))
-			continue;
+		const std::string id = name.toStdString();
 		out.append(QVariantMap{ { QStringLiteral("id"), name }, { QStringLiteral("owned"), PlateOwned(name) },
-			{ QStringLiteral("sold"), coplay::NameplateSold(id) } });
+			{ QStringLiteral("sold"), !PlateEarned(name) } });
 	}
 	return out;
 }
@@ -269,7 +284,7 @@ QVariantList LiveSkins::plates() const
 QString LiveSkins::OwnPlate(Settings *settings, QString *proof)
 {
 	const QString id = settings->GetSkinsPlate();
-	if(!coplay::IsNameplateId(id.toStdString()))
+	if(!coplay::NameplateIdForm(id.toStdString()))
 		return QString();
 	const QString found = supporter::ProofFor(settings, QStringLiteral("plate"), id);
 	if(proof)
@@ -444,9 +459,14 @@ void LiveSkins::refresh()
 			return kofi_re.match(kofi).hasMatch() ? kofi : QString();
 		};
 		QHash<QString, QJsonObject> looks;
-		looks_out.clear();
-		for(const QJsonValue &v : o.value(QStringLiteral("looks")).toArray())
-			looks_out.insert(v.toObject().value(QStringLiteral("id")).toString());
+		// The looks' own nameplates (out with their looks): drawn by the app from these data
+		served_plates.clear();
+		for(const QJsonValue &v : o.value(QStringLiteral("plates")).toArray())
+		{
+			const QJsonObject p = v.toObject();
+			if(coplay::NameplateIdForm(p.value(QStringLiteral("id")).toString().toStdString()))
+				served_plates.append(p.toVariantMap());
+		}
 		for(const QJsonValue &v : o.value(QStringLiteral("looks")).toArray())
 			looks.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject());
 		// Only what the server lists is out: a look's skin comes with its look, never before

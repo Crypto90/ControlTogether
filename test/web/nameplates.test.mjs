@@ -53,11 +53,11 @@ test('the app draws with the page\'s own file, in words its engine reads', () =>
   assert.match(read('gui/src/qml/qml.qrc'), /<file>controls\/NameText\.qml<\/file>/);
 });
 
-test('24 nameplates to buy, Kindred, and the looks\' own, each whole', () => {
+test('24 nameplates to buy and Kindred in the apps, each whole', () => {
   const ids = Object.keys(P.NAMEPLATES);
+  assert.equal(ids.length, 25);
   assert.equal(ids.indexOf('kindred'), 24, 'the 24 first, then Kindred');
   assert.deepEqual(ids.filter((id) => !P.sold(id)), ['kindred'], 'only Kindred is never sold');
-  for (const id of ids.slice(25)) assert.equal(P.NAMEPLATES[id].look, id, `${id} is its look's`);
   for (const id of ids) {
     const p = P.NAMEPLATES[id];
     assert.match(id, /^[a-z]+(-[a-z]+)*$/, id);
@@ -75,8 +75,6 @@ test('the apps\' C++ knows the same ids, in the same order', () => {
   const block = /kNameplateIds\[\] = \{([^}]*)\}/.exec(header)[1];
   const ids = [...block.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
   assert.deepEqual(ids, Object.keys(P.NAMEPLATES));
-  const looksFrom = Number(/kNameplatesOfLooksFrom = (\d+)/.exec(header)[1]);
-  assert.equal(looksFrom, Object.keys(P.NAMEPLATES).findIndex((id) => P.NAMEPLATES[id].look), 'the looks\' own from the same place');
   const longest = Number(/kMaxNameplateId = (\d+)/.exec(header)[1]);
   assert.ok(ids.every((id) => id.length <= longest));
 });
@@ -132,4 +130,35 @@ test('players\' nameplates in the session state, as the app writes them (wear-ve
   const broken = hex(V.states[2].hex).slice(0, -3);
   const b = readState(broken);
   assert.ok(b && b.desktop === true && b.participants.every((p) => p.plate === ''));
+});
+
+test('the looks\' own nameplates come as data from the looks server, drawn with a decoration the app knows', () => {
+  const served = ['steam', 'prism', 'route', 'geode', 'trails', 'plumes'].map((deco, i) => ({
+    id: `look-${deco}`, name: `Look ${i}`, look: `look-${deco}`, deco, ring: ['#f8e8d0', '#d9955a', '#7a4a24'],
+    glow: 'rgba(217, 149, 90, 0.55)', text: ['#ffe4c8', '#e8b27a'], accent: ['#f8e8d0', '#5a3418', '#3f9a6a', '#4cc9ff', '#9d8bff', '#ffd166'] }));
+  const bad = [
+    { id: 'aurora', name: 'Not the apps\' own', ring: ['#000000', '#111111'], glow: '#000000', text: ['#000000', '#111111'] },
+    { id: 'Bad Id', ring: ['#000000', '#111111'], glow: '#000000', text: ['#000000', '#111111'] },
+    { id: 'no-colours', ring: ['red'], glow: '#000000', text: ['#000000', '#111111'] },
+    'not an object', null,
+  ];
+  assert.equal(P.addPlates([...served, ...bad, { id: 'new-deco', name: 'Newer', deco: 'from-a-later-app', ring: ['#123456', '#654321'],
+    glow: 'rgba(0, 0, 0, 0.5)', text: ['#ffffff', '#eeeeee'], earned: true }]), 7);
+  assert.equal(P.nameplateOf('aurora').name, 'Aurora', 'the apps\' own stay theirs');
+  assert.equal(P.nameplateOf('Bad Id'), null);
+  assert.equal(P.nameplateOf('no-colours'), null);
+  assert.equal(P.nameplateOf('look-steam').look, 'look-steam');
+  assert.equal(P.nameplateOf('new-deco').deco, '', 'a decoration this version does not know: the ring alone');
+  assert.equal(P.sold('new-deco'), false, 'an earned one is not sold');
+  assert.ok(P.allPlates()['look-prism']);
+  for (const browser of [true, false]) {
+    for (const p of [...served.map((x) => P.nameplateOf(x.id)), P.nameplateOf('new-deco')]) {
+      for (const t of [0, 0.6, 2.1, 9.9]) {
+        const { ctx, calls } = fakeCanvas(browser);
+        P.drawFrame(ctx, p, 100, 100, 40, t);
+        assert.ok((calls.stroke || 0) + (calls.fill || 0) > 0, `${p.id} at ${t}`);
+        assert.equal(calls.save || 0, calls.restore || 0, `${p.id} at ${t}: save and restore pair up`);
+      }
+    }
+  }
 });
