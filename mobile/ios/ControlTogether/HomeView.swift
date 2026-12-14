@@ -147,6 +147,7 @@ struct HomeView: View {
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .padding(.leading, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            WeekPill(short: true)
             newDot(CtIconButton(icon: "play", label: "How it works", size: 42) { model.introOpen = true })
             profile(small: true)
             CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
@@ -165,6 +166,7 @@ struct HomeView: View {
             .padding(.leading, 12).padding(.trailing, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
+                WeekPill(short: false)
                 newDot(Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
                     .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 12)))
                 profile(small: false)
@@ -191,6 +193,7 @@ struct HomeView: View {
                 newDot(Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
                     .buttonStyle(CtButtonStyle(primary: false, h: 14, v: 10))
                     .fixedSize())
+                WeekPill(short: true).padding(.leading, 8)
                 Spacer(minLength: 8)
                 CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
                 CtIconButton(icon: "sliders", label: "Settings", size: 42) { model.settingsOpen = true }
@@ -551,5 +554,46 @@ private struct UpdatePill: View {
                 if let url = URL(string: page) { openURL(url) }
             }
         }
+    }
+}
+
+/// "New this week" (the desktop's MainView.qml weeklyButton): this week's look with its controller skin, in its colour,
+/// a light that pulses until its window was seen here; opens that window (LooksNotice). Nothing without a look of this
+/// week. `short`: the look's name alone (a phone, a narrow window).
+struct WeekPill: View {
+    @ObservedObject private var notice = LooksNotice.shared
+    let short: Bool
+    @State private var lit = true
+    // Two calm steps, as the desktop's: no animation that keeps the screen drawing
+    private let tick = Timer.publish(every: 0.9, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        if let week = notice.week {
+            let tint = week.color
+            Button { notice.openWeek() } label: {
+                HStack(spacing: 8) {
+                    Circle().fill(tint).frame(width: 8, height: 8)
+                        .opacity(!week.noticed && !lit ? 0.35 : 1)
+                    Text(short ? week.name : "New this week: \(week.name)")
+                        .font(Ct.font(13, .bold)).foregroundColor(Self.lighter(tint, 0.45))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(Capsule().fill(tint.opacity(0.09)))
+                .overlay(Capsule().stroke(tint.opacity(0.55), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .accessibilityLabel("New this week: \(week.name)")
+            .accessibilityHint("This week's look and its controller skin")
+            .onReceive(tick) { _ in lit = week.noticed ? true : !lit }
+        }
+    }
+
+    /// A colour mixed towards white, as the desktop's Qt.tint for the pill's words.
+    static func lighter(_ c: Color, _ by: CGFloat) -> Color {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a)
+        return Color(red: r + (1 - r) * by, green: g + (1 - g) * by, blue: b + (1 - b) * by)
     }
 }

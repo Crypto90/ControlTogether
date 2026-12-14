@@ -41,6 +41,15 @@ import java.lang.ref.WeakReference
  * says when a notice waits. The app lays it over the start screen once the notice may show: no
  * session, no other question, the intro or another page; checked every 2 seconds, as the desktop.
  */
+/** This week's look for the start screen's "New this week" (looknotice.js tellWeek). */
+data class WeekLook(val id: String, val name: String, val accent: String, val noticed: Boolean)
+
+/** This week's look as the notice's page last said (null for none), and its window at any time (LooksNotice.openWeek). */
+object ThisWeek {
+    var look by mutableStateOf<WeekLook?>(null)
+    var open: (() -> Unit)? = null
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 class LooksNotice(context: Context) {
     /** A notice waits for the start screen. */
@@ -114,6 +123,13 @@ class LooksNotice(context: Context) {
         view.evaluateJavascript("ctLive.lookNoticeOpen()", null)
     }
 
+    /** "New this week" on the start screen: this week's look's window, at any time. */
+    fun openWeek() {
+        if (!ready || showing) return
+        showing = true
+        view.evaluateJavascript("ctLive.lookWeekOpen()", null)
+    }
+
     /** Back: Not now. */
     fun notNow() {
         view.evaluateJavascript("(function(){var d=document.querySelector('dialog');if(d&&d.open)d.close('no');})()", null)
@@ -138,6 +154,9 @@ class LooksNotice(context: Context) {
                 if (key.isNotEmpty()) LiveSettings.set(app, key, m.opt("value"))
             }
             "look-notice-want" -> wanted = m.optString("id").isNotEmpty()
+            "look-week" -> ThisWeek.look = m.optString("id").takeIf { it.isNotEmpty() }?.let {
+                WeekLook(it, m.optString("name"), m.optString("accent"), m.optBoolean("noticed", true))
+            }
             "look-notice-close" -> showing = false
             "look-see" -> {
                 showing = false
@@ -162,7 +181,13 @@ fun LooksNoticeLayer(
 ) {
     val context = LocalContext.current
     val notice = remember { LooksNotice(context) }
-    DisposableEffect(notice) { onDispose { notice.destroy() } }
+    DisposableEffect(notice) {
+        ThisWeek.open = { notice.openWeek() }
+        onDispose {
+            ThisWeek.open = null
+            notice.destroy()
+        }
+    }
     val up = notice.showing
     LaunchedEffect(up) { onShowing(up) }
     SideEffect {

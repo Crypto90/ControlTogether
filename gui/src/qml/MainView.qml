@@ -635,6 +635,25 @@ Pane {
                 }
             }
 
+            // This week's look with its controller skin (Chiaki.scenes.storeLooks, out within 7 days): its
+            // window again, as on its Friday. Its light pulses until that window was seen here
+            TintPill {
+                id: weeklyButton
+                readonly property var look: root.weeklyLook
+                visible: !!look
+                implicitHeight: C.Theme.touch
+                dot: true
+                pulse: !!look && !look.noticed
+                tint: look && look.accent ? look.accent : C.Theme.focus
+                ink: Qt.tint(tint, Qt.rgba(1, 1, 1, 0.45))
+                edge: 0.55
+                // A narrow window: the light alone, the words in the tooltip
+                text: !look || consolePane.narrow ? "" : qsTr("New this week: %1").arg(look.name)
+                Accessible.name: look ? qsTr("New this week: %1").arg(look.name) : ""
+                tip: qsTr("This week's look and its controller skin")
+                onClicked: root.showWeeklyLook()
+            }
+
             // The intro film again: what the app is for and how it works. Never opened on this
             // installation (one from before the film): a small light on the button says it is new.
             PageButton {

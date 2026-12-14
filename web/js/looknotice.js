@@ -11,8 +11,11 @@
 // notice may show (never during a session, over another question, the intro or another page):
 //   page -> app  {type:'ready', page:'notice'}, {type:'set', key, value} (as the live pages),
 //                {type:'look-call', ...} (js/live/bridge.js), {type:'look-notice-want', id} ("" none),
-//                {type:'look-notice-close'}, {type:'look-see'} (Settings › Stream scenes at Look)
-//   app -> page  ctLive.settings(all), ctLive.lookDone(id, result), ctLive.lookNoticeOpen()
+//                {type:'look-notice-close'}, {type:'look-see'} (Settings › Stream scenes at Look),
+//                {type:'look-week', id, name, accent, noticed} (this week's look for the start screen's
+//                "New this week", id "" for none; as the desktop's Main.qml weeklyLook)
+//   app -> page  ctLive.settings(all), ctLive.lookDone(id, result), ctLive.lookNoticeOpen(),
+//                ctLive.lookWeekOpen() (its window at any time, from "New this week")
 
 import { on, post } from './live/bridge.js';
 import { LiveSettings } from './live/store.js';
@@ -28,9 +31,29 @@ const values = settings.get;
 let ready = false;
 let dialog = null;
 
+/** This week's look: the newest of the project's looks out within the last 7 days, or null. */
+function weekLook() {
+  return store.store().find((l) => l.isNew) || null;
+}
+
+let weekSent = '';
+/** The start screen's "New this week": what it shows, said again only when it changed. */
+function tellWeek() {
+  const w = weekLook();
+  const msg = w ? { type: 'look-week', id: w.id, name: w.name || '', accent: w.accent || '', noticed: !!w.noticed }
+    : { type: 'look-week', id: '', name: '', accent: '', noticed: true };
+  const key = JSON.stringify(msg);
+  if (key === weekSent) return;
+  weekSent = key;
+  post(msg);
+}
+
 const store = new LookStore({
   values, set: settings.set, brain: true,
-  onChange: () => { if (dialog) dialog.refresh(); },
+  onChange: () => {
+    if (dialog) dialog.refresh();
+    tellWeek();
+  },
   // The notice waits for the start screen: the app says when it may show (lookNoticeOpen)
   onNotice: (n) => post({ type: 'look-notice-want', id: n ? n.id : '' }),
 });
@@ -206,12 +229,30 @@ settings.onChange((keys) => {
   if (!ready) return;
   if (keys.includes('looks/tell_me') || keys.includes('looks/auto_install')) store.weeklySettingsChanged();
   else if (dialog) dialog.refresh();
+  if (keys.includes('looks/noticed')) tellWeek();
+});
+
+// "New this week" on the start screen: this week's look's window at any time, then not again by itself
+on('lookWeekOpen', () => {
+  const w = weekLook();
+  if (dialog) return;
+  // Nothing to show after all (the list changed meanwhile): the app takes its layer away again
+  if (!w) {
+    post({ type: 'look-notice-close' });
+    return;
+  }
+  const next = store.next() || {};
+  store.noticeShown(w.id);
+  tellWeek();
+  open({ id: w.id, name: w.name, previewUrl: w.previewUrl, preview: w.preview, version: w.version,
+    accent: w.accent, hint: next.hint || '', weekday: next.weekday || '' });
 });
 
 on('lookNoticeOpen', () => {
   const look = store.notice;
   if (!look || dialog) return;
   store.noticeShown(look.id);
+  tellWeek();
   open(look);
 });
 

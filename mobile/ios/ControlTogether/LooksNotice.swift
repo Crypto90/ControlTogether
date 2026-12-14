@@ -20,6 +20,8 @@ final class LooksNotice: NSObject, ObservableObject, WKScriptMessageHandler {
     @Published private(set) var wanted = false
     /// The notice is up, over the start screen.
     @Published private(set) var showing = false
+    /// This week's look for the start screen's "New this week" (looknotice.js tellWeek): nil for none.
+    @Published private(set) var week: WeekLook?
     /// See it: Settings › Stream scenes at Look.
     var onSeeIt: (() -> Void)?
     private let files = LivePageFiles()
@@ -51,6 +53,13 @@ final class LooksNotice: NSObject, ObservableObject, WKScriptMessageHandler {
 
     private func pushSettings() {
         if ready { view.evaluateJavaScript("ctLive.settings(\(liveJson(LiveSettings.all())))") }
+    }
+
+    /// "New this week" on the start screen: this week's look's window, at any time.
+    func openWeek() {
+        guard ready, !showing else { return }
+        showing = true
+        view.evaluateJavaScript("ctLive.lookWeekOpen()")
     }
 
     /// The start screen is free: the notice shows.
@@ -91,6 +100,10 @@ final class LooksNotice: NSObject, ObservableObject, WKScriptMessageHandler {
             LiveSettings.set(key, m["value"])
         case "look-notice-want":
             wanted = !(m["id"] as? String ?? "").isEmpty
+        case "look-week":
+            let id = m["id"] as? String ?? ""
+            week = id.isEmpty ? nil : WeekLook(id: id, name: m["name"] as? String ?? "", accent: m["accent"] as? String ?? "",
+                                               noticed: m["noticed"] as? Bool ?? true)
         case "look-notice-close":
             showing = false
         case "look-see":
@@ -101,6 +114,22 @@ final class LooksNotice: NSObject, ObservableObject, WKScriptMessageHandler {
                 _ = LiveLooks.handle(m) { [weak self] code in self?.view.evaluateJavaScript(code) }
             }
         }
+    }
+}
+
+/// This week's look for the start screen's "New this week" (the desktop's MainView.qml weeklyButton).
+struct WeekLook: Equatable {
+    let id: String
+    let name: String
+    /// "#rrggbb", or "" for the app's own colour.
+    let accent: String
+    /// Its window was seen here: the light rests.
+    let noticed: Bool
+
+    var color: Color {
+        let hex = accent.hasPrefix("#") ? String(accent.dropFirst()) : accent
+        guard hex.count == 6, let v = UInt32(hex, radix: 16) else { return Ct.focus }
+        return Color(hex: v)
     }
 }
 

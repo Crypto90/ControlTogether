@@ -703,6 +703,21 @@ Item {
         }
     }
 
+    /** This week's look: the newest of the project's looks out within the last 7 days, or null. */
+    readonly property var weeklyLook: (Chiaki.scenes ? Chiaki.scenes.storeLooks || [] : []).find((l) => l.isNew) || null
+
+    /** This week's look's window, at any time (the start page's head): as on its Friday, then not again by itself. */
+    function showWeeklyLook() {
+        const look = root.weeklyLook;
+        if (!look || weeklyLookNotice.visible)
+            return;
+        const next = Chiaki.scenes.nextLook || {};
+        weeklyLookNotice.look = { id: look.id, name: look.name, previewUrl: look.previewUrl || "", accent: look.accent || "",
+                                  hint: next.hint || "", weekday: next.weekday || "" };
+        weeklyLookNotice.open();
+        Chiaki.scenes.weeklyNoticeShown(look.id);
+    }
+
     function showWeeklyLookNotice() {
         const look = Chiaki.scenes ? Chiaki.scenes.weeklyNotice : null;
         if (!look || !look.id || Chiaki.session || weeklyLookNotice.visible || supportNotice.visible || stack.depth > 1

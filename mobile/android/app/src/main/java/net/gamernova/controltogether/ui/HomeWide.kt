@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -184,6 +186,7 @@ private fun Header(
                 style = MaterialTheme.typography.titleMedium.copy(brush = Ct.nameGradient, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
                 maxLines = 1, modifier = Modifier.weight(1f),
             )
+            WeekPill(short = true, trailing = 8.dp)
             NewDot { CtIconButton("play", "How it works", onIntro, size = 42.dp) }
             Spacer(Modifier.size(8.dp))
             Profile(name, avatar, onYou, small = true)
@@ -209,6 +212,8 @@ private fun Header(
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 NewDot { CtButton("How it works", primary = false, onClick = onIntro, icon = "play", padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) }
+                Spacer(Modifier.size(8.dp))
+                WeekPill(short = true)
                 Spacer(Modifier.weight(1f))
                 CtIconButton("people", "Friends", onFriends, badge = friendsNews, size = 42.dp)
                 Spacer(Modifier.size(8.dp))
@@ -230,6 +235,7 @@ private fun Header(
                 color = Ct.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            WeekPill(short = false)
             NewDot { CtButton("How it works", primary = false, onClick = onIntro, icon = "play", padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) }
             Profile(name, avatar, onYou)
             CtIconButton("people", "Friends", onFriends, badge = friendsNews)
@@ -238,6 +244,49 @@ private fun Header(
     }
 }
 
+
+/**
+ * "New this week" (the desktop's MainView.qml weeklyButton): this week's look with its controller skin, in its
+ * colour, a light that pulses until its window was seen here; opens that window (ThisWeek, LooksNotice.kt).
+ * Nothing without a look of this week. `short`: the look's name alone (a phone, a narrow tablet).
+ */
+@Composable
+private fun WeekPill(short: Boolean, trailing: Dp = 0.dp) {
+    val week = net.gamernova.controltogether.ThisWeek.look ?: return
+    val tint = remember(week.accent) {
+        runCatching { Color(android.graphics.Color.parseColor(week.accent)) }.getOrDefault(Ct.focus)
+    }
+    val ink = androidx.compose.ui.graphics.lerp(tint, Color.White, 0.45f)
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    // Two calm steps, as the desktop's: no animation that keeps the screen drawing
+    var lit by remember { mutableStateOf(true) }
+    androidx.compose.runtime.LaunchedEffect(week.noticed) {
+        lit = true
+        while (!week.noticed) {
+            kotlinx.coroutines.delay(900)
+            lit = !lit
+        }
+    }
+    val shape = RoundedCornerShape(999.dp)
+    val label = if (short) week.name else "New this week: ${week.name}"
+    Row(
+        Modifier.remoteReturn().clip(shape)
+            .background(tint.copy(alpha = if (focused) 0.2f else 0.09f))
+            .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else tint.copy(alpha = 0.55f), shape)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button,
+                onClickLabel = "This week's look and its controller skin") { net.gamernova.controltogether.ThisWeek.open?.invoke() }
+            .semantics { contentDescription = "New this week: ${week.name}" }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(tint.copy(alpha = if (!week.noticed && !lit) 0.35f else 1f)))
+        Spacer(Modifier.size(8.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = if (short) 130.dp else 260.dp))
+    }
+    if (trailing > 0.dp) Spacer(Modifier.size(trailing))
+}
 
 /** How it works with the desktop's cyan dot at its corner while the intro film was never seen. */
 @Composable
