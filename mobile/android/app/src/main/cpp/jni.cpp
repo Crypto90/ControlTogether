@@ -1332,6 +1332,12 @@ JNIEXPORT jboolean JNICALL FN(emotePackCheck)(JNIEnv *env, jobject, jbyteArray d
 	return ct_emote_pack_check(b.data(), b.size()) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL FN(entranceCheck)(JNIEnv *env, jobject, jbyteArray data)
+{
+	const std::vector<uint8_t> b = Vec(env, data);
+	return ct_entrance_check(b.data(), b.size()) ? JNI_TRUE : JNI_FALSE;
+}
+
 /** {"valid","until","why"} */
 JNIEXPORT jstring JNICALL FN(supporterCheck)(JNIEnv *env, jobject, jstring key)
 {

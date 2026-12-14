@@ -44,6 +44,8 @@ object Native {
     external fun skinCheck(data: ByteArray): Boolean
     /** A premium emote pack's file is the project's (ct_emote_pack_check). */
     external fun emotePackCheck(data: ByteArray): Boolean
+    /** A premium entrance's file is the project's (ct_entrance_check). */
+    external fun entranceCheck(data: ByteArray): Boolean
     /** A supporter key as typed: {"valid","until","why"}. */
     external fun supporterCheck(key: String): String
     /** A new installation key (its seed), and its public half as the looks server names it. */

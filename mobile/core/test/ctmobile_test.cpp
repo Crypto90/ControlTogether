@@ -2949,6 +2949,12 @@ int main()
 	CHECK(ct_emote_pack_check(not_a_pack.data(), not_a_pack.size()) == 0);
 	CHECK(ct_emote_pack_check(not_a_skin.data(), not_a_skin.size()) == 0);
 	CHECK(ct_emote_pack_check(nullptr, 10) == 0);
+	// An entrance too (coplay/emotepack.h "PSEN"), and a pack is never an entrance
+	std::vector<uint8_t> not_an_entrance(4000, 0x3c);
+	std::memcpy(not_an_entrance.data(), "PSEN\x01", 5);
+	CHECK(ct_entrance_check(not_an_entrance.data(), not_an_entrance.size()) == 0);
+	CHECK(ct_entrance_check(not_a_pack.data(), not_a_pack.size()) == 0);
+	CHECK(ct_entrance_check(nullptr, 10) == 0);
 	CHECK(ct_session_set_look(s, CT_LOOK_COLOUR, "PS5 (cosmic red)", "", "", nullptr, 0) == 1);
 	CHECK(ct_session_connect(s, err, sizeof(err)) == 1);
 	CHECK(ct_session_set_network(s, 1, "") == 0); // too late once connected

@@ -111,6 +111,8 @@
     <file>controls/PadShape.qml</file>
     <file>controls/padshapes.js</file>
     <file>controls/EmoteView.qml</file>
+    <file>controls/EntranceView.qml</file>
+    <file>controls/entrancemotion.js</file>
     <file>controls/EmotePicker.qml</file>
     <file>controls/emotemotion.js</file>
     <file>controls/Avatar.qml</file>

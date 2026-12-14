@@ -105,6 +105,8 @@ class HudWeb(
 
     /** A premium emote pack's file, checked (Emotes.wantPack): its pictures and sounds for the display. */
     fun emotePack(data: ByteArray) = js("ctHud.emotePack(${JSONObject.quote(b64(data))})")
+    /** A premium entrance's file, checked (Entrances.want), for the display. */
+    fun entrance(data: ByteArray) = js("ctHud.entrance(${JSONObject.quote(b64(data))})")
 
     // ---- from the session (its threads)
 
@@ -215,6 +217,7 @@ class HudWeb(
                     }
                     // A premium pack's pictures and sounds: its file, checked here, handed to the display
                     "emotePackWanted" -> Emotes.wantPack(view.context, m.optString("pack")) { emotePack(it) }
+                    "entranceWanted" -> Entrances.want(view.context, m.optString("entrance")) { entrance(it) }
                     "touch" -> {
                         touching = m.optBoolean("on")
                         view.isFocusable = touching
