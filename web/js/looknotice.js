@@ -12,8 +12,10 @@
 //   page -> app  {type:'ready', page:'notice'}, {type:'set', key, value} (as the live pages),
 //                {type:'look-call', ...} (js/live/bridge.js), {type:'look-notice-want', id} ("" none),
 //                {type:'look-notice-close'}, {type:'look-see'} (Settings › Stream scenes at Look),
-//                {type:'look-week', id, name, accent, noticed} (this week's look for the start screen's
-//                "New this week", id "" for none; as the desktop's Main.qml weeklyLook)
+//                {type:'look-week', id, name, accent, noticed, preview, skin} (this week's look for the
+//                start screen's "New this week", id "" for none; as the desktop's Main.qml weeklyLook and
+//                WeekBanner.qml): preview true once its picture is kept by the app (/look/-preview/<id>),
+//                skin its controller skin at rest as a PNG (base64, clear background), "" without
 //   app -> page  ctLive.settings(all), ctLive.lookDone(id, result), ctLive.lookNoticeOpen(),
 //                ctLive.lookWeekOpen() (its window at any time, from "New this week")
 
@@ -25,6 +27,7 @@ import { el, button } from './dom.js';
 import { demoPad, shapeOfKind } from './padshapes.js';
 import { SkinPadView } from './skinpad.js';
 import { readSkinBody } from './skinrender.js';
+import { padCanvas } from './padcanvas.js';
 
 const settings = new LiveSettings();
 const values = settings.get;
@@ -37,15 +40,40 @@ function weekLook() {
 }
 
 let weekSent = '';
-/** The start screen's "New this week": what it shows, said again only when it changed. */
-function tellWeek() {
+/** This week's look's controller skin at rest, drawn once per look (padcanvas.js, as the friends list's). */
+const weekSkins = new Map();
+async function weekSkin(id) {
+  if (weekSkins.has(id)) return weekSkins.get(id);
+  let png = '';
+  try {
+    const found = await lookSkin(id);
+    const s = found ? store.skins.find((k) => k.family === 'look' && k.look === id) : null;
+    const canvas = found && s ? await padCanvas({ kind: 'skin', id: s.id, shape: await padShape() }, 240, { skin: found.skin }) : null;
+    if (canvas) {
+      const url = canvas.toDataURL('image/png');
+      png = url.slice(url.indexOf(',') + 1);
+    }
+  } catch (e) {
+    png = '';
+  }
+  weekSkins.set(id, png);
+  return png;
+}
+
+/**
+ * The start screen's "New this week": what it shows, said again only when it changed. Its picture
+ * is fetched for the app's cache first, its skin drawn, so that the banner has them at once.
+ */
+async function tellWeek() {
   const w = weekLook();
-  const msg = w ? { type: 'look-week', id: w.id, name: w.name || '', accent: w.accent || '', noticed: !!w.noticed }
-    : { type: 'look-week', id: '', name: '', accent: '', noticed: true };
-  const key = JSON.stringify(msg);
+  if (w && w.preview) await store.preview(w);
+  const skin = w ? await weekSkin(w.id) : '';
+  const msg = w ? { type: 'look-week', id: w.id, name: w.name || '', accent: w.accent || '', noticed: !!w.noticed, preview: !!w.preview }
+    : { type: 'look-week', id: '', name: '', accent: '', noticed: true, preview: false };
+  const key = JSON.stringify(msg) + skin.length;
   if (key === weekSent) return;
   weekSent = key;
-  post(msg);
+  post(Object.assign(msg, { skin }));
 }
 
 const store = new LookStore({

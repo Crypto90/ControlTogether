@@ -557,9 +557,11 @@ private struct UpdatePill: View {
     }
 }
 
-/// "New this week" (the desktop's MainView.qml weeklyButton): this week's look with its controller skin, in its colour,
-/// a light that pulses until its window was seen here; opens that window (LooksNotice). Nothing without a look of this
-/// week. `short`: the look's name alone (a phone, a narrow window).
+/// "New this week" (the desktop's WeekBanner.qml): this week's look as itself, a small banner of its own picture
+/// (the motif's side, darkened where the words stand), its name in its colour, its controller skin standing at the
+/// banner's edge like a sticker. Opens the look's window (LooksNotice). While that window was not seen here, a light
+/// at its corner and a ring in the look's colour call in two calm steps. Nothing without a look of this week.
+/// `short`: the name alone (a phone, a narrow window).
 struct WeekPill: View {
     @ObservedObject private var notice = LooksNotice.shared
     let short: Bool
@@ -570,17 +572,54 @@ struct WeekPill: View {
     var body: some View {
         if let week = notice.week {
             let tint = week.color
+            let calling = !week.noticed
+            let ground = Color(red: 8 / 255, green: 7 / 255, blue: 18 / 255)
+            let skinRoom: CGFloat = week.skin != nil ? 40 : 0
             Button { notice.openWeek() } label: {
-                HStack(spacing: 8) {
-                    Circle().fill(tint).frame(width: 8, height: 8)
-                        .opacity(!week.noticed && !lit ? 0.35 : 1)
-                    Text(short ? week.name : "New this week: \(week.name)")
-                        .font(Ct.font(13, .bold)).foregroundColor(Self.lighter(tint, 0.45))
-                        .lineLimit(1)
+                ZStack(alignment: .leading) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !short {
+                            Text("NEW THIS WEEK").font(Ct.font(9, .heavy)).tracking(1.4)
+                                .foregroundColor(Self.lighter(tint, 0.25))
+                        }
+                        Text(week.name).font(Ct.font(short ? 14 : 15, .heavy)).lineLimit(1)
+                            .foregroundStyle(LinearGradient(colors: [.white, Self.lighter(tint, 0.3)], startPoint: .leading, endPoint: .trailing))
+                    }
+                    .padding(.leading, skinRoom + 16).padding(.trailing, short ? 26 : 60)
+                    .frame(height: 40)
+                    .background(
+                        ZStack {
+                            if let picture = week.picture {
+                                GeometryReader { geo in
+                                    // The motif's side, large, its middle right of the banner
+                                    let h = geo.size.height * 3.6
+                                    let w = h * 16 / 9
+                                    Image(uiImage: picture).resizable().aspectRatio(contentMode: .fill)
+                                        .frame(width: w, height: h)
+                                        .offset(x: geo.size.width * 0.84 - w * 0.86, y: geo.size.height * 0.5 - h * 0.46)
+                                }
+                            } else {
+                                tint.opacity(0.18)
+                            }
+                            LinearGradient(stops: [.init(color: ground.opacity(0.9), location: 0), .init(color: ground.opacity(0.5), location: 0.6),
+                                                   .init(color: ground.opacity(0), location: 1)], startPoint: .leading, endPoint: .trailing)
+                        }
+                    )
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(tint.opacity(0.5), lineWidth: 1))
+                    .overlay(alignment: .topTrailing) {
+                        if calling {
+                            Circle().fill(tint).frame(width: 8, height: 8).opacity(lit ? 1 : 0.35).padding(.top, 7).padding(.trailing, 9)
+                        }
+                    }
+                    .padding(3)
+                    .overlay(Capsule().stroke(calling && lit ? tint.opacity(0.55) : .clear, lineWidth: 2))
+                    // Its controller skin, a sticker at the banner's edge
+                    if let skin = week.skin {
+                        Image(uiImage: skin).resizable().aspectRatio(contentMode: .fit).frame(width: 58)
+                            .rotationEffect(.degrees(-14)).offset(x: -5)
+                    }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(Capsule().fill(tint.opacity(0.09)))
-                .overlay(Capsule().stroke(tint.opacity(0.55), lineWidth: 1))
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -590,7 +629,7 @@ struct WeekPill: View {
         }
     }
 
-    /// A colour mixed towards white, as the desktop's Qt.tint for the pill's words.
+    /// A colour mixed towards white, as the desktop's Qt.tint for the banner's words.
     static func lighter(_ c: Color, _ by: CGFloat) -> Color {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a)

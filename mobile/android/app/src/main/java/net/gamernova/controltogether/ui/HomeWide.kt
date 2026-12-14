@@ -51,6 +51,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -246,9 +249,11 @@ private fun Header(
 
 
 /**
- * "New this week" (the desktop's MainView.qml weeklyButton): this week's look with its controller skin, in its
- * colour, a light that pulses until its window was seen here; opens that window (ThisWeek, LooksNotice.kt).
- * Nothing without a look of this week. `short`: the look's name alone (a phone, a narrow tablet).
+ * "New this week" (the desktop's WeekBanner.qml): this week's look as itself, a small banner of its own picture
+ * (the motif's side, darkened where the words stand), its name in its colour, its controller skin standing at the
+ * banner's edge like a sticker. Opens the look's window (ThisWeek, LooksNotice.kt). While that window was not seen
+ * here, a light at its corner and a ring in the look's colour call in two calm steps. Nothing without a look of this
+ * week. `short`: the name alone (a phone, a narrow tablet).
  */
 @Composable
 private fun WeekPill(short: Boolean, trailing: Dp = 0.dp) {
@@ -256,7 +261,6 @@ private fun WeekPill(short: Boolean, trailing: Dp = 0.dp) {
     val tint = remember(week.accent) {
         runCatching { Color(android.graphics.Color.parseColor(week.accent)) }.getOrDefault(Ct.focus)
     }
-    val ink = androidx.compose.ui.graphics.lerp(tint, Color.White, 0.45f)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     // Two calm steps, as the desktop's: no animation that keeps the screen drawing
@@ -268,22 +272,50 @@ private fun WeekPill(short: Boolean, trailing: Dp = 0.dp) {
             lit = !lit
         }
     }
+    val calling = !week.noticed
     val shape = RoundedCornerShape(999.dp)
-    val label = if (short) week.name else "New this week: ${week.name}"
-    Row(
-        Modifier.remoteReturn().clip(shape)
-            .background(tint.copy(alpha = if (focused) 0.2f else 0.09f))
-            .border(if (focused) 2.dp else 1.dp, if (focused) Ct.focus else tint.copy(alpha = 0.55f), shape)
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button,
-                onClickLabel = "This week's look and its controller skin") { net.gamernova.controltogether.ThisWeek.open?.invoke() }
-            .semantics { contentDescription = "New this week: ${week.name}" }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(tint.copy(alpha = if (!week.noticed && !lit) 0.35f else 1f)))
-        Spacer(Modifier.size(8.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = if (short) 130.dp else 260.dp))
+    val ground = Color(0xFF080712)
+    val skinRoom = if (week.skin != null) 40.dp else 0.dp
+    Box(Modifier.height(46.dp), contentAlignment = Alignment.CenterStart) {
+        Row(
+            Modifier.remoteReturn()
+                .border(2.dp, if (focused) Ct.focus else if (calling && lit) tint.copy(alpha = 0.55f) else Color.Transparent, shape)
+                .padding(3.dp)
+                .clip(shape)
+                .clickable(interactionSource = interaction, indication = null, role = Role.Button,
+                    onClickLabel = "This week's look and its controller skin") { net.gamernova.controltogether.ThisWeek.open?.invoke() }
+                .semantics { contentDescription = "New this week: ${week.name}" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.height(40.dp)) {
+                // The look's picture, the motif's side, large; dark where the words stand
+                val picture = week.picture
+                if (picture != null) Image(
+                    picture, contentDescription = null, contentScale = ContentScale.Crop,
+                    alignment = androidx.compose.ui.BiasAlignment(0.85f, -0.05f),
+                    modifier = Modifier.matchParentSize()
+                        .graphicsLayer(scaleX = 1.7f, scaleY = 1.7f, transformOrigin = TransformOrigin(0.86f, 0.46f)),
+                ) else Box(Modifier.matchParentSize().background(tint.copy(alpha = 0.18f)))
+                Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+                    0f to ground.copy(alpha = 0.9f), 0.6f to ground.copy(alpha = 0.5f), 1f to ground.copy(alpha = 0f))))
+                Box(Modifier.matchParentSize().border(1.dp, tint.copy(alpha = 0.5f), shape))
+                Column(Modifier.padding(start = skinRoom + 16.dp, end = if (short) 26.dp else 60.dp).align(Alignment.CenterStart)) {
+                    if (!short) Text("NEW THIS WEEK", color = androidx.compose.ui.graphics.lerp(tint, Color.White, 0.25f), fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold, letterSpacing = 1.4.sp, lineHeight = 11.sp, maxLines = 1)
+                    Text(week.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = if (short) 14.sp else 15.sp, lineHeight = 18.sp,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold,
+                            brush = Brush.horizontalGradient(listOf(Color.White, androidx.compose.ui.graphics.lerp(tint, Color.White, 0.3f)))),
+                        modifier = Modifier.widthIn(max = if (short) 130.dp else 220.dp))
+                }
+                if (calling) Box(Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 9.dp).size(8.dp).clip(CircleShape)
+                    .background(tint.copy(alpha = if (lit) 1f else 0.35f)))
+            }
+        }
+        // Its controller skin, a sticker at the banner's edge
+        week.skin?.let { skin ->
+            Image(skin, contentDescription = null, modifier = Modifier.offset(x = (-5).dp).width(58.dp)
+                .graphicsLayer(rotationZ = -14f))
+        }
     }
     if (trailing > 0.dp) Spacer(Modifier.size(trailing))
 }

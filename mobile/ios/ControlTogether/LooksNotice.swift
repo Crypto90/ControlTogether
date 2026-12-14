@@ -102,8 +102,10 @@ final class LooksNotice: NSObject, ObservableObject, WKScriptMessageHandler {
             wanted = !(m["id"] as? String ?? "").isEmpty
         case "look-week":
             let id = m["id"] as? String ?? ""
+            let picture = (m["preview"] as? Bool ?? false) ? LiveLooks.previewImage(id) : nil
+            let skin = (m["skin"] as? String).flatMap { Data(base64Encoded: $0) }.flatMap { UIImage(data: $0) }
             week = id.isEmpty ? nil : WeekLook(id: id, name: m["name"] as? String ?? "", accent: m["accent"] as? String ?? "",
-                                               noticed: m["noticed"] as? Bool ?? true)
+                                               noticed: m["noticed"] as? Bool ?? true, picture: picture, skin: skin)
         case "look-notice-close":
             showing = false
         case "look-see":
@@ -117,7 +119,7 @@ final class LooksNotice: NSObject, ObservableObject, WKScriptMessageHandler {
     }
 }
 
-/// This week's look for the start screen's "New this week" (the desktop's MainView.qml weeklyButton).
+/// This week's look for the start screen's "New this week" (the desktop's WeekBanner.qml).
 struct WeekLook: Equatable {
     let id: String
     let name: String
@@ -125,6 +127,9 @@ struct WeekLook: Equatable {
     let accent: String
     /// Its window was seen here: the light rests.
     let noticed: Bool
+    /// Its picture as the app keeps it, nil before it came; its controller skin at rest, nil without.
+    let picture: UIImage?
+    let skin: UIImage?
 
     var color: Color {
         let hex = accent.hasPrefix("#") ? String(accent.dropFirst()) : accent

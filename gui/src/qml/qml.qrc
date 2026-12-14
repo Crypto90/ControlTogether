@@ -38,6 +38,7 @@
     <file>SessionPinDialog.qml</file>
     <file>RemindDialog.qml</file>
     <file>WeeklyLookNotice.qml</file>
+    <file>WeekBanner.qml</file>
     <file>SupportNotice.qml</file>
     <file>EmoteWheel.qml</file>
     <file>GameNight.qml</file>

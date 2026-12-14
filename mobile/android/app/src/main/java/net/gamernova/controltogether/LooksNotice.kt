@@ -4,6 +4,7 @@ package net.gamernova.controltogether
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -41,8 +42,14 @@ import java.lang.ref.WeakReference
  * says when a notice waits. The app lays it over the start screen once the notice may show: no
  * session, no other question, the intro or another page; checked every 2 seconds, as the desktop.
  */
-/** This week's look for the start screen's "New this week" (looknotice.js tellWeek). */
-data class WeekLook(val id: String, val name: String, val accent: String, val noticed: Boolean)
+/**
+ * This week's look for the start screen's "New this week" (looknotice.js tellWeek): its picture as the app
+ * keeps it (null before it came), its controller skin at rest (null without).
+ */
+data class WeekLook(
+    val id: String, val name: String, val accent: String, val noticed: Boolean,
+    val picture: androidx.compose.ui.graphics.ImageBitmap?, val skin: androidx.compose.ui.graphics.ImageBitmap?,
+)
 
 /** This week's look as the notice's page last said (null for none), and its window at any time (LooksNotice.openWeek). */
 object ThisWeek {
@@ -154,8 +161,14 @@ class LooksNotice(context: Context) {
                 if (key.isNotEmpty()) LiveSettings.set(app, key, m.opt("value"))
             }
             "look-notice-want" -> wanted = m.optString("id").isNotEmpty()
-            "look-week" -> ThisWeek.look = m.optString("id").takeIf { it.isNotEmpty() }?.let {
-                WeekLook(it, m.optString("name"), m.optString("accent"), m.optBoolean("noticed", true))
+            "look-week" -> ThisWeek.look = m.optString("id").takeIf { it.isNotEmpty() }?.let { id ->
+                fun bitmap(bytes: ByteArray?) = bytes?.let {
+                    runCatching { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull()
+                }
+                val picture = if (m.optBoolean("preview")) bitmap(runCatching { LiveLooks.previewFile(app, id)?.readBytes() }.getOrNull()) else null
+                val skin = bitmap(runCatching { android.util.Base64.decode(m.optString("skin"), android.util.Base64.DEFAULT) }.getOrNull()
+                    ?.takeIf { it.isNotEmpty() })
+                WeekLook(id, m.optString("name"), m.optString("accent"), m.optBoolean("noticed", true), picture, skin)
             }
             "look-notice-close" -> showing = false
             "look-see" -> {
