@@ -195,6 +195,11 @@ function asked(onFriendAsk) {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+/** Until `done` holds (the answer is worked out with WebCrypto, slower on a busy machine), at most 2 s. */
+async function until(done, ms = 2000) {
+  const end = Date.now() + ms;
+  while (!done() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10));
+}
 
 test('a host that lets its friends control its computer asks; a friend\'s page answers, once for each ask', async () => {
   const host = await fc.makeIdentity();
@@ -209,7 +214,7 @@ test('a host that lets its friends control its computer asks; a friend\'s page a
   });
   const ask = await fc.makeFriendAsk(host, challenge, s.helloNonce);
   s.onMessage(new Uint8Array([P.PT.FriendAsk, ...ask]));
-  await settle();
+  await until(() => sent.length >= 1);
   assert.equal(sent.length, 1);
   assert.equal(sent[0][0], P.PT.FriendProof);
   // The host reads who answered, for this connection
@@ -221,7 +226,7 @@ test('a host that lets its friends control its computer asks; a friend\'s page a
   assert.equal(sent.length, 1);
   s.friendAnswerAt = 0;
   s.onMessage(new Uint8Array([P.PT.FriendAsk, ...ask]));
-  await settle();
+  await until(() => sent.length >= 2);
   assert.equal(sent.length, 2);
   assert.deepEqual([...sent[1]], [...sent[0]]);
   assert.equal(calls, 1);
