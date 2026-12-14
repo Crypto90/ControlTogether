@@ -52,12 +52,16 @@ bool Possible(QString *why)
 	return false;
 }
 
+// IsOn() and Note() are asked off the GUI thread as well (QmlSettings::askStartWithComputer): their own pool
 bool IsOn()
 {
 	if(@available(macOS 13.0, *))
 	{
-		const SMAppServiceStatus status = SMAppService.mainAppService.status;
-		return status == SMAppServiceStatusEnabled || status == SMAppServiceStatusRequiresApproval;
+		@autoreleasepool
+		{
+			const SMAppServiceStatus status = SMAppService.mainAppService.status;
+			return status == SMAppServiceStatusEnabled || status == SMAppServiceStatusRequiresApproval;
+		}
 	}
 	return false;
 }
@@ -111,8 +115,11 @@ QString Note()
 {
 	if(@available(macOS 13.0, *))
 	{
-		if(SMAppService.mainAppService.status == SMAppServiceStatusRequiresApproval)
-			return Text("Waiting for your OK in System Settings, General, Login Items.");
+		@autoreleasepool
+		{
+			if(SMAppService.mainAppService.status == SMAppServiceStatusRequiresApproval)
+				return Text("Waiting for your OK in System Settings, General, Login Items.");
+		}
 	}
 	return QString();
 }

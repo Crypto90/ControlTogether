@@ -13,9 +13,10 @@ import "controls" as C
 // Everything is saved as you go.
 //
 // Each page is a file of its own in settings/ (a C.SettingsPage). The page asked for is made
-// as the window opens; all the others right after, a little each frame (asynchronous
-// Loaders), so that the window is there at once and the search can still look through
-// every page; the ones not shown are see-through and switched off.
+// as the window opens; all the others once it has slid in, a little each frame (asynchronous
+// Loaders, in slices: QmlMainWindow's incubation controller), so that the window comes at once
+// and slides in smoothly, and the search can still look through every page; the ones not shown
+// are see-through and switched off. A page one goes to is made at once if it is not there yet.
 //
 // Keys and controller: the sidebar is one stop in the focus chain. Up and Down there
 // go through the pages, Right or Return goes into the page; Up from the top of a page
@@ -32,12 +33,13 @@ DialogView {
     property string showRow: ""
     /** What is typed into the search field, trimmed. */
     property string search: ""
-    /** Once the window is open: the pages not shown are made too, in the background. */
+    /** Once the window has slid in: the pages not shown are made too, in the background. */
     property bool restOfPages: false
     /** How many pages are made: the search looks again as more come. */
     property int pagesLoaded: 0
 
-    Component.onCompleted: restTimer.start()
+    // Not while it slides in: that is the stack's (Main.qml) push, then it is active (restTimer)
+    Component.onCompleted: if (!dialog.StackView.view) restTimer.start()
 
     readonly property var pages: [
         { key: "profile", group: "", title: qsTr("Your profile"), icon: "", file: "ProfilePage.qml" },
@@ -261,11 +263,18 @@ DialogView {
     Item {
         // DialogView's content; the window below covers DialogView's own bar as well
 
-        // A frame for the window and its first page, then the rest of the pages
+        // Once it stands: a few frames for the first page's pictures, then the rest of the pages
         Timer {
             id: restTimer
-            interval: 30
+            interval: 120
             onTriggered: dialog.restOfPages = true
+        }
+
+        Connections {
+            target: dialog.StackView
+            function onActivated() {
+                restTimer.start();
+            }
         }
 
         Timer {
@@ -769,9 +778,10 @@ DialogView {
                             y: 18
                             width: content.pageWidth
                             height: item ? item.implicitHeight : 0
-                            // The page asked for at once; the others once the window is open (or searched)
+                            // The page asked for at once; the others once the window stands (or searched).
+                            // The page shown is always made at once, one still being made then too
                             active: pageFlick.current || dialog.restOfPages || dialog.search !== ""
-                            asynchronous: dialog.restOfPages || !pageFlick.current
+                            asynchronous: !pageFlick.current
                             source: "settings/" + pageFlick.modelData.file
                             onLoaded: {
                                 dialog.pagesLoaded++;

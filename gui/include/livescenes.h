@@ -64,7 +64,7 @@ class LiveScenes : public QObject
 	 * fetched), owned (a code redeemed here covers it), locked (the installed one is locked, as in
 	 * looks), shopUrl (its item on Ko-fi, or the shop); and for the look of the week (weeklylook.h)
 	 * from ("YYYY-MM-DD" or ""), day ("7 Dec" in the user's locale, or ""), isNew (out within the last
-	 * 7 days, by UTC date), tried (chosen here at least once), ribbon ("New this week": new, and not
+	 * 7 days, by UTC date), tried (chosen here at least once), noticed (its window was seen here), ribbon ("New this week": new, and not
 	 * installed or never chosen), byItself (it came by itself to a supporter), accent (its colour:
 	 * the list's or the installed pack's, or "").
 	 */
@@ -254,8 +254,6 @@ class LiveScenes : public QObject
 		 */
 		void AfterStore();
 		void InstallNextByItself();
-		/** Whether the project's list is asked for without the page: for the notice or installing by themselves. */
-		bool WeeklyWanted() const;
 		/**
 		 * Whether this installation uses stream scenes, as far as its settings tell: a look chosen now
 		 * or ever, one installed, the overlay for OBS on, or live streaming set up (a stream key

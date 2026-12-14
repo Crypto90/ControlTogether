@@ -18,6 +18,11 @@ Item {
     property string shape: "ds"
     /** Size relative to PadView's 807 pixels in width, so that both stand side by side. */
     property real factor: 0.22
+    /**
+     * Only the pictures that show now are read (a page of many, as Controller skins' cards): a pressed
+     * one would come a moment after its press. Off on the game picture, where each must be there at once.
+     */
+    property bool onlyShown: false
 
     readonly property var info: store ? Chiaki.skins.describe(store) : ({})
     readonly property var drawn: info && info.shapes ? info.shapes[shape] || null : null
@@ -83,7 +88,8 @@ Item {
             readonly property bool rightCap: modelData === "cap1" || modelData === "cap1on"
             width: skinPad.width
             height: skinPad.height
-            source: "image://skin/" + skinPad.store + "/" + skinPad.shape + "/" + modelData
+            source: skinPad.onlyShown && !skinPad.shown(modelData) ? ""
+                    : "image://skin/" + skinPad.store + "/" + skinPad.shape + "/" + modelData
             sourceSize.width: Math.ceil(skinPad.width * Screen.devicePixelRatio)
             sourceSize.height: Math.ceil(skinPad.height * Screen.devicePixelRatio)
             asynchronous: true
