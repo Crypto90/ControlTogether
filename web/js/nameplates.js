@@ -1307,116 +1307,148 @@ const DECO = {
     }
   },
   ferns(ctx, p, cx, cy, r, rr, w, t) {
-    // Frost ferns on a window pane: long feathered fronds growing along the ring in curves, rime on its rim,
-    // ice crystals twinkling at their tips, lit rose by the dawn
-    const grow = 0.9 + 0.1 * Math.sin(t * 0.35);
+    // Hoarfrost on the ring: a coat of fine ice needles grown out from its edge, some forked, lit rose by the dawn on
+    // one side, a soft frost bloom behind them and crystals glittering in turn
+    const rnd = (i) => {
+      const v = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    const edge = rr + w * 0.42;
+    const bloom = ctx.createRadialGradient(cx, cy, edge, cx, cy, edge + w * 1.6);
+    bloom.addColorStop(0, 'rgba(220, 238, 255, 0.28)');
+    bloom.addColorStop(1, 'rgba(220, 238, 255, 0)');
+    ctx.fillStyle = bloom;
+    ctx.beginPath();
+    ctx.arc(cx, cy, edge + w * 1.6, 0, Math.PI * 2);
+    ctx.arc(cx, cy, edge, 0, Math.PI * 2, true);
+    ctx.fill();
+    // Three passes by colour: ice white, glacier blue, dawn rose (the needles facing the light on the right)
+    const n = 200;
+    const groups = [['rgba(240, 248, 255, 0.85)', 0], ['rgba(159, 208, 245, 0.8)', 1], ['rgba(246, 168, 189, 0.85)', 2]];
     ctx.lineCap = 'round';
-    const frond = (a0, a1, d0, d1, size) => {
-      const n = 24;
-      const pts = [];
-      for (let i = 0; i <= n; i++) {
-        const f = i / n;
-        pts.push(around(cx, cy, rr + w * (d0 + (d1 - d0) * f), a0 + (a1 - a0) * grow * f));
-      }
-      const g = ctx.createLinearGradient(pts[0][0], pts[0][1], pts[n][0], pts[n][1]);
-      g.addColorStop(0, 'rgba(233, 244, 255, 0.95)');
-      g.addColorStop(1, 'rgba(246, 168, 189, 0.9)');
-      ctx.strokeStyle = g;
-      ctx.shadowColor = 'rgba(159, 208, 245, 0.9)';
-      ctx.shadowBlur = w * 0.5;
-      ctx.lineWidth = Math.max(1, w * 0.13);
-      ctx.beginPath();
-      pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-      ctx.stroke();
-      // Barbs both sides, leaning to the tip, shorter toward it and on the side facing the picture; each feathered
+    ctx.shadowColor = 'rgba(159, 208, 245, 0.7)';
+    ctx.shadowBlur = w * 0.3;
+    for (const [colour, group] of groups) {
+      ctx.strokeStyle = colour;
       ctx.lineWidth = Math.max(0.75, w * 0.075);
       ctx.beginPath();
-      for (let i = 1; i < n; i++) {
-        const [x, y] = pts[i];
-        const [nx, ny] = pts[i + 1];
-        const dir = Math.atan2(ny - y, nx - x);
-        const base = Math.hypot(x - cx, y - cy);
-        for (const side of [-1, 1]) {
-          const b = dir + side * 0.7;
-          let len = w * (0.35 + size * (1 - i / n));
-          if (Math.hypot(x + Math.cos(b) * len - cx, y + Math.sin(b) * len - cy) < base) len *= 0.35;
-          const bx = x + Math.cos(b) * len, by = y + Math.sin(b) * len;
-          ctx.moveTo(x, y);
-          ctx.lineTo(bx, by);
-          for (const q of [0.3, 0.55, 0.8]) {
-            const fx = x + (bx - x) * q, fy = y + (by - y) * q;
-            const fl = len * 0.34 * (1.1 - q * 0.6);
-            ctx.moveTo(fx, fy);
-            ctx.lineTo(fx + Math.cos(b + 0.6) * fl, fy + Math.sin(b + 0.6) * fl);
-            ctx.moveTo(fx, fy);
-            ctx.lineTo(fx + Math.cos(b - 0.6) * fl, fy + Math.sin(b - 0.6) * fl);
-          }
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + (rnd(i) - 0.5) * 0.05;
+        const lit = Math.cos(a + 0.35) > 0.55 && rnd(i + 500) > 0.35;
+        const mine = lit ? 2 : (rnd(i + 900) > 0.6 ? 1 : 0);
+        if (mine !== group) continue;
+        // Longer on the top and the dawn side, short and fine below
+        const len = w * (0.25 + 1.6 * rnd(i + 100) * rnd(i + 100)) * (0.65 + 0.35 * (1 - Math.sin(a)) / 2 + 0.2 * Math.max(0, Math.cos(a)));
+        const d = a + (rnd(i + 200) - 0.5) * 0.55;
+        const [x0, y0] = around(cx, cy, edge, a);
+        const x1 = x0 + Math.cos(d) * len, y1 = y0 + Math.sin(d) * len;
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        if (len > w * 0.7) {
+          // A fork two thirds out, as needle frost grows
+          const fx = x0 + (x1 - x0) * 0.62, fy = y0 + (y1 - y0) * 0.62;
+          const side = rnd(i + 300) > 0.5 ? 1 : -1;
+          ctx.moveTo(fx, fy);
+          ctx.lineTo(fx + Math.cos(d + side * 0.55) * len * 0.38, fy + Math.sin(d + side * 0.55) * len * 0.38);
         }
       }
       ctx.stroke();
-      ctx.shadowBlur = 0;
-      return pts[n];
-    };
-    const tips = [frond(-Math.PI * 0.04, -Math.PI * 0.5, 1.3, 3.0, 2.7), frond(-Math.PI * 0.62, -Math.PI * 0.98, 1.3, 2.7, 2.3),
-      frond(Math.PI * 0.04, Math.PI * 0.25, 1.2, 2.2, 1.7), frond(Math.PI * 1.02, Math.PI * 0.8, 1.2, 2.3, 1.8)];
-    // Rime on the rim of the ring, over the top
-    ctx.strokeStyle = 'rgba(240, 248, 255, 0.45)';
-    ctx.lineWidth = Math.max(0.75, w * 0.06);
-    ctx.beginPath();
-    for (let i = 0; i < 60; i++) {
-      const a = -Math.PI * 1.02 + i * (Math.PI * 1.2 / 60);
-      const len = w * (0.12 + 0.22 * Math.abs(Math.sin(i * 2.3)));
-      const [x0, y0] = around(cx, cy, rr + w * 0.5, a);
-      const [x1, y1] = around(cx, cy, rr + w * 0.5 - len, a + Math.sin(i * 1.7) * 0.05);
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
     }
-    ctx.stroke();
-    // Six-pointed ice crystals at the tips, twinkling in turn
-    tips.forEach(([x, y], i) => {
-      const tw = (Math.sin(t * 2 + i * 1.7) + 1) / 2;
-      const s = w * (0.45 + 0.25 * tw);
-      glint(ctx, x, y, w * (0.6 + 0.6 * tw), 'rgba(246, 183, 160, 0.6)');
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(t * 0.3 + i);
-      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.55 + 0.45 * tw).toFixed(3)})`;
-      ctx.lineWidth = Math.max(1, w * 0.1);
+    ctx.shadowBlur = 0;
+    // The ring itself iced over: a crust of fine frost grains on it
+    for (let i = 0; i < 150; i++) {
+      const a = rnd(i + 1100) * Math.PI * 2;
+      const [x, y] = around(cx, cy, rr + w * (rnd(i + 1200) - 0.5) * 0.85, a);
+      ctx.fillStyle = `rgba(245, 250, 255, ${(0.25 + 0.45 * rnd(i + 1300)).toFixed(3)})`;
       ctx.beginPath();
-      for (let k = 0; k < 3; k++) {
-        const a = (k * Math.PI) / 3;
-        ctx.moveTo(-Math.cos(a) * s, -Math.sin(a) * s);
-        ctx.lineTo(Math.cos(a) * s, Math.sin(a) * s);
-      }
-      ctx.stroke();
-      ctx.restore();
-    });
-  },
-  icing(ctx, p, cx, cy, r, rr, w, t) {
-    // An iced gingerbread biscuit: spice flecks in the baked ring, royal icing piped round it in scallops with sugar
-    // pearls, a gingerbread figure waving, an iced star, a star anise and a turning peppermint
-    for (let i = 0; i < 34; i++) {
-      const [x, y] = around(cx, cy, rr + w * 0.32 * Math.sin(i * 2.7), i * 0.19 + Math.sin(i) * 0.05);
-      ctx.fillStyle = 'rgba(80, 36, 12, 0.45)';
-      ctx.beginPath();
-      ctx.arc(x, y, w * (0.05 + 0.04 * Math.abs(Math.sin(i * 1.3))), 0, Math.PI * 2);
+      ctx.arc(x, y, w * (0.04 + 0.07 * rnd(i + 1400)), 0, Math.PI * 2);
       ctx.fill();
     }
-    const n = 18;
-    const R = rr + w * 0.62;
-    const piping = (dy, colour, width) => {
-      ctx.strokeStyle = colour;
-      ctx.lineWidth = width;
-      ctx.lineCap = 'round';
+    // Crystals glittering among the needles, a few at a time
+    for (let i = 0; i < 14; i++) {
+      const tw = Math.max(0, Math.sin(t * 1.6 + i * 2.39));
+      if (tw < 0.25) continue;
+      const a = rnd(i + 700) * Math.PI * 2;
+      const [x, y] = around(cx, cy, edge + w * (0.3 + 0.8 * rnd(i + 800)), a);
+      const s = w * (0.25 + 0.35 * tw);
+      glint(ctx, x, y, s * 1.6, Math.cos(a + 0.35) > 0.55 ? 'rgba(246, 183, 160, 0.7)' : 'rgba(220, 238, 255, 0.7)');
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.4 + 0.6 * tw).toFixed(3)})`;
+      ctx.lineWidth = Math.max(0.75, w * 0.07);
       ctx.beginPath();
+      for (let k = 0; k < 3; k++) {
+        const q = (k * Math.PI) / 3 + i;
+        ctx.moveTo(x - Math.cos(q) * s, y - Math.sin(q) * s);
+        ctx.lineTo(x + Math.cos(q) * s, y + Math.sin(q) * s);
+      }
+      ctx.stroke();
+    }
+  },
+  icing(ctx, p, cx, cy, r, rr, w, t) {
+    // The whole frame one iced gingerbread biscuit with a window: baked biscuit round the ring out to its scalloped
+    // edge, spice flecks, royal icing piped along the edge with sugar pearls, a dotted icing line round the window;
+    // a gingerbread figure waving, an iced star, a star anise and a turning peppermint beside it
+    const n = 18;
+    const R = rr + w * 1.25;
+    const scallops = (dy, from) => {
       for (let i = 0; i < n; i++) {
         const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
         const [x0, y0] = around(cx, cy + dy, R, a0);
         const [x1, y1] = around(cx, cy + dy, R, a1);
         const [mx, my] = around(cx, cy + dy, R + w * 1.0, (a0 + a1) / 2);
-        ctx.moveTo(x0, y0);
+        if (from || i) ctx.lineTo(x0, y0);
+        else ctx.moveTo(x0, y0);
         ctx.quadraticCurveTo(mx, my, x1, y1);
       }
+    };
+    // The biscuit: the scalloped shape with the window cut out (wound the other way)
+    const dough = ctx.createRadialGradient(cx, cy, rr, cx, cy, R + w * 0.6);
+    dough.addColorStop(0, '#9a5424');
+    dough.addColorStop(0.45, '#b8743a');
+    dough.addColorStop(1, '#8a4a1e');
+    ctx.fillStyle = dough;
+    ctx.shadowColor = 'rgba(40, 14, 4, 0.6)';
+    ctx.shadowBlur = w * 0.6;
+    ctx.shadowOffsetY = w * 0.15;
+    ctx.beginPath();
+    scallops(0, false);
+    ctx.closePath();
+    ctx.moveTo(cx + rr, cy);
+    ctx.arc(cx, cy, rr, 0, -Math.PI * 2, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    // The ring again on top, as the biscuit's baked rim round the window
+    const rim = roundGradient(ctx, -Math.PI / 2 + t * 0.6, cx, cy, rr);
+    p.ring.forEach((c, i) => rim.addColorStop(i / (p.ring.length - 1), c));
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 40; i++) {
+      const [x, y] = around(cx, cy, rr + w * (0.75 + 0.9 * Math.abs(Math.sin(i * 2.7))), i * 0.157 + Math.sin(i) * 0.06);
+      ctx.fillStyle = 'rgba(70, 30, 10, 0.5)';
+      ctx.beginPath();
+      ctx.arc(x, y, w * (0.05 + 0.05 * Math.abs(Math.sin(i * 1.3))), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Dotted icing round the window
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 36; i++) {
+      const [x, y] = around(cx, cy, rr + w * 0.78, (i / 36) * Math.PI * 2);
+      ctx.beginPath();
+      ctx.arc(x, y, w * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const piping = (dy, colour, width) => {
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      scallops(dy, false);
+      ctx.closePath();
       ctx.stroke();
     };
     piping(w * 0.16, 'rgba(50, 20, 6, 0.6)', Math.max(1, w * 0.36));
@@ -1433,7 +1465,7 @@ const DECO = {
       ctx.fill();
     }
     // The iced star, upper left
-    const [sx, sy] = around(cx, cy, rr + w * 2.7, -Math.PI * 0.76);
+    const [sx, sy] = around(cx, cy, rr + w * 3.2, -Math.PI * 0.76);
     ctx.save();
     ctx.translate(sx, sy);
     ctx.rotate(Math.sin(t * 0.9) * 0.12);
@@ -1453,7 +1485,7 @@ const DECO = {
     ctx.fill();
     ctx.restore();
     // A star anise, upper right
-    const [ax, ay] = around(cx, cy, rr + w * 2.3, -Math.PI * 0.28);
+    const [ax, ay] = around(cx, cy, rr + w * 2.9, -Math.PI * 0.28);
     ctx.save();
     ctx.translate(ax, ay);
     ctx.rotate(0.3 + t * 0.15);
@@ -1472,7 +1504,7 @@ const DECO = {
     }
     ctx.restore();
     // A peppermint, lower left, turning
-    const [mx, my] = around(cx, cy, rr + w * 2.0, Math.PI * 0.8);
+    const [mx, my] = around(cx, cy, rr + w * 2.6, Math.PI * 0.8);
     ctx.save();
     ctx.translate(mx, my);
     ctx.rotate(t * 0.8);
@@ -1492,7 +1524,7 @@ const DECO = {
     glint(ctx, mx - w * 0.45, my - w * 0.45, w * 0.6, 'rgba(255, 255, 255, 0.8)');
     // The gingerbread figure, lower right, waving
     const s = w * 2.0;
-    const [gx, gy] = around(cx, cy, rr + w * 3.0, Math.PI * 0.2);
+    const [gx, gy] = around(cx, cy, rr + w * 3.4, Math.PI * 0.2);
     const wave = Math.sin(t * 3) * 0.35;
     ctx.save();
     ctx.translate(gx, gy);
@@ -1552,7 +1584,7 @@ const DECO = {
     // Sugar sparkling here and there
     for (let i = 0; i < 5; i++) {
       const lit = (Math.sin(t * 2.5 + i * 1.9) + 1) / 2;
-      const [x, y] = around(cx, cy, rr + w * 1.4, i * 1.3 + 0.4);
+      const [x, y] = around(cx, cy, rr + w * 2.2, i * 1.3 + 0.4);
       if (lit > 0.6) glint(ctx, x, y, w * 0.7 * lit, 'rgba(255, 224, 112, 0.9)');
     }
   },
