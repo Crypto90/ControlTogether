@@ -120,6 +120,29 @@ in the tray, and moderation: blocking people, and removing and banning them from
   code: the old link and code stop working, the friends stay. A friend code that was replaced stays
   its player's for 30 days, so that nobody else takes it over meanwhile.
 
+### Bring your friends
+
+One who brings three friends new to ControlTogether gets the Kindred set: one piece of every premium
+kind (a controller skin, a nameplate, eight emotes, an entrance and a stream look), made for it and never
+sold, not even to supporters. The friends list shows its card at the top (the page's
+`friends/panel.js` buildBring, the desktop's `BringFriendsCard.qml`; the phones show the page's panel).
+
+- **The invite**: the looks server gives each installation an invite code (`action=invite`,
+  server/looks/README.md "Bring your friends"); it goes on one's card as `"invite"`, sealed with the rest.
+- **Who came**: a friend counts as new while friends came on in their app in the last 14 days and they
+  had no friend before. Adding one with one's link (or saying yes to one's request), their app sees the
+  invite on one's card and remembers that it came through one (`came`); its request or yes says so
+  (`"brought": true`), and one's app marks them (`brought`).
+- **Playing together**: every half minute of a session, each app hands the players' names to its friends
+  client (`played()`); time with a friend of Bring your friends adds up by their name.
+- **The vouch**: at 20 minutes the new friend's app signs `psrpt-vouch1 <invite code>` with its
+  installation key and sends it to the looks server (`action=vouch`), once in that installation's life.
+  The server gives the set to the third, from two networks over two days; the card that says so comes
+  once, and Put it on redeems the set's code in the apps (the page names the code for the app).
+- **What the servers learn**: the friends server nothing new (the invite is inside the sealed card). The
+  looks server the invite code's owner token, and for each vouch a keyed hash of the network and the
+  day, until the set is given; then only how many vouched.
+
 ### 3. Status and activity
 
 - **What a player shows:** Online, Away (no input for a while), Busy (no notifications), or
