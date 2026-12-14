@@ -1716,23 +1716,24 @@
   height: 100%;
   pointer-events: none;
 }
-/* Three of a pack's emotes, the middle one in front */
+/* Three of a pack's emotes, the middle one in front (sized by the picture's height, as GiftPicture.qml) */
 .gift-pic .gift-emotes {
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 66%;
-  max-width: 100%;
 }
 .gift-pic .gift-emote {
-  height: 80%;
+  height: min(53%, 29cqw);
+  width: auto;
   aspect-ratio: 1;
   object-fit: contain;
-  margin: 0 -7%;
+  margin: 0 -2.5%;
   filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.35));
 }
 .gift-pic .gift-emote.e0 { transform: rotate(-10deg); }
-.gift-pic .gift-emote.e1 { height: 100%; position: relative; z-index: 1; }
+.gift-pic .gift-emote.e1 { height: min(66%, 36cqw); position: relative; z-index: 1; }
 .gift-pic .gift-emote.e2 { transform: rotate(10deg); }
 .gift-pic .pad.skin-pad { position: relative; flex: none; }
 .gift-pic .pad.skin-pad img.sprite {
