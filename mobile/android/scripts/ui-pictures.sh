@@ -92,6 +92,11 @@ open 6 --es page howto; mode; shot 12-howto
 # The card after a good session (ui/SupportCard.kt), with people made up for it; the remote Up onto its ways
 open 6 --es page support; mode; shot 12-support
 if [ "$input" = remote ]; then adb shell input keyevent KEYCODE_DPAD_UP; sleep 1; shot 12-support-lit; fi
+# Your game night's sheet (ui/GameNightSheet.kt): its cards are drawn by the page in a web view without a window
+open 14 --es page gamenight; mode; shot 13-gamenight
+if [ "$input" = remote ]; then adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 1; shot 13-gamenight-lit
+# By touch: the row of pictures moved on (where it does not fit), to the moments' pictures, each with everybody
+else adb shell input swipe $((w * 4 / 5)) $((h / 2)) $((w / 5)) $((h / 2)) 500; sleep 2; shot 13-gamenight-moments; fi
 # The desktop's pages over the start page (CtPage): Register, the console's PIN, Pair, What it shares
 for page in register pin pair shares; do open 6 --es page $page; mode; shot "13-$page"; done
 # The AYN Thor's lower screen (413 x 360, as an overlay display of its size on this one): what it shows beside the start page

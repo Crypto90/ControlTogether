@@ -32,6 +32,7 @@
 #include <coplay/video.h>
 
 #include "coplaymeet.h"
+#include "gamenight.h"
 #include "coplayrooms.h"
 #include "coplayupnp.h"
 #include "keymap.h"
@@ -59,6 +60,8 @@
 #include <QMutexLocker>
 #include <QPointer>
 #include <QTimer>
+
+#include <bitset>
 #include <QRegularExpression>
 #include <QSet>
 #include <QVariantMap>
@@ -247,6 +250,13 @@ struct CoPlayState
 	CoPlayCamera *camera = nullptr; // owned by the session object
 	QTimer *media_timer = nullptr;
 	bool media_started = false;
+	// The game night's moments (gamenight.h): each player's buttons as last seen, the presses since
+	// the last half second, how many 50 ms ticks of it have passed; whether the room panel wants inputs
+	QTimer *night_timer = nullptr;
+	QHash<int, uint32_t> night_buttons;
+	QHash<int, uint32_t> night_presses;
+	int night_ticks = 0;
+	bool hud_wants_inputs = false;
 	bool voice_wanted = true;
 	bool camera_on_start = false;
 	bool show_cams = true;
@@ -1325,6 +1335,9 @@ void StreamSession::CoPlayStopThreads()
 {
 	if(!coplay)
 		return;
+	// The game night's ticks stop with the session (the evening itself goes on, Main.qml ends it)
+	if(coplay->night_timer)
+		coplay->night_timer->stop();
 	// First what sends through them: the microphone (its audio thread), the room's music, the camera
 	// and a capture card
 	if(coplay->voice)
@@ -4199,6 +4212,15 @@ void StreamSession::CoPlayStartMedia()
 		return;
 	coplay->media_started = true;
 
+	// The game night (gamenight.h): what everybody presses every 50 ms, a half second at a time
+	coplay->night_timer = new QTimer(this);
+	coplay->night_timer->setInterval(50);
+	connect(coplay->night_timer, &QTimer::timeout, this, [this]() { CoPlayNightTick(); });
+	coplay->night_timer->start();
+	// A guest needs everybody's buttons for it (as the room panel's controllers do)
+	if(IsCoPlayGuest())
+		coplaySetWantInputs(coplay->hud_wants_inputs);
+
 	coplay->voice->SetSendCallback([this](const uint8_t *data, size_t size) {
 		// On the microphone's thread; both ends outlive the microphone (see CoPlayStopThreads)
 		std::shared_ptr<coplay::Client> client;
@@ -4694,6 +4716,81 @@ QVariantMap StreamSession::coplayPadStates()
 	return out;
 }
 
+void StreamSession::CoPlayNightTick()
+{
+	if(!coplay || !coplay->voice || !game_night || !game_night->running())
+		return;
+	QVariantList players;
+	coplay::PadState local;
+	coplay::InputsSnapshot inputs;
+	bool have_inputs = false;
+	{
+		QMutexLocker locker(&coplay->mutex);
+		players = coplay->players;
+		local = coplay->local_pad;
+		if(coplay->client)
+		{
+			inputs = coplay->guest_inputs;
+			have_inputs = coplay->have_guest_inputs;
+		}
+	}
+	if(IsCoPlayHosting())
+	{
+		inputs = coplay->host->Inputs();
+		have_inputs = true;
+	}
+	// Each button pressed once: what is down now that was not the last time
+	const auto count = [this](int slot, uint32_t buttons) {
+		const uint32_t down = buttons & ~coplay->night_buttons.value(slot, 0);
+		if(down)
+			coplay->night_presses[slot] += static_cast<uint32_t>(std::bitset<32>(down).count());
+		coplay->night_buttons[slot] = buttons;
+	};
+	int own_slot = -1;
+	for(const QVariant &v : std::as_const(players))
+	{
+		const QVariantMap p = v.toMap();
+		if(p.value("you").toBool())
+			own_slot = p.value("slot").toInt();
+	}
+	if(own_slot >= 0)
+		count(own_slot, local.buttons);
+	if(have_inputs)
+	{
+		for(const coplay::PlayerInput &input : inputs.players)
+		{
+			if(input.slot != own_slot)
+				count(input.slot, input.buttons);
+		}
+	}
+	if(++coplay->night_ticks < 10)
+		return;
+	coplay->night_ticks = 0;
+
+	// A half second: everybody, how loud each was (as heard here), the buttons each pressed
+	double voices[VoiceChat::kMaxPlayers] = {};
+	double own = 0;
+	coplay->voice->TakeLoudness(voices, &own);
+	std::vector<GameNight::Seen> seen;
+	for(const QVariant &v : std::as_const(players))
+	{
+		const QVariantMap p = v.toMap();
+		const int slot = p.value("slot").toInt();
+		if(slot < 0)
+			continue;
+		GameNight::Seen s;
+		s.id = static_cast<uint32_t>(slot) + 1;
+		s.name = p.value("name").toString();
+		s.voice = p.value("you").toBool() ? own : slot < VoiceChat::kMaxPlayers ? voices[slot] : 0.0;
+		s.presses = coplay->night_presses.value(slot, 0);
+		s.controller = p.value("canControl").toBool() && p.value("controller").toInt() != 0;
+		seen.push_back(s);
+	}
+	coplay->night_presses.clear();
+	// Emotes join here with the session's emotes (one hook, empty until then)
+	game_night->Sample(seen, {});
+}
+
 QVariantMap StreamSession::coplayOwnPlayer()
 {
 	QVariantMap me;
@@ -4721,6 +4818,9 @@ void StreamSession::coplaySetWantInputs(bool wanted)
 {
 	if(!IsCoPlayGuest())
 		return;
+	// The room panel's wish, and the game night's while the evening runs (its moments count everybody's buttons)
+	coplay->hud_wants_inputs = wanted;
+	wanted = wanted || (game_night && game_night->running());
 	uint8_t want = coplay->client->Want();
 	uint8_t updated = static_cast<uint8_t>(wanted ? (want | coplay::kWantInputs) : (want & ~coplay::kWantInputs));
 	if(updated != want)

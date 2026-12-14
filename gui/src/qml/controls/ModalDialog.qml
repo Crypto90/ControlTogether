@@ -20,7 +20,7 @@ QQC.Dialog {
     property string kicker: ""
     /** The badge's line icon (qrc:/icons/ui/<name>.svg); empty: the kind's own. */
     property string iconName: ""
-    /** "small" (420), "medium" (500) or "wide" (600); never wider than the window less 32 a side. */
+    /** "small" (420), "medium" (500), "wide" (600) or "pictures" (1060, GameNight.qml); never wider than the window less 32 a side. */
     property string size: "medium"
     /** The body as plain text, paragraphs apart by a blank line; pieces may follow (the default property). */
     property string text: ""
@@ -40,6 +40,8 @@ QQC.Dialog {
     property string closeWith: cancelWith
     /** The primary answer closes the box; false: it stays (Copy the command, then Done). */
     property bool primaryCloses: true
+    /** The third answer leaves the dialog open (GameNight.qml's Save picture…: the pictures must still be there). */
+    property bool tertiaryCloses: true
     /** The primary answer can be given now (false while something it started is busy). */
     property bool primaryEnabled: true
     /** The body beside the badge, under the title; false: across the card (steps, commands, logs). */
@@ -60,7 +62,7 @@ QQC.Dialog {
     /** Closed with the × or Escape where that answers nothing. */
     signal dismissed()
 
-    readonly property int cardWidth: Math.max(260, Math.min(size === "small" ? 420 : size === "wide" ? 600 : 500,
+    readonly property int cardWidth: Math.max(260, Math.min(size === "small" ? 420 : size === "wide" ? 600 : size === "pictures" ? 1060 : 500,
                                                             (parent ? parent.width : 600) - 32))
     readonly property int bodyWidth: cardWidth - 48 - (bodyBesideBadge ? 60 : 0)
     /** The answers left to right, as the foot shows them. */
@@ -106,6 +108,10 @@ QQC.Dialog {
             secondaryChosen();
             box.reject();
         } else if (which === "tertiary") {
+            if (!tertiaryCloses) {
+                tertiaryChosen();
+                return;
+            }
             restoreFocus();
             tertiaryChosen();
             box.close();

@@ -728,17 +728,74 @@ Item {
     property double supportSessionStart: 0
     property var supportPeople: []
     property var supportPending: null
+    // Your game night (gamenight.h, GameNight.qml): the evening's pictures once it is over, oneself as the
+    // session last showed us, the game and what it ran on
+    property var nightPending: null
+    property var nightSelf: null
+    property string nightGame: ""
+    property string nightConsole: ""
 
     SupportNotice {
         id: supportNotice
         onSupport: Qt.openUrlExternally("https://ko-fi.com/crypto90")
         onSkins: root.showSettingsDialog("skins")
         onGift: root.showFriends("")
+        property bool nightChosen: false
+        onOpened: nightChosen = false
+        onNight: {
+            nightChosen = true;
+            root.showGameNight();
+        }
+        // Closed without the evening's pictures: the note offers them still
+        onClosed: if (nightReady && !nightChosen) gameNightNote.show()
+    }
+
+    GameNight {
+        id: gameNight
+    }
+
+    GameNightNote {
+        id: gameNightNote
+        onOpen: root.showGameNight()
+    }
+
+    /** The evening's pictures to pick from: the note's Open, or the card's way to them. */
+    function showGameNight() {
+        if (!root.nightPending)
+            return;
+        gameNight.evening = root.nightPending;
+        gameNight.open();
+    }
+
+    /** A player as the session lists them, with their controller as last seen (a free colour, or a skin by its store id). */
+    function nightPerson(p, before) {
+        const out = Object.assign({}, before || {}, { name: p.name || "", avatarUrl: p.avatarUrl || (before ? before.avatarUrl : "") });
+        const shape = p.controller === 4 ? "ds4" : p.controller === 2 ? "xb" : "ds";
+        if (p.look === "colour")
+            Object.assign(out, { pad: { kind: "colour", colour: p.lookColour || "", shape: shape,
+                own: shape === "xb" ? p.lookColourXb || "" : shape === "ds4" ? p.lookColourDs4 || "" : "" }, store: "" });
+        else if (p.look === "skin" && p.skin)
+            Object.assign(out, { pad: { kind: "skin", id: "", shape: shape }, store: p.skin });
+        return out;
     }
 
     function gatherSupportPeople() {
         const players = Chiaki.session ? Chiaki.session.coplayPlayers || [] : [];
         const list = root.supportPeople.slice();
+        // For the game night: oneself, the game and what it runs on
+        if (Chiaki.session) {
+            const s = Chiaki.session;
+            const joined = s.coplayJoinedRoom || {};
+            const game = s.coplayHosting ? s.coplayRoomGame || "" : joined.game || "";
+            if (game)
+                root.nightGame = game;
+            const source = s.coplayHosting ? (s.pcSource ? 1 : 0) : s.coplayHostSource;
+            root.nightConsole = source === 1 ? "PC" : source === 2 ? "Xbox" : s.ps5 ? "PS5" : "PS4";
+            for (const p of players) {
+                if (p.you)
+                    root.nightSelf = root.nightPerson(p, root.nightSelf);
+            }
+        }
         for (const p of players) {
             if (p.you || !p.name)
                 continue;
@@ -771,6 +828,13 @@ Item {
         if (Chiaki.session && root.supportSessionStart === 0) {
             root.supportSessionStart = Date.now();
             root.supportPeople = [];
+            // A new evening: its moments from the start, the last one's pictures go
+            Chiaki.gameNight.start();
+            root.nightPending = null;
+            root.nightSelf = null;
+            root.nightGame = "";
+            root.nightConsole = "";
+            gameNightNote.hide();
             return;
         }
         if (Chiaki.session || Chiaki.reconnecting || root.supportSessionStart === 0)
@@ -779,29 +843,49 @@ Item {
         const people = root.supportPeople;
         root.supportSessionStart = 0;
         root.supportPeople = [];
+        // A good evening (half an hour or more with somebody): its pictures; a short one, or alone, none
+        if (minutes >= 30 && people.length > 0 && !Chiaki.window.directStream) {
+            const n = Chiaki.gameNight.finish();
+            if (n && n.minutes !== undefined) {
+                const self = root.nightSelf || { name: Chiaki.settings.coplayName || qsTr("You"), avatarUrl: "" };
+                root.nightPending = Object.assign({}, n, { people: [self].concat(people), game: root.nightGame,
+                    consoleName: root.nightConsole, day: new Date() });
+            }
+        } else
+            Chiaki.gameNight.discard();
         if (minutes >= 30 && people.length > 0 && !Chiaki.window.directStream && Chiaki.settings.supportNoticeDue())
             root.supportPending = { minutes: minutes, people: people };
     }
 
     function showSupportNotice() {
-        if (!root.supportPending || Chiaki.session || supportNotice.visible || weeklyLookNotice.visible || stack.depth > 1
+        if ((!root.supportPending && !root.nightNoteDue) || Chiaki.session || supportNotice.visible || weeklyLookNotice.visible || stack.depth > 1
             || !stack.currentItem || stack.currentItem.objectName !== "mainView" || confirmDialog.visible || infoDialog.visible
-            || sessionOverDialog.visible || remindDialog.visible || friendsPanel.visible)
+            || sessionOverDialog.visible || remindDialog.visible || friendsPanel.visible || gameNight.visible)
             return;
         const pending = root.supportPending;
         root.supportPending = null;
-        if (!Chiaki.settings.supportNoticeDue())
+        const night = root.nightNoteDue;
+        root.nightNoteDue = false;
+        if (!pending || !Chiaki.settings.supportNoticeDue()) {
+            // The evening's pictures alone: the note at the foot of the window
+            if (night && root.nightPending)
+                gameNightNote.show();
             return;
+        }
         supportNotice.minutes = pending.minutes;
         supportNotice.people = pending.people;
+        supportNotice.nightReady = !!root.nightPending;
         supportNotice.open();
         Chiaki.settings.supportNoticeShown();
     }
+    /** The note of the evening's pictures is still to show (once, after the session). */
+    property bool nightNoteDue: false
+    onNightPendingChanged: if (root.nightPending) root.nightNoteDue = true
 
     Timer {
         interval: 1500
         repeat: true
-        running: !!root.supportPending
+        running: !!root.supportPending || root.nightNoteDue
         onTriggered: root.showSupportNotice()
     }
 

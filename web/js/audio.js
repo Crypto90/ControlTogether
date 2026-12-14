@@ -111,6 +111,8 @@ export class Sound {
       audioData.copyTo(plane, { planeIndex: c, format: 'f32-planar' });
       planes.push(plane);
     }
+    // How loud a player's voice is (the highlights of a game night: levelsNow())
+    if (id.startsWith('voice')) this.measure(Number(id.slice(5)), planes[0]);
     audioData.close();
     this.mixer.port.postMessage({ type: 'pcm', id, planes, start, max, gain }, planes.map((p) => p.buffer));
   }
@@ -182,6 +184,38 @@ export class Sound {
     this.talking.set(slot, performance.now());
     // Somebody talks: the music makes room at once, not only with its next piece
     this.updateDuck();
+  }
+
+  /** Adds a piece of a voice to its player's loudness since levelsNow() was asked last. */
+  measure(slot, samples) {
+    if (!this.loudness) this.loudness = new Map();
+    let l = this.loudness.get(slot);
+    if (!l) this.loudness.set(slot, (l = { sum: 0, count: 0 }));
+    for (let i = 0; i < samples.length; i++) l.sum += samples[i] * samples[i];
+    l.count += samples.length;
+  }
+
+  /**
+   * How loud each voice was since the last time asked (about every half second), by player, the own
+   * place with selfSlot: the RMS times three, at most 1, as coplay/highlights.h takes it; 0 for
+   * silence, for a muted microphone and for anybody one does not hear. Measured as it plays: nothing
+   * is kept.
+   */
+  levelsNow(selfSlot) {
+    const out = new Map();
+    for (const [slot, l] of this.loudness || []) {
+      if (l.count && !this.muted.has(slot)) out.set(slot, Math.min(1, Math.sqrt(l.sum / l.count) * 3));
+      l.sum = 0;
+      l.count = 0;
+    }
+    if (selfSlot !== undefined && this.selfLoud && this.selfLoud.count) {
+      out.set(selfSlot, Math.min(1, Math.sqrt(this.selfLoud.sum / this.selfLoud.count) * 3));
+    }
+    if (this.selfLoud) {
+      this.selfLoud.sum = 0;
+      this.selfLoud.count = 0;
+    }
+    return out;
   }
 
   /** Who has been heard in the last moment, by player; the own place with selfSlot. */
@@ -362,6 +396,10 @@ export class Sound {
     for (let i = 0; i < frame.length; i++) sum += frame[i] * frame[i];
     const rms = Math.sqrt(sum / frame.length);
     const now = performance.now();
+    // The own loudness, as the others' (levelsNow()): only while the microphone is on and not muted
+    if (!this.selfLoud) this.selfLoud = { sum: 0, count: 0 };
+    this.selfLoud.sum += sum;
+    this.selfLoud.count += frame.length;
     if (rms >= GATE_RMS) this.lastLoudMs = now;
     // Silence is not sent; the end of a word still is
     if (now - this.lastLoudMs > HANGOVER_MS) return;

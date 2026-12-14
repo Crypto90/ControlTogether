@@ -45,6 +45,8 @@ import { JoinError, Session } from './session.js';
 import { Skins, checkSupporterKey } from './skins.js';
 import { SupporterProof } from './supporterproof.js';
 import { KOFI_SHOP, SessionTally, openSupportNotice, supportNoticeDue, supportNoticeShown } from './supportnotice.js';
+import { GameNight, gameNightNote, openGameNight } from './gamenight.js';
+import { lengthText } from './recap.js';
 import { readSkinFile, shapeForController } from './skinrender.js';
 import { GiftSource } from './friends/giftview.js';
 import { padBadge, padOf } from './friends/padbadge.js';
@@ -279,6 +281,13 @@ let feedback = { rumble: 0, trigger: 0, led: 0, player: 0 };
 let padTimer = 0;
 let slowTimer = 0;
 let talkTimer = 0;
+// Your game night (gamenight.js): its moments noted every half second while a session runs, the
+// buttons each player pressed since the last time, and the evening's pictures once it is over
+let nightTimer = 0;
+const nightPresses = new Map();
+const nightButtons = new Map();
+let nightPending = null;
+const gameNight = new GameNight(() => (player ? player.grab(960) : Promise.resolve(null)));
 let idleTimer = 0;
 let wakeLock = null;
 let leaving = false;
@@ -1064,16 +1073,17 @@ function friendsProfile() {
  * without one. Skins are the app's (docs/controller-skins.md).
  */
 function friendsPad() {
-  if (!friends) return;
+  if (friends) friends.setPad(ownPad());
+}
+
+/** This page's own controller (friends/pad.js): its free colour on its shape, or null. */
+function ownPad() {
   const mine = skins.mine;
-  if (!mine) {
-    friends.setPad(null);
-    return;
-  }
+  if (!mine) return null;
   const xb = skins.ownColour('xb');
   const ds4 = skins.ownColour('ds4');
   const shape = skins.shape || (xb && !ds4 ? 'xb' : ds4 && !xb ? 'ds4' : 'ds');
-  friends.setPad({ kind: 'colour', colour: mine.slice(7), own: shape === 'xb' ? xb : shape === 'ds4' ? ds4 : '', shape });
+  return { kind: 'colour', colour: mine.slice(7), own: shape === 'xb' ? xb : shape === 'ds4' ? ds4 : '', shape };
 }
 
 /**
@@ -1603,7 +1613,9 @@ function wantFlags() {
   // The game's haptics, as rumble, unless Rumble strength is off
   if (rumbleScale(cprefs.rumble) > 0) want |= P.WANT_HAPTICS;
   // A guest only gets the others' inputs when it asks for them
-  if (hud && hud.wantPads) want |= P.WANT_INPUTS;
+  // Everybody's buttons: for the controllers on the picture, and for the evening's moments while
+  // they are being noted (gamenight.js counts each player's presses)
+  if ((hud && hud.wantPads) || gameNight.running) want |= P.WANT_INPUTS;
   if (wantsMusic()) want |= P.WANT_MUSIC;
   return want;
 }
@@ -1910,7 +1922,15 @@ async function join(from = {}) {
 
 /** `fresh`: a new join, whose first picture the connecting screen waits for; not getting one back. */
 function enterStage(fresh = false) {
-  if (fresh) supportTally.start();
+  if (fresh) {
+    supportTally.start();
+    gameNight.start();
+    applyWant();
+    nightPresses.clear();
+    nightButtons.clear();
+    nightPending = null;
+    document.querySelector('.game-night-note')?.remove();
+  }
   ui.front.hidden = true;
   ui.stage.hidden = false;
   connectFailure = null;
@@ -1952,6 +1972,8 @@ function enterStage(fresh = false) {
   slowTimer = setInterval(slowTick, 250);
   clearInterval(talkTimer);
   talkTimer = setInterval(updateTalking, 100);
+  clearInterval(nightTimer);
+  nightTimer = setInterval(sampleNight, 500);
   hud.layout();
   applyPicture();
   syncMenu();
@@ -2075,19 +2097,77 @@ function connectAction(id) {
  * to a supporter, once the page is back at its join card with nothing else open.
  */
 function maybeShowSupport() {
-  if (!supportPending || session || joining || ui.join.hidden || document.querySelector('dialog[open]')) return;
+  if ((!supportPending && !nightPending) || session || joining || ui.join.hidden || document.querySelector('dialog[open]')) return;
   const pending = supportPending;
   supportPending = null;
+  const night = nightPending;
+  nightPending = null;
+  const noteNight = () => {
+    if (night) gameNightNote(() => showGameNight(night));
+  };
+  if (!pending) {
+    noteNight();
+    return;
+  }
   skins.refresh().then(() => {
-    if (!supportNoticeDue(localStorage, skins.supporter)) return;
+    if (!supportNoticeDue(localStorage, skins.supporter)) {
+      noteNight();
+      return;
+    }
     supportNoticeShown(localStorage);
-    openSupportNotice({ minutes: pending.minutes, people: pending.people, source: looksSource(), onGift: () => friends.show() });
+    const card = openSupportNotice({ minutes: pending.minutes, people: pending.people, source: looksSource(), onGift: () => friends.show(),
+      onNight: night ? () => showGameNight(night) : null });
+    // Closed without the evening's pictures: the note offers them still
+    if (night) card.addEventListener('close', () => {
+      if (card.returnValue !== 'night') noteNight();
+    });
   });
+}
+
+/** The evening's game and console, as the page knows them (a listed room's, or the invite's). */
+function nightGame() {
+  const room = invite ? headRoom() || invite.recent : null;
+  const kind = session && session.welcome ? consoleOf(session.welcome.stream) : invite ? inviteHost().console : '';
+  return { game: room && room.game ? room.game : '', console: consoleName(kind) || '' };
+}
+
+/** "Your game night": everybody (oneself first, with one's picture and controller), the four pictures. */
+function showGameNight(night) {
+  const own = { name: $('join-name').value.trim() || recall('psrpt.name') || 'You',
+    avatarUrl: avatar ? URL.createObjectURL(new Blob([avatar.data], { type: 'image/jpeg' })) : '', pad: ownPad() };
+  const names = night.people.map((p) => p.name);
+  const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] || '';
+  openGameNight({ ...night, people: [own, ...night.people], logo: 'img/logo.svg' },
+    { kicker: who ? `${lengthText(night.minutes)} with ${who}` : lengthText(night.minutes) });
+}
+
+/** Every half second of a session: who is there, how loud, which buttons (gamenight.js). */
+function sampleNight() {
+  if (!lastState || !gameNight.running) return;
+  const s = lastState;
+  const levels = sound.levelsNow(sound.micOn && !micMuted ? s.yourSlot : undefined);
+  const players = s.participants.map((p) => ({ id: p.slot + 1, name: p.name, controller: !!p.controller && !!p.canControl }));
+  const voice = new Map([...levels].map(([slot, v]) => [slot + 1, v]));
+  const presses = new Map([...nightPresses].map(([slot, n]) => [slot + 1, n]));
+  nightPresses.clear();
+  gameNight.sample(players, voice, presses, []);
 }
 
 function leaveStage() {
   const ended = supportTally.end();
   if (ended) supportPending = ended;
+  clearInterval(nightTimer);
+  nightTimer = 0;
+  // A good evening (as the card after it counts it): its pictures; a short one leaves none
+  if (ended) {
+    const people = ended.people;
+    const minutes = ended.minutes;
+    gameNight.end().then((night) => {
+      if (!night) return;
+      nightPending = { ...night, minutes, people, when: new Date(), ...nightGame() };
+      setTimeout(maybeShowSupport, 900);
+    });
+  } else gameNight.running = false;
   connectFailure = null;
   if (connect) connect.set('', null);
   ui.stage.classList.remove('connect-up', 'connect-loading');
@@ -3192,7 +3272,16 @@ function stopCamera() {
 
 function onInputs(inputs) {
   const states = { combined: inputs.combined };
-  for (const p of inputs.players) states[String(p.slot)] = p;
+  for (const p of inputs.players) {
+    states[String(p.slot)] = p;
+    // Each button pressed once, for the evening's moments (sampleNight)
+    const before = nightButtons.get(p.slot) || 0;
+    let down = (p.buttons & ~before) >>> 0;
+    let n = 0;
+    for (; down; down &= down - 1) n++;
+    if (n) nightPresses.set(p.slot, (nightPresses.get(p.slot) || 0) + n);
+    nightButtons.set(p.slot, p.buttons >>> 0);
+  }
   hud.setPadStates(states);
 }
 

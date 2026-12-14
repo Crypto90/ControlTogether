@@ -78,6 +78,7 @@ class PcPortal;
 class VirtualPads;
 namespace coplay { class GameComputerClient; struct GcStatus; struct GcHdrMeta; struct PadState; struct GcPadFeedback; struct GcGame; }
 class VoiceChat;
+class GameNight;
 struct AVFrame;
 namespace coplay { class Client; class Host; struct ClientConfig; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
 namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; struct MusicControl; }
@@ -1051,6 +1052,10 @@ class StreamSession : public QObject
 		void CoPlayFindCover();
 		/** Set when the list of public rooms wants a picture of the game; the frame thread takes it. */
 		QAtomicInteger<int> room_picture_wanted = 0;
+		/** The backend's, which outlives every session (QmlBackend). */
+		GameNight *game_night = nullptr;
+		/** Every 50 ms of a co-play session: the buttons pressed; every tenth, a half second for the game night. */
+		void CoPlayNightTick();
 		/** The Twitch channel for the public room list, kept for a room that starts later. */
 		QString coplay_room_twitch;
 		void CoPlayUpdatePending();
@@ -1486,6 +1491,8 @@ class StreamSession : public QObject
 		bool TakeRoomPictureRequest() { return room_picture_wanted.fetchAndStoreRelaxed(0) != 0; }
 		/** A picture of the game (a small JPEG) for the list of public rooms. */
 		void CoPlayRoomPicture(const QByteArray &jpeg);
+		/** Your game night (gamenight.h): this session feeds its moments while the evening runs. */
+		void SetGameNight(GameNight *night) { game_night = night; }
 		Q_INVOKABLE void coplaySetCanControl(int slot, bool allowed);
 		/** Host: who plays, any of policy, mayPass, turnMinutes, hostTakesTurns, skipAbsent, guestSystemButtons. */
 		Q_INVOKABLE void coplaySetControl(const QVariantMap &choices);

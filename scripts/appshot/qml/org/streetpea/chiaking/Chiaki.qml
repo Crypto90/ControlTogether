@@ -275,6 +275,14 @@ BackendBase {
         }
     }
     property var updater: QtObject { property bool possible: true }
+    // Your game night (gamenight.h): nothing is counted here; gamenight.qml gives the picker its evening
+    property var gameNight: QtObject {
+        property bool running: false
+        function start() {}
+        function finish() { return ({}); }
+        function discard() {}
+        function copyPicture(image) { return false; }
+    }
     property var thisComputer: QtObject {
         property bool showHint: false
         property bool busy: false

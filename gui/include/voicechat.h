@@ -92,6 +92,13 @@ class VoiceChat
 		int OwnLevel() const;
 		/** True while our own voice is being sent. */
 		bool OwnSpeaking() const;
+		/**
+		 * How loud each voice was since the last call (about every half second), for the highlights of
+		 * a game night (coplay/highlights.h): the RMS of its samples (-1..1) times three, at most 1. For
+		 * each player as heard here (0 for one muted here), and our own while the microphone is on and
+		 * not muted. Nothing is kept but the sums.
+		 */
+		void TakeLoudness(double others[kMaxPlayers], double *own);
 
 		/** Switches the copy of the conversation for the stream overlay on or off. */
 		void SetTap(bool enabled, bool include_own);
@@ -117,6 +124,9 @@ class VoiceChat
 			bool muted = false;
 			std::atomic<int> level{0};
 			std::atomic<qint64> level_ms{0};
+			// TakeLoudness(): the sum of the squares (-1..1) since then, and how many
+			double loud_sum = 0;
+			uint64_t loud_count = 0;
 		};
 
 		/**
@@ -162,6 +172,9 @@ class VoiceChat
 		std::atomic<int> own_level{0};
 		std::atomic<qint64> own_level_ms{0};
 		std::atomic<qint64> own_sent_ms{0};
+		QMutex own_loud_mutex; // own_loud_*
+		double own_loud_sum = 0;
+		uint64_t own_loud_count = 0;
 		qint64 loud_until_ms = 0;
 		void *preprocess = nullptr; // SpeexPreprocessState, if built with it
 		std::thread test_thread;

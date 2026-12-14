@@ -95,6 +95,8 @@ final class PadPictures: NSObject, WKScriptMessageHandler {
     private var asked: [String: String] = [:]
     private var waiting: [String: [(UIImage?) -> Void]] = [:]
     private var beforeReady: [String] = []
+    /// The game night's cards asked for (ctPad.card), by id: each gets its PNG, or nil.
+    private var cards: [String: (Data?) -> Void] = [:]
     private var idle: DispatchWorkItem?
 
     private func key(_ pad: PadLook, _ width: Int, _ skin: Data?) -> String {
@@ -136,6 +138,25 @@ final class PadPictures: NSObject, WKScriptMessageHandler {
             guard let self, let list = self.waiting.removeValue(forKey: k) else { return }
             list.forEach { $0(nil) }
         }
+    }
+
+    /**
+     * A picture of the game night (GameNight.swift), 1080 x 1350, as the page draws it (js/recap.js through
+     * ctPad.card): `night` {minutes, game, console, when, frame, people}; `moment` nil for the evening's card,
+     * {numbers, stars} for "In numbers", else a moment {kind, minute, rank, words, frame}. Its PNG, or nil.
+     */
+    func card(night: String, moment: String?, done: @escaping (Data?) -> Void) {
+        seq += 1
+        let id = "c\(seq)"
+        cards[id] = done
+        let call = "ctPad.card(\(jsQuote(id)), \(night), \(moment ?? "null"))"
+        start()
+        if ready { view?.evaluateJavaScript(call) } else { beforeReady.append(call) }
+        idle?.cancel()
+        let stop = DispatchWorkItem { [weak self] in self?.stop() }
+        idle = stop
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120, execute: stop)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.cards.removeValue(forKey: id)?(nil) }
     }
 
     /// A skin's file: kept here (any version, the newest), or from the looks server (checked).
@@ -188,6 +209,9 @@ final class PadPictures: NSObject, WKScriptMessageHandler {
         let all = waiting.values.flatMap { $0 }
         waiting.removeAll()
         all.forEach { $0(nil) }
+        let asking = Array(cards.values)
+        cards.removeAll()
+        asking.forEach { $0(nil) }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -197,6 +221,9 @@ final class PadPictures: NSObject, WKScriptMessageHandler {
             ready = true
             beforeReady.forEach { view?.evaluateJavaScript($0) }
             beforeReady.removeAll()
+        case "card":
+            let png = m["png"] as? String ?? ""
+            cards.removeValue(forKey: m["id"] as? String ?? "")?(png.isEmpty ? nil : Data(base64Encoded: png))
         case "pad":
             guard let k = asked.removeValue(forKey: m["id"] as? String ?? "") else { return }
             let png = m["png"] as? String ?? ""

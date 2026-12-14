@@ -70,6 +70,8 @@ fun SupportCard(
     onSkins: () -> Unit,
     onGift: () -> Unit,
     onClose: () -> Unit,
+    /** The evening's pictures (GameNight.kt) where there are some: "See your game night" under the ways. */
+    onNight: (() -> Unit)? = null,
 ) {
     val ways = listOf(
         SupportWay("heart", "Supporter", "4 € a month, everything included", PINK, Color(0xFFFFB3C4), onSupport),
@@ -117,6 +119,9 @@ fun SupportCard(
                 ways.forEach { SupportWayTile(it, stacked = true, Modifier.fillMaxWidth()) }
             }
         }
+        // The evening's pictures, as the page's card offers them
+        if (onNight != null) CtButton("See your game night", onNight, primary = false,
+            padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp))
     }
 }
 

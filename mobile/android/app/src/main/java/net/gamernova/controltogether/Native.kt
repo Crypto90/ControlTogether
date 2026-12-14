@@ -30,6 +30,8 @@ object Native {
     external fun setOwnership(handle: Long, proof: String, seed: ByteArray)
     /** Everybody's inputs (onInputs), for the display on the game picture. */
     external fun wantInputs(handle: Long, on: Boolean)
+    /** Your game night counts everybody's presses: the host sends their inputs while it runs (ct_session_night_inputs). */
+    external fun nightInputs(handle: Long, on: Boolean)
     /** Whether a skin's file is the project's. */
     external fun skinCheck(data: ByteArray): Boolean
     /** A supporter key as typed: {"valid","until","why"}. */
@@ -133,6 +135,14 @@ object Native {
     external fun hostPad(host: Long, kind: Int, what: String, own: String, shape: String, proof: String, seed: ByteArray?)
     /** A public room's picture of the game (JPEG, at most 640 x 360 and 48 KB), and the players' pictures (64 x 64 JPEGs, null for none). */
     external fun hostRoomPicture(host: Long, jpeg: ByteArray)
+    // Your game night (ct_night_*, GameNight.kt): one for the evening, stepped every half second with the session
+    // that runs now; a step gives a moment's id (upper 32 bits) and how long before now its picture is from (lower)
+    external fun nightNew(): Long
+    external fun nightStep(night: Long, session: Long): Long
+    external fun nightStepHost(night: Long, host: Long): Long
+    external fun nightKept(night: Long): ByteArray
+    external fun nightEnd(night: Long): ByteArray
+    external fun nightFree(night: Long)
     external fun hostRoomFaces(host: Long, faces: Array<ByteArray?>)
     /** The invite for friends, or "!" and why. */
     external fun hostStart(host: Long, address: String): String

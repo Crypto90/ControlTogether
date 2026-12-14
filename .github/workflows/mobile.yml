@@ -84,6 +84,8 @@ jobs:
           # Going live (an RTMP and RTMPS server of the test's own) and the stream scenes' looks
           build/core/ctlive-test
           build/core/ctlooks-test
+          # Your game night: what a session hears and sees becomes its moments, in words with names, and its numbers
+          build/core/ctnight-test
           # The picture's own colours (and the decoder on the processor where FFmpeg is built in: the iOS app's)
           build/core/ctpicture-test
       # Going live to FFmpeg's own RTMP server with a real H.264 picture and real AAC, as the apps hand
@@ -306,9 +308,10 @@ jobs:
           xcrun simctl spawn "$device" log show --last 2m --predicate 'eventMessage CONTAINS "ControlTogether friends"' --style compact | tail -5 || true
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
           # The desktop's dialog, its pages over the start page and the intro's player (Dialogs.swift, IntroView.swift)
-          for page in forget howto register pin pair shares intro support; do
+          for page in forget howto register pin pair shares intro support gamenight; do
             xcrun simctl launch "$device" net.gamernova.controltogether --page $page
-            sleep 6
+            # Your game night's cards are drawn by the page in a web view first
+            if [ "$page" = gamenight ]; then sleep 16; else sleep 6; fi
             xcrun simctl io "$device" screenshot ../../dist/ios-page-$page.png
             xcrun simctl terminate "$device" net.gamernova.controltogether || true
           done
@@ -318,7 +321,7 @@ jobs:
             xcrun simctl boot "$ipad"
             xcrun simctl bootstatus "$ipad" -b > /dev/null
             xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
-            for args in "--start" "--page cards" "--friends" "--page forget" "--page howto" "--page register" "--page intro" "--page support"; do
+            for args in "--start" "--page cards" "--friends" "--page forget" "--page howto" "--page register" "--page intro" "--page support" "--page gamenight"; do
               xcrun simctl launch "$ipad" net.gamernova.controltogether $args
               sleep 8
               xcrun simctl io "$ipad" screenshot "../../dist/ipad-$(echo $args | tr -d ' -').png"

@@ -72,6 +72,8 @@ set(SOURCE_FILES
 	src/skins.cpp
 	include/liveskins.h
 	src/liveskins.cpp
+	include/gamenight.h
+	src/gamenight.cpp
 	include/skinprovider.h
 	src/skinprovider.cpp
 	include/scenepacks.h

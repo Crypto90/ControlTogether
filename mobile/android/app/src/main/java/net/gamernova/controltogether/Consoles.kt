@@ -504,7 +504,8 @@ class ConsoleSession private constructor(
     fun snapshot(done: (android.graphics.Bitmap?) -> Unit) {
         val s = synchronized(lock) { surface }
         if (s == null || !s.isValid) return done(null)
-        val bitmap = android.graphics.Bitmap.createBitmap(640, 360, android.graphics.Bitmap.Config.ARGB_8888)
+        // 960 wide: the game night's pictures (GameNight.kt) too; the room's picture is made smaller from it
+        val bitmap = android.graphics.Bitmap.createBitmap(960, 540, android.graphics.Bitmap.Config.ARGB_8888)
         runCatching {
             android.view.PixelCopy.request(s, bitmap, { result ->
                 done(if (result == android.view.PixelCopy.SUCCESS) bitmap else null)
