@@ -1411,6 +1411,35 @@ check('redeemed, it names its nameplates and proves each', $s === 200 && ($b['pl
 [$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $plate_owner, 'inst' => $plate_inst]);
 check('and its proofs come again with action=proof', $s === 200 && isset($proofs_of($b)['plate:aurora']), [$s, $b]);
 
+// A look's full set on Ko-fi: its own pieces found by its id, and a code that holds them all
+file_put_contents($work . '/looks/emotes.json', json_encode(['emotes' => [
+    ['id' => 'neon-signs', 'name' => 'Neon Signs', 'look' => 'neon-night', 'version' => 1],
+    ['id' => 'kindred', 'name' => 'Kindred', 'look' => 'kindred', 'earned' => true, 'version' => 1],
+]]));
+file_put_contents($work . '/looks/entrances.json', json_encode(['entrances' => [['id' => 'neon-arrival', 'look' => 'neon-night']]]));
+[$pieces] = $lib('return [psrpt_looks_look_pieces(psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR), "neon-night"),
+    psrpt_looks_look_pieces(psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR), "ember"),
+    psrpt_looks_look_pieces(psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR), "kindred"),
+    psrpt_looks_look_pieces(psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR), "arctic")];');
+check('a look\'s own pieces: its nameplate, emote pack and entrance by its id', ($pieces[0] ?? null) === ['plate' => 'neon-night', 'emotes' => 'neon-signs', 'entrance' => 'neon-arrival'], $pieces);
+check('a look whose nameplate is a built-in one of its id (Ember)', ($pieces[1] ?? null) === ['plate' => 'ember', 'emotes' => '', 'entrance' => ''], $pieces);
+check('never an earned look\'s pieces, and none for a look without them', ($pieces[2] ?? null) === ['plate' => '', 'emotes' => '', 'entrance' => '']
+    && ($pieces[3] ?? null) === ['plate' => '', 'emotes' => '', 'entrance' => ''], $pieces);
+[$set_code] = $lib('return psrpt_looks_code_create($codes, ["neon-night"], "kofi-order-set-1", "", "", ["night-drive"], 0, ["neon-signs"], ["neon-night", "not a plate!"], ["neon-arrival"]);');
+$set_files = glob($work . '/looks/codes/*.json') ?: [];
+$set_found = null;
+foreach ($set_files as $f) {
+    $rec = json_decode((string) file_get_contents($f), true);
+    if (is_array($rec) && ($rec['order'] ?? '') === hash('sha256', 'kofi-order-set-1')) {
+        $set_found = $rec;
+    }
+}
+check('a full set\'s code holds the look, its skin, emote pack, nameplate and entrance', is_array($set_found)
+    && ($set_found['looks'] ?? null) === ['neon-night'] && ($set_found['skins'] ?? null) === ['night-drive'] && ($set_found['emotes'] ?? null) === ['neon-signs']
+    && ($set_found['plates'] ?? null) === ['neon-night'] && ($set_found['entrances'] ?? null) === ['neon-arrival'], $set_found);
+unlink($work . '/looks/emotes.json');
+unlink($work . '/looks/entrances.json');
+
 $inviter = $b64(random_bytes(32));
 $inviter_pair = sodium_crypto_sign_keypair();
 $inviter_inst = $b64(sodium_crypto_sign_publickey($inviter_pair));

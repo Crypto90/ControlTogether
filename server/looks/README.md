@@ -388,6 +388,13 @@ drawn by the apps themselves, so there is no file. Redeemed, the answer names th
 proofs prove each (`plate:<id>`). By hand: `php psrpt_looks.php issue <order> plate:aurora plate:imp`.
 Kindred is never sold; Bring your friends gives it.
 
+**A look's full set** (promo/looks/RULES.md "Full set": the look, its skin, nameplate, emote pack and entrance)
+is sold as a variation of the look's Ko-fi item. The shop finds the pieces by the look's id with
+`psrpt_looks_look_pieces()`: the nameplate of `plates.json` with that `"look"` (else the built-in one of the
+look's id, Ember's and Sweetheart's), the pack of `emotes.json` and the entrance of `entrances.json`
+(`{"entrances":[{"id","look",...}]}`) with that `"look"`; an earned one never. `psrpt_looks_code_create()` puts
+them in one code (`"plates"`, `"emotes"`, `"entrances"`).
+
 ## Bring your friends
 
 One who brings three friends new to ControlTogether gets the Kindred set, one piece of every premium kind
