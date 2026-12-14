@@ -139,7 +139,7 @@ with the project's content key (this file hands them out; the app and the page c
 each skin made for a look its `<id>-tease.png` (see [The next look](#the-next-look)).
 
 ```json
-{"skins":[{"id":"night-drive","name":"Night Drive","version":1,"family":"look","look":"neon-night","kofi":"...",
+{"skins":[{"id":"night-drive","name":"Neon Night","version":1,"family":"look","look":"neon-night","kofi":"...",
            "about":"Gloss black, a neon rim and a sunset on the touchpad."},
           {"id":"walnut","name":"Walnut","version":1,"family":"classic"}]}
 ```

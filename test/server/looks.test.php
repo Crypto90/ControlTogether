@@ -953,7 +953,7 @@ foreach (['night-drive', 'monday-skin', 'walnut', 'pixel-quest', 'early-bird', '
     file_put_contents($work . '/looks/' . $sid . '.psrptskin', $skin_file($sid));
 }
 file_put_contents($work . '/looks/skins.json', json_encode(['skins' => [
-    ['id' => 'night-drive', 'name' => 'Night Drive', 'family' => 'look', 'look' => 'neon-night', 'kofi' => 'AB12',
+    ['id' => 'night-drive', 'name' => 'Neon Night', 'family' => 'look', 'look' => 'neon-night', 'kofi' => 'AB12',
         'about' => "Gloss black,\n\ta neon rim\u{0000} and a sunset.  "],
     // Its look comes out next Monday: the skin with it, whatever day it says itself
     ['id' => 'monday-skin', 'name' => 'Monday Skin', 'family' => 'look', 'look' => 'monday-look', 'from' => '2020-01-01', 'about' => 'A secret line of Monday.'],
@@ -970,7 +970,7 @@ file_put_contents($work . '/looks/skins.json', json_encode(['skins' => [
 $skin_ids = array_column($b['skins'] ?? [], 'id');
 check('the released skins are listed, with the looks', $s === 200 && $skin_ids === ['night-drive', 'walnut', 'pixel-quest'] && count($b['looks'] ?? []) > 0, $skin_ids);
 $first = ($b['skins'] ?? [[]])[0];
-check('with name, family, look, size and Ko-fi item', ($first['name'] ?? '') === 'Night Drive' && ($first['family'] ?? '') === 'look' && ($first['look'] ?? '') === 'neon-night'
+check('with name, family, look, size and Ko-fi item', ($first['name'] ?? '') === 'Neon Night' && ($first['family'] ?? '') === 'look' && ($first['look'] ?? '') === 'neon-night'
     && ($first['size'] ?? 0) === strlen($skin_file('night-drive')) && ($first['kofi'] ?? '') === 'ab12', $first);
 check('a look\'s skin is nowhere before its look\'s day: not by id, name or anything', strpos(json_encode($b), 'monday') === false && strpos(json_encode($b), 'Monday Skin') === false, $b);
 $abouts = array_column($b['skins'] ?? [], 'about', 'id');

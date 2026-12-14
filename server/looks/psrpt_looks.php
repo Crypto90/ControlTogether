@@ -38,7 +38,7 @@
 //     <id>-tease.png     a picture of at most 12 x 7 pixels and 2 KB, made with the pack, optional:
 //                        a blur of colour shown ahead of its day with the hint
 //     skins.json         the controller skins (docs/controller-skins.md):
-//                        {"skins":[{"id":"night-drive","name":"Night Drive","version":1,"family":"look","look":"neon-night",
+//                        {"skins":[{"id":"night-drive","name":"Neon Night","version":1,"family":"look","look":"neon-night",
 //                                   "kofi":"...","about":"Gloss black, a neon rim and a sunset on the touchpad."},
 //                                  {"id":"walnut",...,"family":"classic","from":"2026-12-01"}, ...]}
 //                        (a skin made for a look, "look": released with that look, on its day here in

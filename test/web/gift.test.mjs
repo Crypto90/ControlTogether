@@ -52,7 +52,7 @@ test('the catalogue: a year, any four, each set of matching skins, each look alo
   const set = (id, name, of, kofi) => ({ set: id, setName: name, setOf: of, setKofi: kofi });
   const list = {
     looks: [{ id: 'ember', name: 'Ember', kofi: 'aa11bb22cc' }, { id: 'noir', name: 'Noir', kofi: '' }],
-    skins: [{ id: 'ember-glow', name: 'Ember Glow', look: 'ember', kofi: 'dd33ee44ff' }, { id: 'walnut', name: 'Walnut', kofi: '1234567890' },
+    skins: [{ id: 'ember-glow', name: 'Ember', look: 'ember', kofi: 'dd33ee44ff' }, { id: 'walnut', name: 'Walnut', kofi: '1234567890' },
       { id: 'Bad Id', name: 'x', kofi: '1234567890' },
       // A set's skins have no item of their own: the set has one, a code for each friend
       { id: 'golden-hour', name: 'Golden Hour', ...set('perfect-fit', 'Perfect Fit', 2, 'ab12cd34ef') },
@@ -63,7 +63,7 @@ test('the catalogue: a year, any four, each set of matching skins, each look alo
   const items = G.catalogue(list);
   assert.deepEqual(items.map((i) => i.what), ['year', 'four', 'match:perfect-fit', 'match:four-of-a-kind', 'look:ember', 'lookskin:ember',
     'skin:ember-glow', 'skin:walnut']);
-  assert.equal(items.find((i) => i.what === 'lookskin:ember').name, 'Ember with Ember Glow');
+  assert.equal(items.find((i) => i.what === 'lookskin:ember').name, 'Ember look with controller skin');
   assert.equal(items.find((i) => i.what === 'match:perfect-fit').name, 'Perfect Fit');
   assert.equal(items.find((i) => i.what === 'match:four-of-a-kind').of, 4);
   // Each with its price and words, as the app's catalogue

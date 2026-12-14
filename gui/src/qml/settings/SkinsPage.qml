@@ -367,7 +367,10 @@ C.SettingsPage {
                             hoverEnabled: true
                             focusPolicy: Qt.StrongFocus
                             Accessible.role: Accessible.Link
-                            Accessible.name: qsTr("%1 with its look %2: 5 € on Ko-fi").arg(card.modelData.name).arg(card.modelData.lookName || "")
+                            // A look's skin carries the look's name (one name for a look's set): said once
+                            Accessible.name: card.modelData.name === card.modelData.lookName
+                                ? qsTr("%1 look with controller skin: 5 € on Ko-fi").arg(card.modelData.name)
+                                : qsTr("%1 with its look %2: 5 € on Ko-fi").arg(card.modelData.name).arg(card.modelData.lookName || "")
                             QQC.ToolTip.visible: withLook.hovered
                             QQC.ToolTip.delay: 400
                             QQC.ToolTip.text: qsTr("The look %1 and this skin together for 5 €: the look's item on Ko-fi, “With its controller skin”.").arg(card.modelData.lookName || "")
