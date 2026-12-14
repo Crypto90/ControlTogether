@@ -18,9 +18,10 @@ so they ship under the project's licence and are safe to use on a stream.
   the script reads the film's timing. The chat sound and the follow alert play in it where
   the film shows what they are for.
 
-The alert sounds, the chat sound and the intro are soft: no high, piercing tones (high notes folded
+The alert sounds and the chat sound are soft: no high, piercing tones (high notes folded
 down by octaves to A5 at most, no hiss in the noises, a gentle EQ before mastering; see
-`scripts/sounds/README.md`). The music of the stream scenes and the emotes' sounds are not touched by it.
+`scripts/sounds/README.md`). The intro, the music of the stream scenes and the emotes' sounds are not
+touched by it.
 
 The emotes' sounds (web/sounds/emotes/<pack>/<id>.mp3, in the app's resources as
 `:/sounds/emotes/...`, and played by the page and the phone and TV apps' display) are made the same way
