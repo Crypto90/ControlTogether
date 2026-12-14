@@ -54,5 +54,5 @@ QString CleanInvite(const QJsonValue &v)
 QString CleanPlate(const QJsonValue &v)
 {
 	const QString id = v.toString();
-	return coplay::IsNameplateId(id.toStdString()) ? id : QString();
+	return coplay::NameplateIdForm(id.toStdString()) ? id : QString();
 }

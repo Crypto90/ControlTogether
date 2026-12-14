@@ -1383,7 +1383,10 @@ C.SettingsPage {
                     id: plateTile
                     required property var modelData
                     readonly property bool chosen: plateGrid.chosen === modelData.id
-                    readonly property var plate: Plates.NAMEPLATES[modelData.id] || null
+                    readonly property var plate: {
+                        Plates.addPlates(page.skins ? page.skins.servedPlates || [] : []);
+                        return Plates.nameplateOf(modelData.id);
+                    }
                     width: 112
                     height: 132
                     enabled: modelData.owned

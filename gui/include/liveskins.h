@@ -42,6 +42,11 @@ class LiveSkins : public QObject
 	Q_PROPERTY(QString plate READ plate WRITE setPlate NOTIFY changed)
 	/** Every nameplate: {id, owned, sold (false: earned only, Kindred)}, in the order of coplay/nameplates.h. */
 	Q_PROPERTY(QVariantList plates READ plates NOTIFY changed)
+	/**
+	 * The looks' own nameplates the looks server lists (out with their looks): their data, as
+	 * controls/nameplates.mjs addPlates() takes them (Nameplate.qml, NameText.qml).
+	 */
+	Q_PROPERTY(QVariantList servedPlates READ servedPlates NOTIFY changed)
 	/** What the others see of it now: {kind: "none"|"colour"|"skin", colour, skin (id), store}. */
 	Q_PROPERTY(QVariantMap shown READ shown NOTIFY changed)
 	/** A valid supporter key: every skin is one's own. */
@@ -86,6 +91,7 @@ class LiveSkins : public QObject
 		QString plate() const;
 		void setPlate(const QString &value);
 		QVariantList plates() const;
+		QVariantList servedPlates() const { return served_plates; }
 		QVariantMap shown() const;
 		bool supporter() const;
 		QVariantList credits() const;
@@ -168,8 +174,10 @@ class LiveSkins : public QObject
 		/** The nameplates this installation has a valid proof for. */
 		QStringList proven_plates;
 		bool PlateOwned(const QString &id) const;
-		/** The looks out now (the looks server's list): a look's own nameplate shows only once its look is. */
-		QSet<QString> looks_out;
+		/** Earned, never sold: Kindred, or a served nameplate marked so; never a supporter's without its proof. */
+		bool PlateEarned(const QString &id) const;
+		/** The looks' own nameplates the server lists (only those out), as its list gave them. */
+		QVariantList served_plates;
 		class QTimer *proof_timer = nullptr;
 		bool Owned(const QString &id) const;
 		QString FilePath(const QString &id, int version) const;

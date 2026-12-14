@@ -71,30 +71,58 @@ export const NAMEPLATES = {
   // came, linked by threads, gathering now and then
   kindred: { name: 'Kindred', ring: ['#ffd59a', '#ffb84d', '#f0469b', '#8c52ff', '#ffd59a'], glow: 'rgba(255, 184, 77, 0.6)',
     text: ['#ffd59a', '#ff8cc6', '#b89bff'], deco: 'kindred', accent: ['#ffb84d', '#f0469b', '#8c52ff', '#4dd0e1'], exclusive: true },
-  // ---- the looks' own (each look's full set: its colours, material and motif)
-  'coffee-house': { name: 'Coffee House', ring: ['#f8e8d0', '#d9955a', '#7a4a24', '#3f9a6a', '#f8e8d0'], glow: 'rgba(217, 149, 90, 0.55)',
-    text: ['#ffe4c8', '#e8b27a', '#d9955a'], deco: 'steam', accent: ['#f8e8d0', '#5a3418', '#3f9a6a'], look: 'coffee-house' },
-  spectrum: { name: 'Spectrum', ring: ['#ff5c8a', '#ffb36b', '#ffd166', '#7cf0a0', '#4cc9ff', '#9d8bff', '#ff5c8a'],
-    glow: 'rgba(157, 139, 255, 0.6)', text: ['#ffb36b', '#ff5c8a', '#9d8bff'], deco: 'prism',
-    accent: ['#ff5c8a', '#ffb36b', '#ffd166', '#7cf0a0', '#4cc9ff', '#9d8bff'], look: 'spectrum' },
-  'quest-map': { name: 'Quest Map', ring: ['#f4e4c4', '#c07a50', '#8a5a30', '#c07a50', '#f4e4c4'], glow: 'rgba(232, 194, 122, 0.5)',
-    text: ['#f4e4c4', '#e8c27a', '#e86a5a'], deco: 'route', accent: ['#c03048', '#f4e4c4', '#3a7a9a'], look: 'quest-map' },
-  'crystal-cave': { name: 'Crystal Cave', ring: ['#e8f4ff', '#b070ff', '#4a1a8a', '#ffc838', '#e8f4ff'], glow: 'rgba(176, 112, 255, 0.65)',
-    text: ['#e8f4ff', '#d080ff', '#ffc838'], deco: 'geode', accent: ['#b070ff', '#ffc838', '#e8f4ff', '#d080ff'], look: 'crystal-cave' },
-  'midnight-circuit': { name: 'Midnight Circuit', ring: ['#1f7aff', '#0e3a7a', '#1a1d24', '#0e3a7a', '#1f7aff'], glow: 'rgba(31, 122, 255, 0.65)',
-    text: ['#ffffff', '#7ad0ff', '#c8ff3a'], deco: 'trails', accent: ['#1f7aff', '#b8f020', '#ffffff'], look: 'midnight-circuit' },
-  carnaval: { name: 'Carnaval', ring: ['#e83fd0', '#7a5cff', '#1fc8b4', '#7a5cff', '#e83fd0'], glow: 'rgba(232, 63, 208, 0.6)',
-    text: ['#fff0c0', '#ff7ac0', '#b08cff'], deco: 'plumes', accent: ['#e83fd0', '#1fc8b4', '#7a5cff', '#fff0c0'], look: 'carnaval' },
 };
+
+/**
+ * The looks' own nameplates (promo/looks/RULES.md "Full set"), as the looks server lists those out
+ * (`plates`, server/looks/README.md): data only, each drawn with a decoration of DECO, so that a new
+ * look's nameplate needs no new app. Kept here once the app or page has read the list (addPlates()).
+ */
+const SERVED = {};
+
+/** A list of nameplates from the looks server (its `plates`), checked, added to those known here. */
+export function addPlates(list) {
+  const colour = (c) => typeof c === 'string' && (/^#[0-9a-f]{6}$/i.test(c) || /^rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(0|1|0?\.\d+)\s*\)$/.test(c));
+  const colours = (v, most) => (Array.isArray(v) ? v.filter(colour).slice(0, most) : []);
+  let added = 0;
+  for (const p of Array.isArray(list) ? list : []) {
+    if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(p.id)) continue;
+    if (Object.prototype.hasOwnProperty.call(NAMEPLATES, p.id)) continue;
+    const ring = colours(p.ring, 8);
+    const text = colours(p.text, 3);
+    if (ring.length < 2 || text.length < 2 || !colour(p.glow)) continue;
+    const accent = colours(p.accent, 6);
+    const plate = {
+      name: typeof p.name === 'string' && p.name.trim() ? p.name.trim().slice(0, 40) : p.id,
+      ring, glow: p.glow, text,
+      // A decoration this version does not know: the ring alone, in its colours
+      deco: typeof p.deco === 'string' && Object.prototype.hasOwnProperty.call(DECO, p.deco) ? p.deco : '',
+      accent: accent.length ? accent : [ring[0]],
+    };
+    if (typeof p.look === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(p.look)) plate.look = p.look;
+    if (p.earned === true) plate.exclusive = true;
+    SERVED[p.id] = plate;
+    added++;
+  }
+  return added;
+}
+
+/** Every nameplate known here: the apps' own, then the looks' own the server listed. */
+export function allPlates() {
+  return Object.assign({}, NAMEPLATES, SERVED);
+}
 
 /** Whether a nameplate is sold (on Ko-fi), not only earned (Kindred). */
 export function sold(id) {
-  return Object.prototype.hasOwnProperty.call(NAMEPLATES, id) && !NAMEPLATES[id].exclusive;
+  const all = allPlates();
+  return Object.prototype.hasOwnProperty.call(all, id) && !all[id].exclusive;
 }
 
-/** A nameplate by its id, or null. */
+/** A nameplate by its id (the apps' own, or a look's the server listed), or null. */
 export function nameplateOf(id) {
-  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(NAMEPLATES, id) ? Object.assign({ id }, NAMEPLATES[id]) : null;
+  if (typeof id !== 'string') return null;
+  if (Object.prototype.hasOwnProperty.call(NAMEPLATES, id)) return Object.assign({ id }, NAMEPLATES[id]);
+  return Object.prototype.hasOwnProperty.call(SERVED, id) ? Object.assign({ id }, SERVED[id]) : null;
 }
 
 // ------------------------------------------------------------------ small shapes

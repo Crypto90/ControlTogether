@@ -5,7 +5,6 @@
 // Every message on the data channel is one byte of type and the payload.
 
 import { Reader, Writer } from './bytes.js';
-import { nameplateOf } from './nameplates.js';
 
 export const PROTOCOL_VERSION = 5;
 
@@ -724,10 +723,13 @@ function finishState(s) {
 const MAX_WEARS = 4;
 const MAX_WEAR_ITEM = 48;
 
-/** Whether an item worn is one this page knows ("plate:<a nameplate's id>"; coplay ValidWearItem). */
+/**
+ * Whether an item worn is one this page knows ("plate:<a nameplate's id>": the apps' own or a look's
+ * of the looks server's list, by its form; coplay ValidWearItem). Drawn once its data is here.
+ */
 export function validWearItem(item) {
   if (typeof item !== 'string' || item.length > MAX_WEAR_ITEM) return false;
-  if (item.startsWith('plate:')) return !!nameplateOf(item.slice(6));
+  if (item.startsWith('plate:')) return /^[a-z0-9][a-z0-9-]{0,31}$/.test(item.slice(6));
   return false;
 }
 

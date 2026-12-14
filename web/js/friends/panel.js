@@ -2041,11 +2041,15 @@ export class FriendsPanel {
     this.friendsHead.hidden = friends.length === 0;
     this.noFriends.hidden = friends.length > 0 || requests.length > 0;
     // The names of friends' skins come with the looks server's list (once; a list that did not come leaves them out)
-    if (!this.padNamesAsked && friends.some((f) => f.pad && f.pad.kind === 'skin')) {
+    if (!this.padNamesAsked && friends.some((f) => (f.pad && f.pad.kind === 'skin') || (f.plate && !nameplateOf(f.plate)))) {
       this.padNamesAsked = true;
-      this.giftSource.list().then(() => { if (this.isOpen) this.render(); });
+      // The looks' own nameplates come with the list too (giftview.js adds them)
+      this.giftSource.list().then(() => {
+        this.friendsKey = '';
+        if (this.isOpen) this.render();
+      });
     }
-    this.fill(this.friendsList, JSON.stringify([friends, !!this.giftSource.listed]), () => friends.map((f) => this.friendRow(f)));
+    this.fill(this.friendsList, JSON.stringify([friends, !!this.giftSource.listed, this.friendsKey]), () => friends.map((f) => this.friendRow(f)));
 
     const chats = fr.chats;
     this.newGroupButton.hidden = friends.length === 0;

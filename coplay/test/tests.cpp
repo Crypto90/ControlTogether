@@ -2820,7 +2820,9 @@ TEST(net_nameplates_everybody_sees_only_what_the_host_checked)
 	SessionState bback;
 	ByteReader brr(broken.data(), broken.size());
 	CHECK(ReadSessionState(brr, bback) && bback.participants.size() == 3);
-	CHECK(ValidWearItem("plate:sunburst") && !ValidWearItem("plate:") && !ValidWearItem("plate:nope") && !ValidWearItem("Plate:aurora"));
+	// A plate by its form: the apps' own and a look's own of the looks server's list alike
+	CHECK(ValidWearItem("plate:sunburst") && ValidWearItem("plate:coffee-house") && !ValidWearItem("plate:") && !ValidWearItem("plate:-x")
+		&& !ValidWearItem("plate:Aurora") && !ValidWearItem("Plate:aurora") && !ValidWearItem("plate:" + std::string(33, 'a')));
 }
 
 TEST(look_colours_per_controller_and_as_before_without_them)

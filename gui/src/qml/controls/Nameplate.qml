@@ -1,5 +1,7 @@
 import QtQuick
 
+import org.streetpea.chiaking
+
 import "nameplates.mjs" as Plates
 
 // A player's nameplate frame around their picture (docs/controller-skins.md "Nameplates"): drawn by
@@ -17,7 +19,12 @@ Canvas {
     property bool running: false
     property real t: 0.6
 
-    readonly property var plate: Plates.nameplateOf(plateId)
+    /** The looks' own nameplates the looks server lists (LiveSkins.servedPlates), known before drawing. */
+    property var served: Chiaki.skins ? Chiaki.skins.servedPlates : []
+    readonly property var plate: {
+        Plates.addPlates(served || []);
+        return Plates.nameplateOf(plateId);
+    }
 
     visible: !!plate
     width: Math.ceil(radius * 4.2)

@@ -1380,6 +1380,23 @@ check('also with a valid key', $s === 403 && $raw !== $pack, $s);
 // Bring your friends (docs/friends.md): an invite code, new friends' installations vouching once
 // each, from two networks over two days, and the Kindred set as one code linked to the inviter
 file_put_contents($work . '/proof.key', $b64(sodium_crypto_sign_secretkey($proof_pair)));
+// The looks' own nameplates as data (plates.json): out with their look, never before it, only well-formed
+file_put_contents($work . '/looks/plates.json', json_encode(['plates' => [
+    ['id' => 'neon-night', 'name' => 'Neon Night', 'look' => 'neon-night', 'deco' => 'steam', 'ring' => ['#ff2bd6', '#00f2ff'],
+        'glow' => 'rgba(0, 242, 255, 0.6)', 'text' => ['#ffffff', '#ff6be3'], 'accent' => ['#ff2bd6', 'javascript:x']],
+    ['id' => 'later', 'name' => 'Later', 'look' => 'later', 'deco' => 'steam', 'ring' => ['#111111', '#222222'], 'glow' => '#333333',
+        'text' => ['#444444', '#555555']],
+    ['id' => 'broken', 'name' => 'Broken', 'ring' => ['red'], 'glow' => '#333333', 'text' => ['#444444', '#555555']],
+    ['id' => 'aurora', 'name' => 'Not ours to change', 'ring' => ['#111111', '#222222'], 'glow' => '#333333', 'text' => ['#444444', '#555555']],
+]]));
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+$served = array_column($b['plates'] ?? [], null, 'id');
+check('the looks\' own nameplates are listed out with their look, as data', array_keys($served) === ['neon-night']
+    && ($served['neon-night']['deco'] ?? '') === 'steam' && ($served['neon-night']['accent'] ?? []) === ['#ff2bd6'], $b['plates'] ?? null);
+[$st, $out] = $cli(['issue', 'kofi-plate-0003', 'plate:neon-night']);
+check('a code for a look\'s own nameplate once it is out', $st === 0 && strpos($out, 'nameplate neon-night') !== false, [$st, $out]);
+[$st] = $cli(['issue', 'kofi-plate-0004', 'plate:later']);
+check('not before its look', $st === 1, $st);
 [$st, $out, $err] = $cli(['issue', 'kofi-plate-0001', 'plate:aurora', 'plate:imp']);
 check('the operator issues a code for nameplates', $st === 0 && preg_match($code_re, $out, $m) === 1 && strpos($out, 'nameplate aurora') !== false, [$st, $out, $err]);
 $plate_code = $m[0] ?? '';

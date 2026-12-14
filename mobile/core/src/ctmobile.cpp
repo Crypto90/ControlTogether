@@ -1862,7 +1862,7 @@ namespace {
 std::string PlateProof(const char *id, const char *proofs, const uint8_t seed[32])
 {
 	char mine[64] = "";
-	if(!id || !seed || !IsNameplateId(id) || !ct_installation_public(seed, mine, sizeof(mine)))
+	if(!id || !seed || !NameplateIdForm(id) || !ct_installation_public(seed, mine, sizeof(mine)))
 		return std::string();
 	const int64_t now = UnixNow();
 	for(const std::string &line : ProofLines(proofs))
@@ -1907,7 +1907,7 @@ int ct_session_set_plate(ct_session *s, const char *id, const char *proofs, cons
 	if(!s || s->C())
 		return 0;
 	s->config.wears.clear();
-	if(!id || !IsNameplateId(id))
+	if(!id || !NameplateIdForm(id))
 		return 0;
 	Wear wear;
 	wear.item = std::string("plate:") + id;

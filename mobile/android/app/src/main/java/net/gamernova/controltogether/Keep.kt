@@ -278,7 +278,8 @@ class Keep(private val context: Context) {
 
     private fun platePicked(supporter: Boolean, seed: ByteArray?, kept: String): String {
         val id = plate
-        if (id.isEmpty() || id !in Native.nameplateIds().split(',')) return ""
+        // The apps' own or a look's own of the looks server's list: by its form (the proof says whose it is)
+        if (id.isEmpty() || !Regex("^[a-z0-9][a-z0-9-]{0,31}$").matches(id)) return ""
         // A supporter has every one sold; Kindred (Bring your friends) only by its proof
         if (supporter && id != "kindred") return id
         return if (seed != null && Native.plateOwned(id, kept, seed)) id else ""

@@ -51,6 +51,11 @@
 //                        "free" is everybody's, in the apps, never here
 //     <id>.psrptemote    an emote pack's pictures and sounds, signed with the project's content key (made with
 //                        promo/emotes/make-packs.cjs; this file hands it out, it does not check it)
+//     plates.json        the looks' own nameplates (docs/controller-skins.md "Nameplates"), drawn by the apps
+//                        from these data and a decoration they know (web/js/nameplates.js DECO):
+//                        {"plates":[{"id":"coffee-house","name":"Coffee House","look":"coffee-house","deco":"steam",
+//                                    "ring":["#f8e8d0",...],"glow":"rgba(...)","text":["#ffe4c8",...],"accent":[...]}, ...]}
+//                        (a look's own, "look": out with that look, never before it; any other on "from")
 //     <id>.psrptskin     the skin's file, signed with the project's content key (made with
 //                        promo/skins/make-skins.cjs; this file hands it out, it does not check it)
 //     <id>-tease.png     for a skin made for a look, optional: its tease as a look's (at most 12 x 7
@@ -91,7 +96,8 @@
 //                          "next":{...,"skin":{"tease":"<base64 of the PNG>"}} when a skin of skins.json is
 //                          made for that look and <skin id>-tease.png is such a picture: only its tease,
 //                          never the skin's id, name, version or Ko-fi item)
-//                          and "skins":[{"id","name","version","family","look","size","kofi","about"}], the released skins
+//                          and "skins":[{"id","name","version","family","look","size","kofi","about"}], the released skins,
+//                          and "plates":[{"id","name","look","deco","ring","glow","text","accent"}], the nameplates out
 //                          ("about" only when skins.json has one; nothing of a skin before its day, this line neither)
 //                          and "emotes":[{"id","name","kofi","version","size"}], the released emote packs of
 //                          emotes.json ("size" once its file is there)
@@ -264,7 +270,7 @@ const PSRPT_LOOKS_TEASE_BYTES = 2048;
  */
 const PSRPT_LOOKS_PLATES = ['aurora', 'laurel', 'neon', 'ember', 'frost', 'pixel', 'galaxy', 'sweetheart', 'sakura', 'deepsea',
     'thunder', 'royal', 'orbit', 'slime', 'jungle', 'turbo', 'rhythm', 'jewel', 'winter', 'kitty', 'imp', 'angel', 'glitch',
-    'sunburst', 'kindred', 'coffee-house', 'spectrum', 'quest-map', 'crystal-cave', 'midnight-circuit', 'carnaval'];
+    'sunburst', 'kindred'];
 /**
  * Bring your friends (docs/friends.md "Bring your friends"): the Kindred set comes once this many new
  * friends' installations have each played 20 minutes with the one who brought them, from at least
@@ -756,11 +762,58 @@ function psrpt_looks_code_skins(array $record): array
     return [$skins, $credits];
 }
 
-/** A code's nameplates (PSRPT_LOOKS_PLATES). @return list<string> */
+/** A code's nameplates (PSRPT_LOOKS_PLATES, or a look's own of plates.json: any well-formed id). @return list<string> */
 function psrpt_looks_code_plates(array $record): array
 {
     return is_array($record['plates'] ?? null)
-        ? array_values(array_unique(array_filter($record['plates'], fn ($p) => is_string($p) && in_array($p, PSRPT_LOOKS_PLATES, true)))) : [];
+        ? array_values(array_unique(array_filter($record['plates'], fn ($p) => is_string($p) && psrpt_looks_plate_id($p) !== null))) : [];
+}
+
+/** A nameplate's id: one of the apps' own (PSRPT_LOOKS_PLATES) or of plates.json's form (a-z, 0-9 and -, at most 32); or null. */
+function psrpt_looks_plate_id($value): ?string
+{
+    return is_string($value) && (in_array($value, PSRPT_LOOKS_PLATES, true) || preg_match('/^[a-z0-9][a-z0-9-]{0,31}$/', $value)) ? $value : null;
+}
+
+/**
+ * The looks' own nameplates of plates.json that are out today: a look's own with its look
+ * ($released_looks, psrpt_looks_released()), any other on its "from". Only what the apps need to draw
+ * it: a colour is #rrggbb or rgba(), a decoration's name a word (an app that does not know it draws
+ * the ring alone).
+ *
+ * @return array<string, array<string, mixed>>
+ */
+function psrpt_looks_plates_released(string $dir, array $released_looks): array
+{
+    $data = json_decode((string) @file_get_contents($dir . DIRECTORY_SEPARATOR . 'plates.json'), true);
+    $today = gmdate('Y-m-d');
+    $colour = fn ($c) => is_string($c) && (preg_match('/^#[0-9a-f]{6}$/i', $c) || preg_match('/^rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(0|1|0?\.\d+)\s*\)$/', $c));
+    $colours = fn ($list, $most) => is_array($list) ? array_slice(array_values(array_filter($list, $colour)), 0, $most) : [];
+    $out = [];
+    foreach (is_array($data) && is_array($data['plates'] ?? null) ? $data['plates'] : [] as $p) {
+        if (!is_array($p)) {
+            continue;
+        }
+        $id = psrpt_looks_plate_id($p['id'] ?? null);
+        $look = isset($p['look']) ? psrpt_looks_id($p['look']) : '';
+        $from = is_string($p['from'] ?? null) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $p['from']) ? $p['from'] : '';
+        if ($id === null || in_array($id, PSRPT_LOOKS_PLATES, true) || $look === null
+            || ($look !== '' ? !isset($released_looks[$look]) : $from > $today)) {
+            continue;
+        }
+        $ring = $colours($p['ring'] ?? null, 8);
+        $text = $colours($p['text'] ?? null, 3);
+        if (count($ring) < 2 || count($text) < 2 || !$colour($p['glow'] ?? null)) {
+            continue;
+        }
+        $name = is_string($p['name'] ?? null) ? trim($p['name']) : $id;
+        $out[$id] = ['id' => $id, 'name' => substr($name !== '' ? $name : $id, 0, 40),
+            'deco' => is_string($p['deco'] ?? null) && preg_match('/^[a-z]{1,20}$/', $p['deco']) ? $p['deco'] : '',
+            'ring' => $ring, 'glow' => $p['glow'], 'text' => $text, 'accent' => $colours($p['accent'] ?? null, 6)]
+            + ($look !== '' ? ['look' => $look] : [])
+            + (($p['earned'] ?? false) === true ? ['earned' => true] : []);
+    }
+    return $out;
 }
 
 /** Puts "Require all denied" into a folder, should it end up under the web root after all. */
@@ -2300,7 +2353,8 @@ function psrpt_looks_cli(array $args): int
                 $skins[substr($id, 5)] = substr($id, 5);
             } elseif (strncmp($id, 'emote:', 6) === 0 && isset($known_emotes[substr($id, 6)])) {
                 $emotes[substr($id, 6)] = substr($id, 6);
-            } elseif (strncmp($id, 'plate:', 6) === 0 && in_array(substr($id, 6), PSRPT_LOOKS_PLATES, true)) {
+            } elseif (strncmp($id, 'plate:', 6) === 0 && (in_array(substr($id, 6), PSRPT_LOOKS_PLATES, true)
+                || isset(psrpt_looks_plates_released($dir, psrpt_looks_released($dir))[substr($id, 6)]))) {
                 $plates[substr($id, 6)] = substr($id, 6);
             } elseif (isset($known[$id])) {
                 $looks[$id] = $id;
@@ -3020,7 +3074,7 @@ if ($method !== 'POST') {
     // The next look: its day, its hint and its tease, nothing that names it (psrpt_looks_next())
     $next = psrpt_looks_next($dir);
     psrpt_looks_answer(200, ['ok' => true, 'looks' => array_values($released), 'skins' => array_values($skins_released),
-        'emotes' => array_values(psrpt_looks_emotes_list($dir))]
+        'emotes' => array_values(psrpt_looks_emotes_list($dir)), 'plates' => array_values(psrpt_looks_plates_released($dir, $released))]
         + ($next !== null ? ['next' => $next] : []));
 }
 

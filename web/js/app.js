@@ -67,6 +67,7 @@ import { VideoPlayer } from './video.js';
 import { Upscaler } from './upscale.js';
 import { OwnMusic } from './ownmusic.js';
 import { appDownload, appLink, onPhoneOrTablet } from './applink.js';
+import { nameplateOf } from './nameplates.js';
 
 const $ = (id) => document.getElementById(id);
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -164,6 +165,8 @@ const SLOT_COLORS = ['#b18cff', '#00f2ff', '#34d399', '#f472b6', '#fbbf24', '#60
 
 let invite = null;
 let session = null;
+/** The looks server's list asked once for a look's own nameplate in the session (onState). */
+let platesAsked = false;
 let player = null;
 /** Mouse and keyboard for a game on the host's computer, when the host lets this player. */
 let keyMouse = null;
@@ -2949,6 +2952,11 @@ function onState(s) {
   const before = lastState;
   lastState = s;
   if (!before) showEmotePicker();
+  // A look's own nameplate this page does not know yet: the looks server's list once, then drawn
+  if (!platesAsked && s.participants.some((p) => p.plate && !nameplateOf(p.plate))) {
+    platesAsked = true;
+    looksSource().list().then(() => hud.rebuild()).catch(() => {});
+  }
   supportTally.see(playersNow().map((p) => ({ ...p, ...padOfPlayer(p) })));
   updateKeyMouse(s);
   updateDesktop(s);

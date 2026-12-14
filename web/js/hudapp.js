@@ -53,6 +53,7 @@ import { HUD_KEYS, HUD_PRESETS, PresetSettings } from './presets.js';
 import { readSkinBody } from './skinrender.js';
 import { turnTags } from './turns.js';
 import * as P from './proto.js';
+import { addPlates, nameplateOf } from './nameplates.js';
 
 function post(message) {
   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
@@ -221,9 +222,16 @@ function turnsOf(s) {
   return turnTags(state, performance.now());
 }
 
+/** Asked once: a look's own nameplate in the session the page does not know yet (the app fetches the list). */
+let platesAsked = false;
+
 function show() {
   if (!last) return;
   const s = last;
+  if (!platesAsked && (s.players || []).some((p) => typeof p.plate === 'string' && p.plate && !nameplateOf(p.plate))) {
+    platesAsked = true;
+    post({ type: 'plates' });
+  }
   const players = (s.players || []).map((p) => playerOf(p, s));
   const mode = MODES[s.mode] ?? P.MIX_TOGETHER;
   const exclusive = mode === P.MIX_LAST_ACTIVE || mode === P.MIX_HOST_ONLY;
@@ -303,6 +311,15 @@ window.addEventListener('resize', fitToScreen);
 window.ctHud = {
   /** What Settings › Overlays set meanwhile (the storage event is the page's own way; this, the app's) */
   reload: () => settings.reload(),
+  /** The looks server's list (its text), fetched by the app ({type: 'plates'}): the looks' own nameplates. */
+  plates(text) {
+    try {
+      const a = JSON.parse(text);
+      if (addPlates(a && a.plates)) hud.rebuild();
+    } catch (e) {
+      // none, then
+    }
+  },
   state(json) {
     try {
       last = typeof json === 'string' ? JSON.parse(json) : json;

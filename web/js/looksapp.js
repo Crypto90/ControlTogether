@@ -35,7 +35,7 @@ import { REDEEMED_KEY, nextLook, parseList } from './live/lookpacks.js';
 import { teaserCard } from './live/lookcards.js';
 import { cancelDialog, moveIn, topDialog } from './padnav.js';
 import { KofiLink, stateOf, whatOfPurchase } from './kofilink.js';
-import { NAMEPLATES, nameplateOf, sold } from './nameplates.js';
+import { addPlates, allPlates, nameplateOf, sold } from './nameplates.js';
 import { plateFrame, plateName } from './plateview.js';
 
 const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
@@ -61,8 +61,8 @@ export function platesOfProofs(proofs) {
     if (parts.length !== 2) continue;
     try {
       const payload = JSON.parse(atob(parts[0].replace(/-/g, '+').replace(/_/g, '/')));
-      const m = typeof payload.item === 'string' ? /^plate:([a-z]+)$/.exec(payload.item) : null;
-      if (m && nameplateOf(m[1]) && !(payload.exp && payload.exp * 1000 < Date.now())) out.add(m[1]);
+      const m = typeof payload.item === 'string' ? /^plate:([a-z0-9][a-z0-9-]{0,31})$/.exec(payload.item) : null;
+      if (m && !(payload.exp && payload.exp * 1000 < Date.now())) out.add(m[1]);
     } catch (e) {
       // not one
     }
@@ -288,7 +288,7 @@ class Page {
       call('setProofs', { proofs: a.proofs });
       this.keepPlates(platesOfProofs(a.proofs));
     }
-    if (Array.isArray(a.plates)) this.keepPlates(a.plates.filter((id) => typeof id === 'string' && nameplateOf(id)));
+    if (Array.isArray(a.plates)) this.keepPlates(a.plates.filter((id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(id)));
     if (a.member === 'active' && a.key && (!skins.supporter || skins.get(KEY_FROM_CODE, ''))) {
       skins.set(KEY_FROM_CODE, '1');
       super_setKey(a.key);
@@ -371,6 +371,8 @@ class Page {
     try {
       const a = JSON.parse(r && r.text);
       this.list = Array.isArray(a.skins) ? a.skins.filter((s) => s && typeof s.id === 'string') : [];
+      // The looks' own nameplates, out with their looks (nameplates.js draws them from these data)
+      addPlates(a.plates);
       for (const l of Array.isArray(a.looks) ? a.looks : []) if (l && typeof l.id === 'string') this.looksNames[l.id] = String(l.name || l.id);
       // The skin of next week's look: its tease and the look's day and hint, nothing that names it
       this.nextRaw = parseList(a).next;
@@ -422,7 +424,7 @@ class Page {
   get ownedPlates() {
     try {
       const v = JSON.parse(skins.get(KEY_PLATES, '[]'));
-      return Array.isArray(v) ? v.filter((id) => typeof id === 'string' && nameplateOf(id)) : [];
+      return Array.isArray(v) ? v.filter((id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(id)) : [];
     } catch (e) {
       return [];
     }
@@ -464,9 +466,8 @@ class Page {
     grid.setAttribute('role', 'radiogroup');
     grid.setAttribute('aria-label', 'Your nameplate');
     const worn = this.plate;
-    // A look's own nameplate never before its look is out (the looks server's list)
-    const out = (id) => !NAMEPLATES[id] || !NAMEPLATES[id].look || Object.prototype.hasOwnProperty.call(this.looksNames || {}, NAMEPLATES[id].look);
-    for (const id of ['', ...Object.keys(NAMEPLATES)].filter(out)) grid.append(this.plateTile(id, worn));
+    // The apps' own and the looks' own the server listed (only those out, with their looks)
+    for (const id of ['', ...Object.keys(allPlates())]) grid.append(this.plateTile(id, worn));
     g.card.append(grid);
     return g;
   }
