@@ -3871,6 +3871,569 @@ const DECO = {
   acespades(ctx, p, cx, cy, r, rr, w, t) {
     acesFan(ctx, p, cx, cy, rr, w, t, 'spades');
   },
+  seethrough(ctx, p, cx, cy, r, rr, w, t) {
+    // Glass Grape: a see-through grape shell over the ring's top with the board inside - copper traces, pads, two
+    // screws, a rumble motor turning its brass weight - and a ribbon cable down the right side
+    const a0 = -Math.PI * 0.92, a1 = -Math.PI * 0.08;
+    const inner = rr + w * 0.55, outer = rr + w * 2.7;
+    const shell = ctx.createRadialGradient(cx, cy, inner, cx, cy, outer);
+    shell.addColorStop(0, 'rgba(160, 112, 255, 0.28)');
+    shell.addColorStop(1, 'rgba(196, 168, 255, 0.45)');
+    ctx.fillStyle = shell;
+    ctx.beginPath();
+    ctx.arc(cx, cy, outer, a0, a1);
+    ctx.arc(cx, cy, inner, a1, a0, true);
+    ctx.closePath();
+    ctx.fill();
+    // Copper traces running round with steps, and their pads
+    ctx.strokeStyle = 'rgba(240, 160, 80, 0.95)';
+    ctx.lineWidth = Math.max(1, w * 0.13);
+    ctx.lineJoin = 'round';
+    for (let k = 0; k < 3; k++) {
+      const d0 = inner + w * (0.4 + k * 0.6);
+      const from = a0 + 0.12 + k * 0.18, to = a1 - 0.2 - k * 0.1;
+      const mid = (from + to) / 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, d0, from, mid);
+      const [jx, jy] = around(cx, cy, d0 + w * 0.3, mid + 0.05);
+      ctx.lineTo(jx, jy);
+      ctx.arc(cx, cy, d0 + w * 0.3, mid + 0.05, to);
+      ctx.stroke();
+      for (const a of [from, to]) {
+        const [x, y] = around(cx, cy, a === from ? d0 : d0 + w * 0.3, a);
+        ctx.fillStyle = '#e8a860';
+        ctx.beginPath();
+        ctx.arc(x, y, w * 0.17, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Two screws in the shell
+    for (const a of [-Math.PI * 0.86, -Math.PI * 0.14]) {
+      const [x, y] = around(cx, cy, (inner + outer) / 2, a);
+      ctx.fillStyle = '#c8ccd8';
+      ctx.beginPath();
+      ctx.arc(x, y, w * 0.38, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#5a5e6a';
+      ctx.lineWidth = Math.max(1, w * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(x - w * 0.18, y);
+      ctx.lineTo(x + w * 0.18, y);
+      ctx.moveTo(x, y - w * 0.18);
+      ctx.lineTo(x, y + w * 0.18);
+      ctx.stroke();
+    }
+    // The rumble motor: a can with its brass half-moon weight spinning
+    const [mx, my] = around(cx, cy, (inner + outer) / 2, -Math.PI * 0.5);
+    ctx.fillStyle = '#8a90a0';
+    ctx.fillRect(mx - w * 1.0, my - w * 0.5, w * 1.3, w * 1.0);
+    ctx.save();
+    ctx.translate(mx + w * 0.6, my);
+    ctx.rotate(t * 9);
+    ctx.fillStyle = '#d8b050';
+    ctx.beginPath();
+    ctx.arc(0, 0, w * 0.6, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    // The shell's glassy edge and sheen
+    ctx.strokeStyle = faded(p.accent[0], 0.9);
+    ctx.lineWidth = Math.max(1, w * 0.14);
+    ctx.beginPath();
+    ctx.arc(cx, cy, outer, a0, a1);
+    ctx.stroke();
+    const sweep = a0 + ((t * 0.3) % 1.3) * (a1 - a0);
+    if (sweep < a1) {
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = Math.max(1, w * 0.5);
+      ctx.beginPath();
+      ctx.arc(cx, cy, outer - w * 0.4, sweep, Math.min(a1, sweep + 0.25));
+      ctx.stroke();
+    }
+    // The ribbon cable, grey with its coloured first wire, hanging down the right side
+    ctx.lineCap = 'butt';
+    for (let k = 0; k < 5; k++) {
+      ctx.strokeStyle = k === 0 ? p.accent[1] : k % 2 ? '#d8dce6' : '#b8bcc8';
+      ctx.lineWidth = Math.max(1, w * 0.16);
+      ctx.beginPath();
+      const [sx, sy] = around(cx, cy, rr + w * (0.8 + k * 0.17), -Math.PI * 0.08);
+      ctx.moveTo(sx, sy);
+      ctx.bezierCurveTo(sx + w * 1.2, sy + w * 2, sx + w * 0.4, sy + w * 4, sx + w * 1.2, sy + w * 5.2);
+      ctx.stroke();
+    }
+  },
+  cartridge(ctx, p, cx, cy, r, rr, w, t) {
+    // Eighty-Three: a gold pinstripe round the ring, the television's glow behind with its scan lines, two game
+    // cartridges leaning at the lower right
+    ctx.strokeStyle = '#e8cf8a';
+    ctx.lineWidth = Math.max(1, w * 0.1);
+    for (const d of [0.85, 1.15]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, rr + w * d, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // The TV at the upper left: a rounded screen glowing, flickering a little
+    const [tx, ty] = around(cx, cy, rr + w * 3.0, -Math.PI * 0.76);
+    const flick = 0.85 + 0.15 * Math.sin(t * 13) * Math.sin(t * 3.7);
+    glint(ctx, tx, ty, w * 3 * flick, 'rgba(127, 224, 208, 0.35)');
+    const W = w * 3.8, H = w * 2.9;
+    ctx.fillStyle = '#3a2a22';
+    ctx.beginPath();
+    ctx.moveTo(tx - W / 2 - w * 0.3, ty - H / 2 - w * 0.3);
+    ctx.lineTo(tx + W / 2 + w * 0.3, ty - H / 2 - w * 0.3);
+    ctx.lineTo(tx + W / 2 + w * 0.3, ty + H / 2 + w * 0.3);
+    ctx.lineTo(tx - W / 2 - w * 0.3, ty + H / 2 + w * 0.3);
+    ctx.closePath();
+    ctx.fill();
+    const g = ctx.createRadialGradient(tx, ty, 0, tx, ty, W * 0.7);
+    g.addColorStop(0, `rgba(190, 255, 240, ${(0.95 * flick).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(60, 120, 120, 0.9)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(tx - W / 2 + w * 0.3, ty - H / 2);
+    ctx.quadraticCurveTo(tx, ty - H / 2 - w * 0.2, tx + W / 2 - w * 0.3, ty - H / 2);
+    ctx.quadraticCurveTo(tx + W / 2 + w * 0.15, ty, tx + W / 2 - w * 0.3, ty + H / 2);
+    ctx.quadraticCurveTo(tx, ty + H / 2 + w * 0.2, tx - W / 2 + w * 0.3, ty + H / 2);
+    ctx.quadraticCurveTo(tx - W / 2 - w * 0.15, ty, tx - W / 2 + w * 0.3, ty - H / 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(20, 40, 40, 0.28)';
+    for (let k = 0; k < 9; k++) ctx.fillRect(tx - W / 2 + w * 0.2, ty - H / 2 + (k + 0.5) * (H / 9), W - w * 0.4, Math.max(1, w * 0.06));
+    // Two cartridges at the lower right, labels in burgundy and gold
+    const cart = (x, y, turn, label) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(turn);
+      ctx.scale(1.4, 1.4);
+      ctx.fillStyle = '#5a5a62';
+      ctx.fillRect(-w * 0.9, -w * 1.3, w * 1.8, w * 2.4);
+      ctx.fillStyle = '#46464e';
+      ctx.fillRect(-w * 0.9, w * 0.9, w * 1.8, w * 0.2);
+      ctx.fillStyle = label;
+      ctx.fillRect(-w * 0.7, -w * 1.05, w * 1.4, w * 1.2);
+      ctx.fillStyle = '#e8cf8a';
+      ctx.fillRect(-w * 0.7, -w * 0.25, w * 1.4, w * 0.12);
+      ctx.restore();
+    };
+    const [cx1, cy1] = around(cx, cy, rr + w * 2.6, Math.PI * 0.2);
+    cart(cx1 + w * 0.9, cy1, 0.25, '#7a1c28');
+    cart(cx1 - w * 0.9, cy1 + w * 0.4, -0.12, '#f05866');
+  },
+  woodgrain(ctx, p, cx, cy, r, rr, w, t) {
+    // Walnut: a band of varnished walnut round the ring with its grain, a chrome trim, black ribs below, and the
+    // joystick with its orange fire button at the lower right
+    const outer = rr + w * 1.7;
+    const wood = roundGradient(ctx, 0.4, cx, cy, outer);
+    wood.addColorStop(0, '#8a4e26');
+    wood.addColorStop(0.3, '#c07c44');
+    wood.addColorStop(0.6, '#7a4220');
+    wood.addColorStop(1, '#8a4e26');
+    ctx.fillStyle = wood;
+    ctx.beginPath();
+    ctx.arc(cx, cy, outer, Math.PI * 1.02, Math.PI * 1.98);
+    ctx.arc(cx, cy, rr + w * 0.5, Math.PI * 1.98, Math.PI * 1.02, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(40, 18, 6, 0.45)';
+    ctx.lineWidth = Math.max(1, w * 0.06);
+    for (let k = 0; k < 5; k++) {
+      ctx.beginPath();
+      for (let i = 0; i <= 30; i++) {
+        const a = Math.PI * (1.04 + i * 0.0307);
+        const [x, y] = around(cx, cy, rr + w * (0.7 + k * 0.22) + Math.sin(i * 0.9 + k * 2) * w * 0.06, a);
+        if (i) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#d8dce4';
+    ctx.lineWidth = Math.max(1, w * 0.14);
+    ctx.beginPath();
+    ctx.arc(cx, cy, outer, Math.PI * 1.02, Math.PI * 1.98);
+    ctx.stroke();
+    // Black ribs on the lower left
+    ctx.strokeStyle = '#141418';
+    ctx.lineWidth = Math.max(1, w * 0.2);
+    for (let k = 0; k < 7; k++) {
+      const a = Math.PI * (0.62 + k * 0.05);
+      const [x0, y0] = around(cx, cy, rr + w * 0.6, a);
+      const [x1, y1] = around(cx, cy, rr + w * 1.6, a);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+    // The joystick: a black base, a stick leaning as it is pushed, its knob; the orange fire button glowing
+    const [jx, jy] = around(cx, cy, rr + w * 2.4, Math.PI * 0.16);
+    const lean = Math.sin(t * 1.6) * 0.35;
+    ctx.fillStyle = '#18181c';
+    ctx.strokeStyle = 'rgba(208, 138, 84, 0.6)';
+    ctx.lineWidth = Math.max(1, w * 0.08);
+    ctx.beginPath();
+    oval(ctx, jx, jy + w * 0.6, w * 1.7, w * 0.65, 0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#3a3a42';
+    ctx.lineWidth = Math.max(1, w * 0.38);
+    ctx.lineCap = 'round';
+    const kx = jx + Math.sin(lean) * w * 2.4, ky = jy + w * 0.5 - Math.cos(lean) * w * 2.4;
+    ctx.beginPath();
+    ctx.moveTo(jx, jy + w * 0.5);
+    ctx.lineTo(kx, ky);
+    ctx.stroke();
+    ctx.fillStyle = '#26262e';
+    ctx.beginPath();
+    ctx.arc(kx, ky, w * 0.58, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+    ctx.beginPath();
+    ctx.arc(kx - w * 0.18, ky - w * 0.18, w * 0.18, 0, Math.PI * 2);
+    ctx.fill();
+    const [bx, by] = around(cx, cy, rr + w * 1.4, Math.PI * 0.42);
+    const press = (Math.sin(t * 2.4) + 1) / 2;
+    glint(ctx, bx, by, w * (0.9 + 0.6 * press), 'rgba(255, 106, 30, 0.55)');
+    ctx.fillStyle = p.accent[0];
+    ctx.beginPath();
+    ctx.arc(bx, by, w * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 220, 190, 0.6)';
+    ctx.beginPath();
+    ctx.arc(bx - w * 0.12, by - w * 0.12, w * 0.14, 0, Math.PI * 2);
+    ctx.fill();
+  },
+  arcadedeck(ctx, p, cx, cy, r, rr, w, t) {
+    // Arcade Candy: candy buttons round the foot of the ring lighting up one after another, the red ball-top stick
+    // at the upper left, side-art stripes running down the right
+    const colours = [p.accent[0], '#ffd23a', p.accent[1], '#3ab0ff', '#ff8a3a', p.accent[0]];
+    colours.forEach((colour, k) => {
+      const [x, y] = around(cx, cy, rr + w * 1.5, Math.PI * (0.16 + k * 0.136));
+      const lit = Math.max(0, Math.sin(t * 3 - k * 0.9));
+      ctx.fillStyle = '#101018';
+      ctx.beginPath();
+      ctx.arc(x, y + w * 0.15, w * 0.92, 0, Math.PI * 2);
+      ctx.fill();
+      glint(ctx, x, y, w * (1.1 + 0.9 * lit), faded(colour, 0.3 + 0.5 * lit));
+      const g = ctx.createRadialGradient(x - w * 0.2, y - w * 0.26, 0, x, y, w * 0.8);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.35, colour);
+      g.addColorStop(1, faded(colour, 0.85));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, w * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    // The ball-top stick
+    const [sx, sy] = around(cx, cy, rr + w * 2.2, -Math.PI * 0.76);
+    const lean = Math.sin(t * 2.2) * 0.4;
+    ctx.fillStyle = '#18181e';
+    ctx.beginPath();
+    ctx.arc(sx, sy + w * 1.1, w * 1.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#c8ccd6';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = Math.max(1, w * 0.26);
+    const kx = sx + Math.sin(lean) * w * 2.0, ky = sy + w * 1.1 - Math.cos(lean) * w * 2.0;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy + w * 0.9);
+    ctx.lineTo(kx, ky);
+    ctx.stroke();
+    const ball = ctx.createRadialGradient(kx - w * 0.3, ky - w * 0.3, 0, kx, ky, w * 0.95);
+    ball.addColorStop(0, '#ff9aa0');
+    ball.addColorStop(0.4, '#ff2a3a');
+    ball.addColorStop(1, '#8a0a14');
+    ctx.fillStyle = ball;
+    ctx.beginPath();
+    ctx.arc(kx, ky, w * 0.9, 0, Math.PI * 2);
+    ctx.fill();
+    // Side-art: three slanted stripes down the right
+    const stripes = ['#ffd23a', p.accent[0], '#3ab0ff'];
+    stripes.forEach((colour, k) => {
+      const x = cx + rr + w * (1.4 + k * 0.6);
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.moveTo(x, cy - rr * 0.8);
+      ctx.lineTo(x + w * 0.42, cy - rr * 0.8 - w * 0.4);
+      ctx.lineTo(x + w * 0.42, cy + rr * 0.3 - w * 0.4);
+      ctx.lineTo(x, cy + rr * 0.3);
+      ctx.closePath();
+      ctx.fill();
+    });
+  },
+  forge(ctx, p, cx, cy, r, rr, w, t) {
+    // Forged Iron: hammered iron plates round the ring with rivets, one seam glowing white-hot to red, sparks flying
+    // from it, and a maker's mark stamped below
+    const outer = rr + w * 1.6;
+    const plates = 6;
+    for (let k = 0; k < plates; k++) {
+      const a0 = (k / plates) * Math.PI * 2 + 0.03, a1 = ((k + 1) / plates) * Math.PI * 2 - 0.03;
+      const g = ctx.createRadialGradient(cx, cy - rr * 0.6, rr * 0.4, cx, cy, outer);
+      g.addColorStop(0, '#7a8494');
+      g.addColorStop(1, '#3a4048');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, outer, a0, a1);
+      ctx.arc(cx, cy, rr + w * 0.5, a1, a0, true);
+      ctx.closePath();
+      ctx.fill();
+      // Hammer dents
+      for (let q = 0; q < 3; q++) {
+        const [hx, hy] = around(cx, cy, rr + w * (0.8 + (q % 2) * 0.5), a0 + (a1 - a0) * (0.25 + q * 0.25));
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.beginPath();
+        ctx.arc(hx, hy, w * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Rivets at the ends
+      for (const a of [a0 + 0.07, a1 - 0.07]) {
+        const [x, y] = around(cx, cy, (rr + w * 0.5 + outer) / 2, a);
+        ctx.fillStyle = '#9aa4b4';
+        ctx.beginPath();
+        ctx.arc(x, y, w * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+        ctx.beginPath();
+        ctx.arc(x + w * 0.05, y + w * 0.05, w * 0.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // The hot seam at the upper right, pulsing
+    const heat = 0.75 + 0.25 * Math.sin(t * 2.2);
+    const seam = -Math.PI / 6;
+    const [s0x, s0y] = around(cx, cy, rr + w * 0.5, seam);
+    const [s1x, s1y] = around(cx, cy, outer, seam);
+    const hot = ctx.createLinearGradient(s0x, s0y, s1x, s1y);
+    hot.addColorStop(0, `rgba(255, 90, 30, ${heat.toFixed(3)})`);
+    hot.addColorStop(0.5, `rgba(255, 240, 200, ${heat.toFixed(3)})`);
+    hot.addColorStop(1, `rgba(255, 90, 30, ${heat.toFixed(3)})`);
+    ctx.strokeStyle = hot;
+    ctx.shadowColor = '#ff5420';
+    ctx.shadowBlur = w * 1.2;
+    ctx.lineWidth = Math.max(1, w * 0.3);
+    ctx.beginPath();
+    ctx.moveTo(s0x, s0y);
+    ctx.lineTo(s1x, s1y);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    // Sparks flying out of it
+    for (let i = 0; i < 9; i++) {
+      const k = (t * 0.9 + i * 0.113) % 1;
+      const a = seam + (Math.sin(i * 7.1) * 0.6);
+      const [x0, y0] = around(cx, cy, outer, seam);
+      const x = x0 + Math.cos(a) * k * w * 4, y = y0 + Math.sin(a) * k * w * 4 + k * k * w * 2;
+      ctx.strokeStyle = `rgba(255, ${Math.round(220 - 120 * k)}, 120, ${(1 - k).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, w * 0.1);
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - Math.cos(a) * w * 0.5, y - Math.sin(a) * w * 0.5);
+      ctx.stroke();
+    }
+    // The maker's mark below: a stamped ring with a hammer in it
+    const [mx, my] = around(cx, cy, (rr + w * 0.5 + outer) / 2, Math.PI / 2);
+    ctx.strokeStyle = 'rgba(20, 22, 26, 0.75)';
+    ctx.lineWidth = Math.max(1, w * 0.1);
+    ctx.beginPath();
+    ctx.arc(mx, my, w * 0.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(20, 22, 26, 0.75)';
+    ctx.fillRect(mx - w * 0.06, my - w * 0.25, w * 0.12, w * 0.5);
+    ctx.fillRect(mx - w * 0.25, my - w * 0.3, w * 0.5, w * 0.16);
+  },
+  carbon(ctx, p, cx, cy, r, rr, w, t) {
+    // Carbon Racer: a band of carbon weave round the ring, a twin red racing stripe over the top, red stitching,
+    // blue anodised bolts, a chequered fade at the lower right
+    const outer = rr + w * 1.5;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, outer, 0, Math.PI * 2);
+    ctx.arc(cx, cy, rr + w * 0.5, 0, Math.PI * 2, true);
+    ctx.clip();
+    ctx.fillStyle = '#16181c';
+    ctx.fillRect(cx - outer, cy - outer, outer * 2, outer * 2);
+    const cell = w * 0.42;
+    for (let y = cy - outer; y < cy + outer; y += cell) {
+      for (let x = cx - outer; x < cx + outer; x += cell) {
+        const odd = (Math.round((x - cx) / cell) + Math.round((y - cy) / cell)) % 2 === 0;
+        ctx.fillStyle = odd ? 'rgba(90, 96, 110, 0.5)' : 'rgba(40, 44, 52, 0.6)';
+        ctx.fillRect(x, y, cell * 0.92, cell * 0.92);
+      }
+    }
+    // The clear coat's sheen sweeping round
+    const sheen = roundGradient(ctx, t * 0.6, cx, cy, outer);
+    sheen.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+    sheen.addColorStop(0.15, 'rgba(255, 255, 255, 0)');
+    sheen.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(cx - outer, cy - outer, outer * 2, outer * 2);
+    // The twin stripe over the top
+    ctx.fillStyle = p.accent[0];
+    ctx.fillRect(cx - w * 0.75, cy - outer, w * 0.5, outer * 0.6);
+    ctx.fillRect(cx + w * 0.25, cy - outer, w * 0.5, outer * 0.6);
+    ctx.restore();
+    // Red stitching along both edges
+    ctx.strokeStyle = '#ff3a50';
+    ctx.lineWidth = Math.max(1, w * 0.08);
+    for (const d of [rr + w * 0.68, outer - w * 0.16]) {
+      for (let i = 0; i < 44; i++) {
+        const a = (i / 44) * Math.PI * 2;
+        const [x0, y0] = around(cx, cy, d, a);
+        const [x1, y1] = around(cx, cy, d, a + 0.07);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+      }
+    }
+    // Blue anodised bolts
+    for (const a of [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75]) {
+      const [x, y] = around(cx, cy, (rr + w * 0.5 + outer) / 2, a);
+      const g = ctx.createRadialGradient(x - w * 0.1, y - w * 0.1, 0, x, y, w * 0.32);
+      g.addColorStop(0, '#9ad4ff');
+      g.addColorStop(1, p.accent[1]);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const q = (k / 6) * Math.PI * 2;
+        ctx.lineTo(x + Math.cos(q) * w * 0.3, y + Math.sin(q) * w * 0.3);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    // The chequered fade at the lower right
+    const step = w * 0.42;
+    for (let j = 0; j < 4; j++) {
+      for (let i = 0; i < 5; i++) {
+        if ((i + j) % 2) continue;
+        const [x, y] = around(cx, cy, outer + w * 0.4 + i * step, Math.PI * 0.2);
+        ctx.fillStyle = `rgba(242, 244, 248, ${(0.85 - i * 0.17).toFixed(3)})`;
+        ctx.fillRect(x, y + (j - 2) * step, step, step);
+      }
+    }
+  },
+  holofoil(ctx, p, cx, cy, r, rr, w, t) {
+    // Prism Foil: a holographic foil ribbon twisting round the ring through the rainbow, glints on it, a cut
+    // crystal at the upper right and a chrome bead at the lower left
+    const holo = roundGradient(ctx, t * 0.7, cx, cy, rr);
+    ['#ff8fd0', '#fff4b0', '#7ff0d8', '#a8b8ff', '#ff8fd0'].forEach((c, i) => holo.addColorStop(i / 4, c));
+    ctx.strokeStyle = holo;
+    for (let side = 0; side < 2; side++) {
+      ctx.lineWidth = Math.max(1, w * (side ? 0.5 : 0.25));
+      ctx.globalAlpha = side ? 0.9 : 0.55;
+      ctx.beginPath();
+      for (let i = 0; i <= 90; i++) {
+        const a = (i / 90) * Math.PI * 2;
+        const twist = Math.sin(a * 3 + t * 1.2 + side * Math.PI);
+        const [x, y] = around(cx, cy, rr + w * (1.05 + 0.45 * twist), a);
+        if (i) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < 4; i++) {
+      const tw = Math.max(0, Math.sin(t * 2.4 + i * 1.6));
+      const [x, y] = around(cx, cy, rr + w * 1.1, i * 1.57 + 0.4);
+      if (tw > 0.2) spikesAt(ctx, x, y, w * 0.8 * tw, 'rgba(255, 255, 255, 0.9)', Math.max(1, w * 0.06));
+    }
+    // The cut crystal: a faceted gem catching the colours
+    const [gx, gy] = around(cx, cy, rr + w * 2.4, -Math.PI * 0.26);
+    ctx.save();
+    ctx.translate(gx, gy + Math.sin(t * 1.4) * w * 0.2);
+    ctx.scale(1.45, 1.45);
+    const facets = [[0, -1.3], [0.9, -0.5], [0.6, 1.1], [-0.6, 1.1], [-0.9, -0.5]];
+    facets.forEach(([fx, fy], k) => {
+      const [nx, ny] = facets[(k + 1) % facets.length];
+      ctx.fillStyle = ['#ffd8f0', '#c8f8ff', '#a8b8ff', '#7ff0d8', '#fff4b0'][k];
+      ctx.beginPath();
+      ctx.moveTo(0, -w * 0.1);
+      ctx.lineTo(fx * w, fy * w);
+      ctx.lineTo(nx * w, ny * w);
+      ctx.closePath();
+      ctx.fill();
+    });
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.lineWidth = Math.max(1, w * 0.06);
+    ctx.beginPath();
+    facets.forEach(([fx, fy], k) => (k ? ctx.lineTo(fx * w, fy * w) : ctx.moveTo(fx * w, fy * w)));
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+    // The chrome bead
+    const [bx, by] = around(cx, cy, rr + w * 1.9, Math.PI * 0.78);
+    const bead = ctx.createRadialGradient(bx - w * 0.4, by - w * 0.4, 0, bx, by, w * 1.2);
+    bead.addColorStop(0, '#ffffff');
+    bead.addColorStop(0.45, '#b8c0d0');
+    bead.addColorStop(0.7, '#4a5060');
+    bead.addColorStop(1, '#c8d0e0');
+    ctx.fillStyle = bead;
+    ctx.beginPath();
+    ctx.arc(bx, by, w * 1.1, 0, Math.PI * 2);
+    ctx.fill();
+  },
+  pixelcastle(ctx, p, cx, cy, r, rr, w, t) {
+    // Pixel Quest: a pixel night - the big moon at the upper left, clouds drifting, a shooting star now and then,
+    // dithered stars, and the castle at the end of the road at the lower right, its windows lit
+    const px = Math.max(2, Math.round(w * 0.32));
+    const dot = (x, y, colour) => {
+      ctx.fillStyle = colour;
+      ctx.fillRect(Math.round(x), Math.round(y), px, px);
+    };
+    const [mx, my] = around(cx, cy, rr + w * 3.4, -Math.PI * 0.76);
+    const R = 5;
+    for (let j = -R; j <= R; j++) {
+      for (let i = -R; i <= R; i++) {
+        if (i * i + j * j > R * R + 1) continue;
+        dot(mx + i * px, my + j * px, (i + j) > 3 ? '#e8d890' : '#fff3b0');
+      }
+    }
+    dot(mx - px, my - px * 2, '#e8d890');
+    dot(mx + px * 2, my + px, '#e8d890');
+    // Clouds drifting across under the moon
+    const drift = ((t * 0.3) % 1) * w * 4;
+    for (const [ox, oy, n] of [[-1.5, 1.2, 6], [1.0, 0.4, 4]]) {
+      for (let i = 0; i < n; i++) {
+        for (let j = 0; j < 2; j++) {
+          if (j === 0 && (i === 0 || i === n - 1)) continue;
+          dot(mx + ox * w * 2 + drift + i * px, my + oy * w * 2 + j * px, 'rgba(200, 216, 255, 0.85)');
+        }
+      }
+    }
+    // Dithered stars, blinking
+    for (let i = 0; i < 7; i++) {
+      if (Math.sin(t * 2 + i * 2.3) < 0) continue;
+      const [x, y] = around(cx, cy, rr + w * (1.4 + (i % 3)), -Math.PI * (0.1 + i * 0.12));
+      dot(x, y, '#ffffff');
+    }
+    // A shooting star now and then
+    const k = (t * 0.25) % 1;
+    if (k < 0.3) {
+      const f = k / 0.3;
+      const [sx, sy] = around(cx, cy, rr + w * 3.5, -Math.PI * 0.35);
+      for (let i = 0; i < 5; i++) dot(sx - f * w * 4 - i * px, sy + f * w * 2 + i * px * 0.5, i === 0 ? '#ffffff' : 'rgba(255, 243, 176, 0.6)');
+    }
+    // The castle: two towers and a wall, battlements, lit windows flickering
+    const [kx, ky] = around(cx, cy, rr + w * 3.0, Math.PI * 0.2);
+    const stone = '#5a6aa0';
+    const big = Math.max(2, Math.round(w * 0.46));
+    const castle = (x, y, colour) => {
+      ctx.fillStyle = colour;
+      ctx.fillRect(Math.round(x), Math.round(y), big, big);
+    };
+    const rows = [[-4, 4, 0, 5], [-6, -4, -3, 5], [4, 6, -3, 5]];
+    rows.forEach(([i0, i1, j0, j1]) => {
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) castle(kx + i * big, ky + j * big, stone);
+    });
+    for (const i of [-6, -4, 4, 6, -3, -1, 1, 3]) castle(kx + i * big, ky + (Math.abs(i) >= 4 ? -4 : -1) * big, stone);
+    // A pennant on the right tower, waving
+    castle(kx + 5 * big, ky - 6 * big, '#c8ccd6');
+    castle(kx + 5 * big, ky - 5 * big, '#c8ccd6');
+    castle(kx + (Math.sin(t * 4) > 0 ? 6 : 5) * big, ky - 6 * big, p.accent[2]);
+    for (const [i, j] of [[-5, -1], [5, -1], [0, 2], [-2, 1], [2, 1]]) {
+      const lit = Math.sin(t * 3 + i * 1.7 + j) > -0.6;
+      castle(kx + i * big, ky + j * big, lit ? p.accent[2] : '#2a3050');
+    }
+    // The road to it
+    for (let i = 0; i < 6; i++) castle(kx - (6 + i) * big, ky + (5 + Math.floor(i / 2)) * big, '#c8a060');
+  },
   kindred(ctx, p, cx, cy, r, rr, w, t) {
     // Four lights round the top, now spread, now gathered close (a breath every four seconds)
     const breath = 0.5 - 0.5 * Math.cos(((t * 0.25) % 1) * Math.PI * 2);
