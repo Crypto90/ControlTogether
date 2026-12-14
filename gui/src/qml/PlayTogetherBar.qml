@@ -22,6 +22,10 @@ Rectangle {
     signal emoteSent()
     /** Friends: the friends panel beside the picture (StreamFriendsWindow.qml). */
     signal friendsRequested()
+    /** The shop (where the app has one, Main's showShop): a shelf ("emotes") or one item ("emotes:<pack>"). */
+    signal shopRequested(string shelf, string item)
+    /** Whether the app has a shop to open (then the emote picker's "More packs" opens it). */
+    property bool shopAvailable: false
     /** The host's music player beside the picture (StreamMusicWindow.qml). */
     signal musicRequested()
     /** Voice & webcam: its settings page in front of the game (StreamSettingsWindow.qml). */
@@ -839,10 +843,14 @@ Rectangle {
                         if (panel.session.coplaySendEmote(pack, index))
                             panel.emoteSent();
                     }
+                    shopAvailable: panel.shopAvailable
+                    onShopRequested: (pack) => panel.shopRequested(pack ? "" : "emotes", pack ? "emotes:" + pack : "")
                     // An earned pack (Kindred) is never sold: its button opens one's friends, to bring three
                     onGetPack: (pack) => {
                         if (pack === "kindred")
                             panel.friendsRequested();
+                        else if (panel.shopAvailable)
+                            panel.shopRequested("", "emotes:" + pack);
                         else
                             Qt.openUrlExternally(Chiaki.emotes ? Chiaki.emotes.shop(pack) : "https://ko-fi.com/crypto90/shop");
                     }

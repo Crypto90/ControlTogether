@@ -8,7 +8,7 @@ import "../../gui/src/qml/controls/emotemotion.js" as Motion
 //   part=board pack=free   every emote of a pack at seven moments of its motion, one row each
 //   part=reel packs=a,b    a function of t: the emotes of those packs one after another over the game
 //                          picture, as the stream view shows them (for a film with their sounds)
-//   part=menu-<pack>       the stream menu's picker on that pack, an emote being tried
+//   part=menu-<pack>       the stream menu's picker on that pack, an emote being tried (menu-more: More packs)
 //   sets=a,b               the looks' packs that come as data (promo/sets/<look>/pack.json and emotes/, private;
 //                          QML_XHR_ALLOW_FILE_READ=1 lets it read them), to be named in pack= and packs=
 //   FILMSHOT_SETTLE=300 QML_IMPORT_PATH=$PWD/scripts/appshot/qml:$PWD/gui/src/qml build/appshot/appshot \
@@ -232,6 +232,11 @@ Item {
             const found = [];
             stage.walk(app.item, (o) => String(o).startsWith("EmotePicker_QMLTYPE"), found);
             for (const p of found) {
+                // part=menu-more: "More packs", the packs one does not have
+                if (stage.part === "menu-more") {
+                    p.browsing = true;
+                    continue;
+                }
                 p.packId = stage.part.slice(5);
                 p.trying = 4;
                 p.tryNow = 0.3;
