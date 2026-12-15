@@ -1358,11 +1358,12 @@ const LOOK = {
     for (const at of [0.37, 0.72, 1.07]) ring(f.fx, t, at, 0.5, 0.7, 1.6, '#ffd84d');
     burst(f.fx, t, 0.37, 0.5, 6, 'spark', 0.4, 0.95, 0.13, ['#ffd84d', '#ffffff'], seed, 0);
   },
-  // Rung: tilts quickly to and fro about its middle, a ring going out with each stroke, sparks at the first
+  // Rung: tilts quickly to and fro about its middle, a ring going out with each of two strokes, sparks at the first
   ring(t, f, seed) {
     f.sx = f.sy = outBack(t / 0.2, 2);
     f.r = t < 0.25 ? 0 : 11 * Math.sin((t - 0.25) * 15) * Math.exp(-(t - 0.25) / 0.7);
-    for (const at of [0.3, 0.51, 0.72]) ring(f.fx, t, at, 0.5, 0.65, 1.6, '#ffd84d');
+    // a ship's bell's two strokes, as a real one is rung
+    for (const at of [0.3, 0.61]) ring(f.fx, t, at, 0.5, 0.65, 1.6, '#ffd84d');
     burst(f.fx, t, 0.3, 0.5, 6, 'spark', 0.4, 0.95, 0.13, ['#ffd84d', '#ffffff'], seed, 0);
   },
   // A light that keeps burning: rises in softly, a warm glow breathing behind it, a few motes drifting up
