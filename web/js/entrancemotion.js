@@ -1928,10 +1928,13 @@ function deal(f, t, seed, A, name, given) {
   if (cos < 0) PL.a = 'back';
   f.avatar.o = cos > 0 ? f.group.o : 0;
   f.title.o = cos > 0 ? 1 : 0;
-  // the fan behind the picture
+  // the fan behind the picture: a hand of three cards opening upwards and outwards, so that their tops
+  // stand over the picture's ring and the plate (centred on the picture, the ring and plate hid them all)
   const fan = outBack(seg(t, 0.85, 1.25), 1.6) * (1 - sweep);
   for (let i = 0; i < 3; i++) {
-    f.gback.push({ a: 'bit', x: ax - 0.1 + i * 0.12, y: -0.05, w: 1.05, h: 1.45, r: lerp(0, -22 + i * 22, fan), o: fan });
+    const k = i - 1;
+    f.gback.push({ a: 'bit', x: ax - 0.05 + k * 0.55 * fan, y: lerp(-0.3, -0.92 + Math.abs(k) * 0.12, fan), w: 1.05, h: 1.45,
+      r: k * 20 * fan, o: Math.min(1, fan) });
   }
   f.gfront.push({ a: 'ring', x: ax, y: 0, w: 1.9, h: 1.9, o: cos > 0 ? 1 : 0 });
   f.avatar.ring = { c: C.ring, w: 0.05, p: outCubic(seg(t, 0.85, 1.2)), o: 1 };
