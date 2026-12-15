@@ -2,6 +2,7 @@
 
 #include "liveskins.h"
 
+#include <coplay/entrances.h>
 #include <coplay/nameplates.h>
 #include <QTimer>
 #include "settings.h"
@@ -44,6 +45,7 @@ LiveSkins::LiveSkins(Settings *settings, QObject *parent)
 	supporter_valid = supporter::Valid(settings->GetSupporterKey());
 	proven = supporter::Proven(settings, QStringLiteral("skin"));
 	proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
+	proven_entrances = supporter::Proven(settings, QStringLiteral("entrance"));
 	LoadKept();
 	// Fresh ownership proofs a moment after the start, and every 6 hours (they last a year)
 	proof_timer = new QTimer(this);
@@ -113,13 +115,14 @@ void LiveSkins::RefreshProofs()
 	// (the supporter's proof: a guest's Hello carries it instead of the key, docs/supporters.md)
 	if(supporter::ProofPublicKey().isEmpty()
 		|| (!supporter_valid && settings->GetSkinsOwned().isEmpty() && settings->GetLooksRedeemed().isEmpty() && settings->GetSkinCredits().isEmpty()
-			&& proven_plates.isEmpty()))
+			&& proven_plates.isEmpty() && proven_entrances.isEmpty()))
 		return;
 	shop->Proof(supporter::OwnerToken(settings), supporter_valid ? settings->GetSupporterKey().trimmed() : QString(), [this](const ShopCodes::Answer &a) {
 		if(!a.ok)
 			return;
 		proven = supporter::Proven(settings, QStringLiteral("skin"));
 		proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
+		proven_entrances = supporter::Proven(settings, QStringLiteral("entrance"));
 		emit proofsChanged();
 		emit changed();
 	});
@@ -292,6 +295,88 @@ QString LiveSkins::OwnPlate(Settings *settings, QString *proof)
 	return (supporter::Valid(settings->GetSupporterKey()) && coplay::NameplateSold(id.toStdString())) || !found.isEmpty() ? id : QString();
 }
 
+QString LiveSkins::entrance() const
+{
+	const QString id = settings->GetSkinsEntrance();
+	return coplay::EntranceIdForm(id.toStdString()) && entranceOwned(id) ? id : QString();
+}
+
+void LiveSkins::setEntrance(const QString &id)
+{
+	// Only one's own; "" (or Pop in's own id) takes it off
+	const QString value = id == QLatin1String(coplay::kFreeEntranceId) ? QString() : id;
+	if(!value.isEmpty() && (!coplay::EntranceIdForm(value.toStdString()) || !entranceOwned(value)))
+		return;
+	if(value == settings->GetSkinsEntrance())
+		return;
+	settings->SetSkinsEntrance(value);
+	emit changed();
+}
+
+bool LiveSkins::EntranceEarned(const QString &id) const
+{
+	if(!coplay::EntranceSold(id.toStdString()))
+		return true;
+	for(const QVariant &v : served_entrances)
+	{
+		const QVariantMap e = v.toMap();
+		if(e.value(QStringLiteral("id")).toString() == id)
+			return e.value(QStringLiteral("earned")).toBool();
+	}
+	return false;
+}
+
+bool LiveSkins::entranceOwned(const QString &id) const
+{
+	// Pop in is everybody's; a supporter has every one sold; an earned one (Kindred) only by its proof
+	if(id.isEmpty() || id == QLatin1String(coplay::kFreeEntranceId))
+		return true;
+	return (supporter_valid && !EntranceEarned(id)) || proven_entrances.contains(id);
+}
+
+QVariantList LiveSkins::entrances() const
+{
+	QVariantList out;
+	// The apps' own, then the looks' own the server lists (only those out, with their looks)
+	QStringList ids;
+	for(const char *id : coplay::kEntranceIds)
+		ids.append(QString::fromLatin1(id));
+	QHash<QString, QVariantMap> served;
+	for(const QVariant &v : served_entrances)
+	{
+		const QVariantMap e = v.toMap();
+		const QString id = e.value(QStringLiteral("id")).toString();
+		served.insert(id, e);
+		if(!ids.contains(id))
+			ids.append(id);
+	}
+	// One bought before the list came (or of a look no longer listed) is still one's own to wear
+	for(const QString &id : proven_entrances)
+	{
+		if(!ids.contains(id) && coplay::EntranceIdForm(id.toStdString()))
+			ids.append(id);
+	}
+	for(const QString &id : ids)
+	{
+		const QVariantMap e = served.value(id);
+		out.append(QVariantMap{ { QStringLiteral("id"), id }, { QStringLiteral("owned"), entranceOwned(id) },
+			{ QStringLiteral("sold"), !EntranceEarned(id) }, { QStringLiteral("look"), e.value(QStringLiteral("look")).toString() },
+			{ QStringLiteral("kofi"), e.value(QStringLiteral("kofi")).toString() } });
+	}
+	return out;
+}
+
+QString LiveSkins::OwnEntrance(Settings *settings, QString *proof)
+{
+	const QString id = settings->GetSkinsEntrance();
+	if(!coplay::EntranceIdForm(id.toStdString()))
+		return QString();
+	const QString found = supporter::ProofFor(settings, QStringLiteral("entrance"), id);
+	if(proof)
+		*proof = found;
+	return (supporter::Valid(settings->GetSupporterKey()) && coplay::EntranceSold(id.toStdString())) || !found.isEmpty() ? id : QString();
+}
+
 int LiveSkins::OwnShapeKind(Settings *settings)
 {
 	const QString value = settings->GetSkinsShape();
@@ -420,6 +505,7 @@ void LiveSkins::CheckSupporter()
 {
 	proven = supporter::Proven(settings, QStringLiteral("skin"));
 	proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
+	proven_entrances = supporter::Proven(settings, QStringLiteral("entrance"));
 	const bool valid = supporter::Valid(settings->GetSupporterKey());
 	if(valid == supporter_valid)
 		return;
@@ -466,6 +552,18 @@ void LiveSkins::refresh()
 			const QJsonObject p = v.toObject();
 			if(coplay::NameplateIdForm(p.value(QStringLiteral("id")).toString().toStdString()))
 				served_plates.append(p.toVariantMap());
+		}
+		// The entrances out (docs/entrances.md): the apps' own and the looks' own, to choose from
+		served_entrances.clear();
+		for(const QJsonValue &v : o.value(QStringLiteral("entrances")).toArray())
+		{
+			const QJsonObject e = v.toObject();
+			const QString id = e.value(QStringLiteral("id")).toString();
+			if(!coplay::EntranceIdForm(id.toStdString()))
+				continue;
+			const QString look = e.value(QStringLiteral("look")).toString();
+			served_entrances.append(QVariantMap{ { QStringLiteral("id"), id }, { QStringLiteral("look"), IsId(look) ? look : QString() },
+				{ QStringLiteral("earned"), e.value(QStringLiteral("earned")).toBool() }, { QStringLiteral("kofi"), kofiOf(e) } });
 		}
 		for(const QJsonValue &v : o.value(QStringLiteral("looks")).toArray())
 			looks.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject());
@@ -603,6 +701,7 @@ void LiveSkins::TakeCode(const QString &code, const QStringList &got, int credit
 {
 	proven = supporter::Proven(settings, QStringLiteral("skin"));
 	proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
+	proven_entrances = supporter::Proven(settings, QStringLiteral("entrance"));
 	QStringList owned = settings->GetSkinsOwned();
 	bool changed_any = false;
 	for(const QString &id : got)

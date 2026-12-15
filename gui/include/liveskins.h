@@ -48,6 +48,18 @@ class LiveSkins : public QObject
 	 * controls/nameplates.mjs addPlates() takes them (Nameplate.qml, NameText.qml).
 	 */
 	Q_PROPERTY(QVariantList servedPlates READ servedPlates NOTIFY changed)
+	/**
+	 * One's entrance (docs/entrances.md): how one arrives over the game picture when one comes into a
+	 * session, which everybody already in it sees. Its id, "" for Pop in (everybody's); another shows
+	 * only while one owns it. setEntrance() changes it (also from QML: Use the whole set).
+	 */
+	Q_PROPERTY(QString entrance READ entrance WRITE setEntrance NOTIFY changed)
+	/**
+	 * Every entrance one can wear: {id, owned, sold (false: earned only, Kindred), look (a look's own:
+	 * its look's id), kofi (its Ko-fi item, "" for none)}: the apps' own (coplay/entrances.h), then the
+	 * looks' own the looks server lists (out with their looks). Pop in is not in it: everybody's.
+	 */
+	Q_PROPERTY(QVariantList entrances READ entrances NOTIFY changed)
 	/** What the others see of it now: {kind: "none"|"colour"|"skin", colour, skin (id), store}. */
 	Q_PROPERTY(QVariantMap shown READ shown NOTIFY changed)
 	/** A valid supporter key: every skin is one's own. */
@@ -93,6 +105,12 @@ class LiveSkins : public QObject
 		void setPlate(const QString &value);
 		QVariantList plates() const;
 		QVariantList servedPlates() const { return served_plates; }
+		QString entrance() const;
+		/** Wears entrance `id` from the next session on, while one owns it; "" for Pop in. */
+		Q_INVOKABLE void setEntrance(const QString &id);
+		QVariantList entrances() const;
+		/** Whether this installation may arrive in entrance `id`: Pop in always; a supporter every one sold; else by its proof. */
+		Q_INVOKABLE bool entranceOwned(const QString &id) const;
 		QVariantMap shown() const;
 		bool supporter() const;
 		QVariantList credits() const;
@@ -139,6 +157,12 @@ class LiveSkins : public QObject
 		 */
 		static QString OwnPlate(Settings *settings, QString *proof = nullptr);
 		/**
+		 * The entrance others see one arrive in (docs/entrances.md): the one chosen, while this
+		 * installation owns it (a supporter's, but Kindred; or bought: `proof` gets its ownership proof
+		 * "entrance:<id>"), else "" (Pop in).
+		 */
+		static QString OwnEntrance(Settings *settings, QString *proof = nullptr);
+		/**
 		 * Whether this installation may show this skin: a supporter's, or bought, by its ownership proof
 		 * (coplay/ownership.h; `proof` gets it), or by the settings' list until proofs are needed.
 		 */
@@ -179,6 +203,12 @@ class LiveSkins : public QObject
 		bool PlateEarned(const QString &id) const;
 		/** The looks' own nameplates the server lists (only those out), as its list gave them. */
 		QVariantList served_plates;
+		/** The entrances this installation has a valid proof for. */
+		QStringList proven_entrances;
+		/** Earned, never sold: Kindred, or a served entrance marked so; never a supporter's without its proof. */
+		bool EntranceEarned(const QString &id) const;
+		/** The entrances the server lists (only those out): {id, look, earned, kofi}. */
+		QVariantList served_entrances;
 		class QTimer *proof_timer = nullptr;
 		bool Owned(const QString &id) const;
 		QString FilePath(const QString &id, int version) const;
