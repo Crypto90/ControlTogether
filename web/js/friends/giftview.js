@@ -22,6 +22,7 @@ import { EMOTE_PACKS } from '../emotemotion.js';
 
 /** The designs' two colours of their words (GiftPicture.qml): a nameplate's picture is drawn in them. */
 const DESIGN_WORDS = { winter: ['#9fe1ff', '#d7c8ff'], ginger: ['#fff4e3', '#ffc98f'], neon: ['#59e3ff', '#c08bff'] };
+import { parseSets, withSet } from '../skinsets.js';
 
 /** The designs' names, as the app's sheet says them. */
 export const DESIGN_NAMES = { winter: 'Winter night', ginger: 'Gingerbread', neon: 'Neon' };
@@ -49,7 +50,9 @@ export class GiftSource {
           const r = await this.fetch(`${this.url}?v=1`, { method: 'GET' });
           const a = r.ok ? JSON.parse(await r.text()) : null;
           const arr = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
-          this.listed = a && a.ok ? { looks: arr(a.looks), skins: arr(a.skins), plates: arr(a.plates), emotes: arr(a.emotes) } : null;
+          // A matching skin with its set's name, size and Ko-fi item (a set the list does not have is none)
+          const sets = a && a.ok ? parseSets(a) : {};
+          this.listed = a && a.ok ? { looks: arr(a.looks), skins: arr(a.skins).map((s) => withSet(s, sets)), plates: arr(a.plates), emotes: arr(a.emotes) } : null;
           // The looks' own nameplates, drawn from these data (nameplates.js)
           if (a && a.ok) addPlates(a.plates);
         } catch (e) {
@@ -138,8 +141,9 @@ export class GiftSource {
 }
 
 /**
- * What a gift is, as a picture on its design: a skin on a controller, a look's preview, the "4" of
- * any four, the heart of a year; a look's whole set as the look with its skin, a nameplate round a
+ * What a gift is, as a picture on its design: a skin on a controller, a look's preview, a set of
+ * matching skins (a pair turned to each other, four fanned out as a hand of cards), the "4" of any
+ * four, the heart of a year; a look's whole set as the look with its skin, a nameplate round a
  * picture over its look, three of an emote pack's emotes. `what` "" is the paper alone.
  */
 export function giftPicture(source, what, design = 'winter', className = '') {
@@ -158,6 +162,7 @@ export function giftPicture(source, what, design = 'winter', className = '') {
   const list = source.listed || { looks: [], skins: [] };
   const skins = list.skins || [];
   const skin = kind === 'skin' ? skins.find((s) => s.id === id) : kind === 'lookskin' || kind === 'set' ? skins.find((s) => s.look === id) : null;
+  const members = kind === 'match' ? skins.filter((s) => s.set === id) : [];
   // The look behind: its own, its set's, or the look a nameplate or emote pack is of
   const pieceLook = kind === 'plate' ? (list.plates || []).find((p) => p.id === id)?.look || nameplateOf(id)?.look || ''
     : kind === 'emotes' ? (list.emotes || []).find((p) => p.id === id)?.look || '' : '';
@@ -165,6 +170,31 @@ export function giftPicture(source, what, design = 'winter', className = '') {
   const load = async () => {
     if (kind === 'plate') plateIn(box, id, design);
     if (kind === 'emotes') emotesIn(box, id);
+    if (members.length) {
+      const read = await Promise.all(members.map((s) => source.skin(s.id)));
+      if (read.every(Boolean)) {
+        const h = box.clientHeight || 56;
+        const w = box.clientWidth || 72;
+        const n = read.length;
+        // each controller as wide as the set fits: a pair side by side, four overlapping (GiftPicture.qml)
+        const each = n > 2 ? Math.min(w * 0.34, h * 0.62 * 868 / 672) : Math.min(w * 0.46, h * 0.8 * 868 / 672);
+        const set = el('div', 'gift-set');
+        set.style.cssText = 'position:relative;width:100%;height:100%';
+        read.forEach((r, i) => {
+          const at = i - (n - 1) / 2;
+          const pad = new SkinPadView(r, 'ds', each / 807);
+          pad.el.classList.add('gift-skin');
+          const dx = at * (n > 2 ? each * 0.4 : each * 0.92);
+          const dy = n > 2 ? Math.abs(at) * each * 0.03 - each * 0.04 : 0;
+          pad.el.style.cssText += `;position:absolute;left:${(w - pad.width) / 2 + dx}px;top:${(h - pad.height) / 2 + dy}px;`
+            + `transform:rotate(${at * (n > 2 ? 9 : 14)}deg);transform-origin:${n > 2 ? '50% 100%' : '50% 50%'};z-index:${i}`;
+          set.append(pad.el);
+        });
+        box.querySelector('.gift-sign')?.remove();
+        box.append(set);
+      }
+      return;
+    }
     if (lookId) {
       const url = await source.preview(lookId);
       if (url && box.isConnected !== false) {
@@ -297,18 +327,20 @@ function wrapping(design) {
 }
 
 /** What a gift is, in a few words: for whoever got it, or for its giver (GiftCard.qml). */
-function lineFor(kind, mine = false) {
+function lineFor(kind, mine = false, person = '') {
   if (mine) {
     return {
       skin: 'A controller skin, theirs for good', look: 'A look for their stream scenes', lookskin: 'A look and its controller skin',
-      four: 'Any four controller skins of their choice', year: 'Every look and every skin for a year, new ones too',
+      match: 'Matching controller skins: now you match', four: 'Any four controller skins of their choice',
+      year: 'Every look and every skin for a year, new ones too',
       set: 'The look with its controller skin, nameplate, emotes and entrance', plate: 'A nameplate round their picture and name',
       emotes: '8 emotes for them to send in every session', entrance: 'How they arrive in every session',
     }[kind] || '';
   }
   return {
     skin: 'A controller skin, yours for good', look: 'A look for your stream scenes', lookskin: 'A look and its controller skin',
-    four: 'Pick any four controller skins you like', year: 'Every look and every skin for a year, new ones too',
+    match: `Matching controller skins: pick yours, and you match ${person || 'them'}`, four: 'Pick any four controller skins you like',
+    year: 'Every look and every skin for a year, new ones too',
     set: 'The look with its controller skin, nameplate, emotes and entrance', plate: 'A nameplate round your picture and name',
     emotes: '8 emotes to send in every session', entrance: 'How you arrive in every session',
   }[kind] || '';
@@ -334,7 +366,7 @@ export function giftCard(gift, o) {
   const body = el('div', 'gift-body');
   body.append(el('div', 'gift-kicker', o.mine ? `Your gift for ${o.person}` : `A gift from ${o.person}`),
     el('div', 'gift-name', wrapped ? 'Something for you' : nameFor(gift)),
-    el('div', 'gift-line', wrapped ? 'Open it to see what it is.' : lineFor(kind, o.mine)));
+    el('div', 'gift-line', wrapped ? 'Open it to see what it is.' : lineFor(kind, o.mine, o.person)));
   if (gift.note) body.append(el('div', 'gift-note', `“${gift.note}”`));
   if (o.note) body.append(el('div', `gift-said${o.failed ? ' bad' : ''}`, o.note));
   const foot = el('div', 'gift-foot');
@@ -347,7 +379,7 @@ export function giftCard(gift, o) {
   } else if (!o.mine) {
     const b = button(`${wrapped ? 'brand ' : ''}gift-go`, '', () => (wrapped ? o.onOpen() : o.onUse()));
     const words = o.busy ? 'Opening…' : wrapped ? (o.app ? 'Open the gift' : 'Open it in the app')
-      : kind === 'four' ? 'Choose your 4' : kind === 'look' || kind === 'set' ? 'See it in Stream scenes' : kind === 'year' ? 'See your skins' : 'Wear it';
+      : kind === 'four' ? 'Choose your 4' : kind === 'match' ? 'Pick yours' : kind === 'look' || kind === 'set' ? 'See it in Stream scenes' : kind === 'year' ? 'See your skins' : 'Wear it';
     if (wrapped) b.append(icon('gift', 16));
     b.append(el('span', '', words));
     b.disabled = !!o.busy;
@@ -697,7 +729,8 @@ export class GiftSheet {
   renderList() {
     const words = this.search.input.value.trim().toLowerCase();
     const items = this.o.source.items().filter((i) => !words || `${i.name} ${i.line}`.toLowerCase().includes(words));
-    const groupOf = (i) => (['four', 'year'].includes(kindOf(i.what)) ? 'BUNDLES' : kindOf(i.what) === 'skin' ? 'CONTROLLER SKINS' : 'LOOKS FOR THEIR STREAM');
+    const groupOf = (i) => (['four', 'year'].includes(kindOf(i.what)) ? 'BUNDLES' : kindOf(i.what) === 'match' ? 'MATCHING SKINS, TO MATCH WITH THEM'
+      : kindOf(i.what) === 'skin' ? 'CONTROLLER SKINS' : 'LOOKS FOR THEIR STREAM');
     const out = [];
     let last = '';
     for (const it of items) {
@@ -757,8 +790,11 @@ export class GiftSheet {
       this.buy.set(`Buy on Ko-fi · ${it.price}`, 'enter');
       // The way on while there is no code yet; then the code's turn
       this.buy.classList.toggle('brand', !this.code);
-      // Bought as an option of the look's item: which one to choose there
-      this.buyNote.textContent = `${it.option ? `On Ko-fi, choose “${it.option}”. ` : ''}Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.`;
+      // Bought as an option of the look's item: which one to choose there; a matching set's codes
+      this.buyNote.textContent = kindOf(it.what) === 'match'
+        ? (it.of === 4 ? 'Ko-fi e-mails you four codes after paying: one is yours, each of the others goes to a friend. Paste one of those here.'
+          : `Ko-fi e-mails you two codes after paying: one is yours, the other goes to ${name}. Paste that one here.`)
+        : `${it.option ? `On Ko-fi, choose “${it.option}”. ` : ''}Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.`;
       this.noteField.input.placeholder = `A few words for ${name} (optional)`;
       this.send.set(this.sending && fromPurchase ? 'Wrapping…' : `Send the gift to ${name}`, 'gift');
       this.send.disabled = !this.canSend();

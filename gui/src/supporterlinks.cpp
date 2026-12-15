@@ -454,6 +454,8 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 				{ QStringLiteral("emotes"), ids("emotes") }, { QStringLiteral("plates"), ids("plates") }, { QStringLiteral("entrances"), ids("entrances") },
 				{ QStringLiteral("skin_credits"), std::max(0, p.value(QStringLiteral("skin_credits")).toInt(0)) },
 				{ QStringLiteral("member"), p.value(QStringLiteral("member")).toString().left(40) },
+				// One of a set's codes (matching skins): a gift of it is match:<set>
+				{ QStringLiteral("set"), id_re.match(p.value(QStringLiteral("set")).toString()).hasMatch() ? p.value(QStringLiteral("set")).toString() : QString() },
 				{ QStringLiteral("used"), std::max(0, p.value(QStringLiteral("used")).toInt(0)) },
 				{ QStringLiteral("most"), std::max(0, p.value(QStringLiteral("most")).toInt(0)) },
 				{ QStringLiteral("here"), p.value(QStringLiteral("here")).toBool() },

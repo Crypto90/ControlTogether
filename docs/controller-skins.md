@@ -33,7 +33,8 @@ in a session).
 - **Your controller**: what everybody sees, a free colour or one of your skins. It goes with you into
   your next session.
 - The skins by family: **From our looks** (one in the spirit of each stream look, out on the same day as
-  its look), **Inspired by classics**, **Our own**. Each is drawn from its file, also before you have it.
+  its look), **Matching, for friends** (sets: below), **Inspired by classics**, **Our own**. Each is drawn
+  from its file, also before you have it.
 - **Their controllers on your screen** (Settings → Overlays & OBS, the display's options, and Options… on
   the page): *Their own looks* (the default), or one colour for all, on your screen only. The OBS overlay
   follows each player's look too; `?skin=` in its address still forces one colour (a free colour's name:
@@ -82,6 +83,30 @@ in a session).
   for web browsers redeems none (until 2026-11-27 it could; what it kept of it is cleared).
 - A skin made for a look is never out before its look: the server hands nothing of it out (list, file,
   codes, choosing) until the look's day in its `looks.json`.
+
+### Matching skins
+
+Skins that belong together come in **sets**, for two (5 €) or for four (9 €): **Perfect Fit**, two skies cut
+as one jigsaw (Golden Hour and Blue Hour, each with a piece of the other's sky), and **Four of a Kind**,
+the four aces of a four-colour deck. A set's item on Ko-fi gives **a code for each friend**: two or four
+codes in one e-mail, one for the buyer and the others to give, and every code holds every skin of the
+set, so each friend picks the one they like and you match in every session.
+
+- **Settings → Controller skins** shows them in **Matching, for friends**, by set: the set as one card two
+  cards wide (a pair turned to each other, four fanned out as a hand of cards), **For two** or **For
+  four**, and what its item brings ("5 € · a code for you, one to give"), then its skins, each to try on
+  ("Try it on · for two"; on the stage **Both · 5 € on Ko-fi** / **All four · 9 € on Ko-fi**). The phone
+  and TV apps' Controller skins page (`web/looks.html`) has the same.
+- A matching skin comes only with its set: it is not sold on its own, and skins to choose (the "any 4"
+  pack's credits) never pick one (the server answers `choose` with 403 `set`). Supporters have them
+  included, as every skin; for them the set's item is a way to give it.
+- **Giving a code**: Friends → **Give a gift…** lists the sets under **Matching skins, to match with them**
+  (gift `match:<set>`, docs/friends-protocol.md "Gifts"); paste one of the codes, and it arrives
+  gift-wrapped, with the set on the card ("pick yours, and you match …", **Pick yours**). A code given
+  any other way works as well: a code is for whoever redeems it.
+- A set comes out once all its skins are out, and its skins only together; the server lists the sets as
+  `"sets"` (`id`, `name`, `of`, `kofi`, `about`) and each skin of one with `"set"`, and names a code's
+  set in `peek`, `redeem` and `purchases` ([server/looks/README.md](../server/looks/README.md#controller-skins)).
 - **Teased with its look.** Ahead of that day, as the next look is teased on the Look page, the app's
   **Controller skins** shows a card for its skin first in **From our looks** (since 0.8.2; at the end before): its
   tease blurred where a skin's controller stands, "Coming Friday", a "?" with the look's hint, and

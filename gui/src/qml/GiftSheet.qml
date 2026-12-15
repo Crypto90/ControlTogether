@@ -93,7 +93,8 @@ Rectangle {
                 continue;
             const kind = it.what.split(":")[0];
             out.push(Object.assign({}, it, {
-                group: kind === "four" || kind === "year" ? qsTr("Bundles") : kind === "skin" ? qsTr("Controller skins") : qsTr("Looks for their stream")
+                group: kind === "four" || kind === "year" ? qsTr("Bundles") : kind === "match" ? qsTr("Matching skins, to match with them")
+                     : kind === "skin" ? qsTr("Controller skins") : qsTr("Looks for their stream")
             }));
         }
         return out;
@@ -628,9 +629,13 @@ Rectangle {
                     wrapMode: Text.Wrap
                     color: C.Theme.textSoft
                     font.pixelSize: 12
-                    // Bought as an option of the look's item: which one to choose there
-                    text: (sheet.item && sheet.item.option ? qsTr("On Ko-fi, choose “%1”.").arg(sheet.item.option) + " " : "")
-                          + qsTr("Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.")
+                    // Bought as an option of the look's item: which one to choose there; a matching set's codes
+                    text: sheet.item && sheet.item.what.indexOf("match:") === 0
+                          ? (sheet.item.of === 4
+                             ? qsTr("Ko-fi e-mails you four codes after paying: one is yours, each of the others goes to a friend. Paste one of those here.")
+                             : qsTr("Ko-fi e-mails you two codes after paying: one is yours, the other goes to %1. Paste that one here.").arg(sheet.friendName))
+                          : (sheet.item && sheet.item.option ? qsTr("On Ko-fi, choose “%1”.").arg(sheet.item.option) + " " : "")
+                            + qsTr("Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.")
                 }
 
                 // 2. The code
