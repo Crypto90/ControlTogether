@@ -26,14 +26,16 @@ export function leadMs(kind) {
 
 /**
  * Which feeling an emote is, by its id in its pack (emotemotion.js EMOTE_PACKS): GG, a laugh, cheering, surprise;
- * the rest none ("loud" stands for none). coplay/highlights.h Feeling() has the same lists.
+ * the rest none ("loud" stands for none). coplay/highlights.h Feeling() has the same lists. A look's pack (data)
+ * names its emotes' feelings itself: the game night is handed that word ("cheer") instead of the id.
  */
 export const FEELINGS = {
   gg: ['gg', 'trophy', 'crown'],
   laugh: ['laugh', 'lol', 'cat'],
   cheer: ['fire', 'heart', 'thumbs', 'clap', 'bolt', 'party', 'star', 'yes', 'nice', 'pow', 'boom', 'penguin', 'bunny',
-    'rocket', 'shooting', 'cake', 'pizza', 'nat20', 'levelup', 'highfive', 'squad', 'cheers', 'hug', 'bff', 'match', 'backup'],
-  surprise: ['wow', 'shock', 'omg', 'popcorn', 'frog', 'ufo', 'meteor', 'ghost', 'dragon', 'nooo'],
+    'rocket', 'shooting', 'cake', 'pizza', 'nat20', 'levelup', 'highfive', 'squad', 'cheers', 'hug', 'bff', 'match', 'backup',
+    'cheer'],
+  surprise: ['wow', 'shock', 'omg', 'popcorn', 'frog', 'ufo', 'meteor', 'ghost', 'dragon', 'nooo', 'surprise'],
 };
 
 function feeling(name) {

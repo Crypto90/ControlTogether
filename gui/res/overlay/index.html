@@ -40,12 +40,69 @@
   <script type="module">
     import { EmoteLayer } from '/js/emotes.js';
     import { setEmotePictureBase } from '/js/emotepacks.js';
+    import { packOf, setPackData } from '/js/emotemotion.js';
     // Every emote's picture from the app, premium packs' too (they are kept there, not fetched here)
     setEmotePictureBase('/img/emotes/');
-    window.psrptEmotes = new EmoteLayer(document.getElementById('root'), {
+    // The looks' packs come as data (their names and motions): asked of the app now, and again when an
+    // emote of a pack it did not have arrives
+    let asked = 0;
+    async function packData() {
+      asked = Date.now();
+      try {
+        const r = await fetch('/emotes/packs.json', { cache: 'no-cache' });
+        if (r.ok) setPackData(await r.json());
+      } catch (e) {
+        // the app is away: the free pack and the app's own still play
+      }
+    }
+    packData();
+    const emotes = new EmoteLayer(document.getElementById('root'), {
       chipOf: (slot) => (window.psrptAvatarOf ? window.psrptAvatarOf(slot) : null),
       nameOf: (slot) => (window.psrptNameOf ? window.psrptNameOf(slot) : 'Player ' + (slot + 1)),
     });
+    window.psrptEmotes = {
+      add: async (e) => {
+        if (!packOf(e.pack) && Date.now() - asked > 2000) await packData();
+        return emotes.add(e);
+      },
+    };
+  </script>
+  <!-- Entrances: who comes in arrives over the stream (no sound here: the app's own reaches the stream) -->
+  <script type="module">
+    import { EntranceLayer } from '/js/entrances.js';
+    import { setEntranceArtBase } from '/js/entrancefiles.js';
+    import { entranceOf, setEntranceData } from '/js/entrancemotion.js';
+    setEntranceArtBase('/img/entrances/');
+    // The looks' entrances come as data (style, colours, words) with their typefaces: asked of the app now,
+    // and again when somebody arrives with one it did not have
+    let asked = 0;
+    async function entranceData() {
+      asked = Date.now();
+      try {
+        const r = await fetch('/entrances/list.json', { cache: 'no-cache' });
+        if (!r.ok) return;
+        const list = await r.json();
+        setEntranceData(list);
+        for (const e of list) {
+          const face = new FontFace(`ct-look-${e.id}`, `url(/entrances/font/${encodeURIComponent(e.id)}.ttf)`);
+          face.load().then((f) => document.fonts.add(f)).catch(() => {});
+        }
+      } catch (e) {
+        // the app is away: Pop in and the app's own still play
+      }
+    }
+    entranceData();
+    const layer = new EntranceLayer();
+    layer.muted = true;
+    document.body.append(layer.el);
+    window.psrptEntrances = {
+      el: layer.el,
+      play: async (n) => {
+        if (n && n.entrance && n.entrance !== 'hello' && entranceOf(n.entrance).id !== n.entrance && Date.now() - asked > 2000) await entranceData();
+        return layer.play(n);
+      },
+      clear: () => layer.clear && layer.clear(),
+    };
   </script>
 </body>
 </html>

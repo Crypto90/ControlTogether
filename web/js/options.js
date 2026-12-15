@@ -129,6 +129,7 @@ export class OverlayOptions {
     this.separate = this.toggle('pads_separate', 'Place each controller by itself', card);
     this.toggle('combined_show', 'The controller the console gets', card);
     this.toggle('notices', 'A note when somebody joins or leaves', card);
+    this.toggle('entrances', 'Entrances: who comes in arrives over the picture', card);
     this.toggle('chat', 'New chat messages, for a few seconds', card);
 
     card.append(el('div', 'ocaption', 'For each player'));

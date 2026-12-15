@@ -10,6 +10,7 @@
 // ct_emote_pack_check), and hand them over checked (ctHud.emotePack): setEmotePackSource(). The OBS
 // overlay asks the app for each picture: setEmotePictureBase().
 
+import { addPackData, packData } from './emotemotion.js';
 import { DEFAULT_LOOKS_URL } from './servers.js';
 import { SKIN_PUBLIC_KEY } from './skinrender.js';
 
@@ -44,6 +45,11 @@ function svgProblem(svg) {
   return /clip-path|\son\w+\s*=|javascript:|href="(?!#)/i.test(svg);
 }
 
+/** Whether a pack comes as data (a look's: its emotes name their motions), not one of the app's own. */
+function asData(json) {
+  return json.emotes.some((e) => e && e.motion !== undefined);
+}
+
 /** The JSON of a pack, checked: {pack} or {error}. */
 function checkPack(json) {
   if (!json || json.format !== 1 || typeof json.id !== 'string' || !/^[a-z0-9-]{1,32}$/.test(json.id) || json.id === 'free') return { error: 'this is not an emote pack' };
@@ -51,6 +57,8 @@ function checkPack(json) {
   for (const e of json.emotes) {
     if (!e || typeof e.id !== 'string' || !/^[a-z0-9-]{1,32}$/.test(e.id) || svgProblem(e.svg) || typeof e.sound !== 'string') return { error: 'this emote pack is damaged' };
   }
+  // A look's pack comes as data, its emotes naming their motions (emotemotion.js packData): all of it, or damaged
+  if (asData(json) && !packData(json)) return { error: 'this emote pack is damaged' };
   return { pack: json };
 }
 
@@ -119,6 +127,8 @@ export function addEmotePack(json) {
     sounds.set(e.id, URL.createObjectURL(new Blob([fromB64(e.sound)], { type: 'audio/mpeg' })));
   }
   packs.set(json.id, { version: json.version, pictures, sounds });
+  // a look's pack: its names and motions for everybody's drawing of it
+  if (asData(json)) addPackData(json);
   asked.delete(json.id);
   for (const fn of [...listeners]) fn(json.id);
 }
@@ -157,6 +167,13 @@ export function emotePackList() {
       });
   }
   return listing;
+}
+
+/** A supporter has every released pack: each is fetched (its file names the looks' packs to the picker). */
+export function wantReleasedPacks() {
+  emotePackList().then((list) => {
+    for (const id of list.keys()) wantEmotePack(id);
+  });
 }
 
 /** Fetches a pack if this visit has none of it yet (an emote of it arrived, its tab was opened). */

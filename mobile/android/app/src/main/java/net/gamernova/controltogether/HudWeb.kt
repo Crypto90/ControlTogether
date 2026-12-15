@@ -105,6 +105,8 @@ class HudWeb(
 
     /** A premium emote pack's file, checked (Emotes.wantPack): its pictures and sounds for the display. */
     fun emotePack(data: ByteArray) = js("ctHud.emotePack(${JSONObject.quote(b64(data))})")
+    /** A premium entrance's file, checked (Entrances.want), for the display. */
+    fun entrance(data: ByteArray) = js("ctHud.entrance(${JSONObject.quote(b64(data))})")
 
     // ---- from the session (its threads)
 
@@ -209,9 +211,16 @@ class HudWeb(
                     "menu" -> onMenu()
                     "emote" -> onEmote(m.optString("pack"), m.optInt("index"))
                     "emotePack" -> onEmotePack(m.optString("pack"))
-                    "emoteGet" -> if (m.optString("pack") in Emotes.EARNED) Emotes.bringFriends?.invoke() else runCatching {
-                        view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse(Emotes.shop(m.optString("pack")))).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    "emoteGet" -> if (m.optString("pack") in Emotes.EARNED) Emotes.bringFriends?.invoke()
+                        else if (LiveLooks.openShop != null) main.post { LiveLooks.openShop?.invoke("", "emotes:" + m.optString("pack")) }
+                        else runCatching {
+                            view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(Emotes.shop(m.optString("pack")))).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    // The picker's More: the app's shop, on its emote packs (docs/shop.md)
+                    "emoteShop" -> {
+                        val pack = m.optString("pack")
+                        main.post { LiveLooks.openShop?.invoke(if (pack.isEmpty()) "emotes" else "", if (pack.isEmpty()) "" else "emotes:$pack") }
                     }
                     // A premium pack's pictures and sounds: its file, checked here, handed to the display
                     "emotePackWanted" -> Emotes.wantPack(view.context, m.optString("pack")) { emotePack(it) }
@@ -225,6 +234,7 @@ class HudWeb(
                         }.getOrNull() ?: return@Thread
                         main.post { js("ctHud.plates(${JSONObject.quote(text)})") }
                     }.start()
+                    "entranceWanted" -> Entrances.want(view.context, m.optString("entrance")) { entrance(it) }
                     "touch" -> {
                         touching = m.optBoolean("on")
                         view.isFocusable = touching

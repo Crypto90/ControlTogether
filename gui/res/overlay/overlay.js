@@ -47,7 +47,7 @@
   const root = document.getElementById('root');
 
   let config = {
-    players: true, pads: true, combined: true, cams: true, voice: true, battery: true, notices: true, chat: true,
+    players: true, pads: true, combined: true, cams: true, voice: true, battery: true, notices: true, entrances: true, chat: true,
     layout: 'row', scale: 30, skin: 'auto', skins: ['PS5'],
     // 'transparent': no boxes, the stream shows through; 'glass': see-through boxes; 'solid': dark boxes
     style: 'transparent',
@@ -458,6 +458,9 @@
   document.body.append(toastBox);
   let known = null; // slot -> name; null until the first list of a session
 
+  /** A colour a seat, for an entrance's name (StreamHud.qml's and hud.js's). */
+  const ENTRANCE_ACCENTS = ['#5ff0ff', '#ff5fa2', '#34d399', '#ffd84d', '#c77dff', '#8c52ff', '#ff8a3d', '#4dd0e1'];
+
   function toast(text, joined) {
     const t = el('div', 'toast' + (joined ? ' joined' : ' left'), text);
     toastBox.append(t);
@@ -472,9 +475,22 @@
     }
     const now = {};
     state.players.forEach(function (p) { now[p.slot] = p.name || ('Player ' + (p.slot + 1)); });
-    // Not for everybody who was already there when the page came in
+    // Not for everybody who was already there when the page came in. Who comes in arrives in their
+    // entrance (index.html, docs/entrances.md), which says who it is; a note only without one
+    if (known) {
+      state.players.forEach(function (p) {
+        if (p.slot in known) return;
+        if (c.entrances !== false && window.psrptEntrances) {
+          window.psrptEntrances.play({
+            entrance: p.entrance || 'hello', name: now[p.slot], picture: p.avatar ? '/avatar/' + p.avatar : '',
+            accent: ENTRANCE_ACCENTS[p.slot % ENTRANCE_ACCENTS.length], seed: p.slot * 7,
+          });
+        } else if (c.notices) {
+          toast(now[p.slot] + ' joined', true);
+        }
+      });
+    }
     if (known && c.notices) {
-      Object.keys(now).forEach(function (slot) { if (!(slot in known)) toast(now[slot] + ' joined', true); });
       Object.keys(known).forEach(function (slot) { if (!(slot in now)) toast(known[slot] + ' left', false); });
     }
     known = now;

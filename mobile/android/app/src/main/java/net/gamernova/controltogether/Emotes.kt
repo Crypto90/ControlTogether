@@ -80,6 +80,77 @@ object Emotes {
     }
 
     /**
+     * A look's pack comes as data (docs/emotes.md: its emotes name their motions): its emotes' ids and feelings
+     * for the core (ct_emote_pack_data), so that the packs we may send, what arrives and the game night know it.
+     * The app's own packs' files carry no such data and are left to the core's table.
+     */
+    private fun teach(id: String, file: ByteArray) = runCatching {
+        if (file.size < 69 + 6) return@runCatching
+        val len = ((file[69].toInt() and 0xff) shl 24) or ((file[70].toInt() and 0xff) shl 16) or
+            ((file[71].toInt() and 0xff) shl 8) or (file[72].toInt() and 0xff)
+        if (len <= 0 || len > (2 shl 20)) return@runCatching
+        val inflater = java.util.zip.Inflater()
+        val out = ByteArray(len)
+        var n = 0
+        try {
+            inflater.setInput(file, 73, file.size - 73)
+            while (n < len && !inflater.finished()) {
+                val k = inflater.inflate(out, n, len - n)
+                if (k == 0 && (inflater.needsInput() || inflater.needsDictionary())) break
+                n += k
+            }
+        } finally {
+            inflater.end()
+        }
+        if (n != len) return@runCatching
+        val emotes = JSONObject(String(out, Charsets.UTF_8)).optJSONArray("emotes") ?: return@runCatching
+        if (emotes.length() != 8 || emotes.optJSONObject(0)?.has("motion") != true) return@runCatching
+        val ids = List(8) { emotes.getJSONObject(it).optString("id") }
+        val feelings = List(8) { emotes.getJSONObject(it).optString("feeling") }
+        Native.emotePackData(id, ids.joinToString(","), feelings.joinToString(","))
+    }
+
+    /** The pack's file: the one kept, or fetched (and kept) when the server has a newer one; checked. */
+    private fun keep(app: Context, id: String): ByteArray? {
+        val dir = folder(app)
+        val kept = dir.listFiles { f -> f.name.startsWith("$id-v") && f.name.endsWith(".psrptemote") }?.firstOrNull()
+        val version = list()[id]?.first ?: 0
+        if (version > 0 && kept?.name != "$id-v$version.psrptemote") {
+            val fetched = get(LooksWeb.LOOKS_URL + "?v=1&emote=" + id, 768 * 1024)
+            if (fetched != null && Native.emotePackCheck(fetched)) {
+                dir.listFiles { f -> f.name.startsWith("$id-v") }?.forEach { it.delete() }
+                File(dir, "$id-v$version.psrptemote").writeBytes(fetched)
+                teach(id, fetched)
+                return fetched
+            }
+        }
+        return kept?.readBytes()?.takeIf { Native.emotePackCheck(it) }?.also { teach(id, it) }
+    }
+
+    /**
+     * At the start (MainActivity): the looks' packs kept here told to the core at once, then every released
+     * pack fetched when the server has a newer one (as the desktop app does), so that a session knows them all.
+     */
+    fun prime(context: Context) {
+        val app = context.applicationContext
+        thread(name = "emote-packs") {
+            val dir = folder(app)
+            dir.listFiles { f -> f.name.endsWith(".psrptemote") }?.forEach { f ->
+                val id = f.name.substringBefore("-v")
+                runCatching { f.readBytes() }.getOrNull()?.takeIf { Native.emotePackCheck(it) }?.let { teach(id, it) }
+            }
+            for (id in list().keys) {
+                synchronized(fetching) { if (!fetching.add(id)) null else Unit } ?: continue
+                try {
+                    keep(app, id)
+                } finally {
+                    synchronized(fetching) { fetching.remove(id) }
+                }
+            }
+        }
+    }
+
+    /**
      * A premium pack's file for the display: the one kept, or fetched (and kept) when the server has a
      * newer one; checked before it goes. `deliver` runs on the main thread, not at all without a pack.
      */
@@ -89,20 +160,7 @@ object Emotes {
         val app = context.applicationContext
         thread(name = "emote-pack") {
             try {
-                val dir = folder(app)
-                val kept = dir.listFiles { f -> f.name.startsWith("$id-v") && f.name.endsWith(".psrptemote") }?.firstOrNull()
-                val version = list()[id]?.first ?: 0
-                var file: ByteArray? = null
-                if (version > 0 && kept?.name != "$id-v$version.psrptemote") {
-                    val fetched = get(LooksWeb.LOOKS_URL + "?v=1&emote=" + id, 768 * 1024)
-                    if (fetched != null && Native.emotePackCheck(fetched)) {
-                        dir.listFiles { f -> f.name.startsWith("$id-v") }?.forEach { it.delete() }
-                        File(dir, "$id-v$version.psrptemote").writeBytes(fetched)
-                        file = fetched
-                    }
-                }
-                if (file == null && kept != null) file = kept.readBytes().takeIf { Native.emotePackCheck(it) }
-                file?.let { f -> main.post { deliver(f) } }
+                keep(app, id)?.let { f -> main.post { deliver(f) } }
             } finally {
                 synchronized(fetching) { fetching.remove(id) }
             }

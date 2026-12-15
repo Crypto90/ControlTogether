@@ -63,6 +63,12 @@
 //                        {"plates":[{"id":"coffee-house","name":"Coffee House","look":"coffee-house","deco":"steam",
 //                                    "ring":["#f8e8d0",...],"glow":"rgba(...)","text":["#ffe4c8",...],"accent":[...]}, ...]}
 //                        (a look's own, "look": out with that look, never before it; any other on "from")
+//     entrances.json     the entrances one arrives in (docs/entrances.md): {"entrances":[{"id":"royal","name":"Royal",
+//                        "version":1,"kofi":"..."},{"id":"coffee-house","name":"Coffee House","look":"coffee-house"},
+//                        {"id":"kindred","name":"Kindred","earned":true}, ...]}, listed at once or from a "from" day
+//                        on, a look's own with its look; "hello" (Pop in) is everybody's, in the apps, never here
+//     <id>.psrptentrance an entrance's drawings and sound, signed with the project's content key (made with
+//                        promo/entrances/make-entrances.cjs; this file hands it out, it does not check it)
 //     <id>.psrptskin     the skin's file, signed with the project's content key (made with
 //                        promo/skins/make-skins.cjs; this file hands it out, it does not check it)
 //     <id>-tease.png     for a skin made for a look, optional: its tease as a look's (at most 12 x 7
@@ -463,6 +469,28 @@ function psrpt_looks_id($value): ?string
 }
 
 /**
+ * The longest id a piece somebody wears may have: a look, its skin, nameplate, emote pack and entrance share
+ * the look's id, and a whole set (the skin, the nameplate and the entrance, each with its ownership proof)
+ * must fit a guest's Hello in one packet with the longest name (coplay's test
+ * net_entrances_everybody_sees_only_what_the_host_checked: 1194 of 1202 bytes at 16 letters, about 6 more
+ * for every letter, so 17 just fits and 18 does not; 16 keeps a letter's room). Lifting it means sending
+ * what one wears in a message of its own.
+ */
+const PSRPT_LOOKS_WORN_ID_MAX = 16;
+
+/** An id of looks.json, skins.json, plates.json, emotes.json or entrances.json: well-formed and short enough to wear. */
+function psrpt_looks_worn_id($value, string $list): ?string
+{
+    $id = psrpt_looks_id($value);
+    if ($id !== null && strlen($id) > PSRPT_LOOKS_WORN_ID_MAX) {
+        error_log('psrpt_looks: ' . $list . ' leaves out "' . $id . '": an id has at most ' . PSRPT_LOOKS_WORN_ID_MAX
+            . ' letters, or a whole set would not fit a guest\'s Hello');
+        return null;
+    }
+    return $id;
+}
+
+/**
  * Every look of looks.json with a well-formed id and day, released or not, with or without its pack:
  * "kofi" is the code of its item in the Ko-fi shop, or "", and "hint" its hint as psrpt_looks_hint()
  * lets it through, or "", and "accent" its accent colour (#rrggbb, for the app's card of a look not
@@ -480,7 +508,7 @@ function psrpt_looks_list(string $dir): array
         if (!is_array($look)) {
             continue;
         }
-        $id = psrpt_looks_id($look['id'] ?? null);
+        $id = psrpt_looks_worn_id($look['id'] ?? null, 'looks.json');
         $from = is_string($look['from'] ?? null) ? $look['from'] : '';
         if ($id === null || ($from !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $from))) {
             continue;
@@ -676,7 +704,7 @@ function psrpt_looks_skins_list(string $dir): array
         if (!is_array($skin)) {
             continue;
         }
-        $id = psrpt_looks_id($skin['id'] ?? null);
+        $id = psrpt_looks_worn_id($skin['id'] ?? null, 'skins.json');
         $look = isset($skin['look']) ? psrpt_looks_id($skin['look']) : '';
         $from = is_string($skin['from'] ?? null) ? $skin['from'] : '';
         if ($id === null || $look === null || ($from !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $from))) {
@@ -837,7 +865,7 @@ function psrpt_looks_emotes_list(string $dir): array
     $today = gmdate('Y-m-d');
     $out = [];
     foreach (is_array($data) && is_array($data['emotes'] ?? null) ? $data['emotes'] : [] as $pack) {
-        $id = is_array($pack) ? psrpt_looks_id($pack['id'] ?? null) : null;
+        $id = is_array($pack) ? psrpt_looks_worn_id($pack['id'] ?? null, 'emotes.json') : null;
         if ($id === null || $id === 'free') {
             continue;
         }
@@ -854,6 +882,42 @@ function psrpt_looks_emotes_list(string $dir): array
         $look = psrpt_looks_id($pack['look'] ?? null);
         $out[$id] = ['id' => $id, 'name' => $name !== '' ? $name : $id, 'kofi' => $kofi, 'version' => $version]
             + ($look !== null ? ['look' => $look] : []) + (($pack['earned'] ?? false) === true ? ['earned' => true] : [])
+            + (is_file($file) ? ['size' => (int) filesize($file)] : []);
+    }
+    return $out;
+}
+
+/**
+ * The released entrances (entrances.json, docs/entrances.md), by id: {"id","name","kofi","version"}, "look" for
+ * a look's own, "earned" for one never sold (Kindred), and "size" once its signed file (<id>.psrptentrance) is
+ * there. One with a "from" day comes on that day; a look's own never before its look. "hello" (Pop in) is
+ * everybody's, in the apps, and never one of them.
+ *
+ * @param array<string, mixed> $released_looks psrpt_looks_released()
+ * @return array<string, array{id: string, name: string, kofi: string, version: int, look?: string, earned?: bool, size?: int}>
+ */
+function psrpt_looks_entrances_list(string $dir, array $released_looks): array
+{
+    $data = json_decode((string) @file_get_contents($dir . DIRECTORY_SEPARATOR . 'entrances.json'), true);
+    $today = gmdate('Y-m-d');
+    $out = [];
+    foreach (is_array($data) && is_array($data['entrances'] ?? null) ? $data['entrances'] : [] as $entrance) {
+        $id = is_array($entrance) ? psrpt_looks_worn_id($entrance['id'] ?? null, 'entrances.json') : null;
+        if ($id === null || $id === 'hello') {
+            continue;
+        }
+        $from = is_string($entrance['from'] ?? null) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $entrance['from']) ? $entrance['from'] : '';
+        $look = isset($entrance['look']) ? psrpt_looks_id($entrance['look']) : '';
+        if ($from > $today || $look === null || ($look !== '' && !isset($released_looks[$look]) && ($entrance['earned'] ?? false) !== true)) {
+            continue;
+        }
+        $kofi = is_string($entrance['kofi'] ?? null) && preg_match('/^[0-9a-z]{1,40}$/i', $entrance['kofi']) ? $entrance['kofi'] : '';
+        $name = is_string($entrance['name'] ?? null) ? substr(trim($entrance['name']), 0, 40) : '';
+        $version = is_int($entrance['version'] ?? null) && $entrance['version'] >= 1 ? $entrance['version'] : 1;
+        // basename(): an id never names another folder
+        $file = $dir . DIRECTORY_SEPARATOR . basename($id) . '.psrptentrance';
+        $out[$id] = ['id' => $id, 'name' => $name !== '' ? $name : $id, 'kofi' => $kofi, 'version' => $version]
+            + ($look !== '' ? ['look' => $look] : []) + (($entrance['earned'] ?? false) === true ? ['earned' => true] : [])
             + (is_file($file) ? ['size' => (int) filesize($file)] : []);
     }
     return $out;
@@ -914,6 +978,7 @@ function psrpt_looks_plates_released(string $dir, array $released_looks): array
             continue;
         }
         $id = psrpt_looks_plate_id($p['id'] ?? null);
+        $id = $id !== null && !in_array($id, PSRPT_LOOKS_PLATES, true) ? psrpt_looks_worn_id($id, 'plates.json') : $id;
         $look = isset($p['look']) ? psrpt_looks_id($p['look']) : '';
         $from = is_string($p['from'] ?? null) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $p['from']) ? $p['from'] : '';
         if ($id === null || in_array($id, PSRPT_LOOKS_PLATES, true) || $look === null
@@ -3001,17 +3066,37 @@ function psrpt_looks_owned_plates(string $codes, string $owner): array
     return array_values($plates);
 }
 
+/** The entrances of an installation's live codes (docs/entrances.md). @return list<string> */
+function psrpt_looks_owned_entrances(string $codes, string $owner): array
+{
+    $entrances = [];
+    foreach (psrpt_looks_index($codes, $owner) as $code_hash) {
+        $record = json_decode((string) @file_get_contents($codes . DIRECTORY_SEPARATOR . $code_hash . '.json'), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - 64 hex digits (psrpt_looks_index()), in the codes folder
+        if (!is_array($record) || !psrpt_looks_live($record) || !in_array($owner, is_array($record['owners'] ?? null) ? $record['owners'] : [], true)) {
+            continue;
+        }
+        foreach (psrpt_looks_code_entrances($record) as $entrance) {
+            // Pop in is everybody's: never an entrance to prove
+            if ($entrance !== 'hello' && strlen($entrance) <= 32) {
+                $entrances[$entrance] = $entrance;
+            }
+        }
+    }
+    return array_values($entrances);
+}
+
 /**
- * One signed proof for each skin, look, emote pack and nameplate the installation owns: "psrpt-o1.<payload>.<signature>",
- * the payload {"v":1,"inst":"<its key>","item":"skin:<id>"|"look:<id>"|"emote:<id>"|"plate:<id>","iat":<now>,"exp":<until>}
+ * One signed proof for each skin, look, emote pack, nameplate and entrance the installation owns: "psrpt-o1.<payload>.<signature>",
+ * the payload {"v":1,"inst":"<its key>","item":"skin:<id>"|"look:<id>"|"emote:<id>"|"plate:<id>"|"entrance:<id>","iat":<now>,"exp":<until>}
  * (coplay's ownership.h checks it, offline, by the public key built into the apps). None without a
  * proof key, without an installation key, or for a token whose installation key is another.
  *
  * With a supporter key that is valid now ($supporter, psrpt_looks_supporter()'s answer), also the
  * proof "supporter:project", until the key runs out: a guest shows it to a host for the heart next
  * to its name, instead of the key, which opens the relay, the room links and the looks and so never
- * goes to another player. It names no id of the key's. A supporter has every emote pack: a host takes
- * that from the supporter's proof, so there is no "emote:" proof for packs a code does not hold.
+ * goes to another player. It names no id of the key's. A supporter has every emote pack, nameplate and
+ * entrance but Kindred's: a host takes that from the supporter's proof, so there is no "emote:", "plate:"
+ * or "entrance:" proof for what a code does not hold.
  *
  * @return list<string>
  */
@@ -3024,10 +3109,12 @@ function psrpt_looks_proofs(string $codes, string $owner, $inst_text, array $ski
     }
     [$looks, $skins, $emotes] = psrpt_looks_owned($codes, $owner, $skins_released);
     $plates = psrpt_looks_owned_plates($codes, $owner);
+    $entrances = psrpt_looks_owned_entrances($codes, $owner);
     $until = $now + PSRPT_LOOKS_PROOF_DAYS * 86400;
     $items = [];
     foreach (array_merge(array_map(fn ($s) => 'skin:' . $s, $skins), array_map(fn ($l) => 'look:' . $l, $looks),
-        array_map(fn ($e) => 'emote:' . $e, $emotes), array_map(fn ($p) => 'plate:' . $p, $plates)) as $item) {
+        array_map(fn ($e) => 'emote:' . $e, $emotes), array_map(fn ($p) => 'plate:' . $p, $plates),
+        array_map(fn ($e) => 'entrance:' . $e, $entrances)) as $item) {
         $items[] = [$item, $until];
     }
     if ($supporter !== null && isset($supporter['exp']) && (int) $supporter['exp'] > $now) {
@@ -3380,10 +3467,28 @@ if ($method !== 'POST') {
         readfile($file); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in emotes.json, under basename()
         exit;
     }
+    if (isset($_GET['entrance'])) {
+        // A released entrance's file, to anybody: everybody in a session sees whoever arrives in it
+        $id = psrpt_looks_id($_GET['entrance']);
+        $entrances = psrpt_looks_entrances_list($dir, $released);
+        if ($id === null || !isset($entrances[$id]['size'])) {
+            psrpt_looks_answer(404, ['ok' => false, 'error' => 'no such entrance']);
+        }
+        $file = $dir . DIRECTORY_SEPARATOR . basename($id) . '.psrptentrance';
+        psrpt_looks_cors_header();
+        header('Content-Type: application/octet-stream');
+        header('Content-Length: ' . (string) filesize($file)); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in entrances.json, under basename()
+        header('Cache-Control: public, max-age=3600');
+        header('X-Content-Type-Options: nosniff');
+        header("Content-Security-Policy: default-src 'none'");
+        readfile($file); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in entrances.json, under basename()
+        exit;
+    }
     // The next look: its day, its hint and its tease, nothing that names it (psrpt_looks_next())
     $next = psrpt_looks_next($dir);
     psrpt_looks_answer(200, ['ok' => true, 'looks' => array_values($released), 'skins' => array_values($skins_released),
-        'emotes' => array_values(psrpt_looks_emotes_list($dir)), 'plates' => array_values(psrpt_looks_plates_released($dir, $released))]
+        'emotes' => array_values(psrpt_looks_emotes_list($dir)), 'plates' => array_values(psrpt_looks_plates_released($dir, $released)),
+        'entrances' => array_values(psrpt_looks_entrances_list($dir, $released))]
         + ($sets_released ? ['sets' => array_values($sets_released)] : [])
         + ($next !== null ? ['next' => $next] : []));
 }

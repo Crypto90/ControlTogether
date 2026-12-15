@@ -11,6 +11,7 @@ QtObject {
     property var scenes: null
     property var skins: null
     property var emotes: null
+    property var entrances: null
     property var gameNight: null
     property var twitch: null
     property var alerts: null

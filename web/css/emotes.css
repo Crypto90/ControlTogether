@@ -359,6 +359,64 @@
   box-shadow: inset 0 0 0 1px var(--brand-from, #8c52ff);
 }
 
+/* "More packs": the packs one does not have (the shop's, or here to try) */
+.emote-picker-tab.more {
+  width: auto;
+  padding: 0 12px;
+  color: var(--text-soft, #c9c3e6);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.emote-picker-tab.more.chosen {
+  color: #ffd84d;
+  background: rgba(255, 216, 77, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 216, 77, 0.6);
+}
+
+.emote-picker-others {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.emote-picker-others[hidden] {
+  display: none;
+}
+
+.emote-picker-other {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--card, #141029);
+  box-shadow: inset 0 0 0 1px var(--line, rgba(255, 255, 255, 0.08));
+  color: var(--text-soft, #c9c3e6);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.emote-picker-other:hover {
+  background: var(--card-high, #1a1535);
+}
+
+.emote-picker-other img {
+  width: 30px;
+  height: 30px;
+  pointer-events: none;
+}
+
+.emote-picker-other span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .emote-picker-sound {
   width: 26px;
   height: 26px;

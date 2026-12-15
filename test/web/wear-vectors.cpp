@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Writes with coplay's own code (coplay/src/protocol.cpp) what players wear that everybody sees
-// (Participant::wears, docs/controller-skins.md "Nameplates"): session states with nameplates, with
-// and without looks and the desktop, and with an item the page does not know, as JSON. The browser
-// page reads the same in JavaScript (web/js/proto.js readState); test/web/nameplates.test.mjs expects
-// the same answers. Made again after a change to either side, with coplay built:
+// (Participant::wears, docs/controller-skins.md "Nameplates", docs/entrances.md): session states with
+// nameplates, with and without looks and the desktop, with entrances, and with an item the page does not
+// know, as JSON; and a supporter's Hello with the entrance they arrive in. The browser page reads and
+// writes the same in JavaScript (web/js/proto.js readState, helloFrame); test/web/nameplates.test.mjs and
+// test/web/entrance-choice.test.mjs expect the same answers. Made again after a change to either side,
+// with coplay built:
 //
 //   c++ -std=c++17 -Icoplay/include test/web/wear-vectors.cpp build/coplay/libcoplay.a -lcrypto -o /tmp/wear-vectors
 //   /tmp/wear-vectors > test/web/wear-vectors.json
@@ -89,6 +91,37 @@ int main()
 	ow.U8(2);
 	ow.Str8("hat:top");
 	ow.Str8("plate:imp");
-	std::printf("  \"unknown\": {\"plates\": [\"\", \"imp\", \"\"], \"hex\": \"%s\"}\n}\n", Hex(bytes).c_str());
+	std::printf("  \"unknown\": {\"plates\": [\"\", \"imp\", \"\"], \"hex\": \"%s\"},\n", Hex(bytes).c_str());
+	// Entrances (docs/entrances.md): the host's with its nameplate, a look's own, and none (Pop in)
+	SessionState arriving = State(false, false);
+	arriving.participants[0].wears = { "plate:royal", "entrance:warp" };
+	arriving.participants[1].wears = { "entrance:coffee-house" };
+	std::vector<uint8_t> abytes;
+	ByteWriter aw(abytes);
+	WriteSessionState(aw, arriving);
+	std::printf("  \"entrances\": {\"plates\": [\"royal\", \"\", \"sakura\"], \"entrances\": [\"warp\", \"coffee-house\", \"\"], \"hex\": \"%s\"},\n",
+		Hex(abytes).c_str());
+	// A supporter's Hello as the page writes it (as look-vectors.cpp's helloProofOnly), with the entrance
+	// they arrive in after the supporter's proof: no proof of its own, so no signature either
+	HelloPayload hello;
+	hello.want = kWantAll;
+	hello.controller = ControllerKind::DualSense;
+	hello.name = "Ann";
+	hello.battery = kBatteryUnknown;
+	hello.player_id = 0x0102030405060708ull;
+	hello.abilities = kAbilityBigRooms | kAbilityStats;
+	hello.supporter_proof = "psrpt-o1.abc.def";
+	hello.supporter_sig.fill(0x11);
+	Wear royal;
+	royal.item = "entrance:royal";
+	hello.wears = { royal };
+	std::vector<uint8_t> hbytes;
+	ByteWriter hw(hbytes);
+	WriteHello(hw, hello);
+	HelloPayload back;
+	ByteReader hr(hbytes.data(), hbytes.size());
+	if(!ReadHello(hr, back) || back.wears.size() != 1 || back.wears[0].item != "entrance:royal")
+		return 1;
+	std::printf("  \"helloEntrance\": \"%s\"\n}\n", Hex(hbytes).c_str());
 	return 0;
 }

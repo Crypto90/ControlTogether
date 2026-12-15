@@ -89,3 +89,33 @@ test('the free pack is the page\'s own; a premium pack\'s pictures and sounds on
   P.addEmotePack(packJson({ version: 1 }));
   assert.equal(P.emotePicture('testpack', 'a'), before);
 });
+
+test('a look\'s pack comes as data: its names, motions, colours and feelings, for everybody\'s drawing of it', async () => {
+  const M = await import(path.join(here, '..', '..', 'web', 'js', 'emotemotion.js'));
+  const look = packJson({ id: 'lookpack', name: 'Look Pack', look: 'lookpack' });
+  look.emotes.forEach((e, i) => Object.assign(e, {
+    color: '#d9955a', motion: i ? 'free.heart' : 'look.steam', recolor: { '#ff4f7b': '#f8e8d0' }, feeling: i % 2 ? 'cheer' : '',
+  }));
+  const read = await P.readEmotePackFile(file(look), pub);
+  assert.equal(read.error, undefined);
+  assert.equal(M.packOf('lookpack'), null);
+  P.addEmotePack(read.pack);
+  const pack = M.packOf('lookpack');
+  assert.equal(pack.name, 'Look Pack');
+  assert.equal(pack.data, true);
+  assert.ok(M.allPacks().some((p) => p.id === 'lookpack'));
+  assert.equal(M.emoteFeeling('lookpack', look.emotes[1].id), 'cheer');
+  // its motion is the named one, its bits in its colours (hearts too)
+  const f = M.emoteFrame('lookpack', look.emotes[1].id, 0.6, 1);
+  assert.ok(f.fx.some((b) => b.k === 'heart' && b.c === '#f8e8d0' && b.tinted));
+  // the app's own pack files name no motions and stay as they were
+  assert.equal(M.packOf('testpack'), null);
+  // a look's pack that names a motion wrongly, or not every emote's, is damaged
+  const bad = JSON.parse(JSON.stringify(look));
+  bad.emotes[2].motion = 'no motion';
+  assert.match((await P.readEmotePackFile(file(bad), pub)).error, /damaged/);
+  const half = JSON.parse(JSON.stringify(look));
+  delete half.emotes[5].color;
+  assert.match((await P.readEmotePackFile(file(half), pub)).error, /damaged/);
+});
+

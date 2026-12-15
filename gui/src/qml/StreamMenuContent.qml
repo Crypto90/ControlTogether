@@ -764,6 +764,9 @@ FocusScope {
     PlayTogetherBar {
         id: panel
         visible: streamMenu.panelShown
+        // the app's shop (Main.showShop, docs/shop.md): the emote picker's More and a pack's Get
+        shopAvailable: typeof root !== "undefined" && !!root.showShop
+        onShopRequested: (shelf, item) => { if (typeof root !== "undefined" && root.showShop) root.showShop(shelf, item); }
         x: streamMenu.narrow ? streamMenu.margin : streamMenu.width - streamMenu.margin - width
         y: streamMenu.narrow ? topBar.y + topBar.height + 12 : streamMenu.margin
         width: streamMenu.panelWidth

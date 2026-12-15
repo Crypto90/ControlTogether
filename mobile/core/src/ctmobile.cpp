@@ -11,6 +11,7 @@
 #include <coplay/client.h>
 #include <coplay/invite.h>
 #include <coplay/meet.h>
+#include <coplay/entrances.h>
 #include <coplay/nameplates.h>
 #include <coplay/ownership.h>
 #include <coplay/roomcode.h>
@@ -202,8 +203,9 @@ std::string StateJson(const SessionState &s, const PictureState *picture)
 		j += ",\"colour\":" + Quote(p.look.colour) + ",\"colourDs4\":" + Quote(p.look.colour_ds4);
 		j += ",\"colourXb\":" + Quote(p.look.colour_xb);
 		j += ",\"skin\":\"" + (p.look.kind == LookKind::Skin ? BlobHex(p.look.skin) : std::string()) + "\"}";
-		// Their nameplate, as the host checked it ("" for none)
+		// Their nameplate, as the host checked it ("" for none), and the entrance they arrive in ("" for Pop in)
 		j += ",\"plate\":" + Quote(WornOf(p.wears, "plate"));
+		j += ",\"entrance\":" + Quote(WornOf(p.wears, "entrance"));
 		j += "}";
 	}
 	j += "]}";
@@ -745,7 +747,7 @@ ClientCallbacks ct_session::Callbacks()
 	cb.on_chat_marks = [s] { s->OnMarks(); };
 	cb.on_emote = [s](const Emote &e) {
 		// Your game night counts it (coplay/highlights.h: the same feeling from two or more is a moment)
-		s->ears.Emote(e.slot, EmoteName(e.pack, e.index));
+		s->ears.Emote(e.slot, EmoteNightName(e.pack, e.index));
 		if(!s->cb.emote)
 			return;
 		Client *c = s->C();
@@ -1860,21 +1862,62 @@ const char *ct_nameplate_ids(void)
 
 namespace {
 
-/** Of the proofs (one per line), the one for nameplate `id` valid now for this installation; "" for none. */
-std::string PlateProof(const char *id, const char *proofs, const uint8_t seed[32])
+/** Of the proofs (one per line), the one for `kind:id` valid now for this installation; "" for none. */
+std::string WearProof(const char *kind, const char *id, const char *proofs, const uint8_t seed[32])
 {
 	char mine[64] = "";
-	if(!id || !seed || !NameplateIdForm(id) || !ct_installation_public(seed, mine, sizeof(mine)))
+	if(!id || !seed || !ct_installation_public(seed, mine, sizeof(mine)))
 		return std::string();
 	const int64_t now = UnixNow();
 	for(const std::string &line : ProofLines(proofs))
 	{
 		OwnershipProof proof;
 		if(CheckOwnershipProof(line, CTMOBILE_PROOF_PUBKEY, now, &proof) == OwnershipCheck::Valid && proof.installation == mine
-			&& proof.kind == "plate" && proof.id == id)
+			&& proof.kind == kind && proof.id == id)
 			return line;
 	}
 	return std::string();
+}
+
+/** Of the proofs (one per line), the one for nameplate `id` valid now for this installation; "" for none. */
+std::string PlateProof(const char *id, const char *proofs, const uint8_t seed[32])
+{
+	return id && NameplateIdForm(id) ? WearProof("plate", id, proofs, seed) : std::string();
+}
+
+/** Of the proofs (one per line), the one for entrance `id` valid now for this installation; "" for none. */
+std::string EntranceProof(const char *id, const char *proofs, const uint8_t seed[32])
+{
+	return id && EntranceIdForm(id) ? WearProof("entrance", id, proofs, seed) : std::string();
+}
+
+/**
+ * What a session wears of `kind` ("plate", "entrance") from now on: the one before taken off, `id` put on
+ * with its proof (or as a supporter's, whose proof covers it; never one not sold). The nameplate first:
+ * what does not fit the Hello goes, the last first (ClientConfig::wears). 1 if it is worn.
+ */
+int SetWear(ct_session *s, const char *kind, const std::string &id, std::string proof, bool sold, const uint8_t seed[32])
+{
+	auto &wears = s->config.wears;
+	const std::string prefix = std::string(kind) + ":";
+	wears.erase(std::remove_if(wears.begin(), wears.end(), [&](const Wear &w) { return w.item.compare(0, prefix.size(), prefix) == 0; }),
+		wears.end());
+	// A supporter's needs no proof: the supporter's proof covers it (not one never sold: Kindred)
+	if(id.empty() || (proof.empty() && (s->config.supporter_proof.empty() || !sold)))
+		return 0;
+	if(!proof.empty())
+	{
+		std::copy(seed, seed + 32, s->config.installation_key.begin());
+		s->config.has_installation_key = true;
+	}
+	Wear wear;
+	wear.item = prefix + id;
+	wear.proof = std::move(proof);
+	if(prefix == "plate:")
+		wears.insert(wears.begin(), std::move(wear));
+	else
+		wears.push_back(std::move(wear));
+	return 1;
 }
 
 } // namespace
@@ -1908,22 +1951,21 @@ int ct_session_set_plate(ct_session *s, const char *id, const char *proofs, cons
 {
 	if(!s || s->C())
 		return 0;
-	s->config.wears.clear();
-	if(!id || !NameplateIdForm(id))
+	const std::string plate = id && NameplateIdForm(id) ? id : "";
+	return SetWear(s, "plate", plate, PlateProof(id, proofs, seed), NameplateSold(plate), seed);
+}
+
+int ct_entrance_owned(const char *id, const char *proofs, const uint8_t seed[32])
+{
+	return EntranceProof(id, proofs, seed).empty() ? 0 : 1;
+}
+
+int ct_session_set_entrance(ct_session *s, const char *id, const char *proofs, const uint8_t seed[32])
+{
+	if(!s || s->C())
 		return 0;
-	Wear wear;
-	wear.item = std::string("plate:") + id;
-	wear.proof = PlateProof(id, proofs, seed);
-	// A supporter's needs no proof: the supporter's proof covers it (not one never sold: Kindred)
-	if(wear.proof.empty() && (s->config.supporter_proof.empty() || !NameplateSold(id)))
-		return 0;
-	if(!wear.proof.empty())
-	{
-		std::copy(seed, seed + 32, s->config.installation_key.begin());
-		s->config.has_installation_key = true;
-	}
-	s->config.wears.push_back(std::move(wear));
-	return 1;
+	const std::string entrance = id && EntranceIdForm(id) ? id : "";
+	return SetWear(s, "entrance", entrance, EntranceProof(id, proofs, seed), EntranceSold(entrance), seed);
 }
 
 int ct_session_set_supporter_proof(ct_session *s, const char *proofs, const uint8_t seed[32])
@@ -1965,12 +2007,12 @@ size_t ct_emote_packs(const char *proofs, const uint8_t seed[32], char *out, siz
 			owned.insert(p.id);
 	}
 	std::string json = "[";
-	// The packs in their order (coplay::kEmotePacks, as web/js/emotemotion.js has them)
-	for(size_t i = 0; i < kEmotePackCount; i++)
+	// The packs in their order (coplay::kEmotePacks, as web/js/emotemotion.js has them), then the looks' packs
+	// whose files the app has handed over (ct_emote_pack_data)
+	for(const std::string &pack : EmotePackIds())
 	{
-		const char *pack = kEmotePacks[i].id;
 		// A supporter has every pack but an earned one (Kindred), which needs its proof like anybody's
-		if(std::string(pack) == coplay::kFreeEmotePack || (supporter && !coplay::EmotePackEarned(pack)) || owned.count(pack))
+		if(pack == coplay::kFreeEmotePack || (supporter && !coplay::EmotePackEarned(pack)) || owned.count(pack))
 			json += std::string(json.size() > 1 ? "," : "") + "\"" + pack + "\"";
 	}
 	json += "]";
@@ -2089,6 +2131,32 @@ int ct_emote_pack_check(const uint8_t *data, size_t size)
 		return 0;
 	const std::vector<uint8_t> file(data, data + size);
 	return CheckEmotePackFile(file, CTMOBILE_SKIN_PUBKEY) == EmotePackCheck::Valid ? 1 : 0;
+}
+
+int ct_emote_pack_data(const char *pack, const char *emotes, const char *feelings)
+{
+	if(!pack || !emotes || !feelings)
+		return 0;
+	auto split = [](const char *text) {
+		std::vector<std::string> out(1);
+		for(const char *c = text; *c; c++)
+		{
+			if(*c == ',')
+				out.emplace_back();
+			else
+				out.back() += *c;
+		}
+		return out;
+	};
+	return SetEmotePackData(pack, split(emotes), split(feelings)) ? 1 : 0;
+}
+
+int ct_entrance_check(const uint8_t *data, size_t size)
+{
+	if(!data || !size || size > kMaxEntranceFileSize)
+		return 0;
+	const std::vector<uint8_t> file(data, data + size);
+	return CheckEntranceFile(file, CTMOBILE_SKIN_PUBKEY) == EmotePackCheck::Valid ? 1 : 0;
 }
 
 void ct_session_want_inputs(ct_session *s, int on)

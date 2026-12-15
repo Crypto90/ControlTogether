@@ -150,6 +150,27 @@ final class AppSettings {
         return seed.withUnsafeBytes { ct_plate_owned(id, kept, $0.bindMemory(to: UInt8.self).baseAddress) } != 0 ? id : ""
     }
 
+    /// One's entrance as chosen on Controller skins ("" for Pop in); worn only while one owns it (ownEntrance()).
+    var entrance: String { get { d.string(forKey: "entrance") ?? "" } set { d.set(newValue, forKey: "entrance") } }
+
+    /**
+     * The entrance everybody sees one arrive in (docs/entrances.md): the one chosen, while it is one's own (a
+     * supporter's, but Kindred; or by a proof kept here); "" for Pop in. As ownPlate().
+     */
+    func ownEntrance() -> String {
+        entrancePicked(supporter: !validSupporterKey.isEmpty, seed: installationSeed, kept: proofs)
+    }
+
+    private func entrancePicked(supporter: Bool, seed: Data?, kept: String) -> String {
+        let id = entrance
+        // The apps' own or a look's own of the looks server's list: by its form; never Pop in, everybody's
+        guard !id.isEmpty, id != "hello", id.range(of: "^[a-z0-9][a-z0-9-]{0,31}$", options: .regularExpression) != nil else { return "" }
+        // A supporter has every one sold; Kindred (Bring your friends) only by its proof
+        if supporter && id != "kindred" { return id }
+        guard let seed, seed.count == 32 else { return "" }
+        return seed.withUnsafeBytes { ct_entrance_owned(id, kept, $0.bindMemory(to: UInt8.self).baseAddress) } != 0 ? id : ""
+    }
+
     /// 32 random bytes in base64url, made once: who this installation is to the looks server.
     var ownerToken: String {
         if let t = d.string(forKey: "owner_token") { return t }
@@ -223,13 +244,16 @@ final class AppSettings {
                 if ok != 0 { proof = String(cString: out) }
             }
             return OwnLook(kind: Int32(CT_LOOK_SKIN), skin: file, proof: proof, supporter: supporter, proofs: kept, seed: seed,
-                           plate: platePicked(supporter: supporter, seed: seed, kept: kept))
+                           plate: platePicked(supporter: supporter, seed: seed, kept: kept),
+                           entrance: entrancePicked(supporter: supporter, seed: seed, kept: kept))
         }
         if lookKind == Int(CT_LOOK_COLOUR) || lookKind == Int(CT_LOOK_COLOURS) {
             return OwnLook(kind: Int32(lookKind), colour: lookColour, colourDs4: lookColourDs4, colourXb: lookColourXb,
-                           supporter: supporter, proofs: kept, seed: seed, plate: platePicked(supporter: supporter, seed: seed, kept: kept))
+                           supporter: supporter, proofs: kept, seed: seed, plate: platePicked(supporter: supporter, seed: seed, kept: kept),
+                           entrance: entrancePicked(supporter: supporter, seed: seed, kept: kept))
         }
-        return OwnLook(supporter: supporter, proofs: kept, seed: seed, plate: platePicked(supporter: supporter, seed: seed, kept: kept))
+        return OwnLook(supporter: supporter, proofs: kept, seed: seed, plate: platePicked(supporter: supporter, seed: seed, kept: kept),
+                       entrance: entrancePicked(supporter: supporter, seed: seed, kept: kept))
     }
 
     /**
