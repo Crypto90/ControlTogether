@@ -142,7 +142,8 @@ class LiveSkins : public QObject
 		 * Whether this installation may show this skin: a supporter's, or bought, by its ownership proof
 		 * (coplay/ownership.h; `proof` gets it), or by the settings' list until proofs are needed.
 		 */
-		static bool OwnsSkin(Settings *settings, const QString &id, QString *proof = nullptr);
+		/** earned: an earned skin (Kindred), which a supporter has only by its proof. */
+		static bool OwnsSkin(Settings *settings, const QString &id, QString *proof = nullptr, bool earned = false);
 		/** Fresh ownership proofs from the looks server (ShopCodes::Proof), where something was bought. */
 		void RefreshProofs();
 		QString colourDs4() const;
@@ -183,6 +184,8 @@ class LiveSkins : public QObject
 		QVariantList served_plates;
 		class QTimer *proof_timer = nullptr;
 		bool Owned(const QString &id) const;
+		/** A skin the list marks earned, never sold (Kindred): a supporter has it only by its proof. */
+		bool Earned(const QString &id) const;
 		QString FilePath(const QString &id, int version) const;
 		void LoadKept();
 		void Fetch(const QString &id, int version);

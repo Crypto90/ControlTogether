@@ -1212,6 +1212,22 @@ check('a code of a set not out yet says nothing of it', $s === 200 && ($b['skins
 [$none] = $lib('$dir = psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR); return psrpt_looks_set_codes_create($codes, $dir, "odd-trio", "kofi-order-0408");', []);
 check('and none for a set that is none', $none === null, $none);
 
+// An earned skin, never sold (Kindred, of Bring your friends' set): listed as earned, without a Ko-fi item
+// even when skins.json names one, never chosen with credits
+$earned_skins = json_decode((string) file_get_contents($work . '/looks/skins.json'), true);
+$earned_skins['skins'][] = ['id' => 'kindred', 'name' => 'Kindred', 'family' => 'friends', 'earned' => true, 'kofi' => 'ZZ99'];
+$earned_skins['skins'][] = ['id' => 'half-earned', 'name' => 'Half Earned', 'family' => 'own', 'earned' => 'yes'];
+file_put_contents($work . '/looks/skins.json', json_encode($earned_skins));
+file_put_contents($work . '/looks/kindred.psrptskin', $skin_file('kindred'));
+file_put_contents($work . '/looks/half-earned.psrptskin', $skin_file('half-earned'));
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+$listed = array_column($b['skins'] ?? [], null, 'id');
+check('an earned skin is listed as earned, with no Ko-fi item', ($listed['kindred']['earned'] ?? null) === true && !isset($listed['kindred']['kofi'])
+    && ($listed['kindred']['family'] ?? '') === 'friends', $listed['kindred'] ?? null);
+check('only "earned": true makes one', isset($listed['half-earned']) && !isset($listed['half-earned']['earned']), $listed['half-earned'] ?? null);
+[$s, , $b] = $choose($set_credits, $pair_owner, 'kindred');
+check('skins to choose never pick an earned skin', $s === 403 && ($b['code'] ?? '') === 'earned', [$s, $b]);
+
 // Purchases linked by e-mail (docs/kofi-link.md): a number to the orders' address links an installation,
 // which then lists, uses and gives what the address bought, never seeing one of its codes
 $lk = $mark('linker@example.com');
