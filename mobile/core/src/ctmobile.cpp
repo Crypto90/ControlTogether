@@ -2007,8 +2007,8 @@ size_t ct_emote_packs(const char *proofs, const uint8_t seed[32], char *out, siz
 			owned.insert(p.id);
 	}
 	std::string json = "[";
-	// The packs in their order (coplay::kEmotePacks, as web/js/emotemotion.js has them), then the looks' packs
-	// whose files the app has handed over (ct_emote_pack_data)
+	// The free pack (coplay::kEmotePacks, as web/js/emotemotion.js has it), then the packs whose files the app
+	// has handed over (ct_emote_pack_data)
 	for(const std::string &pack : EmotePackIds())
 	{
 		// A supporter has every pack but an earned one (Kindred), which needs its proof like anybody's

@@ -16,7 +16,7 @@ import { DEFAULT_LOOKS_URL } from '../servers.js';
 import { DESIGNS, catalogue, fits, kindOf, idOf, normalCode, whatOfPeek } from './gift.js';
 import { addPlates, drawFrame, nameplateOf } from '../nameplates.js';
 import { emotePicture, onEmotePacks, wantEmotePack } from '../emotepacks.js';
-import { EMOTE_PACKS } from '../emotemotion.js';
+import { packOf } from '../emotemotion.js';
 
 /** The designs' two colours of their words (GiftPicture.qml): a nameplate's picture is drawn in them. */
 const DESIGN_WORDS = { winter: ['#9fe1ff', '#d7c8ff'], ginger: ['#fff4e3', '#ffc98f'], neon: ['#59e3ff', '#c08bff'] };
@@ -288,9 +288,10 @@ function plateIn(box, id, design) {
 
 /** Three of an emote pack's emotes, the middle one in front, once the pack's pictures are here. */
 function emotesIn(box, packId) {
-  const pack = EMOTE_PACKS.find((p) => p.id === packId);
-  if (!pack) return;
+  // the pack's emotes come with its file (emotemotion.js packOf, once emotepacks.js has it)
   const show = () => {
+    const pack = packOf(packId);
+    if (!pack) return false;
     const urls = pack.emotes.slice(0, 3).map((e) => emotePicture(packId, e.id));
     if (urls.some((u) => !u) || !box.isConnected) return false;
     const row = el('div', 'gift-emotes');

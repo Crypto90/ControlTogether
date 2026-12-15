@@ -233,7 +233,8 @@ Item {
         visible: pic.kind === "emotes" && shown > 0
         readonly property real size: Math.min(pic.width * 0.36, pic.height * 0.66)
         readonly property var emotes: {
-            const packs = Motion.EMOTE_PACKS;
+            // the pack's emotes come with its file (LiveEmotes' packData)
+            const packs = Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : []);
             for (let i = 0; i < packs.length; ++i) {
                 if (packs[i].id === pic.itemId)
                     return packs[i].emotes.slice(0, 3);

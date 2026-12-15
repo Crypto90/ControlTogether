@@ -1752,6 +1752,8 @@ class StreamSession : public QObject
 		void coplayKnock(const QString &name);
 		/** Somebody's emote, ours too: {slot, id, pack, index, mine} (QML: onCoplayEmote). */
 		void coplayEmote(const QVariantMap &emote);
+		/** An emote of a pack whose file the app has not (yet): LiveEmotes fetches it, its next emotes show. */
+		void coplayEmotePackWanted(const QString &pack);
 		void coplayEmoteWheelChanged();
 
 	private slots:

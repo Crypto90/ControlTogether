@@ -45,9 +45,9 @@ function svgProblem(svg) {
   return /clip-path|\son\w+\s*=|javascript:|href="(?!#)/i.test(svg);
 }
 
-/** Whether a pack comes as data (a look's: its emotes name their motions), not one of the app's own. */
+/** Whether a pack comes as data (every pack but the free one: its emotes name their motions or carry them recorded). */
 function asData(json) {
-  return json.emotes.some((e) => e && e.motion !== undefined);
+  return json.emotes.some((e) => e && (e.motion !== undefined || e.track !== undefined));
 }
 
 /** The JSON of a pack, checked: {pack} or {error}. */
@@ -57,7 +57,7 @@ function checkPack(json) {
   for (const e of json.emotes) {
     if (!e || typeof e.id !== 'string' || !/^[a-z0-9-]{1,32}$/.test(e.id) || svgProblem(e.svg) || typeof e.sound !== 'string') return { error: 'this emote pack is damaged' };
   }
-  // A look's pack comes as data, its emotes naming their motions (emotemotion.js packData): all of it, or damaged
+  // A pack comes as data, its emotes naming or carrying their motions (emotemotion.js packData): all of it, or damaged
   if (asData(json) && !packData(json)) return { error: 'this emote pack is damaged' };
   return { pack: json };
 }
@@ -127,7 +127,7 @@ export function addEmotePack(json) {
     sounds.set(e.id, URL.createObjectURL(new Blob([fromB64(e.sound)], { type: 'audio/mpeg' })));
   }
   packs.set(json.id, { version: json.version, pictures, sounds });
-  // a look's pack: its names and motions for everybody's drawing of it
+  // its names and motions for everybody's drawing of it
   if (asData(json)) addPackData(json);
   asked.delete(json.id);
   for (const fn of [...listeners]) fn(json.id);

@@ -19,7 +19,7 @@ Rectangle {
     /** The emote just sent from here (0 to 7), lit while it plays; -1 for none. */
     property int lit: -1
     property real litElapsed: -1
-    property bool more: Motion.EMOTE_PACKS.length > 1
+    property bool more: known.length > 1
 
     /** Its pack: the app's own or a look's that came as data (Chiaki.emotes.packData). */
     readonly property var known: Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : [])

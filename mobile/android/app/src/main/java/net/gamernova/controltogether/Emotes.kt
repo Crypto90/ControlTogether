@@ -80,9 +80,9 @@ object Emotes {
     }
 
     /**
-     * A look's pack comes as data (docs/emotes.md: its emotes name their motions): its emotes' ids and feelings
-     * for the core (ct_emote_pack_data), so that the packs we may send, what arrives and the game night know it.
-     * The app's own packs' files carry no such data and are left to the core's table.
+     * Every pack but the free one comes as data (docs/emotes.md: its emotes name or carry their motions): its
+     * emotes' ids and feelings for the core (ct_emote_pack_data), so that the packs we may send, what arrives and
+     * the game night know it.
      */
     private fun teach(id: String, file: ByteArray) = runCatching {
         if (file.size < 69 + 6) return@runCatching
@@ -104,7 +104,9 @@ object Emotes {
         }
         if (n != len) return@runCatching
         val emotes = JSONObject(String(out, Charsets.UTF_8)).optJSONArray("emotes") ?: return@runCatching
-        if (emotes.length() != 8 || emotes.optJSONObject(0)?.has("motion") != true) return@runCatching
+        // data: its emotes name their motions or carry them recorded (every pack but the free one)
+        val first = emotes.optJSONObject(0)
+        if (emotes.length() != 8 || first == null || !(first.has("motion") || first.has("track"))) return@runCatching
         val ids = List(8) { emotes.getJSONObject(it).optString("id") }
         val feelings = List(8) { emotes.getJSONObject(it).optString("feeling") }
         Native.emotePackData(id, ids.joinToString(","), feelings.joinToString(","))
@@ -128,7 +130,7 @@ object Emotes {
     }
 
     /**
-     * At the start (MainActivity): the looks' packs kept here told to the core at once, then every released
+     * At the start (MainActivity): the packs kept here told to the core at once, then every released
      * pack fetched when the server has a newer one (as the desktop app does), so that a session knows them all.
      */
     fun prime(context: Context) {

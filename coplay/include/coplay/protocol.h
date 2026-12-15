@@ -1446,20 +1446,21 @@ bool EmotePackEarned(const std::string &pack);
 /**
  * A pack and its emotes in their order, as web/js/emotemotion.js has them (test/web/emotes.test.mjs keeps the
  * two alike): the desktop's and the phones' list of packs and the names your game night reads
- * (coplay/highlights.h). The pictures are web/img/emotes/<pack>/<id>.svg, a premium pack's in its signed file.
+ * (coplay/highlights.h). Only the free pack (web/img/emotes/free/<id>.svg); every other comes as data, in its
+ * signed file (SetEmotePackData).
  */
 struct EmotePackNames
 {
 	const char *id;
 	const char *emotes[kEmotesPerPack];
 };
-/** Every pack this version knows, the free one first. */
+/** The packs this version knows of its own: the free one. */
 extern const EmotePackNames kEmotePacks[];
 extern const size_t kEmotePackCount;
 /** The id of a pack's emote ("fire"), or "" for one this version does not know. */
 std::string EmoteName(const std::string &pack, uint8_t index);
 /**
- * The packs that come as data (every look's own pack: its signed file names its emotes and their feelings),
+ * The packs that come as data (every pack but the free one: its signed file names its emotes and their feelings),
  * told by the app once it has a pack's file (gui/src/liveemotes.cpp, the phone apps' ct_emote_pack_data), so
  * that EmoteName, EmoteNightName and EmotePackIds know them too. A pack of the table above is never replaced.
  * emotes: kEmotesPerPack ids; feelings: "gg", "laugh", "cheer", "surprise" or "" for each. Thread safe.

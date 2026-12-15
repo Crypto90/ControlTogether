@@ -392,24 +392,19 @@ class Highlights
 		}
 
 		/**
-		 * Which feeling an emote is, by its id in its pack (coplay::kEmotePacks): GG, a laugh, cheering,
-		 * surprise; the rest none (Loud stands for none). web/js/highlights.js feeling() has the same lists. A look's
-		 * pack (data) names its emotes' feelings itself: EmoteNightName() hands that word ("cheer") instead of the id.
+		 * Which feeling an emote is: the free pack's by their ids (coplay::kEmotePacks), GG, a laugh, cheering,
+		 * surprise; the rest none (Loud stands for none). web/js/highlights.js feeling() has the same lists. Every
+		 * other pack (data) names its emotes' feelings itself: EmoteNightName() hands that word ("cheer") instead of the id.
 		 */
 		static Kind Feeling(const std::string &name)
 		{
-			if(name == "gg" || name == "trophy" || name == "crown")
+			if(name == "gg")
 				return Kind::GG;
-			if(name == "laugh" || name == "lol" || name == "cat")
+			if(name == "laugh")
 				return Kind::Laugh;
-			if(name == "fire" || name == "heart" || name == "thumbs" || name == "clap" || name == "bolt" || name == "party" ||
-				name == "star" || name == "yes" || name == "nice" || name == "pow" || name == "boom" || name == "penguin" ||
-				name == "bunny" || name == "rocket" || name == "shooting" || name == "cake" || name == "pizza" || name == "nat20" ||
-				name == "levelup" || name == "highfive" || name == "squad" || name == "cheers" || name == "hug" || name == "bff" ||
-				name == "match" || name == "backup" || name == "cheer")
+			if(name == "fire" || name == "heart" || name == "thumbs" || name == "clap" || name == "cheer")
 				return Kind::Cheer;
-			if(name == "wow" || name == "shock" || name == "omg" || name == "popcorn" || name == "frog" || name == "ufo" ||
-				name == "meteor" || name == "ghost" || name == "dragon" || name == "nooo" || name == "surprise")
+			if(name == "wow" || name == "shock" || name == "surprise")
 				return Kind::Surprise;
 			return Kind::Loud;
 		}

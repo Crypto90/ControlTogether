@@ -133,9 +133,11 @@ bool LiveEmotes::Take(const QByteArray &file, const QString &id, QString *why)
 		pack.pictures.insert(emote, svg);
 		pack.sounds.insert(emote, sound);
 	}
-	// A look's pack comes as data (its emotes name their motions): its name and each emote's name, colour, motion and feeling (emotemotion.js
-	// packData checks them as it takes them); the session's names and your game night learn them here
-	if(emotes.first().toObject().value(QStringLiteral("motion")).isString())
+	// Every pack but the free one comes as data (its emotes name their motions or carry them recorded): its name and each emote's
+	// name, colour, motion and feeling (emotemotion.js packData checks them as it takes them); the session's names and your game
+	// night learn them here
+	const QJsonObject first = emotes.first().toObject();
+	if(first.value(QStringLiteral("motion")).isString() || first.value(QStringLiteral("track")).isObject())
 	{
 		QJsonObject data = o;
 		data.remove(QStringLiteral("format"));
