@@ -1985,7 +1985,6 @@ export function entranceFrame(id, t, seed, name, accent) {
     return f;
   }
   if (def.data) {
-    if (def.sub) f.title.sub.text = def.sub.toUpperCase();
     if (SCENES.includes(def.style)) {
       // an approved scene as the look's style: its motion, the look's drawings, typeface and colours
       MOVES[def.style](f, t, seed | 0, A, name || '');
@@ -1994,6 +1993,8 @@ export function entranceFrame(id, t, seed, name, accent) {
     } else {
       (STYLES[def.style] || hello)(f, t, seed | 0, A, name || '', def.palette);
     }
+    // the look's own words over the name, after the motion (a scene has words of its own)
+    if (def.sub) f.title.sub.text = def.sub.toUpperCase();
   } else {
     MOVES[def.id](f, t, seed | 0, A, name || '');
   }

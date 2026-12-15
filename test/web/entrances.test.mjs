@@ -221,3 +221,18 @@ test('entrances switched off: the note says who came, as before; with notes off 
   // The Nothing look keeps entrances off
   assert.equal(read('web/js/presets.js').includes("notices: false, entrances: false"), true);
 });
+
+test('a look\'s own words stand over its name, also in an approved scene that has words of its own', () => {
+  const list = [
+    { id: 'testquest', name: 'Test Quest', look: 'testquest', style: 'pixel', sub: 'Press start', plate: { w: 5.9, h: 1.4 } },
+    { id: 'testforge', name: 'Test Forge', look: 'testforge', style: 'ember', sub: 'Fresh from the forge', plate: { w: 5.9, h: 1.4 } },
+  ];
+  M.setEntranceData(list);
+  try {
+    for (const e of list) {
+      for (const t of [0.5, 1.5, 3]) assert.equal(M.entranceFrame(e.id, t, 1, 'Nova').title.sub.text, e.sub.toUpperCase());
+    }
+  } finally {
+    M.setEntranceData([]);
+  }
+});
