@@ -640,6 +640,8 @@ set_target_properties(chiaki PROPERTIES
 install(TARGETS chiaki
 		RUNTIME DESTINATION bin
 		BUNDLE DESTINATION bin)
-install(FILES chiaking.desktop DESTINATION share/applications)
-install(FILES chiaking.png DESTINATION share/icons/hicolor/512x512/apps)
-install(FILES io.github.streetpea.Chiaki4deck.appdata.xml DESTINATION share/metainfo)
+# Linux: the desktop entry, its icon and the AppStream metadata, all named after the app's id
+# (net.gamernova.controltogether, as the Android and iPhone apps), which main.cpp also gives Wayland
+install(FILES net.gamernova.controltogether.desktop DESTINATION share/applications)
+install(FILES net.gamernova.controltogether.png DESTINATION share/icons/hicolor/512x512/apps)
+install(FILES net.gamernova.controltogether.appdata.xml DESTINATION share/metainfo)
