@@ -5,6 +5,7 @@
 // coming. Its requests to the friends server go through here, without a page's Origin, as the
 // desktop app's do.
 
+import CTCore
 import SwiftUI
 import UIKit
 import WebKit
