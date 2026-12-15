@@ -35,6 +35,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QPainter>
 #include <QUrl>
 #include <QElapsedTimer>
@@ -184,14 +185,56 @@ static void GiftVectors()
 		{ QVariantMap{ { QStringLiteral("id"), QStringLiteral("ember") }, { QStringLiteral("name"), QStringLiteral("Ember") }, { QStringLiteral("kofi"), QStringLiteral("aa11bb22cc") } },
 			QVariantMap{ { QStringLiteral("id"), QStringLiteral("noir") }, { QStringLiteral("name"), QStringLiteral("Noir") }, { QStringLiteral("kofi"), QString() } } },
 		{ QVariantMap{ { QStringLiteral("id"), QStringLiteral("ember-glow") }, { QStringLiteral("name"), QStringLiteral("Ember") }, { QStringLiteral("look"), QStringLiteral("ember") }, { QStringLiteral("kofi"), QStringLiteral("dd33ee44ff") } },
-			QVariantMap{ { QStringLiteral("id"), QStringLiteral("walnut") }, { QStringLiteral("name"), QStringLiteral("Walnut") }, { QStringLiteral("kofi"), QStringLiteral("1234567890") } } });
-	QStringList whats;
+			QVariantMap{ { QStringLiteral("id"), QStringLiteral("walnut") }, { QStringLiteral("name"), QStringLiteral("Walnut") }, { QStringLiteral("kofi"), QStringLiteral("1234567890") } },
+			// A set's skins: the set has the item, a code for each friend
+			QVariantMap{ { QStringLiteral("id"), QStringLiteral("golden-hour") }, { QStringLiteral("name"), QStringLiteral("Golden Hour") }, { QStringLiteral("set"), QStringLiteral("perfect-fit") },
+				{ QStringLiteral("setName"), QStringLiteral("Perfect Fit") }, { QStringLiteral("setOf"), 2 }, { QStringLiteral("setKofi"), QStringLiteral("ab12cd34ef") } },
+			QVariantMap{ { QStringLiteral("id"), QStringLiteral("blue-hour") }, { QStringLiteral("name"), QStringLiteral("Blue Hour") }, { QStringLiteral("set"), QStringLiteral("perfect-fit") },
+				{ QStringLiteral("setName"), QStringLiteral("Perfect Fit") }, { QStringLiteral("setOf"), 2 }, { QStringLiteral("setKofi"), QStringLiteral("ab12cd34ef") } },
+			QVariantMap{ { QStringLiteral("id"), QStringLiteral("ace-of-hearts") }, { QStringLiteral("name"), QStringLiteral("Ace of Hearts") }, { QStringLiteral("set"), QStringLiteral("four-of-a-kind") },
+				{ QStringLiteral("setName"), QStringLiteral("Four of a Kind") }, { QStringLiteral("setOf"), 4 }, { QStringLiteral("setKofi"), QStringLiteral("fe98dc76ba") } },
+			QVariantMap{ { QStringLiteral("id"), QStringLiteral("no-item") }, { QStringLiteral("name"), QStringLiteral("No Item") }, { QStringLiteral("set"), QStringLiteral("no-item-yet") },
+				{ QStringLiteral("setName"), QStringLiteral("No Item Yet") }, { QStringLiteral("setOf"), 2 }, { QStringLiteral("setKofi"), QString() } } });
+	QStringList whats, prices;
 	for(const QVariant &i : items)
+	{
 		whats << i.toMap().value(QStringLiteral("what")).toString();
-	CHECK(whats == QStringList({ QStringLiteral("year"), QStringLiteral("four"), QStringLiteral("look:ember"), QStringLiteral("lookskin:ember"),
-		QStringLiteral("skin:ember-glow"), QStringLiteral("skin:walnut") }));
+		prices << i.toMap().value(QStringLiteral("price")).toString();
+	}
+	CHECK(whats == QStringList({ QStringLiteral("year"), QStringLiteral("four"), QStringLiteral("match:perfect-fit"), QStringLiteral("match:four-of-a-kind"),
+		QStringLiteral("look:ember"), QStringLiteral("lookskin:ember"), QStringLiteral("skin:ember-glow"), QStringLiteral("skin:walnut") }));
+	CHECK(prices == QStringList({ QStringLiteral("40 €"), QStringLiteral("9 €"), QStringLiteral("5 €"), QStringLiteral("9 €"), QStringLiteral("3 €"),
+		QStringLiteral("5 €"), QStringLiteral("3 €"), QStringLiteral("3 €") }));
 	// A look's skin carries the look's name: the two together name it once, then the types
-	CHECK(items.at(3).toMap().value(QStringLiteral("name")).toString() == QLatin1String("Ember look with controller skin"));
+	CHECK(items.at(5).toMap().value(QStringLiteral("name")).toString() == QLatin1String("Ember look with controller skin"));
+	// A look's own pieces: each on its own item or its look's, its whole set once its emote pack is out, never anything earned
+	auto map = [](std::initializer_list<std::pair<QString, QVariant>> l) {
+		QVariantMap m;
+		for(const auto &p : l)
+			m.insert(p.first, p.second);
+		return m;
+	};
+	const QVariantList pieced = friendgift::Catalogue(
+		{ map({ { "id", "ember" }, { "name", "Ember" }, { "kofi", "aa11bb22cc" } }), map({ { "id", "lighthouse" }, { "name", "Lighthouse" }, { "kofi", "bb22cc33dd" } }),
+			map({ { "id", "kindred" }, { "name", "Kindred" }, { "kofi", "" }, { "earned", true } }) },
+		{ map({ { "id", "harbour-light" }, { "name", "Lighthouse" }, { "look", "lighthouse" }, { "kofi", "cc33dd44ee" } }) },
+		{ map({ { "kind", "plate" }, { "id", "ember" }, { "name", "Ember" }, { "look", "ember" } }),
+			map({ { "kind", "plate" }, { "id", "lighthouse" }, { "name", "Lighthouse" }, { "look", "lighthouse" } }),
+			map({ { "kind", "emotes" }, { "id", "lighthouse" }, { "name", "Lighthouse" }, { "look", "lighthouse" } }),
+			map({ { "kind", "emotes" }, { "id", "neon" }, { "name", "Neon Nights" }, { "kofi", "ee55ff66aa" } }),
+			map({ { "kind", "entrance" }, { "id", "pop-in" }, { "name", "Pop in" } }),
+			map({ { "kind", "plate" }, { "id", "kindred" }, { "name", "Kindred" }, { "look", "kindred" }, { "earned", true } }) });
+	QStringList own;
+	for(const QVariant &i : pieced)
+	{
+		const QVariantMap m = i.toMap();
+		if(QRegularExpression(QStringLiteral("^(set|plate|emotes|entrance):")).match(m.value("what").toString()).hasMatch())
+			own << m.value("what").toString() + '|' + m.value("name").toString() + '|' + m.value("price").toString() + '|' + m.value("kofi").toString()
+				+ '|' + m.value("option").toString();
+	}
+	CHECK(own == QStringList({ QStringLiteral("set:lighthouse|Lighthouse, the whole set|9 €|bb22cc33dd|Full set"),
+		QStringLiteral("plate:ember|Ember nameplate|2 €|aa11bb22cc|Nameplate"), QStringLiteral("plate:lighthouse|Lighthouse nameplate|2 €|bb22cc33dd|Nameplate"),
+		QStringLiteral("emotes:lighthouse|Lighthouse emotes|2 €|bb22cc33dd|Emote pack"), QStringLiteral("emotes:neon|Neon Nights emotes|2 €|ee55ff66aa|") }));
 	CHECK(friendgift::KofiUrl(QStringLiteral("year"), QString()) == QLatin1String("https://ko-fi.com/s/d164df39ab"));
 	CHECK(friendgift::KofiUrl(QStringLiteral("skin:x"), QStringLiteral("javascript:alert(1)")) == friendgift::KofiShop);
 	const QString text = friendgift::GiftText(friendgift::CleanGift(QJsonObject{ { QStringLiteral("v"), 1 }, { QStringLiteral("code"), QStringLiteral("ABCD-EFGH-JKLM-NPQR") },

@@ -331,6 +331,8 @@ final class HostShare: ObservableObject {
         ct_host_set_room(h, choice.room)
         let key = settings.validSupporterKey
         if !key.isEmpty { ct_host_set_supporter(h, key) }
+        // One's nameplate, which the app checked one owns: everybody sees it
+        ct_host_set_plate(h, settings.ownPlate())
         // One's controller in front of the cover in the list: a bought skin with its proof, which this
         // installation's key signs for the room (a supporter's skin needs none)
         let look = settings.ownLook()
@@ -560,7 +562,8 @@ final class HostShare: ObservableObject {
                    controller: p["controller"] as? Int ?? 0, web: p["web"] as? Bool ?? false, supporter: p["supporter"] as? Bool ?? false,
                    mayWake: false, battery: p["battery"] as? Int ?? 255, media: p["media"] as? Int ?? 0, avatar: p["avatar"] as? String ?? "",
                    pad: PadLook.ofPlayer(p["look"], controller: p["controller"] as? Int ?? 0),
-                   skinHash: (p["look"] as? [String: Any])?["skin"] as? String ?? "")
+                   skinHash: (p["look"] as? [String: Any])?["skin"] as? String ?? "",
+                   plate: p["plate"] as? String ?? "")
         }
         pending = (o["pending"] as? [[String: Any]] ?? []).map {
             Knock(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", web: $0["web"] as? Bool ?? false)

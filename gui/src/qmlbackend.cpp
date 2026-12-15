@@ -9,6 +9,7 @@
 #include "liveskins.h"
 #include "liveemotes.h"
 #include "gamenight.h"
+#include "supporterlinks.h"
 #include "livealerts.h"
 #include "devicecheck.h"
 #include "gamecomputersetup.h"
@@ -572,6 +573,30 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // The controller friends see next to the name: the skin or colour chosen here
     updateFriendsPad();
     connect(live_skins, &LiveSkins::changed, this, &QmlBackend::updateFriendsPad);
+    // Bring your friends (docs/friends.md): the invite when friends come on and every hour; the vouch,
+    // signed with this installation's key, once we played 20 minutes with the friend we came through
+    bring_shop = new ShopCodes(settings, this);
+    connect(friends_client, &FriendsClient::changed, this, [this] {
+        if (friends_client->Enabled() && !bring_asked) {
+            bring_asked = true;
+            bringRefresh();
+        }
+        if (!friends_client->Enabled())
+            bring_asked = false;
+    });
+    {
+        QTimer *bring_timer = new QTimer(this);
+        bring_timer->setInterval(3600 * 1000);
+        connect(bring_timer, &QTimer::timeout, this, &QmlBackend::bringRefresh);
+        bring_timer->start();
+    }
+    connect(friends_client, &FriendsClient::vouchDue, this, [this](const QString &fp, const QString &r) {
+        QPointer<FriendsClient> fr(friends_client);
+        bring_shop->Vouch(r, [fr, fp](const ShopCodes::Answer &a) {
+            if (fr && (a.ok || a.reason == QLatin1String("already") || a.reason == QLatin1String("own") || a.reason == QLatin1String("unknown")))
+                fr->vouched(fp);
+        });
+    });
     // Programs on this computer that run the sessions (docs/automation.md): off unless switched on
     automation = new AutomationServer(this);
     automation->SetAppVersion(QCoreApplication::applicationVersion());

@@ -8,6 +8,9 @@
 // the packs (mobile/core ctlooks.h); the pages decide here. No DOM.
 
 import { ALERT_KINDS, ALERT_SOUNDS, DEFAULT_COLORS, ROLES, isColor, resolvedAlertStyle, typefaceStyle } from './looks.js';
+import { parseSets } from '../skinsets.js';
+
+export { parseSets, withSet } from '../skinsets.js';
 
 /** Where the project's looks are (server/looks/psrpt_looks.php): built in, never a setting. */
 export const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
@@ -313,7 +316,8 @@ export function tease(value) {
 /**
  * The looks server's list ({looks, next, skins}) as the desktop reads it (weeklylook::Parse and
  * LiveSkins): the released looks newest first; the next one by its day, hint and teases alone,
- * only while its day is still to come; the skins with their looks' names and Ko-fi items.
+ * only while its day is still to come; the skins with their looks' names and Ko-fi items, and a
+ * matching skin with its set's (parseSets).
  */
 export function parseList(answer, today = todayUtc()) {
   const a = obj(answer);
@@ -338,6 +342,8 @@ export function parseList(answer, today = todayUtc()) {
       kofi: /^[a-z0-9]{1,40}$/.test(String(l.kofi || '')) ? l.kofi : '',
       from: day(l.from) ? l.from : '',
       accent: isColor(accent) ? accent.toLowerCase() : '',
+      // Earned with friends, never sold (Kindred): no Ko-fi, no supporter key, no weekly notice
+      earned: l.earned === true,
     });
   }
   const out = { looks: sortNewestFirst(looks), next: null, skins: [] };
@@ -347,14 +353,15 @@ export function parseList(answer, today = todayUtc()) {
   if (from && from > day(today) && h) {
     out.next = { from, hint: h, tease: tease(n.tease), skinTease: tease(obj(n.skin).tease) };
   }
+  const sets = parseSets(a);
   for (const v of Array.isArray(a.skins) ? a.skins : []) {
     const s = obj(v);
     const id = typeof s.id === 'string' ? s.id : '';
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) continue;
     const look = typeof s.look === 'string' ? s.look : '';
-    out.skins.push({ id, name: String(typeof s.name === 'string' ? s.name : id).slice(0, 60), family: String(s.family || ''), look,
+    out.skins.push(Object.assign({ id, name: String(typeof s.name === 'string' ? s.name : id).slice(0, 60), family: String(s.family || ''), look,
       version: Math.max(1, Number.isInteger(s.version) ? s.version : 1), kofi: kofiOf(s), lookKofi: kofiOf(byId[look]),
-      lookName: String(obj(byId[look]).name || '').slice(0, 60) });
+      lookName: String(obj(byId[look]).name || '').slice(0, 60) }, typeof s.set === 'string' && sets[s.set] ? sets[s.set] : {}));
   }
   return out;
 }
@@ -422,7 +429,7 @@ export function nextLook(next, now = new Date(), r = region()) {
 /** The first new look of the list neither noticed nor tried (weeklylook::NoticeFor), or "". */
 export function noticeFor(looks, today, noticed, tried) {
   for (const l of looks || []) {
-    if (isNew(l.from, today) && !list(noticed).includes(l.id) && !list(tried).includes(l.id)) return l.id;
+    if (!l.earned && isNew(l.from, today) && !list(noticed).includes(l.id) && !list(tried).includes(l.id)) return l.id;
   }
   return '';
 }
@@ -434,7 +441,7 @@ export function toInstall(store, today, came) {
   for (const l of store || []) {
     if (l.installed) {
       if (l.update) updates.push(l.id);
-    } else if (isNew(l.from, today) && !list(came).includes(l.id)) {
+    } else if (!l.earned && isNew(l.from, today) && !list(came).includes(l.id)) {
       fresh.push(l.id);
     }
   }

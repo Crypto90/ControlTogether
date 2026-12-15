@@ -9,6 +9,7 @@ import org.streetpea.chiaking
 
 import "../controls" as C
 import "../controls/padshapes.js" as Shapes
+import "../controls/nameplates.mjs" as Plates
 
 // Controller skins (docs/controller-skins.md): how one's own controller looks to everybody in a
 // session, on their game picture, in their stream and in OBS: a free colour, or a skin of the
@@ -145,6 +146,7 @@ C.SettingsPage {
     /** The families, as the shop has them. */
     readonly property var families: [
         { key: "look", title: qsTr("From our looks"), note: qsTr("Each in the spirit of one of our stream looks, and out on the same day as its look. 3 € on its own, or 5 € together with its look: the look's item on Ko-fi, “With its controller skin”.") },
+        { key: "matching", title: qsTr("Matching, for friends"), note: qsTr("Sets of skins that belong together, for two or for four. One item brings a code for each of you, and every code holds the whole set: each picks a skin of it, and you match in every session.") },
         { key: "classic", title: qsTr("Inspired by classics"), note: qsTr("Real controllers and colours of their time, never copied: our own names, no logos.") },
         { key: "own", title: qsTr("Our own"), note: qsTr("Materials no controller is made of.") }
     ]
@@ -166,8 +168,42 @@ C.SettingsPage {
         return Shapes.colourName(c);
     }
 
+    /** A matching skin: one of a set, had only with its set (a code for each friend). */
+    function inSet(skin) {
+        return !!skin && (skin.set || "").length > 0;
+    }
+    /** A set's price on Ko-fi, as the shop has it: 5 € for two, 9 € for four. */
+    function setPrice(of) {
+        return of === 4 ? qsTr("9 €") : qsTr("5 €");
+    }
+    /** A set's item on Ko-fi, or the shop while it has none. */
+    function setUrl(skin) {
+        return skin && skin.setKofi ? "https://ko-fi.com/s/" + skin.setKofi : "https://ko-fi.com/crypto90/shop";
+    }
+    /** What a set's item brings, in words: the codes, one's own and the friends'. */
+    function setCodes(of) {
+        return of === 4 ? qsTr("Four codes: one for you, three to give") : qsTr("Two codes: one for you, one to give");
+    }
+    /** The sets of a list of skins, in the list's order: [{set, name, of, kofi, about, members}]. */
+    function setsOf(members) {
+        const out = [];
+        const at = {};
+        for (const s of members) {
+            if (!page.inSet(s))
+                continue;
+            if (at[s.set] === undefined) {
+                at[s.set] = out.length;
+                out.push({ set: s.set, name: s.setName || s.set, of: s.setOf || 2, kofi: s.setKofi || "", about: s.setAbout || "", members: [] });
+            }
+            out[at[s.set]].members.push(s);
+        }
+        return out;
+    }
+
     /** How a skin not one's own can be had, in words. */
     function howToGet(skin) {
+        if (page.inSet(skin))
+            return qsTr("Comes with %1: %2 on Ko-fi for %3. Included for supporters.").arg(skin.setName || "").arg(page.setPrice(skin.setOf)).arg(page.setCodes(skin.setOf).toLowerCase());
         return page.withItsLook(skin)
             ? qsTr("3 € on its own, or 5 € together with its look %1. Included for supporters.").arg(skin.lookName || "")
             : qsTr("3 € on its own. Included for supporters.");
@@ -185,8 +221,8 @@ C.SettingsPage {
         readonly property bool owned: !!modelData.owned
         readonly property bool chosen: page.mine === "skin:" + modelData.id
         readonly property bool here: (modelData.store || "").length > 0
-        /** Not one's own, but the code has skins to choose. */
-        readonly property bool choosable: !card.owned && page.credits.length > 0 && !page.supporter
+        /** Not one's own, but the code has skins to choose (a matching skin comes only with its set). */
+        readonly property bool choosable: !card.owned && page.credits.length > 0 && !page.supporter && !page.inSet(card.modelData)
         /** On sale with its look too: "3 € · with its look 5 €", the second part its look's item. */
         readonly property bool bundle: card.here && !card.choosable && page.withItsLook(card.modelData)
         /** Tried on, on the stage above. */
@@ -196,6 +232,7 @@ C.SettingsPage {
             : card.owned ? qsTr("Use")
             : card.onStage ? qsTr("On the stage")
             : card.choosable ? qsTr("Try it on · choose it")
+            : page.inSet(card.modelData) ? (card.modelData.setOf === 4 ? qsTr("Try it on · for four") : qsTr("Try it on · for two"))
             : qsTr("Try it on · 3 €")
         width: 200
         height: 180
@@ -366,6 +403,157 @@ C.SettingsPage {
      * TeaserCard): its tease blurred where a skin's controller stands, a "?" and the look's hint, and
      * when it comes, with its look. Nothing to click: the server keeps its name and picture until then.
      */
+    /**
+     * A set of matching skins as one card, two cards wide: its skins side by side, a pair turned to
+     * each other, four fanned out as a hand of cards; its name, and what its item on Ko-fi brings (a
+     * code for each friend). The whole card is its item on Ko-fi; a supporter has the skins, and
+     * gives the codes.
+     */
+    component SetCard: QQC.AbstractButton {
+        id: setCard
+        /** {set, name, of, kofi, about, members} (page.setsOf). */
+        property var set: ({})
+        readonly property var members: setCard.set.members || []
+        readonly property int of: setCard.set.of || 2
+        readonly property bool all: setCard.members.length > 0 && setCard.members.every((m) => !!m.owned)
+        width: 412
+        height: 180
+        hoverEnabled: true
+        focusPolicy: Qt.StrongFocus
+        Accessible.role: Accessible.Link
+        Accessible.name: setTitle.text + ". " + setLine.text
+        onClicked: Qt.openUrlExternally(setCard.set.kofi ? "https://ko-fi.com/s/" + setCard.set.kofi : "https://ko-fi.com/crypto90/shop")
+
+        background: Rectangle {
+            radius: 14
+            color: C.Theme.card
+            border.width: setCard.visualFocus ? 2 : 1
+            border.color: setCard.visualFocus || setCard.hovered ? C.Theme.focus : C.Theme.lineStrong
+            clip: true
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 3
+                radius: 11
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0.0; color: "#2a1d52" }
+                    GradientStop { position: 0.5; color: "#1a1438" }
+                    GradientStop { position: 1.0; color: "#2a1d52" }
+                }
+            }
+
+            // The brand's light behind the set, as the pack's badge has it
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 6
+                width: 300
+                height: 110
+                radius: 55
+                opacity: 0.22
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: C.Theme.brandFrom }
+                    GradientStop { position: 1; color: C.Theme.brandTo }
+                }
+                layer.enabled: true
+                layer.effect: MultiEffect { blurEnabled: true; blurMax: 48; blur: 1.0 }
+            }
+        }
+
+        contentItem: Item {
+            // The set's skins: a pair turned to each other, four fanned out as a hand of cards
+            Repeater {
+                model: setCard.members
+
+                C.SkinPad {
+                    required property var modelData
+                    required property int index
+                    readonly property int n: setCard.members.length
+                    readonly property real step: n > 2 ? 62 : 148
+                    x: (setCard.availableWidth - width) / 2 + (index - (n - 1) / 2) * step
+                    y: (n > 2 ? 14 : 10) + (n > 2 ? Math.abs(index - (n - 1) / 2) * 5 : 0)
+                    z: n > 2 ? index : 0
+                    rotation: n > 2 ? (index - (n - 1) / 2) * 9 : (index === 0 ? -7 : 7)
+                    transformOrigin: n > 2 ? Item.Bottom : Item.Center
+                    store: modelData.store || ""
+                    shape: page.shape
+                    factor: n > 2 ? 0.17 : 0.2
+                }
+            }
+
+            Rectangle {
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    bottom: parent.bottom
+                    margins: 3
+                }
+                height: 46
+                radius: 11
+                color: Qt.rgba(0, 0, 0, 0.62)
+
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 10
+                    width: parent.width - 20
+                    spacing: 1
+
+                    Row {
+                        width: parent.width
+                        spacing: 8
+
+                        Text {
+                            id: setTitle
+                            textFormat: Text.PlainText
+                            font.pixelSize: 13
+                            font.weight: Font.ExtraBold
+                            color: "#ffffff"
+                            text: setCard.set.name || ""
+                        }
+
+                        Rectangle {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: forText.implicitWidth + 12
+                            height: 17
+                            radius: 8.5
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: C.Theme.brandFrom }
+                                GradientStop { position: 1; color: C.Theme.brandTo }
+                            }
+
+                            Text {
+                                id: forText
+                                anchors.centerIn: parent
+                                textFormat: Text.PlainText
+                                font.pixelSize: 10
+                                font.weight: Font.ExtraBold
+                                font.capitalization: Font.AllUppercase
+                                font.letterSpacing: 0.5
+                                color: "#ffffff"
+                                text: setCard.of === 4 ? qsTr("For four") : qsTr("For two")
+                            }
+                        }
+                    }
+
+                    Text {
+                        id: setLine
+                        width: parent.width
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        font.pixelSize: 11
+                        font.weight: Font.Bold
+                        color: page.supporter || setCard.all ? C.Theme.focus : "#ffb3d4"
+                        text: page.supporter || setCard.all
+                              ? (setCard.of === 4 ? qsTr("Yours · to give: 9 € for four codes") : qsTr("Yours · to give: 5 € for two codes"))
+                              : (setCard.of === 4 ? qsTr("9 € · a code for you, three to give") : qsTr("5 € · a code for you, one to give"))
+                    }
+                }
+            }
+        }
+    }
+
     component SkinTeaser: Item {
         id: skinTeaser
         width: 200
@@ -899,15 +1087,26 @@ C.SettingsPage {
                         textFormat: Text.PlainText
                         font.pixelSize: 12
                         color: C.Theme.textSoft
-                        text: qsTr("Not yours yet: the others and OBS keep seeing your own look.")
+                        text: page.inSet(page.tryingSkin)
+                              ? qsTr("Not yours yet: the others and OBS keep seeing your own look. %1.").arg(page.setCodes(page.tryingSkin.setOf))
+                              : qsTr("Not yours yet: the others and OBS keep seeing your own look.")
                     }
 
                     Flow {
                         Layout.fillWidth: true
                         spacing: 8
 
+                        // A matching skin: its set's item, a code for each friend
                         C.PillButton {
-                            visible: !!page.tryingSkin && !(page.credits.length > 0 && !page.supporter)
+                            visible: page.inSet(page.tryingSkin)
+                            small: true
+                            kind: "light"
+                            text: page.tryingSkin && page.tryingSkin.setOf === 4 ? qsTr("All four · 9 € on Ko-fi") : qsTr("Both · 5 € on Ko-fi")
+                            onClicked: Qt.openUrlExternally(page.setUrl(page.tryingSkin))
+                        }
+
+                        C.PillButton {
+                            visible: !!page.tryingSkin && !(page.credits.length > 0 && !page.supporter) && !page.inSet(page.tryingSkin)
                             small: true
                             kind: "light"
                             text: qsTr("3 € on Ko-fi")
@@ -922,7 +1121,7 @@ C.SettingsPage {
                         }
 
                         C.PillButton {
-                            visible: !!page.tryingSkin && page.credits.length > 0 && !page.supporter
+                            visible: !!page.tryingSkin && page.credits.length > 0 && !page.supporter && !page.inSet(page.tryingSkin)
                             small: true
                             kind: "primary"
                             enabled: !page.skins.busy
@@ -984,7 +1183,7 @@ C.SettingsPage {
             title: qsTr("Skins")
             subtitle: page.supporter
                       ? qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. As a supporter every skin is yours, also the new ones.")
-                      : qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. The project's skins are 3 € each on Ko-fi, any four of your choice 9 €, and stay yours for good; or every one while you're a supporter.")
+                      : qsTr("Every skin covers the PS5, the PS4 and the Xbox controller, on the one you hold. The project's skins are 3 € each on Ko-fi, any four of your choice 9 €, matching sets with a code for each friend 5 € for two or 9 € for four, and stay yours for good; or every one while you're a supporter.")
             keywords: qsTr("controller skin look colour own everybody sees ko-fi")
             textMinimum: 150
 
@@ -1340,6 +1539,7 @@ C.SettingsPage {
                 }
 
                 Flow {
+                    visible: familyBox.modelData.key !== "matching"
                     Layout.fillWidth: true
                     spacing: 12
 
@@ -1349,9 +1549,47 @@ C.SettingsPage {
                     }
 
                     Repeater {
-                        model: familyBox.members
+                        model: familyBox.modelData.key !== "matching" ? familyBox.members : []
 
                         SkinCard {}
+                    }
+                }
+
+                // Matching skins by their set: the set first (its item: a code for each friend), then its skins
+                Repeater {
+                    model: familyBox.modelData.key === "matching" ? page.setsOf(familyBox.members) : []
+
+                    ColumnLayout {
+                        id: setBox
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+                        spacing: 8
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: (setBox.modelData.about || "").length > 0
+                            wrapMode: Text.WordWrap
+                            textFormat: Text.PlainText
+                            font.pixelSize: 11
+                            color: C.Theme.textSoft
+                            text: setBox.modelData.name + " · " + setBox.modelData.about
+                        }
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 12
+
+                            SetCard {
+                                set: setBox.modelData
+                            }
+
+                            Repeater {
+                                model: setBox.modelData.members
+
+                                SkinCard {}
+                            }
+                        }
                     }
                 }
             }
@@ -1367,6 +1605,123 @@ C.SettingsPage {
                 text: qsTr("Redeem a code")
                 iconName: "chevron-right"
                 onClicked: page.openPage("supporter", qsTr("Redeem a code"), false)
+            }
+        }
+    }
+
+    // ---------------------------------------- the nameplate: a frame round one's picture, one's name in its colours
+    C.SettingsGroup {
+        title: qsTr("Nameplate")
+        note: qsTr("Seen by your friends in their list, and by everybody in your sessions: round your picture and in your name.")
+
+        C.SettingsRow {
+            title: qsTr("Your nameplate")
+            subtitle: page.supporter
+                      ? qsTr("A frame round your picture and your name in its colours: your friends see it, and everybody you play with. As a supporter every nameplate is yours.")
+                      : qsTr("A frame round your picture and your name in its colours: your friends see it, and everybody you play with. 2 € each on Ko-fi, yours for good; or every one while you're a supporter.")
+            keywords: qsTr("nameplate frame ring name colour profile picture friends everybody sees")
+            textMinimum: 150
+        }
+
+        Flow {
+            id: plateGrid
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.topMargin: 4
+            Layout.bottomMargin: 8
+            spacing: 10
+            readonly property string chosen: page.skins ? page.skins.plate : ""
+
+            Repeater {
+                model: [{ id: "", owned: true }].concat(page.skins ? page.skins.plates : [])
+
+                QQC.AbstractButton {
+                    id: plateTile
+                    required property var modelData
+                    readonly property bool chosen: plateGrid.chosen === modelData.id
+                    readonly property var plate: {
+                        Plates.addPlates(page.skins ? page.skins.servedPlates || [] : []);
+                        return Plates.nameplateOf(modelData.id);
+                    }
+                    width: 112
+                    height: 132
+                    enabled: modelData.owned
+                    hoverEnabled: true
+                    focusPolicy: Qt.StrongFocus
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.checked: chosen
+                    Accessible.name: (plate ? plate.name : qsTr("No nameplate")) + (modelData.owned ? "" : ". " + qsTr("Not yours yet"))
+                    QQC.ToolTip.visible: hovered && !modelData.owned
+                    QQC.ToolTip.delay: 400
+                    QQC.ToolTip.text: modelData.sold === false ? qsTr("Never sold: bring three friends to ControlTogether (Friends, Bring your friends)")
+                                                               : qsTr("2 € on Ko-fi, or every nameplate while you're a supporter")
+                    onClicked: page.skins.plate = modelData.id
+
+                    background: Rectangle {
+                        radius: 14
+                        color: plateTile.chosen ? Qt.rgba(1, 1, 1, 0.08) : plateTile.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+                        border.width: plateTile.chosen || plateTile.visualFocus ? 2 : 0
+                        border.color: C.Theme.focus
+                    }
+
+                    contentItem: Item {
+                        opacity: plateTile.modelData.owned ? 1 : 0.55
+
+                        C.Avatar {
+                            id: platePicture
+                            width: 52
+                            height: 52
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 22
+                            source: Chiaki.settings.coplayAvatarUrl
+                            name: Chiaki.settings.coplayName || "?"
+                        }
+
+                        C.Nameplate {
+                            anchors.centerIn: platePicture
+                            radius: 26
+                            plateId: plateTile.modelData.id
+                            running: plateTile.hovered || plateTile.chosen
+                        }
+
+                        C.NameText {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 88
+                            maxWidth: parent.width - 12
+                            pixelSize: 14
+                            plainColor: C.Theme.text
+                            text: Chiaki.settings.coplayName || qsTr("You")
+                            plateId: plateTile.modelData.id
+                        }
+
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 110
+                            spacing: 3
+
+                            C.Icon {
+                                visible: !plateTile.modelData.owned || plateTile.chosen
+                                anchors.verticalCenter: parent.verticalCenter
+                                iconName: plateTile.chosen ? "check" : "lock"
+                                size: 11
+                                color: plateTile.chosen ? C.Theme.focus : C.Theme.textDim
+                            }
+
+                            Text {
+                                textFormat: Text.PlainText
+                                font.pixelSize: 11
+                                font.weight: Font.Bold
+                                color: plateTile.chosen ? C.Theme.focus : C.Theme.textDim
+                                text: plateTile.plate ? plateTile.plate.name : qsTr("None")
+                            }
+                        }
+                    }
+
+                    HoverHandler {
+                        cursorShape: plateTile.modelData.owned ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    }
+                }
             }
         }
     }

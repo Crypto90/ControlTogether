@@ -241,14 +241,14 @@ export function lookGroup(h) {
 
   function storeCard(s, lookSkins) {
     const locked = !!s.locked;
-    // A supporter has every look; a buyer the ones a code redeemed here covers
-    const owned = (store.supporter && !locked) || !!s.owned;
-    const actionText = s.busy ? 'Installing…' : !owned ? '3 € on Ko-fi' : s.update ? 'Update' : 'Install';
+    // A supporter has every look but an earned one (Kindred); a buyer the ones a code redeemed here covers
+    const owned = (store.supporter && !locked && !s.earned) || !!s.owned;
+    const actionText = s.busy ? 'Installing…' : !owned ? (s.earned ? 'Bring 3 friends' : '3 € on Ko-fi') : s.update ? 'Update' : 'Install';
     const skin = lookSkins[s.id] || null;
     const withSkin = !owned && !!skin && !skin.owned;
     const card = button(`lw-card lw-store-card${s.isNew ? ' fresh' : ''}`, '', () => {
       if (owned) store.installStoreLook(s.id);
-      else h.open(s.shopUrl || KOFI_SHOP);
+      else if (!s.earned) h.open(s.shopUrl || KOFI_SHOP);
     });
     card.disabled = !!s.busy;
     card.style.setProperty('--accent', s.accent || '#00f2ff');

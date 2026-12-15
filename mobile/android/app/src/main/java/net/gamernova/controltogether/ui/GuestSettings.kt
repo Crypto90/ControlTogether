@@ -448,7 +448,7 @@ private fun SpeakerTestRow(inGame: Boolean) {
         CtButton("Play", primary = false, enabled = !inGame && playingSince == 0L, padding = SmallPad, icon = "speaker", onClick = {
             error = ""
             step = 0
-            val s = CtSound(GuestNative.SOUND_SPEAKER_TEST)
+            val s = CtSound(context, GuestNative.SOUND_SPEAKER_TEST)
             sound.value = s
             playingSince = SystemClock.uptimeMillis()
             s.play { ok ->

@@ -1260,10 +1260,14 @@ final class AppModel: ObservableObject {
             self.looks?.redeem(code)
         }
         friends.ownerToken = { [weak self] in self?.settings.ownerToken ?? "" }
+        friends.installationSeed = { [weak self] in self?.settings.installationSeed }
+        // Bring your friends counts the time played together with friends
+        SupportNotice.shared.onPlayed = { [weak self] names, ms in self?.friends.played(names, ms: ms) }
         // One's controller chosen anew on Controller skins: friends see it next to the name
         lookWatch = NotificationCenter.default.publisher(for: .ctLookChanged).sink { [weak self] _ in
             guard let self else { return }
             self.friends.setPad(self.settings.ownPad())
+            self.friends.setPlate(self.settings.ownPlate())
         }
         friends.onGiftUse = { [weak self] in
             guard let self else { return }
@@ -1281,6 +1285,7 @@ final class AppModel: ObservableObject {
             self.friends.setProfile(name: self.name, avatar: self.avatar)
             // The controller friends see next to the name, from the start (and when chosen anew: .ctLookChanged)
             self.friends.setPad(self.settings.ownPad())
+            self.friends.setPlate(self.settings.ownPlate())
             self.friends.setPlaying(self.session != nil ? "" : nil)
             if let card = self.hostShare?.friendsCard() ?? self.deviceShare.host?.friendsCard() { self.friends.setHosting(card) }
             self.ownActivityToFriends()

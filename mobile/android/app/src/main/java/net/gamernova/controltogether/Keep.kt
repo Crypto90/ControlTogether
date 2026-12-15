@@ -274,6 +274,27 @@ class Keep(private val context: Context) {
     var supporterKey: String
         get() = prefs.getString("supporter_key", "") ?: ""
         set(v) = prefs.edit().putString("supporter_key", v).apply()
+    /** One's nameplate as chosen on Controller skins ("" for none); shown only while one owns it (ownPlate()). */
+    var plate: String
+        get() = prefs.getString("plate", "") ?: ""
+        set(v) = prefs.edit().putString("plate", v).apply()
+
+    /**
+     * The nameplate friends and everybody in a session see (docs/controller-skins.md "Nameplates"): the
+     * one chosen, while it is one's own (a supporter's, or by a proof kept here); "" for none.
+     * `look` is ownLook() where the caller has it already (whether one supports the project).
+     */
+    fun ownPlate(look: OwnLook = ownLook()): String = platePicked(look.supporter, look.seed, look.proofs)
+
+    private fun platePicked(supporter: Boolean, seed: ByteArray?, kept: String): String {
+        val id = plate
+        // The apps' own or a look's own of the looks server's list: by its form (the proof says whose it is)
+        if (id.isEmpty() || !Regex("^[a-z0-9][a-z0-9-]{0,31}$").matches(id)) return ""
+        // A supporter has every one sold; Kindred (Bring your friends) only by its proof
+        if (supporter && id != "kindred") return id
+        return if (seed != null && Native.plateOwned(id, kept, seed)) id else ""
+    }
+
     /** The looks server's proofs of what this installation bought, and the supporter's one, one per line. */
     var proofs: String
         get() = prefs.getString("proofs", "") ?: ""
@@ -323,11 +344,13 @@ class Keep(private val context: Context) {
             val file = skinFile(lookSkin, lookSkinVersion).takeIf { it.exists() }?.readBytes()
             val proof = if (seed != null) Native.proofPick(kept, seed, lookSkin) ?: "" else ""
             if (file != null && Native.skinCheck(file))
-                return OwnLook(Native.LOOK_SKIN, skin = file, supporter = supporter, proof = proof, seed = seed, proofs = kept)
+                return OwnLook(Native.LOOK_SKIN, skin = file, supporter = supporter, proof = proof, seed = seed, proofs = kept,
+                    plate = platePicked(supporter, seed, kept))
         }
         if (lookKind == Native.LOOK_COLOUR || lookKind == Native.LOOK_COLOURS)
-            return OwnLook(lookKind, lookColour, lookColourDs4, lookColourXb, supporter = supporter, seed = seed, proofs = kept)
-        return OwnLook(supporter = supporter, seed = seed, proofs = kept)
+            return OwnLook(lookKind, lookColour, lookColourDs4, lookColourXb, supporter = supporter, seed = seed, proofs = kept,
+                plate = platePicked(supporter, seed, kept))
+        return OwnLook(supporter = supporter, seed = seed, proofs = kept, plate = platePicked(supporter, seed, kept))
     }
 
     /**

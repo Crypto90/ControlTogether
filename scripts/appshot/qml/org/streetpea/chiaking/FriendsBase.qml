@@ -16,6 +16,8 @@ QtObject {
     property var devices: []
     property string fingerprint: ""
     property var friends: []
+    property var bring: ({})
+    property var invite: ({})
     property var requests: []
     property var blocked: []
     property var chats: []
@@ -26,6 +28,8 @@ QtObject {
     property bool showGame: false
     property string friendsJoin: ""
     property bool readReceipts: false
+    function played() { return undefined; }
+    function vouched() { return undefined; }
     function removeDevice() { return undefined; }
     function enable() { return undefined; }
     function disable() { return undefined; }
@@ -76,6 +80,7 @@ QtObject {
     function joinLink() { return undefined; }
     function saveBackup() { return false; }
     function restoreBackup() { return false; }
+    signal vouchDue(var a0, var a1)
     signal changed()
     signal linkLooked(var a0, var a1, var a2, var a3, var a4, var a5)
     signal requestArrived(var a0, var a1)

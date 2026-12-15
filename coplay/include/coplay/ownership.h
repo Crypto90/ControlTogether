@@ -16,7 +16,7 @@ namespace coplay {
  * every redeem, choose and move) with a key of its own that signs nothing else.
  *
  *   psrpt-o1.<payload, base64url>.<Ed25519 signature of the payload, base64url>
- *   payload: {"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>"|"emote:<pack>"|"supporter:project","iat":<unix>,"exp":<unix>}
+ *   payload: {"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>"|"emote:<pack>"|"plate:<id>"|"supporter:project","iat":<unix>,"exp":<unix>}
  *
  * "supporter:project" says that the installation's player supports the project (docs/supporters.md):
  * the server gives it for a valid supporter key, so that a guest proves that to a host without the
@@ -49,7 +49,7 @@ struct OwnershipProof
 {
 	/** The installation's public key, base64url (43 characters). */
 	std::string installation;
-	/** "skin", "look", "emote" or "supporter" (whose id is kSupporterProofId). */
+	/** "skin", "look", "emote", "plate" or "supporter" (whose id is kSupporterProofId). */
 	std::string kind;
 	std::string id;
 	int64_t issued = 0;
@@ -111,6 +111,19 @@ std::vector<uint8_t> EmoteChallenge(const std::array<uint8_t, 16> &guest_nonce, 
  */
 bool CheckEmoteProof(const std::string &proof, const InstallationSignature &sig, const std::array<uint8_t, 16> &guest_nonce,
 	const std::string &pack, const std::string &pub_text, int64_t now);
+/**
+ * What a guest signs with its installation key in its Hello for something it wears that everybody
+ * sees (protocol.h, Wear: "plate:<id>", a nameplate): other words again, its Hello's nonce and the
+ * item, so that the signature is of this Hello and this item.
+ */
+std::vector<uint8_t> WearChallenge(const std::array<uint8_t, 16> &guest_nonce, const std::string &item);
+/**
+ * Whether `proof` says that the player owns `item` ("kind:id", the proof's own item), and `sig` is
+ * the signature of WearChallenge(guest_nonce, item) by the installation it names: what a host checks
+ * before everybody sees it worn.
+ */
+bool CheckWearProof(const std::string &proof, const InstallationSignature &sig, const std::array<uint8_t, 16> &guest_nonce,
+	const std::string &item, const std::string &pub_text, int64_t now);
 bool SignWithInstallation(const InstallationPrivateKey &priv, const std::vector<uint8_t> &message, InstallationSignature &sig);
 bool CheckInstallationSignature(const std::string &installation, const std::vector<uint8_t> &message, const InstallationSignature &sig);
 

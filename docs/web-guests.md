@@ -80,8 +80,9 @@ things in the same places with the same words, ranges and starting values, so
 that nobody learns it twice. Whoever adds something to the page takes it from
 the app's sources (the QML of the page or menu in question, `controls/Theme.qml`
 for colours and sizes) instead of designing it anew, and checks it against the
-app: logic against numbers made by the app's own code (`test/web/keypad-vectors.json`,
-`test/web/chime-vectors.json`), looks side by side with the app's page.
+app: logic against numbers made by the app's own code (`test/web/keypad-vectors.json`),
+sounds by playing the app's own files (the speaker test's `web/sounds/chime.flac`), looks side
+by side with the app's page.
 
 Where a browser cannot do what the app does, the page says so at that place.
 Today that is: Esc always gives the mouse back and leaves full screen, so it

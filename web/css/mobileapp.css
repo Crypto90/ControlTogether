@@ -166,3 +166,152 @@ body.hud-app .hud.touch-inset .hud-notes {
   transform: translateX(-50%);
   align-items: center;
 }
+
+/* ---- the nameplate: a frame round one's picture and one's name in its colours (looksapp.js platesGroup) */
+.plate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+  padding: 4px 14px 14px;
+}
+
+.plate-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 132px;
+  padding: 16px 6px 10px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.plate-tile:hover,
+.plate-tile:focus-visible {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.plate-tile.chosen {
+  border-color: var(--focus, #22d3ee);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.plate-tile.locked .plate-face,
+.plate-tile.locked .plate-name {
+  opacity: 0.55;
+}
+
+.plate-face {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 14px;
+}
+
+.plate-disc {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--brand-from, #8c52ff), var(--brand-to, #f0469b));
+}
+
+.plate-name {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.plate-line {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-dim, #8f8aad);
+}
+
+.plate-tile.chosen .plate-line {
+  color: var(--focus, #22d3ee);
+
+/*
+ * Matching skins (looksapp.js setCard, as the app's SetCard): a set as one card two cards wide, its
+ * skins side by side, a pair turned to each other, four fanned out as a hand of cards
+ */
+.skin-set-note {
+  margin: 10px 14px 0;
+  font-size: 11px;
+  color: var(--text-soft, #b9b4d6);
+}
+
+.skin-set-card {
+  width: min(412px, 100%);
+  background: linear-gradient(90deg, #2a1d52, #1a1438 50%, #2a1d52) padding-box, var(--card, #15122b);
+}
+
+.skin-set-card::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  width: 300px;
+  height: 110px;
+  margin-left: -150px;
+  border-radius: 55px;
+  background: linear-gradient(90deg, var(--brand-from, #8c52ff), var(--brand-to, #ff5fa2));
+  opacity: 0.22;
+  filter: blur(30px);
+}
+
+.skin-set-picture {
+  position: absolute;
+  inset: 0 0 46px;
+}
+
+.skin-set-pad {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  transform: translateX(calc(-50% + var(--i) * 148px)) rotate(calc(var(--i) * 14deg));
+}
+
+.skin-set-picture.of-4 .skin-set-pad {
+  top: 14px;
+  transform-origin: 50% 100%;
+  transform: translateX(calc(-50% + var(--i) * 62px)) translateY(calc(var(--a) * 5px)) rotate(calc(var(--i) * 9deg));
+}
+
+/* A narrow phone: the set smaller and closer together, so that it stays whole */
+@media (max-width: 440px) {
+  .skin-set-pad > .pad {
+    zoom: 0.86;
+  }
+
+  .skin-set-pad {
+    transform: translateX(calc(-50% + var(--i) * 112px)) rotate(calc(var(--i) * 14deg));
+  }
+
+  .skin-set-picture.of-4 .skin-set-pad > .pad {
+    zoom: 0.8;
+  }
+
+  .skin-set-picture.of-4 .skin-set-pad {
+    transform: translateX(calc(-50% + var(--i) * 46px)) translateY(calc(var(--a) * 5px)) rotate(calc(var(--i) * 9deg));
+  }
+}
+
+.skin-set-for {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--brand-from, #8c52ff), var(--brand-to, #ff5fa2));
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
+.skin-card-line.to-buy {
+  color: #ffb3d4;
+}
