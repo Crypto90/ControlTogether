@@ -63,9 +63,13 @@ int main()
 	ears.Take(0, levels, presses);
 	Check(presses.empty(), "taken: starts over");
 
-	// Emotes by their id in the core's table, by whom (slot + 1); given once
-	Check(coplay::EmoteName("free", 2) == "fire" && coplay::EmoteName("kindred", 7) == "cheers"
-		&& coplay::EmoteName("nope", 0).empty() && coplay::EmoteName("free", 8).empty(), "an emote's id from its pack and place");
+	// Emotes by their id: the free pack's in the core's table, every other's once its file told them; by whom
+	// (slot + 1); given once
+	Check(coplay::SetEmotePackData("night-pack", { "a", "b", "c", "d", "e", "f", "g", "h" }, { "", "", "", "", "", "", "", "cheer" }),
+		"a pack that came as data is taken");
+	Check(coplay::EmoteName("free", 2) == "fire" && coplay::EmoteName("night-pack", 7) == "h"
+		&& coplay::EmoteNightName("night-pack", 7) == "cheer" && coplay::EmoteName("nope", 0).empty()
+		&& coplay::EmoteName("free", 8).empty(), "an emote's id from its pack and place");
 	ears.Emote(1, coplay::EmoteName("free", 2));
 	ears.Emote(2, "");
 	const std::vector<coplay::Highlights::Emote> sent = ears.TakeEmotes();
