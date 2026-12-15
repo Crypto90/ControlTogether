@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -24,8 +25,8 @@ typedef struct chiaki_log_t ChiakiLog;
  *
  * It has an output of its own next to the game sound, the voices and the room's music, opened at the first look
  * with the sounds on (on the sound device thread, audiodevices.h, as RoomMusicPlayer's), with a short buffer: the
- * click comes with the picture of the press. What it plays goes into our live stream too (livestream.h): the
- * stream hears what we hear.
+ * click comes with the picture of the press. What it plays also goes to the tap: our live stream (livestream.h,
+ * StreamSession sets it), which hears what we hear. test/presssounds.cpp plays it without an output.
  */
 class PressSounds
 {
@@ -41,6 +42,14 @@ class PressSounds
 		void Look(const std::vector<press::Seen> &seen, int own_slot, bool on, int volume, const QString &device);
 		/** Never waits for the output. */
 		void Close();
+
+		/** What plays goes here too, on the output's thread: 48 kHz stereo 16 bit at its level. */
+		using Tap = std::function<void(const int16_t *pcm, size_t frames)>;
+		void SetTap(Tap tap) { this->tap = std::move(tap); }
+
+		/** For tests: no output device; Render() asks for what would play, and Look() goes by `clock` (seconds). */
+		void SetHeadless(std::function<double()> clock);
+		void Render(int16_t *out, size_t frames) { Fill(out, frames); }
 
 	private:
 		struct Gate
@@ -80,6 +89,9 @@ class PressSounds
 		Link *link = nullptr;         // same
 		std::atomic<bool> open{false};
 		QString device_name;
+		bool headless = false;
+		std::function<double()> clock;
+		Tap tap;
 
 		// The recordings, mono at 48 kHz, and where each of them is
 		bool loaded = false;
@@ -97,6 +109,7 @@ class PressSounds
 		int64_t frames_out = 0;
 		std::atomic<float> level{0.25f};
 		float gain = 0.0f; // the callback's own, moving towards level
+		bool quiet = true; // the callback's own: nothing played in its last block
 		std::vector<float> mix;
 };
 

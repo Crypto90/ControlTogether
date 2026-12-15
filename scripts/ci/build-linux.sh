@@ -100,6 +100,8 @@ echo "== Room codes"
 build_appimage/gui/roomcode-test
 echo "== The room's music player"
 QT_QPA_PLATFORM=offscreen build_appimage/gui/musicfiles-test
+echo "== The controller press sounds"
+build_appimage/gui/presssounds-test
 
 echo "== Checking the QML with Qt ${QT_VERSION:-} (docs/releasing.md, \"Checking the QML\")"
 # The Windows build uses this Qt too, and neither build starts the app's window: QML that only a

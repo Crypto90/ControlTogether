@@ -2,7 +2,6 @@
 
 #include "presssounds.h"
 #include "audiodevices.h"
-#include "livestream.h"
 #include "sounddecoder.h"
 
 #include <chiaki/log.h>
@@ -48,6 +47,13 @@ PressSounds::~PressSounds()
 	Close();
 	std::lock_guard<std::mutex> lock(gate->mutex);
 	gate->owner = nullptr;
+}
+
+void PressSounds::SetHeadless(std::function<double()> c)
+{
+	Close();
+	headless = true;
+	clock = std::move(c);
 }
 
 bool PressSounds::Load()
@@ -118,16 +124,17 @@ void PressSounds::Look(const std::vector<press::Seen> &seen, int own_slot, bool 
 	}
 	if(!loaded && (load_failed || !Load()))
 		return;
-	if(device_name.isNull() || device != device_name)
+	if(!headless && (device_name.isNull() || device != device_name))
 		Open(device);
 	level = static_cast<float>(press::LevelGain(volume));
 
-	const double now = Now();
+	const double now = clock ? clock() : Now();
 	if(last_look < 0.0 || now - last_look > kStale)
 		rules.Forget();
 	last_look = now;
 	const std::vector<press::Sound> sounds = rules.Look(now, seen, own_slot);
-	if(sounds.empty() || !open)
+	// Not before the output plays: what waited would come all at once
+	if(sounds.empty() || (!open && !headless))
 		return;
 
 	std::lock_guard<std::mutex> lock(mix_mutex);
@@ -260,6 +267,10 @@ void PressSounds::Callback(void *user, Uint8 *stream, int len)
 void PressSounds::Fill(int16_t *out, size_t frames)
 {
 	mix.assign(frames * 2, 0.0f);
+	// The level glides only while something plays: after quiet, a new sound starts at the setting's level
+	const float target = level;
+	if(quiet)
+		gain = target;
 	{
 		std::lock_guard<std::mutex> lock(mix_mutex);
 		for(Voice &v : voices)
@@ -295,8 +306,8 @@ void PressSounds::Fill(int16_t *out, size_t frames)
 		voices.erase(std::remove_if(voices.begin(), voices.end(), [](const Voice &v) { return v.pos + 1.0 >= v.length; }),
 			voices.end());
 		frames_out += static_cast<int64_t>(frames);
+		quiet = voices.empty();
 	}
-	const float target = level;
 	for(size_t i = 0; i < frames; i++)
 	{
 		if(gain > target)
@@ -307,5 +318,6 @@ void PressSounds::Fill(int16_t *out, size_t frames)
 			out[i * 2 + c] = static_cast<int16_t>(std::clamp(mix[i * 2 + c] * gain, -1.0f, 1.0f) * 32767.0f);
 	}
 	// The live stream hears what we hear
-	live::Engine::Get().PushPresses(out, frames);
+	if(tap)
+		tap(out, frames);
 }

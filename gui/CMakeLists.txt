@@ -599,6 +599,14 @@ if(COPLAY_ENABLE_TESTS)
 		include/sounddecoder.h src/sounddecoder.cpp)
 	target_include_directories(musicfiles-test PRIVATE include)
 	target_link_libraries(musicfiles-test psrpt-pc FFMPEG::avformat Qt::Core Qt::Gui Qt::Quick Qt::Concurrent)
+	# The controller press sounds without an output (test/presssounds.cpp): the real recordings decoded, a friend's
+	# press from their side, our own silent, the level, mashing quieter, the live stream's tap
+	add_executable(presssounds-test "${CMAKE_SOURCE_DIR}/test/presssounds.cpp" "${CMAKE_SOURCE_DIR}/test/presssounds.qrc"
+		include/pressrules.h include/presssounds.h src/presssounds.cpp include/audiodevices.h src/audiodevices.cpp
+		include/sounddecoder.h src/sounddecoder.cpp)
+	target_include_directories(presssounds-test PRIVATE include)
+	target_link_libraries(presssounds-test psrpt-pc FFMPEG::avformat Qt::Core SDL2::SDL2 chiaki-lib)
+	set_target_properties(presssounds-test PROPERTIES AUTORCC ON)
 	# Room codes (test/coplayroomcode.cpp): a host's code kept, looked up and taken back, against a stand-in list
 	add_executable(roomcode-test "${CMAKE_SOURCE_DIR}/test/coplayroomcode.cpp" include/coplayrooms.h src/coplayrooms.cpp include/padfield.h src/padfield.cpp
 		include/supporterlinks.h src/supporterlinks.cpp)

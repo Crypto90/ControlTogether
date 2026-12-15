@@ -1,0 +1,7 @@
+<RCC>
+  <!-- The controller press sounds' recordings, where the app's resources have them (gui/res/resources.qrc) -->
+  <qresource prefix="/sounds">
+    <file alias="presses/presses.mp3">../web/sounds/presses/presses.mp3</file>
+    <file alias="presses/presses.json">../web/sounds/presses/presses.json</file>
+  </qresource>
+</RCC>

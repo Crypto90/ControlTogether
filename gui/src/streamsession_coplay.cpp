@@ -4747,6 +4747,8 @@ void StreamSession::coplayPressLook(const QVariantMap &states, const QVariantMap
 		if(!on)
 			return;
 		coplay->press_sounds = std::make_unique<PressSounds>(GetChiakiLog());
+		// Our live stream hears what we hear
+		coplay->press_sounds->SetTap([](const int16_t *pcm, size_t frames) { live::Engine::Get().PushPresses(pcm, frames); });
 	}
 	QVariantList players;
 	{
