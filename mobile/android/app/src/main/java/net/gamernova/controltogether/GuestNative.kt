@@ -5,6 +5,10 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.media.MediaCodec
+import android.media.MediaDataSource
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.os.Build
 import android.os.VibrationEffect
 import kotlin.concurrent.thread
@@ -80,8 +84,8 @@ object GuestNative {
 
     // ---- sounds and the microphone
 
-    /** A sound as 16-bit stereo at 48 kHz (SOUND_*). */
-    external fun sound(kind: Int): ShortArray
+    /** A sound's recording by name (SOUND_*): web/sounds/<name>.flac in the assets; null for an unknown kind. */
+    external fun soundFile(kind: Int): String?
     /** When the speaker test's parts start, in ms: left, right, both, the end. */
     external fun speakerSteps(): IntArray
     /** How loud the microphone hears one (mono), 0..100; the mark from which the others hear one. */
@@ -114,9 +118,13 @@ object GuestNative {
     fun bitsOf(indices: List<Int>): Int = indices.fold(0) { bits, i -> bits or buttonFromIndex(i) }
 }
 
-/** One of the apps' sounds, played once (a turn's note, the speaker test); stop() ends it early. */
-class CtSound(kind: Int) {
-    private val pcm: ShortArray = runCatching { GuestNative.sound(kind) }.getOrDefault(ShortArray(0))
+/**
+ * One of the apps' sounds, played once (a turn's note, the speaker test); stop() ends it early. Recorded:
+ * web/sounds/<name>.flac (scripts/sounds/make_real_sounds.py), the desktop's and the page's file, decoded by
+ * the system's own decoder into 16-bit stereo at 48 kHz once, then kept.
+ */
+class CtSound(context: Context, kind: Int) {
+    private val pcm: ShortArray = pcmOf(context, kind)
     @Volatile private var stopped = false
     private var track: AudioTrack? = null
 
@@ -169,9 +177,97 @@ class CtSound(kind: Int) {
     }
 
     companion object {
+        private val decoded = HashMap<Int, ShortArray>()
+
+        /** The kind's recording as 16-bit stereo at 48 kHz (empty if it could not be read). */
+        private fun pcmOf(context: Context, kind: Int): ShortArray = synchronized(decoded) {
+            decoded.getOrPut(kind) {
+                val name = runCatching { GuestNative.soundFile(kind) }.getOrNull() ?: return@getOrPut ShortArray(0)
+                LiveFiles.asset(context, "sounds/$name.flac")?.let { runCatching { decode(it) }.getOrNull() } ?: ShortArray(0)
+            }
+        }
+
+        /** A short FLAC (48 kHz stereo, as the apps' sounds are made) decoded whole, with MediaExtractor and MediaCodec. */
+        private fun decode(data: ByteArray): ShortArray {
+            val extractor = MediaExtractor()
+            extractor.setDataSource(object : MediaDataSource() {
+                override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                    if (position >= data.size) return -1
+                    val n = minOf(size.toLong(), data.size - position).toInt()
+                    System.arraycopy(data, position.toInt(), buffer, offset, n)
+                    return n
+                }
+                override fun getSize(): Long = data.size.toLong()
+                override fun close() {}
+            })
+            val codec: MediaCodec
+            try {
+                extractor.selectTrack(0)
+                val format = extractor.getTrackFormat(0)
+                codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+                codec.configure(format, null, null, 0)
+                codec.start()
+            } catch (e: Exception) {
+                extractor.release()
+                throw e
+            }
+            val out = java.io.ByteArrayOutputStream()
+            var floats = false
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            try {
+                while (true) {
+                    if (!inputDone) {
+                        val i = codec.dequeueInputBuffer(5000)
+                        if (i >= 0) {
+                            val n = extractor.readSampleData(codec.getInputBuffer(i)!!, 0)
+                            if (n < 0) {
+                                codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                codec.queueInputBuffer(i, 0, n, extractor.sampleTime, 0)
+                                extractor.advance()
+                            }
+                        }
+                    }
+                    val o = codec.dequeueOutputBuffer(info, 5000)
+                    if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        // A decoder may hand out floats (AudioFormat.ENCODING_PCM_FLOAT, 4)
+                        floats = codec.outputFormat.let { it.containsKey("pcm-encoding") && it.getInteger("pcm-encoding") == 4 }
+                    } else if (o >= 0) {
+                        val buf = codec.getOutputBuffer(o)!!.duplicate().order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                        buf.position(info.offset)
+                        buf.limit(info.offset + info.size)
+                        if (floats) {
+                            val f = buf.asFloatBuffer()
+                            while (f.hasRemaining()) {
+                                val v = (f.get().coerceIn(-1f, 1f) * 32767f).toInt()
+                                out.write(v and 0xff)
+                                out.write((v shr 8) and 0xff)
+                            }
+                        } else {
+                            val bytes = ByteArray(buf.remaining())
+                            buf.get(bytes)
+                            out.write(bytes)
+                        }
+                        codec.releaseOutputBuffer(o, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                    }
+                }
+            } finally {
+                runCatching { codec.stop() }
+                codec.release()
+                extractor.release()
+            }
+            val bytes = out.toByteArray()
+            val shorts = ShortArray(bytes.size / 2)
+            java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts)
+            return shorts
+        }
+
         /** A turn's sound with a short buzz of the device (a phone's, not the controller's). */
         fun turn(context: Context, kind: Int) {
-            CtSound(kind).play()
+            CtSound(context, kind).play()
             val ms = if (kind == GuestNative.SOUND_TURN_NOW) 60L else 30L
             runCatching {
                 val vibrator = if (Build.VERSION.SDK_INT >= 31)

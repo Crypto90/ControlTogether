@@ -200,8 +200,8 @@ done
 rm -rf "$OUT/web"
 mkdir -p "$OUT/web"
 (cd "$ROOT/web" && cp -R friends.html hud.html looks.html keys.html padpicture.html css js fonts img pad "$OUT/web/")
-# The emotes' sounds (the display plays them, web/js/emotes.js)
-mkdir -p "$OUT/web/sounds" && cp -R "$ROOT/web/sounds/emotes" "$OUT/web/sounds/"
+# The emotes' sounds (the display plays them, web/js/emotes.js), and the app's own small sounds (CtSound)
+mkdir -p "$OUT/web/sounds" && cp -R "$ROOT/web/sounds/emotes" "$OUT/web/sounds/" && cp "$ROOT"/web/sounds/*.flac "$OUT/web/sounds/"
 # Going live (web/js/live/bridge.js): its pages, the desktop's own OBS pages for the scenes, the alerts
 # and the Twitch elements with their icons, and the alerts' sounds and the scenes' music
 (cd "$ROOT/web" && cp live.html livesettings.html livescene.html livealerts.html livetwitch.html looknotice.html "$OUT/web/")

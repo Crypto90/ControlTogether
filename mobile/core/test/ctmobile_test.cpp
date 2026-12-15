@@ -1234,39 +1234,14 @@ static void PadExtras()
 	CHECK(out.buttons == CT_BUTTON_DPAD_LEFT && t.id < 0);
 	ct_padfx_free(fx);
 
-	// The sounds: the desktop's speaker test, and the two turn sounds, distinct
-	CHECK(ct_sound(CT_SOUND_SPEAKER_TEST, nullptr, 0) == 3200 * 48);
+	// The sounds: recordings by name (web/sounds/<name>.flac), the desktop's speaker test and its parts
+	CHECK(std::string(ct_sound_file(CT_SOUND_SPEAKER_TEST)) == "chime");
+	CHECK(std::string(ct_sound_file(CT_SOUND_TURN_SOON)) == "turn-soon");
+	CHECK(std::string(ct_sound_file(CT_SOUND_TURN_NOW)) == "turn-now");
+	CHECK(ct_sound_file(99) == nullptr);
 	int steps[4];
 	ct_sound_speaker_steps(steps);
-	CHECK(steps[1] == 850 && steps[3] == 3200);
-	{
-		// The left alone first, the right next, then both; about -9 dBFS at its loudest, fading out
-		std::vector<int16_t> chime(3200 * 48 * 2);
-		CHECK(ct_sound(CT_SOUND_SPEAKER_TEST, chime.data(), 3200 * 48) == 3200 * 48);
-		auto peak = [&](size_t from_ms, size_t to_ms, int side) {
-			int m = 0;
-			for(size_t i = from_ms * 48; i < to_ms * 48; i++)
-				m = std::max(m, std::abs(static_cast<int>(chime[2 * i + side])));
-			return m;
-		};
-		CHECK(peak(0, 840, 0) > 4000 && peak(0, 840, 1) < 50);
-		CHECK(peak(860, 1690, 1) > 4000);
-		CHECK(peak(1710, 2500, 0) > 2000 && peak(1710, 2500, 1) > 2000);
-		CHECK(std::max(peak(0, 3200, 0), peak(0, 3200, 1)) <= 11500);
-		CHECK(peak(3195, 3200, 0) < 600);
-	}
-	const size_t soon = ct_sound(CT_SOUND_TURN_SOON, nullptr, 0), now = ct_sound(CT_SOUND_TURN_NOW, nullptr, 0);
-	CHECK(soon > 48000 && now > 48000);
-	std::vector<int16_t> a(soon * 2), b(now * 2);
-	CHECK(ct_sound(CT_SOUND_TURN_SOON, a.data(), soon) == soon);
-	ct_sound(CT_SOUND_TURN_NOW, b.data(), now);
-	int peak = 0;
-	for(int16_t v : a)
-		peak = std::max(peak, std::abs(static_cast<int>(v)));
-	CHECK(peak > 10000 && peak < 12000); // about -9 dBFS
-	CHECK(a.back() == 0 && b.back() == 0); // faded out
-	CHECK(!std::equal(a.begin(), a.begin() + 48000, b.begin()));
-	CHECK(ct_sound(99, nullptr, 0) == 0);
+	CHECK(steps[0] == 0 && steps[1] == 850 && steps[2] == 1700 && steps[3] == 3200);
 
 	// The microphone's level, on the desktop's scale, and its mark
 	CHECK(ct_voice_gate() == 23);

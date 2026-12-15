@@ -9,66 +9,33 @@ import { GATE_RMS } from './audio.js';
 import { Camera } from './camera.js';
 import { micConstraints } from './devices.js';
 
-const RATE = 48000;
 /** A test ends by itself after this long: nobody leaves a microphone or a camera open by forgetting it. */
 const TEST_MS = 2 * 60 * 1000;
 
 /** When each part of the chime starts, in ms: left, right, both, the end. */
 export const CHIME_STEPS_MS = [0, 850, 1700, 3200];
 
-/** One soft mallet note (a marimba's partials, the high ones dying first) added into `left` and `right` at `startMs`. */
-function addNote(left, right, startMs, freq, gain, pan) {
-  const partials = [[1.0, 1.0, 1.9], [3.93, 0.16, 7.5], [9.24, 0.05, 16.0]];
-  const start = Math.floor((startMs * RATE) / 1000);
-  const length = Math.floor(RATE * 1.6);
-  const attack = 0.006 * RATE;
-  // Constant power across the sides
-  const gainLeft = gain * Math.cos((pan * Math.PI) / 2);
-  const gainRight = gain * Math.sin((pan * Math.PI) / 2);
-  for (let i = 0; i < length && start + i < left.length; i++) {
-    const t = i / RATE;
-    let v = 0;
-    for (const [ratio, amp, decay] of partials) {
-      if (freq * ratio >= RATE / 2 - 2000) continue;
-      v += amp * Math.exp(-decay * t) * Math.sin(2 * Math.PI * freq * ratio * t);
-    }
-    if (i < attack) v *= 0.5 - 0.5 * Math.cos((Math.PI * i) / attack);
-    left[start + i] += Math.fround(v * gainLeft);
-    right[start + i] += Math.fround(v * gainRight);
-  }
-}
+/**
+ * The speaker test's sound, the app's own recording (web/sounds/chime.flac, scripts/sounds/make_real_sounds.py):
+ * a marimba on the left, then on the right, then a chord on both, 3.2 s. The desktop and the phones play the
+ * same file.
+ */
+export const CHIME_URL = new URL('../sounds/chime.flac', import.meta.url);
 
 /**
- * The app's test chime, sample for sample (devicecheck::Chime): 3.2 s at 48 kHz.
- * @returns {{left: Float32Array, right: Float32Array, rate: number}} between -1 and 1
+ * The chime decoded for `context`.
+ * @param {BaseAudioContext} context
+ * @returns {Promise<AudioBuffer>}
  */
-export function chime() {
-  const total = (CHIME_STEPS_MS[3] * RATE) / 1000;
-  const left = new Float32Array(total);
-  const right = new Float32Array(total);
-  // Left: G4 then C5. Right: E5 then G5. Both: C major, softer, a little apart
-  addNote(left, right, 0, 392.00, 0.30, 0.0);
-  addNote(left, right, 240, 523.25, 0.30, 0.0);
-  addNote(left, right, 850, 659.25, 0.30, 1.0);
-  addNote(left, right, 1090, 783.99, 0.30, 1.0);
-  addNote(left, right, 1700, 523.25, 0.16, 0.25);
-  addNote(left, right, 1740, 659.25, 0.14, 0.75);
-  addNote(left, right, 1780, 783.99, 0.13, 0.4);
-  addNote(left, right, 1820, 1046.50, 0.11, 0.6);
-
-  let peak = 0;
-  for (let i = 0; i < total; i++) peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
-  // About -9 dBFS at its loudest: clear, never harsh
-  const scale = peak > 0 ? Math.fround(Math.fround(0.35) / peak) : 0;
-  const fadeLength = (RATE * 60) / 1000;
-  for (let i = 0; i < total; i++) {
-    // The last 60 ms fade out, so the end never clicks
-    const leftOver = total - i;
-    const fade = leftOver < fadeLength ? Math.fround(leftOver / fadeLength) : 1;
-    left[i] = Math.fround(Math.fround(left[i] * scale) * fade);
-    right[i] = Math.fround(Math.fround(right[i] * scale) * fade);
-  }
-  return { left, right, rate: RATE };
+export async function chime(context) {
+  const response = await fetch(CHIME_URL);
+  if (!response.ok) throw new Error(`the test sound could not be loaded (${response.status})`);
+  const data = await response.arrayBuffer();
+  // The callback form as well: older Safari knows only that one
+  return await new Promise((resolve, reject) => {
+    const p = context.decodeAudioData(data, resolve, reject);
+    if (p && p.then) p.then(resolve, reject);
+  });
 }
 
 /** How loud, from 0 to 100, as the app counts it: -60 dBFS to 0 dBFS of the samples' root mean square (samples from -1 to 1). */
@@ -187,10 +154,8 @@ export class DeviceCheck {
     try {
       const context = new AudioContextClass();
       this.speakerContext = context;
-      const sound = chime();
-      const buffer = context.createBuffer(2, sound.left.length, sound.rate);
-      buffer.copyToChannel(sound.left, 0);
-      buffer.copyToChannel(sound.right, 1);
+      const buffer = await chime(context);
+      if (this.speakerContext !== context) return;
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(context.destination);
