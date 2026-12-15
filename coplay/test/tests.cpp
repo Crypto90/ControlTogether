@@ -1501,6 +1501,57 @@ TEST(assembler_measures_how_much_of_the_picture_gets_lost)
 	CHECK(a.LossPermille() < 20);
 }
 
+TEST(assembler_counts_what_is_still_coming_as_not_lost)
+{
+	// The network thread looks at the assembler whenever it has emptied its socket, which can be
+	// between two fragments of one frame: when a window ends there, the rest of that frame is
+	// still on its way, not lost. Nothing is lost here, so no loss may be measured, also not in
+	// the first window (nothing came in before it to make up for it).
+	FrameAssembler a;
+	uint64_t now = 1000;
+	std::vector<NackEntry> nacks;
+	bool key = false;
+	uint32_t largest = 0;
+	for(uint32_t seq = 1; seq <= 700; seq++)
+	{
+		// 12 to 30 fragments: a frame of 1080p at 15 Mbit/s is about 28
+		const size_t fragments = 12 + seq % 19;
+		Fragmented f = Fragment(seq, seq == 1 ? H264Key(FragmentsPayload(fragments), seq) : H264Delta(FragmentsPayload(fragments), seq), seq == 1);
+		Feed(a, f, 0, now);
+		a.Poll(now, nacks, key);
+		if(seq > 1)
+			CHECK(nacks.empty() && !key); // not asked for: it is still coming
+		for(size_t i = 1; i < f.headers.size(); i++)
+			Feed(a, f, i, now);
+		a.Poll(now, nacks, key);
+		largest = std::max<uint32_t>(largest, a.LossPermille());
+		now += 17; // not a divisor of the window: every window ends in the middle of a frame
+	}
+	CHECK(a.LossMeasurements() >= 5);
+	CHECK(largest == 0);
+	CHECK(a.LossPermille() == 0);
+
+	// What really is lost is still counted: the rest of a frame that never comes
+	FrameAssembler b;
+	now = 1000;
+	for(uint32_t seq = 1; seq <= 300; seq++)
+	{
+		const size_t fragments = 20;
+		Fragmented f = Fragment(seq, seq == 1 ? H264Key(FragmentsPayload(fragments), seq) : H264Delta(FragmentsPayload(fragments), seq), seq == 1);
+		Feed(b, f, 0, now);
+		b.Poll(now, nacks, key);
+		// One frame in ten loses its last two fragments
+		for(size_t i = 1; i < f.headers.size() - (seq % 10 == 3 ? 2 : 0); i++)
+			Feed(b, f, i, now);
+		b.Poll(now, nacks, key);
+		now += 17;
+	}
+	b.Poll(now + 3000, nacks, key);
+	// 2 of 200 fragments: 10 per thousand, more or less as the windows fall
+	CHECK(b.LossMeasurements() >= 2);
+	CHECK(b.LossPermille() >= 7 && b.LossPermille() <= 13);
+}
+
 TEST(assembler_gives_up_and_waits_for_key_frame)
 {
 	FrameAssembler::Config config;
@@ -4747,9 +4798,9 @@ TEST(net_guest_reports_its_stats_to_the_host)
 	CHECK(info.have_report);
 	CHECK(info.report_age_ms < 1500);
 	// Pictures every 16 ms or so, on a busy test machine somewhere between
-	std::printf("    report: %.1f fps, %.1f ms frame time, %.1f ms jitter, %u kbit/s, %zu frame times kept\n",
+	std::printf("    report: %.1f fps, %.1f ms frame time, %.1f ms jitter, %u kbit/s, %u per thousand lost, %zu frame times kept\n",
 		info.report.fps_x10 / 10.0, info.report.frame_time_x10 / 10.0, info.report.jitter_x10 / 10.0,
-		info.report.kbps, info.frame_times.size());
+		info.report.kbps, static_cast<unsigned>(info.loss_permille), info.frame_times.size());
 	// How fast the pictures come depends on the machine (a CI runner sleeps much longer than asked):
 	// some came, and their rate and their average time from one to the next agree
 	CHECK(info.report.fps_x10 > 0 && info.report.fps_x10 != kStatUnknown16);
@@ -4859,6 +4910,7 @@ struct LongWayResult
 	int console_keyframes = 0; // key frames the console was asked for
 	uint64_t nack_fragments = 0;
 	uint64_t parity_recovered = 0;
+	uint64_t settle_ms = 0;    // how long the loss was on before counting
 };
 
 /**
@@ -4887,9 +4939,19 @@ static LongWayResult StreamLongWay(uint32_t one_way_ms, double loss, int seconds
 		auto frame = key ? H264Key(size, rng()) : H264Delta(size, rng());
 		h.host->PushVideo(frame.data(), frame.size(), 0, false);
 	};
-	// Two seconds without loss to start: the first key frame, and a few pings
+	// Sixty frames a second by the clock (one that fell behind catches up at once)
+	uint64_t next = NowMs();
+	auto push_on_time = [&]() {
+		push();
+		next += 16;
+		const uint64_t now = NowMs();
+		if(next > now)
+			SleepMs(static_cast<int>(next - now));
+	};
+	// Two seconds without loss to start: the first key frame, and a few pings. On a busy machine
+	// the first frame may take longer: waited for, not given up on after a fixed time.
 	const uint64_t start = NowMs();
-	while((g.FrameCount() == 0 || NowMs() - start < 2000) && NowMs() - start < 6000)
+	while((g.FrameCount() == 0 || NowMs() - start < 2000) && NowMs() - start < 20000)
 	{
 		push();
 		SleepMs(16);
@@ -4901,32 +4963,40 @@ static LongWayResult StreamLongWay(uint32_t one_way_ms, double loss, int seconds
 	}
 	h.host->SetSimulatedLoss(loss, seed);
 	g.client->SetSimulatedLoss(loss, seed + 1);
-	// Four seconds of the loss before counting: the guest measures it, the host learns of it
-	uint64_t next = NowMs();
+	// The loss before counting: the guest measures it (every two seconds), the host learns of it and
+	// sends parity to match. Four seconds at least, and until the host heard of at least half of the
+	// loss: on a busy machine that can take longer, and the parity would be counted too weak.
+	const uint16_t heard_enough = static_cast<uint16_t>(loss * 1000 / 2);
+	next = NowMs();
 	const uint64_t settle = next;
-	while(NowMs() - settle < 4000)
-	{
-		push();
-		next += 16;
-		const uint64_t now = NowMs();
-		if(next > now)
-			SleepMs(static_cast<int>(next - now));
-	}
+	auto host_heard = [&]() {
+		const std::vector<GuestStatsInfo> all = h.host->GuestStats();
+		return all.size() == 1 && all[0].loss_permille != kStatUnknown16 && all[0].loss_permille >= heard_enough;
+	};
+	while(NowMs() - settle < 4000 || (!host_heard() && NowMs() - settle < 20000))
+		push_on_time();
+	out.settle_ms = NowMs() - settle;
 	ClientStats before = g.client->Stats();
 	const int keyframes_settled = h.keyframe_requests;
 	const uint64_t from = NowMs();
 	while(NowMs() - from < static_cast<uint64_t>(seconds) * 1000)
 	{
-		push();
+		push_on_time();
 		out.pushed++;
-		next += 16;
-		const uint64_t now = NowMs();
-		if(next > now)
-			SleepMs(static_cast<int>(next - now));
 	}
 	const uint64_t until = NowMs();
-	// What is still on its way
-	SleepMs(static_cast<int>(one_way_ms * 4 + 300));
+	// What is still on its way: the console goes on (its frames are not counted), the loss too,
+	// until the guest shows a frame from after the counting; frames come out strictly in order, so
+	// by then every counted one has been shown or given up on. Not a fixed time: on a busy
+	// machine the last ones may take longer than their few round trips.
+	while(NowMs() <= until)
+		SleepMs(1);
+	auto past_the_counting = [&]() {
+		std::lock_guard<std::mutex> lock(g.mutex);
+		return !g.frames.empty() && static_cast<int32_t>(g.frames.back().capture_ms - static_cast<uint32_t>(until)) > 0;
+	};
+	while(!past_the_counting() && NowMs() - until < 20000)
+		push_on_time();
 	h.host->SetSimulatedLoss(0.0);
 	g.client->SetSimulatedLoss(0.0);
 	{
@@ -4966,18 +5036,21 @@ static LongWayResult StreamLongWay(uint32_t one_way_ms, double loss, int seconds
 static void PrintLongWay(uint32_t one_way_ms, double loss, const LongWayResult &r)
 {
 	std::printf("    %u ms round trip, %2.0f%% loss: %zu of %zu frames shown, %d freezes (worst %llu ms), "
-		"delay median %u ms / 95%% %u ms, %d key frames asked for, %llu fragments asked for again, %llu made from parity\n",
+		"delay median %u ms / 95%% %u ms, %d key frames asked for, %llu fragments asked for again, %llu made from parity "
+		"(counted after %.1f s of loss)\n",
 		one_way_ms * 2, loss * 100, r.delivered, r.pushed, r.freezes,
 		static_cast<unsigned long long>(r.worst_gap_ms), r.median_delay_ms, r.p95_delay_ms,
 		r.console_keyframes, static_cast<unsigned long long>(r.nack_fragments),
-		static_cast<unsigned long long>(r.parity_recovered));
+		static_cast<unsigned long long>(r.parity_recovered), r.settle_ms / 1000.0);
 }
 
 TEST(net_video_over_a_long_lossy_way)
 {
 	// 300 ms round trip and 5 % loss both ways: the guest measures the loss, the host sends it
-	// parity, and most of what gets lost is made again without a round trip of asking
-	LongWayResult r = StreamLongWay(150, 0.05, 3, 4242);
+	// parity, and most of what gets lost is made again without a round trip of asking. Counted over
+	// eight seconds: a frame given up on now and then (more often on a busy machine) costs about a
+	// second and a half of pictures until the key frame is there, half of three seconds.
+	LongWayResult r = StreamLongWay(150, 0.05, 8, 4242);
 	PrintLongWay(150, 0.05, r);
 	CHECK(r.parity_recovered > 0);
 	CHECK(r.delivered * 2 >= r.pushed);
@@ -11684,6 +11757,22 @@ struct GcRig
 	}
 };
 
+/**
+ * After the session ended (InSession() is false): the service was told so once, with `why` in
+ * what it was told. The server tells it after letting go of its lock, so a moment after
+ * InSession() turned false; waited for, not looked at once.
+ */
+static bool GcRigToldOfEnd(GcRig &rig, const std::string &why)
+{
+	if(!WaitFor([&]() {
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			return !rig.ended.empty();
+		}, 2000))
+		return false;
+	std::lock_guard<std::mutex> lock(rig.mutex);
+	return rig.ended.size() == 1 && rig.ended[0].find(why) != std::string::npos;
+}
+
 TEST(gc_discovery_text_round_trip)
 {
 	CHECK(IsGameComputerSearch(reinterpret_cast<const uint8_t *>(GameComputerSearchText().data()), GameComputerSearchText().size()));
@@ -12715,11 +12804,10 @@ TEST(gc_session_carries_picture_sound_and_four_controllers)
 	const int before = rig.keyframes.load();
 	client.RequestKeyframe();
 	CHECK(WaitFor([&]() { return rig.keyframes.load() > before; }, 2000));
-	// The app leaves: the game computer knows at once
+	// The app leaves: the game computer knows at once, and tells its service
 	client.Stop();
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
-	std::lock_guard<std::mutex> lock(rig.mutex);
-	CHECK(!rig.ended.empty());
+	CHECK(GcRigToldOfEnd(rig, ""));
 }
 
 TEST(gc_codec_is_what_both_can_do)
@@ -13079,8 +13167,7 @@ TEST(gc_a_quiet_app_ends_the_session)
 	CHECK(client.Connect(&error));
 	// Connected but never started: nothing more comes from it
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
-	std::lock_guard<std::mutex> lock(rig.mutex);
-	CHECK(rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos);
+	CHECK(GcRigToldOfEnd(rig, "went quiet"));
 }
 
 // ---------------------------------------------------------------- the host's own link to its game computer (1.0.0)
@@ -13530,10 +13617,7 @@ TEST(gc_session_ends_when_the_app_does_not_come_back)
 	client.SimulateDrop(20000);
 	// The game computer waits its grace time, then ends it; the app gives up after its own
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 4000));
-	{
-		std::lock_guard<std::mutex> lock(rig.mutex);
-		CHECK(rig.ended.size() == 1 && rig.ended[0].find("did not come back") != std::string::npos);
-	}
+	CHECK(GcRigToldOfEnd(rig, "did not come back"));
 	CHECK(WaitFor([&]() { return how.load() >= 0; }, 4000));
 	CHECK(how.load() == static_cast<int>(GcEnd::Timeout) && tries.load() == 1);
 	client.Stop();
@@ -13586,8 +13670,7 @@ TEST(gc_new_app_and_old_game_computer_and_the_other_way_round)
 		CHECK(WaitFor([&]() { return how.load() >= 0; }, 3000));
 		CHECK(how.load() == static_cast<int>(GcEnd::Timeout) && tries.load() == 0);
 		CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
-		std::lock_guard<std::mutex> lock(rig.mutex);
-		CHECK(rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos);
+		CHECK(GcRigToldOfEnd(rig, "went quiet"));
 		CHECK(rig.server->GetStats().suspended == 0);
 	}
 	{
