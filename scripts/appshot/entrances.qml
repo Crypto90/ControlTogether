@@ -92,9 +92,9 @@ Item {
             entrance: modelData.id
             elapsed: stage.t - (0.5 + index * stage.step)
             seed: 3 + index
-            name: stage.people[index].name
-            picture: Qt.resolvedUrl("data/people/" + stage.people[index].pic + ".jpg")
-            accent: stage.people[index].accent
+            name: stage.people[index % stage.people.length].name
+            picture: Qt.resolvedUrl("data/people/" + stage.people[index % stage.people.length].pic + ".jpg")
+            accent: stage.people[index % stage.people.length].accent
             art: stage.art
             lookFont: stage.fonts[modelData.id] || ""
             atY: 0.42
@@ -192,9 +192,9 @@ Item {
                             entrance: line.modelData.id
                             elapsed: modelData
                             seed: 3 + line.index
-                            name: stage.people[line.index].name
-                            picture: Qt.resolvedUrl("data/people/" + stage.people[line.index].pic + ".jpg")
-                            accent: stage.people[line.index].accent
+                            name: stage.people[line.index % stage.people.length].name
+                            picture: Qt.resolvedUrl("data/people/" + stage.people[line.index % stage.people.length].pic + ".jpg")
+                            accent: stage.people[line.index % stage.people.length].accent
                             art: stage.art
                             lookFont: stage.fonts[line.modelData.id] || ""
                             atX: 0.47
