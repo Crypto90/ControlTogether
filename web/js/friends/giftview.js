@@ -15,6 +15,7 @@ import { SkinPadView } from '../skinpad.js';
 import { DEFAULT_LOOKS_URL } from '../servers.js';
 import { DESIGNS, catalogue, fits, kindOf, idOf, normalCode, whatOfPeek } from './gift.js';
 import { addPlates, drawFrame, nameplateOf } from '../nameplates.js';
+import { plateArt } from '../platesart.js';
 import { emotePicture, onEmotePacks, wantEmotePack } from '../emotepacks.js';
 import { EMOTE_PACKS } from '../emotemotion.js';
 
@@ -270,7 +271,7 @@ function plateIn(box, id, design) {
     ctx.arc(cx, cy + r * 0.74, r * 0.66, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-    drawFrame(ctx, plate, cx, cy, r, t);
+    drawFrame(ctx, plate, cx, cy, r, t, plate ? plateArt(plate.id, r * scale > 43) : null, scale);
   };
   draw(0.6);
   box.querySelector('.gift-sign')?.remove();

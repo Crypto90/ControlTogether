@@ -22,6 +22,7 @@
 #include <coplay/roomcode.h>
 #include <coplay/skin.h>
 #include <coplay/emotepack.h>
+#include <coplay/nameplateart.h>
 #include <coplay/socket.h>
 #include <coplay/stun.h>
 #include <coplay/supporter.h>
@@ -3030,6 +3031,60 @@ TEST(emote_pack_files_are_the_projects_and_never_a_skin)
 	std::vector<uint8_t> huge(100, 1);
 	huge[0] = 0x7f;
 	CHECK(SignEmotePackFile(priv, huge).empty());
+}
+
+TEST(nameplate_pictures_are_the_projects_and_never_a_skin_or_an_emote_pack)
+{
+	SkinPrivateKey priv, other_priv;
+	SkinPublicKey pub, other_pub;
+	CHECK(GenerateSupporterKeyPair(priv, pub) && GenerateSupporterKeyPair(other_priv, other_pub));
+	std::vector<uint8_t> body(900000, 0x3c);
+	body[0] = 0;
+	body[1] = 0x10;
+	body[2] = 0;
+	body[3] = 0;
+	const std::vector<uint8_t> file = SignPlateArtFile(priv, body);
+	CHECK(file.size() == kPlateArtHeaderSize + body.size() && std::memcmp(file.data(), "PSPL", 4) == 0 && file[4] == kPlateArtFormat);
+	CHECK(CheckPlateArtFile(file.data(), file.size(), pub) == PlateArtCheck::Valid);
+	CHECK(CheckPlateArtFile(file, SupporterPublicKeyToText(pub)) == PlateArtCheck::Valid);
+	CHECK(CheckPlateArtFile(file.data(), file.size(), other_pub) == PlateArtCheck::BadSignature);
+	CHECK(CheckPlateArtFile(file, "") == PlateArtCheck::NoPublicKey);
+	CHECK(PlateArtFileBody(file) == body);
+	for(size_t at : { size_t(4), size_t(5), size_t(70), file.size() - 1 })
+	{
+		std::vector<uint8_t> bad = file;
+		bad[at] ^= 1;
+		CHECK(CheckPlateArtFile(bad.data(), bad.size(), pub) != PlateArtCheck::Valid);
+	}
+	// Signed with the same content key: a skin or an emote pack is never a nameplate picture, nor one of those
+	std::vector<uint8_t> small(3000, 0x11);
+	small[0] = 0;
+	small[1] = 0;
+	small[2] = 0x20;
+	small[3] = 0;
+	const std::vector<uint8_t> skin = SignSkinFile(priv, small);
+	const std::vector<uint8_t> pack = SignEmotePackFile(priv, small);
+	CHECK(!skin.empty() && CheckPlateArtFile(skin.data(), skin.size(), pub) == PlateArtCheck::Malformed);
+	CHECK(!pack.empty() && CheckPlateArtFile(pack.data(), pack.size(), pub) == PlateArtCheck::Malformed);
+	std::vector<uint8_t> renamed = pack;
+	std::memcpy(renamed.data(), "PSPL", 4);
+	CHECK(CheckPlateArtFile(renamed.data(), renamed.size(), pub) == PlateArtCheck::BadSignature);
+	const std::vector<uint8_t> plate = SignPlateArtFile(priv, small);
+	CHECK(CheckSkinFile(plate.data(), plate.size(), pub) == SkinCheck::Malformed);
+	CHECK(CheckEmotePackFile(plate.data(), plate.size(), pub) == EmotePackCheck::Malformed);
+	// Cut short, too large, or unpacking to more than a picture may
+	CHECK(CheckPlateArtFile(file.data(), kPlateArtHeaderSize + 5, pub) == PlateArtCheck::Malformed);
+	std::vector<uint8_t> big(kMaxPlateArtSize, 1);
+	big[0] = 0;
+	big[1] = 0x20;
+	big[2] = 0;
+	big[3] = 0;
+	CHECK(SignPlateArtFile(priv, big).empty());
+	big.resize(kMaxPlateArtSize - kPlateArtHeaderSize);
+	CHECK(!SignPlateArtFile(priv, big).empty());
+	std::vector<uint8_t> huge(100, 1);
+	huge[0] = 0x7f;
+	CHECK(SignPlateArtFile(priv, huge).empty());
 }
 
 TEST(net_skins_reach_everybody_once_the_host_has_checked_them)

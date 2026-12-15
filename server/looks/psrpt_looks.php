@@ -58,11 +58,15 @@
 //                        "free" is everybody's, in the apps, never here
 //     <id>.psrptemote    an emote pack's pictures and sounds, signed with the project's content key (made with
 //                        promo/emotes/make-packs.cjs; this file hands it out, it does not check it)
-//     plates.json        the looks' own nameplates (docs/controller-skins.md "Nameplates"), drawn by the apps
-//                        from these data and a decoration they know (web/js/nameplates.js DECO):
-//                        {"plates":[{"id":"coffee-house","name":"Coffee House","look":"coffee-house","deco":"steam",
+//     plates.json        every nameplate (docs/controller-skins.md "Nameplates"): the numbers the apps draw the
+//                        ring with, and the version of its decoration's pictures (web/js/nameplates.js):
+//                        {"plates":[{"id":"coffee-house","name":"Coffee House","look":"coffee-house","art":1,
 //                                    "ring":["#f8e8d0",...],"glow":"rgba(...)","text":["#ffe4c8",...],"accent":[...]}, ...]}
-//                        (a look's own, "look": out with that look, never before it; any other on "from")
+//                        (a look's own, "look": out with that look, never before it; any other on "from", none: out;
+//                        "style":"squares" a ring of little squares; "earned":true never sold)
+//     <id>.psrptplate    a nameplate's decoration, a still picture and a small sheet of it moving, signed with the
+//     <id>.large.psrptplate  project's content key (coplay/nameplateart.h; made with the project's private
+//                        renderer; this file hands them out, it does not check them); the large sheet
 //     <id>.psrptskin     the skin's file, signed with the project's content key (made with
 //                        promo/skins/make-skins.cjs; this file hands it out, it does not check it)
 //     <id>-tease.png     for a skin made for a look, optional: its tease as a look's (at most 12 x 7
@@ -114,6 +118,7 @@
 //     ?v=1&preview=<id>    a released look's preview, image/jpeg
 //     ?v=1&skin=<id>       a released skin's file, to anybody (the app's picker draws not-owned skins from it)
 //     ?v=1&emote=<id>      a released emote pack's file, to anybody (everybody in a session draws everybody's emotes)
+//     ?v=1&plate=<id>&part=base|large  a released nameplate's pictures (coplay/nameplateart.h), to anybody
 // The app (POST, form fields):
 //     v=1 action=get id=<id> key=<supporter key>
 //     v=1 action=get id=<id> owner=<owner token>      (a look that a code redeemed there covers)
@@ -276,9 +281,10 @@ const PSRPT_LOOKS_CORS = '';
 /** The most a next look's tease (<id>-tease.png, at most 12 x 7) may weigh; a larger one is left out. */
 const PSRPT_LOOKS_TEASE_BYTES = 2048;
 /**
- * The nameplates (coplay/include/coplay/nameplates.h, web/js/nameplates.js): a code's "plates" are of
- * these. Drawn by the apps themselves, so there is no file to hand out; a code gives the proof
- * "plate:<id>". Kindred is never sold: Bring your friends gives it.
+ * The project's own nameplates' ids (coplay/include/coplay/nameplates.h): a code's "plates" are of these
+ * or of a look's own in plates.json. Each is listed and drawn from plates.json and its pictures
+ * (<id>.psrptplate); a code gives the proof "plate:<id>". Kindred is never sold: Bring your friends
+ * gives it.
  */
 const PSRPT_LOOKS_PLATES = ['aurora', 'laurel', 'neon', 'ember', 'frost', 'pixel', 'galaxy', 'sweetheart', 'sakura', 'deepsea',
     'thunder', 'royal', 'orbit', 'slime', 'jungle', 'turbo', 'rhythm', 'jewel', 'winter', 'kitty', 'imp', 'angel', 'glitch',
@@ -895,10 +901,11 @@ function psrpt_looks_plate_id($value): ?string
 }
 
 /**
- * The looks' own nameplates of plates.json that are out today: a look's own with its look
- * ($released_looks, psrpt_looks_released()), any other on its "from". Only what the apps need to draw
- * it: a colour is #rrggbb or rgba(), a decoration's name a word (an app that does not know it draws
- * the ring alone).
+ * The nameplates of plates.json that are out today: a look's own with its look ($released_looks,
+ * psrpt_looks_released()), any other (the apps' own of PSRPT_LOOKS_PLATES, Kindred's) on its "from"
+ * (none: out). Only what the apps need to draw it: a colour is #rrggbb or rgba(), "style" '' or
+ * 'squares' (a ring of little squares), and "art" the version of its decoration's pictures where their
+ * files are here (<id>.psrptplate, <id>.large.psrptplate: coplay/nameplateart.h; none: the ring alone).
  *
  * @return array<string, array<string, mixed>>
  */
@@ -916,8 +923,7 @@ function psrpt_looks_plates_released(string $dir, array $released_looks): array
         $id = psrpt_looks_plate_id($p['id'] ?? null);
         $look = isset($p['look']) ? psrpt_looks_id($p['look']) : '';
         $from = is_string($p['from'] ?? null) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $p['from']) ? $p['from'] : '';
-        if ($id === null || in_array($id, PSRPT_LOOKS_PLATES, true) || $look === null
-            || ($look !== '' ? !isset($released_looks[$look]) : $from > $today)) {
+        if ($id === null || $look === null || ($look !== '' ? !isset($released_looks[$look]) : $from > $today)) {
             continue;
         }
         $ring = $colours($p['ring'] ?? null, 8);
@@ -926,9 +932,11 @@ function psrpt_looks_plates_released(string $dir, array $released_looks): array
             continue;
         }
         $name = is_string($p['name'] ?? null) ? trim($p['name']) : $id;
+        $art = is_int($p['art'] ?? null) && $p['art'] > 0 && is_file($dir . DIRECTORY_SEPARATOR . basename($id) . '.psrptplate') ? $p['art'] : 0;
         $out[$id] = ['id' => $id, 'name' => substr($name !== '' ? $name : $id, 0, 40),
-            'deco' => is_string($p['deco'] ?? null) && preg_match('/^[a-z]{1,20}$/', $p['deco']) ? $p['deco'] : '',
+            'style' => ($p['style'] ?? '') === 'squares' ? 'squares' : '',
             'ring' => $ring, 'glow' => $p['glow'], 'text' => $text, 'accent' => $colours($p['accent'] ?? null, 6)]
+            + ($art > 0 ? ['art' => $art] : [])
             + ($look !== '' ? ['look' => $look] : [])
             + (($p['earned'] ?? false) === true ? ['earned' => true] : []);
     }
@@ -3378,6 +3386,25 @@ if ($method !== 'POST') {
         header('X-Content-Type-Options: nosniff');
         header("Content-Security-Policy: default-src 'none'");
         readfile($file); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in emotes.json, under basename()
+        exit;
+    }
+    if (isset($_GET['plate'])) {
+        // A released nameplate's pictures (coplay/nameplateart.h), to anybody: everybody draws everybody's
+        // nameplate; "part" base (a still and a small sheet) or large (a large sheet, for the big views)
+        $id = psrpt_looks_plate_id($_GET['plate']);
+        $part = ($_GET['part'] ?? 'base') === 'large' ? 'large' : 'base';
+        $plates = $id !== null ? psrpt_looks_plates_released($dir, $released) : [];
+        $file = $id !== null ? $dir . DIRECTORY_SEPARATOR . basename($id) . ($part === 'large' ? '.large' : '') . '.psrptplate' : '';
+        if ($id === null || !isset($plates[$id]['art']) || !is_file($file)) {
+            psrpt_looks_answer(404, ['ok' => false, 'error' => 'no such nameplate picture']);
+        }
+        psrpt_looks_cors_header();
+        header('Content-Type: application/octet-stream');
+        header('Content-Length: ' . (string) filesize($file)); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, released in plates.json, under basename()
+        header('Cache-Control: public, max-age=3600');
+        header('X-Content-Type-Options: nosniff');
+        header("Content-Security-Policy: default-src 'none'");
+        readfile($file); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, released in plates.json, under basename()
         exit;
     }
     // The next look: its day, its hint and its tease, nothing that names it (psrpt_looks_next())

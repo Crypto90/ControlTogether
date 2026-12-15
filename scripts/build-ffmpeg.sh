@@ -68,6 +68,8 @@ FFMPEG_LIVE_FLAGS=(
 # the room's music player)
 FFMPEG_LIVE_FLAGS+=(
     --enable-decoder=flac,mp3float,mp3,vorbis,opus,aac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_u8
+    # The nameplates' pictures (gui/src/platesart.cpp): WebP, which Qt has no plugin for in these builds
+    --enable-decoder=webp
     --enable-demuxer=flac,mp3,ogg,wav,mov,aac
     --enable-parser=flac,mpegaudio,opus,vorbis,aac
 )

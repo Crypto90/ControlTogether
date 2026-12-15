@@ -1482,19 +1482,37 @@ check('also with a valid key', $s === 403 && $raw !== $pack, $s);
 // Bring your friends (docs/friends.md): an invite code, new friends' installations vouching once
 // each, from two networks over two days, and the Kindred set as one code linked to the inviter
 file_put_contents($work . '/proof.key', $b64(sodium_crypto_sign_secretkey($proof_pair)));
-// The looks' own nameplates as data (plates.json): out with their look, never before it, only well-formed
+// Every nameplate as data (plates.json): a look's own out with its look, never before it, any other on
+// its "from"; only well-formed; and its decoration's pictures (coplay/nameplateart.h) to anybody, once out
 file_put_contents($work . '/looks/plates.json', json_encode(['plates' => [
-    ['id' => 'neon-night', 'name' => 'Neon Night', 'look' => 'neon-night', 'deco' => 'steam', 'ring' => ['#ff2bd6', '#00f2ff'],
-        'glow' => 'rgba(0, 242, 255, 0.6)', 'text' => ['#ffffff', '#ff6be3'], 'accent' => ['#ff2bd6', 'javascript:x']],
-    ['id' => 'later', 'name' => 'Later', 'look' => 'later', 'deco' => 'steam', 'ring' => ['#111111', '#222222'], 'glow' => '#333333',
+    ['id' => 'neon-night', 'name' => 'Neon Night', 'look' => 'neon-night', 'art' => 2, 'ring' => ['#ff2bd6', '#00f2ff'],
+        'glow' => 'rgba(0, 242, 255, 0.6)', 'text' => ['#ffffff', '#ff6be3'], 'accent' => ['#ff2bd6', 'javascript:x'], 'deco' => 'steam'],
+    ['id' => 'later', 'name' => 'Later', 'look' => 'later', 'art' => 1, 'ring' => ['#111111', '#222222'], 'glow' => '#333333',
         'text' => ['#444444', '#555555']],
     ['id' => 'broken', 'name' => 'Broken', 'ring' => ['red'], 'glow' => '#333333', 'text' => ['#444444', '#555555']],
-    ['id' => 'aurora', 'name' => 'Not ours to change', 'ring' => ['#111111', '#222222'], 'glow' => '#333333', 'text' => ['#444444', '#555555']],
+    ['id' => 'aurora', 'name' => 'Aurora', 'style' => 'squares', 'art' => 1, 'ring' => ['#111111', '#222222'], 'glow' => '#333333',
+        'text' => ['#444444', '#555555']],
+    ['id' => 'tomorrow', 'name' => 'Tomorrow', 'from' => gmdate('Y-m-d', time() + 2 * 86400), 'ring' => ['#111111', '#222222'],
+        'glow' => '#333333', 'text' => ['#444444', '#555555']],
 ]]));
+file_put_contents($work . '/looks/neon-night.psrptplate', 'PSPL base of neon-night');
+file_put_contents($work . '/looks/neon-night.large.psrptplate', 'PSPL large of neon-night');
+file_put_contents($work . '/looks/later.psrptplate', 'PSPL base of later');
 [$s, , $b] = call($url, 'GET', ['v' => '1']);
 $served = array_column($b['plates'] ?? [], null, 'id');
-check('the looks\' own nameplates are listed out with their look, as data', array_keys($served) === ['neon-night']
-    && ($served['neon-night']['deco'] ?? '') === 'steam' && ($served['neon-night']['accent'] ?? []) === ['#ff2bd6'], $b['plates'] ?? null);
+check('every nameplate out is listed, as data: a look\'s own with its look, the apps\' own at once, none before its day',
+    array_keys($served) === ['neon-night', 'aurora'], $b['plates'] ?? null);
+check('a nameplate\'s numbers, its style and its pictures\' version, nothing else', ($served['neon-night']['accent'] ?? []) === ['#ff2bd6']
+    && ($served['neon-night']['art'] ?? 0) === 2 && ($served['neon-night']['style'] ?? null) === '' && !isset($served['neon-night']['deco'])
+    && ($served['aurora']['style'] ?? '') === 'squares' && !isset($served['aurora']['art']), $served);
+[$s, $raw] = call($url, 'GET', ['v' => '1', 'plate' => 'neon-night', 'part' => 'base']);
+check('a nameplate\'s pictures, to anybody once it is out', $s === 200 && $raw === 'PSPL base of neon-night', [$s, $raw]);
+[$s, $raw] = call($url, 'GET', ['v' => '1', 'plate' => 'neon-night', 'part' => 'large']);
+check('and its large sheet', $s === 200 && $raw === 'PSPL large of neon-night', [$s, $raw]);
+[$s] = call($url, 'GET', ['v' => '1', 'plate' => 'later', 'part' => 'base']);
+[$s2] = call($url, 'GET', ['v' => '1', 'plate' => 'aurora']);
+[$s3] = call($url, 'GET', ['v' => '1', 'plate' => '../neon-night']);
+check('never before its look is out, none without its file, nothing of another form', $s === 404 && $s2 === 404 && $s3 === 404, [$s, $s2, $s3]);
 [$st, $out] = $cli(['issue', 'kofi-plate-0003', 'plate:neon-night']);
 check('a code for a look\'s own nameplate once it is out', $st === 0 && strpos($out, 'nameplate neon-night') !== false, [$st, $out]);
 [$st] = $cli(['issue', 'kofi-plate-0004', 'plate:later']);

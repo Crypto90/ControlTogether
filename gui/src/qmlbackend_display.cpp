@@ -18,6 +18,7 @@
 #include "livescenes.h"
 #include "liveskins.h"
 #include "liveemotes.h"
+#include "liveplateart.h"
 #include "gamenight.h"
 #include "livealerts.h"
 #include "devicecheck.h"
@@ -188,6 +189,11 @@ QObject *QmlBackend::liveSkins() const
 QObject *QmlBackend::liveEmotes() const
 {
     return live_emotes;
+}
+
+QObject *QmlBackend::livePlateArt() const
+{
+    return live_plate_art;
 }
 
 QObject *QmlBackend::liveScenes() const

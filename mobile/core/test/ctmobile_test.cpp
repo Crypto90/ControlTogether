@@ -2939,6 +2939,12 @@ int main()
 	CHECK(ct_emote_pack_check(not_a_pack.data(), not_a_pack.size()) == 0);
 	CHECK(ct_emote_pack_check(not_a_skin.data(), not_a_skin.size()) == 0);
 	CHECK(ct_emote_pack_check(nullptr, 10) == 0);
+	// And a nameplate's pictures (coplay/nameplateart.h)
+	std::vector<uint8_t> not_a_plate(4000, 0x3c);
+	std::memcpy(not_a_plate.data(), "PSPL\x01", 5);
+	CHECK(ct_plate_art_check(not_a_plate.data(), not_a_plate.size()) == 0);
+	CHECK(ct_plate_art_check(not_a_pack.data(), not_a_pack.size()) == 0);
+	CHECK(ct_plate_art_check(nullptr, 10) == 0);
 	CHECK(ct_session_set_look(s, CT_LOOK_COLOUR, "PS5 (cosmic red)", "", "", nullptr, 0) == 1);
 	CHECK(ct_session_connect(s, err, sizeof(err)) == 1);
 	CHECK(ct_session_set_network(s, 1, "") == 0); // too late once connected
