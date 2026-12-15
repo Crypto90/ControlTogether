@@ -184,9 +184,15 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
             let pack = m["pack"] as? String ?? ""
             if Emotes.earned.contains(pack) {
                 Emotes.bringFriends?()
+            } else if let open = LiveLooks.openShop {
+                DispatchQueue.main.async { open("", "emotes:" + pack) }
             } else if let url = Emotes.shop(pack) {
                 UIApplication.shared.open(url)
             }
+        case "emoteShop":
+            // The picker's More: the app's shop, on its emote packs (docs/shop.md)
+            let pack = m["pack"] as? String ?? ""
+            DispatchQueue.main.async { LiveLooks.openShop?(pack.isEmpty ? "emotes" : "", pack.isEmpty ? "" : "emotes:" + pack) }
         case "entranceWanted":
             // A premium entrance's drawings and sound: its file, checked here, handed to the display
             if let entrance = m["entrance"] as? String {

@@ -1863,9 +1863,9 @@ C.SettingsPage {
                 C.TextLink {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: !!entranceGroup.shownTile && !entranceGroup.shownTile.owned && entranceGroup.shownTile.sold !== false
-                    text: qsTr("Get it on Ko-fi")
-                    iconName: "link"
-                    onClicked: Qt.openUrlExternally(Chiaki.entrances ? Chiaki.entrances.shop(entranceGroup.shownId) : "https://ko-fi.com/crypto90/shop")
+                    text: qsTr("In the shop")
+                    iconName: "gift"
+                    onClicked: page.shop("", "entrance:" + entranceGroup.shownId)
                 }
             }
         }

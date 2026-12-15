@@ -111,6 +111,11 @@ const reactSheet = document.createElement('div');
 reactSheet.className = 'gpanel emote-sheet';
 reactSheet.hidden = true;
 const picker = new EmotePicker({
+  // the app's own shop (docs/shop.md): More opens it on the emote packs
+  onShop: (pack) => {
+    post({ type: 'emoteShop', pack: pack || '' });
+    closeReact();
+  },
   onSend: (pack, index) => {
     post({ type: 'emote', pack, index });
     closeReact();

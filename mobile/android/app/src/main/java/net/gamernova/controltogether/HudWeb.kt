@@ -211,9 +211,16 @@ class HudWeb(
                     "menu" -> onMenu()
                     "emote" -> onEmote(m.optString("pack"), m.optInt("index"))
                     "emotePack" -> onEmotePack(m.optString("pack"))
-                    "emoteGet" -> if (m.optString("pack") in Emotes.EARNED) Emotes.bringFriends?.invoke() else runCatching {
-                        view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse(Emotes.shop(m.optString("pack")))).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    "emoteGet" -> if (m.optString("pack") in Emotes.EARNED) Emotes.bringFriends?.invoke()
+                        else if (LiveLooks.openShop != null) main.post { LiveLooks.openShop?.invoke("", "emotes:" + m.optString("pack")) }
+                        else runCatching {
+                            view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(Emotes.shop(m.optString("pack")))).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    // The picker's More: the app's shop, on its emote packs (docs/shop.md)
+                    "emoteShop" -> {
+                        val pack = m.optString("pack")
+                        main.post { LiveLooks.openShop?.invoke(if (pack.isEmpty()) "emotes" else "", if (pack.isEmpty()) "" else "emotes:$pack") }
                     }
                     // A premium pack's pictures and sounds: its file, checked here, handed to the display
                     "emotePackWanted" -> Emotes.wantPack(view.context, m.optString("pack")) { emotePack(it) }
