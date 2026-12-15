@@ -538,6 +538,19 @@ Item {
                                 layer.enabled: true
                                 layer.smooth: !view.pixelArt
                             }
+                            // the drawing again, only as the lights' mask: the shadow below pads plateArt's
+                            // layer for its blur, and a padded layer as a mask squeezes the lights into a box
+                            // inside the plate
+                            Image {
+                                id: plateMask
+                                anchors.fill: parent
+                                source: plateArt.source
+                                sourceSize: plateArt.sourceSize
+                                smooth: plateArt.smooth
+                                visible: false
+                                layer.enabled: true
+                                layer.smooth: plateArt.layer.smooth
+                            }
                             MultiEffect {
                                 anchors.fill: plateArt
                                 source: plateArt
@@ -587,7 +600,7 @@ Item {
                                 anchors.fill: parent
                                 source: lights
                                 maskEnabled: true
-                                maskSource: plateArt
+                                maskSource: plateMask
                                 visible: (!!lights.sheen && lights.sheen.o > 0 && lights.sheen.p > 0 && lights.sheen.p < 1)
                                     || (!!lights.wash && lights.wash.o > 0.001)
                             }
