@@ -1807,7 +1807,9 @@ test('the page and the app: a request the app takes, statuses, and chats both wa
   const peerCode = (await peer.line((l) => l.startsWith('CODE '))).slice(5);
   assert.match(peerCode, /^[0-9]{4} [0-9]{4} [0-9]{4}$/);
   const byCode = await c.lookUp(peerCode);
-  assert.ok(byCode.ok && byCode.name === 'Mara' && byCode.fp === peerFp && byCode.link === link);
+  // The page shows links in the new scheme (controltogether://), the app's wire stays psrpt://: the same friend
+  const sameLink = (a, b) => a.replace(/^[a-z]+:\/\//, '') === b.replace(/^[a-z]+:\/\//, '');
+  assert.ok(byCode.ok && byCode.name === 'Mara' && byCode.fp === peerFp && sameLink(byCode.link, link));
   assert.match(c.friendCode, /^[0-9]{4} [0-9]{4} [0-9]{4}$/);
   peer.say(`code ${c.friendCode}`);
   await peer.line((l) => l === `LOOKED ${c.fingerprint} Bea in a browser`);
