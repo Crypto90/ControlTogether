@@ -308,6 +308,7 @@ BackendBase {
         function picture(entrance, piece) { return art + entrance + "/" + piece + ".svg" }
         function ready(entrance) { return true }
         function shop(entrance) { return "https://ko-fi.com/crypto90/shop" }
+        function font(entrance) { return "" }
         function want(entrance) {}
         function refresh() {}
     }
