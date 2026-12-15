@@ -123,6 +123,11 @@ class Engine
 		 * host lets it into live streams: 48 kHz stereo, at the game sound's level. Any thread.
 		 */
 		void PushRoomMusic(const int16_t *pcm, size_t frames);
+		/**
+		 * The others' controller presses as we hear them (presssounds.h): 48 kHz stereo at their level, as the
+		 * output plays it. Any thread.
+		 */
+		void PushPresses(const int16_t *pcm, size_t frames);
 		/** Loudness of each part in the stream, percent (0..200). */
 		void SetLevels(int game_percent, int voices_percent, int mic_percent);
 
@@ -198,6 +203,7 @@ class Engine
 		Fifo effects;
 		Fifo music;
 		Fifo room_music;
+		Fifo presses;
 		std::atomic<int> game_level{100};
 		std::atomic<int> voices_level{100};
 		std::atomic<int> mic_level{100};

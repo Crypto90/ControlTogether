@@ -28,6 +28,7 @@ object LiveNative {
     const val PART_EFFECT = 3
     const val PART_MUSIC = 4
     const val PART_ROOM_MUSIC = 5
+    const val PART_PRESSES = 6
 
     /** Goes live (the key at the end of the address, never logged): null if it started, else why not. */
     external fun start(url: String, caFile: String, width: Int, height: Int, fps: Int, videoKbps: Int, audioKbps: Int): String?

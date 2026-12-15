@@ -27,3 +27,8 @@ motion (web/js/emotemotion.js); MP3 at 160 kbit/s, which every browser and the a
 The scripts write 48 kHz 24-bit WAV masters; the files here are 16-bit FLAC made from them
 (dithered), for example with `flac --best -o follow.flac follow.wav` after a dithered
 conversion to 16 bit.
+
+The controller press sounds (web/sounds/presses/presses.mp3, in the app's resources as `:/sounds/presses/...`, played
+by the app, the page, the phone and TV apps' display and the OBS overlay) are not synthesized: they are cut from real
+recordings of controllers by `scripts/sounds/make_press_sounds.py`, each recording in the public domain (Creative
+Commons 0 1.0) on Freesound. `web/sounds/presses/SOURCES.md` lists them, their authors and their checksums.

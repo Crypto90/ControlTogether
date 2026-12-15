@@ -32,17 +32,22 @@
 //                   ctHud.emoteWheel(json)      the controller's wheel while Create is held ({wheel: {...}}, ct_emote_pad)
 //                   ctHud.react(json)           the app's menu asks to send one: the picker over the picture,
 //                                               {owned, packId, soundsOn, holdName, controller}; closes by itself
+//                   ctHud.pressSounds(on, volume)  the others' controller presses heard (presssounds.js), as the
+//                                               app's Settings › Sound & Wi-Fi say: on, and how loud (0..100)
 //                   ctHud.emotePack(base64)     a premium emote pack's file the app has fetched and checked
 //                                               (ct_emote_pack_check), after an emotePackWanted or before
 //   display -> app  {type: 'emote', pack, index}   one chosen in the picker (ct_session_emote, ct_host_emote)
 //                   {type: 'emotePack', pack}   the picker's or the wheel's pack chosen (kept by the app)
 //                   {type: 'emoteSounds', on}   the picker's sound switch
+//                   {type: 'pressPcm', rate, pcm}  while live: the others' presses as heard here, for the stream's mix
+//                                               (CT_LIVE_PRESSES): interleaved stereo 16-bit little endian, base64
 //                   {type: 'emoteGet', pack}    "Get it" on a pack not owned
 //                   {type: 'emotePackWanted', pack}  a premium pack's pictures and sounds are needed: the app
 //                                               fetches its file from the looks server (or has it) and
 //                                               hands it over with ctHud.emotePack; nothing if it cannot
 
 import { Hud } from './hud.js';
+import { DEFAULT_VOLUME as PRESS_VOLUME, PressSounds } from './presssounds.js';
 import { EmotePicker, EmoteSounds } from './emotes.js';
 import { addEmotePack, readEmotePackBody, setEmotePackSource } from './emotepacks.js';
 import { inSettings } from './insettings.js';
@@ -64,6 +69,14 @@ function post(message) {
 
 // The app fetches and checks the premium emote packs (the web view cannot check their signature)
 setEmotePackSource((pack) => post({ type: 'emotePackWanted', pack }));
+
+/** 16-bit samples as base64, for the app (pressPcm). */
+function base64Of(pcm) {
+  const b = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  let text = '';
+  for (let i = 0; i < b.length; i += 0x8000) text += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(text);
+}
 
 function bytes(base64) {
   const text = atob(base64 || '');
@@ -98,6 +111,10 @@ let lobbyNote = 'No game is shared · tap the room for the menu';
 
 // Emotes: their sounds here (the app's setting says whether), and the picker the app's menu opens
 const emoteSounds = new EmoteSounds();
+// The others' controller presses (presssounds.js) in a sound of the display's own; the app says on and how loud
+const presses = new PressSounds();
+let pressOn = true;
+let pressVolume = PRESS_VOLUME;
 let emoteSoundsOn = true;
 let reactState = { owned: ['free'], packId: 'free', soundsOn: true, holdName: 'Create', controller: false };
 const reactSheet = document.createElement('div');
@@ -320,6 +337,15 @@ window.ctHud = {
     const states = { combined: inputs.combined };
     for (const p of inputs.players || []) states[String(p.slot)] = p;
     hud.setPadStates(states);
+    // The others' presses heard with the picture of them, from where each controller is drawn; ours stay silent
+    presses.configure({ on: pressOn && hud.wantPads, volume: pressVolume });
+    presses.look(states, hud.players, last ? last.you : -1, (slot) => hud.padPlace(slot));
+  },
+  pressSounds(on, volume) {
+    pressOn = !!on;
+    const v = Number(volume);
+    pressVolume = Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : PRESS_VOLUME;
+    presses.configure({ on: pressOn && hud.wantPads, volume: pressVolume });
   },
   blob(hash, base64, checked) {
     if (!hash || !base64) return;
@@ -395,6 +421,8 @@ window.ctHud = {
   },
   /** This player is live now: who asked to be left out of streams says NOT IN STREAM. */
   live(on) {
+    // Live: the stream hears the others' presses as they are heard here (the app's CT_LIVE_PRESSES)
+    presses.setTap(on ? (pcm, rate) => post({ type: 'pressPcm', rate, pcm: base64Of(pcm) }) : null);
     if (hud.meLive === !!on) return;
     hud.meLive = !!on;
     hud.settingsChanged();
@@ -505,6 +533,7 @@ window.ctHud = {
     options.close();
     closeReact();
     hud.clear();
+    presses.forget();
   },
 };
 

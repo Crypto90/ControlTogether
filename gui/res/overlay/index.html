@@ -47,5 +47,11 @@
       nameOf: (slot) => (window.psrptNameOf ? window.psrptNameOf(slot) : 'Player ' + (slot + 1)),
     });
   </script>
+  <!-- The others' controller presses, as the app hears them: overlay.js hands every state on (with the voices' sound) -->
+  <script type="module">
+    import { PressSounds } from '/js/presssounds.js';
+    window.psrptPresses = new PressSounds({ base: new URL('/sounds/presses/', location.href) });
+    if (window.psrptPressLook) window.psrptPressLook();
+  </script>
 </body>
 </html>

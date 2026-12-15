@@ -1083,6 +1083,7 @@ class MainActivity : ComponentActivity() {
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(h.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         h.tv(tv)
+        h.pressSounds(keep.pressSounds, keep.pressVolume)
         // Just talk: the lobby or the plain view, as the settings keep it
         h.lobby(keep.lobby, net.gamernova.controltogether.ui.lobbyNote(padInUse))
         s.attach(h)
@@ -1114,6 +1115,7 @@ class MainActivity : ComponentActivity() {
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(hw.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         hw.tv(tv)
+        hw.pressSounds(keep.pressSounds, keep.pressVolume)
         h.display = hw
         hostHudOf = h
         hostHudOn = true
@@ -1175,6 +1177,7 @@ class MainActivity : ComponentActivity() {
 
     /** Each sound's volume from the settings, into the session (at once, while it plays). */
     private fun applyVolumes() {
+        hud?.pressSounds(keep.pressSounds, keep.pressVolume)
         hostShare?.music?.volume = keep.musicVolume / 100f
         val s = session ?: return
         s.gameVolume = keep.gameVolume / 100f

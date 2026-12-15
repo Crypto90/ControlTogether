@@ -597,6 +597,18 @@ export class Hud {
     return this.speaker !== before;
   }
 
+  /**
+   * Where a player's controller is drawn, -1 (the left edge) to 1 (the right edge): their presses are heard from
+   * there (presssounds.js). Only the console's controller shown: everybody from it.
+   */
+  padPlace(slot) {
+    const view = this.padViews.get(String(slot)) || this.padViews.get('combined');
+    const r = view && view.el ? view.el.getBoundingClientRect() : null;
+    const w = (typeof window !== 'undefined' && window.innerWidth) || 0;
+    if (!r || !r.width || !w) return 0;
+    return Math.max(-1, Math.min(1, ((r.left + r.width / 2) / w) * 2 - 1));
+  }
+
   /** @param {object} states place -> what that player presses, and "combined" for what the console gets */
   setPadStates(states) {
     this.padStates = states;

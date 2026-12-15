@@ -156,6 +156,9 @@ QByteArray OverlayServer::ConfigJson() const
 	o["layout"] = settings->GetOverlayLayout() == "column" ? "column" : "row";
 	o["cams"] = settings->GetOverlayWebcams();
 	o["voice"] = settings->GetOverlayVoice();
+	// The others' controller presses, as the app plays them (web/js/presssounds.js); with the voices' sound
+	o["presses"] = settings->GetCoPlayPressSounds();
+	o["press_volume"] = settings->GetCoPlayPressVolume();
 	o["battery"] = settings->GetValue("overlay/battery", true).toBool();
 	o["notices"] = settings->GetValue("overlay/notices", true).toBool();
 	o["chat"] = settings->GetValue("overlay/chat", true).toBool();
@@ -349,8 +352,17 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 	// Emotes (the page's own drawing of them, web/js/emotes.js), their pictures from the app: the free
 	// pack's resources, a premium pack's kept file (LiveEmotes)
 	else if(path == "/js/emotes.js" || path == "/js/emotemotion.js" || path == "/js/dom.js" || path == "/css/emotes.css"
-		|| path == "/js/emotepacks.js" || path == "/js/servers.js" || path == "/js/skinrender.js")
+		|| path == "/js/emotepacks.js" || path == "/js/servers.js" || path == "/js/skinrender.js" || path == "/js/presssounds.js")
 		ServeResource(socket, path, false);
+	// The controller press sounds' recordings (web/sounds/presses/, in the app's resources)
+	else if(path == "/sounds/presses/presses.mp3" || path == "/sounds/presses/presses.json")
+	{
+		QFile file(QStringLiteral(":") + path);
+		if(file.open(QIODevice::ReadOnly))
+			Respond(socket, 200, path.endsWith(".mp3") ? "audio/mpeg" : "application/json", file.readAll(), true);
+		else
+			Respond(socket, 404, "text/plain", "Not found");
+	}
 	else if(path.startsWith("/img/emotes/"))
 	{
 		static const QRegularExpression name("^/img/emotes/([a-z0-9-]+)/([a-z0-9-]+)\\.svg$");

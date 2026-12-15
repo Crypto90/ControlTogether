@@ -148,6 +148,7 @@
     <file>overlay.css</file>
     <file>overlay.js</file>
     <file alias="js/emotes.js">../../../web/js/emotes.js</file>
+    <file alias="js/presssounds.js">../../../web/js/presssounds.js</file>
     <file alias="js/emotemotion.js">../../../web/js/emotemotion.js</file>
     <file alias="js/emotepacks.js">../../../web/js/emotepacks.js</file>
     <file alias="js/servers.js">../../../web/js/servers.js</file>

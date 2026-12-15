@@ -55,6 +55,16 @@ class Keep(private val context: Context) {
     var musicVolume: Int
         get() = prefs.getInt("vol_music", 80)
         set(v) = prefs.edit().putInt("vol_music", v).apply()
+    /**
+     * The others' controller presses heard while a session shows everybody's controller (web/js/presssounds.js
+     * in the display), and how loud, 0..100: on and quiet unless changed, as the desktop's.
+     */
+    var pressSounds: Boolean
+        get() = prefs.getBoolean("press_sounds", true)
+        set(v) = prefs.edit().putBoolean("press_sounds", v).apply()
+    var pressVolume: Int
+        get() = prefs.getInt("press_volume", 50)
+        set(v) = prefs.edit().putInt("press_volume", v.coerceIn(0, 100)).apply()
     /** Network & invites: the meeting point, and the STUN server ("" the default, "off", or one's own). */
     var meet: Boolean
         get() = prefs.getBoolean("meet", true)

@@ -30,6 +30,8 @@
     <file alias="emotes/free/thumbs.mp3">../../web/sounds/emotes/free/thumbs.mp3</file>
     <file alias="emotes/free/clap.mp3">../../web/sounds/emotes/free/clap.mp3</file>
     <file alias="emotes/free/shock.mp3">../../web/sounds/emotes/free/shock.mp3</file>
+    <file alias="presses/presses.mp3">../../web/sounds/presses/presses.mp3</file>
+    <file alias="presses/presses.json">../../web/sounds/presses/presses.json</file>
   </qresource>
   <qresource prefix="/twitch">
     <file alias="follow-big.svg">twitch/follow-big.svg</file>

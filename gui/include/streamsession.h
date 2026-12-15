@@ -1643,6 +1643,12 @@ class StreamSession : public QObject
 		 * b (buttons), l2, r2, lx, ly, rx, ry.
 		 */
 		Q_INVOKABLE QVariantMap coplayPadStates();
+		/**
+		 * The display drew everybody's controller (states as coplayPadStates() gave them): the others' presses
+		 * are heard (presssounds.h), each from `places` (slot -> -1 left edge .. 1 right edge of the picture).
+		 * on and volume: the settings (coplayPressSounds, coplayPressVolume); off closes their output.
+		 */
+		Q_INVOKABLE void coplayPressLook(const QVariantMap &states, const QVariantMap &places, bool on, int volume);
 		/** Ourselves as an entry of the player list, for when nobody else is in the session. */
 		Q_INVOKABLE QVariantMap coplayOwnPlayer();
 		/** As a guest: ask the host for everybody's inputs (only needed while something shows them). */

@@ -19,7 +19,7 @@ struct SettingsPageBody: View {
         case "general": NotificationsSettings(); WhenSessionEndsSection(); WhileStreamingSection()
         case "picture": PictureDecodingSections(); PlayingTogetherGroup(); RenderingSections(); ColourSection()
         case "quality": StreamQualityGroups()
-        case "sound": DevicesSection(); GameSoundGroup(); CleanerVoiceSection(); WeakConnectionSection()
+        case "sound": DevicesSection(); GameSoundGroup(); PressSoundsGroup(); CleanerVoiceSection(); WeakConnectionSection()
         case "controllers": ConnectedNowGroup(); ButtonsSection(); RumbleGroup(); TouchpadGroup()
         case "keyboard": KeysGroup()
         case "voice": GuestSettingsGroups()
@@ -113,6 +113,35 @@ private struct PlayingTogetherGroup: View {
 }
 
 // ==================================================================== Sound & Wi-Fi
+
+/// Sound & Wi-Fi › Friends' controllers: the others' button presses heard while a session shows everybody's controller
+/// (web/js/presssounds.js, played by the display), and how loud, as the desktop's.
+private struct PressSoundsGroup: View {
+    @EnvironmentObject var model: AppModel
+    @State private var on = true
+    @State private var volume = 50.0
+    var body: some View {
+        SGroup("Friends' controllers") {
+            SToggle("Hear their button presses",
+                    "While a session shows everybody's controller: each friend's presses, from where their controller is drawn, as if they sat next to you. Yours stay silent. Also in your live stream.",
+                    on: on, keywords: "controller sounds clicks buttons presses friends") {
+                on = $0
+                model.settings.pressSounds = $0
+                model.applyVolumes()
+            }
+            SSlider("Volume", "", value: volume, range: 0...100, step: 5, shown: volume < 0.5 ? "Off" : "\(Int(volume)) %",
+                    enabled: on, keywords: "controller sounds clicks loudness", sub: true, width: 210, textMinimum: 140) {
+                volume = $0
+                model.settings.pressVolume = Int($0)
+                model.applyVolumes()
+            }
+        }
+        .onAppear {
+            on = model.settings.pressSounds
+            volume = Double(model.settings.pressVolume)
+        }
+    }
+}
 
 /// Sound & Wi-Fi › Game sound: its volume, the sound buffer, the console's microphone.
 private struct GameSoundGroup: View {

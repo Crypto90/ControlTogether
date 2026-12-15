@@ -6,7 +6,8 @@
 // picture itself as the others would get it, whether it is on when a session starts, whether
 // the others' webcams show, and "Leave me out of their streams", as the app's page has them.
 // Between voice and webcam, the room's music: how loud the music the host shares plays, and
-// whether it makes room while someone talks.
+// whether it makes room while someone talks; and the friends' controllers: their button presses heard while
+// the session shows everybody's controller, and how loud (the app has these under Sound & Wi-Fi).
 // The microphone and the camera are chosen here where the browser lists them (the app chooses
 // its microphone under Sound & Wi-Fi, which a browser does not have); the speakers stay the
 // browser's or the system's. Nothing of the tests is sent anywhere.
@@ -129,6 +130,19 @@ export class VoiceDialog {
     this.duckRow = row({ title: 'Lower the music while someone talks', subtitle: 'So you always hear your friends.', textMin: 180, switch: this.duckSwitch });
     const music = group('Music', [this.musicRow, this.duckRow]);
 
+    // ---- the friends' controllers: their presses heard (presssounds.js), as the app's Sound & Wi-Fi has it
+    this.pressSwitch = toggle('Hear their button presses', prefs.pressSounds, (on) => {
+      this.h.onPref('pressSounds', on);
+      this.pressVolumeRow.setEnabled(this.h.prefs().canVoice && on);
+    });
+    this.pressRow = row({ title: 'Hear their button presses',
+      subtitle: 'While a session shows everybody\'s controller: each friend\'s presses, from where their controller is drawn, as if they sat next to you. Yours stay silent.',
+      textMin: 180, switch: this.pressSwitch });
+    this.pressSlider = slider('Volume of their button presses', { min: 0, max: 100, step: 5, value: prefs.pressVolume, width: 190, valueWidth: 48, format: (v) => `${Math.round(v)} %` },
+      (v) => this.h.onPref('pressVolume', v));
+    this.pressVolumeRow = row({ title: 'Volume', textMin: 90, controls: [this.pressSlider] });
+    const presses = group('Friends\' controllers', [this.pressRow, this.pressVolumeRow]);
+
     // ---- webcam
     this.cameraSelect = select('ctl-select set-device-select', [['', 'System default']], (id) => {
       this.h.onPref('cameraDevice', id);
@@ -170,7 +184,7 @@ export class VoiceDialog {
       switch: this.streamsSwitch,
     })]);
 
-    this.body.replaceChildren(voice, music, webcam, streams);
+    this.body.replaceChildren(voice, music, presses, webcam, streams);
     this.refresh();
   }
 
@@ -215,6 +229,11 @@ export class VoiceDialog {
     this.musicSlider.set(prefs.musicVolume);
     this.duckRow.setEnabled(prefs.canVoice && prefs.musicVolume > 0);
     this.duckSwitch.checked = prefs.musicDuck;
+    // The presses play wherever the page plays sound
+    this.pressRow.setEnabled(prefs.canVoice);
+    this.pressSwitch.checked = prefs.pressSounds;
+    this.pressVolumeRow.setEnabled(prefs.canVoice && prefs.pressSounds);
+    this.pressSlider.set(prefs.pressVolume);
     this.camsSwitch.checked = prefs.showCams;
     this.camOnSwitch.checked = !!prefs.camOn;
     this.streamsSwitch.checked = prefs.noStreams;

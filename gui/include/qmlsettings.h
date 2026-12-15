@@ -276,6 +276,9 @@ class QmlSettings : public QObject
     Q_PROPERTY(bool coplayMusicMuted READ coplayMusicMuted WRITE setCoplayMusicMuted NOTIFY coplayChanged)
     /** Emotes in a session: their sounds here, the controller's Create held for the wheel, the pack of the keys and the wheel. */
     Q_PROPERTY(bool coplayEmoteSounds READ coplayEmoteSounds WRITE setCoplayEmoteSounds NOTIFY coplayChanged)
+    /** The others' controller presses heard in a session (presssounds.h), and how loud, 0..100. */
+    Q_PROPERTY(bool coplayPressSounds READ coplayPressSounds WRITE setCoplayPressSounds NOTIFY coplayChanged)
+    Q_PROPERTY(int coplayPressVolume READ coplayPressVolume WRITE setCoplayPressVolume NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayEmoteCombo READ coplayEmoteCombo WRITE setCoplayEmoteCombo NOTIFY coplayChanged)
     Q_PROPERTY(QString coplayEmotePack READ coplayEmotePack WRITE setCoplayEmotePack NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayMusicDuck READ coplayMusicDuck WRITE setCoplayMusicDuck NOTIFY coplayChanged)
@@ -1092,6 +1095,10 @@ public:
     bool coplayMusicMuted() const;
     void setCoplayMusicMuted(bool on);
     bool coplayEmoteSounds() const;
+    bool coplayPressSounds() const;
+    void setCoplayPressSounds(bool on);
+    int coplayPressVolume() const;
+    void setCoplayPressVolume(int volume);
     void setCoplayEmoteSounds(bool on);
     bool coplayEmoteCombo() const;
     void setCoplayEmoteCombo(bool on);

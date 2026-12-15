@@ -151,7 +151,39 @@ Item {
         interval: 33
         repeat: true
         running: hud.shown && hud.wantPads
-        onTriggered: hud.padStates = hud.session ? hud.session.coplayPadStates() : ({})
+        onTriggered: {
+            hud.padStates = hud.session ? hud.session.coplayPadStates() : ({});
+            // The others' presses heard with the picture of them (presssounds.h); the stream's copy hears through ours
+            if (hud.session && !hud.broadcast)
+                hud.session.coplayPressLook(hud.padStates, hud.padPlaces(), Chiaki.settings.coplayPressSounds,
+                                            Chiaki.settings.coplayPressVolume);
+        }
+    }
+
+    /**
+     * Where each player's controller is drawn, -1 (the left edge) to 1 (the right edge): their presses are heard
+     * from there. Only the console's controller shown: everybody from it.
+     */
+    function padPlaces() {
+        const out = ({});
+        const place = (item) => {
+            if (!item || !item.visible || hud.width <= 0)
+                return null;
+            const c = item.mapToItem(hud, item.width / 2, 0);
+            return Math.max(-1, Math.min(1, c.x / hud.width * 2 - 1));
+        };
+        const all = place(combinedPad);
+        for (const p of hud.padPlayers)
+            out[String(p.slot)] = all !== null ? all : 0;
+        for (const repeater of [padsRepeater, ownPadsRepeater]) {
+            for (let i = 0; i < repeater.count; i++) {
+                const item = repeater.itemAt(i);
+                const at = item ? place(item) : null;
+                if (at !== null && item.modelData)
+                    out[String(item.modelData.slot)] = at;
+            }
+        }
+        return out;
     }
 
     // A guest only gets the others' inputs when it asks for them
@@ -676,6 +708,7 @@ Item {
             spacing: 10
 
             Repeater {
+                id: padsRepeater
                 model: hud.padPlayers
 
                 // On one line at the bottom: a shorter controller (a PS4's) keeps its name level with the others'
@@ -718,6 +751,7 @@ Item {
 
     // Each player's controller by itself, with a place and a size of its own
     Repeater {
+        id: ownPadsRepeater
         model: hud.separatePads ? hud.padPlayers : []
 
         Element {
@@ -771,6 +805,7 @@ Item {
 
             // The console's own controller (a DualSense, a DualShock 4); a computer's game gets the host's
             C.PlayerPad {
+                id: combinedPad
                 player: hud.hostPlayer
                 oneColour: hud.oneColour
                 colours: hud.padColours

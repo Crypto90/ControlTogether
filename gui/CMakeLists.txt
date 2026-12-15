@@ -97,6 +97,9 @@ set(SOURCE_FILES
 	src/voicechat.cpp
 	include/roommusic.h
 	src/roommusic.cpp
+	include/pressrules.h
+	include/presssounds.h
+	src/presssounds.cpp
 	include/roommusicfiles.h
 	src/roommusicfiles.cpp
 	include/devicecheck.h

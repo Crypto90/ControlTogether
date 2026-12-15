@@ -55,7 +55,12 @@ enum
 	/* Background music (a scene's loop), already at its level and faded; see ct_live_music_queued(). 48 kHz stereo. */
 	CT_LIVE_MUSIC = 4,
 	/* The room's music as it comes; only while ct_live_set_room_music(1). 48 kHz stereo. */
-	CT_LIVE_ROOM_MUSIC = 5
+	CT_LIVE_ROOM_MUSIC = 5,
+	/*
+	 * The others' controller presses as heard here (web/js/presssounds.js in the display), already at their level:
+	 * pieces with sound in them, each played as it comes (silence between them is not sent). Any rate, stereo.
+	 */
+	CT_LIVE_PRESSES = 6
 };
 
 typedef struct ct_live_callbacks

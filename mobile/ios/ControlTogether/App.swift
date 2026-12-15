@@ -1081,6 +1081,7 @@ final class AppModel: ObservableObject {
             s?.setEmotePack(pack)
         }
         h.lobby(settings.lobby, note: lobbyNote)
+        h.pressSounds(settings.pressSounds, volume: settings.pressVolume)
         h.start()
         hud = h
         h.insets(touchInsets)
@@ -1103,6 +1104,7 @@ final class AppModel: ObservableObject {
         h.onMenu = { [weak self] in self?.playAsks.menuToggle += 1 }
         h.onEmote = { [weak host] pack, index in host?.emote(pack, index) }
         h.onEmotePack = { [weak host] pack in host?.setEmotePack(pack) }
+        h.pressSounds(settings.pressSounds, volume: settings.pressVolume)
         h.start()
         hud = h
         h.insets(touchInsets)
@@ -1546,6 +1548,7 @@ final class AppModel: ObservableObject {
 
     /// The settings' volumes into the session, at once while it plays.
     func applyVolumes() {
+        hud?.pressSounds(settings.pressSounds, volume: settings.pressVolume)
         session?.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100,
                             music: Float(settings.musicVolume) / 100)
     }

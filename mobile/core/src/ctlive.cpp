@@ -272,7 +272,7 @@ class Engine
 
 		// ---- the sound
 		std::mutex audio_mutex;
-		Fifo game, own, effects, music, room_music;
+		Fifo game, own, effects, music, room_music, presses;
 		std::map<int, Fifo> voices;
 		std::atomic<int> game_level{100}, voices_level{100}, mic_level{100};
 		std::atomic<bool> voices_on{true}, mic_on{true}, room_allowed{false};
@@ -431,6 +431,7 @@ class Engine
 					effects.MixInto(mix.data(), kBlock, 1.0f);
 					music.MixInto(mix.data(), kBlock, 1.0f);
 					room_music.MixInto(mix.data(), kBlock, room_allowed ? game_level / 100.0f : 0.0f);
+					presses.MixInto(mix.data(), kBlock, 1.0f);
 				}
 				for(size_t i = 0; i < kBlock * 2; i++)
 					pcm[i] = static_cast<int16_t>(std::clamp(mix[i], -1.0f, 1.0f) * 32767.0f);
@@ -741,6 +742,9 @@ class Engine
 					if(room_allowed)
 						room_music.Write(pcm, frames, channels, rate);
 					break;
+				case CT_LIVE_PRESSES:
+					presses.Write(pcm, frames, channels, rate);
+					break;
 				default:
 					break;
 			}
@@ -786,6 +790,9 @@ class Engine
 				music.whole = true;
 				// The room's music comes at its own pace, as the game sound does
 				room_music.Reset(kFifoSamples);
+				// The controller presses come in pieces with sound in them, each played as it comes
+				presses.Reset(kRate * 2);
+				presses.whole = true;
 			}
 			{
 				std::lock_guard<std::mutex> l(q_mutex);

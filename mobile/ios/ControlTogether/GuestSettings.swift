@@ -29,6 +29,10 @@ extension AppSettings {
     /// Lower the music while someone talks; the room's music off for us.
     var musicDuck: Bool { get { flag("music_duck", true) } set { put(newValue, "music_duck") } }
     var musicMuted: Bool { get { flag("music_muted", false) } set { put(newValue, "music_muted") } }
+    /// The others' controller presses heard while a session shows everybody's controller (web/js/presssounds.js in the
+    /// display), and how loud, 0...100: on and quiet unless changed, as the desktop's.
+    var pressSounds: Bool { get { flag("press_sounds", true) } set { put(newValue, "press_sounds") } }
+    var pressVolume: Int { get { max(0, min(100, number("press_volume", 50))) } set { put(max(0, min(100, newValue)), "press_volume") } }
     /// The webcam: "front" or "back", its picture size (0 Small, 1 Medium, 2 Large), on when a session starts.
     var camFacing: String { get { text("cam_facing", "front") == "back" ? "back" : "front" } set { put(newValue, "cam_facing") } }
     var camSize: Int { get { min(2, max(0, number("cam_size", 1))) } set { put(min(2, max(0, newValue)), "cam_size") } }

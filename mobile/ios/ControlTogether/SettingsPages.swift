@@ -287,6 +287,8 @@ enum SettingSets {
                                       // picture_zoom, a Float on Android (a whole Double here would go as a whole number)
                                       "voice_on", "voice_start_muted", "music_duck", "music_muted", "cam_facing", "cam_size", "cam_on_start",
                                       "show_cams", "no_streams", "picture_fit", "keys_json", "lobby",
+                                      // The others' controller presses (Sound & Wi-Fi)
+                                      "press_sounds", "press_volume",
                                       // Hosting: who controls, each guest's statistics, the room link (HostTurns.swift)
                                       "turn_policy", "turn_may_pass", "turn_minutes", "turn_host_takes", "turn_skip_absent",
                                       "guests_switch_modes", "stream_stats_guests", "guest_stats_items", "room_link_name", "room_link_spelling",

@@ -32,8 +32,9 @@ val webAssets = layout.buildDirectory.dir("generated/webassets")
 val copyWeb by tasks.registering(Sync::class) {
     from(rootProject.file("../../web")) {
         include("friends.html", "hud.html", "looks.html", "keys.html", "padpicture.html", "css/**", "js/**", "fonts/**", "img/**", "pad/**")
-        // The emotes' sounds (the display plays them, web/js/emotes.js)
+        // The emotes' sounds (the display plays them, web/js/emotes.js) and the controller presses' (web/js/presssounds.js)
         include("sounds/emotes/**")
+        include("sounds/presses/presses.mp3", "sounds/presses/presses.json")
         // Going live (web/js/live/bridge.js): its five pages
         include("live.html", "livesettings.html", "livescene.html", "livealerts.html", "livetwitch.html", "looknotice.html")
     }

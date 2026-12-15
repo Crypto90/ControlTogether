@@ -23,7 +23,7 @@ final class AppPageFiles: NSObject, WKURLSchemeHandler {
         }
         let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "svg": "image/svg+xml",
                      "png": "image/png", "jpg": "image/jpeg", "webp": "image/webp", "woff2": "font/woff2", "ttf": "font/ttf",
-                     "json": "application/json"]
+                     "json": "application/json", "mp3": "audio/mpeg"]
         let mime = types[file.pathExtension.lowercased()] ?? "application/octet-stream"
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": mime, "Content-Length": String(data.count)])!
@@ -156,6 +156,8 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
     func clear() { js("ctHud.clear()") }
     /// This player is live: players who asked to be left out of streams show NOT IN STREAM.
     func live(_ on: Bool) { js("ctHud.live(\(on))") }
+    /// The others' controller presses (Settings › Sound & Wi-Fi): on, and how loud, 0...100.
+    func pressSounds(_ on: Bool, volume: Int) { js("ctHud.pressSounds && ctHud.pressSounds(\(on), \(volume))") }
     /// Just talk: the lobby (on) or the plain view; `note` says how the menu opens.
     func lobby(_ on: Bool, note: String) { js("ctHud.lobby(\(on), \(jsQuote(note)))") }
 
@@ -194,6 +196,14 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
             }
         case "touch":
             touching = m["on"] as? Bool ?? false
+        case "pressPcm":
+            // While live: the others' controller presses as heard here, into the stream's mix (CT_LIVE_PRESSES)
+            guard let text = m["pcm"] as? String, let data = Data(base64Encoded: text), data.count >= 4 else { break }
+            let rate = (m["rate"] as? NSNumber)?.int32Value ?? 48000
+            var pcm = [Int16](repeating: 0, count: data.count / 2)
+            _ = pcm.withUnsafeMutableBytes { data.copyBytes(to: $0) }
+            for i in pcm.indices { pcm[i] = Int16(littleEndian: pcm[i]) }
+            pcm.withUnsafeBufferPointer { ct_live_pcm(Int32(CT_LIVE_PRESSES), 0, $0.baseAddress, pcm.count / 2, 2, rate) }
         default:
             break
         }

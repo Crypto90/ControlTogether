@@ -15,6 +15,7 @@
 #include <coplaycamera.h>
 #include <voicechat.h>
 #include <roommusic.h>
+#include <presssounds.h>
 #include <roommusicfiles.h>
 #include <livestream.h>
 
@@ -307,6 +308,8 @@ struct CoPlayState
 	QString music_now_cover;
 	// As a guest: the host's music, played here (hosting: our own files, see music_files_here)
 	std::unique_ptr<RoomMusicPlayer> music_player;
+	// The others' controller presses, heard while the display shows the controllers (made at the first look)
+	std::unique_ptr<PressSounds> press_sounds;
 	std::atomic<bool> host_music{false};
 	std::atomic<bool> host_music_in_streams{false};
 	// Our settings (QmlSettings: coplayMusic…)
@@ -1371,6 +1374,8 @@ void StreamSession::CoPlayStopThreads()
 		coplay->voice->CloseSpeakers();
 	if(coplay->music_player)
 		coplay->music_player->Close();
+	if(coplay->press_sounds)
+		coplay->press_sounds->Close();
 }
 
 void StreamSession::CoPlayStopHost()
@@ -4731,6 +4736,45 @@ QVariantMap StreamSession::coplayPadStates()
 	}
 	out.insert("combined", state.value("combined").toObject().toVariantMap());
 	return out;
+}
+
+void StreamSession::coplayPressLook(const QVariantMap &states, const QVariantMap &places, bool on, int volume)
+{
+	if(!coplay)
+		return;
+	if(!coplay->press_sounds)
+	{
+		if(!on)
+			return;
+		coplay->press_sounds = std::make_unique<PressSounds>(GetChiakiLog());
+	}
+	QVariantList players;
+	{
+		QMutexLocker locker(&coplay->mutex);
+		players = coplay->players;
+	}
+	std::vector<press::Seen> seen;
+	int own_slot = -1;
+	for(const QVariant &v : std::as_const(players))
+	{
+		const QVariantMap p = v.toMap();
+		const QString slot = QString::number(p.value(QStringLiteral("slot")).toInt());
+		if(p.value(QStringLiteral("you")).toBool())
+			own_slot = slot.toInt();
+		const QVariantMap pad = states.value(slot).toMap();
+		if(pad.isEmpty())
+			continue;
+		press::Seen s;
+		s.slot = slot.toInt();
+		s.pad.buttons = static_cast<uint32_t>(pad.value(QStringLiteral("b")).toLongLong());
+		s.pad.l2 = pad.value(QStringLiteral("l2")).toInt();
+		s.pad.r2 = pad.value(QStringLiteral("r2")).toInt();
+		// An Xbox controller sounds like one; the others as the PlayStation's (padshapes.js setOfKind)
+		s.set = p.value(QStringLiteral("controller")).toInt() == 2 ? press::Xbox : press::PlayStation;
+		s.place = std::clamp(places.value(slot).toDouble(), -1.0, 1.0);
+		seen.push_back(s);
+	}
+	coplay->press_sounds->Look(seen, own_slot, on, volume, coplay->speaker_device);
 }
 
 void StreamSession::CoPlayNightTick()

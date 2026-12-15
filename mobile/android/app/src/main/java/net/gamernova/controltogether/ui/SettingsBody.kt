@@ -89,7 +89,7 @@ internal fun SettingsPageBody(key: String) {
         "general" -> { NotificationsSettings(); SessionGroups() }
         "picture" -> { PictureDecodingGroups(); PlayingTogetherGroup(); RenderingGroups(); ColourGroup() }
         "quality" -> StreamQualityGroups()
-        "sound" -> { DevicesGroup(); GameSoundGroup(); CleanerVoiceGroup(); WeakConnectionGroup() }
+        "sound" -> { DevicesGroup(); GameSoundGroup(); PressSoundsGroup(); CleanerVoiceGroup(); WeakConnectionGroup() }
         "controllers" -> { ConnectedNowGroup(); ButtonsGroup(); RumbleGroup(); TouchpadGroup() }
         "keyboard" -> KeysGroup()
         "voice" -> VoiceGroups()
@@ -187,6 +187,28 @@ private fun GameSoundGroup() {
         }
         SoundBufferRow() // GuestSettings.kt
         ConsoleMicOptions() // OwnSettings.kt
+    }
+}
+
+/**
+ * Sound & Wi-Fi › Friends' controllers: the others' button presses heard while a session shows everybody's
+ * controller (web/js/presssounds.js, played by the display), and how loud, as the desktop's.
+ */
+@Composable
+private fun PressSoundsGroup() {
+    val env = LocalSettingsEnv.current ?: return
+    var on by remember { mutableStateOf(env.keep.pressSounds) }
+    var volume by remember { mutableIntStateOf(env.keep.pressVolume) }
+    SGroup("Friends' controllers") {
+        SToggle("Hear their button presses",
+            "While a session shows everybody's controller: each friend's presses, from where their controller is drawn, as if they sat next to you. Yours stay silent. Also in your live stream.",
+            on, keywords = "controller sounds clicks buttons presses friends") {
+            on = it; env.keep.pressSounds = it; env.onVolumes()
+        }
+        SSlider("Volume", "", volume.toFloat(), 0f..100f, 5f, if (volume == 0) "Off" else "$volume %", enabled = on, sub = true,
+            keywords = "controller sounds clicks loudness", width = 210.dp, textMinimum = 140.dp) {
+            volume = it.toInt(); env.keep.pressVolume = volume; env.onVolumes()
+        }
     }
 }
 

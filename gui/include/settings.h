@@ -572,6 +572,14 @@ class Settings : public QObject
 		/** The emotes' sounds here (everybody's, our own too); their pictures always show. */
 		bool GetCoPlayEmoteSounds() const		{ return settings.value("coplay/emote_sounds", true).toBool(); }
 		void SetCoPlayEmoteSounds(bool on)		{ settings.setValue("coplay/emote_sounds", on); }
+		/**
+		 * The others' controller presses heard while the session shows the players' controllers (presssounds.h),
+		 * and how loud, 0..100; our own stay silent. Into our live stream and the OBS overlay as heard.
+		 */
+		bool GetCoPlayPressSounds() const		{ return settings.value("coplay/press_sounds", true).toBool(); }
+		void SetCoPlayPressSounds(bool on)		{ settings.setValue("coplay/press_sounds", on); }
+		int GetCoPlayPressVolume() const		{ return qBound(0, settings.value("coplay/press_volume", 50).toInt(), 100); }
+		void SetCoPlayPressVolume(int volume)		{ settings.setValue("coplay/press_volume", qBound(0, volume, 100)); }
 		/** Holding Create (Share, View) on a controller opens the emote wheel; it then stays out of the game. */
 		bool GetCoPlayEmoteCombo() const		{ return settings.value("coplay/emote_combo", true).toBool(); }
 		void SetCoPlayEmoteCombo(bool on)		{ settings.setValue("coplay/emote_combo", on); }

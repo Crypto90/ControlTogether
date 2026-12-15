@@ -647,6 +647,40 @@
     runVoice();
   }
 
+  // ------------------------------------------------------------------ presses
+
+  // The others' controller presses (web/js/presssounds.js, made in index.html), as the app plays them: the app's
+  // setting (Settings › Sound & Wi-Fi) and level, the streamer's own left out, while this source plays sound
+  // (the voices') and shows the players' controllers. Each from where its card is.
+  function pressesWanted() {
+    const c = effectiveConfig();
+    return voiceWanted() && !!c.presses && !!(c.pads || c.combined) && !!state.active && liveSession;
+  }
+
+  function placeOf(slot) {
+    const card = cards.get('p' + slot) || cards.get('combined');
+    const box = card && (card.padWrap || card.el);
+    if (!box) return 0;
+    const r = box.getBoundingClientRect();
+    const w = window.innerWidth || 1;
+    return Math.max(-1, Math.min(1, ((r.left + r.width / 2) / w) * 2 - 1));
+  }
+
+  function pressLook() {
+    const presses = window.psrptPresses;
+    if (!presses) return;
+    const c = effectiveConfig();
+    if (audio && presses.context !== audio) presses.useContext(audio);
+    presses.configure({ on: pressesWanted() && !!audio, volume: c.press_volume });
+    if (!presses.on) return;
+    const states = {};
+    const players = state.players || [];
+    players.forEach(function (p) { if (p.pad) states[String(p.slot)] = p.pad; });
+    const own = players.find(function (p) { return p.you; });
+    presses.look(states, players, own ? own.slot : -1, placeOf);
+  }
+  window.psrptPressLook = pressLook;
+
   // ------------------------------------------------------------------ chat
 
   // The latest messages, bottom left, each for half a minute. Messages that were
@@ -695,6 +729,7 @@
       config = Object.assign(config, JSON.parse(event.data));
       render();
       updateVoice();
+      pressLook();
     });
     // The Twitch elements are drawn by twitch.js
     source.addEventListener('twitch', function (event) {
@@ -725,6 +760,7 @@
       liveSession = true;
       state = next;
       render();
+      pressLook();
     });
     source.onerror = function () {
       // The app was closed. The browser reconnects by itself; show nothing meanwhile.

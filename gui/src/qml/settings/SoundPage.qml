@@ -149,6 +149,47 @@ C.SettingsPage {
                     textMinimum: 180
                 }
             }
+
+            // The others' button presses, while a session shows everybody's controller (presssounds.h)
+            C.SettingsGroup {
+                title: qsTr("Friends' controllers")
+
+                C.SettingsRow {
+                    title: qsTr("Hear their button presses")
+                    subtitle: qsTr("While a session shows everybody's controller: each friend's presses, from where their controller is drawn, as if they sat next to you. Yours stay silent. Also in your live stream and the OBS overlay.")
+                    keywords: qsTr("controller sounds clicks buttons presses friends")
+                    textMinimum: 180
+                    switchItem: pressSounds
+
+                    C.Toggle {
+                        id: pressSounds
+                        Accessible.name: qsTr("Hear their button presses")
+                        checked: Chiaki.settings.coplayPressSounds
+                        onToggled: Chiaki.settings.coplayPressSounds = checked
+                    }
+                }
+
+                C.SettingsRow {
+                    sub: true
+                    enabled: pressSounds.checked
+                    title: qsTr("Volume")
+                    keywords: qsTr("controller sounds clicks loudness")
+                    textMinimum: 90
+
+                    C.ValueSlider {
+                        Layout.preferredWidth: 190
+                        valueWidth: 48
+                        Accessible.name: qsTr("Volume of their button presses")
+                        from: 0
+                        to: 100
+                        stepSize: 5
+                        snapMode: QQC.Slider.SnapAlways
+                        value: Chiaki.settings.coplayPressVolume
+                        valueText: qsTr("%1 %").arg(Math.round(value))
+                        onMoved: Chiaki.settings.coplayPressVolume = Math.round(value)
+                    }
+                }
+            }
         }
 
         // ------------------------------------------------ right: speech, connection

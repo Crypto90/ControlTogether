@@ -185,6 +185,8 @@ class HudWeb(
     fun clear() = js("ctHud.clear()")
     /** This player is live now (LiveStream): who asked to be left out of streams says NOT IN STREAM. */
     fun live(on: Boolean) = js("ctHud.live($on)")
+    /** The others' controller presses (Settings › Sound & Wi-Fi): on, and how loud, 0..100. */
+    fun pressSounds(on: Boolean, volume: Int) = js("ctHud.pressSounds && ctHud.pressSounds($on, $volume)")
 
     init {
         LiveStream.hudMade(this)
@@ -215,6 +217,14 @@ class HudWeb(
                     }
                     // A premium pack's pictures and sounds: its file, checked here, handed to the display
                     "emotePackWanted" -> Emotes.wantPack(view.context, m.optString("pack")) { emotePack(it) }
+                    // While live: the others' controller presses as heard here, into the stream's mix
+                    "pressPcm" -> runCatching {
+                        val raw = android.util.Base64.decode(m.optString("pcm"), android.util.Base64.DEFAULT)
+                        val pcm = ShortArray(raw.size / 2)
+                        java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
+                        if (pcm.size >= 2 && LiveNative.running())
+                            LiveNative.pcm(LiveNative.PART_PRESSES, 0, pcm, pcm.size / 2, 2, m.optInt("rate", 48000))
+                    }
                     "touch" -> {
                         touching = m.optBoolean("on")
                         view.isFocusable = touching

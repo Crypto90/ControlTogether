@@ -62,6 +62,7 @@ import { resolveRoomLink, roomLinkName } from './roomlinks.js';
 import { parseRoomCode, resolveRoomCode } from './roomcode.js';
 import { PAGE_URL } from './servers.js';
 import { VoiceDialog } from './voicedialog.js';
+import { DEFAULT_VOLUME as PRESS_VOLUME, PressSounds } from './presssounds.js';
 import { SkinsDialog } from './skinsdialog.js';
 import { VideoPlayer } from './video.js';
 import { Upscaler } from './upscale.js';
@@ -311,6 +312,8 @@ try {
 }
 const dualsense = new DualSense();
 const sound = new Sound();
+// The others' controller presses while the display shows the controllers (presssounds.js), in the page's sound
+const presses = new PressSounds();
 const camera = new Camera();
 let avatar = null; // {ref, data}
 let voiceOn = false;
@@ -361,7 +364,7 @@ let statsLast = { at: 0, bytes: 0, shown: 0, fragments: 0, nacks: 0 };
 let weakNote = new WeakNote();
 let numbers = { mbps: '0.0', fps: 0, loss: 0 };
 const prefs = { volume: 100, voiceVolume: 100, camSize: 1, camOn: false, mode: 'fit', zoom: 0, noStreams: false, showCams: true, picture: P.PICTURE_AUTO, quality: 'default',
-  musicVolume: 70, musicDuck: true, musicMuted: false };
+  musicVolume: 70, musicDuck: true, musicMuted: false, pressSounds: true, pressVolume: PRESS_VOLUME };
 
 // ------------------------------------------------------------------ small helpers
 
@@ -3348,6 +3351,28 @@ function onInputs(inputs) {
     nightButtons.set(p.slot, p.buttons >>> 0);
   }
   hud.setPadStates(states);
+  pressLook(states);
+}
+
+/** The others' presses heard with the picture of them, from where each controller is drawn; ours stay silent. */
+function pressLook(states) {
+  if (!sound.context) return;
+  presses.useContext(sound.context);
+  presses.configure({ on: prefs.pressSounds && hud.wantPads, volume: prefs.pressVolume });
+  presses.look(states, playersNow(), lastState ? lastState.yourSlot : -1, (slot) => hud.padPlace(slot));
+}
+
+/** "Hear their button presses" and its volume (Voice & webcam › Friends' controllers), as the app's. */
+function setPressSounds(on, volume) {
+  if (on !== undefined) {
+    prefs.pressSounds = !!on;
+    remember('psrpt.pressSounds', prefs.pressSounds ? '1' : '0');
+  }
+  if (volume !== undefined) {
+    prefs.pressVolume = Math.max(0, Math.min(100, Math.round(volume)));
+    remember('psrpt.pressVolume', prefs.pressVolume);
+  }
+  presses.configure({ on: prefs.pressSounds && hud.wantPads && !!sound.context, volume: prefs.pressVolume });
 }
 
 // ------------------------------------------------------------------ chat
@@ -3932,6 +3957,10 @@ function start() {
   prefs.musicVolume = Number.isFinite(musicVolume) ? Math.max(0, Math.min(100, Math.round(musicVolume))) : 70;
   prefs.musicDuck = recall('psrpt.musicDuck', '1') !== '0';
   prefs.musicMuted = recall('psrpt.musicMuted') === '1';
+  // The others' controller presses: on, quiet, unless changed
+  prefs.pressSounds = recall('psrpt.pressSounds', '1') !== '0';
+  const pressVolume = Number(recall('psrpt.pressVolume', String(PRESS_VOLUME)));
+  prefs.pressVolume = Number.isFinite(pressVolume) ? Math.max(0, Math.min(100, Math.round(pressVolume))) : PRESS_VOLUME;
   sound.setGameVolume(prefs.volume / 100);
   sound.setVoiceVolume(prefs.voiceVolume / 100);
   sound.setMusicVolume(prefs.musicVolume / 100);
@@ -4475,6 +4504,8 @@ function start() {
       canVoice: Sound.supported(),
       musicVolume: prefs.musicVolume,
       musicDuck: prefs.musicDuck,
+      pressSounds: prefs.pressSounds,
+      pressVolume: prefs.pressVolume,
     }),
     onPref: (name, value) => {
       if (name === 'voice') remember('psrpt.voice', value ? '1' : '0');
@@ -4482,6 +4513,8 @@ function start() {
       else if (name === 'voiceVolume') setVoiceVolume(value);
       else if (name === 'musicVolume') setMusicVolume(value);
       else if (name === 'musicDuck') setMusicDuck(value);
+      else if (name === 'pressSounds') setPressSounds(value, undefined);
+      else if (name === 'pressVolume') setPressSounds(undefined, value);
       else if (name === 'showCams') {
         prefs.showCams = !!value;
         remember('psrpt.cams', value ? '1' : '0');

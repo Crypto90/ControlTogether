@@ -335,6 +335,8 @@ void QmlBackend::initOverlay()
     connect(live_skins, &LiveSkins::changed, overlay, demo);
     demo();
     overlay->ApplySettings();
+    // The controller press sounds' switch and level reach the overlay as they change (its "config")
+    connect(settings_qml, &QmlSettings::coplayChanged, overlay, &OverlayServer::ApplySettings);
     live_scenes->SetOverlayUrl(overlay->Url());
     initDisplays();
 }

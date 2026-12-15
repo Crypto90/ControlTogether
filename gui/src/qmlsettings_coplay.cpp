@@ -1889,6 +1889,33 @@ void QmlSettings::setCoplayEmoteSounds(bool on)
     emit coplayChanged();
 }
 
+bool QmlSettings::coplayPressSounds() const
+{
+    return settings->GetCoPlayPressSounds();
+}
+
+void QmlSettings::setCoplayPressSounds(bool on)
+{
+    if (on == settings->GetCoPlayPressSounds())
+        return;
+    settings->SetCoPlayPressSounds(on);
+    emit coplayChanged();
+}
+
+int QmlSettings::coplayPressVolume() const
+{
+    return settings->GetCoPlayPressVolume();
+}
+
+void QmlSettings::setCoplayPressVolume(int volume)
+{
+    volume = std::clamp(volume, 0, 100);
+    if (volume == settings->GetCoPlayPressVolume())
+        return;
+    settings->SetCoPlayPressVolume(volume);
+    emit coplayChanged();
+}
+
 bool QmlSettings::coplayEmoteCombo() const
 {
     return settings->GetCoPlayEmoteCombo();
