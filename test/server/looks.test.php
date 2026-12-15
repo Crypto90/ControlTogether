@@ -1535,6 +1535,65 @@ check('the list names a look\'s own pack\'s look, and an earned pack as earned',
 [$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'peek', 'code' => (string) $set_code]);
 check('peek names a full set\'s emote pack, nameplate and entrance too (for gifts)', $s === 200 && ($b['emotes'] ?? null) === ['neon-signs']
     && ($b['plates'] ?? null) === ['neon-night'] && ($b['entrances'] ?? null) === ['neon-arrival'], [$s, $b]);
+// Entrances (docs/entrances.md; their drawings and sounds in signed files, <id>.psrptentrance): listed for
+// the apps' choice and their files, Pop in never, a look's own with its look; each one a code holds is an
+// ownership proof "entrance:<id>" a guest's Hello carries
+file_put_contents($work . '/looks/entrances.json', json_encode(['entrances' => [
+    ['id' => 'royal', 'name' => 'Royal', 'kofi' => 'abc123def1', 'version' => 2],
+    ['id' => 'neon-arrival', 'name' => 'Neon Night', 'look' => 'neon-night'],
+    ['id' => 'later-arrival', 'name' => 'Later', 'look' => 'later'],
+    ['id' => 'warp', 'name' => 'Warp', 'from' => gmdate('Y-m-d', time() + 86400 * 3)],
+    ['id' => 'kindred', 'name' => 'Kindred', 'earned' => true],
+    ['id' => 'hello', 'name' => 'Pop in'],
+    ['id' => '../up', 'name' => 'Escape'],
+]]));
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+check('the list names the released entrances, a look\'s own with its look and Kindred as earned; never a later one, Pop in or a broken id',
+    $s === 200 && ($b['entrances'] ?? null) === [['id' => 'royal', 'name' => 'Royal', 'kofi' => 'abc123def1', 'version' => 2],
+        ['id' => 'neon-arrival', 'name' => 'Neon Night', 'kofi' => '', 'version' => 1, 'look' => 'neon-night'],
+        ['id' => 'kindred', 'name' => 'Kindred', 'kofi' => '', 'version' => 1, 'earned' => true]], [$s, $b['entrances'] ?? null]);
+[$s] = call($url, 'GET', ['v' => '1', 'entrance' => 'royal']);
+check('no file for an entrance whose file is not there yet', $s === 404, $s);
+$entrance_file = "PSEN\x01" . str_repeat("\x07", 64) . random_bytes(300);
+foreach (['royal', 'warp', 'later-arrival', 'hello'] as $e) {
+    file_put_contents($work . '/looks/' . $e . '.psrptentrance', $entrance_file);
+}
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+$listed = array_column($b['entrances'] ?? [], null, 'id');
+check('with its file, an entrance says how large it is', ($listed['royal']['size'] ?? 0) === strlen($entrance_file)
+    && !isset($listed['neon-arrival']['size']), $listed);
+[$s, $raw, , $type] = call($url, 'GET', ['v' => '1', 'entrance' => 'royal']);
+check('a released entrance\'s file goes to anybody, as it is', $s === 200 && $raw === $entrance_file
+    && strpos((string) $type, 'application/octet-stream') === 0, [$s, $type]);
+[$s] = call($url, 'GET', ['v' => '1', 'entrance' => 'warp']);
+[$s2] = call($url, 'GET', ['v' => '1', 'entrance' => 'later-arrival']);
+[$s3] = call($url, 'GET', ['v' => '1', 'entrance' => 'hello']);
+[$s4] = call($url, 'GET', ['v' => '1', 'entrance' => '../royal']);
+check('never one before its day, a look\'s before its look, Pop in or another folder', $s === 404 && $s2 === 404 && $s3 === 404 && $s4 === 404,
+    [$s, $s2, $s3, $s4]);
+foreach (['royal', 'warp', 'later-arrival', 'hello'] as $e) {
+    unlink($work . '/looks/' . $e . '.psrptentrance');
+}
+[$st, $out, $err] = $cli(['issue', 'kofi-entrance-0001', 'entrance:royal', 'plate:aurora']);
+check('the operator issues a code for an entrance and a nameplate', $st === 0 && preg_match($code_re, $out, $m) === 1
+    && strpos($out, 'entrance royal') !== false && strpos($out, 'nameplate aurora') !== false, [$st, $out, $err]);
+$entrance_code = $m[0] ?? '';
+$entrance_owner = $b64(random_bytes(32));
+$entrance_inst = $b64(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()));
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'redeem', 'code' => $entrance_code, 'owner' => $entrance_owner, 'inst' => $entrance_inst]);
+$items = $proofs_of($b);
+check('redeemed, it names its entrance and proves it, with the nameplate', $s === 200 && ($b['entrances'] ?? null) === ['royal']
+    && isset($items['entrance:royal'], $items['plate:aurora']) && count($items) === 2, [$s, $b]);
+check('the entrance\'s proof written exactly as coplay reads it, for this installation',
+    preg_match('/^\{"v":1,"inst":"[A-Za-z0-9_-]{43}","item":"entrance:royal","iat":[0-9]+,"exp":[0-9]+\}$/', (string) ($items['entrance:royal']['payload'] ?? '')) === 1
+    && ($items['entrance:royal']['inst'] ?? '') === $entrance_inst, $items);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $entrance_owner, 'inst' => $entrance_inst]);
+check('and again whenever the app asks for its proofs', $s === 200 && isset($proofs_of($b)['entrance:royal']), [$s, $b]);
+$supporter_owner = $b64(random_bytes(32));
+$supporter_inst = $b64(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()));
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $supporter_owner, 'inst' => $supporter_inst, 'key' => $supporter_key]);
+check('a supporter gets no entrance\'s proof: the supporter\'s proof covers every one but Kindred', $s === 200
+    && isset($proofs_of($b)['supporter:project']) && !array_filter(array_keys($proofs_of($b)), fn ($i) => strncmp($i, 'entrance:', 9) === 0), [$s, $b]);
 unlink($work . '/looks/emotes.json');
 unlink($work . '/looks/entrances.json');
 
@@ -1590,7 +1649,7 @@ check('the Kindred set, of every kind one, the inviter\'s already', is_array($re
     && ($record['plates'] ?? []) === ['kindred'] && ($record['emotes'] ?? []) === ['kindred'] && ($record['entrances'] ?? []) === ['kindred']
     && ($record['looks'] ?? []) === ['kindred'] && ($record['owners'] ?? []) === [hash('sha256', $inviter)], $record);
 [$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $inviter, 'inst' => $inviter_inst]);
-check('its nameplate\'s proof comes with the others', $s === 200 && isset($proofs_of($b)['plate:kindred']), [$s, $b]);
+check('its nameplate\'s and its entrance\'s proofs come with the others', $s === 200 && isset($proofs_of($b)['plate:kindred'], $proofs_of($b)['entrance:kindred']), [$s, $b]);
 [, , [$s, , $b]] = $friend('192.0.2.5');
 check('later friends change nothing', $s === 200 && ($b['done'] ?? null) === true, [$s, $b]);
 // The Kindred look is earned: listed as such with no Ko-fi item, never a supporter key's, the inviter's by the set's code

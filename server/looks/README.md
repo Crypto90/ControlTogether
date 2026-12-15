@@ -198,6 +198,36 @@ pack's pictures and sounds are one signed file, `<id>.psrptemote`, which this se
 - A supporter has every pack: the host takes that from the supporter's proof, so there is no `emote:`
   proof for packs a code does not hold.
 
+### Entrances
+
+How a player arrives over the game picture when they come into a session (docs/entrances.md). Pop in
+(`hello`) is in the apps and everybody's; each other entrance's drawings and sound are one signed file,
+`<id>.psrptentrance`, which this server hands out. `entrances.json` in the looks folder lists them (never
+`hello`):
+
+```json
+{"entrances":[{"id":"royal","name":"Royal","version":1,"kofi":"..."},
+              {"id":"coffee-house","name":"Coffee House","version":1,"look":"coffee-house"},
+              {"id":"kindred","name":"Kindred","version":1,"earned":true}, ...]}
+```
+
+- The files are made by `promo/entrances/make-entrances.cjs` with the skins' content key (private, like the
+  skins' sources): copy them and `entrances.json` into the looks folder. One with a `from` day comes on that
+  day; a look's own (`"look"`) comes with its look and never before it; a new `version` makes the apps fetch
+  its file again.
+- `GET ?v=1` lists the released ones as `"entrances"` (id, name, kofi, version, `look` for a look's own,
+  `earned` for Kindred, and `size` once the file is there), for the apps' choice and their files;
+  `GET ?v=1&entrance=<id>` is a released entrance's file, to anybody: everybody in a session sees whoever
+  arrives in it. The apps check its signature (coplay/emotepack.h: `"PSEN"`, the format, Ed25519 over the
+  rest, then the JSON as qCompress writes it) and keep it.
+- A code holds entrances as `"entrances":["royal"]` (`php psrpt_looks.php issue <order> entrance:royal`, a
+  look's full set, or the Kindred set); redeem, peek and purchases say them as `"entrances"`. Each entrance
+  owned is an ownership proof `entrance:<id>` (below), which a guest's Hello carries, signed for it, as a
+  nameplate's.
+- A supporter has every one but Kindred: the host takes that from the supporter's proof, so there is no
+  `entrance:` proof for entrances a code does not hold. Kindred is never sold; Bring your friends gives it,
+  and it shows only with its proof, a supporter's too.
+
 ## The codes folder
 
 `PSRPT_LOOKS_CODES_DIR` (unless set, `codes` in the looks folder) holds the codes. Unlike the packs
@@ -378,12 +408,12 @@ that a skin or look added to an app's settings by hand stops counting. CryptoPad
   (`PSRPT_PROOF_PUBKEY` in CMakeLists.txt, and CryptoPad's). It refuses to overwrite a key: a new one
   makes every proof given out so far worthless. Back the file up with the codes folder.
 - **A proof** is `psrpt-o1.<payload>.<signature>`, base64url, the payload
-  `{"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>"|"emote:<id>"|"plate:<id>","iat":<now>,"exp":<now + 365 days>}`
+  `{"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>"|"emote:<id>"|"plate:<id>"|"entrance:<id>","iat":<now>,"exp":<now + 365 days>}`
   signed with Ed25519 (coplay/include/coplay/ownership.h reads it). One for each released skin, each
-  look, each emote pack and each nameplate of the installation's live codes; none for a membership (its
-  supporter key is its proof). A guest sends a pack's proof with each emote of it, signed for the session
-  (coplay EmoteChallenge), and the host passes the emote on only with it. A nameplate's proof goes in
-  the guest's Hello, signed for it (coplay WearChallenge).
+  look, each emote pack, each nameplate and each entrance of the installation's live codes; none for a
+  membership (its supporter key is its proof). A guest sends a pack's proof with each emote of it, signed
+  for the session (coplay EmoteChallenge), and the host passes the emote on only with it. A nameplate's
+  and an entrance's proof go in the guest's Hello, signed for it (coplay WearChallenge).
 - **A supporter's proof** (`"item":"supporter:project"`, until the key runs out): `action=proof` with
   the supporter key in `key` adds it when the key is valid now (signed, not withdrawn, not run out);
   otherwise it adds none and the answer says why in `"supporter"`. A guest's Hello carries it instead
@@ -441,6 +471,8 @@ linked to them (docs/friends.md "Bring your friends").
 GET  ?v=1                  {"v":1,"ok":true,"looks":[{"id","name","version","size","from","preview","kofi"}],
                             "next":{"from","hint","tease","skin":{"tease"}}} ("next", "tease" and "skin" only when there is one)
 GET  ?v=1&preview=<id>     image/jpeg
+GET  ?v=1&emote=<id>       an emote pack's file (application/octet-stream), see Emote packs
+GET  ?v=1&entrance=<id>    an entrance's file (application/octet-stream), see Entrances
 POST v=1 action=proof owner=<token> inst=<installation key>
                            {"ok":true,"proofs":["psrpt-o1.…"]}; 503 no_proofs (no proof key), 403 other_installation
 POST v=1 action=get id=<id> key=<supporter key>
