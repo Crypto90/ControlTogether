@@ -2962,19 +2962,23 @@ TEST(net_entrances_everybody_sees_only_what_the_host_checked)
 	CHECK(ReadHello(r, back) && back.wears.size() == 1 && back.wears[0].item == "plate:aurora" && back.wears[0].sig == plate.sig);
 
 	// A whole set bought (its skin, nameplate and entrance, each with its proof) fits the Hello's one
-	// packet with the longest name; what does not fit goes, the entrance first (ClientConfig::wears)
+	// packet with the longest name; what does not fit goes, the entrance first (ClientConfig::wears).
+	// With the longest look id in use (16 letters, Midnight Circuit): a new look's id stays this short,
+	// or a whole set's entrance would not fit and its wearer would arrive in Pop in.
+	const std::string longest = "midnight-circuit";
+	CHECK(longest.size() == 16);
 	HelloPayload set;
 	set.name = std::string(kMaxNameLength, 'n');
 	set.avatar.size = 1000;
 	set.look.kind = LookKind::Skin;
 	set.look.skin.size = 4000;
-	set.ownership_proof = proof_for(ann.pub, "skin", "coffee-house", server_seed);
+	set.ownership_proof = proof_for(ann.pub, "skin", longest, server_seed);
 	Wear set_plate;
-	set_plate.item = "plate:coffee-house";
-	set_plate.proof = proof_for(ann.pub, "plate", "coffee-house", server_seed);
+	set_plate.item = "plate:" + longest;
+	set_plate.proof = proof_for(ann.pub, "plate", longest, server_seed);
 	Wear set_entrance;
-	set_entrance.item = "entrance:coffee-house";
-	set_entrance.proof = proof_for(ann.pub, "entrance", "coffee-house", server_seed);
+	set_entrance.item = "entrance:" + longest;
+	set_entrance.proof = proof_for(ann.pub, "entrance", longest, server_seed);
 	set.wears = { set_plate, set_entrance };
 	std::vector<uint8_t> set_buf;
 	ByteWriter sw(set_buf);
