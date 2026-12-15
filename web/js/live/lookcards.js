@@ -248,7 +248,7 @@ export function lookGroup(h) {
     const withSkin = !owned && !!skin && !skin.owned;
     const card = button(`lw-card lw-store-card${s.isNew ? ' fresh' : ''}`, '', () => {
       if (owned) store.installStoreLook(s.id);
-      else if (!s.earned) h.open(s.shopUrl || KOFI_SHOP);
+      else if (!s.earned) (h.openShop ? h.openShop('', `look:${s.id}`) : h.open(s.shopUrl || KOFI_SHOP));
     });
     card.disabled = !!s.busy;
     card.style.setProperty('--accent', s.accent || '#00f2ff');
@@ -278,9 +278,9 @@ export function lookGroup(h) {
 
   function moreLooks() {
     const supporter = store.supporter;
-    const card = button('lw-card lw-more', '', () => h.open(supporter ? KOFI_POSTS : KOFI_SHOP));
-    const title = supporter ? 'Your looks on Ko-fi' : 'More looks';
-    const line = supporter ? 'Every look is included for you, and a new one comes every week.' : '3 € each, or every one while you\'re a supporter.';
+    const card = button('lw-card lw-more', '', () => (supporter ? h.open(KOFI_POSTS) : h.openShop ? h.openShop('looks', '') : h.open(KOFI_SHOP)));
+    const title = supporter ? 'Your looks on Ko-fi' : 'The shop';
+    const line = supporter ? 'Every look is included for you, and a new one comes every week.' : 'Every look in the shop: 3 € each, or a whole set for 9 €.';
     card.setAttribute('aria-label', `${title}. ${line}`);
     const badge = el('span', 'lw-more-badge');
     badge.append(anyIcon(supporter ? 'heart' : 'plus', 22));
@@ -331,7 +331,8 @@ export function lookGroup(h) {
     const fresh = installed.filter((l) => !l.locked && (byId[l.id] || {}).ribbon && l.id !== chosenId)
       .sort((a, b) => String(byId[b.id].from || '').localeCompare(String(byId[a.id].from || '')));
     const rest = installed.filter((l) => !fresh.some((f) => f.id === l.id));
-    const missing = storeList.filter((l) => !l.installed || l.update);
+    // One's own to install (a supporter's: every one sold; an earned one by its code); the rest is in the shop
+    const missing = storeList.filter((l) => (!l.installed || l.update) && (l.owned || (store.supporter && !l.locked && !l.earned)));
     const own = { id: '', name: 'ControlTogether', author: "The app's own", previewUrl: '',
       colors: { ground: '#0c0a1d', accent: '#8c52ff', accent2: '#f0469b', ink: '#f3f1ff' } };
     const cards = [own, ...fresh].map((l) => lookCard(l, byId));

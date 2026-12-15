@@ -28,6 +28,7 @@ QtObject {
     property bool showGame: false
     property string friendsJoin: ""
     property bool readReceipts: false
+    property bool shareOwned: false
     function played() { return undefined; }
     function vouched() { return undefined; }
     function removeDevice() { return undefined; }

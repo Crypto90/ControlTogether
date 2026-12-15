@@ -44,6 +44,9 @@ import { plateFrame, plateName } from './plateview.js';
 import { KEY_ENTRANCE, entranceGroup, entranceIdForm, wearableEntrances } from './entrancechooser.js';
 import { addEntrance, readEntranceBody, setEntranceSource } from './entrancefiles.js';
 import { entranceEarned } from './entrancemotion.js';
+import { keepOwned, ownedFrom, ownedOfProofs } from './ownedhere.js';
+import { ShopView } from './shopview.js';
+import { GiftSource } from './friends/giftview.js';
 
 const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
 const KOFI_SHOP = 'https://ko-fi.com/crypto90/shop';
@@ -56,6 +59,8 @@ const KEY_PROOFS_AT = 'ct.skins.proofsAt';
 const KEY_PLATE = 'ct.skins.plate';
 const KEY_PLATES = 'ct.skins.plates';
 const KEY_ENTRANCES = 'ct.skins.entrances';
+/** What the looks server's proofs name (ownedhere.js), kept for the list of what this app owns. */
+const KEY_PROVEN = 'ct.skins.proven';
 
 /**
  * What the looks server's proofs say this installation owns of a kind ("plate:<id>", "entrance:<id>"): read
@@ -239,6 +244,7 @@ setEntranceSource(async (id) => {
 class Page {
   constructor() {
     this.list = null; // the looks server's skins: [{id, name, version, family, kofi, about}]
+    this.earnedLooks = new Set();
     this.listError = '';
     this.read = new Map(); // id -> the skin, read (null while it is fetched)
     this.tryOn = '';
@@ -268,8 +274,10 @@ class Page {
   }
 
   owns(id) {
-    // A supporter has every skin, but an earned one (Kindred) only as anybody else does: by its code's proof
-    const earnedOne = earned((this.list || []).find((s) => s.id === id));
+    // A supporter has every skin, but an earned one (Kindred, an earned look's skin) only as anybody else
+    // does: by its code's proof
+    const skin = (this.list || []).find((x) => x.id === id);
+    const earnedOne = id === 'kindred' || earned(skin) || !!(skin && this.earnedLooks.has(skin.look));
     return (skins.supporter && !earnedOne) || skins.owned.includes(id);
   }
 
@@ -280,6 +288,77 @@ class Page {
   changed() {
     this.draw();
     this.push();
+    this.noteOwned();
+  }
+
+  /** The things the proofs name, kept with those of earlier proofs. */
+  keepProven(proofs) {
+    const had = this.proven;
+    const now = [...new Set([...had, ...ownedOfProofs(proofs)])];
+    if (now.length !== had.length) skins.set(KEY_PROVEN, JSON.stringify(now));
+  }
+
+  get proven() {
+    try {
+      const v = JSON.parse(skins.get(KEY_PROVEN, '[]'));
+      return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  /** The looks redeemed here, by their ids. */
+  get redeemedLooks() {
+    try {
+      const v = JSON.parse(skins.get(REDEEMED_KEY, '[]'));
+      return Array.isArray(v) ? v.filter((id) => typeof id === 'string') : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  /** What this app owns: for its friends panel to tell the friends (ownedhere.js), and the shop's "Yours". */
+  ownedNow() {
+    const o = ownedFrom({ skins: skins.owned, looks: this.redeemedLooks, plates: this.ownedPlates, supporter: !!skins.supporter });
+    return { items: [...new Set([...o.items, ...this.proven])].sort(), all: o.all };
+  }
+
+  noteOwned() {
+    keepOwned(this.ownedNow());
+  }
+
+  /**
+   * The shop for oneself (shopview.js): on a shelf, or at one thing's page. Its list, pictures and
+   * peeks come through the app (call fetch, binary for pictures), as the rest of this page's.
+   */
+  openShop(only = '', what = '') {
+    if (!this.shop) {
+      const fetchFn = async (url, init = {}) => {
+        const r = await call('fetch', { url: String(url), body: init.body ? String(init.body) : '', binary: !!init.binary });
+        const status = r ? Number(r.status) || 0 : 0;
+        return { ok: status >= 200 && status < 300, status, text: async () => (r && r.text) || '',
+          arrayBuffer: async () => (r && r.base64 ? bytes(r.base64).buffer : new ArrayBuffer(0)) };
+      };
+      this.shop = new ShopView({
+        source: new GiftSource(fetchFn, LOOKS_URL),
+        open: (url) => call('open', { url }),
+        kofi: this.kofi,
+        redeem: async (code) => {
+          const text = await this.redeem(code);
+          return { ok: !this.noteFailed, text };
+        },
+        use: async (ref) => {
+          await this.usePurchase(ref);
+          return { answer: { ok: !this.noteFailed } };
+        },
+        owns: (w) => this.ownedNow().items.includes(w),
+        supporter: () => !!skins.supporter,
+        wear: () => this.changed(),
+        closed: () => this.changed(),
+      });
+      document.body.append(this.shop.el);
+    }
+    this.shop.start({ mode: 'me', only, what, who: null });
   }
 
   draw() {
@@ -344,6 +423,7 @@ class Page {
       call('setProofs', { proofs: a.proofs });
       this.keepPlates(platesOfProofs(a.proofs));
       this.keepEntrances(entrancesOfProofs(a.proofs));
+      this.keepProven(a.proofs);
     }
     if (Array.isArray(a.plates)) this.keepPlates(a.plates.filter((id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(id)));
     if (Array.isArray(a.entrances)) this.keepEntrances(a.entrances.filter(entranceIdForm));
@@ -420,6 +500,7 @@ class Page {
         call('setProofs', { proofs: answer.proofs });
         this.keepPlates(platesOfProofs(answer.proofs));
         this.keepEntrances(entrancesOfProofs(answer.proofs));
+        this.keepProven(answer.proofs);
         skins.set(KEY_PROOFS_AT, String(Date.now()));
       }
     }
@@ -438,6 +519,8 @@ class Page {
       // The entrances out: the apps' own and the looks' own (entrancechooser.js)
       this.listedEntrances = Array.isArray(a.entrances) ? a.entrances.filter((e) => e && typeof e.id === 'string') : [];
       for (const l of Array.isArray(a.looks) ? a.looks : []) if (l && typeof l.id === 'string') this.looksNames[l.id] = String(l.name || l.id);
+      // Earned looks (Kindred): their skins are never a supporter's
+      this.earnedLooks = new Set((Array.isArray(a.looks) ? a.looks : []).filter((l) => l && l.earned === true).map((l) => l.id));
       // The skin of next week's look: its tease and the look's day and hint, nothing that names it
       this.nextRaw = parseList(a).next;
       this.listError = '';
@@ -522,16 +605,16 @@ class Page {
       title: 'Your nameplate',
       textMin: 150,
       subtitle: supporter ? 'A frame round your picture and your name in its colours: your friends see it, and everybody you play with. As a supporter every nameplate is yours.'
-        : 'A frame round your picture and your name in its colours: your friends see it, and everybody you play with. 2 € each on Ko-fi, yours for good; or every one while you\'re a supporter.',
-      controls: supporter ? [] : [pill('ghost', 'Ko-fi shop', 'link', () => call('open', { url: KOFI_SHOP }))],
+        : 'A frame round your picture and your name in its colours: your friends see it, and everybody you play with. Yours show here; every one is in the Shop.',
+      controls: [pill(supporter ? 'ghost' : 'brand', 'Shop', 'gift', () => this.openShop('plates'))],
     })];
     const g = group('Nameplate', rows);
     const grid = el('div', 'plate-grid');
     grid.setAttribute('role', 'radiogroup');
     grid.setAttribute('aria-label', 'Your nameplate');
     const worn = this.plate;
-    // The apps' own and the looks' own the server listed (only those out, with their looks)
-    for (const id of ['', ...Object.keys(allPlates())]) grid.append(this.plateTile(id, worn));
+    // One's own (the apps' and the looks' the server listed): the others are in the shop
+    for (const id of ['', ...Object.keys(allPlates())]) if (!id || this.ownsPlate(id)) grid.append(this.plateTile(id, worn));
     g.card.append(grid);
     return g;
   }
@@ -558,7 +641,7 @@ class Page {
     b.addEventListener('click', () => {
       if (owned) {
         if (!chosen) this.setPlate(id);
-      } else if (!earned) call('open', { url: KOFI_SHOP });
+      } else if (!earned) this.openShop('', `plate:${id}`);
     });
     return b;
   }
@@ -622,8 +705,8 @@ class Page {
       textMin: 150,
       subtitle: supporter ? 'Every skin is yours as a supporter. Everybody in your sessions sees the one you wear.'
         : credits ? `You may choose ${credits} more skin${credits === 1 ? '' : 's'} with your code: try one on, then choose it. It stays yours.`
-          : 'Each 3 € on Ko-fi, any four for 9 €, matching sets with a code for each friend 5 € for two or 9 € for four, or all of them with a membership. Try one on to see it on your controller.',
-      controls: supporter ? [] : [pill('ghost', 'Ko-fi shop', 'link', () => call('open', { url: KOFI_SHOP }))],
+          : 'Your skins, on your controller in every session. Every skin is in the Shop: each 3 €, any four for 9 €, matching sets with a code for each friend 5 € for two or 9 € for four.',
+      controls: [pill(supporter ? 'ghost' : 'brand', 'Shop', 'gift', () => this.openShop('skins'))],
     });
     const rows = [intro];
     const trying = this.tryOn ? (this.list || []).find((s) => s.id === this.tryOn) : null;
@@ -632,11 +715,11 @@ class Page {
       if (earned(trying)) {
         // Earned by bringing friends: nothing to buy or choose
       } else if (inSet(trying)) {
-        // A matching skin comes with its set: a code for each friend
-        if (!this.owns(trying.id)) controls.push(pill('ghost', trying.setOf === 4 ? 'All four · 9 €' : 'Both · 5 €', 'link', () => call('open', { url: setUrl(trying) })));
+        // A matching skin comes with its set: a code for each friend (the set's page in the shop)
+        if (!this.owns(trying.id)) controls.push(pill('ghost', trying.setOf === 4 ? 'All four · 9 €' : 'Both · 5 €', 'gift', () => this.openShop('', `match:${trying.set}`)));
       } else {
         if (credits > 0 && !this.owns(trying.id)) controls.push(pill('primary', `Choose it · ${credits} left`, '', () => this.confirmChoose(trying)));
-        if (!this.owns(trying.id)) controls.push(pill('ghost', 'Get it · 3 €', 'link', () => call('open', { url: trying.kofi ? 'https://ko-fi.com/s/' + trying.kofi : KOFI_SHOP })));
+        if (!this.owns(trying.id)) controls.push(pill('ghost', 'Get it · 3 €', 'gift', () => this.openShop('', `skin:${trying.id}`)));
       }
       controls.push(pill('ghost', 'Take it off', '', () => {
         this.tryOn = '';
@@ -668,8 +751,13 @@ class Page {
     if (this.list === null) g.card.append(el('p', 'skin-section-note', 'Looking for the skins…'));
     else if (this.listError) g.card.append(el('p', 'skin-section-note', this.listError));
     const nextSkin = nextLook(this.nextRaw);
+    // One's own; with skins still to choose by a code, every one (tried on, then chosen); the rest is in the shop
+    const shown = (sk) => credits > 0 || this.owns(sk.id);
+    if (this.list && this.list.length && !this.list.some(shown)) {
+      g.card.append(el('p', 'skin-section-note', 'No skins of your own yet. Browse them all in the Shop.'));
+    }
     for (const [family, title] of FAMILIES) {
-      const list = (this.list || []).filter((s) => (s.family || 'own') === family);
+      const list = (this.list || []).filter((s) => (s.family || 'own') === family && shown(s));
       // The looks' skins start with the one of next week's look, teased, as the Look page does
       const teased = family === 'look' && !!nextSkin && !!nextSkin.skinTease;
       if (!list.length && !teased) continue;
@@ -772,7 +860,8 @@ class Page {
     bar.append(head, el('small', `skin-card-line${all ? '' : ' to-buy'}`, line));
     card.append(pic, bar);
     card.setAttribute('aria-label', `${set.name}. ${line}`);
-    card.addEventListener('click', () => call('open', { url: set.kofi ? `https://ko-fi.com/s/${set.kofi}` : KOFI_SHOP }));
+    // The set's page in the shop: for oneself, or to give (its codes are one for each friend)
+    card.addEventListener('click', () => this.openShop('', `match:${set.set}`));
     return card;
   }
 
@@ -892,6 +981,10 @@ const super_setKey = (key) => Skins.prototype.setSupporterKey.call(skins, key).t
 
 const page = new Page();
 window.ctLooks = {
+  /** The shop for oneself (the Stream scenes page asks the app for it): on a shelf, or at one thing's page. */
+  shop(only, what) {
+    page.openShop(String(only || ''), String(what || ''));
+  },
   pad(state) {
     page.pad = typeof state === 'string' ? JSON.parse(state) : state;
   },

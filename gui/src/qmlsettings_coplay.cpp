@@ -469,14 +469,20 @@ void QmlSettings::redeemCode(const QString &text, const QString &where)
             emit codeChanged();
             return;
         }
-        TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Redeemed."), code_last, a.skins, a.skin_credits);
+        TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Redeemed."), code_last, a.skins, a.skin_credits,
+            int(a.plates.size() + a.emotes.size() + a.entrances.size()));
     });
 }
 
 void QmlSettings::TakeRedeemed(const QStringList &looks, const QString &member, const QString &key, bool replace_own, const QString &lead,
-    const QString &code, const QStringList &skins, int skin_credits)
+    const QString &code, const QStringList &skins, int skin_credits, int pieces)
 {
     QStringList said;
+    // Nameplates, emote packs and entrances: theirs by the proofs that came with the answer
+    if (pieces > 0) {
+        said << tr("Its nameplates, emotes and entrances are yours: the nameplate under Settings › Controller skins, emotes and entrances in every session.");
+        emit piecesRedeemed();
+    }
     // Controller skins: those it covers are this computer's for good; skins it may still choose wait there
     if (!skins.isEmpty() || skin_credits > 0) {
         emit skinsRedeemed(code, skins, skin_credits);
@@ -622,7 +628,8 @@ void QmlSettings::confirmMove(const QString &number)
             move_sent = false;
             move_failed = false;
             move_note.clear();
-            TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Moved to this computer."), code_last, a.skins, a.skin_credits);
+            TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Moved to this computer."), code_last, a.skins, a.skin_credits,
+            int(a.plates.size() + a.emotes.size() + a.entrances.size()));
             return;
         }
         move_failed = true;
@@ -927,7 +934,8 @@ void QmlSettings::usePurchase(const QString &ref)
             return;
         }
         // Skins to choose are chosen by the purchase's ref: there is no code here
-        TakeRedeemed(a.looks, a.member, a.key, false, tr("It's yours here."), QStringLiteral("ref:") + ref, a.skins, a.skin_credits);
+        TakeRedeemed(a.looks, a.member, a.key, false, tr("It's yours here."), QStringLiteral("ref:") + ref, a.skins, a.skin_credits,
+            int(a.plates.size() + a.emotes.size() + a.entrances.size()));
         refreshPurchases();
     });
 }

@@ -1303,6 +1303,8 @@ signals:
     void purchaseGiven(const QString &ref, const QString &code, const QString &error, const QString &reason);
     /** A code brought looks: the project's looks are to be listed again. */
     void codeRedeemed();
+    /** A code brought nameplates, emote packs or entrances: their proofs are new (LiveSkins reads them again). */
+    void piecesRedeemed();
     /** A redeemed code's controller skins, and how many it may still choose (LiveSkins::TakeCode). */
     void skinsRedeemed(const QString &code, const QStringList &skins, int credits);
     void looksWeeklyChanged();
@@ -1429,7 +1431,7 @@ private:
      * settings; `lead` starts the note.
      */
     void TakeRedeemed(const QStringList &looks, const QString &member, const QString &key, bool replace_own, const QString &lead,
-        const QString &code = QString(), const QStringList &skins = QStringList(), int skin_credits = 0);
+        const QString &code = QString(), const QStringList &skins = QStringList(), int skin_credits = 0, int pieces = 0);
     /** A key from a membership: asked for anew once a day while it runs out within 10 days. */
     class QTimer *renew_timer = nullptr;
     qint64 renew_asked_ms = 0;

@@ -381,6 +381,24 @@ Item {
         stack.push(controllerMappingDialogComponent)
     }
 
+    /**
+     * The shop for oneself: on one shelf ("sets", "looks", "plates", "emotes", "skins", "more"; "" all),
+     * or at one thing's page (what: "look:<id>", "skin:<id>", ...).
+     */
+    function showShop(only = "", what = "") {
+        ownShop.show({ mode: "me", only: only, what: what,
+                       who: { name: Chiaki.settings.coplayName || "", picture: Chiaki.settings.coplayAvatarUrl || "", plate: Chiaki.skins ? Chiaki.skins.plate || "" : "" } });
+    }
+
+    /** Where a piece bought is worn: a look (and its whole set) in Stream scenes, skins and nameplates in Controller skins. */
+    function wearPiece(what) {
+        const kind = String(what || "").split(":")[0];
+        if (kind === "look" || kind === "set" || kind === "lookskin")
+            showSettingsDialog("scenes");
+        else if (kind === "skin" || kind === "plate" || kind === "four" || kind === "year")
+            showSettingsDialog("skins");
+    }
+
     /** Friends: the panel with the lists, or at a friend's chat (their fingerprint). */
     function showFriends(fp = "") {
         friendsPanel.show(fp);
@@ -679,6 +697,12 @@ Item {
 
     FriendsPanel {
         id: friendsPanel
+    }
+
+    // The shop for oneself (Shop.qml; the friends panel has its own for gifts)
+    ShopPopup {
+        id: ownShop
+        onWear: (what) => root.wearPiece(what)
     }
 
     ConfirmDialog {
