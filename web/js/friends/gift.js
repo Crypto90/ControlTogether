@@ -27,7 +27,7 @@ const decoder = new TextDecoder();
 /** A text cut to at most max bytes of UTF-8, never inside a character. */
 const cut = (text, max) => decoder.decode(truncateUtf8(text, max));
 
-const WHAT = /^(?:(?:skin|look|lookskin):[a-z0-9][a-z0-9-]{0,39}|four|year)$/;
+const WHAT = /^(?:(?:skin|look|lookskin|match):[a-z0-9][a-z0-9-]{0,39}|four|year)$/;
 const CODE = /^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/;
 
 /** A code as typed or pasted (any case, spaces and dashes anywhere) as ABCD-EFGH-JKLM-NPQR, or "". */
@@ -43,12 +43,15 @@ export function codeIn(text) {
   return m ? normalCode(m[1]) : '';
 }
 
-/** The kind of a gift's "what": skin, look, lookskin, four or year; "" for anything else. */
+/**
+ * The kind of a gift's "what": skin, look, lookskin, match (a code of a set of matching skins: the
+ * friend matches the giver), four or year; "" for anything else.
+ */
 export function kindOf(what) {
   return WHAT.test(String(what ?? '')) ? String(what).split(':')[0] : '';
 }
 
-/** The id of a skin's or look's gift ("skin:walnut" -> "walnut"); "" for four and year. */
+/** The id of a skin's, look's or set's gift ("skin:walnut" -> "walnut"); "" for four and year. */
 export function idOf(what) {
   const s = String(what ?? '');
   return WHAT.test(s) && s.includes(':') ? s.slice(s.indexOf(':') + 1) : '';
@@ -68,21 +71,24 @@ export function lineOf(what) {
     case 'skin': return 'A controller skin, theirs for good';
     case 'look': return 'A look for their stream';
     case 'lookskin': return 'A look with its controller skin';
+    case 'match': return 'Matching controller skins, to match with you';
     case 'four': return 'Any 4 controller skins of their choice';
     case 'year': return 'Every look and every skin for a year, new ones too';
     default: return '';
   }
 }
 
-/** The price on Ko-fi, as the shop says it. */
-export function priceOf(what) {
+/** The price on Ko-fi, as the shop says it (a set's: 5 € for two codes, 9 € for four). */
+export function priceOf(what, of = 2) {
+  if (kindOf(what) === 'match') return of === 4 ? '9 €' : '5 €';
   return { skin: '3 €', look: '3 €', lookskin: '5 €', four: '9 €', year: '40 €' }[kindOf(what)] ?? '';
 }
 
 /**
  * Everything that can be given, from the looks server's list ({looks, skins}, as the looks page has
- * it): a year, any four skins, each look on its own and with its skin, each skin. Only what is out
- * and has a Ko-fi item. [{what, name, line, price, kofi, look, skin}]
+ * it, a matching skin with its set's fields: lookpacks.js parseSets): a year, any four skins, each
+ * set of matching skins, each look on its own and with its skin, each skin. Only what is out and has
+ * a Ko-fi item. [{what, name, line, price, kofi, look, skin, of}]
  */
 export function catalogue(list) {
   const out = [
@@ -90,6 +96,14 @@ export function catalogue(list) {
     { what: 'four', name: 'Any 4 controller skins', line: lineOf('four'), price: priceOf('four'), kofi: KOFI_FOUR },
   ];
   const skins = Array.isArray(list?.skins) ? list.skins : [];
+  // A set: its item brings a code for each friend; one of them goes as the gift
+  const sets = new Set();
+  for (const s of skins) {
+    if (!s || typeof s.set !== 'string' || sets.has(s.set) || !WHAT.test(`match:${s.set}`) || !s.setKofi || (s.setOf !== 2 && s.setOf !== 4)) continue;
+    sets.add(s.set);
+    out.push({ what: `match:${s.set}`, name: String(s.setName || s.set), line: s.setOf === 4 ? 'Matching skins for your group of four' : 'Matching skins for the two of you',
+      price: priceOf(`match:${s.set}`, s.setOf), kofi: s.setKofi, of: s.setOf });
+  }
   const skinOfLook = new Map();
   for (const s of skins) if (s && typeof s.look === 'string' && s.look) skinOfLook.set(s.look, s);
   for (const l of Array.isArray(list?.looks) ? list.looks : []) {
@@ -111,7 +125,7 @@ export function catalogue(list) {
 
 /**
  * Whether a code fits the gift chosen, from the server's peek ({looks, skins, skin_credits, member,
- * used}): "ok", "other" (it holds something else), "used" (it is on somebody's computer already;
+ * set, used}): "ok", "other" (it holds something else), "used" (it is on somebody's computer already;
  * the friend would share it), or "" when the answer says nothing.
  */
 export function fits(what, peek) {
@@ -126,6 +140,8 @@ export function fits(what, peek) {
     case 'look': holds = looks.includes(id); break;
     // Offered only once its skin is out, so a code for the look with its skin names the skin
     case 'lookskin': holds = looks.includes(id) && skins.length > 0; break;
+    // One of a set's codes: the server names its set
+    case 'match': holds = peek.set === id && skins.length > 0; break;
     case 'four': holds = credits + skins.length >= 4 && !looks.length; break;
     case 'year': holds = typeof peek.member === 'string' && peek.member !== ''; break;
     default: return '';
@@ -141,6 +157,7 @@ export function whatOfPeek(peek) {
   const skins = Array.isArray(peek.skins) ? peek.skins : [];
   const credits = Number.isInteger(peek.skin_credits) ? peek.skin_credits : 0;
   if (typeof peek.member === 'string' && peek.member) return 'year';
+  if (typeof peek.set === 'string' && WHAT.test(`match:${peek.set}`) && !looks.length && !credits) return `match:${peek.set}`;
   if (looks.length === 1 && skins.length <= 1 && !credits) return `${skins.length ? 'lookskin' : 'look'}:${looks[0]}`;
   if (!looks.length && skins.length === 1 && !credits) return `skin:${skins[0]}`;
   if (!looks.length && credits + skins.length === 4) return 'four';

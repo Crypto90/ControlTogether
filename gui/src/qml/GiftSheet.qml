@@ -80,7 +80,8 @@ Rectangle {
                 continue;
             const kind = it.what.split(":")[0];
             out.push(Object.assign({}, it, {
-                group: kind === "four" || kind === "year" ? qsTr("Bundles") : kind === "skin" ? qsTr("Controller skins") : qsTr("Looks for their stream")
+                group: kind === "four" || kind === "year" ? qsTr("Bundles") : kind === "match" ? qsTr("Matching skins, to match with them")
+                     : kind === "skin" ? qsTr("Controller skins") : qsTr("Looks for their stream")
             }));
         }
         return out;
@@ -617,6 +618,10 @@ Rectangle {
                     font.pixelSize: 12
                     text: sheet.item && sheet.item.what.indexOf("lookskin:") === 0
                           ? qsTr("On Ko-fi, choose “With its controller skin”. Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.")
+                          : sheet.item && sheet.item.what.indexOf("match:") === 0
+                          ? (sheet.item.of === 4
+                             ? qsTr("Ko-fi e-mails you four codes after paying: one is yours, each of the others goes to a friend. Paste one of those here.")
+                             : qsTr("Ko-fi e-mails you two codes after paying: one is yours, the other goes to %1. Paste that one here.").arg(sheet.friendName))
                           : qsTr("Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.")
                 }
 

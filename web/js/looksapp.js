@@ -31,6 +31,7 @@ import { SkinsDialog } from './skinsdialog.js';
 import { SkinPadView } from './skinpad.js';
 import { readSkinBody } from './skinrender.js';
 import { REDEEMED_KEY, nextLook, parseList } from './live/lookpacks.js';
+import { parseSets, withSet } from './skinsets.js';
 import { teaserCard } from './live/lookcards.js';
 import { cancelDialog, moveIn, topDialog } from './padnav.js';
 import { KofiLink, stateOf, whatOfPurchase } from './kofilink.js';
@@ -43,7 +44,29 @@ const KEY_OWNED = 'ct.skins.owned';
 const KEY_CODES = 'ct.skins.codes';
 const KEY_FROM_CODE = 'ct.supporter.fromCode';
 const KEY_PROOFS_AT = 'ct.skins.proofsAt';
-const FAMILIES = [['look', 'From our looks'], ['classic', 'Inspired by classics'], ['own', 'Our own']];
+const FAMILIES = [['look', 'From our looks'], ['matching', 'Matching, for friends'], ['classic', 'Inspired by classics'], ['own', 'Our own']];
+const MATCHING_NOTE = 'Sets of skins that belong together, for two or for four. One item brings a code for each of you, and every code holds the whole set: each picks a skin of it, and you match in every session.';
+
+/** A matching skin: one of a set, had only with its set (a code for each friend). */
+const inSet = (s) => !!s && typeof s.set === 'string' && s.set.length > 0;
+/** A set's item on Ko-fi, as the shop has it: 5 € for two, 9 € for four. */
+const setPrice = (of) => (of === 4 ? '9 €' : '5 €');
+const setUrl = (s) => (s && s.setKofi ? `https://ko-fi.com/s/${s.setKofi}` : KOFI_SHOP);
+
+/** The sets of a list of skins, in the list's order: [{set, name, of, kofi, about, members}]. */
+export function setsOf(list) {
+  const out = [];
+  const at = new Map();
+  for (const s of list) {
+    if (!inSet(s)) continue;
+    if (!at.has(s.set)) {
+      at.set(s.set, out.length);
+      out.push({ set: s.set, name: s.setName || s.set, of: s.setOf || 2, kofi: s.setKofi || '', about: s.setAbout || '', members: [] });
+    }
+    out[at.get(s.set)].members.push(s);
+  }
+  return out;
+}
 
 function post(message) {
   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
@@ -339,7 +362,9 @@ class Page {
     const r = await call('fetch', { url: LOOKS_URL + '?v=1' });
     try {
       const a = JSON.parse(r && r.text);
-      this.list = Array.isArray(a.skins) ? a.skins.filter((s) => s && typeof s.id === 'string') : [];
+      // A matching skin with its set's name, size and Ko-fi item (a set the list does not have is none)
+      const sets = parseSets(a);
+      this.list = Array.isArray(a.skins) ? a.skins.filter((s) => s && typeof s.id === 'string').map((s) => withSet(s, sets)) : [];
       for (const l of Array.isArray(a.looks) ? a.looks : []) if (l && typeof l.id === 'string') this.looksNames[l.id] = String(l.name || l.id);
       // The skin of next week's look: its tease and the look's day and hint, nothing that names it
       this.nextRaw = parseList(a).next;
@@ -393,20 +418,26 @@ class Page {
       textMin: 150,
       subtitle: supporter ? 'Every skin is yours as a supporter. Everybody in your sessions sees the one you wear.'
         : credits ? `You may choose ${credits} more skin${credits === 1 ? '' : 's'} with your code: try one on, then choose it. It stays yours.`
-          : 'Each 3 € on Ko-fi, any four for 9 €, or all of them with a membership. Try one on to see it on your controller.',
+          : 'Each 3 € on Ko-fi, any four for 9 €, matching sets with a code for each friend 5 € for two or 9 € for four, or all of them with a membership. Try one on to see it on your controller.',
       controls: supporter ? [] : [pill('ghost', 'Ko-fi shop', 'link', () => call('open', { url: KOFI_SHOP }))],
     });
     const rows = [intro];
     const trying = this.tryOn ? (this.list || []).find((s) => s.id === this.tryOn) : null;
     if (trying) {
       const controls = [];
-      if (credits > 0 && !this.owns(trying.id)) controls.push(pill('primary', `Choose it · ${credits} left`, '', () => this.confirmChoose(trying)));
-      if (!this.owns(trying.id)) controls.push(pill('ghost', 'Get it · 3 €', 'link', () => call('open', { url: trying.kofi ? 'https://ko-fi.com/s/' + trying.kofi : KOFI_SHOP })));
+      if (inSet(trying)) {
+        // A matching skin comes with its set: a code for each friend
+        if (!this.owns(trying.id)) controls.push(pill('ghost', trying.setOf === 4 ? 'All four · 9 €' : 'Both · 5 €', 'link', () => call('open', { url: setUrl(trying) })));
+      } else {
+        if (credits > 0 && !this.owns(trying.id)) controls.push(pill('primary', `Choose it · ${credits} left`, '', () => this.confirmChoose(trying)));
+        if (!this.owns(trying.id)) controls.push(pill('ghost', 'Get it · 3 €', 'link', () => call('open', { url: trying.kofi ? 'https://ko-fi.com/s/' + trying.kofi : KOFI_SHOP })));
+      }
       controls.push(pill('ghost', 'Take it off', '', () => {
         this.tryOn = '';
         this.draw();
       }));
-      rows.push(row({ title: `Trying on ${trying.name}`, subtitle: trying.about || 'On the stage above, on the controller everybody sees.', textMin: 150, controls }));
+      const codes = inSet(trying) && !this.owns(trying.id) ? ` ${trying.setName}: ${trying.setOf === 4 ? 'four codes, one for you and three to give' : 'two codes, one for you and one to give'}.` : '';
+      rows.push(row({ title: `Trying on ${trying.name}`, subtitle: (trying.about || 'On the stage above, on the controller everybody sees.') + codes, textMin: 150, controls }));
     }
     if (trying && this.confirming === trying.id) {
       rows.push(row({
@@ -436,6 +467,17 @@ class Page {
       const teased = family === 'look' && !!nextSkin && !!nextSkin.skinTease;
       if (!list.length && !teased) continue;
       g.card.append(el('h4', 'skin-section', title));
+      if (family === 'matching') {
+        // By their set: the set first (its item: a code for each friend), then its skins
+        g.card.append(el('p', 'skin-section-note', MATCHING_NOTE));
+        for (const set of setsOf(list)) {
+          if (set.about) g.card.append(el('p', 'skin-set-note', `${set.name} · ${set.about}`));
+          const grid = el('div', 'skin-grid');
+          grid.append(this.setCard(set), ...set.members.map((s) => this.card(s, credits)));
+          g.card.append(grid);
+        }
+        continue;
+      }
       const grid = el('div', 'skin-grid');
       if (teased) grid.append(teaserCard(nextSkin, { skin: true, supporter }));
       grid.append(...list.map((s) => this.card(s, credits)));
@@ -475,7 +517,8 @@ class Page {
     const owned = this.owns(s.id);
     const inUse = this.worn === s.id;
     const line = inUse ? 'In use' : owned ? 'Use' : this.tryOn === s.id ? 'Trying on'
-      : credits > 0 && !skins.supporter ? 'Try it on · choose it' : 'Try it on · 3 €';
+      : inSet(s) ? (s.setOf === 4 ? 'Try it on · for four' : 'Try it on · for two')
+        : credits > 0 && !skins.supporter ? 'Try it on · choose it' : 'Try it on · 3 €';
     return this.dialog.cardShell(picture, s.name, line, {
       chosen: inUse,
       onClick: inUse || !skin ? null : () => {
@@ -491,6 +534,37 @@ class Page {
         }
       },
     });
+  }
+
+  /**
+   * A set of matching skins as one card, two cards wide (as the app's SetCard): its skins side by
+   * side, a pair turned to each other, four fanned out as a hand of cards; its name, and what its
+   * item on Ko-fi brings. The whole card is its item on Ko-fi.
+   */
+  setCard(set) {
+    const card = el('button', 'skin-card skin-set-card');
+    card.type = 'button';
+    const pic = el('div', `skin-set-picture of-${set.members.length > 2 ? 4 : 2}`);
+    set.members.forEach((s, i) => {
+      const skin = this.read.get(s.id);
+      const slot = el('div', 'skin-set-pad');
+      const at = i - (set.members.length - 1) / 2;
+      slot.style.setProperty('--i', String(at));
+      slot.style.setProperty('--a', String(Math.abs(at)));
+      if (skin) slot.append(new SkinPadView(skin, this.dialog.shape, set.members.length > 2 ? 0.17 : 0.2).el);
+      pic.append(slot);
+    });
+    const all = set.members.every((s) => this.owns(s.id));
+    const line = all ? `Yours · to give: ${setPrice(set.of)} for ${set.of === 4 ? 'four' : 'two'} codes`
+      : `${setPrice(set.of)} · a code for you, ${set.of === 4 ? 'three' : 'one'} to give`;
+    const bar = el('div', 'skin-card-bar');
+    const head = el('b', 'skin-card-name', set.name);
+    head.append(el('span', 'skin-set-for', set.of === 4 ? 'For four' : 'For two'));
+    bar.append(head, el('small', `skin-card-line${all ? '' : ' to-buy'}`, line));
+    card.append(pic, bar);
+    card.setAttribute('aria-label', `${set.name}. ${line}`);
+    card.addEventListener('click', () => call('open', { url: set.kofi ? `https://ko-fi.com/s/${set.kofi}` : KOFI_SHOP }));
+    return card;
   }
 
   /** As the desktop app asks first: a choice cannot be undone. */
@@ -516,6 +590,9 @@ class Page {
   purchaseName(p) {
     if (p.member) return `Membership: ${p.member}`;
     const skinName = (id) => ((this.list || []).find((s) => s.id === id) || {}).name || id;
+    // One of a set's codes: the set's name, as its gift says it
+    const ofSet = p.set ? (this.list || []).find((s) => s.set === p.set) : null;
+    if (ofSet) return `${ofSet.setName}: matching skins`;
     if (p.looks.length) return p.looks.map((id) => this.looksNames[id] || id).join(', ') + (p.skins.length ? ` with ${p.skins.map(skinName).join(', ')}` : '');
     if (p.skin_credits) {
       const n = p.skin_credits + p.skins.length;

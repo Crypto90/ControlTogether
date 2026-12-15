@@ -62,7 +62,9 @@ export function cleanPurchase(p) {
   const int = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
   return { ref: p.ref, looks: ids(p.looks), skins: ids(p.skins), skin_credits: int(p.skin_credits),
     member: typeof p.member === 'string' ? p.member.slice(0, 40) : '', used: int(p.used), most: int(p.most),
-    here: p.here === true, given: p.given === true, at: Number(p.at) || 0 };
+    here: p.here === true, given: p.given === true, at: Number(p.at) || 0,
+    // One of a set's codes (matching skins): a gift of it is match:<set>
+    ...(typeof p.set === 'string' && ID.test(p.set) ? { set: p.set } : {}) };
 }
 
 /** What a purchase is as a gift ("what" of gift.js), "" when it is several things. */
