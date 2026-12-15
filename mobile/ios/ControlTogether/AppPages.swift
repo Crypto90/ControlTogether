@@ -193,12 +193,11 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
                 Emotes.wantPack(pack) { [weak self] data in self?.js("ctHud.emotePack(\(jsQuote(data.base64EncodedString())))") }
             }
         case "plates":
-            // A look's own nameplate in the session: the looks server's list, its text to the page
-            guard let url = URL(string: LooksWeb.looksURL + "?v=1") else { break }
-            URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-                guard let data, data.count <= 1024 * 1024, let text = String(data: data, encoding: .utf8) else { return }
-                DispatchQueue.main.async { self?.js("ctHud.plates(\(jsQuote(text)))") }
-            }.resume()
+            // A nameplate in the session the page does not know yet: the looks server's list, its text to the page
+            Plates.wantList { [weak self] text in self?.js("ctHud.plates(\(jsQuote(text)))") }
+        case "plateArtWanted":
+            // What decorates a nameplate's ring: its file, checked here, handed to the display
+            Plates.wanted(m) { [weak self] data in self?.js("ctHud.plateArt && ctHud.plateArt(\(jsQuote(data)))") }
         case "touch":
             touching = m["on"] as? Bool ?? false
         default:
@@ -287,6 +286,9 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
             let id = m["id"] as? Int ?? 0
             let args = m["args"] as? [String: Any] ?? [:]
             call(m["name"] as? String ?? "", args) { [weak self] in self?.answer(id, $0) }
+        case "plateArtWanted":
+            // What decorates a nameplate's ring (one's own, the shop's): its file, checked here (Plates)
+            Plates.wanted(m) { [weak self] data in self?.view.evaluateJavaScript("ctLooks.plateArt && ctLooks.plateArt(\(jsQuote(data)))") }
         default: break
         }
     }

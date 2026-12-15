@@ -19,8 +19,12 @@
 //                  redeemed {code, ok, note}      what ctLooks.redeem() said (a gift from a friend: the app
 //                                                 hands it on to the friends page, ctFriends.giftOpened)
 //                {type: 'close'}
+//                {type: 'plateArtWanted', id, part}  what decorates a nameplate's ring (platesart.js): the app
+//                                                fetches its file ("base" or "large"), checks it
+//                                                (ct_plate_art_check) and hands it over with ctLooks.plateArt(base64)
 //   app -> page  ctLooks.pad({buttons, l2, r2, lx, ly, rx, ry}), ctLooks.held(kind),
 //                ctLooks.redeem(code)            a code to redeem now (a friend's gift), shown at Bought on Ko-fi
+//                ctLooks.plateArt(base64)        a nameplate's pictures file, checked by the app (after a plateArtWanted)
 //                ctLooks.back() -> bool          the remote's Back: the page's window on top closes (as
 //                                                Escape); false when none was open (the app's Back then)
 
@@ -38,6 +42,7 @@ import { cancelDialog, moveIn, topDialog } from './padnav.js';
 import { KofiLink, stateOf, whatOfPurchase } from './kofilink.js';
 import { addPlates, allPlates, nameplateOf, sold } from './nameplates.js';
 import { plateFrame, plateName } from './plateview.js';
+import { addCheckedPlateArt, setPlateArtSource } from './platesart.js';
 import { keepOwned, ownedFrom, ownedOfProofs } from './ownedhere.js';
 import { ShopView } from './shopview.js';
 import { GiftSource } from './friends/giftview.js';
@@ -119,6 +124,10 @@ window.ctLooksDone = (id, result) => {
   waiting.delete(id);
   done(typeof result === 'string' ? JSON.parse(result || 'null') : result);
 };
+
+// The app fetches and checks the nameplates' pictures (the web view may not check their signature);
+// the frames draw themselves again once they are here (plateview.js, onPlateArt)
+setPlateArtSource((id, part) => post({ type: 'plateArtWanted', id, part }));
 
 function call(name, args = {}) {
   return new Promise((resolve) => {
@@ -897,6 +906,10 @@ const super_setKey = (key) => Skins.prototype.setSupporterKey.call(skins, key).t
 
 const page = new Page();
 window.ctLooks = {
+  /** A nameplate's pictures file the app has fetched and checked (ct_plate_art_check), after a plateArtWanted. */
+  plateArt(base64) {
+    if (base64) addCheckedPlateArt(String(base64)).catch(() => {});
+  },
   /** The shop for oneself (the Stream scenes page asks the app for it): on a shelf, or at one thing's page. */
   shop(only, what) {
     page.openShop(String(only || ''), String(what || ''));

@@ -34,6 +34,9 @@
 //                                               {owned, packId, soundsOn, holdName, controller}; closes by itself
 //                   ctHud.emotePack(base64)     a premium emote pack's file the app has fetched and checked
 //                                               (ct_emote_pack_check), after an emotePackWanted or before
+//                   ctHud.plates(text)          the looks server's list (every nameplate), after a plates
+//                   ctHud.plateArt(base64)      a nameplate's pictures file the app has fetched and checked
+//                                               (ct_plate_art_check), after a plateArtWanted
 //   display -> app  {type: 'emote', pack, index}   one chosen in the picker (ct_session_emote, ct_host_emote)
 //                   {type: 'emotePack', pack}   the picker's or the wheel's pack chosen (kept by the app)
 //                   {type: 'emoteSounds', on}   the picker's sound switch
@@ -41,6 +44,12 @@
 //                   {type: 'emotePackWanted', pack}  a premium pack's pictures and sounds are needed: the app
 //                                               fetches its file from the looks server (or has it) and
 //                                               hands it over with ctHud.emotePack; nothing if it cannot
+//                   {type: 'plates'}            a player's nameplate the display does not know: the app
+//                                               fetches the looks server's list, ctHud.plates(text)
+//                   {type: 'plateArtWanted', id, part}  what decorates a nameplate's ring (platesart.js): the
+//                                               app fetches its file ("base" or "large"), checks it
+//                                               (ct_plate_art_check) and hands it over with
+//                                               ctHud.plateArt(base64); nothing if it cannot
 
 import { Hud } from './hud.js';
 import { EmotePicker, EmoteSounds } from './emotes.js';
@@ -54,6 +63,7 @@ import { readSkinBody } from './skinrender.js';
 import { turnTags } from './turns.js';
 import * as P from './proto.js';
 import { addPlates, nameplateOf } from './nameplates.js';
+import { addCheckedPlateArt, setPlateArtSource } from './platesart.js';
 
 function post(message) {
   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
@@ -65,6 +75,8 @@ function post(message) {
 
 // The app fetches and checks the premium emote packs (the web view cannot check their signature)
 setEmotePackSource((pack) => post({ type: 'emotePackWanted', pack }));
+// ... and the nameplates' pictures (their signature too); the frames draw themselves again once they are here
+setPlateArtSource((id, part) => post({ type: 'plateArtWanted', id, part }));
 
 function bytes(base64) {
   const text = atob(base64 || '');
@@ -497,6 +509,10 @@ window.ctHud = {
     readEmotePackBody(bytes(base64)).then((read) => {
       if (read.pack) addEmotePack(read.pack);
     });
+  },
+  /** A nameplate's pictures file the app has fetched and checked (ct_plate_art_check), after a plateArtWanted. */
+  plateArt(base64) {
+    if (base64) addCheckedPlateArt(base64).catch(() => {});
   },
   react(json) {
     const s = typeof json === 'string' ? JSON.parse(json) : json;

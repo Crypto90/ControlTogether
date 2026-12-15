@@ -106,6 +106,9 @@ class HudWeb(
     /** A premium emote pack's file, checked (Emotes.wantPack): its pictures and sounds for the display. */
     fun emotePack(data: ByteArray) = js("ctHud.emotePack(${JSONObject.quote(b64(data))})")
 
+    /** A nameplate's pictures file, checked (Plates.wantArt): what decorates its ring on the display. */
+    private fun plateArt(base64: String) = js("ctHud.plateArt && ctHud.plateArt(${JSONObject.quote(base64)})")
+
     // ---- from the session (its threads)
 
     override fun state(json: String) = js("ctHud.state(${JSONObject.quote(json)})")
@@ -215,16 +218,10 @@ class HudWeb(
                     }
                     // A premium pack's pictures and sounds: its file, checked here, handed to the display
                     "emotePackWanted" -> Emotes.wantPack(view.context, m.optString("pack")) { emotePack(it) }
-                    // A look's own nameplate in the session: the looks server's list, its text to the page
-                    "plates" -> Thread {
-                        val text = runCatching {
-                            val c = java.net.URL("${LooksWeb.LOOKS_URL}?v=1").openConnection() as java.net.HttpURLConnection
-                            c.connectTimeout = 15000
-                            c.readTimeout = 20000
-                            c.inputStream.use { it.readBytes().take(1024 * 1024).toByteArray().toString(Charsets.UTF_8) }
-                        }.getOrNull() ?: return@Thread
-                        main.post { js("ctHud.plates(${JSONObject.quote(text)})") }
-                    }.start()
+                    // A nameplate in the session the page does not know yet: the looks server's list, its text to the page
+                    "plates" -> Plates.wantList { text -> js("ctHud.plates(${JSONObject.quote(text)})") }
+                    // What decorates a nameplate's ring: its file, checked here, handed to the display
+                    "plateArtWanted" -> Plates.wanted(view.context, m) { plateArt(it) }
                     "touch" -> {
                         touching = m.optBoolean("on")
                         view.isFocusable = touching
