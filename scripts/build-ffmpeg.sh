@@ -81,6 +81,27 @@ else
     echo "note: openh264 not found, live streaming needs a hardware encoder (VAAPI or NVENC)" >&2
 fi
 
+# FFmpeg's VP8 (the WebP decoder takes it: the nameplates' pictures, gui/src/liveplateart.cpp) needs NASM
+# 2.15 or newer; an older system's (the AppImage image's Ubuntu 20.04 has 2.14) is replaced by 2.16.03
+# built here from its source, its SHA-256 the one Homebrew's formula has for it too
+NASM_VERSION=2.16.03
+NASM_SHA256=1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148
+nasm_new_enough() {
+    command -v nasm >/dev/null && [ "$(printf '%s\n' 2.15 "$(nasm -v | awk '{print $3}')" | sort -V | head -1)" = 2.15 ]
+}
+if [ "$(uname -m)" = "x86_64" ] && ! nasm_new_enough
+then
+    echo "== NASM $NASM_VERSION (the system's is too old for FFmpeg's VP8)"
+    (
+        curl -fsSL -o nasm.tar.xz "https://www.nasm.us/pub/nasm/releasebuilds/$NASM_VERSION/nasm-$NASM_VERSION.tar.xz" \
+            && echo "$NASM_SHA256  nasm.tar.xz" | sha256sum -c - \
+            && tar xf nasm.tar.xz && cd "nasm-$NASM_VERSION" \
+            && ./configure --prefix="$ROOT/nasm" >/dev/null && make -j"$(nproc)" >/dev/null && make install >/dev/null
+    ) || exit 1
+    export PATH="$ROOT/nasm/bin:$PATH"
+    nasm_new_enough || { echo "error: NASM $NASM_VERSION did not build" >&2; exit 1; }
+fi
+
 git clone https://github.com/FFmpeg/FFmpeg.git ffmpeg --depth 1 -b $TAG && cd ffmpeg || exit 1
 git apply ${SCRIPT_DIR}/flatpak/0001-vulkan-ignore-frames-without-hw-context.patch || exit 1
 ./configure --disable-all --enable-static --enable-avformat --enable-vulkan --enable-libdrm --enable-avcodec --enable-decoder=h264 --enable-decoder=hevc --enable-hwaccel=h264_vaapi --enable-hwaccel=hevc_vaapi --enable-hwaccel=h264_vulkan --enable-hwaccel=hevc_vulkan "${FFMPEG_NV_CODEC_FLAGS[@]}" "${FFMPEG_GC_FLAGS[@]}" "${FFMPEG_LIVE_FLAGS[@]}" --prefix=/usr "$@" || exit 1
