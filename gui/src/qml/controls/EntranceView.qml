@@ -575,13 +575,15 @@ Item {
                                     Rectangle {
                                         required property var modelData
                                         readonly property real bw: view.u * modelData[1]
-                                        visible: !!lights.sheen && lights.sheen.o > 0 && lights.sheen.p > 0 && lights.sheen.p < 1
+                                        // by its opacity alone: inside a hidden layered item a child that turns
+                                        // visible never redraws the layer, so a sweep that starts later never came
+                                        readonly property bool on: !!lights.sheen && lights.sheen.o > 0 && lights.sheen.p > 0 && lights.sheen.p < 1
                                         x: -view.u * 1.5 + (plate.pw + view.u * 2.5) * (lights.sheen ? lights.sheen.p : 0) + modelData[0] * view.u
                                         y: -plate.ph
                                         width: bw
                                         height: plate.ph * 3
                                         rotation: 24
-                                        opacity: (lights.sheen ? lights.sheen.o : 0) * modelData[2]
+                                        opacity: on ? lights.sheen.o * modelData[2] : 0
                                         gradient: Gradient {
                                             orientation: Gradient.Horizontal
                                             GradientStop { position: 0; color: "transparent" }
@@ -814,7 +816,7 @@ Item {
 
                             Row {
                                 id: row
-                                visible: !title.pixelFont
+                                opacity: title.pixelFont ? 0 : 1
                                 x: title.pad
                                 y: title.pad
                                 spacing: title.td ? title.td.track * view.u : 0
@@ -851,7 +853,7 @@ Item {
                             }
                             // the name in the pixel font
                             Item {
-                                visible: title.pixelFont
+                                opacity: title.pixelFont ? 1 : 0
                                 x: title.pad
                                 y: title.pad + title.px * 0.6 - title.cell * 3.5
                                 Repeater {
@@ -882,7 +884,9 @@ Item {
                             Rectangle {
                                 readonly property var cd: title.td ? title.td.cursor : null
                                 readonly property int at: cd ? Math.min(cd.at, title.chars.length) : 0
-                                visible: !!cd && cd.o > 0
+                                // shown by its opacity, not `visible`: inside the hidden layered item a child
+                                // that turns visible never redraws the layer, so a blinking cursor never came
+                                opacity: !!cd && cd.o > 0 ? 1 : 0
                                 x: title.pad + (title.pixelFont && title.pixelLetters
                                     ? (at > 0 ? title.pixelLetters.letters[at - 1].x * title.cell + 6 * title.cell : 0)
                                     : (at > 0 && letterRepeater.itemAt(at - 1) ? letterRepeater.itemAt(at - 1).x + letterRepeater.itemAt(at - 1).width + row.spacing : 0))
