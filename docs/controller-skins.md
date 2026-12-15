@@ -247,8 +247,9 @@ session at the player's name, and the evening's cards of [Your game night](suppo
 - **Friends** see it on the friends card's profile as `"plate":"<id>"`, sealed with the rest
   ([friends.md](friends.md), "Their nameplate"), told like the controller.
 - **In a session**: what a player wears that everybody sees goes as an item `kind:id` (`protocol.h`,
-  `Wear`; nameplates are `plate:<id>`). A guest's Hello carries it after the supporter's proof, each
-  with its proof signed for that Hello (`WearChallenge`); a supporter's needs none. The host passes on
+  `Wear`; nameplates are `plate:<id>`, entrances `entrance:<id>`, docs/entrances.md). A guest's Hello
+  carries it after the supporter's proof, each with its proof signed for that Hello (`WearChallenge`); a
+  supporter's needs none. The host passes on
   only what it checked (`Host::WearsOf`), one of each kind, and sends everybody's in the session state
   after the desktop byte. Older apps read neither and show plain names.
 

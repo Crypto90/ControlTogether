@@ -68,3 +68,31 @@ packs' rules, at most 96 KB). At most 512 KB a file.
 Pop in's drawing and sound are the apps' own (`web/img/entrances/hello`, `web/sounds/entrances`). The
 other drawings (`promo/entrances/make_art.py`), the sounds (`make_entrance_sounds.py`) and the packer
 (`make-entrances.cjs`) are private; the packer is run with the key by its keeper.
+
+## Choosing and wearing one
+
+- **Choosing**: in every app under Controller skins, right below the nameplate: **Entrance**, Pop in and
+  a tile for each entrance one can wear, the others shown locked with how to have them (2 € on Ko-fi, or
+  Bring 3 friends for Kindred). The entrance under the pointer (or the one worn) plays on a small stage
+  with one's own picture and name. The desktop app's `SkinsPage.qml` (`Chiaki.skins.entrance`, set with
+  `setEntrance(id)`, "" for Pop in; `entrances` lists them with `owned`), the page's `skinsdialog.js` and
+  the phones' `looksapp.js` (both through `web/js/entrancechooser.js`). The phones' stage gets a premium
+  entrance's file from the app (`entranceFile`), which checks it.
+- **The list**: the apps' own (coplay/include/coplay/entrances.h, the motion file's `ENTRANCES`), then the
+  looks' own the looks server lists (`"entrances"`, out with their looks), by name.
+- **Owning**: Pop in is everybody's. A premium entrance is 2 € on Ko-fi, a look's own comes with its full
+  set; a supporter has every one sold. Each one bought is an ownership proof `entrance:<id>` (coplay
+  ownership.h, server/looks/README.md "Entrances"). Kindred is never sold: Bring your friends gives it,
+  and it shows only with its proof, a supporter's too. The app wears its choice only while it owns it
+  (`LiveSkins::OwnEntrance`, the phones' `ownEntrance()` with `ct_entrance_owned`).
+- **The page** has no ownership proofs of its own: there one wears Pop in, or as a supporter every entrance
+  but Kindred (the supporter's proof covers them). One bought is worn from the app.
+- **In a session**: as the nameplate (docs/controller-skins.md "Nameplates"), an item `entrance:<id>` of
+  `Wear` (coplay protocol.h) in the guest's Hello, its proof signed for that Hello; a supporter's needs
+  none. The host passes on only what it checked, and everybody's apps play it when that player arrives
+  (`p.entrance`, Pop in for none). The host's own goes in the session state as its nameplate does. A
+  version that does not know the kind reads past it and shows Pop in.
+- **One packet**: the Hello is one datagram. A whole set bought (its skin, nameplate and entrance, each
+  with its proof) fits it with any name for a look's id of up to 17 letters. Should it not fit, the
+  entrance is left out first (the nameplate is seen all evening, the entrance for a moment), and one
+  arrives in Pop in.
