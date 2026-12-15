@@ -244,6 +244,15 @@ export class LookStore {
   async install(id, use, byItself) {
     const owned = this.redeemed.includes(id);
     if (this.busy.has(id)) return;
+    // An earned look (Kindred) comes only with its code, never with the supporter key
+    const listed = (this.list || []).find((l) => l.id === id);
+    if (!owned && listed && listed.earned) {
+      if (!byItself) {
+        this.problem = 'This look is earned with friends: Friends, Bring your friends.';
+        this.onChange();
+      }
+      return;
+    }
     if (!owned && !this.supporter) {
       if (byItself) return;
       // Said, never a click that does nothing: the key may have run out while the page was open

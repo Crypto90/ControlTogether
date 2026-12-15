@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
         h.onCard = { card -> runOnUiThread { friends?.setHosting(card) } }
         // The card after a good session: from when sharing has started to Stop sharing, and who came (stopSharing)
         supportHost?.end()
-        supportHost = SupportTally().also { it.host(lifecycleScope, h) }
+        supportHost = SupportTally().also { it.host(lifecycleScope, h) { names, ms -> friends?.played(names, ms) } }
         // Your game night: its moments while sharing runs (GameNight.kt)
         nightHost?.end(null)
         nightHost = GameNight().also { it.host(lifecycleScope, h) }
@@ -179,7 +179,7 @@ class MainActivity : ComponentActivity() {
     private fun nightCards(p: NightPending): org.json.JSONObject {
         val pad = keep.ownPad()
         val skin = if (pad?.skin == true) keep.keptSkin(pad.id) else null
-        return GameNight.cardNight(p, name.ifBlank { defaultName() }, avatar, pad, skin)
+        return GameNight.cardNight(p, name.ifBlank { defaultName() }, avatar, pad, skin, keep.ownPlate())
     }
 
     /** The start page with nothing of ours over it: no session (nor its own end), page, question or intro. */
@@ -1226,6 +1226,7 @@ class MainActivity : ComponentActivity() {
                 looks?.redeem(code)
             }
             override fun ownerToken(): String = keep.ownerToken
+            override fun installationSeed(): ByteArray? = keep.installationSeed
             override fun onGiftUse(what: String) {
                 friendsOpen = false
                 giftBack = true
@@ -1241,6 +1242,7 @@ class MainActivity : ComponentActivity() {
                 friends?.setProfile(name, avatar)
                 // The controller friends see next to the name, from the start (and when chosen anew: LooksWeb)
                 friends?.setPad(keep.ownPad())
+                friends?.setPlate(keep.ownPlate())
                 friends?.setPlaying(if (session != null) "" else null)
                 hostShare?.friendsCard()?.let { friends?.setHosting(it) }
                 ownActivityToFriends()
@@ -1428,7 +1430,10 @@ class MainActivity : ComponentActivity() {
         keyMouse.applyKeys(keep.keysJson)
         startSessionSettings() // the desktop's session settings (the end of this file)
         // One's controller chosen anew on Controller skins: friends see it next to the name
-        LooksWeb.onLookChanged = { friends?.setPad(keep.ownPad()) }
+        LooksWeb.onLookChanged = {
+            friends?.setPad(keep.ownPad())
+            friends?.setPlate(keep.ownPlate())
+        }
         name = prefs.getString("name", null) ?: defaultName()
         avatar = keep.avatar()
         recent = keep.recent()
@@ -1913,7 +1918,7 @@ class MainActivity : ComponentActivity() {
         // The card after a good session: this one's time and who is in it, from when it plays (Join again goes on
         // with the one before; another session instead ends it)
         if (!again) supportGuestOver()
-        (supportGuest ?: SupportTally().also { supportGuest = it }).guest(lifecycleScope, s)
+        (supportGuest ?: SupportTally().also { supportGuest = it }).guest(lifecycleScope, s) { names, ms -> friends?.played(names, ms) }
         (nightGuest ?: GameNight().also { nightGuest = it }).guest(lifecycleScope, s)
         // In: the session goes into Recent sessions with its host's name
         lifecycleScope.launch {

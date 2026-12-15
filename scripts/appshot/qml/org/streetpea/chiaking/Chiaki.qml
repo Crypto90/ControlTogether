@@ -424,6 +424,11 @@ BackendBase {
         function describe(store) {
             return (typeof appshotSkinInfo !== "undefined" && appshotSkinInfo[store]) || ({});
         }
+        // Nameplates: Aurora on, three more one's own (settings:skins:plates scrolls down to them)
+        plate: "aurora"
+        plates: ["aurora", "laurel", "neon", "ember", "frost", "pixel", "galaxy", "sweetheart", "sakura", "deepsea", "thunder", "royal",
+            "orbit", "slime", "jungle", "turbo", "rhythm", "jewel", "winter", "kitty", "imp", "angel", "glitch", "sunburst"]
+            .map((id) => ({ id: id, owned: ["aurora", "galaxy", "thunder", "kitty"].includes(id) }))
     }
 
     // Friends: who is around tonight, and the chats with them
@@ -439,14 +444,18 @@ BackendBase {
         online: true
         friendCode: "4821 0397 5562"
         myState: "online"
+        // Bring your friends: Nova came and played 20 minutes, Leo is on his way
+        invite: ({ r: "k7m2p9x4qa", rewarded: false, code: "" })
+        bring: ({ brought: [{ fp: "fp-nova", name: "Nova", avatar: chiaki.people + "nova.jpg", minutes: 20, done: true },
+            { fp: "fp-leo", name: "Leo", avatar: chiaki.people + "leo.jpg", minutes: 12, done: false }], came: null })
         friends: [
-            { fp: "fp-nova", name: "Nova", avatar: chiaki.people + "nova.jpg", state: "online", checked: true,
+            { fp: "fp-nova", name: "Nova", avatar: chiaki.people + "nova.jpg", state: "online", checked: true, plate: "galaxy",
               activity: "Playing Hollow Crown with Alex", room: null, free: "" },
-            { fp: "fp-leo", name: "Leo", avatar: chiaki.people + "leo.jpg", state: "online", checked: true,
+            { fp: "fp-leo", name: "Leo", avatar: chiaki.people + "leo.jpg", state: "online", checked: true, plate: "sweetheart",
               activity: "", room: { title: "Friday racing", invite: "https://play.controltogether.com/#demo" }, free: "" },
             { fp: "fp-mia", name: "Mia", avatar: chiaki.people + "mia.jpg", state: "web", checked: true,
               activity: "", room: null, free: "" },
-            { fp: "fp-ravi", name: "Ravi", avatar: chiaki.people + "ravi.jpg", state: "away", checked: false,
+            { fp: "fp-ravi", name: "Ravi", avatar: chiaki.people + "ravi.jpg", state: "away", checked: false, plate: "thunder",
               activity: "", room: null, free: "Free after 9" },
             { fp: "fp-sam", name: "Sam", avatar: "", state: "offline", checked: false,
               activity: "", room: null, free: "" }

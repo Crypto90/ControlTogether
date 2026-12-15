@@ -31,7 +31,13 @@
     ["four:1", "", ""],
     ["match:perfect-fit", "match", "perfect-fit"],
     ["match:", "", ""],
-    ["match", "", ""]
+    ["match", "", ""],
+    ["set:lighthouse", "set", "lighthouse"],
+    ["plate:coffee-house", "plate", "coffee-house"],
+    ["emotes:neon", "emotes", "neon"],
+    ["entrance:lighthouse", "entrance", "lighthouse"],
+    ["set:", "", ""],
+    ["plates:x", "", ""]
   ],
   "clean": [
     [{"v": 1, "code": "ABCD-EFGH-JKLM-NPQR", "what": "skin:walnut", "name": "Walnut", "design": "neon", "note": "Merry Christmas!\nLeo"},
@@ -66,7 +72,15 @@
     ["match:perfect-fit", {"ok": true, "looks": [], "skins": ["golden-hour", "blue-hour"], "skin_credits": 0, "set": "perfect-fit", "used": 1}, "used"],
     ["match:perfect-fit", {"ok": true, "looks": [], "skins": ["ace-of-hearts"], "skin_credits": 0, "set": "four-of-a-kind", "used": 0}, "other"],
     ["match:perfect-fit", {"ok": true, "looks": [], "skins": ["golden-hour", "blue-hour"], "skin_credits": 0, "used": 0}, "other"],
-    ["skin:golden-hour", {"ok": true, "looks": [], "skins": ["golden-hour", "blue-hour"], "skin_credits": 0, "set": "perfect-fit", "used": 0}, "ok"]
+    ["skin:golden-hour", {"ok": true, "looks": [], "skins": ["golden-hour", "blue-hour"], "skin_credits": 0, "set": "perfect-fit", "used": 0}, "ok"],
+    ["set:lighthouse", {"ok": true, "looks": ["lighthouse"], "skins": ["harbour-light"], "skin_credits": 0, "used": 0, "plates": ["lighthouse"], "emotes": ["lighthouse"], "entrances": ["lighthouse"]}, "ok"],
+    ["set:lighthouse", {"ok": true, "looks": ["lighthouse"], "skins": ["harbour-light"], "skin_credits": 0, "used": 0}, "other"],
+    ["plate:coffee-house", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "used": 0, "plates": ["coffee-house"]}, "ok"],
+    ["plate:coffee-house", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "used": 1, "plates": ["coffee-house"]}, "used"],
+    ["plate:coffee-house", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "used": 0, "plates": ["spectrum"]}, "other"],
+    ["emotes:neon", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "used": 0, "emotes": ["neon"]}, "ok"],
+    ["entrance:lighthouse", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "used": 0, "entrances": ["lighthouse"]}, "ok"],
+    ["set:kindred", {"ok": true, "looks": ["kindred"], "skins": ["kindred"], "skin_credits": 0, "used": 0, "plates": ["kindred"], "emotes": ["kindred"], "entrances": ["kindred"]}, "other"]
   ],
   "whatOfPeek": [
     [{"ok": true, "looks": [], "skins": ["walnut"], "skin_credits": 0}, "skin:walnut"],
@@ -77,6 +91,13 @@
     [{"ok": true, "looks": ["ember", "noir"], "skins": [], "skin_credits": 0}, ""],
     [{"ok": true, "looks": [], "skins": ["golden-hour", "blue-hour"], "skin_credits": 0, "set": "perfect-fit"}, "match:perfect-fit"],
     [{"ok": true, "looks": [], "skins": ["ace-of-hearts", "ace-of-diamonds", "ace-of-clubs", "ace-of-spades"], "skin_credits": 0, "set": "four-of-a-kind"}, "match:four-of-a-kind"],
-    [{"ok": true, "looks": [], "skins": ["golden-hour", "blue-hour"], "skin_credits": 0, "set": "Perfect Fit"}, ""]
+    [{"ok": true, "looks": [], "skins": ["golden-hour", "blue-hour"], "skin_credits": 0, "set": "Perfect Fit"}, ""],
+    [{"ok": true, "looks": ["lighthouse"], "skins": ["harbour-light"], "skin_credits": 0, "plates": ["lighthouse"], "emotes": ["lighthouse"], "entrances": ["lighthouse"]}, "set:lighthouse"],
+    [{"ok": true, "looks": [], "skins": [], "skin_credits": 0, "plates": ["coffee-house"]}, "plate:coffee-house"],
+    [{"ok": true, "looks": [], "skins": [], "skin_credits": 0, "emotes": ["neon"]}, "emotes:neon"],
+    [{"ok": true, "looks": [], "skins": [], "skin_credits": 0, "entrances": ["lighthouse"]}, "entrance:lighthouse"],
+    [{"ok": true, "looks": [], "skins": [], "skin_credits": 0, "emotes": ["neon", "comic"]}, ""],
+    [{"ok": true, "looks": [], "skins": ["walnut"], "skin_credits": 0, "plates": ["walnut"]}, ""],
+    [{"ok": true, "looks": ["kindred"], "skins": ["kindred"], "skin_credits": 0, "plates": ["kindred"], "emotes": ["kindred"], "entrances": ["kindred"]}, ""]
   ]
 }

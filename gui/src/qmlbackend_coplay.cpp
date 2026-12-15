@@ -162,6 +162,21 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
         }
     }
 
+    // Our nameplate: everybody sees it once the host has checked its proof (a supporter's needs none,
+    // the supporter's proof covers it)
+    {
+        QString proof;
+        const QString plate = LiveSkins::OwnPlate(settings, &proof);
+        if (!plate.isEmpty() && (!proof.isEmpty() || !config.supporter_proof.empty())) {
+            coplay::Wear wear;
+            wear.item = "plate:" + plate.toStdString();
+            wear.proof = proof.toStdString();
+            if (!proof.isEmpty())
+                config.has_installation_key = !supporter::InstallationKey(settings, &config.installation_key).isEmpty() || config.has_installation_key;
+            config.wears.push_back(wear);
+        }
+    }
+
     // A host that lets its friends control its computer asks whether we are one of them: our
     // friends identity answers, only a host on our friends list, and only it reads who we are
     // (docs/remote-desktop.md). The friends as they are now, for this session and its rejoins.

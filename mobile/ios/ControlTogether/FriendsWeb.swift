@@ -5,6 +5,7 @@
 // coming. Its requests to the friends server go through here, without a page's Origin, as the
 // desktop app's do.
 
+import CTCore
 import SwiftUI
 import UIKit
 import WebKit
@@ -21,6 +22,8 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
     var onGiftUse: (() -> Void)?
     /// This installation's owner token for the looks server (its linked Ko-fi purchases, docs/kofi-link.md).
     var ownerToken: (() -> String)?
+    /// This installation's key (its seed), which signs Bring your friends' vouch (ct_vouch_sign).
+    var installationSeed: (() -> Data?)?
     private(set) var ready = false
     private(set) var secure = false
 
@@ -68,6 +71,13 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
     }
     /// One's controller as friends see it next to the name (AppSettings.ownPad), or none.
     func setPad(_ pad: PadLook?) { js("ctFriends.setPad(\(pad?.jsonText ?? "null"))") }
+    /// One's nameplate as friends see it round the picture and in the name ("" for none).
+    func setPlate(_ id: String) { js("ctFriends.setPlate(\"\(id.filter { ("a"..."z").contains($0) || $0 == "-" })\")") }
+    /// Bring your friends: some time in a session with these players (their names).
+    func played(_ names: [String], ms: Int) {
+        let list = (try? JSONSerialization.data(withJSONObject: names)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        js("ctFriends.played(\(list), \(ms))")
+    }
     /// In a friend's session (the game's name, or empty), or in none (nil).
     func setPlaying(_ game: String?) { js("ctFriends.setPlaying(\(game.map { quote($0) } ?? "null"))") }
     /// What we do, as the status says it ("Playing Astro Bot on PS5"), "" for nothing.
@@ -114,6 +124,14 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
             onGiftUse?()
         case "identity":
             js("ctIdentityDone(\(m["id"] as? Int ?? 0), \(quote(ownerToken?() ?? "")))")
+        case "vouch":
+            // Bring your friends: only an invite code is signed (ct_vouch_sign checks it)
+            var inst = [CChar](repeating: 0, count: 64), sig = [CChar](repeating: 0, count: 128)
+            var ok: Int32 = 0
+            if let seed = installationSeed?(), seed.count == 32 {
+                ok = seed.withUnsafeBytes { ct_vouch_sign($0.bindMemory(to: UInt8.self).baseAddress, m["r"] as? String ?? "", &inst, inst.count, &sig, sig.count) }
+            }
+            js("ctVouchDone(\(m["id"] as? Int ?? 0), \(quote(ok != 0 ? String(cString: inst) : "")), \(quote(ok != 0 ? String(cString: sig) : "")))")
         case "open":
             // A link outside (Ko-fi, to buy a gift): https only
             if let s = m["url"] as? String, s.hasPrefix("https://"), let url = URL(string: s) {

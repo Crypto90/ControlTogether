@@ -43,6 +43,8 @@ data class Player(
     /** Their controller in their look on the shape they hold (PadLook.ofPlayer), and a skin's file's hash. */
     val pad: PadLook? = null,
     val skinHash: String = "",
+    /** Their nameplate as the host checked it (docs/controller-skins.md "Nameplates"), "" for none. */
+    val plate: String = "",
 )
 
 /** One at a time: who plays, who is next, how long is left. */
@@ -103,6 +105,7 @@ data class RoomState(
                     noStreams = p.optBoolean("noStreams"),
                     pad = PadLook.ofPlayer(p.optJSONObject("look"), p.optInt("controller")),
                     skinHash = p.optJSONObject("look")?.optString("skin").orEmpty(),
+                    plate = p.optString("plate"),
                 )
             }
             val c = o.optJSONObject("control")
@@ -202,6 +205,8 @@ class OwnLook(
     val seed: ByteArray? = null,
     /** All the looks server's proofs kept (one per line), where the supporter's is picked from. */
     val proofs: String = "",
+    /** Our nameplate while it is ours (Keep.ownPlate()), "" for none: its proof is picked from `proofs`. */
+    val plate: String = "",
 )
 
 /**
@@ -456,6 +461,8 @@ class GuestSession(
             // Emotes: the packs bought (their proofs, signed for the session), and the controller's wheel
             if (look.seed != null) Native.setEmoteProofs(h, look.proofs, look.seed)
             Native.setEmotes(h, emotePacks.joinToString(","), emotePack, emoteWheel)
+            // Our nameplate: everybody sees it once the host has checked its proof (a supporter's needs none)
+            if (look.plate.isNotEmpty() && look.seed != null) Native.setPlate(h, look.plate, look.proofs, look.seed)
             if (wantInputs) Native.wantInputs(h, true)
             if (nightInputs) Native.nightInputs(h, true)
             val why = Native.connect(h)

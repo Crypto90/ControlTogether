@@ -77,6 +77,37 @@ test('the catalogue: a year, any four, each set of matching skins, each look alo
   assert.equal(G.catalogue(null).length, 2);
 });
 
+test('the catalogue: a look\'s own pieces, each on its own item or its look\'s, and its whole set once its emote pack is out', () => {
+  const list = {
+    looks: [{ id: 'ember', name: 'Ember', kofi: 'aa11bb22cc' }, { id: 'lighthouse', name: 'Lighthouse', kofi: 'bb22cc33dd' },
+      { id: 'kindred', name: 'Kindred', kofi: '', earned: true }],
+    skins: [{ id: 'harbour-light', name: 'Lighthouse', look: 'lighthouse', kofi: 'cc33dd44ee' }],
+  };
+  const pieces = [
+    { kind: 'plate', id: 'ember', name: 'Ember', look: 'ember' },
+    { kind: 'plate', id: 'lighthouse', name: 'Lighthouse', look: 'lighthouse' },
+    { kind: 'emotes', id: 'lighthouse', name: 'Lighthouse', look: 'lighthouse' },
+    { kind: 'emotes', id: 'neon', name: 'Neon Nights', kofi: 'ee55ff66aa' },
+    { kind: 'entrance', id: 'pop-in', name: 'Pop in', kofi: '' },
+    { kind: 'plate', id: 'kindred', name: 'Kindred', look: 'kindred', earned: true },
+  ];
+  const items = G.catalogue(list, pieces);
+  const own = items.filter((i) => /^(set|plate|emotes|entrance):/.test(i.what));
+  assert.deepEqual(own.map((i) => [i.what, i.name, i.price, i.kofi]), [
+    ['set:lighthouse', 'Lighthouse, the whole set', '9 €', 'bb22cc33dd'],
+    ['plate:ember', 'Ember nameplate', '2 €', 'aa11bb22cc'],
+    ['plate:lighthouse', 'Lighthouse nameplate', '2 €', 'bb22cc33dd'],
+    ['emotes:lighthouse', 'Lighthouse emotes', '2 €', 'bb22cc33dd'],
+    ['emotes:neon', 'Neon Nights emotes', '2 €', 'ee55ff66aa'],
+  ]);
+  assert.equal(items.find((i) => i.what === 'set:lighthouse').skin, 'harbour-light');
+  // Which option of the look's item to choose on Ko-fi; none on a pack's own item
+  assert.deepEqual(own.map((i) => i.option), ['Full set', 'Nameplate', 'Nameplate', 'Emote pack', '']);
+  assert.ok(own.every((i) => i.line.length > 0));
+  // An entrance without an item of its own or a look's, and anything earned: not on offer
+  assert.ok(!items.some((i) => i.what.endsWith(':kindred') || i.what === 'entrance:pop-in'));
+});
+
 test('the message: the gift and a text for older apps that carries the code', () => {
   const m = G.makeGift({ code: 'abcd efgh jklm npqr', what: 'skin:walnut', name: 'Walnut', design: 'ginger', note: 'For you, Ava' });
   assert.equal(m.gift.code, 'ABCD-EFGH-JKLM-NPQR');

@@ -2858,6 +2858,21 @@ int main()
 		// No supporter's proof among them: no heart, and nothing of a key in the Hello
 		CHECK(ct_session_set_supporter_proof(s, "psrpt-o1.not.one\n", seed) == 0);
 		CHECK(ct_session_set_supporter_proof(s, nullptr, seed) == 0);
+		// Nameplates: the ids in their order; none owned without a proof, and none sent without one
+		// (no supporter's proof either)
+		const std::string ids = ct_nameplate_ids();
+		CHECK(ids.rfind("aurora,laurel,", 0) == 0 && ids.size() > 100 && ids.back() != ',');
+		CHECK(ct_plate_owned("aurora", "psrpt-o1.not.one\n", seed) == 0);
+		CHECK(ct_plate_owned("not-a-plate", nullptr, seed) == 0);
+		CHECK(ct_session_set_plate(s, "aurora", "psrpt-o1.not.one\n", seed) == 0);
+		CHECK(ct_session_set_plate(s, "nope", "", seed) == 0);
+		CHECK(ct_session_set_plate(s, "", "", seed) == 0);
+		// Bring your friends: an invite code signed, nothing else
+		char vinst[64] = "", vsig[128] = "";
+		CHECK(ct_vouch_sign(seed, "k7m2p9x4qa", vinst, sizeof(vinst), vsig, sizeof(vsig)) == 1);
+		CHECK(std::string(vinst) == pub && std::strlen(vsig) == 86);
+		CHECK(ct_vouch_sign(seed, "psrpt-own1", vinst, sizeof(vinst), vsig, sizeof(vsig)) == 0);
+		CHECK(ct_vouch_sign(seed, "K7M2P9X4QA", vinst, sizeof(vinst), vsig, sizeof(vsig)) == 0);
 		// Kept proofs: the fresh ones as they came, nothing broken added back
 		char merged[1024] = "";
 		CHECK(ct_proofs_merge("psrpt-o1.old.one", "psrpt-o1.a.b\npsrpt-o1.c.d\n", merged, sizeof(merged)) == 1);

@@ -94,6 +94,22 @@ static std::string CleanName(const std::string &name, uint8_t slot)
 	return out;
 }
 
+namespace {
+
+/** Items one wears: the known ones, one of each kind, at most kMaxWears. */
+std::vector<std::string> OneOfEachKind(const std::vector<std::string> &items)
+{
+	std::vector<std::string> out;
+	for(const std::string &item : items)
+	{
+		if(out.size() < kMaxWears && ValidWearItem(item) && WornOf(out, item.substr(0, item.find(':'))).empty())
+			out.push_back(item);
+	}
+	return out;
+}
+
+} // namespace
+
 Host::Host(const HostConfig &config_in, const HostCallbacks &callbacks)
 	: config(config_in), callbacks(callbacks), mixer(config_in.mixer)
 {
@@ -104,6 +120,9 @@ Host::Host(const HostConfig &config_in, const HostCallbacks &callbacks)
 	mixer.SetSource(InputMixer::kHostSource, PadState(), NowMs());
 	own_avatar = blobs.Put(config.avatar);
 	own_supporter = SupporterValid(config.own_supporter_key);
+	{
+		config.own_wears = OneOfEachKind(config.own_wears);
+	}
 	// The host's own look: a skin only if its file is the project's
 	if(config.own_look.kind == LookKind::Colour || config.own_look.kind == LookKind::Colours)
 	{
@@ -732,6 +751,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	g->battery = hello.battery;
 	g->player_id = hello.player_id;
 	g->supporter = SupporterOf(hello);
+	g->wears = WearsOf(hello, g->supporter);
 	g->avatar = hello.avatar;
 	g->look = hello.look;
 	g->skin_ok = false;
@@ -1856,6 +1876,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 	host.name = config.name;
 	host.avatar = own_avatar;
 	host.look = own_look;
+	host.wears = config.own_wears;
 	host.controller = config.controller;
 	host.battery = config.battery;
 	host.media = config.media;
@@ -1886,6 +1907,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 		if(blobs.Has(other.avatar))
 			p.avatar = other.avatar;
 		p.look = ShownLook(other);
+		p.wears = other.wears;
 		s.participants.push_back(p);
 	}
 	std::sort(s.participants.begin(), s.participants.end(),
@@ -3402,6 +3424,41 @@ bool Host::SupporterOf(const HelloPayload &hello) const
 		|| SupporterValid(hello.supporter_key);
 }
 
+std::vector<std::string> Host::WearsOf(const HelloPayload &hello, bool supporter) const
+{
+	std::vector<std::string> out;
+	const int64_t now = static_cast<int64_t>(WallClockMs() / 1000);
+	for(const Wear &wear : hello.wears)
+	{
+		if(out.size() >= kMaxWears || !ValidWearItem(wear.item))
+			continue;
+		const std::string kind = wear.item.substr(0, wear.item.find(':'));
+		if(!WornOf(out, kind).empty())
+			continue;
+		if((supporter && !WearNeedsProof(wear.item))
+			|| (!config.proof_public_key.empty()
+				&& CheckWearProof(wear.proof, wear.sig, hello.guest_nonce, wear.item, config.proof_public_key, now)))
+			out.push_back(wear.item);
+	}
+	return out;
+}
+
+void Host::SetOwnWears(const std::vector<std::string> &wears)
+{
+	const std::vector<std::string> clean = OneOfEachKind(wears);
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(clean == config.own_wears)
+			return;
+		config.own_wears = clean;
+		state_seq++;
+		BroadcastState(NowMs());
+		d.guests_changed = true;
+	}
+	Fire(d);
+}
+
 bool Host::SupporterValid(const std::string &key) const
 {
 	if(key.empty() || config.supporter_public_key.empty())
@@ -3628,6 +3685,7 @@ std::vector<GuestInfo> Host::Guests()
 		if(blobs.Has(g.avatar))
 			info.avatar = g.avatar;
 		info.look = ShownLook(g);
+		info.wears = g.wears;
 		out.push_back(info);
 	}
 	std::sort(out.begin(), out.end(), [](const GuestInfo &a, const GuestInfo &b) { return a.slot < b.slot; });
@@ -4017,6 +4075,7 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	g->battery = hello.battery;
 	g->player_id = hello.player_id;
 	g->supporter = SupporterOf(hello);
+	g->wears = WearsOf(hello, g->supporter);
 	g->avatar = hello.avatar;
 	g->look = hello.look;
 	g->skin_ok = false;
@@ -4491,6 +4550,12 @@ PlayerLook Host::OwnLook()
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	return own_look;
+}
+
+std::vector<std::string> Host::OwnWears()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return config.own_wears;
 }
 
 PlayerLook Host::ShownLook(const Guest &g) const

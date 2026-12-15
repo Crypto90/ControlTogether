@@ -148,6 +148,7 @@ void LiveEmotes::refresh()
 		listed_at = QDateTime::currentMSecsSinceEpoch();
 		listed.clear();
 		kofi.clear();
+		pack_list.clear();
 		static const QRegularExpression kofi_re(QStringLiteral("^[a-z0-9]{1,40}$"));
 		for(const QJsonValue &v : o.value(QStringLiteral("emotes")).toArray())
 		{
@@ -158,6 +159,10 @@ void LiveEmotes::refresh()
 			const QString code = p.value(QStringLiteral("kofi")).toString().toLower();
 			if(kofi_re.match(code).hasMatch())
 				kofi.insert(id, code);
+			const QString look = p.value(QStringLiteral("look")).toString();
+			pack_list.append(QVariantMap{ { QStringLiteral("id"), id }, { QStringLiteral("name"), p.value(QStringLiteral("name")).toString().left(60) },
+				{ QStringLiteral("kofi"), kofi.value(id) }, { QStringLiteral("look"), IsId(look) ? look : QString() },
+				{ QStringLiteral("earned"), p.value(QStringLiteral("earned")).toBool() } });
 			if(p.value(QStringLiteral("size")).toInt() > 0)
 				listed.insert(id, std::max(1, p.value(QStringLiteral("version")).toInt(1)));
 		}

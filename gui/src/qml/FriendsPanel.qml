@@ -196,7 +196,8 @@ Popup {
 
     function useGift(m) {
         const kind = m && m.gift ? (m.gift.what || "").split(":")[0] : "";
-        openPlace(kind === "look" ? "scenes" : "skins");
+        // A look and its whole set in Stream scenes; skins and nameplates in Controller skins
+        openPlace(kind === "look" || kind === "set" ? "scenes" : "skins");
     }
 
     function giftNoteOf(id) {
@@ -668,6 +669,9 @@ Popup {
         /** online, away, busy, web, offline; empty: no dot */
         property string presence: ""
         property int size: 40
+        /** Their nameplate's id (controls/nameplates.mjs), "" for none; it moves while `moving`. */
+        property string plate: ""
+        property bool moving: false
         implicitWidth: size
         implicitHeight: size
 
@@ -675,6 +679,13 @@ Popup {
             anchors.fill: parent
             source: fa.source
             name: fa.name || "?"
+        }
+
+        C.Nameplate {
+            anchors.centerIn: parent
+            radius: fa.size / 2
+            plateId: fa.plate
+            running: fa.moving
         }
 
         Rectangle {
@@ -931,16 +942,16 @@ Popup {
                         source: Chiaki.settings.coplayAvatarUrl
                         name: Chiaki.settings.coplayName
                         presence: panel.fr.myState === "invisible" ? "offline" : panel.fr.myState
+                        plate: Chiaki.skins ? Chiaki.skins.plate : ""
                     }
 
-                    Label {
-                        textFormat: Text.PlainText
+                    C.NameText {
                         Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        font.pixelSize: 15
-                        font.bold: true
-                        color: C.Theme.text
+                        maxWidth: width
+                        pixelSize: 15
+                        plainColor: C.Theme.text
                         text: Chiaki.settings.coplayName || qsTr("No name yet")
+                        plateId: Chiaki.settings.coplayName && Chiaki.skins ? Chiaki.skins.plate : ""
                     }
 
                     C.Dropdown {
@@ -1215,6 +1226,14 @@ Popup {
                             }
                         }
 
+                        // Bring your friends: the Kindred set for three new friends (BringFriendsCard.qml)
+                        BringFriendsCard {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 10
+                            fr: panel.fr
+                            onCopyLink: (text) => panel.copyText(text, "link")
+                        }
+
                         // Requests: theirs to answer, ours waiting
                         Heading {
                             visible: panel.fr.requests.length > 0
@@ -1376,6 +1395,8 @@ Popup {
                                         source: row.modelData.avatar || ""
                                         name: row.modelData.name
                                         presence: row.modelData.state
+                                        plate: row.modelData.plate || ""
+                                        moving: rowHover.hovered
                                     }
 
                                     ColumnLayout {
@@ -1386,14 +1407,13 @@ Popup {
                                             Layout.fillWidth: true
                                             spacing: 5
 
-                                            Label {
-                                                textFormat: Text.PlainText
+                                            C.NameText {
                                                 Layout.fillWidth: true
-                                                elide: Text.ElideRight
-                                                font.pixelSize: 14
-                                                font.bold: true
-                                                color: C.Theme.text
+                                                maxWidth: width
+                                                pixelSize: 14
+                                                plainColor: C.Theme.text
                                                 text: row.modelData.name || qsTr("A friend")
+                                                plateId: row.modelData.name ? row.modelData.plate || "" : ""
                                             }
 
                                             C.Icon {

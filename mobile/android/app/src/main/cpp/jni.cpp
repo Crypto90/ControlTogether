@@ -990,6 +990,7 @@ JNIEXPORT jboolean JNICALL FN(relayOffered)(JNIEnv *, jobject) { return ct_relay
 
 JNIEXPORT void JNICALL FN(hostRoom)(JNIEnv *env, jobject, jlong h, jstring json) { ct_host_set_room(HostOf(h), Str(env, json).c_str()); }
 JNIEXPORT void JNICALL FN(hostSupporter)(JNIEnv *env, jobject, jlong h, jstring key) { ct_host_set_supporter(HostOf(h), Str(env, key).c_str()); }
+JNIEXPORT void JNICALL FN(hostPlate)(JNIEnv *env, jobject, jlong h, jstring id) { ct_host_set_plate(HostOf(h), Str(env, id).c_str()); }
 /** The host's controller in front of the cover in the list of public rooms (ct_host_set_pad); `seed` signs a bought skin's proof. */
 JNIEXPORT void JNICALL FN(hostPad)(JNIEnv *env, jobject, jlong h, jint kind, jstring what, jstring own, jstring shape, jstring proof, jbyteArray seed)
 {
@@ -1300,6 +1301,37 @@ JNIEXPORT jboolean JNICALL FN(setSupporterProof)(JNIEnv *env, jobject, jlong h, 
 	if(k.size() != 32)
 		return JNI_FALSE;
 	return ct_session_set_supporter_proof(From(h)->session, Str(env, proofs).c_str(), k.data()) ? JNI_TRUE : JNI_FALSE;
+}
+
+/** Our nameplate, with its proof among the kept ones or as a supporter (ct_session_set_plate). */
+JNIEXPORT jboolean JNICALL FN(setPlate)(JNIEnv *env, jobject, jlong h, jstring id, jstring proofs, jbyteArray seed)
+{
+	const std::vector<uint8_t> k = Vec(env, seed);
+	if(k.size() != 32)
+		return JNI_FALSE;
+	return ct_session_set_plate(From(h)->session, Str(env, id).c_str(), Str(env, proofs).c_str(), k.data()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jstring JNICALL FN(nameplateIds)(JNIEnv *env, jobject) { return env->NewStringUTF(ct_nameplate_ids()); }
+
+/** Bring your friends' vouch: [installation key, signature] (ct_vouch_sign), or null. */
+JNIEXPORT jobjectArray JNICALL FN(vouchSign)(JNIEnv *env, jobject, jbyteArray seed, jstring r)
+{
+	const std::vector<uint8_t> k = Vec(env, seed);
+	char inst[64] = "", sig[128] = "";
+	if(k.size() != 32 || !ct_vouch_sign(k.data(), Str(env, r).c_str(), inst, sizeof(inst), sig, sizeof(sig)))
+		return nullptr;
+	jobjectArray out = env->NewObjectArray(2, env->FindClass("java/lang/String"), nullptr);
+	env->SetObjectArrayElement(out, 0, env->NewStringUTF(inst));
+	env->SetObjectArrayElement(out, 1, env->NewStringUTF(sig));
+	return out;
+}
+
+/** Whether a proof among the kept ones says this installation owns nameplate `id` (ct_plate_owned). */
+JNIEXPORT jboolean JNICALL FN(plateOwned)(JNIEnv *env, jobject, jstring id, jstring proofs, jbyteArray seed)
+{
+	const std::vector<uint8_t> k = Vec(env, seed);
+	return k.size() == 32 && ct_plate_owned(Str(env, id).c_str(), Str(env, proofs).c_str(), k.data()) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL FN(setOwnership)(JNIEnv *env, jobject, jlong h, jstring proof, jbyteArray seed)

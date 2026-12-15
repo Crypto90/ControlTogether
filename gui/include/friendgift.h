@@ -43,9 +43,13 @@ QString PriceOf(const QString &what, int of = 2);
  * Everything that can be given, from the released looks and skins as the app lists them (maps with
  * id, name, kofi and, for a skin, look, for a matching skin set, setName, setOf, setKofi): a year,
  * any four, each set of matching skins, each look alone and with its skin, each skin.
- * [{what, name, line, price, kofi, look, skin, of}]
+ * [{what, name, line, price, kofi, look, skin, of, option}]
+ *
+ * pieces: a look's own pieces the app knows ({kind: plate | emotes | entrance, id, name, look, kofi, earned}):
+ * each a gift of its own, and a look whose emote pack is out has its whole set too (as gift.js catalogue()).
+ * option: the option to choose on the look's Ko-fi item ("" for the look alone or an item of its own).
  */
-QVariantList Catalogue(const QVariantList &looks, const QVariantList &skins);
+QVariantList Catalogue(const QVariantList &looks, const QVariantList &skins, const QVariantList &pieces = {});
 /** "ok", "other", "used" or "" (see gift.js fits()). */
 QString Fits(const QString &what, const QJsonObject &peek);
 /** What a peek says the code holds, as a gift's "what", when it is one thing; "" otherwise. */

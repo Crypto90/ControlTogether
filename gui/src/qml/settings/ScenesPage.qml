@@ -386,10 +386,12 @@ C.SettingsPage {
         required property var modelData
         /** Installed here with the membership, and no valid supporter key: no Update, only Ko-fi. */
         readonly property bool locked: !!storeCard.modelData.locked
-        // A supporter has every look; a buyer the ones a code redeemed here covers
-        readonly property bool owned: (page.supporter && !storeCard.locked) || !!storeCard.modelData.owned
+        /** Earned with friends, never sold (Kindred, Bring your friends): not a supporter's, no Ko-fi. */
+        readonly property bool earned: !!storeCard.modelData.earned
+        // A supporter has every look but an earned one; a buyer the ones a code redeemed here covers
+        readonly property bool owned: (page.supporter && !storeCard.locked && !storeCard.earned) || !!storeCard.modelData.owned
         readonly property string actionText: storeCard.modelData.busy ? qsTr("Installing…")
-            : !storeCard.owned ? qsTr("3 € on Ko-fi")
+            : !storeCard.owned ? (storeCard.earned ? qsTr("Bring 3 friends") : qsTr("3 € on Ko-fi"))
             : storeCard.modelData.update ? qsTr("Update") : qsTr("Install")
         /** New this week: the ribbon and a glow in its colour. */
         readonly property bool fresh: !!storeCard.modelData.isNew
@@ -410,7 +412,7 @@ C.SettingsPage {
         onClicked: {
             if (storeCard.owned)
                 page.scenes.installStoreLook(storeCard.modelData.id);
-            else
+            else if (!storeCard.earned)
                 Qt.openUrlExternally(storeCard.modelData.shopUrl || "https://ko-fi.com/crypto90/shop");
         }
 

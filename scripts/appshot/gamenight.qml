@@ -17,10 +17,10 @@ Item {
 
     readonly property url people: Qt.resolvedUrl("data/people/")
     readonly property var everybody: [
-        { name: "Alex", avatarUrl: people + "alex.jpg", pad: { kind: "colour", colour: "PS5 (galactic purple)", shape: "ds" }, store: "" },
-        { name: "Nova", avatarUrl: people + "nova.jpg", pad: { kind: "skin", id: "night-drive", shape: "ds" }, store: "" },
+        { name: "Alex", avatarUrl: people + "alex.jpg", pad: { kind: "colour", colour: "PS5 (galactic purple)", shape: "ds" }, store: "", plate: "aurora" },
+        { name: "Nova", avatarUrl: people + "nova.jpg", pad: { kind: "skin", id: "night-drive", shape: "ds" }, store: "", plate: "galaxy" },
         { name: "Leo", avatarUrl: people + "leo.jpg", pad: { kind: "colour", colour: "PS5", own: "Xbox (electric volt)", shape: "xb" }, store: "" },
-        { name: "Mia", avatarUrl: people + "mia.jpg", pad: { kind: "colour", colour: "PS5 (cosmic red)", shape: "ds" }, store: "" }
+        { name: "Mia", avatarUrl: people + "mia.jpg", pad: { kind: "colour", colour: "PS5 (cosmic red)", shape: "ds" }, store: "", plate: "imp" }
     ]
     readonly property var numbers: ({
         lengthMs: 102 * 60000, laughs: 7, longestQuietMs: 150000,
