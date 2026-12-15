@@ -1758,7 +1758,7 @@ function makeSession() {
       await Promise.race([supporterProof.refresh(skins.supporterKey).catch(() => false), new Promise((r) => setTimeout(r, 3000))]);
       const signed = await supporterProof.forHello(nonce);
       emoteSupporter = !!signed;
-      // a supporter has every look's pack too: their files name them (emotepacks.js)
+      // a supporter has every released pack: their files name them (emotepacks.js)
       if (emoteSupporter) wantReleasedPacks();
       return signed;
     },

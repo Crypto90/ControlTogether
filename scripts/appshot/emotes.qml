@@ -10,7 +10,9 @@ import "../../gui/src/qml/controls/emotemotion.js" as Motion
 //                          picture, as the stream view shows them (for a film with their sounds)
 //   part=menu-<pack>       the stream menu's picker on that pack, an emote being tried (menu-more: More packs)
 //   sets=a,b               the looks' packs that come as data (promo/sets/<look>/pack.json and emotes/, private;
-//                          QML_XHR_ALLOW_FILE_READ=1 lets it read them), to be named in pack= and packs=
+//                          QML_XHR_ALLOW_FILE_READ=1 lets it read them), to be named in pack= and packs=; an
+//                          emote whose motion is recorded (promo/motion/tracks/looks.json, private, as its signed
+//                          file carries it) moves by its recording
 //   FILMSHOT_SETTLE=300 QML_IMPORT_PATH=$PWD/scripts/appshot/qml:$PWD/gui/src/qml build/appshot/appshot \
 //     scripts/appshot/emotes.qml 1180 1200 shot out.png 0 part=board pack=free
 Item {
@@ -29,12 +31,32 @@ Item {
     property string sets: ""
     readonly property var setData: {
         const out = [];
+        let recorded = {};
+        if (sets) {
+            const t = new XMLHttpRequest();
+            t.open("GET", Qt.resolvedUrl("../../promo/motion/tracks/looks.json"), false);
+            t.send();
+            try {
+                recorded = JSON.parse(t.responseText) || {};
+            } catch (e) {
+                recorded = {};
+            }
+        }
         for (const id of sets.split(",").filter((s) => !!s)) {
             const r = new XMLHttpRequest();
             r.open("GET", Qt.resolvedUrl("../../promo/sets/" + id + "/pack.json"), false);
             r.send();
             try {
-                out.push(JSON.parse(r.responseText));
+                const pack = JSON.parse(r.responseText);
+                for (const e of pack.emotes || []) {
+                    const track = recorded[id] && recorded[id][e.id];
+                    if (track) {
+                        e.track = track;
+                        delete e.motion;
+                        delete e.recolor;
+                    }
+                }
+                out.push(pack);
             } catch (e) {
                 console.warn("emotes.qml: no pack.json for", id);
             }

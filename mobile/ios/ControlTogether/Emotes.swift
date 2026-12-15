@@ -72,9 +72,9 @@ enum Emotes {
         data.withUnsafeBytes { ct_emote_pack_check($0.bindMemory(to: UInt8.self).baseAddress, data.count) != 0 }
     }
 
-    /// A look's pack comes as data (docs/emotes.md: its emotes name their motions): its emotes' ids and feelings
-    /// for the core (ct_emote_pack_data), so that the packs we may send, what arrives and the game night know it.
-    /// The app's own packs' files carry no such data and are left to the core's table.
+    /// Every pack but the free one comes as data (docs/emotes.md: its emotes name or carry their motions): its
+    /// emotes' ids and feelings for the core (ct_emote_pack_data), so that the packs we may send, what arrives and
+    /// the game night know it.
     private static func teach(_ id: String, _ file: Data) {
         let bytes = [UInt8](file)
         guard bytes.count > 69 + 6 else { return }
@@ -89,7 +89,9 @@ enum Emotes {
             }
         }
         guard n == len, let o = try? JSONSerialization.jsonObject(with: Data(out)) as? [String: Any],
-              let emotes = o["emotes"] as? [[String: Any]], emotes.count == 8, emotes[0]["motion"] != nil else { return }
+              let emotes = o["emotes"] as? [[String: Any]], emotes.count == 8,
+              // data: its emotes name their motions or carry them recorded (every pack but the free one)
+              emotes[0]["motion"] != nil || emotes[0]["track"] != nil else { return }
         let ids = emotes.map { $0["id"] as? String ?? "" }.joined(separator: ",")
         let feelings = emotes.map { $0["feeling"] as? String ?? "" }.joined(separator: ",")
         _ = ct_emote_pack_data(id, ids, feelings)
@@ -115,7 +117,7 @@ enum Emotes {
         return nil
     }
 
-    /// At the start (the app's launch): the looks' packs kept here told to the core at once, then every released
+    /// At the start (the app's launch): the packs kept here told to the core at once, then every released
     /// pack fetched when the server has a newer one (as the desktop app does), so that a session knows them all.
     static func prime() {
         Task.detached {

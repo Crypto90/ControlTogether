@@ -18,18 +18,20 @@ browsers, the phone and TV apps and the OBS overlay show the same (one motion fi
 
 ## The packs
 
-- **Free**: GG, Haha, Fire, Heart, Wow, Thumbs up, Applause, Shock. In the apps.
-- **Premium** (Ko-fi, 2 € each; a supporter has every pack): Neon Nights, Pixel Party, Comic Pop,
-  Critters, Space Out, Snack Attack, Quest.
+- **Free**: GG, Haha, Fire, Heart, Wow, Thumbs up, Applause, Shock. In the apps, the only pack they know of
+  their own.
+- **Every other pack** comes as a signed file from the looks server, which lists them (its `emotes`): the
+  premium packs (Ko-fi, 2 € each; a supporter has every one), each look's own pack, and the earned ones
+  (Kindred: Bring your friends; a supporter needs its proof too). So a new pack needs no new app.
 - Who may send a pack's emotes: its owner. Each pack bought is an ownership proof `emote:<id>` from the
   looks server, bound to the installation's key; a guest signs the session's challenge for it with that
   key (`EmoteChallenge`), and the host passes a pack's emotes only from a supporter or with such a proof
   (coplay/host.cpp). Everybody sees everybody's emotes, whoever owns what.
 
-## How the premium packs travel
+## How the packs travel
 
-Like the controller skins (docs/controller-skins.md): their pictures and sounds are not part of the open
-source. Each pack is one file, signed with the project's content key (the skins' key, its public half in
+Like the controller skins (docs/controller-skins.md): no pack but the free one is part of the open source,
+neither its pictures and sounds nor how its emotes move. Each pack is one file, signed with the project's content key (the skins' key, its public half in
 `PSRPT_SKIN_PUBKEY`), handed out by the looks server (server/looks/README.md, "Emote packs"):
 
 ```
@@ -40,12 +42,36 @@ The body is the pack's JSON as Qt's qCompress writes it (its length, 4 bytes big
 signature is over `"PSEM"`, the format byte and the body, so a skin file (`"PSKN"`) is never a pack:
 
 ```json
-{"format": 1, "id": "neon", "name": "Neon Nights", "version": 1, "licence": "…",
- "emotes": [{"id": "crown", "name": "Champion", "svg": "<svg …>", "sound": "<base64 of the MP3>"}, …]}
+{"format": 1, "id": "example", "name": "Example Pack", "version": 1, "licence": "…", "bits": "edged",
+ "emotes": [{"id": "wave", "name": "Hello there", "color": "#ffb84d", "feeling": "cheer",
+             "track": {…}, "svg": "<svg …>", "sound": "<base64 of the MP3>"}, …]}
 ```
 
-Eight emotes, in the order of `EMOTE_PACKS`; a picture only of what QtSvg and the browsers draw alike (no
-script, image, filter, mask, text, style, link or clip-path; at most 96 KB). At most 768 KB a file.
+Eight emotes, in their order on the wire, the keys and the controller; a picture only of what QtSvg and the
+browsers draw alike (no script, image, filter, mask, text, style, link or clip-path; at most 96 KB). At most
+768 KB a file.
+
+What the apps read of it as data (`web/js/emotemotion.js` `packData`, which takes all of a pack or none):
+
+- `name` (at most 40 letters), and for each emote `name` (at most 32), `color` (`#rrggbb`: the ring at the
+  sender's name, the name under it) and `feeling` for the game night: `gg`, `laugh`, `cheer`, `surprise` or
+  none (two or more players sending the same feeling make a moment; the host learns it from the file too,
+  `coplay::SetEmotePackData`).
+- `bits`: how the bits flying off look, `edged` (a sticker's white edge, the default), `neon` or `pixel`.
+- `earned`: `true` for a pack that is earned and never sold.
+- `look`: the look it belongs to, for a look's own pack.
+- How each emote moves, one of:
+  - `motion`: one of the motion file's own, by name (`look.<name>`), with `recolor` (at most eight
+    `"#rrggbb": "#rrggbb"`) for the colours its bits take instead of the motion's own;
+  - `track`: its own motion, recorded. `{"fps": 20 to 120, "kinds": [...], "colours": [...], "variants": [...]}`:
+    the frames `emoteFrame()` gives, `fps` times a second for the emote's 2.4 seconds, in one to four takes
+    (a send picks one by its seed, so the bits do not fly the same way each time). Each take is one list of
+    whole numbers, frame after frame: the picture's `x`, `y`, `sx`, `sy` and `o` in thousandths and `r` in
+    tenths of a degree, then how many bits (at most 24), then each bit as its kind (an index into `kinds`:
+    `dot`, `spark`, `line`, `heart`, `glow`, `tear`, `pixel`, `ember`, `zig`, `zee`, `puff`, `ring`), its `x`,
+    `y`, `s` and `o` in thousandths, `r` in tenths of a degree and its colour (an index into `colours`, at
+    most 48 `#rrggbb`). The apps move the picture smoothly between two frames and show each frame's bits as
+    recorded.
 
 - **The app** (gui/src/liveemotes.cpp) fetches every released pack after start and every few hours,
   checks it (coplay/emotepack.h), keeps it in its data folder (`emotes/<id>-v<version>.psrptemote`) and
@@ -55,5 +81,6 @@ script, image, filter, mask, text, style, link or clip-path; at most 96 KB). At 
 - **The phone and TV apps** fetch, check (`ct_emote_pack_check`) and keep the files natively and hand them
   to their display (`ctHud.emotePack`), as they do skins.
 
-The sources (pictures, their generators, the sounds' recipes) and the packer are private
-(`promo/emotes/`); the packer is run with the key by its keeper, never by a script that reads the key.
+The sources (pictures, their generators, the sounds' recipes, the motions the tracks are recorded from) and
+the packer are private (`promo/`); the packer is run with the key by its keeper, never by a script that reads
+the key.

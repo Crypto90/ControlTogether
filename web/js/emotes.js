@@ -549,7 +549,10 @@ export class EmotePicker {
   /** @param {{owned?: string[], packId?: string, soundsOn?: boolean, holdName?: string, controller?: boolean}} s */
   update(s) {
     Object.assign(this, Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)));
-    // one's own packs as tabs (the page's own and the looks' that came as data), then "More packs"
+    // one's own packs as tabs (the free one and those that came as data: each asked for, so that it comes), then
+    // "More packs"
+    for (const id of this.owned) wantEmotePack(id);
+    wantEmotePack(this.packId);
     const all = allPacks();
     const own = all.filter((p) => this.owned.includes(p.id));
     const others = all.filter((p) => !this.owned.includes(p.id));
@@ -577,7 +580,7 @@ export class EmotePicker {
       });
       return tab;
     });
-    if (others.length) {
+    if (others.length || this.hooks.onShop) {
       const more = el('button', 'emote-picker-tab more' + (this.browsing || !this.mine ? ' chosen' : ''), '✦ More');
       more.type = 'button';
       more.title = this.hooks.onShop ? 'More emote packs in the shop' : 'More emote packs · try them';

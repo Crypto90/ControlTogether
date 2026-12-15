@@ -157,7 +157,7 @@ Column {
         // The packs one does not have: the shop's shelf, or here to try
         AbstractButton {
             id: moreTab
-            visible: picker.otherPacks.length > 0
+            visible: picker.otherPacks.length > 0 || picker.shopAvailable
             readonly property bool chosen: picker.browsing || !picker.mine
             implicitWidth: moreLabel.implicitWidth + 30
             implicitHeight: 30

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// The premium emote packs' signed files on the page (web/js/emotepacks.js, coplay/emotepack.h): only the
-// project's packs are read, never a skin file, nor one changed or with a picture the apps do not draw.
+// The emote packs' signed files on the page (web/js/emotepacks.js, coplay/emotepack.h): only the project's packs
+// are read, never a skin file, nor one changed or with a picture the apps do not draw; what a pack says of itself
+// (its names, colours, feelings and motions, named or recorded) for everybody's drawing of it.
 //
 //   node --experimental-default-type=module --test test/web/emotepacks.test.mjs
 
@@ -119,3 +120,26 @@ test('a look\'s pack comes as data: its names, motions, colours and feelings, fo
   assert.match((await P.readEmotePackFile(file(half), pub)).error, /damaged/);
 });
 
+test('a pack comes as data with its motions recorded too (a premium one, earned or not): replayed from its file', async () => {
+  const M = await import(path.join(here, '..', '..', 'web', 'js', 'emotemotion.js'));
+  // frame after frame: x, y, sx, sy, r, o, how many bits, then each bit (kind, x, y, s, r, o, colour)
+  const track = { fps: 30, kinds: ['heart', 'dot'], colours: ['#e05080', '#ffffff'],
+    variants: [[0, 0, 500, 500, 0, 0, 1, 0, 0, -300, 400, 0, 1000, 0, 0, -100, 1000, 1000, 50, 1000, 1, 1, 200, 0, 100, 0, 800, 1]] };
+  const json = packJson({ id: 'recordedpack', name: 'Recorded Pack', bits: 'pixel', earned: true });
+  json.emotes.forEach((e, i) => Object.assign(e, { color: '#e05080', track, feeling: i === 2 ? 'gg' : '' }));
+  const read = await P.readEmotePackFile(file(json), pub);
+  assert.equal(read.error, undefined);
+  P.addEmotePack(read.pack);
+  const pack = M.packOf('recordedpack');
+  assert.ok(pack && pack.data && pack.earned && pack.bits === 'pixel');
+  assert.ok(M.packEarned('recordedpack') && !M.bitsEdged('recordedpack'));
+  assert.equal(M.emoteFeeling('recordedpack', 'c'), 'gg');
+  // its first frame as recorded, its heart in the recorded colour
+  const f = M.emoteFrame('recordedpack', 'b', 0, 0);
+  assert.deepEqual([f.sx, f.o], [0.5, 0]);
+  assert.deepEqual(f.fx, [{ k: 'heart', x: 0, y: -0.3, s: 0.4, r: 0, o: 1, c: '#e05080', tinted: true }]);
+  // a take of a frame and a half is damaged, all of the pack with it
+  const cut = JSON.parse(JSON.stringify(json));
+  cut.emotes[6].track = { ...track, variants: [track.variants[0].slice(0, 20)] };
+  assert.match((await P.readEmotePackFile(file(cut), pub)).error, /damaged/);
+});

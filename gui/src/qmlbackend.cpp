@@ -546,6 +546,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
         connect(s, &StreamSession::coplayChatMessage, live_alerts, &LiveAlerts::OnRoomChat, Qt::UniqueConnection);
         // and the emotes' sounds
         connect(s, &StreamSession::coplayEmote, live_alerts, &LiveAlerts::OnEmote, Qt::UniqueConnection);
+        // an emote of a pack whose file is not here yet: fetched
+        connect(s, &StreamSession::coplayEmotePackWanted, live_emotes, &LiveEmotes::want, Qt::UniqueConnection);
     });
     // Public rooms say when their host is live on Twitch, if the host wants that
     auto room_stream = [this]() {

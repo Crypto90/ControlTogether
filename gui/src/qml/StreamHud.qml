@@ -826,7 +826,7 @@ Item {
     // over the game picture, rising a little with their name under it, in lanes side by side. How they
     // move is the page's (controls/emotemotion.js); their sound is LiveAlerts::OnEmote's.
 
-    /** The looks' packs that came as data, known to the motions (emotemotion.js) before one of them arrives. */
+    /** The packs that came as data, known to the motions (emotemotion.js) before one of them arrives. */
     readonly property var emotePacks: Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : [])
     /** The emotes playing now, the newest last: {key, slot, pack, emote, start (ms), seed, lane}. */
     property var emotes: []

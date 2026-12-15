@@ -1307,14 +1307,6 @@ bool ReadMusicControl(ByteReader &r, MusicControl &c)
 
 const EmotePackNames kEmotePacks[] = {
 	{ "free", { "gg", "laugh", "fire", "heart", "wow", "thumbs", "clap", "shock" } },
-	{ "neon", { "crown", "skull", "popcorn", "salt", "bolt", "snail", "rage", "party" } },
-	{ "pixel", { "heart", "coin", "trophy", "skull", "star", "potion", "sword", "ghost" } },
-	{ "comic", { "pow", "boom", "yes", "nooo", "oof", "lol", "omg", "nice" } },
-	{ "critters", { "cat", "dog", "frog", "panda", "bunny", "fox", "penguin", "hamster" } },
-	{ "space", { "rocket", "ufo", "alien", "planet", "blackhole", "astronaut", "meteor", "shooting" } },
-	{ "snacks", { "pizza", "donut", "coffee", "taco", "chili", "icecream", "cookie", "cake" } },
-	{ "quest", { "nat20", "nat1", "chest", "dragon", "shield", "wand", "scroll", "levelup" } },
-	{ "kindred", { "highfive", "squad", "backup", "match", "hug", "playertwo", "bff", "cheers" } },
 };
 const size_t kEmotePackCount = sizeof(kEmotePacks) / sizeof(kEmotePacks[0]);
 
