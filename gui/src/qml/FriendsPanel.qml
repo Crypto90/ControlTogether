@@ -177,12 +177,19 @@ Popup {
     /** What opening each gift said, by its message id: {note, failed}. */
     property var giftNotes: ({})
 
-    /** The gift sheet for a friend; with ref, one of the linked Ko-fi purchases already picked. */
+    /** The gift shop for a friend; with ref, one of the linked Ko-fi purchases already picked. */
     function giveGift(f, ref) {
         if (!f || !f.fp)
             return;
-        giftSheet.start({ fp: f.fp, name: f.name || "" }, ref || "");
-        panel.sheet = "gift";
+        // The friend as the list has them: their picture, nameplate and what they own (docs/friends-protocol.md "Owned")
+        let full = f;
+        const list = fr ? fr.friends || [] : [];
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].fp === f.fp)
+                full = list[i];
+        }
+        giftShop.show({ mode: "friend", ref: ref || "", friend: { fp: f.fp, name: full.name || f.name || "", owned: full.owned || null },
+                        who: { name: full.name || f.name || "", picture: full.avatar || "", plate: full.plate || "" } });
     }
 
     function openGift(m) {
@@ -2560,17 +2567,11 @@ Popup {
             }
         }
 
-        // ---------------------------------------------------- a gift for a friend
-        GiftSheet {
-            id: giftSheet
+        // ---------------------------------------------------- a gift for a friend: the shop over the window
+        ShopPopup {
+            id: giftShop
             objectName: "giftSheet"
-            anchors.fill: parent
-            visible: panel.sheet === "gift" && !!panel.fr && panel.fr.enabled
-            fr: panel.fr
-            onBack: panel.sheet = ""
-            onSent: {
-                const fp = giftSheet.friend ? giftSheet.friend.fp : "";
-                panel.sheet = "";
+            onSent: (fp) => {
                 if (fp && panel.chat !== fp)
                     panel.chat = fp;
                 Qt.callLater(messageList.positionViewAtEnd);

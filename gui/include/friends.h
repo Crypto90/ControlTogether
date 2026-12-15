@@ -86,6 +86,8 @@ class FriendsClient : public QObject
 	Q_PROPERTY(QString friendsJoin READ FriendsJoin WRITE SetFriendsJoin NOTIFY changed)
 	/** Read receipts, both ways: off sends none and shows none. */
 	Q_PROPERTY(bool readReceipts READ ReadReceipts WRITE SetReadReceipts NOTIFY changed)
+	/** Whether friends are told what this app owns (docs/friends-protocol.md "Owned"); on unless switched off. */
+	Q_PROPERTY(bool shareOwned READ ShareOwned WRITE SetShareOwned NOTIFY changed)
 
 	public:
 		explicit FriendsClient(QObject *parent = nullptr);
@@ -103,6 +105,12 @@ class FriendsClient : public QObject
 		void SetPad(const QVariantMap &pad);
 		/** The own nameplate (coplay/nameplates.h), as friends see it round the picture and in the name; "" for none. */
 		void SetPlate(const QString &id);
+		/**
+		 * What this app owns ("look:<id>", "skin:<id>", "plate:<id>", "emotes:<id>", "entrance:<id>"; all for a
+		 * supporter), told to the friends while sharing it is on, once for each change, so that nobody gives
+		 * one something twice (docs/friends-protocol.md "Owned").
+		 */
+		void SetOwned(const QStringList &items, bool all);
 		/**
 		 * Bring your friends as the looks server says: one's invite code (on the card, for new friends),
 		 * whether the Kindred set is ours, and its code.
@@ -166,6 +174,8 @@ class FriendsClient : public QObject
 		QString FriendsJoin() const;
 		bool ReadReceipts() const;
 		void SetReadReceipts(bool on);
+		bool ShareOwned() const;
+		void SetShareOwned(bool on);
 		/** Links in own messages get a preview (the app's setting, shared with a session's chat). */
 		void SetLinkPreviews(bool on) { link_previews = on; }
 		void SetFriendsJoin(const QString &who);
@@ -426,6 +436,11 @@ class FriendsClient : public QObject
 		QByteArray profile_avatar;
 		QJsonObject profile_pad;
 		QString profile_plate;
+		/** What this app owns (SetOwned): {items, all}; empty until it is known. */
+		QJsonObject owned_now;
+		/** The note of what one owns for a friend ({t: owned, ...}); empty while nothing is known. */
+		QJsonObject OwnedPayload() const;
+		void TellOwned();
 		QString profile_invite;
 		QVariantMap invite_state;
 		/** New to ControlTogether: friends came on here lately, and no friend yet but maybe `fp`. */

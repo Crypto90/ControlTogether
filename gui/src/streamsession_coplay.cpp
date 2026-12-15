@@ -658,6 +658,12 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		const QByteArray bytes(reinterpret_cast<const char *>(file.data()), static_cast<qsizetype>(file.size()));
 		return skins::ReadSkinFile(bytes, skins::PublicKey(), &skin).isEmpty() ? skin.value(QStringLiteral("id")).toString().toStdString() : std::string();
 	};
+	// An earned skin (Kindred) is a supporter's only by its proof
+	config.skin_earned = [](const std::vector<uint8_t> &file) {
+		QJsonObject skin;
+		const QByteArray bytes(reinterpret_cast<const char *>(file.data()), static_cast<qsizetype>(file.size()));
+		return skins::ReadSkinFile(bytes, skins::PublicKey(), &skin).isEmpty() && skin.value(QStringLiteral("earned")).toBool();
+	};
 	config.own_look.kind = static_cast<coplay::LookKind>(connect_info.coplay_look);
 	config.own_look.colour = connect_info.coplay_look_colour.toStdString();
 	config.own_look.colour_ds4 = connect_info.coplay_look_colour_ds4.toStdString();

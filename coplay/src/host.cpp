@@ -3399,7 +3399,8 @@ void Host::SetGuestSystemButtons(bool allowed)
 
 bool Host::SkinOwned(const Guest &g, const std::vector<uint8_t> &file, int64_t now) const
 {
-	if(g.supporter)
+	// A supporter has every skin, but an earned one only by its proof as anybody else
+	if(g.supporter && !(config.skin_earned && config.skin_earned(file)))
 		return true;
 	// Before proofs are needed, also apps that send none (before 0.9.8)
 	const bool before = config.proofs_required_from == 0 || now < config.proofs_required_from;

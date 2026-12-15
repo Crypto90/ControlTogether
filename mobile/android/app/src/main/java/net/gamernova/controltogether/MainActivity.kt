@@ -1727,6 +1727,11 @@ class MainActivity : ComponentActivity() {
                         openLooks()
                         looks?.showAtReady = "Bought on Ko-fi"
                     },
+                    onShop = { only, what ->
+                        LiveStream.closeSettings()
+                        openLooks()
+                        looks?.shop(only, what)
+                    },
                 )
                 // ---- end of the stream scenes' looks
                 // ---- The card after a good session (showSupportNotice): while one waits, every 1.5 seconds whether

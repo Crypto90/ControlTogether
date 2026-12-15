@@ -177,7 +177,12 @@ BackendBase {
           look: "colour", lookColour: "PS5 (sterling silver)", battery: 55, inControl: true, canControl: true },
         { slot: 3, name: "Mia", avatarUrl: chiaki.people + "mia.jpg", controller: 4, camera: true, voice: true, web: true,
           look: "colour", lookColour: "PS5 (cosmic red)", battery: 40, inControl: true, canControl: true }
-    ]
+    ].map((p) => {
+        // stream-skins: everybody in a skin drawn from the files of APPSHOT_SKINS (providers.cpp)
+        const worn = ["kindred", "golden-hour", "blue-hour", "ace-of-hearts"][p.slot];
+        const store = typeof appshotSkins !== "undefined" ? appshotSkins[worn] || "" : "";
+        return page === "stream-skins" && store ? Object.assign({}, p, { look: "skin", skin: store, lookColour: "" }) : p;
+    })
     session: inSession ? demoSession : null
     // the display lies in the stream window's own scene, as with the Vulkan renderer
     hudInline: true
@@ -412,6 +417,7 @@ BackendBase {
             ["night-drive", "Night Drive", "look", "", "neon-night", "Neon Night"], ["ember-glow", "Ember Glow", "look", "", "ember", "Ember"],
             ["frost-fern", "Frost Fern", "look", "", "hoarfrost", "Hoarfrost"], ["sugar-glaze", "Sugar Glaze", "look", "", "gingerbread", "Gingerbread"],
             ["harbour-light", "Harbour Light", "look", "", "lighthouse", "Lighthouse"],
+            ["kindred", "Kindred", "friends", ""],
             ["golden-hour", "Golden Hour", "matching", "perfect-fit"], ["blue-hour", "Blue Hour", "matching", "perfect-fit"],
             ["ace-of-hearts", "Ace of Hearts", "matching", "four-of-a-kind"], ["ace-of-diamonds", "Ace of Diamonds", "matching", "four-of-a-kind"],
             ["ace-of-clubs", "Ace of Clubs", "matching", "four-of-a-kind"], ["ace-of-spades", "Ace of Spades", "matching", "four-of-a-kind"],
@@ -419,7 +425,7 @@ BackendBase {
             ["forged-iron", "Forged Iron", "own", ""], ["carbon-racer", "Carbon Racer", "own", ""], ["prism-foil", "Prism Foil", "own", ""], ["pixel-quest", "Pixel Quest", "own", ""]
         ].map((q) => Object.assign({ id: q[0], name: q[1], family: q[2], look: q[4] || "", lookName: q[5] || "", version: 1, kofi: "", lookKofi: "",
                                      owned: q[0] === "night-drive", store: (typeof appshotSkins !== "undefined" && appshotSkins[q[0]]) || "" },
-                                   q[3] ? Object.assign({ set: q[3] }, setNames[q[3]]) : {}))
+                                   q[3] ? Object.assign({ set: q[3] }, setNames[q[3]]) : {}, q[2] === "friends" ? { earned: true } : {}))
         skins: drawn ? drawnList : []
         function describe(store) {
             return (typeof appshotSkinInfo !== "undefined" && appshotSkinInfo[store]) || ({});

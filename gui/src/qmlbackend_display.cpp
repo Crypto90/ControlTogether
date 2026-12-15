@@ -340,6 +340,38 @@ void QmlBackend::updateFriendsPad()
     friends_client->SetPlate(LiveSkins::OwnPlate(settings));
 }
 
+QVariantMap QmlBackend::owned() const
+{
+    // What this computer owns (the shop's "Yours", and what friends are told): what its codes brought
+    // and the looks server's proofs say; a supporter has everything sold (Kindred only by its proof)
+    QStringList items;
+    auto add = [&items](const QString &kind, const QStringList &ids) {
+        for (const QString &id : ids)
+            items.append(kind + QLatin1Char(':') + id);
+    };
+    add(QStringLiteral("skin"), settings->GetSkinsOwned());
+    add(QStringLiteral("skin"), supporter::Proven(settings, QStringLiteral("skin")));
+    add(QStringLiteral("look"), settings->GetLooksRedeemed());
+    add(QStringLiteral("look"), supporter::Proven(settings, QStringLiteral("look")));
+    add(QStringLiteral("plate"), supporter::Proven(settings, QStringLiteral("plate")));
+    add(QStringLiteral("emotes"), supporter::Proven(settings, QStringLiteral("emote")));
+    add(QStringLiteral("entrance"), supporter::Proven(settings, QStringLiteral("entrance")));
+    items.removeDuplicates();
+    items.sort();
+    return { { QStringLiteral("items"), items }, { QStringLiteral("all"), supporter::Valid(settings->GetSupporterKey()) } };
+}
+
+void QmlBackend::updateFriendsOwned()
+{
+    const QVariantMap o = owned();
+    if (o != owned_last) {
+        owned_last = o;
+        emit ownedChanged();
+    }
+    if (friends_client)
+        friends_client->SetOwned(o.value(QStringLiteral("items")).toStringList(), o.value(QStringLiteral("all")).toBool());
+}
+
 void QmlBackend::bringRefresh()
 {
     if (!friends_client || !friends_client->Enabled())

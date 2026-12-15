@@ -397,6 +397,8 @@ function scenesPage() {
     values, set, store: looks, bind,
     open: (url) => post({ type: 'open', url }),
     openSkins: () => post({ type: 'look-open-skins' }),
+    // The shop for oneself, on the Controller skins page of the app (looksapp.js ctLooks.shop)
+    openShop: (only, what) => post({ type: 'look-open-shop', only: only || '', what: what || '' }),
   });
   looks.refresh().then(() => looks.refreshStore());
 

@@ -94,16 +94,30 @@ QVariantList LiveSkins::skins() const
 
 bool LiveSkins::Owned(const QString &id) const
 {
-	// A supporter's, or bought: by its proof, or by the settings' list until proofs are needed
-	return supporter_valid || proven.contains(id) || (!supporter::ProofsNeeded() && settings->GetSkinsOwned().contains(id));
+	// A supporter's (but an earned skin, the skin of an earned look or Kindred, only by its proof), or
+	// bought: by its proof, or by the settings' list until proofs are needed
+	const bool earned = Earned(id) || earned_skins.contains(id) || id == QLatin1String("kindred");
+	return (supporter_valid && !earned) || proven.contains(id) || (!supporter::ProofsNeeded() && settings->GetSkinsOwned().contains(id));
 }
 
-bool LiveSkins::OwnsSkin(Settings *settings, const QString &id, QString *proof)
+bool LiveSkins::Earned(const QString &id) const
+{
+	for(const QVariant &v : list)
+	{
+		const QVariantMap m = v.toMap();
+		if(m.value(QStringLiteral("id")).toString() == id)
+			return m.value(QStringLiteral("earned")).toBool();
+	}
+	return false;
+}
+
+bool LiveSkins::OwnsSkin(Settings *settings, const QString &id, QString *proof, bool earned)
 {
 	const QString found = supporter::ProofFor(settings, QStringLiteral("skin"), id);
 	if(proof)
 		*proof = found;
-	return supporter::Valid(settings->GetSupporterKey()) || !found.isEmpty()
+	// An earned skin (Kindred) is never a supporter's by the key alone
+	return (!earned && id != QLatin1String("kindred") && supporter::Valid(settings->GetSupporterKey())) || !found.isEmpty()
 		|| (!supporter::ProofsNeeded() && settings->GetSkinsOwned().contains(id));
 }
 
@@ -336,7 +350,7 @@ int LiveSkins::OwnLook(Settings *settings, QString *colour, QByteArray *file, QS
 	if(!mine_value.startsWith(QLatin1String("skin:")))
 		return 0;
 	const QString id = mine_value.mid(5);
-	if(!IsId(id) || !OwnsSkin(settings, id, proof))
+	if(!IsId(id))
 		return 0;
 	const QStringList kept = QDir(Folder()).entryList({ id + QStringLiteral("-v*.psrptskin") }, QDir::Files, QDir::Name);
 	if(kept.isEmpty())
@@ -345,7 +359,9 @@ int LiveSkins::OwnLook(Settings *settings, QString *colour, QByteArray *file, QS
 	if(f.size() > 64 * 1024 || !f.open(QIODevice::ReadOnly))
 		return 0;
 	const QByteArray bytes = f.readAll();
-	if(skins::Store::Instance().Add(bytes).isEmpty())
+	const QString store = skins::Store::Instance().Add(bytes);
+	// Whether it is an earned skin (Kindred) says the signed file itself: then only its proof counts
+	if(store.isEmpty() || !OwnsSkin(settings, id, proof, skins::Store::Instance().Skin(store).value(QStringLiteral("earned")).toBool()))
 		return 0;
 	if(file)
 		*file = bytes;
@@ -469,6 +485,13 @@ void LiveSkins::refresh()
 		}
 		for(const QJsonValue &v : o.value(QStringLiteral("looks")).toArray())
 			looks.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject());
+		earned_skins.clear();
+		for(const QJsonValue &v : o.value(QStringLiteral("skins")).toArray())
+		{
+			const QString look = v.toObject().value(QStringLiteral("look")).toString();
+			if(looks.value(look).value(QStringLiteral("earned")).toBool())
+				earned_skins.insert(v.toObject().value(QStringLiteral("id")).toString());
+		}
 		// Matching skins come in sets (docs/controller-skins.md): a set's item gives a code for each
 		// friend (two or four), every code the whole set
 		QHash<QString, QJsonObject> sets;
@@ -495,6 +518,9 @@ void LiveSkins::refresh()
 				{ QStringLiteral("version"), std::max(1, s.value(QStringLiteral("version")).toInt(1)) },
 				{ QStringLiteral("kofi"), kofiOf(s) }, { QStringLiteral("lookKofi"), kofiOf(of_look) },
 				{ QStringLiteral("lookName"), of_look.value(QStringLiteral("name")).toString().left(60) } };
+			// Earned, never sold (the Kindred set): the page says how to earn it
+			if(s.value(QStringLiteral("earned")).toBool())
+				line.insert(QStringLiteral("earned"), true);
 			const QJsonObject of_set = sets.value(s.value(QStringLiteral("set")).toString());
 			if(!of_set.isEmpty())
 			{

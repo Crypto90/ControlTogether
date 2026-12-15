@@ -48,6 +48,7 @@ import { setInSettings } from './insettings.js';
 import { FriendsClient } from './friends/client.js';
 import { checkOnce, keepHosting, noteFor, readHosting, sawHosting } from './friends/check.js';
 import { IndexedDbStore } from './friends/store.js';
+import { OWNED_KEY, readOwned } from './ownedhere.js';
 import { guestActivity, hostActivity, hostedRoom } from './friends/view.js';
 
 function post(message) {
@@ -214,6 +215,17 @@ function startPanel() {
   }, 3600 * 1000);
   // A friend who starts hosting while the app looks: the checks in the background do not tell it again
   panel.fr.addEventListener('hosting', (e) => sawHosting(storage(), e.detail && e.detail.fp));
+  // What this app owns, as its Controller skins page keeps it (ownedhere.js): the friends are told
+  // (docs/friends-protocol.md "Owned"), so nobody gives one something twice; again as it changes
+  const tellOwned = () => {
+    const o = readOwned();
+    if (o && panel.fr.enabled) panel.fr.setOwned(o);
+  };
+  tellOwned();
+  panel.fr.addEventListener('change', tellOwned);
+  window.addEventListener('storage', (e) => {
+    if (e.key === OWNED_KEY) tellOwned();
+  });
 
   window.ctFriends = {
     giftOpened: (id, ok, note) => panel.giftOpened(String(id || ''), !!ok, String(note || '')),

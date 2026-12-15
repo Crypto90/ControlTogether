@@ -146,6 +146,7 @@ C.SettingsPage {
     /** The families, as the shop has them. */
     readonly property var families: [
         { key: "look", title: qsTr("From our looks"), note: qsTr("Each in the spirit of one of our stream looks, and out on the same day as its look. 3 € on its own, or 5 € together with its look: the look's item on Ko-fi, “With its controller skin”.") },
+        { key: "friends", title: qsTr("Earned with friends"), note: qsTr("Never sold, not even to supporters: the controller skin of the Kindred set, yours with all of the set once three friends you invited to ControlTogether have played with you.") },
         { key: "matching", title: qsTr("Matching, for friends"), note: qsTr("Sets of skins that belong together, for two or for four. One item brings a code for each of you, and every code holds the whole set: each picks a skin of it, and you match in every session.") },
         { key: "classic", title: qsTr("Inspired by classics"), note: qsTr("Real controllers and colours of their time, never copied: our own names, no logos.") },
         { key: "own", title: qsTr("Our own"), note: qsTr("Materials no controller is made of.") }
@@ -154,6 +155,14 @@ C.SettingsPage {
     Component.onCompleted: if (page.skins) page.skins.refresh()
 
     /** For a link to another page: the settings window does it (SettingsView.openPage). */
+    /** The shop for oneself (Shop.qml, Main.showShop): a shelf, or one thing's page. */
+    function shop(only, what) {
+        if (typeof root !== "undefined" && root.showShop)
+            root.showShop(only || "", what || "");
+        else
+            Qt.openUrlExternally("https://ko-fi.com/crypto90/shop");
+    }
+
     function openPage(key, rowTitle, byKeys) {
         for (let p = page.parent; p; p = p.parent) {
             if (typeof p.openPage === "function") {
@@ -168,6 +177,10 @@ C.SettingsPage {
         return Shapes.colourName(c);
     }
 
+    /** A skin earned, never sold (Kindred, of Bring your friends' set): never chosen with credits either. */
+    function earned(skin) {
+        return !!skin && skin.earned === true;
+    }
     /** A matching skin: one of a set, had only with its set (a code for each friend). */
     function inSet(skin) {
         return !!skin && (skin.set || "").length > 0;
@@ -202,6 +215,8 @@ C.SettingsPage {
 
     /** How a skin not one's own can be had, in words. */
     function howToGet(skin) {
+        if (page.earned(skin))
+            return qsTr("Earned, never sold: invite three friends to ControlTogether, and once they have played with you, it is yours.");
         if (page.inSet(skin))
             return qsTr("Comes with %1: %2 on Ko-fi for %3. Included for supporters.").arg(skin.setName || "").arg(page.setPrice(skin.setOf)).arg(page.setCodes(skin.setOf).toLowerCase());
         return page.withItsLook(skin)
@@ -222,7 +237,7 @@ C.SettingsPage {
         readonly property bool chosen: page.mine === "skin:" + modelData.id
         readonly property bool here: (modelData.store || "").length > 0
         /** Not one's own, but the code has skins to choose (a matching skin comes only with its set). */
-        readonly property bool choosable: !card.owned && page.credits.length > 0 && !page.supporter && !page.inSet(card.modelData)
+        readonly property bool choosable: !card.owned && page.credits.length > 0 && !page.supporter && !page.inSet(card.modelData) && !page.earned(card.modelData)
         /** On sale with its look too: "3 € · with its look 5 €", the second part its look's item. */
         readonly property bool bundle: card.here && !card.choosable && page.withItsLook(card.modelData)
         /** Tried on, on the stage above. */
@@ -232,6 +247,7 @@ C.SettingsPage {
             : card.owned ? qsTr("Use")
             : card.onStage ? qsTr("On the stage")
             : card.choosable ? qsTr("Try it on · choose it")
+            : page.earned(card.modelData) ? qsTr("Try it on · bring 3 friends")
             : page.inSet(card.modelData) ? (card.modelData.setOf === 4 ? qsTr("Try it on · for four") : qsTr("Try it on · for two"))
             : qsTr("Try it on · 3 €")
         width: 200
@@ -375,7 +391,7 @@ C.SettingsPage {
                             QQC.ToolTip.visible: withLook.hovered
                             QQC.ToolTip.delay: 400
                             QQC.ToolTip.text: qsTr("The look %1 and this skin together for 5 €: the look's item on Ko-fi, “With its controller skin”.").arg(card.modelData.lookName || "")
-                            onClicked: Qt.openUrlExternally(card.modelData.lookKofi ? "https://ko-fi.com/s/" + card.modelData.lookKofi : "https://ko-fi.com/crypto90/shop")
+                            onClicked: page.shop("", card.modelData.look ? "lookskin:" + card.modelData.look : "skin:" + card.modelData.id)
 
                             HoverHandler {
                                 cursorShape: Qt.PointingHandCursor
@@ -1087,7 +1103,9 @@ C.SettingsPage {
                         textFormat: Text.PlainText
                         font.pixelSize: 12
                         color: C.Theme.textSoft
-                        text: page.inSet(page.tryingSkin)
+                        text: page.earned(page.tryingSkin)
+                              ? qsTr("Not yours yet: the others and OBS keep seeing your own look. Earned, never sold: invite three friends, and once they have played with you, it is yours.")
+                              : page.inSet(page.tryingSkin)
                               ? qsTr("Not yours yet: the others and OBS keep seeing your own look. %1.").arg(page.setCodes(page.tryingSkin.setOf))
                               : qsTr("Not yours yet: the others and OBS keep seeing your own look.")
                     }
@@ -1106,22 +1124,22 @@ C.SettingsPage {
                         }
 
                         C.PillButton {
-                            visible: !!page.tryingSkin && !(page.credits.length > 0 && !page.supporter) && !page.inSet(page.tryingSkin)
+                            visible: !!page.tryingSkin && !(page.credits.length > 0 && !page.supporter) && !page.inSet(page.tryingSkin) && !page.earned(page.tryingSkin)
                             small: true
                             kind: "light"
                             text: qsTr("3 € on Ko-fi")
-                            onClicked: Qt.openUrlExternally(page.tryingSkin.kofi ? "https://ko-fi.com/s/" + page.tryingSkin.kofi : "https://ko-fi.com/crypto90/shop")
+                            onClicked: page.shop("", "skin:" + page.tryingSkin.id)
                         }
 
                         C.PillButton {
                             visible: !!page.tryingSkin && page.withItsLook(page.tryingSkin) && !(page.credits.length > 0 && !page.supporter)
                             small: true
                             text: qsTr("With its look 5 €")
-                            onClicked: Qt.openUrlExternally(page.tryingSkin.lookKofi ? "https://ko-fi.com/s/" + page.tryingSkin.lookKofi : "https://ko-fi.com/crypto90/shop")
+                            onClicked: page.shop("", "lookskin:" + page.tryingSkin.look)
                         }
 
                         C.PillButton {
-                            visible: !!page.tryingSkin && page.credits.length > 0 && !page.supporter && !page.inSet(page.tryingSkin)
+                            visible: !!page.tryingSkin && page.credits.length > 0 && !page.supporter && !page.inSet(page.tryingSkin) && !page.earned(page.tryingSkin)
                             small: true
                             kind: "primary"
                             enabled: !page.skins.busy
@@ -1371,7 +1389,7 @@ C.SettingsPage {
                 focusPolicy: Qt.StrongFocus
                 Accessible.role: Accessible.Link
                 Accessible.name: moreTitle.text + ". " + moreLine.text
-                onClicked: Qt.openUrlExternally("https://ko-fi.com/crypto90/shop")
+                onClicked: page.shop("skins", "")
 
                 background: Rectangle {
                     radius: 14
@@ -1414,7 +1432,7 @@ C.SettingsPage {
                         font.pixelSize: 13
                         font.weight: Font.ExtraBold
                         color: C.Theme.text
-                        text: qsTr("More skins")
+                        text: qsTr("The shop")
                     }
 
                     Text {
@@ -1425,7 +1443,7 @@ C.SettingsPage {
                         textFormat: Text.PlainText
                         font.pixelSize: 11
                         color: C.Theme.textSoft
-                        text: qsTr("3 € each, or every one while you're a supporter.")
+                        text: qsTr("Every skin, look, nameplate and emote pack. Skins 3 € each.")
                     }
                 }
             }
@@ -1440,7 +1458,7 @@ C.SettingsPage {
                 focusPolicy: Qt.StrongFocus
                 Accessible.role: Accessible.Link
                 Accessible.name: packTitle.text + ". " + packLine.text
-                onClicked: Qt.openUrlExternally(page.packUrl)
+                onClicked: page.shop("more", "four")
 
                 background: Rectangle {
                     radius: 14
@@ -1508,8 +1526,10 @@ C.SettingsPage {
             ColumnLayout {
                 id: familyBox
                 required property var modelData
+                // One's own (with skins still to choose by a code, every one: tried on, then chosen); the rest is in the shop
                 readonly property var members: page.list.filter((s) => (s.family || "own") === familyBox.modelData.key
-                                                                    && page.ownTop.every((o) => o.id !== s.id))
+                                                                    && page.ownTop.every((o) => o.id !== s.id)
+                                                                    && (page.credits.length > 0 || !!s.owned))
                 /** The looks' skins start with the one of next week's look, teased, as the Look page does. */
                 readonly property bool teased: familyBox.modelData.key === "look" && page.hasNextSkin
                 visible: familyBox.members.length > 0 || familyBox.teased
@@ -1525,7 +1545,7 @@ C.SettingsPage {
                     font.pixelSize: 13
                     font.weight: Font.ExtraBold
                     color: C.Theme.headingSoft
-                    text: page.supporter ? qsTr("%1, included for you").arg(familyBox.modelData.title) : familyBox.modelData.title
+                    text: page.supporter && familyBox.modelData.key !== "friends" ? qsTr("%1, included for you").arg(familyBox.modelData.title) : familyBox.modelData.title
                 }
 
                 Text {
@@ -1634,7 +1654,8 @@ C.SettingsPage {
             readonly property string chosen: page.skins ? page.skins.plate : ""
 
             Repeater {
-                model: [{ id: "", owned: true }].concat(page.skins ? page.skins.plates : [])
+                // One's own: the others are in the shop
+                model: [{ id: "", owned: true }].concat((page.skins ? page.skins.plates : []).filter((p) => p.owned))
 
                 QQC.AbstractButton {
                     id: plateTile
