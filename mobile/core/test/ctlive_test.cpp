@@ -1330,6 +1330,13 @@ static void TestPlain()
 		CHECK(MixIs(11700, 11700));
 		CHECK(MixIs(9700, 9700, 8, 3000));
 	}
+	// The others' controller presses (the display's pieces with sound in them): played as they come, at their level
+	{
+		std::vector<int16_t> click(9600 * 2, 1500);
+		ct_live_pcm(CT_LIVE_PRESSES, 0, click.data(), 9600, 2, 48000);
+		CHECK(MixIs(11200, 11200));
+		CHECK(MixIs(9700, 9700, 8, 3000));
+	}
 	// The scene's music: what waits is told
 	{
 		std::vector<int16_t> loop(9600 * 2, 300);
@@ -1346,7 +1353,7 @@ static void TestPlain()
 		std::lock_guard<std::mutex> lock(app.mutex);
 		CHECK(app.block_size_ok && app.block_times_ok);
 	}
-	std::printf("the mix: game, voices, left out, microphone, room music, other rates, alerts, music: done\n");
+	std::printf("the mix: game, voices, left out, microphone, room music, other rates, alerts, presses, music: done\n");
 
 	// ---- this device's own screen while hosting it: parameter sets in band
 	{

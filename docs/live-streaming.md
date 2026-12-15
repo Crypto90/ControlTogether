@@ -20,7 +20,10 @@ tag next to their name, in the app and in the browser.
 - **The sound:** the game sound (whatever the volume on this computer), the other
   players' voices as heard here (a player muted here is not heard in the stream
   either) and, if switched on, this player's own microphone while it sends (muted is
-  muted in the stream too). Each has its own volume, 0 to 200 %.
+  muted in the stream too). Each has its own volume, 0 to 200 %. The others'
+  controller presses go in as heard here (Settings → Sound & Wi-Fi → Friends'
+  controllers; on the phones the display hands them to the core's mix,
+  `CT_LIVE_PRESSES`).
 
 When no new picture arrives in time, the last one is sent again, so the stream keeps
 a steady frame rate. A full picture goes out every two seconds, as Twitch wants it.
