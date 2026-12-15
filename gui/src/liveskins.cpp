@@ -479,6 +479,16 @@ void LiveSkins::refresh()
 			if(looks.value(look).value(QStringLiteral("earned")).toBool())
 				earned_skins.insert(v.toObject().value(QStringLiteral("id")).toString());
 		}
+		// Matching skins come in sets (docs/controller-skins.md): a set's item gives a code for each
+		// friend (two or four), every code the whole set
+		QHash<QString, QJsonObject> sets;
+		for(const QJsonValue &v : o.value(QStringLiteral("sets")).toArray())
+		{
+			const QJsonObject set = v.toObject();
+			const int of = set.value(QStringLiteral("of")).toInt();
+			if(IsId(set.value(QStringLiteral("id")).toString()) && (of == 2 || of == 4))
+				sets.insert(set.value(QStringLiteral("id")).toString(), set);
+		}
 		// Only what the server lists is out: a look's skin comes with its look, never before
 		QVariantList fresh;
 		QJsonArray keep;
@@ -495,6 +505,15 @@ void LiveSkins::refresh()
 				{ QStringLiteral("version"), std::max(1, s.value(QStringLiteral("version")).toInt(1)) },
 				{ QStringLiteral("kofi"), kofiOf(s) }, { QStringLiteral("lookKofi"), kofiOf(of_look) },
 				{ QStringLiteral("lookName"), of_look.value(QStringLiteral("name")).toString().left(60) } };
+			const QJsonObject of_set = sets.value(s.value(QStringLiteral("set")).toString());
+			if(!of_set.isEmpty())
+			{
+				line.insert(QStringLiteral("set"), of_set.value(QStringLiteral("id")).toString());
+				line.insert(QStringLiteral("setName"), of_set.value(QStringLiteral("name")).toString().left(60));
+				line.insert(QStringLiteral("setOf"), of_set.value(QStringLiteral("of")).toInt());
+				line.insert(QStringLiteral("setKofi"), kofiOf(of_set));
+				line.insert(QStringLiteral("setAbout"), of_set.value(QStringLiteral("about")).toString().left(240));
+			}
 			keep.append(line);
 			fresh.append(line.toVariantMap());
 		}

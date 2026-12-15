@@ -81,6 +81,13 @@ test('for oneself: what is one\'s own already, a whole set only with each piece'
   assert.equal(mine.find((s) => s.key === 'looks').cards[0].mine, 'yours');
 });
 
+test('a set of matching skins: on its own shelf, the price of its size', () => {
+  const sets = catalogue({ looks: [], skins: [{ id: 'golden-hour', name: 'Golden Hour', kofi: 'aa11bb22cc', set: 'perfect-fit', setName: 'Perfect Fit', setOf: 2, setKofi: 'bb22cc33dd' },
+    { id: 'blue-hour', name: 'Blue Hour', kofi: 'cc33dd44ee', set: 'perfect-fit', setName: 'Perfect Fit', setOf: 2, setKofi: 'bb22cc33dd' }] }, []);
+  const shelf = S.shelves(sets, {}).find((s) => s.key === 'matching');
+  assert.deepEqual(shelf.cards.map((c) => [c.what, c.name, c.price]), [['match:perfect-fit', 'Perfect Fit', '5 €']]);
+});
+
 test('a search and one shelf', () => {
   assert.deepEqual(S.shelves(items, { words: 'neon' }).map((s) => [s.key, s.cards.map((c) => c.name)]), [['emotes', ['Neon Nights']]]);
   assert.deepEqual(S.shelves(items, { only: 'skins' }).map((s) => s.key), ['skins']);

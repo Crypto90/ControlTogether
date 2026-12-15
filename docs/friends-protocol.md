@@ -268,14 +268,16 @@ a code that is not known, was replaced, or holds something else. A gift is a `te
 `gift` = `{"v": 1, "code", "what", "name", "design", "note"}`:
 
 - `code`: `XXXX-XXXX-XXXX-XXXX` of `2-9`, `A-H`, `J-N`, `P-Z` (as the looks server writes it);
-- `what`: `skin:<id>`, `look:<id>`, `lookskin:<id>` (a look with its skin), `set:<look>` (a look's
-  whole set: the look, its skin, nameplate, emote pack and entrance), `plate:<id>` (a nameplate),
-  `emotes:<pack>` (an emote pack), `entrance:<id>`, `four` (any four skins), `year` (a year as a
-  supporter); an id is 1 to 40 of `a-z`, `0-9`, `-`, not starting with `-`. Older apps keep only the
-  first five (a gift of a newer kind shows them its text and code). A look's pieces are offered once
-  the looks server lists them (its nameplate with the look, its emote pack in `emotes`), on their own
-  Ko-fi item or as an option of the look's ("Full set", "Nameplate", "Emote pack", "Entrance"); what is
-  earned (Kindred) is never offered and a code holding it never fits;
+- `what`: `skin:<id>`, `look:<id>`, `lookskin:<id>` (a look with its skin), `match:<set>` (one code of a
+  set of matching skins: the set's item gives a code for each friend, every code holding the whole set,
+  and `peek` names the set as `"set"`), `set:<look>` (a look's whole set: the look, its skin, nameplate,
+  emote pack and entrance), `plate:<id>` (a nameplate), `emotes:<pack>` (an emote pack),
+  `entrance:<id>`, `four` (any four skins), `year` (a year as a supporter); an id is 1 to 40 of `a-z`,
+  `0-9`, `-`, not starting with `-`. An app older than a kind keeps such a gift as text: the code,
+  where to redeem it and the note. A look's pieces are offered once the looks server lists them (its
+  nameplate with the look, its emote pack in `emotes`), on their own Ko-fi item or as an option of the
+  look's ("Full set", "Nameplate", "Emote pack", "Entrance"); what is earned (Kindred) is never
+  offered and a code holding it never fits;
 - `name` (at most 80 bytes, one line), `design` (`winter`, `ginger` or `neon`; anything else is
   `winter`), `note` (the giver's words, at most 500 bytes, line breaks kept).
 

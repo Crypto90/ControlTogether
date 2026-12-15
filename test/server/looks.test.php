@@ -1126,6 +1126,92 @@ unlink($work . '/looks/monday-look.psrptpack');
 [$s, , $b] = call($url, 'GET', ['v' => '1']);
 check('a look whose pack is gone takes its skin with it', !in_array('monday-skin', array_column($b['skins'] ?? [], 'id'), true));
 
+// Matching skins (docs/controller-skins.md, "Matching skins"): sets in skins.json, a set's skins listed
+// only together and once all are out, a code for each friend the set is for, every one holding the whole
+// set, and named so that a gift of one says what it is; credits choose no matching skin
+$set_skins = json_decode((string) file_get_contents($work . '/looks/skins.json'), true);
+$set_skins['skins'] = array_merge($set_skins['skins'], [
+    ['id' => 'golden-hour', 'name' => 'Golden Hour', 'family' => 'matching', 'set' => 'perfect-fit'],
+    ['id' => 'blue-hour', 'name' => 'Blue Hour', 'family' => 'matching', 'set' => 'perfect-fit'],
+    ['id' => 'ace-of-hearts', 'name' => 'Ace of Hearts', 'family' => 'matching', 'set' => 'four-of-a-kind'],
+    ['id' => 'ace-of-spades', 'name' => 'Ace of Spades', 'family' => 'matching', 'set' => 'four-of-a-kind'],
+    ['id' => 'ace-of-clubs', 'name' => 'Ace of Clubs', 'family' => 'matching', 'set' => 'four-of-a-kind'],
+    // its fourth comes later: none of the four is out before it
+    ['id' => 'ace-of-diamonds', 'name' => 'Ace of Diamonds', 'family' => 'matching', 'set' => 'four-of-a-kind', 'from' => gmdate('Y-m-d', time() + 9 * 86400)],
+    // a set skins.json does not have is no set; a look's skin is never of a set
+    ['id' => 'lone-star', 'name' => 'Lone Star', 'family' => 'own', 'set' => 'no-such-set'],
+    ['id' => 'set-of-a-look', 'name' => 'Set Of A Look', 'family' => 'look', 'look' => 'neon-night', 'set' => 'perfect-fit'],
+    // a set of two with three skins named for it is no set at all
+    ['id' => 'trio-1', 'name' => 'Trio 1', 'family' => 'matching', 'set' => 'odd-trio'],
+    ['id' => 'trio-2', 'name' => 'Trio 2', 'family' => 'matching', 'set' => 'odd-trio'],
+    ['id' => 'trio-3', 'name' => 'Trio 3', 'family' => 'matching', 'set' => 'odd-trio'],
+]);
+$set_skins['sets'] = [
+    ['id' => 'perfect-fit', 'name' => 'Perfect Fit', 'of' => 2, 'kofi' => 'EF56', 'about' => "Two skies\ncut as one jigsaw."],
+    ['id' => 'four-of-a-kind', 'name' => 'Four of a Kind', 'of' => 4, 'kofi' => 'GH78'],
+    ['id' => 'odd-trio', 'name' => 'Odd Trio', 'of' => 2],
+    ['id' => 'three-of-them', 'name' => 'Three', 'of' => 3],
+    ['id' => '../escape', 'name' => 'Escape', 'of' => 2],
+];
+file_put_contents($work . '/looks/skins.json', json_encode($set_skins));
+foreach (['golden-hour', 'blue-hour', 'ace-of-hearts', 'ace-of-spades', 'ace-of-clubs', 'ace-of-diamonds', 'lone-star', 'set-of-a-look', 'trio-1', 'trio-2', 'trio-3'] as $sid) {
+    file_put_contents($work . '/looks/' . $sid . '.psrptskin', $skin_file($sid));
+}
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+$listed = array_column($b['skins'] ?? [], null, 'id');
+check('a set of matching skins is listed once all its skins are out', $s === 200 && array_column($b['sets'] ?? [], 'id') === ['perfect-fit']
+    && (($b['sets'] ?? [[]])[0] ?? null) === ['id' => 'perfect-fit', 'name' => 'Perfect Fit', 'of' => 2, 'kofi' => 'ef56', 'about' => 'Two skies cut as one jigsaw.'], $b['sets'] ?? null);
+check('its skins name their set', ($listed['golden-hour']['set'] ?? '') === 'perfect-fit' && ($listed['blue-hour']['set'] ?? '') === 'perfect-fit', $listed['golden-hour'] ?? null);
+check('a set\'s skins come out together: none of the four while one is still to come', !array_intersect(array_keys($listed), ['ace-of-hearts', 'ace-of-spades', 'ace-of-clubs', 'ace-of-diamonds'])
+    && strpos(json_encode($b), 'four-of-a-kind') === false, array_keys($listed));
+check('a set skins.json does not have, or of a look\'s skin, is no set', isset($listed['lone-star']) && !isset($listed['lone-star']['set'])
+    && isset($listed['set-of-a-look']) && !isset($listed['set-of-a-look']['set']), [$listed['lone-star'] ?? null, $listed['set-of-a-look'] ?? null]);
+check('a set with more skins than it is for is no set, nor are its skins out', !array_intersect(array_keys($listed), ['trio-1', 'trio-2', 'trio-3']), array_keys($listed));
+[$s] = call($url, 'GET', ['v' => '1', 'skin' => 'ace-of-hearts']);
+check('nor the file of a set\'s skin before its whole set is out', $s === 404, $s);
+
+[$st, $out, $err] = $cli(['issue', 'kofi-order-0401', 'set:perfect-fit']);
+$pair = preg_match_all($code_re, $out, $m) === 2 ? $m[0] : [];
+check('the operator makes a set\'s codes: one for each friend', $st === 0 && count($pair) === 2 && $pair[0] !== $pair[1], [$st, $out, $err]);
+[$st, $out] = $cli(['issue', 'kofi-order-0402', 'set:four-of-a-kind']);
+check('four for a set of four', $st === 0 && preg_match_all($code_re, $out) === 4, [$st, $out]);
+[$st, , $err] = $cli(['issue', 'kofi-order-0403', 'set:odd-trio']);
+[$st2] = $cli(['issue', 'kofi-order-0404', 'set:no-such-set']);
+[$st3] = $cli(['issue', 'kofi-order-0405', 'neon-night', 'set:perfect-fit']);
+check('none for a set that is none, nor a set together with anything else', $st === 1 && $st2 === 1 && $st3 === 1, [$st, $st2, $st3, $err]);
+[$s, , $b] = $peek($pair[1] ?? '');
+check('a peek into a set\'s code: both skins, and its set, for the gift', $s === 200 && ($b['skins'] ?? null) === ['golden-hour', 'blue-hour'] && ($b['set'] ?? '') === 'perfect-fit'
+    && ($b['looks'] ?? null) === [] && ($b['skin_credits'] ?? null) === 0 && ($b['used'] ?? null) === 0, [$s, $b]);
+$pair_owner = $b64(random_bytes(32));
+$friend_owner = $b64(random_bytes(32));
+[$s, , $b] = $redeem($pair[0] ?? '', $pair_owner);
+[$s2, , $b2] = $redeem($pair[1] ?? '', $friend_owner);
+check('each code redeems on its own, with the whole set', $s === 200 && $s2 === 200 && ($b['skins'] ?? null) === ['golden-hour', 'blue-hour'] && ($b['set'] ?? '') === 'perfect-fit'
+    && ($b2['skins'] ?? null) === ['golden-hour', 'blue-hour'], [$b, $b2]);
+[, , $b] = $peek($pair[1] ?? '');
+[, , $b0] = $peek($pair[0] ?? '');
+check('and counts its own installations', ($b['used'] ?? null) === 1 && ($b0['used'] ?? null) === 1, [$b, $b0]);
+[$st, $out] = $cli(['issue', 'kofi-order-0406', 'credits:2']);
+$set_credits = preg_match($code_re, $out, $m) === 1 ? $m[0] : '';
+$redeem($set_credits, $pair_owner);
+[$s, , $b] = $choose($set_credits, $pair_owner, 'golden-hour');
+check('skins to choose never pick a matching skin: it comes only with its set', $s === 403 && ($b['code'] ?? '') === 'set', [$s, $b]);
+[$s, , $b] = $choose($set_credits, $pair_owner, 'lone-star');
+check('but any other skin', $s === 200 && ($b['skins'] ?? null) === ['lone-star'], [$s, $b]);
+[$words] = $lib('$dir = psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR); return psrpt_looks_code_words(["skins" => ["golden-hour", "blue-hour"], "set" => "perfect-fit"], [],'
+    . ' psrpt_looks_skins_list($dir), [], psrpt_looks_sets_list($dir));', []);
+check('a set\'s code in words for its e-mail', $words === 'the matching skins Perfect Fit (Golden Hour and Blue Hour)', $words);
+[$made, $err] = $lib('$dir = psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR); $made = psrpt_looks_set_codes_create($codes, $dir, "four-of-a-kind", "kofi-order-0407", $in[0]);'
+    . ' return [$made, array_map(fn ($c) => json_decode((string) file_get_contents(psrpt_looks_code_file($codes, $c)), true), $made ?? [])];', [$mark('pair@example.com')]);
+[$four, $records] = is_array($made) ? $made : [[], []];
+check('the shop\'s webhook makes a set\'s codes with the order\'s mail mark, each with the whole set, even before it is out', count((array) $four) === 4 && count((array) $records) === 4
+    && array_filter((array) $records, fn ($r) => ($r['set'] ?? '') !== 'four-of-a-kind' || ($r['skins'] ?? []) !== ['ace-of-hearts', 'ace-of-spades', 'ace-of-clubs', 'ace-of-diamonds']
+        || ($r['mail'] ?? '') !== $mark('pair@example.com') || ($r['looks'] ?? null) !== [] || ($r['owners'] ?? null) !== []) === [], [$made, $err]);
+[$s, , $b] = $peek(((array) $four)[0] ?? '');
+check('a code of a set not out yet says nothing of it', $s === 200 && ($b['skins'] ?? null) === [] && !isset($b['set']) && strpos(json_encode($b), 'ace-of') === false, [$s, $b]);
+[$none] = $lib('$dir = psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR); return psrpt_looks_set_codes_create($codes, $dir, "odd-trio", "kofi-order-0408");', []);
+check('and none for a set that is none', $none === null, $none);
+
 // Purchases linked by e-mail (docs/kofi-link.md): a number to the orders' address links an installation,
 // which then lists, uses and gives what the address bought, never seeing one of its codes
 $lk = $mark('linker@example.com');

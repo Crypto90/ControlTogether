@@ -14,8 +14,9 @@ namespace {
 
 const QRegularExpression &WhatRe()
 {
-	// A look's full set (set:<look>) and a look's single pieces: its nameplate, emote pack and entrance
-	static const QRegularExpression re(QStringLiteral("^(?:(?:skin|look|lookskin|set|plate|emotes|entrance):[a-z0-9][a-z0-9-]{0,39}|four|year)$"));
+	// A look's full set (set:<look>) and a look's single pieces: its nameplate, emote pack and entrance;
+	// a set of matching skins (match:<set>)
+	static const QRegularExpression re(QStringLiteral("^(?:(?:skin|look|lookskin|set|plate|emotes|entrance|match):[a-z0-9][a-z0-9-]{0,39}|four|year)$"));
 	return re;
 }
 
@@ -117,6 +118,8 @@ QString LineOf(const QString &what)
 		return QStringLiteral("A look for their stream");
 	if(kind == QLatin1String("lookskin"))
 		return QStringLiteral("A look with its controller skin");
+	if(kind == QLatin1String("match"))
+		return QStringLiteral("Matching controller skins, to match with you");
 	if(kind == QLatin1String("four"))
 		return QStringLiteral("Any 4 controller skins of their choice");
 	if(kind == QLatin1String("year"))
@@ -132,9 +135,11 @@ QString LineOf(const QString &what)
 	return QString();
 }
 
-QString PriceOf(const QString &what)
+QString PriceOf(const QString &what, int of)
 {
 	QString kind = KindOf(what);
+	if(kind == QLatin1String("match"))
+		return of == 4 ? QStringLiteral("9 €") : QStringLiteral("5 €");
 	if(kind == QLatin1String("lookskin"))
 		return QStringLiteral("5 €");
 	if(kind == QLatin1String("four") || kind == QLatin1String("set"))
@@ -153,6 +158,22 @@ QVariantList Catalogue(const QVariantList &looks, const QVariantList &skins, con
 	};
 	QVariantList out{entry(QStringLiteral("year"), QStringLiteral("A year as a supporter"), KofiYear),
 		entry(QStringLiteral("four"), QStringLiteral("Any 4 controller skins"), KofiFour)};
+	// A set: its item brings a code for each friend; one of them goes as the gift
+	QSet<QString> sets;
+	for(const QVariant &v : skins)
+	{
+		QVariantMap s = v.toMap();
+		QString set = s.value("set").toString(), kofi = s.value("setKofi").toString();
+		int of = s.value("setOf").toInt();
+		if(set.isEmpty() || sets.contains(set) || !WhatRe().match(QStringLiteral("match:") + set).hasMatch() || kofi.isEmpty() || (of != 2 && of != 4))
+			continue;
+		sets.insert(set);
+		QString name = s.value("setName").toString();
+		QVariantMap e{{"what", QStringLiteral("match:") + set}, {"name", name.isEmpty() ? set : name},
+			{"line", of == 4 ? QStringLiteral("Matching skins for your group of four") : QStringLiteral("Matching skins for the two of you")},
+			{"price", PriceOf(QStringLiteral("match:") + set, of)}, {"kofi", kofi}, {"of", of}};
+		out.append(e);
+	}
 	QHash<QString, QVariantMap> skinOfLook;
 	for(const QVariant &v : skins)
 	{
@@ -272,6 +293,8 @@ QString Fits(const QString &what, const QJsonObject &peek)
 		holds = looks.contains(id);
 	else if(kind == QLatin1String("lookskin"))
 		holds = looks.contains(id) && !skins.isEmpty(); // offered only once its skin is out, so a 5 € code names it
+	else if(kind == QLatin1String("match"))
+		holds = peek.value("set") == QJsonValue(id) && !skins.isEmpty(); // one of a set's codes: the server names its set
 	else if(kind == QLatin1String("four"))
 		holds = credits + skins.size() >= 4 && looks.isEmpty();
 	else if(kind == QLatin1String("year"))
@@ -307,6 +330,8 @@ QString WhatOfPeek(const QJsonObject &peek)
 	}
 	if(peek.value("member").isString() && !peek.value("member").toString().isEmpty())
 		return QStringLiteral("year");
+	if(peek.value("set").isString() && WhatRe().match(QStringLiteral("match:") + peek.value("set").toString()).hasMatch() && looks.isEmpty() && !credits)
+		return QStringLiteral("match:") + peek.value("set").toString();
 	if(looks.size() == 1 && skins.size() <= 1 && !credits)
 		return (pieces ? QStringLiteral("set:") : skins.isEmpty() ? QStringLiteral("look:") : QStringLiteral("lookskin:")) + looks.first();
 	if(looks.isEmpty() && skins.isEmpty() && !credits && pieces == 1)

@@ -21,6 +21,11 @@ test('addresses, purchases and what they are as gifts', async () => {
   assert.equal(K.addressIn('  ava@example.com '), 'ava@example.com');
   assert.equal(K.addressIn('not an address'), '');
   assert.equal(K.cleanPurchase({ ref: 'zz' }), null);
+  // One of a set's codes (matching skins) keeps its set, and is a gift of the set
+  const ofSet = K.cleanPurchase({ ref: '0123456789abcdef', looks: [], skins: ['golden-hour', 'blue-hour'], set: 'perfect-fit', used: 0, most: 6 });
+  assert.equal(ofSet.set, 'perfect-fit');
+  assert.equal(K.whatOfPurchase(ofSet), 'match:perfect-fit');
+  assert.equal(K.cleanPurchase({ ref: '0123456789abcdef', set: 'Bad Set' }).set, undefined);
   const p = K.cleanPurchase({ ref: '0123456789abcdef', looks: ['ember', 'Bad Id'], skins: ['ember-glow'], skin_credits: -1, used: 0, most: 6, here: 1, code: 'ABCD-EFGH-JKLM-NPQR' });
   assert.deepEqual(p, { ref: '0123456789abcdef', looks: ['ember'], skins: ['ember-glow'], skin_credits: 0, emotes: [], plates: [], entrances: [],
     member: '', used: 0, most: 6, here: false, given: false, at: 0 });

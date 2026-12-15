@@ -1222,8 +1222,15 @@ Item {
                             wrapMode: Text.Wrap
                             color: C.Theme.textDim
                             font.pixelSize: 12
-                            text: !shop.item ? "" : (shop.item.option ? qsTr("On Ko-fi, choose “%1”.").arg(shop.item.option) + " " : "")
-                                  + (shop.forFriend ? qsTr("Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.") : qsTr("Ko-fi e-mails you the code after paying."))
+                            // A matching set's item brings a code for each friend (every code the whole set)
+                            text: !shop.item ? ""
+                                  : shop.kindOf(shop.item.what) === "match"
+                                  ? (shop.forFriend ? (shop.item.of === 4 ? qsTr("Ko-fi e-mails you four codes after paying: one is yours, each of the others goes to a friend. Paste one of those here.")
+                                                                         : qsTr("Ko-fi e-mails you two codes after paying: one is yours, the other goes to %1. Paste that one here.").arg(shop.friendName))
+                                                    : (shop.item.of === 4 ? qsTr("Ko-fi e-mails you four codes after paying: redeem one here, give the others to your friends.")
+                                                                         : qsTr("Ko-fi e-mails you two codes after paying: redeem one here, give the other to your friend.")))
+                                  : (shop.item.option ? qsTr("On Ko-fi, choose “%1”.").arg(shop.item.option) + " " : "")
+                                    + (shop.forFriend ? qsTr("Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.") : qsTr("Ko-fi e-mails you the code after paying."))
                         }
 
                         // 2. The code

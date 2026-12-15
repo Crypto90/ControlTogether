@@ -16,6 +16,7 @@ export const SHELVES = [
   { key: 'emotes', title: 'Emote packs', titleMine: 'Emote packs', line: '8 emotes each, with their sounds' },
   { key: 'entrances', title: 'Entrances', titleMine: 'Entrances', line: 'Arriving in a session' },
   { key: 'skins', title: 'Controller skins', titleMine: 'Controller skins', line: 'On the controller, in every session' },
+  { key: 'matching', title: 'Matching skins', titleMine: 'Matching skins', line: 'One item, a code for each friend: for two or four' },
   { key: 'more', title: 'Bigger gifts', titleMine: 'Bundles', line: 'Any four skins, or a year of everything' },
 ];
 
@@ -53,6 +54,7 @@ export function shelfOf(item) {
   if (kind === 'emotes') return 'emotes';
   if (kind === 'entrance') return 'entrances';
   if (kind === 'skin') return 'skins';
+  if (kind === 'match') return 'matching';
   if (kind === 'four' || kind === 'year') return 'more';
   return '';
 }

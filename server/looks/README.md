@@ -152,9 +152,23 @@ each skin made for a look its `<id>-tease.png` (see [The next look](#the-next-lo
 - `"about"` (optional): one line about the skin, at most 240 characters, which the project's website
   shows with it (the first paragraph of its Ko-fi item's text). Like everything else of a skin, it is
   handed out only from the skin's day on.
-- `GET ?v=1` lists the released ones as `"skins"` (id, name, version, family, look, size, kofi, about), and
+- `GET ?v=1` lists the released ones as `"skins"` (id, name, version, family, look, set, size, kofi, about), and
   `GET ?v=1&skin=<id>` hands out a released skin's file to anybody: it travels to everybody in a
   session anyway, and the app's picker draws skins from it before they are bought.
+- **Matching skins come in sets** (`"set"` on each skin, `"sets"` next to `"skins"`):
+
+  ```json
+  {"skins":[{"id":"golden-hour","name":"Golden Hour","version":1,"family":"matching","set":"perfect-fit"},
+            {"id":"blue-hour","name":"Blue Hour","version":1,"family":"matching","set":"perfect-fit"}],
+   "sets":[{"id":"perfect-fit","name":"Perfect Fit","of":2,"kofi":"...","about":"Two skies cut as one jigsaw."}]}
+  ```
+
+  `"of"` (2 or 4) is how many friends the set's item on Ko-fi is for: it gives a code for each, every
+  code holding every skin of the set, so each friend picks one. A set's skins come out together, once
+  every one of them is out and there are exactly `"of"` of them; until then none of them is listed or
+  handed out. A skin naming a set `"sets"` does not have, or a look's skin naming one, is no set's.
+  `GET ?v=1` lists the sets that are out as `"sets"` (id, name, of, kofi, about), none before. Credits
+  (skins to choose) never choose a set's skin: `choose` answers 403 `set`.
 
 ### Emote packs
 
@@ -192,7 +206,7 @@ looks no longer install on a new computer.
 
 | File | What |
 |---|---|
-| `<sha256 of the code>.json` | `{"v":1,"looks":["neon-night"],"skins":["night-drive"],"skin_credits":0,"order":"<sha256 of the order id>","created":<Unix time>,"owners":["<sha256 of an owner token>", ...],"mail":"<mail mark>","seen":{"<sha256 of an owner token>":<Unix time>}}` |
+| `<sha256 of the code>.json` | `{"v":1,"looks":["neon-night"],"skins":["night-drive"],"skin_credits":0,"order":"<sha256 of the order id>","created":<Unix time>,"owners":["<sha256 of an owner token>", ...],"mail":"<mail mark>","seen":{"<sha256 of an owner token>":<Unix time>}}`; one of a set's codes has `"set":"<its id>"` and every skin of the set |
 | `owners/<sha256 of an owner token>.json` | `{"codes":["<sha256 of a code>", ...]}`: the codes that installation redeemed |
 | `limits/<YYYY-MM-DD>/<sha256>` | the day's count of new codes for one address, or of numbers for one code |
 | `members/<name>.json` | a membership (below); `<name>` is a keyed hash of the buyer's e-mail address |
@@ -342,7 +356,10 @@ variable wins over the file, and the file over the constant.
 Another file of the project's own can use its functions without answering a request: it defines
 `PSRPT_LOOKS_LIBRARY` and includes the file. The shop's webhook does that to make its codes
 (`psrpt_looks_code_create($codes, $looks, $order, $member, $mail, $skins, $skin_credits)`, `$mail` being the
-mail mark of the order's address, `$skins` skin ids and `$skin_credits` skins the buyer still chooses), to find the looks of an order (`psrpt_looks_list()`), to pay memberships
+mail mark of the order's address, `$skins` skin ids and `$skin_credits` skins the buyer still chooses;
+for a set of matching skins `psrpt_looks_set_codes_create($codes, $dir, $set, $order, $mail)`, which gives
+its codes, one for each friend, to be mailed together: one for the buyer, the others to give; its words
+for the e-mail are `psrpt_looks_code_words()`'s), to find the looks of an order (`psrpt_looks_list()`), to pay memberships
 (`psrpt_looks_member_pay()`) and to see the pool (`psrpt_looks_pool_state()`).
 
 ## Ownership proofs
@@ -440,8 +457,8 @@ POST v=1 action=link owner=<owner token> email=<address>
 POST v=1 action=link_confirm owner=<owner token> number=<6 digits>
                            as purchases, the installation now linked; 403 wrong/tries, 410 expired, 404 none
 POST v=1 action=purchases owner=<owner token>
-                           {"v":1,"ok":true,"purchases":[{"ref","looks","skins","skin_credits","member","used","most",
-                           "here","given","at"}]}, never a code; 404 not_linked
+                           {"v":1,"ok":true,"purchases":[{"ref","looks","skins","skin_credits","set","member","used","most",
+                           "here","given","at"}]}, never a code ("set" for one of a set's codes); 404 not_linked
 POST v=1 action=use owner=<owner token> ref=<ref>
                            as redeem, for a linked purchase
 POST v=1 action=give owner=<owner token> ref=<ref> [again=1]
@@ -452,7 +469,8 @@ POST v=1 action=unlink owner=<owner token>
 POST v=1 action=peek code=<code>
                            {"v":1,"ok":true,"looks":[...],"skins":[...],"skin_credits":<n>,"emotes":[...],
                            "plates":[...],"entrances":[...],"used":<installations>,"most":<places>} and "member"
-                           (its tier) for a membership: what the code holds,
+                           (its tier) for a membership, "set" for one of a set's codes (once its skins are out):
+                           what the code holds,
                            redeeming nothing and writing nothing (a gift: the giver's app checks the code
                            before it goes to a friend, docs/friends-protocol.md "Gifts"); 400, 404, 410 as redeem
 POST v=1 action=renew owner=<owner token>
@@ -478,9 +496,11 @@ An owner token is 32 random bytes in base64url without padding (43 characters).
 
 `choose` (`code`, `owner`, `skin`) spends one of a code's skin credits (a pack of skins of the buyer's
 choice) on a released skin the code does not cover yet: for good, under the code's lock, and for
-every installation of the code; it answers as `redeem`. 403 `none` without credits, 409 `covered`,
+every installation of the code; it answers as `redeem`. 403 `none` without credits, 403 `set` for a
+matching skin (it comes only with its set), 409 `covered`,
 404 for a skin that is not out, 429 after `PSRPT_LOOKS_CHOOSE_PER_DAY`. `redeem` answers `"skins"`
-(the released skins the code covers) and `"skin_credits"` next to `"looks"`.
+(the released skins the code covers) and `"skin_credits"` next to `"looks"`, and `"set"` for one of a
+set's codes. The operator makes a set's codes by hand with `php psrpt_looks.php issue <order> set:<id>`.
 
 ## Tests
 

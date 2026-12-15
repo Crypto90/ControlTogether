@@ -3,13 +3,20 @@
 // What the app's C++ hands its pages as pictures, for scripts/appshot: the console and button
 // drawings (the app's own QmlSvgProvider) and the players' webcams, which come from files of the
 // stand-in data here (data/cams/<slot>.jpg) instead of cameras. And the QR code the stream scenes
-// show for joining (LiveScenes::BuildQr), as `appshotQrRows` for Chiaki.qml.
+// show for joining (LiveScenes::BuildQr), as `appshotQrRows` for Chiaki.qml. And the controller
+// skins, drawn by the app's own code from skin files: every .psrptskin in APPSHOT_SKINS, checked
+// with APPSHOT_SKIN_PUBKEY (a design's mockup files are signed with a key of their own, never the
+// project's content key), as `appshotSkins` ({skin id: its id in the store}) and `appshotSkinInfo`
+// ({id in the store: what LiveSkins::describe() says}) for Chiaki.qml.
 
 #include "qmlsvgprovider.h"
 #include "qrcodegen.hpp"
+#include "skinprovider.h"
+#include "skins.h"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QFile>
 #include <QImage>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -71,4 +78,29 @@ void FilmshotHook(QQmlEngine &engine)
 	QCoreApplication::setApplicationVersion(qEnvironmentVariable("APPSHOT_VERSION", "0.0.0"));
 	engine.addImageProvider(QStringLiteral("svg"), new QmlSvgProvider);
 	engine.addImageProvider(QStringLiteral("coplaycam"), new CamProvider);
+	engine.addImageProvider(QStringLiteral("skin"), new SkinImageProvider);
+	QVariantMap ids, info;
+	const QString folder = qEnvironmentVariable("APPSHOT_SKINS");
+	if(!folder.isEmpty())
+	{
+		skins::Store &store = skins::Store::Instance();
+		store.SetPublicKey(qEnvironmentVariable("APPSHOT_SKIN_PUBKEY"));
+		for(const QString &name : QDir(folder).entryList({ QStringLiteral("*.psrptskin") }, QDir::Files, QDir::Name))
+		{
+			QFile file(QDir(folder).filePath(name));
+			if(!file.open(QIODevice::ReadOnly))
+				continue;
+			QString why;
+			const QString id = store.Add(file.readAll(), &why);
+			if(id.isEmpty())
+			{
+				qWarning("appshot: %s: %s", qPrintable(name), qPrintable(why));
+				continue;
+			}
+			ids[store.Skin(id).value(QStringLiteral("id")).toString()] = id;
+			info[id] = store.Describe(id);
+		}
+	}
+	engine.rootContext()->setContextProperty(QStringLiteral("appshotSkins"), ids);
+	engine.rootContext()->setContextProperty(QStringLiteral("appshotSkinInfo"), info);
 }

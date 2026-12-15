@@ -824,7 +824,11 @@ export class ShopView {
     if (it && buying) {
       this.buy.set(`Buy on Ko-fi · ${it.price}`, 'enter');
       this.buy.classList.toggle('quiet', !!this.code);
-      this.buyNote.textContent = `${it.option ? `On Ko-fi, choose “${it.option}”. ` : ''}Ko-fi e-mails you the code after paying${friend ? ': don\'t redeem it yourself, it\'s theirs.' : '.'}`;
+      // A matching set's item brings a code for each friend (every code the whole set)
+      this.buyNote.textContent = kindOf(it.what) === 'match'
+        ? (friend ? `Ko-fi e-mails you ${it.of === 4 ? 'four codes' : 'two codes'} after paying: one is yours, ${it.of === 4 ? 'each of the others goes to a friend. Paste one of those here.' : `the other goes to ${name}. Paste that one here.`}`
+          : `Ko-fi e-mails you ${it.of === 4 ? 'four codes' : 'two codes'} after paying: redeem one here, give the ${it.of === 4 ? 'others to your friends' : 'other to your friend'}.`)
+        : `${it.option ? `On Ko-fi, choose “${it.option}”. ` : ''}Ko-fi e-mails you the code after paying${friend ? ': don\'t redeem it yourself, it\'s theirs.' : '.'}`;
     }
     // What the code holds
     const f = this.peeked ? this.peeked.fits : '';

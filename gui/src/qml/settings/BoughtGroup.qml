@@ -88,6 +88,14 @@ C.SettingsGroup {
         }
         if (p.member)
             return qsTr("Membership: %1").arg(p.member);
+        // One of a set's codes (matching skins), while the set has no Ko-fi item to name it
+        if (p.set) {
+            const list = Chiaki.skins ? Chiaki.skins.skins || [] : [];
+            for (let i = 0; i < list.length; ++i) {
+                if (list[i].set === p.set)
+                    return qsTr("%1: matching skins").arg(list[i].setName || p.set);
+            }
+        }
         if (p.skin_credits > 0 && (!p.looks || p.looks.length === 0)) {
             const n = p.skin_credits + (p.skins ? p.skins.length : 0);
             return n === 1 ? qsTr("One controller skin of your choice") : qsTr("Any %1 controller skins").arg(n);
