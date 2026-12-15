@@ -146,9 +146,9 @@ bool LiveEntrances::Take(const QByteArray &file, const QString &id, QString *why
 		*why = QStringLiteral("this entrance is damaged");
 		return false;
 	}
-	// A look's entrance comes as data: its style, colours and words (entrancemotion.js entranceData checks them
-	// as it takes them) and the look's own typeface for the name
-	if(o.value(QStringLiteral("style")).isString())
+	// Every entrance but Pop in comes as data: its style and colours, or its motion recorded, and its words
+	// (entrancemotion.js entranceData checks them as it takes them), and a look's own typeface for the name
+	if(o.value(QStringLiteral("style")).isString() || o.value(QStringLiteral("timeline")).isObject())
 	{
 		QJsonObject data = o;
 		for(const char *k : { "format", "version", "licence", "art", "sound", "font" })

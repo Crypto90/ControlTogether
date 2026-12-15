@@ -10,6 +10,9 @@ import "../../gui/src/qml/controls/entrancemotion.js" as Motion
 //                player coming in (for a film with their sounds; caption=none leaves the label out)
 //   sets=a,b     the looks' entrances that come as data instead (promo/sets/<look>/entrance.json, its
 //                drawings and typeface in promo/sets/<look>/entrance/, private; QML_XHR_ALLOW_FILE_READ=1)
+// Every entrance but Pop in moves by its file's data: a look's style, or its motion recorded. Where this
+// checkout has the private recordings (promo/motion/entrances: premium.json, timelines/<id>.json), the premium
+// entrances and the looks' recorded ones move by them, as their signed files carry them.
 //   FILMSHOT_SETTLE=300 QML_IMPORT_PATH=$PWD/scripts/appshot/qml:$PWD/gui/src/qml build/appshot/appshot \
 //     scripts/appshot/entrances.qml 1500 1300 shot out.png 0 part=board
 Item {
@@ -40,21 +43,50 @@ Item {
     /** The looks' entrances as data (their entrance.json), and their typefaces. */
     property string sets: ""
     readonly property var setIds: sets.split(",").filter((s) => !!s)
+    readonly property url recordings: Qt.resolvedUrl("../../promo/motion/entrances/")
+    /** A private file's JSON, or null where this checkout has none. */
+    function readJson(url) {
+        const r = new XMLHttpRequest();
+        r.open("GET", url, false);
+        r.send();
+        try {
+            return JSON.parse(r.responseText);
+        } catch (e) {
+            return null;
+        }
+    }
     readonly property var setData: {
         const out = [];
         for (const id of setIds) {
-            const r = new XMLHttpRequest();
-            r.open("GET", stage.setsBase + id + "/entrance.json", false);
-            r.send();
-            try {
-                out.push(JSON.parse(r.responseText));
-            } catch (e) {
+            const json = stage.readJson(stage.setsBase + id + "/entrance.json");
+            if (!json) {
                 console.warn("entrances.qml: no entrance.json for", id);
+                continue;
             }
+            const timeline = stage.readJson(stage.recordings + "timelines/" + id + ".json");
+            if (timeline) {
+                json.timeline = timeline;
+                delete json.style;
+                delete json.palette;
+            }
+            out.push(json);
         }
         return out;
     }
-    readonly property var list: setIds.length ? Motion.setEntranceData(setData).filter((e) => setIds.indexOf(e.id) >= 0) : Motion.ENTRANCES
+    /** The premium entrances, recorded (their name, colour and plate from the recordings' catalogue). */
+    readonly property var premium: {
+        const c = stage.readJson(stage.recordings + "premium.json");
+        const out = [];
+        for (const e of c && c.entrances ? c.entrances : []) {
+            const timeline = stage.readJson(stage.recordings + "timelines/" + e.id + ".json");
+            if (timeline)
+                out.push(Object.assign({}, e, { timeline: timeline }));
+        }
+        return out;
+    }
+    readonly property var known: Motion.setEntranceData(setIds.length ? setData : premium)
+    readonly property var list: setIds.length ? known.filter((e) => setIds.indexOf(e.id) >= 0)
+        : Motion.ENTRANCES.concat(premium.map((e) => known.find((k) => k.id === e.id)).filter((e) => e && e.data))
     property var fonts: ({})
     Instantiator {
         model: stage.setIds
