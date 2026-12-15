@@ -175,6 +175,8 @@ class LiveSkins : public QObject
 		QStringList proven;
 		/** The nameplates this installation has a valid proof for. */
 		QStringList proven_plates;
+		/** The skins of earned looks (Kindred): never a supporter's, only by their proof. */
+		QSet<QString> earned_skins;
 		bool PlateOwned(const QString &id) const;
 		/** Earned, never sold: Kindred, or a served nameplate marked so; never a supporter's without its proof. */
 		bool PlateEarned(const QString &id) const;

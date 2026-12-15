@@ -190,6 +190,7 @@ class LooksNotice(context: Context) {
 @Composable
 fun LooksNoticeLayer(
     allowed: Boolean, inSession: () -> Boolean, held: () -> List<Int>, onSeeIt: () -> Unit, onSkins: () -> Unit,
+    onShop: (String, String) -> Unit = { _, _ -> },
     onShowing: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -208,6 +209,7 @@ fun LooksNoticeLayer(
         LiveLooks.inSession = inSession
         LiveLooks.heldKinds = held
         LiveLooks.openSkins = onSkins
+        LiveLooks.openShop = onShop
     }
     // As the desktop's Main.qml: every 2 seconds, while a notice waits, whether it may show now
     LaunchedEffect(notice.wanted, allowed) {

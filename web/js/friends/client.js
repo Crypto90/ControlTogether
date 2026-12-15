@@ -530,6 +530,18 @@ function inviteField(v) {
   return typeof v === 'string' && /^[2-9a-hjkmnp-z]{10}$/.test(v) ? v : '';
 }
 
+/** Each kind of thing one can own, as the shop names it (shopmodel.js): "<kind>:<id>". */
+const OWNED_ITEM = /^(?:look|skin|plate|emotes|entrance):[a-z0-9][a-z0-9-]{0,39}$/;
+/** At most this many owned things in one note (docs/friends-protocol.md "Owned"). */
+export const OWNED_MOST = 600;
+
+/** What is owned, as told ({items, all}), only well-formed; null for nothing usable. */
+export function ownedField(v) {
+  if (!isObject(v)) return null;
+  const items = Array.isArray(v.items) ? [...new Set(v.items.filter((x) => typeof x === 'string' && OWNED_ITEM.test(x)))].slice(0, OWNED_MOST) : [];
+  return { items: items.sort(), all: v.all === true };
+}
+
 /** A profile's "plate": a nameplate's id (nameplates.js) as it is, else ''. */
 function plateField(v) {
   return typeof v === 'string' && nameplateOf(v) ? v : '';
@@ -572,6 +584,8 @@ export class FriendsClient extends EventTarget {
   #profilePad = null;
   /** The own nameplate's id (nameplates.js), or '': friends see its frame and colours. */
   #profilePlate = '';
+  /** What this app owns (setOwned), null while it does not know: a browser owns nothing it could tell. */
+  #owned = null;
   /** The own invite code of Bring your friends (the looks server's), or '': on the card for new friends. */
   #profileInvite = '';
   /** Everything kept: the app's state object, with CryptoKeys where the app has hex. */
@@ -755,6 +769,49 @@ export class FriendsClient extends EventTarget {
         if (f.state === 'friend') this.#spawn(this.#sendPayload(fp, { t: 'card' }, false));
       }
     });
+  }
+
+  /**
+   * What this app owns ({items: ["look:<id>", "skin:<id>", "plate:<id>", "emotes:<id>", "entrance:<id>"],
+   * all: true for a supporter}), told to the friends while sharing it is on (docs/friends-protocol.md
+   * "Owned"), so that nobody gives one something twice. Told once for each change.
+   */
+  setOwned(owned) {
+    const o = ownedField(owned);
+    if (JSON.stringify(o) === JSON.stringify(this.#owned)) return Promise.resolve();
+    this.#owned = o;
+    return this.#tellOwned();
+  }
+
+  /** Whether friends are told what one owns (on unless switched off). */
+  get shareOwned() {
+    return this.#state.share_owned !== false;
+  }
+
+  setShareOwned(on) {
+    if ((on !== false) === this.shareOwned) return Promise.resolve();
+    if (on === false) this.#state.share_owned = false;
+    else delete this.#state.share_owned;
+    this.#changed();
+    return this.#save().then(() => this.#tellOwned());
+  }
+
+  /** The note of what one owns for a friend; {off} once switched off; null while nothing is known. */
+  #ownedPayload() {
+    if (!this.shareOwned) return { t: 'owned', off: true };
+    return this.#owned ? { t: 'owned', items: this.#owned.items, all: this.#owned.all } : null;
+  }
+
+  async #tellOwned() {
+    const p = this.#ownedPayload();
+    if (!this.#enabled || !p) return;
+    const key = JSON.stringify(p);
+    if (this.#state.owned_told === key) return;
+    this.#state.owned_told = key;
+    await this.#save();
+    for (const [fp, f] of Object.entries(this.#friendsObj())) {
+      if (f.state === 'friend') this.#spawn(this.#sendPayload(fp, p, false));
+    }
   }
 
   /**
@@ -964,6 +1021,7 @@ export class FriendsClient extends EventTarget {
         safety: this.#safety.get(fp) || '',
         pad: padField(f.pad),
         plate: plateField(f.plate),
+        owned: isObject(f.owned) ? ownedField(f.owned) : null,
       });
     }
     // Who plays or is online first, then by name
@@ -1514,6 +1572,8 @@ export class FriendsClient extends EventTarget {
         fk: { key: fk.key, epoch: fk.epoch }, ...(brought ? { brought: true } : {}) }, true);
       this.#syncOwn(fp);
       this.#spawn(this.#putStatus());
+      const owned = this.#ownedPayload();
+      if (owned && !owned.off) this.#spawn(this.#sendPayload(fp, owned, false));
       await sending;
     });
   }
@@ -1636,6 +1696,9 @@ export class FriendsClient extends EventTarget {
   #sendFriendsKey(fp) {
     const fk = isObject(this.#state.fk) ? this.#state.fk : {};
     this.#spawn(this.#sendPayload(fp, { t: 'fk', key: fk.key, epoch: fk.epoch }, false));
+    // A new friend learns what one owns with it (docs/friends-protocol.md "Owned")
+    const owned = this.#ownedPayload();
+    if (owned && !owned.off) this.#spawn(this.#sendPayload(fp, owned, false));
   }
 
   /** Tells the own other devices about a changed friend, the friends key or the link key. */
@@ -4079,6 +4142,13 @@ export class FriendsClient extends EventTarget {
       if (p.key !== undefined) fk.key = p.key;
       if (p.epoch !== undefined) fk.epoch = p.epoch;
       f.fk = fk;
+      await this.#save();
+    } else if (t === 'owned') {
+      // What the friend owns (docs/friends-protocol.md "Owned"): the shop marks it; "off" forgets it
+      const o = p.off === true ? null : ownedField(p);
+      if (o) f.owned = { items: o.items, all: o.all, at: Date.now() };
+      else delete f.owned;
+      this.#changed();
       await this.#save();
     } else if (t === 'lk') {
       const lk = unb64(p.lk, 16);

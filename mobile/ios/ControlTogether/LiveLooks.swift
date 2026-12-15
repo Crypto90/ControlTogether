@@ -27,6 +27,8 @@ enum LiveLooks {
     static var heldKinds: () -> [Int] = { [] }
     /// Set by the app: Settings › Controller skins at Bought on Ko-fi (Redeem a code).
     static var openSkins: (() -> Void)?
+    /// Set by the app: the shop for oneself on Controller skins (a shelf, or one thing's page).
+    static var openShop: ((String, String) -> Void)?
 
     static func valid(_ id: String) -> Bool {
         guard let first = id.unicodeScalars.first, id.count <= 40 else { return false }
@@ -63,6 +65,10 @@ enum LiveLooks {
             }
         case "look-open-skins":
             DispatchQueue.main.async { openSkins?() }
+        case "look-open-shop":
+            let only = message["only"] as? String ?? ""
+            let what = message["what"] as? String ?? ""
+            DispatchQueue.main.async { openShop?(only, what) }
         case "look-remove":
             let id = message["id"] as? String ?? ""
             work.async { remove(id) }
