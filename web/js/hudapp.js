@@ -205,6 +205,8 @@ function playerOf(p, s) {
     avatarUrl: p.avatar ? blobUrls.get(p.avatar) || '' : '',
     // Their nameplate round the picture and in the name, as the host checked it
     plate: typeof p.plate === 'string' ? p.plate : '',
+    // The entrance they arrive in, as the host checked it ('' for Pop in)
+    entrance: typeof p.entrance === 'string' ? p.entrance : '',
     ...lookPart,
   };
 }

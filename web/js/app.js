@@ -318,6 +318,16 @@ const dualsense = new DualSense();
 const sound = new Sound();
 const camera = new Camera();
 let avatar = null; // {ref, data}
+/** Our picture as a url, for the entrance's stage under Controller skins (made again when it changes). */
+let ownPictureOf = { avatar: null, url: '' };
+function ownPicture() {
+  if (!avatar) return '';
+  if (ownPictureOf.avatar !== avatar) {
+    if (ownPictureOf.url) URL.revokeObjectURL(ownPictureOf.url);
+    ownPictureOf = { avatar, url: URL.createObjectURL(new Blob([avatar.data], { type: 'image/jpeg' })) };
+  }
+  return ownPictureOf.url;
+}
 let voiceOn = false;
 let micMuted = false;
 let deafened = false;
@@ -1752,6 +1762,11 @@ function makeSession() {
       if (emoteSupporter) wantReleasedPacks();
       return signed;
     },
+    // The entrance we arrive in (Controller skins…): a supporter's, which their proof above covers
+    wears: () => {
+      const entrance = skinsDialog ? skinsDialog.entrance : '';
+      return entrance ? [`entrance:${entrance}`] : [];
+    },
     want: wantFlags(),
     // The picture it asks for: the host decides (Auto), its console's own, or a smaller one it makes
     picture: prefs.picture,
@@ -2685,6 +2700,8 @@ function playersNow() {
     avatarUrl: p.avatar.valid ? (blobUrls.get(P.hashKey(p.avatar.hash)) || '') : '',
     // Their nameplate round the picture and in the name, as the host checked it ('' for none)
     plate: p.plate || '',
+    // The entrance they arrive in, as the host checked it ('' for Pop in)
+    entrance: p.entrance || '',
     // How their controller looks: a free colour, or a skin once it is here and checked
     ...lookOf(p),
   }));
@@ -4544,7 +4561,7 @@ function start() {
   // One's own controller: the Controller shape, a free colour, the supporter key (js/skinsdialog.js)
   const skinsWindow = $('skins');
   skinsDialog = new SkinsDialog(skinsWindow, $('skins-body'), skins, { onChange: refreshOwnLook, heldKind: () => (pad ? pad.kind : 0),
-    ownPad: () => (pad ? pad.read() : null) });
+    ownPad: () => (pad ? pad.read() : null), ownName: () => $('join-name').value.trim(), ownPicture });
   $('skins-close').addEventListener('click', () => skinsWindow.close());
   $('join-skins').addEventListener('click', () => skinsDialog.show());
   $('keys-close').addEventListener('click', () => keys.close());
