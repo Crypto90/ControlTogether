@@ -71,6 +71,11 @@ only there, never to a server of somebody else's.
 | `<id>.jpg` | its preview, 640 × 360 (optional) |
 | `<id>-tease.png` | its tease: a PNG of at most 12 × 7 pixels and 2 KB, made with the pack (optional); also a look's skin's, under the skin's id |
 
+- **An id** has at most **16** letters (`a-z`, `0-9`, `-`) in every list (`looks.json`, `skins.json`,
+  `plates.json`, `emotes.json`, `entrances.json`): a look's skin, nameplate and entrance share its id, and a
+  whole set worn with its three ownership proofs must fit a guest's Hello in one packet with the longest
+  name (17 letters just fit, 18 do not; coplay's test holds it). A longer id is left out of its list, with a
+  line in the server's log saying so (`PSRPT_LOOKS_WORN_ID_MAX`).
 - **`from`** is the day (UTC) from which the look is listed and handed out. Leave it out to
   release a look at once.
 - **`kofi`** is the code of the look's item in the Ko-fi shop: the end of its address

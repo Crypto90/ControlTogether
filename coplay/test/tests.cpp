@@ -2984,6 +2984,21 @@ TEST(net_entrances_everybody_sees_only_what_the_host_checked)
 	ByteWriter sw(set_buf);
 	WriteHello(sw, set);
 	CHECK(set_buf.size() <= kMaxPayload);
+	// and two letters more do not fit (17 just does, without a byte to spare): the looks server leaves out
+	// every id longer than 16 (PSRPT_LOOKS_WORN_ID_MAX), one letter under the edge
+	{
+		const std::string over = longest + "xx";
+		HelloPayload probe = set;
+		probe.ownership_proof = proof_for(ann.pub, "skin", over, server_seed);
+		probe.wears[0].item = "plate:" + over;
+		probe.wears[0].proof = proof_for(ann.pub, "plate", over, server_seed);
+		probe.wears[1].item = "entrance:" + over;
+		probe.wears[1].proof = proof_for(ann.pub, "entrance", over, server_seed);
+		std::vector<uint8_t> probe_buf;
+		ByteWriter pw(probe_buf);
+		WriteHello(pw, probe);
+		CHECK(probe_buf.size() > kMaxPayload);
+	}
 
 	// An entrance by its form: the apps' own and a look's own of the looks server's list alike; Pop in is
 	// never worn

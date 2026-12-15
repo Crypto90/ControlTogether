@@ -1702,6 +1702,33 @@ check('no key in the folder', strpos(implode('', array_map('file_get_contents', 
 proc_terminate($process);
 proc_close($process);
 
+// An id longer than a whole set may wear (16 letters: skin, nameplate and entrance with their proofs in one
+// Hello) is left out of every list, and the log says why
+$short = 'aaaaaaaa-bbbbbbb';
+$long = 'aaaaaaaa-bbbbbbbb';
+$lists = $work . '/idlen';
+@mkdir($lists);
+file_put_contents($lists . '/looks.json', json_encode(['looks' => [['id' => $short, 'name' => 'S'], ['id' => $long, 'name' => 'L']]]));
+file_put_contents($lists . '/skins.json', json_encode(['skins' => [['id' => $short, 'name' => 'S'], ['id' => $long, 'name' => 'L']]]));
+file_put_contents($lists . '/emotes.json', json_encode(['emotes' => [['id' => $short], ['id' => $long]]]));
+file_put_contents($lists . '/entrances.json', json_encode(['entrances' => [['id' => $short], ['id' => $long]]]));
+$plate = ['from' => '2026-01-01', 'ring' => ['#ffffff', '#000000'], 'text' => ['#ffffff', '#cccccc'], 'glow' => '#ffffff'];
+file_put_contents($lists . '/plates.json', json_encode(['plates' => [['id' => $short] + $plate, ['id' => $long] + $plate]]));
+$lib = proc_open([PHP_BINARY, '-r', 'define("PSRPT_LOOKS_LIBRARY", true); require $argv[1]; $d = $argv[2];'
+    . ' echo json_encode([array_keys(psrpt_looks_list($d)), array_keys(psrpt_looks_skins_list($d)), array_keys(psrpt_looks_emotes_list($d)),'
+    . ' array_keys(psrpt_looks_entrances_list($d, [])), array_keys(psrpt_looks_plates_released($d, []))]);',
+    $work . '/site/psrpt_looks.php', $lists], [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+$said = (string) stream_get_contents($pipes[1]);
+$logged = (string) stream_get_contents($pipes[2]);
+fclose($pipes[1]);
+fclose($pipes[2]);
+proc_close($lib);
+$kept = json_decode($said, true);
+check('a 16-letter id is kept in every list', is_array($kept) && count($kept) === 5
+    && count(array_filter($kept, fn ($ids) => $ids === [$short])) === 5, [$said, $logged]);
+check('a 17-letter id is left out of every list, and the log says why', strpos($said, $long) === false
+    && substr_count($logged, 'leaves out "' . $long . '"') === 5, $logged);
+
 $remove = function (string $path) use (&$remove): void {
     if (is_dir($path) && !is_link($path)) {
         foreach (scandir($path) ?: [] as $n) {

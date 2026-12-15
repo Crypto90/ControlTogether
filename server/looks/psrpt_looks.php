@@ -467,6 +467,28 @@ function psrpt_looks_id($value): ?string
 }
 
 /**
+ * The longest id a piece somebody wears may have: a look, its skin, nameplate, emote pack and entrance share
+ * the look's id, and a whole set (the skin, the nameplate and the entrance, each with its ownership proof)
+ * must fit a guest's Hello in one packet with the longest name (coplay's test
+ * net_entrances_everybody_sees_only_what_the_host_checked: 1194 of 1202 bytes at 16 letters, about 6 more
+ * for every letter, so 17 just fits and 18 does not; 16 keeps a letter's room). Lifting it means sending
+ * what one wears in a message of its own.
+ */
+const PSRPT_LOOKS_WORN_ID_MAX = 16;
+
+/** An id of looks.json, skins.json, plates.json, emotes.json or entrances.json: well-formed and short enough to wear. */
+function psrpt_looks_worn_id($value, string $list): ?string
+{
+    $id = psrpt_looks_id($value);
+    if ($id !== null && strlen($id) > PSRPT_LOOKS_WORN_ID_MAX) {
+        error_log('psrpt_looks: ' . $list . ' leaves out "' . $id . '": an id has at most ' . PSRPT_LOOKS_WORN_ID_MAX
+            . ' letters, or a whole set would not fit a guest\'s Hello');
+        return null;
+    }
+    return $id;
+}
+
+/**
  * Every look of looks.json with a well-formed id and day, released or not, with or without its pack:
  * "kofi" is the code of its item in the Ko-fi shop, or "", and "hint" its hint as psrpt_looks_hint()
  * lets it through, or "", and "accent" its accent colour (#rrggbb, for the app's card of a look not
@@ -484,7 +506,7 @@ function psrpt_looks_list(string $dir): array
         if (!is_array($look)) {
             continue;
         }
-        $id = psrpt_looks_id($look['id'] ?? null);
+        $id = psrpt_looks_worn_id($look['id'] ?? null, 'looks.json');
         $from = is_string($look['from'] ?? null) ? $look['from'] : '';
         if ($id === null || ($from !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $from))) {
             continue;
@@ -680,7 +702,7 @@ function psrpt_looks_skins_list(string $dir): array
         if (!is_array($skin)) {
             continue;
         }
-        $id = psrpt_looks_id($skin['id'] ?? null);
+        $id = psrpt_looks_worn_id($skin['id'] ?? null, 'skins.json');
         $look = isset($skin['look']) ? psrpt_looks_id($skin['look']) : '';
         $from = is_string($skin['from'] ?? null) ? $skin['from'] : '';
         if ($id === null || $look === null || ($from !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $from))) {
@@ -838,7 +860,7 @@ function psrpt_looks_emotes_list(string $dir): array
     $today = gmdate('Y-m-d');
     $out = [];
     foreach (is_array($data) && is_array($data['emotes'] ?? null) ? $data['emotes'] : [] as $pack) {
-        $id = is_array($pack) ? psrpt_looks_id($pack['id'] ?? null) : null;
+        $id = is_array($pack) ? psrpt_looks_worn_id($pack['id'] ?? null, 'emotes.json') : null;
         if ($id === null || $id === 'free') {
             continue;
         }
@@ -875,8 +897,8 @@ function psrpt_looks_entrances_list(string $dir, array $released_looks): array
     $today = gmdate('Y-m-d');
     $out = [];
     foreach (is_array($data) && is_array($data['entrances'] ?? null) ? $data['entrances'] : [] as $entrance) {
-        $id = is_array($entrance) ? psrpt_looks_id($entrance['id'] ?? null) : null;
-        if ($id === null || $id === 'hello' || strlen($id) > 32) {
+        $id = is_array($entrance) ? psrpt_looks_worn_id($entrance['id'] ?? null, 'entrances.json') : null;
+        if ($id === null || $id === 'hello') {
             continue;
         }
         $from = is_string($entrance['from'] ?? null) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $entrance['from']) ? $entrance['from'] : '';
@@ -951,6 +973,7 @@ function psrpt_looks_plates_released(string $dir, array $released_looks): array
             continue;
         }
         $id = psrpt_looks_plate_id($p['id'] ?? null);
+        $id = $id !== null && !in_array($id, PSRPT_LOOKS_PLATES, true) ? psrpt_looks_worn_id($id, 'plates.json') : $id;
         $look = isset($p['look']) ? psrpt_looks_id($p['look']) : '';
         $from = is_string($p['from'] ?? null) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $p['from']) ? $p['from'] : '';
         if ($id === null || in_array($id, PSRPT_LOOKS_PLATES, true) || $look === null
