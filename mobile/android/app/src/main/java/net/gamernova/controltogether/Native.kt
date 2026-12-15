@@ -41,12 +41,19 @@ object Native {
      * kept ones (signed with this installation's key) or as a supporter; false if neither (none is sent).
      */
     external fun setPlate(handle: Long, id: String, proofs: String, seed: ByteArray): Boolean
+    /**
+     * Our entrance (docs/entrances.md), before connect() and after setSupporterProof(): as setPlate(), its id
+     * ("" for Pop in); false if neither proof nor supporter (none is sent: one arrives in Pop in).
+     */
+    external fun setEntrance(handle: Long, id: String, proofs: String, seed: ByteArray): Boolean
     /** Bring your friends: [installation key, signature] of "psrpt-vouch1 <r>" (ct_vouch_sign), or null for a malformed code. */
     external fun vouchSign(seed: ByteArray, r: String): Array<String>?
     /** The nameplates' ids, comma-separated, in their order (ct_nameplate_ids). */
     external fun nameplateIds(): String
     /** Whether a kept proof says this installation owns nameplate `id`. */
     external fun plateOwned(id: String, proofs: String, seed: ByteArray): Boolean
+    /** Whether a kept proof says this installation owns entrance `id`. */
+    external fun entranceOwned(id: String, proofs: String, seed: ByteArray): Boolean
     /** Everybody's inputs (onInputs), for the display on the game picture. */
     external fun wantInputs(handle: Long, on: Boolean)
     /** Your game night counts everybody's presses: the host sends their inputs while it runs (ct_session_night_inputs). */
@@ -157,6 +164,8 @@ object Native {
     external fun hostSupporter(host: Long, key: String)
     /** The host's own nameplate ("" for none), which the app checked it owns (Keep.ownPlate()): everybody sees it. */
     external fun hostPlate(host: Long, id: String)
+    /** The host's own entrance ("" for Pop in), which the app checked it owns (Keep.ownEntrance()): everybody sees it. */
+    external fun hostEntrance(host: Long, id: String)
     /** The host's controller for the list of public rooms: kind 0 none, 1 a free colour (what, own), 2 a skin (what: its id). */
     external fun hostPad(host: Long, kind: Int, what: String, own: String, shape: String, proof: String, seed: ByteArray?)
     /** A public room's picture of the game (JPEG, at most 640 x 360 and 48 KB), and the players' pictures (64 x 64 JPEGs, null for none). */

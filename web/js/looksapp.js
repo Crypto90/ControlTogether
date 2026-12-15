@@ -15,6 +15,9 @@
 //                  setLook {kind, colour, colourDs4, colourXb, shape, skin, version, supporterKey}
 //                  setProofs {proofs}             the looks server's proofs of what this installation bought
 //                  setPlate {id}                  one's nameplate ('' for none): friends and the next session see it
+//                  setEntrance {id}               the entrance one arrives in ('' for Pop in), from the next session on
+//                  entranceFile {id} -> {ok, data}  a premium entrance's file, fetched and checked by the app
+//                                                 (ct_entrance_check), for the stage that shows it
 //                  open {url}                     a link (Ko-fi), outside the app
 //                  redeemed {code, ok, note}      what ctLooks.redeem() said (a gift from a friend: the app
 //                                                 hands it on to the friends page, ctFriends.giftOpened)
@@ -38,6 +41,9 @@ import { cancelDialog, moveIn, topDialog } from './padnav.js';
 import { KofiLink, stateOf, whatOfPurchase } from './kofilink.js';
 import { addPlates, allPlates, nameplateOf, sold } from './nameplates.js';
 import { plateFrame, plateName } from './plateview.js';
+import { KEY_ENTRANCE, entranceGroup, entranceIdForm, wearableEntrances } from './entrancechooser.js';
+import { addEntrance, readEntranceBody, setEntranceSource } from './entrancefiles.js';
+import { entranceEarned } from './entrancemotion.js';
 
 const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
 const KOFI_SHOP = 'https://ko-fi.com/crypto90/shop';
@@ -49,26 +55,38 @@ const KEY_FROM_CODE = 'ct.supporter.fromCode';
 const KEY_PROOFS_AT = 'ct.skins.proofsAt';
 const KEY_PLATE = 'ct.skins.plate';
 const KEY_PLATES = 'ct.skins.plates';
+const KEY_ENTRANCES = 'ct.skins.entrances';
 
 /**
- * The nameplates the looks server's proofs say this installation owns ("plate:<id>"): read from
- * the proofs' own words for the list here; the app checks each proof's signature before a session
- * shows the plate (ct_plate_owned, ct_session_set_plate).
+ * What the looks server's proofs say this installation owns of a kind ("plate:<id>", "entrance:<id>"): read
+ * from the proofs' own words for the list here; the app checks each proof's signature before a session
+ * shows it (ct_plate_owned and ct_session_set_plate, ct_entrance_owned and ct_session_set_entrance).
  */
-export function platesOfProofs(proofs) {
+function idsOfProofs(proofs, kind) {
   const out = new Set();
+  const item = new RegExp(`^${kind}:([a-z0-9][a-z0-9-]{0,31})$`);
   for (const proof of Array.isArray(proofs) ? proofs : []) {
     const parts = typeof proof === 'string' && proof.startsWith('psrpt-o1.') ? proof.slice(9).split('.') : [];
     if (parts.length !== 2) continue;
     try {
       const payload = JSON.parse(atob(parts[0].replace(/-/g, '+').replace(/_/g, '/')));
-      const m = typeof payload.item === 'string' ? /^plate:([a-z0-9][a-z0-9-]{0,31})$/.exec(payload.item) : null;
+      const m = typeof payload.item === 'string' ? item.exec(payload.item) : null;
       if (m && !(payload.exp && payload.exp * 1000 < Date.now())) out.add(m[1]);
     } catch (e) {
       // not one
     }
   }
   return [...out];
+}
+
+/** The nameplates the looks server's proofs say this installation owns ("plate:<id>"). */
+export function platesOfProofs(proofs) {
+  return idsOfProofs(proofs, 'plate');
+}
+
+/** The entrances the looks server's proofs say this installation owns ("entrance:<id>"; never Pop in). */
+export function entrancesOfProofs(proofs) {
+  return idsOfProofs(proofs, 'entrance').filter(entranceIdForm);
 }
 const FAMILIES = [['look', 'From our looks'], ['matching', 'Matching, for friends'], ['classic', 'Inspired by classics'], ['own', 'Our own']];
 const MATCHING_NOTE = 'Sets of skins that belong together, for two or for four. One item brings a code for each of you, and every code holds the whole set: each picks a skin of it, and you match in every session.';
@@ -206,6 +224,13 @@ class AppSkins extends Skins {
 }
 
 const skins = new AppSkins();
+// A premium entrance's drawings and sound for the stage: its file from the app, fetched and checked there
+// (the web view cannot check Ed25519), as the phones' display gets it (hudapp.js)
+setEntranceSource(async (id) => {
+  const f = await call('entranceFile', { id });
+  const read = f && f.ok ? await readEntranceBody(bytes(f.data)) : null;
+  if (read && read.entrance && read.entrance.id === id) addEntrance(read.entrance);
+});
 
 class Page {
   constructor() {
@@ -218,6 +243,8 @@ class Page {
     // Purchases linked by e-mail (docs/kofi-link.md): listed, and used here without a code
     this.kofi = new KofiLink((fields) => this.server(fields));
     this.looksNames = {};
+    /** The looks server's entrances ({id, name, look, earned, kofi}), for the entrance's tiles. */
+    this.listedEntrances = [];
     this.pad = null;
     this.held = 0;
     this.dialog = new SkinsDialog({ open: true, addEventListener() {} }, document.getElementById('skins-body'), skins, {
@@ -310,8 +337,10 @@ class Page {
     if (Array.isArray(a.proofs) && a.proofs.length) {
       call('setProofs', { proofs: a.proofs });
       this.keepPlates(platesOfProofs(a.proofs));
+      this.keepEntrances(entrancesOfProofs(a.proofs));
     }
     if (Array.isArray(a.plates)) this.keepPlates(a.plates.filter((id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(id)));
+    if (Array.isArray(a.entrances)) this.keepEntrances(a.entrances.filter(entranceIdForm));
     if (a.member === 'active' && a.key && (!skins.supporter || skins.get(KEY_FROM_CODE, ''))) {
       skins.set(KEY_FROM_CODE, '1');
       super_setKey(a.key);
@@ -376,13 +405,15 @@ class Page {
     }
     if (this.kofi.linked) await this.kofi.refresh();
     const at = Number(skins.get(KEY_PROOFS_AT, '0')) || 0;
-    if ((skins.owned.length || Object.keys(skins.codes).length || skins.supporter || this.ownedPlates.length) && Date.now() - at > 6 * 3600 * 1000) {
+    if ((skins.owned.length || Object.keys(skins.codes).length || skins.supporter || this.ownedPlates.length || this.ownedEntrances.length)
+      && Date.now() - at > 6 * 3600 * 1000) {
       // With the supporter key (to the project's own server only): also the supporter's proof, which a
       // Hello carries instead of the key; the app keeps it with the others
       const { answer } = await this.server({ action: 'proof', ...(skins.supporter ? { key: skins.supporterKey } : {}) });
       if (answer && answer.ok && Array.isArray(answer.proofs) && answer.proofs.length) {
         call('setProofs', { proofs: answer.proofs });
         this.keepPlates(platesOfProofs(answer.proofs));
+        this.keepEntrances(entrancesOfProofs(answer.proofs));
         skins.set(KEY_PROOFS_AT, String(Date.now()));
       }
     }
@@ -398,6 +429,8 @@ class Page {
       this.list = Array.isArray(a.skins) ? a.skins.filter((s) => s && typeof s.id === 'string').map((s) => withSet(s, sets)) : [];
       // The looks' own nameplates, out with their looks (nameplates.js draws them from these data)
       addPlates(a.plates);
+      // The entrances out: the apps' own and the looks' own (entrancechooser.js)
+      this.listedEntrances = Array.isArray(a.entrances) ? a.entrances.filter((e) => e && typeof e.id === 'string') : [];
       for (const l of Array.isArray(a.looks) ? a.looks : []) if (l && typeof l.id === 'string') this.looksNames[l.id] = String(l.name || l.id);
       // The skin of next week's look: its tease and the look's day and hint, nothing that names it
       this.nextRaw = parseList(a).next;
@@ -440,7 +473,7 @@ class Page {
   // ------------------------------------------------------------ the groups
 
   groups() {
-    return [this.skinsGroup(), this.platesGroup(), this.codesGroup()];
+    return [this.skinsGroup(), this.platesGroup(), this.entrancesGroup(), this.codesGroup()];
   }
 
   // ------------------------------------------------------------ the nameplate
@@ -522,6 +555,57 @@ class Page {
       } else if (!earned) call('open', { url: KOFI_SHOP });
     });
     return b;
+  }
+
+  // ------------------------------------------------------------ the entrance
+
+  /** The entrances bought or earned here (by their proofs, or a code's answer); a supporter has every one but Kindred. */
+  get ownedEntrances() {
+    try {
+      const v = JSON.parse(skins.get(KEY_ENTRANCES, '[]'));
+      return Array.isArray(v) ? v.filter(entranceIdForm) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  keepEntrances(ids) {
+    if (!ids.length) return;
+    skins.set(KEY_ENTRANCES, JSON.stringify([...new Set([...this.ownedEntrances, ...ids])]));
+  }
+
+  ownsEntrance(id) {
+    if (!id) return true;
+    // A supporter has every one sold; Kindred (Bring your friends), or one the server marks earned, only by its proof
+    const listed = (this.listedEntrances || []).find((e) => e.id === id);
+    const earned = entranceEarned(id) || !!(listed && listed.earned === true);
+    return (skins.supporter && !earned) || this.ownedEntrances.includes(id);
+  }
+
+  /** The entrance worn: one's choice, while it is one's own; '' for Pop in. */
+  get entrance() {
+    const id = skins.get(KEY_ENTRANCE, '');
+    return entranceIdForm(id) && this.ownsEntrance(id) ? id : '';
+  }
+
+  setEntrance(id) {
+    skins.set(KEY_ENTRANCE, id);
+    call('setEntrance', { id });
+    this.draw();
+  }
+
+  entrancesGroup() {
+    const supporter = skins.supporter;
+    return entranceGroup({
+      chosen: this.entrance,
+      owns: (id) => this.ownsEntrance(id),
+      list: wearableEntrances(this.listedEntrances),
+      choose: (id) => this.setEntrance(id),
+      get: (e) => call('open', { url: e.kofi ? `https://ko-fi.com/s/${e.kofi}` : KOFI_SHOP }),
+      subtitle: supporter ? 'How you arrive when you come into a session: your picture and your name on its banner, with its light and its sound. As a supporter every entrance is yours; Kindred comes with Bring your friends.'
+        : 'How you arrive when you come into a session: your picture and your name on its banner, with its light and its sound. Pop in is everybody\'s; the others 2 € each on Ko-fi, yours for good, or every one while you\'re a supporter.',
+      controls: supporter ? [] : [pill('ghost', 'Ko-fi shop', 'link', () => call('open', { url: KOFI_SHOP }))],
+    });
   }
 
   skinsGroup() {

@@ -313,6 +313,20 @@ int ct_plate_owned(const char *id, const char *proofs, const uint8_t seed[32]);
  * first) needs none. 0 if there is neither: then none is sent.
  */
 int ct_session_set_plate(ct_session *session, const char *id, const char *proofs, const uint8_t seed[32]);
+/*
+ * Entrances (docs/entrances.md): how one arrives over the game picture when one comes into a session,
+ * which everybody already in it sees. Whether this installation owns entrance `id`: a proof for
+ * "entrance:<id>" valid now among `proofs` (one per line), for this installation (`seed`); a supporter
+ * owns every one but Kindred (the app knows that). Pop in ("hello") is everybody's and never worn.
+ */
+int ct_entrance_owned(const char *id, const char *proofs, const uint8_t seed[32]);
+/*
+ * Our entrance, before ct_session_connect(): its id ("" for Pop in), with the proofs the looks server
+ * gave and this installation's key (`seed`), as ct_session_set_plate(); it leaves the nameplate as it
+ * is. A supporter's (ct_session_set_supporter_proof() first) needs none, but Kindred's. 0 if there is
+ * neither: then none is sent, and one arrives in Pop in.
+ */
+int ct_session_set_entrance(ct_session *session, const char *id, const char *proofs, const uint8_t seed[32]);
 
 /*
  * The proofs to keep after the looks server answered action=proof (or another action that brings
@@ -679,6 +693,8 @@ void ct_host_room_faces(ct_host *host, const uint8_t *const *jpegs, const size_t
 void ct_host_set_supporter(ct_host *host, const char *key);
 /* The host's own nameplate (ct_nameplate_ids(), "" for none), which the app checked it owns: everybody sees it. */
 void ct_host_set_plate(ct_host *host, const char *id);
+/* The host's own entrance ("" for Pop in), which the app checked it owns: everybody sees it in the state. */
+void ct_host_set_entrance(ct_host *host, const char *id);
 /*
  * The host's controller in its look, shown in front of the game's cover in the list of public rooms
  * (docs/public-rooms.md "The host's controller"): kind 0 none, 1 a free colour (`what` its name, `own`

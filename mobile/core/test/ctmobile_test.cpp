@@ -1688,6 +1688,17 @@ static void RoomControls()
 	ct_session_start(a);
 	ct_session_want_inputs(a, 1);
 	CHECK(WaitFor([&] { return hs.Says("\"Ava\""); }, 3000));
+	// What the host wears that everybody sees: its nameplate and its entrance, each changed on its own;
+	// Pop in is never worn (docs/entrances.md)
+	ct_host_set_plate(h, "royal");
+	ct_host_set_entrance(h, "warp");
+	CHECK(WaitFor([&] { return ava.Says("\"plate\":\"royal\"") && ava.Says("\"entrance\":\"warp\""); }, 3000));
+	CHECK(WaitFor([&] { return hs.Says("\"entrance\":\"warp\""); }, 3000));
+	ct_host_set_plate(h, "");
+	CHECK(WaitFor([&] { return !ava.Says("\"plate\":\"royal\"") && ava.Says("\"entrance\":\"warp\""); }, 3000));
+	ct_host_set_entrance(h, "hello");
+	CHECK(WaitFor([&] { return !ava.Says("\"entrance\":\"warp\"") && ava.Says("\"entrance\":\"\""); }, 3000));
+	CHECK(!ava.Says("\"entrance\":\"hello\""));
 	ct_pad pad{};
 	pad.buttons = CT_BUTTON_CROSS | CT_BUTTON_PS;
 	CHECK(WaitFor([&] {
@@ -2867,6 +2878,14 @@ int main()
 		CHECK(ct_session_set_plate(s, "aurora", "psrpt-o1.not.one\n", seed) == 0);
 		CHECK(ct_session_set_plate(s, "nope", "", seed) == 0);
 		CHECK(ct_session_set_plate(s, "", "", seed) == 0);
+		// Entrances: none owned without a proof, none sent without one; Pop in is never worn
+		CHECK(ct_entrance_owned("royal", "psrpt-o1.not.one\n", seed) == 0);
+		CHECK(ct_entrance_owned("hello", nullptr, seed) == 0);
+		CHECK(ct_entrance_owned("Not-One", nullptr, seed) == 0);
+		CHECK(ct_session_set_entrance(s, "royal", "psrpt-o1.not.one\n", seed) == 0);
+		CHECK(ct_session_set_entrance(s, "hello", "", seed) == 0);
+		CHECK(ct_session_set_entrance(s, "", "", seed) == 0);
+		CHECK(ct_session_set_entrance(nullptr, "royal", "", seed) == 0);
 		// Bring your friends: an invite code signed, nothing else
 		char vinst[64] = "", vsig[128] = "";
 		CHECK(ct_vouch_sign(seed, "k7m2p9x4qa", vinst, sizeof(vinst), vsig, sizeof(vsig)) == 1);

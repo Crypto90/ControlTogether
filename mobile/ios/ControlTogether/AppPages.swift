@@ -320,6 +320,13 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
             // Friends see it round the picture and in the name (AppModel tells them)
             DispatchQueue.main.async { NotificationCenter.default.post(name: .ctLookChanged, object: nil) }
             done(["ok": true])
+        case "setEntrance":
+            // From the next session on; "" for Pop in (Settings.ownEntrance() checks that it is one's own)
+            settings.entrance = String((a["id"] as? String ?? "").filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }.prefix(32))
+            done(["ok": true])
+        case "entranceFile":
+            // A premium entrance's drawings and sound for the stage: its file, fetched, checked and kept (Entrances)
+            Entrances.want(a["id"] as? String ?? "") { data in done(["ok": true, "data": data.base64EncodedString()]) }
         case "setProofs":
             // With those kept: an answer the page got without the supporter key (a code redeemed) brings no supporter's proof
             let lines = (a["proofs"] as? [String] ?? []).filter { $0.hasPrefix("psrpt-o1.") }

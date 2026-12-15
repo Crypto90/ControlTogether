@@ -240,6 +240,8 @@ struct OwnLook {
     var seed: Data?
     /// Our nameplate while it is ours (Settings.ownPlate()), "" for none: its proof is picked from `proofs`.
     var plate = ""
+    /// The entrance we arrive in while it is ours (Settings.ownEntrance()), "" for Pop in: its proof as the nameplate's.
+    var entrance = ""
 }
 
 /**
@@ -630,6 +632,10 @@ final class Session: ObservableObject {
             // Our nameplate: everybody sees it once the host has checked its proof (a supporter's needs none)
             if !look.plate.isEmpty, let seed = look.seed, seed.count == 32 {
                 _ = seed.withUnsafeBytes { ct_session_set_plate(h, look.plate, look.proofs, $0.bindMemory(to: UInt8.self).baseAddress) }
+            }
+            // Our entrance: everybody already there sees us arrive in it, once the host has checked it
+            if !look.entrance.isEmpty, let seed = look.seed, seed.count == 32 {
+                _ = seed.withUnsafeBytes { ct_session_set_entrance(h, look.entrance, look.proofs, $0.bindMemory(to: UInt8.self).baseAddress) }
             }
             lock.lock()
             let wantNow = wantInputsOn

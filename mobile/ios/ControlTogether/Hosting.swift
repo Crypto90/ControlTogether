@@ -331,8 +331,9 @@ final class HostShare: ObservableObject {
         ct_host_set_room(h, choice.room)
         let key = settings.validSupporterKey
         if !key.isEmpty { ct_host_set_supporter(h, key) }
-        // One's nameplate, which the app checked one owns: everybody sees it
+        // One's nameplate and entrance, which the app checked one owns: everybody sees them
         ct_host_set_plate(h, settings.ownPlate())
+        ct_host_set_entrance(h, settings.ownEntrance())
         // One's controller in front of the cover in the list: a bought skin with its proof, which this
         // installation's key signs for the room (a supporter's skin needs none)
         let look = settings.ownLook()
