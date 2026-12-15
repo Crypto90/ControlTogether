@@ -23,6 +23,7 @@
 #include <coplay/roomcode.h>
 #include <coplay/skin.h>
 #include <coplay/emotepack.h>
+#include <coplay/entrances.h>
 #include <coplay/socket.h>
 #include <coplay/stun.h>
 #include <coplay/supporter.h>
@@ -2824,6 +2825,169 @@ TEST(net_nameplates_everybody_sees_only_what_the_host_checked)
 	// A plate by its form: the apps' own and a look's own of the looks server's list alike
 	CHECK(ValidWearItem("plate:sunburst") && ValidWearItem("plate:coffee-house") && !ValidWearItem("plate:") && !ValidWearItem("plate:-x")
 		&& !ValidWearItem("plate:Aurora") && !ValidWearItem("Plate:aurora") && !ValidWearItem("plate:" + std::string(33, 'a')));
+}
+
+TEST(net_entrances_everybody_sees_only_what_the_host_checked)
+{
+	// docs/entrances.md: an entrance is worn as "entrance:<id>", the nameplate's way; Pop in never
+	const int64_t now = static_cast<int64_t>(std::time(nullptr));
+	std::array<uint8_t, 32> server_seed, other_seed;
+	InstallationPublicKey server_pub, other_pub;
+	CHECK(GenerateInstallationKey(server_seed, server_pub) && GenerateInstallationKey(other_seed, other_pub));
+	auto proof_for = [&](const InstallationPublicKey &inst, const std::string &kind, const std::string &id, const std::array<uint8_t, 32> &seed) {
+		OwnershipProof p;
+		p.installation = InstallationKeyToText(inst);
+		p.kind = kind;
+		p.id = id;
+		p.issued = now - 10;
+		p.expires = now + 3600;
+		return IssueOwnershipProof(seed, p);
+	};
+	struct Who
+	{
+		InstallationPrivateKey priv;
+		InstallationPublicKey pub;
+	};
+	Who ann, ben, cleo, dan, fay, gus;
+	for(Who *w : { &ann, &ben, &cleo, &dan, &fay, &gus })
+		CHECK(GenerateInstallationKey(w->priv, w->pub));
+	// What each wears: items with their proofs ("" for none), and a supporter's proof or none
+	auto wearing = [](std::vector<std::pair<std::string, std::string>> items, const InstallationPrivateKey &key,
+		const std::string &supporter = std::string()) {
+		return [items, key, supporter](ClientConfig &c) {
+			for(const auto &item : items)
+			{
+				Wear w;
+				w.item = item.first;
+				w.proof = item.second;
+				c.wears.push_back(w);
+			}
+			c.supporter_proof = supporter;
+			c.installation_key = key;
+			c.has_installation_key = true;
+		};
+	};
+	TestHost h(6, {}, [&](HostConfig &c) {
+		c.proof_public_key = InstallationKeyToText(server_pub);
+		// One of each kind, and never Pop in, which everybody has
+		c.own_wears = { "entrance:hello", "entrance:warp", "plate:royal", "entrance:royal" };
+	});
+	// Ann bought Royal and the Aurora nameplate; Ben arrives in Thunder with a proof of Royal; Cleo's
+	// proof is signed by somebody else; Dan supports the project (no proof needed); Fay supports it
+	// but never earned Kindred; Gus brought his friends (Kindred's proof)
+	TestGuest a(h.MakeInvite(), "Ann", kWantAll, 3000, {}, 0, 1500,
+		wearing({ { "plate:aurora", proof_for(ann.pub, "plate", "aurora", server_seed) },
+			{ "entrance:royal", proof_for(ann.pub, "entrance", "royal", server_seed) } }, ann.priv));
+	TestGuest b(h.MakeInvite(), "Ben", kWantAll, 3000, {}, 0, 1500,
+		wearing({ { "entrance:thunder", proof_for(ben.pub, "entrance", "royal", server_seed) } }, ben.priv));
+	TestGuest c(h.MakeInvite(), "Cleo", kWantAll, 3000, {}, 0, 1500,
+		wearing({ { "entrance:ninja", proof_for(cleo.pub, "entrance", "ninja", other_seed) } }, cleo.priv));
+	TestGuest d(h.MakeInvite(), "Dan", kWantAll, 3000, {}, 0, 1500,
+		wearing({ { "entrance:coffee-house", "" } }, dan.priv, proof_for(dan.pub, "supporter", kSupporterProofId, server_seed)));
+	TestGuest f(h.MakeInvite(), "Fay", kWantAll, 3000, {}, 0, 1500,
+		wearing({ { "entrance:kindred", "" } }, fay.priv, proof_for(fay.pub, "supporter", kSupporterProofId, server_seed)));
+	TestGuest g(h.MakeInvite(), "Gus", kWantAll, 3000, {}, 0, 1500,
+		wearing({ { "entrance:kindred", proof_for(gus.pub, "entrance", "kindred", server_seed) } }, gus.priv));
+	CHECK(a.Connect() && b.Connect() && c.Connect() && d.Connect() && f.Connect() && g.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 6; }, 3000));
+	auto worn = [&](TestGuest &guest, const std::string &name, const std::string &kind) {
+		for(const Participant &p : guest.LastState().participants)
+		{
+			if(p.name == name)
+				return WornOf(p.wears, kind);
+		}
+		return std::string("?");
+	};
+	CHECK(WaitFor([&] { return worn(g, "Ann", "entrance") == "royal" && worn(g, "Dan", "entrance") == "coffee-house"
+		&& worn(g, "Gus", "entrance") == "kindred"; }, 2000));
+	// Both worn at once, each by its own proof
+	CHECK(worn(b, "Ann", "plate") == "aurora" && worn(b, "Ann", "entrance") == "royal");
+	CHECK(worn(a, "Ben", "entrance").empty() && worn(a, "Cleo", "entrance").empty() && worn(a, "Fay", "entrance").empty());
+	CHECK(WearNeedsProof("entrance:kindred") && !WearNeedsProof("entrance:royal") && !WearNeedsProof("entrance:coffee-house")
+		&& !WearNeedsProof("hat:top"));
+	// The host's own: one of each kind, Pop in never
+	CHECK(worn(a, "Host", "entrance") == "warp" && worn(a, "Host", "plate") == "royal");
+	for(const Participant &p : a.LastState().participants)
+	{
+		if(p.name == "Host")
+			CHECK(p.wears.size() == 2);
+	}
+	h.host->SetOwnWears({ "plate:galaxy", "entrance:pixel" });
+	CHECK(WaitFor([&] { return worn(b, "Host", "entrance") == "pixel" && worn(b, "Host", "plate") == "galaxy"; }, 2000));
+	h.host->SetOwnWears({ "plate:galaxy" });
+	CHECK(WaitFor([&] { return worn(b, "Host", "entrance").empty() && worn(b, "Host", "plate") == "galaxy"; }, 2000));
+	int arriving = 0;
+	for(const GuestInfo &guest : h.host->Guests())
+		arriving += WornOf(guest.wears, "entrance").empty() ? 0 : 1;
+	CHECK(arriving == 3);
+
+	// A proof is for its own kind: a nameplate's never shows the entrance of the same name
+	HelloPayload hello;
+	hello.name = "Ann";
+	Wear wear;
+	wear.item = "entrance:royal";
+	wear.proof = proof_for(ann.pub, "plate", "royal", server_seed);
+	CHECK(SignWithInstallation(ann.priv, WearChallenge(hello.guest_nonce, wear.item), wear.sig));
+	CHECK(!CheckWearProof(wear.proof, wear.sig, hello.guest_nonce, "entrance:royal", InstallationKeyToText(server_pub), now));
+	wear.proof = proof_for(ann.pub, "entrance", "royal", server_seed);
+	CHECK(CheckWearProof(wear.proof, wear.sig, hello.guest_nonce, "entrance:royal", InstallationKeyToText(server_pub), now));
+	CHECK(!CheckWearProof(wear.proof, wear.sig, hello.guest_nonce, "plate:royal", InstallationKeyToText(server_pub), now));
+	OwnershipProof read;
+	CHECK(CheckOwnershipProof(wear.proof, InstallationKeyToText(server_pub), now, &read) == OwnershipCheck::Valid && read.kind == "entrance"
+		&& read.id == "royal");
+
+	// A version that does not know a kind reads past it, proof and signature too, and keeps the rest:
+	// so a host of the first 1.3.0 builds (nameplates only) leaves an entrance out and shows the plate
+	Wear unknown;
+	unknown.item = "hat:top";
+	unknown.proof = wear.proof;
+	unknown.sig = wear.sig;
+	Wear plate;
+	plate.item = "plate:aurora";
+	plate.proof = proof_for(ann.pub, "plate", "aurora", server_seed);
+	CHECK(SignWithInstallation(ann.priv, WearChallenge(hello.guest_nonce, plate.item), plate.sig));
+	HelloPayload mixed = hello;
+	mixed.wears = { plate, wear };
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteHello(w, mixed);
+	// The same bytes with the entrance's item renamed to one this version does not know
+	const std::string entrance_item = "entrance:royal";
+	const std::string unknown_item = "entrance+royal";
+	auto at = std::search(buf.begin(), buf.end(), entrance_item.begin(), entrance_item.end());
+	CHECK(at != buf.end());
+	std::copy(unknown_item.begin(), unknown_item.end(), at);
+	HelloPayload back;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadHello(r, back) && back.wears.size() == 1 && back.wears[0].item == "plate:aurora" && back.wears[0].sig == plate.sig);
+
+	// A whole set bought (its skin, nameplate and entrance, each with its proof) fits the Hello's one
+	// packet with the longest name; what does not fit goes, the entrance first (ClientConfig::wears)
+	HelloPayload set;
+	set.name = std::string(kMaxNameLength, 'n');
+	set.avatar.size = 1000;
+	set.look.kind = LookKind::Skin;
+	set.look.skin.size = 4000;
+	set.ownership_proof = proof_for(ann.pub, "skin", "coffee-house", server_seed);
+	Wear set_plate;
+	set_plate.item = "plate:coffee-house";
+	set_plate.proof = proof_for(ann.pub, "plate", "coffee-house", server_seed);
+	Wear set_entrance;
+	set_entrance.item = "entrance:coffee-house";
+	set_entrance.proof = proof_for(ann.pub, "entrance", "coffee-house", server_seed);
+	set.wears = { set_plate, set_entrance };
+	std::vector<uint8_t> set_buf;
+	ByteWriter sw(set_buf);
+	WriteHello(sw, set);
+	CHECK(set_buf.size() <= kMaxPayload);
+
+	// An entrance by its form: the apps' own and a look's own of the looks server's list alike; Pop in is
+	// never worn
+	CHECK(ValidWearItem("entrance:spotlight") && ValidWearItem("entrance:kindred") && ValidWearItem("entrance:coffee-house")
+		&& !ValidWearItem("entrance:hello") && !ValidWearItem("entrance:") && !ValidWearItem("entrance:-x")
+		&& !ValidWearItem("entrance:Royal") && !ValidWearItem("Entrance:royal") && !ValidWearItem("entrance:" + std::string(33, 'a')));
+	CHECK(kEntranceCount == 7 && IsEntranceId("pixel") && !IsEntranceId("hello") && !IsEntranceId("coffee-house")
+		&& EntranceSold("royal") && !EntranceSold("kindred"));
 }
 
 TEST(look_colours_per_controller_and_as_before_without_them)

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <coplay/protocol.h>
+#include <coplay/entrances.h>
 #include <coplay/nameplates.h>
 #include <coplay/ownership.h>
 
@@ -466,20 +467,36 @@ bool ReadLook(ByteReader &r, PlayerLook &look)
 	return r.ok();
 }
 
+namespace {
+
+constexpr char kPlatePrefix[] = "plate:";
+constexpr char kEntrancePrefix[] = "entrance:";
+
+bool HasPrefix(const std::string &item, const char *prefix, size_t len)
+{
+	return item.compare(0, len, prefix) == 0;
+}
+
+} // namespace
+
 bool ValidWearItem(const std::string &item)
 {
 	if(item.size() > kMaxWearItem)
 		return false;
-	static const char plate[] = "plate:";
-	if(item.compare(0, sizeof(plate) - 1, plate) == 0)
-		return NameplateIdForm(item.substr(sizeof(plate) - 1));
+	if(HasPrefix(item, kPlatePrefix, sizeof(kPlatePrefix) - 1))
+		return NameplateIdForm(item.substr(sizeof(kPlatePrefix) - 1));
+	if(HasPrefix(item, kEntrancePrefix, sizeof(kEntrancePrefix) - 1))
+		return EntranceIdForm(item.substr(sizeof(kEntrancePrefix) - 1));
 	return false;
 }
 
 bool WearNeedsProof(const std::string &item)
 {
-	static const char plate[] = "plate:";
-	return item.compare(0, sizeof(plate) - 1, plate) == 0 && !NameplateSold(item.substr(sizeof(plate) - 1));
+	if(HasPrefix(item, kPlatePrefix, sizeof(kPlatePrefix) - 1))
+		return !NameplateSold(item.substr(sizeof(kPlatePrefix) - 1));
+	if(HasPrefix(item, kEntrancePrefix, sizeof(kEntrancePrefix) - 1))
+		return !EntranceSold(item.substr(sizeof(kEntrancePrefix) - 1));
+	return false;
 }
 
 std::string WornOf(const std::vector<std::string> &wears, const std::string &kind)

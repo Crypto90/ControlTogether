@@ -771,8 +771,9 @@ struct Participant
 	PlayerLook look;
 	/**
 	 * From 1.3.0: what the player wears that everybody sees, each "kind:id" (Wear): their nameplate
-	 * ("plate:<id>"). Only what the host has checked; sent after whether one controls the host's
-	 * computer, for players who wear something. Older versions do not read it.
+	 * ("plate:<id>") and their entrance ("entrance:<id>"). Only what the host has checked; sent after
+	 * whether one controls the host's computer, for players who wear something. Older versions do not
+	 * read it.
 	 */
 	std::vector<std::string> wears;
 };
@@ -946,10 +947,12 @@ bool ReadSessionState(ByteReader &r, SessionState &s);
 
 /*
  * What a player wears that everybody in the session sees (docs/controller-skins.md "Nameplates"): an
- * item "kind:id" — "plate:<id>", a nameplate (nameplates.h). A guest's Hello carries it with its
- * ownership proof (ownership.h, the proof's own item), signed for that Hello with the installation's
- * key (WearChallenge); a supporter's needs none, its supporter's proof covers every item. The host
- * passes on only what it checked (Participant::wears), and a kind it does not know never.
+ * item "kind:id" — "plate:<id>", a nameplate (nameplates.h), and "entrance:<id>", how they arrive
+ * (entrances.h; Pop in, everybody's, is never worn). A guest's Hello carries it with its ownership
+ * proof (ownership.h, the proof's own item), signed for that Hello with the installation's key
+ * (WearChallenge); a supporter's needs none, its supporter's proof covers every item but one never
+ * sold. The host passes on only what it checked (Participant::wears), and a kind it does not know
+ * never: a version that does not know a kind reads past its items and leaves them out.
  */
 
 /** At most this many items in a Hello and for each player. */
@@ -966,11 +969,11 @@ struct Wear
 	std::array<uint8_t, 64> sig{};
 };
 
-/** Whether `item` is one this version knows: "plate:<a nameplate's id>". */
+/** Whether `item` is one this version knows: "plate:<a nameplate's id>" or "entrance:<an entrance's id>". */
 bool ValidWearItem(const std::string &item);
 /** Whether an item needs its ownership proof also from a supporter: one never sold (Kindred). */
 bool WearNeedsProof(const std::string &item);
-/** Of the items worn, the id of the one of `kind` ("plate"); "" for none. */
+/** Of the items worn, the id of the one of `kind` ("plate", "entrance"); "" for none. */
 std::string WornOf(const std::vector<std::string> &wears, const std::string &kind);
 
 struct HelloPayload
