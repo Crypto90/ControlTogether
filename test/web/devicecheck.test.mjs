@@ -4,10 +4,9 @@
 // (gui/src/devicecheck.cpp): the test chime has to be the app's chime, and the microphone's
 // level has to be counted the way the app counts it.
 //
-// chime-vectors.json holds what the app's own code makes: every 1009th frame of
-// devicecheck::Chime (and the last ones, where it fades out) as the two 16-bit samples the
-// app plays, and the sum of all samples' sizes. It was written by compiling that function on
-// its own; made again if the app's chime changes.
+// The chime is a recording (scripts/sounds/make_real_sounds.py): web/sounds/chime.flac, which the
+// desktop takes into its resources (gui/res/resources.qrc), the phones into their web/ folder and the
+// page loads. Its sides (the left alone, then the right, then both) are checked where it is made.
 // Run: node --test test/web
 
 import { test } from 'node:test';
@@ -16,50 +15,40 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CHIME_STEPS_MS, MIC_GATE, chime, levelOf } from '../../web/js/devicecheck.js';
+import { CHIME_STEPS_MS, CHIME_URL, MIC_GATE, levelOf } from '../../web/js/devicecheck.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const app = JSON.parse(fs.readFileSync(path.join(here, 'chime-vectors.json'), 'utf8'));
+const root = path.join(here, '..', '..');
 
-/** A sample as the app hands it to the speakers. */
-const played = (v) => Math.trunc(Math.fround(Math.max(-1, Math.min(1, v)) * 32767)) + 0;
+/** A FLAC file's STREAMINFO: its rate, channels, bits and length in frames. */
+function streamInfo(bytes) {
+  assert.equal(bytes.subarray(0, 4).toString('latin1'), 'fLaC');
+  assert.equal(bytes[4] & 0x7f, 0, 'the first block is STREAMINFO');
+  const s = bytes.subarray(8, 8 + 34);
+  const rate = (s[10] << 12) | (s[11] << 4) | (s[12] >> 4);
+  const channels = ((s[12] >> 1) & 0x07) + 1;
+  const bits = (((s[12] & 0x01) << 4) | (s[13] >> 4)) + 1;
+  const frames = (s[13] & 0x0f) * 2 ** 32 + ((s[14] << 24) >>> 0) + (s[15] << 16) + (s[16] << 8) + s[17];
+  return { rate, channels, bits, frames };
+}
 
-test('the test chime is the app\'s chime, sample for sample', () => {
-  const sound = chime();
-  assert.equal(sound.rate, 48000);
-  assert.equal(sound.left.length, app.frames);
-  assert.equal(sound.right.length, app.frames);
-  assert.deepEqual(CHIME_STEPS_MS, app.steps);
-  assert.ok(app.at.length > 300);
-  for (const [frame, left, right] of app.at) {
-    assert.equal(played(sound.left[frame]), left, `left at frame ${frame}`);
-    assert.equal(played(sound.right[frame]), right, `right at frame ${frame}`);
-  }
-  let sum = 0;
-  for (let i = 0; i < app.frames; i++) sum += Math.abs(played(sound.left[i])) + Math.abs(played(sound.right[i]));
-  assert.equal(sum, app.sum);
+test('the test chime is the app\'s recording, 3.2 s of 48 kHz stereo', () => {
+  assert.ok(CHIME_URL.pathname.endsWith('/web/sounds/chime.flac'));
+  const file = path.join(root, 'web', 'sounds', 'chime.flac');
+  assert.deepEqual(streamInfo(fs.readFileSync(file)), { rate: 48000, channels: 2, bits: 16, frames: 3200 * 48 });
+  assert.deepEqual(CHIME_STEPS_MS, [0, 850, 1700, 3200]);
+  // The desktop plays the same file
+  const qrc = fs.readFileSync(path.join(root, 'gui', 'res', 'resources.qrc'), 'utf8');
+  assert.match(qrc, /<file alias="chime.flac">\.\.\/\.\.\/web\/sounds\/chime.flac<\/file>/);
 });
 
-test('the chime plays on the left, then on the right, then on both, and ends without a click', () => {
-  const { left, right, rate } = chime();
-  const loudest = (samples, fromMs, toMs) => {
-    let peak = 0;
-    for (let i = Math.floor((fromMs * rate) / 1000); i < Math.floor((toMs * rate) / 1000); i++) peak = Math.max(peak, Math.abs(samples[i]));
-    return peak;
-  };
-  // Left alone first
-  assert.ok(loudest(left, 0, 850) > 0.2);
-  assert.equal(loudest(right, 0, 850), 0);
-  // Then the right, louder than what still rings on the left
-  assert.ok(loudest(right, 850, 1700) > 0.2);
-  assert.ok(loudest(right, 1000, 1700) > loudest(left, 1000, 1700) * 2);
-  // Then both
-  assert.ok(loudest(left, 1700, 2200) > 0.05 && loudest(right, 1700, 2200) > 0.05);
-  // Never harsh, and silent at the very end
-  assert.ok(loudest(left, 0, 3200) <= 0.35 + 1e-6 && loudest(right, 0, 3200) <= 0.35 + 1e-6);
-  assert.equal(played(left[left.length - 1]), 0);
-  assert.equal(played(right[right.length - 1]), 0);
-  assert.ok(Math.abs(left[left.length - 48]) < 0.01 && Math.abs(right[right.length - 48]) < 0.01);
+test('the phones\' turn sounds are recordings too, 48 kHz stereo', () => {
+  for (const name of ['turn-soon', 'turn-now']) {
+    const info = streamInfo(fs.readFileSync(path.join(root, 'web', 'sounds', `${name}.flac`)));
+    assert.equal(info.rate, 48000);
+    assert.equal(info.channels, 2);
+    assert.ok(info.frames > 48000 && info.frames < 3 * 48000, `${name}: ${info.frames} frames`);
+  }
 });
 
 test('the microphone\'s level is counted as the app counts it', () => {
