@@ -76,6 +76,8 @@ export function entranceOf(id) {
  * then "look": the app shows it in that face). So a new entrance needs no new app.
  */
 const HEX6 = /^#[0-9a-f]{6}$/i;
+/** The styles a look's entrance may move by, with its own drawings and colours (their functions below). */
+const STYLES = { drop, rise, mist, flicker, ember, stamp, swing, assemble, deal };
 const ID = /^[a-z0-9-]{1,32}$/;
 
 /** An entrance file's JSON as an entrance of this list, or null. */
@@ -1272,7 +1274,6 @@ function deal(f, t, seed, A, name, given) {
   });
 }
 
-const STYLES = { drop, rise, mist, flicker, ember, stamp, swing, assemble, deal };
 
 /**
  * What an entrance shows t seconds after it began: the seed varies its bits, the name and the
