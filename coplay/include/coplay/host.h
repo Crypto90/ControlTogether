@@ -115,6 +115,12 @@ struct HostConfig
 	int64_t proofs_required_from = 0;
 	/** A skin file's id (the app reads it: skins::ReadSkinFile); "" when it cannot. Asked on the receiving thread. */
 	std::function<std::string(const std::vector<uint8_t> &file)> skin_id_of;
+	/**
+	 * Whether a skin file is an earned one ("earned": true in it, such as Kindred of Bring your friends'
+	 * set): never a supporter's by being a supporter, only by its proof. Unset: none is. Asked on the
+	 * receiving thread.
+	 */
+	std::function<bool(const std::vector<uint8_t> &file)> skin_earned;
 	PlayerLook own_look;
 	std::vector<uint8_t> own_skin;
 	/**

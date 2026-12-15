@@ -88,7 +88,11 @@ export function platesOfProofs(proofs) {
 export function entrancesOfProofs(proofs) {
   return idsOfProofs(proofs, 'entrance').filter(entranceIdForm);
 }
-const FAMILIES = [['look', 'From our looks'], ['matching', 'Matching, for friends'], ['classic', 'Inspired by classics'], ['own', 'Our own']];
+const FAMILIES = [['look', 'From our looks'], ['friends', 'Earned with friends'], ['matching', 'Matching, for friends'], ['classic', 'Inspired by classics'], ['own', 'Our own']];
+const EARNED_NOTE = 'Never sold, not even to supporters: the controller skin of the Kindred set, yours with all of the set once three friends you invited to ControlTogether have played with you.';
+const EARNED_HOW = 'Earned, never sold: invite three friends, and once they have played with you, it is yours.';
+/** A skin earned, never sold (Kindred, of Bring your friends' set): never chosen with credits either. */
+const earned = (s) => !!s && s.earned === true;
 const MATCHING_NOTE = 'Sets of skins that belong together, for two or for four. One item brings a code for each of you, and every code holds the whole set: each picks a skin of it, and you match in every session.';
 
 /** A matching skin: one of a set, had only with its set (a code for each friend). */
@@ -264,7 +268,9 @@ class Page {
   }
 
   owns(id) {
-    return skins.supporter || skins.owned.includes(id);
+    // A supporter has every skin, but an earned one (Kindred) only as anybody else does: by its code's proof
+    const earnedOne = earned((this.list || []).find((s) => s.id === id));
+    return (skins.supporter && !earnedOne) || skins.owned.includes(id);
   }
 
   credits() {
@@ -623,7 +629,9 @@ class Page {
     const trying = this.tryOn ? (this.list || []).find((s) => s.id === this.tryOn) : null;
     if (trying) {
       const controls = [];
-      if (inSet(trying)) {
+      if (earned(trying)) {
+        // Earned by bringing friends: nothing to buy or choose
+      } else if (inSet(trying)) {
         // A matching skin comes with its set: a code for each friend
         if (!this.owns(trying.id)) controls.push(pill('ghost', trying.setOf === 4 ? 'All four · 9 €' : 'Both · 5 €', 'link', () => call('open', { url: setUrl(trying) })));
       } else {
@@ -634,7 +642,8 @@ class Page {
         this.tryOn = '';
         this.draw();
       }));
-      const codes = inSet(trying) && !this.owns(trying.id) ? ` ${trying.setName}: ${trying.setOf === 4 ? 'four codes, one for you and three to give' : 'two codes, one for you and one to give'}.` : '';
+      const codes = earned(trying) && !this.owns(trying.id) ? ` ${EARNED_HOW}`
+        : inSet(trying) && !this.owns(trying.id) ? ` ${trying.setName}: ${trying.setOf === 4 ? 'four codes, one for you and three to give' : 'two codes, one for you and one to give'}.` : '';
       rows.push(row({ title: `Trying on ${trying.name}`, subtitle: (trying.about || 'On the stage above, on the controller everybody sees.') + codes, textMin: 150, controls }));
     }
     if (trying && this.confirming === trying.id) {
@@ -665,6 +674,7 @@ class Page {
       const teased = family === 'look' && !!nextSkin && !!nextSkin.skinTease;
       if (!list.length && !teased) continue;
       g.card.append(el('h4', 'skin-section', title));
+      if (family === 'friends') g.card.append(el('p', 'skin-section-note', EARNED_NOTE));
       if (family === 'matching') {
         // By their set: the set first (its item: a code for each friend), then its skins
         g.card.append(el('p', 'skin-section-note', MATCHING_NOTE));
@@ -715,7 +725,8 @@ class Page {
     const owned = this.owns(s.id);
     const inUse = this.worn === s.id;
     const line = inUse ? 'In use' : owned ? 'Use' : this.tryOn === s.id ? 'Trying on'
-      : inSet(s) ? (s.setOf === 4 ? 'Try it on · for four' : 'Try it on · for two')
+      : earned(s) ? 'Try it on · bring 3 friends'
+        : inSet(s) ? (s.setOf === 4 ? 'Try it on · for four' : 'Try it on · for two')
         : credits > 0 && !skins.supporter ? 'Try it on · choose it' : 'Try it on · 3 €';
     return this.dialog.cardShell(picture, s.name, line, {
       chosen: inUse,

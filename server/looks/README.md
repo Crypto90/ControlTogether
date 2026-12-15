@@ -174,6 +174,9 @@ each skin made for a look its `<id>-tease.png` (see [The next look](#the-next-lo
   handed out. A skin naming a set `"sets"` does not have, or a look's skin naming one, is no set's.
   `GET ?v=1` lists the sets that are out as `"sets"` (id, name, of, kofi, about), none before. Credits
   (skins to choose) never choose a set's skin: `choose` answers 403 `set`.
+- **An earned skin** (Kindred, of Bring your friends' set): `"earned": true` in `skins.json` and no `"kofi"`
+  (one there is dropped); `GET ?v=1` lists it with `"earned": true`, and credits never choose it
+  (`choose`: 403 `earned`). It comes with the reward code of the set, not from the shop.
 
 ### Emote packs
 

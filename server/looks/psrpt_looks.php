@@ -45,7 +45,9 @@
 //                         looks.json and only once its pack is there, never on a day of its own; the
 //                         others on "from", or at once without one; "about": one line about the skin,
 //                         at most 240 characters, for the project's website, optional)
-//                        and matching skins, which come in sets: "set":"perfect-fit" on each skin of a set, and
+//                        an earned skin, never sold (Kindred, of Bring your friends' set): "earned": true and no
+//                        "kofi" (any "kofi" is dropped), never chosen with credits; and
+//                        matching skins, which come in sets: "set":"perfect-fit" on each skin of a set, and
 //                        "sets":[{"id":"perfect-fit","name":"Perfect Fit","of":2,"kofi":"...","about":"..."}]
 //                        ("of": 2 or 4, the friends a set's item is for: it gives a code for each, every code
 //                         holding the whole set, psrpt_looks_set_codes_create(); a set is out once all its
@@ -108,7 +110,7 @@
 //                          "next":{...,"skin":{"tease":"<base64 of the PNG>"}} when a skin of skins.json is
 //                          made for that look and <skin id>-tease.png is such a picture: only its tease,
 //                          never the skin's id, name, version or Ko-fi item)
-//                          and "skins":[{"id","name","version","family","look","set","size","kofi","about"}], the released skins
+//                          and "skins":[{"id","name","version","family","look","set","earned","size","kofi","about"}], the released skins
 //                          ("about" only when skins.json has one; nothing of a skin before its day, this line neither;
 //                          "set" for a matching skin), "sets":[{"id","name","of","kofi","about"}] the sets whose
 //                          skins are all out (no "sets" when there is none),
@@ -176,7 +178,7 @@
 //     v=1 action=choose code=<code> owner=<owner token> skin=<id>     (or ref=<ref> for a linked installation's purchase)
 //   answer: as redeem: one of the code's skin credits spent on a released skin it does not cover yet, for
 //           good and for every installation of the code; 403 "code":"set" for a matching skin (it comes only
-//           with its set), 403 "code":"none" without credits left, 409
+//           with its set), 403 "code":"earned" for an earned one, 403 "code":"none" without credits left, 409
 //           "code":"covered" for a skin it covers already, 404 for no such skin (or not out yet); 429 after
 //           PSRPT_LOOKS_CHOOSE_PER_DAY a code and day
 //     v=1 action=release owner=<owner token>
@@ -690,7 +692,7 @@ function psrpt_looks_released(string $dir): array
  * "from" its own day for any other ("" at once), "set" the set of matching skins it belongs to ("" none;
  * a set skins.json's "sets" names, psrpt_looks_sets_list(), and never a look's skin).
  *
- * @return array<string, array{id: string, name: string, version: int, family: string, look: string, from: string, kofi: string, about: string, set: string}>
+ * @return array<string, array{id: string, name: string, version: int, family: string, look: string, from: string, kofi: string, about: string, set: string, earned: bool}>
  */
 function psrpt_looks_skins_list(string $dir): array
 {
@@ -725,10 +727,12 @@ function psrpt_looks_skins_list(string $dir): array
             'look' => $look,
             // A look's skin never has a day of its own: its look's day is the only one
             'from' => $look !== '' ? '' : $from,
-            'kofi' => is_string($kofi) && preg_match('/^[a-z0-9]{1,40}$/i', $kofi) ? strtolower($kofi) : '',
+            'kofi' => ($skin['earned'] ?? null) !== true && is_string($kofi) && preg_match('/^[a-z0-9]{1,40}$/i', $kofi) ? strtolower($kofi) : '',
             'about' => $about,
             // A matching skin: only of a set skins.json has, and never a look's
             'set' => $set !== null && $set !== '' && $look === '' && isset($sets[$set]) ? $set : '',
+            // Earned, never sold (Kindred, of Bring your friends' set): no Ko-fi item, never chosen with credits
+            'earned' => ($skin['earned'] ?? null) === true,
         ];
     }
     return $skins;
@@ -831,6 +835,7 @@ function psrpt_looks_skins_released(string $dir, array $released_looks): array
         $out[$id] = ['id' => $id, 'name' => $skin['name'], 'version' => $skin['version'], 'family' => $skin['family']]
             + ($skin['look'] !== '' ? ['look' => $skin['look']] : [])
             + ($skin['set'] !== '' ? ['set' => $skin['set']] : [])
+            + ($skin['earned'] ? ['earned' => true] : [])
             + ['size' => (int) filesize($file)]
             + ($skin['kofi'] !== '' ? ['kofi' => $skin['kofi']] : [])
             + ($skin['about'] !== '' ? ['about' => $skin['about']] : []);
@@ -3566,6 +3571,10 @@ if ($action === 'choose') {
     // A matching skin comes only with its set: a code for each friend
     if (isset($skins_released[$skin]['set'])) {
         psrpt_looks_answer(403, ['ok' => false, 'code' => 'set', 'error' => 'this skin comes only with its set of matching skins']);
+    }
+    // An earned skin (Kindred) is never sold, nor chosen with credits
+    if (!empty($skins_released[$skin]['earned'])) {
+        psrpt_looks_answer(403, ['ok' => false, 'code' => 'earned', 'error' => 'this skin is earned, never sold: bring three friends']);
     }
     $code_hash = basename($code_file, '.json');
     if (!psrpt_looks_limit($codes, 'choose:' . $code_hash, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_CHOOSE_PER_DAY', (string) PSRPT_LOOKS_CHOOSE_PER_DAY)), time())) {

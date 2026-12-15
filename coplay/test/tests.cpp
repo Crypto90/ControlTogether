@@ -3481,6 +3481,71 @@ TEST(net_a_skin_shows_only_with_its_proof_once_proofs_are_needed)
 	}
 }
 
+TEST(net_an_earned_skin_needs_its_proof_also_from_a_supporter)
+{
+	// Kindred (Bring your friends' set) is earned, never sold: a supporter has every other skin by
+	// being one, that one only by its proof, as anybody else
+	SkinPrivateKey skin_priv;
+	SkinPublicKey skin_pub;
+	CHECK(GenerateSupporterKeyPair(skin_priv, skin_pub));
+	std::array<uint8_t, 32> server_seed;
+	InstallationPublicKey server_pub;
+	CHECK(GenerateInstallationKey(server_seed, server_pub));
+	InstallationPrivateKey ann_priv, ben_priv, cleo_priv;
+	InstallationPublicKey ann_pub, ben_pub, cleo_pub;
+	CHECK(GenerateInstallationKey(ann_priv, ann_pub) && GenerateInstallationKey(ben_priv, ben_pub) && GenerateInstallationKey(cleo_priv, cleo_pub));
+	const std::vector<uint8_t> walnut = TestSkinFile(skin_priv, 0x44);
+	const std::vector<uint8_t> kindred = TestSkinFile(skin_priv, 0x4b);
+	const int64_t now = static_cast<int64_t>(std::time(nullptr));
+	auto proof = [&](const InstallationPublicKey &inst, const std::string &kind, const std::string &id) {
+		OwnershipProof p;
+		p.installation = InstallationKeyToText(inst);
+		p.kind = kind;
+		p.id = id;
+		p.issued = now - 10;
+		p.expires = now + 100000;
+		return IssueOwnershipProof(server_seed, p);
+	};
+	auto guest = [&](const std::vector<uint8_t> &file, const std::string &skin_proof, const InstallationPublicKey &pub, const InstallationPrivateKey &key) {
+		const std::string supporter = proof(pub, "supporter", kSupporterProofId);
+		return [file, skin_proof, supporter, key](ClientConfig &c) {
+			c.look.kind = LookKind::Skin;
+			c.skin = file;
+			c.ownership_proof = skin_proof;
+			c.supporter_proof = supporter;
+			c.installation_key = key;
+			c.has_installation_key = true;
+		};
+	};
+	TestHost h(4, {}, [&](HostConfig &c) {
+		c.skin_public_key = SupporterPublicKeyToText(skin_pub);
+		c.proof_public_key = InstallationKeyToText(server_pub);
+		c.proofs_required_from = now - 1;
+		c.skin_id_of = [&](const std::vector<uint8_t> &file) { return file == walnut ? std::string("walnut") : file == kindred ? std::string("kindred") : std::string(); };
+		c.skin_earned = [&](const std::vector<uint8_t> &file) { return file == kindred; };
+	});
+	// Ann, a supporter, wears Kindred without its proof; Ben, a supporter, Walnut without one; Cleo, a
+	// supporter, Kindred with its proof
+	TestGuest ann(h.MakeInvite(), "Ann", kWantAll, 3000, {}, 0, 1500, guest(kindred, "", ann_pub, ann_priv));
+	TestGuest ben(h.MakeInvite(), "Ben", kWantAll, 3000, {}, 0, 1500, guest(walnut, "", ben_pub, ben_priv));
+	TestGuest cleo(h.MakeInvite(), "Cleo", kWantAll, 3000, {}, 0, 1500, guest(kindred, proof(cleo_pub, "skin", "kindred"), cleo_pub, cleo_priv));
+	TestGuest dan(h.MakeInvite(), "Dan");
+	CHECK(ann.Connect() && ben.Connect() && cleo.Connect() && dan.Connect());
+	auto participant = [&](const std::string &name) {
+		for(const Participant &part : dan.LastState().participants)
+		{
+			if(part.name == name)
+				return part;
+		}
+		return Participant();
+	};
+	CHECK(WaitFor([&] { return participant("Ben").look.kind == LookKind::Skin && participant("Cleo").look.kind == LookKind::Skin; }, 4000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	CHECK(participant("Ann").look.kind == LookKind::None);
+	// All three are supporters all the same
+	CHECK((participant("Ann").flags & kParticipantSupporter) && (participant("Ben").flags & kParticipantSupporter));
+}
+
 TEST(net_host_decides_who_plays_and_who_may_pass_it_on)
 {
 	TestHost h;

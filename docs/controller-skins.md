@@ -33,8 +33,8 @@ in a session).
 - **Your controller**: what everybody sees, a free colour or one of your skins. It goes with you into
   your next session.
 - The skins by family: **From our looks** (one in the spirit of each stream look, out on the same day as
-  its look), **Matching, for friends** (sets: below), **Inspired by classics**, **Our own**. Each is drawn
-  from its file, also before you have it.
+  its look), **Earned with friends** (below), **Matching, for friends** (sets: below), **Inspired by
+  classics**, **Our own**. Each is drawn from its file, also before you have it.
 - **Their controllers on your screen** (Settings → Overlays & OBS, the display's options, and Options… on
   the page): *Their own looks* (the default), or one colour for all, on your screen only. The OBS overlay
   follows each player's look too; `?skin=` in its address still forces one colour (a free colour's name:
@@ -83,6 +83,18 @@ in a session).
   for web browsers redeems none (until 2026-11-27 it could; what it kept of it is cleared).
 - A skin made for a look is never out before its look: the server hands nothing of it out (list, file,
   codes, choosing) until the look's day in its `looks.json`.
+
+### Earned with friends
+
+**Kindred** is the controller skin of the Kindred set, what a player earns by bringing friends (three
+friends they invited who have played with them): an embroidered badge of midnight twill with a gold edge
+and laurels, and on the touchpad four lights (the player and the three friends) linked by threads under a
+small heart, in the colours of the set's nameplate. It is **never sold**: no Ko-fi item, no price in the
+apps (its card says "Try it on · bring 3 friends"), never chosen with skins to choose (the server answers
+`choose` with 403 `earned`), and **not included for supporters**: a supporter has every other skin by
+being one, an earned skin only by its proof, as anybody else. The looks server lists it with
+`"earned": true`, and its signed file says `"earned": true` too, so that a host wants its proof also from
+a guest who is a supporter (`HostConfig::skin_earned`).
 
 ### Matching skins
 
@@ -182,7 +194,7 @@ with the project's content key: a key pair of its own (`PSRPT_SKIN_PUBKEY` in `C
 ```json
 {
   "format": 1, "id": "forged-iron", "name": "Forged Iron", "version": 1, "family": "own", "look": "…",
-  "licence": "…", "press": "#ff9a3c",
+  "licence": "…", "press": "#ff9a3c", "earned": true,
   "shapes": {
     "ds":  { "vb": [-34, -6, 868, 672], "defs": ["<linearGradient id=\"k0\" …>…</linearGradient>", …],
              "back": "…", "front": "…", "top": "…",
@@ -192,6 +204,8 @@ with the project's content key: a key pair of its own (`PSRPT_SKIN_PUBKEY` in `C
   }
 }
 ```
+
+(`"earned": true` only in an earned skin's file, such as Kindred's: a supporter has it only by its proof.)
 
 Per shape (`ds` the PS5 controller, `ds4` the PS4 one, `xb` the Xbox one; any other controller and the
 keyboard are drawn on `ds`), the drawing comes in pieces of SVG, every one over the whole view box:
