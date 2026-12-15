@@ -525,3 +525,13 @@ body.edit .pad iframe { pointer-events: none; }
   background: #10101a;
   border-color: rgba(255, 255, 255, 0.16);
 }
+
+/* Entrances (index.html, /js/entrances.js): a canvas over the whole stream, under nothing that is clicked */
+.entrance-layer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 40;
+}

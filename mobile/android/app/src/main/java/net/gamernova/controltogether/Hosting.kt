@@ -187,8 +187,9 @@ class HostShare(private val context: Context, private val keep: Keep, private va
             }
             Native.hostRoom(h, setup.roomJson())
             if (keep.supporterKey.isNotBlank()) Native.hostSupporter(h, keep.supporterKey)
-            // One's nameplate, which the app checked one owns: everybody sees it
+            // One's nameplate and entrance, which the app checked one owns: everybody sees them
             Native.hostPlate(h, keep.ownPlate())
+            Native.hostEntrance(h, keep.ownEntrance())
             // One's controller in front of the cover in the list: a bought skin with its proof, which this
             // installation's key signs for the room (a supporter's skin needs none)
             val look = keep.ownLook()

@@ -484,6 +484,9 @@ class Settings : public QObject
 		/** One's nameplate (coplay/nameplates.h), "" for none: shown only while one owns it. */
 		QString GetSkinsPlate() const	{ return settings.value("skins/plate").toString(); }
 		void SetSkinsPlate(const QString &v)	{ settings.setValue("skins/plate", v); }
+		/** One's entrance (coplay/entrances.h), "" for Pop in: worn only while one owns it. */
+		QString GetSkinsEntrance() const	{ return settings.value("skins/entrance").toString(); }
+		void SetSkinsEntrance(const QString &v)	{ settings.setValue("skins/entrance", v); }
 		QStringList GetSkinsOwned() const	{ return settings.value("skins/owned").toStringList(); }
 		void SetSkinsOwned(const QStringList &v)	{ settings.setValue("skins/owned", v); }
 		/** Purchases linked by e-mail (docs/kofi-link.md): the address as typed here (shown on this device only), whether linked, the purchases seen. */

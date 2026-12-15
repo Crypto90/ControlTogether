@@ -205,8 +205,8 @@ test('the app knows the packs and their emotes in the page\'s order', () => {
   assert.deepEqual(table, M.EMOTE_PACKS.map((p) => ({ id: p.id, emotes: p.emotes.map((e) => e.id) })));
   assert.equal(M.EMOTE_PACKS[0].id, 'free');
   // The desktop and the phone core read it, they keep no list of their own
-  assert.match(read('gui/src/streamsession_emotes.cpp'), /coplay::kEmotePacks\[i\]/);
-  assert.match(read('mobile/core/src/ctmobile.cpp'), /kEmotePacks\[i\]\.id/);
+  assert.match(read('gui/src/streamsession_emotes.cpp'), /coplay::EmotePackIds\(\)/);
+  assert.match(read('mobile/core/src/ctmobile.cpp'), /: EmotePackIds\(\)\)/);
   assert.doesNotMatch(read('mobile/core/src/ctmobile.cpp'), /kPacks\[\] = \{/);
 });
 
@@ -223,7 +223,7 @@ test('an earned pack (Kindred) is never a supporter\'s by being one, in every ap
   // The host's rule, the desktop's and the phones' own lists, and the phones' "Bring 3 friends"
   assert.match(read('coplay/src/protocol.cpp'), /bool EmotePackEarned\(const std::string &pack\)\n\{\n\treturn pack == "kindred";\n\}/);
   assert.match(read('coplay/src/host.cpp'), /!\(g\.supporter && !EmotePackEarned\(up\.pack\)\)/);
-  assert.match(read('gui/src/streamsession_emotes.cpp'), /\(all && !coplay::EmotePackEarned\(pack\.id\)\)/);
+  assert.match(read('gui/src/streamsession_emotes.cpp'), /\(all && !coplay::EmotePackEarned\(pack\)\)/);
   assert.match(read('mobile/core/src/ctmobile.cpp'), /\(supporter && !coplay::EmotePackEarned\(pack\)\)/);
   assert.match(read('mobile/android/app/src/main/java/net/gamernova/controltogether/Emotes.kt'), /val EARNED = setOf\("kindred"\)/);
   assert.match(read('mobile/ios/ControlTogether/Emotes.swift'), /static let earned: Set<String> = \["kindred"\]/);
@@ -289,11 +289,12 @@ test('your game night knows each emote\'s feeling by its id, the same in the cor
   const ids = new Set(M.EMOTE_PACKS.flatMap((p) => p.emotes.map((e) => e.id)));
   const seen = new Set();
   const cpp = read('coplay/include/coplay/highlights.h');
-  const body = cpp.slice(cpp.indexOf('static Kind Feeling('), cpp.indexOf('static void Offer('));
+  const body = cpp.slice(cpp.indexOf('static Kind Feeling('), cpp.indexOf('return Kind::Loud;'));
   const kinds = { gg: 'GG', laugh: 'Laugh', cheer: 'Cheer', surprise: 'Surprise' };
   for (const [kind, names] of Object.entries(H.FEELINGS)) {
     for (const n of names) {
-      assert.ok(ids.has(n), `${n} is no emote`);
+      // the feelings' own words are what a look's pack hands over for its emotes (EmoteNightName)
+      assert.ok(ids.has(n) || n === kind, `${n} is no emote`);
       assert.ok(!seen.has(n), `${n} twice`);
       seen.add(n);
     }

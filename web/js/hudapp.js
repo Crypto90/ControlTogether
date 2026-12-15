@@ -37,6 +37,8 @@
 //                   ctHud.plates(text)          the looks server's list (every nameplate), after a plates
 //                   ctHud.plateArt(base64)      a nameplate's pictures file the app has fetched and checked
 //                                               (ct_plate_art_check), after a plateArtWanted
+//                   ctHud.entrance(base64)      a premium entrance's file the app has fetched and checked
+//                                               (ct_entrance_check), after an entranceWanted
 //   display -> app  {type: 'emote', pack, index}   one chosen in the picker (ct_session_emote, ct_host_emote)
 //                   {type: 'emotePack', pack}   the picker's or the wheel's pack chosen (kept by the app)
 //                   {type: 'emoteSounds', on}   the picker's sound switch
@@ -50,10 +52,13 @@
 //                                               app fetches its file ("base" or "large"), checks it
 //                                               (ct_plate_art_check) and hands it over with
 //                                               ctHud.plateArt(base64); nothing if it cannot
+//                   {type: 'entranceWanted', entrance}  a premium entrance's drawings and sound are needed:
+//                                               the app hands it over with ctHud.entrance; nothing if it cannot
 
 import { Hud } from './hud.js';
 import { EmotePicker, EmoteSounds } from './emotes.js';
 import { addEmotePack, readEmotePackBody, setEmotePackSource } from './emotepacks.js';
+import { addEntrance, readEntranceBody, setEntranceSource } from './entrancefiles.js';
 import { inSettings } from './insettings.js';
 import { Lobby } from './lobby.js';
 import { OverlayOptions } from './options.js';
@@ -77,6 +82,7 @@ function post(message) {
 setEmotePackSource((pack) => post({ type: 'emotePackWanted', pack }));
 // ... and the nameplates' pictures (their signature too); the frames draw themselves again once they are here
 setPlateArtSource((id, part) => post({ type: 'plateArtWanted', id, part }));
+setEntranceSource((entrance) => post({ type: 'entranceWanted', entrance }));
 
 function bytes(base64) {
   const text = atob(base64 || '');
@@ -117,6 +123,11 @@ const reactSheet = document.createElement('div');
 reactSheet.className = 'gpanel emote-sheet';
 reactSheet.hidden = true;
 const picker = new EmotePicker({
+  // the app's own shop (docs/shop.md): More opens it on the emote packs
+  onShop: (pack) => {
+    post({ type: 'emoteShop', pack: pack || '' });
+    closeReact();
+  },
   onSend: (pack, index) => {
     post({ type: 'emote', pack, index });
     closeReact();
@@ -129,6 +140,7 @@ const picker = new EmotePicker({
   onSounds: () => {
     reactState.soundsOn = !reactState.soundsOn;
     emoteSoundsOn = reactState.soundsOn;
+    hud.setEntranceSounds(emoteSoundsOn);
     picker.update(reactState);
     post({ type: 'emoteSounds', on: reactState.soundsOn });
   },
@@ -210,6 +222,8 @@ function playerOf(p, s) {
     avatarUrl: p.avatar ? blobUrls.get(p.avatar) || '' : '',
     // Their nameplate round the picture and in the name, as the host checked it
     plate: typeof p.plate === 'string' ? p.plate : '',
+    // The entrance they arrive in, as the host checked it ('' for Pop in)
+    entrance: typeof p.entrance === 'string' ? p.entrance : '',
     ...lookPart,
   };
 }
@@ -502,6 +516,7 @@ window.ctHud = {
   },
   emoteSounds(on) {
     emoteSoundsOn = !!on;
+    hud.setEntranceSounds(emoteSoundsOn);
     reactState.soundsOn = emoteSoundsOn;
   },
   emotePack(base64) {
@@ -514,10 +529,17 @@ window.ctHud = {
   plateArt(base64) {
     if (base64) addCheckedPlateArt(base64).catch(() => {});
   },
+  entrance(base64) {
+    if (!base64) return;
+    readEntranceBody(bytes(base64)).then((read) => {
+      if (read.entrance) addEntrance(read.entrance);
+    });
+  },
   react(json) {
     const s = typeof json === 'string' ? JSON.parse(json) : json;
     reactState = { ...reactState, ...s };
     emoteSoundsOn = reactState.soundsOn !== false;
+    hud.setEntranceSounds(emoteSoundsOn);
     picker.update(reactState);
     reactSheet.hidden = false;
     reactVeil.hidden = false;

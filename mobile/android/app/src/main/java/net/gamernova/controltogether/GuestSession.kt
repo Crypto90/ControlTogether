@@ -207,6 +207,8 @@ class OwnLook(
     val proofs: String = "",
     /** Our nameplate while it is ours (Keep.ownPlate()), "" for none: its proof is picked from `proofs`. */
     val plate: String = "",
+    /** The entrance we arrive in while it is ours (Keep.ownEntrance()), "" for Pop in: its proof as the nameplate's. */
+    val entrance: String = "",
 )
 
 /**
@@ -463,6 +465,8 @@ class GuestSession(
             Native.setEmotes(h, emotePacks.joinToString(","), emotePack, emoteWheel)
             // Our nameplate: everybody sees it once the host has checked its proof (a supporter's needs none)
             if (look.plate.isNotEmpty() && look.seed != null) Native.setPlate(h, look.plate, look.proofs, look.seed)
+            // Our entrance: everybody already there sees us arrive in it, once the host has checked it
+            if (look.entrance.isNotEmpty() && look.seed != null) Native.setEntrance(h, look.entrance, look.proofs, look.seed)
             if (wantInputs) Native.wantInputs(h, true)
             if (nightInputs) Native.nightInputs(h, true)
             val why = Native.connect(h)

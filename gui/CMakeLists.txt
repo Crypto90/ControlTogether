@@ -73,9 +73,11 @@ set(SOURCE_FILES
 	include/liveskins.h
 	include/liveemotes.h
 	include/liveplateart.h
+	include/liveentrances.h
 	src/liveskins.cpp
 	src/liveemotes.cpp
 	src/liveplateart.cpp
+	src/liveentrances.cpp
 	include/gamenight.h
 	src/gamenight.cpp
 	include/skinprovider.h

@@ -62,9 +62,10 @@ struct ClientConfig
 	std::array<uint8_t, 32> installation_key{};
 	bool has_installation_key = false;
 	/**
-	 * What we wear that everybody sees (protocol.h, Wear: "plate:<id>"), each with its ownership proof
-	 * (empty as a supporter: supporter_proof covers it); the Hello signs each proof with
-	 * installation_key. What does not fit the Hello's one packet is left out, the last first.
+	 * What we wear that everybody sees (protocol.h, Wear: "plate:<id>", "entrance:<id>"), each with its
+	 * ownership proof (empty as a supporter: supporter_proof covers it); the Hello signs each proof with
+	 * installation_key. What does not fit the Hello's one packet is left out, the last first: the
+	 * nameplate goes before the entrance, which is seen only for a moment.
 	 */
 	std::vector<Wear> wears;
 	/**

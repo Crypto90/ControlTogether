@@ -99,6 +99,8 @@ class QmlBackend : public QObject
     Q_PROPERTY(QObject* emotes READ liveEmotes CONSTANT)
     // What decorates nameplates' rings: the project's pictures, fetched and kept (docs/controller-skins.md "Nameplates")
     Q_PROPERTY(QObject* plateArt READ livePlateArt CONSTANT)
+    // The premium entrances' drawings and sounds (docs/entrances.md)
+    Q_PROPERTY(QObject* entrances READ liveEntrances CONSTANT)
     /** What this computer owns: {items: ["look:<id>", "skin:<id>", ...], all} (the shop's "Yours"; friends are told it). */
     Q_PROPERTY(QVariantMap owned READ owned NOTIFY ownedChanged)
     /** Your game night (gamenight.h): the evening's moments and pictures, across reconnects. */
@@ -354,6 +356,7 @@ public:
     QObject *liveSkins() const;
     QObject *liveEmotes() const;
     QObject *livePlateArt() const;
+    QObject *liveEntrances() const;
     QVariantMap owned() const;
     QObject *gameNightObject() const;
     class LiveSkins *LiveSkinsBackend() const { return live_skins; }
@@ -677,6 +680,7 @@ private:
     class LiveSkins *live_skins = {};
     class LiveEmotes *live_emotes = {};
     class LivePlateArt *live_plate_art = {};
+    class LiveEntrances *live_entrances = {};
     class GameNight *game_night = {};
     class TwitchClient *twitch = {};
     class LiveAlerts *live_alerts = {};

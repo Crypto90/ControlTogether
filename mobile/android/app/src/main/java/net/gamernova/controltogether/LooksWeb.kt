@@ -180,6 +180,19 @@ class LooksWeb(
             main.post { onLookChanged?.invoke() }
             JSONObject().put("ok", true)
         }
+        "setEntrance" -> {
+            // From the next session on; "" for Pop in (Keep.ownEntrance() checks that it is one's own)
+            keep.entrance = a.optString("id").filter { it in 'a'..'z' || it in '0'..'9' || it == '-' }.take(32)
+            JSONObject().put("ok", true)
+        }
+        "entranceFile" -> {
+            // A premium entrance's drawings and sound for the stage: its file, fetched, checked and kept (Entrances)
+            val got = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
+            Entrances.want(context, a.optString("id")) { got.offer(it) }
+            val data = got.poll(20, java.util.concurrent.TimeUnit.SECONDS)
+            if (data != null) JSONObject().put("ok", true).put("data", Base64.encodeToString(data, Base64.NO_WRAP))
+            else JSONObject().put("ok", false)
+        }
         "setProofs" -> {
             val list = a.optJSONArray("proofs")
             val lines = (0 until (list?.length() ?: 0)).map { list!!.optString(it) }

@@ -10,6 +10,7 @@ import org.streetpea.chiaking
 import "../controls" as C
 import "../controls/padshapes.js" as Shapes
 import "../controls/nameplates.mjs" as Plates
+import "../controls/entrancemotion.js" as Entrance
 
 // Controller skins (docs/controller-skins.md): how one's own controller looks to everybody in a
 // session, on their game picture, in their stream and in OBS: a free colour, or a skin of the
@@ -1741,6 +1742,252 @@ C.SettingsPage {
 
                     HoverHandler {
                         cursorShape: plateTile.modelData.owned ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------- the entrance: how one arrives over everybody's game picture
+    C.SettingsGroup {
+        id: entranceGroup
+        title: qsTr("Entrance")
+        note: qsTr("Seen by everybody already in a session when you come in: over their game picture, for a moment.")
+
+        /** The looks' entrances that came as data (their style, colours, words), known to the motion before one plays. */
+        readonly property var entranceData: Entrance.setEntranceData(Chiaki.entrances ? Chiaki.entrances.entrances : [])
+        /** The entrance worn ("" for Pop in). */
+        readonly property string chosen: page.skins ? page.skins.entrance : ""
+        /** The one on the stage: the one under the pointer or picked last, else the one worn. */
+        property string previewId: ""
+        readonly property string shownId: previewId !== "" ? previewId : chosen !== "" ? chosen : "hello"
+        readonly property var shownTile: (entranceGrid.tiles.find((t) => t.id === entranceGroup.shownId) || null)
+        /** An entrance's name; a look's whose file has not come yet by its id. */
+        function nameOf(id) {
+            const e = Entrance.entranceOf(id);
+            // a look's entrance whose file has not come yet: its id in words until it has
+            return e.id === id ? e.name : id.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+        }
+        function ready(id) {
+            return !Chiaki.entrances || (Chiaki.entrances.revision, Chiaki.entrances.ready(id));
+        }
+
+        C.SettingsRow {
+            title: qsTr("Your entrance")
+            subtitle: page.supporter
+                      ? qsTr("How you arrive when you come into a session: your picture and your name on its banner, with its light and its sound. As a supporter every entrance is yours; Kindred comes with Bring your friends.")
+                      : qsTr("How you arrive when you come into a session: your picture and your name on its banner, with its light and its sound. Pop in is everybody's; the others 2 € each on Ko-fi, yours for good, or every one while you're a supporter.")
+            keywords: qsTr("entrance arrive arrival come in join banner sound pop in spotlight warp royal thunder ninja pixel kindred")
+            textMinimum: 150
+        }
+
+        // The entrance on a small stage, as everybody sees you arrive (EntranceView, the game's own)
+        Rectangle {
+            id: entranceStage
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.topMargin: 4
+            Layout.preferredHeight: 196
+            radius: 14
+            clip: true
+            gradient: Gradient {
+                GradientStop { position: 0; color: "#1d1638" }
+                GradientStop { position: 1; color: "#0b0916" }
+            }
+            Accessible.role: Accessible.Animation
+            Accessible.name: qsTr("%1, as everybody sees you arrive").arg(entranceGroup.nameOf(entranceGroup.shownId))
+
+            readonly property bool drawable: entranceGroup.ready(entranceGroup.shownId)
+            /** Seconds into the entrance; past its end a short rest, then again. */
+            property real at: 0
+            Timer {
+                interval: 33
+                repeat: true
+                running: entranceStage.visible && page.enabled && page.onScreen && entranceStage.drawable
+                onTriggered: entranceStage.at = entranceStage.at > Entrance.ENTRANCE_SECONDS + 1.2 ? 0 : entranceStage.at + 0.033
+            }
+            Connections {
+                target: entranceGroup
+                function onShownIdChanged() {
+                    entranceStage.at = 0;
+                    // a premium one's drawings and sound come in its file, fetched once
+                    if (entranceGroup.shownId !== "hello" && Chiaki.entrances)
+                        Chiaki.entrances.want(entranceGroup.shownId);
+                }
+            }
+
+            C.EntranceView {
+                anchors.fill: parent
+                visible: entranceStage.drawable && entranceStage.at <= Entrance.ENTRANCE_SECONDS
+                entrance: entranceGroup.shownId
+                elapsed: entranceStage.drawable && entranceStage.at <= Entrance.ENTRANCE_SECONDS ? entranceStage.at : -1
+                seed: 3
+                name: Chiaki.settings.coplayName || qsTr("You")
+                picture: Chiaki.settings.coplayAvatarUrl
+                accent: "#8c52ff"
+                atY: 0.5
+                unit: Math.min(height * 0.2, width / 7.4)
+                art: (e, piece) => Chiaki.entrances ? Chiaki.entrances.picture(e, piece) : ""
+                lookFont: Chiaki.entrances ? (entranceGroup.entranceData, Chiaki.entrances.revision, Chiaki.entrances.font(entranceGroup.shownId)) : ""
+            }
+
+            Text {
+                anchors.centerIn: parent
+                visible: !entranceStage.drawable
+                textFormat: Text.PlainText
+                font.pixelSize: 13
+                color: C.Theme.textDim
+                text: qsTr("%1 is on its way…").arg(entranceGroup.nameOf(entranceGroup.shownId))
+            }
+
+            // What is on the stage, and for one not one's own how to have it
+            Row {
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.margins: 12
+                spacing: 10
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
+                    font.pixelSize: 12
+                    font.weight: Font.Bold
+                    color: "#ffffff"
+                    opacity: 0.8
+                    text: entranceGroup.nameOf(entranceGroup.shownId)
+                          + (entranceGroup.shownId === entranceGroup.chosen || (entranceGroup.shownId === "hello" && entranceGroup.chosen === "")
+                             ? " · " + qsTr("In use") : "")
+                }
+
+                C.TextLink {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !!entranceGroup.shownTile && !entranceGroup.shownTile.owned && entranceGroup.shownTile.sold !== false
+                    text: qsTr("In the shop")
+                    iconName: "gift"
+                    onClicked: page.shop("", "entrance:" + entranceGroup.shownId)
+                }
+            }
+        }
+
+        Flow {
+            id: entranceGrid
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.topMargin: 10
+            Layout.bottomMargin: 8
+            spacing: 10
+            /** Pop in, then the apps' own and the looks' own one can wear: {id, owned, sold, look, kofi}. */
+            readonly property var tiles: [{ id: "hello", owned: true, sold: true }].concat(page.skins ? page.skins.entrances : [])
+
+            Repeater {
+                model: entranceGrid.tiles
+
+                QQC.AbstractButton {
+                    id: entranceTile
+                    required property var modelData
+                    readonly property bool chosen: modelData.id === "hello" ? entranceGroup.chosen === "" : entranceGroup.chosen === modelData.id
+                    readonly property string title: entranceGroup.nameOf(modelData.id)
+                    readonly property string banner: Chiaki.entrances ? (Chiaki.entrances.revision, Chiaki.entrances.picture(modelData.id, "plate")) : ""
+                    width: 132
+                    height: 96
+                    hoverEnabled: true
+                    focusPolicy: Qt.StrongFocus
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.checked: chosen
+                    Accessible.name: title + (modelData.owned ? "" : ". " + qsTr("Not yours yet"))
+                    QQC.ToolTip.visible: hovered && !modelData.owned
+                    QQC.ToolTip.delay: 400
+                    QQC.ToolTip.text: modelData.sold === false ? qsTr("Never sold: bring three friends to ControlTogether (Friends, Bring your friends)")
+                                                               : qsTr("2 € on Ko-fi, or every entrance while you're a supporter")
+                    // Under the pointer or the keyboard's focus: on the stage. One's own is put on; another is only tried
+                    onHoveredChanged: if (hovered) entranceGroup.previewId = modelData.id
+                    onActiveFocusChanged: if (activeFocus) entranceGroup.previewId = modelData.id
+                    onClicked: {
+                        entranceGroup.previewId = modelData.id;
+                        entranceStage.at = 0;
+                        if (modelData.owned && page.skins)
+                            page.skins.setEntrance(modelData.id === "hello" ? "" : modelData.id);
+                    }
+
+                    background: Rectangle {
+                        radius: 14
+                        color: entranceTile.chosen ? Qt.rgba(1, 1, 1, 0.08) : entranceTile.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+                        border.width: entranceTile.chosen || entranceTile.visualFocus ? 2 : 0
+                        border.color: C.Theme.focus
+                    }
+
+                    contentItem: Item {
+                        // The entrance's banner, as small as a tile takes it
+                        Item {
+                            id: bannerBox
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 12
+                            width: 112
+                            height: 34
+                            opacity: entranceTile.modelData.owned ? 1 : 0.55
+
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: entranceTile.banner === ""
+                                radius: 8
+                                color: Entrance.entranceOf(entranceTile.modelData.id).color || "#8c52ff"
+                                opacity: 0.35
+                            }
+
+                            Image {
+                                anchors.fill: parent
+                                visible: entranceTile.banner !== ""
+                                source: entranceTile.banner
+                                sourceSize.width: 224
+                                sourceSize.height: 68
+                                fillMode: Image.PreserveAspectFit
+                                smooth: entranceTile.modelData.id !== "pixel"
+                                asynchronous: true
+                            }
+                        }
+
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 54
+                            width: parent.width - 8
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            font.pixelSize: 13
+                            font.weight: Font.ExtraBold
+                            color: C.Theme.text
+                            opacity: entranceTile.modelData.owned ? 1 : 0.55
+                            text: entranceTile.title
+                        }
+
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 74
+                            spacing: 3
+
+                            C.Icon {
+                                visible: !entranceTile.modelData.owned || entranceTile.chosen
+                                anchors.verticalCenter: parent.verticalCenter
+                                iconName: entranceTile.chosen ? "check" : "lock"
+                                size: 11
+                                color: entranceTile.chosen ? C.Theme.focus : C.Theme.textDim
+                            }
+
+                            Text {
+                                textFormat: Text.PlainText
+                                font.pixelSize: 11
+                                font.weight: Font.Bold
+                                color: entranceTile.chosen ? C.Theme.focus : C.Theme.textDim
+                                text: entranceTile.chosen ? qsTr("In use") : entranceTile.modelData.owned ? qsTr("Use")
+                                      : entranceTile.modelData.sold === false ? qsTr("Bring 3 friends") : qsTr("2 € · Ko-fi")
+                            }
+                        }
+                    }
+
+                    HoverHandler {
+                        cursorShape: Qt.PointingHandCursor
                     }
                 }
             }

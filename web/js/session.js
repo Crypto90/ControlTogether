@@ -75,6 +75,8 @@ export class Session {
    * @param {string} options.meetUrl
    * @param {string} options.name
    * @param {Uint8Array} options.playerId 8 random bytes, the same for as long as the page is open
+   * @param {() => string[]} [options.wears] what we wear that everybody sees ("entrance:<id>"), asked at
+   *   each Hello; sent only with the supporter's proof (supporterSign), which covers it
    * @param {object} handlers called as things happen; every one is optional
    */
   constructor(options, handlers) {
@@ -358,6 +360,8 @@ export class Session {
         colourXb: this.options.look.colourXb || '', skin: this.options.look.skin ? this.options.look.skin.ref : null } : null,
       supporterProof: supporter ? supporter.proof : '',
       supporterSig: supporter ? supporter.sig : null,
+      // What we wear that everybody sees (the entrance we arrive in): a supporter's, with the proof above
+      wears: supporter && typeof this.options.wears === 'function' ? this.options.wears() : [],
     });
     let resolve;
     let reject;

@@ -6,6 +6,7 @@
 // (docs/emotes.md), fetched from the looks server, checked natively (ct_emote_pack_check: the web view cannot
 // check Ed25519) and kept, for the display. Android: Emotes.kt.
 
+import Compression
 import CTCore
 import Foundation
 
@@ -71,6 +72,71 @@ enum Emotes {
         data.withUnsafeBytes { ct_emote_pack_check($0.bindMemory(to: UInt8.self).baseAddress, data.count) != 0 }
     }
 
+    /// A look's pack comes as data (docs/emotes.md: its emotes name their motions): its emotes' ids and feelings
+    /// for the core (ct_emote_pack_data), so that the packs we may send, what arrives and the game night know it.
+    /// The app's own packs' files carry no such data and are left to the core's table.
+    private static func teach(_ id: String, _ file: Data) {
+        let bytes = [UInt8](file)
+        guard bytes.count > 69 + 6 else { return }
+        let len = Int(bytes[69]) << 24 | Int(bytes[70]) << 16 | Int(bytes[71]) << 8 | Int(bytes[72])
+        guard len > 0, len <= 2 << 20 else { return }
+        // qCompress's body: the length, then a zlib stream; Compression's ZLIB is its deflate without the 2-byte head
+        let deflated = Array(bytes[75...])
+        var out = [UInt8](repeating: 0, count: len)
+        let n = deflated.withUnsafeBufferPointer { src in
+            out.withUnsafeMutableBufferPointer { dst in
+                compression_decode_buffer(dst.baseAddress!, len, src.baseAddress!, src.count, nil, COMPRESSION_ZLIB)
+            }
+        }
+        guard n == len, let o = try? JSONSerialization.jsonObject(with: Data(out)) as? [String: Any],
+              let emotes = o["emotes"] as? [[String: Any]], emotes.count == 8, emotes[0]["motion"] != nil else { return }
+        let ids = emotes.map { $0["id"] as? String ?? "" }.joined(separator: ",")
+        let feelings = emotes.map { $0["feeling"] as? String ?? "" }.joined(separator: ",")
+        _ = ct_emote_pack_data(id, ids, feelings)
+    }
+
+    /// The pack's file: the one kept, or fetched (and kept) when the server has a newer one; checked.
+    private static func keep(_ id: String) async -> Data? {
+        let dir = folder()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        let kept = names.first { $0.hasPrefix("\(id)-v") && $0.hasSuffix(".psrptemote") }
+        let version = await list()[id]?.version ?? 0
+        if version > 0 && kept != "\(id)-v\(version).psrptemote",
+           let fetched = await get(LooksWeb.looksURL + "?v=1&emote=" + id, limit: 768 * 1024), checked(fetched) {
+            for old in names where old.hasPrefix("\(id)-v") { try? FileManager.default.removeItem(at: dir.appendingPathComponent(old)) }
+            try? fetched.write(to: dir.appendingPathComponent("\(id)-v\(version).psrptemote"))
+            teach(id, fetched)
+            return fetched
+        }
+        if let kept, let data = try? Data(contentsOf: dir.appendingPathComponent(kept)), checked(data) {
+            teach(id, data)
+            return data
+        }
+        return nil
+    }
+
+    /// At the start (the app's launch): the looks' packs kept here told to the core at once, then every released
+    /// pack fetched when the server has a newer one (as the desktop app does), so that a session knows them all.
+    static func prime() {
+        Task.detached {
+            let dir = folder()
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where name.hasSuffix(".psrptemote") {
+                let id = String(name.prefix(upTo: name.range(of: "-v")?.lowerBound ?? name.endIndex))
+                if let data = try? Data(contentsOf: dir.appendingPathComponent(name)), checked(data) { teach(id, data) }
+            }
+            for id in await list().keys {
+                lock.lock()
+                let fresh = fetching.insert(id).inserted
+                lock.unlock()
+                guard fresh else { continue }
+                _ = await keep(id)
+                lock.lock()
+                fetching.remove(id)
+                lock.unlock()
+            }
+        }
+    }
+
     /// A premium pack's file for the display: the one kept, or fetched (and kept) when the server has a newer one;
     /// checked before it goes. `deliver` runs on the main queue, not at all without a pack.
     static func wantPack(_ id: String, deliver: @escaping (Data) -> Void) {
@@ -81,21 +147,7 @@ enum Emotes {
         guard fresh else { return }
         Task.detached {
             defer { lock.lock(); fetching.remove(id); lock.unlock() }
-            let dir = folder()
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-            let kept = names.first { $0.hasPrefix("\(id)-v") && $0.hasSuffix(".psrptemote") }
-            let version = await list()[id]?.version ?? 0
-            var file: Data?
-            if version > 0 && kept != "\(id)-v\(version).psrptemote",
-               let fetched = await get(LooksWeb.looksURL + "?v=1&emote=" + id, limit: 768 * 1024), checked(fetched) {
-                for old in names where old.hasPrefix("\(id)-v") { try? FileManager.default.removeItem(at: dir.appendingPathComponent(old)) }
-                try? fetched.write(to: dir.appendingPathComponent("\(id)-v\(version).psrptemote"))
-                file = fetched
-            }
-            if file == nil, let kept, let data = try? Data(contentsOf: dir.appendingPathComponent(kept)), checked(data) {
-                file = data
-            }
-            if let file { DispatchQueue.main.async { deliver(file) } }
+            if let file = await keep(id) { DispatchQueue.main.async { deliver(file) } }
         }
     }
 

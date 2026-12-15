@@ -687,6 +687,13 @@ C.SettingsPage {
                 }
 
                 Chip {
+                    text: qsTr("Entrances")
+                    keywords: qsTr("entrances arrival animation somebody comes in joined hud")
+                    checked: page.hud.entrances !== false
+                    onToggled: (on) => page.setHud("entrances", on)
+                }
+
+                Chip {
                     text: qsTr("New chat messages")
                     keywords: qsTr("chat text messages for a few seconds game picture hud")
                     checked: page.hud.chat !== false
@@ -1012,6 +1019,13 @@ C.SettingsPage {
                     keywords: qsTr("notices notes joined left obs overlay")
                     checked: page.obs.notices !== false
                     onToggled: (on) => page.setObs("notices", on)
+                }
+
+                Chip {
+                    text: qsTr("Entrances")
+                    keywords: qsTr("entrances arrival animation somebody comes in obs overlay stream")
+                    checked: page.obs.entrances !== false
+                    onToggled: (on) => page.setObs("entrances", on)
                 }
 
                 Chip {

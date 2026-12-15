@@ -94,6 +94,8 @@ bool ParsePayload(const std::string &p, OwnershipProof &out)
 		kind = "emote";
 	else if(Expect(p, at, "plate:"))
 		kind = "plate";
+	else if(Expect(p, at, "entrance:"))
+		kind = "entrance";
 	else
 		return false;
 	size_t start = at;
