@@ -250,16 +250,10 @@ JNIEXPORT jint JNICALL FN(buttonFromIndex)(JNIEnv *, jobject, jint index) { retu
 
 // ---- sounds and the microphone
 
-JNIEXPORT jshortArray JNICALL FN(sound)(JNIEnv *env, jobject, jint kind)
+JNIEXPORT jstring JNICALL FN(soundFile)(JNIEnv *env, jobject, jint kind)
 {
-	const size_t frames = ct_sound(kind, nullptr, 0);
-	std::vector<int16_t> pcm(frames * 2);
-	const size_t got = frames ? ct_sound(kind, pcm.data(), frames) : 0;
-	const jsize n = static_cast<jsize>(std::min(got, frames) * 2);
-	jshortArray a = env->NewShortArray(n);
-	if(n)
-		env->SetShortArrayRegion(a, 0, n, pcm.data());
-	return a;
+	const char *name = ct_sound_file(kind);
+	return name ? env->NewStringUTF(name) : nullptr;
 }
 
 JNIEXPORT jintArray JNICALL FN(speakerSteps)(JNIEnv *env, jobject)

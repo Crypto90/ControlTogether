@@ -20,6 +20,8 @@ Item {
     property var colours: []
     /** "" for the shape of the controller the player holds; else this one ("ds", "ds4", "xb"). */
     property string shapeOverride: ""
+    /** The free colours' pictures read in the background (PadView, PadShape); a skin's always are (SkinPad). */
+    property bool asynchronous: false
 
     function shapeOf(kind) {
         return Shapes.shapeOfKind(kind);
@@ -49,6 +51,7 @@ Item {
         id: padView
         visible: !playerPad.skinned && !playerPad.shaped
         skin: Shapes.padFolder("ds", playerPad.colour)
+        asynchronous: playerPad.asynchronous
         pad: playerPad.pad
         factor: playerPad.factor
     }
@@ -69,6 +72,7 @@ Item {
                                      : playerPad.shape === "xb" ? (playerPad.player.lookColourXb || "") : "")
             pad: playerPad.pad
             factor: playerPad.factor
+            asynchronous: playerPad.asynchronous
         }
     }
 }

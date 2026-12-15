@@ -446,44 +446,56 @@ Item {
                         x: 6
                         spacing: 8
 
-                        // Picture or initial; the ring lights up while talking
-                        C.Avatar {
-                            id: chipAvatar
+                        // Picture or initial; the ring lights up while talking; their nameplate round it
+                        Item {
                             visible: hud.cfg.avatars
                             anchors.verticalCenter: parent.verticalCenter
                             width: 34
                             height: 34
-                            source: chip.modelData.avatarUrl || ""
-                            name: chip.modelData.name || ""
-                            ringWidth: 2
-                            ringColor: chip.isTalking ? hud.green : "transparent"
 
-                            // An emote of theirs: the ring in its colour, the emote bursting out of the picture
-                            readonly property var emote: hud.chipEmote(chip.modelData.slot)
-                            readonly property real since: emote ? (hud.emoteNow - emote.start) / 1000 : 0
-                            readonly property var lift: Motion.chipFrame(since)
-                            Rectangle {
-                                visible: !!chipAvatar.emote
+                            C.Nameplate {
                                 anchors.centerIn: parent
-                                width: parent.width + 6
-                                height: width
-                                radius: width / 2
-                                color: "transparent"
-                                border.width: 3
-                                border.color: chipAvatar.emote ? hud.emoteColor(chipAvatar.emote) : "transparent"
-                                opacity: chipAvatar.lift.ring
+                                radius: 17
+                                plateId: chip.modelData.plate || ""
+                                running: true
                             }
-                            C.EmoteView {
-                                visible: !!chipAvatar.emote
-                                anchors.centerIn: parent
-                                anchors.verticalCenterOffset: chipAvatar.lift.y * size
-                                size: 46
-                                scale: chipAvatar.lift.s
-                                opacity: chipAvatar.lift.o
-                                pack: chipAvatar.emote ? chipAvatar.emote.pack : "free"
-                                emote: chipAvatar.emote ? chipAvatar.emote.emote : "gg"
-                                seed: chipAvatar.emote ? chipAvatar.emote.seed + 1 : 0
-                                elapsed: chipAvatar.emote ? chipAvatar.since : -1
+
+                            // Over the nameplate: the picture, and an emote of theirs bursting out of it
+                            C.Avatar {
+                                id: chipAvatar
+                                anchors.fill: parent
+                                source: chip.modelData.avatarUrl || ""
+                                name: chip.modelData.name || ""
+                                ringWidth: 2
+                                ringColor: chip.isTalking ? hud.green : "transparent"
+
+                                // An emote of theirs: the ring in its colour, the emote bursting out of the picture
+                                readonly property var emote: hud.chipEmote(chip.modelData.slot)
+                                readonly property real since: emote ? (hud.emoteNow - emote.start) / 1000 : 0
+                                readonly property var lift: Motion.chipFrame(since)
+                                Rectangle {
+                                    visible: !!chipAvatar.emote
+                                    anchors.centerIn: parent
+                                    width: parent.width + 6
+                                    height: width
+                                    radius: width / 2
+                                    color: "transparent"
+                                    border.width: 3
+                                    border.color: chipAvatar.emote ? hud.emoteColor(chipAvatar.emote) : "transparent"
+                                    opacity: chipAvatar.lift.ring
+                                }
+                                C.EmoteView {
+                                    visible: !!chipAvatar.emote
+                                    anchors.centerIn: parent
+                                    anchors.verticalCenterOffset: chipAvatar.lift.y * size
+                                    size: 46
+                                    scale: chipAvatar.lift.s
+                                    opacity: chipAvatar.lift.o
+                                    pack: chipAvatar.emote ? chipAvatar.emote.pack : "free"
+                                    emote: chipAvatar.emote ? chipAvatar.emote.emote : "gg"
+                                    seed: chipAvatar.emote ? chipAvatar.emote.seed + 1 : 0
+                                    elapsed: chipAvatar.emote ? chipAvatar.since : -1
+                                }
                             }
                         }
 
@@ -491,8 +503,16 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 1
 
+                            // In their nameplate's colours
+                            C.NameText {
+                                visible: hud.cfg.names && !!chip.modelData.plate
+                                pixelSize: 14
+                                text: chip.modelData.name || qsTr("Player %1").arg(chip.modelData.slot + 1)
+                                plateId: chip.modelData.plate || ""
+                            }
+
                             Text {
-                                visible: hud.cfg.names
+                                visible: hud.cfg.names && !chip.modelData.plate
                                 color: chip.isTalking ? hud.green : (hud.plain && chip.modelData.inControl && hud.exclusive ? hud.cyan : "white")
                                 font.pixelSize: 14
                                 font.bold: true
@@ -673,14 +693,17 @@ Item {
         available: !hud.separatePads
 
         Row {
+            id: padsRow
             spacing: 10
 
             Repeater {
                 model: hud.padPlayers
 
+                // On one line at the bottom: a shorter controller (a PS4's) keeps its name level with the others'
                 Column {
                     id: padColumn
                     required property var modelData
+                    y: padsRow.height - height
                     spacing: 2
 
                     C.PlayerPad {

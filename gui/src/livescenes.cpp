@@ -155,10 +155,11 @@ LiveScenes::LiveScenes(Settings *settings, QObject *parent)
 	if(!map.value(QStringLiteral("look")).toString().isEmpty())
 		Remember(&Settings::GetLooksTried, &Settings::SetLooksTried, map.value(QStringLiteral("look")).toString());
 	// The project's list without the page: shortly after the start, then every 6 hours, for the
-	// notice of a new look and a supporter's looks by themselves (RefreshDue())
+	// start page's "New this week", the notice of a new look and a supporter's looks by themselves
+	// (RefreshDue())
 	day_utc = QDateTime::currentDateTimeUtc().date();
 	day_local = QDate::currentDate();
-	store_timer.setInterval(20 * 1000);
+	store_timer.setInterval(6 * 1000);
 	connect(&store_timer, &QTimer::timeout, this, [this] {
 		store_timer.setInterval(6 * 60 * 60 * 1000);
 		RefreshDue();
@@ -1266,6 +1267,7 @@ QVariantList LiveScenes::storeLooks() const
 	// The look of the week: new by UTC date as the server counts, chosen here at least once
 	const QDate today = QDateTime::currentDateTimeUtc().date();
 	const QStringList tried = settings->GetLooksTried();
+	const QStringList noticed = settings->GetLooksNoticed();
 	const QStringList by_themselves = settings->GetLooksByThemselves();
 	const QLocale locale = weeklylook::Locale();
 	QVariantList out;
@@ -1288,6 +1290,7 @@ QVariantList LiveScenes::storeLooks() const
 		m[QStringLiteral("day")] = from.isValid() ? weeklylook::ShortDay(from, locale) : QString();
 		m[QStringLiteral("isNew")] = fresh;
 		m[QStringLiteral("tried")] = tried.contains(id);
+		m[QStringLiteral("noticed")] = noticed.contains(id);
 		m[QStringLiteral("ribbon")] = fresh && (!installed.contains(id) || !tried.contains(id));
 		m[QStringLiteral("byItself")] = installed.contains(id) && by_themselves.contains(id);
 		if(m.value(QStringLiteral("accent")).toString().isEmpty())
@@ -1353,6 +1356,22 @@ void LiveScenes::InstallStore(const QString &id, bool use, bool by_itself)
 	const QString key = settings->GetSupporterKey();
 	if(store_busy.contains(id))
 		return;
+	// An earned look (Kindred) comes only with its code, never with the supporter key
+	bool earned = false;
+	for(const QVariant &v : store_list)
+	{
+		if(v.toMap().value(QStringLiteral("id")).toString() == id)
+			earned = v.toMap().value(QStringLiteral("earned")).toBool();
+	}
+	if(!owned && earned)
+	{
+		if(!by_itself)
+		{
+			store_problem = tr("This look is earned with friends: Friends, Bring your friends.");
+			emit storeChanged();
+		}
+		return;
+	}
 	if(!owned && !supporter::Valid(key))
 	{
 		if(by_itself)
@@ -1450,11 +1469,6 @@ bool LiveScenes::UsesScenes() const
 		|| !settings->GetValue(QStringLiteral("twitch/login")).toString().isEmpty();
 }
 
-bool LiveScenes::WeeklyWanted() const
-{
-	return settings->GetLooksTellMe() || (supporter_valid && settings->GetLooksAutoInstall()) || UsesScenes();
-}
-
 void LiveScenes::RefreshDue()
 {
 	if(session)
@@ -1463,9 +1477,9 @@ void LiveScenes::RefreshDue()
 		return;
 	}
 	store_due = false;
-	// Nobody to tell and nothing to install: the list waits for the page
-	if(WeeklyWanted())
-		refreshStore();
+	// Everybody: the start page's head shows this week's look (Main.qml weeklyLook). The notice goes
+	// to those who use scenes or asked for it, the installs by themselves to supporters (AfterStore())
+	refreshStore();
 }
 
 void LiveScenes::CheckDay()
@@ -1559,7 +1573,11 @@ void LiveScenes::weeklyNoticeShown(const QString &id)
 {
 	if(id.isEmpty())
 		return;
+	const bool known = settings->GetLooksNoticed().contains(id);
 	Remember(&Settings::GetLooksNoticed, &Settings::SetLooksNoticed, id);
+	// The start page's "New this week" stops calling (storeLooks' noticed)
+	if(!known)
+		emit storeChanged();
 	if(weekly_notice.value(QStringLiteral("id")).toString() == id)
 	{
 		weekly_notice.clear();

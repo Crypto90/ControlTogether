@@ -46,7 +46,7 @@ import { Skins, checkSupporterKey } from './skins.js';
 import { SupporterProof } from './supporterproof.js';
 import { EmoteSounds, ownedPacks } from './emotes.js';
 import { emotePackList } from './emotepacks.js';
-import { packEarned } from './emotemotion.js';
+import { emoteOf, packEarned } from './emotemotion.js';
 import { KOFI_SHOP, SessionTally, openSupportNotice, supportNoticeDue, supportNoticeShown } from './supportnotice.js';
 import { GameNight, gameNightNote, openGameNight } from './gamenight.js';
 import { lengthText } from './recap.js';
@@ -67,6 +67,7 @@ import { VideoPlayer } from './video.js';
 import { Upscaler } from './upscale.js';
 import { OwnMusic } from './ownmusic.js';
 import { appDownload, appLink, onPhoneOrTablet } from './applink.js';
+import { nameplateOf } from './nameplates.js';
 
 const $ = (id) => document.getElementById(id);
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -164,6 +165,8 @@ const SLOT_COLORS = ['#b18cff', '#00f2ff', '#34d399', '#f472b6', '#fbbf24', '#60
 
 let invite = null;
 let session = null;
+/** The looks server's list asked once for a look's own nameplate in the session (onState). */
+let platesAsked = false;
 let player = null;
 /** Mouse and keyboard for a game on the host's computer, when the host lets this player. */
 let keyMouse = null;
@@ -260,6 +263,9 @@ function sendEmote(pack, index) {
 }
 
 function onEmote(e) {
+  // Your game night counts it: the same feeling from two or more is a moment (highlights.js)
+  const sent = emoteOf(e.pack, e.index);
+  if (sent && gameNight.running && nightEmotes.length < 64) nightEmotes.push({ id: e.slot + 1, name: sent.emote.id });
   const known = hud.emote(e);
   if (known) emoteSounds.play(e.pack, known.emote.id);
 }
@@ -339,6 +345,8 @@ let talkTimer = 0;
 let nightTimer = 0;
 const nightPresses = new Map();
 const nightButtons = new Map();
+/** The emotes sent since the last half second ({id: slot + 1, name}), ours too. */
+const nightEmotes = [];
 let nightPending = null;
 const gameNight = new GameNight(() => (player ? player.grab(960) : Promise.resolve(null)));
 let idleTimer = 0;
@@ -1984,6 +1992,7 @@ function enterStage(fresh = false) {
     applyWant();
     nightPresses.clear();
     nightButtons.clear();
+    nightEmotes.length = 0;
     nightPending = null;
     document.querySelector('.game-night-note')?.remove();
   }
@@ -2206,7 +2215,7 @@ function sampleNight() {
   const voice = new Map([...levels].map(([slot, v]) => [slot + 1, v]));
   const presses = new Map([...nightPresses].map(([slot, n]) => [slot + 1, n]));
   nightPresses.clear();
-  gameNight.sample(players, voice, presses, []);
+  gameNight.sample(players, voice, presses, nightEmotes.splice(0));
 }
 
 function leaveStage() {
@@ -2627,6 +2636,15 @@ function applyFeedback(f, force) {
 }
 
 /** Everybody in the session, the way the display and the menu want them. */
+/** Bring your friends: this browser's invite code and how far it is (the looks server's), onto the friends card and panel. */
+function bringRefresh() {
+  // Only with friends on: an invite goes on the friend card
+  if (!friends || !friends.fr || !friends.fr.enabled) return;
+  supporterProof.invite().then((state) => {
+    if (state && friends) friends.setBring(state);
+  }).catch(() => {});
+}
+
 function playersNow() {
   const s = lastState;
   if (!s) return [];
@@ -2661,6 +2679,8 @@ function playersNow() {
     // 0: no controller at all (the keyboard and the controls on the screen count as one)
     controller: p.controller,
     avatarUrl: p.avatar.valid ? (blobUrls.get(P.hashKey(p.avatar.hash)) || '') : '',
+    // Their nameplate round the picture and in the name, as the host checked it ('' for none)
+    plate: p.plate || '',
     // How their controller looks: a free colour, or a skin once it is here and checked
     ...lookOf(p),
   }));
@@ -2938,6 +2958,11 @@ function onState(s) {
   const before = lastState;
   lastState = s;
   if (!before) showEmotePicker();
+  // A look's own nameplate this page does not know yet: the looks server's list once, then drawn
+  if (!platesAsked && s.participants.some((p) => p.plate && !nameplateOf(p.plate))) {
+    platesAsked = true;
+    looksSource().list().then(() => hud.rebuild()).catch(() => {});
+  }
   supportTally.see(playersNow().map((p) => ({ ...p, ...padOfPlayer(p) })));
   updateKeyMouse(s);
   updateDesktop(s);
@@ -4172,8 +4197,18 @@ function start() {
       if (pad.kind === 'skin') window.open(listed && listed.kofi ? `https://ko-fi.com/s/${listed.kofi}` : KOFI_SHOP, '_blank', 'noopener');
       else if (skinsDialog) skinsDialog.show();
     },
+    // Bring your friends: 20 minutes played with the friend we came through, vouched for with this browser's key
+    onVouch: (r) => supporterProof.vouch(r),
+    onBring: () => bringRefresh(),
   });
   friendsPad();
+  setInterval(bringRefresh, 3600 * 1000);
+  // Bring your friends counts the time played together: every half minute in a session, who else is in it
+  setInterval(() => {
+    if (!session || !session.welcome || !lastState) return;
+    const names = playersNow().filter((p) => !p.you).map((p) => p.name);
+    if (names.length) friends.played(names, 30000);
+  }, 30000);
   $('friends-button').addEventListener('click', () => friends.show());
   showFriendsCount(0, 0);
 

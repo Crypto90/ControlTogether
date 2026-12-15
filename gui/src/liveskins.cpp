@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "liveskins.h"
+
+#include <coplay/nameplates.h>
 #include <QTimer>
 #include "settings.h"
 #include "skins.h"
@@ -41,6 +43,7 @@ LiveSkins::LiveSkins(Settings *settings, QObject *parent)
 {
 	supporter_valid = supporter::Valid(settings->GetSupporterKey());
 	proven = supporter::Proven(settings, QStringLiteral("skin"));
+	proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
 	LoadKept();
 	// Fresh ownership proofs a moment after the start, and every 6 hours (they last a year)
 	proof_timer = new QTimer(this);
@@ -109,12 +112,14 @@ void LiveSkins::RefreshProofs()
 	// Only in a build that knows proofs, and only where something was bought here or for a supporter
 	// (the supporter's proof: a guest's Hello carries it instead of the key, docs/supporters.md)
 	if(supporter::ProofPublicKey().isEmpty()
-		|| (!supporter_valid && settings->GetSkinsOwned().isEmpty() && settings->GetLooksRedeemed().isEmpty() && settings->GetSkinCredits().isEmpty()))
+		|| (!supporter_valid && settings->GetSkinsOwned().isEmpty() && settings->GetLooksRedeemed().isEmpty() && settings->GetSkinCredits().isEmpty()
+			&& proven_plates.isEmpty()))
 		return;
 	shop->Proof(supporter::OwnerToken(settings), supporter_valid ? settings->GetSupporterKey().trimmed() : QString(), [this](const ShopCodes::Answer &a) {
 		if(!a.ok)
 			return;
 		proven = supporter::Proven(settings, QStringLiteral("skin"));
+		proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
 		emit proofsChanged();
 		emit changed();
 	});
@@ -220,6 +225,71 @@ void LiveSkins::setShape(const QString &value)
 		return;
 	settings->SetSkinsShape(clean);
 	emit changed();
+}
+
+QString LiveSkins::plate() const
+{
+	const QString id = settings->GetSkinsPlate();
+	return coplay::NameplateIdForm(id.toStdString()) && PlateOwned(id) ? id : QString();
+}
+
+void LiveSkins::setPlate(const QString &value)
+{
+	// Only one's own; "" takes it off
+	if(!value.isEmpty() && (!coplay::NameplateIdForm(value.toStdString()) || !PlateOwned(value)))
+		return;
+	if(value == settings->GetSkinsPlate())
+		return;
+	settings->SetSkinsPlate(value);
+	emit changed();
+}
+
+bool LiveSkins::PlateEarned(const QString &id) const
+{
+	if(!coplay::NameplateSold(id.toStdString()))
+		return true;
+	for(const QVariant &v : served_plates)
+	{
+		const QVariantMap p = v.toMap();
+		if(p.value(QStringLiteral("id")).toString() == id)
+			return p.value(QStringLiteral("earned")).toBool();
+	}
+	return false;
+}
+
+bool LiveSkins::PlateOwned(const QString &id) const
+{
+	// A supporter has every one sold; an earned one (Kindred) only by its proof
+	return (supporter_valid && !PlateEarned(id)) || proven_plates.contains(id);
+}
+
+QVariantList LiveSkins::plates() const
+{
+	QVariantList out;
+	// The apps' own, then the looks' own the server lists (only those out, with their looks)
+	QStringList ids;
+	for(const char *id : coplay::kNameplateIds)
+		ids.append(QString::fromLatin1(id));
+	for(const QVariant &v : served_plates)
+		ids.append(v.toMap().value(QStringLiteral("id")).toString());
+	for(const QString &name : ids)
+	{
+		const std::string id = name.toStdString();
+		out.append(QVariantMap{ { QStringLiteral("id"), name }, { QStringLiteral("owned"), PlateOwned(name) },
+			{ QStringLiteral("sold"), !PlateEarned(name) } });
+	}
+	return out;
+}
+
+QString LiveSkins::OwnPlate(Settings *settings, QString *proof)
+{
+	const QString id = settings->GetSkinsPlate();
+	if(!coplay::NameplateIdForm(id.toStdString()))
+		return QString();
+	const QString found = supporter::ProofFor(settings, QStringLiteral("plate"), id);
+	if(proof)
+		*proof = found;
+	return (supporter::Valid(settings->GetSupporterKey()) && coplay::NameplateSold(id.toStdString())) || !found.isEmpty() ? id : QString();
 }
 
 int LiveSkins::OwnShapeKind(Settings *settings)
@@ -349,6 +419,7 @@ QVariantMap LiveSkins::describe(const QString &store) const
 void LiveSkins::CheckSupporter()
 {
 	proven = supporter::Proven(settings, QStringLiteral("skin"));
+	proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
 	const bool valid = supporter::Valid(settings->GetSupporterKey());
 	if(valid == supporter_valid)
 		return;
@@ -388,8 +459,26 @@ void LiveSkins::refresh()
 			return kofi_re.match(kofi).hasMatch() ? kofi : QString();
 		};
 		QHash<QString, QJsonObject> looks;
+		// The looks' own nameplates (out with their looks): drawn by the app from these data
+		served_plates.clear();
+		for(const QJsonValue &v : o.value(QStringLiteral("plates")).toArray())
+		{
+			const QJsonObject p = v.toObject();
+			if(coplay::NameplateIdForm(p.value(QStringLiteral("id")).toString().toStdString()))
+				served_plates.append(p.toVariantMap());
+		}
 		for(const QJsonValue &v : o.value(QStringLiteral("looks")).toArray())
 			looks.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject());
+		// Matching skins come in sets (docs/controller-skins.md): a set's item gives a code for each
+		// friend (two or four), every code the whole set
+		QHash<QString, QJsonObject> sets;
+		for(const QJsonValue &v : o.value(QStringLiteral("sets")).toArray())
+		{
+			const QJsonObject set = v.toObject();
+			const int of = set.value(QStringLiteral("of")).toInt();
+			if(IsId(set.value(QStringLiteral("id")).toString()) && (of == 2 || of == 4))
+				sets.insert(set.value(QStringLiteral("id")).toString(), set);
+		}
 		// Only what the server lists is out: a look's skin comes with its look, never before
 		QVariantList fresh;
 		QJsonArray keep;
@@ -406,6 +495,15 @@ void LiveSkins::refresh()
 				{ QStringLiteral("version"), std::max(1, s.value(QStringLiteral("version")).toInt(1)) },
 				{ QStringLiteral("kofi"), kofiOf(s) }, { QStringLiteral("lookKofi"), kofiOf(of_look) },
 				{ QStringLiteral("lookName"), of_look.value(QStringLiteral("name")).toString().left(60) } };
+			const QJsonObject of_set = sets.value(s.value(QStringLiteral("set")).toString());
+			if(!of_set.isEmpty())
+			{
+				line.insert(QStringLiteral("set"), of_set.value(QStringLiteral("id")).toString());
+				line.insert(QStringLiteral("setName"), of_set.value(QStringLiteral("name")).toString().left(60));
+				line.insert(QStringLiteral("setOf"), of_set.value(QStringLiteral("of")).toInt());
+				line.insert(QStringLiteral("setKofi"), kofiOf(of_set));
+				line.insert(QStringLiteral("setAbout"), of_set.value(QStringLiteral("about")).toString().left(240));
+			}
 			keep.append(line);
 			fresh.append(line.toVariantMap());
 		}
@@ -504,6 +602,7 @@ void LiveSkins::Fetch(const QString &id, int version)
 void LiveSkins::TakeCode(const QString &code, const QStringList &got, int credits)
 {
 	proven = supporter::Proven(settings, QStringLiteral("skin"));
+	proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
 	QStringList owned = settings->GetSkinsOwned();
 	bool changed_any = false;
 	for(const QString &id : got)

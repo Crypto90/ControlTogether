@@ -282,6 +282,30 @@ int ct_installation_public(const uint8_t seed[32], char *public_text, size_t pub
  * installation and the skin `skin_id`: into `out`, 1; or 0 if there is none.
  */
 int ct_proof_pick(const char *proofs, const uint8_t seed[32], const char *skin_id, char *out, size_t out_size);
+/*
+ * Nameplates (docs/controller-skins.md "Nameplates"): a frame round a player's picture and their name
+ * in its colours, which friends and everybody in a session see. The ids, comma-separated, in their
+ * order (coplay/nameplates.h; drawn by the page's web/js/nameplates.js).
+ */
+const char *ct_nameplate_ids(void);
+/*
+ * Bring your friends (docs/friends.md): this installation's word that it played 20 minutes with the
+ * one whose invite code `r` is ("psrpt-vouch1 <r>", signed with its key `seed`), for the looks
+ * server's action=vouch: its public key and the signature, base64url. 0 for a malformed code.
+ */
+int ct_vouch_sign(const uint8_t seed[32], const char *r, char *inst, size_t inst_size, char *sig, size_t sig_size);
+/*
+ * Whether this installation owns nameplate `id`: a proof for "plate:<id>" valid now among `proofs`
+ * (one per line), for this installation (`seed`); a supporter owns every one (the app knows that).
+ */
+int ct_plate_owned(const char *id, const char *proofs, const uint8_t seed[32]);
+/*
+ * Our nameplate, before ct_session_connect(): its id ("" for none), with the proofs the looks server
+ * gave and this installation's key (`seed`): its proof goes into the Hello, signed with the key, and
+ * everybody sees it once the host has checked it. A supporter's (ct_session_set_supporter_proof()
+ * first) needs none. 0 if there is neither: then none is sent.
+ */
+int ct_session_set_plate(ct_session *session, const char *id, const char *proofs, const uint8_t seed[32]);
 
 /*
  * The proofs to keep after the looks server answered action=proof (or another action that brings
@@ -646,6 +670,8 @@ void ct_host_room_picture(ct_host *host, const uint8_t *jpeg, size_t size);
 void ct_host_room_faces(ct_host *host, const uint8_t *const *jpegs, const size_t *sizes, size_t count);
 /* The host's supporter key: the heart for everybody, and in the list of public rooms. "" for none. */
 void ct_host_set_supporter(ct_host *host, const char *key);
+/* The host's own nameplate (ct_nameplate_ids(), "" for none), which the app checked it owns: everybody sees it. */
+void ct_host_set_plate(ct_host *host, const char *id);
 /*
  * The host's controller in its look, shown in front of the game's cover in the list of public rooms
  * (docs/public-rooms.md "The host's controller"): kind 0 none, 1 a free colour (`what` its name, `own`

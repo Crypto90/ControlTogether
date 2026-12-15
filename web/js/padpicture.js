@@ -15,7 +15,8 @@
 //                 ctPad.card(id, night, moment)  a picture of the game night (recap.js, 1080 x 1350):
 //                                                 night {minutes, game, console, when (ms), frame
 //                                                 (JPEG base64), people [{name, avatar (JPEG base64),
-//                                                 pad, skin (the file, base64)}], oneself first};
+//                                                 pad, skin (the file, base64), plate (a nameplate's
+//                                                 id, nameplates.js)}], oneself first};
 //                                                 moment null for the evening's card; {numbers,
 //                                                 stars} for "In numbers" (numbers as highlights.js
 //                                                 numbers() gives them, players with their names;
@@ -88,6 +89,7 @@ export async function cardPicture(night, moment) {
     const file = p.skin ? await readSkinFile(bytes(p.skin) || new Uint8Array(0)).catch(() => null) : null;
     const pic = bytes(p.avatar);
     return { name: String(p.name || ''), pad: p.pad || null, skin: file && file.skin ? file.skin : null,
+      plate: typeof p.plate === 'string' ? p.plate : '',
       avatarUrl: pic && pic.length ? URL.createObjectURL(new Blob([pic], { type: 'image/jpeg' })) : '' };
   }));
   const base = { minutes: Number(night.minutes) || 0, game: String(night.game || ''), console: String(night.console || ''),

@@ -48,23 +48,64 @@ test('names and notes are cut to their bytes, never inside a character', () => {
   assert.equal(new TextEncoder().encode(g.note).length, 500);
 });
 
-test('the catalogue: a year, any four, each look alone and with its skin, each skin', () => {
+test('the catalogue: a year, any four, each set of matching skins, each look alone and with its skin, each skin', () => {
+  const set = (id, name, of, kofi) => ({ set: id, setName: name, setOf: of, setKofi: kofi });
   const list = {
     looks: [{ id: 'ember', name: 'Ember', kofi: 'aa11bb22cc' }, { id: 'noir', name: 'Noir', kofi: '' }],
-    skins: [{ id: 'ember-glow', name: 'Ember Glow', look: 'ember', kofi: 'dd33ee44ff' }, { id: 'walnut', name: 'Walnut', kofi: '1234567890' },
-      { id: 'Bad Id', name: 'x', kofi: '1234567890' }],
+    skins: [{ id: 'ember-glow', name: 'Ember', look: 'ember', kofi: 'dd33ee44ff' }, { id: 'walnut', name: 'Walnut', kofi: '1234567890' },
+      { id: 'Bad Id', name: 'x', kofi: '1234567890' },
+      // A set's skins have no item of their own: the set has one, a code for each friend
+      { id: 'golden-hour', name: 'Golden Hour', ...set('perfect-fit', 'Perfect Fit', 2, 'ab12cd34ef') },
+      { id: 'blue-hour', name: 'Blue Hour', ...set('perfect-fit', 'Perfect Fit', 2, 'ab12cd34ef') },
+      { id: 'ace-of-hearts', name: 'Ace of Hearts', ...set('four-of-a-kind', 'Four of a Kind', 4, 'fe98dc76ba') },
+      { id: 'no-item', name: 'No Item', ...set('no-item-yet', 'No Item Yet', 2, '') }],
   };
   const items = G.catalogue(list);
-  assert.deepEqual(items.map((i) => i.what), ['year', 'four', 'look:ember', 'lookskin:ember', 'skin:ember-glow', 'skin:walnut']);
-  assert.equal(items.find((i) => i.what === 'lookskin:ember').name, 'Ember with Ember Glow');
+  assert.deepEqual(items.map((i) => i.what), ['year', 'four', 'match:perfect-fit', 'match:four-of-a-kind', 'look:ember', 'lookskin:ember',
+    'skin:ember-glow', 'skin:walnut']);
+  assert.equal(items.find((i) => i.what === 'lookskin:ember').name, 'Ember look with controller skin');
+  assert.equal(items.find((i) => i.what === 'match:perfect-fit').name, 'Perfect Fit');
+  assert.equal(items.find((i) => i.what === 'match:four-of-a-kind').of, 4);
   // Each with its price and words, as the app's catalogue
-  assert.deepEqual(items.map((i) => i.price), ['40 €', '9 €', '3 €', '5 €', '3 €', '3 €']);
+  assert.deepEqual(items.map((i) => i.price), ['40 €', '9 €', '5 €', '9 €', '3 €', '5 €', '3 €', '3 €']);
+  assert.equal(G.kofiUrl('match:perfect-fit', 'ab12cd34ef'), 'https://ko-fi.com/s/ab12cd34ef');
   assert.ok(items.every((i) => i.line.length > 0));
   assert.equal(G.kofiUrl('lookskin:ember', 'aa11bb22cc'), 'https://ko-fi.com/s/aa11bb22cc');
   assert.equal(G.kofiUrl('four'), 'https://ko-fi.com/s/d33b0bdbf8');
   assert.equal(G.kofiUrl('year'), 'https://ko-fi.com/s/d164df39ab');
   assert.equal(G.kofiUrl('skin:x', 'javascript:alert(1)'), G.KOFI_SHOP);
   assert.equal(G.catalogue(null).length, 2);
+});
+
+test('the catalogue: a look\'s own pieces, each on its own item or its look\'s, and its whole set once its emote pack is out', () => {
+  const list = {
+    looks: [{ id: 'ember', name: 'Ember', kofi: 'aa11bb22cc' }, { id: 'lighthouse', name: 'Lighthouse', kofi: 'bb22cc33dd' },
+      { id: 'kindred', name: 'Kindred', kofi: '', earned: true }],
+    skins: [{ id: 'harbour-light', name: 'Lighthouse', look: 'lighthouse', kofi: 'cc33dd44ee' }],
+  };
+  const pieces = [
+    { kind: 'plate', id: 'ember', name: 'Ember', look: 'ember' },
+    { kind: 'plate', id: 'lighthouse', name: 'Lighthouse', look: 'lighthouse' },
+    { kind: 'emotes', id: 'lighthouse', name: 'Lighthouse', look: 'lighthouse' },
+    { kind: 'emotes', id: 'neon', name: 'Neon Nights', kofi: 'ee55ff66aa' },
+    { kind: 'entrance', id: 'pop-in', name: 'Pop in', kofi: '' },
+    { kind: 'plate', id: 'kindred', name: 'Kindred', look: 'kindred', earned: true },
+  ];
+  const items = G.catalogue(list, pieces);
+  const own = items.filter((i) => /^(set|plate|emotes|entrance):/.test(i.what));
+  assert.deepEqual(own.map((i) => [i.what, i.name, i.price, i.kofi]), [
+    ['set:lighthouse', 'Lighthouse, the whole set', '9 €', 'bb22cc33dd'],
+    ['plate:ember', 'Ember nameplate', '2 €', 'aa11bb22cc'],
+    ['plate:lighthouse', 'Lighthouse nameplate', '2 €', 'bb22cc33dd'],
+    ['emotes:lighthouse', 'Lighthouse emotes', '2 €', 'bb22cc33dd'],
+    ['emotes:neon', 'Neon Nights emotes', '2 €', 'ee55ff66aa'],
+  ]);
+  assert.equal(items.find((i) => i.what === 'set:lighthouse').skin, 'harbour-light');
+  // Which option of the look's item to choose on Ko-fi; none on a pack's own item
+  assert.deepEqual(own.map((i) => i.option), ['Full set', 'Nameplate', 'Nameplate', 'Emote pack', '']);
+  assert.ok(own.every((i) => i.line.length > 0));
+  // An entrance without an item of its own or a look's, and anything earned: not on offer
+  assert.ok(!items.some((i) => i.what.endsWith(':kindred') || i.what === 'entrance:pop-in'));
 });
 
 test('the message: the gift and a text for older apps that carries the code', () => {

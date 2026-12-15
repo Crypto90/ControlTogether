@@ -142,9 +142,31 @@ bool Client::Connect(std::string *error)
 			&& SignWithInstallation(config.installation_key, OwnershipChallenge(hello.guest_nonce, own_skin.hash), hello.ownership_sig))
 			hello.ownership_proof = config.ownership_proof;
 	}
+	// What we wear, each proof signed for this Hello (a supporter's items go without one)
+	for(const Wear &wear : config.wears)
+	{
+		if(hello.wears.size() >= kMaxWears || !ValidWearItem(wear.item))
+			continue;
+		Wear signed_wear;
+		signed_wear.item = wear.item;
+		if(!wear.proof.empty() && config.has_installation_key
+			&& SignWithInstallation(config.installation_key, WearChallenge(hello.guest_nonce, wear.item), signed_wear.sig))
+			signed_wear.proof = wear.proof;
+		else if(hello.supporter_proof.empty() || WearNeedsProof(wear.item))
+			continue;
+		hello.wears.push_back(std::move(signed_wear));
+	}
 	std::vector<uint8_t> body;
 	ByteWriter w(body);
 	WriteHello(w, hello);
+	// The Hello is one packet: what we wear goes first if it does not fit, the last first
+	while(body.size() > kMaxPayload && !hello.wears.empty())
+	{
+		hello.wears.pop_back();
+		body.clear();
+		ByteWriter again(body);
+		WriteHello(again, hello);
+	}
 	std::vector<uint8_t> hello_packet;
 	if(!SealHandshakePacket(hello_key, PacketType::Hello, body.data(), body.size(), hello_packet))
 		return fail("Cannot build the join request");

@@ -40,6 +40,8 @@ class FriendsWeb(context: Context, private val events: Events) {
         fun onGiftUse(what: String) {}
         /** This installation's owner token for the looks server (its linked Ko-fi purchases, docs/kofi-link.md). */
         fun ownerToken(): String = ""
+        /** This installation's key (its seed), which signs Bring your friends' vouch (Native.vouchSign). */
+        fun installationSeed(): ByteArray? = null
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -130,6 +132,12 @@ class FriendsWeb(context: Context, private val events: Events) {
     /** One's controller as friends see it next to the name (Keep.ownPad), or none. */
     fun setPad(pad: PadLook?) = js("ctFriends.setPad(${pad?.json()?.toString() ?: "null"})")
 
+    /** One's nameplate as friends see it round the picture and in the name ("" for none). */
+    fun setPlate(id: String) = js("ctFriends.setPlate(${JSONObject.quote(id)})")
+
+    /** Bring your friends: some time in a session with these players (their names). */
+    fun played(names: List<String>, ms: Long) = js("ctFriends.played(${org.json.JSONArray(names)}, $ms)")
+
     /** In a friend's session (the game's name, or empty), or in none (null). */
     fun setPlaying(game: String?) = js("ctFriends.setPlaying(${if (game == null) "null" else JSONObject.quote(game)})")
 
@@ -189,6 +197,12 @@ class FriendsWeb(context: Context, private val events: Events) {
             }
             "giftuse" -> events.onGiftUse(m.optString("what"))
             "identity" -> view.evaluateJavascript("ctIdentityDone(${m.optInt("id")}, ${JSONObject.quote(events.ownerToken())})", null)
+            // Bring your friends: only an invite code is signed (ct_vouch_sign checks it)
+            "vouch" -> {
+                val signed = events.installationSeed()?.let { Native.vouchSign(it, m.optString("r")) }
+                view.evaluateJavascript("ctVouchDone(${m.optInt("id")}, ${JSONObject.quote(signed?.getOrNull(0) ?: "")}, " +
+                    "${JSONObject.quote(signed?.getOrNull(1) ?: "")})", null)
+            }
             "close" -> events.onClose()
         }
     }

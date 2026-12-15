@@ -268,6 +268,12 @@ enum LiveLooks {
         return ["ok": true, "id": r.id ?? ""]
     }
 
+    /// A look's picture as the app keeps it (/look/-preview/<id>), for the start screen's "New this week"; nil without.
+    static func previewImage(_ id: String) -> UIImage? {
+        guard valid(id), let f = previewFile(id), let data = try? Data(contentsOf: f) else { return nil }
+        return UIImage(data: data)
+    }
+
     private static func previewFile(_ id: String) -> URL? {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: previews.path)) ?? []
         guard let name = names.filter({ $0.hasPrefix("\(id)-v") }).sorted().last else { return nil }

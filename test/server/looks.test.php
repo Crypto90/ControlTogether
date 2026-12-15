@@ -41,6 +41,8 @@ return ['PSRPT_LOOKS_DIR' => $work . '/looks', 'PSRPT_SUPPORTER_PUBKEY' => %PUBK
     'PSRPT_LOOKS_PER_KEY_DAY' => 3, 'PSRPT_LOOKS_MOVES_PER_DAY' => 5, 'PSRPT_LOOKS_CHOOSE_PER_DAY' => 6,
     // Three places here, as the cases below count them; without the setting a code takes six (checked below)
     'PSRPT_LOOKS_OWNERS_PER_CODE' => 3,
+    // Bring your friends' networks: a test's own header names the caller's address
+    'PSRPT_LOOKS_CLIENT_HEADER' => 'X-Test-Client',
     'PSRPT_LOOKS_ORIGINS' => is_file($work . '/page-origins') ? 'https://play.gamernova.net, https://crypto90.github.io/' : '',
     // A server of its own with no proxy in front: the page's origin back (gamernova.net leaves it to BunkerWeb)
     'PSRPT_LOOKS_CORS' => is_file($work . '/page-origins') ? 'origin' : '',
@@ -953,7 +955,7 @@ foreach (['night-drive', 'monday-skin', 'walnut', 'pixel-quest', 'early-bird', '
     file_put_contents($work . '/looks/' . $sid . '.psrptskin', $skin_file($sid));
 }
 file_put_contents($work . '/looks/skins.json', json_encode(['skins' => [
-    ['id' => 'night-drive', 'name' => 'Night Drive', 'family' => 'look', 'look' => 'neon-night', 'kofi' => 'AB12',
+    ['id' => 'night-drive', 'name' => 'Neon Night', 'family' => 'look', 'look' => 'neon-night', 'kofi' => 'AB12',
         'about' => "Gloss black,\n\ta neon rim\u{0000} and a sunset.  "],
     // Its look comes out next Monday: the skin with it, whatever day it says itself
     ['id' => 'monday-skin', 'name' => 'Monday Skin', 'family' => 'look', 'look' => 'monday-look', 'from' => '2020-01-01', 'about' => 'A secret line of Monday.'],
@@ -970,7 +972,7 @@ file_put_contents($work . '/looks/skins.json', json_encode(['skins' => [
 $skin_ids = array_column($b['skins'] ?? [], 'id');
 check('the released skins are listed, with the looks', $s === 200 && $skin_ids === ['night-drive', 'walnut', 'pixel-quest'] && count($b['looks'] ?? []) > 0, $skin_ids);
 $first = ($b['skins'] ?? [[]])[0];
-check('with name, family, look, size and Ko-fi item', ($first['name'] ?? '') === 'Night Drive' && ($first['family'] ?? '') === 'look' && ($first['look'] ?? '') === 'neon-night'
+check('with name, family, look, size and Ko-fi item', ($first['name'] ?? '') === 'Neon Night' && ($first['family'] ?? '') === 'look' && ($first['look'] ?? '') === 'neon-night'
     && ($first['size'] ?? 0) === strlen($skin_file('night-drive')) && ($first['kofi'] ?? '') === 'ab12', $first);
 check('a look\'s skin is nowhere before its look\'s day: not by id, name or anything', strpos(json_encode($b), 'monday') === false && strpos(json_encode($b), 'Monday Skin') === false, $b);
 $abouts = array_column($b['skins'] ?? [], 'about', 'id');
@@ -1123,6 +1125,92 @@ check('and named to the code that covers it', ($b['skins'] ?? null) === ['monday
 unlink($work . '/looks/monday-look.psrptpack');
 [$s, , $b] = call($url, 'GET', ['v' => '1']);
 check('a look whose pack is gone takes its skin with it', !in_array('monday-skin', array_column($b['skins'] ?? [], 'id'), true));
+
+// Matching skins (docs/controller-skins.md, "Matching skins"): sets in skins.json, a set's skins listed
+// only together and once all are out, a code for each friend the set is for, every one holding the whole
+// set, and named so that a gift of one says what it is; credits choose no matching skin
+$set_skins = json_decode((string) file_get_contents($work . '/looks/skins.json'), true);
+$set_skins['skins'] = array_merge($set_skins['skins'], [
+    ['id' => 'golden-hour', 'name' => 'Golden Hour', 'family' => 'matching', 'set' => 'perfect-fit'],
+    ['id' => 'blue-hour', 'name' => 'Blue Hour', 'family' => 'matching', 'set' => 'perfect-fit'],
+    ['id' => 'ace-of-hearts', 'name' => 'Ace of Hearts', 'family' => 'matching', 'set' => 'four-of-a-kind'],
+    ['id' => 'ace-of-spades', 'name' => 'Ace of Spades', 'family' => 'matching', 'set' => 'four-of-a-kind'],
+    ['id' => 'ace-of-clubs', 'name' => 'Ace of Clubs', 'family' => 'matching', 'set' => 'four-of-a-kind'],
+    // its fourth comes later: none of the four is out before it
+    ['id' => 'ace-of-diamonds', 'name' => 'Ace of Diamonds', 'family' => 'matching', 'set' => 'four-of-a-kind', 'from' => gmdate('Y-m-d', time() + 9 * 86400)],
+    // a set skins.json does not have is no set; a look's skin is never of a set
+    ['id' => 'lone-star', 'name' => 'Lone Star', 'family' => 'own', 'set' => 'no-such-set'],
+    ['id' => 'set-of-a-look', 'name' => 'Set Of A Look', 'family' => 'look', 'look' => 'neon-night', 'set' => 'perfect-fit'],
+    // a set of two with three skins named for it is no set at all
+    ['id' => 'trio-1', 'name' => 'Trio 1', 'family' => 'matching', 'set' => 'odd-trio'],
+    ['id' => 'trio-2', 'name' => 'Trio 2', 'family' => 'matching', 'set' => 'odd-trio'],
+    ['id' => 'trio-3', 'name' => 'Trio 3', 'family' => 'matching', 'set' => 'odd-trio'],
+]);
+$set_skins['sets'] = [
+    ['id' => 'perfect-fit', 'name' => 'Perfect Fit', 'of' => 2, 'kofi' => 'EF56', 'about' => "Two skies\ncut as one jigsaw."],
+    ['id' => 'four-of-a-kind', 'name' => 'Four of a Kind', 'of' => 4, 'kofi' => 'GH78'],
+    ['id' => 'odd-trio', 'name' => 'Odd Trio', 'of' => 2],
+    ['id' => 'three-of-them', 'name' => 'Three', 'of' => 3],
+    ['id' => '../escape', 'name' => 'Escape', 'of' => 2],
+];
+file_put_contents($work . '/looks/skins.json', json_encode($set_skins));
+foreach (['golden-hour', 'blue-hour', 'ace-of-hearts', 'ace-of-spades', 'ace-of-clubs', 'ace-of-diamonds', 'lone-star', 'set-of-a-look', 'trio-1', 'trio-2', 'trio-3'] as $sid) {
+    file_put_contents($work . '/looks/' . $sid . '.psrptskin', $skin_file($sid));
+}
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+$listed = array_column($b['skins'] ?? [], null, 'id');
+check('a set of matching skins is listed once all its skins are out', $s === 200 && array_column($b['sets'] ?? [], 'id') === ['perfect-fit']
+    && (($b['sets'] ?? [[]])[0] ?? null) === ['id' => 'perfect-fit', 'name' => 'Perfect Fit', 'of' => 2, 'kofi' => 'ef56', 'about' => 'Two skies cut as one jigsaw.'], $b['sets'] ?? null);
+check('its skins name their set', ($listed['golden-hour']['set'] ?? '') === 'perfect-fit' && ($listed['blue-hour']['set'] ?? '') === 'perfect-fit', $listed['golden-hour'] ?? null);
+check('a set\'s skins come out together: none of the four while one is still to come', !array_intersect(array_keys($listed), ['ace-of-hearts', 'ace-of-spades', 'ace-of-clubs', 'ace-of-diamonds'])
+    && strpos(json_encode($b), 'four-of-a-kind') === false, array_keys($listed));
+check('a set skins.json does not have, or of a look\'s skin, is no set', isset($listed['lone-star']) && !isset($listed['lone-star']['set'])
+    && isset($listed['set-of-a-look']) && !isset($listed['set-of-a-look']['set']), [$listed['lone-star'] ?? null, $listed['set-of-a-look'] ?? null]);
+check('a set with more skins than it is for is no set, nor are its skins out', !array_intersect(array_keys($listed), ['trio-1', 'trio-2', 'trio-3']), array_keys($listed));
+[$s] = call($url, 'GET', ['v' => '1', 'skin' => 'ace-of-hearts']);
+check('nor the file of a set\'s skin before its whole set is out', $s === 404, $s);
+
+[$st, $out, $err] = $cli(['issue', 'kofi-order-0401', 'set:perfect-fit']);
+$pair = preg_match_all($code_re, $out, $m) === 2 ? $m[0] : [];
+check('the operator makes a set\'s codes: one for each friend', $st === 0 && count($pair) === 2 && $pair[0] !== $pair[1], [$st, $out, $err]);
+[$st, $out] = $cli(['issue', 'kofi-order-0402', 'set:four-of-a-kind']);
+check('four for a set of four', $st === 0 && preg_match_all($code_re, $out) === 4, [$st, $out]);
+[$st, , $err] = $cli(['issue', 'kofi-order-0403', 'set:odd-trio']);
+[$st2] = $cli(['issue', 'kofi-order-0404', 'set:no-such-set']);
+[$st3] = $cli(['issue', 'kofi-order-0405', 'neon-night', 'set:perfect-fit']);
+check('none for a set that is none, nor a set together with anything else', $st === 1 && $st2 === 1 && $st3 === 1, [$st, $st2, $st3, $err]);
+[$s, , $b] = $peek($pair[1] ?? '');
+check('a peek into a set\'s code: both skins, and its set, for the gift', $s === 200 && ($b['skins'] ?? null) === ['golden-hour', 'blue-hour'] && ($b['set'] ?? '') === 'perfect-fit'
+    && ($b['looks'] ?? null) === [] && ($b['skin_credits'] ?? null) === 0 && ($b['used'] ?? null) === 0, [$s, $b]);
+$pair_owner = $b64(random_bytes(32));
+$friend_owner = $b64(random_bytes(32));
+[$s, , $b] = $redeem($pair[0] ?? '', $pair_owner);
+[$s2, , $b2] = $redeem($pair[1] ?? '', $friend_owner);
+check('each code redeems on its own, with the whole set', $s === 200 && $s2 === 200 && ($b['skins'] ?? null) === ['golden-hour', 'blue-hour'] && ($b['set'] ?? '') === 'perfect-fit'
+    && ($b2['skins'] ?? null) === ['golden-hour', 'blue-hour'], [$b, $b2]);
+[, , $b] = $peek($pair[1] ?? '');
+[, , $b0] = $peek($pair[0] ?? '');
+check('and counts its own installations', ($b['used'] ?? null) === 1 && ($b0['used'] ?? null) === 1, [$b, $b0]);
+[$st, $out] = $cli(['issue', 'kofi-order-0406', 'credits:2']);
+$set_credits = preg_match($code_re, $out, $m) === 1 ? $m[0] : '';
+$redeem($set_credits, $pair_owner);
+[$s, , $b] = $choose($set_credits, $pair_owner, 'golden-hour');
+check('skins to choose never pick a matching skin: it comes only with its set', $s === 403 && ($b['code'] ?? '') === 'set', [$s, $b]);
+[$s, , $b] = $choose($set_credits, $pair_owner, 'lone-star');
+check('but any other skin', $s === 200 && ($b['skins'] ?? null) === ['lone-star'], [$s, $b]);
+[$words] = $lib('$dir = psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR); return psrpt_looks_code_words(["skins" => ["golden-hour", "blue-hour"], "set" => "perfect-fit"], [],'
+    . ' psrpt_looks_skins_list($dir), [], psrpt_looks_sets_list($dir));', []);
+check('a set\'s code in words for its e-mail', $words === 'the matching skins Perfect Fit (Golden Hour and Blue Hour)', $words);
+[$made, $err] = $lib('$dir = psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR); $made = psrpt_looks_set_codes_create($codes, $dir, "four-of-a-kind", "kofi-order-0407", $in[0]);'
+    . ' return [$made, array_map(fn ($c) => json_decode((string) file_get_contents(psrpt_looks_code_file($codes, $c)), true), $made ?? [])];', [$mark('pair@example.com')]);
+[$four, $records] = is_array($made) ? $made : [[], []];
+check('the shop\'s webhook makes a set\'s codes with the order\'s mail mark, each with the whole set, even before it is out', count((array) $four) === 4 && count((array) $records) === 4
+    && array_filter((array) $records, fn ($r) => ($r['set'] ?? '') !== 'four-of-a-kind' || ($r['skins'] ?? []) !== ['ace-of-hearts', 'ace-of-spades', 'ace-of-clubs', 'ace-of-diamonds']
+        || ($r['mail'] ?? '') !== $mark('pair@example.com') || ($r['looks'] ?? null) !== [] || ($r['owners'] ?? null) !== []) === [], [$made, $err]);
+[$s, , $b] = $peek(((array) $four)[0] ?? '');
+check('a code of a set not out yet says nothing of it', $s === 200 && ($b['skins'] ?? null) === [] && !isset($b['set']) && strpos(json_encode($b), 'ace-of') === false, [$s, $b]);
+[$none] = $lib('$dir = psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR); return psrpt_looks_set_codes_create($codes, $dir, "odd-trio", "kofi-order-0408");', []);
+check('and none for a set that is none', $none === null, $none);
 
 // Purchases linked by e-mail (docs/kofi-link.md): a number to the orders' address links an installation,
 // which then lists, uses and gives what the address bought, never seeing one of its codes
@@ -1374,6 +1462,179 @@ check('a web page is refused', $s === 403, $s);
 [$s, $raw] = call($url, 'POST', ['v' => '1', 'action' => 'get', 'id' => 'neon-night', 'key' => $ann], ['Origin: https://evil.example']);
 check('also with a valid key', $s === 403 && $raw !== $pack, $s);
 
+// Nameplates (docs/controller-skins.md "Nameplates"): a code of them, its proofs "plate:<id>"; and
+// Bring your friends (docs/friends.md): an invite code, new friends' installations vouching once
+// each, from two networks over two days, and the Kindred set as one code linked to the inviter
+file_put_contents($work . '/proof.key', $b64(sodium_crypto_sign_secretkey($proof_pair)));
+// The looks' own nameplates as data (plates.json): out with their look, never before it, only well-formed
+file_put_contents($work . '/looks/plates.json', json_encode(['plates' => [
+    ['id' => 'neon-night', 'name' => 'Neon Night', 'look' => 'neon-night', 'deco' => 'steam', 'ring' => ['#ff2bd6', '#00f2ff'],
+        'glow' => 'rgba(0, 242, 255, 0.6)', 'text' => ['#ffffff', '#ff6be3'], 'accent' => ['#ff2bd6', 'javascript:x']],
+    ['id' => 'later', 'name' => 'Later', 'look' => 'later', 'deco' => 'steam', 'ring' => ['#111111', '#222222'], 'glow' => '#333333',
+        'text' => ['#444444', '#555555']],
+    ['id' => 'broken', 'name' => 'Broken', 'ring' => ['red'], 'glow' => '#333333', 'text' => ['#444444', '#555555']],
+    ['id' => 'aurora', 'name' => 'Not ours to change', 'ring' => ['#111111', '#222222'], 'glow' => '#333333', 'text' => ['#444444', '#555555']],
+]]));
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+$served = array_column($b['plates'] ?? [], null, 'id');
+check('the looks\' own nameplates are listed out with their look, as data', array_keys($served) === ['neon-night']
+    && ($served['neon-night']['deco'] ?? '') === 'steam' && ($served['neon-night']['accent'] ?? []) === ['#ff2bd6'], $b['plates'] ?? null);
+[$st, $out] = $cli(['issue', 'kofi-plate-0003', 'plate:neon-night']);
+check('a code for a look\'s own nameplate once it is out', $st === 0 && strpos($out, 'nameplate neon-night') !== false, [$st, $out]);
+[$st] = $cli(['issue', 'kofi-plate-0004', 'plate:later']);
+check('not before its look', $st === 1, $st);
+[$st, $out, $err] = $cli(['issue', 'kofi-plate-0001', 'plate:aurora', 'plate:imp']);
+check('the operator issues a code for nameplates', $st === 0 && preg_match($code_re, $out, $m) === 1 && strpos($out, 'nameplate aurora') !== false, [$st, $out, $err]);
+$plate_code = $m[0] ?? '';
+[$st, , $err] = $cli(['issue', 'kofi-plate-0002', 'plate:nope']);
+check('not a nameplate there is none of', $st === 1, [$st, $err]);
+$plate_owner = $b64(random_bytes(32));
+$plate_inst = $b64(sodium_crypto_sign_publickey(sodium_crypto_sign_keypair()));
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'redeem', 'code' => $plate_code, 'owner' => $plate_owner, 'inst' => $plate_inst]);
+$items = $proofs_of($b);
+check('redeemed, it names its nameplates and proves each', $s === 200 && ($b['plates'] ?? null) === ['aurora', 'imp']
+    && isset($items['plate:aurora'], $items['plate:imp']) && ($items['plate:aurora']['inst'] ?? '') === $plate_inst, [$s, $b]);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $plate_owner, 'inst' => $plate_inst]);
+check('and its proofs come again with action=proof', $s === 200 && isset($proofs_of($b)['plate:aurora']), [$s, $b]);
+
+// A look's full set on Ko-fi: its own pieces found by its id, and a code that holds them all
+file_put_contents($work . '/looks/emotes.json', json_encode(['emotes' => [
+    ['id' => 'neon-signs', 'name' => 'Neon Signs', 'look' => 'neon-night', 'version' => 1],
+    ['id' => 'kindred', 'name' => 'Kindred', 'look' => 'kindred', 'earned' => true, 'version' => 1],
+]]));
+file_put_contents($work . '/looks/entrances.json', json_encode(['entrances' => [['id' => 'neon-arrival', 'look' => 'neon-night']]]));
+[$pieces] = $lib('return [psrpt_looks_look_pieces(psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR), "neon-night"),
+    psrpt_looks_look_pieces(psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR), "ember"),
+    psrpt_looks_look_pieces(psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR), "kindred"),
+    psrpt_looks_look_pieces(psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR), "arctic")];');
+check('a look\'s own pieces: its nameplate, emote pack and entrance by its id', ($pieces[0] ?? null) === ['plate' => 'neon-night', 'emotes' => 'neon-signs', 'entrance' => 'neon-arrival'], $pieces);
+check('a look whose nameplate is a built-in one of its id (Ember)', ($pieces[1] ?? null) === ['plate' => 'ember', 'emotes' => '', 'entrance' => ''], $pieces);
+check('never an earned look\'s pieces, and none for a look without them', ($pieces[2] ?? null) === ['plate' => '', 'emotes' => '', 'entrance' => '']
+    && ($pieces[3] ?? null) === ['plate' => '', 'emotes' => '', 'entrance' => ''], $pieces);
+[$set_code] = $lib('return psrpt_looks_code_create($codes, ["neon-night"], "kofi-order-set-1", "", "", ["night-drive"], 0, ["neon-signs"], ["neon-night", "not a plate!"], ["neon-arrival"]);');
+$set_files = glob($work . '/looks/codes/*.json') ?: [];
+$set_found = null;
+foreach ($set_files as $f) {
+    $rec = json_decode((string) file_get_contents($f), true);
+    if (is_array($rec) && ($rec['order'] ?? '') === hash('sha256', 'kofi-order-set-1')) {
+        $set_found = $rec;
+    }
+}
+check('a full set\'s code holds the look, its skin, emote pack, nameplate and entrance', is_array($set_found)
+    && ($set_found['looks'] ?? null) === ['neon-night'] && ($set_found['skins'] ?? null) === ['night-drive'] && ($set_found['emotes'] ?? null) === ['neon-signs']
+    && ($set_found['plates'] ?? null) === ['neon-night'] && ($set_found['entrances'] ?? null) === ['neon-arrival'], $set_found);
+[$st, $out] = $cli(['issue', 'kofi-set-0002', 'neon-night', 'entrance:neon-arrival', 'credits:2']);
+check('by hand too: an entrance of entrances.json, with a look and skins to choose', $st === 0 && strpos($out, 'entrance neon-arrival') !== false
+    && strpos($out, '2 skin(s) to choose') !== false, [$st, $out]);
+[$st] = $cli(['issue', 'kofi-set-0003', 'entrance:nope']);
+check('not an entrance there is none of', $st === 1, $st);
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+check('the list names a look\'s own pack\'s look, and an earned pack as earned', $s === 200
+    && ($b['emotes'] ?? null) === [['id' => 'neon-signs', 'name' => 'Neon Signs', 'kofi' => '', 'version' => 1, 'look' => 'neon-night'],
+        ['id' => 'kindred', 'name' => 'Kindred', 'kofi' => '', 'version' => 1, 'look' => 'kindred', 'earned' => true]], [$s, $b['emotes'] ?? null]);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'peek', 'code' => (string) $set_code]);
+check('peek names a full set\'s emote pack, nameplate and entrance too (for gifts)', $s === 200 && ($b['emotes'] ?? null) === ['neon-signs']
+    && ($b['plates'] ?? null) === ['neon-night'] && ($b['entrances'] ?? null) === ['neon-arrival'], [$s, $b]);
+unlink($work . '/looks/emotes.json');
+unlink($work . '/looks/entrances.json');
+
+$inviter = $b64(random_bytes(32));
+$inviter_pair = sodium_crypto_sign_keypair();
+$inviter_inst = $b64(sodium_crypto_sign_publickey($inviter_pair));
+call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $inviter, 'inst' => $inviter_inst]);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'invite', 'owner' => $inviter]);
+$r = (string) ($b['r'] ?? '');
+check('one\'s invite code, nobody vouched yet', $s === 200 && preg_match('/^[2-9a-hjkmnp-z]{10}$/', $r) === 1 && ($b['friends'] ?? -1) === 0
+    && ($b['rewarded'] ?? null) === false, [$s, $b]);
+[, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'invite', 'owner' => $inviter]);
+check('the same code every time', ($b['r'] ?? '') === $r, $b);
+$friend = function (string $network, ?string $code = null, ?string $secret_key = null) use ($url, $b64, &$r): array {
+    $pair = sodium_crypto_sign_keypair();
+    $inst = $b64(sodium_crypto_sign_publickey($pair));
+    $code = $code ?? $r;
+    $sig = $b64(sodium_crypto_sign_detached('psrpt-vouch1 ' . $code, $secret_key ?? sodium_crypto_sign_secretkey($pair)));
+    return [$inst, $sig, call($url, 'POST', ['v' => '1', 'action' => 'vouch', 'r' => $code, 'inst' => $inst, 'sig' => $sig], ['X-Test-Client: ' . $network])];
+};
+[, , [$s, , $b]] = $friend('203.0.113.7', null, sodium_crypto_sign_secretkey(sodium_crypto_sign_keypair()));
+check('a vouch signed by another key counts for nothing', $s === 400, [$s, $b]);
+[, , [$s, , $b]] = $friend('203.0.113.7', 'zzzzzzzzzz');
+check('nor one for an invite there is none of', $s === 404 && ($b['code'] ?? '') === 'unknown', [$s, $b]);
+$own_sig = $b64(sodium_crypto_sign_detached('psrpt-vouch1 ' . $r, sodium_crypto_sign_secretkey($inviter_pair)));
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'vouch', 'r' => $r, 'inst' => $inviter_inst, 'sig' => $own_sig], ['X-Test-Client: 203.0.113.7']);
+check('the inviter\'s own installation never vouches', $s === 403 && ($b['code'] ?? '') === 'own', [$s, $b]);
+[$first_inst, $first_sig, [$s, , $b]] = $friend('203.0.113.7');
+check('a new friend vouches', $s === 200 && ($b['ok'] ?? null) === true && ($b['done'] ?? null) === false, [$s, $b]);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'vouch', 'r' => $r, 'inst' => $first_inst, 'sig' => $first_sig], ['X-Test-Client: 198.51.100.9']);
+check('an installation vouches once in its life', $s === 409 && ($b['code'] ?? '') === 'already', [$s, $b]);
+[, , [$s, , $b]] = $friend('203.0.113.80');
+[, , [$s2, , $b2]] = $friend('203.0.113.99');
+check('three from one network on one day: not yet', $s === 200 && $s2 === 200 && ($b2['done'] ?? null) === false, [$s, $b, $s2, $b2]);
+[, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'invite', 'owner' => $inviter]);
+check('three have vouched, not rewarded yet', ($b['friends'] ?? 0) === 3 && ($b['rewarded'] ?? null) === false && !isset($b['code']), $b);
+$invite_file = $work . '/looks/codes/invites/o-' . hash('sha256', $inviter) . '.json';
+$kept = json_decode((string) file_get_contents($invite_file), true);
+check('of the friends only a network\'s keyed hash and a day are kept', is_array($kept) && count($kept['vouches'] ?? []) === 3
+    && strpos((string) json_encode($kept), '203.0.113') === false && strpos((string) json_encode($kept), $first_inst) === false, $kept);
+// The first came yesterday (the file as a day later would have it)
+$kept['vouches'][0]['d'] = gmdate('Y-m-d', time() - 86400);
+file_put_contents($invite_file, json_encode($kept));
+[, , [$s, , $b]] = $friend('198.51.100.20');
+check('a fourth from another network, on another day than the first: the set', $s === 200 && ($b['done'] ?? null) === true, [$s, $b]);
+[, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'invite', 'owner' => $inviter]);
+$kindred = (string) ($b['code'] ?? '');
+check('the inviter learns it with its code', ($b['rewarded'] ?? null) === true && preg_match($code_re, $kindred) === 1, $b);
+$kept = json_decode((string) file_get_contents($invite_file), true);
+check('and of the friends nothing stays but how many they were', is_array($kept) && !isset($kept['vouches']) && ($kept['friends'] ?? 0) === 4, $kept);
+$record = json_decode((string) file_get_contents($work . '/looks/codes/' . hash('sha256', $kindred) . '.json'), true);
+check('the Kindred set, of every kind one, the inviter\'s already', is_array($record) && ($record['skins'] ?? []) === ['kindred']
+    && ($record['plates'] ?? []) === ['kindred'] && ($record['emotes'] ?? []) === ['kindred'] && ($record['entrances'] ?? []) === ['kindred']
+    && ($record['looks'] ?? []) === ['kindred'] && ($record['owners'] ?? []) === [hash('sha256', $inviter)], $record);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'proof', 'owner' => $inviter, 'inst' => $inviter_inst]);
+check('its nameplate\'s proof comes with the others', $s === 200 && isset($proofs_of($b)['plate:kindred']), [$s, $b]);
+[, , [$s, , $b]] = $friend('192.0.2.5');
+check('later friends change nothing', $s === 200 && ($b['done'] ?? null) === true, [$s, $b]);
+// The Kindred look is earned: listed as such with no Ko-fi item, never a supporter key's, the inviter's by the set's code
+$looks_before = (string) file_get_contents($work . '/looks/looks.json');
+$listed = json_decode($looks_before, true);
+$listed['looks'][] = ['id' => 'kindred', 'name' => 'Kindred', 'version' => 1, 'from' => '2020-01-01', 'earned' => true, 'kofi' => 'shouldvanish'];
+file_put_contents($work . '/looks/looks.json', json_encode($listed));
+file_put_contents($work . '/looks/kindred.psrptpack', json_encode(['psrptpack' => 1, 'id' => 'kindred', 'name' => 'Kindred', 'files' => []]));
+[$s, , $b] = call($url, 'GET', ['v' => '1']);
+$kindred_line = array_values(array_filter($b['looks'] ?? [], fn ($l) => ($l['id'] ?? '') === 'kindred'))[0] ?? [];
+check('an earned look is listed as earned, with no Ko-fi item', ($kindred_line['earned'] ?? null) === true && !isset($kindred_line['kofi']), $kindred_line);
+[$s, , $b] = call($url, 'POST', ['v' => '1', 'action' => 'get', 'id' => 'kindred', 'key' => $ann]);
+check('a supporter key does not get it', $s === 403 && ($b['code'] ?? '') === 'earned', [$s, $b]);
+[$s, $raw] = call($url, 'POST', ['v' => '1', 'action' => 'get', 'id' => 'kindred', 'owner' => $inviter]);
+check('the one who brought their friends does, by the set\'s code', $s === 200 && strpos($raw, '"id":"kindred"') !== false, [$s, substr($raw, 0, 80)]);
+// A vouch's network is forgotten 30 days after it: its hash goes, and it keeps counting as a network of its own
+[$forgot] = $lib('$now = gmmktime(12, 0, 0, 3, 1, 2027);
+    return [psrpt_looks_vouches_forget([["n" => "aa", "d" => "2027-01-10"], ["n" => "aa", "d" => "2027-01-11"], ["n" => "bb", "d" => "2027-01-12"],
+        ["n" => "bb", "d" => "2027-02-25"], ["n" => "cc", "d" => "2027-02-26"]], $now),
+        psrpt_looks_vouch_networks(psrpt_looks_vouches_forget([["n" => "aa", "d" => "2027-01-10"], ["n" => "aa", "d" => "2027-01-11"],
+        ["n" => "bb", "d" => "2027-01-12"], ["n" => "bb", "d" => "2027-02-25"], ["n" => "cc", "d" => "2027-02-26"]], $now))];');
+check('old vouches lose their network and keep their day; one per forgotten network still counts', ($forgot[0] ?? null) === [
+    ['n' => '', 'd' => '2027-01-10', 'x' => 1], ['n' => '', 'd' => '2027-01-11'], ['n' => '', 'd' => '2027-01-12'],
+    ['n' => 'bb', 'd' => '2027-02-25'], ['n' => 'cc', 'd' => '2027-02-26']], $forgot);
+check('so the networks still number three (aa forgotten, bb and cc known)', ($forgot[1] ?? null) === 3, $forgot);
+@mkdir($work . '/looks/codes/invites', 0700, true);
+file_put_contents($work . '/looks/codes/invites/o-' . str_repeat('ab', 32) . '.json', json_encode(['r' => 'zzzzzzzzzz', 'made' => 1,
+    'vouches' => [['n' => str_repeat('f', 64), 'd' => '2020-01-01']]]));
+file_put_contents($work . '/looks/codes/invites/o-' . str_repeat('cd', 32) . '.json', json_encode(['r' => 'yyyyyyyyyy', 'made' => 1, 'friends' => 3,
+    'code' => 'X', 'rewarded' => 1]));
+@unlink($work . '/looks/codes/invites/swept');
+[$swept] = $lib('psrpt_looks_invites_sweep($codes, time()); return [json_decode((string) file_get_contents($codes . "/invites/o-' . str_repeat('ab', 32) . '.json"), true),
+    (string) file_get_contents($codes . "/invites/swept")];');
+check('the daily sweep forgets old networks of invites nobody vouched for again', ($swept[0]['vouches'] ?? null) === [['n' => '', 'd' => '2020-01-01', 'x' => 1]]
+    && ($swept[1] ?? '') === gmdate('Y-m-d'), $swept);
+check('and leaves a rewarded one as it is', (string) file_get_contents($work . '/looks/codes/invites/o-' . str_repeat('cd', 32) . '.json')
+    === json_encode(['r' => 'yyyyyyyyyy', 'made' => 1, 'friends' => 3, 'code' => 'X', 'rewarded' => 1]));
+unlink($work . '/looks/codes/invites/o-' . str_repeat('ab', 32) . '.json');
+unlink($work . '/looks/codes/invites/o-' . str_repeat('cd', 32) . '.json');
+
+file_put_contents($work . '/looks/looks.json', $looks_before);
+unlink($work . '/looks/kindred.psrptpack');
+unlink($work . '/proof.key');
+
 check('the folder is never served', is_file($work . '/looks/.htaccess'));
 $text = (string) @file_get_contents($log);
 check('no warning, notice or error', preg_match('/(Warning|Notice|Deprecated|Fatal error|Parse error)/', $text) === 0, $text);
@@ -1381,6 +1642,7 @@ check('no key in the folder', strpos(implode('', array_map('file_get_contents', 
 
 proc_terminate($process);
 proc_close($process);
+
 $remove = function (string $path) use (&$remove): void {
     if (is_dir($path) && !is_link($path)) {
         foreach (scandir($path) ?: [] as $n) {

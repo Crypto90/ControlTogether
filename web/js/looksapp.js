@@ -14,6 +14,7 @@
 //                  checkSupporter {key} -> {valid, until, why}
 //                  setLook {kind, colour, colourDs4, colourXb, shape, skin, version, supporterKey}
 //                  setProofs {proofs}             the looks server's proofs of what this installation bought
+//                  setPlate {id}                  one's nameplate ('' for none): friends and the next session see it
 //                  open {url}                     a link (Ko-fi), outside the app
 //                  redeemed {code, ok, note}      what ctLooks.redeem() said (a gift from a friend: the app
 //                                                 hands it on to the friends page, ctFriends.giftOpened)
@@ -31,9 +32,12 @@ import { SkinsDialog } from './skinsdialog.js';
 import { SkinPadView } from './skinpad.js';
 import { readSkinBody } from './skinrender.js';
 import { REDEEMED_KEY, nextLook, parseList } from './live/lookpacks.js';
+import { parseSets, withSet } from './skinsets.js';
 import { teaserCard } from './live/lookcards.js';
 import { cancelDialog, moveIn, topDialog } from './padnav.js';
 import { KofiLink, stateOf, whatOfPurchase } from './kofilink.js';
+import { addPlates, allPlates, nameplateOf, sold } from './nameplates.js';
+import { plateFrame, plateName } from './plateview.js';
 
 const LOOKS_URL = 'https://gamernova.net/api/psrpt_looks.php';
 const KOFI_SHOP = 'https://ko-fi.com/crypto90/shop';
@@ -43,7 +47,52 @@ const KEY_OWNED = 'ct.skins.owned';
 const KEY_CODES = 'ct.skins.codes';
 const KEY_FROM_CODE = 'ct.supporter.fromCode';
 const KEY_PROOFS_AT = 'ct.skins.proofsAt';
-const FAMILIES = [['look', 'From our looks'], ['classic', 'Inspired by classics'], ['own', 'Our own']];
+const KEY_PLATE = 'ct.skins.plate';
+const KEY_PLATES = 'ct.skins.plates';
+
+/**
+ * The nameplates the looks server's proofs say this installation owns ("plate:<id>"): read from
+ * the proofs' own words for the list here; the app checks each proof's signature before a session
+ * shows the plate (ct_plate_owned, ct_session_set_plate).
+ */
+export function platesOfProofs(proofs) {
+  const out = new Set();
+  for (const proof of Array.isArray(proofs) ? proofs : []) {
+    const parts = typeof proof === 'string' && proof.startsWith('psrpt-o1.') ? proof.slice(9).split('.') : [];
+    if (parts.length !== 2) continue;
+    try {
+      const payload = JSON.parse(atob(parts[0].replace(/-/g, '+').replace(/_/g, '/')));
+      const m = typeof payload.item === 'string' ? /^plate:([a-z0-9][a-z0-9-]{0,31})$/.exec(payload.item) : null;
+      if (m && !(payload.exp && payload.exp * 1000 < Date.now())) out.add(m[1]);
+    } catch (e) {
+      // not one
+    }
+  }
+  return [...out];
+}
+const FAMILIES = [['look', 'From our looks'], ['matching', 'Matching, for friends'], ['classic', 'Inspired by classics'], ['own', 'Our own']];
+const MATCHING_NOTE = 'Sets of skins that belong together, for two or for four. One item brings a code for each of you, and every code holds the whole set: each picks a skin of it, and you match in every session.';
+
+/** A matching skin: one of a set, had only with its set (a code for each friend). */
+const inSet = (s) => !!s && typeof s.set === 'string' && s.set.length > 0;
+/** A set's item on Ko-fi, as the shop has it: 5 € for two, 9 € for four. */
+const setPrice = (of) => (of === 4 ? '9 €' : '5 €');
+const setUrl = (s) => (s && s.setKofi ? `https://ko-fi.com/s/${s.setKofi}` : KOFI_SHOP);
+
+/** The sets of a list of skins, in the list's order: [{set, name, of, kofi, about, members}]. */
+export function setsOf(list) {
+  const out = [];
+  const at = new Map();
+  for (const s of list) {
+    if (!inSet(s)) continue;
+    if (!at.has(s.set)) {
+      at.set(s.set, out.length);
+      out.push({ set: s.set, name: s.setName || s.set, of: s.setOf || 2, kofi: s.setKofi || '', about: s.setAbout || '', members: [] });
+    }
+    out[at.get(s.set)].members.push(s);
+  }
+  return out;
+}
 
 function post(message) {
   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
@@ -258,7 +307,11 @@ class Page {
       skins.set(REDEEMED_KEY, JSON.stringify([...new Set([...had, ...a.looks.filter((id) => typeof id === 'string')])]));
     }
     skins.setCode(code, a.skin_credits || 0);
-    if (Array.isArray(a.proofs) && a.proofs.length) call('setProofs', { proofs: a.proofs });
+    if (Array.isArray(a.proofs) && a.proofs.length) {
+      call('setProofs', { proofs: a.proofs });
+      this.keepPlates(platesOfProofs(a.proofs));
+    }
+    if (Array.isArray(a.plates)) this.keepPlates(a.plates.filter((id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(id)));
     if (a.member === 'active' && a.key && (!skins.supporter || skins.get(KEY_FROM_CODE, ''))) {
       skins.set(KEY_FROM_CODE, '1');
       super_setKey(a.key);
@@ -323,12 +376,13 @@ class Page {
     }
     if (this.kofi.linked) await this.kofi.refresh();
     const at = Number(skins.get(KEY_PROOFS_AT, '0')) || 0;
-    if ((skins.owned.length || Object.keys(skins.codes).length || skins.supporter) && Date.now() - at > 6 * 3600 * 1000) {
+    if ((skins.owned.length || Object.keys(skins.codes).length || skins.supporter || this.ownedPlates.length) && Date.now() - at > 6 * 3600 * 1000) {
       // With the supporter key (to the project's own server only): also the supporter's proof, which a
       // Hello carries instead of the key; the app keeps it with the others
       const { answer } = await this.server({ action: 'proof', ...(skins.supporter ? { key: skins.supporterKey } : {}) });
       if (answer && answer.ok && Array.isArray(answer.proofs) && answer.proofs.length) {
         call('setProofs', { proofs: answer.proofs });
+        this.keepPlates(platesOfProofs(answer.proofs));
         skins.set(KEY_PROOFS_AT, String(Date.now()));
       }
     }
@@ -339,7 +393,11 @@ class Page {
     const r = await call('fetch', { url: LOOKS_URL + '?v=1' });
     try {
       const a = JSON.parse(r && r.text);
-      this.list = Array.isArray(a.skins) ? a.skins.filter((s) => s && typeof s.id === 'string') : [];
+      // A matching skin with its set's name, size and Ko-fi item (a set the list does not have is none)
+      const sets = parseSets(a);
+      this.list = Array.isArray(a.skins) ? a.skins.filter((s) => s && typeof s.id === 'string').map((s) => withSet(s, sets)) : [];
+      // The looks' own nameplates, out with their looks (nameplates.js draws them from these data)
+      addPlates(a.plates);
       for (const l of Array.isArray(a.looks) ? a.looks : []) if (l && typeof l.id === 'string') this.looksNames[l.id] = String(l.name || l.id);
       // The skin of next week's look: its tease and the look's day and hint, nothing that names it
       this.nextRaw = parseList(a).next;
@@ -382,7 +440,88 @@ class Page {
   // ------------------------------------------------------------ the groups
 
   groups() {
-    return [this.skinsGroup(), this.codesGroup()];
+    return [this.skinsGroup(), this.platesGroup(), this.codesGroup()];
+  }
+
+  // ------------------------------------------------------------ the nameplate
+
+  /** The nameplates bought here (by their proofs, or a code's answer); a supporter has every one. */
+  get ownedPlates() {
+    try {
+      const v = JSON.parse(skins.get(KEY_PLATES, '[]'));
+      return Array.isArray(v) ? v.filter((id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(id)) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  keepPlates(ids) {
+    if (!ids.length) return;
+    skins.set(KEY_PLATES, JSON.stringify([...new Set([...this.ownedPlates, ...ids])]));
+  }
+
+  ownsPlate(id) {
+    // A supporter has every one sold; Kindred (Bring your friends) only by its proof
+    return !id || (skins.supporter && sold(id)) || this.ownedPlates.includes(id);
+  }
+
+  /** The nameplate worn: one's choice, while it is one's own. */
+  get plate() {
+    const id = skins.get(KEY_PLATE, '');
+    return nameplateOf(id) && this.ownsPlate(id) ? id : '';
+  }
+
+  setPlate(id) {
+    skins.set(KEY_PLATE, id);
+    call('setPlate', { id });
+    this.draw();
+  }
+
+  platesGroup() {
+    const supporter = skins.supporter;
+    const rows = [row({
+      title: 'Your nameplate',
+      textMin: 150,
+      subtitle: supporter ? 'A frame round your picture and your name in its colours: your friends see it, and everybody you play with. As a supporter every nameplate is yours.'
+        : 'A frame round your picture and your name in its colours: your friends see it, and everybody you play with. 2 € each on Ko-fi, yours for good; or every one while you\'re a supporter.',
+      controls: supporter ? [] : [pill('ghost', 'Ko-fi shop', 'link', () => call('open', { url: KOFI_SHOP }))],
+    })];
+    const g = group('Nameplate', rows);
+    const grid = el('div', 'plate-grid');
+    grid.setAttribute('role', 'radiogroup');
+    grid.setAttribute('aria-label', 'Your nameplate');
+    const worn = this.plate;
+    // The apps' own and the looks' own the server listed (only those out, with their looks)
+    for (const id of ['', ...Object.keys(allPlates())]) grid.append(this.plateTile(id, worn));
+    g.card.append(grid);
+    return g;
+  }
+
+  plateTile(id, worn) {
+    const owned = this.ownsPlate(id);
+    const chosen = worn === id;
+    const plate = nameplateOf(id);
+    const name = plate ? plate.name : 'None';
+    const b = el('button', 'plate-tile' + (chosen ? ' chosen' : '') + (owned ? '' : ' locked'));
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', chosen ? 'true' : 'false');
+    const earned = !!id && !sold(id);
+    b.setAttribute('aria-label', owned ? name : earned ? `${name}, not yours yet: bring three friends` : `${name}, not yours yet: 2 € on Ko-fi`);
+    const face = el('span', 'plate-face');
+    const disc = el('span', 'plate-disc');
+    face.append(disc);
+    const frame = plateFrame(id, 52, { hover: b });
+    if (frame) face.append(frame);
+    const label = plateName(el('b', 'plate-name', name), id);
+    const line = el('small', 'plate-line', chosen ? 'In use' : owned ? 'Use' : earned ? 'Bring 3 friends' : '2 € · Ko-fi');
+    b.append(face, label, line);
+    b.addEventListener('click', () => {
+      if (owned) {
+        if (!chosen) this.setPlate(id);
+      } else if (!earned) call('open', { url: KOFI_SHOP });
+    });
+    return b;
   }
 
   skinsGroup() {
@@ -393,20 +532,26 @@ class Page {
       textMin: 150,
       subtitle: supporter ? 'Every skin is yours as a supporter. Everybody in your sessions sees the one you wear.'
         : credits ? `You may choose ${credits} more skin${credits === 1 ? '' : 's'} with your code: try one on, then choose it. It stays yours.`
-          : 'Each 3 € on Ko-fi, any four for 9 €, or all of them with a membership. Try one on to see it on your controller.',
+          : 'Each 3 € on Ko-fi, any four for 9 €, matching sets with a code for each friend 5 € for two or 9 € for four, or all of them with a membership. Try one on to see it on your controller.',
       controls: supporter ? [] : [pill('ghost', 'Ko-fi shop', 'link', () => call('open', { url: KOFI_SHOP }))],
     });
     const rows = [intro];
     const trying = this.tryOn ? (this.list || []).find((s) => s.id === this.tryOn) : null;
     if (trying) {
       const controls = [];
-      if (credits > 0 && !this.owns(trying.id)) controls.push(pill('primary', `Choose it · ${credits} left`, '', () => this.confirmChoose(trying)));
-      if (!this.owns(trying.id)) controls.push(pill('ghost', 'Get it · 3 €', 'link', () => call('open', { url: trying.kofi ? 'https://ko-fi.com/s/' + trying.kofi : KOFI_SHOP })));
+      if (inSet(trying)) {
+        // A matching skin comes with its set: a code for each friend
+        if (!this.owns(trying.id)) controls.push(pill('ghost', trying.setOf === 4 ? 'All four · 9 €' : 'Both · 5 €', 'link', () => call('open', { url: setUrl(trying) })));
+      } else {
+        if (credits > 0 && !this.owns(trying.id)) controls.push(pill('primary', `Choose it · ${credits} left`, '', () => this.confirmChoose(trying)));
+        if (!this.owns(trying.id)) controls.push(pill('ghost', 'Get it · 3 €', 'link', () => call('open', { url: trying.kofi ? 'https://ko-fi.com/s/' + trying.kofi : KOFI_SHOP })));
+      }
       controls.push(pill('ghost', 'Take it off', '', () => {
         this.tryOn = '';
         this.draw();
       }));
-      rows.push(row({ title: `Trying on ${trying.name}`, subtitle: trying.about || 'On the stage above, on the controller everybody sees.', textMin: 150, controls }));
+      const codes = inSet(trying) && !this.owns(trying.id) ? ` ${trying.setName}: ${trying.setOf === 4 ? 'four codes, one for you and three to give' : 'two codes, one for you and one to give'}.` : '';
+      rows.push(row({ title: `Trying on ${trying.name}`, subtitle: (trying.about || 'On the stage above, on the controller everybody sees.') + codes, textMin: 150, controls }));
     }
     if (trying && this.confirming === trying.id) {
       rows.push(row({
@@ -436,6 +581,17 @@ class Page {
       const teased = family === 'look' && !!nextSkin && !!nextSkin.skinTease;
       if (!list.length && !teased) continue;
       g.card.append(el('h4', 'skin-section', title));
+      if (family === 'matching') {
+        // By their set: the set first (its item: a code for each friend), then its skins
+        g.card.append(el('p', 'skin-section-note', MATCHING_NOTE));
+        for (const set of setsOf(list)) {
+          if (set.about) g.card.append(el('p', 'skin-set-note', `${set.name} · ${set.about}`));
+          const grid = el('div', 'skin-grid');
+          grid.append(this.setCard(set), ...set.members.map((s) => this.card(s, credits)));
+          g.card.append(grid);
+        }
+        continue;
+      }
       const grid = el('div', 'skin-grid');
       if (teased) grid.append(teaserCard(nextSkin, { skin: true, supporter }));
       grid.append(...list.map((s) => this.card(s, credits)));
@@ -475,7 +631,8 @@ class Page {
     const owned = this.owns(s.id);
     const inUse = this.worn === s.id;
     const line = inUse ? 'In use' : owned ? 'Use' : this.tryOn === s.id ? 'Trying on'
-      : credits > 0 && !skins.supporter ? 'Try it on · choose it' : 'Try it on · 3 €';
+      : inSet(s) ? (s.setOf === 4 ? 'Try it on · for four' : 'Try it on · for two')
+        : credits > 0 && !skins.supporter ? 'Try it on · choose it' : 'Try it on · 3 €';
     return this.dialog.cardShell(picture, s.name, line, {
       chosen: inUse,
       onClick: inUse || !skin ? null : () => {
@@ -491,6 +648,37 @@ class Page {
         }
       },
     });
+  }
+
+  /**
+   * A set of matching skins as one card, two cards wide (as the app's SetCard): its skins side by
+   * side, a pair turned to each other, four fanned out as a hand of cards; its name, and what its
+   * item on Ko-fi brings. The whole card is its item on Ko-fi.
+   */
+  setCard(set) {
+    const card = el('button', 'skin-card skin-set-card');
+    card.type = 'button';
+    const pic = el('div', `skin-set-picture of-${set.members.length > 2 ? 4 : 2}`);
+    set.members.forEach((s, i) => {
+      const skin = this.read.get(s.id);
+      const slot = el('div', 'skin-set-pad');
+      const at = i - (set.members.length - 1) / 2;
+      slot.style.setProperty('--i', String(at));
+      slot.style.setProperty('--a', String(Math.abs(at)));
+      if (skin) slot.append(new SkinPadView(skin, this.dialog.shape, set.members.length > 2 ? 0.17 : 0.2).el);
+      pic.append(slot);
+    });
+    const all = set.members.every((s) => this.owns(s.id));
+    const line = all ? `Yours · to give: ${setPrice(set.of)} for ${set.of === 4 ? 'four' : 'two'} codes`
+      : `${setPrice(set.of)} · a code for you, ${set.of === 4 ? 'three' : 'one'} to give`;
+    const bar = el('div', 'skin-card-bar');
+    const head = el('b', 'skin-card-name', set.name);
+    head.append(el('span', 'skin-set-for', set.of === 4 ? 'For four' : 'For two'));
+    bar.append(head, el('small', `skin-card-line${all ? '' : ' to-buy'}`, line));
+    card.append(pic, bar);
+    card.setAttribute('aria-label', `${set.name}. ${line}`);
+    card.addEventListener('click', () => call('open', { url: set.kofi ? `https://ko-fi.com/s/${set.kofi}` : KOFI_SHOP }));
+    return card;
   }
 
   /** As the desktop app asks first: a choice cannot be undone. */
@@ -516,6 +704,9 @@ class Page {
   purchaseName(p) {
     if (p.member) return `Membership: ${p.member}`;
     const skinName = (id) => ((this.list || []).find((s) => s.id === id) || {}).name || id;
+    // One of a set's codes: the set's name, as its gift says it
+    const ofSet = p.set ? (this.list || []).find((s) => s.set === p.set) : null;
+    if (ofSet) return `${ofSet.setName}: matching skins`;
     if (p.looks.length) return p.looks.map((id) => this.looksNames[id] || id).join(', ') + (p.skins.length ? ` with ${p.skins.map(skinName).join(', ')}` : '');
     if (p.skin_credits) {
       const n = p.skin_credits + p.skins.length;

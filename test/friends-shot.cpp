@@ -714,7 +714,7 @@ int main(int argc, char **argv)
 	// Gifts: Sam gives Mara a controller skin (wrapped until she opens it), Mara gives Lea any four skins
 	mara.SetLooksUrl(QStringLiteral("http://127.0.0.1:9/")); // the code check finds no server here: nothing said about it
 	sam.sendGift(mara.Fingerprint(), QVariantMap{ { QStringLiteral("code"), QStringLiteral("ABCD-EFGH-JKLM-NPQR") },
-		{ QStringLiteral("what"), QStringLiteral("skin:sugar-glaze") }, { QStringLiteral("name"), QStringLiteral("Sugar Glaze") },
+		{ QStringLiteral("what"), QStringLiteral("skin:sugar-glaze") }, { QStringLiteral("name"), QStringLiteral("Gingerbread") },
 		{ QStringLiteral("design"), QStringLiteral("ginger") }, { QStringLiteral("note"), QStringLiteral("Merry Christmas, Mara! 🎄") } });
 	mara.sendGift(lea.Fingerprint(), QVariantMap{ { QStringLiteral("code"), QStringLiteral("WXYZ-2345-6789-ABCD") },
 		{ QStringLiteral("what"), QStringLiteral("four") }, { QStringLiteral("name"), QStringLiteral("Any 4 controller skins") },

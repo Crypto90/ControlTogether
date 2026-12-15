@@ -253,12 +253,12 @@ class GameNight {
          * The night as ctPad.card takes it (web/js/padpicture.js): oneself first, with one's picture and controller
          * (a skin's file from Keep), then everybody who was there.
          */
-        fun cardNight(p: NightPending, ownName: String, ownPicture: ByteArray?, ownPad: PadLook?, ownSkin: ByteArray?): JSONObject {
+        fun cardNight(p: NightPending, ownName: String, ownPicture: ByteArray?, ownPad: PadLook?, ownSkin: ByteArray?, ownPlate: String = ""): JSONObject {
             val people = JSONArray()
-            fun person(name: String, picture: ByteArray?, pad: PadLook?, skin: ByteArray?) = JSONObject().put("name", name)
-                .put("avatar", b64(picture)).put("pad", pad?.json() ?: JSONObject.NULL).put("skin", b64(skin))
-            people.put(person(ownName, ownPicture, ownPad, ownSkin))
-            for (x in p.people) people.put(person(x.name, x.picture, x.pad, x.skin))
+            fun person(name: String, picture: ByteArray?, pad: PadLook?, skin: ByteArray?, plate: String) = JSONObject().put("name", name)
+                .put("avatar", b64(picture)).put("pad", pad?.json() ?: JSONObject.NULL).put("skin", b64(skin)).put("plate", plate)
+            people.put(person(ownName, ownPicture, ownPad, ownSkin, ownPlate))
+            for (x in p.people) people.put(person(x.name, x.picture, x.pad, x.skin, x.plate))
             return JSONObject().put("minutes", p.minutes).put("game", p.game).put("console", p.console).put("when", p.whenMs)
                 .put("frame", b64(p.gameJpeg)).put("people", people)
         }

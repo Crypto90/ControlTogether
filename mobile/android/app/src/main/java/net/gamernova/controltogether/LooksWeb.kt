@@ -159,6 +159,12 @@ class LooksWeb(
             main.post { onLookChanged?.invoke() }
             JSONObject().put("ok", true)
         }
+        "setPlate" -> {
+            keep.plate = a.optString("id").filter { it in 'a'..'z' || it == '-' }.take(32)
+            // Friends see it round the picture and in the name
+            main.post { onLookChanged?.invoke() }
+            JSONObject().put("ok", true)
+        }
         "setProofs" -> {
             val list = a.optJSONArray("proofs")
             val lines = (0 until (list?.length() ?: 0)).map { list!!.optString(it) }

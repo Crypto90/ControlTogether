@@ -227,6 +227,8 @@ class SdeckHapticsWorker;
 		/** One's controller as a public room shows it (LiveSkins::OwnPad), a bought skin's proof, the key that signs for it. */
 		QVariantMap coplay_pad;
 		QString coplay_pad_proof;
+		/** One's nameplate as everybody sees it (LiveSkins::OwnPlate), "" for none. */
+		QString coplay_plate;
 		std::array<uint8_t, 32> coplay_installation{};
 		bool coplay_has_installation = false;
 		/** The player's picture as image file bytes; shown to the others and in the overlay. */
@@ -1432,6 +1434,8 @@ class StreamSession : public QObject
 		// Emotes (streamsession_emotes.cpp); where they reach the host or the guest's connection (streamsession_coplay.cpp)
 		bool CoPlaySendEmoteToRoom(const std::string &pack, uint8_t index, const std::string &proof);
 		void CoPlayOnEmote(const coplay::Emote &e);
+		/** An emote for your game night's next half second (CoPlayOnEmote): who sent it, its id. */
+		void CoPlayNightEmote(int slot, const QString &id);
 		/** Keys 1 to 8, unless the keyboard plays with them: an emote of the chosen pack. True if it was one. */
 		bool EmoteKey(QKeyEvent *event);
 		/** Create held: the wheel; it and what is pressed with it stay out of the game. */

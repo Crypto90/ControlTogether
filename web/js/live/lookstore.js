@@ -12,7 +12,7 @@
 import { on, pick, post } from './bridge.js';
 import {
   KOFI_SHOP, REDEEMED_KEY, autoInstall, chosenLook, installedList, membership, nextLook, noticeFor, parseList, region, remember,
-  storeLooks, toInstall, todayUtc, usable, usesScenes, weeklyWanted,
+  storeLooks, toInstall, todayUtc, usable, usesScenes,
 } from './lookpacks.js';
 
 
@@ -136,7 +136,7 @@ export class LookStore {
     return storeLooks(this.list || [], {
       installed: installedList(this.values('scenes/installed_looks')),
       redeemed: m.redeemed, supporter: m.supporter, proven: m.proven, proofsNeeded: m.proofsNeeded,
-      tried: this.values('looks/tried'), byThemselves: this.values('looks/by_themselves'), busy: this.busy,
+      tried: this.values('looks/tried'), noticed: this.values('looks/noticed'), byThemselves: this.values('looks/by_themselves'), busy: this.busy,
       today: todayUtc(), region: region(),
     });
   }
@@ -244,6 +244,15 @@ export class LookStore {
   async install(id, use, byItself) {
     const owned = this.redeemed.includes(id);
     if (this.busy.has(id)) return;
+    // An earned look (Kindred) comes only with its code, never with the supporter key
+    const listed = (this.list || []).find((l) => l.id === id);
+    if (!owned && listed && listed.earned) {
+      if (!byItself) {
+        this.problem = 'This look is earned with friends: Friends, Bring your friends.';
+        this.onChange();
+      }
+      return;
+    }
     if (!owned && !this.supporter) {
       if (byItself) return;
       // Said, never a click that does nothing: the key may have run out while the page was open
@@ -284,7 +293,9 @@ export class LookStore {
       return;
     }
     this.storeDue = false;
-    if (weeklyWanted(this.values)) await this.refreshStore();
+    // Everybody: the start screen's "New this week" shows this week's look (looknotice.js weekLook).
+    // The notice goes to those who use scenes or asked for it, the installs by themselves to supporters
+    await this.refreshStore();
   }
 
   /** Every hour: a new day changes what is new and the days left; the next look out: the list has it (LiveScenes::CheckDay). */

@@ -426,6 +426,9 @@ public:
      */
     Q_INVOKABLE bool supportNoticeDue() const;
     Q_INVOKABLE void supportNoticeShown();
+    /** Bring your friends: whether the card that the Kindred set is one's was shown (once). */
+    Q_INVOKABLE bool bringShown() const;
+    Q_INVOKABLE void setBringShown();
     /**
      * A key pressed in the settings as the statistics' key: QKeySequence's portable text, or empty
      * where it cannot be one (a modifier alone; only letters, digits and F1 to F12 can, so that the
@@ -1447,6 +1450,16 @@ private:
     CoPlayRecent *coplay_recent = {};
     /** Why switching the start with the computer failed the last time; empty if it worked. */
     QString start_with_computer_error;
+    /**
+     * Start with the computer as the system said last (autostart::IsOn, autostart::Note), asked off the
+     * GUI thread by askStartWithComputer(): a Mac asks smd each time, 100 ms and more, and Settings ›
+     * General read it six times as it opened.
+     */
+    bool start_with_computer_on = false;
+    QString start_with_computer_note;
+    bool start_with_computer_asking = false;
+    bool start_with_computer_again = false;
+    void askStartWithComputer();
     QStringList audio_in_devices;
     QStringList audio_out_devices;
 };

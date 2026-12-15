@@ -174,7 +174,7 @@ Pane {
     /** The page in rows, top to bottom: each console card is a row of its own. */
     function focusRows() {
         let rows = [
-            { items: [introButton, introIconButton, profileButton, settingsButton, moreButton, quitButton] }
+            { items: [weeklyButton, introButton, introIconButton, profileButton, settingsButton, moreButton, quitButton] }
         ];
         if (doorsStacked) {
             rows.push({ items: [hostButton] });
@@ -633,6 +633,16 @@ Pane {
                     color: C.Theme.textDim
                     text: qsTr("Experience a new way of playing together online.")
                 }
+            }
+
+            // This week's look as itself (WeekBanner.qml): its picture, its name in its colour, its
+            // controller skin; its window again, as on its Friday
+            WeekBanner {
+                id: weeklyButton
+                look: root.weeklyLook
+                visible: !!look
+                compact: consolePane.narrow
+                onClicked: root.showWeeklyLook()
             }
 
             // The intro film again: what the app is for and how it works. Never opened on this

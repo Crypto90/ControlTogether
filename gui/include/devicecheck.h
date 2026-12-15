@@ -114,8 +114,9 @@ class DeviceCheck : public QObject
 
 namespace devicecheck {
 /**
- * The chime of the speaker test: 48 kHz, stereo, signed 16 bit. Two soft mallet notes on the
- * left, two on the right, then a chord on both. `steps_ms` gets when each part starts.
+ * The chime of the speaker test: 48 kHz, stereo, signed 16 bit, a recorded marimba (res: chime.flac).
+ * Two notes on the left, two on the right, then a chord on both. `steps_ms` gets when each part starts
+ * and the end; empty if the file could not be read.
  */
 std::vector<int16_t> Chime(std::vector<int> *steps_ms = nullptr);
 } // namespace devicecheck

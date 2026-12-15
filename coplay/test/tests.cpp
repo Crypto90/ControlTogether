@@ -2659,6 +2659,172 @@ TEST(net_supporters_get_a_heart_the_host_has_checked)
 	CHECK(ReadHello(kr, key_back) && key_back.supporter_key == good);
 }
 
+TEST(net_nameplates_everybody_sees_only_what_the_host_checked)
+{
+	const int64_t now = static_cast<int64_t>(std::time(nullptr));
+	std::array<uint8_t, 32> server_seed, other_seed;
+	InstallationPublicKey server_pub, other_pub;
+	CHECK(GenerateInstallationKey(server_seed, server_pub) && GenerateInstallationKey(other_seed, other_pub));
+	InstallationPrivateKey ann_priv, ben_priv, cleo_priv, dan_priv, eve_priv;
+	InstallationPublicKey ann_pub, ben_pub, cleo_pub, dan_pub, eve_pub;
+	CHECK(GenerateInstallationKey(ann_priv, ann_pub) && GenerateInstallationKey(ben_priv, ben_pub)
+		&& GenerateInstallationKey(cleo_priv, cleo_pub) && GenerateInstallationKey(dan_priv, dan_pub)
+		&& GenerateInstallationKey(eve_priv, eve_pub));
+	auto proof_for = [&](const InstallationPublicKey &inst, const std::string &kind, const std::string &id, const std::array<uint8_t, 32> &seed) {
+		OwnershipProof p;
+		p.installation = InstallationKeyToText(inst);
+		p.kind = kind;
+		p.id = id;
+		p.issued = now - 10;
+		p.expires = now + 3600;
+		return IssueOwnershipProof(seed, p);
+	};
+	auto wearing = [](const std::string &item, const std::string &proof, const InstallationPrivateKey &key, const std::string &supporter = std::string()) {
+		return [item, proof, key, supporter](ClientConfig &c) {
+			Wear w;
+			w.item = item;
+			w.proof = proof;
+			c.wears = { w };
+			c.supporter_proof = supporter;
+			c.installation_key = key;
+			c.has_installation_key = true;
+		};
+	};
+	TestHost h(6, {}, [&](HostConfig &c) {
+		c.proof_public_key = InstallationKeyToText(server_pub);
+		c.own_wears = { "plate:royal", "plate:aurora", "hat:top" };
+	});
+	// Ann bought Aurora; Ben shows Aurora with a proof of Sakura; Cleo's proof is signed by somebody
+	// else; Dan supports the project (no proof needed); Eve wears Ann's proof in another installation
+	TestGuest a(h.MakeInvite(), "Ann", kWantAll, 3000, {}, 0, 1500, wearing("plate:aurora", proof_for(ann_pub, "plate", "aurora", server_seed), ann_priv));
+	TestGuest b(h.MakeInvite(), "Ben", kWantAll, 3000, {}, 0, 1500, wearing("plate:aurora", proof_for(ben_pub, "plate", "sakura", server_seed), ben_priv));
+	TestGuest c(h.MakeInvite(), "Cleo", kWantAll, 3000, {}, 0, 1500, wearing("plate:imp", proof_for(cleo_pub, "plate", "imp", other_seed), cleo_priv));
+	TestGuest d(h.MakeInvite(), "Dan", kWantAll, 3000, {}, 0, 1500,
+		wearing("plate:neon", "", dan_priv, proof_for(dan_pub, "supporter", kSupporterProofId, server_seed)));
+	TestGuest e(h.MakeInvite(), "Eve", kWantAll, 3000, {}, 0, 1500, wearing("plate:aurora", proof_for(ann_pub, "plate", "aurora", server_seed), eve_priv));
+	// Kindred is never sold: a supporter shows it only with its proof (Bring your friends)
+	InstallationPrivateKey fay_priv;
+	InstallationPublicKey fay_pub;
+	CHECK(GenerateInstallationKey(fay_priv, fay_pub));
+	TestGuest f(h.MakeInvite(), "Fay", kWantAll, 3000, {}, 0, 1500,
+		wearing("plate:kindred", "", fay_priv, proof_for(fay_pub, "supporter", kSupporterProofId, server_seed)));
+	CHECK(a.Connect() && b.Connect() && c.Connect() && d.Connect() && e.Connect() && f.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 6; }, 3000));
+	auto plate = [&](TestGuest &g, const std::string &name) {
+		for(const Participant &p : g.LastState().participants)
+		{
+			if(p.name == name)
+				return WornOf(p.wears, "plate");
+		}
+		return std::string("?");
+	};
+	CHECK(WaitFor([&] { return plate(e, "Ann") == "aurora" && plate(e, "Dan") == "neon"; }, 2000));
+	CHECK(plate(a, "Ben").empty() && plate(a, "Cleo").empty() && plate(a, "Eve").empty() && plate(a, "Fay").empty());
+	CHECK(WearNeedsProof("plate:kindred") && !WearNeedsProof("plate:aurora"));
+	// The host's own: one of each kind, and nothing it does not know
+	CHECK(plate(a, "Host") == "royal");
+	for(const Participant &p : a.LastState().participants)
+	{
+		if(p.name == "Host")
+			CHECK(p.wears.size() == 1);
+	}
+	h.host->SetOwnWears({ "plate:galaxy" });
+	CHECK(WaitFor([&] { return plate(b, "Host") == "galaxy"; }, 2000));
+	h.host->SetOwnWears({});
+	CHECK(WaitFor([&] { return plate(b, "Host").empty(); }, 2000));
+	int shown = 0;
+	for(const GuestInfo &g : h.host->Guests())
+		shown += WornOf(g.wears, "plate").empty() ? 0 : 1;
+	CHECK(shown == 2);
+
+	// The Hello: what one wears after the supporter's proof (written empty before it), a signature only with a proof
+	HelloPayload hello;
+	hello.name = "Ann";
+	Wear wear;
+	wear.item = "plate:aurora";
+	wear.proof = proof_for(ann_pub, "plate", "aurora", server_seed);
+	CHECK(SignWithInstallation(ann_priv, WearChallenge(hello.guest_nonce, wear.item), wear.sig));
+	Wear unknown;
+	unknown.item = "hat:top";
+	hello.wears = { wear, unknown };
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteHello(w, hello);
+	HelloPayload back;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadHello(r, back) && back.supporter_proof.empty() && back.wears.size() == 1 && back.wears[0].item == "plate:aurora"
+		&& back.wears[0].proof == wear.proof && back.wears[0].sig == wear.sig);
+	CHECK(CheckWearProof(back.wears[0].proof, back.wears[0].sig, back.guest_nonce, "plate:aurora", InstallationKeyToText(server_pub), now));
+	// Another item, another Hello, a supporter's proof: no
+	CHECK(!CheckWearProof(back.wears[0].proof, back.wears[0].sig, back.guest_nonce, "plate:neon", InstallationKeyToText(server_pub), now));
+	std::array<uint8_t, 16> other_nonce{};
+	other_nonce[0] = 1;
+	CHECK(!CheckWearProof(back.wears[0].proof, back.wears[0].sig, other_nonce, "plate:aurora", InstallationKeyToText(server_pub), now));
+	CHECK(!CheckWearProof(proof_for(ann_pub, "supporter", kSupporterProofId, server_seed), back.wears[0].sig, back.guest_nonce, "supporter:project",
+		InstallationKeyToText(server_pub), now));
+	// A host before 1.3.0 reads the Hello up to the supporter's proof and no further: the same bytes
+	// without what follows read the same
+	HelloPayload bare = hello;
+	bare.wears.clear();
+	std::vector<uint8_t> bare_buf;
+	ByteWriter bw(bare_buf);
+	WriteHello(bw, bare);
+	HelloPayload bare_back;
+	ByteReader br(bare_buf.data(), bare_buf.size());
+	CHECK(ReadHello(br, bare_back) && bare_back.wears.empty() && bare_buf.size() < buf.size());
+	// Without wears the Hello is as before (nothing after the abilities for a plain guest)
+	HelloPayload plain;
+	plain.name = "Ann";
+	std::vector<uint8_t> plain_buf;
+	ByteWriter plw(plain_buf);
+	WriteHello(plw, plain);
+	CHECK(plain_buf == bare_buf);
+
+	// The session state: the desktop byte written (0) when someone wears something, items per slot
+	SessionState s;
+	s.has_control = true;
+	Participant host;
+	host.slot = 0;
+	host.name = "Host";
+	host.wears = { "plate:royal" };
+	Participant guest;
+	guest.slot = 1;
+	guest.name = "Ann";
+	guest.wears = { "hat:top", "plate:aurora" };
+	Participant plain_guest;
+	plain_guest.slot = 2;
+	plain_guest.name = "Ben";
+	s.participants = { host, guest, plain_guest };
+	std::vector<uint8_t> sbuf;
+	ByteWriter sw(sbuf);
+	WriteSessionState(sw, s);
+	SessionState sback;
+	ByteReader sr(sbuf.data(), sbuf.size());
+	CHECK(ReadSessionState(sr, sback) && sback.participants.size() == 3 && !sback.desktop && sr.remaining() == 0);
+	CHECK(WornOf(sback.participants[0].wears, "plate") == "royal" && sback.participants[1].wears == std::vector<std::string>{ "plate:aurora" }
+		&& sback.participants[2].wears.empty());
+	// Nobody wearing anything: not a byte more than before
+	SessionState none = s;
+	for(Participant &p : none.participants)
+		p.wears.clear();
+	std::vector<uint8_t> nbuf;
+	ByteWriter nw(nbuf);
+	WriteSessionState(nw, none);
+	SessionState nback;
+	ByteReader nr(nbuf.data(), nbuf.size());
+	CHECK(ReadSessionState(nr, nback) && nr.remaining() == 0 && nbuf.size() < sbuf.size());
+	// A broken list costs only the items
+	std::vector<uint8_t> broken = sbuf;
+	broken.back() ^= 0xff;
+	broken.push_back(9);
+	SessionState bback;
+	ByteReader brr(broken.data(), broken.size());
+	CHECK(ReadSessionState(brr, bback) && bback.participants.size() == 3);
+	// A plate by its form: the apps' own and a look's own of the looks server's list alike
+	CHECK(ValidWearItem("plate:sunburst") && ValidWearItem("plate:coffee-house") && !ValidWearItem("plate:") && !ValidWearItem("plate:-x")
+		&& !ValidWearItem("plate:Aurora") && !ValidWearItem("Plate:aurora") && !ValidWearItem("plate:" + std::string(33, 'a')));
+}
+
 TEST(look_colours_per_controller_and_as_before_without_them)
 {
 	// From 0.9.8: the PS4's and the Xbox's own colour travel with the PS5 one (LookKind::Colours);

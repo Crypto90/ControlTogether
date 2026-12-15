@@ -32,7 +32,7 @@ to that mail mark, and the server lists everything that address bought:
 
 - **On a new device:** link it, and all purchases are there. No code to look for.
 - **Something new bought on Ko-fi** shows up in the app by itself (the app looks at start and once a
-  day): *New from Ko-fi: Sugar Glaze* with **Use it here** or **Give it to a friend**.
+  day): *New from Ko-fi: Gingerbread* with **Use it here** or **Give it to a friend**.
 - **A gift:** the gift sheet starts with *Your purchases not used yet*. Pick one, wrap it, send it. No
   code to paste. Buying a new one there still goes through Ko-fi, and it shows up in that list once
   Ko-fi has told the server (seconds).
@@ -73,7 +73,7 @@ the address bought anything (no way to test addresses):
   linked: the purchases as a list (picture, name, *Here*, *Not used yet*, *Given to …*), each with
   **Use it here** or **Give it to a friend**, and **Unlink**. The address is shown only on the device
   that typed it (kept there, never sent again).
-- **A banner** where the app's news show: *New from Ko-fi: Sugar Glaze*, **Use it here** /
+- **A banner** where the app's news show: *New from Ko-fi: Gingerbread*, **Use it here** /
   **Give it to a friend** / later.
 - **The gift sheet:** at the top, *Your purchases not used yet* (when linked); below it the shop as
   now. Not linked: a line *Link your Ko-fi e-mail, and what you buy shows up here*.
