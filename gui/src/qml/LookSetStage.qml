@@ -56,9 +56,35 @@ Item {
         const p = served.find((x) => x.look === lookId);
         return p ? p.id : Plates.nameplateOf(lookId) ? lookId : "";
     }
-    /** Its emote pack and its entrance: one whose `look` it is, or of its id. */
-    readonly property var emotePack: lookId ? EmoteMotion.EMOTE_PACKS.find((p) => p.look === lookId || p.id === lookId) || null : null
-    readonly property var entrance: lookId ? EntranceMotion.ENTRANCES.find((e) => e.look === lookId || e.id === lookId) || null : null
+    /**
+     * Its emote pack and its entrance: one whose `look` it is, or of its id. Both come as signed files (the
+     * app knows only the free pack and Pop in): the pack as the server lists it (`listedPack`, which is
+     * enough to own and choose it), its emotes once its file is here (`emotePack`); the entrance once its
+     * file is here. Both are asked for as the look comes on.
+     */
+    readonly property var listedPack: lookId ? (Chiaki.emotes ? Chiaki.emotes.packs : []).find((p) => p.id !== "free" && (p.look === lookId || p.id === lookId)) || null : null
+    readonly property var emotePack: {
+        if (!listedPack)
+            return null;
+        const known = EmoteMotion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : []);
+        return known.find((p) => p.id === listedPack.id) || null;
+    }
+    readonly property var entrance: {
+        if (!lookId)
+            return null;
+        const known = EntranceMotion.setEntranceData(Chiaki.entrances ? Chiaki.entrances.entrances : []);
+        return known.find((e) => e.id !== "hello" && (e.look === lookId || e.id === lookId)) || null;
+    }
+    onListedPackChanged: if (listedPack && Chiaki.emotes) Chiaki.emotes.want(listedPack.id)
+    /** The look's emote pack and entrance asked for (each comes once, if the look has one). */
+    function wantPieces() {
+        if (!lookId)
+            return;
+        if (Chiaki.emotes)
+            Chiaki.emotes.want(lookId);
+        if (Chiaki.entrances)
+            Chiaki.entrances.want(lookId);
+    }
 
     // ---- Use the whole set (Settings › Stream scenes): of its pieces, which are one's own and in use.
     // Each stays changeable on its own afterwards; the entrance joins once one can choose one's own.
@@ -67,18 +93,18 @@ Item {
     readonly property bool plateOwned: plateId.length > 0 && ((Chiaki.skins ? Chiaki.skins.plates : []).find((p) => p.id === plateId) || {}).owned === true
     readonly property bool plateInUse: plateId.length > 0 && (Chiaki.skins ? Chiaki.skins.plate : "") === plateId
     readonly property bool packOwned: {
-        if (!emotePack || !Chiaki.skins)
+        if (!listedPack || !Chiaki.skins)
             return false;
         // Asked again when the supporter key or the proofs change, which the skins' list follows
         const ownership = [Chiaki.skins.skins, Chiaki.skins.supporter];
-        return ownership.length > 0 && Chiaki.skins.emotePackOwned(emotePack.id);
+        return ownership.length > 0 && Chiaki.skins.emotePackOwned(listedPack.id);
     }
-    readonly property bool packInUse: !!emotePack && Chiaki.settings.coplayEmotePack === emotePack.id
+    readonly property bool packInUse: !!listedPack && Chiaki.settings.coplayEmotePack === listedPack.id
     /** The set's pieces this look has: {name, owned, inUse}. */
     readonly property var setPieces: [
         { name: qsTr("controller skin"), has: !!skin, owned: skinOwned, inUse: skinInUse },
         { name: qsTr("nameplate"), has: plateId.length > 0, owned: plateOwned, inUse: plateInUse },
-        { name: qsTr("emotes"), has: !!emotePack, owned: packOwned, inUse: packInUse }
+        { name: qsTr("emotes"), has: !!listedPack, owned: packOwned, inUse: packInUse }
     ].filter((p) => p.has)
 
     /** Puts in use every piece of the set that is one's own. */
@@ -88,7 +114,7 @@ Item {
         if (stage.plateOwned && !stage.plateInUse)
             Chiaki.skins.plate = stage.plateId;
         if (stage.packOwned && !stage.packInUse)
-            Chiaki.settings.coplayEmotePack = stage.emotePack.id;
+            Chiaki.settings.coplayEmotePack = stage.listedPack.id;
     }
 
     // ---- what plays now
@@ -108,9 +134,17 @@ Item {
         stage.started = Date.now() - 1000 - (stage.emoteIndex + 1) * 4000;
     }
 
-    onLookIdChanged: if (active) playEntrance()
+    onLookIdChanged: {
+        wantPieces();
+        if (active)
+            playEntrance();
+    }
     onActiveChanged: if (active) playEntrance()
-    Component.onCompleted: if (active) playEntrance()
+    Component.onCompleted: {
+        wantPieces();
+        if (active)
+            playEntrance();
+    }
 
     implicitHeight: Math.round(Math.max(260, Math.min(400, width * 0.46)))
 

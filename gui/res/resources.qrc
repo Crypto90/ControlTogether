@@ -3,6 +3,7 @@
     <file alias="changelog.md">../../CHANGELOG.md</file>
   </qresource>
   <qresource prefix="/sounds">
+    <file alias="chime.flac">../../web/sounds/chime.flac</file>
     <file alias="follow.flac">sounds/follow.flac</file>
     <file alias="subscribe.flac">sounds/subscribe.flac</file>
     <file alias="resub.flac">sounds/resub.flac</file>

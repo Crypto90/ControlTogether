@@ -255,6 +255,8 @@ struct CoPlayState
 	QTimer *night_timer = nullptr;
 	QHash<int, uint32_t> night_buttons;
 	QHash<int, uint32_t> night_presses;
+	/** The emotes sent since the last half second, for your game night (CoPlayNightEmote). */
+	std::vector<coplay::Highlights::Emote> night_emotes;
 	int night_ticks = 0;
 	bool hud_wants_inputs = false;
 	bool voice_wanted = true;
@@ -653,14 +655,22 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		const QByteArray bytes(reinterpret_cast<const char *>(file.data()), static_cast<qsizetype>(file.size()));
 		return skins::ReadSkinFile(bytes, skins::PublicKey(), &skin).isEmpty() ? skin.value(QStringLiteral("id")).toString().toStdString() : std::string();
 	};
+	// An earned skin (Kindred) is a supporter's only by its proof
+	config.skin_earned = [](const std::vector<uint8_t> &file) {
+		QJsonObject skin;
+		const QByteArray bytes(reinterpret_cast<const char *>(file.data()), static_cast<qsizetype>(file.size()));
+		return skins::ReadSkinFile(bytes, skins::PublicKey(), &skin).isEmpty() && skin.value(QStringLiteral("earned")).toBool();
+	};
 	config.own_look.kind = static_cast<coplay::LookKind>(connect_info.coplay_look);
 	config.own_look.colour = connect_info.coplay_look_colour.toStdString();
 	config.own_look.colour_ds4 = connect_info.coplay_look_colour_ds4.toStdString();
 	config.own_look.colour_xb = connect_info.coplay_look_colour_xb.toStdString();
 	config.own_skin.assign(connect_info.coplay_skin.constBegin(), connect_info.coplay_skin.constEnd());
-	// One's nameplate, which this app checked one owns: everybody sees it
+	// One's nameplate and entrance, which this app checked one owns: everybody sees them
 	if(!connect_info.coplay_plate.isEmpty())
-		config.own_wears = { "plate:" + connect_info.coplay_plate.toStdString() };
+		config.own_wears.push_back("plate:" + connect_info.coplay_plate.toStdString());
+	if(!connect_info.coplay_entrance.isEmpty())
+		config.own_wears.push_back("entrance:" + connect_info.coplay_entrance.toStdString());
 	coplay->own_supporter = !connect_info.coplay_supporter_key.isEmpty();
 	if(coplay->own_supporter && supporter::ValidName(connect_info.coplay_room_name))
 	{
@@ -2892,6 +2902,7 @@ void StreamSession::CoPlayUpdatePlayers()
 			LookToMap(me, own, own.kind == coplay::LookKind::Skin ? coplay->host->Avatar(own.skin.hash) : nullptr);
 		}
 		me["plate"] = QString::fromStdString(coplay::WornOf(coplay->host->OwnWears(), "plate"));
+		me["entrance"] = QString::fromStdString(coplay::WornOf(coplay->host->OwnWears(), "entrance"));
 		MediaToMap(me, coplay->host->LocalMedia());
 		me["mutedHere"] = false;
 		players.append(me);
@@ -2914,6 +2925,8 @@ void StreamSession::CoPlayUpdatePlayers()
 			p["avatarUrl"] = g.avatar.Valid() ? AvatarUrl(coplay->host->Avatar(g.avatar.hash)) : QString();
 			LookToMap(p, g.look, g.look.kind == coplay::LookKind::Skin ? coplay->host->Avatar(g.look.skin.hash) : nullptr);
 			p["plate"] = QString::fromStdString(coplay::WornOf(g.wears, "plate"));
+			// The entrance they arrive in, as the host checked it ("" for Pop in)
+			p["entrance"] = QString::fromStdString(coplay::WornOf(g.wears, "entrance"));
 			MediaToMap(p, g.media);
 			p["twitch"] = QString::fromStdString(g.twitch);
 			p["mutedHere"] = coplay->voice->PlayerMuted(g.slot);
@@ -3550,8 +3563,9 @@ void StreamSession::CoPlayStartGuest()
 				: p.slot == your_slot && coplay->own_skin && p.look.skin == coplay->own_look.skin ? coplay->own_skin
 				: coplay->client->Avatar(p.look.skin.hash);
 			LookToMap(m, p.look, skin_file);
-			// Their nameplate, as the host checked it
+			// Their nameplate and the entrance they arrive in, as the host checked them
 			m["plate"] = QString::fromStdString(coplay::WornOf(p.wears, "plate"));
+			m["entrance"] = QString::fromStdString(coplay::WornOf(p.wears, "entrance"));
 			MediaToMap(m, p.media);
 			m["mutedHere"] = coplay->voice->PlayerMuted(p.slot);
 			players.append(m);
@@ -4168,6 +4182,8 @@ QJsonObject StreamSession::OverlayState()
 		o["lookColourDs4"] = p.value("lookColourDs4").toString();
 		o["lookColourXb"] = p.value("lookColourXb").toString();
 		o["skin"] = p.value("skin").toString();
+		// The entrance they arrive in (overlay.js plays it in the stream as the app does), "" for Pop in
+		o["entrance"] = p.value("entrance").toString();
 		o["voice"] = p.value("voice").toBool();
 		o["muted"] = p.value("muted").toBool() || p.value("silenced").toBool();
 		o["camera"] = p.value("camera").toBool();
@@ -4809,8 +4825,20 @@ void StreamSession::CoPlayNightTick()
 		seen.push_back(s);
 	}
 	coplay->night_presses.clear();
-	// Emotes join here with the session's emotes (one hook, empty until then)
-	game_night->Sample(seen, {});
+	// The emotes sent in it: two or more of the same feeling make a moment
+	std::vector<coplay::Highlights::Emote> emotes;
+	emotes.swap(coplay->night_emotes);
+	game_night->Sample(seen, emotes);
+}
+
+void StreamSession::CoPlayNightEmote(int slot, const QString &id)
+{
+	if(!coplay || slot < 0 || id.isEmpty() || coplay->night_emotes.size() >= 64)
+		return;
+	coplay::Highlights::Emote e;
+	e.id = static_cast<uint32_t>(slot) + 1;
+	e.name = id.toStdString();
+	coplay->night_emotes.push_back(e);
 }
 
 QVariantMap StreamSession::coplayOwnPlayer()

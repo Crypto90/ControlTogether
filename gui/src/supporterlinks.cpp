@@ -408,6 +408,16 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 			if(coplay::NameplateIdForm(v.toString().toStdString()))
 				a.plates.append(v.toString());
 		}
+		for(const QJsonValue &v : o.value(QStringLiteral("emotes")).toArray())
+		{
+			if(id_re.match(v.toString()).hasMatch())
+				a.emotes.append(v.toString());
+		}
+		for(const QJsonValue &v : o.value(QStringLiteral("entrances")).toArray())
+		{
+			if(id_re.match(v.toString()).hasMatch())
+				a.entrances.append(v.toString());
+		}
 		// Bring your friends (action=invite)
 		static const QRegularExpression invite_re(QStringLiteral("^[2-9a-hjkmnp-z]{10}$"));
 		if(a.ok && invite_re.match(o.value(QStringLiteral("r")).toString()).hasMatch())
@@ -442,17 +452,20 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 			const QJsonObject p = v.toObject();
 			if(!ref_re.match(p.value(QStringLiteral("ref")).toString()).hasMatch())
 				continue;
-			QStringList looks, skins;
-			for(const QJsonValue &l : p.value(QStringLiteral("looks")).toArray())
-				if(id_re.match(l.toString()).hasMatch())
-					looks.append(l.toString());
-			for(const QJsonValue &k : p.value(QStringLiteral("skins")).toArray())
-				if(id_re.match(k.toString()).hasMatch())
-					skins.append(k.toString());
+			auto ids = [&](const char *key) {
+				QStringList out;
+				for(const QJsonValue &l : p.value(QLatin1String(key)).toArray())
+					if(id_re.match(l.toString()).hasMatch())
+						out.append(l.toString());
+				return out;
+			};
 			a.purchases.append(QVariantMap{ { QStringLiteral("ref"), p.value(QStringLiteral("ref")).toString() },
-				{ QStringLiteral("looks"), looks }, { QStringLiteral("skins"), skins },
+				{ QStringLiteral("looks"), ids("looks") }, { QStringLiteral("skins"), ids("skins") },
+				{ QStringLiteral("emotes"), ids("emotes") }, { QStringLiteral("plates"), ids("plates") }, { QStringLiteral("entrances"), ids("entrances") },
 				{ QStringLiteral("skin_credits"), std::max(0, p.value(QStringLiteral("skin_credits")).toInt(0)) },
 				{ QStringLiteral("member"), p.value(QStringLiteral("member")).toString().left(40) },
+				// One of a set's codes (matching skins): a gift of it is match:<set>
+				{ QStringLiteral("set"), id_re.match(p.value(QStringLiteral("set")).toString()).hasMatch() ? p.value(QStringLiteral("set")).toString() : QString() },
 				{ QStringLiteral("used"), std::max(0, p.value(QStringLiteral("used")).toInt(0)) },
 				{ QStringLiteral("most"), std::max(0, p.value(QStringLiteral("most")).toInt(0)) },
 				{ QStringLiteral("here"), p.value(QStringLiteral("here")).toBool() },

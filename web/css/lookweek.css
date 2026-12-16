@@ -614,6 +614,15 @@
   pointer-events: none;
 }
 
+.look-show .ls-emotes {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
 .look-show .ls-emote {
   position: absolute;
   left: 0;

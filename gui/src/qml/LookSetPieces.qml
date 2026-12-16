@@ -35,7 +35,7 @@ Flow {
             { label: qsTr("Nameplate"), has: pieces.stage.plateId.length > 0, play: "" },
             { label: pieces.stage.emotePack ? (pieces.stage.emotePack.emotes.length === 1 ? qsTr("1 emote")
                                    : qsTr("%1 emotes").arg(pieces.stage.emotePack.emotes.length)) : qsTr("Emotes"),
-              has: !!pieces.stage.emotePack, play: "emote" },
+              has: !!pieces.stage.listedPack, play: "emote" },
             { label: pieces.stage.entrance ? qsTr("Entrance: %1").arg(pieces.stage.entrance.name) : qsTr("Entrance"),
               has: !!pieces.stage.entrance, play: "entrance" }
         ]

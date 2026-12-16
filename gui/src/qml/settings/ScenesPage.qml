@@ -56,6 +56,14 @@ C.SettingsPage {
     // ---------------------------------------- the look of the week (Chiaki.scenes.storeLooks, nextLook)
 
     /** The project's looks by id, for the installed ones: their day, whether they are new, their colour. */
+    /** The shop for oneself (Shop.qml, Main.showShop): a shelf, or one thing's page. */
+    function shop(only, what) {
+        if (typeof root !== "undefined" && root.showShop)
+            root.showShop(only || "", what || "");
+        else
+            Qt.openUrlExternally("https://ko-fi.com/crypto90/shop");
+    }
+
     readonly property var storeLooks: scenes ? scenes.storeLooks : []
     readonly property var storeById: {
         const byId = {};
@@ -366,7 +374,7 @@ C.SettingsPage {
                         small: true
                         iconName: "external"
                         text: qsTr("3 € on Ko-fi")
-                        onClicked: Qt.openUrlExternally(lookCard.shopUrl)
+                        onClicked: page.shop("", "look:" + lookCard.modelData.id)
                     }
 
                     C.IconButton {
@@ -414,7 +422,7 @@ C.SettingsPage {
             if (storeCard.owned)
                 page.scenes.installStoreLook(storeCard.modelData.id);
             else if (!storeCard.earned)
-                Qt.openUrlExternally(storeCard.modelData.shopUrl || "https://ko-fi.com/crypto90/shop");
+                page.shop("", "look:" + storeCard.modelData.id);
         }
 
         NewGlow {
@@ -1041,7 +1049,7 @@ C.SettingsPage {
                 focusPolicy: Qt.StrongFocus
                 Accessible.role: Accessible.Link
                 Accessible.name: title.text + ". " + line.text
-                onClicked: Qt.openUrlExternally(supporter ? "https://ko-fi.com/crypto90/posts" : "https://ko-fi.com/crypto90/shop")
+                onClicked: supporter ? Qt.openUrlExternally("https://ko-fi.com/crypto90/posts") : page.shop("looks", "")
 
                 background: Rectangle {
                     radius: 14
@@ -1084,7 +1092,7 @@ C.SettingsPage {
                         font.pixelSize: 13
                         font.weight: Font.ExtraBold
                         color: C.Theme.text
-                        text: moreLooks.supporter ? qsTr("Your looks on Ko-fi") : qsTr("More looks")
+                        text: moreLooks.supporter ? qsTr("Your looks on Ko-fi") : qsTr("The shop")
                     }
 
                     Text {
@@ -1096,7 +1104,7 @@ C.SettingsPage {
                         font.pixelSize: 11
                         color: C.Theme.textSoft
                         text: moreLooks.supporter ? qsTr("Every look is included for you, and a new one comes every week.")
-                                                  : qsTr("3 € each, or every one while you're a supporter.")
+                                                  : qsTr("Every look in the shop: 3 € each, or a whole set for 9 €.")
                     }
                 }
             }
@@ -1107,7 +1115,8 @@ C.SettingsPage {
         // them on Ko-fi. Next week's look first, by its day and hint alone
         ColumnLayout {
             id: storeBox
-            readonly property var missing: page.storeLooks.filter(l => !l.installed || l.update)
+            // One's own to install (a supporter's: every one sold; an earned one by its code); the rest is in the shop
+            readonly property var missing: page.storeLooks.filter(l => (!l.installed || l.update) && (l.owned || (page.supporter && !l.earned)))
             readonly property string problem: page.scenes ? page.scenes.storeProblem : ""
             Layout.fillWidth: true
             Layout.leftMargin: 14

@@ -312,97 +312,6 @@ bool Held(uint32_t buttons, uint32_t combo) { return combo && (buttons & combo) 
 
 } // namespace
 
-// ------------------------------------------------------------------ sounds
-
-namespace {
-
-constexpr int kSoundRate = 48000;
-constexpr double kPi = 3.14159265358979323846;
-
-/** One soft mallet note (a marimba's partials, the high ones dying first), as the desktop's test chime. */
-void AddNote(std::vector<float> &left, std::vector<float> &right, int start_ms, double freq, double gain, double pan)
-{
-	struct Partial { double ratio, amp, decay; };
-	static const Partial partials[] = {
-		{ 1.0, 1.0, 1.9 },
-		{ 3.93, 0.16, 7.5 },
-		{ 9.24, 0.05, 16.0 },
-	};
-	const size_t start = static_cast<size_t>(start_ms) * kSoundRate / 1000;
-	const size_t length = static_cast<size_t>(kSoundRate * 1.6);
-	const double attack = 0.006 * kSoundRate;
-	const double gain_l = gain * std::cos(pan * kPi / 2.0);
-	const double gain_r = gain * std::sin(pan * kPi / 2.0);
-	for(size_t i = 0; i < length && start + i < left.size(); i++)
-	{
-		const double t = static_cast<double>(i) / kSoundRate;
-		double v = 0.0;
-		for(const Partial &p : partials)
-		{
-			if(freq * p.ratio >= kSoundRate / 2.0 - 2000.0)
-				continue;
-			v += p.amp * std::exp(-p.decay * t) * std::sin(2.0 * kPi * freq * p.ratio * t);
-		}
-		if(i < attack)
-			v *= 0.5 - 0.5 * std::cos(kPi * i / attack);
-		left[start + i] += static_cast<float>(v * gain_l);
-		right[start + i] += static_cast<float>(v * gain_r);
-	}
-}
-
-/** At about -9 dBFS at its loudest, its last 60 ms fading out so that the end never clicks. */
-std::vector<int16_t> Finish(const std::vector<float> &left, const std::vector<float> &right)
-{
-	float peak = 0.0f;
-	for(size_t i = 0; i < left.size(); i++)
-		peak = std::max({ peak, std::abs(left[i]), std::abs(right[i]) });
-	const float scale = peak > 0.0f ? 0.35f / peak : 0.0f;
-	std::vector<int16_t> out(left.size() * 2);
-	const size_t fade = kSoundRate * 60 / 1000;
-	for(size_t i = 0; i < left.size(); i++)
-	{
-		const size_t left_over = left.size() - i;
-		const float f = left_over < fade ? static_cast<float>(left_over) / fade : 1.0f;
-		out[2 * i] = static_cast<int16_t>(std::clamp(left[i] * scale * f, -1.0f, 1.0f) * 32767.0f);
-		out[2 * i + 1] = static_cast<int16_t>(std::clamp(right[i] * scale * f, -1.0f, 1.0f) * 32767.0f);
-	}
-	return out;
-}
-
-std::vector<int16_t> Make(int kind)
-{
-	int total_ms = 0;
-	struct Note { int at; double freq, gain, pan; };
-	std::vector<Note> notes;
-	switch(kind)
-	{
-		case CT_SOUND_SPEAKER_TEST:
-			// The desktop's (devicecheck::Chime): left G4 then C5, right E5 then G5, both a C major chord a little apart
-			total_ms = 3200;
-			notes = { { 0, 392.00, 0.30, 0.0 }, { 240, 523.25, 0.30, 0.0 }, { 850, 659.25, 0.30, 1.0 }, { 1090, 783.99, 0.30, 1.0 },
-				{ 1700, 523.25, 0.16, 0.25 }, { 1740, 659.25, 0.14, 0.75 }, { 1780, 783.99, 0.13, 0.4 }, { 1820, 1046.50, 0.11, 0.6 } };
-			break;
-		case CT_SOUND_TURN_SOON:
-			// "Get ready": a calm rising fifth, D5 to A5, and the A once more, softer, as a reminder
-			total_ms = 2200;
-			notes = { { 0, 587.33, 0.28, 0.45 }, { 170, 880.00, 0.30, 0.55 }, { 560, 880.00, 0.11, 0.5 }, { 575, 1174.66, 0.05, 0.5 } };
-			break;
-		case CT_SOUND_TURN_NOW:
-			// "Your turn": a quick bright arpeggio up to the octave, which rings on
-			total_ms = 2100;
-			notes = { { 0, 523.25, 0.22, 0.4 }, { 85, 659.25, 0.24, 0.47 }, { 170, 783.99, 0.26, 0.53 }, { 255, 1046.50, 0.32, 0.5 },
-				{ 262, 523.25, 0.10, 0.5 } };
-			break;
-		default:
-			return {};
-	}
-	std::vector<float> left(static_cast<size_t>(total_ms) * kSoundRate / 1000), right(left.size());
-	for(const Note &n : notes)
-		AddNote(left, right, n.at, n.freq, n.gain, n.pan);
-	return Finish(left, right);
-}
-
-} // namespace
 
 extern "C" {
 
@@ -599,19 +508,16 @@ uint32_t ct_button_from_index(int index)
 
 // ------------------------------------------------------------------ sounds and the microphone
 
-size_t ct_sound(int kind, int16_t *out, size_t frames)
+const char *ct_sound_file(int kind)
 {
-	static std::mutex made_mutex;
-	static std::map<int, std::vector<int16_t>> made;
-	std::lock_guard<std::mutex> lock(made_mutex);
-	auto it = made.find(kind);
-	if(it == made.end())
-		it = made.emplace(kind, Make(kind)).first;
-	const std::vector<int16_t> &pcm = it->second;
-	const size_t have = pcm.size() / 2;
-	if(out && frames)
-		std::copy(pcm.begin(), pcm.begin() + static_cast<std::ptrdiff_t>(std::min(have, frames) * 2), out);
-	return have;
+	// Recorded (scripts/sounds/make_real_sounds.py): web/sounds/<name>.flac, the desktop's and the page's too
+	switch(kind)
+	{
+		case CT_SOUND_SPEAKER_TEST: return "chime";
+		case CT_SOUND_TURN_SOON: return "turn-soon";
+		case CT_SOUND_TURN_NOW: return "turn-now";
+		default: return nullptr;
+	}
 }
 
 void ct_sound_speaker_steps(int steps_ms[4])

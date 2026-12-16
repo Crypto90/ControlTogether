@@ -16,11 +16,11 @@ import { el } from './dom.js';
 import { demoPad } from './padshapes.js';
 import { SkinPadView } from './skinpad.js';
 import { EmoteView } from './emotes.js';
-import { wantEmotePack } from './emotepacks.js';
-import { EMOTE_PACKS } from './emotemotion.js';
-import { ENTRANCES, entranceFrame } from './entrancemotion.js';
+import { onEmotePacks, wantEmotePack } from './emotepacks.js';
+import { allPacks } from './emotemotion.js';
+import { allEntrances, entranceFrame } from './entrancemotion.js';
 import { drawEntrance } from './entrances.js';
-import { entranceArt, wantEntrance } from './entrancefiles.js';
+import { entranceArt, onEntrances, wantEntrance } from './entrancefiles.js';
 import { allPlates, nameplateOf } from './nameplates.js';
 import { plateFrame, plateName } from './plateview.js';
 
@@ -40,13 +40,34 @@ function light(hex) {
   return `rgb(${v(0)}, ${v(1)}, ${v(2)})`;
 }
 
-/** The look's own emote pack, entrance and nameplate, where it has them. */
+/**
+ * The look's own emote pack, entrance and nameplate, where it has them. A look's emote pack and entrance
+ * come as signed files (the apps know only the free pack and Pop in), named by the look's id: they are
+ * known once their files are here (wantSetPieces asks for them, onSetPieces tells when they come).
+ */
 export function setPieces(lookId) {
-  const pack = EMOTE_PACKS.find((p) => p.look === lookId || p.id === lookId) || null;
-  const entrance = ENTRANCES.find((e) => e.look === lookId || e.id === lookId) || null;
+  const pack = allPacks().find((p) => p.id !== 'free' && (p.look === lookId || p.id === lookId)) || null;
+  const entrance = allEntrances().find((e) => e.id !== 'hello' && (e.look === lookId || e.id === lookId)) || null;
   const served = Object.entries(allPlates()).find(([, p]) => p.look === lookId);
   const plate = served ? served[0] : nameplateOf(lookId) ? lookId : '';
   return { pack, entrance, plate };
+}
+
+/** Asks for a look's emote pack and entrance (their files carry their pictures and motion). */
+export function wantSetPieces(lookId) {
+  if (!lookId) return;
+  wantEmotePack(lookId);
+  wantEntrance(lookId);
+}
+
+/** Told (`fn()`) when a pack or an entrance has come; returns a function to stop. */
+export function onSetPieces(fn) {
+  const a = onEmotePacks(() => fn());
+  const b = onEntrances(() => fn());
+  return () => {
+    a();
+    b();
+  };
 }
 
 /** A small word naming a piece. */
@@ -100,24 +121,12 @@ export class WeekShow {
     this.skinWord = callout('');
     this.skinWord.hidden = true;
 
-    // Its emotes
+    // Its emotes and its entrance (drawn once their files are here)
     this.emotes = [];
-    if (this.pieces.pack) {
-      if (this.pieces.pack.premium) wantEmotePack(this.pieces.pack.id);
-      this.pieces.pack.emotes.forEach((e, i) => {
-        const v = new EmoteView(48);
-        v.set(this.pieces.pack.id, e.id, i);
-        v.el.classList.add('ls-emote');
-        this.emotes.push(v);
-      });
-    }
-    this.emoteWord = callout(this.pieces.pack ? `${this.pieces.pack.emotes.length} emotes` : '');
-    this.emoteWord.hidden = !this.pieces.pack;
-
-    // Its entrance
-    this.entranceWord = callout(this.pieces.entrance ? `Entrance · ${this.pieces.entrance.name}` : '');
-    this.entranceWord.hidden = !this.pieces.entrance;
-    if (this.pieces.entrance) wantEntrance(this.pieces.entrance.id);
+    this.emoteBox = el('div', 'ls-emotes');
+    this.emoteWord = callout('');
+    this.entranceWord = callout('');
+    this.drawPieces();
 
     // You, with its nameplate
     this.you = el('div', 'ls-you');
@@ -135,7 +144,7 @@ export class WeekShow {
     x.textContent = '×';
     x.addEventListener('click', onClose);
 
-    this.hero.append(this.canvas, titles, this.skinBox, this.skinWord, ...this.emotes.map((v) => v.el), this.emoteWord,
+    this.hero.append(this.canvas, titles, this.skinBox, this.skinWord, this.emoteBox, this.emoteWord,
       this.entranceWord, this.you, x);
     foot.classList.add('ls-foot');
     d.append(this.back, this.hero, foot);
@@ -144,6 +153,34 @@ export class WeekShow {
     this.drawYou();
     this.resize = () => this.layout();
     window.addEventListener('resize', this.resize);
+    // The look's emote pack and entrance: asked for, drawn as they come
+    wantSetPieces(look.id);
+    this.stopPieces = onSetPieces(() => this.piecesChanged());
+  }
+
+  /** The emotes (one view each) and the words of the emotes and the entrance, for the pieces now. */
+  drawPieces() {
+    const pack = this.pieces.pack;
+    this.emotes = pack ? pack.emotes.map((e, i) => {
+      const v = new EmoteView(48);
+      v.set(pack.id, e.id, i);
+      v.el.classList.add('ls-emote');
+      return v;
+    }) : [];
+    this.emoteBox.replaceChildren(...this.emotes.map((v) => v.el));
+    this.emoteWord.textContent = pack ? `${pack.emotes.length} emotes` : '';
+    this.emoteWord.hidden = !pack;
+    this.entranceWord.textContent = this.pieces.entrance ? `Entrance · ${this.pieces.entrance.name}` : '';
+    this.entranceWord.hidden = !this.pieces.entrance;
+  }
+
+  /** A pack or an entrance has come: the look's own now. */
+  piecesChanged() {
+    const now = setPieces(this.look.id);
+    if (now.pack === this.pieces.pack && now.entrance === this.pieces.entrance) return;
+    this.pieces = Object.assign({}, this.pieces, { pack: now.pack, entrance: now.entrance });
+    this.drawPieces();
+    this.layout();
   }
 
   /** Lays the pieces out for the card's width, and starts the clock. */
@@ -167,6 +204,7 @@ export class WeekShow {
   stop() {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    if (this.stopPieces) this.stopPieces();
     window.removeEventListener('resize', this.resize);
     if (this.plateCanvas && this.plateCanvas.stop) this.plateCanvas.stop();
   }

@@ -26,6 +26,30 @@ const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const KINDS = new Set(['glow', 'shaft', 'streak', 'ring', 'line', 'confetti', 'dot', 'glint', 'bulb', 'pix', 'heart']);
 const LISTS = ['back', 'front', 'gback', 'gmid', 'gfront'];
 
+/**
+ * A made-up entrance recorded as a timeline (docs/entrances.md): Pop in's own frames, as its code draws them, through
+ * the recorder's encoding (the player's colour as "accent"), and a letters' program.
+ * @param {object} letters the program; a plain one when not given
+ */
+function recorded(letters, fps = 30, seeds = [4, 9]) {
+  const accent = '#010203';
+  const tables = { colours: new Map(), art: new Map(), texts: new Map() };
+  const frames = Math.ceil(M.ENTRANCE_SECONDS * fps) + 1;
+  const variants = seeds.map((seed) => {
+    const out = [];
+    for (let i = 0; i < frames; i++) out.push(...M.encodeTimelineFrame(M.entranceFrame('hello', i / fps, seed, '', accent), tables, [0.25 + i / frames]));
+    return out;
+  });
+  const flat = (v) => Array(9).fill(v);
+  return {
+    fps, seeds, variants,
+    colours: [...tables.colours.keys()].map((c) => (c === accent ? 'accent' : c)),
+    art: [...tables.art.keys()], texts: [...tables.texts.keys()],
+    letters: letters || { start: 0.5, step: 0.1, dur: 0.4, curve: { samples: 8, o: [0, 125, 250, 375, 500, 625, 750, 875, 1000], dx: flat(0), dy: flat(-200), s: flat(1000), r: flat(0) },
+      before: [0, 0, 0, 1000, 0], after: [1000, 0, 0, 1000, 0] },
+  };
+}
+
 test('the app moves its entrances with the page\'s own functions', () => {
   assert.equal(read('gui/src/qml/controls/entrancemotion.js'), qmlCopy(read('web/js/entrancemotion.js'), 'entrancemotion.js'));
   const qrc = read('gui/src/qml/qml.qrc');
@@ -33,10 +57,13 @@ test('the app moves its entrances with the page\'s own functions', () => {
   assert.match(read('gui/src/qml/controls/qmldir'), /^EntranceView 1\.0 EntranceView\.qml$/m);
 });
 
-test('one free entrance and the premium ones; Kindred is earned, never sold', () => {
-  assert.deepEqual(M.ENTRANCES.filter((e) => !e.premium).map((e) => e.id), ['hello']);
-  assert.deepEqual(M.ENTRANCES.filter((e) => e.earned).map((e) => e.id), ['kindred']);
+test('the apps know Pop in only; every other entrance comes as data, Kindred and what its file calls earned never sold', () => {
+  assert.deepEqual(M.ENTRANCES.map((e) => e.id), ['hello']);
   assert.ok(M.entranceEarned('kindred') && !M.entranceEarned('royal') && !M.entranceEarned('nope'));
+  M.setEntranceData([{ id: 'test-earned', name: 'Test Earned', earned: true, plate: { w: 5.8, h: 1.2 }, timeline: recorded() }]);
+  assert.ok(M.entranceEarned('test-earned'));
+  M.setEntranceData([]);
+  assert.ok(!M.entranceEarned('test-earned'));
   assert.equal(M.entranceOf('nope').id, 'hello');
   for (const e of M.ENTRANCES) {
     assert.match(e.id, /^[a-z0-9-]{1,32}$/);
@@ -74,10 +101,14 @@ test('every frame of every entrance can be drawn, the same each time, and nothin
 });
 
 test('names of any length and script: letters by code point, the pixel font where it can', () => {
-  const f = M.entranceFrame('warp', 1.5, 1, 'Zoë 🎮', '#5ff0ff');
+  M.setEntranceData([
+    { id: 'test-typed', name: 'Test Typed', plate: { w: 5.8, h: 1.2 }, timeline: recorded({ start: 0.5, step: 0.07, typed: true, pixel: true }) },
+  ]);
+  const f = M.entranceFrame('test-typed', 1.5, 1, 'Zoë 🎮', '#5ff0ff');
   assert.equal(f.title.letters.length, Array.from('Zoë 🎮').length);
-  assert.equal(M.entranceFrame('pixel', 1.5, 1, 'Leo 2', '#fff').title.font, 'pixel');
-  assert.equal(M.entranceFrame('pixel', 1.5, 1, 'Zoë', '#fff').title.font, 'sans');
+  assert.equal(M.entranceFrame('test-typed', 1.5, 1, 'Leo 2', '#fff').title.font, 'pixel');
+  assert.equal(M.entranceFrame('test-typed', 1.5, 1, 'Zoë', '#fff').title.font, 'sans');
+  M.setEntranceData([]);
   assert.ok(M.pixelReady('ABC xyz 019 -.!?') && !M.pixelReady('ü'));
   const p = M.pixelText('AB');
   assert.equal(p.w, 11);
@@ -220,4 +251,137 @@ test('entrances switched off: the note says who came, as before; with notes off 
   assert.deepEqual(quiet.notes, []);
   // The Nothing look keeps entrances off
   assert.equal(read('web/js/presets.js').includes("notices: false, entrances: false"), true);
+});
+
+test('a look\'s own words stand over its name; a recorded one\'s are as recorded', () => {
+  const list = [
+    { id: 'testforge', name: 'Test Forge', look: 'testforge', style: 'ember', sub: 'Fresh from the forge', plate: { w: 5.9, h: 1.4 } },
+  ];
+  M.setEntranceData(list);
+  try {
+    for (const t of [0.5, 1.5, 3]) assert.equal(M.entranceFrame('testforge', t, 1, 'Nova').title.sub.text, 'FRESH FROM THE FORGE');
+    // a style no longer of the apps' (an approved scene's motion is its file's now, recorded) is no entrance
+    assert.equal(M.entranceData({ ...list[0], id: 'testquest', style: 'pixel' }), null);
+  } finally {
+    M.setEntranceData([]);
+  }
+});
+
+// ---------------------------------------------------------------- recorded timelines
+
+test('a recorded entrance plays as the code it was recorded from: every frame, the player\'s colour, each take', () => {
+  const tl = recorded();
+  M.setEntranceData([{ id: 'test-recorded', name: 'Test Recorded', plate: { w: 5.7, h: 1.16 }, timeline: tl }]);
+  try {
+    const def = M.entranceOf('test-recorded');
+    assert.ok(def.data && def.timeline && !def.style);
+    const near = (a, b, where) => {
+      if (typeof a === 'number') return assert.ok(Math.abs(a - b) <= 0.0006, `${where}: ${a} vs ${b}`);
+      if (Array.isArray(a)) {
+        assert.equal(a.length, b.length, where);
+        return a.forEach((x, i) => near(x, b[i], `${where}[${i}]`));
+      }
+      if (a && typeof a === 'object') {
+        for (const k of Object.keys(a)) near(a[k], b[k] === undefined && k in { sx: 1, sy: 1, r: 1, dk: 1 } ? (k === 'r' ? 0 : 1) : b[k], `${where}.${k}`);
+        return;
+      }
+      assert.equal(a, b, where);
+    };
+    tl.seeds.forEach((seed, take) => {
+      for (let i = 0; i < 114; i += 7) {
+        const was = M.entranceFrame('hello', i / 30, seed, '', '#ff8800');
+        const now = M.entranceFrame('test-recorded', i / 30, take, '', '#ff8800');
+        const { letters, cursor, ...title } = now.title;
+        near({ ...was, title: { ...was.title, letters: [], cursor: was.title.cursor } }, { ...now, title: { ...title, letters, cursor } }, `take ${take} frame ${i}`);
+      }
+    });
+    // between two frames the one before holds; after its time nothing shows
+    assert.deepEqual(M.entranceFrame('test-recorded', 1 / 30 + 0.01, 0, '', '#fff').front, M.entranceFrame('test-recorded', 1 / 30, 0, '', '#fff').front);
+    const gone = M.entranceFrame('test-recorded', M.ENTRANCE_SECONDS + 0.1, 0, 'Leo', '#fff');
+    assert.equal(gone.group.o + gone.plate.o + gone.avatar.o + gone.title.o, 0);
+  } finally {
+    M.setEntranceData([]);
+  }
+});
+
+test('a recorded entrance\'s letters: by their own time on a curve, every other turned, faded, typed, decoded, swept, with dust', () => {
+  const ramp = (a, b) => Array.from({ length: 5 }, (_, k) => Math.round(a + ((b - a) * k) / 4));
+  const curve = { samples: 4, o: ramp(0, 1000), dx: ramp(-500, 0), dy: Array(5).fill(0), s: ramp(2000, 1000), r: ramp(-40, 0) };
+  const at = (id, t, name = 'Leo', seed = 0) => M.entranceFrame(id, t, seed, name, '#fff');
+  M.setEntranceData([
+    { id: 'test-curve', name: 'Curve', plate: { w: 5.8, h: 1.2 },
+      timeline: recorded({ start: 1, step: 0.1, dur: 0.4, curve, before: [0, -500, 0, 2000, -40], after: [1000, 0, 0, 1000, 0], alt: ['r'], fade: 0 }) },
+    { id: 'test-fit', name: 'Fit', plate: { w: 5.8, h: 1.2 },
+      timeline: recorded({ start: 1, step: 0.09, fit: 0.9, dur: 0.2, curve, before: [0, 0, 0, 1000, 0], after: [1000, 0, 0, 1000, 0], fadeEach: [3, 0.01, 0.2] }) },
+    { id: 'test-decode', name: 'Decode', plate: { w: 5.8, h: 1.2 },
+      timeline: recorded({ start: 1, step: 0.05, dur: 0.2, curve: { ...curve, o: Array(5).fill(1000) }, before: [0, 0, 0, 1000, 0], after: [1000, 0, 0, 1000, 0], scramble: true, cursor: { hz: 3, extra: 0.2 } }) },
+    { id: 'test-sweep', name: 'Sweep', plate: { w: 5.8, h: 1.2 },
+      timeline: recorded({ start: 0, step: 0, sweep: { at: 0, back: 0, reach: 0.4, width: 0.8, low: 0.2, swell: 0.1 } }) },
+    { id: 'test-dust', name: 'Dust', plate: { w: 5.8, h: 1.2 },
+      timeline: recorded({ start: 1, step: 0.1, typed: true,
+        dust: { list: 'gfront', kind: 'dot', delay: 0.05, life: 0.7, y: 0.3, s: 0.04, c: 0, o: 0.7, each: 1, takes: [[100, 200, -100, 300, 0, 100], [0, 0, 0, 0, 0, 0]] } }) },
+  ]);
+  try {
+    // before its time, on its way (halfway on the curve), there; every other letter turned the other way
+    let L = at('test-curve', 0.5).title.letters;
+    assert.deepEqual(L.map((x) => x.o), [0, 0, 0]);
+    L = at('test-curve', 1.2).title.letters;
+    assert.ok(Math.abs(L[0].s - 1.5) < 1e-9 && Math.abs(L[0].dx + 0.25) < 1e-9);
+    assert.ok(L[0].r < 0 && L[1].r > 0 && Math.abs(L[1].r + at('test-curve', 1.1).title.letters[0].r) < 1e-9);
+    // faded by the frame's own number (0.25 at the start, growing): its o times that
+    const f = at('test-curve', 2.5);
+    assert.ok(f.title.letters.every((x) => x.o > 0.3 && x.o < 1));
+    // a long name comes quicker (at most fit / n apart), and they go one after another
+    // (without it the last of thirty would start at 1 + 29 * 0.09 s; with it at 1 + 29 * 0.9 / 30)
+    const long = at('test-fit', 1.95, 'x'.repeat(30)).title.letters;
+    assert.ok(long[29].o > 0 && at('test-fit', 1.85, 'x'.repeat(30)).title.letters[29].o === 0, 'the last of thirty starts within the fit');
+    const going = at('test-fit', 3.1, 'Leo').title.letters;
+    assert.ok(going[0].o < going[1].o && going[1].o < going[2].o);
+    // decoded: a sign until each letter is there, a cursor after those come, blinking once all are
+    const d = at('test-decode', 1.08, 'Leo', 3);
+    assert.ok(d.title.letters[0].ch && d.title.letters[1].ch && !d.title.letters[2].ch);
+    assert.deepEqual(d.title.cursor, { o: 1, at: 2 });
+    assert.equal(at('test-decode', 0.5).title.cursor.o, 0);
+    assert.ok([0, 1].includes(at('test-decode', 2).title.cursor.o) && at('test-decode', 2).title.cursor.at === 3);
+    assert.equal(at('test-decode', 2, 'Leo', 3).title.letters[0].ch, '');
+    // dust off each letter as it comes, as far as its take's throws reach, gone after its life
+    const dust = (t, seed, name = 'Leo') => at('test-dust', t, name, seed).gfront.filter((p) => p.k === 'dot' && p.s === 0.04);
+    assert.equal(dust(1.3, 0).length, 3);
+    assert.equal(dust(1.3, 0, 'Leonardo').length, 3, 'the takes have throws for three letters here');
+    assert.notDeepEqual(dust(1.3, 0).map((p) => p.x), dust(1.3, 1).map((p) => p.x));
+    assert.equal(dust(2.5, 0).length, 0);
+    // swept: a letter the light has passed is lit (the frame's own number says where it is)
+    const s = at('test-sweep', 1, 'Leonardo').title.letters;
+    assert.ok(s.every((x) => x.o >= 0.2 && x.o <= 1));
+  } finally {
+    M.setEntranceData([]);
+  }
+});
+
+test('a recorded entrance that is not one is refused, all of it', () => {
+  const good = recorded();
+  assert.ok(M.timelineData(good));
+  const variant = (change) => {
+    const t = JSON.parse(JSON.stringify(good));
+    change(t);
+    return t;
+  };
+  for (const [why, bad] of [
+    ['too slow', variant((t) => (t.fps = 5))],
+    ['a frame cut short', variant((t) => t.variants[0].pop())],
+    ['a frame too many', variant((t) => t.variants[0].push(...t.variants[0].slice(0, 200)))],
+    ['a colour that is none', variant((t) => (t.colours[0] = 'pink'))],
+    ['a colour not listed', variant((t) => (t.variants[0][3] = 99))],
+    ['a drawing that is no name', variant((t) => (t.art[0] = '../plate'))],
+    ['a number that is no whole one', variant((t) => (t.variants[1][0] = 0.5))],
+    ['no seed for a take', variant((t) => t.seeds.pop())],
+    ['five takes', variant((t) => { t.variants = Array(5).fill(t.variants[0]); t.seeds = [1, 2, 3, 4, 5]; })],
+    ['no letters', variant((t) => delete t.letters)],
+    ['a curve cut short', variant((t) => t.letters.curve.o.pop())],
+    ['letters turned by a field they have not', variant((t) => (t.letters.alt = ['z']))],
+    ['dust on a list there is not', variant((t) => (t.letters.dust = { list: 'sky', kind: 'dot', delay: 0, life: 1, y: 0, s: 0.1, c: 0, o: 1, each: 1, takes: [[], []] }))],
+  ]) {
+    assert.equal(M.timelineData(bad), null, why);
+    assert.equal(M.entranceData({ id: 'test-bad', name: 'Bad', plate: { w: 5.8, h: 1.2 }, timeline: bad }), null, why);
+  }
 });

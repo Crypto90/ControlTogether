@@ -231,7 +231,23 @@ PSRPT_HOST_DIR="$(mktemp -d)" "$APP/Contents/MacOS/psrpt-host" --version
 
 DMG="dist/$APP_NAME-$VERSION-macos-$ARCH.dmg"
 rm -f "$DMG"
-hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$STAGE" -format UDZO "$DMG"
+# On a busy machine (GitHub's macOS runners) hdiutil now and then gives up, mostly with
+# "Resource busy" while something else still looks at the files. A few tries, each from
+# scratch; what hdiutil said is shown when a try fails ("-quiet" would hide it).
+DMG_TRIES=5
+for try in $(seq 1 "$DMG_TRIES"); do
+	if HDIUTIL_SAID="$(hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -format UDZO "$DMG" 2>&1)"; then
+		break
+	fi
+	echo "$HDIUTIL_SAID" >&2
+	rm -f "$DMG" # half written
+	if [ "$try" -eq "$DMG_TRIES" ]; then
+		echo "error: hdiutil could not make the disk image in $DMG_TRIES tries" >&2
+		exit 1
+	fi
+	echo "note: hdiutil could not make the disk image (try $try of $DMG_TRIES), once more in $((try * 5)) s" >&2
+	sleep $((try * 5))
+done
 codesign --force --sign "$SIGN_ID" "$DMG"
 ( cd dist && shasum -a 256 "$(basename "$DMG")" > "$(basename "$DMG").sha256" )
 ls -lh "$DMG"

@@ -240,7 +240,8 @@ int real_main(int argc, char *argv[])
 		QGuiApplication::setDesktopFileName(qEnvironmentVariable("FLATPAK_ID"));
 	else
 #endif
-		QGuiApplication::setDesktopFileName("chiaking");
+		// The desktop entry's name (gui/net.gamernova.controltogether.desktop): Wayland finds the icon by it
+		QGuiApplication::setDesktopFileName("net.gamernova.controltogether");
 
 	qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu");
 #if defined(Q_OS_WIN)

@@ -26,6 +26,8 @@ Item {
     property real unit: 66
     /** The url of one of the entrance's drawings: a function (entrance, piece). */
     property var art: null
+    /** The look's own typeface (a family loaded from the entrance's file) for a title in the font "look". */
+    property string lookFont: ""
 
     readonly property var frame: elapsed < 0 || elapsed > Motion.ENTRANCE_SECONDS ? null
         : Motion.entranceFrame(entrance, elapsed, seed, name, accent.toString())
@@ -536,6 +538,19 @@ Item {
                                 layer.enabled: true
                                 layer.smooth: !view.pixelArt
                             }
+                            // the drawing again, only as the lights' mask: the shadow below pads plateArt's
+                            // layer for its blur, and a padded layer as a mask squeezes the lights into a box
+                            // inside the plate
+                            Image {
+                                id: plateMask
+                                anchors.fill: parent
+                                source: plateArt.source
+                                sourceSize: plateArt.sourceSize
+                                smooth: plateArt.smooth
+                                visible: false
+                                layer.enabled: true
+                                layer.smooth: plateArt.layer.smooth
+                            }
                             MultiEffect {
                                 anchors.fill: plateArt
                                 source: plateArt
@@ -560,13 +575,15 @@ Item {
                                     Rectangle {
                                         required property var modelData
                                         readonly property real bw: view.u * modelData[1]
-                                        visible: !!lights.sheen && lights.sheen.o > 0 && lights.sheen.p > 0 && lights.sheen.p < 1
+                                        // by its opacity alone: inside a hidden layered item a child that turns
+                                        // visible never redraws the layer, so a sweep that starts later never came
+                                        readonly property bool on: !!lights.sheen && lights.sheen.o > 0 && lights.sheen.p > 0 && lights.sheen.p < 1
                                         x: -view.u * 1.5 + (plate.pw + view.u * 2.5) * (lights.sheen ? lights.sheen.p : 0) + modelData[0] * view.u
                                         y: -plate.ph
                                         width: bw
                                         height: plate.ph * 3
                                         rotation: 24
-                                        opacity: (lights.sheen ? lights.sheen.o : 0) * modelData[2]
+                                        opacity: on ? lights.sheen.o * modelData[2] : 0
                                         gradient: Gradient {
                                             orientation: Gradient.Horizontal
                                             GradientStop { position: 0; color: "transparent" }
@@ -585,7 +602,7 @@ Item {
                                 anchors.fill: parent
                                 source: lights
                                 maskEnabled: true
-                                maskSource: plateArt
+                                maskSource: plateMask
                                 visible: (!!lights.sheen && lights.sheen.o > 0 && lights.sheen.p > 0 && lights.sheen.p < 1)
                                     || (!!lights.wash && lights.wash.o > 0.001)
                             }
@@ -711,6 +728,7 @@ Item {
                 id: title
                 readonly property var td: view.frame ? view.frame.title : null
                 readonly property bool pixelFont: !!td && td.font === "pixel"
+                readonly property string family: !!td && td.font === "look" && view.lookFont ? view.lookFont : ""
                 readonly property var chars: Array.from(view.name || "")
                 readonly property real baseSize: td ? td.size * view.u : 10
                 readonly property real fit: Math.min(1, (Motion.LAYOUT.title.max * view.u) / Math.max(1, natural.advanceWidth + chars.length * (td ? td.track * view.u : 0)))
@@ -726,7 +744,8 @@ Item {
                 TextMetrics {
                     id: natural
                     font.pixelSize: title.baseSize
-                    font.weight: Font.Black
+                    font.weight: title.family ? Font.Normal : Font.Black
+                    font.family: title.family || Qt.application.font.family
                     text: view.name
                 }
 
@@ -744,7 +763,8 @@ Item {
                         text: parent.sd ? parent.sd.text : ""
                         color: parent.sd ? parent.sd.c : "white"
                         font.pixelSize: Motion.LAYOUT.sub.size * view.u
-                        font.weight: Font.Bold
+                        font.weight: title.family ? Font.Normal : Font.Bold
+                        font.family: title.family || Qt.application.font.family
                         font.letterSpacing: parent.sd ? parent.sd.track * view.u : 0
                     }
                     Item {
@@ -776,172 +796,188 @@ Item {
                     }
                 }
 
-                // the letters, drawn once into a layer: its glow, its shadow, then its fill through it
-                Item {
-                    id: letters
-                    x: -title.pad
-                    y: -title.px * 0.6 - title.pad
-                    width: (title.pixelFont && title.pixelLetters ? title.pixelLetters.w * title.cell : row.width) + title.pad * 2 + title.px
-                    height: title.px * 1.2 + title.pad * 2
-                    visible: false
-                    layer.enabled: true
-                    layer.smooth: !title.pixelFont
-
-                    Row {
-                        id: row
-                        visible: !title.pixelFont
-                        x: title.pad
-                        y: title.pad
-                        spacing: title.td ? title.td.track * view.u : 0
-                        Repeater {
-                            id: letterRepeater
-                            model: title.pixelFont ? 0 : title.chars.length
-                            Text {
-                                id: letter
-                                required property int index
-                                readonly property var ld: title.td && title.td.letters[index] ? title.td.letters[index] : null
-                                // a letter keeps its own width while another stands in for it
-                                width: real.advanceWidth
-                                height: title.px * 1.2
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                text: ld && ld.ch ? ld.ch : title.chars[index]
-                                color: "white"
-                                font.pixelSize: title.px
-                                font.weight: Font.Black
-                                opacity: ld ? ld.o : 1
-                                transform: [
-                                    Scale { origin.x: letter.width / 2; origin.y: letter.height * 0.6; xScale: letter.ld ? letter.ld.s : 1; yScale: letter.ld ? letter.ld.s : 1 },
-                                    Rotation { origin.x: letter.width / 2; origin.y: letter.height * 0.6; angle: letter.ld ? letter.ld.r : 0 },
-                                    Translate { x: letter.ld ? letter.ld.dx * view.u : 0; y: letter.ld ? letter.ld.dy * view.u : 0 }
-                                ]
-                                TextMetrics {
-                                    id: real
-                                    font: letter.font
-                                    text: title.chars[letter.index]
-                                }
-                            }
-                        }
-                    }
-                    // the name in the pixel font
+                // the letters and their effects, made anew when the name changes between a typeface and the pixel
+                // font: a layer kept across that change stayed empty (a pixel entrance after another showed no
+                // name, and every pixel entrance's film, which starts before it)
+                Repeater {
+                    model: [title.pixelFont]
                     Item {
-                        visible: title.pixelFont
-                        x: title.pad
-                        y: title.pad + title.px * 0.6 - title.cell * 3.5
-                        Repeater {
-                            model: title.pixelFont && title.pixelLetters ? title.pixelLetters.letters.length : 0
-                            Item {
-                                id: pl
-                                required property int index
-                                readonly property var gd: title.pixelLetters.letters[index]
-                                readonly property var ld: title.td && title.td.letters[index] ? title.td.letters[index] : null
-                                x: gd.x * title.cell + (ld ? ld.dx * view.u : 0)
-                                y: ld ? ld.dy * view.u : 0
-                                opacity: ld ? ld.o : 1
+                        required property var modelData
+                        // the letters, drawn once into a layer: its glow, its shadow, then its fill through it
+                        Item {
+                            id: letters
+                            x: -title.pad
+                            y: -title.px * 0.6 - title.pad
+                            width: (title.pixelFont && title.pixelLetters ? title.pixelLetters.w * title.cell : row.width) + title.pad * 2 + title.px
+                            height: title.px * 1.2 + title.pad * 2
+                            visible: false
+                            layer.enabled: true
+                            layer.smooth: !title.pixelFont
+
+                            Row {
+                                id: row
+                                opacity: title.pixelFont ? 0 : 1
+                                x: title.pad
+                                y: title.pad
+                                spacing: title.td ? title.td.track * view.u : 0
                                 Repeater {
-                                    model: pl.gd.cells
-                                    Rectangle {
-                                        required property var modelData
-                                        x: modelData[0] * title.cell
-                                        y: modelData[1] * title.cell
-                                        width: title.cell + 0.4
-                                        height: title.cell + 0.4
+                                    id: letterRepeater
+                                    model: title.pixelFont ? 0 : title.chars.length
+                                    Text {
+                                        id: letter
+                                        required property int index
+                                        readonly property var ld: title.td && title.td.letters[index] ? title.td.letters[index] : null
+                                        // a letter keeps its own width while another stands in for it
+                                        width: real.advanceWidth
+                                        height: title.px * 1.2
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: ld && ld.ch ? ld.ch : title.chars[index]
                                         color: "white"
+                                        font.pixelSize: title.px
+                                        font.weight: title.family ? Font.Normal : Font.Black
+                                        font.family: title.family || Qt.application.font.family
+                                        opacity: ld ? ld.o : 1
+                                        transform: [
+                                            Scale { origin.x: letter.width / 2; origin.y: letter.height * 0.6; xScale: letter.ld ? letter.ld.s : 1; yScale: letter.ld ? letter.ld.s : 1 },
+                                            Rotation { origin.x: letter.width / 2; origin.y: letter.height * 0.6; angle: letter.ld ? letter.ld.r : 0 },
+                                            Translate { x: letter.ld ? letter.ld.dx * view.u : 0; y: letter.ld ? letter.ld.dy * view.u : 0 }
+                                        ]
+                                        TextMetrics {
+                                            id: real
+                                            font: letter.font
+                                            text: title.chars[letter.index]
+                                        }
                                     }
                                 }
                             }
+                            // the name in the pixel font
+                            Item {
+                                opacity: title.pixelFont ? 1 : 0
+                                x: title.pad
+                                y: title.pad + title.px * 0.6 - title.cell * 3.5
+                                Repeater {
+                                    model: title.pixelFont && title.pixelLetters ? title.pixelLetters.letters.length : 0
+                                    Item {
+                                        id: pl
+                                        required property int index
+                                        readonly property var gd: title.pixelLetters.letters[index]
+                                        readonly property var ld: title.td && title.td.letters[index] ? title.td.letters[index] : null
+                                        x: gd.x * title.cell + (ld ? ld.dx * view.u : 0)
+                                        y: ld ? ld.dy * view.u : 0
+                                        opacity: ld ? ld.o : 1
+                                        Repeater {
+                                            model: pl.gd.cells
+                                            Rectangle {
+                                                required property var modelData
+                                                x: modelData[0] * title.cell
+                                                y: modelData[1] * title.cell
+                                                width: title.cell + 0.4
+                                                height: title.cell + 0.4
+                                                color: "white"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            // the cursor after the letters typed
+                            Rectangle {
+                                readonly property var cd: title.td ? title.td.cursor : null
+                                readonly property int at: cd ? Math.min(cd.at, title.chars.length) : 0
+                                // shown by its opacity, not `visible`: inside the hidden layered item a child
+                                // that turns visible never redraws the layer, so a blinking cursor never came
+                                opacity: !!cd && cd.o > 0 ? 1 : 0
+                                x: title.pad + (title.pixelFont && title.pixelLetters
+                                    ? (at > 0 ? title.pixelLetters.letters[at - 1].x * title.cell + 6 * title.cell : 0)
+                                    : (at > 0 && letterRepeater.itemAt(at - 1) ? letterRepeater.itemAt(at - 1).x + letterRepeater.itemAt(at - 1).width + row.spacing : 0))
+                                y: title.pad + title.px * 0.6 - height / 2
+                                width: title.pixelFont ? title.cell * 5 : title.px * 0.42
+                                height: title.pixelFont ? title.cell * 7 : title.px * 0.78
+                                color: "white"
+                            }
                         }
-                    }
-                    // the cursor after the letters typed
-                    Rectangle {
-                        readonly property var cd: title.td ? title.td.cursor : null
-                        readonly property int at: cd ? Math.min(cd.at, title.chars.length) : 0
-                        visible: !!cd && cd.o > 0
-                        x: title.pad + (title.pixelFont && title.pixelLetters
-                            ? (at > 0 ? title.pixelLetters.letters[at - 1].x * title.cell + 6 * title.cell : 0)
-                            : (at > 0 && letterRepeater.itemAt(at - 1) ? letterRepeater.itemAt(at - 1).x + letterRepeater.itemAt(at - 1).width + row.spacing : 0))
-                        y: title.pad + title.px * 0.6 - height / 2
-                        width: title.pixelFont ? title.cell * 5 : title.px * 0.42
-                        height: title.pixelFont ? title.cell * 7 : title.px * 0.78
-                        color: "white"
-                    }
-                }
 
-                // the glow round the letters
-                MultiEffect {
-                    readonly property var gd: title.td ? title.td.glow : null
-                    x: letters.x
-                    y: letters.y
-                    width: letters.width
-                    height: letters.height
-                    source: letters
-                    visible: !!gd && gd.o > 0
-                    opacity: gd ? gd.o : 0
-                    colorization: 1
-                    colorizationColor: gd ? gd.c : "white"
-                    autoPaddingEnabled: false
-                    blurEnabled: true
-                    blurMax: 32
-                    blur: gd ? Math.min(1, gd.r * view.u / 22) : 0
-                }
-                // its shadow
-                MultiEffect {
-                    readonly property var sd: title.td ? title.td.shadow : null
-                    x: letters.x + (sd ? sd.dx * view.u : 0)
-                    y: letters.y + (sd ? sd.dy * view.u : 0)
-                    width: letters.width
-                    height: letters.height
-                    source: letters
-                    visible: !!sd && sd.o > 0
-                    opacity: sd ? sd.o : 0
-                    colorization: 1
-                    colorizationColor: sd ? sd.c : "black"
-                    autoPaddingEnabled: false
-                    blurEnabled: !title.pixelFont
-                    blurMax: 8
-                    blur: 0.25
-                }
-                // the letters' colours, top to bottom
-                Item {
-                    id: fill
-                    readonly property var fd: title.td ? title.td.fill : ["#ffffff", "#ffffff"]
-                    x: letters.x
-                    y: letters.y
-                    width: letters.width
-                    height: letters.height
-                    visible: false
-                    layer.enabled: true
-                    Rectangle {
-                        width: parent.width
-                        height: title.pad + title.px * 0.2
-                        color: fill.fd[0]
-                    }
-                    Rectangle {
-                        y: title.pad + title.px * 0.2
-                        width: parent.width
-                        height: title.px * 0.8
-                        gradient: Gradient {
-                            GradientStop { position: 0; color: fill.fd[0] }
-                            GradientStop { position: fill.fd.length > 2 ? 1 / (fill.fd.length - 1) : 1; color: fill.fd[1] }
-                            GradientStop { position: fill.fd.length > 3 ? 2 / 3 : 1; color: fill.fd[Math.min(2, fill.fd.length - 1)] }
-                            GradientStop { position: 1; color: fill.fd[fill.fd.length - 1] }
+                        // the glow round the letters
+                        MultiEffect {
+                            readonly property var gd: title.td ? title.td.glow : null
+                            x: letters.x
+                            y: letters.y
+                            width: letters.width
+                            height: letters.height
+                            source: letters
+                            visible: !!gd && gd.o > 0
+                            opacity: gd ? gd.o : 0
+                            colorization: 1
+                            colorizationColor: gd ? gd.c : "white"
+                            autoPaddingEnabled: false
+                            blurEnabled: true
+                            blurMax: 32
+                            blur: gd ? Math.min(1, gd.r * view.u / 22) : 0
+                        }
+                        // its shadow
+                        MultiEffect {
+                            readonly property var sd: title.td ? title.td.shadow : null
+                            x: letters.x + (sd ? sd.dx * view.u : 0)
+                            y: letters.y + (sd ? sd.dy * view.u : 0)
+                            width: letters.width
+                            height: letters.height
+                            source: letters
+                            visible: !!sd && sd.o > 0
+                            opacity: sd ? sd.o : 0
+                            colorization: 1
+                            colorizationColor: sd ? sd.c : "black"
+                            autoPaddingEnabled: false
+                            blurEnabled: !title.pixelFont
+                            blurMax: 8
+                            blur: 0.25
+                        }
+                        // the letters' colours, top to bottom
+                        Item {
+                            id: fill
+                            readonly property var fd: title.td ? title.td.fill : ["#ffffff", "#ffffff"]
+                            x: letters.x
+                            y: letters.y
+                            width: letters.width
+                            height: letters.height
+                            visible: false
+                            layer.enabled: true
+                            Rectangle {
+                                width: parent.width
+                                height: title.pad + title.px * 0.2
+                                color: fill.fd[0]
+                            }
+                            Rectangle {
+                                y: title.pad + title.px * 0.2
+                                width: parent.width
+                                height: title.px * 0.8
+                                gradient: Gradient {
+                                    GradientStop { position: 0; color: fill.fd[0] }
+                                    GradientStop { position: fill.fd.length > 2 ? 1 / (fill.fd.length - 1) : 1; color: fill.fd[1] }
+                                    GradientStop { position: fill.fd.length > 3 ? 2 / 3 : 1; color: fill.fd[Math.min(2, fill.fd.length - 1)] }
+                                    GradientStop { position: 1; color: fill.fd[fill.fd.length - 1] }
+                                }
+                            }
+                            Rectangle {
+                                y: title.pad + title.px
+                                width: parent.width
+                                height: parent.height - y
+                                color: fill.fd[fill.fd.length - 1]
+                            }
+                        }
+                        MultiEffect {
+                            x: letters.x
+                            y: letters.y
+                            width: letters.width
+                            height: letters.height
+                            source: fill
+                            maskEnabled: true
+                            maskSource: letters
+                            // a letter's own opacity through the mask (the default makes any of it whole), as the page's
+                            // canvas draws it
+                            maskThresholdMin: 0.5
+                            maskSpreadAtMin: 1
                         }
                     }
-                    Rectangle {
-                        y: title.pad + title.px
-                        width: parent.width
-                        height: parent.height - y
-                        color: fill.fd[fill.fd.length - 1]
-                    }
-                }
-                MultiEffect {
-                    x: letters.x
-                    y: letters.y
-                    width: letters.width
-                    height: letters.height
-                    source: fill
-                    maskEnabled: true
-                    maskSource: letters
                 }
             }
 

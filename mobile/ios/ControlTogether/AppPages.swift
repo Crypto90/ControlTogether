@@ -184,9 +184,15 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
             let pack = m["pack"] as? String ?? ""
             if Emotes.earned.contains(pack) {
                 Emotes.bringFriends?()
+            } else if let open = LiveLooks.openShop {
+                DispatchQueue.main.async { open("", "emotes:" + pack) }
             } else if let url = Emotes.shop(pack) {
                 UIApplication.shared.open(url)
             }
+        case "emoteShop":
+            // The picker's More: the app's shop, on its emote packs (docs/shop.md)
+            let pack = m["pack"] as? String ?? ""
+            DispatchQueue.main.async { LiveLooks.openShop?(pack.isEmpty ? "emotes" : "", pack.isEmpty ? "" : "emotes:" + pack) }
         case "entranceWanted":
             // A premium entrance's drawings and sound: its file, checked here, handed to the display
             if let entrance = m["entrance"] as? String {
@@ -255,6 +261,12 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
         if ready { view.evaluateJavaScript("ctLooks.redeem(\(jsQuote(code)))") } else { redeemAtReady = code }
     }
 
+    /// The shop for oneself (web/js/shopview.js), at once or as soon as the page is there.
+    private var shopAtReady: (String, String)?
+    func shop(_ only: String, _ what: String) {
+        if ready { view.evaluateJavaScript("ctLooks.shop(\(jsQuote(only)), \(jsQuote(what)))") } else { shopAtReady = (only, what) }
+    }
+
     /// What the controller in hand does, for the stage.
     func pad(_ p: PadState, kind: Int32) {
         guard ready else { return }
@@ -277,6 +289,8 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
         case "ready":
             ready = true
             if let part = showAtReady { view.evaluateJavaScript("ctLooks.show(\(jsQuote(part)))") }
+            if let s = shopAtReady { view.evaluateJavaScript("ctLooks.shop(\(jsQuote(s.0)), \(jsQuote(s.1)))") }
+            shopAtReady = nil
             if let code = redeemAtReady { view.evaluateJavaScript("ctLooks.redeem(\(jsQuote(code)))") }
             redeemAtReady = nil
         case "close": onClose?()
@@ -293,8 +307,14 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
         case "identity":
             done(["owner": settings.ownerToken, "inst": settings.installationPublic])
         case "fetch":
+            // binary: a look's preview for the shop (web/js/shopview.js), as base64
+            let binary = a["binary"] as? Bool ?? false
             fetch(a["url"] as? String ?? "", body: a["body"] as? String ?? "") { status, data in
-                done(["status": status, "text": String(data: data.prefix(1024 * 1024), encoding: .utf8) ?? ""])
+                if binary {
+                    done(["status": status, "base64": data.prefix(2 * 1024 * 1024).base64EncodedString()])
+                } else {
+                    done(["status": status, "text": String(data: data.prefix(1024 * 1024), encoding: .utf8) ?? ""])
+                }
             }
         case "skinFile":
             skinFile(a["id"] as? String ?? "", version: a["version"] as? Int ?? 0, done: done)
@@ -320,6 +340,13 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
             // Friends see it round the picture and in the name (AppModel tells them)
             DispatchQueue.main.async { NotificationCenter.default.post(name: .ctLookChanged, object: nil) }
             done(["ok": true])
+        case "setEntrance":
+            // From the next session on; "" for Pop in (Settings.ownEntrance() checks that it is one's own)
+            settings.entrance = String((a["id"] as? String ?? "").filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }.prefix(32))
+            done(["ok": true])
+        case "entranceFile":
+            // A premium entrance's drawings and sound for the stage: its file, fetched, checked and kept (Entrances)
+            Entrances.want(a["id"] as? String ?? "") { data in done(["ok": true, "data": data.base64EncodedString()]) }
         case "setProofs":
             // With those kept: an answer the page got without the supporter key (a code redeemed) brings no supporter's proof
             let lines = (a["proofs"] as? [String] ?? []).filter { $0.hasPrefix("psrpt-o1.") }

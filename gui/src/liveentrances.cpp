@@ -6,6 +6,7 @@
 #include <coplay/emotepack.h>
 
 #include <QDateTime>
+#include <QFontDatabase>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -87,6 +88,27 @@ void LiveEntrances::LoadKept()
 	}
 }
 
+QVariantList LiveEntrances::entranceData() const
+{
+	QVariantList out;
+	for(auto it = entrances.constBegin(); it != entrances.constEnd(); ++it)
+	{
+		if(!it->data.isEmpty())
+			out.append(it->data);
+	}
+	return out;
+}
+
+QString LiveEntrances::font(const QString &entrance) const
+{
+	return entrances.value(entrance).family;
+}
+
+QByteArray LiveEntrances::Font(const QString &entrance) const
+{
+	return entrances.value(entrance).font;
+}
+
 bool LiveEntrances::Take(const QByteArray &file, const QString &id, QString *why)
 {
 	const std::vector<uint8_t> bytes(file.begin(), file.end());
@@ -123,6 +145,26 @@ bool LiveEntrances::Take(const QByteArray &file, const QString &id, QString *why
 	{
 		*why = QStringLiteral("this entrance is damaged");
 		return false;
+	}
+	// Every entrance but Pop in comes as data: its style and colours, or its motion recorded, and its words
+	// (entrancemotion.js entranceData checks them as it takes them), and a look's own typeface for the name
+	if(o.value(QStringLiteral("style")).isString() || o.value(QStringLiteral("timeline")).isObject())
+	{
+		QJsonObject data = o;
+		for(const char *k : { "format", "version", "licence", "art", "sound", "font" })
+			data.remove(QLatin1String(k));
+		e.data = data.toVariantMap();
+		const QByteArray font = QByteArray::fromBase64(o.value(QStringLiteral("font")).toString().toLatin1());
+		if(!font.isEmpty() && font.size() <= 300 * 1024)
+		{
+			const int added = QFontDatabase::addApplicationFontFromData(font);
+			const QStringList families = added >= 0 ? QFontDatabase::applicationFontFamilies(added) : QStringList();
+			if(!families.isEmpty())
+			{
+				e.font = font;
+				e.family = families.first();
+			}
+		}
 	}
 	if(entrances.value(id).version > e.version)
 		return true;

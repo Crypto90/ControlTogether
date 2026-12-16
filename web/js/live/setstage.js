@@ -13,12 +13,11 @@ import { demoPad, shapeOfKind } from '../padshapes.js';
 import { SkinPadView } from '../skinpad.js';
 import { readSkinBody } from '../skinrender.js';
 import { EmoteView } from '../emotes.js';
-import { wantEmotePack } from '../emotepacks.js';
 import { entranceFrame, ENTRANCE_SECONDS } from '../entrancemotion.js';
 import { drawEntrance } from '../entrances.js';
-import { entranceArt, wantEntrance } from '../entrancefiles.js';
+import { entranceArt } from '../entrancefiles.js';
 import { plateFrame, plateName } from '../plateview.js';
-import { setPieces } from '../weekshow.js';
+import { onSetPieces, setPieces, wantSetPieces } from '../weekshow.js';
 import { lookCall } from './lookstore.js';
 import { setMe, wantSetFiles } from './setfiles.js';
 
@@ -150,8 +149,9 @@ export class SetStage {
     this.screen.style.background = (look.colors || {}).ground || '#0c0a1d';
     this.statusText.textContent = `${look.name} · in use`;
     this.set = setPieces(id);
-    if (this.set.pack && this.set.pack.premium) wantEmotePack(this.set.pack.id);
-    if (this.set.entrance) wantEntrance(this.set.entrance.id);
+    // Its emote pack and entrance come as files: asked for, drawn as they come
+    wantSetPieces(id);
+    if (!this.stopPieces) this.stopPieces = onSetPieces(() => this.piecesChanged());
     this.picture.hidden = true;
     if (look.previewUrl) this.picture.src = look.previewUrl;
     else this.picture.removeAttribute('src');
@@ -169,6 +169,18 @@ export class SetStage {
     this.emotesFrom = this.started;
     this.layout();
     this.start();
+  }
+
+  /** A pack or an entrance has come: the look's own now. */
+  piecesChanged() {
+    if (!this.id) return;
+    const now = setPieces(this.id);
+    if (now.pack === this.set.pack && now.entrance === this.set.entrance) return;
+    this.set = Object.assign({}, this.set, { pack: now.pack, entrance: now.entrance });
+    this.drawYou();
+    this.drawPieces(this.skin ? this.skin.name : null);
+    this.askState();
+    this.layout();
   }
 
   async loadSkin(id) {

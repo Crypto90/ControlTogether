@@ -991,6 +991,7 @@ JNIEXPORT jboolean JNICALL FN(relayOffered)(JNIEnv *, jobject) { return ct_relay
 JNIEXPORT void JNICALL FN(hostRoom)(JNIEnv *env, jobject, jlong h, jstring json) { ct_host_set_room(HostOf(h), Str(env, json).c_str()); }
 JNIEXPORT void JNICALL FN(hostSupporter)(JNIEnv *env, jobject, jlong h, jstring key) { ct_host_set_supporter(HostOf(h), Str(env, key).c_str()); }
 JNIEXPORT void JNICALL FN(hostPlate)(JNIEnv *env, jobject, jlong h, jstring id) { ct_host_set_plate(HostOf(h), Str(env, id).c_str()); }
+JNIEXPORT void JNICALL FN(hostEntrance)(JNIEnv *env, jobject, jlong h, jstring id) { ct_host_set_entrance(HostOf(h), Str(env, id).c_str()); }
 /** The host's controller in front of the cover in the list of public rooms (ct_host_set_pad); `seed` signs a bought skin's proof. */
 JNIEXPORT void JNICALL FN(hostPad)(JNIEnv *env, jobject, jlong h, jint kind, jstring what, jstring own, jstring shape, jstring proof, jbyteArray seed)
 {
@@ -1314,6 +1315,15 @@ JNIEXPORT jboolean JNICALL FN(setPlate)(JNIEnv *env, jobject, jlong h, jstring i
 
 JNIEXPORT jstring JNICALL FN(nameplateIds)(JNIEnv *env, jobject) { return env->NewStringUTF(ct_nameplate_ids()); }
 
+/** Our entrance, with its proof among the kept ones or as a supporter (ct_session_set_entrance). */
+JNIEXPORT jboolean JNICALL FN(setEntrance)(JNIEnv *env, jobject, jlong h, jstring id, jstring proofs, jbyteArray seed)
+{
+	const std::vector<uint8_t> k = Vec(env, seed);
+	if(k.size() != 32)
+		return JNI_FALSE;
+	return ct_session_set_entrance(From(h)->session, Str(env, id).c_str(), Str(env, proofs).c_str(), k.data()) ? JNI_TRUE : JNI_FALSE;
+}
+
 /** Bring your friends' vouch: [installation key, signature] (ct_vouch_sign), or null. */
 JNIEXPORT jobjectArray JNICALL FN(vouchSign)(JNIEnv *env, jobject, jbyteArray seed, jstring r)
 {
@@ -1332,6 +1342,13 @@ JNIEXPORT jboolean JNICALL FN(plateOwned)(JNIEnv *env, jobject, jstring id, jstr
 {
 	const std::vector<uint8_t> k = Vec(env, seed);
 	return k.size() == 32 && ct_plate_owned(Str(env, id).c_str(), Str(env, proofs).c_str(), k.data()) ? JNI_TRUE : JNI_FALSE;
+}
+
+/** Whether a proof among the kept ones says this installation owns entrance `id` (ct_entrance_owned). */
+JNIEXPORT jboolean JNICALL FN(entranceOwned)(JNIEnv *env, jobject, jstring id, jstring proofs, jbyteArray seed)
+{
+	const std::vector<uint8_t> k = Vec(env, seed);
+	return k.size() == 32 && ct_entrance_owned(Str(env, id).c_str(), Str(env, proofs).c_str(), k.data()) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL FN(setOwnership)(JNIEnv *env, jobject, jlong h, jstring proof, jbyteArray seed)
@@ -1362,6 +1379,11 @@ JNIEXPORT jboolean JNICALL FN(emotePackCheck)(JNIEnv *env, jobject, jbyteArray d
 {
 	const std::vector<uint8_t> b = Vec(env, data);
 	return ct_emote_pack_check(b.data(), b.size()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL FN(emotePackData)(JNIEnv *env, jobject, jstring pack, jstring emotes, jstring feelings)
+{
+	return ct_emote_pack_data(Str(env, pack).c_str(), Str(env, emotes).c_str(), Str(env, feelings).c_str()) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL FN(entranceCheck)(JNIEnv *env, jobject, jbyteArray data)

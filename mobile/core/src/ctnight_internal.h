@@ -31,6 +31,10 @@ class Ears
 		void Self(const int16_t *pcm, size_t n);
 		/** A player's buttons now: each newly pressed one counts once. */
 		void Buttons(uint8_t slot, uint32_t buttons);
+		/** An emote somebody sent, ours too: its id ("fire", coplay::EmoteName). */
+		void Emote(uint8_t slot, const std::string &name);
+		/** The emotes sent since the last time, as coplay/highlights.h takes them (by player id). Starts over. */
+		std::vector<coplay::Highlights::Emote> TakeEmotes();
 		/**
 		 * Since the last time: each voice's loudness (the RMS times three, at most 1, as coplay/highlights.h
 		 * takes it; the own one at `self_slot`) and each player's presses. Starts over.
@@ -44,6 +48,7 @@ class Ears
 		uint64_t self_count = 0;
 		std::map<uint8_t, uint32_t> pressed;
 		std::map<uint8_t, uint32_t> held;
+		std::vector<coplay::Highlights::Emote> emotes;
 };
 
 /** One player in the session now. */

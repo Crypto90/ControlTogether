@@ -1186,6 +1186,8 @@ final class AppModel: ObservableObject {
         ct_set_weak_warning(Int32(AppOptions.weakWifi))
         PlaySettings.registerDefaults() // the desktop's session settings, the older keys moved once (SessionSettings.swift)
         AppLog.start()
+        // The looks' emote packs (their data) known before a session asks which packs we may send (Emotes.swift)
+        Emotes.prime()
         // The intro film by itself once, at the first start of a new installation (one from before the film has seen it)
         let firstStart = UserDefaults.standard.string(forKey: "name") == nil && UserDefaults.standard.data(forKey: "recent") == nil
         if UserDefaults.standard.string(forKey: "intro") == nil {

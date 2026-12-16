@@ -45,8 +45,8 @@ import { JoinError, Session } from './session.js';
 import { Skins, checkSupporterKey } from './skins.js';
 import { SupporterProof } from './supporterproof.js';
 import { EmoteSounds, ownedPacks } from './emotes.js';
-import { emotePackList } from './emotepacks.js';
-import { packEarned } from './emotemotion.js';
+import { emotePackList, wantReleasedPacks } from './emotepacks.js';
+import { emoteFeeling, emoteOf, packEarned } from './emotemotion.js';
 import { KOFI_SHOP, SessionTally, openSupportNotice, supportNoticeDue, supportNoticeShown } from './supportnotice.js';
 import { GameNight, gameNightNote, openGameNight } from './gamenight.js';
 import { lengthText } from './recap.js';
@@ -263,6 +263,11 @@ function sendEmote(pack, index) {
 }
 
 function onEmote(e) {
+  // Your game night counts it: the same feeling from two or more is a moment (highlights.js)
+  const sent = emoteOf(e.pack, e.index);
+  if (sent && gameNight.running && nightEmotes.length < 64) {
+    nightEmotes.push({ id: e.slot + 1, name: emoteFeeling(e.pack, sent.emote.id) || sent.emote.id });
+  }
   const known = hud.emote(e);
   if (known) emoteSounds.play(e.pack, known.emote.id);
 }
@@ -313,6 +318,16 @@ const dualsense = new DualSense();
 const sound = new Sound();
 const camera = new Camera();
 let avatar = null; // {ref, data}
+/** Our picture as a url, for the entrance's stage under Controller skins (made again when it changes). */
+let ownPictureOf = { avatar: null, url: '' };
+function ownPicture() {
+  if (!avatar) return '';
+  if (ownPictureOf.avatar !== avatar) {
+    if (ownPictureOf.url) URL.revokeObjectURL(ownPictureOf.url);
+    ownPictureOf = { avatar, url: URL.createObjectURL(new Blob([avatar.data], { type: 'image/jpeg' })) };
+  }
+  return ownPictureOf.url;
+}
 let voiceOn = false;
 let micMuted = false;
 let deafened = false;
@@ -342,6 +357,8 @@ let talkTimer = 0;
 let nightTimer = 0;
 const nightPresses = new Map();
 const nightButtons = new Map();
+/** The emotes sent since the last half second ({id: slot + 1, name}), ours too. */
+const nightEmotes = [];
 let nightPending = null;
 const gameNight = new GameNight(() => (player ? player.grab(960) : Promise.resolve(null)));
 let idleTimer = 0;
@@ -1741,7 +1758,14 @@ function makeSession() {
       await Promise.race([supporterProof.refresh(skins.supporterKey).catch(() => false), new Promise((r) => setTimeout(r, 3000))]);
       const signed = await supporterProof.forHello(nonce);
       emoteSupporter = !!signed;
+      // a supporter has every released pack: their files name them (emotepacks.js)
+      if (emoteSupporter) wantReleasedPacks();
       return signed;
+    },
+    // The entrance we arrive in (Controller skins…): a supporter's, which their proof above covers
+    wears: () => {
+      const entrance = skinsDialog ? skinsDialog.entrance : '';
+      return entrance ? [`entrance:${entrance}`] : [];
     },
     want: wantFlags(),
     // The picture it asks for: the host decides (Auto), its console's own, or a smaller one it makes
@@ -1987,6 +2011,7 @@ function enterStage(fresh = false) {
     applyWant();
     nightPresses.clear();
     nightButtons.clear();
+    nightEmotes.length = 0;
     nightPending = null;
     document.querySelector('.game-night-note')?.remove();
   }
@@ -2209,7 +2234,7 @@ function sampleNight() {
   const voice = new Map([...levels].map(([slot, v]) => [slot + 1, v]));
   const presses = new Map([...nightPresses].map(([slot, n]) => [slot + 1, n]));
   nightPresses.clear();
-  gameNight.sample(players, voice, presses, []);
+  gameNight.sample(players, voice, presses, nightEmotes.splice(0));
 }
 
 function leaveStage() {
@@ -2675,6 +2700,8 @@ function playersNow() {
     avatarUrl: p.avatar.valid ? (blobUrls.get(P.hashKey(p.avatar.hash)) || '') : '',
     // Their nameplate round the picture and in the name, as the host checked it ('' for none)
     plate: p.plate || '',
+    // The entrance they arrive in, as the host checked it ('' for Pop in)
+    entrance: p.entrance || '',
     // How their controller looks: a free colour, or a skin once it is here and checked
     ...lookOf(p),
   }));
@@ -4534,7 +4561,7 @@ function start() {
   // One's own controller: the Controller shape, a free colour, the supporter key (js/skinsdialog.js)
   const skinsWindow = $('skins');
   skinsDialog = new SkinsDialog(skinsWindow, $('skins-body'), skins, { onChange: refreshOwnLook, heldKind: () => (pad ? pad.kind : 0),
-    ownPad: () => (pad ? pad.read() : null) });
+    ownPad: () => (pad ? pad.read() : null), ownName: () => $('join-name').value.trim(), ownPicture });
   $('skins-close').addEventListener('click', () => skinsWindow.close());
   $('join-skins').addEventListener('click', () => skinsDialog.show());
   $('keys-close').addEventListener('click', () => keys.close());

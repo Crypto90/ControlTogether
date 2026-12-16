@@ -140,8 +140,8 @@ sold, not even to supporters. The friends list shows its card at the top (the pa
   The server gives the set to the third, from two networks over two days; the card that says so comes
   once, and Put it on redeems the set's code in the apps (the page names the code for the app).
 - **What the servers learn**: the friends server nothing new (the invite is inside the sealed card). The
-  looks server the invite code's owner token, and for each vouch a keyed hash of the network and the
-  day, until the set is given; then only how many vouched.
+  looks server the invite code's owner token, and for each vouch a keyed hash of the network (for at most
+  30 days) and the day, until the set is given; then only how many vouched.
 
 ### 3. Status and activity
 

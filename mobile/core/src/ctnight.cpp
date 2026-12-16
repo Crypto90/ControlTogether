@@ -118,6 +118,27 @@ void Ears::Take(uint8_t self_slot, std::map<uint8_t, double> &levels, std::map<u
 	pressed.clear();
 }
 
+void Ears::Emote(uint8_t slot, const std::string &name)
+{
+	if(name.empty())
+		return;
+	std::lock_guard<std::mutex> lock(mutex);
+	if(emotes.size() >= 64)
+		return;
+	Highlights::Emote e;
+	e.id = static_cast<uint32_t>(slot) + 1;
+	e.name = name;
+	emotes.push_back(e);
+}
+
+std::vector<Highlights::Emote> Ears::TakeEmotes()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	std::vector<Highlights::Emote> out;
+	out.swap(emotes);
+	return out;
+}
+
 std::string Words(Highlights::Kind kind, const std::string &name)
 {
 	const std::string who = name.empty() ? "Somebody" : name;
@@ -147,6 +168,7 @@ uint32_t ct_night::Step(const std::vector<ctnight::Who> &who, uint8_t self_slot,
 	std::map<uint8_t, double> levels;
 	std::map<uint8_t, uint32_t> presses;
 	ears.Take(self_slot, levels, presses);
+	const std::vector<Highlights::Emote> emotes = ears.TakeEmotes();
 	std::lock_guard<std::mutex> lock(mutex);
 	const uint64_t now = now_ms ? now_ms : NowMs();
 	if(!started)
@@ -169,7 +191,7 @@ uint32_t ct_night::Step(const std::vector<ctnight::Who> &who, uint8_t self_slot,
 		if(!w.name.empty())
 			names[p.id] = w.name;
 	}
-	const uint32_t id = highlights.Step(now - start_ms, players, {});
+	const uint32_t id = highlights.Step(now - start_ms, players, emotes);
 	if(lead_ms)
 	{
 		*lead_ms = 0;

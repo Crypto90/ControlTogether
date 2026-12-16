@@ -52,7 +52,11 @@ app's protocol: a relay of an older version turns a newer app away with a messag
    in `web/js/version.js`, which the page for web browsers shows in its stream menu
    (`test/web/version.test.mjs` fails until both say the same).
 2. Describe it: add a `## <version>` section at the top of `CHANGELOG.md`. That
-   section becomes the "What's new" part of the release notes.
+   section becomes the "What's new" part of the release notes. Add the version on top of the
+   `<releases>` in `gui/net.gamernova.controltogether.appdata.xml` too, with the day and a few
+   short lines: Linux software centres (Discover, GNOME Software) and the
+   [AppImage catalog](https://appimage.github.io/ControlTogether/) show it. The Linux build
+   stops until its newest `<release>` is the version of `CMakeLists.txt`.
 3. If QML changed, it has to compile with the Qt of the Windows and Linux builds: those
    builds do not start the app's window. Since 0.9.8 the Linux jobs check it on every build
    ("Checking the QML" in their log, `scripts/ci/build-linux.sh`), so a green run is enough;

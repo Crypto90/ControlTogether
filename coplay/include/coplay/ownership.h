@@ -16,7 +16,7 @@ namespace coplay {
  * every redeem, choose and move) with a key of its own that signs nothing else.
  *
  *   psrpt-o1.<payload, base64url>.<Ed25519 signature of the payload, base64url>
- *   payload: {"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>"|"emote:<pack>"|"plate:<id>"|"supporter:project","iat":<unix>,"exp":<unix>}
+ *   payload: {"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>"|"emote:<pack>"|"plate:<id>"|"entrance:<id>"|"supporter:project","iat":<unix>,"exp":<unix>}
  *
  * "supporter:project" says that the installation's player supports the project (docs/supporters.md):
  * the server gives it for a valid supporter key, so that a guest proves that to a host without the
@@ -24,6 +24,9 @@ namespace coplay {
  *
  * "emote:<pack>" says that the installation's player owns a pack of emotes (protocol.h, EmoteUp); a
  * guest sends it with each emote of that pack, signed for the session (EmoteChallenge).
+ *
+ * "plate:<id>" (a nameplate) and "entrance:<id>" (how one arrives, entrances.h) are what one wears that
+ * everybody sees (protocol.h, Wear): a guest's Hello carries them, signed for it (WearChallenge).
  *
  * One proof for each thing owned, so that the one for the skin in use fits a guest's Hello. Bound
  * to the installation's own Ed25519 key, made by the app and never leaving it: in a session the
@@ -49,7 +52,7 @@ struct OwnershipProof
 {
 	/** The installation's public key, base64url (43 characters). */
 	std::string installation;
-	/** "skin", "look", "emote", "plate" or "supporter" (whose id is kSupporterProofId). */
+	/** "skin", "look", "emote", "plate", "entrance" or "supporter" (whose id is kSupporterProofId). */
 	std::string kind;
 	std::string id;
 	int64_t issued = 0;
@@ -113,7 +116,7 @@ bool CheckEmoteProof(const std::string &proof, const InstallationSignature &sig,
 	const std::string &pack, const std::string &pub_text, int64_t now);
 /**
  * What a guest signs with its installation key in its Hello for something it wears that everybody
- * sees (protocol.h, Wear: "plate:<id>", a nameplate): other words again, its Hello's nonce and the
+ * sees (protocol.h, Wear: "plate:<id>", a nameplate; "entrance:<id>"): other words again, its Hello's nonce and the
  * item, so that the signature is of this Hello and this item.
  */
 std::vector<uint8_t> WearChallenge(const std::array<uint8_t, 16> &guest_nonce, const std::string &item);

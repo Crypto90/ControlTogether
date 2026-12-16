@@ -61,8 +61,20 @@ C.SettingsGroup {
     // ---- your Ko-fi e-mail (docs/kofi-link.md): no account, a number to the address; then the purchases
     // list themselves, new ones show by themselves, and each can be used here or given to a friend
     readonly property var purchases: Chiaki.settings.kofiLinked ? Chiaki.settings.kofiPurchases || [] : []
+
+    /** A look's own pieces the app knows, for the gift list: the looks' nameplates and the emote packs (friendgift.h). */
+    function giftPieces() {
+        const out = [];
+        const plates = Chiaki.skins ? Chiaki.skins.servedPlates || [] : [];
+        for (let i = 0; i < plates.length; ++i)
+            out.push({ kind: "plate", id: plates[i].id, name: plates[i].name || "", look: plates[i].look || "" });
+        const packs = Chiaki.emotes ? Chiaki.emotes.packs || [] : [];
+        for (let i = 0; i < packs.length; ++i)
+            out.push({ kind: "emotes", id: packs[i].id, name: packs[i].name || "", look: packs[i].look || "", kofi: packs[i].kofi || "", earned: !!packs[i].earned });
+        return out;
+    }
     readonly property var catalogue: Chiaki.friends && Chiaki.friends.giftCatalogue
-        ? Chiaki.friends.giftCatalogue(Chiaki.scenes ? Chiaki.scenes.storeLooks || [] : [], Chiaki.skins ? Chiaki.skins.skins || [] : []) : []
+        ? Chiaki.friends.giftCatalogue(Chiaki.scenes ? Chiaki.scenes.storeLooks || [] : [], Chiaki.skins ? Chiaki.skins.skins || [] : [], giftPieces()) : []
 
     /** A purchase as a gift's "what" and its name, from the shop's list. */
     function whatOf(p) {
@@ -76,6 +88,14 @@ C.SettingsGroup {
         }
         if (p.member)
             return qsTr("Membership: %1").arg(p.member);
+        // One of a set's codes (matching skins), while the set has no Ko-fi item to name it
+        if (p.set) {
+            const list = Chiaki.skins ? Chiaki.skins.skins || [] : [];
+            for (let i = 0; i < list.length; ++i) {
+                if (list[i].set === p.set)
+                    return qsTr("%1: matching skins").arg(list[i].setName || p.set);
+            }
+        }
         if (p.skin_credits > 0 && (!p.looks || p.looks.length === 0)) {
             const n = p.skin_credits + (p.skins ? p.skins.length : 0);
             return n === 1 ? qsTr("One controller skin of your choice") : qsTr("Any %1 controller skins").arg(n);

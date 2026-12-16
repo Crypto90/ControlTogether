@@ -526,6 +526,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // New ownership proofs: the looks bought count by them too
     connect(live_skins, &LiveSkins::proofsChanged, live_scenes, &LiveScenes::CheckSupporter);
     connect(settings_qml, &QmlSettings::codeRedeemed, live_skins, &LiveSkins::CheckSupporter);
+    // Nameplates, emote packs and entrances a code brought: their proofs are new
+    connect(settings_qml, &QmlSettings::piecesRedeemed, live_skins, &LiveSkins::CheckSupporter);
     // The look of the week: Tell me on Friday, a supporter's looks by themselves
     connect(settings_qml, &QmlSettings::looksWeeklyChanged, live_scenes, &LiveScenes::WeeklySettingsChanged);
     twitch = new TwitchClient(settings, this);
@@ -544,6 +546,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
         connect(s, &StreamSession::coplayChatMessage, live_alerts, &LiveAlerts::OnRoomChat, Qt::UniqueConnection);
         // and the emotes' sounds
         connect(s, &StreamSession::coplayEmote, live_alerts, &LiveAlerts::OnEmote, Qt::UniqueConnection);
+        // an emote of a pack whose file is not here yet: fetched
+        connect(s, &StreamSession::coplayEmotePackWanted, live_emotes, &LiveEmotes::want, Qt::UniqueConnection);
     });
     // Public rooms say when their host is live on Twitch, if the host wants that
     auto room_stream = [this]() {
@@ -577,6 +581,19 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // The controller friends see next to the name: the skin or colour chosen here
     updateFriendsPad();
     connect(live_skins, &LiveSkins::changed, this, &QmlBackend::updateFriendsPad);
+    // What this computer owns, for the friends' gift shop (told once for each change, also once friends come on)
+    updateFriendsOwned();
+    connect(live_skins, &LiveSkins::changed, this, &QmlBackend::updateFriendsOwned);
+    connect(settings_qml, &QmlSettings::codeRedeemed, this, &QmlBackend::updateFriendsOwned);
+    connect(settings_qml, &QmlSettings::piecesRedeemed, this, &QmlBackend::updateFriendsOwned);
+    connect(settings_qml, &QmlSettings::supporterChanged, this, &QmlBackend::updateFriendsOwned);
+    // Once friends come on (not at each of their many changes)
+    connect(friends_client, &FriendsClient::changed, this, [this] {
+        const bool on = friends_client->Enabled();
+        if (on && !friends_owned_on)
+            updateFriendsOwned();
+        friends_owned_on = on;
+    });
     // Bring your friends (docs/friends.md): the invite when friends come on and every hour; the vouch,
     // signed with this installation's key, once we played 20 minutes with the friend we came through
     bring_shop = new ShopCodes(settings, this);

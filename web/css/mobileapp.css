@@ -232,4 +232,86 @@ body.hud-app .hud.touch-inset .hud-notes {
 
 .plate-tile.chosen .plate-line {
   color: var(--focus, #22d3ee);
+
+/*
+ * Matching skins (looksapp.js setCard, as the app's SetCard): a set as one card two cards wide, its
+ * skins side by side, a pair turned to each other, four fanned out as a hand of cards
+ */
+.skin-set-note {
+  margin: 10px 14px 0;
+  font-size: 11px;
+  color: var(--text-soft, #b9b4d6);
+}
+
+.skin-set-card {
+  width: min(412px, 100%);
+  background: linear-gradient(90deg, #2a1d52, #1a1438 50%, #2a1d52) padding-box, var(--card, #15122b);
+}
+
+.skin-set-card::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 6px;
+  width: 300px;
+  height: 110px;
+  margin-left: -150px;
+  border-radius: 55px;
+  background: linear-gradient(90deg, var(--brand-from, #8c52ff), var(--brand-to, #ff5fa2));
+  opacity: 0.22;
+  filter: blur(30px);
+}
+
+.skin-set-picture {
+  position: absolute;
+  inset: 0 0 46px;
+}
+
+.skin-set-pad {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  transform: translateX(calc(-50% + var(--i) * 148px)) rotate(calc(var(--i) * 14deg));
+}
+
+.skin-set-picture.of-4 .skin-set-pad {
+  top: 14px;
+  transform-origin: 50% 100%;
+  transform: translateX(calc(-50% + var(--i) * 62px)) translateY(calc(var(--a) * 5px)) rotate(calc(var(--i) * 9deg));
+}
+
+/* A narrow phone: the set smaller and closer together, so that it stays whole */
+@media (max-width: 440px) {
+  .skin-set-pad > .pad {
+    zoom: 0.86;
+  }
+
+  .skin-set-pad {
+    transform: translateX(calc(-50% + var(--i) * 112px)) rotate(calc(var(--i) * 14deg));
+  }
+
+  .skin-set-picture.of-4 .skin-set-pad > .pad {
+    zoom: 0.8;
+  }
+
+  .skin-set-picture.of-4 .skin-set-pad {
+    transform: translateX(calc(-50% + var(--i) * 46px)) translateY(calc(var(--a) * 5px)) rotate(calc(var(--i) * 9deg));
+  }
+}
+
+.skin-set-for {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--brand-from, #8c52ff), var(--brand-to, #ff5fa2));
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  vertical-align: 1px;
+}
+
+.skin-card-line.to-buy {
+  color: #ffb3d4;
 }

@@ -115,11 +115,17 @@ struct HostConfig
 	int64_t proofs_required_from = 0;
 	/** A skin file's id (the app reads it: skins::ReadSkinFile); "" when it cannot. Asked on the receiving thread. */
 	std::function<std::string(const std::vector<uint8_t> &file)> skin_id_of;
+	/**
+	 * Whether a skin file is an earned one ("earned": true in it, such as Kindred of Bring your friends'
+	 * set): never a supporter's by being a supporter, only by its proof. Unset: none is. Asked on the
+	 * receiving thread.
+	 */
+	std::function<bool(const std::vector<uint8_t> &file)> skin_earned;
 	PlayerLook own_look;
 	std::vector<uint8_t> own_skin;
 	/**
-	 * What the host wears that everybody sees (protocol.h, Wear: "plate:<id>"), as its app checked
-	 * it owns it; Host::SetOwnWears() changes it.
+	 * What the host wears that everybody sees (protocol.h, Wear: "plate:<id>", "entrance:<id>"), as its
+	 * app checked it owns it; Host::SetOwnWears() changes it.
 	 */
 	std::vector<std::string> own_wears;
 	/** Turns: how long a player has to pick up before their turn passes on (Host::SetSkipAbsent()). */
@@ -583,7 +589,7 @@ class Host
 		ControlState Control();
 		/** The host's own supporter key (empty: none); everybody sees the heart while it is valid. */
 		void SetOwnSupporterKey(const std::string &key);
-		/** What the host wears that everybody sees ("plate:<id>"; HostConfig::own_wears), told to everybody. */
+		/** What the host wears that everybody sees ("plate:<id>", "entrance:<id>"; HostConfig::own_wears), told to everybody. */
 		void SetOwnWears(const std::vector<std::string> &wears);
 		/**
 		 * Lets a guest use mouse and keyboard (on_key_mouse), or not; everybody's list says so.

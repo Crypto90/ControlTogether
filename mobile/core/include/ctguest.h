@@ -168,10 +168,10 @@ enum
 	CT_SOUND_TURN_NOW = 2
 };
 /*
- * A sound the apps play, as 16-bit stereo at 48 kHz: into `out` (frames * 2 samples) as much as
- * fits; how many frames it has. Null `out` asks only that.
+ * A sound the apps play, by name: the recording web/sounds/<name>.flac (48 kHz stereo; the apps carry
+ * web/sounds), the same the desktop and the page play. Null for an unknown kind.
  */
-size_t ct_sound(int kind, int16_t *out, size_t frames);
+const char *ct_sound_file(int kind);
 /* When the speaker test's parts start, in ms: left, right, both, the end (4 numbers). */
 void ct_sound_speaker_steps(int steps_ms[4]);
 

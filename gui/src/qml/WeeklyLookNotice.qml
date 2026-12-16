@@ -44,8 +44,20 @@ C.ModalDialog {
         const p = served.find((x) => x.look === notice.lookId);
         return p ? p.id : Plates.nameplateOf(notice.lookId) ? notice.lookId : "";
     }
-    readonly property var emotePack: notice.lookId ? EmoteMotion.EMOTE_PACKS.find((p) => p.look === notice.lookId || p.id === notice.lookId) || null : null
-    readonly property var entrance: notice.lookId ? EntranceMotion.ENTRANCES.find((e) => e.look === notice.lookId || e.id === notice.lookId) || null : null
+    // Its emote pack and entrance come as signed files (the app knows only the free pack and Pop in),
+    // asked for as the window opens, shown once they are here (as LookSetStage.qml)
+    readonly property var emotePack: {
+        if (!notice.lookId)
+            return null;
+        const known = EmoteMotion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : []);
+        return known.find((p) => p.id !== "free" && (p.look === notice.lookId || p.id === notice.lookId)) || null;
+    }
+    readonly property var entrance: {
+        if (!notice.lookId)
+            return null;
+        const known = EntranceMotion.setEntranceData(Chiaki.entrances ? Chiaki.entrances.entrances : []);
+        return known.find((e) => e.id !== "hello" && (e.look === notice.lookId || e.id === notice.lookId)) || null;
+    }
     /** The controller the skin stands on: the shape chosen under Controller skins, else the one held, else the PS5's. */
     readonly property string padShape: {
         const chosen = Chiaki.skins ? (Chiaki.skins.shape || "") : "";
@@ -59,7 +71,13 @@ C.ModalDialog {
     /** Seconds since the window opened: everything in it moves by this. */
     property real t: 0
     property var pad: null
-    onOpened: notice.t = 0
+    onOpened: {
+        notice.t = 0;
+        if (notice.lookId && Chiaki.emotes)
+            Chiaki.emotes.want(notice.lookId);
+        if (notice.lookId && Chiaki.entrances)
+            Chiaki.entrances.want(notice.lookId);
+    }
 
     /** Opens the looks: Main.qml does it. */
     signal seeIt()

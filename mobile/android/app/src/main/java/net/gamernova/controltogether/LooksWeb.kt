@@ -59,6 +59,13 @@ class LooksWeb(
         if (ready) view.evaluateJavascript("ctLooks.redeem(${JSONObject.quote(code)})", null) else redeemAtReady = code
     }
 
+    /** The shop for oneself (web/js/shopview.js), at once or as soon as the page is there. */
+    private var shopAtReady: Pair<String, String>? = null
+    fun shop(only: String, what: String) = main.post {
+        if (ready) view.evaluateJavascript("ctLooks.shop(${JSONObject.quote(only)}, ${JSONObject.quote(what)})", null)
+        else shopAtReady = only to what
+    }
+
     val view: WebView = WebView(context).apply {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
@@ -124,6 +131,8 @@ class LooksWeb(
                     showAtReady?.let { view.evaluateJavascript("ctLooks.show(${JSONObject.quote(it)})", null) }
                     redeemAtReady?.let { view.evaluateJavascript("ctLooks.redeem(${JSONObject.quote(it)})", null) }
                     redeemAtReady = null
+                    shopAtReady?.let { view.evaluateJavascript("ctLooks.shop(${JSONObject.quote(it.first)}, ${JSONObject.quote(it.second)})", null) }
+                    shopAtReady = null
                 }
                 "close" -> main.post { onClose() }
                 "call" -> {
@@ -138,7 +147,7 @@ class LooksWeb(
     private fun call(name: String, a: JSONObject): JSONObject? = when (name) {
         "identity" -> JSONObject().put("owner", keep.ownerToken)
             .put("inst", keep.installationSeed?.let { Native.installationPublic(it) } ?: "")
-        "fetch" -> fetch(a.optString("url"), a.optString("body"))
+        "fetch" -> fetch(a.optString("url"), a.optString("body"), a.optBoolean("binary"))
         "skinFile" -> skinFile(a.optString("id"), a.optInt("version"))
         "checkSupporter" -> JSONObject(Native.supporterCheck(a.optString("key")))
         "setLook" -> {
@@ -164,6 +173,19 @@ class LooksWeb(
             // Friends see it round the picture and in the name
             main.post { onLookChanged?.invoke() }
             JSONObject().put("ok", true)
+        }
+        "setEntrance" -> {
+            // From the next session on; "" for Pop in (Keep.ownEntrance() checks that it is one's own)
+            keep.entrance = a.optString("id").filter { it in 'a'..'z' || it in '0'..'9' || it == '-' }.take(32)
+            JSONObject().put("ok", true)
+        }
+        "entranceFile" -> {
+            // A premium entrance's drawings and sound for the stage: its file, fetched, checked and kept (Entrances)
+            val got = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
+            Entrances.want(context, a.optString("id")) { got.offer(it) }
+            val data = got.poll(20, java.util.concurrent.TimeUnit.SECONDS)
+            if (data != null) JSONObject().put("ok", true).put("data", Base64.encodeToString(data, Base64.NO_WRAP))
+            else JSONObject().put("ok", false)
         }
         "setProofs" -> {
             val list = a.optJSONArray("proofs")
@@ -193,9 +215,12 @@ class LooksWeb(
     }
 
     /** To the looks server only: POST with a body, GET without. */
-    private fun fetch(url: String, body: String): JSONObject {
+    private fun fetch(url: String, body: String, binary: Boolean = false): JSONObject {
         if (!url.startsWith(LOOKS_URL)) return JSONObject().put("status", 0).put("text", "")
         val (status, data) = request(url, body)
+        // binary: a look's preview for the shop (web/js/shopview.js), as base64
+        if (binary) return JSONObject().put("status", status)
+            .put("base64", android.util.Base64.encodeToString(data.take(2 * 1024 * 1024).toByteArray(), android.util.Base64.NO_WRAP))
         return JSONObject().put("status", status).put("text", String(data.take(1024 * 1024).toByteArray(), Charsets.UTF_8))
     }
 

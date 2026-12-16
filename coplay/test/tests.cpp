@@ -12,6 +12,7 @@
 #include <coplay/gamecomputer.h>
 #include <coplay/gamecomputer_pads.h>
 #include <coplay/gamecomputer_steam.h>
+#include <coplay/highlights.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
 #include <coplay/media.h>
@@ -22,6 +23,7 @@
 #include <coplay/roomcode.h>
 #include <coplay/skin.h>
 #include <coplay/emotepack.h>
+#include <coplay/entrances.h>
 #include <coplay/socket.h>
 #include <coplay/stun.h>
 #include <coplay/supporter.h>
@@ -1499,6 +1501,57 @@ TEST(assembler_measures_how_much_of_the_picture_gets_lost)
 	CHECK(a.LossPermille() < 20);
 }
 
+TEST(assembler_counts_what_is_still_coming_as_not_lost)
+{
+	// The network thread looks at the assembler whenever it has emptied its socket, which can be
+	// between two fragments of one frame: when a window ends there, the rest of that frame is
+	// still on its way, not lost. Nothing is lost here, so no loss may be measured, also not in
+	// the first window (nothing came in before it to make up for it).
+	FrameAssembler a;
+	uint64_t now = 1000;
+	std::vector<NackEntry> nacks;
+	bool key = false;
+	uint32_t largest = 0;
+	for(uint32_t seq = 1; seq <= 700; seq++)
+	{
+		// 12 to 30 fragments: a frame of 1080p at 15 Mbit/s is about 28
+		const size_t fragments = 12 + seq % 19;
+		Fragmented f = Fragment(seq, seq == 1 ? H264Key(FragmentsPayload(fragments), seq) : H264Delta(FragmentsPayload(fragments), seq), seq == 1);
+		Feed(a, f, 0, now);
+		a.Poll(now, nacks, key);
+		if(seq > 1)
+			CHECK(nacks.empty() && !key); // not asked for: it is still coming
+		for(size_t i = 1; i < f.headers.size(); i++)
+			Feed(a, f, i, now);
+		a.Poll(now, nacks, key);
+		largest = std::max<uint32_t>(largest, a.LossPermille());
+		now += 17; // not a divisor of the window: every window ends in the middle of a frame
+	}
+	CHECK(a.LossMeasurements() >= 5);
+	CHECK(largest == 0);
+	CHECK(a.LossPermille() == 0);
+
+	// What really is lost is still counted: the rest of a frame that never comes
+	FrameAssembler b;
+	now = 1000;
+	for(uint32_t seq = 1; seq <= 300; seq++)
+	{
+		const size_t fragments = 20;
+		Fragmented f = Fragment(seq, seq == 1 ? H264Key(FragmentsPayload(fragments), seq) : H264Delta(FragmentsPayload(fragments), seq), seq == 1);
+		Feed(b, f, 0, now);
+		b.Poll(now, nacks, key);
+		// One frame in ten loses its last two fragments
+		for(size_t i = 1; i < f.headers.size() - (seq % 10 == 3 ? 2 : 0); i++)
+			Feed(b, f, i, now);
+		b.Poll(now, nacks, key);
+		now += 17;
+	}
+	b.Poll(now + 3000, nacks, key);
+	// 2 of 200 fragments: 10 per thousand, more or less as the windows fall
+	CHECK(b.LossMeasurements() >= 2);
+	CHECK(b.LossPermille() >= 7 && b.LossPermille() <= 13);
+}
+
 TEST(assembler_gives_up_and_waits_for_key_frame)
 {
 	FrameAssembler::Config config;
@@ -2825,6 +2878,188 @@ TEST(net_nameplates_everybody_sees_only_what_the_host_checked)
 		&& !ValidWearItem("plate:Aurora") && !ValidWearItem("Plate:aurora") && !ValidWearItem("plate:" + std::string(33, 'a')));
 }
 
+TEST(net_entrances_everybody_sees_only_what_the_host_checked)
+{
+	// docs/entrances.md: an entrance is worn as "entrance:<id>", the nameplate's way; Pop in never
+	const int64_t now = static_cast<int64_t>(std::time(nullptr));
+	std::array<uint8_t, 32> server_seed, other_seed;
+	InstallationPublicKey server_pub, other_pub;
+	CHECK(GenerateInstallationKey(server_seed, server_pub) && GenerateInstallationKey(other_seed, other_pub));
+	auto proof_for = [&](const InstallationPublicKey &inst, const std::string &kind, const std::string &id, const std::array<uint8_t, 32> &seed) {
+		OwnershipProof p;
+		p.installation = InstallationKeyToText(inst);
+		p.kind = kind;
+		p.id = id;
+		p.issued = now - 10;
+		p.expires = now + 3600;
+		return IssueOwnershipProof(seed, p);
+	};
+	struct Who
+	{
+		InstallationPrivateKey priv;
+		InstallationPublicKey pub;
+	};
+	Who ann, ben, cleo, dan, fay, gus;
+	for(Who *w : { &ann, &ben, &cleo, &dan, &fay, &gus })
+		CHECK(GenerateInstallationKey(w->priv, w->pub));
+	// What each wears: items with their proofs ("" for none), and a supporter's proof or none
+	auto wearing = [](std::vector<std::pair<std::string, std::string>> items, const InstallationPrivateKey &key,
+		const std::string &supporter = std::string()) {
+		return [items, key, supporter](ClientConfig &c) {
+			for(const auto &item : items)
+			{
+				Wear w;
+				w.item = item.first;
+				w.proof = item.second;
+				c.wears.push_back(w);
+			}
+			c.supporter_proof = supporter;
+			c.installation_key = key;
+			c.has_installation_key = true;
+		};
+	};
+	TestHost h(6, {}, [&](HostConfig &c) {
+		c.proof_public_key = InstallationKeyToText(server_pub);
+		// One of each kind, and never Pop in, which everybody has
+		c.own_wears = { "entrance:hello", "entrance:warp", "plate:royal", "entrance:royal" };
+	});
+	// Ann bought Royal and the Aurora nameplate; Ben arrives in Thunder with a proof of Royal; Cleo's
+	// proof is signed by somebody else; Dan supports the project (no proof needed); Fay supports it
+	// but never earned Kindred; Gus brought his friends (Kindred's proof)
+	TestGuest a(h.MakeInvite(), "Ann", kWantAll, 3000, {}, 0, 1500,
+		wearing({ { "plate:aurora", proof_for(ann.pub, "plate", "aurora", server_seed) },
+			{ "entrance:royal", proof_for(ann.pub, "entrance", "royal", server_seed) } }, ann.priv));
+	TestGuest b(h.MakeInvite(), "Ben", kWantAll, 3000, {}, 0, 1500,
+		wearing({ { "entrance:thunder", proof_for(ben.pub, "entrance", "royal", server_seed) } }, ben.priv));
+	TestGuest c(h.MakeInvite(), "Cleo", kWantAll, 3000, {}, 0, 1500,
+		wearing({ { "entrance:ninja", proof_for(cleo.pub, "entrance", "ninja", other_seed) } }, cleo.priv));
+	TestGuest d(h.MakeInvite(), "Dan", kWantAll, 3000, {}, 0, 1500,
+		wearing({ { "entrance:coffee-house", "" } }, dan.priv, proof_for(dan.pub, "supporter", kSupporterProofId, server_seed)));
+	TestGuest f(h.MakeInvite(), "Fay", kWantAll, 3000, {}, 0, 1500,
+		wearing({ { "entrance:kindred", "" } }, fay.priv, proof_for(fay.pub, "supporter", kSupporterProofId, server_seed)));
+	TestGuest g(h.MakeInvite(), "Gus", kWantAll, 3000, {}, 0, 1500,
+		wearing({ { "entrance:kindred", proof_for(gus.pub, "entrance", "kindred", server_seed) } }, gus.priv));
+	CHECK(a.Connect() && b.Connect() && c.Connect() && d.Connect() && f.Connect() && g.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 6; }, 3000));
+	auto worn = [&](TestGuest &guest, const std::string &name, const std::string &kind) {
+		for(const Participant &p : guest.LastState().participants)
+		{
+			if(p.name == name)
+				return WornOf(p.wears, kind);
+		}
+		return std::string("?");
+	};
+	CHECK(WaitFor([&] { return worn(g, "Ann", "entrance") == "royal" && worn(g, "Dan", "entrance") == "coffee-house"
+		&& worn(g, "Gus", "entrance") == "kindred"; }, 2000));
+	// Both worn at once, each by its own proof
+	CHECK(worn(b, "Ann", "plate") == "aurora" && worn(b, "Ann", "entrance") == "royal");
+	CHECK(worn(a, "Ben", "entrance").empty() && worn(a, "Cleo", "entrance").empty() && worn(a, "Fay", "entrance").empty());
+	CHECK(WearNeedsProof("entrance:kindred") && !WearNeedsProof("entrance:royal") && !WearNeedsProof("entrance:coffee-house")
+		&& !WearNeedsProof("hat:top"));
+	// The host's own: one of each kind, Pop in never
+	CHECK(worn(a, "Host", "entrance") == "warp" && worn(a, "Host", "plate") == "royal");
+	for(const Participant &p : a.LastState().participants)
+	{
+		if(p.name == "Host")
+			CHECK(p.wears.size() == 2);
+	}
+	h.host->SetOwnWears({ "plate:galaxy", "entrance:pixel" });
+	CHECK(WaitFor([&] { return worn(b, "Host", "entrance") == "pixel" && worn(b, "Host", "plate") == "galaxy"; }, 2000));
+	h.host->SetOwnWears({ "plate:galaxy" });
+	CHECK(WaitFor([&] { return worn(b, "Host", "entrance").empty() && worn(b, "Host", "plate") == "galaxy"; }, 2000));
+	int arriving = 0;
+	for(const GuestInfo &guest : h.host->Guests())
+		arriving += WornOf(guest.wears, "entrance").empty() ? 0 : 1;
+	CHECK(arriving == 3);
+
+	// A proof is for its own kind: a nameplate's never shows the entrance of the same name
+	HelloPayload hello;
+	hello.name = "Ann";
+	Wear wear;
+	wear.item = "entrance:royal";
+	wear.proof = proof_for(ann.pub, "plate", "royal", server_seed);
+	CHECK(SignWithInstallation(ann.priv, WearChallenge(hello.guest_nonce, wear.item), wear.sig));
+	CHECK(!CheckWearProof(wear.proof, wear.sig, hello.guest_nonce, "entrance:royal", InstallationKeyToText(server_pub), now));
+	wear.proof = proof_for(ann.pub, "entrance", "royal", server_seed);
+	CHECK(CheckWearProof(wear.proof, wear.sig, hello.guest_nonce, "entrance:royal", InstallationKeyToText(server_pub), now));
+	CHECK(!CheckWearProof(wear.proof, wear.sig, hello.guest_nonce, "plate:royal", InstallationKeyToText(server_pub), now));
+	OwnershipProof read;
+	CHECK(CheckOwnershipProof(wear.proof, InstallationKeyToText(server_pub), now, &read) == OwnershipCheck::Valid && read.kind == "entrance"
+		&& read.id == "royal");
+
+	// A version that does not know a kind reads past it, proof and signature too, and keeps the rest:
+	// so a host of the first 1.3.0 builds (nameplates only) leaves an entrance out and shows the plate
+	Wear unknown;
+	unknown.item = "hat:top";
+	unknown.proof = wear.proof;
+	unknown.sig = wear.sig;
+	Wear plate;
+	plate.item = "plate:aurora";
+	plate.proof = proof_for(ann.pub, "plate", "aurora", server_seed);
+	CHECK(SignWithInstallation(ann.priv, WearChallenge(hello.guest_nonce, plate.item), plate.sig));
+	HelloPayload mixed = hello;
+	mixed.wears = { plate, wear };
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteHello(w, mixed);
+	// The same bytes with the entrance's item renamed to one this version does not know
+	const std::string entrance_item = "entrance:royal";
+	const std::string unknown_item = "entrance+royal";
+	auto at = std::search(buf.begin(), buf.end(), entrance_item.begin(), entrance_item.end());
+	CHECK(at != buf.end());
+	std::copy(unknown_item.begin(), unknown_item.end(), at);
+	HelloPayload back;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadHello(r, back) && back.wears.size() == 1 && back.wears[0].item == "plate:aurora" && back.wears[0].sig == plate.sig);
+
+	// A whole set bought (its skin, nameplate and entrance, each with its proof) fits the Hello's one
+	// packet with the longest name; what does not fit goes, the entrance first (ClientConfig::wears).
+	// With the longest look id in use (16 letters, Midnight Circuit): a new look's id stays this short,
+	// or a whole set's entrance would not fit and its wearer would arrive in Pop in.
+	const std::string longest = "midnight-circuit";
+	CHECK(longest.size() == 16);
+	HelloPayload set;
+	set.name = std::string(kMaxNameLength, 'n');
+	set.avatar.size = 1000;
+	set.look.kind = LookKind::Skin;
+	set.look.skin.size = 4000;
+	set.ownership_proof = proof_for(ann.pub, "skin", longest, server_seed);
+	Wear set_plate;
+	set_plate.item = "plate:" + longest;
+	set_plate.proof = proof_for(ann.pub, "plate", longest, server_seed);
+	Wear set_entrance;
+	set_entrance.item = "entrance:" + longest;
+	set_entrance.proof = proof_for(ann.pub, "entrance", longest, server_seed);
+	set.wears = { set_plate, set_entrance };
+	std::vector<uint8_t> set_buf;
+	ByteWriter sw(set_buf);
+	WriteHello(sw, set);
+	CHECK(set_buf.size() <= kMaxPayload);
+	// and two letters more do not fit (17 just does, without a byte to spare): the looks server leaves out
+	// every id longer than 16 (PSRPT_LOOKS_WORN_ID_MAX), one letter under the edge
+	{
+		const std::string over = longest + "xx";
+		HelloPayload probe = set;
+		probe.ownership_proof = proof_for(ann.pub, "skin", over, server_seed);
+		probe.wears[0].item = "plate:" + over;
+		probe.wears[0].proof = proof_for(ann.pub, "plate", over, server_seed);
+		probe.wears[1].item = "entrance:" + over;
+		probe.wears[1].proof = proof_for(ann.pub, "entrance", over, server_seed);
+		std::vector<uint8_t> probe_buf;
+		ByteWriter pw(probe_buf);
+		WriteHello(pw, probe);
+		CHECK(probe_buf.size() > kMaxPayload);
+	}
+
+	// An entrance by its form: the apps' own and a look's own of the looks server's list alike; Pop in is
+	// never worn
+	CHECK(ValidWearItem("entrance:spotlight") && ValidWearItem("entrance:kindred") && ValidWearItem("entrance:coffee-house")
+		&& !ValidWearItem("entrance:hello") && !ValidWearItem("entrance:") && !ValidWearItem("entrance:-x")
+		&& !ValidWearItem("entrance:Royal") && !ValidWearItem("Entrance:royal") && !ValidWearItem("entrance:" + std::string(33, 'a')));
+	CHECK(kEntranceCount == 7 && IsEntranceId("pixel") && !IsEntranceId("hello") && !IsEntranceId("coffee-house")
+		&& EntranceSold("royal") && !EntranceSold("kindred"));
+}
+
 TEST(look_colours_per_controller_and_as_before_without_them)
 {
 	// From 0.9.8: the PS4's and the Xbox's own colour travel with the PS5 one (LookKind::Colours);
@@ -3295,6 +3530,71 @@ TEST(net_a_skin_shows_only_with_its_proof_once_proofs_are_needed)
 		CHECK(ben.Connect() && dan.Connect());
 		CHECK(WaitFor([&] { return look(dan, "Ben").kind == LookKind::Skin; }, 4000));
 	}
+}
+
+TEST(net_an_earned_skin_needs_its_proof_also_from_a_supporter)
+{
+	// Kindred (Bring your friends' set) is earned, never sold: a supporter has every other skin by
+	// being one, that one only by its proof, as anybody else
+	SkinPrivateKey skin_priv;
+	SkinPublicKey skin_pub;
+	CHECK(GenerateSupporterKeyPair(skin_priv, skin_pub));
+	std::array<uint8_t, 32> server_seed;
+	InstallationPublicKey server_pub;
+	CHECK(GenerateInstallationKey(server_seed, server_pub));
+	InstallationPrivateKey ann_priv, ben_priv, cleo_priv;
+	InstallationPublicKey ann_pub, ben_pub, cleo_pub;
+	CHECK(GenerateInstallationKey(ann_priv, ann_pub) && GenerateInstallationKey(ben_priv, ben_pub) && GenerateInstallationKey(cleo_priv, cleo_pub));
+	const std::vector<uint8_t> walnut = TestSkinFile(skin_priv, 0x44);
+	const std::vector<uint8_t> kindred = TestSkinFile(skin_priv, 0x4b);
+	const int64_t now = static_cast<int64_t>(std::time(nullptr));
+	auto proof = [&](const InstallationPublicKey &inst, const std::string &kind, const std::string &id) {
+		OwnershipProof p;
+		p.installation = InstallationKeyToText(inst);
+		p.kind = kind;
+		p.id = id;
+		p.issued = now - 10;
+		p.expires = now + 100000;
+		return IssueOwnershipProof(server_seed, p);
+	};
+	auto guest = [&](const std::vector<uint8_t> &file, const std::string &skin_proof, const InstallationPublicKey &pub, const InstallationPrivateKey &key) {
+		const std::string supporter = proof(pub, "supporter", kSupporterProofId);
+		return [file, skin_proof, supporter, key](ClientConfig &c) {
+			c.look.kind = LookKind::Skin;
+			c.skin = file;
+			c.ownership_proof = skin_proof;
+			c.supporter_proof = supporter;
+			c.installation_key = key;
+			c.has_installation_key = true;
+		};
+	};
+	TestHost h(4, {}, [&](HostConfig &c) {
+		c.skin_public_key = SupporterPublicKeyToText(skin_pub);
+		c.proof_public_key = InstallationKeyToText(server_pub);
+		c.proofs_required_from = now - 1;
+		c.skin_id_of = [&](const std::vector<uint8_t> &file) { return file == walnut ? std::string("walnut") : file == kindred ? std::string("kindred") : std::string(); };
+		c.skin_earned = [&](const std::vector<uint8_t> &file) { return file == kindred; };
+	});
+	// Ann, a supporter, wears Kindred without its proof; Ben, a supporter, Walnut without one; Cleo, a
+	// supporter, Kindred with its proof
+	TestGuest ann(h.MakeInvite(), "Ann", kWantAll, 3000, {}, 0, 1500, guest(kindred, "", ann_pub, ann_priv));
+	TestGuest ben(h.MakeInvite(), "Ben", kWantAll, 3000, {}, 0, 1500, guest(walnut, "", ben_pub, ben_priv));
+	TestGuest cleo(h.MakeInvite(), "Cleo", kWantAll, 3000, {}, 0, 1500, guest(kindred, proof(cleo_pub, "skin", "kindred"), cleo_pub, cleo_priv));
+	TestGuest dan(h.MakeInvite(), "Dan");
+	CHECK(ann.Connect() && ben.Connect() && cleo.Connect() && dan.Connect());
+	auto participant = [&](const std::string &name) {
+		for(const Participant &part : dan.LastState().participants)
+		{
+			if(part.name == name)
+				return part;
+		}
+		return Participant();
+	};
+	CHECK(WaitFor([&] { return participant("Ben").look.kind == LookKind::Skin && participant("Cleo").look.kind == LookKind::Skin; }, 4000));
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	CHECK(participant("Ann").look.kind == LookKind::None);
+	// All three are supporters all the same
+	CHECK((participant("Ann").flags & kParticipantSupporter) && (participant("Ben").flags & kParticipantSupporter));
 }
 
 TEST(net_host_decides_who_plays_and_who_may_pass_it_on)
@@ -4498,9 +4798,9 @@ TEST(net_guest_reports_its_stats_to_the_host)
 	CHECK(info.have_report);
 	CHECK(info.report_age_ms < 1500);
 	// Pictures every 16 ms or so, on a busy test machine somewhere between
-	std::printf("    report: %.1f fps, %.1f ms frame time, %.1f ms jitter, %u kbit/s, %zu frame times kept\n",
+	std::printf("    report: %.1f fps, %.1f ms frame time, %.1f ms jitter, %u kbit/s, %u per thousand lost, %zu frame times kept\n",
 		info.report.fps_x10 / 10.0, info.report.frame_time_x10 / 10.0, info.report.jitter_x10 / 10.0,
-		info.report.kbps, info.frame_times.size());
+		info.report.kbps, static_cast<unsigned>(info.loss_permille), info.frame_times.size());
 	// How fast the pictures come depends on the machine (a CI runner sleeps much longer than asked):
 	// some came, and their rate and their average time from one to the next agree
 	CHECK(info.report.fps_x10 > 0 && info.report.fps_x10 != kStatUnknown16);
@@ -4610,6 +4910,7 @@ struct LongWayResult
 	int console_keyframes = 0; // key frames the console was asked for
 	uint64_t nack_fragments = 0;
 	uint64_t parity_recovered = 0;
+	uint64_t settle_ms = 0;    // how long the loss was on before counting
 };
 
 /**
@@ -4638,9 +4939,19 @@ static LongWayResult StreamLongWay(uint32_t one_way_ms, double loss, int seconds
 		auto frame = key ? H264Key(size, rng()) : H264Delta(size, rng());
 		h.host->PushVideo(frame.data(), frame.size(), 0, false);
 	};
-	// Two seconds without loss to start: the first key frame, and a few pings
+	// Sixty frames a second by the clock (one that fell behind catches up at once)
+	uint64_t next = NowMs();
+	auto push_on_time = [&]() {
+		push();
+		next += 16;
+		const uint64_t now = NowMs();
+		if(next > now)
+			SleepMs(static_cast<int>(next - now));
+	};
+	// Two seconds without loss to start: the first key frame, and a few pings. On a busy machine
+	// the first frame may take longer: waited for, not given up on after a fixed time.
 	const uint64_t start = NowMs();
-	while((g.FrameCount() == 0 || NowMs() - start < 2000) && NowMs() - start < 6000)
+	while((g.FrameCount() == 0 || NowMs() - start < 2000) && NowMs() - start < 20000)
 	{
 		push();
 		SleepMs(16);
@@ -4652,32 +4963,40 @@ static LongWayResult StreamLongWay(uint32_t one_way_ms, double loss, int seconds
 	}
 	h.host->SetSimulatedLoss(loss, seed);
 	g.client->SetSimulatedLoss(loss, seed + 1);
-	// Four seconds of the loss before counting: the guest measures it, the host learns of it
-	uint64_t next = NowMs();
+	// The loss before counting: the guest measures it (every two seconds), the host learns of it and
+	// sends parity to match. Four seconds at least, and until the host heard of at least half of the
+	// loss: on a busy machine that can take longer, and the parity would be counted too weak.
+	const uint16_t heard_enough = static_cast<uint16_t>(loss * 1000 / 2);
+	next = NowMs();
 	const uint64_t settle = next;
-	while(NowMs() - settle < 4000)
-	{
-		push();
-		next += 16;
-		const uint64_t now = NowMs();
-		if(next > now)
-			SleepMs(static_cast<int>(next - now));
-	}
+	auto host_heard = [&]() {
+		const std::vector<GuestStatsInfo> all = h.host->GuestStats();
+		return all.size() == 1 && all[0].loss_permille != kStatUnknown16 && all[0].loss_permille >= heard_enough;
+	};
+	while(NowMs() - settle < 4000 || (!host_heard() && NowMs() - settle < 20000))
+		push_on_time();
+	out.settle_ms = NowMs() - settle;
 	ClientStats before = g.client->Stats();
 	const int keyframes_settled = h.keyframe_requests;
 	const uint64_t from = NowMs();
 	while(NowMs() - from < static_cast<uint64_t>(seconds) * 1000)
 	{
-		push();
+		push_on_time();
 		out.pushed++;
-		next += 16;
-		const uint64_t now = NowMs();
-		if(next > now)
-			SleepMs(static_cast<int>(next - now));
 	}
 	const uint64_t until = NowMs();
-	// What is still on its way
-	SleepMs(static_cast<int>(one_way_ms * 4 + 300));
+	// What is still on its way: the console goes on (its frames are not counted), the loss too,
+	// until the guest shows a frame from after the counting; frames come out strictly in order, so
+	// by then every counted one has been shown or given up on. Not a fixed time: on a busy
+	// machine the last ones may take longer than their few round trips.
+	while(NowMs() <= until)
+		SleepMs(1);
+	auto past_the_counting = [&]() {
+		std::lock_guard<std::mutex> lock(g.mutex);
+		return !g.frames.empty() && static_cast<int32_t>(g.frames.back().capture_ms - static_cast<uint32_t>(until)) > 0;
+	};
+	while(!past_the_counting() && NowMs() - until < 20000)
+		push_on_time();
 	h.host->SetSimulatedLoss(0.0);
 	g.client->SetSimulatedLoss(0.0);
 	{
@@ -4717,18 +5036,21 @@ static LongWayResult StreamLongWay(uint32_t one_way_ms, double loss, int seconds
 static void PrintLongWay(uint32_t one_way_ms, double loss, const LongWayResult &r)
 {
 	std::printf("    %u ms round trip, %2.0f%% loss: %zu of %zu frames shown, %d freezes (worst %llu ms), "
-		"delay median %u ms / 95%% %u ms, %d key frames asked for, %llu fragments asked for again, %llu made from parity\n",
+		"delay median %u ms / 95%% %u ms, %d key frames asked for, %llu fragments asked for again, %llu made from parity "
+		"(counted after %.1f s of loss)\n",
 		one_way_ms * 2, loss * 100, r.delivered, r.pushed, r.freezes,
 		static_cast<unsigned long long>(r.worst_gap_ms), r.median_delay_ms, r.p95_delay_ms,
 		r.console_keyframes, static_cast<unsigned long long>(r.nack_fragments),
-		static_cast<unsigned long long>(r.parity_recovered));
+		static_cast<unsigned long long>(r.parity_recovered), r.settle_ms / 1000.0);
 }
 
 TEST(net_video_over_a_long_lossy_way)
 {
 	// 300 ms round trip and 5 % loss both ways: the guest measures the loss, the host sends it
-	// parity, and most of what gets lost is made again without a round trip of asking
-	LongWayResult r = StreamLongWay(150, 0.05, 3, 4242);
+	// parity, and most of what gets lost is made again without a round trip of asking. Counted over
+	// eight seconds: a frame given up on now and then (more often on a busy machine) costs about a
+	// second and a half of pictures until the key frame is there, half of three seconds.
+	LongWayResult r = StreamLongWay(150, 0.05, 8, 4242);
 	PrintLongWay(150, 0.05, r);
 	CHECK(r.parity_recovered > 0);
 	CHECK(r.delivered * 2 >= r.pushed);
@@ -11435,6 +11757,22 @@ struct GcRig
 	}
 };
 
+/**
+ * After the session ended (InSession() is false): the service was told so once, with `why` in
+ * what it was told. The server tells it after letting go of its lock, so a moment after
+ * InSession() turned false; waited for, not looked at once.
+ */
+static bool GcRigToldOfEnd(GcRig &rig, const std::string &why)
+{
+	if(!WaitFor([&]() {
+			std::lock_guard<std::mutex> lock(rig.mutex);
+			return !rig.ended.empty();
+		}, 2000))
+		return false;
+	std::lock_guard<std::mutex> lock(rig.mutex);
+	return rig.ended.size() == 1 && rig.ended[0].find(why) != std::string::npos;
+}
+
 TEST(gc_discovery_text_round_trip)
 {
 	CHECK(IsGameComputerSearch(reinterpret_cast<const uint8_t *>(GameComputerSearchText().data()), GameComputerSearchText().size()));
@@ -12466,11 +12804,10 @@ TEST(gc_session_carries_picture_sound_and_four_controllers)
 	const int before = rig.keyframes.load();
 	client.RequestKeyframe();
 	CHECK(WaitFor([&]() { return rig.keyframes.load() > before; }, 2000));
-	// The app leaves: the game computer knows at once
+	// The app leaves: the game computer knows at once, and tells its service
 	client.Stop();
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 2000));
-	std::lock_guard<std::mutex> lock(rig.mutex);
-	CHECK(!rig.ended.empty());
+	CHECK(GcRigToldOfEnd(rig, ""));
 }
 
 TEST(gc_codec_is_what_both_can_do)
@@ -12830,8 +13167,7 @@ TEST(gc_a_quiet_app_ends_the_session)
 	CHECK(client.Connect(&error));
 	// Connected but never started: nothing more comes from it
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
-	std::lock_guard<std::mutex> lock(rig.mutex);
-	CHECK(rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos);
+	CHECK(GcRigToldOfEnd(rig, "went quiet"));
 }
 
 // ---------------------------------------------------------------- the host's own link to its game computer (1.0.0)
@@ -13281,10 +13617,7 @@ TEST(gc_session_ends_when_the_app_does_not_come_back)
 	client.SimulateDrop(20000);
 	// The game computer waits its grace time, then ends it; the app gives up after its own
 	CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 4000));
-	{
-		std::lock_guard<std::mutex> lock(rig.mutex);
-		CHECK(rig.ended.size() == 1 && rig.ended[0].find("did not come back") != std::string::npos);
-	}
+	CHECK(GcRigToldOfEnd(rig, "did not come back"));
 	CHECK(WaitFor([&]() { return how.load() >= 0; }, 4000));
 	CHECK(how.load() == static_cast<int>(GcEnd::Timeout) && tries.load() == 1);
 	client.Stop();
@@ -13337,8 +13670,7 @@ TEST(gc_new_app_and_old_game_computer_and_the_other_way_round)
 		CHECK(WaitFor([&]() { return how.load() >= 0; }, 3000));
 		CHECK(how.load() == static_cast<int>(GcEnd::Timeout) && tries.load() == 0);
 		CHECK(WaitFor([&]() { return !rig.server->InSession(); }, 3000));
-		std::lock_guard<std::mutex> lock(rig.mutex);
-		CHECK(rig.ended.size() == 1 && rig.ended[0].find("went quiet") != std::string::npos);
+		CHECK(GcRigToldOfEnd(rig, "went quiet"));
 		CHECK(rig.server->GetStats().suspended == 0);
 	}
 	{
@@ -15182,6 +15514,52 @@ TEST(net_relay_sends_each_picture_up_once)
 
 
 // ---------------------------------------------------------------- emotes
+
+TEST(packs_come_as_data_with_their_names_and_feelings)
+{
+	using namespace coplay;
+	const std::vector<std::string> names = { "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth" };
+	const std::vector<std::string> feelings = { "gg", "laugh", "cheer", "cheer", "surprise", "", "", "cheer" };
+	// unknown until its file's data is told
+	CHECK(EmoteName("test-look", 0).empty());
+	CHECK(EmoteNightName("test-look", 0).empty());
+	CHECK(SetEmotePackData("test-look", names, feelings));
+	CHECK(EmoteName("test-look", 0) == "first");
+	CHECK(EmoteName("test-look", 7) == "eighth");
+	CHECK(EmoteName("test-look", 8).empty());
+	// the game night reads the feeling where the pack names one, else the id
+	CHECK(EmoteNightName("test-look", 1) == "laugh");
+	CHECK(EmoteNightName("test-look", 5) == "sixth");
+	CHECK(Highlights::Feeling(EmoteNightName("test-look", 2)) == Highlights::Kind::Cheer);
+	CHECK(Highlights::Feeling(EmoteNightName("test-look", 4)) == Highlights::Kind::Surprise);
+	CHECK(Highlights::Feeling(EmoteNightName("test-look", 0)) == Highlights::Kind::GG);
+	// the free pack keeps its names and comes first; the others after it, once
+	CHECK(EmoteNightName("free", 2) == "fire");
+	std::vector<std::string> ids = EmotePackIds();
+	CHECK(ids.front() == "free");
+	CHECK(std::count(ids.begin(), ids.end(), "test-look") == 1);
+	CHECK(SetEmotePackData("test-look", names, feelings));
+	ids = EmotePackIds();
+	CHECK(std::count(ids.begin(), ids.end(), "test-look") == 1);
+	// the premium and earned packs come as data too (the app knows the free one only), never the free one again
+	CHECK(kEmotePackCount == 1 && std::string(kEmotePacks[0].id) == "free");
+	CHECK(EmoteName("test-earned", 0).empty());
+	CHECK(SetEmotePackData("test-earned", names, feelings));
+	CHECK(EmoteName("test-earned", 7) == "eighth");
+	CHECK(!SetEmotePackData("free", names, feelings));
+	CHECK(EmoteName("free", 0) == "gg");
+	// your game night: the free pack's feelings by their ids, the others' by the word their file names
+	CHECK(Highlights::Feeling("gg") == Highlights::Kind::GG && Highlights::Feeling("clap") == Highlights::Kind::Cheer
+		&& Highlights::Feeling("shock") == Highlights::Kind::Surprise && Highlights::Feeling("sixth") == Highlights::Kind::Loud);
+	CHECK(!SetEmotePackData("Bad Id", names, feelings));
+	CHECK(!SetEmotePackData("short", { "a", "b" }, { "", "" }));
+	std::vector<std::string> odd = feelings;
+	odd[3] = "angry";
+	CHECK(!SetEmotePackData("odd", names, odd));
+	std::vector<std::string> spaced = names;
+	spaced[0] = "with a space";
+	CHECK(!SetEmotePackData("spaced", spaced, feelings));
+}
 
 TEST(emote_packets_round_trip)
 {

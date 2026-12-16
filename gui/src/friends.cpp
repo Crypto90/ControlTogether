@@ -654,6 +654,77 @@ void FriendsClient::SetPad(const QVariantMap &pad)
 	});
 }
 
+/** What is owned, as told ({items, all}): only well-formed things, at most 600, sorted; empty for nothing usable. */
+static QJsonObject CleanOwned(const QJsonValue &v)
+{
+	if(!v.isObject())
+		return {};
+	static const QRegularExpression item(QStringLiteral("^(?:look|skin|plate|emotes|entrance):[a-z0-9][a-z0-9-]{0,39}$"));
+	QStringList items;
+	for(const QJsonValue &x : v.toObject().value(QStringLiteral("items")).toArray())
+	{
+		const QString s = x.toString();
+		if(item.match(s).hasMatch() && !items.contains(s) && items.size() < 600)
+			items.append(s);
+	}
+	items.sort();
+	return QJsonObject{ { QStringLiteral("items"), QJsonArray::fromStringList(items) }, { QStringLiteral("all"), v.toObject().value(QStringLiteral("all")).toBool() } };
+}
+
+void FriendsClient::SetOwned(const QStringList &items, bool all)
+{
+	const QJsonObject o = CleanOwned(QJsonObject{ { QStringLiteral("items"), QJsonArray::fromStringList(items) }, { QStringLiteral("all"), all } });
+	// Unchanged: still told if friends came on since (TellOwned tells each change once)
+	owned_now = o;
+	TellOwned();
+}
+
+bool FriendsClient::ShareOwned() const
+{
+	return state.value(QStringLiteral("settings")).toObject().value(QStringLiteral("share_owned")).toBool(true);
+}
+
+void FriendsClient::SetShareOwned(bool on)
+{
+	if(on == ShareOwned())
+		return;
+	QJsonObject s = state.value(QStringLiteral("settings")).toObject();
+	s[QStringLiteral("share_owned")] = on;
+	state[QStringLiteral("settings")] = s;
+	Save();
+	TellOwned();
+	emit changed();
+}
+
+QJsonObject FriendsClient::OwnedPayload() const
+{
+	if(!ShareOwned())
+		return QJsonObject{ { QStringLiteral("t"), QStringLiteral("owned") }, { QStringLiteral("off"), true } };
+	if(owned_now.isEmpty())
+		return {};
+	return QJsonObject{ { QStringLiteral("t"), QStringLiteral("owned") }, { QStringLiteral("items"), owned_now.value(QStringLiteral("items")) },
+		{ QStringLiteral("all"), owned_now.value(QStringLiteral("all")) } };
+}
+
+void FriendsClient::TellOwned()
+{
+	const QJsonObject p = OwnedPayload();
+	if(!enabled || p.isEmpty())
+		return;
+	// Told once for each change, not for each start of the app
+	const QString told = QString::fromUtf8(QJsonDocument(p).toJson(QJsonDocument::Compact));
+	if(state.value(QStringLiteral("owned_told")).toString() == told)
+		return;
+	state[QStringLiteral("owned_told")] = told;
+	Save();
+	const QJsonObject friends = state.value(QStringLiteral("friends")).toObject();
+	for(auto it = friends.constBegin(); it != friends.constEnd(); ++it)
+	{
+		if(it.value().toObject().value(QStringLiteral("state")).toString() == QLatin1String("friend"))
+			SendPayload(it.key(), p, false);
+	}
+}
+
 void FriendsClient::SetPlate(const QString &id)
 {
 	const QString p = CleanPlate(id);
@@ -1594,6 +1665,8 @@ QVariantList FriendsClient::Friends() const
 		const QJsonObject pad = CleanPad(f.value(QStringLiteral("pad")));
 		m[QStringLiteral("pad")] = pad.isEmpty() ? QVariant() : QVariant(pad.toVariantMap());
 		m[QStringLiteral("plate")] = CleanPlate(f.value(QStringLiteral("plate")));
+		const QJsonObject owned = CleanOwned(f.value(QStringLiteral("owned")));
+		m[QStringLiteral("owned")] = owned.isEmpty() ? QVariant() : QVariant(owned.toVariantMap());
 		fc::Id16 theirs{};
 		UnB64(it.key(), theirs);
 		m[QStringLiteral("safety")] = QString::fromStdString(fc::SafetyCode(own, theirs));
@@ -2219,6 +2292,10 @@ void FriendsClient::accept(const QString &fp)
 	});
 	SyncOwn(fp);
 	PutStatus();
+	// What one owns, so that the new friend gives nothing twice (docs/friends-protocol.md "Owned")
+	const QJsonObject owned = OwnedPayload();
+	if(!owned.isEmpty() && !owned.contains(QStringLiteral("off")))
+		SendPayload(fp, owned, false);
 	emit changed();
 }
 
@@ -2316,6 +2393,10 @@ void FriendsClient::SendFriendsKey(const QString &fp)
 	const QJsonObject fk = state.value(QStringLiteral("fk")).toObject();
 	SendPayload(fp, QJsonObject{ { QStringLiteral("t"), QStringLiteral("fk") }, { QStringLiteral("key"), fk.value(QStringLiteral("key")) },
 		{ QStringLiteral("epoch"), fk.value(QStringLiteral("epoch")) } }, false);
+	// A new friend learns what one owns with it (docs/friends-protocol.md "Owned")
+	const QJsonObject owned = OwnedPayload();
+	if(!owned.isEmpty() && !owned.contains(QStringLiteral("off")))
+		SendPayload(fp, owned, false);
 }
 
 void FriendsClient::unblock(const QString &fp)
@@ -2826,9 +2907,9 @@ void FriendsClient::sendGiftOpened(const QString &chat, const QString &gift_id)
 	});
 }
 
-QVariantList FriendsClient::giftCatalogue(const QVariantList &looks, const QVariantList &skins) const
+QVariantList FriendsClient::giftCatalogue(const QVariantList &looks, const QVariantList &skins, const QVariantList &pieces) const
 {
-	return friendgift::Catalogue(looks, skins);
+	return friendgift::Catalogue(looks, skins, pieces);
 }
 
 QVariantMap FriendsClient::giftCode(const QString &text) const
@@ -3635,6 +3716,23 @@ void FriendsClient::HandlePayload(const QString &from, const QJsonObject &p, boo
 		friends[from] = f;
 		state[QStringLiteral("friends")] = friends;
 		Save();
+	}
+	else if(t == QLatin1String("owned"))
+	{
+		// What the friend owns (docs/friends-protocol.md "Owned"): the shop marks it; "off" forgets it
+		const QJsonObject o = p.value(QStringLiteral("off")).toBool() ? QJsonObject() : CleanOwned(p);
+		if(o.isEmpty())
+			f.remove(QStringLiteral("owned"));
+		else
+		{
+			QJsonObject keep = o;
+			keep[QStringLiteral("at")] = static_cast<double>(NowMs());
+			f[QStringLiteral("owned")] = keep;
+		}
+		friends[from] = f;
+		state[QStringLiteral("friends")] = friends;
+		Save();
+		emit changed();
 	}
 	else if(t == QLatin1String("lk"))
 	{

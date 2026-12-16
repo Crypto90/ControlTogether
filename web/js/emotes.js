@@ -8,7 +8,7 @@
 // server once needed (emotepacks.js). The phone and TV apps show the same through hud.html.
 
 import { el } from './dom.js';
-import { CHIP_SECONDS, EMOTE_PACKS, EMOTE_SECONDS, bitsEdged, chipFrame, emoteFrame, emoteOf, floatFrame } from './emotemotion.js';
+import { CHIP_SECONDS, EMOTE_PACKS, EMOTE_SECONDS, allPacks, bitsEdged, chipFrame, emoteFrame, emoteOf, floatFrame, packOf } from './emotemotion.js';
 import { emotePicture, emoteSound, onEmotePacks, wantEmotePack } from './emotepacks.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -144,7 +144,7 @@ export class EmoteView {
     }
     if (path) {
       const stroked = b.k === 'zig' || b.k === 'puff' || b.k === 'zee';
-      const tint = b.k === 'heart' ? '#ff4f7b' : b.k === 'tear' ? '#4fb8ff' : b.c;
+      const tint = b.tinted ? b.c : b.k === 'heart' ? '#ff4f7b' : b.k === 'tear' ? '#4fb8ff' : b.c;
       slot.edge.setAttribute('fill', 'none');
       slot.edge.setAttribute('stroke', free ? '#fff' : stroked ? alpha(tint, 0.35) : 'none');
       slot.edge.setAttribute('stroke-width', stroked ? '6' : '3');
@@ -211,7 +211,7 @@ export class EmoteSounds {
   }
 
   play(pack, id) {
-    const known = EMOTE_PACKS.find((p) => p.id === pack);
+    const known = packOf(pack);
     if (!this.on || !known || !known.emotes.some((e) => e.id === id)) return;
     const url = emoteSound(pack, id);
     if (!url) {
@@ -249,7 +249,8 @@ export class EmoteSounds {
  * @param {string[]} [proven] pack ids with an ownership proof
  */
 export function ownedPacks(supporter, proven = []) {
-  return EMOTE_PACKS.filter((p) => !p.premium || (supporter && !p.earned) || proven.includes(p.id)).map((p) => p.id);
+  // the app's own packs and the looks' that came as data (a supporter's are fetched: wantReleasedPacks())
+  return allPacks().filter((p) => !p.premium || (supporter && !p.earned) || proven.includes(p.id)).map((p) => p.id);
 }
 
 /**
@@ -296,7 +297,7 @@ export class EmoteWheel {
   update(w, now = performance.now()) {
     this.el.hidden = !w.shown;
     if (!w.shown) return;
-    const pack = EMOTE_PACKS.find((p) => p.id === w.pack) || EMOTE_PACKS[0];
+    const pack = packOf(w.pack) || EMOTE_PACKS[0];
     this.holdText.textContent = w.holdName || 'Create';
     this.packRow.hidden = !w.more;
     this.packName.textContent = (pack.premium ? '✦ ' : '') + pack.name;
@@ -448,11 +449,15 @@ export class EmoteLayer {
  */
 export class EmotePicker {
   /**
-   * @param {{onSend: function(string, number): void, onPack: function(string): void, onSounds: function(): void, onGet: function(string): void}} hooks
+   * @param {{onSend: function(string, number): void, onPack: function(string): void, onSounds: function(): void, onGet: function(string): void,
+   *   onShop?: function(string): void}} hooks  onShop: the app's shop has the packs one does not have ("" for all of
+   *   them): then "More packs" opens it; without it they are tried here
    */
   constructor(hooks) {
     this.hooks = hooks;
     this.owned = ['free'];
+    /** Showing the packs one does not have, to try them ("More packs"). */
+    this.browsing = false;
     this.packId = 'free';
     this.soundsOn = true;
     this.holdName = 'Create';
@@ -491,7 +496,9 @@ export class EmotePicker {
     this.getButton.type = 'button';
     this.getButton.addEventListener('click', () => this.hooks.onGet(this.packId));
     this.get.append(words, this.getButton);
-    this.el.append(head, this.tabs, this.row, this.hint, this.get);
+    // More packs: the packs one does not have, each by a picture and its name, to try
+    this.others = el('div', 'emote-picker-others');
+    this.el.append(head, this.tabs, this.others, this.row, this.hint, this.get);
     this.frame = 0;
     this.update({});
     // A pack's tab gets its picture once the pack is here
@@ -499,7 +506,7 @@ export class EmotePicker {
   }
 
   get pack() {
-    return EMOTE_PACKS.find((p) => p.id === this.packId) || EMOTE_PACKS[0];
+    return packOf(this.packId) || EMOTE_PACKS[0];
   }
 
   get mine() {
@@ -542,28 +549,69 @@ export class EmotePicker {
   /** @param {{owned?: string[], packId?: string, soundsOn?: boolean, holdName?: string, controller?: boolean}} s */
   update(s) {
     Object.assign(this, Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)));
-    this.tabs.replaceChildren(...EMOTE_PACKS.map((p) => {
-      // Every pack's picture for its tab: the packs come once the picker is used
+    // one's own packs as tabs (the free one and those that came as data: each asked for, so that it comes), then
+    // "More packs"
+    for (const id of this.owned) wantEmotePack(id);
+    wantEmotePack(this.packId);
+    const all = allPacks();
+    const own = all.filter((p) => this.owned.includes(p.id));
+    const others = all.filter((p) => !this.owned.includes(p.id));
+    const picture = (p) => {
+      // its picture once the pack is here: it is fetched the first time the picker shows it
       wantEmotePack(p.id);
-      const locked = p.premium && !this.owned.includes(p.id);
-      const tab = el('button', 'emote-picker-tab' + (p.id === this.pack.id ? ' chosen' : '') + (locked ? ' locked' : ''));
-      tab.type = 'button';
-      tab.title = locked ? `${p.name} · premium pack, try it` : p.name;
-      tab.setAttribute('aria-label', p.name);
       const img = el('img');
       const url = emoteUrl(p.id, p.emotes[0].id);
       if (url) img.src = url;
       img.hidden = !url;
       img.alt = '';
       img.draggable = false;
-      tab.append(img);
+      return img;
+    };
+    const tabs = own.map((p) => {
+      const tab = el('button', 'emote-picker-tab' + (!this.browsing && p.id === this.pack.id ? ' chosen' : ''));
+      tab.type = 'button';
+      tab.title = p.name;
+      tab.setAttribute('aria-label', p.name);
+      tab.append(picture(p));
       tab.addEventListener('click', () => {
         this.tiles.forEach((t) => (t.playing = -1));
+        this.browsing = false;
         this.hooks.onPack(p.id);
       });
       return tab;
+    });
+    if (others.length || this.hooks.onShop) {
+      const more = el('button', 'emote-picker-tab more' + (this.browsing || !this.mine ? ' chosen' : ''), '✦ More');
+      more.type = 'button';
+      more.title = this.hooks.onShop ? 'More emote packs in the shop' : 'More emote packs · try them';
+      more.setAttribute('aria-label', 'More packs');
+      more.addEventListener('click', () => {
+        this.tiles.forEach((t) => (t.playing = -1));
+        if (this.hooks.onShop) {
+          this.hooks.onShop('');
+          return;
+        }
+        this.browsing = true;
+        this.update({});
+      });
+      tabs.push(more);
+    }
+    this.tabs.replaceChildren(...tabs);
+    this.others.hidden = !this.browsing;
+    this.others.replaceChildren(...(this.browsing ? others : []).map((p) => {
+      const b = el('button', 'emote-picker-other');
+      b.type = 'button';
+      b.title = `${p.name} · try it`;
+      b.append(picture(p), el('span', '', p.name));
+      b.addEventListener('click', () => {
+        this.browsing = false;
+        this.hooks.onPack(p.id);
+      });
+      return b;
     }));
-    this.packName.replaceChildren(...(this.pack.premium ? [el('span', 'emote-picker-star', '✦'), ' '] : []), this.pack.name);
+    if (this.browsing) this.packName.replaceChildren('More packs');
+    else this.packName.replaceChildren(...(this.pack.premium ? [el('span', 'emote-picker-star', '✦'), ' '] : []), this.pack.name);
+    this.row.hidden = this.browsing;
     this.sound.classList.toggle('off', !this.soundsOn);
     this.sound.title = this.soundsOn ? 'Emote sounds on · click to mute them for you' : 'Emote sounds off · click to hear them';
     this.sound.setAttribute('aria-label', this.soundsOn ? 'Emote sounds on' : 'Emote sounds off');
@@ -576,12 +624,12 @@ export class EmotePicker {
       t.el.title = this.mine ? `${pack.emotes[i].name} · key ${i + 1}` : `${pack.emotes[i].name} · try it`;
       t.el.setAttribute('aria-label', pack.emotes[i].name);
     });
-    this.hint.hidden = !this.mine;
+    this.hint.hidden = !this.mine || this.browsing;
     this.hint.innerHTML = '';
     const b = (t) => el('b', '', t);
     if (this.controller) this.hint.append('Keys ', b('1'), '–', b('8'), ' · on a controller hold ', b(this.holdName), ', then the D-pad or a face button');
     else this.hint.append('Keys ', b('1'), '–', b('8'), ' send one');
-    this.get.hidden = this.mine;
+    this.get.hidden = this.mine || this.browsing;
     // Kindred is earned, never sold: three friends who come and play with you
     this.getLine.textContent = pack.earned
       ? `${pack.name} is earned: bring three friends who come and play with you, then everybody sees yours`

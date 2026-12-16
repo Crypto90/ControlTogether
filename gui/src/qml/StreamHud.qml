@@ -693,14 +693,17 @@ Item {
         available: !hud.separatePads
 
         Row {
+            id: padsRow
             spacing: 10
 
             Repeater {
                 model: hud.padPlayers
 
+                // On one line at the bottom: a shorter controller (a PS4's) keeps its name level with the others'
                 Column {
                     id: padColumn
                     required property var modelData
+                    y: padsRow.height - height
                     spacing: 2
 
                     C.PlayerPad {
@@ -823,6 +826,8 @@ Item {
     // over the game picture, rising a little with their name under it, in lanes side by side. How they
     // move is the page's (controls/emotemotion.js); their sound is LiveAlerts::OnEmote's.
 
+    /** The packs that came as data, known to the motions (emotemotion.js) before one of them arrives. */
+    readonly property var emotePacks: Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : [])
     /** The emotes playing now, the newest last: {key, slot, pack, emote, start (ms), seed, lane}. */
     property var emotes: []
     property real emoteNow: 0
@@ -830,7 +835,7 @@ Item {
     readonly property var emoteLanes: [0.36, 0.62, 0.48, 0.7, 0.3, 0.56, 0.42, 0.66]
 
     function emoteColor(e) {
-        const pack = Motion.EMOTE_PACKS.find((p) => p.id === e.pack);
+        const pack = Motion.packOf(e.pack);
         const info = pack ? pack.emotes.find((x) => x.id === e.emote) : null;
         return info ? info.color : hud.accent;
     }
@@ -1002,8 +1007,12 @@ Item {
     /** A colour a seat, for the name until nameplates give one. */
     readonly property var entranceAccents: ["#5ff0ff", "#ff5fa2", "#34d399", "#ffd84d", "#c77dff", "#8c52ff", "#ff8a3d", "#4dd0e1"]
 
+    /** The looks' entrances that came as data (their style, colours, words), known to the motion before one plays. */
+    readonly property var entranceData: Entrance.setEntranceData(Chiaki.entrances ? Chiaki.entrances.entrances : [])
+
     function arrive(p) {
-        const id = Entrance.entranceOf(p.entrance || "hello").id;
+        // a look's entrance may not be known yet: it is fetched, and plays once its file is here
+        const id = p.entrance && /^[a-z0-9-]{1,32}$/.test(p.entrance) ? p.entrance : "hello";
         if (id !== "hello" && Chiaki.entrances)
             Chiaki.entrances.want(id);
         const q = entranceQueue.slice();
@@ -1053,6 +1062,7 @@ Item {
         // the banner a twelfth of the picture's height, never so wide that it leaves it
         unit: Math.min(hud.height * 0.08, hud.width / 7.4)
         art: (e, piece) => Chiaki.entrances ? Chiaki.entrances.picture(e, piece) : ""
+        lookFont: hud.entranceNow && Chiaki.entrances ? (hud.entranceData, Chiaki.entrances.font(hud.entranceNow.entrance)) : ""
     }
 
     ListModel {

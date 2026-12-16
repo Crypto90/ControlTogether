@@ -102,7 +102,7 @@ done
     --appdir="${appdir}" \
     -e "${appdir}/usr/bin/PSRemotePlayTogether" \
     -e "${appdir}/usr/bin/psrpt-host" \
-    -d "${appdir}/usr/share/applications/chiaking.desktop" \
+    -d "${appdir}/usr/share/applications/net.gamernova.controltogether.desktop" \
     "${NSS_MODULE_ARGS[@]}" \
     --plugin qt \
     --exclude-library='libva*' \
