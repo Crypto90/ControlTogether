@@ -86,7 +86,7 @@ QString DesktopEntry(const QString &program, bool tray)
 		"Name=ControlTogether\n"
 		"Comment=Starts with the computer (Settings, General)\n"
 		"Exec=%1\n"
-		"Icon=chiaking\n"
+		"Icon=net.gamernova.controltogether\n"
 		"Terminal=false\n"
 		"X-GNOME-Autostart-enabled=true\n").arg(exec.join(QLatin1Char(' ')));
 }
