@@ -2,6 +2,7 @@
 
 #include "overlayserver.h"
 #include "liveemotes.h"
+#include "liveentrances.h"
 #include "skins.h"
 #include "livescenes.h"
 #include "livealerts.h"
@@ -161,6 +162,7 @@ QByteArray OverlayServer::ConfigJson() const
 	o["press_volume"] = settings->GetCoPlayPressVolume();
 	o["battery"] = settings->GetValue("overlay/battery", true).toBool();
 	o["notices"] = settings->GetValue("overlay/notices", true).toBool();
+	o["entrances"] = settings->GetValue("overlay/entrances", true).toBool();
 	o["chat"] = settings->GetValue("overlay/chat", true).toBool();
 	QString style = settings->GetValue("overlay/style", "transparent").toString();
 	o["style"] = (style == "glass" || style == "solid") ? style : QString("transparent");
@@ -363,6 +365,38 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 		else
 			Respond(socket, 404, "text/plain", "Not found");
 	}
+	// Entrances (web/js/entrances.js draws them as the page does), their drawings from the app: Pop in's
+	// resources, a premium entrance's kept file (LiveEntrances)
+	else if(path == "/js/entrances.js" || path == "/js/entrancemotion.js" || path == "/js/entrancefiles.js")
+		ServeResource(socket, path, false);
+	// The looks' entrances that came as data (style, colours, words), and their typefaces
+	else if(path == "/entrances/list.json")
+		Respond(socket, 200, "application/json",
+			QJsonDocument(QJsonArray::fromVariantList(entrances ? entrances->entranceData() : QVariantList())).toJson(QJsonDocument::Compact));
+	else if(path.startsWith("/entrances/font/"))
+	{
+		static const QRegularExpression name("^/entrances/font/([a-z0-9-]+)\\.ttf$");
+		const QRegularExpressionMatch m = name.match(path);
+		const QByteArray ttf = m.hasMatch() && entrances ? entrances->Font(m.captured(1)) : QByteArray();
+		if(ttf.isEmpty())
+			Respond(socket, 404, "text/plain", "Not found");
+		else
+			Respond(socket, 200, "font/ttf", ttf);
+	}
+	else if(path.startsWith("/img/entrances/"))
+	{
+		static const QRegularExpression name("^/img/entrances/([a-z0-9-]+)/([a-z0-9-]+)\\.svg$");
+		const QRegularExpressionMatch m = name.match(path);
+		const QByteArray svg = m.hasMatch() && entrances ? entrances->Picture(m.captured(1), m.captured(2)) : QByteArray();
+		if(svg.isEmpty())
+			Respond(socket, 404, "text/plain", "Not found");
+		else
+			Respond(socket, 200, "image/svg+xml", svg);
+	}
+	// The looks' packs that came as data (their names, motions and colours), for the page's motions
+	else if(path == "/emotes/packs.json")
+		Respond(socket, 200, "application/json",
+			QJsonDocument(QJsonArray::fromVariantList(emotes ? emotes->packData() : QVariantList())).toJson(QJsonDocument::Compact));
 	else if(path.startsWith("/img/emotes/"))
 	{
 		static const QRegularExpression name("^/img/emotes/([a-z0-9-]+)/([a-z0-9-]+)\\.svg$");

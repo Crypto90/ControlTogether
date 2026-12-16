@@ -111,6 +111,13 @@ class LiveAlerts : public QObject
 		void OnEmote(const QVariantMap &emote);
 		/** Where the premium emote packs' sounds are (the free pack's are the app's own). */
 		void SetEmotes(class LiveEmotes *e) { emotes = e; }
+		/**
+		 * Somebody arrived (EntranceView in StreamHud.qml): their entrance's sound here, as quiet as the
+		 * emotes' and off with them (Settings::GetCoPlayEmoteSounds()).
+		 */
+		Q_INVOKABLE void playEntrance(const QString &entrance);
+		/** Where the premium entrances' sounds are (Pop in's is the app's own). */
+		void SetEntrances(class LiveEntrances *e) { entrances = e; }
 		/** A viewer's text made safe to show: one line, no control characters, blocked words hidden, at most max. */
 		QString Clean(const QString &text, int max) const;
 
@@ -122,6 +129,9 @@ class LiveAlerts : public QObject
 
 	private:
 		class LiveEmotes *emotes = nullptr;
+		class LiveEntrances *entrances = nullptr;
+		/** A sound in the cache, decoded once; empty when it cannot be played. */
+		std::shared_ptr<const std::vector<int16_t>> Decoded(const QString &key, const QByteArray &mp3);
 		struct Alert
 		{
 			QVariantMap data;

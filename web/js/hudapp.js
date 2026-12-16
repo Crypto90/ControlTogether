@@ -36,6 +36,8 @@
 //                                               app's Settings › Sound & Wi-Fi say: on, and how loud (0..100)
 //                   ctHud.emotePack(base64)     a premium emote pack's file the app has fetched and checked
 //                                               (ct_emote_pack_check), after an emotePackWanted or before
+//                   ctHud.entrance(base64)      a premium entrance's file the app has fetched and checked
+//                                               (ct_entrance_check), after an entranceWanted
 //   display -> app  {type: 'emote', pack, index}   one chosen in the picker (ct_session_emote, ct_host_emote)
 //                   {type: 'emotePack', pack}   the picker's or the wheel's pack chosen (kept by the app)
 //                   {type: 'emoteSounds', on}   the picker's sound switch
@@ -45,11 +47,14 @@
 //                   {type: 'emotePackWanted', pack}  a premium pack's pictures and sounds are needed: the app
 //                                               fetches its file from the looks server (or has it) and
 //                                               hands it over with ctHud.emotePack; nothing if it cannot
+//                   {type: 'entranceWanted', entrance}  a premium entrance's drawings and sound are needed:
+//                                               the app hands it over with ctHud.entrance; nothing if it cannot
 
 import { Hud } from './hud.js';
 import { DEFAULT_VOLUME as PRESS_VOLUME, PressSounds } from './presssounds.js';
 import { EmotePicker, EmoteSounds } from './emotes.js';
 import { addEmotePack, readEmotePackBody, setEmotePackSource } from './emotepacks.js';
+import { addEntrance, readEntranceBody, setEntranceSource } from './entrancefiles.js';
 import { inSettings } from './insettings.js';
 import { Lobby } from './lobby.js';
 import { OverlayOptions } from './options.js';
@@ -70,6 +75,7 @@ function post(message) {
 
 // The app fetches and checks the premium emote packs (the web view cannot check their signature)
 setEmotePackSource((pack) => post({ type: 'emotePackWanted', pack }));
+setEntranceSource((entrance) => post({ type: 'entranceWanted', entrance }));
 
 /** 16-bit samples as base64, for the app (pressPcm). */
 function base64Of(pcm) {
@@ -122,6 +128,11 @@ const reactSheet = document.createElement('div');
 reactSheet.className = 'gpanel emote-sheet';
 reactSheet.hidden = true;
 const picker = new EmotePicker({
+  // the app's own shop (docs/shop.md): More opens it on the emote packs
+  onShop: (pack) => {
+    post({ type: 'emoteShop', pack: pack || '' });
+    closeReact();
+  },
   onSend: (pack, index) => {
     post({ type: 'emote', pack, index });
     closeReact();
@@ -134,6 +145,7 @@ const picker = new EmotePicker({
   onSounds: () => {
     reactState.soundsOn = !reactState.soundsOn;
     emoteSoundsOn = reactState.soundsOn;
+    hud.setEntranceSounds(emoteSoundsOn);
     picker.update(reactState);
     post({ type: 'emoteSounds', on: reactState.soundsOn });
   },
@@ -215,6 +227,8 @@ function playerOf(p, s) {
     avatarUrl: p.avatar ? blobUrls.get(p.avatar) || '' : '',
     // Their nameplate round the picture and in the name, as the host checked it
     plate: typeof p.plate === 'string' ? p.plate : '',
+    // The entrance they arrive in, as the host checked it ('' for Pop in)
+    entrance: typeof p.entrance === 'string' ? p.entrance : '',
     ...lookPart,
   };
 }
@@ -518,6 +532,7 @@ window.ctHud = {
   },
   emoteSounds(on) {
     emoteSoundsOn = !!on;
+    hud.setEntranceSounds(emoteSoundsOn);
     reactState.soundsOn = emoteSoundsOn;
   },
   emotePack(base64) {
@@ -526,10 +541,17 @@ window.ctHud = {
       if (read.pack) addEmotePack(read.pack);
     });
   },
+  entrance(base64) {
+    if (!base64) return;
+    readEntranceBody(bytes(base64)).then((read) => {
+      if (read.entrance) addEntrance(read.entrance);
+    });
+  },
   react(json) {
     const s = typeof json === 'string' ? JSON.parse(json) : json;
     reactState = { ...reactState, ...s };
     emoteSoundsOn = reactState.soundsOn !== false;
+    hud.setEntranceSounds(emoteSoundsOn);
     picker.update(reactState);
     reactSheet.hidden = false;
     reactVeil.hidden = false;

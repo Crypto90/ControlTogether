@@ -128,7 +128,8 @@ Item {
             preferredRendererType: Shape.CurveRenderer
             readonly property string d: drawn ? view.paths[bit.b.k] : "M0 0"
             readonly property bool stroked: drawn && (bit.b.k === "zig" || bit.b.k === "puff" || bit.b.k === "zee")
-            readonly property color tint: !drawn ? "transparent" : bit.b.k === "heart" ? "#ff4f7b" : bit.b.k === "tear" ? "#4fb8ff" : bit.b.c
+            // hearts and tears keep their own colours, but where a pack's data colours them (emotemotion.js "tinted")
+            readonly property color tint: !drawn ? "transparent" : bit.b.tinted ? bit.b.c : bit.b.k === "heart" ? "#ff4f7b" : bit.b.k === "tear" ? "#4fb8ff" : bit.b.c
             // the white edge (free pack) or the glow (neon)
             ShapePath {
                 strokeColor: !glyph.drawn || (!view.edged && !glyph.stroked) ? "transparent"

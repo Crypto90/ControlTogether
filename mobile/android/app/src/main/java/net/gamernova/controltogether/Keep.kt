@@ -295,6 +295,26 @@ class Keep(private val context: Context) {
         return if (seed != null && Native.plateOwned(id, kept, seed)) id else ""
     }
 
+    /** One's entrance as chosen on Controller skins ("" for Pop in); worn only while one owns it (ownEntrance()). */
+    var entrance: String
+        get() = prefs.getString("entrance", "") ?: ""
+        set(v) = prefs.edit().putString("entrance", v).apply()
+
+    /**
+     * The entrance everybody sees one arrive in (docs/entrances.md): the one chosen, while it is one's own (a
+     * supporter's, but Kindred; or by a proof kept here); "" for Pop in. As ownPlate().
+     */
+    fun ownEntrance(look: OwnLook = ownLook()): String = entrancePicked(look.supporter, look.seed, look.proofs)
+
+    private fun entrancePicked(supporter: Boolean, seed: ByteArray?, kept: String): String {
+        val id = entrance
+        // The apps' own or a look's own of the looks server's list: by its form; never Pop in, everybody's
+        if (id.isEmpty() || id == "hello" || !Regex("^[a-z0-9][a-z0-9-]{0,31}$").matches(id)) return ""
+        // A supporter has every one sold; Kindred (Bring your friends) only by its proof
+        if (supporter && id != "kindred") return id
+        return if (seed != null && Native.entranceOwned(id, kept, seed)) id else ""
+    }
+
     /** The looks server's proofs of what this installation bought, and the supporter's one, one per line. */
     var proofs: String
         get() = prefs.getString("proofs", "") ?: ""
@@ -345,12 +365,13 @@ class Keep(private val context: Context) {
             val proof = if (seed != null) Native.proofPick(kept, seed, lookSkin) ?: "" else ""
             if (file != null && Native.skinCheck(file))
                 return OwnLook(Native.LOOK_SKIN, skin = file, supporter = supporter, proof = proof, seed = seed, proofs = kept,
-                    plate = platePicked(supporter, seed, kept))
+                    plate = platePicked(supporter, seed, kept), entrance = entrancePicked(supporter, seed, kept))
         }
         if (lookKind == Native.LOOK_COLOUR || lookKind == Native.LOOK_COLOURS)
             return OwnLook(lookKind, lookColour, lookColourDs4, lookColourXb, supporter = supporter, seed = seed, proofs = kept,
-                plate = platePicked(supporter, seed, kept))
-        return OwnLook(supporter = supporter, seed = seed, proofs = kept, plate = platePicked(supporter, seed, kept))
+                plate = platePicked(supporter, seed, kept), entrance = entrancePicked(supporter, seed, kept))
+        return OwnLook(supporter = supporter, seed = seed, proofs = kept, plate = platePicked(supporter, seed, kept),
+            entrance = entrancePicked(supporter, seed, kept))
     }
 
     /**

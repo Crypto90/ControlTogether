@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <coplay/protocol.h>
+#include <coplay/entrances.h>
 #include <coplay/nameplates.h>
 #include <coplay/ownership.h>
 
 #include <cmath>
+#include <mutex>
 
 namespace coplay {
 
@@ -465,20 +467,36 @@ bool ReadLook(ByteReader &r, PlayerLook &look)
 	return r.ok();
 }
 
+namespace {
+
+constexpr char kPlatePrefix[] = "plate:";
+constexpr char kEntrancePrefix[] = "entrance:";
+
+bool HasPrefix(const std::string &item, const char *prefix, size_t len)
+{
+	return item.compare(0, len, prefix) == 0;
+}
+
+} // namespace
+
 bool ValidWearItem(const std::string &item)
 {
 	if(item.size() > kMaxWearItem)
 		return false;
-	static const char plate[] = "plate:";
-	if(item.compare(0, sizeof(plate) - 1, plate) == 0)
-		return NameplateIdForm(item.substr(sizeof(plate) - 1));
+	if(HasPrefix(item, kPlatePrefix, sizeof(kPlatePrefix) - 1))
+		return NameplateIdForm(item.substr(sizeof(kPlatePrefix) - 1));
+	if(HasPrefix(item, kEntrancePrefix, sizeof(kEntrancePrefix) - 1))
+		return EntranceIdForm(item.substr(sizeof(kEntrancePrefix) - 1));
 	return false;
 }
 
 bool WearNeedsProof(const std::string &item)
 {
-	static const char plate[] = "plate:";
-	return item.compare(0, sizeof(plate) - 1, plate) == 0 && !NameplateSold(item.substr(sizeof(plate) - 1));
+	if(HasPrefix(item, kPlatePrefix, sizeof(kPlatePrefix) - 1))
+		return !NameplateSold(item.substr(sizeof(kPlatePrefix) - 1));
+	if(HasPrefix(item, kEntrancePrefix, sizeof(kEntrancePrefix) - 1))
+		return !EntranceSold(item.substr(sizeof(kEntrancePrefix) - 1));
+	return false;
 }
 
 std::string WornOf(const std::vector<std::string> &wears, const std::string &kind)
@@ -1289,25 +1307,104 @@ bool ReadMusicControl(ByteReader &r, MusicControl &c)
 
 const EmotePackNames kEmotePacks[] = {
 	{ "free", { "gg", "laugh", "fire", "heart", "wow", "thumbs", "clap", "shock" } },
-	{ "neon", { "crown", "skull", "popcorn", "salt", "bolt", "snail", "rage", "party" } },
-	{ "pixel", { "heart", "coin", "trophy", "skull", "star", "potion", "sword", "ghost" } },
-	{ "comic", { "pow", "boom", "yes", "nooo", "oof", "lol", "omg", "nice" } },
-	{ "critters", { "cat", "dog", "frog", "panda", "bunny", "fox", "penguin", "hamster" } },
-	{ "space", { "rocket", "ufo", "alien", "planet", "blackhole", "astronaut", "meteor", "shooting" } },
-	{ "snacks", { "pizza", "donut", "coffee", "taco", "chili", "icecream", "cookie", "cake" } },
-	{ "quest", { "nat20", "nat1", "chest", "dragon", "shield", "wand", "scroll", "levelup" } },
-	{ "kindred", { "highfive", "squad", "backup", "match", "hug", "playertwo", "bff", "cheers" } },
 };
 const size_t kEmotePackCount = sizeof(kEmotePacks) / sizeof(kEmotePacks[0]);
 
-std::string EmoteName(const std::string &pack, uint8_t index)
+namespace {
+
+struct DataPack
+{
+	std::string id;
+	std::vector<std::string> emotes;
+	std::vector<std::string> feelings;
+};
+
+std::mutex data_packs_mutex;
+std::vector<DataPack> data_packs;
+
+bool OwnPack(const std::string &pack)
 {
 	for(size_t i = 0; i < kEmotePackCount; i++)
 	{
-		if(pack == kEmotePacks[i].id && index < kEmotesPerPack)
+		if(pack == kEmotePacks[i].id)
+			return true;
+	}
+	return false;
+}
+
+} // namespace
+
+std::string EmoteName(const std::string &pack, uint8_t index)
+{
+	if(index >= kEmotesPerPack)
+		return std::string();
+	for(size_t i = 0; i < kEmotePackCount; i++)
+	{
+		if(pack == kEmotePacks[i].id)
 			return kEmotePacks[i].emotes[index];
 	}
+	std::lock_guard<std::mutex> lock(data_packs_mutex);
+	for(const DataPack &p : data_packs)
+	{
+		if(p.id == pack)
+			return p.emotes[index];
+	}
 	return std::string();
+}
+
+bool SetEmotePackData(const std::string &pack, const std::vector<std::string> &emotes, const std::vector<std::string> &feelings)
+{
+	if(!ValidEmotePack(pack) || OwnPack(pack) || emotes.size() != kEmotesPerPack || feelings.size() != kEmotesPerPack)
+		return false;
+	DataPack p;
+	p.id = pack;
+	for(size_t i = 0; i < kEmotesPerPack; i++)
+	{
+		// an emote's id is as a pack's: a-z, 0-9 and -
+		if(!ValidEmotePack(emotes[i]))
+			return false;
+		const std::string &f = feelings[i];
+		if(!(f.empty() || f == "gg" || f == "laugh" || f == "cheer" || f == "surprise"))
+			return false;
+		p.emotes.push_back(emotes[i]);
+		p.feelings.push_back(f);
+	}
+	std::lock_guard<std::mutex> lock(data_packs_mutex);
+	for(DataPack &old : data_packs)
+	{
+		if(old.id == pack)
+		{
+			old = std::move(p);
+			return true;
+		}
+	}
+	data_packs.push_back(std::move(p));
+	return true;
+}
+
+std::vector<std::string> EmotePackIds()
+{
+	std::vector<std::string> out;
+	for(size_t i = 0; i < kEmotePackCount; i++)
+		out.push_back(kEmotePacks[i].id);
+	std::lock_guard<std::mutex> lock(data_packs_mutex);
+	for(const DataPack &p : data_packs)
+		out.push_back(p.id);
+	return out;
+}
+
+std::string EmoteNightName(const std::string &pack, uint8_t index)
+{
+	if(index < kEmotesPerPack && !OwnPack(pack))
+	{
+		std::lock_guard<std::mutex> lock(data_packs_mutex);
+		for(const DataPack &p : data_packs)
+		{
+			if(p.id == pack)
+				return p.feelings[index].empty() ? p.emotes[index] : p.feelings[index];
+		}
+	}
+	return EmoteName(pack, index);
 }
 
 bool EmotePackEarned(const std::string &pack)

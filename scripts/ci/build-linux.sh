@@ -14,6 +14,17 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 VERSION="$(scripts/ci/version.sh)"
 
+# What Linux software centres and the AppImage catalog show (the AppStream metadata) lists the
+# app's version as its newest release: a release adds its <release> there (docs/releasing.md)
+APPSTREAM=gui/net.gamernova.controltogether.appdata.xml
+APP_VERSION="$(awk '/^set\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) / { sub(/\).*/, "", $2); printf "%s%s", (n++ ? "." : ""), $2 }' CMakeLists.txt)"
+NEWEST_RELEASE="$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' "$APPSTREAM" | head -n 1)"
+if [ "$NEWEST_RELEASE" != "$APP_VERSION" ]; then
+	echo "error: the newest <release> in $APPSTREAM is ${NEWEST_RELEASE:-none}, but the app is version $APP_VERSION." >&2
+	echo "Add <release version=\"$APP_VERSION\" date=\"YYYY-MM-DD\"> on top of its <releases> (docs/releasing.md)." >&2
+	exit 1
+fi
+
 # The dependency builds install into /usr and the builder image runs as an
 # unprivileged user with passwordless sudo, so carry on as root. HOME is kept
 # so build-appimage.sh still finds the image's Python environment.

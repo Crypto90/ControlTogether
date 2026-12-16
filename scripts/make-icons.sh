@@ -33,8 +33,8 @@ cp "$WORK/full.svg" gui/res/chiaking-logo-white.svg
 cp "$WORK/mac.svg" gui/res/chiaking_macos.svg
 cp "$WORK/mac.svg" gui/res/chiaki_macos.svg
 
-# Linux
-sips -z 512 512 "$WORK/full.png" --out gui/chiaking.png >/dev/null
+# Linux (the desktop entry's icon, named after the app's id)
+sips -z 512 512 "$WORK/full.png" --out gui/net.gamernova.controltogether.png >/dev/null
 
 # macOS
 SET="$WORK/app.iconset"

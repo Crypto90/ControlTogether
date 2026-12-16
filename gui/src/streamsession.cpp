@@ -412,6 +412,7 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->coplay_shape = LiveSkins::OwnShapeKind(settings);
 	this->coplay_pad = LiveSkins::OwnPad(settings, &this->coplay_pad_proof);
 	this->coplay_plate = LiveSkins::OwnPlate(settings);
+	this->coplay_entrance = LiveSkins::OwnEntrance(settings);
 	if(!this->coplay_pad_proof.isEmpty())
 		this->coplay_has_installation = !supporter::InstallationKey(settings, &this->coplay_installation).isEmpty();
 	QFile avatar_file(settings->GetCoPlayAvatar());

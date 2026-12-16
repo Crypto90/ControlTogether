@@ -184,7 +184,8 @@ jobs:
           CT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.CT_ANDROID_KEYSTORE_PASSWORD }}
           CT_ANDROID_KEY_ALIAS: ${{ secrets.CT_ANDROID_KEY_ALIAS }}
           CT_ANDROID_KEY_PASSWORD: ${{ secrets.CT_ANDROID_KEY_PASSWORD }}
-        run: gradle assembleRelease -PctNdkVersion="$NDK_VERSION" -PctCmakeVersion="$CMAKE_VERSION" --stacktrace
+        # and the JVM tests (app/src/test)
+        run: gradle assembleRelease testReleaseUnitTest -PctNdkVersion="$NDK_VERSION" -PctCmakeVersion="$CMAKE_VERSION" --stacktrace
       - name: Name the APK
         env:
           RELEASE: ${{ inputs.release }}

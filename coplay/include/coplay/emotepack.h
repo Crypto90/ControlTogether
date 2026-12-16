@@ -54,6 +54,24 @@ std::vector<uint8_t> EmotePackFileBody(const std::vector<uint8_t> &file);
 /** A signed file of a body in qCompress's form; empty if it cannot be signed or is too large. */
 std::vector<uint8_t> SignEmotePackFile(const SkinPrivateKey &priv, const std::vector<uint8_t> &body);
 
+/*
+ * Premium entrances (docs/entrances.md): an entrance's drawings and its sound, in the same kind of file
+ * with a magic of its own, so that a pack is never an entrance nor an entrance a pack or a skin:
+ *
+ *     "PSEN"  1 (the format)  64 bytes Ed25519 signature  the body (qCompress's form of its JSON)
+ */
+constexpr char kEntranceMagic[] = "PSEN";
+constexpr uint8_t kEntranceFormat = 1;
+/** An entrance's dozen drawings and one sound of four seconds. */
+constexpr size_t kMaxEntranceFileSize = 512 * 1024;
+constexpr size_t kMaxEntranceBodySize = 2 * 1024 * 1024;
+
+EmotePackCheck CheckEntranceFile(const uint8_t *data, size_t size, const SkinPublicKey &pub);
+EmotePackCheck CheckEntranceFile(const std::vector<uint8_t> &file, const std::string &pub_text);
+const char *EntranceCheckText(EmotePackCheck check);
+std::vector<uint8_t> EntranceFileBody(const std::vector<uint8_t> &file);
+std::vector<uint8_t> SignEntranceFile(const SkinPrivateKey &priv, const std::vector<uint8_t> &body);
+
 } // namespace coplay
 
 #endif // COPLAY_EMOTEPACK_H

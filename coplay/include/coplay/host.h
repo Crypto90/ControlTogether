@@ -124,8 +124,8 @@ struct HostConfig
 	PlayerLook own_look;
 	std::vector<uint8_t> own_skin;
 	/**
-	 * What the host wears that everybody sees (protocol.h, Wear: "plate:<id>"), as its app checked
-	 * it owns it; Host::SetOwnWears() changes it.
+	 * What the host wears that everybody sees (protocol.h, Wear: "plate:<id>", "entrance:<id>"), as its
+	 * app checked it owns it; Host::SetOwnWears() changes it.
 	 */
 	std::vector<std::string> own_wears;
 	/** Turns: how long a player has to pick up before their turn passes on (Host::SetSkipAbsent()). */
@@ -589,7 +589,7 @@ class Host
 		ControlState Control();
 		/** The host's own supporter key (empty: none); everybody sees the heart while it is valid. */
 		void SetOwnSupporterKey(const std::string &key);
-		/** What the host wears that everybody sees ("plate:<id>"; HostConfig::own_wears), told to everybody. */
+		/** What the host wears that everybody sees ("plate:<id>", "entrance:<id>"; HostConfig::own_wears), told to everybody. */
 		void SetOwnWears(const std::vector<std::string> &wears);
 		/**
 		 * Lets a guest use mouse and keyboard (on_key_mouse), or not; everybody's list says so.

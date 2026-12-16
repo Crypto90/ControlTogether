@@ -131,6 +131,10 @@ android {
     packaging {
         jniLibs.useLegacyPackaging = false
     }
+    // The JVM tests (app/src/test): android.jar's methods answer with nothing there instead of failing
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
     sourceSets["main"].assets.srcDir(webAssets)
     // The intro film (mobile/intro/raw), shared with the iOS app
     sourceSets["main"].res.srcDir(rootProject.file("../intro"))
@@ -151,4 +155,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Friends' news while the app is closed: Android's periodic work (FriendsNotify, FriendsCheck)
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    testImplementation("junit:junit:4.13.2")
 }

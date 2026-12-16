@@ -45,6 +45,8 @@ class OverlayServer : public QObject
 		void OnEmote(const QVariantMap &emote);
 		/** Where the premium emote packs' pictures are, for the overlay's emotes. */
 		void SetEmotes(class LiveEmotes *e) { emotes = e; }
+		/** Where the entrances' drawings are (Pop in's from the resources, premium ones kept by LiveEntrances). */
+		void SetEntrances(class LiveEntrances *e) { entrances = e; }
 		/** The stream scenes, for the scene pages (/scene/<id>). */
 		void SetScenes(LiveScenes *scenes);
 		/** The Twitch alerts, for the alerts page (/alerts). */
@@ -74,6 +76,7 @@ class OverlayServer : public QObject
 
 	private:
 		class LiveEmotes *emotes = nullptr;
+		class LiveEntrances *entrances = nullptr;
 		void OnNewConnection();
 		void OnReadyRead(QTcpSocket *socket);
 		void Handle(QTcpSocket *socket, const QByteArray &method, const QString &path, const QString &query);

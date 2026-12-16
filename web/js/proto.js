@@ -591,8 +591,11 @@ export function readLook(r) {
  * The first message: the version in front, then what a guest says about itself. `supporterProof` and
  * `supporterSig` (64 bytes): the looks server's proof that we support the project and its signature for
  * this Hello (supporterproof.js), for the heart next to our name; never the supporter key itself.
+ * `wears`: what we wear that everybody sees ("entrance:<id>", coplay protocol.h Wear): the page has no
+ * ownership proofs, so only a supporter's, which their proof covers, and never one that is not sold
+ * (Kindred); written after the supporter's proof, without a proof of their own.
  */
-export function helloFrame({ nonce, want, controller, name, avatar, media, battery, playerId, look, supporterProof, supporterSig }) {
+export function helloFrame({ nonce, want, controller, name, avatar, media, battery, playerId, look, supporterProof, supporterSig, wears }) {
   const w = new Writer(96);
   w.u8(PT.Hello);
   w.u8(PROTOCOL_VERSION);
@@ -622,6 +625,15 @@ export function helloFrame({ nonce, want, controller, name, avatar, media, batte
     w.bytes(new Uint8Array(64));
     w.str16(proof);
     w.bytes(supporterSig);
+    // What we wear, a supporter's: hosts before 1.3.0 stop reading at the supporter's proof
+    const items = (Array.isArray(wears) ? wears : []).filter((item) => validWearItem(item) && !wearNeedsProof(item)).slice(0, MAX_WEARS);
+    if (items.length) {
+      w.u8(items.length);
+      for (const item of items) {
+        w.str8(item, MAX_WEAR_ITEM);
+        w.str16(''); // no proof of its own: no signature either
+      }
+    }
   }
   return w.done();
 }
@@ -709,12 +721,16 @@ export function readState(payload) {
   return finishState(s);
 }
 
-/** The state's last touches: every player's nameplate ('' for none), the desktop as true or false. */
+/**
+ * The state's last touches: every player's nameplate ('' for none) and the entrance they arrive in ('' for
+ * Pop in), the desktop as true or false.
+ */
 function finishState(s) {
   s.desktop = !!s.desktop;
   for (const p of s.participants) {
     if (!Array.isArray(p.wears)) p.wears = [];
     p.plate = wornOf(p.wears, 'plate');
+    p.entrance = wornOf(p.wears, 'entrance');
   }
   return s;
 }
@@ -724,13 +740,20 @@ const MAX_WEARS = 4;
 const MAX_WEAR_ITEM = 48;
 
 /**
- * Whether an item worn is one this page knows ("plate:<a nameplate's id>": the apps' own or a look's
- * of the looks server's list, by its form; coplay ValidWearItem). Drawn once its data is here.
+ * Whether an item worn is one this page knows ("plate:<a nameplate's id>", "entrance:<an entrance's id>":
+ * the apps' own or a look's of the looks server's list, by its form; never Pop in, everybody's; coplay
+ * ValidWearItem). Drawn once its data is here.
  */
 export function validWearItem(item) {
   if (typeof item !== 'string' || item.length > MAX_WEAR_ITEM) return false;
   if (item.startsWith('plate:')) return /^[a-z0-9][a-z0-9-]{0,31}$/.test(item.slice(6));
+  if (item.startsWith('entrance:')) return /^[a-z0-9][a-z0-9-]{0,31}$/.test(item.slice(9)) && item !== 'entrance:hello';
   return false;
+}
+
+/** Whether an item needs its own ownership proof, a supporter's too: one never sold (Kindred; coplay WearNeedsProof). */
+export function wearNeedsProof(item) {
+  return item === 'plate:kindred' || item === 'entrance:kindred';
 }
 
 /** Of the items worn, the id of the one of `kind` ('plate'); '' for none. */

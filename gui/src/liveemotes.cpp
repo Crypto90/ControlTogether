@@ -4,6 +4,7 @@
 #include "supporterlinks.h"
 
 #include <coplay/emotepack.h>
+#include <coplay/protocol.h>
 
 #include <QDateTime>
 #include <QDir>
@@ -87,6 +88,17 @@ void LiveEmotes::LoadKept()
 	}
 }
 
+QVariantList LiveEmotes::packData() const
+{
+	QVariantList out;
+	for(auto it = packs.constBegin(); it != packs.constEnd(); ++it)
+	{
+		if(!it->data.isEmpty())
+			out.append(it->data);
+	}
+	return out;
+}
+
 bool LiveEmotes::Take(const QByteArray &file, const QString &id, QString *why)
 {
 	const std::vector<uint8_t> bytes(file.begin(), file.end());
@@ -120,6 +132,33 @@ bool LiveEmotes::Take(const QByteArray &file, const QString &id, QString *why)
 		}
 		pack.pictures.insert(emote, svg);
 		pack.sounds.insert(emote, sound);
+	}
+	// Every pack but the free one comes as data (its emotes name their motions or carry them recorded): its name and each emote's
+	// name, colour, motion and feeling (emotemotion.js packData checks them as it takes them); the session's names and your game
+	// night learn them here
+	const QJsonObject first = emotes.first().toObject();
+	if(first.value(QStringLiteral("motion")).isString() || first.value(QStringLiteral("track")).isObject())
+	{
+		QJsonObject data = o;
+		data.remove(QStringLiteral("format"));
+		data.remove(QStringLiteral("version"));
+		data.remove(QStringLiteral("licence"));
+		QJsonArray list;
+		std::vector<std::string> ids;
+		std::vector<std::string> feelings;
+		for(const QJsonValue &v : emotes)
+		{
+			QJsonObject e = v.toObject();
+			e.remove(QStringLiteral("svg"));
+			e.remove(QStringLiteral("sound"));
+			ids.push_back(e.value(QStringLiteral("id")).toString().toStdString());
+			feelings.push_back(e.value(QStringLiteral("feeling")).toString().toStdString());
+			list.append(e);
+		}
+		data.insert(QStringLiteral("emotes"), list);
+		pack.data = data.toVariantMap();
+		if(packs.value(id).version <= pack.version)
+			coplay::SetEmotePackData(id.toStdString(), ids, feelings);
 	}
 	if(packs.value(id).version > pack.version)
 		return true;
