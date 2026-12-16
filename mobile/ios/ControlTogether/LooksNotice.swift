@@ -88,6 +88,8 @@ final class LooksNotice: NSObject, ObservableObject, WKScriptMessageHandler {
             model?.openLooks()
             model?.looks?.shop(only, what)
         }
+        // Your name and picture for the showcase (looknotice.js asks with "me")
+        LiveLooks.me = { [weak model] in (model?.name ?? "", model?.avatar) }
         shared.onSeeIt = {
             LiveStream.shared.openSettings()
             LiveStream.shared.settingsPage?.js("location.hash='#looks'")

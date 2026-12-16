@@ -479,50 +479,532 @@
 
 /* ------------------------------------------------------------------ this week's look's notice */
 
+/* A showcase of the look's whole set, as one card (js/weekshow.js, the desktop's WeeklyLookNotice.qml):
+   the look's picture over the whole card, the pieces over it, the line and the answers on its dark end */
+
 .look-notice-app {
   background: transparent;
 }
 
-.look-notice .notice-picture {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 2 / 1;
-  border-radius: 14px;
-  overflow: hidden;
-  background: var(--accent, #8c52ff);
+.dialog.modal-card.look-show {
+  width: min(780px, calc(100vw - 32px));
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: color-mix(in srgb, var(--accent, #8c52ff) 18%, #06050e);
 }
 
-.look-notice .notice-picture img {
+.dialog.modal-card.look-show::before {
+  display: none;
+}
+
+.look-show .ls-back {
   position: absolute;
   inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.look-show .ls-picture {
+  position: absolute;
+  right: 0;
+  top: -3%;
+  width: 112%;
+  height: 106%;
+  object-fit: cover;
+  animation: ls-breathe 25s ease-in-out infinite alternate;
+  transform-origin: right center;
+}
+
+@keyframes ls-breathe {
+  to {
+    transform: scale(1.03);
+  }
+}
+
+/* Upright: the picture's right part, where each look's motif is (its own words stand at its left) */
+.look-show:not(.ls-wide) .ls-picture {
+  object-position: 80% center;
+}
+
+.look-show .ls-shade {
+  position: absolute;
+  inset: 0;
+}
+
+.look-show .ls-hero {
+  position: relative;
+  z-index: 1;
+  flex: none;
+}
+
+.look-show .ls-entrance {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.look-show .ls-titles {
+  position: absolute;
+  left: 20px;
+  top: 22px;
+  right: 60px;
+}
+
+.look-show.ls-wide .ls-titles {
+  left: 24px;
+  top: 28px;
+  right: auto;
+  width: 48%;
+}
+
+.look-show .ls-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: var(--accent-light, #ffffff);
+}
+
+.dialog.modal-card.look-show h2.ls-name {
+  margin: 2px 0 0;
+  font-size: var(--name-size, 48px);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: 0;
+  background: linear-gradient(90deg, #ffffff, var(--accent-light, #ffffff));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.look-show .ls-line {
+  margin: 2px 0 0;
+  font-size: 14px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.look-show .ls-callout {
+  position: absolute;
+  transform: translateX(-50%);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--accent-light, #ffffff);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+
+.look-show .ls-callout.ls-left {
+  transform: none;
+}
+
+.look-show .ls-skin {
+  position: absolute;
+  filter: drop-shadow(0 10px 16px rgba(5, 3, 20, 0.85));
+  transform-origin: center;
+  pointer-events: none;
+}
+
+.look-show .ls-emotes {
+  position: absolute;
+  left: 0;
+  top: 0;
   width: 100%;
   height: 100%;
+  pointer-events: none;
+}
+
+.look-show .ls-emote {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.look-show .ls-you {
+  position: absolute;
+  left: 20px;
+  bottom: 18px;
+}
+
+.look-show.ls-wide .ls-you {
+  left: 24px;
+  bottom: 22px;
+}
+
+.look-show .ls-you > .ls-callout {
+  position: static;
+  transform: none;
+  margin-bottom: 8px;
+}
+
+.look-show .ls-you-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.look-show .ls-avatar {
+  position: relative;
+  flex: none;
+  border-radius: 50%;
+  background: #2a2350;
+}
+
+.look-show .ls-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
   object-fit: cover;
 }
 
-.look-notice .notice-art {
-  position: relative;
-  margin: 4px 0 6px;
+.look-show .ls-avatar-letter {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-weight: 800;
+  font-size: 1.4em;
+  color: #ffffff;
 }
 
-.look-notice .notice-art.with-skin {
-  padding-bottom: 14%;
+.look-show .ls-you-name {
+  font-weight: 800;
+  white-space: nowrap;
+  max-width: 50vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.look-notice .notice-skin {
+.look-show .ls-x {
   position: absolute;
   right: 16px;
-  bottom: 0;
-  filter: drop-shadow(0 8px 12px rgba(5, 3, 20, 0.85));
+  top: 14px;
+  width: 34px;
+  height: 34px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 17px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.38);
+  color: #ffffff;
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
 }
 
-.look-notice .modal-badge.app {
-  background: rgba(255, 255, 255, 0.07);
-  padding: 0;
+.look-show .ls-x:hover {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.look-show .ls-x:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.look-show .modal-foot.ls-foot {
+  z-index: 1;
+  align-items: center;
+  margin: 22px 0 0;
+  padding: 0 24px 20px;
+}
+
+.look-show .ls-note {
+  flex: 1 1 220px;
+  margin: 0 auto 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-soft);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.look-notice .modal-badge.app img {
+.look-show .ls-note:empty {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .look-show .ls-picture {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ the look in use on a stage */
+
+/* Settings › Stream scenes (js/live/setstage.js, the desktop's LookSetStage.qml): the look's picture as a
+   screen on the stage's floor, its skin beside it, you with its nameplate, its entrance over the screen */
+
+.ss-wrap {
+  margin: 4px 14px 14px;
+}
+
+.ss-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  background:
+    radial-gradient(calc(var(--floor-w, 600px) / 2) 46px at 50% var(--floor, 80%), rgba(0, 0, 0, 0.55), transparent 70%),
+    radial-gradient(120% 70% at 50% 100%, color-mix(in srgb, var(--accent, #00f2ff) 14%, #141a26), transparent 70%),
+    linear-gradient(180deg, #0b0e15, #10141d);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ss-screen {
+  position: absolute;
+  padding: 2px;
+  border-radius: 10px;
+  border: 1px solid #3a4256;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.ss-picture,
+.ss-entrance {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+  border-radius: 8px;
+}
+
+.ss-picture {
+  object-fit: cover;
+}
+
+.ss-entrance {
+  pointer-events: none;
+}
+
+.ss-you {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: rgba(12, 14, 19, 0.82);
+  border: 1px solid #323a4c;
+  box-sizing: border-box;
+}
+
+.ss-avatar {
+  position: relative;
+  flex: none;
+  border-radius: 50%;
+  background: #2a2350;
+}
+
+.ss-avatar img {
   width: 100%;
   height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.ss-avatar-letter {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.ss-you-name {
+  font-weight: 800;
+  white-space: nowrap;
+  max-width: 40vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ss-emote {
+  position: absolute;
+  pointer-events: none;
+}
+
+.ss-skin {
+  position: absolute;
+  filter: drop-shadow(0 8px 12px rgba(5, 3, 20, 0.85));
+  pointer-events: none;
+}
+
+.ss-status {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 12px 0 10px;
+  border-radius: 12px;
+  background: rgba(12, 14, 19, 0.72);
+  border: 1px solid #262c3a;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-soft);
+}
+
+.ss-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent, #00f2ff);
+}
+
+.ss-pieces-head {
+  margin: 12px 2px 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: var(--text-dim, #8a84a8);
+}
+
+.ss-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ss-piece {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 15px;
+  border: 1px solid color-mix(in srgb, var(--accent, #00f2ff) 45%, transparent);
+  background: color-mix(in srgb, var(--accent, #00f2ff) 12%, transparent);
+  color: color-mix(in srgb, var(--accent, #00f2ff) 55%, #ffffff);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+button.ss-piece {
+  cursor: pointer;
+}
+
+button.ss-piece:hover {
+  background: color-mix(in srgb, var(--accent, #00f2ff) 22%, transparent);
+}
+
+.ss-piece.coming {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: transparent;
+  color: var(--text-dim, #8a84a8);
+}
+
+.ss-use {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent, #00f2ff) 30%, rgba(255, 255, 255, 0.08));
+  background: color-mix(in srgb, var(--accent, #00f2ff) 7%, rgba(255, 255, 255, 0.02));
+}
+
+.ss-use-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ss-use-title {
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--text);
+}
+
+.ss-use-line {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-soft);
+}
+
+.ss-use-button {
+  flex: none;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 19px;
+  background: linear-gradient(90deg, var(--button-from, #8c52ff), var(--button-to, #ff4fa3));
+  color: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ss-use-button:disabled {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-soft);
+  cursor: default;
+}
+
+.ss-use-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.ss-use-buttons {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ss-get-button {
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 19px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ss-get-button:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.ss-get-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* A phone held upright: the line over the buttons */
+@media (max-width: 520px) {
+  .ss-use {
+    flex-wrap: wrap;
+  }
+
+  .ss-use-buttons {
+    flex: 1 1 100%;
+  }
+
+  .ss-use-buttons > button {
+    flex: 1 1 auto;
+  }
 }

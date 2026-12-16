@@ -42,6 +42,8 @@
     <file>RemindDialog.qml</file>
     <file>WeeklyLookNotice.qml</file>
     <file>WeekBanner.qml</file>
+    <file>LookSetStage.qml</file>
+    <file>LookSetPieces.qml</file>
     <file>SupportNotice.qml</file>
     <file>EmoteWheel.qml</file>
     <file>GameNight.qml</file>
@@ -113,6 +115,7 @@
     <file>controls/PlayerPad.qml</file>
     <file>controls/PadBadge.qml</file>
     <file>controls/PadShape.qml</file>
+    <file>controls/StageGround.qml</file>
     <file>controls/padshapes.js</file>
     <file>controls/EmoteView.qml</file>
     <file>controls/EntranceView.qml</file>
