@@ -60,18 +60,22 @@ test('a supporter\'s Hello from the page carries the entrance after the supporte
   assert.ok(V.helloEntrance.startsWith(frame(supporter)));
 });
 
-test('the apps\' C++ knows the same entrances to wear: the motion file\'s but Pop in, Kindred never sold', () => {
+test('the apps\' C++ knows the entrances to wear by their ids, Kindred never sold, as the page does', () => {
   const header = read('coplay/include/coplay/entrances.h');
   const block = /kEntranceIds\[\] = \{([^}]*)\}/.exec(header)[1];
   const ids = [...block.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(ids, M.ENTRANCES.filter((e) => e.id !== 'hello').map((e) => e.id));
+  // every entrance but Pop in comes as data now (entrancemotion.js knows Pop in only); the host keeps their ids
+  assert.ok(!ids.includes('hello') && ids.includes('kindred'));
+  assert.deepEqual(M.ENTRANCES.map((e) => e.id), ['hello']);
   assert.match(header, /return id != "kindred";/);
+  assert.ok(ids.every((id) => M.entranceEarned(id) === (id === 'kindred')));
   assert.match(header, /kFreeEntranceId\[\] = "hello"/);
 });
 
-test('what one chooses from: Pop in\'s place, the apps\' own, then the looks\' own by name', () => {
+test('what one chooses from: Pop in\'s place, those of no look in the server\'s order, then the looks\' own by name', () => {
   const list = C.wearableEntrances([
-    { id: 'royal', kofi: 'ABC123' },
+    { id: 'royal', name: 'Royal', kofi: 'ABC123' },
+    { id: 'kindred', name: 'Kindred', earned: true },
     { id: 'winter-cabin', name: 'Winter Cabin', look: 'winter-cabin', kofi: 'k1' },
     { id: 'coffee-house', name: 'Coffee House', look: 'coffee-house' },
     { id: 'coffee-house', name: 'Twice' },
@@ -79,7 +83,7 @@ test('what one chooses from: Pop in\'s place, the apps\' own, then the looks\' o
     { id: '../up', name: 'Escape' },
     null,
   ]);
-  assert.deepEqual(list.map((e) => e.id), ['spotlight', 'warp', 'royal', 'thunder', 'ninja', 'pixel', 'kindred', 'coffee-house', 'winter-cabin']);
+  assert.deepEqual(list.map((e) => e.id), ['royal', 'kindred', 'coffee-house', 'winter-cabin']);
   assert.equal(list.find((e) => e.id === 'royal').kofi, 'abc123');
   assert.equal(list.find((e) => e.id === 'kindred').earned, true);
   assert.deepEqual(list.find((e) => e.id === 'winter-cabin'), { id: 'winter-cabin', name: 'Winter Cabin', earned: false, look: 'winter-cabin', kofi: 'k1' });

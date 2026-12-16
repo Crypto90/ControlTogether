@@ -8,7 +8,7 @@
 
 import { el } from './dom.js';
 import { group, row } from './setparts.js';
-import { ENTRANCES, ENTRANCE_SECONDS, entranceFrame, entranceOf } from './entrancemotion.js';
+import { ENTRANCE_SECONDS, entranceFrame, entranceOf } from './entrancemotion.js';
 import { entranceArt, entranceArtUrl, entranceFont, entranceReady, onEntrances, wantEntrance } from './entrancefiles.js';
 import { drawEntrance } from './entrances.js';
 
@@ -24,21 +24,15 @@ export function entranceIdForm(id) {
 }
 
 /**
- * The entrances one can wear, after Pop in: the apps' own (entrancemotion.js ENTRANCES), then the looks'
- * own of the looks server's list (`listed`: its "entrances", {id, name, look, earned, kofi}), by name.
+ * The entrances one can wear, after Pop in, from the looks server's list (`listed`: its "entrances", {id, name,
+ * look, earned, kofi}): those of no look in its order (the premium ones, Kindred), then the looks' own by name.
  * @return {{id: string, name: string, earned: boolean, look: string, kofi: string}[]}
  */
 export function wearableEntrances(listed) {
   const kofiOf = (e) => (typeof e.kofi === 'string' && /^[a-z0-9]{1,40}$/i.test(e.kofi) ? e.kofi.toLowerCase() : '');
-  const own = ENTRANCES.filter((e) => e.id !== 'hello').map((e) => ({ id: e.id, name: e.name, earned: !!e.earned, look: '', kofi: '' }));
   const looks = [];
   for (const e of Array.isArray(listed) ? listed : []) {
-    if (!e || !entranceIdForm(e.id)) continue;
-    const known = own.find((x) => x.id === e.id);
-    if (known) {
-      known.kofi = kofiOf(e) || known.kofi;
-      continue;
-    }
+    if (!e || !entranceIdForm(e.id) || e.id === 'hello') continue;
     if (looks.some((x) => x.id === e.id)) continue;
     looks.push({
       id: e.id,
@@ -48,7 +42,8 @@ export function wearableEntrances(listed) {
       kofi: kofiOf(e),
     });
   }
-  return own.concat(looks.sort((a, b) => a.name.localeCompare(b.name)));
+  const own = looks.filter((e) => !e.look);
+  return own.concat(looks.filter((e) => e.look).sort((a, b) => a.name.localeCompare(b.name)));
 }
 
 /**

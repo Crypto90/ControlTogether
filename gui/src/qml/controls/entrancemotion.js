@@ -48,14 +48,6 @@ const LAYOUT = {
 
 const ENTRANCES = [
   { id: 'hello', name: 'Pop in', premium: false, color: '#8c52ff', plate: { w: 5.7, h: 1.16 } },
-  { id: 'spotlight', name: 'Spotlight', premium: true, color: '#ffd84d', plate: { w: 5.9, h: 1.4 } },
-  { id: 'warp', name: 'Warp', premium: true, color: '#5ff0ff', plate: { w: 5.9, h: 1.3 } },
-  { id: 'royal', name: 'Royal', premium: true, color: '#ffd23f', plate: { w: 6.6, h: 1.5 } },
-  { id: 'thunder', name: 'Thunder', premium: true, color: '#7cc8ff', plate: { w: 5.9, h: 1.3 } },
-  { id: 'ninja', name: 'Ninja', premium: true, color: '#ff4d5e', plate: { w: 6.2, h: 1.45 } },
-  { id: 'pixel', name: 'Pixel', premium: true, color: '#ff3b5c', plate: { w: 5.9, h: 1.4 } },
-  // Kindred: earned, never sold (Bring your friends); a supporter has it only by earning it too
-  { id: 'kindred', name: 'Kindred', premium: true, earned: true, color: '#f0469b', plate: { w: 5.8, h: 1.24 } },
 ];
 
 /** The entrances that came as data (below), by id. */
@@ -63,10 +55,13 @@ const DATA_ENTRANCES = new Map();
 let entranceSource = null;
 let entranceCache = null;
 
-/** An entrance that is earned and never sold (Kindred): no Ko-fi item, and a supporter needs its proof too. */
+/** The entrances the host never counts as sold (coplay/entrances.h EntranceSold): Kindred, earned with Bring your friends. */
+const EARNED_IDS = ['kindred'];
+
+/** An entrance that is earned and never sold (by the host's rule, or its file says): no Ko-fi item, and a supporter needs its proof too. */
 function entranceEarned(id) {
-  const e = ENTRANCES.find((x) => x.id === id);
-  return !!(e && e.earned);
+  const e = DATA_ENTRANCES.get(id);
+  return EARNED_IDS.includes(id) || !!(e && e.earned);
 }
 
 /** The entrance of an id, or the free one for an id this version does not know. */
@@ -77,34 +72,34 @@ function entranceOf(id) {
 // ------------------------------------------------------------------ entrances that come as data
 
 /**
- * The entrances after the ones above (every look's own) come as data: the entrance's signed file
- * (docs/entrances.md) names it and its look, a style of this file's (STYLES: cafe, beam, drop, rise, mist, flicker,
- * ember, stamp, swing, assemble, deal; or one of the approved scenes, SCENES) with the colours it takes ("palette":
- * by the style's names, or for a scene "#its colour": "#the look's"), the line over the name ("sub", the look's own words),
- * the plate's size, and carries its drawings, its sound and the look's typeface (the title's font is then
- * "look": the app shows it in that face). So a new look's entrance needs no new app.
+ * Every entrance after Pop in comes as data: the entrance's signed file (docs/entrances.md) names it, its colour,
+ * whether it is earned, its look for a look's own, the plate's size, and how it moves: by a style of this file's
+ * (STYLES: drop, rise, mist, flicker, ember, stamp, swing, assemble, deal) with the colours it takes ("palette", by
+ * the style's names) and the line over the name ("sub", the look's own words); or by its own recorded motion
+ * ("timeline", see timelineData()). It carries its drawings, its sound and a look's typeface (the title's font is
+ * then "look": the app shows it in that face). So a new entrance needs no new app.
  */
 const HEX6 = /^#[0-9a-f]{6}$/i;
+/** The styles a look's entrance may move by, with its own drawings and colours (their functions below). */
+const STYLES = { drop, rise, mist, flicker, ember, stamp, swing, assemble, deal };
 const ID = /^[a-z0-9-]{1,32}$/;
 
 /** An entrance file's JSON as an entrance of this list, or null. */
 function entranceData(json) {
   if (!json || typeof json !== 'object' || !ID.test(json.id) || ENTRANCES.some((e) => e.id === json.id)) return null;
   if (typeof json.name !== 'string' || !json.name.trim() || json.name.length > 40) return null;
-  if (typeof json.style !== 'string' || !/^[a-z]{1,24}$/.test(json.style)) return null;
-  // the style's colours by their names, and for an approved scene used as a style its own colours turned
-  // into the look's ("#rrggbb": "#rrggbb")
+  // a style of this file's, or its own motion recorded
+  const timeline = json.timeline === undefined ? null : timelineData(json.timeline);
+  if (json.timeline !== undefined ? !timeline : !Object.prototype.hasOwnProperty.call(STYLES, json.style)) return null;
+  // the style's colours by their names
   const palette = {};
-  const recolor = {};
   if (json.palette !== undefined) {
     if (!json.palette || typeof json.palette !== 'object' || Array.isArray(json.palette)) return null;
     const pairs = Object.entries(json.palette);
     if (pairs.length > 32) return null;
     for (const [k, c] of pairs) {
-      if (!HEX6.test(c)) return null;
-      if (HEX6.test(k)) recolor[k.toLowerCase()] = c.toLowerCase();
-      else if (/^[a-z][a-z0-9]{0,23}$/.test(k)) palette[k] = c.toLowerCase();
-      else return null;
+      if (!HEX6.test(c) || !/^[a-z][a-z0-9]{0,23}$/.test(k)) return null;
+      palette[k] = c.toLowerCase();
     }
   }
   const pl = json.plate;
@@ -116,8 +111,8 @@ function entranceData(json) {
   const look = json.look === undefined ? '' : json.look;
   if (look !== '' && !ID.test(look)) return null;
   return {
-    id: json.id, name: json.name.trim(), premium: true, data: true, earned: false, look, color, style: json.style,
-    palette, recolor, sub: sub.trim(), plate: { w: pl.w, h: pl.h },
+    id: json.id, name: json.name.trim(), premium: true, data: true, earned: json.earned === true, look, color,
+    style: timeline ? '' : json.style, timeline, palette, sub: sub.trim(), plate: { w: pl.w, h: pl.h },
   };
 }
 
@@ -174,10 +169,6 @@ function inQuad(p) {
   const c = clamp(p);
   return c * c;
 }
-function inOut(p) {
-  const c = clamp(p);
-  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
-}
 function outBack(p, k = 1.70158) {
   const c = clamp(p) - 1;
   return 1 + (k + 1) * c * c * c + k * c * c;
@@ -191,11 +182,6 @@ function spring(p, f = 1.4, d = 6) {
   if (p <= 0) return 0;
   if (p >= 1) return 1;
   return 1 - Math.exp(-d * p) * Math.cos(2 * Math.PI * f * p);
-}
-/** A bump around time c, w wide. */
-function pulse(t, c, w) {
-  const x = (t - c) / w;
-  return Math.exp(-x * x);
 }
 /** A number 0..1 for an integer, the same on every system. */
 function hash(n) {
@@ -300,23 +286,6 @@ function sparks(list, R, n, t, t0, x, y, o) {
   }
 }
 
-/** A jagged line from one point to another, for lightning: n pieces, amp u to the sides. */
-function zap(R, x1, y1, x2, y2, n, amp) {
-  const pts = [x1, y1];
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-  for (let i = 1; i < n; i++) {
-    const p = i / n;
-    const off = (R() - 0.5) * 2 * amp * Math.sin(Math.PI * p);
-    pts.push(x1 + dx * p + nx * off, y1 + dy * p + ny * off);
-  }
-  pts.push(x2, y2);
-  return pts;
-}
-
 // ------------------------------------------------------------------ the pixel font (Pixel)
 
 // 5x7 letters, row by row: A-Z, 0-9 and some marks; small letters are shown as capitals
@@ -369,6 +338,377 @@ function pixelText(text) {
     x += ch === ' ' ? 4 : 6;
   }
   return { letters, w: Math.max(0, x - 1) };
+}
+
+// ------------------------------------------------------------------ entrances recorded as timelines
+
+/**
+ * An entrance may carry its motion recorded (its file's "timeline", docs/entrances.md): the frames entranceFrame()
+ * gives with no name, `fps` times a second for ENTRANCE_SECONDS, in one to four takes (a seed picks one, and
+ * "seeds" says each take's own), and how the name's letters come ("letters", below). Each take is one list of
+ * whole numbers, frame after frame, laid out as FRAME, then the title's fill, the plate's ghosts, the letters'
+ * numbers ("g") and the five lists of pieces (each its count, then each piece as its kind's index into
+ * PIECE_KINDS and its fields): a number in thousandths, a colour, a drawing or a text as its index into
+ * "colours", "art" or "texts"; a line's points as their count, then each. A colour "accent" is the player's own.
+ */
+const FRAME = [
+  ['dim', 'n'], ['vig', 'n'], ['flash.o', 'n'], ['flash.c', 'c'], ['shake.x', 'n'], ['shake.y', 'n'],
+  ['group.x', 'n'], ['group.y', 'n'], ['group.r', 'n'], ['group.s', 'n'], ['group.o', 'n'],
+  ['plate.a', 'a'], ['plate.x', 'n'], ['plate.w', 'n'], ['plate.h', 'n'], ['plate.o', 'n'], ['plate.sx', 'n'],
+  ['plate.sy', 'n'], ['plate.reveal', 'n'], ['plate.from', 's'], ['plate.edge.o', 'n'], ['plate.edge.c', 'c'],
+  ['plate.sheen.p', 'n'], ['plate.sheen.o', 'n'], ['plate.wash.o', 'n'], ['plate.wash.c', 'c'],
+  ['avatar.x', 'n'], ['avatar.y', 'n'], ['avatar.d', 'n'], ['avatar.o', 'n'], ['avatar.s', 'n'], ['avatar.r', 'n'],
+  ['avatar.shape', 's'], ['avatar.pixels', 'n'], ['avatar.ring.c', 'c'], ['avatar.ring.w', 'n'], ['avatar.ring.p', 'n'],
+  ['avatar.ring.o', 'n'],
+  ['title.x', 'n'], ['title.y', 'n'], ['title.size', 'n'], ['title.font', 's'], ['title.track', 'n'], ['title.o', 'n'],
+  ['title.glow.c', 'c'], ['title.glow.o', 'n'], ['title.glow.r', 'n'], ['title.shadow.dx', 'n'], ['title.shadow.dy', 'n'],
+  ['title.shadow.c', 'c'], ['title.shadow.o', 'n'], ['title.sub.text', 's'], ['title.sub.o', 'n'], ['title.sub.dx', 'n'],
+  ['title.sub.dy', 'n'], ['title.sub.c', 'c'], ['title.sub.track', 'n'], ['title.sub.font', 's'],
+];
+/** Each kind of piece and its fields in order (n a number, c a colour, a a drawing, p a line's points). */
+const PIECES = {
+  art: [['a', 'a'], ['x', 'n'], ['y', 'n'], ['w', 'n'], ['h', 'n'], ['r', 'n'], ['o', 'n'], ['sx', 'n'], ['sy', 'n']],
+  glow: [['x', 'n'], ['y', 'n'], ['w', 'n'], ['h', 'n'], ['c', 'c'], ['o', 'n']],
+  shaft: [['x1', 'n'], ['y1', 'n'], ['w1', 'n'], ['x2', 'n'], ['y2', 'n'], ['w2', 'n'], ['c', 'c'], ['o', 'n']],
+  streak: [['x', 'n'], ['y', 'n'], ['len', 'n'], ['r', 'n'], ['w', 'n'], ['c', 'c'], ['o', 'n']],
+  ring: [['x', 'n'], ['y', 'n'], ['d', 'n'], ['w', 'n'], ['c', 'c'], ['o', 'n'], ['a0', 'n'], ['a1', 'n']],
+  line: [['pts', 'p'], ['w', 'n'], ['c', 'c'], ['o', 'n']],
+  confetti: [['x', 'n'], ['y', 'n'], ['s', 'n'], ['r', 'n'], ['sx', 'n'], ['c', 'c'], ['dk', 'n'], ['o', 'n']],
+  dot: [['x', 'n'], ['y', 'n'], ['s', 'n'], ['r', 'n'], ['c', 'c'], ['o', 'n']],
+  glint: [['x', 'n'], ['y', 'n'], ['s', 'n'], ['r', 'n'], ['c', 'c'], ['o', 'n']],
+  bulb: [['x', 'n'], ['y', 'n'], ['s', 'n'], ['c', 'c'], ['o', 'n']],
+  pix: [['x', 'n'], ['y', 'n'], ['s', 'n'], ['c', 'c'], ['o', 'n']],
+  heart: [['x', 'n'], ['y', 'n'], ['s', 'n'], ['r', 'n'], ['c', 'c'], ['o', 'n']],
+};
+const PIECE_KINDS = Object.keys(PIECES);
+const LISTS = ['back', 'front', 'gback', 'gmid', 'gfront'];
+/** What a piece's field is when it has none (an art piece unscaled, a dot unturned, confetti unshaded). */
+const PIECE_DEFAULT = { sx: 1, sy: 1, r: 0, dk: 1 };
+const LETTER_FIELDS = ['o', 'dx', 'dy', 's', 'r'];
+/** Kinds of value in a frame's list: a number, a colour, a drawing, a text, how many follow, a piece's kind. */
+const N = 0;
+const COLOUR = 1;
+const DRAWING = 2;
+const TEXT = 3;
+const COUNT = 4;
+const KIND = 5;
+const TYPE = { n: N, c: COLOUR, a: DRAWING, s: TEXT };
+
+function getPath(o, path) {
+  return path.split('.').reduce((v, k) => (v == null ? v : v[k]), o);
+}
+function setPath(o, path, v) {
+  const keys = path.split('.');
+  const last = keys.pop();
+  keys.reduce((x, k) => x[k], o)[last] = v;
+}
+
+/**
+ * A frame as a take's numbers (for the recorder; the tables gather the colours, drawings and texts as it goes:
+ * {colours, art, texts}, each a Map of a value to its index). `g`: the letters' numbers at this moment.
+ */
+function encodeTimelineFrame(f, tables, g = []) {
+  const out = [];
+  const index = (map, v) => {
+    if (!map.has(v)) map.set(v, map.size);
+    return map.get(v);
+  };
+  const value = (type, v) => {
+    if (type === 'n') out.push(Math.round((v || 0) * 1000));
+    else if (type === 'c') out.push(index(tables.colours, String(v).toLowerCase()));
+    else if (type === 'a') out.push(index(tables.art, v));
+    else if (type === 's') out.push(index(tables.texts, String(v)));
+    else if (type === 'p') {
+      out.push(v.length);
+      v.forEach((x) => out.push(Math.round(x * 1000)));
+    }
+  };
+  FRAME.forEach(([path, type]) => value(type, getPath(f, path)));
+  out.push(f.title.fill.length);
+  f.title.fill.forEach((c) => value('c', c));
+  out.push(f.plate.ghosts.length);
+  f.plate.ghosts.forEach((gh) => {
+    value('a', gh.a);
+    ['dx', 'dy', 'o'].forEach((k) => value('n', gh[k]));
+  });
+  out.push(g.length);
+  g.forEach((v) => value('n', v));
+  for (const list of LISTS) {
+    out.push(f[list].length);
+    for (const piece of f[list]) {
+      const kind = piece.k || 'art';
+      if (!PIECES[kind]) throw new Error(`no piece kind ${kind}`);
+      out.push(PIECE_KINDS.indexOf(kind));
+      for (const [k, type] of PIECES[kind]) value(type, piece[k] === undefined ? PIECE_DEFAULT[k] : piece[k]);
+    }
+  }
+  return out;
+}
+
+/** A take's frame from `at` as its values and their kinds, or null where it is not one (out of its tables). */
+function frameValues(data, at, tl) {
+  const vals = [];
+  const kinds = [];
+  let i = at;
+  const take = (kind) => {
+    if (i >= data.length) return null;
+    const v = data[i++];
+    if (!Number.isInteger(v) || Math.abs(v) > 1e7) return null;
+    if (kind === COLOUR && !(v >= 0 && v < tl.colours.length)) return null;
+    if (kind === DRAWING && !(v >= 0 && v < tl.art.length)) return null;
+    if (kind === TEXT && !(v >= 0 && v < tl.texts.length)) return null;
+    vals.push(v);
+    kinds.push(kind);
+    return v;
+  };
+  const count = (max) => {
+    const n = take(COUNT);
+    return n !== null && n >= 0 && n <= max ? n : null;
+  };
+  for (const [, type] of FRAME) if (take(TYPE[type]) === null) return null;
+  const fills = count(6);
+  if (fills === null || fills < 1) return null;
+  for (let k = 0; k < fills; k++) if (take(COLOUR) === null) return null;
+  const ghosts = count(8);
+  if (ghosts === null) return null;
+  for (let k = 0; k < ghosts; k++) if (take(DRAWING) === null || take(N) === null || take(N) === null || take(N) === null) return null;
+  const gs = count(8);
+  if (gs === null) return null;
+  for (let k = 0; k < gs; k++) if (take(N) === null) return null;
+  for (let l = 0; l < LISTS.length; l++) {
+    const n = count(240);
+    if (n === null) return null;
+    for (let k = 0; k < n; k++) {
+      const kind = take(KIND);
+      if (kind === null || !(kind >= 0 && kind < PIECE_KINDS.length)) return null;
+      for (const [, type] of PIECES[PIECE_KINDS[kind]]) {
+        if (type === 'p') {
+          const pts = count(64);
+          if (pts === null || pts % 2) return null;
+          for (let q = 0; q < pts; q++) if (take(N) === null) return null;
+        } else if (take(TYPE[type]) === null) return null;
+      }
+    }
+  }
+  return { end: i, vals, kinds };
+}
+
+/** Puts a frame's values into f (the player's colour for "accent"); returns its letters' numbers. */
+function fillFrame(f, vals, tl, accent) {
+  let i = 0;
+  const value = (type) => {
+    const v = vals[i++];
+    if (type === 'n') return v / 1000;
+    if (type === 'c') return tl.colours[v] === 'accent' ? accent : tl.colours[v];
+    if (type === 'a') return tl.art[v];
+    return tl.texts[v];
+  };
+  FRAME.forEach(([path, type]) => setPath(f, path, value(type)));
+  f.title.fill = Array.from({ length: vals[i++] }, () => value('c'));
+  f.plate.ghosts = Array.from({ length: vals[i++] }, () => ({ a: value('a'), dx: value('n'), dy: value('n'), o: value('n') }));
+  const g = Array.from({ length: vals[i++] }, () => value('n'));
+  for (const list of LISTS) {
+    f[list] = Array.from({ length: vals[i++] }, () => {
+      const kind = PIECE_KINDS[vals[i++]];
+      const piece = kind === 'art' ? {} : { k: kind };
+      for (const [k, type] of PIECES[kind]) {
+        if (type === 'p') piece[k] = Array.from({ length: vals[i++] }, () => vals[i++] / 1000);
+        else piece[k] = value(type);
+      }
+      return piece;
+    });
+  }
+  return g;
+}
+
+const SCRAMBLE = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#%&@$<>/';
+/** A letter being decoded: a sign that changes 30 times a second. */
+function scrambled(seed, n, t) {
+  return SCRAMBLE[Math.floor(hash(seed * 977 + n * 131 + Math.floor(t * 30)) * SCRAMBLE.length)];
+}
+
+const num = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+const ints = (a, n, max) => Array.isArray(a) && a.length === n && a.every((v) => Number.isInteger(v) && Math.abs(v) <= max);
+
+/**
+ * How the name's letters come (a timeline's "letters"): letter i (of n) on its way from start + i * step (step at
+ * most `fit` / n, where it says) for `dur` seconds, at p (0..1) of it, its o, dx, dy, s and r from "curve" (each
+ * `samples` + 1 values in thousandths, from just after 0 to just before 1; "before" and "after" outside). Or:
+ * "typed" (each there at its moment); "sweep" (lit by a light passing over its place: the frame's letters' numbers
+ * `at` and `back`). "alt": fields turned the other way on every other letter; "fade": a letters' number its o is
+ * multiplied by; "fadeEach": each going in turn [start, step, dur]; "scramble": signs until each is there;
+ * "cursor": a blinking block after the letters there ({hz, extra, until}); "pixel": the pixel font for a name it
+ * has every letter of; "dust": bits thrown off each letter as it comes ({list, kind, delay, life, y, s, c, o,
+ * each, takes: for each take the bits' [vx, vy] for each letter in turn, in thousandths}).
+ */
+function lettersData(L, tl, takes) {
+  if (!L || typeof L !== 'object' || !num(L.start, 0, 4) || !num(L.step, 0, 1)) return null;
+  const out = { start: L.start, step: L.step, fit: 0, dur: 0, typed: L.typed === true, sweep: null, curve: null, alt: [],
+    fade: -1, fadeEach: null, scramble: L.scramble === true, cursor: null, pixel: L.pixel === true, dust: null };
+  if (L.fit !== undefined && !num(L.fit, 0, 4)) return null;
+  out.fit = L.fit || 0;
+  if (L.sweep !== undefined) {
+    const S = L.sweep;
+    if (!S || !Number.isInteger(S.at) || !Number.isInteger(S.back) || S.at < 0 || S.at > 7 || S.back < 0 || S.back > 7
+      || !num(S.reach, -4, 4) || !num(S.width, 0.01, 4) || !num(S.low, 0, 1) || !num(S.swell, -1, 1)) return null;
+    out.sweep = { at: S.at, back: S.back, reach: S.reach, width: S.width, low: S.low, swell: S.swell };
+  } else if (!out.typed) {
+    const C = L.curve;
+    if (!num(L.dur, 0.01, 4) || !C || !Number.isInteger(C.samples) || C.samples < 1 || C.samples > 128) return null;
+    out.dur = L.dur;
+    out.curve = { samples: C.samples };
+    for (const k of LETTER_FIELDS) {
+      if (!ints(C[k], C.samples + 1, 1e6)) return null;
+      out.curve[k] = C[k];
+    }
+    if (!ints(L.before, 5, 1e6) || !ints(L.after, 5, 1e6)) return null;
+    out.before = L.before;
+    out.after = L.after;
+  }
+  if (L.alt !== undefined && !(Array.isArray(L.alt) && L.alt.every((k) => LETTER_FIELDS.includes(k)))) return null;
+  out.alt = L.alt || [];
+  if (L.fade !== undefined && !(Number.isInteger(L.fade) && L.fade >= 0 && L.fade <= 7)) return null;
+  out.fade = L.fade === undefined ? -1 : L.fade;
+  if (L.fadeEach !== undefined && !(Array.isArray(L.fadeEach) && L.fadeEach.length === 3 && num(L.fadeEach[0], 0, 4)
+    && num(L.fadeEach[1], 0, 1) && num(L.fadeEach[2], 0.01, 4))) return null;
+  out.fadeEach = L.fadeEach || null;
+  if (L.cursor !== undefined) {
+    const K = L.cursor;
+    if (!K || !num(K.hz, 0.1, 30) || !num(K.extra, 0, 4) || (K.until !== undefined && !num(K.until, 0, 4))) return null;
+    out.cursor = { hz: K.hz, extra: K.extra, until: K.until === undefined ? Infinity : K.until };
+  }
+  if (L.dust !== undefined) {
+    const D = L.dust;
+    if (!D || !LISTS.includes(D.list) || !['dot', 'glint', 'pix'].includes(D.kind) || !num(D.delay, 0, 4) || !num(D.life, 0.01, 4)
+      || !num(D.y, -4, 4) || !num(D.s, 0, 1) || !num(D.o, 0, 1) || !Number.isInteger(D.each) || D.each < 1 || D.each > 4
+      || !Number.isInteger(D.c) || D.c < 0 || D.c >= tl.colours.length || !Array.isArray(D.takes) || D.takes.length !== takes) return null;
+    for (const v of D.takes) if (!Array.isArray(v) || v.length % (2 * D.each) || v.length > 2 * D.each * 64 || !ints(v, v.length, 1e6)) return null;
+    out.dust = { list: D.list, kind: D.kind, delay: D.delay, life: D.life, y: D.y, s: D.s, c: D.c, o: D.o, each: D.each, takes: D.takes };
+  }
+  return out;
+}
+
+/** A timeline (an entrance file's "timeline"), checked and ready to play, or null. */
+function timelineData(json) {
+  if (!json || typeof json !== 'object' || !Number.isInteger(json.fps) || json.fps < 10 || json.fps > 120) return null;
+  const strings = (a, max, re) => Array.isArray(a) && a.length >= 1 && a.length <= max && a.every((v) => typeof v === 'string' && re.test(v));
+  if (!strings(json.colours, 96, /^(#[0-9a-f]{6}|accent)$/i) || !strings(json.art, 24, ID)) return null;
+  if (!strings(json.texts, 128, /^[^\u0000-\u001f]{0,40}$/)) return null;
+  const tl = { fps: json.fps, colours: json.colours.map((c) => c.toLowerCase()), art: json.art, texts: json.texts };
+  const takes = json.variants;
+  if (!Array.isArray(takes) || takes.length < 1 || takes.length > 4) return null;
+  if (!Array.isArray(json.seeds) || json.seeds.length !== takes.length || !json.seeds.every((v) => Number.isInteger(v) && v >= 0 && v < 2 ** 31)) return null;
+  const frames = Math.ceil(ENTRANCE_SECONDS * json.fps) + 1;
+  tl.variants = [];
+  for (const data of takes) {
+    if (!Array.isArray(data) || data.length > 400000) return null;
+    const starts = [];
+    let at = 0;
+    while (at < data.length) {
+      if (starts.length >= frames) return null;
+      const read = frameValues(data, at, tl);
+      if (!read) return null;
+      starts.push(at);
+      at = read.end;
+    }
+    if (starts.length !== frames) return null;
+    tl.variants.push({ data, starts });
+  }
+  tl.seeds = json.seeds;
+  tl.letters = lettersData(json.letters, tl, takes.length);
+  return tl.letters ? tl : null;
+}
+
+/** The letters of a name of n at t, as the timeline's "letters" say; and its bits, cursor and font. */
+function timelineLetters(f, L, tl, take, g, t, seed, name) {
+  const T = f.title;
+  const n = Array.from(name).length;
+  const step = L.fit ? Math.min(L.step, L.fit / Math.max(1, n)) : L.step;
+  let shown = 0;
+  T.letters = [];
+  for (let i = 0; i < n; i++) {
+    const at = L.start + i * step;
+    const one = { o: 1, dx: 0, dy: 0, s: 1, r: 0, ch: '' };
+    let p;
+    if (L.sweep) {
+      const S = L.sweep;
+      const hit = clamp((letterX(i, n) + S.reach - (g[S.at] || 0)) / S.width);
+      const back = g[S.back] || 0;
+      one.o = S.low + (1 - S.low) * Math.max(hit, back);
+      one.s = 1 + S.swell * Math.sin(Math.PI * hit) * (1 - back);
+      p = 1;
+    } else if (L.typed) {
+      p = t >= at ? 1 : 0;
+      one.o = p;
+    } else {
+      p = seg(t, at, at + L.dur);
+      let v;
+      if (p <= 0) v = L.before;
+      else if (p >= 1) v = L.after;
+      else {
+        const pos = p * L.curve.samples;
+        const k = Math.min(L.curve.samples - 1, Math.floor(pos));
+        const u = pos - k;
+        v = LETTER_FIELDS.map((key) => lerp(L.curve[key][k], L.curve[key][k + 1], u));
+      }
+      LETTER_FIELDS.forEach((key, j) => {
+        one[key] = (v[j] / 1000) * (L.alt.includes(key) && i % 2 ? -1 : 1);
+      });
+      if (L.scramble && p > 0 && p < 1) one.ch = scrambled(seed, i, t);
+    }
+    if (p > 0) shown = i + 1;
+    if (L.fade >= 0) one.o *= g[L.fade] === undefined ? 1 : g[L.fade];
+    if (L.fadeEach) one.o *= 1 - seg(t, L.fadeEach[0] + i * L.fadeEach[1], L.fadeEach[0] + L.fadeEach[2] + i * L.fadeEach[1]);
+    T.letters.push(one);
+  }
+  if (L.cursor) {
+    const done = L.start + n * step + L.cursor.extra;
+    T.cursor = {
+      o: t < L.start || t > L.cursor.until ? 0 : t < done ? 1 : Math.floor((t - done) * L.cursor.hz) % 2 === 0 ? 1 : 0, at: shown,
+    };
+  }
+  if (L.pixel) T.font = pixelReady(name) ? 'pixel' : 'sans';
+  if (L.dust) {
+    const D = L.dust;
+    const v = D.takes[take];
+    for (let i = 0; i < n; i++) {
+      const tau = t - (L.start + i * step + D.delay);
+      const x = letterX(i, n);
+      for (let j = 0; j < D.each; j++) {
+        const q = (i * D.each + j) * 2;
+        if (q + 1 >= v.length || tau <= 0 || tau >= D.life) continue;
+        f[D.list].push({ k: D.kind, x: x + (v[q] / 1000) * tau, y: D.y + (v[q + 1] / 1000) * tau, s: D.s, c: tl.colours[D.c], o: D.o * (1 - tau / D.life) });
+      }
+    }
+  }
+}
+
+/**
+ * An entrance's recorded frame at t: the one at or before it, as recorded (not blended with the next: a bit born
+ * again elsewhere, or a scene's stepped motion, would pass through what was never drawn), then its letters at t.
+ */
+function replayTimeline(f, tl, t, seed, name, accent) {
+  const take = (seed >>> 0) % tl.variants.length;
+  const v = tl.variants[take];
+  const last = v.starts.length - 1;
+  const pos = Math.max(0, t * tl.fps);
+  const i0 = Math.min(last, Math.floor(pos + 1e-6));
+  let g = fillFrame(f, frameValues(v.data, v.starts[i0], tl).vals, tl, accent);
+  // the letters' numbers move smoothly (a light's place, a fade): those between two frames
+  const u = pos - i0;
+  if (g.length && i0 < last && u > 1e-6) {
+    const next = globalsOf(frameValues(v.data, v.starts[i0 + 1], tl).vals);
+    if (next.length === g.length) g = g.map((x, j) => x + (next[j] - x) * u);
+  }
+  timelineLetters(f, tl.letters, tl, take, g, t, tl.seeds[take], name);
+}
+
+/** A frame's letters' numbers (after FRAME, the fill and the ghosts). */
+function globalsOf(vals) {
+  let i = FRAME.length;
+  i += 1 + vals[i];
+  i += 1 + 4 * vals[i];
+  return vals.slice(i + 1, i + 1 + vals[i]).map((v) => v / 1000);
 }
 
 // ------------------------------------------------------------------ the frame
@@ -464,789 +804,6 @@ function hello(f, t, seed, A) {
   f.group.y = Math.sin((t - 0.8) * 2.2) * 0.014 * seg(t, 0.8, 1.3);
 }
 
-// ------------------------------------------------------------------ Spotlight
-
-const SPOT_LAND = 1.0;
-
-/** The marquee's bulbs, in the group: 15 along the top and the bottom, 2 down each end, in a ring. */
-function spotlightBulbs() {
-  const P = LAYOUT.plateX;
-  const out = [];
-  for (let i = 0; i < 15; i++) out.push([P - 2.6 + (i * 5.2) / 14, -0.56]);
-  out.push([P + 2.83, -0.19], [P + 2.83, 0.19]);
-  for (let i = 14; i >= 0; i--) out.push([P - 2.6 + (i * 5.2) / 14, 0.56]);
-  out.push([P - 2.83, 0.19], [P - 2.83, -0.19]);
-  return out;
-}
-
-function spotlight(f, t, seed) {
-  const P = LAYOUT.plateX;
-  const inn = outCubic(seg(t, 0, 0.4));
-  const gone = seg(t, 3.25, 3.8);
-  f.dim = 0.62 * inn * (1 - gone);
-  f.vig = 0.9 * inn * (1 - gone);
-
-  // Two lights from high in the corners sweep in and meet on the marquee; at the end they swing away
-  const meet = inOut(seg(t, 0.1, 0.95));
-  const away = inCubic(seg(t, 3.15, 3.7));
-  const lo = seg(t, 0.04, 0.3) * (1 - away);
-  [-1, 1].forEach((side, n) => {
-    const tx = P + side * (lerp(3.8, 0.6, meet) + away * 3.4);
-    const ty = lerp(1.7, 0.3, meet) + away * 0.6;
-    const x1 = P + side * 6.6;
-    const y1 = -5.8;
-    const w2 = lerp(3.1, 2.4, meet);
-    f.back.push({ k: 'shaft', x1, y1, w1: 0.32, x2: tx, y2: ty, w2, c: '#ffefc8', o: 0.2 * lo });
-    f.back.push({ k: 'shaft', x1, y1, w1: 0.14, x2: tx, y2: ty, w2: w2 * 0.5, c: '#fffaf0', o: 0.16 * lo });
-    f.back.push({ k: 'glow', x: x1 - side * 0.25, y: y1 + 0.35, w: 1.3, h: 1.3, c: '#ffffff', o: 0.5 * lo });
-    f.back.push({ k: 'glow', x: tx, y: ty + 0.35, w: w2 * 1.35, h: 1.0, c: '#ffe2a6', o: 0.4 * lo });
-    // the dust floating in the light
-    const R = rng(seed, 11 + n);
-    const ax = tx - x1;
-    const ay = ty - y1;
-    const len = Math.hypot(ax, ay);
-    const nx = -ay / len;
-    const ny = ax / len;
-    for (let i = 0; i < 20; i++) {
-      const u0 = lerp(0.3, 1.0, R());
-      const v0 = R() - 0.5;
-      const ph = R() * 6.283;
-      const s = lerp(0.025, 0.065, R());
-      const u = clamp(u0 + Math.sin(t * 0.6 + ph) * 0.04);
-      const v = v0 + Math.sin(t * 0.9 + ph * 2) * 0.1;
-      const wid = lerp(0.32, w2, u) * 0.85;
-      f.back.push({
-        k: 'dot', x: lerp(x1, tx, u) + nx * v * wid, y: lerp(y1, ty, u) + ny * v * wid, s, c: '#fff6e2',
-        o: lo * (0.3 + 0.7 * (0.5 + 0.5 * Math.sin(t * 2.6 + ph * 3))),
-      });
-    }
-  });
-  // A pool of light on the floor under the marquee once the lights meet
-  f.back.push({ k: 'glow', x: P, y: 1.15, w: 8, h: 1.5, c: '#ffd890', o: 0.32 * seg(t, 0.7, 1.1) * (1 - away) });
-
-  // The marquee drops on its wires, lands, swings a little; at the end it is pulled up again
-  let y;
-  let r;
-  const k = t - SPOT_LAND;
-  if (k < 0) {
-    const p = seg(t, 0.6, SPOT_LAND);
-    y = -5.2 * (1 - inQuad(p));
-    r = -4 * (1 - p);
-  } else {
-    y = -0.22 * Math.exp(-6.5 * k) * Math.abs(Math.sin(k * 11));
-    r = 3 * Math.exp(-3.6 * k) * Math.sin(k * 8.5);
-  }
-  const up = inCubic(seg(t, 3.22, 3.7));
-  f.group.y = y - 5.6 * up;
-  f.group.r = r;
-  f.group.o = seg(t, 0.6, 0.66);
-  for (const wx of [P - 2.2, P + 2.2]) f.gback.push({ k: 'line', pts: [wx, -0.68, wx, -7], w: 0.022, c: '#4a4032', o: 0.95 });
-  if (k > 0) {
-    f.flash = { o: 0.2 * Math.exp(-12 * k), c: '#fff3d6' };
-    f.shake = { x: 0, y: 0.05 * Math.exp(-12 * k) * Math.sin(k * 70) };
-    // dust kicked off its bottom edge
-    const R = rng(seed, 13);
-    for (let i = 0; i < 16; i++) {
-      const side = i % 2 ? 1 : -1;
-      const x0 = P + side * lerp(0.4, 2.8, R());
-      const v = lerp(0.6, 2.2, R());
-      const life = lerp(0.6, 1.1, R());
-      const s = lerp(0.08, 0.18, R());
-      const vy = -lerp(0.2, 0.9, R());
-      if (k >= life) continue;
-      f.front.push({
-        k: 'dot', x: thrown(x0, side * v, 0, 3, k), y: thrown(0.72 + y, vy, 1.2, 3, k), s: s * (1 + k), c: '#ffe8c0',
-        o: 0.55 * (1 - seg(k, life * 0.3, life)),
-      });
-    }
-  }
-
-  // The bulbs: dark while it falls, all lit as it lands, then chasing round
-  const step = Math.floor(Math.max(0, k) * 9);
-  spotlightBulbs().forEach(([bx, by], i) => {
-    let o = 0.28;
-    if (k >= 0) o = k < 0.35 ? 1 : (i + step) % 3 === 0 ? 0.3 : 1;
-    f.gmid.push({ k: 'bulb', x: bx, y: by, s: 0.15, c: '#ffe6a0', o });
-  });
-
-  f.avatar.ring = { c: '#ffd36b', w: 0.06, p: 1, o: 1 };
-  const T = f.title;
-  T.fill = ['#fffbea', '#ffe08a', '#d4951c'];
-  T.glow = { c: '#ffb340', o: 0.55, r: 0.16 };
-  T.shadow = { dx: 0, dy: 0.035, c: '#2a0d00', o: 0.85 };
-  T.sub.c = '#ffe7a3';
-  T.sub.o = seg(t, SPOT_LAND + 0.02, SPOT_LAND + 0.25);
-  eachLetter(T, t, SPOT_LAND + 0.06, 0.045, 0.4, (L, p) => {
-    L.s = lerp(1.8, 1, outBack(p, 1.3));
-    L.o = clamp(p * 3);
-  });
-  twinkles(f.front, rng(seed, 14), 8, t, 1.2, 3.05, { x0: -2.4, x1: 3.2, y0: -0.95, y1: 0.95 }, '#fff3c4', 0.3);
-}
-
-// ------------------------------------------------------------------ Warp
-
-const SCRAMBLE = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#%&@$<>/';
-
-function scrambled(seed, n, t) {
-  return SCRAMBLE[Math.floor(hash(seed * 977 + n * 131 + Math.floor(t * 30)) * SCRAMBLE.length)];
-}
-
-function warp(f, t, seed) {
-  const P = LAYOUT.plateX;
-  // Hyperspace: streaks rushing out of the middle, faster and longer
-  const R = rng(seed, 21);
-  const so = seg(t, 0, 0.12) * (1 - seg(t, 0.55, 0.85));
-  for (let i = 0; i < 46; i++) {
-    const a = R() * 360 * DEG;
-    const r0 = lerp(0.2, 1.6, R());
-    const v = lerp(4, 13, R());
-    const c = ['#ffffff', '#9ff6ff', '#5ff0ff', '#b388ff'][Math.floor(R() * 4)];
-    const w = lerp(0.015, 0.05, R());
-    if (so <= 0) continue;
-    const d = r0 + v * t * t * 1.4;
-    f.back.push({
-      k: 'streak', x: P + Math.cos(a) * d, y: Math.sin(a) * d * 0.62, len: lerp(0.15, 2.6, t / 0.85) * (0.5 + v / 13),
-      r: Math.atan2(Math.sin(a) * 0.62, Math.cos(a)) / DEG, w, c, o: so,
-    });
-  }
-  // A portal of arcs turning, that collapses into a flash
-  const grow = outBack(seg(t, 0, 0.42), 1.4);
-  const fold = inCubic(seg(t, 0.48, 0.7));
-  const ps = grow * (1 - fold);
-  if (ps > 0.001) {
-    f.back.push({ k: 'glow', x: P, y: 0, w: 3.2 * ps, h: 3.2 * ps, c: '#7b5cff', o: 0.75 });
-    f.back.push({ k: 'glow', x: P, y: 0, w: 1.4 * ps, h: 1.4 * ps, c: '#bff9ff', o: 0.9 });
-    const rings = [
-      [2.9, 0.05, 30, 280, 260, '#5ff0ff'], [2.3, 0.07, 200, 330, -380, '#b388ff'],
-      [1.7, 0.04, 90, 300, 520, '#ffffff'], [3.4, 0.025, 0, 120, -200, '#5ff0ff'], [3.4, 0.025, 180, 300, -200, '#5ff0ff'],
-    ];
-    for (const [d, w, a0, a1, spin, c] of rings) {
-      f.back.push({ k: 'ring', x: P, y: 0, d: d * ps, w, c, o: 0.9, a0: a0 + spin * t, a1: a1 + spin * t });
-    }
-  }
-  const FL = 0.7;
-  if (t > FL) {
-    const k = t - FL;
-    f.flash = { o: 0.5 * Math.exp(-9 * k), c: '#bff9ff' };
-    const sw = seg(k, 0, 0.6);
-    if (sw < 1) f.front.push({ k: 'ring', x: P, y: 0, d: lerp(0.3, 8, outCubic(sw)), w: lerp(0.12, 0.01, sw), c: '#9ff6ff', o: 0.9 * (1 - sw), a0: 0, a1: 360 });
-  }
-
-  // The panel: a line of light opens sideways, then up and down; it flickers and glitches in
-  const pl = f.plate;
-  const glitch = (a, b) => t > a && t < b;
-  const qt = Math.floor(t * 30);
-  pl.from = 'center';
-  pl.reveal = outCubic(seg(t, 0.7, 0.82)) * (1 - outCubic(seg(t, 3.42, 3.55)));
-  pl.sy = lerp(0.04, 1, outBack(seg(t, 0.82, 0.98), 1.2)) * (1 - inCubic(seg(t, 3.28, 3.42)) * 0.96);
-  pl.o = t < 0.7 ? 0 : t < 1.2 ? 0.7 + 0.3 * hash(seed + qt) : 0.96 + 0.04 * hash(seed + qt);
-  pl.edge = { o: t > 0.7 && t < 0.84 ? 1 : 0, c: '#bff9ff' };
-  pl.wash = { o: 0.7 * (1 - seg(t, 0.82, 1.1)) * (t > 0.7 ? 1 : 0) + 0.8 * seg(t, 3.28, 3.42), c: '#bff9ff' };
-  if (glitch(0.84, 1.25) || glitch(2.18, 2.3) || glitch(3.12, 3.32)) {
-    const j = hash(seed * 3 + qt) - 0.5;
-    const big = t > 3.1 ? 2 : 1;
-    pl.ghosts = [
-      { a: 'ghost-m', dx: -0.07 * big + j * 0.08, dy: 0, o: 0.55 },
-      { a: 'ghost-c', dx: 0.07 * big - j * 0.08, dy: 0, o: 0.55 },
-    ];
-    f.group.x = j * 0.06 * big;
-  }
-  // a line of light scanning down the panel, again and again
-  const sc = ((t - 1.0) / 1.3) % 1;
-  if (t > 1.0 && t < 3.2) f.gfront.push({ k: 'glow', x: P, y: lerp(-0.6, 0.6, sc), w: 5.6, h: 0.08, c: '#c8fbff', o: 0.45 });
-
-  // The picture flickers in, with rings of light turning round it
-  const ax = LAYOUT.avatar.x;
-  const aon = t < 0.88 ? 0 : t < 1.12 ? (hash(seed * 5 + qt) > 0.35 ? 1 : 0.25) : 1;
-  const aoff = seg(t, 3.15, 3.3);
-  f.avatar.o = aon * (1 - aoff);
-  f.avatar.ring = { c: '#5ff0ff', w: 0.04, p: 1, o: 0.9 };
-  const ro = seg(t, 0.85, 1.1) * (1 - aoff);
-  if (ro > 0) {
-    f.gfront.push({ k: 'ring', x: ax, y: 0, d: 1.62, w: 0.035, c: '#5ff0ff', o: 0.85 * ro, a0: 40 + t * 160, a1: 150 + t * 160 });
-    f.gfront.push({ k: 'ring', x: ax, y: 0, d: 1.62, w: 0.035, c: '#5ff0ff', o: 0.85 * ro, a0: 220 + t * 160, a1: 330 + t * 160 });
-    f.gfront.push({ k: 'ring', x: ax, y: 0, d: 1.86, w: 0.018, c: '#b388ff', o: 0.7 * ro, a0: -t * 110, a1: 70 - t * 110 });
-    f.gfront.push({ k: 'ring', x: ax, y: 0, d: 1.86, w: 0.018, c: '#b388ff', o: 0.7 * ro, a0: 180 - t * 110, a1: 250 - t * 110 });
-  }
-
-  // The name: decoded letter by letter, a cursor in front of it
-  const T = f.title;
-  T.fill = ['#ffffff', '#c8fbff', '#5fe3f0'];
-  T.glow = { c: '#4dd0e1', o: 0.75, r: 0.2 };
-  T.shadow = { dx: 0, dy: 0, c: '#000000', o: 0 };
-  T.track = 0.03;
-  T.o = 1 - seg(t, 3.12, 3.28);
-  const start = 1.0;
-  const stepL = 0.055;
-  let shown = 0;
-  eachLetter(T, t, start, stepL, 0.2, (L, p, i) => {
-    L.o = p > 0 ? 1 : 0;
-    if (p > 0) shown = i + 1;
-    L.ch = p > 0 && p < 1 ? scrambled(seed, i, t) : '';
-  });
-  const done = start + T.letters.length * stepL + 0.2;
-  T.cursor = { o: t < start ? 0 : t < done ? 1 : Math.floor((t - done) * 3) % 2 === 0 ? 1 : 0, at: shown };
-  const subText = 'JOINED THE ROOM';
-  let sub = '';
-  for (let i = 0; i < subText.length; i++) {
-    const ch = subText[i];
-    sub += ch === ' ' || t > 0.98 + i * 0.022 ? ch : scrambled(seed + 7, i, t);
-  }
-  T.sub.text = sub;
-  T.sub.o = seg(t, 0.84, 0.88);
-  T.sub.c = '#7fe9f5';
-  T.sub.track = 0.06;
-
-  // Bits of data rising off the panel
-  const D = rng(seed, 22);
-  for (let i = 0; i < 18; i++) {
-    const at = lerp(1.1, 2.9, D());
-    const x = P + lerp(-2.7, 2.9, D());
-    const life = lerp(0.6, 1.1, D());
-    const s = lerp(0.035, 0.07, D());
-    const tau = t - at;
-    if (tau <= 0 || tau >= life) continue;
-    const blink = hash(seed + i * 17 + Math.floor(t * 12)) > 0.3 ? 1 : 0.3;
-    f.gfront.push({ k: 'pix', x, y: -0.66 - tau * 0.7, s, c: '#9ff6ff', o: blink * (1 - tau / life) });
-  }
-  // Gone: the line it became shrinks to a point of light
-  const dot = seg(t, 3.52, 3.72);
-  if (dot > 0 && dot < 1) f.front.push({ k: 'glow', x: P, y: 0, w: lerp(1.2, 0.1, dot), h: lerp(1.2, 0.1, dot), c: '#bff9ff', o: 1 - dot });
-}
-
-// ------------------------------------------------------------------ Royal
-
-function royal(f, t, seed) {
-  const P = LAYOUT.plateX;
-  const ax = LAYOUT.avatar.x;
-  const gone = seg(t, 3.2, 3.75);
-  // Golden rays turning slowly behind, a warm light
-  const ro = outCubic(seg(t, 0.05, 0.8)) * (1 - gone);
-  f.back.push({ k: 'glow', x: P, y: 0, w: 8.5, h: 3.2, c: '#ffb238', o: 0.42 * ro });
-  f.back.push({ a: 'rays', x: P, y: 0, w: 9, h: 9, r: t * 9, o: 0.55 * ro, sx: lerp(0.7, 1, ro), sy: lerp(0.7, 1, ro) });
-
-  // The crimson ribbon unrolls from the middle; little lights ride its two ends
-  const pl = f.plate;
-  const rp = outQuint(seg(t, 0.18, 0.8));
-  const back = inCubic(seg(t, 3.25, 3.6));
-  pl.from = 'center';
-  pl.reveal = rp * (1 - back);
-  pl.o = clamp(rp * 5);
-  pl.sheen = { p: t < 2.3 ? seg(t, 1.35, 2.05) : seg(t, 2.6, 3.2), o: 0.55 };
-  if ((rp > 0.02 && rp < 0.985) || (back > 0.02 && back < 0.98)) {
-    const half = (pl.w / 2) * pl.reveal;
-    for (const s of [-1, 1]) f.gfront.push({ k: 'glint', x: P + s * half, y: 0, s: 0.5, r: t * 200, c: '#fff1b8', o: 1 });
-  }
-
-  // The picture in its golden frame, the laurel round it, then the crown drops onto it
-  const ap = seg(t, 0.3, 0.72);
-  const aOut = seg(t, 3.42, 3.7);
-  f.avatar.s = outBack(ap, 2) * (1 - inBack(aOut));
-  f.avatar.o = clamp(ap * 5) * (1 - seg(t, 3.6, 3.7));
-  f.avatar.ring = { c: '#ffd36b', w: 0, p: 0, o: 0 };
-  f.gfront.push({ a: 'frame', x: ax, y: 0, w: 1.58, h: 1.58, o: f.avatar.o, sx: f.avatar.s, sy: f.avatar.s });
-  const lp = seg(t, 0.48, 0.95);
-  const ls = lerp(0.7, 1, outBack(lp, 1.8)) * (1 - inBack(aOut));
-  f.gback.push({ a: 'laurel', x: ax, y: 0.08, w: 2.3, h: 2.05, o: clamp(lp * 3) * (1 - seg(t, 3.55, 3.7)), sx: ls, sy: ls, r: (1 - outCubic(lp)) * -14 });
-
-  const LAND = 1.12;
-  const k = t - LAND;
-  let cy;
-  let cr;
-  if (k < 0) {
-    const p = seg(t, 0.82, LAND);
-    cy = lerp(-3.6, -0.86, inQuad(p));
-    cr = lerp(-28, -10, p);
-  } else {
-    cy = -0.86 - 0.13 * Math.exp(-6 * k) * Math.abs(Math.sin(k * 12));
-    cr = -10 + 7 * Math.exp(-5 * k) * Math.sin(k * 11);
-  }
-  const lift = inCubic(seg(t, 3.15, 3.42));
-  f.gfront.push({ a: 'crown', x: ax - 0.06, y: cy - lift * 1.2, w: 1.05, h: 0.8, r: cr - lift * 12, o: seg(t, 0.82, 0.86) * (1 - lift) });
-  if (k > 0) {
-    f.flash = { o: 0.22 * Math.exp(-10 * k), c: '#ffe7a0' };
-    const R = rng(seed, 31);
-    for (let i = 0; i < 10; i++) {
-      const a = ((i / 10) * 360 + R() * 20) * DEG;
-      const s = lerp(0.2, 0.38, R());
-      const d = lerp(0.3, 1.5, outCubic(seg(k, 0, 0.55)));
-      const o = 1 - seg(k, 0.25, 0.6);
-      if (o <= 0) continue;
-      f.gfront.push({ k: 'glint', x: ax - 0.06 + Math.cos(a) * d, y: -0.86 + Math.sin(a) * d * 0.8, s, r: a / DEG, c: '#fff1b8', o });
-    }
-  }
-
-  // The name in gold, rising
-  const T = f.title;
-  T.fill = ['#fffaea', '#ffd76a', '#d89a1a', '#ffeaa0'];
-  T.glow = { c: '#ffc23a', o: 0.45, r: 0.14 };
-  T.shadow = { dx: 0, dy: 0.04, c: '#3d0710', o: 0.9 };
-  T.track = 0.025;
-  T.sub.c = '#ffe9a8';
-  T.sub.track = 0.07;
-  const tOut = seg(t, 3.15, 3.32);
-  T.sub.o = seg(t, 0.85, 1.15) * (1 - tOut);
-  eachLetter(T, t, 0.95, 0.05, 0.6, (L, p) => {
-    L.o = clamp(p * 2.5) * (1 - tOut);
-    L.dy = (1 - outCubic(p)) * 0.32;
-    L.s = lerp(0.85, 1, outCubic(p));
-  });
-
-  // Gold glitter falling
-  const G = rng(seed, 32);
-  for (let i = 0; i < 36; i++) {
-    const at = lerp(0.9, 2.7, G());
-    const x = lerp(-4.2, 4.8, G());
-    const v = lerp(0.8, 1.5, G());
-    const s = lerp(0.08, 0.2, G());
-    const ph = G() * 6.283;
-    const tau = t - at;
-    const life = 1.6;
-    if (tau <= 0 || tau >= life) continue;
-    const tw = 0.5 + 0.5 * Math.sin(tau * 9 + ph);
-    f.front.push({
-      k: i % 3 ? 'glint' : 'dot', x: x + Math.sin(tau * 2 + ph) * 0.15, y: -2.6 + tau * v * 2.2, s: s * (0.5 + 0.7 * tw),
-      r: tau * 90, c: i % 2 ? '#ffe08a' : '#fff6d6', o: 1 - seg(tau, 1.1, life),
-    });
-  }
-}
-
-// ------------------------------------------------------------------ Thunder
-
-const STRIKES = [
-  { at: 0.42, x: -1.4, a: 'bolt-a', w: 1.3, sx: 1, o: 0.45 },
-  { at: 0.6, x: 2.7, a: 'bolt-b', w: 1.1, sx: -1, o: 0.3 },
-  { at: 0.86, x: -2.25, a: 'bolt-a', w: 1.6, sx: 1, o: 0.7, main: true },
-  { at: 3.12, x: 1.6, a: 'bolt-b', w: 1.2, sx: 1, o: 0.35 },
-];
-
-function thunder(f, t, seed) {
-  const P = LAYOUT.plateX;
-  const inn = outCubic(seg(t, 0, 0.35));
-  const gone = seg(t, 3.3, 3.8);
-  f.dim = 0.5 * inn * (1 - gone);
-  f.vig = 0.85 * inn * (1 - gone);
-
-  // Rain
-  const Rr = rng(seed, 41);
-  const ro = seg(t, 0.15, 0.5) * (1 - gone);
-  for (let i = 0; i < 48; i++) {
-    const x0 = lerp(-5, 6, Rr());
-    const ph = Rr();
-    const v = lerp(7, 10, Rr());
-    const len = lerp(0.25, 0.45, Rr());
-    const y = ((ph * 6 + t * v) % 6) - 3;
-    f.back.push({ k: 'streak', x: x0 + (y + 3) * 0.18, y, len, r: 80, w: 0.012, c: '#cfe6ff', o: 0.3 * ro });
-  }
-
-  // Lightning, the clouds lit from inside at each strike
-  let lit = 0;
-  for (const s of STRIKES) {
-    const k = t - s.at;
-    if (k < 0 || k > 0.16) continue;
-    const on = k < 0.03 ? 1 : k < 0.055 ? 0.25 : k < 0.1 ? 1 : 1 - (k - 0.1) / 0.06;
-    lit = Math.max(lit, on * s.o);
-    const top = -2.2;
-    const bottom = s.main ? -0.1 : lerp(-0.2, 0.5, (s.x + 3) / 6);
-    f.back.push({ a: s.a, x: s.x, y: (top + bottom) / 2, w: s.w, h: bottom - top, sx: s.sx, o: on });
-    f.back.push({ k: 'glow', x: s.x, y: bottom, w: 2.4, h: 1.2, c: '#bfe6ff', o: 0.7 * on });
-  }
-  f.flash = { o: Math.min(0.42, lit * 0.7), c: '#dcefff' };
-
-  // Storm clouds rolling in over the top
-  const co = outCubic(seg(t, 0, 0.5));
-  const cgo = inCubic(seg(t, 3.3, 3.8));
-  const clouds = [
-    ['cloud-a', -3.3, -2.15, 4.6, 1.7, -1], ['cloud-b', 1.0, -2.45, 5.4, 1.9, 1], ['cloud-a', 4.6, -2.0, 4.0, 1.5, 1],
-  ];
-  for (const [a, x, y, w, h, dir] of clouds) {
-    const cx = x + dir * (1 - co) * 2.5 + dir * cgo * 3 + Math.sin(t * 0.5 + x) * 0.08;
-    f.back.push({ a, x: cx, y, w, h, o: 0.97 * co * (1 - cgo), sx: dir });
-    f.back.push({ a: a + '-lit', x: cx, y, w, h, o: Math.min(0.7, lit * 1.1) * (1 - cgo), sx: dir });
-  }
-
-  // The steel plate slams down with the big strike
-  const SLAM = 0.86;
-  const k = t - SLAM;
-  const g = f.group;
-  if (k < 0) g.o = 0;
-  else {
-    const p = seg(k, 0, 0.1);
-    g.s = lerp(1.35, 1, inCubic(p));
-    g.o = clamp(p * 3);
-    const sh = 0.11 * Math.exp(-8 * k);
-    f.shake = { x: sh * (hash(seed + Math.floor(t * 40)) - 0.5) * 2, y: sh * (hash(seed * 7 + Math.floor(t * 40)) - 0.5) * 2 };
-    const sw = seg(k, 0.08, 0.6);
-    if (sw > 0 && sw < 1) f.front.push({ k: 'ring', x: P, y: 0, d: lerp(1, 8, outCubic(sw)), w: lerp(0.14, 0.01, sw), c: '#9fd4ff', o: 0.8 * (1 - sw), a0: 0, a1: 360 });
-    sparks(f.front, rng(seed, 42), 34, t, SLAM + 0.08, P, 0.5, { a0: -170, a1: -10, v0: 3, v1: 9, colors: ['#ffffff', '#bfe6ff', '#7cc8ff', '#ffe9a8'], spread: 5.4, g: 9, life: 0.9 });
-  }
-  // the plate flickers out at the end
-  const fo = seg(t, 3.18, 3.46);
-  if (fo > 0) g.o *= fo >= 1 ? 0 : (hash(seed + Math.floor(t * 30)) > fo ? 1 : 0.15) * (1 - fo * 0.5);
-  f.plate.wash = { o: k > 0 ? 0.55 * Math.exp(-14 * k) : 0, c: '#e8f6ff' };
-
-  // Electric arcs crawling along the plate's edges and round the picture
-  const ar = seg(t, 1.0, 1.1) * (1 - seg(t, 3.0, 3.15));
-  if (ar > 0) {
-    const q = Math.floor(t * 16);
-    const busy = t < 2.0 ? 3 : 2;
-    for (let j = 0; j < busy; j++) {
-      const Rz = rng(seed * 31 + q, 43 + j);
-      if (Rz() > 0.75) continue;
-      const pick = Rz();
-      let pts;
-      if (pick < 0.8) {
-        const ey = pick < 0.4 ? -0.64 : 0.64;
-        const xa = P + lerp(-2.6, 2.3, Rz());
-        pts = zap(Rz, xa, ey, xa + lerp(0.5, 1.2, Rz()), ey, 7, 0.16);
-      } else {
-        const a = Rz() * 360;
-        const ax = LAYOUT.avatar.x;
-        const rr = 0.76;
-        pts = zap(Rz, ax + Math.cos(a * DEG) * rr, Math.sin(a * DEG) * rr, ax + Math.cos((a + 70) * DEG) * rr, Math.sin((a + 70) * DEG) * rr, 6, 0.14);
-      }
-      f.gfront.push({ k: 'line', pts, w: 0.09, c: '#6fb7ff', o: 0.35 * ar });
-      f.gfront.push({ k: 'line', pts, w: 0.022, c: '#ffffff', o: ar });
-    }
-  }
-
-  // The name stamped in, letter by letter
-  f.avatar.ring = { c: '#9fd4ff', w: 0.05, p: 1, o: 1 };
-  const T = f.title;
-  T.fill = ['#ffffff', '#d9f0ff', '#7cc8ff'];
-  T.glow = { c: '#59a8ff', o: 0.6 + 0.35 * (ar > 0 ? hash(seed + Math.floor(t * 16)) : 0), r: 0.2 };
-  T.shadow = { dx: 0, dy: 0.035, c: '#00122a', o: 0.9 };
-  T.track = 0.02;
-  T.sub.c = '#9fd4ff';
-  T.sub.o = seg(t, 0.95, 1.05);
-  eachLetter(T, t, 1.0, 0.04, 0.18, (L, p) => {
-    L.s = lerp(2.2, 1, outBack(p, 1.2));
-    L.o = clamp(p * 4);
-  });
-}
-
-// ------------------------------------------------------------------ Ninja
-
-function ninja(f, t, seed) {
-  const P = LAYOUT.plateX;
-  const ax = LAYOUT.avatar.x;
-  // A blade's slash across, a line of it left in the air for a moment
-  const x1 = -3.6;
-  const y1 = 0.95;
-  const x2 = 3.9;
-  const y2 = -0.75;
-  const ang = Math.atan2(y2 - y1, x2 - x1) / DEG;
-  const sp = seg(t, 0.02, 0.2);
-  if (sp > 0 && sp < 1) {
-    const hx = lerp(x1, x2, outCubic(sp));
-    const hy = lerp(y1, y2, outCubic(sp));
-    f.front.push({ k: 'streak', x: hx, y: hy, len: lerp(1, 5, sp), r: ang, w: 0.22, c: '#ff2d48', o: 0.45 });
-    f.front.push({ k: 'streak', x: hx, y: hy, len: lerp(1, 5, sp), r: ang, w: 0.05, c: '#ffffff', o: 1 });
-  }
-  const sl = seg(t, 0.2, 0.55);
-  if (sl > 0 && sl < 1) f.front.push({ k: 'line', pts: [x1, y1, x2, y2], w: lerp(0.04, 0.005, sl), c: '#ffffff', o: 1 - sl });
-  if (t > 0.12) f.flash = { o: 0.25 * Math.exp(-12 * (t - 0.12)), c: '#ffffff' };
-
-  // Ink splashes out where it cut, and the brush paints the banner from left to right
-  const spl = seg(t, 0.16, 0.42);
-  const vanish = seg(t, 3.3, 3.5);
-  const ss = lerp(0.4, 1.04, outCubic(spl));
-  f.gback.push({ a: 'splash', x: P - 0.1, y: 0.06, w: 6.8, h: 2.3, o: clamp(spl * 6) * lerp(1, 0.6, seg(t, 0.6, 1.3)), sx: ss, sy: ss });
-  const pl = f.plate;
-  pl.from = 'left';
-  pl.reveal = outQuint(seg(t, 0.24, 0.72));
-  pl.o = clamp(pl.reveal * 6);
-
-  // The picture out of a puff of smoke, a thin red ring drawn round it
-  const sm = rng(seed, 51);
-  const puff = (list, at, x, y, n, spread, size) => {
-    for (let i = 0; i < n; i++) {
-      const a = sm() * 360 * DEG;
-      const d = lerp(0.1, spread, sm());
-      const s = lerp(0.6, 1.1, sm()) * size;
-      const r0 = sm() * 360;
-      const tau = t - at;
-      if (tau <= 0 || tau >= 0.9) continue;
-      const p = outCubic(tau / 0.9);
-      list.push({
-        a: 'smoke', x: x + Math.cos(a) * d * (0.4 + p), y: y + Math.sin(a) * d * (0.4 + p) * 0.7 - p * 0.15,
-        w: s * lerp(0.5, 1.4, p), h: s * lerp(0.5, 1.4, p), r: r0 + tau * 40, o: 0.85 * (1 - inQuad(tau / 0.9)),
-      });
-    }
-  };
-  puff(f.gfront, 0.42, ax, 0, 8, 0.75, 0.9);
-  f.avatar.o = seg(t, 0.5, 0.64);
-  f.avatar.s = lerp(0.85, 1, outBack(seg(t, 0.5, 0.75)));
-  f.avatar.ring = { c: '#ff4d5e', w: 0.045, p: outCubic(seg(t, 0.55, 0.95)), o: 1 };
-
-  // A red seal stamped at the end of the banner
-  const SEAL = 0.95;
-  const stp = seg(t, SEAL, SEAL + 0.09);
-  f.gfront.push({ a: 'seal', x: P + 2.62, y: 0.2, w: 0.66, h: 0.66, r: -7, o: clamp(stp * 4), sx: lerp(1.9, 1, inCubic(stp)), sy: lerp(1.9, 1, inCubic(stp)) });
-  const sk = t - SEAL - 0.09;
-  let shake = 0;
-  if (sk > 0) shake = 0.035 * Math.exp(-14 * sk) * Math.sin(sk * 80);
-
-  // A throwing star thuds into the top corner and wobbles
-  const HIT = 1.32;
-  const fly = seg(t, 1.12, HIT);
-  const hk = t - HIT;
-  const stx = P + 2.86;
-  const sty = -0.58;
-  if (fly > 0) {
-    const fx = lerp(7, stx, fly);
-    const fy = lerp(-2.6, sty, fly);
-    const r = hk < 0 ? t * 1900 : 380 + 14 * Math.exp(-9 * hk) * Math.sin(hk * 42);
-    f.gfront.push({ a: 'shuriken', x: fx, y: fy, w: 0.62, h: 0.62, r, o: 1 });
-    if (hk < 0) f.front.push({ k: 'streak', x: fx, y: fy, len: 1.4, r: Math.atan2(sty + 2.6, stx - 7) / DEG, w: 0.04, c: '#ffffff', o: 0.5 });
-  }
-  if (hk > 0) {
-    shake += 0.03 * Math.exp(-16 * hk) * Math.sin(hk * 90);
-    sparks(f.gfront, rng(seed, 52), 8, t, HIT, stx - 0.1, sty + 0.05, { a0: 120, a1: 250, v0: 2, v1: 5, colors: ['#ffffff', '#ffd2a0'], g: 6, life: 0.45 });
-  }
-  f.shake = { x: shake, y: shake * 0.5 };
-
-  // The name: white ink, sliding in fast
-  const T = f.title;
-  T.fill = ['#ffffff', '#efe6dc'];
-  T.glow = { c: '#ff2d48', o: 0.32, r: 0.12 };
-  T.shadow = { dx: 0.025, dy: 0.035, c: '#000000', o: 0.85 };
-  T.track = 0.02;
-  T.sub.c = '#ff6a78';
-  T.sub.track = 0.08;
-  T.sub.o = seg(t, 0.6, 0.85);
-  T.sub.dx = (1 - outQuint(seg(t, 0.6, 0.85))) * -0.4;
-  eachLetter(T, t, 0.66, 0.035, 0.3, (L, p) => {
-    L.dx = (1 - outQuint(p)) * -0.55;
-    L.o = clamp(p * 2.2);
-  });
-
-  // Gone in a puff of smoke
-  puff(f.front, 3.26, P - 0.3, 0, 14, 2.6, 1.5);
-  f.group.o = 1 - vanish;
-
-  // Cherry petals drifting through
-  const Rp = rng(seed, 53);
-  for (let i = 0; i < 22; i++) {
-    const at = lerp(0.5, 2.6, Rp());
-    const x0 = lerp(-1.5, 6.5, Rp());
-    const v = lerp(0.9, 1.4, Rp());
-    const s = lerp(0.16, 0.27, Rp());
-    const ph = Rp() * 6.283;
-    const fl = lerp(4, 8, Rp());
-    const tau = t - at;
-    const life = 1.8;
-    if (tau <= 0 || tau >= life) continue;
-    f.front.push({
-      a: 'petal', x: x0 - tau * v * 1.6 + Math.sin(tau * 2.4 + ph) * 0.25, y: -2.6 + tau * v * 1.5, w: s, h: s * 0.8,
-      r: ph * 57 + tau * 160, sx: Math.cos(ph + tau * fl), o: clamp(tau * 4) * (1 - seg(tau, life - 0.4, life)),
-    });
-  }
-}
-
-// ------------------------------------------------------------------ Pixel
-
-function pixel(f, t, seed, A, name) {
-  const P = LAYOUT.plateX;
-  const ax = LAYOUT.avatar.x;
-  const snap = (v) => Math.round(v * 20) / 20;
-  // An old screen switching on: a line of light, then the window
-  const ln = outCubic(seg(t, 0, 0.12));
-  const off1 = seg(t, 3.2, 3.32);
-  const off2 = seg(t, 3.32, 3.44);
-  if (t < 0.32) {
-    f.front.push({ k: 'glow', x: P, y: 0, w: lerp(0.1, 6.4, ln), h: 0.07, c: '#ffffff', o: 1 - seg(t, 0.2, 0.32) });
-    f.front.push({ k: 'glow', x: P, y: 0, w: lerp(0.3, 7, ln), h: 0.5, c: '#ff9fb2', o: 0.6 * (1 - seg(t, 0.2, 0.32)) });
-  }
-  const pl = f.plate;
-  pl.from = 'center';
-  pl.reveal = 1 - outCubic(off2);
-  pl.sy = Math.max(0.03, outCubic(seg(t, 0.1, 0.24))) * (1 - off1 * 0.97);
-  pl.o = t < 0.1 || off2 >= 1 ? 0 : 1;
-  pl.wash = { o: t > 0.1 ? Math.max(1 - seg(t, 0.22, 0.5), off1) : 0, c: '#ffffff' };
-  if (off2 > 0) {
-    const d = seg(t, 3.44, 3.62);
-    if (d < 1) f.front.push({ k: 'glow', x: P, y: 0, w: lerp(0.5, 0.06, d), h: lerp(0.5, 0.06, d), c: '#ffffff', o: 1 - d });
-  }
-  // scan lines over it, and a brighter band rolling down
-  const on = t > 0.24 && t < 3.2;
-  f.gfront.push({ a: 'scanlines', x: P, y: 0, w: pl.w - 0.2, h: pl.h - 0.2, o: on ? 0.2 : 0 });
-  if (on) f.gfront.push({ k: 'glow', x: P, y: lerp(-0.6, 0.6, ((t - 0.24) / 1.8) % 1), w: 5.6, h: 0.22, c: '#ffffff', o: 0.07 });
-
-  // The picture comes in coarse, then finer, then sharp, in a square pixel frame
-  f.avatar.shape = 'square';
-  f.avatar.pixels = t < 0.38 ? 4 : t < 0.48 ? 8 : t < 0.58 ? 16 : 0;
-  f.avatar.o = t < 0.3 || t > 3.2 ? 0 : 1;
-  f.avatar.ring = { c: A, w: 0, p: 0, o: 0 };
-  f.gfront.push({ a: 'frame', x: ax, y: 0, w: 1.56, h: 1.56, o: f.avatar.o });
-
-  // The name typed in the pixel font, a block cursor after it
-  const T = f.title;
-  T.font = pixelReady(name) ? 'pixel' : 'sans';
-  T.fill = ['#ffffff', '#ffe3ea'];
-  T.glow = { c: '#ff3b5c', o: 0, r: 0 };
-  T.shadow = { dx: 0.055, dy: 0.055, c: '#2b1d6b', o: 1 };
-  T.o = t > 3.2 ? 0 : 1;
-  T.sub.font = 'pixel';
-  T.sub.c = '#ff6b85';
-  T.sub.text = 'JOINED THE ROOM!';
-  T.sub.o = t < 0.4 ? 0 : 1;
-  const start = 0.5;
-  const step = 0.07;
-  let shown = 0;
-  T.letters.forEach((L, i) => {
-    L.o = t >= start + i * step ? 1 : 0;
-    if (L.o) shown = i + 1;
-  });
-  const done = start + T.letters.length * step;
-  T.cursor = { o: t < start || t > 3.2 ? 0 : t < done ? 1 : Math.floor((t - done) * 2.5) % 2 === 0 ? 1 : 0, at: shown };
-
-  // Coins hop out of the window's top, turning
-  const C = rng(seed, 61);
-  for (let i = 0; i < 7; i++) {
-    const at = 1.25 + i * 0.11;
-    const x0 = P + lerp(-1.6, 2.6, C());
-    const vx = lerp(-1.2, 1.2, C());
-    const vy = -lerp(4.2, 5.6, C());
-    const tau = t - at;
-    if (tau <= 0 || tau >= 1.1) continue;
-    const turn = Math.cos(Math.floor(tau * 16) * 0.9);
-    f.gfront.push({
-      a: 'coin', x: snap(x0 + vx * tau), y: snap(-0.68 + vy * tau + 6 * tau * tau), w: 0.34, h: 0.34,
-      sx: Math.abs(turn) < 0.25 ? 0.2 : turn, o: tau > 0.85 ? (Math.floor(tau * 20) % 2 ? 0 : 1) : 1,
-    });
-  }
-  // Pixel stars blinking round the window
-  const S = rng(seed, 62);
-  for (let i = 0; i < 9; i++) {
-    const at = lerp(0.7, 3.0, S());
-    const x = P + (S() < 0.5 ? -1 : 1) * lerp(1.6, 3.3, S());
-    const y = (S() < 0.5 ? -1 : 1) * lerp(0.82, 1.1, S());
-    const p = seg(t, at, at + 0.5);
-    if (p <= 0 || p >= 1) continue;
-    const size = [0.4, 0.75, 1, 0.75, 0.4][Math.min(4, Math.floor(p * 5))];
-    f.front.push({ a: 'star', x: snap(x), y: snap(y), w: 0.36 * size, h: 0.36 * size, o: 1 });
-  }
-}
-
-// ------------------------------------------------------------------ Kindred (earned)
-
-const KINDRED = ['#ffb84d', '#f0469b', '#8c52ff', '#4dd0e1'];
-
-function kindred(f, t, seed) {
-  const P = LAYOUT.plateX;
-  const ax = LAYOUT.avatar.x;
-  const MEET = 0.9;
-  const BLOOM = 1.42;
-  // Four lights, one for each friend, coming from the four corners and meeting in the middle; after
-  // the bloom they go round the plate (z > 0: in front of it), at the end out again
-  const orb = (j, tt) => {
-    if (tt < BLOOM) {
-      const e = inOut(seg(tt, 0, MEET));
-      const th = (45 + 90 * j + 230 * e) * DEG;
-      const r = 4.3 * (1 - e);
-      return { x: P + Math.cos(th) * r, y: Math.sin(th) * r * 0.55, z: 1 };
-    }
-    const ph = (45 + 90 * j + 30 * (tt - BLOOM)) * DEG;
-    const r = outBack(seg(tt, BLOOM, BLOOM + 0.5), 1.4) + inCubic(seg(tt, 3.2, 3.62)) * 2.2;
-    return { x: P + Math.cos(ph) * 3.35 * r, y: Math.sin(ph) * 0.95 * r, z: Math.sin(ph) };
-  };
-  const side = (z) => (z >= 0 ? f.gfront : f.gback);
-  if (t < MEET || t > BLOOM) {
-    const fade = 1 - seg(t, 3.5, 3.72);
-    for (let j = 0; j < 4; j++) {
-      const c = KINDRED[j];
-      let prev = orb(j, t);
-      for (let n = 1; n <= 9; n++) {
-        const tt = t - n * 0.03;
-        if (tt < 0 || (tt > MEET && tt < BLOOM)) break;
-        const p = orb(j, tt);
-        side(p.z).push({ k: 'line', pts: [prev.x, prev.y, p.x, p.y], w: 0.09 * (1 - n / 10), c, o: 0.75 * (1 - n / 10) * fade });
-        prev = p;
-      }
-      const p = orb(j, t);
-      const depth = t > BLOOM ? lerp(0.75, 1.1, (p.z + 1) / 2) : 1;
-      side(p.z).push({ k: 'dot', x: p.x, y: p.y, s: 0.5 * depth, c, o: 0.8 * fade });
-      side(p.z).push({ k: 'dot', x: p.x, y: p.y, s: 0.16 * depth, c: '#ffffff', o: fade });
-    }
-  }
-  // Once round the plate, threads of light link them along their way
-  if (t > BLOOM + 0.25 && t < 3.3) {
-    const to = seg(t, BLOOM + 0.25, BLOOM + 0.7) * (1 - seg(t, 3.1, 3.3));
-    for (let j = 0; j < 4; j++) {
-      const a0 = 45 + 90 * j + 30 * (t - BLOOM);
-      let px = null;
-      let py = null;
-      for (let s = 0; s <= 12; s++) {
-        const ph = (a0 + (s / 12) * 90) * DEG;
-        const x = P + Math.cos(ph) * 3.35;
-        const y = Math.sin(ph) * 0.95;
-        if (px !== null) side(Math.sin(ph)).push({ k: 'line', pts: [px, py, x, y], w: 0.025, c: KINDRED[(j + (s > 6 ? 1 : 0)) % 4], o: 0.55 * to });
-        px = x;
-        py = y;
-      }
-    }
-  }
-  // Where they meet: a heart that beats twice and blooms into the plate
-  const hp = outBack(seg(t, MEET - 0.02, MEET + 0.16), 2);
-  const beat = 1 + 0.16 * pulse(t, 1.08, 0.05) + 0.16 * pulse(t, 1.3, 0.05);
-  const bloom = seg(t, BLOOM, BLOOM + 0.3);
-  const hs = hp * beat * lerp(1, 1.7, outCubic(bloom));
-  if (t > MEET - 0.02 && bloom < 1) {
-    f.back.push({ k: 'glow', x: P, y: 0, w: 2.6 * hs, h: 2.3 * hs, c: '#ff6fa8', o: 0.7 * (1 - bloom) });
-    f.back.push({ a: 'heart', x: P, y: 0, w: 0.95 * hs, h: 0.86 * hs, o: 1 - bloom });
-  }
-  if (t > MEET) f.flash = { o: 0.18 * Math.exp(-10 * (t - MEET)) + (t > BLOOM ? 0.22 * Math.exp(-9 * (t - BLOOM)) : 0), c: '#ffe7d0' };
-  const rw = seg(t, BLOOM, BLOOM + 0.6);
-  if (rw > 0 && rw < 1) f.front.push({ k: 'ring', x: P, y: 0, d: lerp(0.6, 7.5, outCubic(rw)), w: lerp(0.1, 0.01, rw), c: '#ffb3d1', o: 0.8 * (1 - rw), a0: 0, a1: 360 });
-
-  const pl = f.plate;
-  pl.from = 'center';
-  pl.reveal = outQuint(seg(t, BLOOM, BLOOM + 0.45)) * (1 - inCubic(seg(t, 3.3, 3.58)));
-  pl.o = t > BLOOM ? 1 : 0;
-  pl.wash = { o: 0.85 * (1 - seg(t, BLOOM + 0.05, BLOOM + 0.5)), c: '#fff1e6' };
-  pl.sheen = { p: seg(t, 2.1, 2.8), o: 0.5 };
-  // the heart once more as it goes
-  const hb = seg(t, 3.52, 3.8);
-  if (hb > 0 && hb < 1) {
-    const s = outBack(seg(hb, 0, 0.4));
-    f.front.push({ a: 'heart', x: P, y: 0, w: 0.7 * s, h: 0.64 * s, o: 1 - seg(hb, 0.5, 1) });
-  }
-
-  // The picture, its ring in the four colours
-  const ap = seg(t, BLOOM + 0.12, BLOOM + 0.5);
-  f.avatar.s = outBack(ap, 1.8) * (1 - inBack(seg(t, 3.3, 3.55)));
-  f.avatar.o = clamp(ap * 5) * (1 - seg(t, 3.45, 3.55));
-  f.avatar.ring = { c: '#ffd59a', w: 0, p: 0, o: 0 };
-  f.gfront.push({ a: 'ring', x: ax, y: 0, w: 1.6, h: 1.6, r: t * 40, o: f.avatar.o, sx: f.avatar.s, sy: f.avatar.s });
-
-  // The name, warm, rising gently
-  const T = f.title;
-  T.fill = ['#fff3df', '#ffc27a', '#ff8fb8'];
-  T.glow = { c: '#f0469b', o: 0.5, r: 0.18 };
-  T.shadow = { dx: 0, dy: 0.035, c: '#3a0a2a', o: 0.75 };
-  T.sub.c = '#ffd59a';
-  const tOut = seg(t, 3.15, 3.32);
-  T.sub.o = seg(t, BLOOM + 0.25, BLOOM + 0.55) * (1 - tOut);
-  eachLetter(T, t, BLOOM + 0.32, 0.05, 0.6, (L, p) => {
-    L.o = clamp(p * 2.5) * (1 - tOut);
-    L.dy = (1 - outBack(p, 1.6)) * 0.3;
-  });
-
-  // Little hearts rising from the plate
-  const H = rng(seed, 71);
-  for (let i = 0; i < 14; i++) {
-    const at = lerp(1.9, 3.0, H());
-    const x = P + lerp(-2.4, 2.8, H());
-    const s = lerp(0.12, 0.22, H());
-    const c = KINDRED[Math.floor(H() * 4)];
-    const ph = H() * 6.283;
-    const tau = t - at;
-    if (tau <= 0 || tau >= 1.2) continue;
-    f.front.push({ k: 'heart', x: x + Math.sin(tau * 3 + ph) * 0.12, y: -0.5 - tau * 1.1, s: s * outBack(seg(tau, 0, 0.25)), r: Math.sin(tau * 4 + ph) * 15, c, o: 1 - seg(tau, 0.7, 1.2) });
-  }
-}
-
 // ------------------------------------------------------------------ the looks' styles
 
 /** A look's palette: its file's colours over the style's own. */
@@ -1259,237 +816,6 @@ function letterX(i, n) {
   const w = Math.min(0.34, LAYOUT.title.max / Math.max(1, n));
   return LAYOUT.title.x + (i + 0.5) * w;
 }
-
-/**
- * Café: a chalk menu board in a wooden frame slides along the wall under two pendant lamps that swing in;
- * the picture sits in a cup on its saucer with steam curling off it, and the name is chalked onto the
- * board letter by letter, a little chalk dust at each. Notes of the café's music drift past.
- * Drawings: plate (the board), lamp, cup (the saucer ring round the picture), steam, note.
- */
-const CAFE = {
-  lamp: '#ffd9a0', pool: '#ffb766', chalk: '#f4efe4', chalk2: '#d9cfbd', dust: '#efe7d8', sub: '#e8b27a',
-  ring: '#f8e8d0', cord: '#2a1a10', glow: '#ffcf8a',
-};
-
-function cafe(f, t, seed, A, name, given) {
-  const C = paletteOf(CAFE, given);
-  const P = LAYOUT.plateX;
-  const ax = LAYOUT.avatar.x;
-  const inn = outCubic(seg(t, 0, 0.5));
-  const gone = seg(t, 3.3, 3.8);
-  f.dim = 0.5 * inn * (1 - gone);
-  f.vig = 0.78 * inn * (1 - gone);
-
-  // Two pendant lamps come down on their cords and swing a little; warm pools of light under them
-  const away = inCubic(seg(t, 3.15, 3.65));
-  [[P - 1.55, 0.0], [P + 1.95, 0.12]].forEach(([lx, d], k) => {
-    const down = outBack(seg(t, 0.05 + d, 0.6 + d), 1.4);
-    const ly = lerp(-5.4, -1.32, down) - 4.2 * away;
-    const sw = 4 * Math.sin(t * 1.7 + k * 1.3) * (0.6 + 0.4 * (1 - seg(t, 0.6, 2.0)));
-    const on = seg(t, 0.45 + d, 0.75 + d) * (1 - away);
-    f.back.push({ k: 'line', pts: [lx, ly - 0.3, lx + Math.sin(sw * DEG) * -4.6, ly - 4.9], w: 0.018, c: C.cord, o: 0.9 * seg(t, 0.05, 0.2) });
-    f.back.push({ k: 'glow', x: lx, y: ly + 1.05, w: 3.4, h: 2.6, c: C.pool, o: 0.32 * on });
-    f.back.push({ k: 'glow', x: lx, y: ly + 0.25, w: 0.9, h: 0.7, c: C.lamp, o: 0.85 * on });
-    f.back.push({ a: 'lamp', x: lx + Math.sin(sw * DEG) * 0.3, y: ly, w: 0.95, h: 0.86, r: sw, o: seg(t, 0.05, 0.25) * (1 - away) });
-  });
-
-  // The board slides in from the right along the wall, stops with a little rock; at the end it slides on
-  const STOP = 0.95;
-  const inP = seg(t, 0.3, STOP);
-  const out = inCubic(seg(t, 3.18, 3.62));
-  const k = t - STOP;
-  f.group.x = lerp(7.5, 0, outCubic(inP)) - 8.5 * out;
-  f.group.r = k < 0 ? lerp(-3, -1, inP) : -2.2 * Math.exp(-5 * k) * Math.sin(k * 13);
-  f.group.y = k < 0 ? 0 : -0.04 * Math.exp(-7 * k) * Math.abs(Math.sin(k * 15));
-  f.group.o = seg(t, 0.3, 0.42) * (1 - seg(t, 3.5, 3.62));
-  if (k > 0) {
-    f.shake = { x: 0.03 * Math.exp(-14 * k) * Math.sin(k * 60), y: 0 };
-    // chalk dust shaken off the board's edges as it stops
-    const R = rng(seed, 21);
-    for (let i = 0; i < 18; i++) {
-      const left = i % 3 !== 0;
-      const x0 = left ? P - 2.9 + R() * 0.3 : P + 2.6 + R() * 0.3;
-      const y0 = lerp(-0.6, 0.6, R());
-      const life = lerp(0.7, 1.3, R());
-      if (k >= life) continue;
-      f.front.push({
-        k: 'dot', x: thrown(x0, (left ? -1 : 1) * lerp(0.3, 1.2, R()), 0, 2.5, k), y: thrown(y0, -lerp(0, 0.5, R()), 0.9, 2.5, k),
-        s: lerp(0.04, 0.1, R()) * (1 + k), c: C.dust, o: 0.6 * (1 - seg(k, life * 0.4, life)),
-      });
-    }
-  }
-
-  // The picture in a cup on its saucer; steam curls up off it
-  f.avatar.ring = { c: C.ring, w: 0.06, p: outCubic(seg(t, STOP - 0.1, STOP + 0.4)), o: 1 };
-  f.gback.push({ a: 'cup', x: ax, y: 0.05, w: 1.95, h: 1.95, o: 1 });
-  const R2 = rng(seed, 22);
-  for (let i = 0; i < 4; i++) {
-    const at = 1.1 + i * 0.5 + R2() * 0.2;
-    const tau = t - at;
-    const life = 1.5;
-    if (tau <= 0 || tau >= life) continue;
-    const q = tau / life;
-    f.gfront.push({
-      a: 'steam', x: ax + (i % 2 ? 0.12 : -0.1) + Math.sin(tau * 2.6 + i) * 0.12, y: -0.75 - q * 1.15, w: 0.5, h: 0.9,
-      r: Math.sin(tau * 2 + i) * 10, sx: i % 2 ? -1 : 1, sy: 1, o: 0.75 * Math.sin(Math.PI * q) * (1 - out),
-    });
-  }
-
-  // The name, chalked onto the board: each letter comes with a tremble and a little dust
-  const T = f.title;
-  T.font = 'look';
-  T.fill = [C.chalk, C.chalk2];
-  T.glow = { c: C.glow, o: 0.12, r: 0.12 };
-  T.shadow = { dx: 0.01, dy: 0.025, c: '#000000', o: 0.35 };
-  T.sub.c = C.sub;
-  T.sub.o = seg(t, STOP + 0.05, STOP + 0.3) * (1 - seg(t, 3.2, 3.35));
-  T.sub.dx = (1 - outCubic(seg(t, STOP + 0.05, STOP + 0.35))) * 0.25;
-  const n = T.letters.length;
-  const step = Math.min(0.09, 0.9 / Math.max(1, n));
-  const write0 = STOP + 0.15;
-  eachLetter(T, t, write0, step, 0.16, (L, p, i) => {
-    L.o = clamp(p * 2.2);
-    L.dy = (1 - p) * 0.04;
-    L.r = (1 - p) * (i % 2 ? 4 : -4);
-    L.s = lerp(1.08, 1, p);
-  });
-  const R3 = rng(seed, 23);
-  for (let i = 0; i < n; i++) {
-    const tau = t - (write0 + i * step + 0.05);
-    const x = letterX(i, n);
-    for (let j = 0; j < 2; j++) {
-      const vx = (R3() - 0.5) * 0.5;
-      const vy = lerp(0.1, 0.4, R3());
-      if (tau <= 0 || tau >= 0.7) continue;
-      f.gfront.push({ k: 'dot', x: x + vx * tau, y: 0.32 + vy * tau, s: 0.035, c: C.dust, o: 0.7 * (1 - tau / 0.7) });
-    }
-  }
-
-  // Notes of the café's music drift up past the board
-  const R4 = rng(seed, 24);
-  for (let i = 0; i < 6; i++) {
-    const at = lerp(1.1, 2.6, R4());
-    const x0 = P + lerp(-1.5, 3.2, R4());
-    const tau = t - at;
-    const life = 1.3;
-    const s = lerp(0.3, 0.42, R4());
-    const ph = R4() * 6.283;
-    if (tau <= 0 || tau >= life) continue;
-    f.front.push({
-      a: 'note', x: x0 + Math.sin(tau * 3 + ph) * 0.15, y: -0.55 - tau * 0.75, w: s, h: s * 1.3, r: Math.sin(tau * 3.5 + ph) * 14,
-      o: Math.sin(Math.PI * (tau / life)) * 0.9,
-    });
-  }
-}
-
-/**
- * Beam: a stormy night at sea. Rain slants through the dark; a lighthouse's beam sweeps in from the right,
- * and where it passes the brass plate in its rope and the name light up, the picture in a porthole. A gull
- * crosses the light; at the end the beam swings away and the dark takes it back.
- * Drawings: plate (the brass plate laid in rope), porthole (round the picture), gull.
- */
-const BEAM = {
-  night: '#061016', beam: '#fff1c4', core: '#fffaf0', rain: '#bcd8e2', fog: '#2c5560', gold: '#f2c46a',
-  gold2: '#c9902e', ink: '#fff6dc', sub: '#f2c46a', ring: '#e8c06a', glint: '#fff2d0',
-};
-
-function beam(f, t, seed, A, name, given) {
-  const C = paletteOf(BEAM, given);
-  const P = LAYOUT.plateX;
-  const ax = LAYOUT.avatar.x;
-  const inn = outCubic(seg(t, 0, 0.45));
-  const gone = seg(t, 3.3, 3.8);
-  f.dim = 0.66 * inn * (1 - gone);
-  f.vig = 0.95 * inn * (1 - gone);
-
-  // Rain slanting down through it all
-  const R = rng(seed, 31);
-  const rainO = seg(t, 0, 0.4) * (1 - seg(t, 3.4, 3.8));
-  for (let i = 0; i < 46; i++) {
-    const x0 = lerp(-7.5, 8.5, R());
-    const sp = lerp(5.5, 8.5, R());
-    const ph = R();
-    const len = lerp(0.22, 0.42, R());
-    const y = ((ph * 7 + t * sp) % 7) - 3.5;
-    f.back.push({ k: 'streak', x: x0 - (y + 3.5) * 0.28, y, len, r: 105, w: 0.012, c: C.rain, o: 0.32 * rainO });
-  }
-  // Low fog drifting
-  for (let i = 0; i < 3; i++) {
-    f.back.push({ k: 'glow', x: lerp(-4, 4, i / 2) + Math.sin(t * 0.4 + i) * 0.6, y: 1.3, w: 5.5, h: 1.4, c: C.fog, o: 0.45 * inn * (1 - gone) });
-  }
-
-  // The beam: from the lighthouse far off to the right, sweeping across to the left, then back to rest
-  // behind the plate, breathing; at the end it swings away to the left
-  const sx = P + 6.8;
-  const sy = -2.2;
-  const sweep = inOut(seg(t, 0.2, 1.35));
-  const back = inOut(seg(t, 1.35, 2.1));
-  const leave = inCubic(seg(t, 3.0, 3.55));
-  let tx = lerp(P + 5.5, P - 4.2, sweep);
-  tx = lerp(tx, P + 0.6, back);
-  tx = lerp(tx, P - 7.5, leave);
-  const ty = lerp(0.25, 0.1, back);
-  const bo = seg(t, 0.15, 0.35) * (1 - seg(t, 3.35, 3.6));
-  const breathe = 1 + 0.08 * Math.sin(t * 3.1);
-  f.back.push({ k: 'shaft', x1: sx, y1: sy, w1: 0.28, x2: tx, y2: ty, w2: 3.2 * breathe, c: C.beam, o: 0.22 * bo });
-  f.back.push({ k: 'shaft', x1: sx, y1: sy, w1: 0.12, x2: tx, y2: ty, w2: 1.4 * breathe, c: C.core, o: 0.2 * bo });
-  f.back.push({ k: 'glow', x: sx, y: sy, w: 1.6, h: 1.6, c: C.core, o: 0.8 * bo });
-  f.back.push({ k: 'glow', x: tx, y: ty + 0.2, w: 4.2, h: 2.4, c: C.beam, o: 0.24 * bo });
-  // rain caught in the light shines
-  const R5 = rng(seed, 35);
-  for (let i = 0; i < 14; i++) {
-    const u = lerp(0.35, 1, R5());
-    const ph = R5();
-    const y0 = lerp(sy, ty, u);
-    const x0 = lerp(sx, tx, u) + (R5() - 0.5) * 2.2 * u;
-    const yy = y0 + ((ph * 1.6 + t * 6) % 1.6) - 0.8;
-    f.back.push({ k: 'streak', x: x0, y: yy, len: 0.3, r: 105, w: 0.018, c: C.core, o: 0.55 * bo });
-  }
-
-  // How lit the plate is: where the beam has passed (and stays while it rests behind it)
-  const passed = clamp((P + 3.2 - lerp(P + 5.5, P - 4.2, sweep)) / 6.4);
-  const lit = Math.max(passed, back) * (1 - leave * 0.9);
-  const PL = f.plate;
-  PL.o = seg(t, 0.25, 0.5) * (1 - seg(t, 3.45, 3.7));
-  PL.wash = { o: 0.78 * (1 - lit), c: C.night };
-  PL.sheen = { p: clamp(1 - (tx - (P - 3)) / 6), o: 0.55 * bo * (1 - back) };
-  PL.edge = { o: 0, c: C.gold };
-  f.group.o = 1;
-  f.group.y = Math.sin(t * 1.4) * 0.03 * seg(t, 0.5, 1.2);
-  f.group.r = Math.sin(t * 1.1) * 0.6 * seg(t, 0.5, 1.2);
-
-  // The picture behind a porthole's glass, its brass catching the light
-  f.avatar.o = seg(t, 0.25, 0.5) * (1 - seg(t, 3.45, 3.7));
-  f.avatar.ring = { c: C.ring, w: 0.05, p: 1, o: lit };
-  f.gfront.push({ a: 'porthole', x: ax, y: 0, w: 1.86, h: 1.86, o: f.avatar.o });
-  twinkles(f.front, rng(seed, 36), 6, t, 1.2, 3.0, { x0: -2.9, x1: 3.2, y0: -0.8, y1: 0.8 }, C.glint, 0.24);
-
-  // The name lights up letter by letter as the beam passes over it
-  const T = f.title;
-  T.font = 'look';
-  T.fill = [C.ink, C.gold, C.gold2];
-  T.shadow = { dx: 0, dy: 0.035, c: '#000000', o: 0.7 };
-  const n = T.letters.length;
-  T.glow = { c: C.gold, o: 0.45 * lit, r: 0.16 };
-  T.sub.c = C.sub;
-  T.sub.o = lit * (1 - seg(t, 3.2, 3.4));
-  const beamAt = lerp(P + 5.5, P - 4.2, sweep);
-  T.letters.forEach((L, i) => {
-    const x = letterX(i, n);
-    const hit = clamp((x + 0.4 - beamAt) / 0.8);
-    const q = Math.max(hit, back);
-    L.o = (0.18 + 0.82 * q) * (1 - seg(t, 3.3 + i * 0.01, 3.5 + i * 0.01));
-    L.s = 1 + 0.12 * Math.sin(Math.PI * hit) * (1 - back);
-  });
-
-  // A gull crosses the light
-  const g = seg(t, 1.5, 3.3);
-  if (g > 0 && g < 1) {
-    const flap = Math.sin(t * 13);
-    f.front.push({ a: 'gull', x: lerp(-5.2, 5.6, g), y: -1.55 - Math.sin(g * 3.1) * 0.35, w: 0.9, h: 0.5, r: -6 + flap * 3, sy: 0.75 + 0.25 * flap, o: 0.95 });
-  }
-}
-
 
 // ------------------------------------------------------------------ the looks' styles, for any look
 //
@@ -1952,29 +1278,6 @@ function deal(f, t, seed, A, name, given) {
   });
 }
 
-/** A built-in scene used as a look's style, its colours turned into the look's ("#from": "#to" pairs). */
-function recolourFrame(f, map) {
-  const m = (c) => (typeof c === 'string' && map[c.toLowerCase()]) || c;
-  const pieces = (list) => list.forEach((p) => {
-    if (p.c) p.c = m(p.c);
-  });
-  [f.back, f.front, f.gback, f.gmid, f.gfront].forEach(pieces);
-  f.flash.c = m(f.flash.c);
-  f.plate.edge.c = m(f.plate.edge.c);
-  f.plate.wash.c = m(f.plate.wash.c);
-  f.avatar.ring.c = m(f.avatar.ring.c);
-  const T = f.title;
-  T.fill = T.fill.map(m);
-  T.glow.c = m(T.glow.c);
-  T.sub.c = m(T.sub.c);
-}
-
-const STYLES = { cafe, beam, drop, rise, mist, flicker, ember, stamp, swing, assemble, deal };
-/** The approved scenes a look's entrance may use as its style, with its own drawings and colours. */
-const SCENES = ['spotlight', 'warp', 'royal', 'thunder', 'ninja', 'pixel'];
-
-
-const MOVES = { hello, spotlight, warp, royal, thunder, ninja, pixel, kindred };
 
 /**
  * What an entrance shows t seconds after it began: the seed varies its bits, the name and the
@@ -1991,19 +1294,15 @@ function entranceFrame(id, t, seed, name, accent) {
     f.plate.o = 0;
     return f;
   }
-  if (def.data) {
-    if (SCENES.includes(def.style)) {
-      // an approved scene as the look's style: its motion, the look's drawings, typeface and colours
-      MOVES[def.style](f, t, seed | 0, A, name || '');
-      recolourFrame(f, def.recolor);
-      if (def.style !== 'pixel') f.title.font = 'look';
-    } else {
-      (STYLES[def.style] || hello)(f, t, seed | 0, A, name || '', def.palette);
-    }
-    // the look's own words over the name, after the motion (a scene has words of its own)
+  if (def.timeline) {
+    // its own motion, recorded (its colours, typeface and words as they were made)
+    replayTimeline(f, def.timeline, t, seed | 0, name || '', A);
+  } else if (def.data) {
+    STYLES[def.style](f, t, seed | 0, A, name || '', def.palette);
+    // the look's own words over the name, after the motion
     if (def.sub) f.title.sub.text = def.sub.toUpperCase();
   } else {
-    MOVES[def.id](f, t, seed | 0, A, name || '');
+    hello(f, t, seed | 0, A);
   }
   return f;
 }
