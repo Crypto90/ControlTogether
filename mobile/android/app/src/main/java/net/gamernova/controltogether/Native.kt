@@ -62,6 +62,8 @@ object Native {
     external fun skinCheck(data: ByteArray): Boolean
     /** A premium emote pack's file is the project's (ct_emote_pack_check). */
     external fun emotePackCheck(data: ByteArray): Boolean
+    /** A nameplate's pictures file is the project's (ct_plate_art_check). */
+    external fun plateArtCheck(data: ByteArray): Boolean
     external fun emotePackData(pack: String, emotes: String, feelings: String): Boolean
     /** A premium entrance's file is the project's (ct_entrance_check). */
     external fun entranceCheck(data: ByteArray): Boolean

@@ -21,7 +21,7 @@ import { allPacks } from './emotemotion.js';
 import { allEntrances, entranceFrame } from './entrancemotion.js';
 import { drawEntrance } from './entrances.js';
 import { entranceArt, onEntrances, wantEntrance } from './entrancefiles.js';
-import { allPlates, nameplateOf } from './nameplates.js';
+import { allPlates } from './nameplates.js';
 import { plateFrame, plateName } from './plateview.js';
 
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -48,8 +48,9 @@ function light(hex) {
 export function setPieces(lookId) {
   const pack = allPacks().find((p) => p.id !== 'free' && (p.look === lookId || p.id === lookId)) || null;
   const entrance = allEntrances().find((e) => e.id !== 'hello' && (e.look === lookId || e.id === lookId)) || null;
-  const served = Object.entries(allPlates()).find(([, p]) => p.look === lookId);
-  const plate = served ? served[0] : nameplateOf(lookId) ? lookId : '';
+  // Its nameplate: the one the looks server lists for it (plates.json: its numbers; its pictures come as a file)
+  const served = Object.entries(allPlates()).find(([id, p]) => p.look === lookId || id === lookId);
+  const plate = served ? served[0] : '';
   return { pack, entrance, plate };
 }
 

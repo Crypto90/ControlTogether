@@ -2963,6 +2963,12 @@ int main()
 	CHECK(ct_emote_pack_check(not_a_pack.data(), not_a_pack.size()) == 0);
 	CHECK(ct_emote_pack_check(not_a_skin.data(), not_a_skin.size()) == 0);
 	CHECK(ct_emote_pack_check(nullptr, 10) == 0);
+	// And a nameplate's pictures (coplay/nameplateart.h)
+	std::vector<uint8_t> not_a_plate(4000, 0x3c);
+	std::memcpy(not_a_plate.data(), "PSPL\x01", 5);
+	CHECK(ct_plate_art_check(not_a_plate.data(), not_a_plate.size()) == 0);
+	CHECK(ct_plate_art_check(not_a_pack.data(), not_a_pack.size()) == 0);
+	CHECK(ct_plate_art_check(nullptr, 10) == 0);
 	// An entrance too (coplay/emotepack.h "PSEN"), and a pack is never an entrance
 	std::vector<uint8_t> not_an_entrance(4000, 0x3c);
 	std::memcpy(not_an_entrance.data(), "PSEN\x01", 5);

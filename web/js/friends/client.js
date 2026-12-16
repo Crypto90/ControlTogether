@@ -39,7 +39,6 @@ import { DEFAULT_FRIENDS_URL, PAGE_URL } from '../servers.js';
 import { chatHtml, withEmoji } from './chattext.js';
 import { cleanGift, cleanOpened, lineOf, makeGift, makeOpened } from './gift.js';
 import { padField } from './pad.js';
-import { nameplateOf } from '../nameplates.js';
 import * as fc from './crypto.js';
 import { publicFromPrivate } from './p256.js';
 import { WriteQueue } from './store.js';
@@ -542,9 +541,12 @@ export function ownedField(v) {
   return { items: items.sort(), all: v.all === true };
 }
 
-/** A profile's "plate": a nameplate's id (nameplates.js) as it is, else ''. */
+/**
+ * A profile's "plate": a nameplate's id as it is (of the looks server's list, which may come after: any
+ * id of its form, as coplay's NameplateIdForm), else ''.
+ */
 function plateField(v) {
-  return typeof v === 'string' && nameplateOf(v) ? v : '';
+  return typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(v) ? v : '';
 }
 
 function avatarUrl(f) {

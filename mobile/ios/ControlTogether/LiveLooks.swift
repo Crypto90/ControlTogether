@@ -140,6 +140,8 @@ enum LiveLooks {
             if let pack = message["pack"] as? String {
                 Emotes.wantPack(pack) { data in reply("ctLive.emotePack(\(jsQuote(data.base64EncodedString())))") }
             }
+        case "look-plate-art":
+            Plates.wanted(message) { b64 in DispatchQueue.main.async { reply("ctLive.plateArt(\(jsQuote(b64)))") } }
         case "look-entrance":
             if let entrance = message["entrance"] as? String {
                 Entrances.want(entrance) { data in reply("ctLive.entrance(\(jsQuote(data.base64EncodedString())))") }

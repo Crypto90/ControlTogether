@@ -8,7 +8,6 @@ import "controls" as C
 import "controls/padshapes.js" as Shapes
 import "controls/emotemotion.js" as EmoteMotion
 import "controls/entrancemotion.js" as EntranceMotion
-import "controls/nameplates.mjs" as Plates
 
 // This week's look, once per look (Chiaki.scenes.weeklyNotice, docs/stream-scenes.md), and from the
 // start page's "New this week" (WeekBanner.qml) at any time: a showcase of its set, all of it at once,
@@ -42,7 +41,9 @@ C.ModalDialog {
             return "";
         const served = Chiaki.skins ? (Chiaki.skins.servedPlates || []) : [];
         const p = served.find((x) => x.look === notice.lookId);
-        return p ? p.id : Plates.nameplateOf(notice.lookId) ? notice.lookId : "";
+        // The looks server's list names it (its numbers; its pictures come as a file, Nameplate.qml)
+        const own = served.find((x) => x.id === notice.lookId);
+        return p ? p.id : own ? own.id : "";
     }
     // Its emote pack and entrance come as signed files (the app knows only the free pack and Pop in),
     // asked for as the window opens, shown once they are here (as LookSetStage.qml)

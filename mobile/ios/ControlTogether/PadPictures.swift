@@ -221,6 +221,12 @@ final class PadPictures: NSObject, WKScriptMessageHandler {
             ready = true
             beforeReady.forEach { view?.evaluateJavaScript($0) }
             beforeReady.removeAll()
+        case "plates":
+            // The game night's card: the nameplates (the looks server's list), for the page to draw the people's frames
+            Plates.wantList { [weak self] text in self?.view?.evaluateJavaScript("ctPad.plates(\(jsQuote(text)))") }
+        case "plateArtWanted":
+            // ... and what decorates their rings: their files, checked here (Plates)
+            Plates.wanted(m) { [weak self] data in self?.view?.evaluateJavaScript("ctPad.plateArt(\(jsQuote(data)))") }
         case "card":
             let png = m["png"] as? String ?? ""
             cards.removeValue(forKey: m["id"] as? String ?? "")?(png.isEmpty ? nil : Data(base64Encoded: png))

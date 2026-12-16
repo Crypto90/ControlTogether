@@ -8,7 +8,6 @@ import "scenes" as Scenes
 import "controls/padshapes.js" as Shapes
 import "controls/emotemotion.js" as EmoteMotion
 import "controls/entrancemotion.js" as EntranceMotion
-import "controls/nameplates.mjs" as Plates
 
 // A look's whole set on a stage (docs/stream-scenes.md "The look's set"), as Controller skins' stage
 // shows a controller: its scene as a screen standing on the stage's floor (drawn live by the app's own
@@ -54,7 +53,9 @@ Item {
             return "";
         const served = Chiaki.skins ? (Chiaki.skins.servedPlates || []) : [];
         const p = served.find((x) => x.look === lookId);
-        return p ? p.id : Plates.nameplateOf(lookId) ? lookId : "";
+        // The looks server's list names it (its numbers; its pictures come as a file, Nameplate.qml)
+        const own = served.find((x) => x.id === lookId);
+        return p ? p.id : own ? own.id : "";
     }
     /**
      * Its emote pack and its entrance: one whose `look` it is, or of its id. Both come as signed files (the

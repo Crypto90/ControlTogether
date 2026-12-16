@@ -196,6 +196,8 @@ class FriendsWeb(context: Context, private val events: Events) {
                     net.gamernova.controltogether.ui.noApp(appContext, "This device has no browser to open it in: ${net.gamernova.controltogether.ui.shownAddress(url)}")
             }
             "giftuse" -> events.onGiftUse(m.optString("what"))
+            // What decorates a nameplate's ring (a friend's, a gift's, the shop's): its file, checked here (Plates)
+            "plateArtWanted" -> Plates.wanted(appContext, m) { js("ctFriends.plateArt && ctFriends.plateArt(${JSONObject.quote(it)})") }
             "identity" -> view.evaluateJavascript("ctIdentityDone(${m.optInt("id")}, ${JSONObject.quote(events.ownerToken())})", null)
             // Bring your friends: only an invite code is signed (ct_vouch_sign checks it)
             "vouch" -> {

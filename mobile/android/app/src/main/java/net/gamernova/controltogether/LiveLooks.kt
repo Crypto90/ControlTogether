@@ -100,6 +100,7 @@ object LiveLooks {
             "look-emote-pack" -> Emotes.wantPack(app, message.optString("pack")) { data ->
                 reply("ctLive.emotePack(${JSONObject.quote(android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP))})")
             }
+            "look-plate-art" -> Plates.wanted(app, message) { b64 -> reply("ctLive.plateArt(${JSONObject.quote(b64)})") }
             "look-entrance" -> Entrances.want(app, message.optString("entrance")) { data ->
                 reply("ctLive.entrance(${JSONObject.quote(android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP))})")
             }

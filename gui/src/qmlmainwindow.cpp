@@ -7,6 +7,7 @@
 #include "globalhotkey.h"
 #include "qmlsvgprovider.h"
 #include "skinprovider.h"
+#include "liveplateart.h"
 #include "coplaycamera.h"
 #include "chiaki/log.h"
 #include "chiaki/time.h"
@@ -6142,6 +6143,8 @@ renderer_backend_ready:
     qml_engine->addImageProvider(QStringLiteral("musiccover"), new MusicCoverProvider);
     // Controller skins on the game picture and in the settings (controls/SkinPad.qml)
     qml_engine->addImageProvider(QStringLiteral("skin"), new SkinImageProvider);
+    // What decorates nameplates' rings (controls/Nameplate.qml), LivePlateArt's pictures
+    qml_engine->addImageProvider(QStringLiteral("plateart"), new PlateArtImageProvider);
     // The render control's window has none (no render loop): then the engine's work in slices of our own
     if (!qml_engine->incubationController()) {
         QQmlIncubationController *controller = quick_window->incubationController();
