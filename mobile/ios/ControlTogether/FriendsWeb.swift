@@ -122,6 +122,12 @@ final class FriendsWeb: NSObject, WKScriptMessageHandler, WKURLSchemeHandler, WK
             onGift?(m["code"] as? String ?? "", m["id"] as? String ?? "")
         case "giftuse":
             onGiftUse?()
+        case "plateArtWanted":
+            // What decorates a nameplate's ring (a friend's, a gift's, the shop's): its file, checked here (Plates)
+            Plates.wanted(m) { [weak self] data in
+                guard let self else { return }
+                self.js("ctFriends.plateArt && ctFriends.plateArt(\(self.quote(data)))")
+            }
         case "identity":
             js("ctIdentityDone(\(m["id"] as? Int ?? 0), \(quote(ownerToken?() ?? "")))")
         case "vouch":

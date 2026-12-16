@@ -5,7 +5,8 @@
 // In lists it moves only where the pointer is (and never for whoever asked for less motion); the
 // app's own (gui/src/qml/controls/Nameplate.qml, NameText.qml) draws the same with the same file.
 
-import { drawFrame, nameplateOf } from './nameplates.js';
+import { drawFrame, nameplateOf, STILL } from './nameplates.js';
+import { onPlateArt, plateArt } from './platesart.js';
 
 /** How much bigger than the picture the canvas is: room for what decorates the frame. */
 const ROOM = 2.1;
@@ -37,14 +38,25 @@ export function plateFrame(id, size, { hover = null, always = false, fps = 60 } 
     pointerEvents: 'none',
   });
   const ctx = c.getContext('2d');
-  let t = 0.6;
+  let t = STILL;
+  // Drawn big and moving: the large sheet of its decoration (platesart.js), else the small one
+  const big = size / 2 * dpr > 43;
   const paint = () => {
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, box, box);
-    drawFrame(ctx, plate, box / 2, box / 2, size / 2, t);
+    drawFrame(ctx, plate, box / 2, box / 2, size / 2, t, plateArt(id, big && t !== STILL), dpr);
   };
   paint();
+  // Its decoration's pictures, once they are here (a frame that does not move is drawn again then)
+  const unArt = onPlateArt((got) => {
+    if (got !== id) return;
+    if (!c.isConnected && last) {
+      unArt();
+      return;
+    }
+    if (!frame) paint();
+  });
   let frame = 0;
   let last = 0;
   const step = (now) => {
@@ -79,6 +91,7 @@ export function plateFrame(id, size, { hover = null, always = false, fps = 60 } 
   }
   c.stop = () => {
     end();
+    unArt();
     if (hover) {
       hover.removeEventListener('pointerenter', start);
       hover.removeEventListener('pointerleave', end);

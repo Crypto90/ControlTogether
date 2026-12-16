@@ -438,10 +438,21 @@ that a skin or look added to an app's settings by hand stops counting. CryptoPad
 
 ## Nameplates
 
-A code's `"plates"` are nameplates (`PSRPT_LOOKS_PLATES`, the apps' `coplay/include/coplay/nameplates.h`):
-drawn by the apps themselves, so there is no file. Redeemed, the answer names them (`"plates"`) and the
-proofs prove each (`plate:<id>`). By hand: `php psrpt_looks.php issue <order> plate:aurora plate:imp`.
-Kindred is never sold; Bring your friends gives it.
+Every nameplate is in `plates.json` (the project's own of `PSRPT_LOOKS_PLATES`, the apps'
+`coplay/include/coplay/nameplates.h`, every look's own and Kindred's): its numbers (the ring's colours, its
+light, the name's colours, `"style":"squares"` for a ring of little squares) and `"art"`, the version of its
+decoration's pictures. The list (`?v=1`, `"plates"`) gives what is out: a look's own once its look is out, any
+other on its `"from"` (none: at once); `"art"` only where `<id>.psrptplate` is in the looks folder.
+
+The pictures are two files a nameplate, made with the project's private renderer and signed with the
+content key (coplay/nameplateart.h, docs/controller-skins.md "Nameplates"): `<id>.psrptplate` (a still and a
+small sheet of the decoration moving) and `<id>.large.psrptplate` (a large sheet), handed to anybody with
+`?v=1&plate=<id>&part=base|large` once the nameplate is out (everybody draws everybody's); this file does not
+check them. Put new ones in place before raising `"art"` in plates.json.
+
+A code's `"plates"` are of these. Redeemed, the answer names them (`"plates"`) and the proofs prove each
+(`plate:<id>`). By hand: `php psrpt_looks.php issue <order> plate:aurora plate:imp`. Kindred is never sold;
+Bring your friends gives it.
 
 **A look's full set** (promo/looks/RULES.md "Full set": the look, its skin, nameplate, emote pack and entrance)
 is sold as a variation of the look's Ko-fi item. The shop finds the pieces by the look's id with

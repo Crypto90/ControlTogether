@@ -8,6 +8,7 @@
 #include "livescenes.h"
 #include "liveskins.h"
 #include "liveemotes.h"
+#include "liveplateart.h"
 #include "liveentrances.h"
 #include "gamenight.h"
 #include "supporterlinks.h"
@@ -533,6 +534,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     twitch = new TwitchClient(settings, this);
     // The premium emote packs' pictures and sounds, fetched and kept (docs/emotes.md)
     live_emotes = new LiveEmotes(this);
+    // What decorates nameplates' rings: pictures fetched, checked and kept when a nameplate is drawn
+    live_plate_art = new LivePlateArt(this);
     // The premium entrances' drawings and sounds, fetched and kept (docs/entrances.md)
     live_entrances = new LiveEntrances(this);
     live_alerts = new LiveAlerts(settings, live_scenes, this);
