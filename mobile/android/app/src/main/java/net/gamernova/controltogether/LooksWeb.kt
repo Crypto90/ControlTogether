@@ -135,6 +135,12 @@ class LooksWeb(
                     shopAtReady = null
                 }
                 "close" -> main.post { onClose() }
+                // What decorates a nameplate's ring (one's own, the shop's): its file, checked here (Plates)
+                "plateArtWanted" -> main.post {
+                    Plates.wanted(context, m) { b64 ->
+                        runCatching { view.evaluateJavascript("ctLooks.plateArt && ctLooks.plateArt(${JSONObject.quote(b64)})", null) }
+                    }
+                }
                 "call" -> {
                     val id = m.optInt("id")
                     val args = m.optJSONObject("args") ?: JSONObject()

@@ -237,22 +237,50 @@ code that reads them are.
 
 ## Nameplates
 
-A nameplate is a frame round a player's picture and their name in its colours: 24 of them, each with
-its own shape and motion (Aurora's colours turn, Galaxy's stars twinkle, Sweetheart's hearts beat,
-Sakura's petals fall, Imp has horns, Glitch jumps…). Friends see it in their list, everybody in a
-session at the player's name, and the evening's cards of [Your game night](supporters.md) show it.
+A nameplate is a frame round a player's picture and their name in its colours: the project's own
+(Aurora, Gold Laurel, Galaxy, Imp, Glitch…), every look's own (its full set, promo/looks/RULES.md) and
+Kindred, earned with Bring your friends. Friends see it in their list, everybody in a session at the
+player's name, and the evening's cards of [Your game night](supporters.md) show it.
 
-- **One drawing.** `web/js/nameplates.js` draws every frame and name on a canvas (`drawFrame`,
-  `fillName`), with only what the browser's canvas and the app's QML Canvas both draw alike; the app
-  loads the very same file as `gui/src/qml/controls/nameplates.mjs` (`Nameplate.qml`, `NameText.qml`).
-  `test/web/nameplates.test.mjs` holds the two copies, and the ids in `coplay/include/coplay/nameplates.h`,
-  together. The page and the phones' web views use `plateview.js` (a canvas over the picture, the name
-  in CSS colours). In lists a frame moves only under the pointer; in a session gently, always.
-- **The looks' own**: every look has a nameplate of its own (its full set, promo/looks/RULES.md). Those
-  come as data from the looks server (`plates` in its list, from `plates.json`: colours, name and the
-  name of a decoration the apps know), out with their look and never before it, so that a new look's
-  nameplate needs no new app; only a new kind of decoration does. An app that does not know a
-  decoration draws the ring alone. Hosts check a plate item by its form and its proof.
+- **What is open source and what is not.** The drawing is: `web/js/nameplates.js` draws a ring in a
+  nameplate's colours with its light, the name in its colours (`drawFrame`, `fillName`), and what
+  decorates the ring from pictures (`drawArt`), with only what the browser's canvas and the app's QML
+  Canvas both draw alike; the app loads the very same file as `gui/src/qml/controls/nameplates.mjs`
+  (`Nameplate.qml`, `NameText.qml`), `test/web/nameplates.test.mjs` holds the two together. The
+  nameplates themselves are not: which there are, their colours, and the pictures of what decorates
+  them come from the looks server, the pictures in files the project signed.
+- **The list.** The looks server's list (`plates`, from its `plates.json`) gives each nameplate's id,
+  name, the ring's colours, its light, the name's colours, a style (`squares`: a ring of little squares
+  instead of a line) and `art`, the version of its decoration's pictures; a look's own only once its
+  look is out. The app (`LiveSkins.servedPlates`) and the page (`addPlates`) keep it.
+- **The pictures** (`coplay/include/coplay/nameplateart.h`): two files a nameplate, `"PSPL"`, the format
+  (1), an Ed25519 signature with the project's content key (the skins' key), then the JSON as Qt's
+  qCompress writes it:
+
+  ```json
+  {"format": 1, "id": "…", "version": 1, "part": "base", "licence": "…",
+   "still": {"webp": "<base64>", "r": 160},
+   "sheet": {"webp": "<base64>", "r": 36, "cell": 152, "cols": 10, "frames": 90, "fps": 15, "loop": 6}}
+  ```
+
+  `base` holds a still picture (drawn where nothing moves) and a small sheet of the decoration moving;
+  `large` (`{"part": "large", "sheet": …}`) a large sheet for the big views. A sheet is one WebP picture
+  of `frames` frames of `cell` pixels, `cols` to a row, `fps` a second, looping after `loop` seconds;
+  every picture is `ROOM` (4.2) picture radii wide, the decoration centred. At most 3 MB a file. The
+  looks server hands them out (`?v=1&plate=<id>&part=base|large`, server/looks/README.md) once the
+  nameplate is out.
+- **Drawing them.** The page (`web/js/platesart.js`) fetches a nameplate's files the first time it is
+  drawn (the large one only when it is drawn big and moving), checks them with the browser's Ed25519 and
+  keeps them for the visit; the phone and TV apps fetch and check them natively (`ct_plate_art_check`;
+  `Plates.kt`, `Plates.swift`: kept in their data folder `plates/` by version) and hand them, with the
+  list where a page asks for it, to every web view that draws nameplates (the display on the game
+  picture, Friends, Controller skins and its shop, the game night's cards: `setPlateArtSource`,
+  `addCheckedPlateArt`); the app (`gui/src/liveplateart.cpp`) fetches,
+  checks and keeps them in its data folder (`plates/`) and decodes them with FFmpeg's WebP decoder
+  (Qt's WebP plugin is in none of its builds), for the QML engine through `image://plateart/`. Until
+  they are here a frame is its ring alone. The page and the phones' web views use `plateview.js` (a
+  canvas over the picture, the name in CSS colours). In lists a frame moves only under the pointer; in a
+  session gently, always.
 - **Choosing**: in the apps on Controller skins, under Nameplate (the desktop's `SkinsPage.qml`, the
   phones' `looksapp.js`). Like the premium skins, not on the page.
 - **Owning**: 2 € each on Ko-fi, every one for supporters. A nameplate bought is an ownership proof

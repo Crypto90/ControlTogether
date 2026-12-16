@@ -24,6 +24,10 @@
 //                                                 installation key (ct_vouch_sign), answered with ctVouchDone(id, inst, sig)
 //                 {type: 'identity', id}          this installation's owner token for the looks server (its
 //                                                 linked Ko-fi purchases), answered with ctIdentityDone(id, owner)
+//                 {type: 'plateArtWanted', id, part}  what decorates a nameplate's ring (platesart.js): the app
+//                                                 fetches its file ("base" or "large"), checks it
+//                                                 (ct_plate_art_check) and hands it over with
+//                                                 ctFriends.plateArt(base64); nothing if it cannot
 //   app -> panel  ctFriends.show(chat), .showLink(link), .setProfile(name, jpegBase64), .setPlaying(game | null),
 //                 .setPad(pad | null) (the app's own controller as friends see it: friends/pad.js),
 //                 .setPlate(id) (the app's own nameplate as friends see it: nameplates.js, '' for none),
@@ -32,7 +36,8 @@
 //                 console, policy, control, players, max, talk, locked}; friends see it in the status and
 //                 join from there while there is room, and it goes into chats with Invite),
 //                 .check() (a look at the inboxes now: the app was woken in the background),
-//                 .giftOpened(id, ok, note) (what redeeming a gift's code said)
+//                 .giftOpened(id, ok, note) (what redeeming a gift's code said),
+//                 .plateArt(base64) (a nameplate's pictures file, checked by the app, after a plateArtWanted)
 //
 // friends.html?check: no panel, one look at the inboxes for an app that is closed or in the
 // background (friends/check.js). The app makes a web view without a window for it, and:
@@ -50,6 +55,7 @@ import { checkOnce, keepHosting, noteFor, readHosting, sawHosting } from './frie
 import { IndexedDbStore } from './friends/store.js';
 import { OWNED_KEY, readOwned } from './ownedhere.js';
 import { guestActivity, hostActivity, hostedRoom } from './friends/view.js';
+import { addCheckedPlateArt, setPlateArtSource } from './platesart.js';
 
 function post(message) {
   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
@@ -152,6 +158,9 @@ function storage() {
 const secure = !!(window.isSecureContext && window.crypto && window.crypto.subtle);
 
 function startPanel() {
+  // The app fetches and checks the nameplates' pictures (the web view may not check their signature);
+  // the frames draw themselves again once they are here (plateview.js, onPlateArt)
+  setPlateArtSource((id, part) => post({ type: 'plateArtWanted', id, part }));
   let panel = null;
   // A look in the background (friends.html?check) holds the friends for a few seconds: they come
   // here once it is done, instead of saying that another tab has them
@@ -229,6 +238,9 @@ function startPanel() {
 
   window.ctFriends = {
     giftOpened: (id, ok, note) => panel.giftOpened(String(id || ''), !!ok, String(note || '')),
+    plateArt: (base64) => {
+      if (base64) addCheckedPlateArt(String(base64)).catch(() => {});
+    },
     show: (chat) => {
       setInSettings(false);
       panel.show(chat || '');

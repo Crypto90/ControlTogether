@@ -17,6 +17,7 @@
 #include <coplay/roomcode.h>
 #include <coplay/skin.h>
 #include <coplay/emotepack.h>
+#include <coplay/nameplateart.h>
 #include <coplay/stun.h>
 #include <coplay/supporter.h>
 
@@ -2131,6 +2132,14 @@ int ct_emote_pack_check(const uint8_t *data, size_t size)
 		return 0;
 	const std::vector<uint8_t> file(data, data + size);
 	return CheckEmotePackFile(file, CTMOBILE_SKIN_PUBKEY) == EmotePackCheck::Valid ? 1 : 0;
+}
+
+int ct_plate_art_check(const uint8_t *data, size_t size)
+{
+	if(!data || !size || size > kMaxPlateArtSize)
+		return 0;
+	const std::vector<uint8_t> file(data, data + size);
+	return CheckPlateArtFile(file, CTMOBILE_SKIN_PUBKEY) == PlateArtCheck::Valid ? 1 : 0;
 }
 
 int ct_emote_pack_data(const char *pack, const char *emotes, const char *feelings)

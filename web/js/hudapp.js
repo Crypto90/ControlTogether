@@ -36,6 +36,9 @@
 //                                               app's Settings › Sound & Wi-Fi say: on, and how loud (0..100)
 //                   ctHud.emotePack(base64)     a premium emote pack's file the app has fetched and checked
 //                                               (ct_emote_pack_check), after an emotePackWanted or before
+//                   ctHud.plates(text)          the looks server's list (every nameplate), after a plates
+//                   ctHud.plateArt(base64)      a nameplate's pictures file the app has fetched and checked
+//                                               (ct_plate_art_check), after a plateArtWanted
 //                   ctHud.entrance(base64)      a premium entrance's file the app has fetched and checked
 //                                               (ct_entrance_check), after an entranceWanted
 //   display -> app  {type: 'emote', pack, index}   one chosen in the picker (ct_session_emote, ct_host_emote)
@@ -47,6 +50,12 @@
 //                   {type: 'emotePackWanted', pack}  a premium pack's pictures and sounds are needed: the app
 //                                               fetches its file from the looks server (or has it) and
 //                                               hands it over with ctHud.emotePack; nothing if it cannot
+//                   {type: 'plates'}            a player's nameplate the display does not know: the app
+//                                               fetches the looks server's list, ctHud.plates(text)
+//                   {type: 'plateArtWanted', id, part}  what decorates a nameplate's ring (platesart.js): the
+//                                               app fetches its file ("base" or "large"), checks it
+//                                               (ct_plate_art_check) and hands it over with
+//                                               ctHud.plateArt(base64); nothing if it cannot
 //                   {type: 'entranceWanted', entrance}  a premium entrance's drawings and sound are needed:
 //                                               the app hands it over with ctHud.entrance; nothing if it cannot
 
@@ -64,6 +73,7 @@ import { readSkinBody } from './skinrender.js';
 import { turnTags } from './turns.js';
 import * as P from './proto.js';
 import { addPlates, nameplateOf } from './nameplates.js';
+import { addCheckedPlateArt, setPlateArtSource } from './platesart.js';
 
 function post(message) {
   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
@@ -75,6 +85,8 @@ function post(message) {
 
 // The app fetches and checks the premium emote packs (the web view cannot check their signature)
 setEmotePackSource((pack) => post({ type: 'emotePackWanted', pack }));
+// ... and the nameplates' pictures (their signature too); the frames draw themselves again once they are here
+setPlateArtSource((id, part) => post({ type: 'plateArtWanted', id, part }));
 setEntranceSource((entrance) => post({ type: 'entranceWanted', entrance }));
 
 /** 16-bit samples as base64, for the app (pressPcm). */
@@ -540,6 +552,10 @@ window.ctHud = {
     readEmotePackBody(bytes(base64)).then((read) => {
       if (read.pack) addEmotePack(read.pack);
     });
+  },
+  /** A nameplate's pictures file the app has fetched and checked (ct_plate_art_check), after a plateArtWanted. */
+  plateArt(base64) {
+    if (base64) addCheckedPlateArt(base64).catch(() => {});
   },
   entrance(base64) {
     if (!base64) return;

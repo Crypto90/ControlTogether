@@ -30,6 +30,7 @@ import { ShopView } from '../shopview.js';
 import { padBadge, padName, padOf } from './padbadge.js';
 import { plateFrame, plateName } from '../plateview.js';
 import { drawFrame, nameplateOf } from '../nameplates.js';
+import { onPlateArt, plateArt } from '../platesart.js';
 import { BRING_MINUTES } from './client.js';
 import { KofiLink } from '../kofilink.js';
 import { DEFAULT_LOOKS_URL } from '../servers.js';
@@ -649,6 +650,13 @@ export class FriendsPanel {
   setPlate(id) {
     this.profile.plate = typeof id === 'string' ? id : '';
     this.fr.setPlate(this.profile.plate);
+    // Every nameplate comes with the looks server's list (nameplates.js): asked for once, then drawn
+    if (this.profile.plate && !nameplateOf(this.profile.plate)) {
+      this.giftSource.list().then(() => {
+        this.friendsKey = '';
+        if (this.isOpen) this.render();
+      }).catch(() => {});
+    }
     if (this.isOpen) this.render();
   }
 
@@ -1204,9 +1212,12 @@ export class FriendsPanel {
             ctx.fillRect(30, 30, 68, 68);
           }
           ctx.restore();
-          drawFrame(ctx, nameplateOf('kindred'), 64, 64, 34, 2.0);
+          drawFrame(ctx, nameplateOf('kindred'), 64, 64, 34, 2.0, plateArt('kindred'), dpr);
         };
         face.onload = draw;
+        // Kindred's nameplate's pictures (and the looks server's list) once they are here
+        onPlateArt((id) => { if (id === 'kindred') draw(); });
+        if (!nameplateOf('kindred')) this.giftSource.list().then(draw).catch(() => {});
         if (this.profile.avatarUrl) face.src = this.profile.avatarUrl;
         draw();
       }

@@ -1381,6 +1381,12 @@ JNIEXPORT jboolean JNICALL FN(emotePackCheck)(JNIEnv *env, jobject, jbyteArray d
 	return ct_emote_pack_check(b.data(), b.size()) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL FN(plateArtCheck)(JNIEnv *env, jobject, jbyteArray data)
+{
+	const std::vector<uint8_t> b = Vec(env, data);
+	return ct_plate_art_check(b.data(), b.size()) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jboolean JNICALL FN(emotePackData)(JNIEnv *env, jobject, jstring pack, jstring emotes, jstring feelings)
 {
 	return ct_emote_pack_data(Str(env, pack).c_str(), Str(env, emotes).c_str(), Str(env, feelings).c_str()) ? JNI_TRUE : JNI_FALSE;

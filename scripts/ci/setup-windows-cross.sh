@@ -25,8 +25,9 @@ AQT_VERSION=3.3.0
 FFMPEG_TAG=n9.0.2
 NV_CODEC_TAG=n13.1.15.0
 # Raised whenever FFmpeg's configure line below changes: an environment built before (a local
-# Docker volume) builds FFmpeg again. 2: HEVC and AV1 encoders, the AV1 decoder (1.0.0)
-FFMPEG_BUILD="$FFMPEG_TAG-2"
+# Docker volume) builds FFmpeg again. 2: HEVC and AV1 encoders, the AV1 decoder (1.0.0); 3: WebP, the
+# nameplates' pictures (1.3.0)
+FFMPEG_BUILD="$FFMPEG_TAG-3"
 # The controller driver friends play through (gui/src/virtualpads.cpp): ViGEmBus' own setup as its
 # makers released and signed it (BSD-3-Clause; the project is archived, this is its last release).
 # It goes into the app's folder; the installer and the app's "Set up controllers" run it.
@@ -176,9 +177,13 @@ if [ ! -f "$ROOT/ffmpeg/lib/pkgconfig/libavfilter.pc" ] || [ "$(cat "$ROOT/ffmpe
 			--enable-protocol=tls --enable-protocol=file \
 			--enable-decoder=flac,mp3float,mp3,vorbis,opus,aac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_u8 \
 			--enable-demuxer=flac,mp3,ogg,wav,mov,aac --enable-parser=flac,mpegaudio,opus,vorbis,aac \
+			--enable-decoder=webp \
 			--enable-avfilter --enable-filter=buffer,buffersink,gfxcapture,ddagrab,scale_d3d11,hwdownload,format
 		grep -qE '^#define CONFIG_GFXCAPTURE_FILTER 1' config_components.h \
 			|| { echo "error: FFmpeg was configured without the gfxcapture filter" >&2; exit 1; }
+		# The nameplates' pictures (gui/src/platesart.cpp): WebP, which Qt has no plugin for in these builds
+		grep -qE '^#define CONFIG_WEBP_DECODER 1' config_components.h \
+			|| { echo "error: FFmpeg was configured without the WebP decoder" >&2; exit 1; }
 		# The app asks FFmpeg for Direct3D 11 through a device context: that is the d3d11va2 hwaccel
 		# (the older d3d11va one has none), without it "d3d11va" decoding fails on every Windows PC
 		for h in H264_D3D11VA2 HEVC_D3D11VA2 AV1_D3D11VA2; do
