@@ -43,6 +43,8 @@ DialogView {
 
     readonly property var pages: [
         { key: "profile", group: "", title: qsTr("Your profile"), icon: "", file: "ProfilePage.qml" },
+        // Your nameplate, entrance and emotes: how you show up, beside who you are
+        { key: "style", group: "", title: qsTr("Your style"), icon: "sparkle", file: "StylePage.qml" },
         { key: "general", group: qsTr("Playing"), title: qsTr("General"), icon: "sliders", file: "GeneralPage.qml" },
         { key: "picture", group: qsTr("Playing"), title: qsTr("Picture"), icon: "monitor", file: "PicturePage.qml" },
         { key: "quality", group: qsTr("Playing"), title: qsTr("Stream quality"), icon: "gauge", file: "QualityPage.qml" },

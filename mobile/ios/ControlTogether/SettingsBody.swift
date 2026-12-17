@@ -27,6 +27,7 @@ struct SettingsPageBody: View {
         case "overlays": OverlaysGroup()
         case "live", "scenes", "twitch", "alerts", "actions", "elements": LivePageGroup(key: key)
         case "skins": SkinsGroup()
+        case "style": StyleGroup()
         case "network": NetworkSection(); HostingGroup(); YourConnectionGroup(); AutomationSection()
         case "consoles": YourConsolesSettings()
         case "device": ThisDeviceSection()
@@ -349,6 +350,20 @@ private struct SkinsGroup: View {
                  "A free colour, or one of the project's skins, and the controller's shape. Your supporter key and codes from Ko-fi are there too.",
                  keywords: "skin colour color look shape supporter key kofi code redeem") {
                 SButton("Choose your look", primary: true) { model.openLooks() }
+            }
+        }
+    }
+}
+
+/// Your style without its web page: the same page as Controller skins' (looks.html), at your nameplate, entrance and emotes.
+private struct StyleGroup: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        SGroup("Your style") {
+            SRow("Nameplate, entrance and emotes",
+                 "Your nameplate round your picture, how you arrive in a session, and your emotes.",
+                 keywords: "nameplate entrance emotes emote pack style") {
+                SButton("Open") { model.openLooks() }
             }
         }
     }

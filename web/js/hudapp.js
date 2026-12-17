@@ -134,8 +134,10 @@ const emoteSounds = new EmoteSounds();
 const presses = new PressSounds();
 let pressOn = true;
 let pressVolume = PRESS_VOLUME;
-let emoteSoundsOn = true;
-let reactState = { owned: ['free'], packId: 'free', soundsOn: true, holdName: 'Create', controller: false };
+// kept on this device (psrpt.emoteSounds): the picker's switch and Settings › Your style's are one
+let emoteSoundsOn = emoteSounds.on;
+hud.setEntranceSounds(emoteSoundsOn);
+let reactState = { owned: ['free'], packId: 'free', soundsOn: emoteSoundsOn, holdName: 'Create', controller: false };
 const reactSheet = document.createElement('div');
 reactSheet.className = 'gpanel emote-sheet';
 reactSheet.hidden = true;
@@ -157,6 +159,7 @@ const picker = new EmotePicker({
   onSounds: () => {
     reactState.soundsOn = !reactState.soundsOn;
     emoteSoundsOn = reactState.soundsOn;
+    emoteSounds.on = emoteSoundsOn;
     hud.setEntranceSounds(emoteSoundsOn);
     picker.update(reactState);
     post({ type: 'emoteSounds', on: reactState.soundsOn });

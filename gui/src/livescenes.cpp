@@ -4,6 +4,7 @@
 #include "scenemusic.h"
 #include "scenepacks.h"
 #include "settings.h"
+#include "sounddecoder.h"
 #include "streamsession.h"
 #include "supporterlinks.h"
 #include "weeklylook.h"
@@ -33,6 +34,16 @@
 #include <QRegularExpression>
 #include <QUrl>
 #include <QUrlQuery>
+
+#ifdef CHIAKI_HAVE_MULTIMEDIA
+#include <QAudioFormat>
+#include <QAudioSink>
+#include <QBuffer>
+#include <QMediaDevices>
+#endif
+
+#include <QLoggingCategory>
+Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
 
 #include <algorithm>
 
@@ -1249,6 +1260,89 @@ static QString StoreError(QNetworkReply *reply, const QByteArray &body)
 	return status ? LiveScenes::tr("The looks answered with %1.").arg(status) : reply->errorString();
 }
 
+void LiveScenes::listen(const QString &look)
+{
+	const bool again = look == listening_look;
+	stopListening();
+	if(again)
+		return;
+	QString url;
+	for(const QVariant &v : store_list)
+	{
+		const QVariantMap m = v.toMap();
+		if(m.value(QStringLiteral("id")).toString() == look && m.value(QStringLiteral("preview")).toBool()
+			&& m.value(QStringLiteral("shows")).toStringList().contains(QStringLiteral("music")))
+			url = LooksUrl() + QStringLiteral("?v=1&preview=") + QString::fromLatin1(QUrl::toPercentEncoding(look)) + QStringLiteral("&show=music");
+	}
+#ifdef CHIAKI_HAVE_MULTIMEDIA
+	if(url.isEmpty())
+		return;
+	listening_look = look;
+	listening_busy = true;
+	emit listeningChanged();
+	const quint64 serial = ++listening_serial;
+	if(!store_net)
+		store_net = new QNetworkAccessManager(this);
+	QNetworkRequest request{QUrl(url)};
+	request.setTransferTimeout(20000);
+	QNetworkReply *reply = store_net->get(request);
+	connect(reply, &QNetworkReply::finished, this, [this, reply, serial] {
+		reply->deleteLater();
+		if(serial != listening_serial)
+			return;
+		// A piece of about 15 s: a few hundred kB; nothing larger is decoded
+		const QByteArray bytes = reply->error() == QNetworkReply::NoError ? reply->read(4 * 1024 * 1024) : QByteArray();
+		sound::Pcm pcm;
+		QAudioFormat format;
+		format.setSampleRate(sound::kRate);
+		format.setChannelCount(2);
+		format.setSampleFormat(QAudioFormat::Int16);
+		const QAudioDevice device = QMediaDevices::defaultAudioOutput();
+		if(bytes.isEmpty() || !sound::DecodeAll(bytes, &pcm) || pcm.empty() || device.isNull() || !device.isFormatSupported(format))
+		{
+			qCWarning(chiakiGui) << "A look's music for the shop could not be played:" << reply->errorString();
+			stopListening();
+			return;
+		}
+		auto *sink = new QAudioSink(device, format, this);
+		auto *buffer = new QBuffer(sink);
+		buffer->setData(QByteArray(reinterpret_cast<const char *>(pcm.data()), static_cast<qsizetype>(pcm.size() * sizeof(int16_t))));
+		buffer->open(QIODevice::ReadOnly);
+		sink->setVolume(0.7);
+		listening_sink = sink;
+		listening_busy = false;
+		emit listeningChanged();
+		connect(sink, &QAudioSink::stateChanged, this, [this, sink](QAudio::State state) {
+			if((state == QAudio::IdleState || state == QAudio::StoppedState) && sink == listening_sink)
+				stopListening();
+		});
+		sink->start(buffer);
+	});
+#else
+	Q_UNUSED(url);
+#endif
+}
+
+void LiveScenes::stopListening()
+{
+	++listening_serial;
+#ifdef CHIAKI_HAVE_MULTIMEDIA
+	if(auto *sink = qobject_cast<QAudioSink *>(listening_sink))
+	{
+		listening_sink = nullptr;
+		sink->disconnect(this);
+		sink->stop();
+		sink->deleteLater();
+	}
+#endif
+	listening_sink = nullptr;
+	if(listening_look.isEmpty() && !listening_busy)
+		return;
+	listening_look.clear();
+	listening_busy = false;
+	emit listeningChanged();
+}
+
 QVariantList LiveScenes::storeLooks() const
 {
 	QMap<QString, int> installed;
@@ -1285,6 +1379,14 @@ QVariantList LiveScenes::storeLooks() const
 		m[QStringLiteral("shopUrl")] = kofi.isEmpty() ? QStringLiteral("https://ko-fi.com/crypto90/shop") : QStringLiteral("https://ko-fi.com/s/") + kofi;
 		m[QStringLiteral("previewUrl")] = m.value(QStringLiteral("preview")).toBool()
 			? LooksUrl() + QStringLiteral("?v=1&preview=") + QString::fromLatin1(QUrl::toPercentEncoding(id)) : QString();
+		// More of it for the shop, by name (lobby, brb, play, difficulties, ending, ground, alerts, music): its address
+		QVariantMap shows;
+		if(m.value(QStringLiteral("preview")).toBool())
+		{
+			for(const QString &show : m.value(QStringLiteral("shows")).toStringList())
+				shows.insert(show, m.value(QStringLiteral("previewUrl")).toString() + QStringLiteral("&show=") + show);
+		}
+		m[QStringLiteral("showUrls")] = shows;
 		const QDate from = weeklylook::Day(m.value(QStringLiteral("from")).toString());
 		const bool fresh = weeklylook::IsNew(from, today);
 		m[QStringLiteral("day")] = from.isValid() ? weeklylook::ShortDay(from, locale) : QString();

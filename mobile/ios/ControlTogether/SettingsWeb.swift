@@ -28,7 +28,7 @@ let liveSettingsPages: [String: String] = [
 ]
 
 /// Settings' pages that are web pages.
-let settingsWebPages: Set<String> = Set(liveSettingsPages.keys).union(["skins", "keyboard", "friends", "overlays"])
+let settingsWebPages: Set<String> = Set(liveSettingsPages.keys).union(["skins", "style", "keyboard", "friends", "overlays"])
 
 /// Made once Settings opens and let go as it closes: the going-live page, which its six pages share (a page
 /// of the six to another only changes its hash). The others are made each time their page shows.

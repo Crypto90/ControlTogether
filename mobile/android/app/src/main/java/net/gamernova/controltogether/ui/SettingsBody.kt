@@ -97,6 +97,7 @@ internal fun SettingsPageBody(key: String) {
         "overlays" -> OverlaysGroup()
         "live", "scenes", "twitch", "alerts", "actions", "elements" -> LivePageGroup(key)
         "skins" -> SkinsGroup()
+        "style" -> StyleGroup()
         "network" -> { NetworkGroup(); HostingGroup(); YourConnectionGroup(); AutomationGroup() }
         "consoles" -> YourConsolesGroup()
         "device" -> ThisDeviceGroup()
@@ -476,6 +477,21 @@ private fun SkinsGroup() {
             "skin colour color look shape supporter key kofi code redeem",
         ) {
             CtButton("Choose your look", onClick = env.onLooks, padding = SmallPad)
+        }
+    }
+}
+
+/** Your style without its web page: the same page as Controller skins' (looks.html), at your nameplate, entrance and emotes. */
+@Composable
+private fun StyleGroup() {
+    val env = LocalSettingsEnv.current ?: return
+    SGroup("Your style") {
+        SRow(
+            "Nameplate, entrance and emotes",
+            "Your nameplate round your picture, how you arrive in a session, and your emotes.",
+            "nameplate entrance emotes emote pack style",
+        ) {
+            CtButton("Open", onClick = env.onLooks, padding = SmallPad)
         }
     }
 }

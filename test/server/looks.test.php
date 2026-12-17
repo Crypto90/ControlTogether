@@ -65,6 +65,13 @@ $pack = json_encode(['psrptpack' => 1, 'id' => 'neon-night', 'name' => 'Neon Nig
 $ember = json_encode(['psrptpack' => 1, 'id' => 'ember', 'name' => 'Ember', 'files' => []]);
 file_put_contents($work . '/looks/neon-night.psrptpack', $pack);
 file_put_contents($work . '/looks/neon-night.jpg', "\xFF\xD8\xFF\xE0" . str_repeat('x', 100));
+// More of Neon Night for the shop: two of its scenes, its ground and its music (not its alerts); a later look's too
+file_put_contents($work . '/looks/neon-night-brb.jpg', "\xFF\xD8\xFF\xE0" . str_repeat('b', 80));
+file_put_contents($work . '/looks/neon-night-lobby.jpg', "\xFF\xD8\xFF\xE0" . str_repeat('l', 80));
+file_put_contents($work . '/looks/neon-night-ground.jpg', "\xFF\xD8\xFF\xE0" . str_repeat('g', 80));
+file_put_contents($work . '/looks/neon-night-music.mp3', "ID3" . str_repeat('m', 120));
+file_put_contents($work . '/looks/neon-night-other.jpg', "\xFF\xD8\xFF\xE0" . str_repeat('o', 80));
+file_put_contents($work . '/looks/later-brb.jpg', "\xFF\xD8\xFF\xE0" . str_repeat('b', 80));
 file_put_contents($work . '/looks/ember.psrptpack', $ember);
 file_put_contents($work . '/looks/later.psrptpack', 'later');
 file_put_contents($work . '/looks/secret.txt', 'not a look');
@@ -154,6 +161,22 @@ check('a released preview is served as JPEG', $s === 200 && $type === 'image/jpe
 check('not the preview of a look before its day', $s === 404, $s);
 [$s] = call($url, 'GET', ['v' => '1', 'preview' => '../secret']);
 check('no path in a preview', $s === 404, $s);
+
+// More of a look for the shop: what is there of its other scenes, its ground, its alerts and its music, in order
+check('the list says what more of a look there is to see and hear', ($first['shows'] ?? null) === ['lobby', 'brb', 'ground', 'music'], $first);
+check('and nothing for a look without', !isset(($b['looks'] ?? [[], []])[1]['shows']), $b['looks'] ?? null);
+[$s, $raw, , $type] = call($url, 'GET', ['v' => '1', 'preview' => 'neon-night', 'show' => 'brb']);
+check('a scene is served as JPEG', $s === 200 && $type === 'image/jpeg' && str_ends_with($raw, 'bbbb'), [$s, $type]);
+[$s, $raw, , $type] = call($url, 'GET', ['v' => '1', 'preview' => 'neon-night', 'show' => 'music']);
+check('the music as MP3', $s === 200 && $type === 'audio/mpeg' && strncmp($raw, 'ID3', 3) === 0, [$s, $type]);
+[$s] = call($url, 'GET', ['v' => '1', 'preview' => 'neon-night', 'show' => 'alerts']);
+check('not a show that is not there', $s === 404, $s);
+[$s] = call($url, 'GET', ['v' => '1', 'preview' => 'neon-night', 'show' => 'other']);
+check('nor a file that is no show', $s === 404, $s);
+[$s] = call($url, 'GET', ['v' => '1', 'preview' => 'neon-night', 'show' => '../secret']);
+check('nor a path', $s === 404, $s);
+[$s] = call($url, 'GET', ['v' => '1', 'preview' => 'later', 'show' => 'brb']);
+check('nor more of a look before its day', $s === 404, $s);
 
 // A pack: only for a valid supporter key
 [$s, $raw, , $type] = call($url, 'POST', ['v' => '1', 'action' => 'get', 'id' => 'neon-night', 'key' => $ann]);
@@ -1462,8 +1485,10 @@ check('and asks for its proofs, for a supporter\'s heart (none from a server wit
     $s === 503 && stripos($head, 'Access-Control-Allow-Origin') !== false, $head);
 [$s] = $cors('POST', ['v' => '1', 'action' => 'get', 'id' => 'neon-night', 'key' => $ann], $page);
 check('but never a pack', $s === 403);
-[$s] = $cors('GET', ['v' => '1', 'preview' => 'neon-night'], $page);
-check('nor a look\'s preview', $s === 403);
+[$s, $head] = $cors('GET', ['v' => '1', 'preview' => 'neon-night'], $page);
+check('and a look\'s preview, for its shop', $s === 200 && stripos($head, 'Access-Control-Allow-Origin') !== false, $head);
+[$s, $head] = $cors('GET', ['v' => '1', 'preview' => 'neon-night', 'show' => 'music'], $page);
+check('and its shows', $s === 200 && stripos($head, 'Access-Control-Allow-Origin') !== false, $head);
 [$s] = $cors('POST', ['v' => '1', 'action' => 'release', 'owner' => $page_owner], $page);
 check('nor anything else', $s === 403);
 [$s] = $cors('GET', ['v' => '1'], ['Origin: https://evil.example']);

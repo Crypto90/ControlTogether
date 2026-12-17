@@ -7,6 +7,9 @@
 // supporter keys and skin files, keeps this installation's key and owner token, fetches from the
 // looks server without a page's Origin, and takes one's look into the next session.
 //
+// With ?part=style it is Settings › Your style instead (the desktop's StylePage.qml): one's nameplate, entrance
+// and emotes, without the controller.
+//
 //   page -> app  {type: 'call', id, name, args}  answered with ctLooksDone(id, result):
 //                  identity -> {owner, inst}       this installation's owner token and public key
 //                  fetch {url, body} -> {status, text}   to the looks server (POST with a body, else GET)
@@ -18,6 +21,12 @@
 //                  setEntrance {id}               the entrance one arrives in ('' for Pop in), from the next session on
 //                  entranceFile {id} -> {ok, data}  a premium entrance's file, fetched and checked by the app
 //                                                 (ct_entrance_check), for the stage that shows it
+//                  emoteSettings -> {packs, pack, wheel}  the emote packs one may send, the one the keys and the
+//                                                 controller send from, and emotes from the controller on or off
+//                  setEmotePack {id}, setEmoteWheel {on}  Your style's choices, for every session (and the one now)
+//                  emotePackFile {id} -> {ok, data}  a premium emote pack's file, fetched and checked by the app
+//                                                 (ct_emote_pack_check), for its pictures here (also the shop's)
+//                  openSettings {page}            another page of the app's Settings ("style", "skins")
 //                  open {url}                     a link (Ko-fi), outside the app
 //                  redeemed {code, ok, note}      what ctLooks.redeem() said (a gift from a friend: the app
 //                                                 hands it on to the friends page, ctFriends.giftOpened)
@@ -50,6 +59,11 @@ import { KEY_ENTRANCE, entranceGroup, entranceIdForm, wearableEntrances } from '
 import { addEntrance, readEntranceBody, setEntranceSource } from './entrancefiles.js';
 import { entranceEarned } from './entrancemotion.js';
 import { keepOwned, ownedFrom, ownedOfProofs } from './ownedhere.js';
+import { addEmotePack, onEmotePacks, readEmotePackBody, setEmotePackSource, wantEmotePack } from './emotepacks.js';
+import { emotesGroup } from './styledialog.js';
+
+/** Which part of the page: Controller skins, or Settings › Your style (?part=style). */
+const PART = new URLSearchParams(location.search).get('part') === 'style' ? 'style' : 'skins';
 import { ShopView } from './shopview.js';
 import { GiftSource } from './friends/giftview.js';
 
@@ -371,6 +385,10 @@ class Page {
   }
 
   draw() {
+    if (PART === 'style') {
+      document.getElementById('skins-body').replaceChildren(...this.groups());
+      return;
+    }
     this.dialog.draw();
   }
 
@@ -571,7 +589,49 @@ class Page {
   // ------------------------------------------------------------ the groups
 
   groups() {
-    return [this.skinsGroup(), this.platesGroup(), this.entrancesGroup(), this.codesGroup()];
+    if (PART === 'style') return [this.platesGroup(), this.entrancesGroup(), this.emotesGroup()];
+    return [this.skinsGroup(), this.styleLinkGroup(), this.codesGroup()];
+  }
+
+  /** Controller skins: one's nameplate, entrance and emotes are on Your style, a page of their own. */
+  styleLinkGroup() {
+    return group('Nameplate, entrance and emotes', [row({
+      title: 'Your style',
+      textMin: 150,
+      subtitle: 'Your nameplate, how you arrive in a session and your emotes have a page of their own.',
+      controls: [pill('ghost', 'Open Your style', '', () => call('openSettings', { page: 'style' }))],
+    })]);
+  }
+
+  // ------------------------------------------------------------ the emotes
+
+  /** What the app keeps of one's emotes: the packs one may send, the one in use, emotes from the controller. */
+  async loadEmotes() {
+    const r = await call('emoteSettings');
+    const packs = r && Array.isArray(r.packs) && r.packs.length ? r.packs.filter((id) => typeof id === 'string') : ['free'];
+    this.emotes = { packs: packs.includes('free') ? packs : ['free', ...packs], pack: (r && r.pack) || 'free', wheel: !r || r.wheel !== false };
+    for (const id of this.emotes.packs) wantEmotePack(id);
+    this.draw();
+  }
+
+  emotesGroup() {
+    const e = this.emotes || { packs: ['free'], pack: 'free', wheel: true };
+    return emotesGroup({
+      packs: e.packs,
+      chosen: e.pack,
+      choose: (id) => {
+        if (!this.emotes) return;
+        this.emotes.pack = id;
+        call('setEmotePack', { id });
+        this.draw();
+      },
+      wheel: e.wheel,
+      setWheel: (on) => {
+        e.wheel = on;
+        call('setEmoteWheel', { on });
+      },
+      shop: () => this.openShop('emotes'),
+    });
   }
 
   // ------------------------------------------------------------ the nameplate
@@ -1042,8 +1102,24 @@ window.ctLooks = {
   },
 };
 document.getElementById('done').addEventListener('click', () => post({ type: 'close' }));
+// Your style: its own title and words; emote packs come from the app, checked (also the shop's pictures)
+setEmotePackSource((id) => {
+  call('emotePackFile', { id }).then((r) => {
+    if (!r || !r.ok || !r.data) return;
+    readEmotePackBody(bytes(r.data)).then((read) => {
+      if (read.pack) addEmotePack(read.pack);
+    });
+  });
+});
+onEmotePacks(() => page.scheduleDraw());
+if (PART === 'style') {
+  document.title = 'Your style';
+  document.querySelector('.looks-head h2').textContent = 'Your style';
+  document.querySelector('.looks-head p').textContent = 'How you show up to your friends and in every session: a nameplate round your picture and your name, how you arrive, and your emotes.';
+  page.loadEmotes();
+}
 page.draw();
-page.dialog.runStage();
+if (PART !== 'style') page.dialog.runStage();
 skins.refresh().then(() => page.changed());
 page.load().then(() => page.sync());
 post({ type: 'ready' });

@@ -86,8 +86,11 @@ test('the catalogue: a look\'s own pieces, each on its own item or its look\'s, 
   const pieces = [
     { kind: 'plate', id: 'ember', name: 'Ember', look: 'ember' },
     { kind: 'plate', id: 'lighthouse', name: 'Lighthouse', look: 'lighthouse' },
-    { kind: 'emotes', id: 'lighthouse', name: 'Lighthouse', look: 'lighthouse' },
+    // as the looks server lists them: a look's pack and entrance with their look's own item
+    { kind: 'emotes', id: 'lighthouse', name: 'Lighthouse', look: 'lighthouse', kofi: 'bb22cc33dd' },
+    { kind: 'entrance', id: 'lighthouse', name: 'Lighthouse', look: 'lighthouse', kofi: 'bb22cc33dd' },
     { kind: 'emotes', id: 'neon', name: 'Neon Nights', kofi: 'ee55ff66aa' },
+    { kind: 'entrance', id: 'spotlight', name: 'Spotlight', kofi: 'ff66aa77bb' },
     { kind: 'entrance', id: 'pop-in', name: 'Pop in', kofi: '' },
     { kind: 'plate', id: 'kindred', name: 'Kindred', look: 'kindred', earned: true },
   ];
@@ -98,11 +101,14 @@ test('the catalogue: a look\'s own pieces, each on its own item or its look\'s, 
     ['plate:ember', 'Ember nameplate', '2 €', 'aa11bb22cc'],
     ['plate:lighthouse', 'Lighthouse nameplate', '2 €', 'bb22cc33dd'],
     ['emotes:lighthouse', 'Lighthouse emotes', '2 €', 'bb22cc33dd'],
+    ['entrance:lighthouse', 'Lighthouse entrance', '2 €', 'bb22cc33dd'],
     ['emotes:neon', 'Neon Nights emotes', '2 €', 'ee55ff66aa'],
+    ['entrance:spotlight', 'Spotlight entrance', '2 €', 'ff66aa77bb'],
   ]);
   assert.equal(items.find((i) => i.what === 'set:lighthouse').skin, 'harbour-light');
-  // Which option of the look's item to choose on Ko-fi; none on a pack's own item
-  assert.deepEqual(own.map((i) => i.option), ['Full set', 'Nameplate', 'Nameplate', 'Emote pack', '']);
+  // Which option of the look's item to choose on Ko-fi (also for a piece listed with its look's item); none on a
+  // pack's or an entrance's own item
+  assert.deepEqual(own.map((i) => i.option), ['Full set', 'Nameplate', 'Nameplate', 'Emote pack', 'Entrance', '', '']);
   assert.ok(own.every((i) => i.line.length > 0));
   // An entrance without an item of its own or a look's, and anything earned: not on offer
   assert.ok(!items.some((i) => i.what.endsWith(':kindred') || i.what === 'entrance:pop-in'));

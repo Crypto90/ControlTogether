@@ -258,15 +258,16 @@ QVariantList Catalogue(const QVariantList &looks, const QVariantList &skins, con
 	for(const QVariantMap &p : own)
 	{
 		QString kind = p.value("kind").toString(), look = p.value("look").toString();
-		const QString own = p.value("kofi").toString();
-		QString kofi = own;
-		if(kofi.isEmpty() && lookOf.contains(look))
-			kofi = lookOf[look].value("kofi").toString();
+		// The looks server names a look's emote pack and entrance with their look's item: still that item's option
+		const QString of_look = lookOf.contains(look) ? lookOf[look].value("kofi").toString() : QString();
+		const QString listed = p.value("kofi").toString();
+		const QString its_own = !listed.isEmpty() && listed != of_look ? listed : QString();
+		const QString kofi = its_own.isEmpty() ? of_look : its_own;
 		if(kofi.isEmpty())
 			continue;
 		QVariantMap e = entry(kind + ':' + p.value("id").toString(), p.value("name").toString() + ' ' + words[kind], kofi);
 		e.insert("look", look);
-		e.insert("option", own.isEmpty() ? options[kind] : QString());
+		e.insert("option", its_own.isEmpty() ? options[kind] : QString());
 		out.append(e);
 	}
 	return out;

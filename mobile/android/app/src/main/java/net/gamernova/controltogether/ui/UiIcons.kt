@@ -77,6 +77,7 @@ internal val UI_ICONS: Map<String, List<IconShape>> = mapOf(
     "skip" to listOf(IconShape("M5 5.5v13l9.5-6.5z", 0.0f), IconShape("M17.0 5.5h1.2000000000000002a1.0 1.0 0 0 1 1.0 1.0v11.0a1.0 1.0 0 0 1 -1.0 1.0h-1.2000000000000002a1.0 1.0 0 0 1 -1.0 -1.0v-11.0a1.0 1.0 0 0 1 1.0 -1.0z", 0.0f)),
     "skip-back" to listOf(IconShape("M19 5.5v13L9.5 12z", 0.0f), IconShape("M5.8 5.5h1.2000000000000002a1.0 1.0 0 0 1 1.0 1.0v11.0a1.0 1.0 0 0 1 -1.0 1.0h-1.2000000000000002a1.0 1.0 0 0 1 -1.0 -1.0v-11.0a1.0 1.0 0 0 1 1.0 -1.0z", 0.0f)),
     "sliders" to listOf(IconShape("M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1", 2.0f), IconShape("M13.0 6.0a2.0 2.0 0 1 0 4.0 0a2.0 2.0 0 1 0 -4.0 0z", 2.0f), IconShape("M7.0 12.0a2.0 2.0 0 1 0 4.0 0a2.0 2.0 0 1 0 -4.0 0z", 2.0f), IconShape("M15.0 18.0a2.0 2.0 0 1 0 4.0 0a2.0 2.0 0 1 0 -4.0 0z", 2.0f)),
+    "sparkle" to listOf(IconShape("M10 3.5l1.5 4.3a2 2 0 0 0 1.2 1.2L17 10.5l-4.3 1.5a2 2 0 0 0-1.2 1.2L10 17.5l-1.5-4.3a2 2 0 0 0-1.2-1.2L3 10.5l4.3-1.5a2 2 0 0 0 1.2-1.2z", 2.0f), IconShape("M18.5 15v6", 2.0f), IconShape("M15.5 18h6", 2.0f)),
     "speaker" to listOf(IconShape("M4 9v6h4l5 4V5L8 9z", 2.0f), IconShape("M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12", 2.0f)),
     "speaker-off" to listOf(IconShape("M4 9v6h4l5 4V5L8 9z", 2.0f), IconShape("m17 9 4 6M21 9l-4 6", 2.0f)),
     "stats" to listOf(IconShape("M4 20h16M7 16v-5M12 16V6M17 16v-8", 2.0f)),

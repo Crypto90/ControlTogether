@@ -38,6 +38,10 @@ final class AppPageFiles: NSObject, WKURLSchemeHandler {
 extension Notification.Name {
     /// One's look was chosen anew on Controller skins (LooksWeb's setLook): friends see it next to the name.
     static let ctLookChanged = Notification.Name("ctLookChanged")
+    /// Your style's emote pack or the wheel switched (LooksWeb's setEmotePack, setEmoteWheel): a session running takes them.
+    static let ctEmotesChanged = Notification.Name("ctEmotesChanged")
+    /// A page's link to another page of Settings (object: its key), as the desktop's openPage.
+    static let ctSettingsGo = Notification.Name("ctSettingsGo")
 }
 
 /// A string as a JavaScript string's text, quotes included (for the pages' calls; KeysWeb's too).
@@ -253,11 +257,14 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
     private var ready = false
     /// A page of the app's Settings (SettingsWeb.swift): its own title and Done give way to Settings'.
     private let inSettings: Bool
-    lazy var view: WKWebView = makeView(self, files: files, page: inSettings ? "looks.html?in=settings" : "looks.html", clear: false)
+    /// Which of the page's parts: "skins" (Controller skins) or "style" (Your style: nameplate, entrance, emotes).
+    private let part: String
+    lazy var view: WKWebView = makeView(self, files: files, page: "looks.html?part=\(part)" + (inSettings ? "&in=settings" : ""), clear: false)
 
-    init(settings: AppSettings, inSettings: Bool = false) {
+    init(settings: AppSettings, inSettings: Bool = false, part: String = "skins") {
         self.settings = settings
         self.inSettings = inSettings
+        self.part = part == "style" ? "style" : "skins"
     }
 
     func close() {
@@ -355,6 +362,28 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
         case "setEntrance":
             // From the next session on; "" for Pop in (Settings.ownEntrance() checks that it is one's own)
             settings.entrance = String((a["id"] as? String ?? "").filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }.prefix(32))
+            done(["ok": true])
+        case "emoteSettings":
+            // Your style's Emotes: the packs one may send (by the proofs kept here), the one the keys and the wheel send
+            // from, and the wheel on or off
+            let packs = Emotes.packs(proofs: settings.proofs, seed: settings.installationSeed)
+            done(["packs": packs, "pack": settings.emotePack, "wheel": settings.emoteWheel])
+        case "emotePackFile":
+            // A premium emote pack's pictures, motion and sounds: its file, fetched, checked and kept (Emotes), as the display's
+            Emotes.wantPack(a["id"] as? String ?? "") { data in done(["ok": true, "data": data.base64EncodedString()]) }
+        case "setEmotePack":
+            let id = String((a["id"] as? String ?? "").filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }.prefix(32))
+            settings.emotePack = id.isEmpty ? "free" : id
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .ctEmotesChanged, object: nil) }
+            done(["ok": true])
+        case "setEmoteWheel":
+            settings.emoteWheel = a["on"] as? Bool ?? true
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .ctEmotesChanged, object: nil) }
+            done(["ok": true])
+        case "openSettings":
+            // A link to another page of Settings (Controller skins' "Your style", and back)
+            let page = String((a["page"] as? String ?? "").filter { ("a"..."z").contains($0) }.prefix(24))
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .ctSettingsGo, object: page) }
             done(["ok": true])
         case "entranceFile":
             // A premium entrance's drawings and sound for the stage: its file, fetched, checked and kept (Entrances)

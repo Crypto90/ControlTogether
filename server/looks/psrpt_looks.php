@@ -35,6 +35,10 @@
 //                         told ahead of its day; see "next" below)
 //     <id>.psrptpack     the pack
 //     <id>.jpg           its preview (640 x 360), optional
+//     <id>-<show>.jpg    more of it for the shop, each optional: its other scenes (lobby, brb, play, difficulties,
+//                        ending, 640 x 360), its background without any words (ground, 640 x 360) and its alerts
+//                        (alerts, 960 x 540)
+//     <id>-music.mp3     a short piece of its music (about 15 s), optional
 //     <id>-tease.png     a picture of at most 12 x 7 pixels and 2 KB, made with the pack, optional:
 //                        a blur of colour shown ahead of its day with the hint
 //     skins.json         the controller skins (docs/controller-skins.md):
@@ -105,7 +109,8 @@
 // (PSRPT_SUPPORTER_REVOKED), "<that file>.dates" notes the day each id was added: "<id> <YYYY-MM-DD>" a line.
 //
 // Reading (GET):
-//     ?v=1                 the released looks: {"v":1,"ok":true,"looks":[{"id","name","version","size","from","preview","kofi"}],
+//     ?v=1                 the released looks: {"v":1,"ok":true,"looks":[{"id","name","version","size","from","preview","kofi","shows"}],
+//                          ("shows": what more of a look there is to see and hear, of PSRPT_LOOKS_SHOWS; none without)
 //                          "next":{"from":"YYYY-MM-DD","hint":"...","tease":"<base64 of the PNG>"}}
 //                          ("next": the soonest look after today that has its pack and a hint, and only
 //                          its day, its hint and its tease, never its id, name, version, size or Ko-fi
@@ -122,6 +127,7 @@
 //                          and "emotes":[{"id","name","kofi","version","size"}], the released emote packs of
 //                          emotes.json ("size" once its file is there)
 //     ?v=1&preview=<id>    a released look's preview, image/jpeg
+//     ?v=1&preview=<id>&show=<show>  more of it (one of its "shows"): image/jpeg, the music audio/mpeg
 //     ?v=1&skin=<id>       a released skin's file, to anybody (the app's picker draws not-owned skins from it)
 //     ?v=1&emote=<id>      a released emote pack's file, to anybody (everybody in a session draws everybody's emotes)
 //     ?v=1&plate=<id>&part=base|large  a released nameplate's pictures (coplay/nameplateart.h), to anybody
@@ -664,10 +670,21 @@ function psrpt_looks_next(string $dir): ?array
         + ($skin_tease !== null ? ['skin' => ['tease' => base64_encode($skin_tease)]] : []);
 }
 
+/** What more of a look the shop may show (<id>-<show>.jpg, the music <id>-music.mp3), in this order. */
+const PSRPT_LOOKS_SHOWS = ['lobby', 'brb', 'play', 'difficulties', 'ending', 'ground', 'alerts', 'music'];
+
+/**
+ * The file of a look's show (PSRPT_LOOKS_SHOWS) in the folder, whether or not it is there.
+ */
+function psrpt_looks_show_file(string $dir, string $id, string $show): string
+{
+    return $dir . DIRECTORY_SEPARATOR . basename($id) . '-' . basename($show) . ($show === 'music' ? '.mp3' : '.jpg');
+}
+
 /**
  * The looks released by now, from looks.json, each with its pack in the folder.
  *
- * @return array<string, array{id: string, name: string, version: int, from: string, size: int, preview: bool, kofi?: string}>
+ * @return array<string, array{id: string, name: string, version: int, from: string, size: int, preview: bool, kofi?: string, shows?: list<string>}>
  */
 function psrpt_looks_released(string $dir): array
 {
@@ -687,6 +704,8 @@ function psrpt_looks_released(string $dir): array
             'size' => (int) filesize($pack),
             'preview' => is_file($dir . DIRECTORY_SEPARATOR . basename($id) . '.jpg'),
         ] + ($look['kofi'] !== '' ? ['kofi' => $look['kofi']] : [])
+            + (($shows = array_values(array_filter(PSRPT_LOOKS_SHOWS, fn(string $show): bool => is_file(psrpt_looks_show_file($dir, $id, $show))))) !== []
+                ? ['shows' => $shows] : [])
             + ($look['accent'] !== '' ? ['colors' => ['accent' => $look['accent']]] : [])
             + ($look['earned'] ? ['earned' => true] : []);
     }
@@ -3397,8 +3416,8 @@ if (PHP_SAPI === 'cli') {
     exit(psrpt_looks_cli(array_slice((array) ($_SERVER['argv'] ?? []), 1)));
 }
 // Web pages have no business here but the page for web browsers, for the skins of its players
-// (PSRPT_LOOKS_ORIGINS): the list, a skin's file, redeem, peek, choose, renew, the linked purchases and
-// the proofs (a supporter's, for the heart in a session). The app sends no Origin.
+// (PSRPT_LOOKS_ORIGINS): the list, a skin's file, a look's preview and shows (its shop), redeem, peek, choose,
+// renew, the linked purchases and the proofs (a supporter's, for the heart in a session). The app sends no Origin.
 if (isset($_SERVER['HTTP_ORIGIN'])) {
     $origin = (string) $_SERVER['HTTP_ORIGIN'];
     $allowed = false;
@@ -3407,7 +3426,7 @@ if (isset($_SERVER['HTTP_ORIGIN'])) {
         $allowed = $allowed || ($page !== '' && strcasecmp($page, $origin) === 0 && preg_match('#^https?://[A-Za-z0-9.:\[\]-]+$#', $origin));
     }
     $what = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? (string) ($_POST['action'] ?? '') : (isset($_GET['preview']) ? 'preview' : 'list');
-    if (!$allowed || !in_array($what, ['list', 'redeem', 'peek', 'choose', 'renew', 'link', 'link_confirm', 'purchases', 'use', 'give', 'unlink', 'proof',
+    if (!$allowed || !in_array($what, ['list', 'preview', 'redeem', 'peek', 'choose', 'renew', 'link', 'link_confirm', 'purchases', 'use', 'give', 'unlink', 'proof',
         'invite', 'vouch'], true)) {
         psrpt_looks_answer(403, ['ok' => false, 'error' => 'the looks are for the app, not for web pages']);
     }
@@ -3434,8 +3453,19 @@ if ($method !== 'POST') {
             psrpt_looks_answer(404, ['ok' => false, 'error' => 'no such preview']);
         }
         $file = $dir . DIRECTORY_SEPARATOR . basename($id) . '.jpg';
-        header('Content-Type: image/jpeg');
-        header('Content-Length: ' . (string) filesize($file));
+        $type = 'image/jpeg';
+        if (isset($_GET['show'])) {
+            // More of it for the shop: one of what the list says it shows
+            $show = is_string($_GET['show']) ? $_GET['show'] : '';
+            if (!in_array($show, $released[$id]['shows'] ?? [], true)) {
+                psrpt_looks_answer(404, ['ok' => false, 'error' => 'no such preview']);
+            }
+            $file = psrpt_looks_show_file($dir, $id, $show);
+            $type = $show === 'music' ? 'audio/mpeg' : 'image/jpeg';
+        }
+        psrpt_looks_cors_header();
+        header('Content-Type: ' . $type);
+        header('Content-Length: ' . (string) filesize($file)); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - an id of a-z, 0-9 and -, listed in looks.json, and a show of PSRPT_LOOKS_SHOWS, under basename()
         header('Cache-Control: public, max-age=86400');
         header('X-Content-Type-Options: nosniff');
         header("Content-Security-Policy: default-src 'none'");

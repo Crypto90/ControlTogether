@@ -121,12 +121,16 @@ test('every app hands the entrance a player arrives in to its display, as the ho
   const desktop = read('gui/src/streamsession_coplay.cpp');
   assert.equal((desktop.match(/\["entrance"\] = QString::fromStdString\(coplay::WornOf\(/g) || []).length, 3);
   assert.match(desktop, /o\["entrance"\] = p\.value\("entrance"\)\.toString\(\);/);
-  // Chosen in each app under Controller skins, below the nameplate
-  const page = read('gui/src/qml/settings/SkinsPage.qml');
+  // Chosen in each app under Settings › Your style, below the nameplate (Controller skins links there)
+  const page = read('gui/src/qml/settings/StylePage.qml');
   assert.ok(page.indexOf('title: qsTr("Entrance")') > page.indexOf('title: qsTr("Nameplate")'));
   assert.match(page, /page\.skins\.setEntrance\(/);
+  assert.match(read('gui/src/qml/settings/SkinsPage.qml'), /page\.openPage\("style"/);
   const looks = read('web/js/looksapp.js');
-  assert.match(looks, /this\.platesGroup\(\), this\.entrancesGroup\(\)/);
+  assert.match(looks, /this\.platesGroup\(\), this\.entrancesGroup\(\), this\.emotesGroup\(\)/);
   assert.match(looks, /call\('setEntrance', \{ id \}\)/);
-  assert.match(read('web/js/skinsdialog.js'), /this\.entrancesGroup\(\)/);
+  assert.match(looks, /call\('openSettings', \{ page: 'style' \}\)/);
+  // The page: its own Your style takes the entrance group of Controller skins' dialog
+  assert.match(read('web/js/app.js'), /entrances: \(\) => skinsDialog\.entrancesGroup\(\)/);
+  assert.match(read('web/js/skinsdialog.js'), /this\.styleLinkGroup\(\)/);
 });

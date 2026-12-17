@@ -430,6 +430,24 @@ C.SettingsPage {
                               + page.escaped(qsTr("hi everyone, ready when you are"))
                     }
                 }
+
+                // Your nameplate, entrance and emotes: on Your style, the next page
+                C.TextLink {
+                    Layout.topMargin: 2
+                    text: qsTr("Your nameplate, entrance and emotes") + " ›"
+                    iconName: "sparkle"
+                    onClicked: page.openPage("style", "", false)
+                }
+            }
+        }
+    }
+
+    /** For a link to another page: the settings window does it (SettingsView.openPage). */
+    function openPage(key, rowTitle, byKeys) {
+        for (let p = page.parent; p; p = p.parent) {
+            if (typeof p.openPage === "function") {
+                p.openPage(key, rowTitle, byKeys);
+                return;
             }
         }
     }

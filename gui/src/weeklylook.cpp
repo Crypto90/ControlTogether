@@ -142,6 +142,15 @@ Answer Parse(const QJsonObject &answer, const QDate &today_utc)
 		const QString kofi = look.value(QStringLiteral("kofi")).toString();
 		const QString from = look.value(QStringLiteral("from")).toString();
 		const QString accent = look.value(QStringLiteral("colors")).toObject().value(QStringLiteral("accent")).toString();
+		// What more of it the shop can show (the server's "shows"): only names it knows, each once
+		static const QStringList known { QStringLiteral("lobby"), QStringLiteral("brb"), QStringLiteral("play"), QStringLiteral("difficulties"),
+			QStringLiteral("ending"), QStringLiteral("ground"), QStringLiteral("alerts"), QStringLiteral("music") };
+		QStringList shows;
+		for(const QJsonValue &s : look.value(QStringLiteral("shows")).toArray())
+		{
+			if(known.contains(s.toString()) && !shows.contains(s.toString()))
+				shows.append(s.toString());
+		}
 		out.looks.append(QVariantMap {
 			{ QStringLiteral("id"), id },
 			{ QStringLiteral("name"), look.value(QStringLiteral("name")).toString().left(60) },
@@ -153,6 +162,7 @@ Answer Parse(const QJsonObject &answer, const QDate &today_utc)
 			{ QStringLiteral("accent"), colour_re.match(accent).hasMatch() ? accent.toLower() : QString() },
 			// Earned with friends, never sold (Kindred): no Ko-fi, no supporter key, no weekly notice
 			{ QStringLiteral("earned"), look.value(QStringLiteral("earned")).toBool() },
+			{ QStringLiteral("shows"), shows },
 		});
 	}
 	SortNewestFirst(out.looks);

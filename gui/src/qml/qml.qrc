@@ -84,6 +84,7 @@
     <file>settings/SupporterPage.qml</file>
     <file>settings/MoveCodeRow.qml</file>
     <file>settings/SkinsPage.qml</file>
+    <file>settings/StylePage.qml</file>
     <file>settings/BoughtGroup.qml</file>
     <file>settings/UpdatesPage.qml</file>
     <file>DisplaySettingsDialog.qml</file>

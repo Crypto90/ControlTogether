@@ -128,6 +128,10 @@ object SettingsNav {
     /** Settings opens at this page next (its key, as SettingsPageList's). */
     fun at(page: String) { openAt = page }
     internal fun take(): String = openAt.also { openAt = "" }
+
+    /** While Settings is open: to another of its pages now (a page's link, as the desktop's openPage). */
+    @Volatile internal var goTo: ((String) -> Unit)? = null
+    fun go(page: String) { goTo?.invoke(page) ?: at(page) }
 }
 
 /** One page of Settings: its key, its group in the sidebar, its title, the desktop's icon and the line about it. */
@@ -136,6 +140,8 @@ internal class SettingsPageDef(val key: String, val group: String, val title: St
 /** The pages, in the desktop's groups and order (SettingsView.qml), with the ones only the apps have where they fit. */
 internal val SettingsPageList = listOf(
     SettingsPageDef("profile", "", "Your profile", "", "How the other players see you, whether you host or join."),
+    SettingsPageDef("style", "", "Your style", "sparkle",
+        "How you show up to your friends and in every session: a nameplate round your picture and your name, how you arrive, and your emotes."),
     SettingsPageDef("general", "Playing", "General", "sliders",
         "Notifications, what happens when a session ends, and while you stream."),
     SettingsPageDef("picture", "Playing", "Picture", "monitor", "How the picture is made, and what your screen can show."),
@@ -253,6 +259,12 @@ fun SettingsScreen(
     var page by rememberSaveable { mutableStateOf(SettingsPageList.firstOrNull { it.key == opened }?.key ?: "general") }
     /** A phone: the list of pages shows (rather than a page). */
     var listShown by rememberSaveable { mutableStateOf(opened.isEmpty()) }
+    // A page's link to another (Controller skins' "Your style"): to it, on a phone out of the list too
+    DisposableEffect(Unit) {
+        val go: (String) -> Unit = { key -> if (SettingsPageList.any { it.key == key }) { page = key; listShown = false } }
+        SettingsNav.goTo = go
+        onDispose { if (SettingsNav.goTo === go) SettingsNav.goTo = null }
+    }
     var search by remember { mutableStateOf(SettingsNav.searchFor.also { SettingsNav.searchFor = "" }) }
     /** Every page's rows, made once the search is first used (Collector). */
     var index by remember { mutableStateOf<List<SettingsHit>?>(null) }
@@ -703,7 +715,7 @@ private fun PageList(gutter: Dp, onPick: (String) -> Unit) {
             title = name.ifEmpty { "Your name" }, subtitle = "Your name and picture",
         )
         SettingsPageList.drop(1).groupBy { it.group }.forEach { (group, defs) ->
-            GroupLabel(group, Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp))
+            if (group.isNotEmpty()) GroupLabel(group, Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp))
             val shape = RoundedCornerShape(18.dp)
             Column(Modifier.fillMaxWidth().clip(shape).background(Ct.card).border(1.dp, Ct.line, shape)) {
                 defs.forEachIndexed { i, def ->

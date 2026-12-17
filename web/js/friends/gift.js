@@ -148,14 +148,17 @@ export function catalogue(list, pieces = []) {
     out.push({ what: `set:${l.id}`, name: `${l.name}, the whole set`, line: lineOf(`set:${l.id}`), price: priceOf(`set:${l.id}`), kofi: l.kofi, look: l.id,
       skin: s && WHAT.test(`skin:${s.id}`) ? s.id : '', option: OPTIONS.set });
   }
-  // Each piece on its own: on its own item, else on its look's ("Nameplate", "Emote pack", "Entrance")
+  // Each piece on its own: on its own item, else on its look's ("Nameplate", "Emote pack", "Entrance"). The
+  // looks server names a look's emote pack and entrance with their look's item: still that item's option
   for (const p of own) {
-    const own = typeof p.kofi === 'string' && p.kofi ? p.kofi : '';
-    const kofi = own || looks.get(p.look)?.kofi || '';
+    const ofLook = looks.get(p.look)?.kofi || '';
+    const listed = typeof p.kofi === 'string' && p.kofi ? p.kofi : '';
+    const itsOwn = listed && listed !== ofLook ? listed : '';
+    const kofi = itsOwn || ofLook;
     if (!kofi) continue;
     const what = `${p.kind}:${p.id}`;
     out.push({ what, name: `${p.name} ${PIECES[p.kind]}`, line: lineOf(what), price: priceOf(what), kofi, look: typeof p.look === 'string' ? p.look : '',
-      option: own ? '' : OPTIONS[p.kind] });
+      option: itsOwn ? '' : OPTIONS[p.kind] });
   }
   return out;
 }

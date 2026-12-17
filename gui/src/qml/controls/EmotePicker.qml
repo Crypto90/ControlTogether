@@ -33,6 +33,8 @@ Column {
     signal getPack(string pack)
     /** The shop's emote packs ("" for all of them, else that pack). */
     signal shopRequested(string pack)
+    /** Your style (Settings): the pack, its sounds and emotes from the controller, out of the session too. */
+    signal settingsRequested()
 
     /** Every pack this app knows (its own and the looks' that came as data). */
     readonly property var allPacks: Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : [])
@@ -62,7 +64,7 @@ Column {
         // The pack shown, by name (its tab below shows it by a picture)
         Text {
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - reactLabel.width - soundButton.width - 2 * parent.spacing
+            width: parent.width - reactLabel.width - soundButton.width - styleButton.width - 3 * parent.spacing
             elide: Text.ElideRight
             color: Theme.text
             font.pixelSize: 12
@@ -93,6 +95,31 @@ Column {
                     size: 15
                     iconName: picker.soundsOn ? "speaker" : "speaker-off"
                     color: picker.soundsOn ? Theme.textSoft : Theme.bad
+                }
+            }
+        }
+
+        // Your style: where the emotes are set up, also out of a session
+        AbstractButton {
+            id: styleButton
+            anchors.verticalCenter: parent.verticalCenter
+            implicitWidth: 26
+            implicitHeight: 26
+            hoverEnabled: true
+            onClicked: picker.settingsRequested()
+            Accessible.name: qsTr("Emote settings")
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Your emote pack, its sounds and emotes from your controller (Settings › Your style)")
+            background: Rectangle {
+                radius: 13
+                color: styleButton.hovered ? Theme.raised : "transparent"
+            }
+            contentItem: Item {
+                Icon {
+                    anchors.centerIn: parent
+                    size: 15
+                    iconName: "sliders"
+                    color: Theme.textSoft
                 }
             }
         }

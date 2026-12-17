@@ -220,8 +220,11 @@ static void GiftVectors()
 		{ map({ { "id", "harbour-light" }, { "name", "Lighthouse" }, { "look", "lighthouse" }, { "kofi", "cc33dd44ee" } }) },
 		{ map({ { "kind", "plate" }, { "id", "ember" }, { "name", "Ember" }, { "look", "ember" } }),
 			map({ { "kind", "plate" }, { "id", "lighthouse" }, { "name", "Lighthouse" }, { "look", "lighthouse" } }),
-			map({ { "kind", "emotes" }, { "id", "lighthouse" }, { "name", "Lighthouse" }, { "look", "lighthouse" } }),
+			// as the looks server lists them: a look's pack and entrance with their look's own item
+			map({ { "kind", "emotes" }, { "id", "lighthouse" }, { "name", "Lighthouse" }, { "look", "lighthouse" }, { "kofi", "bb22cc33dd" } }),
+			map({ { "kind", "entrance" }, { "id", "lighthouse" }, { "name", "Lighthouse" }, { "look", "lighthouse" }, { "kofi", "bb22cc33dd" } }),
 			map({ { "kind", "emotes" }, { "id", "neon" }, { "name", "Neon Nights" }, { "kofi", "ee55ff66aa" } }),
+			map({ { "kind", "entrance" }, { "id", "spotlight" }, { "name", "Spotlight" }, { "kofi", "ff66aa77bb" } }),
 			map({ { "kind", "entrance" }, { "id", "pop-in" }, { "name", "Pop in" } }),
 			map({ { "kind", "plate" }, { "id", "kindred" }, { "name", "Kindred" }, { "look", "kindred" }, { "earned", true } }) });
 	QStringList own;
@@ -234,7 +237,8 @@ static void GiftVectors()
 	}
 	CHECK(own == QStringList({ QStringLiteral("set:lighthouse|Lighthouse, the whole set|9 €|bb22cc33dd|Full set"),
 		QStringLiteral("plate:ember|Ember nameplate|2 €|aa11bb22cc|Nameplate"), QStringLiteral("plate:lighthouse|Lighthouse nameplate|2 €|bb22cc33dd|Nameplate"),
-		QStringLiteral("emotes:lighthouse|Lighthouse emotes|2 €|bb22cc33dd|Emote pack"), QStringLiteral("emotes:neon|Neon Nights emotes|2 €|ee55ff66aa|") }));
+		QStringLiteral("emotes:lighthouse|Lighthouse emotes|2 €|bb22cc33dd|Emote pack"), QStringLiteral("entrance:lighthouse|Lighthouse entrance|2 €|bb22cc33dd|Entrance"),
+		QStringLiteral("emotes:neon|Neon Nights emotes|2 €|ee55ff66aa|"), QStringLiteral("entrance:spotlight|Spotlight entrance|2 €|ff66aa77bb|") }));
 	CHECK(friendgift::KofiUrl(QStringLiteral("year"), QString()) == QLatin1String("https://ko-fi.com/s/d164df39ab"));
 	CHECK(friendgift::KofiUrl(QStringLiteral("skin:x"), QStringLiteral("javascript:alert(1)")) == friendgift::KofiShop);
 	const QString text = friendgift::GiftText(friendgift::CleanGift(QJsonObject{ { QStringLiteral("v"), 1 }, { QStringLiteral("code"), QStringLiteral("ABCD-EFGH-JKLM-NPQR") },

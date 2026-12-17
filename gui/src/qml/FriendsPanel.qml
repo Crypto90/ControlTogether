@@ -203,8 +203,9 @@ Popup {
 
     function useGift(m) {
         const kind = m && m.gift ? (m.gift.what || "").split(":")[0] : "";
-        // A look and its whole set in Stream scenes; skins and nameplates in Controller skins
-        openPlace(kind === "look" || kind === "set" ? "scenes" : "skins");
+        // A look and its whole set in Stream scenes; a nameplate, an emote pack and an entrance in Your style; skins in
+        // Controller skins
+        openPlace(kind === "look" || kind === "set" ? "scenes" : kind === "plate" || kind === "emotes" || kind === "entrance" ? "style" : "skins");
     }
 
     function giftNoteOf(id) {

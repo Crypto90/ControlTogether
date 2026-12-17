@@ -64,6 +64,7 @@ import { PAGE_URL } from './servers.js';
 import { VoiceDialog } from './voicedialog.js';
 import { DEFAULT_VOLUME as PRESS_VOLUME, PressSounds } from './presssounds.js';
 import { SkinsDialog } from './skinsdialog.js';
+import { StyleDialog, emoteWheelOn } from './styledialog.js';
 import { VideoPlayer } from './video.js';
 import { Upscaler } from './upscale.js';
 import { OwnMusic } from './ownmusic.js';
@@ -3963,6 +3964,8 @@ function start() {
   // Create held in a session: the emote wheel (controllers.js EmoteCombo)
   pad.emotesActive = () => !!session && !!lastState && !menu.open;
   pad.emoteCombo.send = sendEmote;
+  // Your style's Emotes from your controller (off: Create is the game's alone)
+  pad.emoteCombo.enabled = emoteWheelOn();
   pad.emoteCombo.packs = () => ownedPacks(emoteSupporter);
   pad.emoteCombo.packNow = emotePack;
   pad.emoteCombo.packChosen = chooseEmotePack;
@@ -4594,10 +4597,30 @@ function start() {
   $('voice-close').addEventListener('click', () => voice.close());
   // One's own controller: the Controller shape, a free colour, the supporter key (js/skinsdialog.js)
   const skinsWindow = $('skins');
+  // Your style: the nameplate (the app's), the entrance and the emotes (js/styledialog.js)
+  const styleWindow = $('style');
+  const styleDialog = new StyleDialog(styleWindow, $('style-body'), {
+    entrances: () => skinsDialog.entrancesGroup(),
+    packs: () => ownedPacks(emoteSupporter),
+    pack: emotePack,
+    choosePack: chooseEmotePack,
+    setWheel: (on) => {
+      if (pad) pad.emoteCombo.enabled = on;
+    },
+    shop: () => friends.showShop('emotes'),
+    appDownload,
+  });
   skinsDialog = new SkinsDialog(skinsWindow, $('skins-body'), skins, { onChange: refreshOwnLook, heldKind: () => (pad ? pad.kind : 0),
-    ownPad: () => (pad ? pad.read() : null), ownName: () => $('join-name').value.trim(), ownPicture });
+    ownPad: () => (pad ? pad.read() : null), ownName: () => $('join-name').value.trim(), ownPicture,
+    openStyle: () => {
+      skinsWindow.close();
+      styleDialog.show();
+    },
+    styleChanged: () => styleDialog.draw() });
   $('skins-close').addEventListener('click', () => skinsWindow.close());
   $('join-skins').addEventListener('click', () => skinsDialog.show());
+  $('style-close').addEventListener('click', () => styleWindow.close());
+  $('join-style').addEventListener('click', () => styleDialog.show());
   $('keys-close').addEventListener('click', () => keys.close());
   // Controllers and General: the app's settings pages of those names, as far as a browser has them
   controllersDialog = new ControllersDialog($('controllers'), $('controllers-body'), pad, {

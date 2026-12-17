@@ -85,6 +85,7 @@ enum UiIconData {
         "skip": [IconShape(path: iconSkip1(), line: 0), IconShape(path: iconSkip2(), line: 0)],
         "skip-back": [IconShape(path: iconSkipBack1(), line: 0), IconShape(path: iconSkipBack2(), line: 0)],
         "sliders": [IconShape(path: iconSliders1(), line: 2), IconShape(path: iconSliders2(), line: 2), IconShape(path: iconSliders3(), line: 2), IconShape(path: iconSliders4(), line: 2)],
+        "sparkle": [IconShape(path: iconSparkle1(), line: 2), IconShape(path: iconSparkle2(), line: 2), IconShape(path: iconSparkle3(), line: 2)],
         "speaker": [IconShape(path: iconSpeaker1(), line: 2), IconShape(path: iconSpeaker2(), line: 2)],
         "speaker-off": [IconShape(path: iconSpeakerOff1(), line: 2), IconShape(path: iconSpeakerOff2(), line: 2)],
         "stats": [IconShape(path: iconStats1(), line: 2)],
@@ -1670,6 +1671,38 @@ enum UiIconData {
         p.c(19, 16.89543, 18.10457, 16, 17, 16)
         p.c(15.89543, 16, 15, 16.89543, 15, 18)
         p.closeSubpath()
+        return p
+    }
+
+    private static func iconSparkle1() -> Path {
+        var p = Path()
+        p.m(10, 3.5)
+        p.l(11.5, 7.8)
+        p.c(11.70205, 8.35829, 12.14171, 8.79795, 12.7, 9)
+        p.l(17, 10.5)
+        p.l(12.7, 12)
+        p.c(12.14171, 12.20205, 11.70205, 12.64171, 11.5, 13.2)
+        p.l(10, 17.5)
+        p.l(8.5, 13.2)
+        p.c(8.29795, 12.64171, 7.85829, 12.20205, 7.3, 12)
+        p.l(3, 10.5)
+        p.l(7.3, 9)
+        p.c(7.85829, 8.79795, 8.29795, 8.35829, 8.5, 7.8)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconSparkle2() -> Path {
+        var p = Path()
+        p.m(18.5, 15)
+        p.l(18.5, 21)
+        return p
+    }
+
+    private static func iconSparkle3() -> Path {
+        var p = Path()
+        p.m(15.5, 18)
+        p.l(21.5, 18)
         return p
     }
 
