@@ -4,7 +4,7 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
-## Unreleased
+## 1.3.1
 
 - **The shop, a button away.** *Shop* sits on the start page next to *New this week*, in every app, and in the page's top bar: everything ControlTogether sells, at any time. A supporter's own is marked *Included* there, and the shop's place on Controller skins and Stream scenes is there for supporters too. In a browser the shop is to look and buy: the code from Ko-fi goes into the app.
 - **Nameplates, emote packs and entrances in the app again.** 1.3.0's desktop app threw away every nameplate, emote pack and entrance the looks server lists: every nameplate said *None* and drew no frame, in Controller skins, the friends list and chats; only the free emotes were in the picker; a premium entrance arrived as Pop in; and *New this week* showed a look's set without its nameplate, emotes and entrance. The page and the phone apps were not affected. A test now hands the app's own scripts their lists the way the app does.
