@@ -3246,14 +3246,6 @@ function psrpt_looks_vouch_words(string $r): string
 }
 
 /**
- * A new friend's installation vouches for the one whose invite code it carries: it has played 20
- * minutes with them. Each installation once in its life, never the inviter's own; the third from at
- * least two networks over at least two days gives the inviter the Kindred set (a code linked to
- * them). Gives [status, answer].
- *
- * @return array{0: int, 1: array<string, mixed>}
- */
-/**
  * An invite's vouches with the network of each one older than PSRPT_LOOKS_VOUCH_NETWORK_DAYS forgotten: its hash
  * goes, its day stays, and one vouch of each forgotten network that no newer vouch shares keeps counting as a
  * network of its own ("x").
@@ -3328,6 +3320,14 @@ function psrpt_looks_invites_sweep(string $codes, int $now): void
     fclose($mark);
 }
 
+/**
+ * A new friend's installation vouches for the one whose invite code it carries: it has played 20
+ * minutes with them. Each installation once in its life, never the inviter's own; the third from at
+ * least two networks over at least two days gives the inviter the Kindred set (a code linked to
+ * them). Gives [status, answer].
+ *
+ * @return array{0: int, 1: array<string, mixed>}
+ */
 function psrpt_looks_vouch(string $codes, string $r, string $inst, string $sig, string $network, int $now): array
 {
     $dir = psrpt_looks_invites_dir($codes);
