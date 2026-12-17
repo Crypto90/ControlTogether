@@ -99,6 +99,16 @@ if(TARGET coplay AND Qt6Network_FOUND)
 	endif()
 endif()
 
+# The app's own lists in its own scripts: the nameplates, emote packs and entrances the looks server lists reach
+# QML from C++, and Qt hands them to JavaScript as sequences, not arrays; 1.3.0 threw them all away (test/qmllists.cpp)
+find_package(Qt6 QUIET COMPONENTS Qml)
+if(Qt6Qml_FOUND)
+	add_executable(qmllists-unit qmllists.cpp)
+	target_link_libraries(qmllists-unit Qt6::Core Qt6::Qml)
+	set_target_properties(qmllists-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON AUTOMOC ON)
+	add_test(NAME qmllists COMMAND qmllists-unit "${CMAKE_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/qmllists")
+endif()
+
 # Nameplate pictures: a file the project signed gives its pictures, decoded from WebP with FFmpeg as the
 # browsers decode them; nothing else does (gui/src/liveplateart.cpp, docs/controller-skins.md "Nameplates")
 find_package(Qt6 QUIET COMPONENTS Quick)

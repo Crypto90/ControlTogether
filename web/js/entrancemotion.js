@@ -112,13 +112,30 @@ export function entranceData(json) {
   };
 }
 
+/**
+ * The app's list as plain data: the app hands over its C++ lists as Qt's sequences, not arrays (Array.isArray
+ * is false, also for each list inside an item), with a length and indices; JSON keeps them as arrays. A page's
+ * list is already plain and is used as it is.
+ * @param {*} list
+ * @returns {Array<object>}
+ */
+function plainList(list) {
+  if (!list || typeof list !== 'object' || typeof list.length !== 'number') return [];
+  try {
+    const copy = JSON.parse(JSON.stringify(Array.from(list)));
+    return Array.isArray(copy) ? copy : [];
+  } catch (e) {
+    return [];
+  }
+}
+
 /** The entrances that came as data, from their files' JSON (replacing the ones before). Returns allEntrances(). */
 export function setEntranceData(list) {
   if (list === entranceSource) return allEntrances();
   entranceSource = list;
   DATA_ENTRANCES.clear();
   entranceCache = null;
-  for (const json of Array.isArray(list) ? list : []) addEntranceData(json);
+  for (const json of Array.isArray(list) ? list : plainList(list)) addEntranceData(json);
   return allEntrances();
 }
 

@@ -181,6 +181,23 @@ function replay(track, t, seed, f) {
 }
 
 /**
+ * The app's list as plain data: the app hands over its C++ lists as Qt's sequences, not arrays (Array.isArray
+ * is false, also for each list inside an item), with a length and indices; JSON keeps them as arrays. A page's
+ * list is already plain and is used as it is.
+ * @param {*} list
+ * @returns {Array<object>}
+ */
+function plainList(list) {
+  if (!list || typeof list !== 'object' || typeof list.length !== 'number') return [];
+  try {
+    const copy = JSON.parse(JSON.stringify(Array.from(list)));
+    return Array.isArray(copy) ? copy : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+/**
  * The packs that came as data, from their files' JSON: replaces the ones before, skips what is not a pack and
  * any pack this file has of its own. Cheap to call again with the same list. Returns allPacks().
  * @param {Array<object>} list
@@ -189,7 +206,7 @@ export function setPackData(list) {
   if (list === dataSource) return allPacks();
   dataSource = list;
   DATA_PACKS.clear();
-  for (const json of Array.isArray(list) ? list : []) addPackData(json);
+  for (const json of Array.isArray(list) ? list : plainList(list)) addPackData(json);
   return allPacks();
 }
 

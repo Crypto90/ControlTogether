@@ -35,10 +35,13 @@ const SERVED = {};
 
 /** A list of nameplates from the looks server (its `plates`), checked, added to those known here. */
 export function addPlates(list) {
+  // The app hands over its C++ lists as Qt's sequences: not arrays (Array.isArray is false), but with a
+  // length and indices; anything else is no list
+  const listOf = (v) => (Array.isArray(v) ? v : v && typeof v === 'object' && typeof v.length === 'number' ? Array.from(v) : []);
   const colour = (c) => typeof c === 'string' && (/^#[0-9a-f]{6}$/i.test(c) || /^rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(0|1|0?\.\d+)\s*\)$/.test(c));
-  const colours = (v, most) => (Array.isArray(v) ? v.filter(colour).slice(0, most) : []);
+  const colours = (v, most) => listOf(v).filter(colour).slice(0, most);
   let added = 0;
-  for (const p of Array.isArray(list) ? list : []) {
+  for (const p of listOf(list)) {
     if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,31}$/.test(p.id)) continue;
     const ring = colours(p.ring, 8);
     const text = colours(p.text, 3);
