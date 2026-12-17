@@ -121,6 +121,11 @@ export function catalogue(list, pieces = []) {
   }
   const skinOfLook = new Map();
   for (const s of skins) if (s && typeof s.look === 'string' && s.look) skinOfLook.set(s.look, s);
+  // A look made for a skin that is not its own (out before it, or a matching one) names it: its item sells them together
+  for (const l of Array.isArray(list?.looks) ? list.looks : []) {
+    const s = l && typeof l.skin === 'string' && !skinOfLook.has(l.id) ? skins.find((x) => x && x.id === l.skin) : null;
+    if (s) skinOfLook.set(l.id, s);
+  }
   for (const l of Array.isArray(list?.looks) ? list.looks : []) {
     if (!l || !WHAT.test(`look:${l.id}`) || typeof l.name !== 'string' || !l.kofi) continue;
     out.push({ what: `look:${l.id}`, name: l.name, line: lineOf(`look:${l.id}`), price: priceOf(`look:${l.id}`), kofi: l.kofi, look: l.id });

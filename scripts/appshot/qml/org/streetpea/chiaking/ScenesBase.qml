@@ -12,6 +12,8 @@ QtObject {
     property var storeLooks: []
     property string storeProblem: ""
     property var nextLook: ({})
+    property string listening: ""
+    property bool listeningBusy: false
     property var weeklyNotice: ({})
     property string look: ""
     property var lockedLook: ({})
@@ -36,6 +38,8 @@ QtObject {
     function refreshStore() { return undefined; }
     function installStoreLook() { return undefined; }
     function addStoreLook() { return undefined; }
+    function listen() { return undefined; }
+    function stopListening() { return undefined; }
     function weeklyNoticeShown() { return undefined; }
     signal sceneChanged()
     signal storeChanged()

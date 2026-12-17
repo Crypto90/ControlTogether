@@ -175,11 +175,21 @@ QVariantList Catalogue(const QVariantList &looks, const QVariantList &skins, con
 		out.append(e);
 	}
 	QHash<QString, QVariantMap> skinOfLook;
+	QHash<QString, QVariantMap> skinById;
 	for(const QVariant &v : skins)
 	{
 		QVariantMap s = v.toMap();
+		skinById.insert(s.value("id").toString(), s);
 		if(!s.value("look").toString().isEmpty())
 			skinOfLook.insert(s.value("look").toString(), s);
+	}
+	// A look made for a skin that is not its own (out before it, or a matching one) names it: its item sells them together
+	for(const QVariant &v : looks)
+	{
+		const QVariantMap l = v.toMap();
+		const QString skin = l.value("skin").toString();
+		if(!skin.isEmpty() && skinById.contains(skin) && !skinOfLook.contains(l.value("id").toString()))
+			skinOfLook.insert(l.value("id").toString(), skinById.value(skin));
 	}
 	for(const QVariant &v : looks)
 	{

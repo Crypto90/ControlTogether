@@ -387,7 +387,8 @@ QVariantList LiveSkins::entrances() const
 		const QVariantMap e = served.value(id);
 		out.append(QVariantMap{ { QStringLiteral("id"), id }, { QStringLiteral("owned"), entranceOwned(id) },
 			{ QStringLiteral("sold"), !EntranceEarned(id) }, { QStringLiteral("look"), e.value(QStringLiteral("look")).toString() },
-			{ QStringLiteral("kofi"), e.value(QStringLiteral("kofi")).toString() } });
+			{ QStringLiteral("kofi"), e.value(QStringLiteral("kofi")).toString() }, { QStringLiteral("name"), e.value(QStringLiteral("name")).toString() },
+			{ QStringLiteral("earned"), e.value(QStringLiteral("earned")).toBool() } });
 	}
 	return out;
 }
@@ -591,7 +592,8 @@ void LiveSkins::refresh()
 				continue;
 			const QString look = e.value(QStringLiteral("look")).toString();
 			served_entrances.append(QVariantMap{ { QStringLiteral("id"), id }, { QStringLiteral("look"), IsId(look) ? look : QString() },
-				{ QStringLiteral("earned"), e.value(QStringLiteral("earned")).toBool() }, { QStringLiteral("kofi"), kofiOf(e) } });
+				{ QStringLiteral("earned"), e.value(QStringLiteral("earned")).toBool() }, { QStringLiteral("kofi"), kofiOf(e) },
+				{ QStringLiteral("name"), e.value(QStringLiteral("name")).toString().left(60) } });
 		}
 		for(const QJsonValue &v : o.value(QStringLiteral("looks")).toArray())
 			looks.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject());

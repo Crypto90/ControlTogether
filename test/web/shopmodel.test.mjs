@@ -48,6 +48,12 @@ test('shelves: full sets, one card a look, nameplates, emote packs, skins, bundl
     ['Lighthouse', 'Gingerbread', 'Noir']);
   assert.deepEqual(of('skins').map((c) => c.name), ['Lighthouse', 'Gingerbread', 'Walnut']);
   assert.deepEqual(of('more').map((c) => c.what), ['year', 'four']);
+  // Entrances too: a look's newest first, one of its own (no day) after them, as the server lists a premium one first
+  const withEntrances = catalogue(list, [{ kind: 'entrance', id: 'spotlight', name: 'Spotlight', kofi: '2233445566' },
+    { kind: 'entrance', id: 'gingerbread', name: 'Gingerbread', look: 'gingerbread', kofi: 'aa11bb22cc' },
+    { kind: 'entrance', id: 'lighthouse', name: 'Lighthouse', look: 'lighthouse', kofi: 'bb22cc33dd' }]);
+  assert.deepEqual(S.shelves(withEntrances, { looks: list.looks, today: '2026-12-14' }).find((s) => s.key === 'entrances').cards.map((c) => [c.name, c.isNew]),
+    [['Lighthouse', true], ['Gingerbread', false], ['Spotlight', false]]);
   assert.ok(!shelves.some((s) => s.cards.some((c) => c.look === 'kindred')), 'never Kindred');
 });
 

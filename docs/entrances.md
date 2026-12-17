@@ -92,13 +92,15 @@ by its keeper.
 
 ## Choosing and wearing one
 
-- **Choosing**: in every app under Controller skins, right below the nameplate: **Entrance**, Pop in and
-  a tile for each entrance one can wear, the others shown locked with how to have them (2 € on Ko-fi, or
-  Bring 3 friends for Kindred). The entrance under the pointer (or the one worn) plays on a small stage
-  with one's own picture and name. The desktop app's `SkinsPage.qml` (`Chiaki.skins.entrance`, set with
-  `setEntrance(id)`, "" for Pop in; `entrances` lists them with `owned`), the page's `skinsdialog.js` and
-  the phones' `looksapp.js` (both through `web/js/entrancechooser.js`). The phones' stage gets a premium
-  entrance's file from the app (`entranceFile`), which checks it.
+- **Choosing**: in every app under Settings › Your style (since 1.3.2; Controller skins links there), right
+  below the nameplate: **Entrance**, Pop in and a tile for each entrance one can wear, the others shown
+  locked with how to have them (2 € on Ko-fi, or Bring 3 friends for Kindred). The entrance under the
+  pointer (or the one worn) plays on a small stage with one's own picture and name. The desktop app's
+  `StylePage.qml` (`Chiaki.skins.entrance`, set with `setEntrance(id)`, "" for Pop in; `entrances` lists
+  them with `owned` and `name`), the page's Your style dialog (`styledialog.js`, the group of
+  `skinsdialog.js`) and the phones' `looksapp.js` on `looks.html?part=style` (both through
+  `web/js/entrancechooser.js`). The phones' stage gets a premium entrance's file from the app
+  (`entranceFile`), which checks it.
 - **The list**: the apps' own (coplay/include/coplay/entrances.h, the motion file's `ENTRANCES`), then the
   looks' own the looks server lists (`"entrances"`, out with their looks), by name.
 - **Owning**: Pop in is everybody's. A premium entrance is 2 € on Ko-fi, a look's own comes with its full

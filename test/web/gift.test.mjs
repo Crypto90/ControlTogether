@@ -106,6 +106,15 @@ test('the catalogue: a look\'s own pieces, each on its own item or its look\'s, 
     ['entrance:spotlight', 'Spotlight entrance', '2 €', 'ff66aa77bb'],
   ]);
   assert.equal(items.find((i) => i.what === 'set:lighthouse').skin, 'harbour-light');
+  // A look made for a skin that is not its own (a classic one out before it, a matching one) names it: its set and
+  // its look with its skin bring that skin, and the skin stays on sale on its own
+  const named = G.catalogue({
+    looks: [{ id: 'glass-grape', name: 'Glass Grape', kofi: 'dd44ee55ff', skin: 'glass-grape' }],
+    skins: [{ id: 'glass-grape', name: 'Glass Grape', family: 'classic', kofi: 'ee55ff66aa' }],
+  }, [{ kind: 'emotes', id: 'glass-grape', name: 'Glass Grape', look: 'glass-grape', kofi: 'dd44ee55ff' }]);
+  assert.equal(named.find((i) => i.what === 'set:glass-grape').skin, 'glass-grape');
+  assert.equal(named.find((i) => i.what === 'lookskin:glass-grape').skin, 'glass-grape');
+  assert.equal(named.find((i) => i.what === 'skin:glass-grape').kofi, 'ee55ff66aa');
   // Which option of the look's item to choose on Ko-fi (also for a piece listed with its look's item); none on a
   // pack's or an entrance's own item
   assert.deepEqual(own.map((i) => i.option), ['Full set', 'Nameplate', 'Nameplate', 'Emote pack', 'Entrance', '', '']);

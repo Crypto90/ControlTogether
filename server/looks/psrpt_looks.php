@@ -109,8 +109,9 @@
 // (PSRPT_SUPPORTER_REVOKED), "<that file>.dates" notes the day each id was added: "<id> <YYYY-MM-DD>" a line.
 //
 // Reading (GET):
-//     ?v=1                 the released looks: {"v":1,"ok":true,"looks":[{"id","name","version","size","from","preview","kofi","shows"}],
-//                          ("shows": what more of a look there is to see and hear, of PSRPT_LOOKS_SHOWS; none without)
+//     ?v=1                 the released looks: {"v":1,"ok":true,"looks":[{"id","name","version","size","from","preview","kofi","shows","skin"}],
+//                          ("shows": what more of a look there is to see and hear, of PSRPT_LOOKS_SHOWS; none without;
+//                          "skin": the skin it was made for where that skin is not its own, looks.json's "skin")
 //                          "next":{"from":"YYYY-MM-DD","hint":"...","tease":"<base64 of the PNG>"}}
 //                          ("next": the soonest look after today that has its pack and a hint, and only
 //                          its day, its hint and its tease, never its id, name, version, size or Ko-fi
@@ -506,9 +507,11 @@ function psrpt_looks_worn_id($value, string $list): ?string
  * Every look of looks.json with a well-formed id and day, released or not, with or without its pack:
  * "kofi" is the code of its item in the Ko-fi shop, or "", and "hint" its hint as psrpt_looks_hint()
  * lets it through, or "", and "accent" its accent colour (#rrggbb, for the app's card of a look not
- * installed yet), or "".
+ * installed yet), or "", and "skin" the skin of skins.json the look was made for, where that skin is not the
+ * look's own (a skin of its own, out before the look, or one of a matching set: it keeps its family, item and
+ * set), or "".
  *
- * @return array<string, array{id: string, name: string, version: int, from: string, kofi: string, hint: string, accent: string}>
+ * @return array<string, array{id: string, name: string, version: int, from: string, kofi: string, hint: string, accent: string, earned: bool, skin: string}>
  */
 function psrpt_looks_list(string $dir): array
 {
@@ -538,6 +541,7 @@ function psrpt_looks_list(string $dir): array
             'accent' => is_string($look['accent'] ?? null) && preg_match('/^#[0-9a-f]{6}$/i', $look['accent']) ? strtolower($look['accent']) : '',
             // Earned, never sold (Kindred, of Bring your friends' set): no Ko-fi item, never a supporter key's
             'earned' => ($look['earned'] ?? false) === true,
+            'skin' => is_string($look['skin'] ?? null) && preg_match('/^[a-z0-9][a-z0-9-]{0,39}$/', $look['skin']) ? $look['skin'] : '',
         ];
         if ($looks[$id]['earned']) {
             $looks[$id]['kofi'] = '';
@@ -684,7 +688,7 @@ function psrpt_looks_show_file(string $dir, string $id, string $show): string
 /**
  * The looks released by now, from looks.json, each with its pack in the folder.
  *
- * @return array<string, array{id: string, name: string, version: int, from: string, size: int, preview: bool, kofi?: string, shows?: list<string>}>
+ * @return array<string, array{id: string, name: string, version: int, from: string, size: int, preview: bool, kofi?: string, shows?: list<string>, skin?: string}>
  */
 function psrpt_looks_released(string $dir): array
 {
@@ -707,7 +711,9 @@ function psrpt_looks_released(string $dir): array
             + (($shows = array_values(array_filter(PSRPT_LOOKS_SHOWS, fn(string $show): bool => is_file(psrpt_looks_show_file($dir, $id, $show))))) !== []
                 ? ['shows' => $shows] : [])
             + ($look['accent'] !== '' ? ['colors' => ['accent' => $look['accent']]] : [])
-            + ($look['earned'] ? ['earned' => true] : []);
+            + ($look['earned'] ? ['earned' => true] : [])
+            // The skin it was made for, when that skin is not its own (its look's item sells them together)
+            + ($look['skin'] !== '' ? ['skin' => $look['skin']] : []);
     }
     return $released;
 }

@@ -178,7 +178,7 @@ export function shelves(items, o) {
       cards.push(card);
     }
     // A look's things newest first (a look without a day after the dated ones), the rest as listed
-    if (shelf.key === 'sets' || shelf.key === 'looks' || shelf.key === 'plates' || shelf.key === 'emotes') {
+    if (shelf.key === 'sets' || shelf.key === 'looks' || shelf.key === 'plates' || shelf.key === 'emotes' || shelf.key === 'entrances') {
       const at = {};
       for (let i = 0; i < cards.length; i++) at[cards[i].what] = i;
       cards.sort((a, b) => {

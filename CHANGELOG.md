@@ -4,6 +4,14 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.3.2
+
+- **Your style.** Your nameplate, your entrance and your emotes have a settings page of their own, right under Your profile, in every app: they left Controller skins, which links there, as do Your profile and the stream menu's React. Emotes is new there: the pack you send, its eight playing one after another, your packs to choose and the others in the shop, *Emote sounds*, and *Emotes from your controller* (Create held, then the D-pad or a face button), which had no switch anywhere before. A nameplate, an emote pack or an entrance you were given is worn there. The page for web browsers has its own Your style: the entrance, the emotes, and where nameplates are chosen.
+- **The shop shows what you get.** The newest looks show their whole set at once, as This week's look's window does: the controller skin in the look's light, the emotes round it, your arrival with its entrance and you with its nameplate, each named, over the look's background, and *Listen* plays a piece of its music. Every card shows its piece: a look its scenes one after another (Starting soon, the lobby, be right back, play with us, technical difficulties, thanks for watching), a full set its skin, emotes and nameplate, a nameplate as a friend in your list on its own colours, an entrance its banner arriving. A look's page adds *What you get*: its six scenes, its alerts and its music; an emote pack's page its eight emotes playing. Entrances have a shelf of their own, and every shelf starts with the newest.
+- **Full sets with their controller skin.** The looks made for a skin that was out before them (Glass Grape, Eighty-Three, Walnut, Arcade Candy, Forged Iron, Carbon Racer, Prism Foil, Pixel Quest) or for a matching one (Golden Hour, Blue Hour and the four Aces) now bring that skin in their full set and their look with its skin, and show it in the shop, This week's look's window and on Stream scenes.
+- **The right Ko-fi option for a look's emotes and entrance.** Their page named no option to choose on the look's Ko-fi item, and the shop put them after the other packs.
+- **Phones and tablets**: the emote sounds switch is kept between sessions, and the matching skins on Controller skins look as they should again.
+
 ## 1.3.1
 
 - **The shop, a button away.** *Shop* sits on the start page next to *New this week*, in every app, and in the page's top bar: everything ControlTogether sells, at any time. A supporter's own is marked *Included* there, and the shop's place on Controller skins and Stream scenes is there for supporters too. In a browser the shop is to look and buy: the code from Ko-fi goes into the app.

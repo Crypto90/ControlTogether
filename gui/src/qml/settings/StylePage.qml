@@ -10,7 +10,7 @@ import "../controls/nameplates.mjs" as Plates
 import "../controls/entrancemotion.js" as Entrance
 import "../controls/emotemotion.js" as Motion
 
-// Your style (docs/your-style.md): how you show up to your friends and in every session, apart from your
+// Your style (docs/emotes.md, docs/entrances.md, docs/controller-skins.md "Nameplates"): how you show up to your friends and in every session, apart from your
 // controller (Controller skins) and your stream (Stream scenes): a nameplate round your picture and in your
 // name, how you arrive when you come into a session, and your emotes with how you send them. Each shows
 // what is yours to choose; the others are in the shop.

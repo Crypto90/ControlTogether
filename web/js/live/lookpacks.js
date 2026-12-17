@@ -344,6 +344,8 @@ export function parseList(answer, today = todayUtc()) {
       accent: isColor(accent) ? accent.toLowerCase() : '',
       // Earned with friends, never sold (Kindred): no Ko-fi, no supporter key, no weekly notice
       earned: l.earned === true,
+      // The skin it was made for, where that skin is not its own (a skin out before it, a matching one)
+      skin: typeof l.skin === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(l.skin) ? l.skin : '',
     });
   }
   const out = { looks: sortNewestFirst(looks), next: null, skins: [] };
@@ -472,4 +474,16 @@ export function remember(ids, id) {
   out.push(id);
   while (out.length > 200) out.shift();
   return out;
+}
+
+/**
+ * A look's controller skin: its own (family "look", look = its id), or the one it was made for (the list's "skin":
+ * a skin out before it, or a matching one); null without.
+ */
+export function skinOfLook(skins, looks, id) {
+  const list = Array.isArray(skins) ? skins : [];
+  const own = list.find((k) => k && k.family === 'look' && k.look === id);
+  if (own) return own;
+  const l = (Array.isArray(looks) ? looks : []).find((x) => x && x.id === id);
+  return l && l.skin ? list.find((k) => k && k.id === l.skin) || null : null;
 }

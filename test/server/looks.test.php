@@ -77,8 +77,9 @@ file_put_contents($work . '/looks/later.psrptpack', 'later');
 file_put_contents($work . '/looks/secret.txt', 'not a look');
 file_put_contents($work . '/looks/looks.json', json_encode(['looks' => [
     ['id' => 'neon-night', 'name' => 'Neon Night', 'version' => 2, 'from' => '2020-01-01', 'kofi' => '70827d3b8c'],
-    ['id' => 'ember', 'name' => 'Ember', 'kofi' => '05630451B1'],
-    ['id' => 'later', 'name' => 'Later', 'from' => gmdate('Y-m-d', time() + 40 * 86400)],
+    // Made for a skin that is not its own (out before it, or a matching one): it names it
+    ['id' => 'ember', 'name' => 'Ember', 'kofi' => '05630451B1', 'skin' => 'walnut'],
+    ['id' => 'later', 'name' => 'Later', 'from' => gmdate('Y-m-d', time() + 40 * 86400), 'skin' => 'Not An Id'],
     ['id' => 'missing', 'name' => 'Missing'],
     ['id' => '../secret', 'name' => 'Escape'],
 ]]));
@@ -165,6 +166,7 @@ check('no path in a preview', $s === 404, $s);
 // More of a look for the shop: what is there of its other scenes, its ground, its alerts and its music, in order
 check('the list says what more of a look there is to see and hear', ($first['shows'] ?? null) === ['lobby', 'brb', 'ground', 'music'], $first);
 check('and nothing for a look without', !isset(($b['looks'] ?? [[], []])[1]['shows']), $b['looks'] ?? null);
+check('a look made for a skin not its own names it', (($b['looks'] ?? [[], []])[1]['skin'] ?? '') === 'walnut' && !isset($first['skin']), $b['looks'] ?? null);
 [$s, $raw, , $type] = call($url, 'GET', ['v' => '1', 'preview' => 'neon-night', 'show' => 'brb']);
 check('a scene is served as JPEG', $s === 200 && $type === 'image/jpeg' && str_ends_with($raw, 'bbbb'), [$s, $type]);
 [$s, $raw, , $type] = call($url, 'GET', ['v' => '1', 'preview' => 'neon-night', 'show' => 'music']);

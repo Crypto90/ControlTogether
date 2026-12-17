@@ -281,8 +281,9 @@ player's name, and the evening's cards of [Your game night](supporters.md) show 
   they are here a frame is its ring alone. The page and the phones' web views use `plateview.js` (a
   canvas over the picture, the name in CSS colours). In lists a frame moves only under the pointer; in a
   session gently, always.
-- **Choosing**: in the apps on Controller skins, under Nameplate (the desktop's `SkinsPage.qml`, the
-  phones' `looksapp.js`). Like the premium skins, not on the page.
+- **Choosing**: in the apps on Settings › Your style (since 1.3.2; Controller skins links there), under
+  Nameplate (the desktop's `StylePage.qml`, the phones' `looksapp.js` on `looks.html?part=style`). Like the
+  premium skins, not on the page: its Your style dialog says so and leads to the app.
 - **Owning**: 2 € each on Ko-fi, every one for supporters. A nameplate bought is an ownership proof
   `plate:<id>` (see Ownership); the app shows its choice only while it owns it (`LiveSkins::OwnPlate`,
   the phones' `ownPlate()` with `ct_plate_owned`).

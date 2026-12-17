@@ -7,6 +7,12 @@ browsers, the phone and TV apps and the OBS overlay show the same (one motion fi
 
 ## Sending one
 
+- **Settings › Your style** (since 1.3.2, in every app: the desktop's `StylePage.qml`, the phones'
+  `looks.html?part=style`, the page's Your style dialog, `web/js/styledialog.js`): the pack one sends, its
+  eight playing one after another, one's packs to choose and the others in the shop; **Emote sounds**
+  (also the entrances'; the phones and the page keep it as `psrpt.emoteSounds`, the picker's switch the
+  same one) and **Emotes from your controller** (Create held: the desktop's `coplayEmoteCombo`, the phones'
+  `emote_wheel`, the page's `psrpt.emoteWheel`). The React picker links to it.
 - **The stream menu's React**: the packs as tabs (one picture each, the pack's name above), eight emotes,
   whether their sounds play here. A pack one does not have shows its emotes to try: they play on their
   tile, for nobody else, with where to get it.

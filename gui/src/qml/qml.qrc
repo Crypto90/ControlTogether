@@ -43,6 +43,7 @@
     <file>WeeklyLookNotice.qml</file>
     <file>WeekBanner.qml</file>
     <file>LookSetStage.qml</file>
+    <file>LookShowcase.qml</file>
     <file>LookSetPieces.qml</file>
     <file>SupportNotice.qml</file>
     <file>EmoteWheel.qml</file>

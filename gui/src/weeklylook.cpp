@@ -163,6 +163,8 @@ Answer Parse(const QJsonObject &answer, const QDate &today_utc)
 			// Earned with friends, never sold (Kindred): no Ko-fi, no supporter key, no weekly notice
 			{ QStringLiteral("earned"), look.value(QStringLiteral("earned")).toBool() },
 			{ QStringLiteral("shows"), shows },
+			// The skin it was made for, where that skin is not its own (a skin out before it, or a matching one)
+			{ QStringLiteral("skin"), id_re.match(look.value(QStringLiteral("skin")).toString()).hasMatch() ? look.value(QStringLiteral("skin")).toString() : QString() },
 		});
 	}
 	SortNewestFirst(out.looks);

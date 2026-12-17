@@ -23,6 +23,7 @@
 import { on, post } from './live/bridge.js';
 import { LiveSettings } from './live/store.js';
 import { LookStore, lookCall } from './live/lookstore.js';
+import { skinOfLook } from './live/lookpacks.js';
 import { el, button } from './dom.js';
 import { shapeOfKind } from './padshapes.js';
 import { readSkinBody } from './skinrender.js';
@@ -52,7 +53,7 @@ async function weekSkin(id) {
   let png = '';
   try {
     const found = await lookSkin(id);
-    const s = found ? store.skins.find((k) => k.family === 'look' && k.look === id) : null;
+    const s = found ? skinOfLook(store.skins, store.list, id) : null;
     const canvas = found && s ? await padCanvas({ kind: 'skin', id: s.id, shape: await padShape() }, 180, { skin: found.skin }) : null;
     if (canvas) {
       const url = canvas.toDataURL('image/png');
@@ -107,9 +108,9 @@ async function padShape() {
   return held ? shapeOfKind(held) : 'ds';
 }
 
-/** The look's own controller skin (family "look", look = its id), read from its file, or null. */
+/** The look's controller skin (its own, or the one it was made for), read from its file, or null. */
 async function lookSkin(id) {
-  const s = store.skins.find((k) => k.family === 'look' && k.look === id);
+  const s = skinOfLook(store.skins, store.list, id);
   if (!s) return null;
   const f = await lookCall('skinFile', { id: s.id, version: s.version }, 60000);
   const read = f && f.ok ? await readSkinBody(bytes(f.data)) : null;
