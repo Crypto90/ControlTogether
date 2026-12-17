@@ -66,7 +66,9 @@ class LiveScenes : public QObject
 	 * from ("YYYY-MM-DD" or ""), day ("7 Dec" in the user's locale, or ""), isNew (out within the last
 	 * 7 days, by UTC date), tried (chosen here at least once), noticed (its window was seen here), ribbon ("New this week": new, and not
 	 * installed or never chosen), byItself (it came by itself to a supporter), accent (its colour:
-	 * the list's or the installed pack's, or "").
+	 * the list's or the installed pack's, or ""), showUrls (more of it for the shop, by name: lobby, brb,
+	 * play, difficulties, ending, ground (its background without words), alerts (a picture) and music
+	 * (a short piece, MP3); only what the server has).
 	 */
 	Q_PROPERTY(QVariantList storeLooks READ storeLooks NOTIFY storeChanged)
 	/** Why the project's looks could not be listed or fetched; empty when all is well. */
@@ -79,6 +81,9 @@ class LiveScenes : public QObject
 	 * the server keeps that until its day.
 	 */
 	Q_PROPERTY(QVariantMap nextLook READ nextLook NOTIFY storeChanged)
+	/** The look whose piece of music plays in the shop now (listen()), "" for none; listeningBusy while it comes. */
+	Q_PROPERTY(QString listening READ listening NOTIFY listeningChanged)
+	Q_PROPERTY(bool listeningBusy READ listeningBusy NOTIFY listeningChanged)
 	/**
 	 * This week's look is due its notice in the main window (once per look, never during a session):
 	 * id, name, previewUrl, accent, and the next look's hint and weekday ("" without); empty with none.
@@ -173,6 +178,14 @@ class LiveScenes : public QObject
 		/** The same without using it: it waits among the looks until it is chosen (the notice's Install). */
 		Q_INVOKABLE void addStoreLook(const QString &id);
 		QVariantMap nextLook() const;
+		QString listening() const { return listening_look; }
+		bool listeningBusy() const { return listening_busy; }
+		/**
+		 * The shop: a short piece of a look's music (its showUrls' music), on this computer only, never in the
+		 * stream; again for the same look, or another look's, stops it first. One at a time.
+		 */
+		Q_INVOKABLE void listen(const QString &look);
+		Q_INVOKABLE void stopListening();
 		QVariantMap weeklyNotice() const { return weekly_notice; }
 		/** The notice of this look is on the screen: never again for it. */
 		Q_INVOKABLE void weeklyNoticeShown(const QString &id);
@@ -227,8 +240,14 @@ class LiveScenes : public QObject
 		void storeChanged();
 		void weeklyNoticeChanged();
 		void lobbyChanged();
+		void listeningChanged();
 
 	private:
+		QString listening_look;
+		bool listening_busy = false;
+		quint64 listening_serial = 0;
+		/** The QAudioSink playing it, with its buffer as its child (only with Qt Multimedia). */
+		QObject *listening_sink = nullptr;
 		/**
 		 * Who the lobby shows big with "talker": who talks; on to another one who talks only after
 		 * a moment, so that two talking at once do not make it jump back and forth, and kept while

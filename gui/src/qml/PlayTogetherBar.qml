@@ -30,6 +30,8 @@ Rectangle {
     signal musicRequested()
     /** Voice & webcam: its settings page in front of the game (StreamSettingsWindow.qml). */
     signal voiceSettingsRequested()
+    /** Your style (the emotes' settings): its page in front of the game. */
+    signal styleSettingsRequested()
     /** Share something else, the room staying: the Host page in its switching way (Main.showHostDialog). */
     signal sourceRequested()
 
@@ -838,6 +840,7 @@ Rectangle {
                     holdName: panel.session && panel.session.coplayEmoteWheel.holdName ? panel.session.coplayEmoteWheel.holdName : "Create"
                     onPackChosen: (pack) => Chiaki.settings.coplayEmotePack = pack
                     onSoundsToggled: Chiaki.settings.coplayEmoteSounds = !Chiaki.settings.coplayEmoteSounds
+                    onSettingsRequested: panel.styleSettingsRequested()
                     onSent: (pack, index) => {
                         // Back to the game, where it plays
                         if (panel.session.coplaySendEmote(pack, index))

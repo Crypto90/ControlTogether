@@ -167,9 +167,11 @@ QtObject {
     function coplaySetMusicJam() { return false; }
     function coplaySetSilenced() { return undefined; }
     function coplayPadStates() { return ({}); }
+    function coplayPressLook() { return undefined; }
     function coplayOwnPlayer() { return ({}); }
     function coplaySetWantInputs() { return undefined; }
     signal coplayChatMessage(var a0)
     signal coplayKnock(var a0)
     signal coplayEmote(var a0)
+    signal coplayEmotePackWanted(var a0)
 }

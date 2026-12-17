@@ -537,3 +537,110 @@
 .emote-sheet .emote-picker-tile {
   min-height: 40px;
 }
+
+
+/* ------------------------------------------------------------------ Your style's Emotes (js/styledialog.js) */
+
+/* The pack's eight on a stage, one's packs (the app's StylePage.qml): the page's dialog and the phone apps' page */
+.emote-stage {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 4px;
+  min-height: 104px;
+  margin: 4px 14px 0;
+  padding: 14px 10px 10px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #1d1638, #0b0916);
+  overflow: hidden;
+}
+
+.emote-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 58px;
+}
+
+.emote-cell small,
+.emote-wait {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-dim, #8f8aad);
+}
+
+.emote-wait {
+  align-self: center;
+  font-size: 13px;
+}
+
+.pack-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  gap: 10px;
+  padding: 10px 14px 12px;
+}
+
+.pack-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 100px;
+  padding: 10px 6px 8px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pack-tile:hover,
+.pack-tile:focus-visible {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.pack-tile.chosen {
+  border-color: var(--focus, #22d3ee);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.pack-tile.more {
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.pack-faces {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  color: var(--text-soft, #c9c4e6);
+}
+
+.pack-faces img {
+  width: 36px;
+  height: 36px;
+  margin: 0 -4px;
+}
+
+.pack-faces img:nth-child(1) { transform: rotate(-10deg); }
+.pack-faces img:nth-child(2) { width: 44px; height: 44px; position: relative; z-index: 1; }
+.pack-faces img:nth-child(3) { transform: rotate(10deg); }
+
+.pack-name {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.pack-line {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-dim, #8f8aad);
+}
+
+.pack-tile.chosen .pack-line {
+  color: var(--focus, #22d3ee);
+}

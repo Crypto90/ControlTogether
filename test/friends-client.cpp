@@ -220,8 +220,11 @@ static void GiftVectors()
 		{ map({ { "id", "harbour-light" }, { "name", "Lighthouse" }, { "look", "lighthouse" }, { "kofi", "cc33dd44ee" } }) },
 		{ map({ { "kind", "plate" }, { "id", "ember" }, { "name", "Ember" }, { "look", "ember" } }),
 			map({ { "kind", "plate" }, { "id", "lighthouse" }, { "name", "Lighthouse" }, { "look", "lighthouse" } }),
-			map({ { "kind", "emotes" }, { "id", "lighthouse" }, { "name", "Lighthouse" }, { "look", "lighthouse" } }),
+			// as the looks server lists them: a look's pack and entrance with their look's own item
+			map({ { "kind", "emotes" }, { "id", "lighthouse" }, { "name", "Lighthouse" }, { "look", "lighthouse" }, { "kofi", "bb22cc33dd" } }),
+			map({ { "kind", "entrance" }, { "id", "lighthouse" }, { "name", "Lighthouse" }, { "look", "lighthouse" }, { "kofi", "bb22cc33dd" } }),
 			map({ { "kind", "emotes" }, { "id", "neon" }, { "name", "Neon Nights" }, { "kofi", "ee55ff66aa" } }),
+			map({ { "kind", "entrance" }, { "id", "spotlight" }, { "name", "Spotlight" }, { "kofi", "ff66aa77bb" } }),
 			map({ { "kind", "entrance" }, { "id", "pop-in" }, { "name", "Pop in" } }),
 			map({ { "kind", "plate" }, { "id", "kindred" }, { "name", "Kindred" }, { "look", "kindred" }, { "earned", true } }) });
 	QStringList own;
@@ -234,7 +237,21 @@ static void GiftVectors()
 	}
 	CHECK(own == QStringList({ QStringLiteral("set:lighthouse|Lighthouse, the whole set|9 €|bb22cc33dd|Full set"),
 		QStringLiteral("plate:ember|Ember nameplate|2 €|aa11bb22cc|Nameplate"), QStringLiteral("plate:lighthouse|Lighthouse nameplate|2 €|bb22cc33dd|Nameplate"),
-		QStringLiteral("emotes:lighthouse|Lighthouse emotes|2 €|bb22cc33dd|Emote pack"), QStringLiteral("emotes:neon|Neon Nights emotes|2 €|ee55ff66aa|") }));
+		QStringLiteral("emotes:lighthouse|Lighthouse emotes|2 €|bb22cc33dd|Emote pack"), QStringLiteral("entrance:lighthouse|Lighthouse entrance|2 €|bb22cc33dd|Entrance"),
+		QStringLiteral("emotes:neon|Neon Nights emotes|2 €|ee55ff66aa|"), QStringLiteral("entrance:spotlight|Spotlight entrance|2 €|ff66aa77bb|") }));
+	// A look made for a skin that is not its own (a classic one out before it, a matching one) names it
+	const QVariantList named = friendgift::Catalogue(
+		{ map({ { "id", "glass-grape" }, { "name", "Glass Grape" }, { "kofi", "dd44ee55ff" }, { "skin", "glass-grape" } }) },
+		{ map({ { "id", "glass-grape" }, { "name", "Glass Grape" }, { "family", "classic" }, { "kofi", "ee55ff66aa" } }) },
+		{ map({ { "kind", "emotes" }, { "id", "glass-grape" }, { "name", "Glass Grape" }, { "look", "glass-grape" }, { "kofi", "dd44ee55ff" } }) });
+	QStringList namedSkins;
+	for(const QVariant &i : named)
+	{
+		const QVariantMap m = i.toMap();
+		if(m.value("what").toString().startsWith(QLatin1String("set:")) || m.value("what").toString().startsWith(QLatin1String("lookskin:")))
+			namedSkins << m.value("what").toString() + '|' + m.value("skin").toString();
+	}
+	CHECK(namedSkins == QStringList({ QStringLiteral("lookskin:glass-grape|glass-grape"), QStringLiteral("set:glass-grape|glass-grape") }));
 	CHECK(friendgift::KofiUrl(QStringLiteral("year"), QString()) == QLatin1String("https://ko-fi.com/s/d164df39ab"));
 	CHECK(friendgift::KofiUrl(QStringLiteral("skin:x"), QStringLiteral("javascript:alert(1)")) == friendgift::KofiShop);
 	const QString text = friendgift::GiftText(friendgift::CleanGift(QJsonObject{ { QStringLiteral("v"), 1 }, { QStringLiteral("code"), QStringLiteral("ABCD-EFGH-JKLM-NPQR") },

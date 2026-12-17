@@ -19,16 +19,26 @@ Settings list only what one owns (and the free colours); everything else is in t
 
 ## What it shows
 
-- **The newest looks**, large and one after another: the look's picture, its skin, the person's picture
-  in the look's nameplate, its pieces, and *Give the whole set* or *Pick a piece*.
+- **The newest looks**, large and one after another: the whole set at once as this week's look's window
+  shows it (`LookShowcase.qml`, `web/js/setshow.js`): its skin in the look's light, its emotes round it,
+  your arrival with its entrance, you with its nameplate, each named, over the look's background without
+  words (the server's `ground`); its pieces, *Give the whole set* or *Pick a piece*, and *Listen* to a piece
+  of its music.
 - **The next look**, still to come: its day and hint, nothing that names it (its skin and pieces
   neither, docs/stream-scenes.md "The look of the week").
 - **Purchases not used yet** (a linked Ko-fi e-mail): give one, or use it here.
 - **Shelves**: full sets, looks, nameplates, emote packs, entrances, controller skins, bundles; *See all*
   shows one shelf as a grid. A search finds names and lines.
+- **The cards** show what one gets: a look its scenes one after another (Starting soon, then the server's
+  other scenes of it), a whole set its skin, three of its emotes and its nameplate on the look's background,
+  a nameplate as a friend in the list on its own colours, an emote pack three of its emotes, an entrance
+  its banner (arriving while pointed at). A look's piece never stands on a scene and its words.
 - **A look's page**: each way to get it (the whole set 9 €, the look with its skin 5 €, the look
   3 €, its nameplate, emotes and entrance 2 € each) with the option to choose on the look's Ko-fi
-  item, then buy, paste the code (checked first: action=peek), and wrap and send or redeem.
+  item, then *What you get* (its scenes, its alerts, a piece of its music; an emote pack's eight playing),
+  then buy, paste the code (checked first: action=peek), and wrap and send or redeem.
+- **A look made for a skin of its own** (a classic skin out before it, a matching one) names it in the
+  list (`"skin"`): its whole set and its look with its skin bring that skin.
 
 ## Never twice
 

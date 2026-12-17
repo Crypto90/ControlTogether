@@ -578,6 +578,10 @@ Item {
                 menuController.close();
                 settingsWindow.page = "voice";
             }
+            onStyleSettingsRequested: {
+                menuController.close();
+                settingsWindow.page = "style";
+            }
             // Share something else, the room staying: the Host page over the game, in its switching way
             onSourceRequested: {
                 menuController.close();
@@ -1231,6 +1235,10 @@ Item {
         onVoiceSettingsRequested: {
             menuController.close();
             settingsWindow.page = "voice";
+        }
+        onStyleSettingsRequested: {
+            menuController.close();
+            settingsWindow.page = "style";
         }
         onSourceRequested: {
             menuController.close();

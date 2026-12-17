@@ -35,7 +35,14 @@ Item {
 
     // ---- the look's own pieces, where it has them
     /** Its controller skin (the skins' list: family "look"), drawn when its file is here. */
-    readonly property var skin: lookId ? (Chiaki.skins ? Chiaki.skins.skins : []).find((k) => k.family === "look" && k.look === lookId) || null : null
+    readonly property var skin: {
+        if (!lookId)
+            return null;
+        // its own, or the one it was made for (the project's list's "skin": a skin out before it, a matching one)
+        const listed = (Chiaki.scenes ? Chiaki.scenes.storeLooks : []).find((l) => l.id === lookId);
+        const made = listed && listed.skin ? listed.skin : "";
+        return (Chiaki.skins ? Chiaki.skins.skins : []).find((k) => (k.family === "look" && k.look === lookId) || (made && k.id === made)) || null;
+    }
     readonly property bool hasSkin: !!skin && (skin.store || "").length > 0
     /** The controller the skin stands on: the shape chosen under Controller skins, else the one held (a DualSense
         first), else the PS5's, as the skins page draws it. */

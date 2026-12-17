@@ -232,6 +232,7 @@ body.hud-app .hud.touch-inset .hud-notes {
 
 .plate-tile.chosen .plate-line {
   color: var(--focus, #22d3ee);
+}
 
 /*
  * Matching skins (looksapp.js setCard, as the app's SetCard): a set as one card two cards wide, its

@@ -122,6 +122,15 @@
 
   <!-- Newest first; the whole story of each is in CHANGELOG.md -->
   <releases>
+    <release version="1.3.2" date="2026-12-17">
+      <description>
+        <ul>
+          <li>Your style: your nameplate, entrance and emotes on a settings page of their own, with emote sounds and emotes from the controller</li>
+          <li>The shop shows what you get: a look's whole set, its scenes, alerts and music, every piece on its card, and entrances on a shelf of their own</li>
+          <li>The full sets of the looks made for an existing skin bring that skin</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.1" date="2026-12-17">
       <description>
         <ul>

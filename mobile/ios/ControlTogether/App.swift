@@ -97,6 +97,7 @@ final class AppModel: ObservableObject {
     @Published var registering: FoundConsole?
     private var finderWatch: AnyCancellable?
     private var lookWatch: AnyCancellable?
+    private var emotesWatch: AnyCancellable?
     // The keyboard and the mouse: a controller (the desktop's converter), or the host's own computer's
     private let keypad = ct_keypad_new()
     private var keyPad = PadState()
@@ -1007,8 +1008,8 @@ final class AppModel: ObservableObject {
             let k = KeysWeb(settings: settings, skin: keysSkin(), inSettings: true)
             k.onKeys = { [weak self] json in self?.applyKeys(json) }
             return SettingsWeb(view: k.view) { k.close() }
-        case "skins":
-            let l = LooksWeb(settings: settings, inSettings: true)
+        case "skins", "style":
+            let l = LooksWeb(settings: settings, inSettings: true, part: key)
             settingsLooks = l
             return SettingsWeb(view: l.view) { [weak self] in
                 if self?.settingsLooks === l { self?.settingsLooks = nil }
@@ -1270,6 +1271,15 @@ final class AppModel: ObservableObject {
             guard let self else { return }
             self.friends.setPad(self.settings.ownPad())
             self.friends.setPlate(self.settings.ownPlate())
+        }
+        // Your style's emote pack or the wheel switched: a session running takes them at once, as the picker's choice
+        emotesWatch = NotificationCenter.default.publisher(for: .ctEmotesChanged).sink { [weak self] _ in
+            guard let self else { return }
+            if let s = self.session {
+                s.emoteWheel = self.settings.emoteWheel
+                s.setEmotePack(self.settings.emotePack)
+            }
+            self.hostShare?.setEmotePack(self.settings.emotePack)
         }
         friends.onGiftUse = { [weak self] in
             guard let self else { return }

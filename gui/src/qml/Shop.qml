@@ -6,6 +6,7 @@ import QtQuick.Effects
 import org.streetpea.chiaking
 import "controls" as C
 import "controls/shopmodel.mjs" as M
+import "controls/emotemotion.js" as EmotePreview
 
 // The shop (docs/shop.md), as the page draws it (web/js/shopview.js, the same choices from
 // shopmodel.mjs): browsed like a store, a look's own page with each way to get it, bought on Ko-fi.
@@ -47,6 +48,13 @@ Item {
         const packs = Chiaki.emotes ? Chiaki.emotes.packs || [] : [];
         for (let i = 0; i < packs.length; ++i)
             out.push({ kind: "emotes", id: packs[i].id, name: packs[i].name || "", look: packs[i].look || "", kofi: packs[i].kofi || "", earned: !!packs[i].earned });
+        // The entrances the server lists (Pop in is everybody's: never sold)
+        const entrances = Chiaki.skins ? Chiaki.skins.entrances || [] : [];
+        for (let i = 0; i < entrances.length; ++i) {
+            const e = entrances[i];
+            if (e.id !== "hello" && e.sold !== false && (e.name || "").length > 0)
+                out.push({ kind: "entrance", id: e.id, name: e.name, look: e.look || "", kofi: e.kofi || "", earned: !!e.earned });
+        }
         return out;
     }
 
@@ -217,6 +225,8 @@ Item {
 
     function close() {
         keep();
+        if (Chiaki.scenes && Chiaki.scenes.stopListening)
+            Chiaki.scenes.stopListening();
         closed();
     }
 
@@ -375,10 +385,11 @@ Item {
     }
 
     Timer {
-        // The newest looks, one after another (not while one looks at them, nor with less motion asked for)
-        interval: 8000
+        // The newest looks, one after another, each long enough for its whole set to play (not while one looks at
+        // them or listens to one, nor with less motion asked for)
+        interval: 14000
         repeat: true
-        running: shop.visible && !shop.page && shop.heroes.length > 1 && !heroArea.containsMouse
+        running: shop.visible && !shop.page && shop.heroes.length > 1 && !heroArea.containsMouse && !(Chiaki.scenes && Chiaki.scenes.listening)
         onTriggered: shop.heroAt = (shop.heroAt + 1) % shop.heroes.length
     }
 
@@ -564,7 +575,7 @@ Item {
                         id: heroBox
                         visible: !!shop.hero && !shop.only && !search.text
                         width: parent.width
-                        height: shop.narrow ? 170 + heroWords.implicitHeight + 22 : Math.max(268, heroWords.implicitHeight + 52)
+                        height: shop.narrow ? 220 + heroWords.implicitHeight + 22 : Math.max(372, heroWords.implicitHeight + 52)
                         readonly property var heroLook: {
                             if (!shop.hero)
                                 return null;
@@ -574,24 +585,6 @@ Item {
                             }
                             return null;
                         }
-                        readonly property var heroSkin: {
-                            const list = Chiaki.skins ? Chiaki.skins.skins || [] : [];
-                            for (let i = 0; i < list.length; ++i) {
-                                if (shop.hero && list[i].look === shop.hero.look)
-                                    return list[i];
-                            }
-                            return null;
-                        }
-                        readonly property var heroPlate: {
-                            if (!shop.hero)
-                                return null;
-                            for (let i = 0; i < shop.hero.options.length; ++i) {
-                                if (shop.kindOf(shop.hero.options[i].what) === "plate")
-                                    return shop.hero.options[i];
-                            }
-                            return null;
-                        }
-
                         Rectangle {
                             id: heroGround
                             anchors.fill: parent
@@ -610,7 +603,9 @@ Item {
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                                 sourceSize.width: 1280
-                                source: heroBox.heroLook && heroBox.heroLook.previewUrl ? heroBox.heroLook.previewUrl : ""
+                                // Its background without any words where the server has it (the scene's words would stand
+                                // behind the banner's), else its Starting soon
+                                source: !heroBox.heroLook ? "" : (heroBox.heroLook.showUrls || {}).ground || heroBox.heroLook.previewUrl || ""
                             }
                             Rectangle {
                                 anchors.fill: parent
@@ -643,50 +638,25 @@ Item {
                             acceptedButtons: Qt.NoButton
                         }
 
-                        // The look's skin and the person's picture in its nameplate
-                        Item {
-                            id: heroShow
-                            x: shop.narrow ? 0 : heroWords.width
-                            width: parent.width - x
-                            height: shop.narrow ? 170 : parent.height
-                            C.SkinPad {
-                                id: heroPad
-                                visible: ready
-                                store: heroBox.heroSkin ? heroBox.heroSkin.store || "" : ""
-                                factor: shop.narrow ? 0.27 : 0.36
-                                rotation: -6
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.right: parent.right
-                                anchors.rightMargin: shop.narrow ? 64 : 190
-                            }
-                            Item {
-                                visible: !!heroBox.heroPlate && !!shop.who
-                                width: plateAvatar.width
-                                height: plateAvatar.height
-                                anchors.right: parent.right
-                                anchors.rightMargin: shop.narrow ? 26 : 150
-                                anchors.bottom: parent.bottom
-                                anchors.bottomMargin: shop.narrow ? 6 : 26
-                                C.Avatar {
-                                    id: plateAvatar
-                                    width: shop.narrow ? 52 : 64
-                                    height: width
-                                    source: shop.who ? shop.who.picture || "" : ""
-                                    name: shop.who ? shop.who.name || "" : ""
-                                }
-                                C.Nameplate {
-                                    anchors.centerIn: plateAvatar
-                                    radius: plateAvatar.width / 2
-                                    plateId: heroBox.heroPlate ? shop.idOf(heroBox.heroPlate.what) : ""
-                                    running: shop.visible
-                                }
-                            }
+                        // The look's whole set at once, as this week's look's window shows it: its skin, its emotes, your
+                        // arrival and you with its nameplate, each named
+                        LookShowcase {
+                            x: 0
+                            y: 0
+                            width: parent.width
+                            height: shop.narrow ? 220 : parent.height
+                            look: heroBox.heroLook
+                            narrow: shop.narrow
+                            free: Math.min(0.42, (heroWords.x + heroWords.width + 20) / Math.max(1, parent.width))
+                            running: shop.visible && heroBox.visible && !shop.page
+                            name: shop.forFriend ? shop.friendName : (Chiaki.settings.coplayName || qsTr("You"))
+                            picture: shop.who && shop.who.picture ? shop.who.picture : Chiaki.settings.coplayAvatarUrl
                         }
 
                         ColumnLayout {
                             id: heroWords
                             x: shop.narrow ? 20 : 30
-                            y: shop.narrow ? 170 : 26
+                            y: shop.narrow ? 220 : 26
                             width: shop.narrow ? parent.width - 40 : Math.min(460, parent.width - 60)
                             spacing: 9
                             RowLayout {
@@ -773,6 +743,16 @@ Item {
                                     kind: "ghost"
                                     text: qsTr("Pick a piece")
                                     onClicked: shop.openItem(shop.hero.options[1].what, false)
+                                }
+                                // A piece of its music (the looks server's, on this computer only)
+                                C.PillButton {
+                                    readonly property bool on: !!shop.hero && Chiaki.scenes && Chiaki.scenes.listening === shop.hero.look
+                                    visible: !!heroBox.heroLook && !!(heroBox.heroLook.showUrls || {}).music
+                                    width: shop.narrow ? heroWords.width : implicitWidth
+                                    kind: "ghost"
+                                    iconName: on ? "pause" : "music"
+                                    text: on ? (Chiaki.scenes.listeningBusy ? qsTr("Coming…") : qsTr("Stop the music")) : qsTr("Listen")
+                                    onClicked: Chiaki.scenes.listen(shop.hero.look)
                                 }
                             }
                         }
@@ -1028,6 +1008,8 @@ Item {
                         radius: 0
                         what: shop.item ? shop.item.what : ""
                         design: shop.forFriend ? shop.design : "winter"
+                        animate: shop.visible && !!shop.page
+                        name: shop.forFriend ? shop.friendName : (Chiaki.settings.coplayName || qsTr("You"))
                     }
 
                     ColumnLayout {
@@ -1157,6 +1139,155 @@ Item {
                                     text: !shop.forFriend ? (shop.itemMine === "included" ? qsTr("Included for you as a supporter.") : qsTr("This is yours already."))
                                           : shop.itemMine === "included" ? qsTr("%1 has everything as a supporter.").arg(shop.friendName)
                                           : qsTr("%1 has this already. Pick something else for them.").arg(shop.friendName)
+                                }
+                            }
+                        }
+
+                        // What it is, more of it: a look's scenes, its alerts and a piece of its music; a pack's eight emotes
+                        ColumnLayout {
+                            id: preview
+                            readonly property var look: shop.pageLook
+                            readonly property var more: look ? look.showUrls || {} : {}
+                            readonly property var scenes: {
+                                if (!look || !look.previewUrl)
+                                    return [];
+                                const names = [["lobby", qsTr("Lobby")], ["brb", qsTr("Be right back")], ["play", qsTr("Play with us")],
+                                               ["difficulties", qsTr("Technical difficulties")], ["ending", qsTr("Thanks for watching")]];
+                                return [{ url: look.previewUrl, name: qsTr("Starting soon") }].concat(names.filter((n) => !!preview.more[n[0]]).map((n) => ({ url: preview.more[n[0]], name: n[1] })));
+                            }
+                            readonly property var pack: {
+                                if (!shop.item || shop.kindOf(shop.item.what) !== "emotes")
+                                    return null;
+                                const id = shop.idOf(shop.item.what);
+                                const packs = EmotePreview.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : []);
+                                return packs.find((p) => p.id === id) || null;
+                            }
+                            visible: !shop.page || !shop.page.code ? (scenes.length > 1 || !!pack) : false
+                            Layout.fillWidth: true
+                            Layout.topMargin: 6
+                            spacing: 8
+
+                            Label {
+                                text: qsTr("What you get").toUpperCase()
+                                color: C.Theme.textDim
+                                font.pixelSize: 11
+                                font.weight: Font.Black
+                                font.letterSpacing: 1.4
+                            }
+
+                            // The look's scenes, two by two, each named
+                            GridLayout {
+                                visible: preview.scenes.length > 1
+                                Layout.fillWidth: true
+                                columns: 2
+                                columnSpacing: 8
+                                rowSpacing: 8
+                                Repeater {
+                                    model: preview.scenes.length > 1 ? preview.scenes : []
+                                    delegate: Item {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: width * 9 / 16 + 20
+                                        Rectangle {
+                                            id: sceneFrame
+                                            width: parent.width
+                                            height: width * 9 / 16
+                                            radius: 8
+                                            color: "#0b0916"
+                                            border.color: C.Theme.line
+                                            clip: true
+                                            Image {
+                                                anchors.fill: parent
+                                                anchors.margins: 1
+                                                fillMode: Image.PreserveAspectCrop
+                                                asynchronous: true
+                                                sourceSize.width: 400
+                                                source: modelData.url
+                                            }
+                                        }
+                                        Label {
+                                            anchors.top: sceneFrame.bottom
+                                            anchors.topMargin: 3
+                                            text: modelData.name
+                                            color: C.Theme.textSoft
+                                            font.pixelSize: 11
+                                            font.bold: true
+                                            elide: Text.ElideRight
+                                            width: parent.width
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Its alerts, as they come over the stream
+                            Image {
+                                visible: !!preview.more.alerts && status === Image.Ready
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: width * 9 / 16
+                                fillMode: Image.PreserveAspectFit
+                                asynchronous: true
+                                sourceSize.width: 800
+                                source: preview.more.alerts || ""
+                            }
+
+                            C.PillButton {
+                                readonly property bool on: !!preview.look && Chiaki.scenes && Chiaki.scenes.listening === preview.look.id
+                                visible: !!preview.more.music
+                                kind: "ghost"
+                                small: true
+                                iconName: on ? "pause" : "music"
+                                text: on ? (Chiaki.scenes.listeningBusy ? qsTr("Coming…") : qsTr("Stop the music")) : qsTr("Listen to its music")
+                                onClicked: Chiaki.scenes.listen(preview.look.id)
+                            }
+
+                            // A pack's eight, one after another playing, each with its key
+                            Item {
+                                id: packStage
+                                visible: !!preview.pack
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 104
+                                property real t: 0
+                                FrameAnimation {
+                                    running: packStage.visible && shop.visible
+                                    onTriggered: packStage.t += frameTime
+                                }
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: 12
+                                    gradient: Gradient {
+                                        GradientStop { position: 0; color: "#1d1638" }
+                                        GradientStop { position: 1; color: "#0b0916" }
+                                    }
+                                }
+                                Grid {
+                                    anchors.centerIn: parent
+                                    columns: 8
+                                    spacing: 2
+                                    Repeater {
+                                        model: preview.pack ? preview.pack.emotes : []
+                                        delegate: Item {
+                                            required property var modelData
+                                            required property int index
+                                            width: Math.floor((packStage.width - 30) / 8)
+                                            height: width + 16
+                                            C.EmoteView {
+                                                anchors.horizontalCenter: parent.horizontalCenter
+                                                size: parent.width * 0.9
+                                                pack: preview.pack ? preview.pack.id : ""
+                                                emote: modelData.id
+                                                seed: index
+                                                elapsed: Math.floor(packStage.t / 1.3) % 8 === index ? packStage.t % 1.3 : -1
+                                            }
+                                            Label {
+                                                anchors.horizontalCenter: parent.horizontalCenter
+                                                anchors.bottom: parent.bottom
+                                                text: String(index + 1)
+                                                color: C.Theme.textDim
+                                                font.pixelSize: 10
+                                                font.bold: true
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1512,6 +1643,9 @@ Item {
                     height: cardBtn.pictureHeight
                     radius: 0
                     what: cardBtn.card.what
+                    // a look's scenes one after another; an entrance arriving while pointed at
+                    animate: shop.visible && !shop.page && (cardBtn.card.kind === "look" || cardBtn.card.kind === "lookskin" || cardBtn.hovered)
+                    name: shop.forFriend ? shop.friendName : (Chiaki.settings.coplayName || qsTr("You"))
                     design: cardBtn.card.kind === "emotes" ? "neon" : cardBtn.card.kind === "four" ? "ginger" : cardBtn.card.kind === "year" ? "neon" : "winter"
                 }
                 Column {

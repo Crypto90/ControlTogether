@@ -1010,7 +1010,7 @@ class MainActivity : ComponentActivity() {
                         k.destroy()
                     }
                 }
-            "skins" -> LooksWeb(this, keep, onClose = {}, inSettings = true).let { l ->
+            "skins", "style" -> LooksWeb(this, keep, onClose = {}, inSettings = true, part = key).let { l ->
                 settingsLooks = l
                 web(l.view) {
                     if (settingsLooks === l) settingsLooks = null
@@ -1438,6 +1438,11 @@ class MainActivity : ComponentActivity() {
         LooksWeb.onLookChanged = {
             friends?.setPad(keep.ownPad())
             friends?.setPlate(keep.ownPlate())
+        }
+        // Your style's emote pack or the wheel switched: a session running takes them at once, as the picker's choice
+        LooksWeb.onEmotePack = { pack ->
+            session?.let { it.emoteWheel = keep.emoteWheel; it.chooseEmotePack(pack) }
+            hostShare?.setEmotePack(pack)
         }
         name = prefs.getString("name", null) ?: defaultName()
         avatar = keep.avatar()
@@ -2012,6 +2017,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         runCatching { unregisterReceiver(screenOff) }
         LooksWeb.onLookChanged = null
+        LooksWeb.onEmotePack = null
         HostingService.onStop = null
         DualSense.end()
         pads.stopSensors()

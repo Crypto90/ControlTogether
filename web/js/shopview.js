@@ -15,6 +15,10 @@ import { SkinPadView } from './skinpad.js';
 import { plateFrame } from './plateview.js';
 import { OPTION_WORDS, SHELVES, counts, isNew, lookPage, mineOf, newest, shelves } from './shopmodel.js';
 import { nextLook } from './live/lookpacks.js';
+import { SetShow } from './setshow.js';
+import { EmoteView } from './emotes.js';
+import { packOf } from './emotemotion.js';
+import { wantEmotePack, onEmotePacks } from './emotepacks.js';
 
 const DRAFTS = 'ct.gift.drafts';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -119,6 +123,8 @@ export class ShopView {
     if (this.mode === 'friend') this.keep();
     this.el.hidden = true;
     clearInterval(this.heroTimer);
+    this.stopMusic();
+    if (this.heroShow) this.heroShow.stop();
     if (this.o.closed) this.o.closed();
   }
 
@@ -349,6 +355,8 @@ export class ShopView {
     this.options.setAttribute('role', 'radiogroup');
     this.mineSaid = el('div', 'shop-mine-said');
     this.partSaid = el('p', 'shop-part-said');
+    // What it is, more of it: a look's scenes, its alerts and a piece of its music; a pack's eight emotes
+    this.whatYouGet = el('div', 'shop-get');
 
     const step = (n, words) => {
       const s = el('div', 'shop-step');
@@ -416,7 +424,7 @@ export class ShopView {
       this.close();
     });
 
-    this.pageIn.append(this.pageTitle, this.pageSub, this.options, this.mineSaid, this.partSaid, this.fromPurchase, this.buyStep, this.buy, this.buyNote,
+    this.pageIn.append(this.pageTitle, this.pageSub, this.options, this.whatYouGet, this.mineSaid, this.partSaid, this.fromPurchase, this.buyStep, this.buy, this.buyNote,
       this.codeStep, codeRow, this.status, this.instead, this.wrapStep, this.papers, this.noteField, this.send, this.sendNote,
       this.inAppStep, this.inAppNote, this.redeemStep, this.redeemButton, this.said, this.wearButton);
     p.append(this.pagePicture, back, this.pageIn);
@@ -603,9 +611,6 @@ export class ShopView {
     if (this.hero.dataset.key === key) return;
     this.hero.dataset.key = key;
     const pic = el('div', 'shop-hero-pic');
-    this.o.source.preview(h.look).then((url) => {
-      if (url) pic.style.backgroundImage = `url("${url}")`;
-    });
     const words_ = el('div', 'shop-hero-words');
     const kicker = el('div', 'shop-kicker');
     kicker.append(el('i'), el('span', '', isNew(h.from, today()) ? 'New this week' : h.from ? `Out since ${dayWords(h.from)}` : 'In the shop'));
@@ -629,22 +634,24 @@ export class ShopView {
     if (h.options.length > 1) act.append(pill('ghost', 'Pick a piece', '', () => this.openItem(h.options[Math.min(1, h.options.length - 1)].what)));
     const title = el('h2', '', h.name);
     words_.append(kicker, title, pieces, act);
+    // The look's whole set at once, as this week's look's window shows it (setshow.js)
     const show = el('div', 'shop-hero-show');
-    const skin = (this.o.source.listed ? this.o.source.listed.skins : []).find((s) => s.look === h.look);
-    if (skin) {
-      this.o.source.skin(skin.id).then((read) => {
-        if (!read) return;
-        const narrow = this.el.querySelector('.shop-box').clientWidth < 720;
-        const pad = new SkinPadView(read, 'ds', narrow ? 0.27 : 0.36);
-        pad.el.classList.add('shop-hero-pad');
-        show.prepend(pad.el);
-      });
-    }
-    const plate = h.options.find((i) => kindOf(i.what) === 'plate');
-    if (plate && this.who) {
-      const me = el('div', 'shop-hero-me');
-      me.append(this.avatar(this.el.querySelector('.shop-box').clientWidth < 720 ? 52 : 64, idOf(plate.what)));
-      show.append(me);
+    const lookInfo = (this.o.source.listed ? this.o.source.listed.looks : []).find((l) => l.id === h.look) || { id: h.look };
+    const skin = this.o.source.skinOfLook(h.look);
+    if (this.heroShow) this.heroShow.stop();
+    this.heroShow = new SetShow({ id: h.look, accent: lookInfo.colors ? lookInfo.colors.accent : '' }, {
+      skin: skin ? this.o.source.skin(skin.id).then((read) => (read ? Object.assign({ name: skin.name }, read) : null)) : Promise.resolve(null),
+      me: { name: this.shownName(), picture: this.who && this.who.picture ? this.who.picture : '' },
+      free: 0.4,
+    });
+    show.append(this.heroShow.el);
+    // Its background without any words where the server has it, else its Starting soon
+    this.o.source.show(h.look, 'ground').then((url) => url || this.o.source.preview(h.look)).then((url) => {
+      if (url) pic.style.backgroundImage = `url("${url}")`;
+    });
+    if (Array.isArray(lookInfo.shows) && lookInfo.shows.includes('music')) {
+      const listen = pill('ghost shop-hero-listen', 'Listen', 'music', () => this.toggleMusic(h.look, listen));
+      act.append(listen);
     }
     const dots = el('div', 'shop-hero-dots');
     all.forEach((x, i) => {
@@ -658,7 +665,8 @@ export class ShopView {
       dots.append(d);
     });
     if (all.length < 2) dots.hidden = true;
-    this.hero.replaceChildren(pic, words_, show, dots);
+    this.hero.replaceChildren(pic, show, words_, dots);
+    requestAnimationFrame(() => this.heroShow && this.heroShow.start());
   }
 
   /** The next look, still to come: its day and hint, nothing that names it (its skin and pieces neither). */
@@ -677,11 +685,11 @@ export class ShopView {
     clearInterval(this.heroTimer);
     if (globalThis.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     this.heroTimer = setInterval(() => {
-      if (this.el.hidden || this.page || this.hero.matches(':hover') || this.hero.contains(document.activeElement)) return;
+      if (this.el.hidden || this.page || this.music || this.hero.matches(':hover') || this.hero.contains(document.activeElement)) return;
       this.heroAt++;
       this.hero.dataset.key = '';
       this.renderHero();
-    }, 8000);
+    }, 14000);
   }
 
   /** Linked Ko-fi purchases nobody uses yet: given without a code, or used here; or how to link them. */
@@ -716,7 +724,8 @@ export class ShopView {
   card(c, wide) {
     const b = button(`shop-card${wide ? ' wide' : ''}`, '', () => this.openItem(c.choose || c.what));
     b.setAttribute('aria-label', `${c.name}, ${c.mine ? this.mineWords(c.mine) : c.price}`);
-    b.append(giftPicture(this.o.source, c.what, c.kind === 'emotes' ? 'neon' : c.kind === 'four' ? 'ginger' : c.kind === 'year' ? 'neon' : 'winter'));
+    b.append(giftPicture(this.o.source, c.what, c.kind === 'emotes' ? 'neon' : c.kind === 'four' ? 'ginger' : c.kind === 'year' ? 'neon' : 'winter', '',
+      { animate: true, name: this.shownName() }));
     const tag = el('span', `shop-tag${c.mine ? ' mine' : ''}`, c.mine ? this.mineWords(c.mine) : c.price);
     b.append(tag);
     if (c.isNew) b.append(el('span', 'shop-new', 'NEW'));
@@ -759,6 +768,117 @@ export class ShopView {
     this.shelvesBox.replaceChildren(...out);
   }
 
+  /** The name on the pictures of a nameplate and an entrance: the friend's for a gift, else one's own. */
+  shownName() {
+    return this.mode === 'friend' ? (this.friend && this.friend.name) || 'Your friend' : (this.who && this.who.name) || 'You';
+  }
+
+  /** What you get, more of it: a look's scenes, two by two, its alerts and a piece of its music; a pack's eight emotes. */
+  renderGet(look, it) {
+    const box = this.whatYouGet;
+    const key = `${look ? look.id : ''}|${it ? it.what : ''}`;
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    this.stopMusic();
+    if (this.packTimer) cancelAnimationFrame(this.packTimer);
+    box.replaceChildren();
+    box.hidden = true;
+    const src = this.o.source;
+    const head = () => el('div', 'shop-get-head', 'What you get');
+    if (look && look.preview) {
+      const names = [['lobby', 'Lobby'], ['brb', 'Be right back'], ['play', 'Play with us'], ['difficulties', 'Technical difficulties'], ['ending', 'Thanks for watching']];
+      const shows = Array.isArray(look.shows) ? look.shows : [];
+      const scenes = [['', 'Starting soon']].concat(names.filter(([n]) => shows.includes(n)));
+      if (scenes.length < 2 && !shows.includes('alerts') && !shows.includes('music')) return;
+      box.hidden = false;
+      const grid = el('div', 'shop-get-scenes');
+      for (const [n, words] of scenes) {
+        const cell = el('figure', 'shop-get-scene');
+        const img = el('img', '');
+        img.alt = words;
+        cell.append(img, el('figcaption', '', words));
+        grid.append(cell);
+        (n ? src.show(look.id, n) : src.preview(look.id)).then((url) => {
+          if (url) img.src = url;
+        });
+      }
+      box.append(head(), grid);
+      if (shows.includes('alerts')) {
+        const alerts = el('img', 'shop-get-alerts');
+        alerts.alt = 'Its alerts';
+        src.show(look.id, 'alerts').then((url) => {
+          if (url) alerts.src = url;
+        });
+        box.append(alerts);
+      }
+      if (shows.includes('music')) {
+        const listen = pill('small ghost shop-listen', 'Listen to its music', 'music', () => this.toggleMusic(look.id, listen));
+        box.append(listen);
+      }
+      return;
+    }
+    if (it && kindOf(it.what) === 'emotes') {
+      const id = idOf(it.what);
+      const draw = () => {
+        const pack = packOf(id);
+        if (!pack || box.dataset.key !== key) return false;
+        box.hidden = false;
+        const stage = el('div', 'emote-stage');
+        const views = pack.emotes.map((x, i) => {
+          const cell = el('span', 'emote-cell');
+          const v = new EmoteView(40);
+          v.set(id, x.id, i);
+          cell.append(v.el, el('small', '', String(i + 1)));
+          stage.append(cell);
+          return v;
+        });
+        box.replaceChildren(head(), stage);
+        let t = 0;
+        let last = 0;
+        const step = (now) => {
+          if (!stage.isConnected) return;
+          this.packTimer = requestAnimationFrame(step);
+          t += last ? Math.min(0.1, (now - last) / 1000) : 0;
+          last = now;
+          const alive = Math.floor(t / 1.3) % views.length;
+          views.forEach((v, i) => v.draw(i === alive ? t % 1.3 : -1));
+        };
+        this.packTimer = requestAnimationFrame(step);
+        return true;
+      };
+      if (!draw()) {
+        const off = onEmotePacks(() => {
+          if (draw() || box.dataset.key !== key) off();
+        });
+        wantEmotePack(id);
+      }
+    }
+  }
+
+  /** A piece of a look's music, here only (a second click, another look's or the shop closing stops it). */
+  async toggleMusic(id, button) {
+    if (this.music && this.music.look === id) {
+      this.stopMusic();
+      return;
+    }
+    this.stopMusic();
+    const url = await this.o.source.show(id, 'music');
+    if (!url) return;
+    const audio = new Audio(url);
+    audio.volume = 0.7;
+    this.music = { look: id, audio, button };
+    button.set('Stop the music', 'pause');
+    audio.addEventListener('ended', () => this.stopMusic());
+    audio.play().catch(() => this.stopMusic());
+  }
+
+  stopMusic() {
+    if (!this.music) return;
+    this.music.audio.pause();
+    this.music.button.set(this.music.button.classList.contains('shop-hero-listen') ? 'Listen' : 'Listen to its music', 'music');
+    this.music = null;
+  }
+
   renderPage() {
     const open = !!this.page;
     this.pageBox.hidden = this.pageVeil.hidden = !open;
@@ -774,7 +894,7 @@ export class ShopView {
     const key = `${it ? it.what : ''}|${this.design}`;
     if (this.pagePicture.dataset.key !== key) {
       this.pagePicture.dataset.key = key;
-      this.pagePicture.replaceChildren(giftPicture(this.o.source, it ? it.what : '', friend ? this.design : 'winter', 'shop-big'));
+      this.pagePicture.replaceChildren(giftPicture(this.o.source, it ? it.what : '', friend ? this.design : 'winter', 'shop-big', { animate: true, name: this.shownName() }));
     }
     this.pageTitle.textContent = this.page.code ? (friend ? 'Give a code you bought' : 'Redeem a code') : lookInfo ? lookInfo.name : it ? it.name : '';
     this.pageSub.textContent = this.page.code ? (friend ? `Paste it: the shop sees what it holds, and it goes to ${name} wrapped.` : 'Paste the code from Ko-fi\'s e-mail: the shop sees what it holds.')
@@ -803,6 +923,7 @@ export class ShopView {
       b.disabled = !!this.purchaseRef && !on;
       return b;
     }));
+    this.renderGet(lookInfo, it);
     // One's own already: nothing to buy
     const mine = it ? this.mine(it.what) : '';
     this.mineSaid.hidden = !mine;

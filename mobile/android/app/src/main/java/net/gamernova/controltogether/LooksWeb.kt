@@ -35,11 +35,15 @@ class LooksWeb(
     private val onClose: () -> Unit,
     /** A page of the app's Settings (ui/SettingsWeb.kt): its own title and Done give way to Settings'. */
     inSettings: Boolean = false,
+    /** Which of the page's parts: "skins" (Controller skins) or "style" (Your style: nameplate, entrance, emotes). */
+    part: String = "skins",
 ) {
     companion object {
         const val LOOKS_URL = "https://gamernova.net/api/psrpt_looks.php"
         /** One's look was chosen anew (setLook): the app tells friends (FriendsWeb.setPad); on the main thread. */
         @Volatile var onLookChanged: (() -> Unit)? = null
+        /** Your style's emote pack or wheel changed: a session running takes it at once (MainActivity); on the main thread. */
+        @Volatile var onEmotePack: ((String) -> Unit)? = null
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -90,7 +94,7 @@ class LooksWeb(
             }
         }
         addJavascriptInterface(Bridge(), "CtNative")
-        loadUrl("https://appassets.androidplatform.net/assets/web/looks.html${if (inSettings) "?in=settings" else ""}")
+        loadUrl("https://appassets.androidplatform.net/assets/web/looks.html?part=$part${if (inSettings) "&in=settings" else ""}")
     }
 
     fun detached(): WebView = view.also { (it.parent as? ViewGroup)?.removeView(it) }
@@ -178,6 +182,38 @@ class LooksWeb(
             keep.plate = a.optString("id").filter { it in 'a'..'z' || it == '-' }.take(32)
             // Friends see it round the picture and in the name
             main.post { onLookChanged?.invoke() }
+            JSONObject().put("ok", true)
+        }
+        "emoteSettings" -> {
+            // Your style's Emotes: the packs one may send (by the proofs kept here), the one the keys and the wheel send
+            // from, and the wheel on or off
+            val look = keep.ownLook()
+            JSONObject().put("packs", org.json.JSONArray(Emotes.packs(look.proofs, look.seed))).put("pack", keep.emotePack)
+                .put("wheel", keep.emoteWheel)
+        }
+        "emotePackFile" -> {
+            // A premium emote pack's pictures, motion and sounds: its file, fetched, checked and kept (Emotes), as the display's
+            val got = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
+            Emotes.wantPack(context, a.optString("id")) { got.offer(it) }
+            val data = got.poll(20, java.util.concurrent.TimeUnit.SECONDS)
+            if (data != null) JSONObject().put("ok", true).put("data", Base64.encodeToString(data, Base64.NO_WRAP))
+            else JSONObject().put("ok", false)
+        }
+        "setEmotePack" -> {
+            // From now on, in a session too (as the stream menu's picker); the session keeps only one it may send
+            keep.emotePack = a.optString("id").filter { it in 'a'..'z' || it in '0'..'9' || it == '-' }.take(32).ifEmpty { "free" }
+            main.post { onEmotePack?.invoke(keep.emotePack) }
+            JSONObject().put("ok", true)
+        }
+        "setEmoteWheel" -> {
+            keep.emoteWheel = a.optBoolean("on", true)
+            main.post { onEmotePack?.invoke(keep.emotePack) }
+            JSONObject().put("ok", true)
+        }
+        "openSettings" -> {
+            // A link to another page of Settings (Controller skins' "Your style", and back)
+            val page = a.optString("page").filter { it in 'a'..'z' }.take(24)
+            main.post { net.gamernova.controltogether.ui.SettingsNav.go(page) }
             JSONObject().put("ok", true)
         }
         "setEntrance" -> {

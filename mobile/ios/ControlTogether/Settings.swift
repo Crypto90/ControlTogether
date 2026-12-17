@@ -329,6 +329,8 @@ struct SettingsPageDef: Identifiable, Equatable {
 /// The pages, in the desktop's groups and order (SettingsView.qml), with the ones only the apps have where they fit (as Android's).
 let settingsPages: [SettingsPageDef] = [
     .init(key: "profile", group: "", title: "Your profile", icon: "", text: "How the other players see you, whether you host or join."),
+    .init(key: "style", group: "", title: "Your style", icon: "sparkle",
+          text: "How you show up to your friends and in every session: a nameplate round your picture and your name, how you arrive, and your emotes."),
     .init(key: "general", group: "Playing", title: "General", icon: "sliders", text: "Notifications, what happens when a session ends, and while you stream."),
     .init(key: "picture", group: "Playing", title: "Picture", icon: "monitor", text: "How the picture is made, and what your screen can show."),
     .init(key: "quality", group: "Playing", title: "Stream quality", icon: "gauge",
@@ -404,7 +406,7 @@ struct SettingsView: View {
     private var narrow: Bool { screen.narrow }
     private var rail: Bool { !screen.narrow && !screen.sidebar }
     private var gutter: CGFloat { narrow ? 16 : 32 }
-    private var def: SettingsPageDef { settingsPages.first { $0.key == page } ?? settingsPages[1] }
+    private var def: SettingsPageDef { settingsPages.first { $0.key == page } ?? settingsPages.first { $0.key == "general" } ?? settingsPages[0] }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -433,6 +435,10 @@ struct SettingsView: View {
         }
         .environmentObject(watch)
         .environment(\.settingsGo, { show($0) })
+        // A web page's link to another page (Controller skins' "Your style"), as settingsGo
+        .onReceive(NotificationCenter.default.publisher(for: .ctSettingsGo)) { n in
+            if let key = n.object as? String, settingsPages.contains(where: { $0.key == key }) { show(key) }
+        }
         .onAppear(perform: opened)
         .onDisappear {
             watch.stop()
@@ -707,6 +713,14 @@ struct SettingsView: View {
                     listEntry(key: "profile", title: name.isEmpty ? "Your name" : name, subtitle: "Your name and picture", tall: true) {
                         ProfilePicture(data: model.avatar, name: name.isEmpty ? "Guest" : name, size: 40)
                     }
+                    // Your style, beside who you are (as on Android)
+                    VStack(spacing: 0) {
+                        listEntry(key: "style", title: "Your style") {
+                            CtIcon(name: "sparkle", color: Color(hex: 0xCDB6FF)).frame(width: 19, height: 19)
+                        }
+                    }
+                    .background(RoundedRectangle(cornerRadius: 18).fill(Ct.card))
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(Ct.line, lineWidth: 1))
                     ForEach(order, id: \.self) { g in
                         GroupLabel(text: g).padding(.leading, 4).padding(.top, 12).padding(.bottom, 2)
                         VStack(spacing: 0) {

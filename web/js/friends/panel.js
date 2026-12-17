@@ -714,14 +714,14 @@ export class FriendsPanel {
    * redeems nothing (shopview.js browsing()): it buys on Ko-fi and the code goes into the app; a gift for a
    * friend starts at the friend (Give a gift…). Closing it closes the panel it came with.
    */
-  async showShop() {
+  async showShop(only = '') {
     this.start();
     this.face = 'main';
     this.sheet = 'shop';
     this.chat = '';
     this.shopAlone = true;
     this.open();
-    this.shop.start({ mode: 'me', who: null });
+    this.shop.start({ mode: 'me', who: null, only });
     this.render();
   }
 

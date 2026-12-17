@@ -19,6 +19,7 @@ import { entranceArt } from '../entrancefiles.js';
 import { plateFrame, plateName } from '../plateview.js';
 import { onSetPieces, setPieces, wantSetPieces } from '../weekshow.js';
 import { lookCall } from './lookstore.js';
+import { skinOfLook } from './lookpacks.js';
 import { setMe, wantSetFiles } from './setfiles.js';
 
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -184,7 +185,8 @@ export class SetStage {
   }
 
   async loadSkin(id) {
-    const s = (this.skins() || []).find((k) => k.family === 'look' && k.look === id);
+    const listed = this.listed(id);
+    const s = skinOfLook(this.skins(), listed ? [Object.assign({ id }, listed)] : [], id);
     if (!s) return;
     this.skinAsked = id;
     const [f, shape] = await Promise.all([lookCall('skinFile', { id: s.id, version: s.version }, 60000), padShape()]);
@@ -248,7 +250,8 @@ export class SetStage {
   /** What the app is asked about the set's pieces: their ids (the skin's with its version). */
   setArgs() {
     const s = this.set || {};
-    const k = this.skinEntry || (this.skins() || []).find((x) => x.family === 'look' && x.look === this.id) || null;
+    const listed = this.listed(this.id);
+    const k = this.skinEntry || skinOfLook(this.skins(), listed ? [Object.assign({ id: this.id }, listed)] : [], this.id);
     return { skin: k ? k.id : '', version: k ? Number(k.version) || 0 : 0, skinEarned: !!(k && k.earned),
       plate: s.plate || '', pack: s.pack ? s.pack.id : '' };
   }

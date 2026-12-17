@@ -41,7 +41,7 @@ internal val LiveSettingsPages = mapOf(
 )
 
 /** Settings' pages that are web pages. */
-internal val SettingsWebPages = LiveSettingsPages.keys + setOf("skins", "keyboard", "friends", "overlays")
+internal val SettingsWebPages = LiveSettingsPages.keys + setOf("skins", "style", "keyboard", "friends", "overlays")
 
 /**
  * Made once Settings opens and let go as it closes: the going-live page, which its six pages share (a

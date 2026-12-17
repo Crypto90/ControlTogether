@@ -43,6 +43,7 @@
     <file>WeeklyLookNotice.qml</file>
     <file>WeekBanner.qml</file>
     <file>LookSetStage.qml</file>
+    <file>LookShowcase.qml</file>
     <file>LookSetPieces.qml</file>
     <file>SupportNotice.qml</file>
     <file>EmoteWheel.qml</file>
@@ -84,6 +85,7 @@
     <file>settings/SupporterPage.qml</file>
     <file>settings/MoveCodeRow.qml</file>
     <file>settings/SkinsPage.qml</file>
+    <file>settings/StylePage.qml</file>
     <file>settings/BoughtGroup.qml</file>
     <file>settings/UpdatesPage.qml</file>
     <file>DisplaySettingsDialog.qml</file>

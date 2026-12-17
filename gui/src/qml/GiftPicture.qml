@@ -4,12 +4,19 @@ import QtQuick.Effects
 import org.streetpea.chiaking
 import "controls" as C
 import "controls/emotemotion.js" as Motion
+import "controls/entrancemotion.js" as Entrance
+import "controls/nameplates.mjs" as Plates
 
-// What a gift is, as a picture (friendgift.h): a controller skin drawn on a controller, a look's
-// preview, a set of matching skins (a pair turned to each other, four fanned out as a hand of
-// cards), the "4" of any four skins, the heart of a year as a supporter; a look's whole set as the
-// look with its skin, a nameplate round a picture over its look, three of an emote pack's emotes.
-// Over the gift's design (winter, ginger, neon: the colours of controltogether.com/gift). Fills its size.
+// What a gift is, as a picture (friendgift.h): a controller skin drawn on a controller; a look as its
+// scenes, one after another (Starting soon, then those the looks server shows of it: lobby, be right back,
+// play with us, technical difficulties, thanks for watching), with its skin in front for a look with its
+// skin; a look's whole set as all of it at once on its background (its skin, three of its emotes, its
+// nameplate round a picture); a nameplate round a picture with a name in its colours, as the friends list
+// shows it; three of an emote pack's emotes; an entrance's banner as it arrives; a set of matching skins (a
+// pair turned to each other, four fanned out as a hand of cards), the "4" of any four skins, the heart of a
+// year as a supporter. A look's piece stands on its look's background without words (never on a scene and
+// its words). Over the gift's design (winter, ginger, neon: the colours of controltogether.com/gift). Fills
+// its size.
 Item {
     id: pic
 
@@ -19,6 +26,10 @@ Item {
     property string design: "winter"
     /** Rounded corners; 0 for a square cut (the card cuts its own). */
     property real radius: 12
+    /** It moves: a look's scenes one after another, an entrance arriving (the shop's cards while seen). */
+    property bool animate: false
+    /** The name on a nameplate's or an entrance's picture. */
+    property string name: qsTr("You")
 
     readonly property string kind: what.indexOf(":") > 0 ? what.split(":")[0] : what
     readonly property string itemId: what.indexOf(":") > 0 ? what.slice(what.indexOf(":") + 1) : ""
@@ -62,12 +73,50 @@ Item {
     /** The skin of this gift (a skin, or a look's own skin). */
     readonly property var skin: {
         const list = Chiaki.skins ? Chiaki.skins.skins || [] : [];
+        // a look's own skin, or the one it was made for (the list's "skin": a skin out before it, a matching one)
+        const made = (kind === "lookskin" || kind === "set") && look && look.skin ? look.skin : "";
         for (let i = 0; i < list.length; ++i) {
             const s = list[i];
-            if ((kind === "skin" && s.id === itemId) || ((kind === "lookskin" || kind === "set") && s.look === itemId))
+            if ((kind === "skin" && s.id === itemId) || ((kind === "lookskin" || kind === "set") && (s.look === itemId || (made && s.id === made))))
                 return s;
         }
         return null;
+    }
+    /** The look's pictures the server has: its scenes (Starting soon first) and its background without words. */
+    readonly property var scenes: {
+        if (!look || !look.previewUrl || (kind !== "look" && kind !== "lookskin"))
+            return [];
+        const more = look.showUrls || {};
+        return [look.previewUrl].concat(["lobby", "brb", "play", "difficulties", "ending"].filter((n) => !!more[n]).map((n) => more[n]));
+    }
+    readonly property string ground: look && look.showUrls ? look.showUrls.ground || "" : ""
+    /** A look's whole set: its nameplate (the server's of that look) and its emote pack, where it has them. */
+    readonly property string setPlate: {
+        if (kind !== "set")
+            return "";
+        const plates = Chiaki.skins ? Chiaki.skins.servedPlates || [] : [];
+        for (let j = 0; j < plates.length; ++j) {
+            if (plates[j].look === itemId)
+                return plates[j].id;
+        }
+        return "";
+    }
+    readonly property var setPack: {
+        if (kind !== "set")
+            return null;
+        const packs = Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : []);
+        for (let i = 0; i < packs.length; ++i) {
+            if (packs[i].id !== "free" && (packs[i].look === itemId || packs[i].id === itemId))
+                return packs[i];
+        }
+        return null;
+    }
+    // A set's emotes and an entrance come as signed files: asked for once
+    Component.onCompleted: {
+        if (kind === "set" && Chiaki.emotes)
+            Chiaki.emotes.want(itemId);
+        if (kind === "entrance" && itemId !== "hello" && Chiaki.entrances)
+            Chiaki.entrances.want(itemId);
     }
 
     Rectangle {
@@ -92,26 +141,81 @@ Item {
         layer.effect: MultiEffect { blurEnabled: true; blurMax: 64; blur: 1.0 }
     }
 
-    // A look: its preview, with the skin in front for a look with its skin
-    Image {
-        id: preview
-        anchors.fill: parent
-        visible: false
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-        sourceSize.width: 640
-        source: pic.look && pic.look.previewUrl && pic.kind !== "skin" ? pic.look.previewUrl : ""
+    // The look's pictures: its scenes one after another (a look, a look with its skin), or its background
+    // without words behind one of its pieces (a whole set, an emote pack, an entrance); darker behind what
+    // stands in front. A nameplate and a skin of no look stand on the design.
+    property int slide: 0
+    /** A number of its own (from its id), so that the cards do not all change at once. */
+    readonly property int pace: {
+        let h = 0;
+        for (let i = 0; i < pic.itemId.length; ++i)
+            h = (h * 31 + pic.itemId.charCodeAt(i)) % 100003;
+        return h;
     }
-    MultiEffect {
+    Timer {
+        interval: 2200 + pic.pace % 1600
+        repeat: true
+        running: pic.animate && pic.visible && pic.scenes.length > 1
+        onTriggered: pic.slide = (pic.slide + 1) % pic.scenes.length
+    }
+    Item {
+        id: backdrop
         anchors.fill: parent
-        visible: preview.status === Image.Ready
-        source: preview
-        maskEnabled: true
-        maskSource: roundMask
-        maskThresholdMin: 0.5
-        maskSpreadAtMin: 1.0
-        // Darker behind what stands in front of it
-        brightness: pic.kind === "look" ? 0 : pic.kind === "plate" || pic.kind === "emotes" ? -0.3 : -0.18
+        visible: preview.status === Image.Ready || previewNext.status === Image.Ready
+        layer.enabled: true
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: roundMask
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+            brightness: pic.kind === "look" ? 0 : pic.kind === "lookskin" ? -0.18 : pic.kind === "emotes" ? -0.16 : -0.1
+        }
+        // two layers taking turns: the next scene is there before it shows
+        Image {
+            id: preview
+            anchors.fill: parent
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            sourceSize.width: 640
+            readonly property int at: pic.slide % 2 === 0 ? pic.slide : pic.slide + 1
+            source: pic.scenes.length ? pic.scenes[at % pic.scenes.length]
+                    : (pic.kind === "set" || pic.kind === "emotes" || pic.kind === "entrance") && pic.look
+                      ? (pic.ground || (pic.kind === "set" ? pic.look.previewUrl || "" : "")) : ""
+            opacity: pic.slide % 2 === 0 ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 700; easing.type: Easing.InOutQuad } }
+        }
+        Image {
+            id: previewNext
+            anchors.fill: parent
+            visible: pic.scenes.length > 1
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            sourceSize.width: 640
+            readonly property int at: pic.slide % 2 === 1 ? pic.slide : pic.slide + 1
+            source: pic.scenes.length > 1 ? pic.scenes[at % pic.scenes.length] : ""
+            opacity: pic.slide % 2 === 1 ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 700; easing.type: Easing.InOutQuad } }
+        }
+    }
+    // A look's scenes: which one shows, as small dots
+    Row {
+        visible: pic.animate && pic.scenes.length > 1
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 7
+        z: 3
+        spacing: 4
+        Repeater {
+            model: pic.scenes.length
+            Rectangle {
+                required property int index
+                width: index === pic.slide ? 12 : 5
+                height: 5
+                radius: 2.5
+                color: index === pic.slide ? "white" : Qt.rgba(1, 1, 1, 0.45)
+                Behavior on width { NumberAnimation { duration: 200 } }
+            }
+        }
     }
     Rectangle {
         id: roundMask
@@ -157,25 +261,56 @@ Item {
         }
     }
 
+    // The skin: alone in the middle; with its look in a corner of its scenes; of a whole set left of the middle,
+    // its emotes and its nameplate round it
     C.SkinPad {
         id: pad
-        anchors.centerIn: parent
         visible: (pic.kind === "skin" || pic.kind === "lookskin" || pic.kind === "set") && ready
         store: pic.skin ? pic.skin.store || "" : ""
+        readonly property real share: pic.kind === "skin" ? 0.8 : pic.kind === "set" ? 0.5 : 0.42
+        readonly property real tall: pic.kind === "skin" ? 0.92 : pic.kind === "set" ? 0.76 : 0.58
         // As wide as fits, the controller's own height kept (its viewBox is about 868 x 672)
-        factor: Math.min(pic.width * (pic.kind === "skin" ? 0.8 : 0.62), pic.height * (pic.kind === "skin" ? 0.92 : 0.78) * 868 / 672) / 807
+        factor: Math.min(pic.width * share, pic.height * tall * 868 / 672) / 807
+        x: pic.kind === "set" ? pic.width * 0.47 - width / 2 : pic.kind === "lookskin" ? pic.width - width - pic.width * 0.04 : (pic.width - width) / 2
+        y: pic.kind === "lookskin" ? pic.height - height - pic.height * 0.08 : (pic.height - height) / 2
+        z: 1
+        rotation: pic.kind === "set" ? -5 : 0
     }
 
-    // A nameplate: round a picture in the design's colours, moving a little
+    /** The nameplate shown: its own, or a whole set's. */
+    readonly property string plateShown: pic.kind === "plate" ? pic.itemId : pic.kind === "set" ? pic.setPlate : ""
+    readonly property var plateData: {
+        Plates.addPlates(Chiaki.skins ? Chiaki.skins.servedPlates || [] : []);
+        return pic.plateShown ? Plates.nameplateOf(pic.plateShown) : null;
+    }
+    // A nameplate alone: on its own colours, softly
+    Rectangle {
+        anchors.fill: parent
+        visible: pic.kind === "plate" && !!pic.plateData
+        radius: pic.radius
+        opacity: 0.38
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0.0; color: pic.plateData && pic.plateData.ring ? pic.plateData.ring[0] : "#8c52ff" }
+            GradientStop { position: 1.0; color: pic.plateData && pic.plateData.ring ? pic.plateData.ring[Math.min(2, pic.plateData.ring.length - 1)] : "#f0469b" }
+        }
+    }
+
+    // A nameplate: round a picture in the design's colours, moving a little; alone with a name in its colours, as
+    // the friends list shows it; in a whole set's corner small
     Item {
         id: plateBox
         anchors.fill: parent
+        z: 2
         // Whether the nameplate is known (its own visible is false while this box is hidden)
-        visible: pic.kind === "plate" && !!plateFrame.plate
-        readonly property real r: Math.min(pic.width, pic.height) * 0.19
+        visible: (pic.kind === "plate" || pic.kind === "set") && !!pic.plateData
+        readonly property real r: pic.kind === "set" ? Math.min(pic.width, pic.height) * 0.15 : Math.min(pic.width, pic.height) * 0.2
+        readonly property real cx: pic.kind === "set" ? 12 + r * 1.2 : pic.width < 160 ? pic.width / 2 : pic.width * 0.3
+        readonly property real cy: pic.kind === "set" ? pic.height - 12 - r * 1.2 : pic.height / 2
 
         Rectangle {
-            anchors.centerIn: parent
+            x: plateBox.cx - width / 2
+            y: plateBox.cy - height / 2
             width: plateBox.r * 2
             height: width
             radius: width / 2
@@ -218,25 +353,52 @@ Item {
         }
         C.Nameplate {
             id: plateFrame
-            anchors.centerIn: parent
+            x: plateBox.cx - width / 2
+            y: plateBox.cy - height / 2
             radius: plateBox.r
-            plateId: pic.kind === "plate" ? pic.itemId : ""
+            plateId: pic.plateShown
             running: pic.visible
+        }
+        // The name in its colours, and a line under it, as a friend in the list (where there is room)
+        Column {
+            visible: pic.kind === "plate" && pic.width >= 160
+            x: plateBox.cx + plateBox.r * 1.45
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 2
+            C.NameText {
+                text: pic.name
+                plateId: pic.plateShown
+                pixelSize: Math.round(Math.max(13, pic.height * 0.15))
+                weight: Font.ExtraBold
+                maxWidth: pic.width - plateBox.cx - plateBox.r * 1.6 - 8
+            }
+            Text {
+                textFormat: Text.PlainText
+                font.pixelSize: Math.round(Math.max(10, pic.height * 0.085))
+                font.weight: Font.Bold
+                color: Qt.rgba(1, 1, 1, 0.7)
+                text: qsTr("Online")
+            }
         }
     }
 
     // An emote pack: three of its emotes, the middle one in front
     Row {
         id: emoteRow
-        anchors.centerIn: parent
+        readonly property bool inSet: pic.kind === "set"
+        // a whole set's: in its lower right (its price and NEW stand at the top)
+        x: inSet ? pic.width - width - 8 : (pic.width - width) / 2
+        y: inSet ? pic.height - height - 8 : (pic.height - height) / 2
+        z: 2
         spacing: -size * 0.18
-        visible: pic.kind === "emotes" && shown > 0
-        readonly property real size: Math.min(pic.width * 0.36, pic.height * 0.66)
+        visible: (pic.kind === "emotes" || inSet) && shown > 0
+        readonly property real size: inSet ? pic.height * 0.3 : Math.min(pic.width * 0.36, pic.height * 0.66)
+        readonly property string packId: inSet ? (pic.setPack ? pic.setPack.id : "") : pic.itemId
         readonly property var emotes: {
             // the pack's emotes come with its file (LiveEmotes' packData)
             const packs = Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : []);
             for (let i = 0; i < packs.length; ++i) {
-                if (packs[i].id === pic.itemId)
+                if (packs[i].id === emoteRow.packId)
                     return packs[i].emotes.slice(0, 3);
             }
             return [];
@@ -256,10 +418,35 @@ Item {
                 fillMode: Image.PreserveAspectFit
                 smooth: true
                 sourceSize.width: 192
-                source: Chiaki.emotes ? (Chiaki.emotes.revision, Chiaki.emotes.picture(pic.itemId, modelData.id)) : ""
+                source: Chiaki.emotes ? (Chiaki.emotes.revision, Chiaki.emotes.picture(emoteRow.packId, modelData.id)) : ""
                 onStatusChanged: if (status === Image.Ready) emoteRow.shown++
             }
         }
+    }
+
+    // An entrance: its banner as everybody sees you arrive, at rest; arriving again and again while it moves
+    property real arrivedAt: 2.0
+    Timer {
+        interval: 33
+        repeat: true
+        running: pic.animate && pic.visible && pic.kind === "entrance" && arrival.visible
+        onTriggered: pic.arrivedAt = pic.arrivedAt > Entrance.ENTRANCE_SECONDS + 1.4 ? 0 : pic.arrivedAt + 0.033
+        onRunningChanged: if (!running) pic.arrivedAt = 2.0
+    }
+    C.EntranceView {
+        id: arrival
+        anchors.fill: parent
+        z: 2
+        clip: true
+        visible: pic.kind === "entrance" && (pic.itemId === "hello" || !Chiaki.entrances || (Chiaki.entrances.revision, Chiaki.entrances.ready(pic.itemId)))
+        entrance: pic.kind === "entrance" ? pic.itemId : "hello"
+        elapsed: Math.min(pic.arrivedAt, Entrance.ENTRANCE_SECONDS - 0.01)
+        name: pic.name
+        picture: ""
+        accent: pic.look && pic.look.accent ? pic.look.accent : "#8c52ff"
+        atY: 0.5
+        unit: Math.min(pic.height * 0.2, pic.width / 7.6)
+        art: (e, piece) => Chiaki.entrances ? Chiaki.entrances.picture(e, piece) : ""
     }
 
     // Any four, a year, or a skin whose file is not here yet: big words in the design's colours
@@ -267,7 +454,8 @@ Item {
         id: words
         anchors.fill: parent
         visible: pic.kind === "four" || pic.kind === "year" || (pic.kind === "skin" && !pad.visible) || (pic.kind === "match" && !set.visible)
-                 || ((pic.kind === "look" || pic.kind === "entrance") && preview.status !== Image.Ready)
+                 || (pic.kind === "look" && preview.status !== Image.Ready)
+                 || (pic.kind === "entrance" && !arrival.visible)
                  || ((pic.kind === "lookskin" || pic.kind === "set") && preview.status !== Image.Ready && !pad.visible)
                  || (pic.kind === "plate" && !plateBox.visible) || (pic.kind === "emotes" && !emoteRow.visible && preview.status !== Image.Ready)
 

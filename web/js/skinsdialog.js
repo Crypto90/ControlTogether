@@ -46,6 +46,8 @@ export class SkinsDialog {
    * The page:
    * @param {() => string} [h.ownName] one's name and picture (a url), for the entrance's stage
    * @param {() => string} [h.ownPicture]
+   * @param {() => void} [h.openStyle] Your style (styledialog.js), where the entrance is chosen
+   * @param {() => void} [h.styleChanged] the entrance chosen anew: Your style draws it again
    */
   constructor(dialog, body, skins, h) {
     this.dialog = dialog;
@@ -144,6 +146,7 @@ export class SkinsDialog {
         this.skins.set(KEY_ENTRANCE, id);
         this.h.onChange();
         this.draw();
+        if (this.h.styleChanged) this.h.styleChanged();
       },
       get: (e) => window.open(e.kofi ? `https://ko-fi.com/s/${e.kofi}` : KOFI_SHOP, '_blank', 'noopener'),
       subtitle: supporter
@@ -152,6 +155,16 @@ export class SkinsDialog {
       name: (this.h.ownName && this.h.ownName()) || 'You',
       picture: (this.h.ownPicture && this.h.ownPicture()) || '',
     });
+  }
+
+  /** One's nameplate, entrance and emotes: on Your style, a page of their own (as the app's). */
+  styleLinkGroup() {
+    return group('Nameplate, entrance and emotes', [row({
+      title: 'Your style',
+      textMin: 150,
+      subtitle: 'Your nameplate, how you arrive in a session and your emotes have a page of their own.',
+      controls: [pill('ghost', 'Open Your style', '', () => this.h.openStyle && this.h.openStyle())],
+    })]);
   }
 
   /** What everybody sees one's controller as now: the chosen shape, or the one held (PS5 for none). */
@@ -219,7 +232,7 @@ export class SkinsDialog {
     });
     keyRow.querySelector('.set-controls').append(key);
 
-    this.body.replaceChildren(g, ...(app ? this.h.extraGroups() : [this.entrancesGroup()]), group('Supporter', [keyRow]));
+    this.body.replaceChildren(g, ...(app ? this.h.extraGroups() : [this.styleLinkGroup()]), group('Supporter', [keyRow]));
     this.runStage();
   }
 

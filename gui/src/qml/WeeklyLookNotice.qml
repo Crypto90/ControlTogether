@@ -34,7 +34,9 @@ C.ModalDialog {
     readonly property string picture: notice.look.previewUrl || notice.store.previewUrl || ""
 
     // ---- the look's own pieces, where it has them (as LookSetStage.qml finds them)
-    readonly property var skin: notice.lookId ? (Chiaki.skins ? Chiaki.skins.skins : []).find((s) => s.family === "look" && s.look === notice.lookId) || null : null
+    // its own skin, or the one it was made for (the list's "skin": a skin out before it, a matching one)
+    readonly property var skin: notice.lookId ? (Chiaki.skins ? Chiaki.skins.skins : []).find((s) => (s.family === "look" && s.look === notice.lookId)
+                                                                                               || (!!notice.store.skin && s.id === notice.store.skin)) || null : null
     readonly property bool hasSkin: !!notice.skin && (notice.skin.store || "").length > 0
     readonly property string plateId: {
         if (!notice.lookId)

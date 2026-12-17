@@ -61,7 +61,7 @@
 .shop :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* The newest looks, large */
-.shop-hero { position: relative; min-height: 268px; border-radius: 20px; overflow: hidden; display: flex; align-items: stretch;
+.shop-hero { position: relative; min-height: 372px; border-radius: 20px; overflow: hidden; display: flex; align-items: stretch;
   border: 1px solid rgba(242, 196, 106, 0.25); background: #0b1622; }
 .shop-hero[hidden] { display: none; }
 .shop-hero-pic { position: absolute; inset: 0; background: center 40% / cover no-repeat; transition: background-image 0.4s; }
@@ -82,11 +82,36 @@
 .shop .pill.shop-buy { background: linear-gradient(135deg, var(--brand-from), var(--brand-to)); box-shadow: 0 8px 22px rgba(240, 70, 155, 0.3); color: #fff; }
 .shop .pill.shop-buy.quiet { background: rgba(255, 255, 255, 0.08); box-shadow: none; }
 .shop .pill.ghost { border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.06); }
-.shop-hero-show { position: relative; z-index: 1; flex: 1; }
-.shop-hero-show .pad.skin-pad { position: absolute; right: 190px; top: 50%; transform: translateY(-50%) rotate(-6deg);
-  filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.55)); }
+/* The look's whole set at once (js/setshow.js, as the app's LookShowcase.qml): over the whole banner, the words beside it */
+.shop-hero-show { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 .shop .pad.skin-pad img.sprite { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
-.shop-hero-me { position: absolute; z-index: 1; right: 150px; bottom: 26px; }
+.set-show { position: absolute; inset: 0; }
+.set-show .ss-glow, .set-show .ss-entrance, .set-show .ss-emotes { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.set-show .ss-glow { pointer-events: none; }
+.set-show .ss-callout { position: absolute; transform: translateX(-50%); font-size: 10px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase;
+  white-space: nowrap; color: var(--accent-light, #ffffff); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
+.set-show .ss-callout[hidden], .set-show .ss-you[hidden] { display: none; }
+.set-show .ss-skin { position: absolute; filter: drop-shadow(0 10px 16px rgba(5, 3, 20, 0.85)); transform-origin: center; }
+.set-show .ss-emote { position: absolute; left: 0; top: 0; }
+.set-show .ss-you { position: absolute; bottom: 24px; transform: translateX(-50%); }
+.set-show .ss-you > .ss-callout { position: static; transform: none; margin-bottom: 7px; }
+.set-show .ss-you-row { display: flex; align-items: center; gap: 14px; }
+.set-show .ss-avatar { position: relative; flex: none; border-radius: 50%; background: #2a2350; }
+.set-show .ss-avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.set-show .ss-avatar canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.set-show .ss-avatar-letter { display: grid; place-items: center; width: 100%; height: 100%; font-weight: 800; font-size: 1.4em; color: #ffffff; }
+.set-show .ss-you-name { font-weight: 800; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+/* What you get, on an item's page: a look's scenes two by two, its alerts, its music; a pack's eight emotes */
+.shop-get { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.shop-get[hidden] { display: none; }
+.shop-get-head { font-size: 11px; font-weight: 900; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-dim); }
+.shop-get-scenes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.shop-get-scene { margin: 0; }
+.shop-get-scene img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: #0b0916; }
+.shop-get-scene figcaption { margin-top: 3px; font-size: 11px; font-weight: 700; color: var(--text-soft); }
+.shop-get-alerts { display: block; width: 100%; border-radius: 8px; }
+.shop-get .shop-listen { align-self: flex-start; }
+.shop-get .emote-stage { margin: 0; }
 .shop-hero-dots { position: absolute; z-index: 3; right: 20px; top: 16px; display: flex; gap: 4px; }
 .shop-dot { width: 22px; height: 22px; border: 0; background: none; padding: 0; display: grid; place-items: center; cursor: pointer; }
 .shop-dot::after { content: ""; width: 7px; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.3); transition: width 0.2s; }
@@ -205,9 +230,7 @@
   .shop-body { padding: 0 16px 24px; }
   .shop-hero { flex-direction: column; min-height: 0; }
   .shop-hero::after { background: linear-gradient(180deg, rgba(8, 12, 24, 0.1) 0, rgba(8, 12, 24, 0.5) 38%, rgba(8, 12, 24, 0.96) 62%); }
-  .shop-hero-show { height: 170px; flex: none; order: 1; }
-  .shop-hero-show .pad.skin-pad { right: 64px; transform: translateY(-48%) rotate(-6deg); }
-  .shop-hero-me { right: 26px; bottom: 6px; }
+  .shop-hero-show { position: relative; inset: auto; height: 220px; flex: none; order: 1; }
   .shop-hero-words { order: 2; padding: 0 20px 22px; width: auto; }
   .shop-hero h2 { font-size: 32px; }
   .shop-hero-act .pill { flex: 1 1 100%; }

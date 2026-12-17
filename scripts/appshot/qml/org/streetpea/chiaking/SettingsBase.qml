@@ -203,6 +203,8 @@ QtObject {
     property int coplayMusicVolume: 0
     property bool coplayMusicMuted: false
     property bool coplayEmoteSounds: false
+    property bool coplayPressSounds: false
+    property int coplayPressVolume: 0
     property bool coplayEmoteCombo: false
     property string coplayEmotePack: ""
     property bool coplayMusicDuck: false
@@ -372,6 +374,7 @@ QtObject {
     signal kofiChanged()
     signal purchaseGiven(var a0, var a1, var a2, var a3)
     signal codeRedeemed()
+    signal piecesRedeemed()
     signal skinsRedeemed(var a0, var a1, var a2)
     signal looksWeeklyChanged()
     signal coplayChanged()
