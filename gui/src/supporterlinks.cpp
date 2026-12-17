@@ -433,6 +433,7 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 		// "code" is a reason in an error, a new code in give's answer
 		a.reason = a.ok ? QString() : o.value(QStringLiteral("code")).toString();
 		a.movable = o.value(QStringLiteral("move")).toBool();
+		a.kept = o.value(QStringLiteral("kept")).toBool();
 		a.left = o.value(QStringLiteral("left")).toInt(-1);
 		for(const QJsonValue &v : o.value(QStringLiteral("proofs")).toArray())
 		{
@@ -470,6 +471,8 @@ void ShopCodes::Post(const QByteArray &body, Done done)
 				{ QStringLiteral("most"), std::max(0, p.value(QStringLiteral("most")).toInt(0)) },
 				{ QStringLiteral("here"), p.value(QStringLiteral("here")).toBool() },
 				{ QStringLiteral("given"), p.value(QStringLiteral("given")).toBool() },
+				// A gift a friend sent, kept with this address (docs/kofi-link.md "Gifts kept")
+				{ QStringLiteral("gift"), p.value(QStringLiteral("gift")).toBool() },
 				{ QStringLiteral("at"), p.value(QStringLiteral("at")).toDouble() } });
 		}
 		static const QRegularExpression code_re(QStringLiteral("^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$"));
@@ -518,9 +521,15 @@ void ShopCodes::MoveConfirm(const QString &code, const QString &owner, const QSt
 		+ "&number=" + QUrl::toPercentEncoding(number) + Inst(), done);
 }
 
-void ShopCodes::Link(const QString &owner, const QString &email, Done done)
+void ShopCodes::Link(const QString &owner, const QString &email, const QString &gift, Done done)
 {
-	Post("v=1&action=link&owner=" + QUrl::toPercentEncoding(owner) + "&email=" + QUrl::toPercentEncoding(email), done);
+	Post("v=1&action=link&owner=" + QUrl::toPercentEncoding(owner) + "&email=" + QUrl::toPercentEncoding(email)
+		+ (gift.isEmpty() ? QByteArray() : "&gift=" + QUrl::toPercentEncoding(gift)), done);
+}
+
+void ShopCodes::Keep(const QString &owner, const QString &code, Done done)
+{
+	Post("v=1&action=keep&owner=" + QUrl::toPercentEncoding(owner) + "&code=" + QUrl::toPercentEncoding(code), done);
 }
 
 void ShopCodes::LinkConfirm(const QString &owner, const QString &number, Done done)

@@ -295,6 +295,11 @@ as opened when its chat has a receipt for it from somebody else than its giver; 
 their devices see it that way. A browser does not redeem (skins are worn in the apps): its card says
 to open it in the app and shows the code.
 
+Sending a gift also marks its code as a gift on the looks server (`action=gift`, docs/kofi-link.md
+"Gifts kept"), so that the friend may keep it with an e-mail address of their own: the opened card
+offers **Keep it safe** (or says *Kept safe with your e-mail* on an app linked to one), and the gift is
+theirs again on a new device even when every device and the chat are gone.
+
 **Owned** (`t: "owned"`, to each friend, never to a group): what the sender's app owns, so that a
 friend's gift shop marks it ("Has it") and gives nothing twice (`web/js/shopview.js`, `Shop.qml`).
 `{"t": "owned", "items": ["look:<id>", "skin:<id>", "plate:<id>", "emotes:<id>", "entrance:<id>"],

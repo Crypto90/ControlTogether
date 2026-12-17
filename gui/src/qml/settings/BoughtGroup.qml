@@ -105,6 +105,9 @@ C.SettingsGroup {
     function stateOf(p) {
         if (p.given)
             return p.givenTo ? qsTr("Given to %1").arg(p.givenTo) : qsTr("Given away");
+        // A gift from a friend, kept with this address (docs/kofi-link.md "Gifts kept")
+        if (p.gift)
+            return p.here ? qsTr("A gift, yours here") : qsTr("A gift, kept safe");
         if (p.here)
             return p.used > 2 ? qsTr("Yours here, and on %1 more devices").arg(p.used - 1)
                 : p.used === 2 ? qsTr("Yours here, and on 1 more device") : qsTr("Yours here");
@@ -127,11 +130,11 @@ C.SettingsGroup {
 
     C.SettingsRow {
         id: linkRow
-        title: qsTr("Your Ko-fi e-mail")
+        title: qsTr("Your e-mail")
         subtitle: Chiaki.settings.kofiNote.length > 0 ? Chiaki.settings.kofiNote
-                  : Chiaki.settings.kofiLinked ? qsTr("Linked to %1. What you buy on Ko-fi with it shows up here by itself, to use here or to give to a friend. No account, no password: only this device knows the address.").arg(Chiaki.settings.kofiEmail || qsTr("your address"))
-                  : qsTr("Link the address you pay with on Ko-fi, and your purchases show up here without codes: on a new device, and whatever you buy later. A number comes to that address once; no account, no password.")
-        keywords: qsTr("ko-fi e-mail link purchases account restore new device gift no code")
+                  : Chiaki.settings.kofiLinked ? qsTr("Linked to %1. What you buy on Ko-fi with it, and the gifts friends gave you, show up here by themselves, to use here or to give to a friend. No account, no password: only this device knows the address.").arg(Chiaki.settings.kofiEmail || qsTr("your address"))
+                  : qsTr("Link the address you pay with on Ko-fi, and your purchases show up here without codes: on a new device, and whatever you buy later. Gifts from friends stay yours with it too, with any address of yours. A number comes to that address once; no account, no password.")
+        keywords: qsTr("ko-fi e-mail link purchases account restore new device gift keep safe no code")
         textMinimum: 220
 
         C.Field {

@@ -8,7 +8,8 @@ import "controls" as C
 // A gift in a chat (friendgift.h, docs/friends-protocol.md "Gifts"): something from the project's
 // Ko-fi shop that a friend bought for this player, or this player for a friend. For whoever gets it,
 // it comes wrapped: who it is from, their note, and Open the gift, which redeems the code here; then
-// what it is shows, and where to use it. The giver sees what they gave and whether it was opened.
+// what it is shows, and where to use it, and Keep it safe (with an e-mail address of theirs, so that a new
+// device gets it back: docs/kofi-link.md "Gifts kept"). The giver sees what they gave and whether it was opened.
 // The code itself is never shown on the card (Copy the code is in its menu).
 Item {
     id: card
@@ -28,8 +29,17 @@ Item {
     property bool failed: false
     /** When it was sent, as text. */
     property string time: ""
+    /**
+     * For whoever got it, opened: kept with an e-mail address of theirs (true), not (false), or nothing to say
+     * (null): docs/kofi-link.md "Gifts kept".
+     */
+    property var kept: null
+    /** Being kept right now. */
+    property bool keeping: false
     /** Redeem it here. */
     signal open()
+    /** Keep it safe with an e-mail address. */
+    signal keep()
     /** Go to where it is used (Controller skins, Stream scenes). */
     signal use()
     signal copyCode()
@@ -267,7 +277,7 @@ Item {
                 Layout.leftMargin: 14
                 Layout.rightMargin: 14
                 Layout.topMargin: 4
-                Layout.bottomMargin: 12
+                Layout.bottomMargin: keepBox.visible ? 2 : 12
                 spacing: 8
 
                 // Whoever got it: open it, then use it
@@ -354,6 +364,58 @@ Item {
                     color: C.Theme.textDim
                     font.pixelSize: 10
                     text: card.time
+                }
+            }
+
+            // Opened: kept with the friend's own e-mail address, it is theirs again on a new device
+            ColumnLayout {
+                id: keepBox
+                visible: !card.mine && card.opened && card.kept !== null && card.kept !== undefined
+                Layout.fillWidth: true
+                Layout.leftMargin: 14
+                Layout.rightMargin: 14
+                Layout.bottomMargin: 12
+                spacing: 4
+
+                Row {
+                    visible: card.kept === true
+                    spacing: 6
+
+                    C.Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        iconName: "shield"
+                        size: 14
+                        color: C.Theme.good
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
+                        color: C.Theme.good
+                        font.pixelSize: 12
+                        text: qsTr("Kept safe with your e-mail")
+                    }
+                }
+
+                C.PillButton {
+                    visible: card.kept === false
+                    small: true
+                    kind: "ghost"
+                    iconName: "shield"
+                    enabled: !card.keeping
+                    text: card.keeping ? qsTr("Keeping it safe…") : qsTr("Keep it safe")
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: qsTr("Keep it with your e-mail address, so that it is yours again on a new device")
+                    onClicked: card.keep()
+                }
+                Text {
+                    visible: card.kept === false
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    color: C.Theme.textSoft
+                    font.pixelSize: 11
+                    text: qsTr("With your e-mail, it is yours again on a new phone or computer.")
                 }
             }
         }

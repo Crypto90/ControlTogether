@@ -174,6 +174,82 @@ function card(title, text, buttons, extra = []) {
 /** Something to know, with OK (the app's info dialog). */
 export const info = (title, text) => card(title, text, [['OK', 'primary', 'ok']]);
 
+/**
+ * Keep it safe (docs/kofi-link.md "Gifts kept"): a gift kept with an e-mail address of the player's own,
+ * bought on Ko-fi or not, so that it is theirs again on a new device. A number goes to the address, the
+ * number comes back here (KofiLink link with the gift, confirm); resolves to true once it is kept.
+ */
+export function keepDialog(kofi, code, from) {
+  return new Promise((resolve) => {
+    const d = el('dialog', 'dialog ask-card fr-ask fr-keep');
+    const badge = el('div', 'fr-keep-badge');
+    badge.append(icon('shield', 26));
+    const text = el('p', '', `Your gift from ${from || 'your friend'} lives on this device. Keep it with an e-mail address of yours, `
+      + 'and it is yours again on a new phone or computer: link the address there, and it is back. No account, no password, '
+      + 'and no Ko-fi purchase needed.');
+    const address = field('link', 'Your e-mail address', 254);
+    // A text field (styled as every field), with the e-mail keyboard on phones
+    address.input.inputMode = 'email';
+    address.input.autocomplete = 'email';
+    address.input.value = kofi.email || '';
+    const number = field('lock', 'The number from the e-mail (6 digits)', 7);
+    number.input.inputMode = 'numeric';
+    number.input.autocomplete = 'one-time-code';
+    number.hidden = true;
+    const note = el('p', 'fr-keep-note');
+    const row_ = el('div', 'ask-card-buttons');
+    let kept = false;
+    const later = button('pill ghost', 'Not now', () => d.close());
+    const go = button('pill brand', 'Send a number', async () => {
+      go.disabled = true;
+      if (!kofi.waiting) {
+        if (await kofi.link(address.input.value, code)) {
+          address.hidden = true;
+          number.hidden = false;
+          go.textContent = 'Keep it';
+          number.input.focus();
+        }
+      } else if (await kofi.confirm(number.input.value)) {
+        kept = await kofi.isKept(code);
+        if (kept) {
+          d.close();
+          return;
+        }
+        note.textContent = 'Linked, but this gift could not be kept with it: open it on this device first, then choose Keep it safe again.';
+        note.classList.add('bad');
+        go.disabled = false;
+        return;
+      } else if (!kofi.waiting) {
+        // The number ran out: back to the address
+        address.hidden = false;
+        number.hidden = true;
+        go.textContent = 'Send a number';
+      }
+      note.textContent = kofi.note + (kofi.waiting && !kofi.failed ? ' Nothing came? Look in the spam folder, or open the gift on this device first.' : '');
+      note.classList.toggle('bad', kofi.failed);
+      go.disabled = false;
+    });
+    row_.append(later, go);
+    for (const f of [address, number]) {
+      f.input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          go.click();
+        }
+      });
+    }
+    d.append(badge, el('h2', '', 'Keep it safe'), text, address, number, note, row_);
+    d.addEventListener('close', () => {
+      if (!kept) kofi.restart();
+      d.remove();
+      resolve(kept);
+    });
+    document.body.append(d);
+    d.showModal();
+    address.input.focus();
+  });
+}
+
 /** A picture made small for the card that friends see: a JPEG of at most 4 KB, as the app makes it. */
 async function smallPicture(jpeg) {
   if (!jpeg || !jpeg.length || typeof createImageBitmap !== 'function') return null;
@@ -431,6 +507,9 @@ export class FriendsPanel {
     this.giftSource = new GiftSource(o.fetch ? (url, init) => o.fetch(url, init) : null);
     this.openingGift = null;
     this.giftNotes = {};
+    /** Whether each gift opened here is kept with an e-mail address (true, false; null while asking), by message id. */
+    this.giftKept = {};
+    this.keepingGift = '';
     // The linked Ko-fi purchases (docs/kofi-link.md), given without a code
     this.kofi = new KofiLink(async (fields) => {
       try {
@@ -842,7 +921,12 @@ export class FriendsPanel {
     // The gift shop (../shopview.js): over the whole window, the panel behind it
     this.shop = new ShopView({
       source: this.giftSource,
-      send: (fp, gift) => this.fr.sendGift(fp, gift),
+      send: async (fp, gift) => {
+        const sent = await this.fr.sendGift(fp, gift);
+        // Marked as a gift on the looks server, so that the friend may keep it with their e-mail address
+        if (sent) this.giftSource.mark(gift.code);
+        return sent;
+      },
       closed: () => {
         this.sheet = '';
         // Opened on its own (the app bar's Shop): back to the page
@@ -1806,7 +1890,7 @@ export class FriendsPanel {
     if (!m || !m.gift || this.openingGift) return;
     if (this.o.onGift) {
       // Opened before (on another device): redeemed here too, without a second receipt to the giver
-      this.openingGift = { chat: this.chat, id: String(m.id), before: m.giftOpened === true };
+      this.openingGift = { chat: this.chat, id: String(m.id), before: m.giftOpened === true, code: m.gift.code };
       this.o.onGift({ code: m.gift.code, id: String(m.id), chat: this.chat, what: m.gift.what });
       // No answer from the app (its page closed before it said): the card can be pressed again
       clearTimeout(this.openingTimer);
@@ -1836,8 +1920,49 @@ export class FriendsPanel {
     clearTimeout(this.openingTimer);
     this.giftNotes = { ...this.giftNotes, [String(id)]: { note: String(note || ''), failed: !ok } };
     if (ok && !g.before) this.fr.sendGiftOpened(g.chat, g.id);
+    // On an app linked to an e-mail address the server keeps a gift with it as it opens; one from an older
+    // app (never marked as a gift) is kept here
+    if (ok && this.kofi.linked) {
+      delete this.giftKept[String(id)];
+      this.kofi.keep(g.code).then(() => this.knowKept(String(id), g.code, true)).catch(() => {});
+    }
     this.drawn.messages = '';
     this.render();
+  }
+
+  /** Finds out (once a message) whether a gift is kept with this device's e-mail address, then draws its card again. */
+  knowKept(id, code, again = false) {
+    if (!again && id in this.giftKept) return;
+    this.giftKept[id] = null;
+    this.kofi.isKept(code).then((kept) => {
+      this.giftKept = { ...this.giftKept, [id]: kept };
+      this.drawn.messages = '';
+      this.render();
+    }).catch(() => {});
+  }
+
+  /** Keep it safe, from a gift's card: at once on a linked app, else with an address and its number. */
+  async keepGift(m) {
+    if (!m || !m.gift || this.keepingGift) return;
+    const id = String(m.id);
+    this.keepingGift = id;
+    this.drawn.messages = '';
+    this.render();
+    let kept = false;
+    try {
+      if (this.kofi.linked) {
+        kept = await this.kofi.keep(m.gift.code);
+        if (!kept && this.kofi.linked) {
+          await info('Open it here first', 'This gift can be kept with your e-mail once it is opened on this device: choose Open on this device too, then Keep it safe.');
+        }
+      }
+      if (!kept && !this.kofi.linked) kept = await keepDialog(this.kofi, m.gift.code, m.name || '');
+    } finally {
+      this.keepingGift = '';
+      this.giftKept = { ...this.giftKept, [id]: kept };
+      this.drawn.messages = '';
+      this.render();
+    }
   }
 
   useGift(m) {
@@ -2301,7 +2426,8 @@ export class FriendsPanel {
     const reply = this.chatInput.reply;
     if (reply && !messages.some((m) => String(m.id) === reply.id && !m.deleted)) this.chatInput.setReply(null);
     const key = JSON.stringify([this.chat, messages.map((m) => [m.id, m.state, m.votes, m.name, m.reactions, m.deleted, m.quoted, m.mention,
-      m.giftOpened, this.giftNotes[String(m.id)] || null, !!this.openingGift && this.openingGift.id === String(m.id)]),
+      m.giftOpened, this.giftNotes[String(m.id)] || null, !!this.openingGift && this.openingGift.id === String(m.id),
+      m.gift ? [this.giftKept[String(m.id)], this.keepingGift === String(m.id)] : null]),
       [...readers], lives, person, members, avatars, names, open, new Date(now).toDateString()]);
     if (this.drawn.messages === key) return;
     const otherChat = this.drawn.messagesChat !== this.chat;
@@ -2340,10 +2466,12 @@ export class FriendsPanel {
         onJoin: () => this.join(m.join, g ? m.name : person) });
     } else if (m.gift && !g) {
       const said = this.giftNotes[String(m.id)] || null;
+      if (!mine && m.giftOpened === true && this.o.onGift) this.knowKept(String(m.id), m.gift.code);
       card = giftCard(m.gift, { mine, person: mine ? person : m.name || person, opened: m.giftOpened === true,
         busy: !!this.openingGift && this.openingGift.id === String(m.id), note: said ? said.note : '', failed: said ? said.failed : false,
         time, app: !!this.o.onGift, source: this.giftSource,
-        onOpen: () => this.openGift(m), onUse: () => this.useGift(m), onCopy: () => this.copyGiftCode(m.gift.code) });
+        onOpen: () => this.openGift(m), onUse: () => this.useGift(m), onCopy: () => this.copyGiftCode(m.gift.code),
+        kept: this.giftKept[String(m.id)] ?? null, keeping: this.keepingGift === String(m.id), onKeep: () => this.keepGift(m) });
     }
     // What it answers: the writer's name (one's own in the accent colour) and a line of it
     const q = m.quoted;

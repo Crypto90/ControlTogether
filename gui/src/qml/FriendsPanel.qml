@@ -197,7 +197,7 @@ Popup {
         if (!m || !m.gift || openingGift || !Chiaki.settings || !Chiaki.settings.redeemCode || Chiaki.settings.codeBusy || Chiaki.settings.moveBusy)
             return;
         // Opened before (on another device): redeemed here too, without a second receipt to the giver
-        openingGift = { chat: panel.chat, id: m.id, name: m.gift.name || "", kind: (m.gift.what || "").split(":")[0], before: !!m.giftOpened };
+        openingGift = { chat: panel.chat, id: m.id, name: m.gift.name || "", kind: (m.gift.what || "").split(":")[0], before: !!m.giftOpened, code: m.gift.code };
         Chiaki.settings.redeemCode(m.gift.code, "gift");
     }
 
@@ -210,6 +210,31 @@ Popup {
 
     function giftNoteOf(id) {
         return giftNotes[id] || null;
+    }
+
+    // Keep it safe (docs/kofi-link.md "Gifts kept"): a gift opened here, kept with an e-mail address of this player's own
+    /** The message id of the gift being kept right now, or "". */
+    property string keepingGift: ""
+    /** Goes up whenever what is kept may have changed, so that the cards ask again. */
+    property int keptRev: 0
+
+    /** Whether a gift (a message) opened by this player is kept with their e-mail: true, false, or null (nothing to say). */
+    function keptOf(m, rev) {
+        if (!m || !m.gift || m.mine || !m.giftOpened || !Chiaki.settings || !Chiaki.settings.giftIsKept)
+            return null;
+        return rev >= 0 && Chiaki.settings.giftIsKept(m.gift.code);
+    }
+
+    function keepGift(m) {
+        if (!m || !m.gift || keepingGift.length > 0 || !Chiaki.settings || !Chiaki.settings.keepGift)
+            return;
+        if (Chiaki.settings.kofiLinked) {
+            keepingGift = m.id;
+            Chiaki.settings.keepGift(m.gift.code);
+            return;
+        }
+        keepCard.gift = m;
+        keepCard.open();
     }
 
     /** A sheet over the panel: "" none, "newgroup", "members" (of the open group), "plan" (for the open chat), "gift" (for a friend). */
@@ -496,6 +521,113 @@ Popup {
         }
     }
 
+    // Keeping a gift said (QmlSettings::keepGift, or a link for a gift)
+    Connections {
+        target: Chiaki.settings || null
+        ignoreUnknownSignals: true
+        function onGiftKept(code, kept, reason) {
+            const fromCard = panel.keepingGift.length > 0;
+            panel.keepingGift = "";
+            panel.keptRev++;
+            if (keepCard.opened && keepCard.gift && keepCard.gift.gift && keepCard.gift.gift.code === code) {
+                if (kept)
+                    keepCard.close();
+                else
+                    keepCard.problem = qsTr("Linked, but this gift could not be kept with it: open it on this computer first (⋯ › Open on this device too), then choose Keep it safe again.");
+            } else if (fromCard && !kept && reason === "not_here") {
+                panel.inform(qsTr("Open it here first"),
+                    qsTr("This gift can be kept with your e-mail once it is opened on this computer: choose ⋯ › Open on this device too, then Keep it safe."),
+                    { kind: "info", icon: "shield", kicker: qsTr("Your gift") });
+            } else if (fromCard && !kept && reason === "not_linked") {
+                // Unlinked elsewhere meanwhile: with an address and its number then
+                panel.keptRev++;
+            }
+        }
+        function onKofiChanged() {
+            panel.keptRev++;
+        }
+    }
+
+    C.ModalDialog {
+        id: keepCard
+        objectName: "keepCard"
+        /** The gift's message being kept. */
+        property var gift: null
+        property string problem: ""
+        readonly property bool waiting: !!Chiaki.settings && Chiaki.settings.kofiWaiting
+        title: qsTr("Keep it safe")
+        kind: "neutral"
+        iconName: "shield"
+        kicker: qsTr("Your gift")
+        text: qsTr("Your gift from %1 lives on this computer. Keep it with an e-mail address of yours, and it is yours again on a new phone or computer: link the address there, and it is back. No account, no password, and no Ko-fi purchase needed.")
+              .arg(gift && gift.name ? gift.name : (panel.chatFriend ? panel.chatFriend.name : qsTr("your friend")))
+        primaryText: waiting ? qsTr("Keep it") : qsTr("Send a number")
+        primaryCloses: false
+        primaryEnabled: !!Chiaki.settings && !Chiaki.settings.kofiBusy
+        secondaryText: qsTr("Not now")
+        onPrimaryChosen: keepCard.go()
+        onOpened: {
+            problem = "";
+            keepAddress.text = Chiaki.settings ? Chiaki.settings.kofiEmail || "" : "";
+            keepNumber.text = "";
+            Qt.callLater(() => (waiting ? keepNumber : keepAddress).forceActiveFocus(Qt.TabFocusReason));
+        }
+        onClosed: {
+            // Not kept: the address may be typed again next time
+            if (Chiaki.settings && Chiaki.settings.kofiWaiting && !Chiaki.settings.kofiLinked)
+                Chiaki.settings.linkKofi("");
+            gift = null;
+        }
+
+        function go() {
+            if (!Chiaki.settings || !gift || !gift.gift)
+                return;
+            problem = "";
+            if (waiting)
+                Chiaki.settings.confirmKofi(keepNumber.text);
+            else
+                Chiaki.settings.linkKofi(keepAddress.text, gift.gift.code);
+            if (!waiting)
+                Qt.callLater(() => keepNumber.forceActiveFocus(Qt.TabFocusReason));
+        }
+
+        C.Field {
+            id: keepAddress
+            width: parent ? parent.width : 380
+            visible: !keepCard.waiting
+            iconName: "link"
+            hint: qsTr("Your e-mail address")
+            Accessible.name: qsTr("Your e-mail address")
+            inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+            Keys.onReturnPressed: keepCard.go()
+            Keys.onEnterPressed: keepCard.go()
+            Keys.onEscapePressed: keepCard.close()
+        }
+
+        C.Field {
+            id: keepNumber
+            width: parent ? parent.width : 380
+            visible: keepCard.waiting
+            iconName: "lock"
+            hint: qsTr("The number from the e-mail (6 digits)")
+            Accessible.name: qsTr("The number from the e-mail")
+            inputMethodHints: Qt.ImhDigitsOnly
+            Keys.onReturnPressed: keepCard.go()
+            Keys.onEnterPressed: keepCard.go()
+            Keys.onEscapePressed: keepCard.close()
+        }
+
+        C.ModalText {
+            visible: text.length > 0
+            color: keepCard.problem.length > 0 || (Chiaki.settings && Chiaki.settings.kofiFailed) ? C.Theme.bad : C.Theme.good
+            text: keepCard.problem.length > 0 ? keepCard.problem
+                : !Chiaki.settings ? ""
+                : Chiaki.settings.kofiWaiting && !Chiaki.settings.kofiFailed
+                    ? Chiaki.settings.kofiNote + " " + qsTr("Nothing came? Look in the spam folder, or open the gift on this computer first.")
+                : Chiaki.settings.kofiNote
+        }
+    }
+
     // What opening a gift said (QmlSettings::redeemCode with "gift"): opened, the giver hears of it
     Connections {
         target: Chiaki.settings || null
@@ -512,6 +644,10 @@ Popup {
             if (!s.codeFailed) {
                 if (!g.before)
                     panel.fr.sendGiftOpened(g.chat, g.id);
+                // On an app linked to an e-mail address the server keeps a gift with it as it opens; one from an
+                // older app (never marked as a gift) is kept here
+                if (s.kofiLinked && g.code && s.keepGift)
+                    s.keepGift(g.code);
                 // The skins and looks it brought show in the lists at once
                 if (Chiaki.skins && Chiaki.skins.refresh)
                     Chiaki.skins.refresh();
@@ -2035,6 +2171,9 @@ Popup {
                                     failed: said ? said.failed : false
                                     time: bubble.modelData.state === "failed" ? qsTr("Not sent")
                                           : bubble.modelData.state === "sending" ? qsTr("Sending…") : panel.timeText(bubble.modelData.at)
+                                    kept: panel.keptOf(bubble.modelData, panel.keptRev)
+                                    keeping: panel.keepingGift === bubble.modelData.id
+                                    onKeep: panel.keepGift(bubble.modelData)
                                     onOpen: panel.openGift(bubble.modelData)
                                     onUse: panel.useGift(bubble.modelData)
                                     onCopyCode: panel.copyText(bubble.modelData.gift.code, qsTr("The code"))

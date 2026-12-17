@@ -381,6 +381,8 @@ class FriendsClient : public QObject
 		bool HandleGroupMessage(const QString &gid, const QByteArray &note);
 		/** Sends to a chat, whichever it is: a friend's devices, or a group. */
 		void SendToChat(const QString &chat, const QJsonObject &payload, std::function<void(bool)> done = nullptr);
+		/** Marks a code sent as a gift on the looks server (action gift), so that the friend may keep it. */
+		void MarkGift(const QString &code);
 		/** A message of one's own: sent, and marked sent or not sent. */
 		void SendOwnMessage(const QString &chat, const QJsonObject &payload);
 		/** The link preview of a message of one's own, once it is made. */

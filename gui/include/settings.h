@@ -498,6 +498,9 @@ class Settings : public QObject
 		/** Gifts sent by code from here: the code's ref -> the friend's name (a purchase given so shows as given). */
 		QVariantMap GetKofiGiven() const		{ return settings.value("looks/kofi_given").toMap(); }
 		void SetKofiGiven(const QVariantMap &v)	{ settings.setValue("looks/kofi_given", v); }
+		/** Gifts from friends kept with the linked address (docs/kofi-link.md "Gifts kept"): their codes' refs. */
+		QStringList GetKofiKept() const		{ return settings.value("looks/kofi_kept").toStringList(); }
+		void SetKofiKept(const QStringList &v)	{ settings.setValue("looks/kofi_kept", v); }
 		void SetKofiSeen(const QStringList &v)	{ settings.setValue("looks/kofi_seen", v); }
 		QVariantMap GetSkinCredits() const	{ return settings.value("skins/credits").toMap(); }
 		void SetSkinCredits(const QVariantMap &v)	{ settings.setValue("skins/credits", v); }

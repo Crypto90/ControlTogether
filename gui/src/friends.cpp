@@ -2877,7 +2877,26 @@ bool FriendsClient::sendGift(const QString &chat, const QVariantMap &g)
 		if(self)
 			self->AddMessage(chat, QJsonObject{ { QStringLiteral("id"), id }, { QStringLiteral("state"), ok ? QStringLiteral("sent") : QStringLiteral("failed") } });
 	});
+	MarkGift(gift.value(QStringLiteral("code")).toString());
 	return true;
+}
+
+void FriendsClient::MarkGift(const QString &code)
+{
+	// The looks server marks the code as a gift (action gift), so that the friend may keep it with their own
+	// e-mail address once they open it (docs/kofi-link.md "Gifts kept"). Nothing to wait for: the same answer
+	// whatever it finds, and an older server's 400 changes nothing
+	if(code.isEmpty())
+		return;
+	QNetworkRequest req(QUrl(looks_url.isEmpty() ? QStringLiteral(PSRPT_SERVER_BASE) + QStringLiteral("psrpt_looks.php") : looks_url));
+	req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+	req.setTransferTimeout(15000);
+	QUrlQuery form;
+	form.addQueryItem(QStringLiteral("v"), QStringLiteral("1"));
+	form.addQueryItem(QStringLiteral("action"), QStringLiteral("gift"));
+	form.addQueryItem(QStringLiteral("code"), code);
+	QNetworkReply *reply = network->post(req, form.toString(QUrl::FullyEncoded).toUtf8());
+	connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
 }
 
 void FriendsClient::sendGiftOpened(const QString &chat, const QString &gift_id)

@@ -913,8 +913,16 @@ public:
      * looks stay, without updates; a supporter key from a code goes, since its place goes too.
      */
     Q_INVOKABLE void releasePurchases();
-    /** A number to the Ko-fi address, when it bought anything (the same note whether or not). */
-    Q_INVOKABLE void linkKofi(const QString &email);
+    /**
+     * A number to the Ko-fi address, when it bought anything (the same note whether or not); with a gift's
+     * code, to any address of the player's, to keep that gift with it (docs/kofi-link.md "Gifts kept"):
+     * giftKept(code, kept, reason) once confirmKofi() linked it.
+     */
+    Q_INVOKABLE void linkKofi(const QString &email, const QString &gift = QString());
+    /** A gift from a friend kept with the linked address: giftKept(code, kept, reason "" / "not_here" / "not_linked" / …). */
+    Q_INVOKABLE void keepGift(const QString &code);
+    /** Whether a gift's code is safe with this app's linked address (kept from here, or listed as the address's). */
+    Q_INVOKABLE bool giftIsKept(const QString &code) const;
     /** The number from the e-mail: this app is linked, and lists the address's purchases. */
     Q_INVOKABLE void confirmKofi(const QString &number);
     /** The purchases again (at start, once a day, when a page shows them). */
@@ -1308,6 +1316,8 @@ signals:
     void kofiChanged();
     /** givePurchase's answer: the gift's new code, or why not ("used", "given", ...). */
     void purchaseGiven(const QString &ref, const QString &code, const QString &error, const QString &reason);
+    /** keepGift() or a link for a gift answered: kept with the linked address, or why not. */
+    void giftKept(const QString &code, bool kept, const QString &reason);
     /** A code brought looks: the project's looks are to be listed again. */
     void codeRedeemed();
     /** A code brought nameplates, emote packs or entrances: their proofs are new (LiveSkins reads them again). */
@@ -1425,11 +1435,15 @@ private:
     QString lost_note;
     bool kofi_busy = false;
     bool kofi_waiting = false;
+    /** The gift's code a number was asked for (linkKofi with a gift), kept as such once linked. */
+    QString kofi_keeping;
     bool kofi_failed = false;
     QString kofi_note;
     QVariantList kofi_purchases;
     qint64 kofi_asked_ms = 0;
     void TakePurchases(const QVariantList &list);
+    /** Notes a gift kept with the linked address (its ref), so that its card says so here. */
+    void NoteKept(const QString &code);
     void RefreshPurchasesIfDue();
     bool release_busy = false;
     QString release_note;
