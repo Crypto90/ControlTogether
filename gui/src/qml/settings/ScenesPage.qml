@@ -1037,19 +1037,18 @@ C.SettingsPage {
                 LookCard { }
             }
 
-            // After the looks: where more come from. The shop on Ko-fi; a supporter has every look
-            // included and installed in the app (From the project above), and a new one every week
+            // After the looks: where more come from, the shop (a supporter's are included there, and given
+            // to friends from their card)
             QQC.AbstractButton {
                 id: moreLooks
                 readonly property bool supporter: page.supporter
-                visible: !supporter
                 width: 200
                 height: 150
                 hoverEnabled: true
                 focusPolicy: Qt.StrongFocus
                 Accessible.role: Accessible.Link
                 Accessible.name: title.text + ". " + line.text
-                onClicked: supporter ? Qt.openUrlExternally("https://ko-fi.com/crypto90/posts") : page.shop("looks", "")
+                onClicked: page.shop("looks", "")
 
                 background: Rectangle {
                     radius: 14
@@ -1092,7 +1091,7 @@ C.SettingsPage {
                         font.pixelSize: 13
                         font.weight: Font.ExtraBold
                         color: C.Theme.text
-                        text: moreLooks.supporter ? qsTr("Your looks on Ko-fi") : qsTr("The shop")
+                        text: qsTr("The shop")
                     }
 
                     Text {

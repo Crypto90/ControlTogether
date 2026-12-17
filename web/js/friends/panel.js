@@ -709,6 +709,22 @@ export class FriendsPanel {
     if (this.isOpen && !this.currentFace().contains(document.activeElement)) this.focusFirst();
   }
 
+  /**
+   * The shop on its own (the app bar's Shop): everything ControlTogether sells, over the page. A browser
+   * redeems nothing (shopview.js browsing()): it buys on Ko-fi and the code goes into the app; a gift for a
+   * friend starts at the friend (Give a gift…). Closing it closes the panel it came with.
+   */
+  async showShop() {
+    this.start();
+    this.face = 'main';
+    this.sheet = 'shop';
+    this.chat = '';
+    this.shopAlone = true;
+    this.open();
+    this.shop.start({ mode: 'me', who: null });
+    this.render();
+  }
+
   /** Opens the panel with a friend link to look up (a link opened in the page, or pasted). */
   async showLink(link) {
     this.pendingLink = link;
@@ -829,6 +845,12 @@ export class FriendsPanel {
       send: (fp, gift) => this.fr.sendGift(fp, gift),
       closed: () => {
         this.sheet = '';
+        // Opened on its own (the app bar's Shop): back to the page
+        if (this.shopAlone) {
+          this.shopAlone = false;
+          this.close();
+          return;
+        }
         this.render();
         this.focusFirst();
       },

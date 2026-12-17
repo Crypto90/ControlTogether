@@ -4260,6 +4260,7 @@ function start() {
     if (names.length) friends.played(names, 30000);
   }, 30000);
   $('friends-button').addEventListener('click', () => friends.show());
+  $('shop-button').addEventListener('click', () => friends.showShop());
   showFriendsCount(0, 0);
 
   // ------------------------------------------------ before the game

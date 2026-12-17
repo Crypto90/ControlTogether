@@ -702,7 +702,7 @@ class Page {
       get: (e) => this.openShop('', `entrance:${e.id}`),
       subtitle: supporter ? 'How you arrive when you come into a session: your picture and your name on its banner, with its light and its sound. As a supporter every entrance is yours; Kindred comes with Bring your friends.'
         : 'How you arrive when you come into a session: your picture and your name on its banner, with its light and its sound. Pop in is everybody\'s; the others 2 € each on Ko-fi, yours for good, or every one while you\'re a supporter.',
-      controls: supporter ? [] : [pill('ghost', 'Shop', 'gift', () => this.openShop('entrances'))],
+      controls: [pill('ghost', 'Shop', 'gift', () => this.openShop('entrances'))],
     });
   }
 

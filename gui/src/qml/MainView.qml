@@ -174,7 +174,7 @@ Pane {
     /** The page in rows, top to bottom: each console card is a row of its own. */
     function focusRows() {
         let rows = [
-            { items: [weeklyButton, introButton, introIconButton, profileButton, settingsButton, moreButton, quitButton] }
+            { items: [weeklyButton, shopButton, shopIconButton, introButton, introIconButton, profileButton, settingsButton, moreButton, quitButton] }
         ];
         if (doorsStacked) {
             rows.push({ items: [hostButton] });
@@ -643,6 +643,25 @@ Pane {
                 visible: !!look
                 compact: consolePane.narrow
                 onClicked: root.showWeeklyLook()
+            }
+
+            // The shop (Shop.qml, Main.showShop): everything ControlTogether sells, at any time; a supporter's
+            // own is marked Included there, and a gift for a friend starts at the friend (Give a gift…)
+            PageButton {
+                id: shopButton
+                visible: !consolePane.narrow
+                iconName: "gift"
+                text: qsTr("Shop")
+                Accessible.description: qsTr("Looks, controller skins, nameplates, emotes and entrances")
+                onClicked: root.showShop()
+            }
+
+            PageIconButton {
+                id: shopIconButton
+                visible: consolePane.narrow
+                iconName: "gift"
+                tip: qsTr("Shop")
+                onClicked: root.showShop()
             }
 
             // The intro film again: what the app is for and how it works. Never opened on this

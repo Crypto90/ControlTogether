@@ -139,6 +139,12 @@ struct HomeView: View {
         }
     }
 
+    /// The shop (web/js/shopview.js in the app's looks page): everything ControlTogether sells, at any time; a
+    /// supporter's own is marked Included there (the desktop's Shop button on its start page).
+    private func openShop() {
+        LiveLooks.openShop?("", "")
+    }
+
     /// The desktop's compact header (under 760): one row, How it works as its icon, You play as its picture.
     private var compactHeader: some View {
         HStack(spacing: 8) {
@@ -148,6 +154,7 @@ struct HomeView: View {
                 .padding(.leading, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             WeekPill(short: true)
+            CtIconButton(icon: "gift", label: "Shop", size: 42) { openShop() }
             newDot(CtIconButton(icon: "play", label: "How it works", size: 42) { model.introOpen = true })
             profile(small: true)
             CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
@@ -167,6 +174,8 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 10) {
                 WeekPill(short: false)
+                Button { openShop() } label: { IconLabel(text: "Shop", icon: "gift") }
+                    .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 12))
                 newDot(Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
                     .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 12)))
                 profile(small: false)
@@ -195,6 +204,8 @@ struct HomeView: View {
                     .fixedSize())
                 WeekPill(short: true).padding(.leading, 8)
                 Spacer(minLength: 8)
+                CtIconButton(icon: "gift", label: "Shop", size: 42) { openShop() }
+                    .padding(.trailing, 8)
                 CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
                 CtIconButton(icon: "sliders", label: "Settings", size: 42) { model.settingsOpen = true }
                     .padding(.leading, 8)

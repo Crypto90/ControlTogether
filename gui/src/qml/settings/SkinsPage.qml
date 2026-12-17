@@ -1335,7 +1335,6 @@ C.SettingsPage {
 
             QQC.AbstractButton {
                 id: moreSkins
-                visible: !page.supporter
                 width: 200
                 height: 180
                 hoverEnabled: true
@@ -1396,7 +1395,8 @@ C.SettingsPage {
                         textFormat: Text.PlainText
                         font.pixelSize: 11
                         color: C.Theme.textSoft
-                        text: qsTr("Every skin, look, nameplate and emote pack. Skins 3 € each.")
+                        text: page.supporter ? qsTr("Everything is yours: look around, or give pieces to friends (Give a gift…).")
+                                             : qsTr("Every skin, look, nameplate and emote pack. Skins 3 € each.")
                     }
                 }
             }

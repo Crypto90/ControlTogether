@@ -403,6 +403,10 @@ export class ShopView {
     this.noteField.input.addEventListener('input', () => this.keep());
     this.send = pill('shop-buy shop-wide', 'Send the gift', 'gift', () => this.sendIt());
     this.sendNote = el('p', 'shop-note');
+    // For oneself on a page that redeems nothing (a browser): the code goes into the app
+    this.inAppStep = step(2, 'Redeem the code in the ControlTogether app');
+    this.inAppNote = el('p', 'shop-note');
+    this.inAppNote.textContent = 'Settings → Supporter → Bought on Ko-fi, on up to six of your devices. Codes from Ko-fi work in CryptoPad too.';
     // For oneself: redeem it here
     this.redeemStep = step(3, 'Redeem it here');
     this.redeemButton = pill('shop-buy shop-wide', 'Redeem', 'check', () => this.redeemIt());
@@ -414,7 +418,7 @@ export class ShopView {
 
     this.pageIn.append(this.pageTitle, this.pageSub, this.options, this.mineSaid, this.partSaid, this.fromPurchase, this.buyStep, this.buy, this.buyNote,
       this.codeStep, codeRow, this.status, this.instead, this.wrapStep, this.papers, this.noteField, this.send, this.sendNote,
-      this.redeemStep, this.redeemButton, this.said, this.wearButton);
+      this.inAppStep, this.inAppNote, this.redeemStep, this.redeemButton, this.said, this.wearButton);
     p.append(this.pagePicture, back, this.pageIn);
   }
 
@@ -499,6 +503,11 @@ export class ShopView {
     if (this.o.sent) this.o.sent(this.friend.fp);
   }
 
+  /** The shop for oneself on a page that redeems nothing (a browser): to look and buy, the code goes into the app. */
+  browsing() {
+    return this.mode === 'me' && !this.o.redeem;
+  }
+
   canRedeem() {
     const f = this.peeked ? this.peeked.fits : '';
     return this.code.length === 19 && !this.peeking && !this.sending && !['unknown', 'replaced', 'bad'].includes(f);
@@ -575,11 +584,11 @@ export class ShopView {
       b.append(el('span', '', words));
       if (count) b.append(el('small', '', String(count)));
       return b;
-    }), (() => {
+    }), ...(this.browsing() ? [] : [(() => {
       const b = button('shop-chip shop-code-chip', '', () => this.openCode());
       b.append(icon('enter', 15), el('span', '', this.mode === 'me' ? 'Redeem a code' : 'I have a code'));
       return b;
-    })());
+    })()]));
   }
 
   /** The newest looks, large, one after another. */
@@ -677,7 +686,8 @@ export class ShopView {
 
   /** Linked Ko-fi purchases nobody uses yet: given without a code, or used here; or how to link them. */
   renderBought() {
-    const k = this.o.kofi;
+    // A browser uses no purchase for itself (browsing()): linked purchases are for giving, from a friend
+    const k = this.browsing() ? null : this.o.kofi;
     this.linkBox.hidden = !k || k.linked || !!this.only;
     if (k && !k.linked) {
       this.linkNote.textContent = k.note || 'Link your Ko-fi e-mail, and what you buy shows up here without a code. A number comes to it once; no account, no password.';
@@ -818,7 +828,7 @@ export class ShopView {
     const fromPurchase = !!this.purchaseRef;
     this.fromPurchase.hidden = !fromPurchase;
     for (const e of [this.buyStep, this.buy, this.buyNote]) e.hidden = !buying;
-    const codeShown = !mine && !fromPurchase && !this.done;
+    const codeShown = !mine && !fromPurchase && !this.done && !this.browsing();
     this.codeStep.hidden = this.codeRow.hidden = !codeShown;
     this.codeStep.querySelector('.shop-step-n').textContent = this.page.code || !it ? '1' : '2';
     if (it && buying) {
@@ -858,8 +868,9 @@ export class ShopView {
       this.send.classList.toggle('quiet', !this.canSend());
       this.sendNote.textContent = `It goes into your chat, sealed like every message. ${name} opens it with one click and gets it on up to six of their devices.`;
     }
-    // For oneself: redeem
-    const redeeming = !friend && !mine && !this.done;
+    // For oneself: redeem (on a page that redeems nothing: in the app)
+    this.inAppStep.hidden = this.inAppNote.hidden = !(this.browsing() && it && !mine);
+    const redeeming = !friend && !mine && !this.done && !this.browsing();
     this.redeemStep.hidden = this.redeemButton.hidden = !redeeming;
     this.redeemStep.querySelector('.shop-step-n').textContent = this.page.code || !it ? '2' : '3';
     this.redeemButton.set(this.sending ? 'Redeeming…' : 'Redeem', 'check');

@@ -46,6 +46,8 @@ rm -fv third-party/nanopb/generator/proto/nanopb_pb2.py
 # NINJA_JOBS: fewer jobs at once on a machine with little memory (unset: ninja's own, as CI)
 ninja -C build_appimage ${NINJA_JOBS:+-j"$NINJA_JOBS"}
 build_appimage/test/chiaki-unit
+# The app's own lists in its own scripts (test/qmllists.cpp): the nameplates, emote packs and entrances 1.3.0 lost
+if [ -x build_appimage/test/qmllists-unit ]; then build_appimage/test/qmllists-unit "$PWD" "$PWD/test/fixtures/qmllists"; fi
 
 DESTDIR="${appdir}" ninja -C build_appimage install
 

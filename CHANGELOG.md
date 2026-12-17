@@ -4,6 +4,11 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.3.1
+
+- **The shop, a button away.** *Shop* sits on the start page next to *New this week*, in every app, and in the page's top bar: everything ControlTogether sells, at any time. A supporter's own is marked *Included* there, and the shop's place on Controller skins and Stream scenes is there for supporters too. In a browser the shop is to look and buy: the code from Ko-fi goes into the app.
+- **Nameplates, emote packs and entrances in the app again.** 1.3.0's desktop app threw away every nameplate, emote pack and entrance the looks server lists: every nameplate said *None* and drew no frame, in Controller skins, the friends list and chats; only the free emotes were in the picker; a premium entrance arrived as Pop in; and *New this week* showed a look's set without its nameplate, emotes and entrance. The page and the phone apps were not affected. A test now hands the app's own scripts their lists the way the app does.
+
 ## 1.3.0
 
 - **Hear your friends press their buttons.** While a session shows everybody's controller, you hear the others' presses as if they sat next to you: each kind of button sounds like itself (face buttons, the D-pad, L1 and R1, the softer travel of L2 and R2, stick clicks, the touchpad, Options, Create and PS), a PlayStation controller like one and an Xbox controller like one, each friend from where their controller is drawn, in time with the picture of the press. Never the same click twice in a row; somebody mashing becomes a natural rattle that gets quieter the faster they go, never a machine gun. Your own presses stay silent: your controller already clicks. The clicks are real recordings of controllers, public domain (CC0) on Freesound. On and quiet from the start; **Settings › Sound & Wi-Fi › Friends' controllers** switches them off or sets their volume (on the page: Voice & webcam). Your live stream and the OBS overlay hear them as you do. In the apps for computers, phones, tablets and TVs, and on the page for web browsers.
