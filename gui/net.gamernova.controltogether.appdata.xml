@@ -122,6 +122,17 @@
 
   <!-- Newest first; the whole story of each is in CHANGELOG.md -->
   <releases>
+    <release version="1.3.0" date="2026-12-17">
+      <description>
+        <ul>
+          <li>Emotes in a session: eight free ones and packs to collect, from the picker, the keys 1 to 8 or the controller</li>
+          <li>Entrances: whoever comes in arrives over everybody's picture</li>
+          <li>Nameplates round your picture and name, and the shop to browse for yourself or a friend</li>
+          <li>Hear your friends press their buttons, and your controller where your friends look</li>
+          <li>A look's whole set: look, controller skin, nameplate, emote pack and entrance</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.2.3" date="2026-12-13">
       <description>
         <ul>

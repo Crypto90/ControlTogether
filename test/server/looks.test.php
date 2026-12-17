@@ -1737,7 +1737,7 @@ proc_terminate($process);
 proc_close($process);
 
 // An id longer than a whole set may wear (16 letters: skin, nameplate and entrance with their proofs in one
-// Hello) is left out of every list, and the log says why
+// Hello) is left out of every list, without a word (the file writes no log: the site's rule)
 $short = 'aaaaaaaa-bbbbbbb';
 $long = 'aaaaaaaa-bbbbbbbb';
 $lists = $work . '/idlen';
@@ -1760,8 +1760,8 @@ proc_close($lib);
 $kept = json_decode($said, true);
 check('a 16-letter id is kept in every list', is_array($kept) && count($kept) === 5
     && count(array_filter($kept, fn ($ids) => $ids === [$short])) === 5, [$said, $logged]);
-check('a 17-letter id is left out of every list, and the log says why', strpos($said, $long) === false
-    && substr_count($logged, 'leaves out "' . $long . '"') === 5, $logged);
+check('a 17-letter id is left out of every list, and nothing is logged', strpos($said, $long) === false
+    && trim($logged) === '', $logged);
 
 $remove = function (string $path) use (&$remove): void {
     if (is_dir($path) && !is_link($path)) {
