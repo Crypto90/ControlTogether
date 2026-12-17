@@ -32,6 +32,10 @@ val webAssets = layout.buildDirectory.dir("generated/webassets")
 val copyWeb by tasks.registering(Sync::class) {
     from(rootProject.file("../../web")) {
         include("friends.html", "hud.html", "looks.html", "keys.html", "padpicture.html", "css/**", "js/**", "fonts/**", "img/**", "pad/**")
+        // The emotes' sounds (the display plays them, web/js/emotes.js), the app's own small sounds (CtSound) and the
+        // controller presses' (web/js/presssounds.js)
+        include("sounds/emotes/**", "sounds/*.flac")
+        include("sounds/presses/presses.mp3", "sounds/presses/presses.json")
         // Going live (web/js/live/bridge.js): its five pages
         include("live.html", "livesettings.html", "livescene.html", "livealerts.html", "livetwitch.html", "looknotice.html")
     }
@@ -127,6 +131,10 @@ android {
     packaging {
         jniLibs.useLegacyPackaging = false
     }
+    // The JVM tests (app/src/test): android.jar's methods answer with nothing there instead of failing
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
     sourceSets["main"].assets.srcDir(webAssets)
     // The intro film (mobile/intro/raw), shared with the iOS app
     sourceSets["main"].res.srcDir(rootProject.file("../intro"))
@@ -147,4 +155,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Friends' news while the app is closed: Android's periodic work (FriendsNotify, FriendsCheck)
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    testImplementation("junit:junit:4.13.2")
 }

@@ -81,7 +81,7 @@ class VoiceChat;
 class GameNight;
 struct AVFrame;
 namespace coplay { class Client; class Host; struct ClientConfig; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
-namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; struct MusicControl; }
+namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; struct MusicControl; struct Emote; }
 struct CoPlayState;
 namespace coplay { struct HostMemory; }
 struct CoPlayChatState;
@@ -227,6 +227,10 @@ class SdeckHapticsWorker;
 		/** One's controller as a public room shows it (LiveSkins::OwnPad), a bought skin's proof, the key that signs for it. */
 		QVariantMap coplay_pad;
 		QString coplay_pad_proof;
+		/** One's nameplate as everybody sees it (LiveSkins::OwnPlate), "" for none. */
+		QString coplay_plate;
+		/** The entrance one arrives in as everybody sees it (LiveSkins::OwnEntrance), "" for Pop in. */
+		QString coplay_entrance;
 		std::array<uint8_t, 32> coplay_installation{};
 		bool coplay_has_installation = false;
 		/** The player's picture as image file bytes; shown to the others and in the overlay. */
@@ -491,6 +495,11 @@ class StreamSession : public QObject
 	Q_PROPERTY(bool pictureOff READ GetPictureOff NOTIFY CoPlayChanged)
 	Q_PROPERTY(bool soundOff READ GetSoundOff NOTIFY CoPlayChanged)
 	Q_PROPERTY(bool coplayActive READ IsCoPlayActive NOTIFY CoPlayChanged)
+	/**
+	 * The emote wheel while Create (Share, View) is held on a controller (streamsession_emotes.cpp):
+	 * {shown, pack, lit (the emote just sent, -1), litAt (ms), holdName ("Create", "Share", "View"), padKind ("ps", "xbox")}.
+	 */
+	Q_PROPERTY(QVariantMap coplayEmoteWheel READ CoPlayEmoteWheel NOTIFY coplayEmoteWheelChanged)
 	Q_PROPERTY(bool coplayVoiceOn READ GetCoPlayVoiceOn WRITE SetCoPlayVoiceOn NOTIFY CoPlayMediaChanged)
 	Q_PROPERTY(bool coplayMicMuted READ GetCoPlayMicMuted WRITE SetCoPlayMicMuted NOTIFY CoPlayMediaChanged)
 	Q_PROPERTY(bool coplayDeafened READ GetCoPlayDeafened WRITE SetCoPlayDeafened NOTIFY CoPlayMediaChanged)
@@ -1409,11 +1418,51 @@ class StreamSession : public QObject
 		QVariantMap GetCoPlayChatMarks() const;
 		/** This player's reaction to a message: given, or taken back if it was given already. */
 		Q_INVOKABLE void coplayReact(qint64 seq, const QString &emoji);
+		/**
+		 * An emote of ours (web/js/emotemotion.js: a pack and its 0..7), to everybody and back through
+		 * coplayEmote. Only from a pack we own; false sooner than a second after the last one.
+		 */
+		Q_INVOKABLE bool coplaySendEmote(const QString &pack, int index);
+		/** The emote packs we may send, in the packs' order ("free" first; a supporter every one). */
+		Q_INVOKABLE QStringList coplayEmotePacks() const;
+		/** Whether we support the project (every pack is ours). */
+		Q_INVOKABLE bool coplayEmoteSupporter() const;
+		QVariantMap CoPlayEmoteWheel() const { return emote_wheel; }
 		/** Read marks or reactions changed (host or guest). */
 		void CoPlayOnChatMarks();
 		// Where the chat reaches the host or the guest's connection (streamsession_coplay.cpp)
 		void CoPlaySendChatRead(uint32_t seq);
 		void CoPlaySendReaction(uint32_t seq, const std::string &emoji, bool on);
+		// Emotes (streamsession_emotes.cpp); where they reach the host or the guest's connection (streamsession_coplay.cpp)
+		bool CoPlaySendEmoteToRoom(const std::string &pack, uint8_t index, const std::string &proof);
+		void CoPlayOnEmote(const coplay::Emote &e);
+		/** An emote for your game night's next half second (CoPlayOnEmote): who sent it, its id. */
+		void CoPlayNightEmote(int slot, const QString &id);
+		/** Keys 1 to 8, unless the keyboard plays with them: an emote of the chosen pack. True if it was one. */
+		bool EmoteKey(QKeyEvent *event);
+		/** Create held: the wheel; it and what is pressed with it stay out of the game. */
+		void EmoteCombo(ChiakiControllerState *state);
+		void EmoteWheelUpdate();
+		QString EmotePackNow() const;
+		struct EmoteHold
+		{
+			bool held = false;
+			/** An emote went, or the pack changed, while it was held: no press of Create for the game. */
+			bool used = false;
+			bool shown = false;
+			/** Down when Create went down: they go on to the game until let go. */
+			uint32_t before = 0;
+			/** The wheel's buttons pressed since, each acts once until let go. */
+			uint32_t seen = 0;
+			qint64 since = 0;
+			int lit = -1;
+			qint64 lit_at = 0;
+			QString pack;
+			/** After a hold that sent nothing: Create for the game until then. */
+			qint64 tap_until = 0;
+		} emote_hold;
+		QTimer *emote_hold_timer = nullptr;
+		QVariantMap emote_wheel;
 		void CoPlaySendDelete(uint32_t seq);
 		coplay::ChatMarks CoPlayFetchChatMarks();
 		Q_INVOKABLE void coplayKick(int slot);
@@ -1598,6 +1647,12 @@ class StreamSession : public QObject
 		 * b (buttons), l2, r2, lx, ly, rx, ry.
 		 */
 		Q_INVOKABLE QVariantMap coplayPadStates();
+		/**
+		 * The display drew everybody's controller (states as coplayPadStates() gave them): the others' presses
+		 * are heard (presssounds.h), each from `places` (slot -> -1 left edge .. 1 right edge of the picture).
+		 * on and volume: the settings (coplayPressSounds, coplayPressVolume); off closes their output.
+		 */
+		Q_INVOKABLE void coplayPressLook(const QVariantMap &states, const QVariantMap &places, bool on, int volume);
 		/** Ourselves as an entry of the player list, for when nobody else is in the session. */
 		Q_INVOKABLE QVariantMap coplayOwnPlayer();
 		/** As a guest: ask the host for everybody's inputs (only needed while something shows them). */
@@ -1701,6 +1756,11 @@ class StreamSession : public QObject
 		void CoPlayWakeRequested(const QString &name);
 		/** Host: somebody knocks on the public room (QML: onCoplayKnock). */
 		void coplayKnock(const QString &name);
+		/** Somebody's emote, ours too: {slot, id, pack, index, mine} (QML: onCoplayEmote). */
+		void coplayEmote(const QVariantMap &emote);
+		/** An emote of a pack whose file the app has not (yet): LiveEmotes fetches it, its next emotes show. */
+		void coplayEmotePackWanted(const QString &pack);
+		void coplayEmoteWheelChanged();
 
 	private slots:
 		void UpdateGamepads();

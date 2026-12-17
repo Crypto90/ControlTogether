@@ -71,7 +71,13 @@ set(SOURCE_FILES
 	include/skins.h
 	src/skins.cpp
 	include/liveskins.h
+	include/liveemotes.h
+	include/liveplateart.h
+	include/liveentrances.h
 	src/liveskins.cpp
+	src/liveemotes.cpp
+	src/liveplateart.cpp
+	src/liveentrances.cpp
 	include/gamenight.h
 	src/gamenight.cpp
 	include/skinprovider.h
@@ -95,6 +101,9 @@ set(SOURCE_FILES
 	src/voicechat.cpp
 	include/roommusic.h
 	src/roommusic.cpp
+	include/pressrules.h
+	include/presssounds.h
+	src/presssounds.cpp
 	include/roommusicfiles.h
 	src/roommusicfiles.cpp
 	include/devicecheck.h
@@ -161,6 +170,7 @@ set(SOURCE_FILES
 	include/coplaylinkpreview.h
 	src/coplaylinkpreview.cpp
 	src/streamsession_chat.cpp
+	src/streamsession_emotes.cpp
 	src/coplayaddress.cpp
 	src/coplaymeet.cpp
 	src/coplayrooms.cpp
@@ -593,6 +603,14 @@ if(COPLAY_ENABLE_TESTS)
 		include/sounddecoder.h src/sounddecoder.cpp)
 	target_include_directories(musicfiles-test PRIVATE include)
 	target_link_libraries(musicfiles-test psrpt-pc FFMPEG::avformat Qt::Core Qt::Gui Qt::Quick Qt::Concurrent)
+	# The controller press sounds without an output (test/presssounds.cpp): the real recordings decoded, a friend's
+	# press from their side, our own silent, the level, mashing quieter, the live stream's tap
+	add_executable(presssounds-test "${CMAKE_SOURCE_DIR}/test/presssounds.cpp" "${CMAKE_SOURCE_DIR}/test/presssounds.qrc"
+		include/pressrules.h include/presssounds.h src/presssounds.cpp include/audiodevices.h src/audiodevices.cpp
+		include/sounddecoder.h src/sounddecoder.cpp)
+	target_include_directories(presssounds-test PRIVATE include)
+	target_link_libraries(presssounds-test psrpt-pc FFMPEG::avformat Qt::Core SDL2::SDL2 chiaki-lib)
+	set_target_properties(presssounds-test PROPERTIES AUTORCC ON)
 	# Room codes (test/coplayroomcode.cpp): a host's code kept, looked up and taken back, against a stand-in list
 	add_executable(roomcode-test "${CMAKE_SOURCE_DIR}/test/coplayroomcode.cpp" include/coplayrooms.h src/coplayrooms.cpp include/padfield.h src/padfield.cpp
 		include/supporterlinks.h src/supporterlinks.cpp)
@@ -637,6 +655,8 @@ set_target_properties(chiaki PROPERTIES
 install(TARGETS chiaki
 		RUNTIME DESTINATION bin
 		BUNDLE DESTINATION bin)
-install(FILES chiaking.desktop DESTINATION share/applications)
-install(FILES chiaking.png DESTINATION share/icons/hicolor/512x512/apps)
-install(FILES io.github.streetpea.Chiaki4deck.appdata.xml DESTINATION share/metainfo)
+# Linux: the desktop entry, its icon and the AppStream metadata, all named after the app's id
+# (net.gamernova.controltogether, as the Android and iPhone apps), which main.cpp also gives Wayland
+install(FILES net.gamernova.controltogether.desktop DESTINATION share/applications)
+install(FILES net.gamernova.controltogether.png DESTINATION share/icons/hicolor/512x512/apps)
+install(FILES net.gamernova.controltogether.appdata.xml DESTINATION share/metainfo)

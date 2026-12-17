@@ -764,6 +764,9 @@ FocusScope {
     PlayTogetherBar {
         id: panel
         visible: streamMenu.panelShown
+        // the app's shop (Main.showShop, docs/shop.md): the emote picker's More and a pack's Get
+        shopAvailable: typeof root !== "undefined" && !!root.showShop
+        onShopRequested: (shelf, item) => { if (typeof root !== "undefined" && root.showShop) root.showShop(shelf, item); }
         x: streamMenu.narrow ? streamMenu.margin : streamMenu.width - streamMenu.margin - width
         y: streamMenu.narrow ? topBar.y + topBar.height + 12 : streamMenu.margin
         width: streamMenu.panelWidth
@@ -774,6 +777,7 @@ FocusScope {
         opacity: streamMenu.reveal
         transform: Translate { x: streamMenu.narrow ? 0 : (1 - streamMenu.reveal) * 40; y: streamMenu.narrow ? (1 - streamMenu.reveal) * 16 : 0 }
         onChatRequested: streamMenu.chatRequested()
+        onEmoteSent: streamMenu.closeRequested()
         onFriendsRequested: streamMenu.friendsRequested()
         onMusicRequested: streamMenu.musicRequested()
         onVoiceSettingsRequested: streamMenu.voiceSettingsRequested()

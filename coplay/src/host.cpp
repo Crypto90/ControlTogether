@@ -94,6 +94,22 @@ static std::string CleanName(const std::string &name, uint8_t slot)
 	return out;
 }
 
+namespace {
+
+/** Items one wears: the known ones, one of each kind, at most kMaxWears. */
+std::vector<std::string> OneOfEachKind(const std::vector<std::string> &items)
+{
+	std::vector<std::string> out;
+	for(const std::string &item : items)
+	{
+		if(out.size() < kMaxWears && ValidWearItem(item) && WornOf(out, item.substr(0, item.find(':'))).empty())
+			out.push_back(item);
+	}
+	return out;
+}
+
+} // namespace
+
 Host::Host(const HostConfig &config_in, const HostCallbacks &callbacks)
 	: config(config_in), callbacks(callbacks), mixer(config_in.mixer)
 {
@@ -104,6 +120,9 @@ Host::Host(const HostConfig &config_in, const HostCallbacks &callbacks)
 	mixer.SetSource(InputMixer::kHostSource, PadState(), NowMs());
 	own_avatar = blobs.Put(config.avatar);
 	own_supporter = SupporterValid(config.own_supporter_key);
+	{
+		config.own_wears = OneOfEachKind(config.own_wears);
+	}
 	// The host's own look: a skin only if its file is the project's
 	if(config.own_look.kind == LookKind::Colour || config.own_look.kind == LookKind::Colours)
 	{
@@ -396,6 +415,11 @@ void Host::Fire(Deferred &d)
 	{
 		for(const BlobRef &ref : d.chat_images)
 			callbacks.on_chat_image(ref);
+	}
+	if(callbacks.on_emote)
+	{
+		for(const Emote &e : d.emotes)
+			callbacks.on_emote(e);
 	}
 	if(callbacks.on_key_mouse)
 	{
@@ -727,6 +751,7 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	g->battery = hello.battery;
 	g->player_id = hello.player_id;
 	g->supporter = SupporterOf(hello);
+	g->wears = WearsOf(hello, g->supporter);
 	g->avatar = hello.avatar;
 	g->look = hello.look;
 	g->skin_ok = false;
@@ -1372,6 +1397,35 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 		case PacketType::FriendProof:
 			HandleFriendProof(g, payload, size, now_ms, d);
 			break;
+		case PacketType::EmoteUp: {
+			EmoteUp up;
+			if(!ReadEmoteUp(r, up) || !g.confirmed)
+				break;
+			// Each once (it comes twice), at most one a second (a little early for packets on the way)
+			if(g.have_emote && (up.id == g.last_emote_id || now_ms - g.last_emote_ms + kEmoteGapSlackMs < kEmoteGapMs))
+				break;
+			// A pack of its own: free, every pack for a supporter (but an earned one: Kindred), or one it proves
+			// it owns in this session
+			if(up.pack != kFreeEmotePack && !(g.supporter && !EmotePackEarned(up.pack)) && !g.emote_packs.count(up.pack))
+			{
+				const int64_t now_s = static_cast<int64_t>(WallClockMs() / 1000);
+				if(config.proof_public_key.empty()
+					|| !CheckEmoteProof(up.proof, up.sig, g.guest_nonce, up.pack, config.proof_public_key, now_s))
+					break;
+				if(g.emote_packs.size() < 64)
+					g.emote_packs.insert(up.pack);
+			}
+			g.have_emote = true;
+			g.last_emote_id = up.id;
+			g.last_emote_ms = now_ms;
+			Emote e;
+			e.slot = g.slot;
+			e.id = up.id;
+			e.pack = up.pack;
+			e.index = up.index;
+			PassEmote(e, now_ms, d);
+			break;
+		}
 		case PacketType::StatsUp: {
 			// How the picture arrives and plays there, for the host's statistics of its guests
 			StatsReport report;
@@ -1563,6 +1617,7 @@ void Host::Tick(uint64_t now_ms, Deferred &d)
 	SendInputs(now_ms);
 	PollBlobs(now_ms);
 	ResendChats(now_ms);
+	RepeatEmotes(now_ms);
 	// What the room's music is: again every two seconds, for those who came later or lost it (also
 	// that guests may play their own, while nothing plays)
 	if((music_now.kind != kMusicNone || !music_jam.empty() || guests_play_music || now_ms < music_now_quiet_until_ms)
@@ -1821,6 +1876,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 	host.name = config.name;
 	host.avatar = own_avatar;
 	host.look = own_look;
+	host.wears = config.own_wears;
 	host.controller = config.controller;
 	host.battery = config.battery;
 	host.media = config.media;
@@ -1851,6 +1907,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 		if(blobs.Has(other.avatar))
 			p.avatar = other.avatar;
 		p.look = ShownLook(other);
+		p.wears = other.wears;
 		s.participants.push_back(p);
 	}
 	std::sort(s.participants.begin(), s.participants.end(),
@@ -3342,7 +3399,8 @@ void Host::SetGuestSystemButtons(bool allowed)
 
 bool Host::SkinOwned(const Guest &g, const std::vector<uint8_t> &file, int64_t now) const
 {
-	if(g.supporter)
+	// A supporter has every skin, but an earned one only by its proof as anybody else
+	if(g.supporter && !(config.skin_earned && config.skin_earned(file)))
 		return true;
 	// Before proofs are needed, also apps that send none (before 0.9.8)
 	const bool before = config.proofs_required_from == 0 || now < config.proofs_required_from;
@@ -3365,6 +3423,41 @@ bool Host::SupporterOf(const HelloPayload &hello) const
 	return (!config.proof_public_key.empty()
 			   && CheckSupporterProof(hello.supporter_proof, hello.supporter_sig, hello.guest_nonce, config.proof_public_key, now))
 		|| SupporterValid(hello.supporter_key);
+}
+
+std::vector<std::string> Host::WearsOf(const HelloPayload &hello, bool supporter) const
+{
+	std::vector<std::string> out;
+	const int64_t now = static_cast<int64_t>(WallClockMs() / 1000);
+	for(const Wear &wear : hello.wears)
+	{
+		if(out.size() >= kMaxWears || !ValidWearItem(wear.item))
+			continue;
+		const std::string kind = wear.item.substr(0, wear.item.find(':'));
+		if(!WornOf(out, kind).empty())
+			continue;
+		if((supporter && !WearNeedsProof(wear.item))
+			|| (!config.proof_public_key.empty()
+				&& CheckWearProof(wear.proof, wear.sig, hello.guest_nonce, wear.item, config.proof_public_key, now)))
+			out.push_back(wear.item);
+	}
+	return out;
+}
+
+void Host::SetOwnWears(const std::vector<std::string> &wears)
+{
+	const std::vector<std::string> clean = OneOfEachKind(wears);
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if(clean == config.own_wears)
+			return;
+		config.own_wears = clean;
+		state_seq++;
+		BroadcastState(NowMs());
+		d.guests_changed = true;
+	}
+	Fire(d);
 }
 
 bool Host::SupporterValid(const std::string &key) const
@@ -3593,6 +3686,7 @@ std::vector<GuestInfo> Host::Guests()
 		if(blobs.Has(g.avatar))
 			info.avatar = g.avatar;
 		info.look = ShownLook(g);
+		info.wears = g.wears;
 		out.push_back(info);
 	}
 	std::sort(out.begin(), out.end(), [](const GuestInfo &a, const GuestInfo &b) { return a.slot < b.slot; });
@@ -3982,6 +4076,7 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	g->battery = hello.battery;
 	g->player_id = hello.player_id;
 	g->supporter = SupporterOf(hello);
+	g->wears = WearsOf(hello, g->supporter);
 	g->avatar = hello.avatar;
 	g->look = hello.look;
 	g->skin_ok = false;
@@ -4344,6 +4439,64 @@ void Host::TrackChatImage(const BlobHash &hash)
 	}
 }
 
+bool Host::SendEmote(const std::string &pack, uint8_t index)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		const uint64_t now_ms = NowMs();
+		if(!ValidEmotePack(pack) || index >= kEmotesPerPack || (own_emote_sent && now_ms - own_emote_ms < kEmoteGapMs))
+			return false;
+		own_emote_sent = true;
+		own_emote_ms = now_ms;
+		Emote e;
+		e.slot = 0;
+		e.id = ++own_emote_id;
+		e.pack = pack;
+		e.index = index;
+		PassEmote(e, now_ms, d);
+	}
+	Fire(d);
+	return true;
+}
+
+void Host::PassEmote(const Emote &e, uint64_t now_ms, Deferred &d)
+{
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	WriteEmote(w, e);
+	SendEmoteToAll(payload);
+	// Once more in a moment, for whoever lost it: they play each (slot, id) once
+	if(emote_repeats.size() < 64)
+		emote_repeats.emplace_back(now_ms + kEmoteRepeatMs, payload);
+	d.emotes.push_back(e);
+}
+
+void Host::SendEmoteToAll(const std::vector<uint8_t> &payload)
+{
+	std::vector<Guest *> to;
+	for(auto &entry : guests)
+	{
+		if(entry.second->confirmed)
+			to.push_back(entry.second.get());
+	}
+	SendToEach(to, PacketType::Emote, payload);
+}
+
+void Host::RepeatEmotes(uint64_t now_ms)
+{
+	for(auto it = emote_repeats.begin(); it != emote_repeats.end();)
+	{
+		if(now_ms >= it->first)
+		{
+			SendEmoteToAll(it->second);
+			it = emote_repeats.erase(it);
+		}
+		else
+			++it;
+	}
+}
+
 ChatMessage Host::SendChat(const std::string &text, const ChatEmbed &embed, const std::vector<uint8_t> &image, uint32_t reply)
 {
 	ChatMessage m;
@@ -4398,6 +4551,12 @@ PlayerLook Host::OwnLook()
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	return own_look;
+}
+
+std::vector<std::string> Host::OwnWears()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return config.own_wears;
 }
 
 PlayerLook Host::ShownLook(const Guest &g) const

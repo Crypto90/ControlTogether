@@ -150,8 +150,15 @@ final class AppModel: ObservableObject {
             sendRawKeyMouse()
             return
         }
-        guard keyboardOn else { return }
+        // 1 to 8 (HID 0x1E to 0x25) in a session, a key the keyboard does not play with: an emote of the chosen pack,
+        // as the desktop's keys and the page's
+        let digit = (0x1E...0x25).contains(usage) && modifiers.isEmpty
+        guard keyboardOn else {
+            if digit && down { emoteKey(usage - 0x1E) }
+            return
+        }
         let r = ct_keypad_press(keypad, UInt32(usage), down ? 1 : 0)
+        if r == 0 && digit && down { emoteKey(usage - 0x1E) }
         if r == Int32(CT_KEYPAD_CATCH) {
             // The catch key lets the mouse go (it may play the touchpad then), and catches it again
             mouseLetGo.toggle()
@@ -159,6 +166,10 @@ final class AppModel: ObservableObject {
             liftMouseFinger()
         }
         if r != 0 { refreshKeyPad() }
+    }
+
+    private func emoteKey(_ index: Int) {
+        if let s = session { s.emote(s.emotePack, index) } else if let h = hostShare { h.emote(settings.emotePack, index) }
     }
 
     /// ⌘O the menu, ⌘T the chat, ⌘⇧S the statistics: true when the key was one of them.
@@ -1062,7 +1073,15 @@ final class AppModel: ObservableObject {
         h.onWant = { [weak s] on in s?.wantInputs(on) }
         // Just talk: a tap on the lobby's room opens the menu; the lobby or the plain view, as kept
         h.onMenu = { [weak self] in self?.playAsks.menuOpen += 1 }
+        // Emotes: one chosen in the display's picker, the pack chosen there or on the controller's wheel
+        h.onEmote = { [weak s] pack, index in s?.emote(pack, index) }
+        Emotes.bringFriends = { [weak self] in DispatchQueue.main.async { self?.openFriends() } }
+        h.onEmotePack = { [weak self, weak s] pack in
+            self?.settings.emotePack = pack
+            s?.setEmotePack(pack)
+        }
         h.lobby(settings.lobby, note: lobbyNote)
+        h.pressSounds(settings.pressSounds, volume: settings.pressVolume)
         h.start()
         hud = h
         h.insets(touchInsets)
@@ -1083,6 +1102,9 @@ final class AppModel: ObservableObject {
         stopHud()
         let h = HudWeb()
         h.onMenu = { [weak self] in self?.playAsks.menuToggle += 1 }
+        h.onEmote = { [weak host] pack, index in host?.emote(pack, index) }
+        h.onEmotePack = { [weak host] pack in host?.setEmotePack(pack) }
+        h.pressSounds(settings.pressSounds, volume: settings.pressVolume)
         h.start()
         hud = h
         h.insets(touchInsets)
@@ -1096,6 +1118,22 @@ final class AppModel: ObservableObject {
             },
         ]
         syncAway()
+    }
+
+    /// The stream menu's React (the menu goes first): the picker on the display, with the packs we may send.
+    func react() {
+        guard let h = hud else { return }
+        let owned: [String]
+        let pack: String
+        if let s = session {
+            owned = s.emotePacks
+            pack = s.emotePack
+        } else if let host = hostShare {
+            owned = host.emotePacks
+            pack = settings.emotePack
+        } else { return }
+        let json = Emotes.reactJson(owned: owned, pack: pack, controller: !GCController.controllers().isEmpty)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { h.react(json) }
     }
 
     private func stopHud() {
@@ -1150,6 +1188,8 @@ final class AppModel: ObservableObject {
         ct_set_weak_warning(Int32(AppOptions.weakWifi))
         PlaySettings.registerDefaults() // the desktop's session settings, the older keys moved once (SessionSettings.swift)
         AppLog.start()
+        // The looks' emote packs (their data) known before a session asks which packs we may send (Emotes.swift)
+        Emotes.prime()
         // The intro film by itself once, at the first start of a new installation (one from before the film has seen it)
         let firstStart = UserDefaults.standard.string(forKey: "name") == nil && UserDefaults.standard.data(forKey: "recent") == nil
         if UserDefaults.standard.string(forKey: "intro") == nil {
@@ -1222,10 +1262,14 @@ final class AppModel: ObservableObject {
             self.looks?.redeem(code)
         }
         friends.ownerToken = { [weak self] in self?.settings.ownerToken ?? "" }
+        friends.installationSeed = { [weak self] in self?.settings.installationSeed }
+        // Bring your friends counts the time played together with friends
+        SupportNotice.shared.onPlayed = { [weak self] names, ms in self?.friends.played(names, ms: ms) }
         // One's controller chosen anew on Controller skins: friends see it next to the name
         lookWatch = NotificationCenter.default.publisher(for: .ctLookChanged).sink { [weak self] _ in
             guard let self else { return }
             self.friends.setPad(self.settings.ownPad())
+            self.friends.setPlate(self.settings.ownPlate())
         }
         friends.onGiftUse = { [weak self] in
             guard let self else { return }
@@ -1243,6 +1287,7 @@ final class AppModel: ObservableObject {
             self.friends.setProfile(name: self.name, avatar: self.avatar)
             // The controller friends see next to the name, from the start (and when chosen anew: .ctLookChanged)
             self.friends.setPad(self.settings.ownPad())
+            self.friends.setPlate(self.settings.ownPlate())
             self.friends.setPlaying(self.session != nil ? "" : nil)
             if let card = self.hostShare?.friendsCard() ?? self.deviceShare.host?.friendsCard() { self.friends.setHosting(card) }
             self.ownActivityToFriends()
@@ -1391,6 +1436,9 @@ final class AppModel: ObservableObject {
                         avatar: avatar, picture: Int32(picture), meet: settings.meet, stun: settings.stun, look: settings.ownLook(),
                         choices: choices)
         s.controllerOnly = AppOptions.controllerOnly
+        // Emotes: the pack the wheel sends from, the wheel on or off, as kept
+        s.emotePack = settings.emotePack
+        s.emoteWheel = settings.emoteWheel
         session = s
         // The card after a good session (SupportNotice.swift): how long from when it plays, and with whom
         SupportNotice.shared.watch(guest: s)
@@ -1507,6 +1555,7 @@ final class AppModel: ObservableObject {
 
     /// The settings' volumes into the session, at once while it plays.
     func applyVolumes() {
+        hud?.pressSounds(settings.pressSounds, volume: settings.pressVolume)
         session?.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100,
                             music: Float(settings.musicVolume) / 100)
     }

@@ -5,6 +5,8 @@
 // as everybody sees it, in a free colour. The project's skins are chosen in the app only (a decision
 // of 2026-11-27): the page says so and leads to the app; it still draws the others' skins in a
 // session. The supporter key stays here, for the heart next to one's name (docs/controller-skins.md).
+// One's entrance (docs/entrances.md) is chosen here too: Pop in, or as a supporter every entrance but
+// Kindred (their proof covers them; the page has no proofs of its own, so nothing bought or earned).
 
 import { el } from './dom.js';
 import { FREE_COLOURS, SHAPES } from './skins.js';
@@ -13,6 +15,11 @@ import { colourName, demoPad, padFolder, shapeColours, shapeOfKind } from './pad
 import { group, pill, row, segmented, toggle } from './setparts.js';
 // Get the app: the project's website, the download for the system, or the apps' page on a phone
 import { appDownload } from './applink.js';
+import { KEY_ENTRANCE, entranceGroup, entranceIdForm, wearableEntrances } from './entrancechooser.js';
+import { entranceList } from './entrancefiles.js';
+import { entranceEarned } from './entrancemotion.js';
+
+const KOFI_SHOP = 'https://ko-fi.com/crypto90/shop';
 
 /** "PS5 controller", as the app's SkinsPage.qml controllerTitle() says it. */
 const controllerTitle = (shape) => (shape === 'ds4' ? 'PS4 controller' : shape === 'xb' ? 'Xbox controller' : 'PS5 controller');
@@ -36,6 +43,9 @@ export class SkinsDialog {
    * @param {(shape: string) => object|null} [h.stageView] the stage's controller in the skin worn or tried on
    * @param {() => boolean} [h.skinChosen] a skin is one's look: no free colour is in use
    * @param {() => HTMLElement[]} [h.extraGroups] the groups after the free colours (the skins, Bought on Ko-fi)
+   * The page:
+   * @param {() => string} [h.ownName] one's name and picture (a url), for the entrance's stage
+   * @param {() => string} [h.ownPicture]
    */
   constructor(dialog, body, skins, h) {
     this.dialog = dialog;
@@ -44,6 +54,8 @@ export class SkinsDialog {
     this.h = h;
     /** Demo (as in the app and CryptoPad): the stage's controller plays by itself. For this visit only. */
     this.demo = false;
+    /** The looks server's entrances (entrancefiles.js entranceList), once it has answered. */
+    this.listedEntrances = [];
     this.stageView = null;
     this.stageFrame = 0;
     skins.onChange = () => {
@@ -97,6 +109,49 @@ export class SkinsDialog {
     if (this.dialog.showModal) this.dialog.showModal();
     else this.dialog.setAttribute('open', '');
     this.skins.refresh();
+    // The page: the looks' own entrances too, once the looks server has listed them
+    if (!this.h.extraGroups) {
+      entranceList().then((listed) => {
+        this.listedEntrances = [...listed.values()];
+        if (this.dialog.open) this.draw();
+      }).catch(() => {});
+    }
+  }
+
+  /**
+   * The entrance worn on the page: one's choice while one may wear it here (a supporter's, never Kindred);
+   * '' for Pop in. What a session's Hello carries (app.js), with the supporter's proof.
+   */
+  get entrance() {
+    const id = this.skins.get(KEY_ENTRANCE, '');
+    return entranceIdForm(id) && this.ownsEntrance(id) ? id : '';
+  }
+
+  ownsEntrance(id) {
+    if (!id) return true;
+    const listed = this.listedEntrances.find((e) => e && e.id === id);
+    return this.skins.supporter && !entranceEarned(id) && !(listed && listed.earned === true);
+  }
+
+  /** The page's entrance group (as the app's, under the nameplate there): Pop in, a supporter's every one. */
+  entrancesGroup() {
+    const supporter = this.skins.supporter;
+    return entranceGroup({
+      chosen: this.entrance,
+      owns: (id) => this.ownsEntrance(id),
+      list: wearableEntrances(this.listedEntrances),
+      choose: (id) => {
+        this.skins.set(KEY_ENTRANCE, id);
+        this.h.onChange();
+        this.draw();
+      },
+      get: (e) => window.open(e.kofi ? `https://ko-fi.com/s/${e.kofi}` : KOFI_SHOP, '_blank', 'noopener'),
+      subtitle: supporter
+        ? 'How you arrive when you come into a session: your picture and your name on its banner, with its light and its sound. As a supporter every entrance is yours; Kindred comes with Bring your friends, in the app.'
+        : 'How you arrive when you come into a session: your picture and your name on its banner, with its light and its sound. Pop in is everybody\'s. With a supporter key every other one is yours here too; one bought on Ko-fi you wear from the app.',
+      name: (this.h.ownName && this.h.ownName()) || 'You',
+      picture: (this.h.ownPicture && this.h.ownPicture()) || '',
+    });
   }
 
   /** What everybody sees one's controller as now: the chosen shape, or the one held (PS5 for none). */
@@ -164,7 +219,7 @@ export class SkinsDialog {
     });
     keyRow.querySelector('.set-controls').append(key);
 
-    this.body.replaceChildren(g, ...(app ? this.h.extraGroups() : []), group('Supporter', [keyRow]));
+    this.body.replaceChildren(g, ...(app ? this.h.extraGroups() : [this.entrancesGroup()]), group('Supporter', [keyRow]));
     this.runStage();
   }
 

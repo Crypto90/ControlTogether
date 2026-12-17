@@ -2,8 +2,12 @@
 
 #include <algorithm>
 #include <coplay/protocol.h>
+#include <coplay/entrances.h>
+#include <coplay/nameplates.h>
+#include <coplay/ownership.h>
 
 #include <cmath>
+#include <mutex>
 
 namespace coplay {
 
@@ -463,6 +467,96 @@ bool ReadLook(ByteReader &r, PlayerLook &look)
 	return r.ok();
 }
 
+namespace {
+
+constexpr char kPlatePrefix[] = "plate:";
+constexpr char kEntrancePrefix[] = "entrance:";
+
+bool HasPrefix(const std::string &item, const char *prefix, size_t len)
+{
+	return item.compare(0, len, prefix) == 0;
+}
+
+} // namespace
+
+bool ValidWearItem(const std::string &item)
+{
+	if(item.size() > kMaxWearItem)
+		return false;
+	if(HasPrefix(item, kPlatePrefix, sizeof(kPlatePrefix) - 1))
+		return NameplateIdForm(item.substr(sizeof(kPlatePrefix) - 1));
+	if(HasPrefix(item, kEntrancePrefix, sizeof(kEntrancePrefix) - 1))
+		return EntranceIdForm(item.substr(sizeof(kEntrancePrefix) - 1));
+	return false;
+}
+
+bool WearNeedsProof(const std::string &item)
+{
+	if(HasPrefix(item, kPlatePrefix, sizeof(kPlatePrefix) - 1))
+		return !NameplateSold(item.substr(sizeof(kPlatePrefix) - 1));
+	if(HasPrefix(item, kEntrancePrefix, sizeof(kEntrancePrefix) - 1))
+		return !EntranceSold(item.substr(sizeof(kEntrancePrefix) - 1));
+	return false;
+}
+
+std::string WornOf(const std::vector<std::string> &wears, const std::string &kind)
+{
+	const std::string prefix = kind + ":";
+	for(const std::string &item : wears)
+	{
+		if(item.size() > prefix.size() && item.compare(0, prefix.size(), prefix) == 0 && ValidWearItem(item))
+			return item.substr(prefix.size());
+	}
+	return std::string();
+}
+
+namespace {
+
+/** How many of a player's items go on the wire: the known ones, at most kMaxWears. */
+size_t WornCount(const Participant &p)
+{
+	size_t n = 0;
+	for(const std::string &item : p.wears)
+		n += ValidWearItem(item) ? 1 : 0;
+	return n > kMaxWears ? kMaxWears : n;
+}
+
+/** The session state's items worn (after the desktop byte); something broken leaves every player's as none. */
+void ReadWears(ByteReader &r, std::vector<Participant> &participants)
+{
+	const size_t players = r.U8();
+	if(!r.ok() || players > kMaxGuests + 1)
+		return;
+	std::vector<std::pair<uint8_t, std::vector<std::string>>> got;
+	for(size_t i = 0; i < players; i++)
+	{
+		const uint8_t slot = r.U8();
+		const size_t n = r.U8();
+		if(!r.ok() || n > kMaxWears)
+			return;
+		std::vector<std::string> items;
+		for(size_t k = 0; k < n; k++)
+		{
+			std::string item = r.Str8();
+			if(!r.ok())
+				return;
+			if(ValidWearItem(item))
+				items.push_back(std::move(item));
+		}
+		got.emplace_back(slot, std::move(items));
+	}
+	for(auto &entry : got)
+	{
+		for(Participant &p : participants)
+		{
+			if(p.slot == entry.first)
+				p.wears = entry.second;
+		}
+	}
+}
+
+} // namespace
+
 void WriteSessionState(ByteWriter &w, const SessionState &s)
 {
 	w.U32(s.state_seq);
@@ -502,9 +596,13 @@ void WriteSessionState(ByteWriter &w, const SessionState &s)
 			w.U8(c.order[i]);
 		// Then how the players' controllers look, for those with a look (nothing at all when nobody has one)
 		size_t looks = 0;
+		size_t wearing = 0;
 		for(size_t i = 0; i < count; i++)
+		{
 			looks += s.participants[i].look.kind != LookKind::None ? 1 : 0;
-		if(looks == 0 && !s.desktop)
+			wearing += WornCount(s.participants[i]) > 0 ? 1 : 0;
+		}
+		if(looks == 0 && !s.desktop && wearing == 0)
 			return;
 		w.U8(static_cast<uint8_t>(looks));
 		for(size_t i = 0; i < count; i++)
@@ -515,9 +613,32 @@ void WriteSessionState(ByteWriter &w, const SessionState &s)
 			w.U8(p.slot);
 			WriteLook(w, p.look);
 		}
-		// Then whether this guest may control the host's computer
-		if(s.desktop)
-			w.U8(1);
+		// Then whether this guest may control the host's computer (written also when not, if more follows)
+		if(s.desktop || wearing > 0)
+			w.U8(s.desktop ? 1 : 0);
+		// Then what players wear that everybody sees, for those who wear something (from 1.3.0)
+		if(wearing > 0)
+		{
+			w.U8(static_cast<uint8_t>(wearing));
+			for(size_t i = 0; i < count; i++)
+			{
+				const Participant &p = s.participants[i];
+				const size_t n = WornCount(p);
+				if(n == 0)
+					continue;
+				w.U8(p.slot);
+				w.U8(static_cast<uint8_t>(n));
+				size_t written = 0;
+				for(const std::string &item : p.wears)
+				{
+					if(written < n && ValidWearItem(item))
+					{
+						w.Str8(item);
+						written++;
+					}
+				}
+			}
+		}
 	}
 }
 
@@ -607,6 +728,9 @@ bool ReadSessionState(ByteReader &r, SessionState &s)
 				// Whether we may control the host's computer
 				if(r.ok() && r.remaining() > 0)
 					s.desktop = (r.U8() & 1) != 0;
+				// What players wear, from hosts of 1.3.0 on; something broken here costs only that
+				if(r.ok() && r.remaining() > 0)
+					ReadWears(r, s.participants);
 			}
 		}
 	}
@@ -694,24 +818,45 @@ void WriteHello(ByteWriter &w, const HelloPayload &h)
 	const bool look = h.look.kind != LookKind::None;
 	const bool owned = look && !h.ownership_proof.empty() && h.ownership_proof.size() <= 1024;
 	const bool supporter = !h.supporter_proof.empty() && h.supporter_proof.size() <= 1024;
+	std::vector<const Wear *> wears;
+	for(const Wear &wear : h.wears)
+	{
+		if(wears.size() < kMaxWears && ValidWearItem(wear.item) && wear.proof.size() <= 1024)
+			wears.push_back(&wear);
+	}
+	const bool wearing = !wears.empty();
 	// Each part is written when a later one follows, empty if need be
-	if(look || supporter || (!h.supporter_key.empty() && h.supporter_key.size() <= 255))
+	if(look || supporter || wearing || (!h.supporter_key.empty() && h.supporter_key.size() <= 255))
 		w.Str8(h.supporter_key.size() <= 255 ? h.supporter_key : std::string());
 	// The look after the key: hosts of 0.8.0 stop reading at the key
-	if(look || supporter)
+	if(look || supporter || wearing)
 		WriteLook(w, h.look);
 	// Then the skin's ownership proof: hosts before 0.9.8 stop reading at the look
-	if(owned || supporter)
+	if(owned || supporter || wearing)
 	{
 		static const std::array<uint8_t, 64> none{};
 		w.Str16(owned ? h.ownership_proof : std::string());
 		w.Bytes(owned ? h.ownership_sig.data() : none.data(), none.size());
 	}
 	// Then the supporter's proof: hosts before 1.2.3 stop reading at the skin's
-	if(supporter)
+	if(supporter || wearing)
 	{
-		w.Str16(h.supporter_proof);
-		w.Bytes(h.supporter_sig.data(), h.supporter_sig.size());
+		static const std::array<uint8_t, 64> none{};
+		w.Str16(supporter ? h.supporter_proof : std::string());
+		w.Bytes(supporter ? h.supporter_sig.data() : none.data(), none.size());
+	}
+	// Then what the guest wears: hosts before 1.3.0 stop reading at the supporter's proof. A signature
+	// only with a proof (a supporter's items have none): the Hello has to fit one packet.
+	if(wearing)
+	{
+		w.U8(static_cast<uint8_t>(wears.size()));
+		for(const Wear *wear : wears)
+		{
+			w.Str8(wear->item);
+			w.Str16(wear->proof);
+			if(!wear->proof.empty())
+				w.Bytes(wear->sig.data(), wear->sig.size());
+		}
 	}
 }
 
@@ -765,6 +910,24 @@ bool ReadHello(ByteReader &r, HelloPayload &h)
 			h.supporter_proof = std::move(proof);
 			h.supporter_sig = sig;
 		}
+	}
+	// Then what the guest wears; a broken list counts as none, an item this version does not know is left out
+	if(r.ok() && r.remaining() > 0)
+	{
+		const size_t n = r.U8();
+		std::vector<Wear> got;
+		bool fine = r.ok() && n <= kMaxWears;
+		for(size_t i = 0; fine && i < n; i++)
+		{
+			Wear wear;
+			wear.item = r.Str8();
+			wear.proof = r.Str16();
+			fine = r.ok() && wear.proof.size() <= 1024 && (wear.proof.empty() || r.Bytes(wear.sig.data(), wear.sig.size()));
+			if(fine && ValidWearItem(wear.item))
+				got.push_back(std::move(wear));
+		}
+		if(fine)
+			h.wears = std::move(got);
 	}
 	h.controller = ControllerKindFromWire(controller);
 	return true;
@@ -1140,6 +1303,164 @@ bool ReadMusicControl(ByteReader &r, MusicControl &c)
 	c.track = r.U32();
 	c.position_ms = r.U32();
 	return r.ok() && c.action >= kMusicPlay && c.action <= kMusicPlayNext;
+}
+
+const EmotePackNames kEmotePacks[] = {
+	{ "free", { "gg", "laugh", "fire", "heart", "wow", "thumbs", "clap", "shock" } },
+};
+const size_t kEmotePackCount = sizeof(kEmotePacks) / sizeof(kEmotePacks[0]);
+
+namespace {
+
+struct DataPack
+{
+	std::string id;
+	std::vector<std::string> emotes;
+	std::vector<std::string> feelings;
+};
+
+std::mutex data_packs_mutex;
+std::vector<DataPack> data_packs;
+
+bool OwnPack(const std::string &pack)
+{
+	for(size_t i = 0; i < kEmotePackCount; i++)
+	{
+		if(pack == kEmotePacks[i].id)
+			return true;
+	}
+	return false;
+}
+
+} // namespace
+
+std::string EmoteName(const std::string &pack, uint8_t index)
+{
+	if(index >= kEmotesPerPack)
+		return std::string();
+	for(size_t i = 0; i < kEmotePackCount; i++)
+	{
+		if(pack == kEmotePacks[i].id)
+			return kEmotePacks[i].emotes[index];
+	}
+	std::lock_guard<std::mutex> lock(data_packs_mutex);
+	for(const DataPack &p : data_packs)
+	{
+		if(p.id == pack)
+			return p.emotes[index];
+	}
+	return std::string();
+}
+
+bool SetEmotePackData(const std::string &pack, const std::vector<std::string> &emotes, const std::vector<std::string> &feelings)
+{
+	if(!ValidEmotePack(pack) || OwnPack(pack) || emotes.size() != kEmotesPerPack || feelings.size() != kEmotesPerPack)
+		return false;
+	DataPack p;
+	p.id = pack;
+	for(size_t i = 0; i < kEmotesPerPack; i++)
+	{
+		// an emote's id is as a pack's: a-z, 0-9 and -
+		if(!ValidEmotePack(emotes[i]))
+			return false;
+		const std::string &f = feelings[i];
+		if(!(f.empty() || f == "gg" || f == "laugh" || f == "cheer" || f == "surprise"))
+			return false;
+		p.emotes.push_back(emotes[i]);
+		p.feelings.push_back(f);
+	}
+	std::lock_guard<std::mutex> lock(data_packs_mutex);
+	for(DataPack &old : data_packs)
+	{
+		if(old.id == pack)
+		{
+			old = std::move(p);
+			return true;
+		}
+	}
+	data_packs.push_back(std::move(p));
+	return true;
+}
+
+std::vector<std::string> EmotePackIds()
+{
+	std::vector<std::string> out;
+	for(size_t i = 0; i < kEmotePackCount; i++)
+		out.push_back(kEmotePacks[i].id);
+	std::lock_guard<std::mutex> lock(data_packs_mutex);
+	for(const DataPack &p : data_packs)
+		out.push_back(p.id);
+	return out;
+}
+
+std::string EmoteNightName(const std::string &pack, uint8_t index)
+{
+	if(index < kEmotesPerPack && !OwnPack(pack))
+	{
+		std::lock_guard<std::mutex> lock(data_packs_mutex);
+		for(const DataPack &p : data_packs)
+		{
+			if(p.id == pack)
+				return p.feelings[index].empty() ? p.emotes[index] : p.feelings[index];
+		}
+	}
+	return EmoteName(pack, index);
+}
+
+bool EmotePackEarned(const std::string &pack)
+{
+	return pack == "kindred";
+}
+
+bool ValidEmotePack(const std::string &pack)
+{
+	if(pack.empty() || pack.size() > kMaxEmotePack)
+		return false;
+	for(char c : pack)
+	{
+		if(!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'))
+			return false;
+	}
+	return true;
+}
+
+void WriteEmoteUp(ByteWriter &w, const EmoteUp &e)
+{
+	w.U16(e.id);
+	w.Str8(e.pack);
+	w.U8(e.index);
+	const std::string proof = e.proof.size() <= kMaxOwnershipProofText ? e.proof : std::string();
+	w.Str16(proof);
+	if(!proof.empty())
+		w.Bytes(e.sig.data(), e.sig.size());
+}
+
+bool ReadEmoteUp(ByteReader &r, EmoteUp &e)
+{
+	e.id = r.U16();
+	e.pack = r.Str8();
+	e.index = r.U8();
+	e.proof = r.Str16();
+	if(!e.proof.empty() && !r.Bytes(e.sig.data(), e.sig.size()))
+		return false;
+	return r.ok() && ValidEmotePack(e.pack) && e.index < kEmotesPerPack && e.proof.size() <= kMaxOwnershipProofText;
+}
+
+void WriteEmote(ByteWriter &w, const Emote &e)
+{
+	w.U8(e.slot);
+	w.U16(e.id);
+	w.Str8(e.pack);
+	w.U8(e.index);
+}
+
+bool ReadEmote(ByteReader &r, Emote &e)
+{
+	e.slot = r.U8();
+	e.id = r.U16();
+	e.pack = r.Str8();
+	e.index = r.U8();
+	return r.ok() && ValidEmotePack(e.pack) && e.index < kEmotesPerPack;
 }
 
 bool ReadMusicNow(ByteReader &r, MusicNow &m)

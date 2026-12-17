@@ -43,7 +43,8 @@ cd ..
 # purge leftover proto/nanopb_pb2.py which may have been created with another protobuf version
 rm -fv third-party/nanopb/generator/proto/nanopb_pb2.py
 
-ninja -C build_appimage
+# NINJA_JOBS: fewer jobs at once on a machine with little memory (unset: ninja's own, as CI)
+ninja -C build_appimage ${NINJA_JOBS:+-j"$NINJA_JOBS"}
 build_appimage/test/chiaki-unit
 
 DESTDIR="${appdir}" ninja -C build_appimage install
@@ -102,7 +103,7 @@ done
     --appdir="${appdir}" \
     -e "${appdir}/usr/bin/PSRemotePlayTogether" \
     -e "${appdir}/usr/bin/psrpt-host" \
-    -d "${appdir}/usr/share/applications/chiaking.desktop" \
+    -d "${appdir}/usr/share/applications/net.gamernova.controltogether.desktop" \
     "${NSS_MODULE_ARGS[@]}" \
     --plugin qt \
     --exclude-library='libva*' \

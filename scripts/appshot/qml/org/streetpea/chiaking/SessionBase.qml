@@ -73,6 +73,7 @@ QtObject {
     property bool pictureOff: false
     property bool soundOff: false
     property bool coplayActive: false
+    property var coplayEmoteWheel: ({})
     property bool coplayVoiceOn: false
     property bool coplayMicMuted: false
     property bool coplayDeafened: false
@@ -119,6 +120,9 @@ QtObject {
     function coplayDeleteChat() { return undefined; }
     function coplayMarkChatRead() { return undefined; }
     function coplayReact() { return undefined; }
+    function coplaySendEmote() { return false; }
+    function coplayEmotePacks() { return []; }
+    function coplayEmoteSupporter() { return false; }
     function coplayKick() { return undefined; }
     function coplaySetPlayerNumber() { return undefined; }
     function coplaySetKeyMouse() { return undefined; }
@@ -167,4 +171,5 @@ QtObject {
     function coplaySetWantInputs() { return undefined; }
     signal coplayChatMessage(var a0)
     signal coplayKnock(var a0)
+    signal coplayEmote(var a0)
 }

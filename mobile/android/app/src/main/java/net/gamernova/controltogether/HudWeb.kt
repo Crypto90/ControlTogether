@@ -32,6 +32,10 @@ class HudWeb(
     private val onGone: () -> Unit = {},
     /** A tap on the Just talk lobby's room: the session's menu, please. */
     private val onMenu: () -> Unit = {},
+    /** An emote chosen in the display's picker (ctHud.react): to send. */
+    private val onEmote: (String, Int) -> Unit = { _, _ -> },
+    /** The picker's or the controller wheel's pack chosen: to keep. */
+    private val onEmotePack: (String) -> Unit = {},
 ) : DisplayFeed {
     private val main = Handler(Looper.getMainLooper())
     private val loader = WebViewAssetLoader.Builder()
@@ -52,6 +56,8 @@ class HudWeb(
         settings.domStorageEnabled = true
         settings.allowFileAccess = false
         settings.allowContentAccess = false
+        // The emotes' sounds come from the others, without a tap here
+        settings.mediaPlaybackRequiresUserGesture = false
         setBackgroundColor(Color.TRANSPARENT)
         isFocusable = false
         webViewClient = object : WebViewClient() {
@@ -97,6 +103,14 @@ class HudWeb(
 
     private fun b64(data: ByteArray) = Base64.encodeToString(data, Base64.NO_WRAP)
 
+    /** A premium emote pack's file, checked (Emotes.wantPack): its pictures and sounds for the display. */
+    fun emotePack(data: ByteArray) = js("ctHud.emotePack(${JSONObject.quote(b64(data))})")
+    /** A premium entrance's file, checked (Entrances.want), for the display. */
+    fun entrance(data: ByteArray) = js("ctHud.entrance(${JSONObject.quote(b64(data))})")
+
+    /** A nameplate's pictures file, checked (Plates.wantArt): what decorates its ring on the display. */
+    private fun plateArt(base64: String) = js("ctHud.plateArt && ctHud.plateArt(${JSONObject.quote(base64)})")
+
     // ---- from the session (its threads)
 
     override fun state(json: String) = js("ctHud.state(${JSONObject.quote(json)})")
@@ -109,6 +123,18 @@ class HudWeb(
     override fun cam(slot: Int, jpeg: ByteArray) {
         latest("ctHud.cam($slot, ${JSONObject.quote(b64(jpeg))})")
     }
+    override fun emote(json: String) {
+        when {
+            // The controller's wheel: the newest only (it comes with each press while it plays)
+            json.contains("\"wheel\"") -> latest("ctHud.emoteWheel && ctHud.emoteWheel($json)")
+            json.contains("\"chosen\"") -> runCatching { JSONObject(json).optString("chosen") }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }?.let { p -> main.post { onEmotePack(p) } }
+            else -> js("ctHud.emote && ctHud.emote($json)")
+        }
+    }
+
+    /** The stream menu's React: the picker on the display ({owned, packId, controller}). */
+    fun react(json: String) = js("ctHud.react && ctHud.react($json)")
 
     // ---- from the app
 
@@ -164,6 +190,8 @@ class HudWeb(
     fun clear() = js("ctHud.clear()")
     /** This player is live now (LiveStream): who asked to be left out of streams says NOT IN STREAM. */
     fun live(on: Boolean) = js("ctHud.live($on)")
+    /** The others' controller presses (Settings › Sound & Wi-Fi): on, and how loud, 0..100. */
+    fun pressSounds(on: Boolean, volume: Int) = js("ctHud.pressSounds && ctHud.pressSounds($on, $volume)")
 
     init {
         LiveStream.hudMade(this)
@@ -186,6 +214,34 @@ class HudWeb(
                     // Also while the stream's page wants them (LiveStream)
                     "want" -> onWant(LiveStream.hudWant(m.optBoolean("inputs")))
                     "menu" -> onMenu()
+                    "emote" -> onEmote(m.optString("pack"), m.optInt("index"))
+                    "emotePack" -> onEmotePack(m.optString("pack"))
+                    "emoteGet" -> if (m.optString("pack") in Emotes.EARNED) Emotes.bringFriends?.invoke()
+                        else if (LiveLooks.openShop != null) main.post { LiveLooks.openShop?.invoke("", "emotes:" + m.optString("pack")) }
+                        else runCatching {
+                            view.context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(Emotes.shop(m.optString("pack")))).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    // The picker's More: the app's shop, on its emote packs (docs/shop.md)
+                    "emoteShop" -> {
+                        val pack = m.optString("pack")
+                        main.post { LiveLooks.openShop?.invoke(if (pack.isEmpty()) "emotes" else "", if (pack.isEmpty()) "" else "emotes:$pack") }
+                    }
+                    // A premium pack's pictures and sounds: its file, checked here, handed to the display
+                    "emotePackWanted" -> Emotes.wantPack(view.context, m.optString("pack")) { emotePack(it) }
+                    // A nameplate in the session the page does not know yet: the looks server's list, its text to the page
+                    "plates" -> Plates.wantList { text -> js("ctHud.plates(${JSONObject.quote(text)})") }
+                    // What decorates a nameplate's ring: its file, checked here, handed to the display
+                    "plateArtWanted" -> Plates.wanted(view.context, m) { plateArt(it) }
+                    // While live: the others' controller presses as heard here, into the stream's mix
+                    "pressPcm" -> runCatching {
+                        val raw = android.util.Base64.decode(m.optString("pcm"), android.util.Base64.DEFAULT)
+                        val pcm = ShortArray(raw.size / 2)
+                        java.nio.ByteBuffer.wrap(raw).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm)
+                        if (pcm.size >= 2 && LiveNative.running())
+                            LiveNative.pcm(LiveNative.PART_PRESSES, 0, pcm, pcm.size / 2, 2, m.optInt("rate", 48000))
+                    }
+                    "entranceWanted" -> Entrances.want(view.context, m.optString("entrance")) { entrance(it) }
                     "touch" -> {
                         touching = m.optBoolean("on")
                         view.isFocusable = touching

@@ -15,6 +15,7 @@
 #include <coplaycamera.h>
 #include <voicechat.h>
 #include <roommusic.h>
+#include <presssounds.h>
 #include <roommusicfiles.h>
 #include <livestream.h>
 
@@ -255,6 +256,8 @@ struct CoPlayState
 	QTimer *night_timer = nullptr;
 	QHash<int, uint32_t> night_buttons;
 	QHash<int, uint32_t> night_presses;
+	/** The emotes sent since the last half second, for your game night (CoPlayNightEmote). */
+	std::vector<coplay::Highlights::Emote> night_emotes;
 	int night_ticks = 0;
 	bool hud_wants_inputs = false;
 	bool voice_wanted = true;
@@ -305,6 +308,8 @@ struct CoPlayState
 	QString music_now_cover;
 	// As a guest: the host's music, played here (hosting: our own files, see music_files_here)
 	std::unique_ptr<RoomMusicPlayer> music_player;
+	// The others' controller presses, heard while the display shows the controllers (made at the first look)
+	std::unique_ptr<PressSounds> press_sounds;
 	std::atomic<bool> host_music{false};
 	std::atomic<bool> host_music_in_streams{false};
 	// Our settings (QmlSettings: coplayMusic…)
@@ -653,11 +658,22 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		const QByteArray bytes(reinterpret_cast<const char *>(file.data()), static_cast<qsizetype>(file.size()));
 		return skins::ReadSkinFile(bytes, skins::PublicKey(), &skin).isEmpty() ? skin.value(QStringLiteral("id")).toString().toStdString() : std::string();
 	};
+	// An earned skin (Kindred) is a supporter's only by its proof
+	config.skin_earned = [](const std::vector<uint8_t> &file) {
+		QJsonObject skin;
+		const QByteArray bytes(reinterpret_cast<const char *>(file.data()), static_cast<qsizetype>(file.size()));
+		return skins::ReadSkinFile(bytes, skins::PublicKey(), &skin).isEmpty() && skin.value(QStringLiteral("earned")).toBool();
+	};
 	config.own_look.kind = static_cast<coplay::LookKind>(connect_info.coplay_look);
 	config.own_look.colour = connect_info.coplay_look_colour.toStdString();
 	config.own_look.colour_ds4 = connect_info.coplay_look_colour_ds4.toStdString();
 	config.own_look.colour_xb = connect_info.coplay_look_colour_xb.toStdString();
 	config.own_skin.assign(connect_info.coplay_skin.constBegin(), connect_info.coplay_skin.constEnd());
+	// One's nameplate and entrance, which this app checked one owns: everybody sees them
+	if(!connect_info.coplay_plate.isEmpty())
+		config.own_wears.push_back("plate:" + connect_info.coplay_plate.toStdString());
+	if(!connect_info.coplay_entrance.isEmpty())
+		config.own_wears.push_back("entrance:" + connect_info.coplay_entrance.toStdString());
 	coplay->own_supporter = !connect_info.coplay_supporter_key.isEmpty();
 	if(coplay->own_supporter && supporter::ValidName(connect_info.coplay_room_name))
 	{
@@ -703,6 +719,9 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	};
 	callbacks.on_chat_marks = [this]() {
 		QMetaObject::invokeMethod(this, [this] { CoPlayOnChatMarks(); }, Qt::QueuedConnection);
+	};
+	callbacks.on_emote = [this](const coplay::Emote &e) {
+		QMetaObject::invokeMethod(this, [this, e] { CoPlayOnEmote(e); }, Qt::QueuedConnection);
 	};
 	ChiakiLog *session_log = GetChiakiLog();
 	callbacks.on_log = [session_log](const std::string &line) {
@@ -1165,6 +1184,15 @@ void StreamSession::CoPlaySendReaction(uint32_t seq, const std::string &emoji, b
 		coplay->client->React(seq, emoji, on);
 }
 
+bool StreamSession::CoPlaySendEmoteToRoom(const std::string &pack, uint8_t index, const std::string &proof)
+{
+	if(IsCoPlayHosting())
+		return coplay->host->SendEmote(pack, index);
+	if(IsCoPlayGuest() && coplay->client)
+		return coplay->client->SendEmote(pack, index, proof);
+	return false;
+}
+
 void StreamSession::CoPlaySendDelete(uint32_t seq)
 {
 	if(IsCoPlayHosting())
@@ -1357,6 +1385,8 @@ void StreamSession::CoPlayStopThreads()
 		coplay->voice->CloseSpeakers();
 	if(coplay->music_player)
 		coplay->music_player->Close();
+	if(coplay->press_sounds)
+		coplay->press_sounds->Close();
 }
 
 void StreamSession::CoPlayStopHost()
@@ -2876,6 +2906,8 @@ void StreamSession::CoPlayUpdatePlayers()
 			const coplay::PlayerLook own = coplay->host->OwnLook();
 			LookToMap(me, own, own.kind == coplay::LookKind::Skin ? coplay->host->Avatar(own.skin.hash) : nullptr);
 		}
+		me["plate"] = QString::fromStdString(coplay::WornOf(coplay->host->OwnWears(), "plate"));
+		me["entrance"] = QString::fromStdString(coplay::WornOf(coplay->host->OwnWears(), "entrance"));
 		MediaToMap(me, coplay->host->LocalMedia());
 		me["mutedHere"] = false;
 		players.append(me);
@@ -2897,6 +2929,9 @@ void StreamSession::CoPlayUpdatePlayers()
 			p["avatar"] = AvatarId(g.avatar);
 			p["avatarUrl"] = g.avatar.Valid() ? AvatarUrl(coplay->host->Avatar(g.avatar.hash)) : QString();
 			LookToMap(p, g.look, g.look.kind == coplay::LookKind::Skin ? coplay->host->Avatar(g.look.skin.hash) : nullptr);
+			p["plate"] = QString::fromStdString(coplay::WornOf(g.wears, "plate"));
+			// The entrance they arrive in, as the host checked it ("" for Pop in)
+			p["entrance"] = QString::fromStdString(coplay::WornOf(g.wears, "entrance"));
 			MediaToMap(p, g.media);
 			p["twitch"] = QString::fromStdString(g.twitch);
 			p["mutedHere"] = coplay->voice->PlayerMuted(g.slot);
@@ -3533,6 +3568,9 @@ void StreamSession::CoPlayStartGuest()
 				: p.slot == your_slot && coplay->own_skin && p.look.skin == coplay->own_look.skin ? coplay->own_skin
 				: coplay->client->Avatar(p.look.skin.hash);
 			LookToMap(m, p.look, skin_file);
+			// Their nameplate and the entrance they arrive in, as the host checked them
+			m["plate"] = QString::fromStdString(coplay::WornOf(p.wears, "plate"));
+			m["entrance"] = QString::fromStdString(coplay::WornOf(p.wears, "entrance"));
 			MediaToMap(m, p.media);
 			m["mutedHere"] = coplay->voice->PlayerMuted(p.slot);
 			players.append(m);
@@ -3745,6 +3783,9 @@ void StreamSession::CoPlayStartGuest()
 	};
 	callbacks.on_chat_marks = [this]() {
 		QMetaObject::invokeMethod(this, [this] { CoPlayOnChatMarks(); }, Qt::QueuedConnection);
+	};
+	callbacks.on_emote = [this](const coplay::Emote &e) {
+		QMetaObject::invokeMethod(this, [this, e] { CoPlayOnEmote(e); }, Qt::QueuedConnection);
 	};
 	callbacks.on_disconnected = [this](coplay::DisconnectReason reason) {
 		// On the receiving thread, which ends as soon as this returns
@@ -4146,6 +4187,8 @@ QJsonObject StreamSession::OverlayState()
 		o["lookColourDs4"] = p.value("lookColourDs4").toString();
 		o["lookColourXb"] = p.value("lookColourXb").toString();
 		o["skin"] = p.value("skin").toString();
+		// The entrance they arrive in (overlay.js plays it in the stream as the app does), "" for Pop in
+		o["entrance"] = p.value("entrance").toString();
 		o["voice"] = p.value("voice").toBool();
 		o["muted"] = p.value("muted").toBool() || p.value("silenced").toBool();
 		o["camera"] = p.value("camera").toBool();
@@ -4716,6 +4759,47 @@ QVariantMap StreamSession::coplayPadStates()
 	return out;
 }
 
+void StreamSession::coplayPressLook(const QVariantMap &states, const QVariantMap &places, bool on, int volume)
+{
+	if(!coplay)
+		return;
+	if(!coplay->press_sounds)
+	{
+		if(!on)
+			return;
+		coplay->press_sounds = std::make_unique<PressSounds>(GetChiakiLog());
+		// Our live stream hears what we hear
+		coplay->press_sounds->SetTap([](const int16_t *pcm, size_t frames) { live::Engine::Get().PushPresses(pcm, frames); });
+	}
+	QVariantList players;
+	{
+		QMutexLocker locker(&coplay->mutex);
+		players = coplay->players;
+	}
+	std::vector<press::Seen> seen;
+	int own_slot = -1;
+	for(const QVariant &v : std::as_const(players))
+	{
+		const QVariantMap p = v.toMap();
+		const QString slot = QString::number(p.value(QStringLiteral("slot")).toInt());
+		if(p.value(QStringLiteral("you")).toBool())
+			own_slot = slot.toInt();
+		const QVariantMap pad = states.value(slot).toMap();
+		if(pad.isEmpty())
+			continue;
+		press::Seen s;
+		s.slot = slot.toInt();
+		s.pad.buttons = static_cast<uint32_t>(pad.value(QStringLiteral("b")).toLongLong());
+		s.pad.l2 = pad.value(QStringLiteral("l2")).toInt();
+		s.pad.r2 = pad.value(QStringLiteral("r2")).toInt();
+		// An Xbox controller sounds like one; the others as the PlayStation's (padshapes.js setOfKind)
+		s.set = p.value(QStringLiteral("controller")).toInt() == 2 ? press::Xbox : press::PlayStation;
+		s.place = std::clamp(places.value(slot).toDouble(), -1.0, 1.0);
+		seen.push_back(s);
+	}
+	coplay->press_sounds->Look(seen, own_slot, on, volume, coplay->speaker_device);
+}
+
 void StreamSession::CoPlayNightTick()
 {
 	if(!coplay || !coplay->voice || !game_night || !game_night->running())
@@ -4787,8 +4871,20 @@ void StreamSession::CoPlayNightTick()
 		seen.push_back(s);
 	}
 	coplay->night_presses.clear();
-	// Emotes join here with the session's emotes (one hook, empty until then)
-	game_night->Sample(seen, {});
+	// The emotes sent in it: two or more of the same feeling make a moment
+	std::vector<coplay::Highlights::Emote> emotes;
+	emotes.swap(coplay->night_emotes);
+	game_night->Sample(seen, emotes);
+}
+
+void StreamSession::CoPlayNightEmote(int slot, const QString &id)
+{
+	if(!coplay || slot < 0 || id.isEmpty() || coplay->night_emotes.size() >= 64)
+		return;
+	coplay::Highlights::Emote e;
+	e.id = static_cast<uint32_t>(slot) + 1;
+	e.name = id.toStdString();
+	coplay->night_emotes.push_back(e);
 }
 
 QVariantMap StreamSession::coplayOwnPlayer()

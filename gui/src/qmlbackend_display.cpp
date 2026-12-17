@@ -5,6 +5,8 @@
 
 #include "qmlbackend.h"
 #include "friends.h"
+#include "supporterlinks.h"
+#include <QPointer>
 #include "gamecomputersetup.h"
 #include <QApplication>
 #include <QBuffer>
@@ -15,6 +17,9 @@
 #include "livecontroller.h"
 #include "livescenes.h"
 #include "liveskins.h"
+#include "liveemotes.h"
+#include "liveplateart.h"
+#include "liveentrances.h"
 #include "gamenight.h"
 #include "livealerts.h"
 #include "devicecheck.h"
@@ -80,6 +85,8 @@ void QmlBackend::initDisplays()
         { "solo", false },
         // "Pixel joined", "Pixel left"
         { "notices", true },
+        // Somebody coming in arrives over the picture, in the entrance they chose (docs/entrances.md)
+        { "entrances", true },
         // New chat messages for a few seconds, bottom left
         { "chat", true },
         // Everybody's controller as one row, or each one placed by itself
@@ -98,7 +105,7 @@ void QmlBackend::initDisplays()
         Preset(tr("Players in a row along the top"), { { "vertical", false }, { "cams_show", false }, { "players_x", 0.5 } }),
         Preset(tr("Each controller by itself"), { { "pads_show", true }, { "pads_separate", true }, { "combined_show", true } }),
         Preset(tr("Console controller only"), { { "players_show", false }, { "cams_show", false }, { "combined_show", true }, { "solo", true } }),
-        Preset(tr("Nothing"), { { "players_show", false }, { "cams_show", false }, { "notices", false } }),
+        Preset(tr("Nothing"), { { "players_show", false }, { "cams_show", false }, { "notices", false }, { "entrances", false } }),
     };
     hud_settings = new PresetSettings(settings, "hud", hud_keys, hud_builtin, this);
 
@@ -118,6 +125,8 @@ void QmlBackend::initDisplays()
         { "scale", 30 },
         { "layout", QString("row") },
         { "notices", true },
+        // Who comes in arrives over the stream in their entrance (docs/entrances.md)
+        { "entrances", true },
         // The latest chat messages, for the viewers
         { "chat", true },
         // Free placement: every player's card and the console's controller where they were dragged to
@@ -180,6 +189,21 @@ QObject *QmlBackend::gameNightObject() const
 QObject *QmlBackend::liveSkins() const
 {
     return live_skins;
+}
+
+QObject *QmlBackend::liveEntrances() const
+{
+    return live_entrances;
+}
+
+QObject *QmlBackend::liveEmotes() const
+{
+    return live_emotes;
+}
+
+QObject *QmlBackend::livePlateArt() const
+{
+    return live_plate_art;
 }
 
 QObject *QmlBackend::liveScenes() const
@@ -328,6 +352,51 @@ void QmlBackend::updateFriendsPad()
     // The controller friends see next to the name (docs/friends.md "Their controller"): the skin or
     // free colour this computer plays with, on its shape
     friends_client->SetPad(LiveSkins::OwnPad(settings));
+    // And the nameplate round the picture and in the name (docs/friends.md "Their nameplate")
+    friends_client->SetPlate(LiveSkins::OwnPlate(settings));
+}
+
+QVariantMap QmlBackend::owned() const
+{
+    // What this computer owns (the shop's "Yours", and what friends are told): what its codes brought
+    // and the looks server's proofs say; a supporter has everything sold (Kindred only by its proof)
+    QStringList items;
+    auto add = [&items](const QString &kind, const QStringList &ids) {
+        for (const QString &id : ids)
+            items.append(kind + QLatin1Char(':') + id);
+    };
+    add(QStringLiteral("skin"), settings->GetSkinsOwned());
+    add(QStringLiteral("skin"), supporter::Proven(settings, QStringLiteral("skin")));
+    add(QStringLiteral("look"), settings->GetLooksRedeemed());
+    add(QStringLiteral("look"), supporter::Proven(settings, QStringLiteral("look")));
+    add(QStringLiteral("plate"), supporter::Proven(settings, QStringLiteral("plate")));
+    add(QStringLiteral("emotes"), supporter::Proven(settings, QStringLiteral("emote")));
+    add(QStringLiteral("entrance"), supporter::Proven(settings, QStringLiteral("entrance")));
+    items.removeDuplicates();
+    items.sort();
+    return { { QStringLiteral("items"), items }, { QStringLiteral("all"), supporter::Valid(settings->GetSupporterKey()) } };
+}
+
+void QmlBackend::updateFriendsOwned()
+{
+    const QVariantMap o = owned();
+    if (o != owned_last) {
+        owned_last = o;
+        emit ownedChanged();
+    }
+    if (friends_client)
+        friends_client->SetOwned(o.value(QStringLiteral("items")).toStringList(), o.value(QStringLiteral("all")).toBool());
+}
+
+void QmlBackend::bringRefresh()
+{
+    if (!friends_client || !friends_client->Enabled())
+        return;
+    QPointer<FriendsClient> fr(friends_client);
+    bring_shop->Invite(supporter::OwnerToken(settings), [fr](const ShopCodes::Answer &a) {
+        if (fr && !a.invite.isEmpty())
+            fr->SetBringState(a.invite, a.rewarded, a.code);
+    });
 }
 
 void QmlBackend::updateFriendsProfile()

@@ -521,6 +521,8 @@ Choose **Arrange** in the stream menu to drag the pieces into place; the mouse w
 
 **Controller skins** (since 0.8.1): everybody's controller in the look they chose for it, a free colour or one of the project's skins, on the shape of the controller they hold (PS5, PS4 or Xbox, or the one they chose under **Controller shape**), also in the OBS overlay; or one colour for all on your screen. Choose yours under **Settings → Controller skins**: skins in the app only, a free colour and the shape in a browser too ([docs/controller-skins.md](docs/controller-skins.md)). Every skin is included for supporters, or on [Ko-fi](https://ko-fi.com/crypto90/shop): 3 € each, 5 € a look with its skin, any 4 of your choice 9 €. A new skin comes every Friday, with its look. The same skins, with the same code, put your own controller into OBS with [CryptoPad](https://github.com/Crypto90/CryptoPad).
 
+**Emotes**: a reaction everybody in the session sees and hears, at your name and over the game picture: from the stream menu's **React**, keys 1 to 8, or on a controller hold Create and press the D-pad or a face button. Eight are free; the premium packs (Neon Nights, Pixel Party, Comic Pop, Critters, Space Out, Snack Attack, Quest) are 2 € each on [Ko-fi](https://ko-fi.com/crypto90/shop), every one included for supporters. Try any of them in the picker first ([docs/emotes.md](docs/emotes.md)).
+
 Three looks: transparent without boxes (the default), glass boxes, dark boxes. A set of choices is a **preset**: make as many as you like, for example one for playing and one for watching, and switch between them at any time.
 
 <details>

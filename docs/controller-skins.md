@@ -33,7 +33,8 @@ in a session).
 - **Your controller**: what everybody sees, a free colour or one of your skins. It goes with you into
   your next session.
 - The skins by family: **From our looks** (one in the spirit of each stream look, out on the same day as
-  its look), **Inspired by classics**, **Our own**. Each is drawn from its file, also before you have it.
+  its look), **Earned with friends** (below), **Matching, for friends** (sets: below), **Inspired by
+  classics**, **Our own**. Each is drawn from its file, also before you have it.
 - **Their controllers on your screen** (Settings → Overlays & OBS, the display's options, and Options… on
   the page): *Their own looks* (the default), or one colour for all, on your screen only. The OBS overlay
   follows each player's look too; `?skin=` in its address still forces one colour (a free colour's name:
@@ -82,6 +83,42 @@ in a session).
   for web browsers redeems none (until 2026-11-27 it could; what it kept of it is cleared).
 - A skin made for a look is never out before its look: the server hands nothing of it out (list, file,
   codes, choosing) until the look's day in its `looks.json`.
+
+### Earned with friends
+
+**Kindred** is the controller skin of the Kindred set, what a player earns by bringing friends (three
+friends they invited who have played with them): an embroidered badge of midnight twill with a gold edge
+and laurels, and on the touchpad four lights (the player and the three friends) linked by threads under a
+small heart, in the colours of the set's nameplate. It is **never sold**: no Ko-fi item, no price in the
+apps (its card says "Try it on · bring 3 friends"), never chosen with skins to choose (the server answers
+`choose` with 403 `earned`), and **not included for supporters**: a supporter has every other skin by
+being one, an earned skin only by its proof, as anybody else. The looks server lists it with
+`"earned": true`, and its signed file says `"earned": true` too, so that a host wants its proof also from
+a guest who is a supporter (`HostConfig::skin_earned`).
+
+### Matching skins
+
+Skins that belong together come in **sets**, for two (5 €) or for four (9 €): **Perfect Fit**, two skies cut
+as one jigsaw (Golden Hour and Blue Hour, each with a piece of the other's sky), and **Four of a Kind**,
+the four aces of a four-colour deck. A set's item on Ko-fi gives **a code for each friend**: two or four
+codes in one e-mail, one for the buyer and the others to give, and every code holds every skin of the
+set, so each friend picks the one they like and you match in every session.
+
+- **Settings → Controller skins** shows them in **Matching, for friends**, by set: the set as one card two
+  cards wide (a pair turned to each other, four fanned out as a hand of cards), **For two** or **For
+  four**, and what its item brings ("5 € · a code for you, one to give"), then its skins, each to try on
+  ("Try it on · for two"; on the stage **Both · 5 € on Ko-fi** / **All four · 9 € on Ko-fi**). The phone
+  and TV apps' Controller skins page (`web/looks.html`) has the same.
+- A matching skin comes only with its set: it is not sold on its own, and skins to choose (the "any 4"
+  pack's credits) never pick one (the server answers `choose` with 403 `set`). Supporters have them
+  included, as every skin; for them the set's item is a way to give it.
+- **Giving a code**: Friends → **Give a gift…** lists the sets under **Matching skins, to match with them**
+  (gift `match:<set>`, docs/friends-protocol.md "Gifts"); paste one of the codes, and it arrives
+  gift-wrapped, with the set on the card ("pick yours, and you match …", **Pick yours**). A code given
+  any other way works as well: a code is for whoever redeems it.
+- A set comes out once all its skins are out, and its skins only together; the server lists the sets as
+  `"sets"` (`id`, `name`, `of`, `kofi`, `about`) and each skin of one with `"set"`, and names a code's
+  set in `peek`, `redeem` and `purchases` ([server/looks/README.md](../server/looks/README.md#controller-skins)).
 - **Teased with its look.** Ahead of that day, as the next look is teased on the Look page, the app's
   **Controller skins** shows a card for its skin first in **From our looks** (since 0.8.2; at the end before): its
   tease blurred where a skin's controller stands, "Coming Friday", a "?" with the look's hint, and
@@ -157,7 +194,7 @@ with the project's content key: a key pair of its own (`PSRPT_SKIN_PUBKEY` in `C
 ```json
 {
   "format": 1, "id": "forged-iron", "name": "Forged Iron", "version": 1, "family": "own", "look": "…",
-  "licence": "…", "press": "#ff9a3c",
+  "licence": "…", "press": "#ff9a3c", "earned": true,
   "shapes": {
     "ds":  { "vb": [-34, -6, 868, 672], "defs": ["<linearGradient id=\"k0\" …>…</linearGradient>", …],
              "back": "…", "front": "…", "top": "…",
@@ -167,6 +204,8 @@ with the project's content key: a key pair of its own (`PSRPT_SKIN_PUBKEY` in `C
   }
 }
 ```
+
+(`"earned": true` only in an earned skin's file, such as Kindred's: a supporter has it only by its proof.)
 
 Per shape (`ds` the PS5 controller, `ds4` the PS4 one, `xb` the Xbox one; any other controller and the
 keyboard are drawn on `ds`), the drawing comes in pieces of SVG, every one over the whole view box:
@@ -195,6 +234,66 @@ The skins are the project's own drawings, on its own outlines of the three contr
 none of CryptoPad's pictures (the free colours keep those, gui/res/overlay/NOTICE.md). The art in the
 files is not part of the open-source licence (its `licence` says so); the format, the renderer and the
 code that reads them are.
+
+## Nameplates
+
+A nameplate is a frame round a player's picture and their name in its colours: the project's own
+(Aurora, Gold Laurel, Galaxy, Imp, Glitch…), every look's own (its full set, promo/looks/RULES.md) and
+Kindred, earned with Bring your friends. Friends see it in their list, everybody in a session at the
+player's name, and the evening's cards of [Your game night](supporters.md) show it.
+
+- **What is open source and what is not.** The drawing is: `web/js/nameplates.js` draws a ring in a
+  nameplate's colours with its light, the name in its colours (`drawFrame`, `fillName`), and what
+  decorates the ring from pictures (`drawArt`), with only what the browser's canvas and the app's QML
+  Canvas both draw alike; the app loads the very same file as `gui/src/qml/controls/nameplates.mjs`
+  (`Nameplate.qml`, `NameText.qml`), `test/web/nameplates.test.mjs` holds the two together. The
+  nameplates themselves are not: which there are, their colours, and the pictures of what decorates
+  them come from the looks server, the pictures in files the project signed.
+- **The list.** The looks server's list (`plates`, from its `plates.json`) gives each nameplate's id,
+  name, the ring's colours, its light, the name's colours, a style (`squares`: a ring of little squares
+  instead of a line) and `art`, the version of its decoration's pictures; a look's own only once its
+  look is out. The app (`LiveSkins.servedPlates`) and the page (`addPlates`) keep it.
+- **The pictures** (`coplay/include/coplay/nameplateart.h`): two files a nameplate, `"PSPL"`, the format
+  (1), an Ed25519 signature with the project's content key (the skins' key), then the JSON as Qt's
+  qCompress writes it:
+
+  ```json
+  {"format": 1, "id": "…", "version": 1, "part": "base", "licence": "…",
+   "still": {"webp": "<base64>", "r": 160},
+   "sheet": {"webp": "<base64>", "r": 36, "cell": 152, "cols": 10, "frames": 90, "fps": 15, "loop": 6}}
+  ```
+
+  `base` holds a still picture (drawn where nothing moves) and a small sheet of the decoration moving;
+  `large` (`{"part": "large", "sheet": …}`) a large sheet for the big views. A sheet is one WebP picture
+  of `frames` frames of `cell` pixels, `cols` to a row, `fps` a second, looping after `loop` seconds;
+  every picture is `ROOM` (4.2) picture radii wide, the decoration centred. At most 3 MB a file. The
+  looks server hands them out (`?v=1&plate=<id>&part=base|large`, server/looks/README.md) once the
+  nameplate is out.
+- **Drawing them.** The page (`web/js/platesart.js`) fetches a nameplate's files the first time it is
+  drawn (the large one only when it is drawn big and moving), checks them with the browser's Ed25519 and
+  keeps them for the visit; the phone and TV apps fetch and check them natively (`ct_plate_art_check`;
+  `Plates.kt`, `Plates.swift`: kept in their data folder `plates/` by version) and hand them, with the
+  list where a page asks for it, to every web view that draws nameplates (the display on the game
+  picture, Friends, Controller skins and its shop, the game night's cards: `setPlateArtSource`,
+  `addCheckedPlateArt`); the app (`gui/src/liveplateart.cpp`) fetches,
+  checks and keeps them in its data folder (`plates/`) and decodes them with FFmpeg's WebP decoder
+  (Qt's WebP plugin is in none of its builds), for the QML engine through `image://plateart/`. Until
+  they are here a frame is its ring alone. The page and the phones' web views use `plateview.js` (a
+  canvas over the picture, the name in CSS colours). In lists a frame moves only under the pointer; in a
+  session gently, always.
+- **Choosing**: in the apps on Controller skins, under Nameplate (the desktop's `SkinsPage.qml`, the
+  phones' `looksapp.js`). Like the premium skins, not on the page.
+- **Owning**: 2 € each on Ko-fi, every one for supporters. A nameplate bought is an ownership proof
+  `plate:<id>` (see Ownership); the app shows its choice only while it owns it (`LiveSkins::OwnPlate`,
+  the phones' `ownPlate()` with `ct_plate_owned`).
+- **Friends** see it on the friends card's profile as `"plate":"<id>"`, sealed with the rest
+  ([friends.md](friends.md), "Their nameplate"), told like the controller.
+- **In a session**: what a player wears that everybody sees goes as an item `kind:id` (`protocol.h`,
+  `Wear`; nameplates are `plate:<id>`, entrances `entrance:<id>`, docs/entrances.md). A guest's Hello
+  carries it after the supporter's proof, each with its proof signed for that Hello (`WearChallenge`); a
+  supporter's needs none. The host passes on
+  only what it checked (`Host::WearsOf`), one of each kind, and sends everybody's in the session state
+  after the desktop byte. Older apps read neither and show plain names.
 
 ## Ownership
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "overlayserver.h"
+#include "liveemotes.h"
+#include "liveentrances.h"
 #include "skins.h"
 #include "livescenes.h"
 #include "livealerts.h"
@@ -96,6 +98,27 @@ void OverlayServer::SetSession(StreamSession *new_session)
 {
 	session = new_session;
 	UpdateVoiceTap();
+	// Emotes at once, to the overlay pages (not the scenes' or the alerts'): they play there over the stream
+	if(session)
+		connect(session, &StreamSession::coplayEmote, this, &OverlayServer::OnEmote, Qt::UniqueConnection);
+}
+
+void OverlayServer::OnEmote(const QVariantMap &emote)
+{
+	if(event_clients.isEmpty())
+		return;
+	QJsonObject e;
+	e.insert(QStringLiteral("slot"), emote.value(QStringLiteral("slot")).toInt());
+	e.insert(QStringLiteral("id"), emote.value(QStringLiteral("id")).toInt());
+	e.insert(QStringLiteral("pack"), emote.value(QStringLiteral("pack")).toString());
+	e.insert(QStringLiteral("emote"), emote.value(QStringLiteral("emote")).toString());
+	e.insert(QStringLiteral("index"), emote.value(QStringLiteral("index")).toInt());
+	const QByteArray json = QJsonDocument(e).toJson(QJsonDocument::Compact);
+	for(QTcpSocket *socket : std::as_const(event_clients))
+	{
+		if(!scene_clients.contains(socket) && !alert_clients.contains(socket) && socket->bytesToWrite() < 256 * 1024)
+			SendEvent(socket, "emote", json);
+	}
 }
 
 void OverlayServer::UpdateVoiceTap()
@@ -134,8 +157,12 @@ QByteArray OverlayServer::ConfigJson() const
 	o["layout"] = settings->GetOverlayLayout() == "column" ? "column" : "row";
 	o["cams"] = settings->GetOverlayWebcams();
 	o["voice"] = settings->GetOverlayVoice();
+	// The others' controller presses, as the app plays them (web/js/presssounds.js); with the voices' sound
+	o["presses"] = settings->GetCoPlayPressSounds();
+	o["press_volume"] = settings->GetCoPlayPressVolume();
 	o["battery"] = settings->GetValue("overlay/battery", true).toBool();
 	o["notices"] = settings->GetValue("overlay/notices", true).toBool();
+	o["entrances"] = settings->GetValue("overlay/entrances", true).toBool();
 	o["chat"] = settings->GetValue("overlay/chat", true).toBool();
 	QString style = settings->GetValue("overlay/style", "transparent").toString();
 	o["style"] = (style == "glass" || style == "solid") ? style : QString("transparent");
@@ -324,6 +351,62 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 		Respond(socket, 200, "application/json", twitch_elements ? twitch_elements->PageJson() : QByteArray("{}"));
 	else if(path == "/twitch.css" || path == "/twitch.js")
 		ServeResource(socket, path, false);
+	// Emotes (the page's own drawing of them, web/js/emotes.js), their pictures from the app: the free
+	// pack's resources, a premium pack's kept file (LiveEmotes)
+	else if(path == "/js/emotes.js" || path == "/js/emotemotion.js" || path == "/js/dom.js" || path == "/css/emotes.css"
+		|| path == "/js/emotepacks.js" || path == "/js/servers.js" || path == "/js/skinrender.js" || path == "/js/presssounds.js")
+		ServeResource(socket, path, false);
+	// The controller press sounds' recordings (web/sounds/presses/, in the app's resources)
+	else if(path == "/sounds/presses/presses.mp3" || path == "/sounds/presses/presses.json")
+	{
+		QFile file(QStringLiteral(":") + path);
+		if(file.open(QIODevice::ReadOnly))
+			Respond(socket, 200, path.endsWith(".mp3") ? "audio/mpeg" : "application/json", file.readAll(), true);
+		else
+			Respond(socket, 404, "text/plain", "Not found");
+	}
+	// Entrances (web/js/entrances.js draws them as the page does), their drawings from the app: Pop in's
+	// resources, a premium entrance's kept file (LiveEntrances)
+	else if(path == "/js/entrances.js" || path == "/js/entrancemotion.js" || path == "/js/entrancefiles.js")
+		ServeResource(socket, path, false);
+	// The looks' entrances that came as data (style, colours, words), and their typefaces
+	else if(path == "/entrances/list.json")
+		Respond(socket, 200, "application/json",
+			QJsonDocument(QJsonArray::fromVariantList(entrances ? entrances->entranceData() : QVariantList())).toJson(QJsonDocument::Compact));
+	else if(path.startsWith("/entrances/font/"))
+	{
+		static const QRegularExpression name("^/entrances/font/([a-z0-9-]+)\\.ttf$");
+		const QRegularExpressionMatch m = name.match(path);
+		const QByteArray ttf = m.hasMatch() && entrances ? entrances->Font(m.captured(1)) : QByteArray();
+		if(ttf.isEmpty())
+			Respond(socket, 404, "text/plain", "Not found");
+		else
+			Respond(socket, 200, "font/ttf", ttf);
+	}
+	else if(path.startsWith("/img/entrances/"))
+	{
+		static const QRegularExpression name("^/img/entrances/([a-z0-9-]+)/([a-z0-9-]+)\\.svg$");
+		const QRegularExpressionMatch m = name.match(path);
+		const QByteArray svg = m.hasMatch() && entrances ? entrances->Picture(m.captured(1), m.captured(2)) : QByteArray();
+		if(svg.isEmpty())
+			Respond(socket, 404, "text/plain", "Not found");
+		else
+			Respond(socket, 200, "image/svg+xml", svg);
+	}
+	// The looks' packs that came as data (their names, motions and colours), for the page's motions
+	else if(path == "/emotes/packs.json")
+		Respond(socket, 200, "application/json",
+			QJsonDocument(QJsonArray::fromVariantList(emotes ? emotes->packData() : QVariantList())).toJson(QJsonDocument::Compact));
+	else if(path.startsWith("/img/emotes/"))
+	{
+		static const QRegularExpression name("^/img/emotes/([a-z0-9-]+)/([a-z0-9-]+)\\.svg$");
+		const QRegularExpressionMatch m = name.match(path);
+		const QByteArray svg = m.hasMatch() && emotes ? emotes->Picture(m.captured(1), m.captured(2)) : QByteArray();
+		if(svg.isEmpty())
+			Respond(socket, 404, "text/plain", "Not found");
+		else
+			Respond(socket, 200, "image/svg+xml", svg);
+	}
 	// Twitch alerts: /alerts, transparent, one card at a time with its sound
 	else if(path == "/alerts")
 		ServeResource(socket, "/alerts.html", false);

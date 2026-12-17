@@ -27,6 +27,8 @@ enum LiveLooks {
     static var heldKinds: () -> [Int] = { [] }
     /// Set by the app: Settings › Controller skins at Bought on Ko-fi (Redeem a code).
     static var openSkins: (() -> Void)?
+    /// Set by the app: the shop for oneself on Controller skins (a shelf, or one thing's page).
+    static var openShop: ((String, String) -> Void)?
 
     static func valid(_ id: String) -> Bool {
         guard let first = id.unicodeScalars.first, id.count <= 40 else { return false }
@@ -48,6 +50,55 @@ enum LiveLooks {
         return dir
     }
 
+    /// Set by the app (LooksNotice.connect): your name and picture, for a look's set shown.
+    static var me: () -> (String, Data?) = { ("", nil) }
+
+    /**
+     * A look's set as it stands for this player (Stream scenes' Use the whole set, setstage.js): of its
+     * controller skin (`skin`, `version`, `skinEarned`), nameplate (`plate`) and emote pack (`pack`)
+     * whether each is one's own (a supporter's but an earned one, or by its proof here) and in use.
+     * `use`: the owned ones put in use first (the skin needs its file here). Each stays changeable on its
+     * own afterwards. The entrance joins once one can choose one's own.
+     */
+    static func lookSet(_ a: [String: Any], use: Bool) -> [String: Any] {
+        let s = AppSettings()
+        let supporter = !s.validSupporterKey.isEmpty
+        let kept = s.proofs
+        let seed = s.installationSeed
+        func form(_ v: Any?) -> String {
+            let t = v as? String ?? ""
+            return t.range(of: "^[a-z0-9][a-z0-9-]{0,39}$", options: .regularExpression) != nil ? t : ""
+        }
+        let skin = form(a["skin"])
+        let version = (a["version"] as? NSNumber)?.intValue ?? 0
+        let plate = form(a["plate"])
+        let pack = form(a["pack"])
+        var skinOwned = !skin.isEmpty && supporter && !(a["skinEarned"] as? Bool ?? false)
+        if !skin.isEmpty, !skinOwned, let seed, seed.count == 32 {
+            var out = [CChar](repeating: 0, count: 512)
+            skinOwned = seed.withUnsafeBytes { ct_proof_pick(kept, $0.bindMemory(to: UInt8.self).baseAddress, skin, &out, out.count) } != 0
+        }
+        var plateOwned = !plate.isEmpty && supporter && plate != "kindred"
+        if !plate.isEmpty, !plateOwned, let seed, seed.count == 32 {
+            plateOwned = seed.withUnsafeBytes { ct_plate_owned(plate, kept, $0.bindMemory(to: UInt8.self).baseAddress) } != 0
+        }
+        let packOwned = !pack.isEmpty && Emotes.packs(proofs: kept, seed: seed).contains(pack)
+        if use {
+            if skinOwned, version > 0, FileManager.default.fileExists(atPath: s.skinFile(skin, version: version).path) {
+                s.lookKind = Int(CT_LOOK_SKIN)
+                s.lookSkin = skin
+                s.lookSkinVersion = version
+            }
+            if plateOwned { s.plate = plate }
+            if packOwned { s.emotePack = pack }
+        }
+        func piece(_ owned: Bool, _ inUse: Bool) -> [String: Any] { ["owned": owned, "inUse": inUse] }
+        return ["ok": true,
+                "skin": piece(skinOwned, !skin.isEmpty && s.lookKind == Int(CT_LOOK_SKIN) && s.lookSkin == skin),
+                "plate": piece(plateOwned, !plate.isEmpty && s.plate == plate),
+                "pack": piece(packOwned, !pack.isEmpty && s.emotePack == pack)]
+    }
+
     /// A message of a page whose type starts with "look": true when it was one of the looks'.
     static func handle(_ message: [String: Any], reply: @escaping (String) -> Void) -> Bool {
         switch message["type"] as? String ?? "" {
@@ -63,11 +114,38 @@ enum LiveLooks {
             }
         case "look-open-skins":
             DispatchQueue.main.async { openSkins?() }
+        case "look-open-shop":
+            let only = message["only"] as? String ?? ""
+            let what = message["what"] as? String ?? ""
+            DispatchQueue.main.async { openShop?(only, what) }
         case "look-remove":
             let id = message["id"] as? String ?? ""
             work.async { remove(id) }
         case "look-install":
             break // not used by the pages (bridge.js): installs go through look-call
+        // A look's set shown (this week's showcase, Stream scenes' stage): your name and picture, the
+        // looks server's list for a look's nameplate, a premium emote pack's or entrance's file, fetched
+        // and checked as for a session's display, only to be seen
+        case "look-me":
+            let (name, avatar) = me()
+            let picture = avatar.map { "data:image/jpeg;base64," + $0.base64EncodedString() } ?? ""
+            DispatchQueue.main.async { reply("ctLive.me(\(liveJson(["name": name.isEmpty ? "Player" : name, "avatar": picture])))") }
+        case "look-plates":
+            guard let url = URL(string: LooksWeb.looksURL + "?v=1") else { break }
+            URLSession.shared.dataTask(with: url) { data, _, _ in
+                guard let data, data.count <= 1024 * 1024, let text = String(data: data, encoding: .utf8) else { return }
+                DispatchQueue.main.async { reply("ctLive.plates(\(jsQuote(text)))") }
+            }.resume()
+        case "look-emote-pack":
+            if let pack = message["pack"] as? String {
+                Emotes.wantPack(pack) { data in reply("ctLive.emotePack(\(jsQuote(data.base64EncodedString())))") }
+            }
+        case "look-plate-art":
+            Plates.wanted(message) { b64 in DispatchQueue.main.async { reply("ctLive.plateArt(\(jsQuote(b64)))") } }
+        case "look-entrance":
+            if let entrance = message["entrance"] as? String {
+                Entrances.want(entrance) { data in reply("ctLive.entrance(\(jsQuote(data.base64EncodedString())))") }
+            }
         default:
             return false
         }
@@ -129,6 +207,10 @@ enum LiveLooks {
             skinFile(a["id"] as? String ?? "", version: (a["version"] as? NSNumber)?.intValue ?? 0, done: done)
         case "shape":
             done(["shape": AppSettings().shape, "held": onMain(heldKinds)])
+        case "setState":
+            done(lookSet(a, use: false))
+        case "useSet":
+            done(lookSet(a, use: true))
         case "open":
             if let s = a["url"] as? String, let url = URL(string: s), url.scheme == "https",
                let host = url.host?.lowercased(), host == "ko-fi.com" || host.hasSuffix(".ko-fi.com") {
@@ -266,6 +348,12 @@ enum LiveLooks {
         if let why = r.error { return ["ok": false, "error": why] }
         sync()
         return ["ok": true, "id": r.id ?? ""]
+    }
+
+    /// A look's picture as the app keeps it (/look/-preview/<id>), for the start screen's "New this week"; nil without.
+    static func previewImage(_ id: String) -> UIImage? {
+        guard valid(id), let f = previewFile(id), let data = try? Data(contentsOf: f) else { return nil }
+        return UIImage(data: data)
     }
 
     private static func previewFile(_ id: String) -> URL? {

@@ -55,6 +55,16 @@ class Keep(private val context: Context) {
     var musicVolume: Int
         get() = prefs.getInt("vol_music", 80)
         set(v) = prefs.edit().putInt("vol_music", v).apply()
+    /**
+     * The others' controller presses heard while a session shows everybody's controller (web/js/presssounds.js
+     * in the display), and how loud, 0..100: on and quiet unless changed, as the desktop's.
+     */
+    var pressSounds: Boolean
+        get() = prefs.getBoolean("press_sounds", true)
+        set(v) = prefs.edit().putBoolean("press_sounds", v).apply()
+    var pressVolume: Int
+        get() = prefs.getInt("press_volume", 50)
+        set(v) = prefs.edit().putInt("press_volume", v.coerceIn(0, 100)).apply()
     /** Network & invites: the meeting point, and the STUN server ("" the default, "off", or one's own). */
     var meet: Boolean
         get() = prefs.getBoolean("meet", true)
@@ -228,6 +238,13 @@ class Keep(private val context: Context) {
     var lobby: Boolean
         get() = prefs.getBoolean("lobby", true)
         set(v) = prefs.edit().putBoolean("lobby", v).apply()
+    /** Emotes: the pack the controller's wheel sends from (the picker's and the wheel's last); the wheel on or off. */
+    var emotePack: String
+        get() = prefs.getString("emote_pack", "free") ?: "free"
+        set(v) = prefs.edit().putString("emote_pack", v).apply()
+    var emoteWheel: Boolean
+        get() = prefs.getBoolean("emote_wheel", true)
+        set(v) = prefs.edit().putBoolean("emote_wheel", v).apply()
 
     // ---- Controller skins (looks.html says what is chosen; the app keeps what a session needs)
 
@@ -257,6 +274,47 @@ class Keep(private val context: Context) {
     var supporterKey: String
         get() = prefs.getString("supporter_key", "") ?: ""
         set(v) = prefs.edit().putString("supporter_key", v).apply()
+    /** One's nameplate as chosen on Controller skins ("" for none); shown only while one owns it (ownPlate()). */
+    var plate: String
+        get() = prefs.getString("plate", "") ?: ""
+        set(v) = prefs.edit().putString("plate", v).apply()
+
+    /**
+     * The nameplate friends and everybody in a session see (docs/controller-skins.md "Nameplates"): the
+     * one chosen, while it is one's own (a supporter's, or by a proof kept here); "" for none.
+     * `look` is ownLook() where the caller has it already (whether one supports the project).
+     */
+    fun ownPlate(look: OwnLook = ownLook()): String = platePicked(look.supporter, look.seed, look.proofs)
+
+    private fun platePicked(supporter: Boolean, seed: ByteArray?, kept: String): String {
+        val id = plate
+        // The apps' own or a look's own of the looks server's list: by its form (the proof says whose it is)
+        if (id.isEmpty() || !Regex("^[a-z0-9][a-z0-9-]{0,31}$").matches(id)) return ""
+        // A supporter has every one sold; Kindred (Bring your friends) only by its proof
+        if (supporter && id != "kindred") return id
+        return if (seed != null && Native.plateOwned(id, kept, seed)) id else ""
+    }
+
+    /** One's entrance as chosen on Controller skins ("" for Pop in); worn only while one owns it (ownEntrance()). */
+    var entrance: String
+        get() = prefs.getString("entrance", "") ?: ""
+        set(v) = prefs.edit().putString("entrance", v).apply()
+
+    /**
+     * The entrance everybody sees one arrive in (docs/entrances.md): the one chosen, while it is one's own (a
+     * supporter's, but Kindred; or by a proof kept here); "" for Pop in. As ownPlate().
+     */
+    fun ownEntrance(look: OwnLook = ownLook()): String = entrancePicked(look.supporter, look.seed, look.proofs)
+
+    private fun entrancePicked(supporter: Boolean, seed: ByteArray?, kept: String): String {
+        val id = entrance
+        // The apps' own or a look's own of the looks server's list: by its form; never Pop in, everybody's
+        if (id.isEmpty() || id == "hello" || !Regex("^[a-z0-9][a-z0-9-]{0,31}$").matches(id)) return ""
+        // A supporter has every one sold; Kindred (Bring your friends) only by its proof
+        if (supporter && id != "kindred") return id
+        return if (seed != null && Native.entranceOwned(id, kept, seed)) id else ""
+    }
+
     /** The looks server's proofs of what this installation bought, and the supporter's one, one per line. */
     var proofs: String
         get() = prefs.getString("proofs", "") ?: ""
@@ -306,11 +364,14 @@ class Keep(private val context: Context) {
             val file = skinFile(lookSkin, lookSkinVersion).takeIf { it.exists() }?.readBytes()
             val proof = if (seed != null) Native.proofPick(kept, seed, lookSkin) ?: "" else ""
             if (file != null && Native.skinCheck(file))
-                return OwnLook(Native.LOOK_SKIN, skin = file, supporter = supporter, proof = proof, seed = seed, proofs = kept)
+                return OwnLook(Native.LOOK_SKIN, skin = file, supporter = supporter, proof = proof, seed = seed, proofs = kept,
+                    plate = platePicked(supporter, seed, kept), entrance = entrancePicked(supporter, seed, kept))
         }
         if (lookKind == Native.LOOK_COLOUR || lookKind == Native.LOOK_COLOURS)
-            return OwnLook(lookKind, lookColour, lookColourDs4, lookColourXb, supporter = supporter, seed = seed, proofs = kept)
-        return OwnLook(supporter = supporter, seed = seed, proofs = kept)
+            return OwnLook(lookKind, lookColour, lookColourDs4, lookColourXb, supporter = supporter, seed = seed, proofs = kept,
+                plate = platePicked(supporter, seed, kept), entrance = entrancePicked(supporter, seed, kept))
+        return OwnLook(supporter = supporter, seed = seed, proofs = kept, plate = platePicked(supporter, seed, kept),
+            entrance = entrancePicked(supporter, seed, kept))
     }
 
     /**

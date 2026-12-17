@@ -58,6 +58,8 @@ add_library(coplay STATIC
 	src/gamecomputer_pads.cpp
 	src/gamecomputer_steam.cpp
 	src/skin.cpp
+	src/emotepack.cpp
+	src/nameplateart.cpp
 	src/supporter.cpp
 	src/ownership.cpp
 	src/host.cpp

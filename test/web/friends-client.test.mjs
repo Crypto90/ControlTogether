@@ -760,6 +760,105 @@ test('a friend\'s controller: on the card from the start, there at once when it 
     b.close();
   });
 
+test('what a friend owns: told on becoming friends and when it changes, junk left out, forgotten once switched off',
+  { timeout: 120000 }, async (t) => {
+    if (!PHP) {
+      t.skip('php is not installed');
+      return;
+    }
+    const { url } = await friendsServer();
+    const a = await makeClient(url, 'Alice');
+    const b = await makeClient(url, 'Bob');
+    // Known before friends: told with the friends key
+    await a.setOwned({ items: ['skin:walnut', 'look:ember', 'Bad Item', 'hat:red', 'plate:aurora'], all: false });
+    await a.enable();
+    await b.enable();
+    await settle(a, b);
+    await befriend(a, b);
+    await until('Bob knows what Alice owns', async () => {
+      await refresh(b);
+      return !!entry(b.friends, 'fp', a.fingerprint).owned;
+    });
+    assert.deepEqual(entry(b.friends, 'fp', a.fingerprint).owned, { items: ['look:ember', 'plate:aurora', 'skin:walnut'], all: false });
+    assert.equal(entry(a.friends, 'fp', b.fingerprint).owned, null, 'Bob\'s browser owns nothing it could tell');
+    // A change: told again
+    await a.setOwned({ items: ['skin:walnut', 'look:ember', 'plate:aurora', 'emotes:neon'], all: true });
+    await settle(a, b);
+    await until('Bob sees the change', async () => {
+      await refresh(b);
+      return entry(b.friends, 'fp', a.fingerprint).owned?.all === true;
+    });
+    assert.ok(entry(b.friends, 'fp', a.fingerprint).owned.items.includes('emotes:neon'));
+    // Switched off: the friends forget it
+    assert.equal(a.shareOwned, true);
+    await a.setShareOwned(false);
+    assert.equal(a.shareOwned, false);
+    await settle(a, b);
+    await until('Bob forgot it', async () => {
+      await refresh(b);
+      return entry(b.friends, 'fp', a.fingerprint).owned === null;
+    });
+    a.close();
+    b.close();
+  });
+
+test('a friend\'s nameplate, and Bring your friends: the invite on the card, who came, time played, one vouch',
+  { timeout: 120000 }, async (t) => {
+    if (!PHP) {
+      t.skip('php is not installed');
+      return;
+    }
+    const { url } = await friendsServer();
+    const nova = await makeClient(url, 'Nova');
+    const leo = await makeClient(url, 'Leo');
+    await nova.setPlate('aurora');
+    await nova.setInvite('k7m2p9x4qa');
+    await nova.setInvite('not an invite');
+    await nova.setInvite('k7m2p9x4qa');
+    await nova.enable();
+    await leo.enable();
+    await settle(nova, leo);
+    // Leo is new here and adds Nova with her link: he came through her, and she learns it
+    await befriend(leo, nova);
+    assert.equal(entry(leo.friends, 'fp', nova.fingerprint).plate, 'aurora');
+    assert.equal(entry(nova.friends, 'fp', leo.fingerprint).plate, '');
+    assert.deepEqual(leo.bring.came, { fp: nova.fingerprint, name: 'Nova', r: 'k7m2p9x4qa', minutes: 0, vouched: false });
+    assert.deepEqual(nova.bring.brought.map((f) => [f.name, f.minutes, f.done]), [['Leo', 0, false]]);
+    // Playing together: counted for both, by the names in the session
+    const vouches = [];
+    leo.addEventListener('vouch', (e) => vouches.push(e.detail));
+    for (let i = 0; i < 39; i++) {
+      await leo.played(['Nova', 'Mia'], 30000);
+      await nova.played(['Leo'], 30000);
+    }
+    assert.equal(leo.bring.came.minutes, 19);
+    assert.equal(vouches.length, 0);
+    await leo.played(['Mia'], 30000);
+    assert.equal(leo.bring.came.minutes, 19, 'not without Nova');
+    await leo.played(['Nova'], 30000);
+    await nova.played(['Leo'], 30000);
+    assert.deepEqual(vouches, [{ fp: nova.fingerprint, r: 'k7m2p9x4qa' }]);
+    assert.deepEqual(nova.bring.brought.map((f) => [f.minutes, f.done]), [[20, true]]);
+    // Until the app has vouched, asked again with more time; then never
+    await leo.played(['Nova'], 30000);
+    assert.equal(vouches.length, 2);
+    await leo.vouched(nova.fingerprint);
+    await leo.played(['Nova'], 30000);
+    assert.equal(vouches.length, 2);
+    assert.equal(leo.bring.came.vouched, true);
+    // Not new any more: a third one's invite brings nothing
+    const mia = await makeClient(url, 'Mia');
+    await mia.setInvite('a2b3c4d5e6');
+    await mia.enable();
+    await settle(mia, leo);
+    await befriend(leo, mia);
+    assert.equal(leo.bring.came.fp, nova.fingerprint);
+    assert.deepEqual(mia.bring.brought, []);
+    nova.close();
+    leo.close();
+    mia.close();
+  });
+
 test('friend codes: the next one when another identity has it, none from a server that does not know them, gone when switched off',
   { timeout: 120000 }, async (t) => {
     if (!PHP) {
@@ -1708,7 +1807,9 @@ test('the page and the app: a request the app takes, statuses, and chats both wa
   const peerCode = (await peer.line((l) => l.startsWith('CODE '))).slice(5);
   assert.match(peerCode, /^[0-9]{4} [0-9]{4} [0-9]{4}$/);
   const byCode = await c.lookUp(peerCode);
-  assert.ok(byCode.ok && byCode.name === 'Mara' && byCode.fp === peerFp && byCode.link === link);
+  // The page shows links in the new scheme (controltogether://), the app's wire stays psrpt://: the same friend
+  const sameLink = (a, b) => a.replace(/^[a-z]+:\/\//, '') === b.replace(/^[a-z]+:\/\//, '');
+  assert.ok(byCode.ok && byCode.name === 'Mara' && byCode.fp === peerFp && sameLink(byCode.link, link));
   assert.match(c.friendCode, /^[0-9]{4} [0-9]{4} [0-9]{4}$/);
   peer.say(`code ${c.friendCode}`);
   await peer.line((l) => l === `LOOKED ${c.fingerprint} Bea in a browser`);

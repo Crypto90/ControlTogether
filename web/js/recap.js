@@ -8,6 +8,8 @@
 // and the phone apps (their web view), and by the app's GameNightPicture.qml the same way.
 
 import { padCanvas } from './padcanvas.js';
+import { drawFrame, fillName, nameplateOf } from './nameplates.js';
+import { plateArtReady } from './platesart.js';
 
 export const RECAP_W = 1080;
 export const RECAP_H = 1350;
@@ -192,6 +194,8 @@ async function people(ctx, list, top, face) {
     return padCanvas(p.pad, Math.round(face * (kind === 'skin' ? 1.02 : 0.9)), { skin: p.skin || null }).catch(() => null);
   }));
   const pictures = await Promise.all(shown.map((p) => loadImage(p.avatarUrl || '')));
+  // Their nameplates' decorations, still pictures (platesart.js): the picture is made once
+  const arts = await Promise.all(shown.map((p) => (nameplateOf(p.plate) ? plateArtReady(p.plate) : null)));
   shown.forEach((p, i) => {
     const cx = xs[i] + slot / 2;
     const cy = top + face / 2;
@@ -219,6 +223,9 @@ async function people(ctx, list, top, face) {
     ctx.beginPath();
     ctx.arc(cx, cy, face / 2 + 2, 0, Math.PI * 2);
     ctx.stroke();
+    // Their nameplate's frame (nameplates.js), where they have one
+    const plate = nameplateOf(p.plate);
+    drawFrame(ctx, plate, cx, cy, face / 2 + 2, undefined, arts[i], 2);
     const pad = pads[i];
     if (pad) {
       ctx.save();
@@ -233,8 +240,7 @@ async function people(ctx, list, top, face) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.font = `700 ${Math.round(face * 0.23)}px ${FONT}`;
-    ctx.fillStyle = TEXT;
-    ctx.fillText(fit(ctx, p.name || 'A friend', slot + 10), cx, top + face + face * 0.52);
+    fillName(ctx, plate, fit(ctx, p.name || 'A friend', slot + 10), cx, top + face + face * 0.52, TEXT);
   });
 }
 

@@ -15,7 +15,10 @@ on:
       # The apps carry the page's Friends, Overlays and Controller skins
       - 'web/**'
       - '.github/workflows/mobile.yml'
+  # Pull requests into main only: one stacked on another branch builds once its base is main
   pull_request:
+    branches:
+      - main
     paths:
       - 'mobile/**'
       - 'coplay/**'
@@ -38,6 +41,12 @@ on:
 
 permissions:
   contents: read
+
+# A newer push to the same branch replaces the run that is still going (as build.yml does); a
+# release's run (a tag, or the one build.yml calls) is never cancelled
+concurrency:
+  group: mobile-${{ github.ref }}-${{ inputs.release && 'release' || 'check' }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') && !inputs.release }}
 
 jobs:
   core:
@@ -175,7 +184,8 @@ jobs:
           CT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.CT_ANDROID_KEYSTORE_PASSWORD }}
           CT_ANDROID_KEY_ALIAS: ${{ secrets.CT_ANDROID_KEY_ALIAS }}
           CT_ANDROID_KEY_PASSWORD: ${{ secrets.CT_ANDROID_KEY_PASSWORD }}
-        run: gradle assembleRelease -PctNdkVersion="$NDK_VERSION" -PctCmakeVersion="$CMAKE_VERSION" --stacktrace
+        # and the JVM tests (app/src/test)
+        run: gradle assembleRelease testReleaseUnitTest -PctNdkVersion="$NDK_VERSION" -PctCmakeVersion="$CMAKE_VERSION" --stacktrace
       - name: Name the APK
         env:
           RELEASE: ${{ inputs.release }}

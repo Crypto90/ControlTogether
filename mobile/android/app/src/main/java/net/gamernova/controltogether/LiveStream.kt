@@ -6,9 +6,11 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -23,6 +25,17 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
+ * A state every composition can read, whichever thread makes it. LiveStream is made by what touches it
+ * first, and that can be hosting's own thread (HostShare.onState, hostState) while the hosting screen
+ * is being composed. A state made outside a snapshot cannot be read in a composition that began
+ * before it, and LiveBadge's read of [LiveStream.state] stopped the app ("Reading a state that was
+ * created after the snapshot was taken", 2026-12-15). Made in a snapshot, Compose gives it a first
+ * value that every snapshot reads (LiveStreamStateTest).
+ */
+private fun <T> liveState(value: T): MutableState<T> =
+    if (Snapshot.isInSnapshot) mutableStateOf(value) else Snapshot.withMutableSnapshot { mutableStateOf(value) }
+
+/**
  * Going live, as the desktop's LiveController does it (gui/src/livecontroller.cpp,
  * docs/live-streaming.md): the settings and the key, Go live and Stop live, the numbers every half a
  * second, and telling the session: the others see LIVE next to this player's name once the stream
@@ -35,34 +48,34 @@ import kotlin.math.min
  * are in cpp/live_jni.cpp); LivePicture draws and encodes the picture; the stream's page (live.html,
  * LiveWeb.kt) draws the display, the scenes, the alerts and the Twitch elements; LiveSound plays the
  * alerts' sounds and the scenes' music into the mix. Everything here runs on the main thread, except
- * the display's feed (the session's threads), which only hands on.
+ * the display's feed (the session's threads) and the host's state (hostState), which only hand on.
  */
 object LiveStream {
     /** "off", "connecting", "live", "reconnecting" or "failed". */
-    var state by mutableStateOf("off")
+    var state by liveState("off")
         private set
     /** kbps, frames, dropped, seconds, reconnects, encoder, error, server. */
-    var stats by mutableStateOf(JSONObject())
+    var stats by liveState(JSONObject())
         private set
     /** What is missing for going live, under the buttons for a moment (the desktop's 8 s). */
-    var problem by mutableStateOf("")
+    var problem by liveState("")
         private set
     /** The scene viewers see now and the one chosen ("game": none). */
-    var sceneShown by mutableStateOf("game")
+    var sceneShown by liveState("game")
         private set
-    var sceneChosen by mutableStateOf("game")
+    var sceneChosen by liveState("game")
         private set
     /** What the menu's Alerts shows (live.html's {type:'alerts'}). */
-    var alerts by mutableStateOf(JSONObject())
+    var alerts by liveState(JSONObject())
         private set
     /** The live settings page, while it is open. */
-    var settingsPage by mutableStateOf<LivePage?>(null)
+    var settingsPage by liveState<LivePage?>(null)
         private set
     /** The stream's page, while live. */
-    var stage by mutableStateOf<LivePage?>(null)
+    var stage by liveState<LivePage?>(null)
         private set
     /** A Just talk session (no game shared): "The game" is the plain view. */
-    var talkOnly by mutableStateOf(false)
+    var talkOnly by liveState(false)
         private set
 
     val live: Boolean get() = state == "connecting" || state == "live" || state == "reconnecting"
@@ -554,7 +567,7 @@ object LiveStream {
     }
 
     /** The settings page is one of Settings' pages (ui/SettingsWeb.kt), not laid over everything. */
-    var settingsEmbedded by mutableStateOf(false)
+    var settingsEmbedded by liveState(false)
         private set
 
     /**
@@ -753,4 +766,5 @@ private class LiveFan(private val hud: DisplayFeed?) : DisplayFeed {
     override fun inputs(json: String) { hud?.inputs(json); LiveStream.feedInputs(json) }
     override fun blob(hash: String, data: ByteArray, skin: Boolean) { hud?.blob(hash, data, skin); LiveStream.feedBlob(hash, data, skin) }
     override fun cam(slot: Int, jpeg: ByteArray) { hud?.cam(slot, jpeg); LiveStream.feedCam(slot, jpeg) }
+    override fun emote(json: String) { hud?.emote(json) }
 }

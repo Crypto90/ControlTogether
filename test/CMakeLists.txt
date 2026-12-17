@@ -78,6 +78,39 @@ if(TARGET coplay AND Qt6Svg_FOUND)
 	add_test(NAME skins COMMAND skins-unit "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endif()
 
+# Premium emote packs: a kept file the project signed gives its pictures and sounds, nothing else does
+# (gui/src/liveemotes.cpp, docs/emotes.md)
+find_package(Qt6 QUIET COMPONENTS Network)
+if(TARGET coplay AND Qt6Network_FOUND)
+	add_executable(emotepacks-unit emotepacks.cpp "${CMAKE_SOURCE_DIR}/gui/src/liveemotes.cpp"
+		"${CMAKE_SOURCE_DIR}/gui/include/liveemotes.h")
+	target_include_directories(emotepacks-unit PRIVATE "${CMAKE_SOURCE_DIR}/gui/include")
+	target_link_libraries(emotepacks-unit coplay Qt6::Core Qt6::Network)
+	set_target_properties(emotepacks-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON AUTOMOC ON)
+	add_test(NAME emotepacks COMMAND emotepacks-unit)
+	# a look's entrance brings its typeface (QFontDatabase): Qt Gui too
+	if(TARGET Qt6::Gui)
+		add_executable(entrances-unit entrances.cpp "${CMAKE_SOURCE_DIR}/gui/src/liveentrances.cpp"
+			"${CMAKE_SOURCE_DIR}/gui/include/liveentrances.h")
+		target_include_directories(entrances-unit PRIVATE "${CMAKE_SOURCE_DIR}/gui/include")
+		target_link_libraries(entrances-unit coplay Qt6::Core Qt6::Gui Qt6::Network)
+		set_target_properties(entrances-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON AUTOMOC ON)
+		add_test(NAME entrances COMMAND entrances-unit)
+	endif()
+endif()
+
+# Nameplate pictures: a file the project signed gives its pictures, decoded from WebP with FFmpeg as the
+# browsers decode them; nothing else does (gui/src/liveplateart.cpp, docs/controller-skins.md "Nameplates")
+find_package(Qt6 QUIET COMPONENTS Quick)
+if(TARGET coplay AND Qt6Network_FOUND AND Qt6Quick_FOUND AND TARGET FFMPEG::avcodec)
+	add_executable(plateart-unit plateart.cpp "${CMAKE_SOURCE_DIR}/gui/src/liveplateart.cpp"
+		"${CMAKE_SOURCE_DIR}/gui/include/liveplateart.h")
+	target_include_directories(plateart-unit PRIVATE "${CMAKE_SOURCE_DIR}/gui/include")
+	target_link_libraries(plateart-unit coplay Qt6::Core Qt6::Network Qt6::Quick FFMPEG::avcodec FFMPEG::avutil)
+	set_target_properties(plateart-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON AUTOMOC ON)
+	add_test(NAME plateart COMMAND plateart-unit)
+endif()
+
 target_link_libraries(chiaki-unit chiaki-lib munit)
 
 if(CHIAKI_ENABLE_FFMPEG_DECODER)

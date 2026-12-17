@@ -8,6 +8,8 @@ import QtQuick.Shapes
 import org.streetpea.chiaking
 
 import "controls" as C
+import "controls/emotemotion.js" as Motion
+import "controls/entrancemotion.js" as Entrance
 import "scenes"
 
 // The display on top of the game picture: who is playing, their webcams, what
@@ -139,7 +141,8 @@ Item {
      */
     readonly property bool shown: allowed && !!session && (editing || playersElement.wanted || camsElement.wanted || padsElement.wanted
                                       || combinedElement.wanted || (separatePads && cfg.pads_show && players.length > 0)
-                                      || toasts.count > 0 || chatNotes.count > 0 || twitchLayer.shown)
+                                      || toasts.count > 0 || chatNotes.count > 0 || twitchLayer.shown || emotes.length > 0
+                                      || (!broadcast && !!session && !!session.coplayEmoteWheel.shown))
     visible: shown
 
     Keys.onEscapePressed: editing = false
@@ -149,7 +152,39 @@ Item {
         interval: 33
         repeat: true
         running: hud.shown && hud.wantPads
-        onTriggered: hud.padStates = hud.session ? hud.session.coplayPadStates() : ({})
+        onTriggered: {
+            hud.padStates = hud.session ? hud.session.coplayPadStates() : ({});
+            // The others' presses heard with the picture of them (presssounds.h); the stream's copy hears through ours
+            if (hud.session && !hud.broadcast)
+                hud.session.coplayPressLook(hud.padStates, hud.padPlaces(), Chiaki.settings.coplayPressSounds,
+                                            Chiaki.settings.coplayPressVolume);
+        }
+    }
+
+    /**
+     * Where each player's controller is drawn, -1 (the left edge) to 1 (the right edge): their presses are heard
+     * from there. Only the console's controller shown: everybody from it.
+     */
+    function padPlaces() {
+        const out = ({});
+        const place = (item) => {
+            if (!item || !item.visible || hud.width <= 0)
+                return null;
+            const c = item.mapToItem(hud, item.width / 2, 0);
+            return Math.max(-1, Math.min(1, c.x / hud.width * 2 - 1));
+        };
+        const all = place(combinedPad);
+        for (const p of hud.padPlayers)
+            out[String(p.slot)] = all !== null ? all : 0;
+        for (const repeater of [padsRepeater, ownPadsRepeater]) {
+            for (let i = 0; i < repeater.count; i++) {
+                const item = repeater.itemAt(i);
+                const at = item ? place(item) : null;
+                if (at !== null && item.modelData)
+                    out[String(item.modelData.slot)] = at;
+            }
+        }
+        return out;
     }
 
     // A guest only gets the others' inputs when it asks for them
@@ -443,24 +478,73 @@ Item {
                         x: 6
                         spacing: 8
 
-                        // Picture or initial; the ring lights up while talking
-                        C.Avatar {
+                        // Picture or initial; the ring lights up while talking; their nameplate round it
+                        Item {
                             visible: hud.cfg.avatars
                             anchors.verticalCenter: parent.verticalCenter
                             width: 34
                             height: 34
-                            source: chip.modelData.avatarUrl || ""
-                            name: chip.modelData.name || ""
-                            ringWidth: 2
-                            ringColor: chip.isTalking ? hud.green : "transparent"
+
+                            C.Nameplate {
+                                anchors.centerIn: parent
+                                radius: 17
+                                plateId: chip.modelData.plate || ""
+                                running: true
+                            }
+
+                            // Over the nameplate: the picture, and an emote of theirs bursting out of it
+                            C.Avatar {
+                                id: chipAvatar
+                                anchors.fill: parent
+                                source: chip.modelData.avatarUrl || ""
+                                name: chip.modelData.name || ""
+                                ringWidth: 2
+                                ringColor: chip.isTalking ? hud.green : "transparent"
+
+                                // An emote of theirs: the ring in its colour, the emote bursting out of the picture
+                                readonly property var emote: hud.chipEmote(chip.modelData.slot)
+                                readonly property real since: emote ? (hud.emoteNow - emote.start) / 1000 : 0
+                                readonly property var lift: Motion.chipFrame(since)
+                                Rectangle {
+                                    visible: !!chipAvatar.emote
+                                    anchors.centerIn: parent
+                                    width: parent.width + 6
+                                    height: width
+                                    radius: width / 2
+                                    color: "transparent"
+                                    border.width: 3
+                                    border.color: chipAvatar.emote ? hud.emoteColor(chipAvatar.emote) : "transparent"
+                                    opacity: chipAvatar.lift.ring
+                                }
+                                C.EmoteView {
+                                    visible: !!chipAvatar.emote
+                                    anchors.centerIn: parent
+                                    anchors.verticalCenterOffset: chipAvatar.lift.y * size
+                                    size: 46
+                                    scale: chipAvatar.lift.s
+                                    opacity: chipAvatar.lift.o
+                                    pack: chipAvatar.emote ? chipAvatar.emote.pack : "free"
+                                    emote: chipAvatar.emote ? chipAvatar.emote.emote : "gg"
+                                    seed: chipAvatar.emote ? chipAvatar.emote.seed + 1 : 0
+                                    elapsed: chipAvatar.emote ? chipAvatar.since : -1
+                                }
+                            }
                         }
 
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 1
 
+                            // In their nameplate's colours
+                            C.NameText {
+                                visible: hud.cfg.names && !!chip.modelData.plate
+                                pixelSize: 14
+                                text: chip.modelData.name || qsTr("Player %1").arg(chip.modelData.slot + 1)
+                                plateId: chip.modelData.plate || ""
+                            }
+
                             Text {
-                                visible: hud.cfg.names
+                                visible: hud.cfg.names && !chip.modelData.plate
                                 color: chip.isTalking ? hud.green : (hud.plain && chip.modelData.inControl && hud.exclusive ? hud.cyan : "white")
                                 font.pixelSize: 14
                                 font.bold: true
@@ -641,14 +725,18 @@ Item {
         available: !hud.separatePads
 
         Row {
+            id: padsRow
             spacing: 10
 
             Repeater {
+                id: padsRepeater
                 model: hud.padPlayers
 
+                // On one line at the bottom: a shorter controller (a PS4's) keeps its name level with the others'
                 Column {
                     id: padColumn
                     required property var modelData
+                    y: padsRow.height - height
                     spacing: 2
 
                     C.PlayerPad {
@@ -684,6 +772,7 @@ Item {
 
     // Each player's controller by itself, with a place and a size of its own
     Repeater {
+        id: ownPadsRepeater
         model: hud.separatePads ? hud.padPlayers : []
 
         Element {
@@ -737,6 +826,7 @@ Item {
 
             // The console's own controller (a DualSense, a DualShock 4); a computer's game gets the host's
             C.PlayerPad {
+                id: combinedPad
                 player: hud.hostPlayer
                 oneColour: hud.oneColour
                 colours: hud.padColours
@@ -765,6 +855,145 @@ Item {
         }
     }
 
+    // ------------------------------------------------------------ emotes
+    //
+    // Somebody's emote, ours too (StreamSession::coplayEmote): at their name (the chip's picture) and
+    // over the game picture, rising a little with their name under it, in lanes side by side. How they
+    // move is the page's (controls/emotemotion.js); their sound is LiveAlerts::OnEmote's.
+
+    /** The packs that came as data, known to the motions (emotemotion.js) before one of them arrives. */
+    readonly property var emotePacks: Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : [])
+    /** The emotes playing now, the newest last: {key, slot, pack, emote, start (ms), seed, lane}. */
+    property var emotes: []
+    property real emoteNow: 0
+    property int emoteCount: 0
+    readonly property var emoteLanes: [0.36, 0.62, 0.48, 0.7, 0.3, 0.56, 0.42, 0.66]
+
+    function emoteColor(e) {
+        const pack = Motion.packOf(e.pack);
+        const info = pack ? pack.emotes.find((x) => x.id === e.emote) : null;
+        return info ? info.color : hud.accent;
+    }
+    /** The newest emote of a player that still plays at their name, or null. */
+    function chipEmote(slot) {
+        for (let i = emotes.length - 1; i >= 0; --i) {
+            const e = emotes[i];
+            if (e.slot === slot && emoteNow - e.start < Motion.CHIP_SECONDS * 1000)
+                return e;
+        }
+        return null;
+    }
+    function nameOf(slot) {
+        const p = players.find((x) => x.slot === slot);
+        return p ? (p.name || qsTr("Player %1").arg(slot + 1)) : qsTr("Player %1").arg(slot + 1);
+    }
+
+    Connections {
+        target: hud.session
+        function onCoplayEmote(e) {
+            if (hud.editing || !hud.shared)
+                return;
+            const now = Date.now();
+            const list = hud.emotes.filter((x) => now - x.start < Motion.EMOTE_SECONDS * 1000);
+            hud.emoteCount++;
+            list.push({ key: hud.emoteCount, slot: e.slot, pack: e.pack, emote: e.emote, start: now,
+                        seed: (e.id * 7919 + e.slot * 131) | 0, lane: hud.emoteCount % hud.emoteLanes.length });
+            while (list.length > 12)
+                list.shift();
+            hud.emoteNow = now;
+            hud.emotes = list;
+        }
+    }
+
+    FrameAnimation {
+        running: hud.emotes.length > 0
+        onTriggered: {
+            const now = Date.now();
+            hud.emoteNow = now;
+            if (hud.emotes.every((x) => now - x.start >= Motion.EMOTE_SECONDS * 1000))
+                hud.emotes = [];
+        }
+    }
+
+    Item {
+        id: emoteLayer
+        anchors.fill: parent
+        z: 5
+
+        Repeater {
+            model: hud.emotes
+
+            Item {
+                id: flying
+                required property var modelData
+                readonly property real since: (hud.emoteNow - modelData.start) / 1000
+                readonly property var lift: Motion.floatFrame(since)
+                readonly property real size: Math.round(Math.max(84, Math.min(150, hud.height * 0.16)))
+                visible: since < Motion.EMOTE_SECONDS
+                x: Math.round(hud.width * hud.emoteLanes[modelData.lane] - size / 2)
+                y: Math.round(hud.height * 0.5 - size / 2 + lift.y * size)
+                width: size
+                height: size
+                scale: lift.s
+                opacity: lift.o
+
+                C.EmoteView {
+                    anchors.centerIn: parent
+                    size: flying.size
+                    pack: flying.modelData.pack
+                    emote: flying.modelData.emote
+                    seed: flying.modelData.seed
+                    elapsed: flying.since
+                }
+
+                // Whose: their name under it, with the emote's colour
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.bottom
+                    anchors.topMargin: 10
+                    width: emoteName.implicitWidth + 30
+                    height: 26
+                    radius: 13
+                    color: hud.glass
+                    border.width: 1
+                    border.color: Qt.rgba(1, 1, 1, 0.16)
+                    opacity: flying.lift.label
+
+                    Rectangle {
+                        x: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 7
+                        height: 7
+                        radius: 3.5
+                        color: hud.emoteColor(flying.modelData)
+                    }
+                    Text {
+                        id: emoteName
+                        x: 22
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: "white"
+                        font.pixelSize: 13
+                        font.weight: Font.ExtraBold
+                        text: hud.nameOf(flying.modelData.slot)
+                    }
+                }
+            }
+        }
+
+        // Create (Share, View) held on a controller: the eight of the pack, where the thumbs are
+        EmoteWheel {
+            readonly property var w: hud.session ? hud.session.coplayEmoteWheel : ({})
+            visible: !hud.broadcast && !!w.shown
+            anchors.centerIn: parent
+            packId: w.pack || "free"
+            holdName: w.holdName || "Create"
+            padKind: w.padKind || "ps"
+            lit: (w.lit !== undefined && hud.emoteNow - (w.litAt || 0) < 1600) ? w.lit : -1
+            litElapsed: lit >= 0 ? Math.max(0, (hud.emoteNow - (w.litAt || 0)) / 1000) : -1
+            more: hud.session ? hud.session.coplayEmotePacks().length > 1 : false
+        }
+    }
+
     // ------------------------------------------------------------ joined / left
 
     property var knownPlayers: ({})
@@ -774,17 +1003,26 @@ Item {
         if (!shared) {
             knownPlayers = {};
             knownReady = false;
+            entranceQueue = [];
+            entranceNow = null;
             return;
         }
         let now = {};
         for (let i = 0; i < players.length; ++i)
             now[players[i].slot] = players[i].name || qsTr("Player %1").arg(players[i].slot + 1);
-        // Not for everybody who was already there when we came in
-        if (knownReady && cfg.notices) {
-            for (let slot in now) {
-                if (!(slot in knownPlayers))
-                    toasts.append({ text: qsTr("%1 joined").arg(now[slot]), joined: true });
+        // Not for everybody who was already there when we came in: who comes in arrives in their
+        // entrance, which says who it is; a note only without one
+        if (knownReady) {
+            for (let i = 0; i < players.length; ++i) {
+                if (players[i].slot in knownPlayers)
+                    continue;
+                if (cfg.entrances !== false)
+                    arrive(players[i]);
+                else if (cfg.notices)
+                    toasts.append({ text: qsTr("%1 joined").arg(now[players[i].slot]), joined: true });
             }
+        }
+        if (knownReady && cfg.notices) {
             for (let slot in knownPlayers) {
                 if (!(slot in now))
                     toasts.append({ text: qsTr("%1 left").arg(knownPlayers[slot]), joined: false });
@@ -793,6 +1031,73 @@ Item {
         knownPlayers = now;
         if (players.length > 0)
             knownReady = true;
+    }
+
+    // ------------------------------------------------------------ entrances (docs/entrances.md)
+
+    /** Arrivals waiting their turn ({entrance, name, picture, accent, seed, asked}) and the one playing. */
+    property var entranceQueue: []
+    property var entranceNow: null
+    property real entranceElapsed: -1
+    /** A colour a seat, for the name until nameplates give one. */
+    readonly property var entranceAccents: ["#5ff0ff", "#ff5fa2", "#34d399", "#ffd84d", "#c77dff", "#8c52ff", "#ff8a3d", "#4dd0e1"]
+
+    /** The looks' entrances that came as data (their style, colours, words), known to the motion before one plays. */
+    readonly property var entranceData: Entrance.setEntranceData(Chiaki.entrances ? Chiaki.entrances.entrances : [])
+
+    function arrive(p) {
+        // a look's entrance may not be known yet: it is fetched, and plays once its file is here
+        const id = p.entrance && /^[a-z0-9-]{1,32}$/.test(p.entrance) ? p.entrance : "hello";
+        if (id !== "hello" && Chiaki.entrances)
+            Chiaki.entrances.want(id);
+        const q = entranceQueue.slice();
+        q.push({ entrance: id, name: p.name || qsTr("Player %1").arg(p.slot + 1), picture: p.avatarUrl || "",
+                 accent: entranceAccents[p.slot % entranceAccents.length], seed: p.slot * 7 + q.length, asked: Date.now() });
+        entranceQueue = q.slice(-6);
+    }
+
+    // One at a time; a premium one waits a moment for its file, then plays as Pop in rather than not at all
+    FrameAnimation {
+        running: hud.entranceNow !== null || hud.entranceQueue.length > 0
+        onTriggered: {
+            const now = Date.now();
+            if (!hud.entranceNow && hud.entranceQueue.length > 0) {
+                const next = hud.entranceQueue[0];
+                const ready = !Chiaki.entrances || Chiaki.entrances.ready(next.entrance);
+                if (!ready && now - next.asked < 1500)
+                    return;
+                hud.entranceQueue = hud.entranceQueue.slice(1);
+                hud.entranceNow = Object.assign({}, next, { entrance: ready ? next.entrance : "hello", start: now });
+                if (Chiaki.alerts)
+                    Chiaki.alerts.playEntrance(hud.entranceNow.entrance);
+            }
+            if (hud.entranceNow) {
+                const t = (now - hud.entranceNow.start) / 1000;
+                if (t > Entrance.ENTRANCE_SECONDS) {
+                    hud.entranceNow = null;
+                    hud.entranceElapsed = -1;
+                } else {
+                    hud.entranceElapsed = t;
+                }
+            }
+        }
+    }
+
+    C.EntranceView {
+        anchors.fill: parent
+        z: 6
+        visible: hud.entranceNow !== null && hud.entranceElapsed >= 0
+        entrance: hud.entranceNow ? hud.entranceNow.entrance : "hello"
+        elapsed: hud.entranceNow ? hud.entranceElapsed : -1
+        seed: hud.entranceNow ? hud.entranceNow.seed : 0
+        name: hud.entranceNow ? hud.entranceNow.name : ""
+        picture: hud.entranceNow ? hud.entranceNow.picture : ""
+        accent: hud.entranceNow ? hud.entranceNow.accent : "#8c52ff"
+        atY: 0.3
+        // the banner a twelfth of the picture's height, never so wide that it leaves it
+        unit: Math.min(hud.height * 0.08, hud.width / 7.4)
+        art: (e, piece) => Chiaki.entrances ? Chiaki.entrances.picture(e, piece) : ""
+        lookFont: hud.entranceNow && Chiaki.entrances ? (hud.entranceData, Chiaki.entrances.font(hud.entranceNow.entrance)) : ""
     }
 
     ListModel {

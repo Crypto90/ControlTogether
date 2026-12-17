@@ -226,6 +226,19 @@ enum class PacketType : uint8_t
 	 * Hello says kAbilityStats send it. Older hosts ignore it, relays pass it on.
 	 */
 	StatsUp = 0x36,
+	/**
+	 * guest -> host, from 1.3.0: an emote (EmoteUp): a reaction that plays at the player's name and
+	 * over everybody's picture. Sent twice, a moment apart; the host acts on each `id` once, at most
+	 * one a second for each player (kEmoteGapMs), and only from a pack the guest owns. Older hosts
+	 * ignore it.
+	 */
+	EmoteUp = 0x37,
+	/**
+	 * host -> guest, from 1.3.0: somebody's emote, the host's own too (Emote), to everybody. Sent
+	 * twice, a moment apart; a guest plays each (slot, id) once. Apps, pages and relays that do not
+	 * know it pass it on or ignore it, and an emote of a pack an app does not know is not shown.
+	 */
+	Emote = 0x38,
 
 	Bye = 0x40,             // both directions
 	BlobRequest = 0x41,     // both directions
@@ -756,6 +769,13 @@ struct Participant
 	 * host has it completely and has checked that it is the project's.
 	 */
 	PlayerLook look;
+	/**
+	 * From 1.3.0: what the player wears that everybody sees, each "kind:id" (Wear): their nameplate
+	 * ("plate:<id>") and their entrance ("entrance:<id>"). Only what the host has checked; sent after
+	 * whether one controls the host's computer, for players who wear something. Older versions do not
+	 * read it.
+	 */
+	std::vector<std::string> wears;
 };
 
 /** Buttons, triggers and sticks of one player, without touch and motion. */
@@ -925,6 +945,37 @@ struct SessionState
 void WriteSessionState(ByteWriter &w, const SessionState &s);
 bool ReadSessionState(ByteReader &r, SessionState &s);
 
+/*
+ * What a player wears that everybody in the session sees (docs/controller-skins.md "Nameplates"): an
+ * item "kind:id" — "plate:<id>", a nameplate (nameplates.h), and "entrance:<id>", how they arrive
+ * (entrances.h; Pop in, everybody's, is never worn). A guest's Hello carries it with its ownership
+ * proof (ownership.h, the proof's own item), signed for that Hello with the installation's key
+ * (WearChallenge); a supporter's needs none, its supporter's proof covers every item but one never
+ * sold. The host passes on only what it checked (Participant::wears), and a kind it does not know
+ * never: a version that does not know a kind reads past its items and leaves them out.
+ */
+
+/** At most this many items in a Hello and for each player. */
+constexpr size_t kMaxWears = 4;
+/** The longest item ("kind:id"). */
+constexpr size_t kMaxWearItem = 48;
+
+struct Wear
+{
+	std::string item;
+	/** Its ownership proof; empty for a supporter's (or a host's own). */
+	std::string proof;
+	/** The signature of WearChallenge(the Hello's guest_nonce, item); only with a proof. */
+	std::array<uint8_t, 64> sig{};
+};
+
+/** Whether `item` is one this version knows: "plate:<a nameplate's id>" or "entrance:<an entrance's id>". */
+bool ValidWearItem(const std::string &item);
+/** Whether an item needs its ownership proof also from a supporter: one never sold (Kindred). */
+bool WearNeedsProof(const std::string &item);
+/** Of the items worn, the id of the one of `kind` ("plate", "entrance"); "" for none. */
+std::string WornOf(const std::vector<std::string> &wears, const std::string &kind);
+
 struct HelloPayload
 {
 	std::array<uint8_t, kHandshakeNonceSize> guest_nonce{};
@@ -974,6 +1025,11 @@ struct HelloPayload
 	 */
 	std::string supporter_proof;
 	std::array<uint8_t, 64> supporter_sig{};
+	/**
+	 * From 1.3.0: what the guest wears that everybody sees (Wear). After the supporter's proof, which
+	 * is then written also when empty; hosts before 1.3.0 stop reading there. At most kMaxWears.
+	 */
+	std::vector<Wear> wears;
 };
 
 enum HelloAbilities : uint8_t
@@ -1357,6 +1413,96 @@ struct MusicControl
 
 void WriteMusicControl(ByteWriter &w, const MusicControl &c);
 bool ReadMusicControl(ByteReader &r, MusicControl &c);
+
+/*
+ * Emotes (PacketType::EmoteUp, Emote): eight to a pack, "free" for everybody, the others for whoever
+ * owns them (an ownership proof "emote:<pack>", ownership.h) or supports the project. What they look
+ * like and how they move is the apps' (web/js/emotemotion.js); on the wire they are a pack's id and
+ * a number.
+ */
+
+/** The pack everybody has. */
+constexpr char kFreeEmotePack[] = "free";
+/** The longest id of a pack (the looks server's ids: a-z, 0-9 and -). */
+constexpr size_t kMaxEmotePack = 32;
+/** How many emotes a pack has: the keys 1 to 8. */
+constexpr uint8_t kEmotesPerPack = 8;
+/** A player sends no more than one emote in this long; the host drops what comes faster. */
+constexpr uint32_t kEmoteGapMs = 1000;
+/** What the host lets through a little early, for packets on the way that came closer together. */
+constexpr uint32_t kEmoteGapSlackMs = 100;
+/** Each emote is sent twice (lost packets), this long apart. */
+constexpr uint32_t kEmoteRepeatMs = 120;
+
+/** Whether `pack` can be a pack's id: 1 to kMaxEmotePack of a-z, 0-9 and -. */
+bool ValidEmotePack(const std::string &pack);
+
+/**
+ * A pack that is earned and never sold (Kindred, earned with Bring your friends): a supporter does not have
+ * it by being one, and needs its ownership proof like anybody else.
+ */
+bool EmotePackEarned(const std::string &pack);
+
+/**
+ * A pack and its emotes in their order, as web/js/emotemotion.js has them (test/web/emotes.test.mjs keeps the
+ * two alike): the desktop's and the phones' list of packs and the names your game night reads
+ * (coplay/highlights.h). Only the free pack (web/img/emotes/free/<id>.svg); every other comes as data, in its
+ * signed file (SetEmotePackData).
+ */
+struct EmotePackNames
+{
+	const char *id;
+	const char *emotes[kEmotesPerPack];
+};
+/** The packs this version knows of its own: the free one. */
+extern const EmotePackNames kEmotePacks[];
+extern const size_t kEmotePackCount;
+/** The id of a pack's emote ("fire"), or "" for one this version does not know. */
+std::string EmoteName(const std::string &pack, uint8_t index);
+/**
+ * The packs that come as data (every pack but the free one: its signed file names its emotes and their feelings),
+ * told by the app once it has a pack's file (gui/src/liveemotes.cpp, the phone apps' ct_emote_pack_data), so
+ * that EmoteName, EmoteNightName and EmotePackIds know them too. A pack of the table above is never replaced.
+ * emotes: kEmotesPerPack ids; feelings: "gg", "laugh", "cheer", "surprise" or "" for each. Thread safe.
+ * Returns whether the pack was taken.
+ */
+bool SetEmotePackData(const std::string &pack, const std::vector<std::string> &emotes, const std::vector<std::string> &feelings);
+/** Every pack's id this app knows: the table's, then those that came as data (in the order they came). */
+std::vector<std::string> EmotePackIds();
+/** What your game night reads of an emote (coplay/highlights.h): its feeling where its pack names one ("cheer"), else its id. */
+std::string EmoteNightName(const std::string &pack, uint8_t index);
+
+struct EmoteUp
+{
+	/** Counts up with each emote of this guest; the host acts on each once. */
+	uint16_t id = 0;
+	std::string pack;
+	/** 0 to kEmotesPerPack - 1. */
+	uint8_t index = 0;
+	/**
+	 * A pack other than the free one, from a player who is no supporter (whose Hello proved that):
+	 * its ownership proof, and the signature of EmoteChallenge(the Hello's guest_nonce, pack) with the
+	 * installation's own key. Empty for none.
+	 */
+	std::string proof;
+	std::array<uint8_t, 64> sig{};
+};
+
+void WriteEmoteUp(ByteWriter &w, const EmoteUp &e);
+bool ReadEmoteUp(ByteReader &r, EmoteUp &e);
+
+struct Emote
+{
+	/** Whose: 0 the host. */
+	uint8_t slot = 0;
+	/** The sender's own count (EmoteUp::id; the host's own for its own). */
+	uint16_t id = 0;
+	std::string pack;
+	uint8_t index = 0;
+};
+
+void WriteEmote(ByteWriter &w, const Emote &e);
+bool ReadEmote(ByteReader &r, Emote &e);
 
 /**
  * One piece of a webcam picture. Pictures do not depend on each other, so a

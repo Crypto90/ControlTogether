@@ -7,6 +7,7 @@ import QtQuick.Controls as QQC
 import org.streetpea.chiaking
 
 import "../controls" as C
+import ".." as App
 
 // Stream scenes: Starting soon, Lobby, Be right back, Play with us, Technical difficulties
 // and Thanks for watching. Chosen in the stream menu (Scenes); shown in the app's own live
@@ -55,6 +56,14 @@ C.SettingsPage {
     // ---------------------------------------- the look of the week (Chiaki.scenes.storeLooks, nextLook)
 
     /** The project's looks by id, for the installed ones: their day, whether they are new, their colour. */
+    /** The shop for oneself (Shop.qml, Main.showShop): a shelf, or one thing's page. */
+    function shop(only, what) {
+        if (typeof root !== "undefined" && root.showShop)
+            root.showShop(only || "", what || "");
+        else
+            Qt.openUrlExternally("https://ko-fi.com/crypto90/shop");
+    }
+
     readonly property var storeLooks: scenes ? scenes.storeLooks : []
     readonly property var storeById: {
         const byId = {};
@@ -365,7 +374,7 @@ C.SettingsPage {
                         small: true
                         iconName: "external"
                         text: qsTr("3 € on Ko-fi")
-                        onClicked: Qt.openUrlExternally(lookCard.shopUrl)
+                        onClicked: page.shop("", "look:" + lookCard.modelData.id)
                     }
 
                     C.IconButton {
@@ -386,10 +395,12 @@ C.SettingsPage {
         required property var modelData
         /** Installed here with the membership, and no valid supporter key: no Update, only Ko-fi. */
         readonly property bool locked: !!storeCard.modelData.locked
-        // A supporter has every look; a buyer the ones a code redeemed here covers
-        readonly property bool owned: (page.supporter && !storeCard.locked) || !!storeCard.modelData.owned
+        /** Earned with friends, never sold (Kindred, Bring your friends): not a supporter's, no Ko-fi. */
+        readonly property bool earned: !!storeCard.modelData.earned
+        // A supporter has every look but an earned one; a buyer the ones a code redeemed here covers
+        readonly property bool owned: (page.supporter && !storeCard.locked && !storeCard.earned) || !!storeCard.modelData.owned
         readonly property string actionText: storeCard.modelData.busy ? qsTr("Installing…")
-            : !storeCard.owned ? qsTr("3 € on Ko-fi")
+            : !storeCard.owned ? (storeCard.earned ? qsTr("Bring 3 friends") : qsTr("3 € on Ko-fi"))
             : storeCard.modelData.update ? qsTr("Update") : qsTr("Install")
         /** New this week: the ribbon and a glow in its colour. */
         readonly property bool fresh: !!storeCard.modelData.isNew
@@ -410,8 +421,8 @@ C.SettingsPage {
         onClicked: {
             if (storeCard.owned)
                 page.scenes.installStoreLook(storeCard.modelData.id);
-            else
-                Qt.openUrlExternally(storeCard.modelData.shopUrl || "https://ko-fi.com/crypto90/shop");
+            else if (!storeCard.earned)
+                page.shop("", "look:" + storeCard.modelData.id);
         }
 
         NewGlow {
@@ -848,6 +859,128 @@ C.SettingsPage {
         /** Why the last look could not be installed; empty when it could. */
         property string problem: ""
 
+        // The look in use on a stage, its whole set (LookSetStage.qml): its scenes live, its controller
+        // skin, you with its nameplate and emotes, its entrance. The scenes go round by themselves, one
+        // every few seconds, until one is picked under it. Made only while the page is shown
+        // (SettingsView switches the others off)
+        Item {
+            id: sceneStage
+            /** The scene on the stage. */
+            property string scene: "starting"
+            /** Picked by hand: it stays. */
+            property bool held: false
+            readonly property var list: (page.scenes ? page.scenes.scenes : []).filter((s) => s.id !== "game")
+            /** The look in use: an installed one ({id, name, colors, …}), or null for the app's own. */
+            readonly property var look: {
+                const id = page.scenes ? page.scenes.look : "";
+                const l = id ? (page.scenes.looks || []).find((x) => x.id === id) || null : null;
+                return l ? Object.assign({ accent: (page.storeById[l.id] || {}).accent || (l.colors || {}).accent || "" }, l) : null;
+            }
+            Layout.fillWidth: true
+            Layout.leftMargin: 14
+            Layout.rightMargin: 14
+            Layout.topMargin: 12
+            implicitHeight: lookStage.height + 12 + chips.implicitHeight + (setPieces.visible ? 10 + setPieces.implicitHeight : 0)
+
+            Timer {
+                interval: 6000
+                repeat: true
+                running: !sceneStage.held && page.visible && page.enabled
+                onTriggered: {
+                    const ids = sceneStage.list.map((s) => s.id);
+                    sceneStage.scene = ids[(ids.indexOf(sceneStage.scene) + 1) % ids.length] || "starting";
+                }
+            }
+
+            App.LookSetStage {
+                id: lookStage
+                width: parent.width
+                height: implicitHeight
+                look: sceneStage.look
+                live: true
+                scene: sceneStage.scene
+                active: page.visible && page.enabled
+                status: sceneStage.look ? qsTr("%1 · in use").arg(sceneStage.look.name) : qsTr("ControlTogether · the app's own look")
+            }
+
+            // The six scenes: the one on the stage lit
+            Flow {
+                id: chips
+                y: lookStage.height + 12
+                width: parent.width
+                spacing: 8
+
+                Repeater {
+                    model: sceneStage.list
+
+                    C.ChipToggle {
+                        required property var modelData
+                        text: modelData.name
+                        checked: sceneStage.scene === modelData.id
+                        onClicked: {
+                            sceneStage.scene = modelData.id;
+                            sceneStage.held = true;
+                            checked = Qt.binding(() => sceneStage.scene === modelData.id);
+                        }
+                    }
+                }
+            }
+
+            App.LookSetPieces {
+                id: setPieces
+                y: chips.y + chips.implicitHeight + 10
+                width: parent.width
+                stage: lookStage
+            }
+        }
+
+        // Use the whole set: the look's pieces that are one's own, in use at once (each stays changeable on
+        // its own); those not one's own yet are named, and stay to buy
+        C.SettingsRow {
+            id: useSetRow
+            readonly property var pieces: lookStage.setPieces
+            readonly property var owned: pieces.filter((p) => p.owned)
+            readonly property var notOwned: pieces.filter((p) => !p.owned)
+            readonly property var toUse: owned.filter((p) => !p.inUse)
+            /** The look as the project's list has it: its Ko-fi item (`kofi`, sold with each piece and as the full set), earned or not. */
+            readonly property var listed: sceneStage.look ? (page.storeById[sceneStage.look.id] || {}) : ({})
+            /** Earned with friends, never sold (Kindred): no Ko-fi, three friends brought. */
+            readonly property bool earned: !!useSetRow.listed.earned
+            /** What is missing can be bought: the look's own Ko-fi item (a look without one: no link). */
+            readonly property bool buyable: useSetRow.notOwned.length > 0 && !useSetRow.earned && (useSetRow.listed.kofi || "").length > 0
+            function names(list) {
+                const n = list.map((p) => p.name);
+                return n.length < 2 ? n.join("") : qsTr("%1 and %2").arg(n.slice(0, -1).join(", ")).arg(n[n.length - 1]);
+            }
+            visible: !!sceneStage.look && pieces.length > 0
+            title: qsTr("Use the whole set")
+            subtitle: !sceneStage.look ? ""
+                      : useSetRow.owned.length === 0
+                        ? qsTr("%1's %2 aren't yours yet: they come with the look's set.").arg(sceneStage.look.name).arg(useSetRow.names(useSetRow.pieces))
+                        : qsTr("%1's %2 at once, with its look. Each stays changeable on its own.").arg(sceneStage.look.name).arg(useSetRow.names(useSetRow.pieces))
+                          + (useSetRow.notOwned.length > 0 ? " " + qsTr("Not yours yet: the %1.").arg(useSetRow.names(useSetRow.notOwned)) : "")
+                          + (useSetRow.notOwned.length > 0 && useSetRow.earned ? " " + qsTr("They're earned, never sold: bring 3 friends (Friends › Bring your friends).") : "")
+            keywords: qsTr("whole set use all skin nameplate emotes entrance")
+            textMinimum: 150
+
+            // The look's Ko-fi item: the full set, or each missing piece on its own
+            C.PillButton {
+                visible: useSetRow.buyable
+                small: true
+                iconName: "external"
+                text: qsTr("Get the full set")
+                onClicked: Qt.openUrlExternally(useSetRow.listed.shopUrl || ("https://ko-fi.com/s/" + useSetRow.listed.kofi))
+            }
+
+            C.PillButton {
+                small: true
+                kind: useSetRow.toUse.length > 0 ? "primary" : "ghost"
+                enabled: useSetRow.toUse.length > 0
+                text: useSetRow.toUse.length > 0 ? qsTr("Use the set") : useSetRow.owned.length > 0 ? qsTr("In use") : qsTr("Not yours yet")
+                onClicked: lookStage.useWholeSet()
+            }
+        }
+
         C.SettingsRow {
             id: looksRow
             /** The chosen look while it is locked (Chiaki.scenes.lockedLook): why the scenes show the app's own, said here only. */
@@ -916,7 +1049,7 @@ C.SettingsPage {
                 focusPolicy: Qt.StrongFocus
                 Accessible.role: Accessible.Link
                 Accessible.name: title.text + ". " + line.text
-                onClicked: Qt.openUrlExternally(supporter ? "https://ko-fi.com/crypto90/posts" : "https://ko-fi.com/crypto90/shop")
+                onClicked: supporter ? Qt.openUrlExternally("https://ko-fi.com/crypto90/posts") : page.shop("looks", "")
 
                 background: Rectangle {
                     radius: 14
@@ -959,7 +1092,7 @@ C.SettingsPage {
                         font.pixelSize: 13
                         font.weight: Font.ExtraBold
                         color: C.Theme.text
-                        text: moreLooks.supporter ? qsTr("Your looks on Ko-fi") : qsTr("More looks")
+                        text: moreLooks.supporter ? qsTr("Your looks on Ko-fi") : qsTr("The shop")
                     }
 
                     Text {
@@ -971,7 +1104,7 @@ C.SettingsPage {
                         font.pixelSize: 11
                         color: C.Theme.textSoft
                         text: moreLooks.supporter ? qsTr("Every look is included for you, and a new one comes every week.")
-                                                  : qsTr("3 € each, or every one while you're a supporter.")
+                                                  : qsTr("Every look in the shop: 3 € each, or a whole set for 9 €.")
                     }
                 }
             }
@@ -982,7 +1115,8 @@ C.SettingsPage {
         // them on Ko-fi. Next week's look first, by its day and hint alone
         ColumnLayout {
             id: storeBox
-            readonly property var missing: page.storeLooks.filter(l => !l.installed || l.update)
+            // One's own to install (a supporter's: every one sold; an earned one by its code); the rest is in the shop
+            readonly property var missing: page.storeLooks.filter(l => (!l.installed || l.update) && (l.owned || (page.supporter && !l.earned)))
             readonly property string problem: page.scenes ? page.scenes.storeProblem : ""
             Layout.fillWidth: true
             Layout.leftMargin: 14

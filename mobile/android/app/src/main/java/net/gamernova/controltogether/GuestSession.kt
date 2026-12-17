@@ -43,6 +43,8 @@ data class Player(
     /** Their controller in their look on the shape they hold (PadLook.ofPlayer), and a skin's file's hash. */
     val pad: PadLook? = null,
     val skinHash: String = "",
+    /** Their nameplate as the host checked it (docs/controller-skins.md "Nameplates"), "" for none. */
+    val plate: String = "",
 )
 
 /** One at a time: who plays, who is next, how long is left. */
@@ -103,6 +105,7 @@ data class RoomState(
                     noStreams = p.optBoolean("noStreams"),
                     pad = PadLook.ofPlayer(p.optJSONObject("look"), p.optInt("controller")),
                     skinHash = p.optJSONObject("look")?.optString("skin").orEmpty(),
+                    plate = p.optString("plate"),
                 )
             }
             val c = o.optJSONObject("control")
@@ -202,6 +205,10 @@ class OwnLook(
     val seed: ByteArray? = null,
     /** All the looks server's proofs kept (one per line), where the supporter's is picked from. */
     val proofs: String = "",
+    /** Our nameplate while it is ours (Keep.ownPlate()), "" for none: its proof is picked from `proofs`. */
+    val plate: String = "",
+    /** The entrance we arrive in while it is ours (Keep.ownEntrance()), "" for Pop in: its proof as the nameplate's. */
+    val entrance: String = "",
 )
 
 /**
@@ -228,6 +235,8 @@ interface DisplayFeed {
     fun inputs(json: String)
     fun blob(hash: String, data: ByteArray, skin: Boolean)
     fun cam(slot: Int, jpeg: ByteArray)
+    /** Somebody's emote, ours too, or the controller's emote wheel (JSON, ct_callbacks.emote). */
+    fun emote(json: String) {}
 }
 
 class GuestSession(
@@ -451,6 +460,13 @@ class GuestSession(
             if (look.supporter && look.seed != null && !Native.setSupporterProof(h, look.proofs, look.seed))
                 AppLog.i("No supporter's proof from the looks server yet: no heart next to our name this time")
             if (look.proof.isNotEmpty() && look.seed != null) Native.setOwnership(h, look.proof, look.seed)
+            // Emotes: the packs bought (their proofs, signed for the session), and the controller's wheel
+            if (look.seed != null) Native.setEmoteProofs(h, look.proofs, look.seed)
+            Native.setEmotes(h, emotePacks.joinToString(","), emotePack, emoteWheel)
+            // Our nameplate: everybody sees it once the host has checked its proof (a supporter's needs none)
+            if (look.plate.isNotEmpty() && look.seed != null) Native.setPlate(h, look.plate, look.proofs, look.seed)
+            // Our entrance: everybody already there sees us arrive in it, once the host has checked it
+            if (look.entrance.isNotEmpty() && look.seed != null) Native.setEntrance(h, look.entrance, look.proofs, look.seed)
             if (wantInputs) Native.wantInputs(h, true)
             if (nightInputs) Native.nightInputs(h, true)
             val why = Native.connect(h)
@@ -783,6 +799,25 @@ class GuestSession(
     fun deleteMessage(seq: Int) = synchronized(lock) { if (started && !closed) Native.chatDelete(handle, seq) }
 
     fun reply(text: String, seq: Int) = say(text, seq)
+
+    /** Emotes: the packs we may send, the one the wheel and the picker send from, the wheel on or off (Keep). */
+    val emotePacks: List<String> by lazy { Emotes.packs(look.proofs, look.seed) }
+    @Volatile var emotePack: String = "free"
+    @Volatile var emoteWheel: Boolean = true
+
+    fun chooseEmotePack(pack: String) = synchronized(lock) {
+        emotePack = pack
+        if (started && !closed) Native.setEmotes(handle, emotePacks.joinToString(","), pack, emoteWheel)
+    }
+
+    /** Our emote: to everybody, and back on the display at once. False sooner than a second after the last. */
+    fun emote(pack: String, index: Int): Boolean = synchronized(lock) {
+        started && !closed && pack in emotePacks && Native.emote(handle, pack, index)
+    }
+
+    override fun onEmote(json: ByteArray) {
+        display?.emote(String(json, Charsets.UTF_8))
+    }
 
     fun react(seq: Int, emoji: String, on: Boolean) = synchronized(lock) {
         if (started && !closed) Native.react(handle, seq, emoji.toByteArray(Charsets.UTF_8), on)

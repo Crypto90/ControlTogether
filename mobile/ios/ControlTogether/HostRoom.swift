@@ -150,6 +150,13 @@ struct HostRoomPanel: View {
     /// Voice & webcam…, Friends, Music…, the chat, Stop sharing.
     @ViewBuilder private var rest: some View {
         Flow(spacing: 8) {
+            // Emotes: the picker on the game picture, where there is one (the menu goes first)
+            if !host.device {
+                PanelPill(text: "React", icon: "heart", id: "host.react") {
+                    model.playAsks.menuToggle += 1
+                    model.react()
+                }
+            }
             PanelPill(text: "Voice & webcam…", icon: "sliders", id: "host.voicesettings") { model.openSettings(at: "voice") }
             PanelPill(text: "Friends", icon: "people", id: "host.friends") { model.openFriends() }
             if !host.device, host.ownMusic != nil {

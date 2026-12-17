@@ -19,13 +19,16 @@
     <file>StreamChatPanel.qml</file>
     <file>RoomChat.qml</file>
     <file>FriendsPanel.qml</file>
+    <file>Shop.qml</file>
+    <file>ShopPopup.qml</file>
+    <file>BringFriendsCard.qml</file>
+    <file>BringEarnedDialog.qml</file>
     <file>StreamFriendsWindow.qml</file>
     <file>StreamMusicWindow.qml</file>
     <file>InviteCard.qml</file>
     <file>PlanCard.qml</file>
     <file>GiftCard.qml</file>
     <file>GiftPicture.qml</file>
-    <file>GiftSheet.qml</file>
     <file>ChatBubble.qml</file>
     <file>EmojiPicker.qml</file>
     <file>ChatComposer.qml</file>
@@ -38,7 +41,11 @@
     <file>SessionPinDialog.qml</file>
     <file>RemindDialog.qml</file>
     <file>WeeklyLookNotice.qml</file>
+    <file>WeekBanner.qml</file>
+    <file>LookSetStage.qml</file>
+    <file>LookSetPieces.qml</file>
     <file>SupportNotice.qml</file>
+    <file>EmoteWheel.qml</file>
     <file>GameNight.qml</file>
     <file>GameNightCard.qml</file>
     <file>GameNightNote.qml</file>
@@ -108,7 +115,17 @@
     <file>controls/PlayerPad.qml</file>
     <file>controls/PadBadge.qml</file>
     <file>controls/PadShape.qml</file>
+    <file>controls/StageGround.qml</file>
     <file>controls/padshapes.js</file>
+    <file>controls/EmoteView.qml</file>
+    <file>controls/EntranceView.qml</file>
+    <file>controls/entrancemotion.js</file>
+    <file>controls/EmotePicker.qml</file>
+    <file>controls/emotemotion.js</file>
+    <file>controls/nameplates.mjs</file>
+    <file>controls/shopmodel.mjs</file>
+    <file>controls/Nameplate.qml</file>
+    <file>controls/NameText.qml</file>
     <file>controls/Avatar.qml</file>
         <file>controls/FormCard.qml</file>
         <file>controls/SettingsSection.qml</file>

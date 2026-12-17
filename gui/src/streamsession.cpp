@@ -411,6 +411,8 @@ StreamSessionConnectInfo::StreamSessionConnectInfo(
 	this->coplay_look = LiveSkins::OwnLook(settings, &this->coplay_look_colour, &this->coplay_skin, &this->coplay_look_colour_ds4, &this->coplay_look_colour_xb);
 	this->coplay_shape = LiveSkins::OwnShapeKind(settings);
 	this->coplay_pad = LiveSkins::OwnPad(settings, &this->coplay_pad_proof);
+	this->coplay_plate = LiveSkins::OwnPlate(settings);
+	this->coplay_entrance = LiveSkins::OwnEntrance(settings);
 	if(!this->coplay_pad_proof.isEmpty())
 		this->coplay_has_installation = !supporter::InstallationKey(settings, &this->coplay_installation).isEmpty();
 	QFile avatar_file(settings->GetCoPlayAvatar());
@@ -1339,6 +1341,9 @@ void StreamSession::HandleMouseMoveEvent(QMouseEvent *event, qreal width, qreal 
 
 void StreamSession::HandleKeyboardEvent(QKeyEvent *event)
 {
+	// 1 to 8 in a session: an emote, unless the keyboard plays with that key
+	if(EmoteKey(event))
+		return;
 	// Which key is which button is KeyMouse's to know; what comes of it arrives in KeyMouseChanged()
 	if(!keyboard_controller_enabled || !key_mouse)
 		return;
@@ -1771,6 +1776,8 @@ void StreamSession::SendFeedbackState()
 			chiaki_controller_state_set_idle(&keymouse_state);
 		}
 	}
+	// In a session, Create held is the emote wheel: it and what is pressed with it stay out of the game
+	EmoteCombo(&state);
 	if((dpad_touch_shortcut1 || dpad_touch_shortcut2 || dpad_touch_shortcut3 || dpad_touch_shortcut4) && (!dpad_touch_shortcut1 || (state.buttons & dpad_touch_shortcut1)) && (!dpad_touch_shortcut2 || (state.buttons & dpad_touch_shortcut2)) && (!dpad_touch_shortcut3 || (state.buttons & dpad_touch_shortcut3)) && (!dpad_touch_shortcut4 || (state.buttons & dpad_touch_shortcut4)))
 	{
 		if(!dpad_regular_touch_switched)

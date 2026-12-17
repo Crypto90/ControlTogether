@@ -176,6 +176,12 @@ typedef struct ct_callbacks
 	 * already: the console's session ends by itself).
 	 */
 	void (*host_event)(void *user, const char *json);
+	/*
+	 * Emotes (coplay protocol.h; what they look like: web/js/emotemotion.js), as JSON: somebody's, ours
+	 * too, {"slot","id","pack","index","mine"} (ctHud.emote); and the controller's wheel while Create is
+	 * held (ct_emote_pad), {"wheel":{"shown","pack","lit","litAgo","more"}} (ctHud.emoteWheel).
+	 */
+	void (*emote)(void *user, const char *json);
 } ct_callbacks;
 
 /* For http_post: the meeting point's answer. */
@@ -244,6 +250,35 @@ void ct_session_set_ownership(ct_session *session, const char *proof, const uint
 int ct_skin_check(const uint8_t *data, size_t size);
 
 /*
+ * Whether a premium emote pack's file (from the looks server, server/looks/README.md "Emote packs") is
+ * the project's: signed with the same content key and well-formed (coplay/emotepack.h). The display
+ * reads only checked packs (ctHud.emotePack).
+ */
+int ct_emote_pack_check(const uint8_t *data, size_t size);
+/**
+ * A look's emote pack (its file's data, docs/emotes.md): its eight emotes' ids and their feelings ("gg", "laugh",
+ * "cheer", "surprise" or empty), each comma-separated, so that the packs you may send (ct_emote_packs), the
+ * names of what arrives and your game night know it. Hand it over for each pack file the app keeps, once
+ * checked (ct_emote_pack_check). 1 if taken.
+ */
+int ct_emote_pack_data(const char *pack, const char *emotes, const char *feelings);
+
+/*
+ * Whether a premium entrance's file (from the looks server, server/looks/README.md "Entrances") is the
+ * project's: signed with the same content key and well-formed (coplay/emotepack.h "PSEN"). The display
+ * plays only checked entrances (ctHud.entrance).
+ */
+int ct_entrance_check(const uint8_t *data, size_t size);
+
+/*
+ * Whether a nameplate's pictures file (what decorates its ring, from the looks server: server/looks/
+ * README.md "Nameplates") is the project's: signed with the same content key and well-formed
+ * (coplay/nameplateart.h). The displays read only checked files (web/js/platesart.js
+ * addCheckedPlateArt).
+ */
+int ct_plate_art_check(const uint8_t *data, size_t size);
+
+/*
  * A supporter key as typed: 1 if it is valid now (`until` its end, Unix seconds), else 0 and in
  * `why` what is wrong with it, in words for people (docs/supporters.md).
  */
@@ -262,6 +297,44 @@ int ct_installation_public(const uint8_t seed[32], char *public_text, size_t pub
  * installation and the skin `skin_id`: into `out`, 1; or 0 if there is none.
  */
 int ct_proof_pick(const char *proofs, const uint8_t seed[32], const char *skin_id, char *out, size_t out_size);
+/*
+ * Nameplates (docs/controller-skins.md "Nameplates"): a frame round a player's picture and their name
+ * in its colours, which friends and everybody in a session see. The ids, comma-separated, in their
+ * order (coplay/nameplates.h; drawn by the page's web/js/nameplates.js).
+ */
+const char *ct_nameplate_ids(void);
+/*
+ * Bring your friends (docs/friends.md): this installation's word that it played 20 minutes with the
+ * one whose invite code `r` is ("psrpt-vouch1 <r>", signed with its key `seed`), for the looks
+ * server's action=vouch: its public key and the signature, base64url. 0 for a malformed code.
+ */
+int ct_vouch_sign(const uint8_t seed[32], const char *r, char *inst, size_t inst_size, char *sig, size_t sig_size);
+/*
+ * Whether this installation owns nameplate `id`: a proof for "plate:<id>" valid now among `proofs`
+ * (one per line), for this installation (`seed`); a supporter owns every one (the app knows that).
+ */
+int ct_plate_owned(const char *id, const char *proofs, const uint8_t seed[32]);
+/*
+ * Our nameplate, before ct_session_connect(): its id ("" for none), with the proofs the looks server
+ * gave and this installation's key (`seed`): its proof goes into the Hello, signed with the key, and
+ * everybody sees it once the host has checked it. A supporter's (ct_session_set_supporter_proof()
+ * first) needs none. 0 if there is neither: then none is sent.
+ */
+int ct_session_set_plate(ct_session *session, const char *id, const char *proofs, const uint8_t seed[32]);
+/*
+ * Entrances (docs/entrances.md): how one arrives over the game picture when one comes into a session,
+ * which everybody already in it sees. Whether this installation owns entrance `id`: a proof for
+ * "entrance:<id>" valid now among `proofs` (one per line), for this installation (`seed`); a supporter
+ * owns every one but Kindred (the app knows that). Pop in ("hello") is everybody's and never worn.
+ */
+int ct_entrance_owned(const char *id, const char *proofs, const uint8_t seed[32]);
+/*
+ * Our entrance, before ct_session_connect(): its id ("" for Pop in), with the proofs the looks server
+ * gave and this installation's key (`seed`), as ct_session_set_plate(); it leaves the nameplate as it
+ * is. A supporter's (ct_session_set_supporter_proof() first) needs none, but Kindred's. 0 if there is
+ * neither: then none is sent, and one arrives in Pop in.
+ */
+int ct_session_set_entrance(ct_session *session, const char *id, const char *proofs, const uint8_t seed[32]);
 
 /*
  * The proofs to keep after the looks server answered action=proof (or another action that brings
@@ -336,6 +409,38 @@ uint32_t ct_session_chat(ct_session *session, const char *text);
 uint32_t ct_session_chat_reply(ct_session *session, const char *text, uint32_t reply_seq);
 /* Our reaction to a message, given (on = 1) or taken back. */
 void ct_session_react(ct_session *session, uint32_t seq, const char *emoji, int on);
+
+/*
+ * Emotes. The packs this installation may send, as JSON ["free", ...] in the packs' order: the free
+ * one, those it has a proof of ("emote:<pack>", of the installation of `seed`), every one with a
+ * supporter's proof valid now (`proofs`: one per line, as ct_session_set_supporter_proof takes them).
+ */
+size_t ct_emote_packs(const char *proofs, const uint8_t seed[32], char *out, size_t size);
+/*
+ * Before ct_session_connect(): the proofs of the packs bought, and the installation's key that signs an
+ * emote of one for the session (a supporter needs none: the Hello's proof says it).
+ */
+void ct_session_set_emote_proofs(ct_session *session, const char *proofs, const uint8_t seed[32]);
+/* Our emote (a pack, 0..7): to everybody, and to callbacks.emote at once. 0 sooner than a second after the last. */
+int ct_session_emote(ct_session *session, const char *pack, int index);
+/*
+ * The controller's emote wheel for this session (any time): the packs we may send (ct_emote_packs, as
+ * "free,neon"), the one chosen last, and whether Create held opens the wheel at all (the app's setting).
+ * ct_session_set_pad then applies it (ct_emote_pad); a pack chosen on the wheel comes as
+ * callbacks.emote {"chosen":"<pack>"}, for the app to keep.
+ */
+void ct_session_set_emotes(ct_session *session, const char *packs, const char *pack, int wheel);
+/*
+ * The controller's emote wheel, on each pad before it goes to the game (ct_session_set_pad, ct_console_set_pad,
+ * ct_gc_set_pad): in a session with others (`active`, and the wheel switched on), Create (Share, View) held
+ * shows the wheel, and it and what is pressed with it stay out of the game: the D-pad sends emotes 1 to 4
+ * (up, right, down, left), the face buttons 5 to 8 (Triangle, Circle, Cross, Square), L1 and R1 switch packs.
+ * Let go without an emote, the game gets a short press of Create. Through `session` (a guest) or `host`
+ * (sharing), whichever is not null; `packs` the packs we may send, comma-separated; `pack` the one chosen
+ * last; `chosen` gets the one chosen on the wheel, else "". Changes `pad` in place.
+ */
+void ct_emote_pad(ct_session *session, struct ct_host *host, ct_pad *pad, int active, const char *packs, const char *pack, char *chosen,
+	size_t chosen_size);
 /* Deletes one of our messages for everybody. */
 void ct_session_chat_delete(ct_session *session, uint32_t seq);
 /* We have read up to this message (its "seq"). */
@@ -594,6 +699,10 @@ void ct_host_room_picture(ct_host *host, const uint8_t *jpeg, size_t size);
 void ct_host_room_faces(ct_host *host, const uint8_t *const *jpegs, const size_t *sizes, size_t count);
 /* The host's supporter key: the heart for everybody, and in the list of public rooms. "" for none. */
 void ct_host_set_supporter(ct_host *host, const char *key);
+/* The host's own nameplate (ct_nameplate_ids(), "" for none), which the app checked it owns: everybody sees it. */
+void ct_host_set_plate(ct_host *host, const char *id);
+/* The host's own entrance ("" for Pop in), which the app checked it owns: everybody sees it in the state. */
+void ct_host_set_entrance(ct_host *host, const char *id);
 /*
  * The host's controller in its look, shown in front of the game's cover in the list of public rooms
  * (docs/public-rooms.md "The host's controller"): kind 0 none, 1 a free colour (`what` its name, `own`

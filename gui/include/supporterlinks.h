@@ -142,9 +142,18 @@ class ShopCodes : public QObject
 			 */
 			QVariantList purchases;
 			bool has_purchases = false;
-			/** give: the new code for the gift, and its ref. */
+			/** give: the new code for the gift, and its ref; invite: the Kindred set's code once it is ours. */
 			QString code;
 			QString ref;
+			/** The nameplates the code covers (redeem). */
+			QStringList plates;
+			/** The code's emote packs and entrances (redeem, use). */
+			QStringList emotes;
+			QStringList entrances;
+			/** invite (Bring your friends): our invite code, how many new friends vouched, whether the set is ours. */
+			QString invite;
+			int friends = 0;
+			bool rewarded = false;
 		};
 		using Done = std::function<void(const Answer &)>;
 
@@ -165,6 +174,13 @@ class ShopCodes : public QObject
 		 * a supporter key, also the supporter's proof, which a Hello carries instead of the key.
 		 */
 		void Proof(const QString &owner, const QString &supporter_key, Done done);
+		/** Bring your friends (docs/friends.md): our invite code and how far it is (Answer::invite, friends, rewarded, code). */
+		void Invite(const QString &owner, Done done);
+		/**
+		 * As a friend new to ControlTogether who played 20 minutes with the one whose invite code `r` is:
+		 * this installation's signed word. ok, or reason "already", "own" or "unknown" (it never can).
+		 */
+		void Vouch(const QString &r, Done done);
 		/** Purchases linked by e-mail (docs/kofi-link.md): a number to the address, when it bought anything. */
 		void Link(const QString &owner, const QString &email, Done done);
 		/** The number from the e-mail: this installation is linked; answers with the purchases. */

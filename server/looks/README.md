@@ -71,6 +71,11 @@ only there, never to a server of somebody else's.
 | `<id>.jpg` | its preview, 640 × 360 (optional) |
 | `<id>-tease.png` | its tease: a PNG of at most 12 × 7 pixels and 2 KB, made with the pack (optional); also a look's skin's, under the skin's id |
 
+- **An id** has at most **16** letters (`a-z`, `0-9`, `-`) in every list (`looks.json`, `skins.json`,
+  `plates.json`, `emotes.json`, `entrances.json`): a look's skin, nameplate and entrance share its id, and a
+  whole set worn with its three ownership proofs must fit a guest's Hello in one packet with the longest
+  name (17 letters just fit, 18 do not; coplay's test holds it). A longer id is left out of its list, with a
+  line in the server's log saying so (`PSRPT_LOOKS_WORN_ID_MAX`).
 - **`from`** is the day (UTC) from which the look is listed and handed out. Leave it out to
   release a look at once.
 - **`kofi`** is the code of the look's item in the Ko-fi shop: the end of its address
@@ -139,7 +144,7 @@ with the project's content key (this file hands them out; the app and the page c
 each skin made for a look its `<id>-tease.png` (see [The next look](#the-next-look)).
 
 ```json
-{"skins":[{"id":"night-drive","name":"Night Drive","version":1,"family":"look","look":"neon-night","kofi":"...",
+{"skins":[{"id":"night-drive","name":"Neon Night","version":1,"family":"look","look":"neon-night","kofi":"...",
            "about":"Gloss black, a neon rim and a sunset on the touchpad."},
           {"id":"walnut","name":"Walnut","version":1,"family":"classic"}]}
 ```
@@ -152,9 +157,84 @@ each skin made for a look its `<id>-tease.png` (see [The next look](#the-next-lo
 - `"about"` (optional): one line about the skin, at most 240 characters, which the project's website
   shows with it (the first paragraph of its Ko-fi item's text). Like everything else of a skin, it is
   handed out only from the skin's day on.
-- `GET ?v=1` lists the released ones as `"skins"` (id, name, version, family, look, size, kofi, about), and
+- `GET ?v=1` lists the released ones as `"skins"` (id, name, version, family, look, set, size, kofi, about), and
   `GET ?v=1&skin=<id>` hands out a released skin's file to anybody: it travels to everybody in a
   session anyway, and the app's picker draws skins from it before they are bought.
+- **Matching skins come in sets** (`"set"` on each skin, `"sets"` next to `"skins"`):
+
+  ```json
+  {"skins":[{"id":"golden-hour","name":"Golden Hour","version":1,"family":"matching","set":"perfect-fit"},
+            {"id":"blue-hour","name":"Blue Hour","version":1,"family":"matching","set":"perfect-fit"}],
+   "sets":[{"id":"perfect-fit","name":"Perfect Fit","of":2,"kofi":"...","about":"Two skies cut as one jigsaw."}]}
+  ```
+
+  `"of"` (2 or 4) is how many friends the set's item on Ko-fi is for: it gives a code for each, every
+  code holding every skin of the set, so each friend picks one. A set's skins come out together, once
+  every one of them is out and there are exactly `"of"` of them; until then none of them is listed or
+  handed out. A skin naming a set `"sets"` does not have, or a look's skin naming one, is no set's.
+  `GET ?v=1` lists the sets that are out as `"sets"` (id, name, of, kofi, about), none before. Credits
+  (skins to choose) never choose a set's skin: `choose` answers 403 `set`.
+- **An earned skin** (Kindred, of Bring your friends' set): `"earned": true` in `skins.json` and no `"kofi"`
+  (one there is dropped); `GET ?v=1` lists it with `"earned": true`, and credits never choose it
+  (`choose`: 403 `earned`). It comes with the reward code of the set, not from the shop.
+
+### Emote packs
+
+The emotes of a session (an emote at a player's name and over everybody's picture,
+web/js/emotemotion.js, docs/emotes.md) come eight to a pack. The free pack is in the apps; each premium
+pack's pictures and sounds are one signed file, `<id>.psrptemote`, which this server hands out.
+`emotes.json` in the looks folder lists the packs that can be bought (never `free`, which is everybody's):
+
+```json
+{"emotes":[{"id":"neon","name":"Neon Nights","version":1,"kofi":"..."},
+           {"id":"pixel","name":"Pixel Party","version":1,"kofi":"...","from":"2027-01-08"}, ...]}
+```
+
+- Both are made by `node promo/emotes/make-packs.cjs build --key ~/PSRemotePlayTogether-skins.key` (the
+  skins' content key; private, like the skins' sources): copy `build/emotes/*.psrptemote` and
+  `emotes.json` into the looks folder. A pack with a `from` day comes on that day, as a look does; a new
+  `version` makes the apps fetch its file again.
+- `GET ?v=1` lists the released ones as `"emotes"` (id, name, kofi, version, and `size` once the file is
+  there), for the apps' "Get it" and their files; `GET ?v=1&emote=<id>` is a released pack's file, to
+  anybody: everybody in a session draws everybody's emotes. The apps check its signature
+  (coplay/emotepack.h: `"PSEM"`, the format, Ed25519 over the rest, then the JSON as qCompress writes it)
+  and keep it.
+- A code holds packs as `"emotes":["neon"]` (`php psrpt_looks.php issue <order> emote:neon`, or the shop's
+  webhook with `psrpt_looks_code_create(..., $emotes)`, by the item's `kofi` code); redeem, peek and
+  purchases say them as `"emotes"`, and a code of packs alone works. Each pack owned is an ownership proof
+  `emote:<id>` (below).
+- A supporter has every pack: the host takes that from the supporter's proof, so there is no `emote:`
+  proof for packs a code does not hold.
+
+### Entrances
+
+How a player arrives over the game picture when they come into a session (docs/entrances.md). Pop in
+(`hello`) is in the apps and everybody's; each other entrance's drawings and sound are one signed file,
+`<id>.psrptentrance`, which this server hands out. `entrances.json` in the looks folder lists them (never
+`hello`):
+
+```json
+{"entrances":[{"id":"royal","name":"Royal","version":1,"kofi":"..."},
+              {"id":"coffee-house","name":"Coffee House","version":1,"look":"coffee-house"},
+              {"id":"kindred","name":"Kindred","version":1,"earned":true}, ...]}
+```
+
+- The files are made by `promo/entrances/make-entrances.cjs` with the skins' content key (private, like the
+  skins' sources): copy them and `entrances.json` into the looks folder. One with a `from` day comes on that
+  day; a look's own (`"look"`) comes with its look and never before it; a new `version` makes the apps fetch
+  its file again.
+- `GET ?v=1` lists the released ones as `"entrances"` (id, name, kofi, version, `look` for a look's own,
+  `earned` for Kindred, and `size` once the file is there), for the apps' choice and their files;
+  `GET ?v=1&entrance=<id>` is a released entrance's file, to anybody: everybody in a session sees whoever
+  arrives in it. The apps check its signature (coplay/emotepack.h: `"PSEN"`, the format, Ed25519 over the
+  rest, then the JSON as qCompress writes it) and keep it.
+- A code holds entrances as `"entrances":["royal"]` (`php psrpt_looks.php issue <order> entrance:royal`, a
+  look's full set, or the Kindred set); redeem, peek and purchases say them as `"entrances"`. Each entrance
+  owned is an ownership proof `entrance:<id>` (below), which a guest's Hello carries, signed for it, as a
+  nameplate's.
+- A supporter has every one but Kindred: the host takes that from the supporter's proof, so there is no
+  `entrance:` proof for entrances a code does not hold. Kindred is never sold; Bring your friends gives it,
+  and it shows only with its proof, a supporter's too.
 
 ## The codes folder
 
@@ -164,7 +244,7 @@ looks no longer install on a new computer.
 
 | File | What |
 |---|---|
-| `<sha256 of the code>.json` | `{"v":1,"looks":["neon-night"],"skins":["night-drive"],"skin_credits":0,"order":"<sha256 of the order id>","created":<Unix time>,"owners":["<sha256 of an owner token>", ...],"mail":"<mail mark>","seen":{"<sha256 of an owner token>":<Unix time>}}` |
+| `<sha256 of the code>.json` | `{"v":1,"looks":["neon-night"],"skins":["night-drive"],"skin_credits":0,"order":"<sha256 of the order id>","created":<Unix time>,"owners":["<sha256 of an owner token>", ...],"mail":"<mail mark>","seen":{"<sha256 of an owner token>":<Unix time>}}`; one of a set's codes has `"set":"<its id>"` and every skin of the set |
 | `owners/<sha256 of an owner token>.json` | `{"codes":["<sha256 of a code>", ...]}`: the codes that installation redeemed |
 | `limits/<YYYY-MM-DD>/<sha256>` | the day's count of new codes for one address, or of numbers for one code |
 | `members/<name>.json` | a membership (below); `<name>` is a keyed hash of the buyer's e-mail address |
@@ -308,12 +388,16 @@ variable wins over the file, and the file over the constant.
 | `PSRPT_LOOKS_CHOOSE_PER_DAY` | 20 | Skins one code may choose with its credits per day (UTC) |
 | `PSRPT_LOOKS_PROOF_KEY` | (none) | The file with the secret proof key ("Ownership proofs" below), made with `php psrpt_looks.php proofkey <file>`; without it no proofs are given out |
 | `PSRPT_LOOKS_ORIGINS` | (none) | The page for web browsers, comma-separated origins (`https://play.controltogether.com, https://play.gamernova.net, https://crypto90.github.io`): it may ask for the list, a skin, redeem, peek, choose and renew; everything else stays the app's |
+| `PSRPT_LOOKS_CLIENT_HEADER` | (none) | The header a proxy in front names the caller's address in (`X-Forwarded-For`); only Bring your friends' networks use it, as a keyed hash of a /24 or /48 |
 | `PSRPT_LOOKS_CORS` | (none) | `Access-Control-Allow-Origin` for those pages: `origin` sends the asking page's origin back, or a fixed value; leave it empty when a reverse proxy adds the header (two of them and browsers refuse the answer) |
 
 Another file of the project's own can use its functions without answering a request: it defines
 `PSRPT_LOOKS_LIBRARY` and includes the file. The shop's webhook does that to make its codes
 (`psrpt_looks_code_create($codes, $looks, $order, $member, $mail, $skins, $skin_credits)`, `$mail` being the
-mail mark of the order's address, `$skins` skin ids and `$skin_credits` skins the buyer still chooses), to find the looks of an order (`psrpt_looks_list()`), to pay memberships
+mail mark of the order's address, `$skins` skin ids and `$skin_credits` skins the buyer still chooses;
+for a set of matching skins `psrpt_looks_set_codes_create($codes, $dir, $set, $order, $mail)`, which gives
+its codes, one for each friend, to be mailed together: one for the buyer, the others to give; its words
+for the e-mail are `psrpt_looks_code_words()`'s), to find the looks of an order (`psrpt_looks_list()`), to pay memberships
 (`psrpt_looks_member_pay()`) and to see the pool (`psrpt_looks_pool_state()`).
 
 ## Ownership proofs
@@ -332,9 +416,12 @@ that a skin or look added to an app's settings by hand stops counting. CryptoPad
   (`PSRPT_PROOF_PUBKEY` in CMakeLists.txt, and CryptoPad's). It refuses to overwrite a key: a new one
   makes every proof given out so far worthless. Back the file up with the codes folder.
 - **A proof** is `psrpt-o1.<payload>.<signature>`, base64url, the payload
-  `{"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>","iat":<now>,"exp":<now + 365 days>}`
-  signed with Ed25519 (coplay/include/coplay/ownership.h reads it). One for each released skin and
-  each look of the installation's live codes; none for a membership (its supporter key is its proof).
+  `{"v":1,"inst":"<installation key>","item":"skin:<id>"|"look:<id>"|"emote:<id>"|"plate:<id>"|"entrance:<id>","iat":<now>,"exp":<now + 365 days>}`
+  signed with Ed25519 (coplay/include/coplay/ownership.h reads it). One for each released skin, each
+  look, each emote pack, each nameplate and each entrance of the installation's live codes; none for a
+  membership (its supporter key is its proof). A guest sends a pack's proof with each emote of it, signed
+  for the session (coplay EmoteChallenge), and the host passes the emote on only with it. A nameplate's
+  and an entrance's proof go in the guest's Hello, signed for it (coplay WearChallenge).
 - **A supporter's proof** (`"item":"supporter:project"`, until the key runs out): `action=proof` with
   the supporter key in `key` adds it when the key is valid now (signed, not withdrawn, not run out);
   otherwise it adds none and the answer says why in `"supporter"`. A guest's Hello carries it instead
@@ -349,12 +436,62 @@ that a skin or look added to an app's settings by hand stops counting. CryptoPad
   them fresh: the app asks a moment after it starts and every 6 hours (at most
   `PSRPT_LOOKS_PROOFS_PER_DAY`, 50, a day).
 
+## Nameplates
+
+Every nameplate is in `plates.json` (the project's own of `PSRPT_LOOKS_PLATES`, the apps'
+`coplay/include/coplay/nameplates.h`, every look's own and Kindred's): its numbers (the ring's colours, its
+light, the name's colours, `"style":"squares"` for a ring of little squares) and `"art"`, the version of its
+decoration's pictures. The list (`?v=1`, `"plates"`) gives what is out: a look's own once its look is out, any
+other on its `"from"` (none: at once); `"art"` only where `<id>.psrptplate` is in the looks folder.
+
+The pictures are two files a nameplate, made with the project's private renderer and signed with the
+content key (coplay/nameplateart.h, docs/controller-skins.md "Nameplates"): `<id>.psrptplate` (a still and a
+small sheet of the decoration moving) and `<id>.large.psrptplate` (a large sheet), handed to anybody with
+`?v=1&plate=<id>&part=base|large` once the nameplate is out (everybody draws everybody's); this file does not
+check them. Put new ones in place before raising `"art"` in plates.json.
+
+A code's `"plates"` are of these. Redeemed, the answer names them (`"plates"`) and the proofs prove each
+(`plate:<id>`). By hand: `php psrpt_looks.php issue <order> plate:aurora plate:imp`. Kindred is never sold;
+Bring your friends gives it.
+
+**A look's full set** (promo/looks/RULES.md "Full set": the look, its skin, nameplate, emote pack and entrance)
+is sold as a variation of the look's Ko-fi item. The shop finds the pieces by the look's id with
+`psrpt_looks_look_pieces()`: the nameplate of `plates.json` with that `"look"` (else the built-in one of the
+look's id, Ember's and Sweetheart's), the pack of `emotes.json` and the entrance of `entrances.json`
+(`{"entrances":[{"id","look",...}]}`) with that `"look"`; an earned one never. `psrpt_looks_code_create()` puts
+them in one code (`"plates"`, `"emotes"`, `"entrances"`).
+
+## Bring your friends
+
+One who brings three friends new to ControlTogether gets the Kindred set, one piece of every premium kind
+(`PSRPT_LOOKS_KINDRED`: the skin, nameplate, emotes, entrance and look "kindred"), as one code already
+linked to them (docs/friends.md "Bring your friends").
+
+- `action=invite owner=<token>`: one's invite code `r` (10 letters, made the first time), how many new
+  friends have vouched (`friends`, at most 3), and `rewarded` with the set's `code` once it is one's. The
+  app puts `r` on its friend card, sealed as the rest of the card.
+- `action=vouch r=<code> inst=<installation key> sig=<signature>`: a new friend's installation, after 20
+  minutes played with the one whose card carried `r`, signs `psrpt-vouch1 <r>` with its key. Each
+  installation once in its life (`vouched/<hash>`), never the inviter's own (`owners/<owner>.inst`), at
+  most `PSRPT_LOOKS_VOUCHES_PER_DAY` (10) from one network a day.
+- **An earned look** (Kindred): its line in `looks.json` has `"earned": true`. It is listed as earned, without a
+  Ko-fi item; `action=get` never hands it out for a supporter key (403 `earned`), only to an installation whose
+  code covers it (the set's code). The apps show "Bring 3 friends" in place of a price, leave it out of the
+  weekly notice and of a supporter's automatic installs. Its line goes in only once this version is live.
+- The set comes with the third vouch once they came from at least two networks and on at least two days
+  (UTC). Kept until then: a keyed hash of each one's network (salt in `invites/salt`) and its day, the hash for
+  at most 30 days (`PSRPT_LOOKS_VOUCH_NETWORK_DAYS`; a vouch older than that keeps counting as one network, and a
+  sweep on the day's first invite or vouch request forgets them in every invite); after the set is given, only how
+  many they were. The server never learns who the friends are or who brought whom beyond the code.
+
 ## Protocol
 
 ```
 GET  ?v=1                  {"v":1,"ok":true,"looks":[{"id","name","version","size","from","preview","kofi"}],
                             "next":{"from","hint","tease","skin":{"tease"}}} ("next", "tease" and "skin" only when there is one)
 GET  ?v=1&preview=<id>     image/jpeg
+GET  ?v=1&emote=<id>       an emote pack's file (application/octet-stream), see Emote packs
+GET  ?v=1&entrance=<id>    an entrance's file (application/octet-stream), see Entrances
 POST v=1 action=proof owner=<token> inst=<installation key>
                            {"ok":true,"proofs":["psrpt-o1.…"]}; 503 no_proofs (no proof key), 403 other_installation
 POST v=1 action=get id=<id> key=<supporter key>
@@ -371,8 +508,8 @@ POST v=1 action=link owner=<owner token> email=<address>
 POST v=1 action=link_confirm owner=<owner token> number=<6 digits>
                            as purchases, the installation now linked; 403 wrong/tries, 410 expired, 404 none
 POST v=1 action=purchases owner=<owner token>
-                           {"v":1,"ok":true,"purchases":[{"ref","looks","skins","skin_credits","member","used","most",
-                           "here","given","at"}]}, never a code; 404 not_linked
+                           {"v":1,"ok":true,"purchases":[{"ref","looks","skins","skin_credits","set","member","used","most",
+                           "here","given","at"}]}, never a code ("set" for one of a set's codes); 404 not_linked
 POST v=1 action=use owner=<owner token> ref=<ref>
                            as redeem, for a linked purchase
 POST v=1 action=give owner=<owner token> ref=<ref> [again=1]
@@ -381,8 +518,10 @@ POST v=1 action=give owner=<owner token> ref=<ref> [again=1]
 POST v=1 action=unlink owner=<owner token>
                            {"v":1,"ok":true}; release unlinks too
 POST v=1 action=peek code=<code>
-                           {"v":1,"ok":true,"looks":[...],"skins":[...],"skin_credits":<n>,"used":<installations>,
-                           "most":<places>} and "member" (its tier) for a membership: what the code holds,
+                           {"v":1,"ok":true,"looks":[...],"skins":[...],"skin_credits":<n>,"emotes":[...],
+                           "plates":[...],"entrances":[...],"used":<installations>,"most":<places>} and "member"
+                           (its tier) for a membership, "set" for one of a set's codes (once its skins are out):
+                           what the code holds,
                            redeeming nothing and writing nothing (a gift: the giver's app checks the code
                            before it goes to a friend, docs/friends-protocol.md "Gifts"); 400, 404, 410 as redeem
 POST v=1 action=renew owner=<owner token>
@@ -408,9 +547,11 @@ An owner token is 32 random bytes in base64url without padding (43 characters).
 
 `choose` (`code`, `owner`, `skin`) spends one of a code's skin credits (a pack of skins of the buyer's
 choice) on a released skin the code does not cover yet: for good, under the code's lock, and for
-every installation of the code; it answers as `redeem`. 403 `none` without credits, 409 `covered`,
+every installation of the code; it answers as `redeem`. 403 `none` without credits, 403 `set` for a
+matching skin (it comes only with its set), 409 `covered`,
 404 for a skin that is not out, 429 after `PSRPT_LOOKS_CHOOSE_PER_DAY`. `redeem` answers `"skins"`
-(the released skins the code covers) and `"skin_credits"` next to `"looks"`.
+(the released skins the code covers) and `"skin_credits"` next to `"looks"`, and `"set"` for one of a
+set's codes. The operator makes a set's codes by hand with `php psrpt_looks.php issue <order> set:<id>`.
 
 ## Tests
 

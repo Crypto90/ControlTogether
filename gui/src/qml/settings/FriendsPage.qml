@@ -196,6 +196,20 @@ C.SettingsPage {
                 }
 
                 C.SettingsRow {
+                    title: qsTr("Show what I own")
+                    subtitle: qsTr("Your looks, skins, nameplates, emotes and entrances, so that nobody gives you something twice. As a supporter, friends see that you have everything.")
+                    keywords: qsTr("owned gifts shop twice privacy supporter")
+                    switchItem: ownedToggle
+
+                    C.Toggle {
+                        id: ownedToggle
+                        Accessible.name: qsTr("Show what I own")
+                        checked: !page.fr || page.fr.shareOwned
+                        onToggled: page.fr.shareOwned = checked
+                    }
+                }
+
+                C.SettingsRow {
                     title: qsTr("Friends can join my sessions")
                     subtitle: qsTr("While you host, friends see your session with Join. They come in as the session's Who gets in says: Ask to join, Join as viewers or Join and play.")
                     keywords: qsTr("join session room invite friends")

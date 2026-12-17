@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import net.gamernova.controltogether.CtSound
 import net.gamernova.controltogether.GuestNative
+import net.gamernova.controltogether.Emotes
 import net.gamernova.controltogether.GuestSession
 import net.gamernova.controltogether.Native
 import net.gamernova.controltogether.PadState
@@ -393,6 +394,7 @@ fun PlayScreen(
             onKeys = onKeys?.let { k -> { menu = false; k() } },
             onDisplay = onDisplay?.let { d -> { menu = false; d() } }, onArrange = onArrange?.let { a -> { menu = false; a() } },
             onChat = { menu = false; chatOpen = true }, onPlacebo = { menu = false; placebo = true },
+            onReact = { menu = false; Emotes.react(session.emotePacks, session.emotePack, padInUse) },
             onOwnMusic = session.ownMusic?.let { { menu = false; musicOpen = true } },
             mouseAims = mouseAims, onMouseAims = onMouseAims,
         )
@@ -458,6 +460,7 @@ internal fun GuestMenu(
     onDisplay: (() -> Unit)?, onArrange: (() -> Unit)?,
     onChat: () -> Unit, onPlacebo: () -> Unit, onOwnMusic: (() -> Unit)?,
     mouseAims: Boolean?, onMouseAims: ((Boolean) -> Unit)?,
+    onReact: () -> Unit = {},
 ) {
     val room by session.room.collectAsState()
     val stats by session.stats.collectAsState()
@@ -480,7 +483,7 @@ internal fun GuestMenu(
         extraExits = { GoLivePill() },
         below = { LiveProblem() },
         madeBy = madeByLine(),
-        panel = { GuestPanel(session, desktop, onDesktop, onTalk, onCamera, onSettings, onFriends, onChat, onOwnMusic) },
+        panel = { GuestPanel(session, desktop, onDesktop, onTalk, onCamera, onSettings, onFriends, onChat, onOwnMusic, onReact) },
         dock = {
             if (!talkOnly) {
                 VolumeGroup(volume) { v -> volume = v; keep.gameVolume = v; session.gameVolume = v / 100f }
@@ -528,6 +531,7 @@ private fun ColumnScope.GuestPanel(
     session: GuestSession, desktop: Boolean, onDesktop: (Boolean) -> Unit,
     onTalk: (Boolean) -> Unit, onCamera: ((Boolean) -> Unit)?,
     onSettings: () -> Unit, onFriends: () -> Unit, onChat: () -> Unit, onOwnMusic: (() -> Unit)?,
+    onReact: () -> Unit = {},
 ) {
     val room by session.room.collectAsState()
     val pictureOn by session.pictureAndSound.collectAsState()
@@ -613,6 +617,8 @@ private fun ColumnScope.GuestPanel(
     // Voice & webcam in Settings, Friends, the room's music
     val hostMusic = players.firstOrNull { it.host }?.let { it.media and 64 != 0 } == true || (music?.kind ?: 0) != 0
     ButtonRow(spacing = 8.dp) {
+        // Emotes: the picker on the game picture (an emote at your name and over everybody's picture)
+        PanelPill("React", "heart", onClick = onReact)
         PanelPill("Voice & webcam…", "sliders", onClick = { SettingsNav.at("voice"); onSettings() })
         PanelPill("Friends", "people", onClick = onFriends)
         if (hostMusic) PanelPill(if (musicOn) "Music on" else "Music off", if (musicOn) "music" else "speaker-off") {

@@ -23,7 +23,7 @@ final class AppPageFiles: NSObject, WKURLSchemeHandler {
         }
         let types = ["html": "text/html", "js": "text/javascript", "css": "text/css", "svg": "image/svg+xml",
                      "png": "image/png", "jpg": "image/jpeg", "webp": "image/webp", "woff2": "font/woff2", "ttf": "font/ttf",
-                     "json": "application/json"]
+                     "json": "application/json", "mp3": "audio/mpeg"]
         let mime = types[file.pathExtension.lowercased()] ?? "application/octet-stream"
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": mime, "Content-Length": String(data.count)])!
@@ -53,6 +53,8 @@ func makeView(_ handler: WKScriptMessageHandler, files: AppPageFiles, page: Stri
     config.setURLSchemeHandler(files, forURLScheme: "ctapp")
     config.userContentController.add(handler, name: "ct")
     config.websiteDataStore = .default()
+    // The display plays the emotes' sounds the others send, without a tap first
+    if page == "hud.html" { config.mediaTypesRequiringUserActionForPlayback = [] }
     let v = WKWebView(frame: .zero, configuration: config)
     v.isOpaque = false
     v.backgroundColor = clear ? .clear : UIColor(red: 0x0C / 255, green: 0x0A / 255, blue: 0x1D / 255, alpha: 1)
@@ -73,6 +75,9 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
     var onWant: ((Bool) -> Void)?
     /// A tap on the Just talk lobby's room: the session's menu, please.
     var onMenu: (() -> Void)?
+    /// An emote chosen in the display's picker (ctHud.react): to send; the picker's or the wheel's pack chosen: to keep.
+    var onEmote: ((String, Int) -> Void)?
+    var onEmotePack: ((String) -> Void)?
     private let files = AppPageFiles()
     private var ready = false
     private var waiting: [String] = []
@@ -109,6 +114,21 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
         js("ctHud.blob(\(jsQuote(hash)), \(jsQuote(data.base64EncodedString())), \(skin))")
     }
     func cam(_ slot: Int, _ jpeg: Data) { latest("ctHud.cam(\(slot), \(jsQuote(jpeg.base64EncodedString())))") }
+    func emote(_ json: String) {
+        if json.contains("\"wheel\"") {
+            // The controller's wheel: the newest only (it comes with each press while it plays)
+            latest("ctHud.emoteWheel && ctHud.emoteWheel(\(json))")
+        } else if json.contains("\"chosen\"") {
+            if let data = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let pack = o["chosen"] as? String, !pack.isEmpty {
+                DispatchQueue.main.async { [weak self] in self?.onEmotePack?(pack) }
+            }
+        } else {
+            js("ctHud.emote && ctHud.emote(\(json))")
+        }
+    }
+    /// The stream menu's React: the picker on the display ({owned, packId, controller}).
+    func react(_ json: String) { js("ctHud.react && ctHud.react(\(json))") }
 
     // From the app
     func talking(_ slots: Set<Int>) { js("ctHud.talking([\(slots.map(String.init).joined(separator: ","))])") }
@@ -136,6 +156,8 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
     func clear() { js("ctHud.clear()") }
     /// This player is live: players who asked to be left out of streams show NOT IN STREAM.
     func live(_ on: Bool) { js("ctHud.live(\(on))") }
+    /// The others' controller presses (Settings › Sound & Wi-Fi): on, and how loud, 0...100.
+    func pressSounds(_ on: Bool, volume: Int) { js("ctHud.pressSounds && ctHud.pressSounds(\(on), \(volume))") }
     /// Just talk: the lobby (on) or the plain view; `note` says how the menu opens.
     func lobby(_ on: Bool, note: String) { js("ctHud.lobby(\(on), \(jsQuote(note)))") }
 
@@ -156,8 +178,49 @@ final class HudWeb: NSObject, WKScriptMessageHandler, DisplayFeed, ObservableObj
             onWant?(m["inputs"] as? Bool ?? false)
         case "menu":
             onMenu?()
+        case "emote":
+            onEmote?(m["pack"] as? String ?? "free", (m["index"] as? NSNumber)?.intValue ?? 0)
+        case "emotePack":
+            if let pack = m["pack"] as? String { onEmotePack?(pack) }
+        case "emoteGet":
+            let pack = m["pack"] as? String ?? ""
+            if Emotes.earned.contains(pack) {
+                Emotes.bringFriends?()
+            } else if let open = LiveLooks.openShop {
+                DispatchQueue.main.async { open("", "emotes:" + pack) }
+            } else if let url = Emotes.shop(pack) {
+                UIApplication.shared.open(url)
+            }
+        case "emoteShop":
+            // The picker's More: the app's shop, on its emote packs (docs/shop.md)
+            let pack = m["pack"] as? String ?? ""
+            DispatchQueue.main.async { LiveLooks.openShop?(pack.isEmpty ? "emotes" : "", pack.isEmpty ? "" : "emotes:" + pack) }
+        case "entranceWanted":
+            // A premium entrance's drawings and sound: its file, checked here, handed to the display
+            if let entrance = m["entrance"] as? String {
+                Entrances.want(entrance) { [weak self] data in self?.js("ctHud.entrance(\(jsQuote(data.base64EncodedString())))") }
+            }
+        case "emotePackWanted":
+            // A premium pack's pictures and sounds: its file, checked here, handed to the display
+            if let pack = m["pack"] as? String {
+                Emotes.wantPack(pack) { [weak self] data in self?.js("ctHud.emotePack(\(jsQuote(data.base64EncodedString())))") }
+            }
+        case "plates":
+            // A nameplate in the session the page does not know yet: the looks server's list, its text to the page
+            Plates.wantList { [weak self] text in self?.js("ctHud.plates(\(jsQuote(text)))") }
+        case "plateArtWanted":
+            // What decorates a nameplate's ring: its file, checked here, handed to the display
+            Plates.wanted(m) { [weak self] data in self?.js("ctHud.plateArt && ctHud.plateArt(\(jsQuote(data)))") }
         case "touch":
             touching = m["on"] as? Bool ?? false
+        case "pressPcm":
+            // While live: the others' controller presses as heard here, into the stream's mix (CT_LIVE_PRESSES)
+            guard let text = m["pcm"] as? String, let data = Data(base64Encoded: text), data.count >= 4 else { break }
+            let rate = (m["rate"] as? NSNumber)?.int32Value ?? 48000
+            var pcm = [Int16](repeating: 0, count: data.count / 2)
+            _ = pcm.withUnsafeMutableBytes { data.copyBytes(to: $0) }
+            for i in pcm.indices { pcm[i] = Int16(littleEndian: pcm[i]) }
+            pcm.withUnsafeBufferPointer { ct_live_pcm(Int32(CT_LIVE_PRESSES), 0, $0.baseAddress, pcm.count / 2, 2, rate) }
         default:
             break
         }
@@ -207,6 +270,12 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
         if ready { view.evaluateJavaScript("ctLooks.redeem(\(jsQuote(code)))") } else { redeemAtReady = code }
     }
 
+    /// The shop for oneself (web/js/shopview.js), at once or as soon as the page is there.
+    private var shopAtReady: (String, String)?
+    func shop(_ only: String, _ what: String) {
+        if ready { view.evaluateJavaScript("ctLooks.shop(\(jsQuote(only)), \(jsQuote(what)))") } else { shopAtReady = (only, what) }
+    }
+
     /// What the controller in hand does, for the stage.
     func pad(_ p: PadState, kind: Int32) {
         guard ready else { return }
@@ -229,6 +298,8 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
         case "ready":
             ready = true
             if let part = showAtReady { view.evaluateJavaScript("ctLooks.show(\(jsQuote(part)))") }
+            if let s = shopAtReady { view.evaluateJavaScript("ctLooks.shop(\(jsQuote(s.0)), \(jsQuote(s.1)))") }
+            shopAtReady = nil
             if let code = redeemAtReady { view.evaluateJavaScript("ctLooks.redeem(\(jsQuote(code)))") }
             redeemAtReady = nil
         case "close": onClose?()
@@ -236,6 +307,9 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
             let id = m["id"] as? Int ?? 0
             let args = m["args"] as? [String: Any] ?? [:]
             call(m["name"] as? String ?? "", args) { [weak self] in self?.answer(id, $0) }
+        case "plateArtWanted":
+            // What decorates a nameplate's ring (one's own, the shop's): its file, checked here (Plates)
+            Plates.wanted(m) { [weak self] data in self?.view.evaluateJavaScript("ctLooks.plateArt && ctLooks.plateArt(\(jsQuote(data)))") }
         default: break
         }
     }
@@ -245,8 +319,14 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
         case "identity":
             done(["owner": settings.ownerToken, "inst": settings.installationPublic])
         case "fetch":
+            // binary: a look's preview for the shop (web/js/shopview.js), as base64
+            let binary = a["binary"] as? Bool ?? false
             fetch(a["url"] as? String ?? "", body: a["body"] as? String ?? "") { status, data in
-                done(["status": status, "text": String(data: data.prefix(1024 * 1024), encoding: .utf8) ?? ""])
+                if binary {
+                    done(["status": status, "base64": data.prefix(2 * 1024 * 1024).base64EncodedString()])
+                } else {
+                    done(["status": status, "text": String(data: data.prefix(1024 * 1024), encoding: .utf8) ?? ""])
+                }
             }
         case "skinFile":
             skinFile(a["id"] as? String ?? "", version: a["version"] as? Int ?? 0, done: done)
@@ -267,6 +347,18 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
             // Friends see the controller next to the name (AppModel tells them)
             DispatchQueue.main.async { NotificationCenter.default.post(name: .ctLookChanged, object: nil) }
             done(["ok": true])
+        case "setPlate":
+            settings.plate = String((a["id"] as? String ?? "").filter { ("a"..."z").contains($0) || $0 == "-" }.prefix(32))
+            // Friends see it round the picture and in the name (AppModel tells them)
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .ctLookChanged, object: nil) }
+            done(["ok": true])
+        case "setEntrance":
+            // From the next session on; "" for Pop in (Settings.ownEntrance() checks that it is one's own)
+            settings.entrance = String((a["id"] as? String ?? "").filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }.prefix(32))
+            done(["ok": true])
+        case "entranceFile":
+            // A premium entrance's drawings and sound for the stage: its file, fetched, checked and kept (Entrances)
+            Entrances.want(a["id"] as? String ?? "") { data in done(["ok": true, "data": data.base64EncodedString()]) }
         case "setProofs":
             // With those kept: an answer the page got without the supporter key (a code redeemed) brings no supporter's proof
             let lines = (a["proofs"] as? [String] ?? []).filter { $0.hasPrefix("psrpt-o1.") }

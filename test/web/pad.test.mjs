@@ -40,8 +40,8 @@ test('names: a colour as people say it, a skin by the looks server\'s list', () 
   assert.equal(colourName('PS5 (cosmic red)'), 'Cosmic Red');
   assert.equal(colourName('PS5'), 'White');
   assert.equal(colourName('PS5', 'Xbox (electric volt)'), 'Electric Volt');
-  const source = { listed: { looks: [], skins: [{ id: 'night-drive', name: 'Night Drive' }] } };
-  assert.equal(padName(source, { kind: 'skin', id: 'night-drive', shape: 'ds' }), 'Night Drive');
+  const source = { listed: { looks: [], skins: [{ id: 'night-drive', name: 'Neon Night' }] } };
+  assert.equal(padName(source, { kind: 'skin', id: 'night-drive', shape: 'ds' }), 'Neon Night');
   assert.equal(padName(source, { kind: 'skin', id: 'other', shape: 'ds' }), '');
   assert.equal(padName(null, { kind: 'skin', id: 'night-drive', shape: 'ds' }), '');
   assert.equal(padName(null, { kind: 'colour', colour: 'PS5 (chroma teal)', own: '', shape: 'ds' }), 'Chroma Teal');

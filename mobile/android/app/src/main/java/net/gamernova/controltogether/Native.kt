@@ -26,14 +26,47 @@ object Native {
      * key itself: it opens the relay, room links and looks, and a host is just another player.
      */
     external fun setSupporterProof(handle: Long, proofs: String, seed: ByteArray): Boolean
+    /** Emotes (ctmobile.h): the packs this installation may send, as JSON ["free", ...]. */
+    external fun emotePacks(proofs: String, seed: ByteArray?): String
+    /** Before connecting: the proofs of the packs bought, signed for the session with the installation's key. */
+    external fun setEmoteProofs(handle: Long, proofs: String, seed: ByteArray)
+    /** The controller's emote wheel: the packs we may send ("free,neon"), the one chosen last, on or off. */
+    external fun setEmotes(handle: Long, packs: String, pack: String, wheel: Boolean)
+    /** Our emote (a pack, 0..7); false sooner than a second after the last. */
+    external fun emote(handle: Long, pack: String, index: Int): Boolean
     /** With a bought skin, before connect(): its proof and this installation's key. */
     external fun setOwnership(handle: Long, proof: String, seed: ByteArray)
+    /**
+     * Our nameplate, before connect() and after setSupporterProof(): its id, with its proof among the
+     * kept ones (signed with this installation's key) or as a supporter; false if neither (none is sent).
+     */
+    external fun setPlate(handle: Long, id: String, proofs: String, seed: ByteArray): Boolean
+    /**
+     * Our entrance (docs/entrances.md), before connect() and after setSupporterProof(): as setPlate(), its id
+     * ("" for Pop in); false if neither proof nor supporter (none is sent: one arrives in Pop in).
+     */
+    external fun setEntrance(handle: Long, id: String, proofs: String, seed: ByteArray): Boolean
+    /** Bring your friends: [installation key, signature] of "psrpt-vouch1 <r>" (ct_vouch_sign), or null for a malformed code. */
+    external fun vouchSign(seed: ByteArray, r: String): Array<String>?
+    /** The nameplates' ids, comma-separated, in their order (ct_nameplate_ids). */
+    external fun nameplateIds(): String
+    /** Whether a kept proof says this installation owns nameplate `id`. */
+    external fun plateOwned(id: String, proofs: String, seed: ByteArray): Boolean
+    /** Whether a kept proof says this installation owns entrance `id`. */
+    external fun entranceOwned(id: String, proofs: String, seed: ByteArray): Boolean
     /** Everybody's inputs (onInputs), for the display on the game picture. */
     external fun wantInputs(handle: Long, on: Boolean)
     /** Your game night counts everybody's presses: the host sends their inputs while it runs (ct_session_night_inputs). */
     external fun nightInputs(handle: Long, on: Boolean)
     /** Whether a skin's file is the project's. */
     external fun skinCheck(data: ByteArray): Boolean
+    /** A premium emote pack's file is the project's (ct_emote_pack_check). */
+    external fun emotePackCheck(data: ByteArray): Boolean
+    /** A nameplate's pictures file is the project's (ct_plate_art_check). */
+    external fun plateArtCheck(data: ByteArray): Boolean
+    external fun emotePackData(pack: String, emotes: String, feelings: String): Boolean
+    /** A premium entrance's file is the project's (ct_entrance_check). */
+    external fun entranceCheck(data: ByteArray): Boolean
     /** A supporter key as typed: {"valid","until","why"}. */
     external fun supporterCheck(key: String): String
     /** A new installation key (its seed), and its public half as the looks server names it. */
@@ -131,6 +164,10 @@ object Native {
     /** The room for invites and the list of public rooms (JSON: public, title, game, lang, console, titleId, gc). */
     external fun hostRoom(host: Long, json: String)
     external fun hostSupporter(host: Long, key: String)
+    /** The host's own nameplate ("" for none), which the app checked it owns (Keep.ownPlate()): everybody sees it. */
+    external fun hostPlate(host: Long, id: String)
+    /** The host's own entrance ("" for Pop in), which the app checked it owns (Keep.ownEntrance()): everybody sees it. */
+    external fun hostEntrance(host: Long, id: String)
     /** The host's controller for the list of public rooms: kind 0 none, 1 a free colour (what, own), 2 a skin (what: its id). */
     external fun hostPad(host: Long, kind: Int, what: String, own: String, shape: String, proof: String, seed: ByteArray?)
     /** A public room's picture of the game (JPEG, at most 640 x 360 and 48 KB), and the players' pictures (64 x 64 JPEGs, null for none). */
@@ -299,6 +336,8 @@ interface SessionListener {
     fun onInputs(json: ByteArray)
     /** One's own console says something (JSON with "event"): its login PIN wanted, its LED, its triggers. */
     fun onConsole(json: ByteArray)
+    /** Somebody's emote, ours too, or the controller's emote wheel (JSON, ct_callbacks.emote). */
+    fun onEmote(json: ByteArray) {}
     /** One POST to the meeting point: "status\nbody" as bytes, or null when no answer came. */
     fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray?
 }
@@ -327,4 +366,6 @@ interface HostListener {
     fun onMarks(json: ByteArray) {}
     /** Somebody knocks, a friend asks to wake the console, the last one out put it to rest (JSON with "event"). */
     fun onEvent(json: ByteArray)
+    /** Somebody's emote, ours too, or the controller's emote wheel (JSON, ct_callbacks.emote). */
+    fun onEmote(json: ByteArray) {}
 }

@@ -537,19 +537,35 @@ void FrameAssembler::Poll(uint64_t now_ms, std::vector<NackEntry> &nacks, bool &
 	// How much of the picture gets lost on the way, every two seconds once enough came to say
 	if(loss_window_ms && now_ms - loss_window_ms >= 2000)
 	{
-		if(loss_expected >= 200)
+		// A frame comes as a burst of fragments, and this may run between two of them. What is
+		// still coming of a frame is not lost (yet): it counts in the next window, where it arrives.
+		// Counted lost here, a clean link would measure up to a frame's worth of loss now and then,
+		// and parity would be sent to a guest that loses nothing.
+		uint32_t coming = 0;
+		for(const auto &entry : pending)
 		{
-			const uint32_t lost = loss_arrived >= loss_expected ? 0 : loss_expected - loss_arrived;
-			const uint32_t now_permille = static_cast<uint32_t>(static_cast<uint64_t>(lost) * 1000 / loss_expected);
+			const Pending &p = entry.second;
+			if(!p.Complete() && p.last_rx_ms + config.nack_delay_ms > now_ms)
+				coming += p.header.frag_count - p.received_count;
+		}
+		coming = std::min(coming, loss_expected);
+		const uint32_t expected = loss_expected - coming;
+		if(expected >= 200)
+		{
+			const uint32_t lost = loss_arrived >= expected ? 0 : expected - loss_arrived;
+			const uint32_t now_permille = static_cast<uint32_t>(static_cast<uint64_t>(lost) * 1000 / expected);
 			loss_permille = static_cast<uint16_t>(loss_measured ? (loss_permille * 3u + now_permille + 2) / 4 : now_permille);
 			loss_measured = true;
 			loss_measurements++;
-			loss_expected = loss_arrived = 0;
+			loss_expected = coming;
+			loss_arrived = 0;
 			loss_window_ms = now_ms;
 		}
 		else if(now_ms - loss_window_ms >= 8000)
 		{
-			loss_expected = loss_arrived = 0; // too little picture to tell
+			// too little picture to tell
+			loss_expected = coming;
+			loss_arrived = 0;
 			loss_window_ms = now_ms;
 		}
 	}

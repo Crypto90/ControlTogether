@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 
 import "padshapes.js" as Shapes
 
@@ -16,6 +17,11 @@ Item {
     property string folder: "Xbox"
     /** Size relative to PadView's 807 pixels in width. */
     property real factor: 0.22
+    /**
+     * Its pictures read in the background, for a page of many (Controller skins' cards): drawn as they
+     * come, only those that show (no pressed ones while nothing is pressed), the body at the size drawn.
+     */
+    property bool asynchronous: false
 
     readonly property var layout: Shapes.PAD_SHAPES[shapePad.shape] || Shapes.PAD_SHAPES.xb
     readonly property string dir: "qrc:/overlay/cryptopad/static/images/" + shapePad.folder + "/"
@@ -42,6 +48,9 @@ Item {
             width: shapePad.layout.w
             height: shapePad.layout.h
             source: shapePad.dir + "base.svg"
+            sourceSize: shapePad.asynchronous ? Qt.size(Math.ceil(shapePad.width * Screen.devicePixelRatio),
+                                                        Math.ceil(shapePad.height * Screen.devicePixelRatio)) : undefined
+            asynchronous: shapePad.asynchronous
             smooth: true
             mipmap: true
         }
@@ -83,7 +92,9 @@ Item {
                     visible: !!part.modelData.fit
                     anchors.fill: parent
                     fillMode: Image.PreserveAspectFit
-                    source: part.modelData.fit ? shapePad.dir + part.modelData.file : ""
+                    source: part.modelData.fit && (!shapePad.asynchronous || part.visible && part.opacity > 0)
+                            ? shapePad.dir + part.modelData.file : ""
+                    asynchronous: shapePad.asynchronous
                     smooth: true
                     mipmap: true
                 }
@@ -93,7 +104,9 @@ Item {
                     visible: !part.modelData.fit
                     x: -(part.pressed && part.modelData.px !== undefined ? part.modelData.px : part.modelData.cx || 0)
                     y: -(part.pressed && part.modelData.py !== undefined ? part.modelData.py : part.modelData.cy || 0)
-                    source: part.modelData.fit ? "" : shapePad.dir + part.modelData.file
+                    source: part.modelData.fit || shapePad.asynchronous && !(part.visible && part.opacity > 0)
+                            ? "" : shapePad.dir + part.modelData.file
+                    asynchronous: shapePad.asynchronous
                     smooth: true
                     mipmap: true
                 }

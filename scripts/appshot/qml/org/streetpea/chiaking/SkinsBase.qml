@@ -5,6 +5,11 @@ QtObject {
     property var skins: []
     property string mine: ""
     property string shape: ""
+    property string plate: ""
+    property var plates: []
+    property var servedPlates: []
+    property string entrance: ""
+    property var entrances: []
     property var shown: ({})
     property bool supporter: false
     property var credits: []
@@ -17,9 +22,12 @@ QtObject {
     property string problem: ""
     property string note: ""
     property var nextSkin: ({})
+    function setEntrance() { return undefined; }
+    function entranceOwned() { return false; }
     function refresh() { return undefined; }
     function choose() { return undefined; }
     function describe() { return ({}); }
+    function emotePackOwned() { return false; }
     signal changed()
     signal proofsChanged()
 }

@@ -253,6 +253,13 @@ object PadPictures {
                     beforeReady.forEach { view?.evaluateJavascript(it, null) }
                     beforeReady.clear()
                 }
+                // The game night's card: the nameplates (the looks server's list) and what decorates their rings
+                // (their files, checked here: Plates), for the page to draw the people's frames
+                "plates" -> Plates.wantList { text -> view?.evaluateJavascript("ctPad.plates(${JSONObject.quote(text)})", null) }
+                "plateArtWanted" -> main.post {
+                    val v = view ?: return@post
+                    Plates.wanted(v.context, m) { b64 -> view?.evaluateJavascript("ctPad.plateArt(${JSONObject.quote(b64)})", null) }
+                }
                 "card" -> {
                     val png = m.optString("png")
                     val bytes = if (png.isEmpty()) null else runCatching { Base64.decode(png, Base64.DEFAULT) }.getOrNull()

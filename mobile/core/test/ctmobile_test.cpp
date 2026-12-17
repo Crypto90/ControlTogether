@@ -1234,39 +1234,14 @@ static void PadExtras()
 	CHECK(out.buttons == CT_BUTTON_DPAD_LEFT && t.id < 0);
 	ct_padfx_free(fx);
 
-	// The sounds: the desktop's speaker test, and the two turn sounds, distinct
-	CHECK(ct_sound(CT_SOUND_SPEAKER_TEST, nullptr, 0) == 3200 * 48);
+	// The sounds: recordings by name (web/sounds/<name>.flac), the desktop's speaker test and its parts
+	CHECK(std::string(ct_sound_file(CT_SOUND_SPEAKER_TEST)) == "chime");
+	CHECK(std::string(ct_sound_file(CT_SOUND_TURN_SOON)) == "turn-soon");
+	CHECK(std::string(ct_sound_file(CT_SOUND_TURN_NOW)) == "turn-now");
+	CHECK(ct_sound_file(99) == nullptr);
 	int steps[4];
 	ct_sound_speaker_steps(steps);
-	CHECK(steps[1] == 850 && steps[3] == 3200);
-	{
-		// The left alone first, the right next, then both; about -9 dBFS at its loudest, fading out
-		std::vector<int16_t> chime(3200 * 48 * 2);
-		CHECK(ct_sound(CT_SOUND_SPEAKER_TEST, chime.data(), 3200 * 48) == 3200 * 48);
-		auto peak = [&](size_t from_ms, size_t to_ms, int side) {
-			int m = 0;
-			for(size_t i = from_ms * 48; i < to_ms * 48; i++)
-				m = std::max(m, std::abs(static_cast<int>(chime[2 * i + side])));
-			return m;
-		};
-		CHECK(peak(0, 840, 0) > 4000 && peak(0, 840, 1) < 50);
-		CHECK(peak(860, 1690, 1) > 4000);
-		CHECK(peak(1710, 2500, 0) > 2000 && peak(1710, 2500, 1) > 2000);
-		CHECK(std::max(peak(0, 3200, 0), peak(0, 3200, 1)) <= 11500);
-		CHECK(peak(3195, 3200, 0) < 600);
-	}
-	const size_t soon = ct_sound(CT_SOUND_TURN_SOON, nullptr, 0), now = ct_sound(CT_SOUND_TURN_NOW, nullptr, 0);
-	CHECK(soon > 48000 && now > 48000);
-	std::vector<int16_t> a(soon * 2), b(now * 2);
-	CHECK(ct_sound(CT_SOUND_TURN_SOON, a.data(), soon) == soon);
-	ct_sound(CT_SOUND_TURN_NOW, b.data(), now);
-	int peak = 0;
-	for(int16_t v : a)
-		peak = std::max(peak, std::abs(static_cast<int>(v)));
-	CHECK(peak > 10000 && peak < 12000); // about -9 dBFS
-	CHECK(a.back() == 0 && b.back() == 0); // faded out
-	CHECK(!std::equal(a.begin(), a.begin() + 48000, b.begin()));
-	CHECK(ct_sound(99, nullptr, 0) == 0);
+	CHECK(steps[0] == 0 && steps[1] == 850 && steps[2] == 1700 && steps[3] == 3200);
 
 	// The microphone's level, on the desktop's scale, and its mark
 	CHECK(ct_voice_gate() == 23);
@@ -1713,6 +1688,17 @@ static void RoomControls()
 	ct_session_start(a);
 	ct_session_want_inputs(a, 1);
 	CHECK(WaitFor([&] { return hs.Says("\"Ava\""); }, 3000));
+	// What the host wears that everybody sees: its nameplate and its entrance, each changed on its own;
+	// Pop in is never worn (docs/entrances.md)
+	ct_host_set_plate(h, "royal");
+	ct_host_set_entrance(h, "warp");
+	CHECK(WaitFor([&] { return ava.Says("\"plate\":\"royal\"") && ava.Says("\"entrance\":\"warp\""); }, 3000));
+	CHECK(WaitFor([&] { return hs.Says("\"entrance\":\"warp\""); }, 3000));
+	ct_host_set_plate(h, "");
+	CHECK(WaitFor([&] { return !ava.Says("\"plate\":\"royal\"") && ava.Says("\"entrance\":\"warp\""); }, 3000));
+	ct_host_set_entrance(h, "hello");
+	CHECK(WaitFor([&] { return !ava.Says("\"entrance\":\"warp\"") && ava.Says("\"entrance\":\"\""); }, 3000));
+	CHECK(!ava.Says("\"entrance\":\"hello\""));
 	ct_pad pad{};
 	pad.buttons = CT_BUTTON_CROSS | CT_BUTTON_PS;
 	CHECK(WaitFor([&] {
@@ -2883,6 +2869,29 @@ int main()
 		// No supporter's proof among them: no heart, and nothing of a key in the Hello
 		CHECK(ct_session_set_supporter_proof(s, "psrpt-o1.not.one\n", seed) == 0);
 		CHECK(ct_session_set_supporter_proof(s, nullptr, seed) == 0);
+		// Nameplates: the ids in their order; none owned without a proof, and none sent without one
+		// (no supporter's proof either)
+		const std::string ids = ct_nameplate_ids();
+		CHECK(ids.rfind("aurora,laurel,", 0) == 0 && ids.size() > 100 && ids.back() != ',');
+		CHECK(ct_plate_owned("aurora", "psrpt-o1.not.one\n", seed) == 0);
+		CHECK(ct_plate_owned("not-a-plate", nullptr, seed) == 0);
+		CHECK(ct_session_set_plate(s, "aurora", "psrpt-o1.not.one\n", seed) == 0);
+		CHECK(ct_session_set_plate(s, "nope", "", seed) == 0);
+		CHECK(ct_session_set_plate(s, "", "", seed) == 0);
+		// Entrances: none owned without a proof, none sent without one; Pop in is never worn
+		CHECK(ct_entrance_owned("royal", "psrpt-o1.not.one\n", seed) == 0);
+		CHECK(ct_entrance_owned("hello", nullptr, seed) == 0);
+		CHECK(ct_entrance_owned("Not-One", nullptr, seed) == 0);
+		CHECK(ct_session_set_entrance(s, "royal", "psrpt-o1.not.one\n", seed) == 0);
+		CHECK(ct_session_set_entrance(s, "hello", "", seed) == 0);
+		CHECK(ct_session_set_entrance(s, "", "", seed) == 0);
+		CHECK(ct_session_set_entrance(nullptr, "royal", "", seed) == 0);
+		// Bring your friends: an invite code signed, nothing else
+		char vinst[64] = "", vsig[128] = "";
+		CHECK(ct_vouch_sign(seed, "k7m2p9x4qa", vinst, sizeof(vinst), vsig, sizeof(vsig)) == 1);
+		CHECK(std::string(vinst) == pub && std::strlen(vsig) == 86);
+		CHECK(ct_vouch_sign(seed, "psrpt-own1", vinst, sizeof(vinst), vsig, sizeof(vsig)) == 0);
+		CHECK(ct_vouch_sign(seed, "K7M2P9X4QA", vinst, sizeof(vinst), vsig, sizeof(vsig)) == 0);
 		// Kept proofs: the fresh ones as they came, nothing broken added back
 		char merged[1024] = "";
 		CHECK(ct_proofs_merge("psrpt-o1.old.one", "psrpt-o1.a.b\npsrpt-o1.c.d\n", merged, sizeof(merged)) == 1);
@@ -2890,8 +2899,82 @@ int main()
 		char tiny[4] = "";
 		CHECK(ct_proofs_merge("", "psrpt-o1.a.b", tiny, sizeof(tiny)) == 0);
 	}
+	// Emotes: the free pack always; a pack only with its proof, every one with a supporter's proof
+	// (this build's proof key; none here without one); the controller's wheel on a pad
+	{
+		uint8_t seed[32] = {};
+		char pub[64] = "", packs[128] = "";
+		CHECK(ct_installation_new(seed, pub, sizeof(pub)) == 1);
+		CHECK(ct_emote_packs(nullptr, seed, packs, sizeof(packs)) == 8);
+		CHECK(std::string(packs) == "[\"free\"]");
+		CHECK(ct_emote_packs("psrpt-o1.not.one\n", seed, packs, sizeof(packs)) > 0 && std::string(packs) == "[\"free\"]");
+		char tiny[4] = "";
+		CHECK(ct_emote_packs(nullptr, seed, tiny, sizeof(tiny)) == 8 && std::strlen(tiny) < sizeof(tiny));
+		// A look's pack, its data handed over by the app: one of the packs, its names for the game night
+		CHECK(ct_emote_pack_data("ct-look", "a,b,c,d,e,f,g,h", "gg,laugh,cheer,,surprise,,,cheer") == 1);
+		CHECK(ct_emote_pack_data("ct-look-short", "a,b", ",") == 0);
+		CHECK(ct_emote_pack_data("free", "a,b,c,d,e,f,g,h", ",,,,,,,") == 0);
+		CHECK(coplay::EmoteNightName("ct-look", 1) == "laugh" && coplay::EmoteName("ct-look", 1) == "b");
+		ct_session_set_emote_proofs(s, "psrpt-o1.not.one\n", seed);
+		// Not connected: nothing goes
+		CHECK(ct_session_emote(s, "free", 0) == 0);
+		CHECK(ct_host_emote(nullptr, "free", 0) == 0);
+		// Create held: it and what goes down with it stay out of the game; let go with nothing sent (none went:
+		// not connected, but a press was made), no Create for the game
+		const uint32_t share = 1u << 13, up = 1u << 6, cross = 1u << 0, r1 = 1u << 9;
+		char chosen[32] = "x";
+		ct_pad pad{};
+		pad.buttons = cross;
+		ct_emote_pad(s, nullptr, &pad, 1, "free,neon", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == cross && chosen[0] == '\0');
+		pad.buttons = cross | share;
+		ct_emote_pad(s, nullptr, &pad, 1, "free,neon", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == cross);
+		pad.buttons = cross | share | up;
+		ct_emote_pad(s, nullptr, &pad, 1, "free,neon", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == cross);
+		pad.buttons = cross | share | r1;
+		ct_emote_pad(s, nullptr, &pad, 1, "free,neon", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == cross && std::string(chosen) == "neon");
+		pad.buttons = cross;
+		ct_emote_pad(s, nullptr, &pad, 1, "free,neon", "neon", chosen, sizeof(chosen));
+		CHECK(pad.buttons == cross);
+		// A press of Create alone: the game gets it when let go, for a moment
+		pad.buttons = share;
+		ct_emote_pad(s, nullptr, &pad, 1, "free", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == 0);
+		pad.buttons = 0;
+		ct_emote_pad(s, nullptr, &pad, 1, "free", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == share);
+		std::this_thread::sleep_for(std::chrono::milliseconds(120));
+		pad.buttons = 0;
+		ct_emote_pad(s, nullptr, &pad, 1, "free", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == 0);
+		// Not in a session with others (or switched off): Create is the game's
+		pad.buttons = share | up;
+		ct_emote_pad(s, nullptr, &pad, 0, "free", "free", chosen, sizeof(chosen));
+		CHECK(pad.buttons == (share | up));
+	}
 	std::vector<uint8_t> not_a_skin(200, 0x50);
 	CHECK(ct_skin_check(not_a_skin.data(), not_a_skin.size()) == 0);
+	// An emote pack is checked the same way (coplay/emotepack.h): nothing that is not the project's passes
+	std::vector<uint8_t> not_a_pack(4000, 0x5a);
+	std::memcpy(not_a_pack.data(), "PSEM\x01", 5);
+	CHECK(ct_emote_pack_check(not_a_pack.data(), not_a_pack.size()) == 0);
+	CHECK(ct_emote_pack_check(not_a_skin.data(), not_a_skin.size()) == 0);
+	CHECK(ct_emote_pack_check(nullptr, 10) == 0);
+	// And a nameplate's pictures (coplay/nameplateart.h)
+	std::vector<uint8_t> not_a_plate(4000, 0x3c);
+	std::memcpy(not_a_plate.data(), "PSPL\x01", 5);
+	CHECK(ct_plate_art_check(not_a_plate.data(), not_a_plate.size()) == 0);
+	CHECK(ct_plate_art_check(not_a_pack.data(), not_a_pack.size()) == 0);
+	CHECK(ct_plate_art_check(nullptr, 10) == 0);
+	// An entrance too (coplay/emotepack.h "PSEN"), and a pack is never an entrance
+	std::vector<uint8_t> not_an_entrance(4000, 0x3c);
+	std::memcpy(not_an_entrance.data(), "PSEN\x01", 5);
+	CHECK(ct_entrance_check(not_an_entrance.data(), not_an_entrance.size()) == 0);
+	CHECK(ct_entrance_check(not_a_pack.data(), not_a_pack.size()) == 0);
+	CHECK(ct_entrance_check(nullptr, 10) == 0);
 	CHECK(ct_session_set_look(s, CT_LOOK_COLOUR, "PS5 (cosmic red)", "", "", nullptr, 0) == 1);
 	CHECK(ct_session_connect(s, err, sizeof(err)) == 1);
 	CHECK(ct_session_set_network(s, 1, "") == 0); // too late once connected

@@ -162,6 +162,27 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
         }
     }
 
+    // Our nameplate and our entrance: everybody sees them once the host has checked their proofs (a
+    // supporter's need none, the supporter's proof covers them; never Kindred's). The nameplate first:
+    // what does not fit the Hello goes, the last first
+    {
+        const auto wearOwn = [&](const char *kind, const QString &id, const QString &proof) {
+            if (id.isEmpty() || (proof.isEmpty() && config.supporter_proof.empty()))
+                return;
+            coplay::Wear wear;
+            wear.item = std::string(kind) + ":" + id.toStdString();
+            wear.proof = proof.toStdString();
+            if (!proof.isEmpty())
+                config.has_installation_key = !supporter::InstallationKey(settings, &config.installation_key).isEmpty() || config.has_installation_key;
+            config.wears.push_back(wear);
+        };
+        QString plate_proof, entrance_proof;
+        const QString plate = LiveSkins::OwnPlate(settings, &plate_proof);
+        const QString entrance = LiveSkins::OwnEntrance(settings, &entrance_proof);
+        wearOwn("plate", plate, plate_proof);
+        wearOwn("entrance", entrance, entrance_proof);
+    }
+
     // A host that lets its friends control its computer asks whether we are one of them: our
     // friends identity answers, only a host on our friends list, and only it reads who we are
     // (docs/remote-desktop.md). The friends as they are now, for this session and its rejoins.
@@ -306,6 +327,8 @@ void QmlBackend::coplayCancelJoin()
 void QmlBackend::initOverlay()
 {
     overlay = new OverlayServer(settings, this);
+    overlay->SetEmotes(live_emotes);
+    overlay->SetEntrances(live_entrances);
     overlay->SetScenes(live_scenes);
     overlay->SetAlerts(live_alerts);
     overlay->SetTwitchElements(twitch_elements);
@@ -334,6 +357,8 @@ void QmlBackend::initOverlay()
     connect(live_skins, &LiveSkins::changed, overlay, demo);
     demo();
     overlay->ApplySettings();
+    // The controller press sounds' switch and level reach the overlay as they change (its "config")
+    connect(settings_qml, &QmlSettings::coplayChanged, overlay, &OverlayServer::ApplySettings);
     live_scenes->SetOverlayUrl(overlay->Url());
     initDisplays();
 }

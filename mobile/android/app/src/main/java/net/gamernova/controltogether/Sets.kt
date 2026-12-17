@@ -210,6 +210,8 @@ class Sets(private val context: Context) {
             // A guest's choices and the picture (Keep; picture_zoom not: a Float here, a Double there)
             "voice_on", "voice_start_muted", "music_duck", "music_muted", "cam_facing", "cam_size", "cam_on_start", "show_cams",
             "no_streams", "picture_fit", "keys_json", "lobby",
+            // The others' controller presses (Sound & Wi-Fi)
+            "press_sounds", "press_volume",
             // Hosting: who controls, each guest's statistics, the room link (HostKeep)
             "turn_policy", "turn_may_pass", "turn_minutes", "turn_host_takes", "turn_skip_absent", "guests_switch_modes",
             "stream_stats_guests", "guest_stats_items", "room_link_name", "room_link_spelling",

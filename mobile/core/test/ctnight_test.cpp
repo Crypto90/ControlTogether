@@ -8,6 +8,8 @@
 #include "ctmobile.h"
 #include "ctnight_internal.h"
 
+#include <coplay/protocol.h>
+
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -61,6 +63,19 @@ int main()
 	ears.Take(0, levels, presses);
 	Check(presses.empty(), "taken: starts over");
 
+	// Emotes by their id: the free pack's in the core's table, every other's once its file told them; by whom
+	// (slot + 1); given once
+	Check(coplay::SetEmotePackData("night-pack", { "a", "b", "c", "d", "e", "f", "g", "h" }, { "", "", "", "", "", "", "", "cheer" }),
+		"a pack that came as data is taken");
+	Check(coplay::EmoteName("free", 2) == "fire" && coplay::EmoteName("night-pack", 7) == "h"
+		&& coplay::EmoteNightName("night-pack", 7) == "cheer" && coplay::EmoteName("nope", 0).empty()
+		&& coplay::EmoteName("free", 8).empty(), "an emote's id from its pack and place");
+	ears.Emote(1, coplay::EmoteName("free", 2));
+	ears.Emote(2, "");
+	const std::vector<coplay::Highlights::Emote> sent = ears.TakeEmotes();
+	Check(sent.size() == 1 && sent[0].id == 2 && sent[0].name == "fire", "an emote by its sender's id, none without a name");
+	Check(ears.TakeEmotes().empty(), "emotes taken: start over");
+
 	// An evening: two minutes of talk, then everybody laughs; then one of them shouts, later (talk, not
 	// silence, before: after a long silence the burst is the calm before the storm instead)
 	ct_night *night = ct_night_new();
@@ -70,6 +85,12 @@ int main()
 	uint32_t laugh_id = 0, lead = 0;
 	for(int i = 0; i < 240; i++, t += 500)
 	{
+		// Early on two of them cheer in the same half second: their emotes counted in the evening's numbers
+		if(i == 20)
+		{
+			ears.Emote(1, "fire");
+			ears.Emote(2, "clap");
+		}
 		for(uint8_t s = 1; s <= 2; s++)
 			ears.Voice(s, quiet.data(), quiet.size());
 		ears.Self(quiet.data(), quiet.size());
@@ -111,6 +132,7 @@ int main()
 	Check(end.find("\"name\":\"Nova\"") != std::string::npos && end.find("\"name\":\"Mika\"") != std::string::npos,
 		"each player in the numbers with their name");
 	Check(end.find("\"minutes\":6") != std::string::npos, "about six minutes long");
+	Check(end.find("\"emotes\":1") != std::string::npos, "the emotes sent are in the numbers");
 	ct_night_free(night);
 
 	if(failures)

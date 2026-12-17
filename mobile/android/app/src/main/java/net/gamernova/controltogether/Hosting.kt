@@ -166,6 +166,9 @@ class HostShare(private val context: Context, private val keep: Keep, private va
     val pending: StateFlow<List<PendingLine>> = _pending
     private var pendingKey = 0
     private val mic = MicIn { pcm, count, rate -> synchronized(lock) { if (handle != 0L) Native.hostMic(handle, pcm, count, rate) } }
+    /** Emotes: the packs we may send (our proofs; a supporter every one). Above init: roomSetup reads it there,
+     *  and Kotlin sets properties up in the order they are written (below it, the lazy was still null). */
+    val emotePacks: List<String> by lazy { Emotes.packs(keep.proofs, keep.installationSeed) }
 
     init {
         val relay = keep.relayMode
@@ -184,6 +187,9 @@ class HostShare(private val context: Context, private val keep: Keep, private va
             }
             Native.hostRoom(h, setup.roomJson())
             if (keep.supporterKey.isNotBlank()) Native.hostSupporter(h, keep.supporterKey)
+            // One's nameplate and entrance, which the app checked one owns: everybody sees them
+            Native.hostPlate(h, keep.ownPlate())
+            Native.hostEntrance(h, keep.ownEntrance())
             // One's controller in front of the cover in the list: a bought skin with its proof, which this
             // installation's key signs for the room (a supporter's skin needs none)
             val look = keep.ownLook()
@@ -392,6 +398,8 @@ class HostShare(private val context: Context, private val keep: Keep, private va
 
     /** Before sharing starts: the Network page's ports, address and UPnP, and the room's choices kept from the last time. */
     private fun roomSetup(h: Long) {
+        // Emotes: the packs we may send, the one chosen last, the controller's wheel while shared
+        HostNative.setEmotes(h, emotePacks.joinToString(",").toByteArray(), keep.emotePack.toByteArray(), keep.emoteWheel)
         if (!Native.hostPorts(h, keep.hostPort, keep.hostWebPort)) Native.hostPorts(h, 0, 0)
         Native.hostPublicAddress(h, keep.hostAddress)
         Native.hostUpnp(h, keep.hostUpnp)
@@ -501,6 +509,24 @@ class HostShare(private val context: Context, private val keep: Keep, private va
     /** A friend asks to wake the sleeping console; the last one out put it to rest (their name). */
     var onWake: ((String) -> Unit)? = null
     var onSlept: ((String) -> Unit)? = null
+
+    /** The pack the wheel and the picker send from, as kept. */
+    fun keepPack(): String = keep.emotePack
+
+    fun setEmotePack(pack: String) {
+        keep.emotePack = pack
+        call { HostNative.setEmotes(it, emotePacks.joinToString(",").toByteArray(), pack.toByteArray(), keep.emoteWheel) }
+    }
+
+    /** Our emote: to everybody, and back on the display at once. False sooner than a second after the last. */
+    fun emote(pack: String, index: Int): Boolean {
+        val h = handle
+        return h != 0L && pack in emotePacks && HostNative.emote(h, pack.toByteArray(), index)
+    }
+
+    override fun onEmote(json: ByteArray) {
+        display?.emote(String(json, Charsets.UTF_8))
+    }
 
     override fun onEvent(json: ByteArray) {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
@@ -632,7 +658,8 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         val players = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.map {
             Player(it.optInt("slot"), it.optString("name"), it.optBoolean("host"), it.optBoolean("inControl"), it.optBoolean("canControl"),
                 it.optInt("controller"), it.optBoolean("web"), it.optBoolean("supporter"), false, it.optInt("battery", 255), it.optInt("media"), it.optString("avatar"),
-                pad = PadLook.ofPlayer(it.optJSONObject("look"), it.optInt("controller")), skinHash = it.optJSONObject("look")?.optString("skin").orEmpty())
+                pad = PadLook.ofPlayer(it.optJSONObject("look"), it.optInt("controller")), skinHash = it.optJSONObject("look")?.optString("skin").orEmpty(),
+                plate = it.optString("plate"))
         }
         val pe = o.optJSONArray("pending")
         val pending = (0 until (pe?.length() ?: 0)).map { pe!!.getJSONObject(it) }.map { Knock(it.optString("id"), it.optString("name"), it.optBoolean("web")) }

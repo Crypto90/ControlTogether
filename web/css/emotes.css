@@ -1,0 +1,539 @@
+/* SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL */
+/*
+ * Emotes (js/emotes.js): one emote, the layer on the game picture, the controller's wheel, the picker of
+ * the stream menu, and the phone apps' sheet. The page, the phone and TV apps' display (hud.html) and the
+ * desktop app's OBS overlay (gui/res/overlay, served as /css/emotes.css) all load it; the variables it
+ * uses come with a fallback, for the overlay, which has none of the page's.
+ */
+/* ------------------------------------------------------------------ emotes (js/emotes.js) */
+
+/* One emote: its picture and the bits flying off it (the app's controls/EmoteView.qml) */
+.emote {
+  position: relative;
+  flex: none;
+  pointer-events: none;
+}
+
+.emote-bits {
+  position: absolute;
+  inset: 0;
+}
+
+.emote-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+
+.emote-bit {
+  position: absolute;
+  border-radius: 50%;
+  transform-origin: 50% 50%;
+}
+
+.emote-bit > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* A square pixel, sharp (Pixel Party) */
+.emote-bit-pixel {
+  border-radius: 0;
+}
+
+/* A short stroke: motion lines, confetti; outlined white on the stickers */
+.emote-bit-line {
+  border-radius: 0;
+}
+
+.emote-bit-line::after {
+  content: '';
+  position: absolute;
+  left: 35%;
+  top: 0;
+  width: 30%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--line, #fff);
+  box-shadow: 0 0 0 1.5px var(--edge, transparent);
+}
+
+/* On the game picture: at the names, over the picture, the controller's wheel (StreamHud.qml) */
+.emote-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.emote-fly,
+.emote-chip {
+  position: absolute;
+  transform-origin: 50% 50%;
+}
+
+.emote-fly {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.emote-name {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 13px 0 10px;
+  border-radius: 13px;
+  background: var(--hud-glass, rgba(12, 10, 26, 0.72));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.emote-name-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.emote-chip-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 3px solid transparent;
+  box-sizing: border-box;
+}
+
+.emote-wheel {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 548px;
+  max-width: calc(100% - 24px);
+  padding: 16px 20px 18px;
+  box-sizing: border-box;
+  border-radius: 26px;
+  background: rgba(12, 10, 26, 0.86);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  color: var(--text-soft, #b9b4d6);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.emote-wheel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.emote-wheel-pack {
+  position: absolute;
+  right: 18px;
+  top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #fff;
+  font-weight: 800;
+}
+
+.emote-wheel-pack-name.premium {
+  color: #ffd84d;
+}
+
+.emote-wheel .keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  background: #221d3e;
+  box-shadow: inset 0 -2px 0 #39325e, inset 0 0 0 1px #39325e;
+  color: var(--text, #f3f1ff);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.emote-wheel-sides {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+
+.emote-wheel-side {
+  position: relative;
+  width: 180px;
+  height: 190px;
+}
+
+.emote-wheel-dpad,
+.emote-wheel-face {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 36px;
+  height: 36px;
+  transform: translate(-50%, -50%);
+}
+
+.emote-wheel-dpad::before,
+.emote-wheel-dpad::after {
+  content: '';
+  position: absolute;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 1.2px rgba(255, 255, 255, 0.35);
+}
+
+.emote-wheel-dpad::before {
+  left: 12px;
+  top: 2px;
+  width: 12px;
+  height: 32px;
+}
+
+.emote-wheel-dpad::after {
+  left: 2px;
+  top: 12px;
+  width: 32px;
+  height: 12px;
+}
+
+.emote-wheel-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  opacity: 0.8;
+}
+
+.emote-wheel-dot.d0 { left: 13px; top: 3px; background: #34d399; }
+.emote-wheel-dot.d1 { left: 23px; top: 13px; background: #f0466e; }
+.emote-wheel-dot.d2 { left: 13px; top: 23px; background: #7c9bff; }
+.emote-wheel-dot.d3 { left: 3px; top: 13px; background: #f07ad0; }
+
+.emote-wheel-spot {
+  position: absolute;
+  width: 58px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.emote-wheel-spot.p0 { left: 61px; top: 2px; }
+.emote-wheel-spot.p1 { left: 125px; top: 66px; }
+.emote-wheel-spot.p2 { left: 61px; top: 130px; }
+.emote-wheel-spot.p3 { left: -3px; top: 66px; }
+
+.emote-wheel-spot.lit {
+  background: rgba(140, 82, 255, 0.32);
+  box-shadow: inset 0 0 0 2px #b07cff;
+}
+
+.emote-wheel-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #15122b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.emote-wheel-badge.b0 { color: #34d399; }
+.emote-wheel-badge.b1 { color: #f0466e; }
+.emote-wheel-badge.b2 { color: #7c9bff; }
+.emote-wheel-badge.b3 { color: #f07ad0; }
+
+/* The picker in the stream menu (the app's controls/EmotePicker.qml) */
+.emote-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.emote-picker[hidden] {
+  display: none;
+}
+
+.emote-picker-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+}
+
+/* The pack shown, by name */
+.emote-picker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text, #f3f1ff);
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emote-picker-star {
+  color: #ffd84d;
+}
+
+/* The packs as tabs of pictures; more than fit go on to a second row */
+.emote-picker-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.emote-picker-tab {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line, rgba(255, 255, 255, 0.08));
+  cursor: pointer;
+}
+
+.emote-picker-tab img {
+  width: 22px;
+  height: 22px;
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.emote-picker-tab:hover img,
+.emote-picker-tab.chosen img {
+  opacity: 1;
+}
+
+/* A premium pack this player has not: a small star in its corner */
+.emote-picker-tab.locked::after {
+  content: '✦';
+  position: absolute;
+  top: -4px;
+  right: -2px;
+  color: #ffd84d;
+  font-size: 10px;
+  line-height: 1;
+  text-shadow: 0 0 2px var(--bg, #0c0a1d), 0 0 2px var(--bg, #0c0a1d);
+}
+
+.emote-picker-tab:hover {
+  background: var(--card-high, #1a1535);
+}
+
+.emote-picker-tab.chosen {
+  background: rgba(140, 82, 255, 0.3);
+  box-shadow: inset 0 0 0 1px var(--brand-from, #8c52ff);
+}
+
+/* "More packs": the packs one does not have (the shop's, or here to try) */
+.emote-picker-tab.more {
+  width: auto;
+  padding: 0 12px;
+  color: var(--text-soft, #c9c3e6);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.emote-picker-tab.more.chosen {
+  color: #ffd84d;
+  background: rgba(255, 216, 77, 0.16);
+  box-shadow: inset 0 0 0 1px rgba(255, 216, 77, 0.6);
+}
+
+.emote-picker-others {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.emote-picker-others[hidden] {
+  display: none;
+}
+
+.emote-picker-other {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--card, #141029);
+  box-shadow: inset 0 0 0 1px var(--line, rgba(255, 255, 255, 0.08));
+  color: var(--text-soft, #c9c3e6);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.emote-picker-other:hover {
+  background: var(--card-high, #1a1535);
+}
+
+.emote-picker-other img {
+  width: 30px;
+  height: 30px;
+  pointer-events: none;
+}
+
+.emote-picker-other span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emote-picker-sound {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 13px;
+  background: transparent center / 15px 15px no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b9b4d6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 5 6 9H2v6h4l5 4V5z'/%3E%3Cpath d='M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14'/%3E%3C/svg%3E");
+  cursor: pointer;
+}
+
+.emote-picker-sound.off {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f0466e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 5 6 9H2v6h4l5 4V5z'/%3E%3Cpath d='m22 9-6 6M16 9l6 6'/%3E%3C/svg%3E");
+}
+
+.emote-picker-sound:hover {
+  background-color: var(--card-high, #1a1535);
+}
+
+.emote-picker-row {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+}
+
+.emote-picker-tile {
+  position: relative;
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 12px;
+  background: var(--card, #15122b);
+  box-shadow: inset 0 0 0 1px var(--line, rgba(255, 255, 255, 0.08));
+  cursor: pointer;
+  padding: 0;
+}
+
+.emote-picker-tile:hover,
+.emote-picker-tile:focus-visible {
+  background: #1d1938;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
+}
+
+.emote-picker-tile.try .emote {
+  opacity: 0.8;
+}
+
+.emote-picker-key {
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  color: var(--text-dim, #8f8aad);
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.emote-picker-hint {
+  color: var(--text-dim, #8f8aad);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.emote-picker-get {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 216, 77, 0.08);
+  box-shadow: inset 0 0 0 1px rgba(255, 216, 77, 0.3);
+}
+
+.emote-picker-get[hidden],
+.emote-picker-hint[hidden] {
+  display: none;
+}
+
+.emote-picker-get-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.emote-picker-get-title {
+  color: var(--text, #f3f1ff);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.emote-picker-get-line {
+  color: var(--text-soft, #b9b4d6);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+/* The phone and TV apps: the picker over the picture, opened from their menu (hud.html, ctHud.react) */
+.emote-sheet-veil {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.emote-sheet {
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  width: min(420px, calc(100% - 32px));
+  padding: 14px 16px 16px;
+  box-sizing: border-box;
+  border: 1px solid var(--g-accent, #8c52ff);
+  overflow: visible;
+}
+
+.emote-sheet .emote-picker {
+  margin-top: 0;
+}
+
+.emote-sheet .emote-picker-tile {
+  min-height: 40px;
+}

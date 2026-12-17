@@ -11,11 +11,14 @@
 #include "ctguest_internal.h"
 #include "ctroom_internal.h"
 #include "ctlive_internal.h"
+#include "ctemotes.h"
 #include "ctnight_internal.h"
 
 #include <coplay/desktop.h>
 #include <coplay/friends_crypto.h>
 #include <coplay/host.h>
+#include <coplay/entrances.h>
+#include <coplay/nameplates.h>
 #include <coplay/invite.h>
 #include <coplay/meet.h>
 #include <coplay/ownership.h>
@@ -437,6 +440,13 @@ struct ct_host
 	MixMode mix_before_device = MixMode::Together;
 	/** No game at all (ct_host_share_talk): the players only talk, see each other and write. */
 	bool talk = false;
+	/** The controller's emote wheel (ct_emote_pad, ct_host_set_emotes), and how many friends are in the room. */
+	ctemotes::Combo emote_combo;
+	std::mutex emote_mutex;
+	std::string emote_packs = "free";
+	std::string emote_pack = "free";
+	bool emote_wheel = true;
+	std::atomic<int> guest_count{0};
 	std::string twitch; // ct_host_set_twitch: ours for the room list, first in it
 	std::shared_ptr<HostExtras> extras = NewHostExtras();
 
@@ -463,6 +473,9 @@ struct ct_host
 	bool room_poke = false;
 	RoomText room;
 	std::string supporter_key;
+	/** The host's own nameplate (ct_host_set_plate), "" for none, and its entrance (ct_host_set_entrance), "" for Pop in. */
+	std::string plate;
+	std::string entrance;
 	/**
 	 * The host's controller as the list shows it (ct_host_set_pad): its JSON ("" for none), and for a
 	 * bought skin its id, its ownership proof and this installation's key, which signs it for the room.
@@ -530,11 +543,17 @@ struct ct_host
 		if(!cb.state || !host)
 			return;
 		const std::vector<GuestInfo> guests = host->Guests();
+		std::string own_plate, own_entrance;
+		{
+			std::lock_guard<std::mutex> lock(room_mutex);
+			own_plate = plate;
+			own_entrance = entrance;
+		}
 		std::string j = "{\"you\":0,\"mode\":\"" + std::string(ModeOf(host->GetMixMode())) + "\"";
 		j += ",\"locked\":" + std::string(host->Locked() ? "true" : "false");
 		j += ",\"players\":[{\"slot\":0,\"name\":" + Js(name) + ",\"host\":true,\"canControl\":true,\"inControl\":"
 			+ (host->HostInControl() ? "true" : "false") + ",\"avatar\":\"" + BlobHex(host->OwnAvatar()) + "\""
-			+ ",\"media\":" + std::to_string(host->LocalMedia()) + "}";
+			+ ",\"media\":" + std::to_string(host->LocalMedia()) + ",\"plate\":" + Js(own_plate) + ",\"entrance\":" + Js(own_entrance) + "}";
 		for(const GuestInfo &g : guests)
 		{
 			j += ",{\"slot\":" + std::to_string(g.slot) + ",\"name\":" + Js(g.name) + ",\"host\":false";
@@ -545,6 +564,9 @@ struct ct_host
 			j += ",\"rtt\":" + std::to_string(g.rtt_ms) + ",\"web\":" + std::string(g.web ? "true" : "false");
 			j += ",\"supporter\":" + std::string(g.supporter ? "true" : "false");
 			j += ",\"desktop\":" + std::string(g.desktop ? "true" : "false") + PlayerJson(g);
+			j += ",\"plate\":" + Js(WornOf(g.wears, "plate"));
+			// The entrance they arrive in, as the host checked it ("" for Pop in)
+			j += ",\"entrance\":" + Js(WornOf(g.wears, "entrance"));
 			j += ",\"avatar\":\"" + BlobHex(g.avatar) + "\"}";
 		}
 		j += "],\"pending\":[";
@@ -1078,6 +1100,54 @@ struct ct_host
 #endif
 };
 
+namespace {
+/** The host that shares now (one at a time in an app): its wheel for the console's and the game computer's pads. */
+std::mutex g_emote_host_mutex;
+ct_host *g_emote_host = nullptr;
+} // namespace
+
+namespace ctinternal {
+
+ctemotes::Combo *HostEmoteCombo(ct_host *h)
+{
+	return h ? &h->emote_combo : nullptr;
+}
+
+void HostEmotePad(ct_pad &pad)
+{
+	std::lock_guard<std::mutex> hold(g_emote_host_mutex);
+	ct_host *h = g_emote_host;
+	if(!h)
+		return;
+	std::string packs, pack;
+	bool wheel;
+	{
+		std::lock_guard<std::mutex> lock(h->emote_mutex);
+		packs = h->emote_packs;
+		pack = h->emote_pack;
+		wheel = h->emote_wheel;
+	}
+	char chosen[40] = "";
+	ct_emote_pad(nullptr, h, &pad, wheel && h->host && h->guest_count.load() > 0, packs.c_str(), pack.c_str(), chosen, sizeof(chosen));
+	if(chosen[0])
+	{
+		{
+			std::lock_guard<std::mutex> lock(h->emote_mutex);
+			h->emote_pack = chosen;
+		}
+		if(h->cb.emote)
+			h->cb.emote(h->cb.user, (std::string("{\"chosen\":\"") + chosen + "\"}").c_str());
+	}
+}
+
+const ct_callbacks &HostCallbacks(ct_host *h)
+{
+	return h->cb;
+}
+
+} // namespace ctinternal
+
+
 extern "C" {
 
 ct_host *ct_host_new(const char *name, const uint8_t *avatar, size_t avatar_size, int max_guests, int policy,
@@ -1289,6 +1359,50 @@ void ct_host_set_supporter(ct_host *h, const char *key)
 
 namespace {
 
+/** What the host wears, told to everybody: its nameplate and its entrance as the app set them. */
+void WearOwn(ct_host *h)
+{
+	std::vector<std::string> wears;
+	{
+		std::lock_guard<std::mutex> lock(h->room_mutex);
+		if(!h->plate.empty())
+			wears.push_back("plate:" + h->plate);
+		if(!h->entrance.empty())
+			wears.push_back("entrance:" + h->entrance);
+	}
+	if(h->host)
+		h->host->SetOwnWears(wears);
+	else
+		h->config.own_wears = wears;
+}
+
+} // namespace
+
+void ct_host_set_plate(ct_host *h, const char *id)
+{
+	if(!h)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->room_mutex);
+		h->plate = id && NameplateIdForm(id) ? id : "";
+	}
+	WearOwn(h);
+}
+
+void ct_host_set_entrance(ct_host *h, const char *id)
+{
+	if(!h)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->room_mutex);
+		// Pop in is everybody's and never worn
+		h->entrance = id && EntranceIdForm(id) ? id : "";
+	}
+	WearOwn(h);
+}
+
+namespace {
+
 /** A skin's id as the looks server writes them. */
 bool PadSkinId(const std::string &id)
 {
@@ -1408,6 +1522,8 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 			self->cb.keyframe(self->cb.user);
 	};
 	hcb.on_guests_changed = [self] {
+		if(self->host)
+			self->guest_count = static_cast<int>(self->host->Guests().size());
 		self->SendBlobs();
 		self->SendState();
 		self->RoomChanged();
@@ -1435,6 +1551,16 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 		const std::string j = "{\"seq\":" + std::to_string(m.seq) + ",\"slot\":" + std::to_string(m.slot) + ",\"name\":" + Js(m.name)
 			+ ",\"text\":" + Js(m.text) + ",\"own\":" + (m.slot == 0 ? "true" : "false") + "}";
 		self->cb.chat(self->cb.user, j.c_str());
+	};
+	// Everybody's emotes, ours too: to the display
+	hcb.on_emote = [self](const Emote &e) {
+		// Your game night counts it (coplay/highlights.h: the same feeling from two or more is a moment)
+		self->ears.Emote(e.slot, EmoteNightName(e.pack, e.index));
+		if(!self->cb.emote)
+			return;
+		const std::string j = "{\"slot\":" + std::to_string(e.slot) + ",\"id\":" + std::to_string(e.id) + ",\"pack\":" + Js(e.pack)
+			+ ",\"index\":" + std::to_string(e.index) + ",\"mine\":" + (e.slot == 0 ? "true" : "false") + "}";
+		self->cb.emote(self->cb.user, j.c_str());
 	};
 	// The room's extras: friends' presses of our music, a friend's music, the chat with its previews
 	ctinternal::HostRoomHooks(self, hcb);
@@ -1748,6 +1874,11 @@ void ct_host_free(ct_host *h)
 {
 	if(!h)
 		return;
+	{
+		std::lock_guard<std::mutex> hold(g_emote_host_mutex);
+		if(g_emote_host == h)
+			g_emote_host = nullptr;
+	}
 	ctlive::SourceGone(h);
 	ExtrasStop(h);
 	{
@@ -3113,6 +3244,27 @@ void ct_host_set_guests_switch_modes(ct_host *h, int on)
 	// Steam's menus may be open right now: the friends' controllers reach them, or no longer
 	ExtrasPads(h);
 	h->SendState();
+}
+
+void ct_host_set_emotes(ct_host *h, const char *packs, const char *pack, int wheel)
+{
+	if(!h)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(h->emote_mutex);
+		h->emote_packs = packs ? packs : "free";
+		h->emote_pack = pack && *pack ? pack : "free";
+		h->emote_wheel = wheel != 0;
+	}
+	std::lock_guard<std::mutex> hold(g_emote_host_mutex);
+	g_emote_host = h;
+}
+
+int ct_host_emote(ct_host *h, const char *pack, int index)
+{
+	if(!h || !h->host || !pack || index < 0 || index >= kEmotesPerPack)
+		return 0;
+	return h->host->SendEmote(pack, static_cast<uint8_t>(index)) ? 1 : 0;
 }
 
 void ct_host_react(ct_host *h, uint32_t seq, const char *emoji, int on)

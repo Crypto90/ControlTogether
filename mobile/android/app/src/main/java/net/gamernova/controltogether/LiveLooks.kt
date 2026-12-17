@@ -40,6 +40,8 @@ object LiveLooks {
     @Volatile var heldKinds: () -> List<Int> = { emptyList() }
     /** Set by the app: Settings › Controller skins at Bought on Ko-fi (Redeem a code). */
     @Volatile var openSkins: (() -> Unit)? = null
+    /** Set by the app: the shop for oneself on Controller skins (a shelf, or one thing's page). */
+    @Volatile var openShop: ((String, String) -> Unit)? = null
     /**
      * Set where the live settings page opens (livesettings.html#looks: Stream scenes at its Look), for
      * this week's look's See it; without it See it opens the app's Settings.
@@ -65,14 +67,89 @@ object LiveLooks {
                 }
             }
             "look-open-skins" -> main.post { openSkins?.invoke() }
+            "look-open-shop" -> {
+                val only = message.optString("only")
+                val what = message.optString("what")
+                main.post { openShop?.invoke(only, what) }
+            }
             "look-remove" -> {
                 val id = message.optString("id")
                 thread(name = "ct-looks") { remove(app, id) }
             }
             "look-install" -> {} // not used by the pages (bridge.js): installs go through look-call
+            // A look's set shown (this week's showcase, Stream scenes' stage): your name and picture, the
+            // looks server's list for a look's nameplate, a premium emote pack's or entrance's file,
+            // fetched and checked as for a session's display, only to be seen
+            "look-me" -> {
+                val prefs = app.getSharedPreferences("controltogether", Context.MODE_PRIVATE)
+                val name = prefs.getString("name", null)?.takeIf { it.isNotBlank() }
+                    ?: android.os.Build.MODEL?.takeIf { it.isNotBlank() && it.length <= 24 } ?: "Player"
+                val avatar = runCatching { Keep(app).avatar() }.getOrNull()
+                    ?.let { "data:image/jpeg;base64," + android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) } ?: ""
+                main.post { reply("ctLive.me(${JSONObject().put("name", name).put("avatar", avatar)})") }
+            }
+            "look-plates" -> thread(name = "ct-looks") {
+                val text = runCatching {
+                    val c = java.net.URL("${LooksWeb.LOOKS_URL}?v=1").openConnection() as java.net.HttpURLConnection
+                    c.connectTimeout = 15000
+                    c.readTimeout = 20000
+                    c.inputStream.use { it.readBytes().take(1024 * 1024).toByteArray().toString(Charsets.UTF_8) }
+                }.getOrNull() ?: return@thread
+                main.post { reply("ctLive.plates(${JSONObject.quote(text)})") }
+            }
+            "look-emote-pack" -> Emotes.wantPack(app, message.optString("pack")) { data ->
+                reply("ctLive.emotePack(${JSONObject.quote(android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP))})")
+            }
+            "look-plate-art" -> Plates.wanted(app, message) { b64 -> reply("ctLive.plateArt(${JSONObject.quote(b64)})") }
+            "look-entrance" -> Entrances.want(app, message.optString("entrance")) { data ->
+                reply("ctLive.entrance(${JSONObject.quote(android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP))})")
+            }
             else -> return false
         }
         return true
+    }
+
+    /**
+     * A look's set as it stands for this player (Stream scenes' Use the whole set, setstage.js): of
+     * its controller skin (`skin`, `version`, `skinEarned`), nameplate (`plate`) and emote pack
+     * (`pack`) whether each is one's own (a supporter's but an earned one, or by its proof here) and in
+     * use. `use`: the owned ones put in use first (the skin needs its file here). Each stays changeable
+     * on its own afterwards. The entrance joins once one can choose one's own.
+     */
+    private fun lookSet(context: Context, a: JSONObject, use: Boolean): JSONObject {
+        val keep = Keep(context)
+        val own = keep.ownLook()
+        val seed = own.seed
+        val form = Regex("^[a-z0-9][a-z0-9-]{0,39}$")
+        val skin = a.optString("skin").takeIf { form.matches(it) } ?: ""
+        val version = a.optInt("version")
+        val plate = a.optString("plate").takeIf { form.matches(it) } ?: ""
+        val pack = a.optString("pack").takeIf { form.matches(it) } ?: ""
+        val skinOwned = skin.isNotEmpty() && ((own.supporter && !a.optBoolean("skinEarned")) ||
+            (seed != null && !Native.proofPick(own.proofs, seed, skin).isNullOrEmpty()))
+        val plateOwned = plate.isNotEmpty() && ((own.supporter && plate != "kindred") ||
+            (seed != null && Native.plateOwned(plate, own.proofs, seed)))
+        val packOwned = pack.isNotEmpty() && pack in Emotes.packs(own.proofs, seed)
+        if (use) {
+            if (skinOwned && version > 0 && keep.skinFile(skin, version).exists()) {
+                keep.lookKind = Native.LOOK_SKIN
+                keep.lookSkin = skin
+                keep.lookSkinVersion = version
+            }
+            if (plateOwned) keep.plate = plate
+            if (packOwned) keep.emotePack = pack
+        }
+        fun piece(owned: Boolean, inUse: Boolean) = JSONObject().put("owned", owned).put("inUse", inUse)
+        return JSONObject().put("ok", true)
+            .put("skin", piece(skinOwned, skin.isNotEmpty() && keep.lookKind == Native.LOOK_SKIN && keep.lookSkin == skin))
+            .put("plate", piece(plateOwned, plate.isNotEmpty() && keep.plate == plate))
+            .put("pack", piece(packOwned, pack.isNotEmpty() && keep.emotePack == pack))
+    }
+
+    /** A look's picture as the app keeps it (/look/-preview/<id>), for the start screen's "New this week"; null without. */
+    fun previewFile(context: Context, id: String): File? {
+        if (!idRe.matches(id)) return null
+        return previews(context.applicationContext).listFiles { f -> f.name.startsWith("$id-v") }?.maxByOrNull { it.lastModified() }
     }
 
     /** /look/<id>/<file>, /scene/look/background/<id>/<file> and /look/-preview/<id>; null for anything else. */
@@ -123,6 +200,8 @@ object LiveLooks {
         "preview" -> JSONObject().put("ok", preview(context, a.optString("id"), a.optInt("version", 1)))
         "skinFile" -> skinFile(context, a.optString("id"), a.optInt("version"))
         "shape" -> JSONObject().put("shape", Keep(context).shape).put("held", JSONArray(heldKinds()))
+        "setState" -> lookSet(context, a, false)
+        "useSet" -> lookSet(context, a, true)
         "open" -> {
             open(context, a.optString("url"))
             JSONObject().put("ok", true)

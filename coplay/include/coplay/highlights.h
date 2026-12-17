@@ -391,6 +391,24 @@ class Highlights
 			return out;
 		}
 
+		/**
+		 * Which feeling an emote is: the free pack's by their ids (coplay::kEmotePacks), GG, a laugh, cheering,
+		 * surprise; the rest none (Loud stands for none). web/js/highlights.js feeling() has the same lists. Every
+		 * other pack (data) names its emotes' feelings itself: EmoteNightName() hands that word ("cheer") instead of the id.
+		 */
+		static Kind Feeling(const std::string &name)
+		{
+			if(name == "gg")
+				return Kind::GG;
+			if(name == "laugh")
+				return Kind::Laugh;
+			if(name == "fire" || name == "heart" || name == "thumbs" || name == "clap" || name == "cheer")
+				return Kind::Cheer;
+			if(name == "wow" || name == "shock" || name == "surprise")
+				return Kind::Surprise;
+			return Kind::Loud;
+		}
+
 	private:
 		struct State
 		{
@@ -431,20 +449,6 @@ class Highlights
 			t.id = id;
 			tallies.push_back(t);
 			return tallies.back();
-		}
-
-		/** Which feeling an emote is: GG, a laugh, cheering, surprise; the rest none (Loud stands for none). */
-		static Kind Feeling(const std::string &name)
-		{
-			if(name == "gg")
-				return Kind::GG;
-			if(name == "haha")
-				return Kind::Laugh;
-			if(name == "fire" || name == "heart" || name == "thumbs" || name == "applause" || name == "champion" || name == "clutch" || name == "party")
-				return Kind::Cheer;
-			if(name == "wow" || name == "shock" || name == "popcorn")
-				return Kind::Surprise;
-			return Kind::Loud;
 		}
 
 		static void Offer(Candidate &best, Kind kind, double score, uint32_t who)

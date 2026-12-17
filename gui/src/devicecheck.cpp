@@ -5,7 +5,10 @@
 #include "audiodevices.h"
 #include "coplaycamera.h"
 #include "settings.h"
+#include "sounddecoder.h"
 #include "voicechat.h"
+
+#include <QFile>
 
 #include <algorithm>
 #include <cmath>
@@ -14,73 +17,20 @@ namespace {
 
 constexpr int kRate = 48000;
 constexpr int kTestMs = 2 * 60 * 1000;
-constexpr double kPi = 3.14159265358979323846;
-
-/** One soft mallet note (a marimba's partials, the high ones dying first) added into `out` at `start_ms`. */
-void AddNote(std::vector<float> &left, std::vector<float> &right, int start_ms, double freq, double gain, double pan)
-{
-	struct Partial { double ratio, amp, decay; };
-	static const Partial partials[] = {
-		{ 1.0, 1.0, 1.9 },
-		{ 3.93, 0.16, 7.5 },
-		{ 9.24, 0.05, 16.0 },
-	};
-	const size_t start = static_cast<size_t>(start_ms) * kRate / 1000;
-	const size_t length = static_cast<size_t>(kRate * 1.6);
-	const double attack = 0.006 * kRate;
-	// Constant power across the sides
-	const double gain_l = gain * std::cos(pan * kPi / 2.0);
-	const double gain_r = gain * std::sin(pan * kPi / 2.0);
-	for(size_t i = 0; i < length && start + i < left.size(); i++)
-	{
-		const double t = static_cast<double>(i) / kRate;
-		double v = 0.0;
-		for(const Partial &p : partials)
-		{
-			if(freq * p.ratio >= kRate / 2.0 - 2000.0)
-				continue;
-			v += p.amp * std::exp(-p.decay * t) * std::sin(2.0 * kPi * freq * p.ratio * t);
-		}
-		if(i < attack)
-			v *= 0.5 - 0.5 * std::cos(kPi * i / attack);
-		left[start + i] += static_cast<float>(v * gain_l);
-		right[start + i] += static_cast<float>(v * gain_r);
-	}
-}
 
 } // namespace
 
 std::vector<int16_t> devicecheck::Chime(std::vector<int> *steps_ms)
 {
-	const int total_ms = 3200;
-	std::vector<float> left(static_cast<size_t>(total_ms) * kRate / 1000), right(left.size());
-	// Left: G4 then C5. Right: E5 then G5. Both: C major, softer, a little apart
-	AddNote(left, right, 0, 392.00, 0.30, 0.0);
-	AddNote(left, right, 240, 523.25, 0.30, 0.0);
-	AddNote(left, right, 850, 659.25, 0.30, 1.0);
-	AddNote(left, right, 1090, 783.99, 0.30, 1.0);
-	AddNote(left, right, 1700, 523.25, 0.16, 0.25);
-	AddNote(left, right, 1740, 659.25, 0.14, 0.75);
-	AddNote(left, right, 1780, 783.99, 0.13, 0.4);
-	AddNote(left, right, 1820, 1046.50, 0.11, 0.6);
+	// A recorded marimba (scripts/sounds/make_real_sounds.py, web/sounds/chime.flac): G and C on the left, E and G
+	// on the right, then a C major chord on both. The page and the phones play the same file.
+	sound::Pcm pcm;
+	QFile file(QStringLiteral(":/sounds/chime.flac"));
+	if(!file.open(QIODevice::ReadOnly) || !sound::DecodeAll(file.readAll(), &pcm))
+		pcm.clear();
 	if(steps_ms)
-		*steps_ms = { 0, 850, 1700, total_ms };
-
-	float peak = 0.0f;
-	for(size_t i = 0; i < left.size(); i++)
-		peak = std::max({ peak, std::abs(left[i]), std::abs(right[i]) });
-	// About -9 dBFS at its loudest: clear, never harsh
-	const float scale = peak > 0.0f ? 0.35f / peak : 0.0f;
-	std::vector<int16_t> out(left.size() * 2);
-	for(size_t i = 0; i < left.size(); i++)
-	{
-		// The last 60 ms fade out, so the end never clicks
-		const size_t left_over = left.size() - i;
-		const float fade = left_over < kRate * 60 / 1000 ? static_cast<float>(left_over) / (kRate * 60 / 1000) : 1.0f;
-		out[2 * i] = static_cast<int16_t>(std::clamp(left[i] * scale * fade, -1.0f, 1.0f) * 32767.0f);
-		out[2 * i + 1] = static_cast<int16_t>(std::clamp(right[i] * scale * fade, -1.0f, 1.0f) * 32767.0f);
-	}
-	return out;
+		*steps_ms = { 0, 850, 1700, static_cast<int>(pcm.size() / 2 * 1000 / kRate) };
+	return pcm;
 }
 
 DeviceCheck::DeviceCheck(Settings *settings, QObject *parent) : QObject(parent), settings(settings)
@@ -226,6 +176,14 @@ void DeviceCheck::playTestSound()
 		speaker_device = opened.device;
 		const std::vector<int16_t> chime = devicecheck::Chime(&speaker_steps_ms);
 		const std::vector<int> &steps = speaker_steps_ms;
+		if(chime.empty() || steps.back() <= steps[2])
+		{
+			AudioDevices::Close(speaker_device);
+			speaker_device = 0;
+			speaker_error = tr("The test sound could not be read.");
+			emit speakerChanged();
+			return;
+		}
 		SDL_QueueAudio(speaker_device, chime.data(), static_cast<Uint32>(chime.size() * sizeof(int16_t)));
 		SDL_PauseAudioDevice(speaker_device, 0);
 		speaker_step = 0;

@@ -7,7 +7,11 @@
 #include "livecontroller.h"
 #include "livescenes.h"
 #include "liveskins.h"
+#include "liveemotes.h"
+#include "liveplateart.h"
+#include "liveentrances.h"
 #include "gamenight.h"
+#include "supporterlinks.h"
 #include "livealerts.h"
 #include "devicecheck.h"
 #include "gamecomputersetup.h"
@@ -523,15 +527,30 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // New ownership proofs: the looks bought count by them too
     connect(live_skins, &LiveSkins::proofsChanged, live_scenes, &LiveScenes::CheckSupporter);
     connect(settings_qml, &QmlSettings::codeRedeemed, live_skins, &LiveSkins::CheckSupporter);
+    // Nameplates, emote packs and entrances a code brought: their proofs are new
+    connect(settings_qml, &QmlSettings::piecesRedeemed, live_skins, &LiveSkins::CheckSupporter);
     // The look of the week: Tell me on Friday, a supporter's looks by themselves
     connect(settings_qml, &QmlSettings::looksWeeklyChanged, live_scenes, &LiveScenes::WeeklySettingsChanged);
     twitch = new TwitchClient(settings, this);
+    // The premium emote packs' pictures and sounds, fetched and kept (docs/emotes.md)
+    live_emotes = new LiveEmotes(this);
+    // What decorates nameplates' rings: pictures fetched, checked and kept when a nameplate is drawn
+    live_plate_art = new LivePlateArt(this);
+    // The premium entrances' drawings and sounds, fetched and kept (docs/entrances.md)
+    live_entrances = new LiveEntrances(this);
     live_alerts = new LiveAlerts(settings, live_scenes, this);
+    live_alerts->SetEmotes(live_emotes);
+    live_alerts->SetEntrances(live_entrances);
     connect(twitch, &TwitchClient::Event, live_alerts, &LiveAlerts::OnTwitchEvent);
     // The chat sound is for the room's chat too
     connect(this, &QmlBackend::sessionChanged, live_alerts, [this](StreamSession *s) {
-        if (s)
-            connect(s, &StreamSession::coplayChatMessage, live_alerts, &LiveAlerts::OnRoomChat, Qt::UniqueConnection);
+        if (!s)
+            return;
+        connect(s, &StreamSession::coplayChatMessage, live_alerts, &LiveAlerts::OnRoomChat, Qt::UniqueConnection);
+        // and the emotes' sounds
+        connect(s, &StreamSession::coplayEmote, live_alerts, &LiveAlerts::OnEmote, Qt::UniqueConnection);
+        // an emote of a pack whose file is not here yet: fetched
+        connect(s, &StreamSession::coplayEmotePackWanted, live_emotes, &LiveEmotes::want, Qt::UniqueConnection);
     });
     // Public rooms say when their host is live on Twitch, if the host wants that
     auto room_stream = [this]() {
@@ -565,6 +584,43 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // The controller friends see next to the name: the skin or colour chosen here
     updateFriendsPad();
     connect(live_skins, &LiveSkins::changed, this, &QmlBackend::updateFriendsPad);
+    // What this computer owns, for the friends' gift shop (told once for each change, also once friends come on)
+    updateFriendsOwned();
+    connect(live_skins, &LiveSkins::changed, this, &QmlBackend::updateFriendsOwned);
+    connect(settings_qml, &QmlSettings::codeRedeemed, this, &QmlBackend::updateFriendsOwned);
+    connect(settings_qml, &QmlSettings::piecesRedeemed, this, &QmlBackend::updateFriendsOwned);
+    connect(settings_qml, &QmlSettings::supporterChanged, this, &QmlBackend::updateFriendsOwned);
+    // Once friends come on (not at each of their many changes)
+    connect(friends_client, &FriendsClient::changed, this, [this] {
+        const bool on = friends_client->Enabled();
+        if (on && !friends_owned_on)
+            updateFriendsOwned();
+        friends_owned_on = on;
+    });
+    // Bring your friends (docs/friends.md): the invite when friends come on and every hour; the vouch,
+    // signed with this installation's key, once we played 20 minutes with the friend we came through
+    bring_shop = new ShopCodes(settings, this);
+    connect(friends_client, &FriendsClient::changed, this, [this] {
+        if (friends_client->Enabled() && !bring_asked) {
+            bring_asked = true;
+            bringRefresh();
+        }
+        if (!friends_client->Enabled())
+            bring_asked = false;
+    });
+    {
+        QTimer *bring_timer = new QTimer(this);
+        bring_timer->setInterval(3600 * 1000);
+        connect(bring_timer, &QTimer::timeout, this, &QmlBackend::bringRefresh);
+        bring_timer->start();
+    }
+    connect(friends_client, &FriendsClient::vouchDue, this, [this](const QString &fp, const QString &r) {
+        QPointer<FriendsClient> fr(friends_client);
+        bring_shop->Vouch(r, [fr, fp](const ShopCodes::Answer &a) {
+            if (fr && (a.ok || a.reason == QLatin1String("already") || a.reason == QLatin1String("own") || a.reason == QLatin1String("unknown")))
+                fr->vouched(fp);
+        });
+    });
     // Programs on this computer that run the sessions (docs/automation.md): off unless switched on
     automation = new AutomationServer(this);
     automation->SetAppVersion(QCoreApplication::applicationVersion());

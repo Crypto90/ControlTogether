@@ -20,7 +20,7 @@ QQC.Dialog {
     property string kicker: ""
     /** The badge's line icon (qrc:/icons/ui/<name>.svg); empty: the kind's own. */
     property string iconName: ""
-    /** "small" (420), "medium" (500), "wide" (600) or "pictures" (1060, GameNight.qml); never wider than the window less 32 a side. */
+    /** "small" (420), "medium" (500), "wide" (600), "showcase" (780, WeeklyLookNotice.qml) or "pictures" (1060, GameNight.qml); never wider than the window less 32 a side. */
     property string size: "medium"
     /** The body as plain text, paragraphs apart by a blank line; pieces may follow (the default property). */
     property string text: ""
@@ -34,6 +34,17 @@ QQC.Dialog {
     property bool danger: kind === "danger"
     /** The × in the corner. */
     property bool closeButton: true
+    /**
+     * A picture over the card's whole width at its top (a showcase: WeeklyLookNotice.qml), its height its
+     * own; it rounds its own corners with the card's (22), and may go on under the foot down to the card's
+     * end (the card's height is the dialog's). The head stays under it unless headShown is false, when
+     * the hero says what the card is (its own × as well).
+     */
+    property Item hero: null
+    property bool headShown: true
+    onHeroChanged: if (hero) hero.parent = heroBox
+    /** A quiet line at the foot's left, beside the answers (where no quiet answer is): a showcase's own words. */
+    property string footNote: ""
     /** What Escape and Circle do: "secondary" (its answer) or "close" (nothing). */
     property string cancelWith: secondaryText.length > 0 ? "secondary" : "close"
     /** What the × does; as Escape unless the secondary answer does more than cancel (skip, never ask). */
@@ -62,7 +73,7 @@ QQC.Dialog {
     /** Closed with the × or Escape where that answers nothing. */
     signal dismissed()
 
-    readonly property int cardWidth: Math.max(260, Math.min(size === "small" ? 420 : size === "wide" ? 600 : size === "pictures" ? 1060 : 500,
+    readonly property int cardWidth: Math.max(260, Math.min(size === "small" ? 420 : size === "wide" ? 600 : size === "showcase" ? 780 : size === "pictures" ? 1060 : 500,
                                                             (parent ? parent.width : 600) - 32))
     readonly property int bodyWidth: cardWidth - 48 - (bodyBesideBadge ? 60 : 0)
     /** The answers left to right, as the foot shows them. */
@@ -254,7 +265,7 @@ QQC.Dialog {
         id: frame
         /** Head, body and foot as they measure: the card's height. */
         readonly property real maxHeight: (box.parent ? box.parent.height : 800) - 48
-        readonly property real fixedHeight: 24 + head.height + (foot.visible ? 22 + foot.height : 0) + 20
+        readonly property real fixedHeight: heroBox.height + (box.headShown ? 24 + head.height : 6) + (foot.visible ? 22 + foot.height : 0) + 20
         readonly property real bodyNeeded: bodyContent.implicitHeight
         readonly property real bodyHeight: bodyNeeded <= 0 ? 0 : Math.max(Math.min(bodyNeeded, maxHeight - fixedHeight - 14), Math.min(bodyNeeded, 72))
         readonly property real measuredHeight: fixedHeight + (bodyHeight > 0 ? 14 + bodyHeight : 0)
@@ -329,13 +340,24 @@ QQC.Dialog {
             }
         }
 
+        // ---- the hero: a picture over the card's whole width (it rounds its own top corners)
+        Item {
+            id: heroBox
+            x: 0
+            y: 0
+            width: box.cardWidth
+            height: box.hero ? box.hero.height : 0
+            visible: !!box.hero
+        }
+
         // ---- head: badge, small line and title, the ×
         Item {
             id: head
             x: 24
-            y: 24
+            y: heroBox.height + 24
             width: box.cardWidth - 48
-            height: Math.max(46, titles.height)
+            height: box.headShown ? Math.max(46, titles.height) : 0
+            visible: box.headShown
 
             Rectangle {
                 id: badge
@@ -447,7 +469,7 @@ QQC.Dialog {
         Flickable {
             id: flick
             x: 24 + (box.bodyBesideBadge ? 60 : 0)
-            y: head.y + head.height + 14
+            y: box.headShown ? head.y + head.height + 14 : heroBox.height + 20
             width: box.bodyWidth
             height: frame.bodyHeight
             visible: frame.bodyHeight > 0
@@ -522,13 +544,29 @@ QQC.Dialog {
             id: foot
             visible: box.answers.length > 0
             x: 24
-            y: (flick.visible ? flick.y + flick.height : head.y + head.height) + 22
+            y: (flick.visible ? flick.y + flick.height : box.headShown ? head.y + head.height : heroBox.height) + 22
             width: box.cardWidth - 48
             /** The quiet answer and the others don't fit on one line: it goes under them. */
             readonly property bool stacked: tertiary.visible && tertiary.implicitWidth + 16 + answersRow.implicitWidth > width
             readonly property real rowHeight: Math.max(secondary.visible ? secondary.implicitHeight : 0, primary.visible ? primary.implicitHeight : 0)
             height: stacked ? rowHeight + 6 + tertiary.implicitHeight
-                            : Math.max(tertiary.visible ? tertiary.implicitHeight : 0, rowHeight)
+                            : Math.max(tertiary.visible ? tertiary.implicitHeight : 0, note.visible ? note.implicitHeight : 0, rowHeight)
+
+            Text {
+                id: note
+                visible: box.footNote.length > 0 && !tertiary.visible
+                anchors.left: parent.left
+                y: Math.round((foot.height - height) / 2)
+                width: Math.max(0, foot.width - answersRow.implicitWidth - 20)
+                text: box.footNote
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                font.pixelSize: 13
+                lineHeight: 1.15
+                color: Theme.textSoft
+            }
 
             ModalButton {
                 id: tertiary

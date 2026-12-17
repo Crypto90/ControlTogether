@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
         h.onCard = { card -> runOnUiThread { friends?.setHosting(card) } }
         // The card after a good session: from when sharing has started to Stop sharing, and who came (stopSharing)
         supportHost?.end()
-        supportHost = SupportTally().also { it.host(lifecycleScope, h) }
+        supportHost = SupportTally().also { it.host(lifecycleScope, h) { names, ms -> friends?.played(names, ms) } }
         // Your game night: its moments while sharing runs (GameNight.kt)
         nightHost?.end(null)
         nightHost = GameNight().also { it.host(lifecycleScope, h) }
@@ -179,7 +179,7 @@ class MainActivity : ComponentActivity() {
     private fun nightCards(p: NightPending): org.json.JSONObject {
         val pad = keep.ownPad()
         val skin = if (pad?.skin == true) keep.keptSkin(pad.id) else null
-        return GameNight.cardNight(p, name.ifBlank { defaultName() }, avatar, pad, skin)
+        return GameNight.cardNight(p, name.ifBlank { defaultName() }, avatar, pad, skin, keep.ownPlate())
     }
 
     /** The start page with nothing of ours over it: no session (nor its own end), page, question or intro. */
@@ -1074,11 +1074,16 @@ class MainActivity : ComponentActivity() {
 
     private fun startHud(s: GuestSession) {
         stopHud()
-        val h = HudWeb(this, onWant = { session?.wantInputs(it) }, onTouch = {}, onGone = { stopHud() }, onMenu = { playAsks.menuOpen++ })
+        val h = HudWeb(this, onWant = { session?.wantInputs(it) }, onTouch = {}, onGone = { stopHud() }, onMenu = { playAsks.menuOpen++ },
+            onEmote = { pack, index -> session?.emote(pack, index) },
+            onEmotePack = { pack -> keep.emotePack = pack; session?.chooseEmotePack(pack) })
         hud = h
+        Emotes.hud = h
+        Emotes.bringFriends = { runOnUiThread { openFriends() } }
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(h.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         h.tv(tv)
+        h.pressSounds(keep.pressSounds, keep.pressVolume)
         // Just talk: the lobby or the plain view, as the settings keep it
         h.lobby(keep.lobby, net.gamernova.controltogether.ui.lobbyNote(padInUse))
         s.attach(h)
@@ -1102,11 +1107,15 @@ class MainActivity : ComponentActivity() {
     private fun startHostHud(h: HostShare) {
         if (hostHudOf === h && hud != null) return
         stopHud()
-        val hw = HudWeb(this, onWant = {}, onTouch = {}, onGone = { stopHud() }, onMenu = { playAsks.menuToggle++ })
+        val hw = HudWeb(this, onWant = {}, onTouch = {}, onGone = { stopHud() }, onMenu = { playAsks.menuToggle++ },
+            onEmote = { pack, index -> h.emote(pack, index) },
+            onEmotePack = { pack -> h.setEmotePack(pack) })
         hud = hw
+        Emotes.hud = hw
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(hw.view,
             android.widget.FrameLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         hw.tv(tv)
+        hw.pressSounds(keep.pressSounds, keep.pressVolume)
         h.display = hw
         hostHudOf = h
         hostHudOn = true
@@ -1146,6 +1155,7 @@ class MainActivity : ComponentActivity() {
             it.view.destroy()
         }
         hud = null
+        Emotes.hud = null
     }
 
     /** The display steps back while something of the app's is in front of the game. */
@@ -1167,6 +1177,7 @@ class MainActivity : ComponentActivity() {
 
     /** Each sound's volume from the settings, into the session (at once, while it plays). */
     private fun applyVolumes() {
+        hud?.pressSounds(keep.pressSounds, keep.pressVolume)
         hostShare?.music?.volume = keep.musicVolume / 100f
         val s = session ?: return
         s.gameVolume = keep.gameVolume / 100f
@@ -1218,6 +1229,7 @@ class MainActivity : ComponentActivity() {
                 looks?.redeem(code)
             }
             override fun ownerToken(): String = keep.ownerToken
+            override fun installationSeed(): ByteArray? = keep.installationSeed
             override fun onGiftUse(what: String) {
                 friendsOpen = false
                 giftBack = true
@@ -1233,6 +1245,7 @@ class MainActivity : ComponentActivity() {
                 friends?.setProfile(name, avatar)
                 // The controller friends see next to the name, from the start (and when chosen anew: LooksWeb)
                 friends?.setPad(keep.ownPad())
+                friends?.setPlate(keep.ownPlate())
                 friends?.setPlaying(if (session != null) "" else null)
                 hostShare?.friendsCard()?.let { friends?.setHosting(it) }
                 ownActivityToFriends()
@@ -1404,6 +1417,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The looks' emote packs (their data) known before a session asks which packs we may send
+        Emotes.prime(this)
         enableEdgeToEdge()
         // The log (Settings › Logs), streamer mode and the microphone's cleaning, read from the start
         AppLog.start(this); Options.start(this)
@@ -1420,7 +1435,10 @@ class MainActivity : ComponentActivity() {
         keyMouse.applyKeys(keep.keysJson)
         startSessionSettings() // the desktop's session settings (the end of this file)
         // One's controller chosen anew on Controller skins: friends see it next to the name
-        LooksWeb.onLookChanged = { friends?.setPad(keep.ownPad()) }
+        LooksWeb.onLookChanged = {
+            friends?.setPad(keep.ownPad())
+            friends?.setPlate(keep.ownPlate())
+        }
         name = prefs.getString("name", null) ?: defaultName()
         avatar = keep.avatar()
         recent = keep.recent()
@@ -1711,6 +1729,11 @@ class MainActivity : ComponentActivity() {
                         openLooks()
                         looks?.showAtReady = "Bought on Ko-fi"
                     },
+                    onShop = { only, what ->
+                        LiveStream.closeSettings()
+                        openLooks()
+                        looks?.shop(only, what)
+                    },
                 )
                 // ---- end of the stream scenes' looks
                 // ---- The card after a good session (showSupportNotice): while one waits, every 1.5 seconds whether
@@ -1899,10 +1922,13 @@ class MainActivity : ComponentActivity() {
             avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun, look = keep.ownLook(),
             ownMusic = OwnMusic(this, hosting = false), choices = choices)
         s.onEffect = { effect(it) } // the host's console's light bar, triggers and strengths
+        // Emotes: the pack the wheel sends from, the wheel on or off (Settings), as kept
+        s.emotePack = keep.emotePack
+        s.emoteWheel = keep.emoteWheel
         // The card after a good session: this one's time and who is in it, from when it plays (Join again goes on
         // with the one before; another session instead ends it)
         if (!again) supportGuestOver()
-        (supportGuest ?: SupportTally().also { supportGuest = it }).guest(lifecycleScope, s)
+        (supportGuest ?: SupportTally().also { supportGuest = it }).guest(lifecycleScope, s) { names, ms -> friends?.played(names, ms) }
         (nightGuest ?: GameNight().also { nightGuest = it }).guest(lifecycleScope, s)
         // In: the session goes into Recent sessions with its host's name
         lifecycleScope.launch {
@@ -2308,6 +2334,17 @@ class MainActivity : ComponentActivity() {
                 setCapture(keyMouse.aiming)
                 return true
             }
+        }
+        // 1 to 8 in a session, a key the keyboard does not play with (that was the game's, above): an emote of
+        // the chosen pack, as the desktop's keys and the page's
+        if ((session != null || hostShare != null) && !friendsOpen && !menuFront && HidKeys.isKeyboard(event.device)
+            && event.keyCode >= KeyEvent.KEYCODE_1 && event.keyCode <= KeyEvent.KEYCODE_8
+            && !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed && !event.isShiftPressed) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                val index = event.keyCode - KeyEvent.KEYCODE_1
+                session?.let { it.emote(it.emotePack, index) } ?: hostShare?.let { it.emote(it.keepPack(), index) }
+            }
+            return true
         }
         val s = session
         if ((s != null || consoleSession != null) && pads.isPad(event.device)) {

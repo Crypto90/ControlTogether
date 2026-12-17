@@ -14,6 +14,10 @@ BackendBase {
     readonly property url covers: Qt.resolvedUrl("../../../../data/covers/")
 
     settings: SettingsBase {
+        // Emotes: their sounds on, the controller's wheel on, the free pack
+        coplayEmoteSounds: true
+        coplayEmoteCombo: true
+        coplayEmotePack: "free"
         // settings:quality:gc: a game computer's picture in 4K at 120, Auto, HEVC and HDR, its screen matched
         gameComputerHeight: chiaki.page === "settings:quality:gc" ? 2160 : 1080
         gameComputerFps: chiaki.page === "settings:quality:gc" ? 120 : 60
@@ -173,12 +177,20 @@ BackendBase {
           look: "colour", lookColour: "PS5 (sterling silver)", battery: 55, inControl: true, canControl: true },
         { slot: 3, name: "Mia", avatarUrl: chiaki.people + "mia.jpg", controller: 4, camera: true, voice: true, web: true,
           look: "colour", lookColour: "PS5 (cosmic red)", battery: 40, inControl: true, canControl: true }
-    ]
+    ].map((p) => {
+        // stream-skins: everybody in a skin drawn from the files of APPSHOT_SKINS (providers.cpp)
+        const worn = ["kindred", "golden-hour", "blue-hour", "ace-of-hearts"][p.slot];
+        const store = typeof appshotSkins !== "undefined" ? appshotSkins[worn] || "" : "";
+        return page === "stream-skins" && store ? Object.assign({}, p, { look: "skin", skin: store, lookColour: "" }) : p;
+    })
     session: inSession ? demoSession : null
     // the display lies in the stream window's own scene, as with the Vulkan renderer
     hudInline: true
     readonly property var demoSession: SessionBase {
         connected: true
+        // Emotes: the free pack only (Neon Nights shows as a pack to try)
+        coplayEmoteWheel: ({ shown: false, pack: "free", lit: -1, litAt: 0, holdName: "Create", padKind: "ps" })
+        function coplayEmotePacks() { return ["free"]; }
         // The host plays its own music to the room (the music player's pictures: data/covers)
         coplayMusicShared: !chiaki.gcEvening
         coplayMusicFiles: true
@@ -275,8 +287,38 @@ BackendBase {
         }
     }
     property var updater: QtObject { property bool possible: true }
+    // The premium emote packs' pictures, from their private sources (promo/emotes/packs, not in the
+    // repository) where this checkout has them; none otherwise, as the app before its packs arrive
+    emotes: QtObject {
+        readonly property int revision: 0
+        readonly property url art: Qt.resolvedUrl("../../../../../../promo/emotes/packs/")
+        // Kindred (earned, approved 2026-12-14) is kept in promo/kindred until its signed file is made
+        readonly property url drafts: Qt.resolvedUrl("../../../../../../promo/kindred/packs/")
+        // The looks' packs (promo/sets/<look>/emotes, the look sets' sources) for any pack not of the eight
+        readonly property url sets: Qt.resolvedUrl("../../../../../../promo/sets/")
+        readonly property var own: ["neon", "pixel", "comic", "critters", "space", "snacks", "quest"]
+        function picture(pack, emote) {
+            if (pack === "kindred")
+                return drafts + pack + "/" + emote + ".svg";
+            return own.indexOf(pack) >= 0 ? art + pack + "/" + emote + ".svg" : sets + pack + "/emotes/" + emote + ".svg";
+        }
+        function shop(pack) { return "https://ko-fi.com/crypto90/shop" }
+        function want(pack) {}
+    }
+    // The premium entrances' drawings, from their private sources (promo/entrances/art, not in the repository)
+    // where this checkout has them, as the app has them once their files are here
+    entrances: QtObject {
+        readonly property int revision: 0
+        readonly property url art: Qt.resolvedUrl("../../../../../../promo/entrances/art/")
+        function picture(entrance, piece) { return art + entrance + "/" + piece + ".svg" }
+        function ready(entrance) { return true }
+        function shop(entrance) { return "https://ko-fi.com/crypto90/shop" }
+        function font(entrance) { return "" }
+        function want(entrance) {}
+        function refresh() {}
+    }
     // Your game night (gamenight.h): nothing is counted here; gamenight.qml gives the picker its evening
-    property var gameNight: QtObject {
+    gameNight: QtObject {
         property bool running: false
         function start() {}
         function finish() { return ({}); }
@@ -383,6 +425,35 @@ BackendBase {
         shown: elite ? ({ kind: "colour", colour: "PS5 (cosmic red)", colourDs4: "", colourXb: "Xbox (elite series 2)" })
                      : ({ kind: "colour", colour: "PS5 (cosmic red)", colourDs4: "", colourXb: "Xbox (white)" })
         demo: true
+        // settings:skins:sets (and gift:…): the project's skins drawn from real skin files
+        // (APPSHOT_SKINS, providers.cpp), the matching ones in their sets; Night Drive is one's own
+        readonly property bool drawn: chiaki.page.startsWith("settings:skins:sets") || chiaki.page.startsWith("gift")
+        readonly property var setNames: ({
+            "perfect-fit": { setName: "Perfect Fit", setOf: 2, setKofi: "", setAbout: "Two skies cut as one jigsaw: Golden Hour and Blue Hour, each with a piece of the other's sky." },
+            "four-of-a-kind": { setName: "Four of a Kind", setOf: 4, setKofi: "", setAbout: "The four aces of a four-colour deck: hearts, diamonds, clubs and spades." }
+        })
+        readonly property var drawnList: [
+            ["night-drive", "Night Drive", "look", "", "neon-night", "Neon Night"], ["ember-glow", "Ember Glow", "look", "", "ember", "Ember"],
+            ["frost-fern", "Frost Fern", "look", "", "hoarfrost", "Hoarfrost"], ["sugar-glaze", "Sugar Glaze", "look", "", "gingerbread", "Gingerbread"],
+            ["harbour-light", "Harbour Light", "look", "", "lighthouse", "Lighthouse"],
+            ["kindred", "Kindred", "friends", ""],
+            ["golden-hour", "Golden Hour", "matching", "perfect-fit"], ["blue-hour", "Blue Hour", "matching", "perfect-fit"],
+            ["ace-of-hearts", "Ace of Hearts", "matching", "four-of-a-kind"], ["ace-of-diamonds", "Ace of Diamonds", "matching", "four-of-a-kind"],
+            ["ace-of-clubs", "Ace of Clubs", "matching", "four-of-a-kind"], ["ace-of-spades", "Ace of Spades", "matching", "four-of-a-kind"],
+            ["glass-grape", "Glass Grape", "classic", ""], ["eighty-three", "Eighty-Three", "classic", ""], ["walnut", "Walnut", "classic", ""], ["arcade-candy", "Arcade Candy", "classic", ""],
+            ["forged-iron", "Forged Iron", "own", ""], ["carbon-racer", "Carbon Racer", "own", ""], ["prism-foil", "Prism Foil", "own", ""], ["pixel-quest", "Pixel Quest", "own", ""]
+        ].map((q) => Object.assign({ id: q[0], name: q[1], family: q[2], look: q[4] || "", lookName: q[5] || "", version: 1, kofi: "", lookKofi: "",
+                                     owned: q[0] === "night-drive", store: (typeof appshotSkins !== "undefined" && appshotSkins[q[0]]) || "" },
+                                   q[3] ? Object.assign({ set: q[3] }, setNames[q[3]]) : {}, q[2] === "friends" ? { earned: true } : {}))
+        skins: drawn ? drawnList : []
+        function describe(store) {
+            return (typeof appshotSkinInfo !== "undefined" && appshotSkinInfo[store]) || ({});
+        }
+        // Nameplates: Aurora on, three more one's own (settings:skins:plates scrolls down to them)
+        plate: "aurora"
+        plates: ["aurora", "laurel", "neon", "ember", "frost", "pixel", "galaxy", "sweetheart", "sakura", "deepsea", "thunder", "royal",
+            "orbit", "slime", "jungle", "turbo", "rhythm", "jewel", "winter", "kitty", "imp", "angel", "glitch", "sunburst"]
+            .map((id) => ({ id: id, owned: ["aurora", "galaxy", "thunder", "kitty"].includes(id) }))
     }
 
     // Friends: who is around tonight, and the chats with them
@@ -398,14 +469,18 @@ BackendBase {
         online: true
         friendCode: "4821 0397 5562"
         myState: "online"
+        // Bring your friends: Nova came and played 20 minutes, Leo is on his way
+        invite: ({ r: "k7m2p9x4qa", rewarded: false, code: "" })
+        bring: ({ brought: [{ fp: "fp-nova", name: "Nova", avatar: chiaki.people + "nova.jpg", minutes: 20, done: true },
+            { fp: "fp-leo", name: "Leo", avatar: chiaki.people + "leo.jpg", minutes: 12, done: false }], came: null })
         friends: [
-            { fp: "fp-nova", name: "Nova", avatar: chiaki.people + "nova.jpg", state: "online", checked: true,
+            { fp: "fp-nova", name: "Nova", avatar: chiaki.people + "nova.jpg", state: "online", checked: true, plate: "galaxy",
               activity: "Playing Hollow Crown with Alex", room: null, free: "" },
-            { fp: "fp-leo", name: "Leo", avatar: chiaki.people + "leo.jpg", state: "online", checked: true,
+            { fp: "fp-leo", name: "Leo", avatar: chiaki.people + "leo.jpg", state: "online", checked: true, plate: "sweetheart",
               activity: "", room: { title: "Friday racing", invite: "https://play.controltogether.com/#demo" }, free: "" },
             { fp: "fp-mia", name: "Mia", avatar: chiaki.people + "mia.jpg", state: "web", checked: true,
               activity: "", room: null, free: "" },
-            { fp: "fp-ravi", name: "Ravi", avatar: chiaki.people + "ravi.jpg", state: "away", checked: false,
+            { fp: "fp-ravi", name: "Ravi", avatar: chiaki.people + "ravi.jpg", state: "away", checked: false, plate: "thunder",
               activity: "", room: null, free: "Free after 9" },
             { fp: "fp-sam", name: "Sam", avatar: "", state: "offline", checked: false,
               activity: "", room: null, free: "" }

@@ -18,8 +18,14 @@ Rectangle {
 
     /** Open the big chat (StreamChatPanel). */
     signal chatRequested()
+    /** An emote went from the picker: the menu goes, so that it is seen playing. */
+    signal emoteSent()
     /** Friends: the friends panel beside the picture (StreamFriendsWindow.qml). */
     signal friendsRequested()
+    /** The shop (where the app has one, Main's showShop): a shelf ("emotes") or one item ("emotes:<pack>"). */
+    signal shopRequested(string shelf, string item)
+    /** Whether the app has a shop to open (then the emote picker's "More packs" opens it). */
+    property bool shopAvailable: false
     /** The host's music player beside the picture (StreamMusicWindow.qml). */
     signal musicRequested()
     /** Voice & webcam: its settings page in front of the game (StreamSettingsWindow.qml). */
@@ -815,6 +821,38 @@ Rectangle {
                         iconName: "refresh"
                         tip: qsTr("New invite")
                         onClicked: panel.openMenu(newInviteMenu, newInviteButton, "below")
+                    }
+                }
+
+                // Reactions: an emote at your name and over everybody's picture (keys 1 to 8, or
+                // the controller's Create held with the D-pad or a face button)
+                C.EmotePicker {
+                    id: emotePicker
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    visible: panel.active
+                    owned: panel.active ? panel.session.coplayEmotePacks() : ["free"]
+                    packId: Chiaki.settings.coplayEmotePack
+                    soundsOn: Chiaki.settings.coplayEmoteSounds
+                    showControllerHint: Chiaki.controllers.length > 0 && Chiaki.settings.coplayEmoteCombo
+                    holdName: panel.session && panel.session.coplayEmoteWheel.holdName ? panel.session.coplayEmoteWheel.holdName : "Create"
+                    onPackChosen: (pack) => Chiaki.settings.coplayEmotePack = pack
+                    onSoundsToggled: Chiaki.settings.coplayEmoteSounds = !Chiaki.settings.coplayEmoteSounds
+                    onSent: (pack, index) => {
+                        // Back to the game, where it plays
+                        if (panel.session.coplaySendEmote(pack, index))
+                            panel.emoteSent();
+                    }
+                    shopAvailable: panel.shopAvailable
+                    onShopRequested: (pack) => panel.shopRequested(pack ? "" : "emotes", pack ? "emotes:" + pack : "")
+                    // An earned pack (Kindred) is never sold: its button opens one's friends, to bring three
+                    onGetPack: (pack) => {
+                        if (pack === "kindred")
+                            panel.friendsRequested();
+                        else if (panel.shopAvailable)
+                            panel.shopRequested("", "emotes:" + pack);
+                        else
+                            Qt.openUrlExternally(Chiaki.emotes ? Chiaki.emotes.shop(pack) : "https://ko-fi.com/crypto90/shop");
                     }
                 }
 

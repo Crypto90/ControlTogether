@@ -115,8 +115,19 @@ struct HostConfig
 	int64_t proofs_required_from = 0;
 	/** A skin file's id (the app reads it: skins::ReadSkinFile); "" when it cannot. Asked on the receiving thread. */
 	std::function<std::string(const std::vector<uint8_t> &file)> skin_id_of;
+	/**
+	 * Whether a skin file is an earned one ("earned": true in it, such as Kindred of Bring your friends'
+	 * set): never a supporter's by being a supporter, only by its proof. Unset: none is. Asked on the
+	 * receiving thread.
+	 */
+	std::function<bool(const std::vector<uint8_t> &file)> skin_earned;
 	PlayerLook own_look;
 	std::vector<uint8_t> own_skin;
+	/**
+	 * What the host wears that everybody sees (protocol.h, Wear: "plate:<id>", "entrance:<id>"), as its
+	 * app checked it owns it; Host::SetOwnWears() changes it.
+	 */
+	std::vector<std::string> own_wears;
 	/** Turns: how long a player has to pick up before their turn passes on (Host::SetSkipAbsent()). */
 	uint32_t turn_pick_up_ms = kTurnPickUpMs;
 	/** Lets friends in without a forwarded port (meet.h). Off unless a URL and a way to ask it are given. */
@@ -220,6 +231,8 @@ struct GuestInfo
 	bool supporter = false;
 	/** How its controller looks to everybody: a skin only once it is here and checked; see Host::Skin(). */
 	PlayerLook look;
+	/** What it wears that everybody sees, checked (protocol.h, Participant::wears). */
+	std::vector<std::string> wears;
 	/** The picture it gets, and why; picture_known: its app can choose (it sent PictureUp). */
 	PictureStep picture = PictureStep::Original;
 	PictureReason picture_reason = PictureReason::Chosen;
@@ -309,6 +322,8 @@ struct HostCallbacks
 	std::function<void(const BlobRef &)> on_chat_image;
 	/** Somebody read further or reacted to a message; see Host::GetChatMarks(). */
 	std::function<void()> on_chat_marks;
+	/** Somebody's emote, passed on to everybody; the host's own (SendEmote()) too. */
+	std::function<void(const Emote &)> on_emote;
 	/** What Host::Reach() says has changed. */
 	std::function<void()> on_reach_changed;
 	/**
@@ -463,6 +478,12 @@ class Host
 		 * could not be sent
 		 */
 		ChatMessage SendChat(const std::string &text, const ChatEmbed &embed, const std::vector<uint8_t> &image, uint32_t reply = 0);
+		/**
+		 * The host's own emote (protocol.h, EmoteUp): to everybody, and back through on_emote. Whether
+		 * the host owns the pack is its app's to know. @return false if it came sooner than kEmoteGapMs
+		 * after the last one, or is no emote
+		 */
+		bool SendEmote(const std::string &pack, uint8_t index);
 		/** The picture of a link preview, or null if it is not (yet) here. */
 		BlobData ChatImage(const BlobHash &hash);
 		/** The host has read the chat up to this message. */
@@ -568,6 +589,8 @@ class Host
 		ControlState Control();
 		/** The host's own supporter key (empty: none); everybody sees the heart while it is valid. */
 		void SetOwnSupporterKey(const std::string &key);
+		/** What the host wears that everybody sees ("plate:<id>", "entrance:<id>"; HostConfig::own_wears), told to everybody. */
+		void SetOwnWears(const std::vector<std::string> &wears);
 		/**
 		 * Lets a guest use mouse and keyboard (on_key_mouse), or not; everybody's list says so.
 		 * New guests get what SetKeyMouseForNewcomers() says.
@@ -626,6 +649,8 @@ class Host
 		BlobData Avatar(const BlobHash &hash);
 		/** The host's own look as everybody sees it: a skin only if its file was the project's. */
 		PlayerLook OwnLook();
+		/** What the host wears that everybody sees (SetOwnWears()). */
+		std::vector<std::string> OwnWears();
 
 		/** How friends elsewhere can reach this host; see HostCallbacks::on_reach_changed. */
 		HostReach Reach();
@@ -685,6 +710,8 @@ class Host
 			std::string ownership_proof;
 			std::array<uint8_t, 64> ownership_sig{};
 			std::array<uint8_t, 16> hello_nonce{};
+			/** What its Hello says it wears, checked (WearsOf()). */
+			std::vector<std::string> wears;
 			/**
 			 * Friends may control this computer: the challenge of the asks on this connection (made
 			 * once), the ask itself, when the next one goes and when a proof may be checked next;
@@ -743,6 +770,11 @@ class Host
 			bool web_behind_told = false;
 			/** Its supporter key was valid when it joined. */
 			bool supporter = false;
+			/** Its last emote passed on: its number and when; the packs it has proven it owns. */
+			bool have_emote = false;
+			uint16_t last_emote_id = 0;
+			uint64_t last_emote_ms = 0;
+			std::set<std::string> emote_packs;
 			/** The number of the last ControlUp acted on. */
 			bool have_control_seq = false;
 			uint16_t last_control_seq = 0;
@@ -825,6 +857,7 @@ class Host
 			std::vector<std::pair<uint8_t, std::vector<uint8_t>>> voice; // slot, Opus frame
 			std::vector<std::pair<uint8_t, std::vector<uint8_t>>> cams;  // slot, picture
 			std::vector<ChatMessage> chats;
+			std::vector<Emote> emotes;
 			std::vector<BlobRef> chat_images;
 			bool chat_marks_changed = false;
 			std::vector<KeyMouseUpdate> key_mouse;
@@ -869,6 +902,8 @@ class Host
 		bool SupporterValid(const std::string &key) const;
 		/** Whether a guest's Hello proves a supporter: its supporter's proof, or the key of an older app. */
 		bool SupporterOf(const HelloPayload &hello) const;
+		/** Of what a Hello says the guest wears, what it owns (by its proof, or as a supporter): one of each kind. */
+		std::vector<std::string> WearsOf(const HelloPayload &hello, bool supporter) const;
 		bool own_supporter = false;
 
 		/** Friends may control this computer: the host's identity while it asks (SetFriendCheck). */
@@ -972,6 +1007,10 @@ class Host
 		/** Adds a message to the log and sends it to every guest. */
 		void PostChat(ChatMessage &m, uint64_t now_ms);
 		void SendChatTo(Guest &g, uint32_t seq, uint64_t now_ms, bool history);
+		/** An emote to everybody (now and once more in kEmoteRepeatMs) and to the host's app. */
+		void PassEmote(const Emote &e, uint64_t now_ms, Deferred &d);
+		void SendEmoteToAll(const std::vector<uint8_t> &payload);
+		void RepeatEmotes(uint64_t now_ms);
 		void ResendChats(uint64_t now_ms);
 		/** Keeps the pictures of link previews to a few. */
 		void TrackChatImage(const BlobHash &hash);
@@ -1098,6 +1137,11 @@ class Host
 		/** Who deleted which message (its writer), while it would still be in the log. */
 		std::map<uint32_t, uint8_t> chat_deleted_by;
 		uint32_t chat_mark_seq = 0;
+		/** The host's own emotes: their count, when the last one went; emotes to send once more, when. */
+		uint16_t own_emote_id = 0;
+		uint64_t own_emote_ms = 0;
+		bool own_emote_sent = false;
+		std::vector<std::pair<uint64_t, std::vector<uint8_t>>> emote_repeats;
 		BlobStore chat_blobs;
 		std::deque<BlobHash> chat_blob_order;
 		std::map<BlobHash, uint32_t> chat_blob_from; // picture -> conn_id of the guest that has it

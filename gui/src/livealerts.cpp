@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "livealerts.h"
+#include "liveemotes.h"
+#include "liveentrances.h"
 #include "livescenes.h"
 #include "livestream.h"
 #include "scenepacks.h"
@@ -971,6 +973,74 @@ void LiveAlerts::PlaySound(const QString &kind, bool here, bool stream)
 void LiveAlerts::preview(const QString &kind)
 {
 	PlaySound(kind, true, false);
+}
+
+void LiveAlerts::OnEmote(const QVariantMap &emote)
+{
+	if(!settings->GetCoPlayEmoteSounds())
+		return;
+	const QString pack = emote.value(QStringLiteral("pack")).toString();
+	const QString id = emote.value(QStringLiteral("emote")).toString();
+	static const QRegularExpression safe(QStringLiteral("^[a-z0-9-]{1,32}$"));
+	if(!safe.match(pack).hasMatch() || !safe.match(id).hasMatch())
+		return;
+	const QString key = QStringLiteral("emote:%1/%2").arg(pack, id);
+	if(!sound_cache.contains(key))
+	{
+		// The free pack's from the resources, a premium pack's from its file once it is here
+		const QByteArray mp3 = emotes ? emotes->Sound(pack, id) : QByteArray();
+		if(mp3.isEmpty())
+			return;
+		auto pcm = std::make_shared<std::vector<int16_t>>();
+		QString error;
+		if(!sound::DecodeAll(mp3, pcm.get(), &error))
+		{
+			qCWarning(chiakiGui).noquote() << "Emotes: the sound of" << key << "cannot be played:" << error;
+			pcm->clear();
+		}
+		sound_cache.insert(key, pcm);
+	}
+	const auto pcm = sound_cache.value(key);
+#ifdef CHIAKI_HAVE_MULTIMEDIA
+	// Quieter than the alerts: they play over the game
+	if(pcm && !pcm->empty() && local)
+		static_cast<LocalSounds *>(local)->Play(*pcm, 75);
+#else
+	Q_UNUSED(pcm);
+#endif
+}
+
+std::shared_ptr<const std::vector<int16_t>> LiveAlerts::Decoded(const QString &key, const QByteArray &mp3)
+{
+	if(sound_cache.contains(key))
+		return sound_cache.value(key);
+	if(mp3.isEmpty())
+		return nullptr;
+	auto pcm = std::make_shared<std::vector<int16_t>>();
+	QString error;
+	if(!sound::DecodeAll(mp3, pcm.get(), &error))
+	{
+		qCWarning(chiakiGui).noquote() << "The sound of" << key << "cannot be played:" << error;
+		pcm->clear();
+	}
+	sound_cache.insert(key, pcm);
+	return pcm;
+}
+
+void LiveAlerts::playEntrance(const QString &entrance)
+{
+	static const QRegularExpression safe(QStringLiteral("^[a-z0-9-]{1,32}$"));
+	if(!settings->GetCoPlayEmoteSounds() || !safe.match(entrance).hasMatch())
+		return;
+	// Pop in's from the resources, a premium one's from its file once it is here
+	const QString key = QStringLiteral("entrance:%1").arg(entrance);
+	const auto pcm = Decoded(key, sound_cache.contains(key) || !entrances ? QByteArray() : entrances->Sound(entrance));
+#ifdef CHIAKI_HAVE_MULTIMEDIA
+	if(pcm && !pcm->empty() && local)
+		static_cast<LocalSounds *>(local)->Play(*pcm, 75);
+#else
+	Q_UNUSED(pcm);
+#endif
 }
 
 void LiveAlerts::OnRoomChat(const QVariantMap &message)

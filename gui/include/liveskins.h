@@ -4,6 +4,7 @@
 #define CHIAKI_LIVESKINS_H
 
 #include <QObject>
+#include <QSet>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
@@ -24,7 +25,8 @@ class LiveSkins : public QObject
 	Q_OBJECT
 	/**
 	 * The released skins: {id, name, family, look, owned, store}, store the id of its file in
-	 * skins::Store once it is here (for image://skin/), "" while it is fetched.
+	 * skins::Store once it is here (for image://skin/), "" while it is fetched. A matching skin
+	 * also has its set: set, setName, setOf (2 or 4 friends), setKofi, setAbout.
 	 */
 	Q_PROPERTY(QVariantList skins READ skins NOTIFY changed)
 	/** One's own look: "" (none), "colour:<free colour>" or "skin:<id>". */
@@ -34,6 +36,30 @@ class LiveSkins : public QObject
 	 * (Xbox). Everybody's apps and pages draw one's controller so, in one's skin or free colour.
 	 */
 	Q_PROPERTY(QString shape READ shape WRITE setShape NOTIFY changed)
+	/**
+	 * One's nameplate (docs/controller-skins.md "Nameplates"): its id, "" for none. Friends and everybody
+	 * in a session see it round one's picture and in one's name, while one owns it.
+	 */
+	Q_PROPERTY(QString plate READ plate WRITE setPlate NOTIFY changed)
+	/** Every nameplate: {id, owned, sold (false: earned only, Kindred)}, in the order of coplay/nameplates.h. */
+	Q_PROPERTY(QVariantList plates READ plates NOTIFY changed)
+	/**
+	 * The looks' own nameplates the looks server lists (out with their looks): their data, as
+	 * controls/nameplates.mjs addPlates() takes them (Nameplate.qml, NameText.qml).
+	 */
+	Q_PROPERTY(QVariantList servedPlates READ servedPlates NOTIFY changed)
+	/**
+	 * One's entrance (docs/entrances.md): how one arrives over the game picture when one comes into a
+	 * session, which everybody already in it sees. Its id, "" for Pop in (everybody's); another shows
+	 * only while one owns it. setEntrance() changes it (also from QML: Use the whole set).
+	 */
+	Q_PROPERTY(QString entrance READ entrance WRITE setEntrance NOTIFY changed)
+	/**
+	 * Every entrance one can wear: {id, owned, sold (false: earned only, Kindred), look (a look's own:
+	 * its look's id), kofi (its Ko-fi item, "" for none)}: the apps' own (coplay/entrances.h), then the
+	 * looks' own the looks server lists (out with their looks). Pop in is not in it: everybody's.
+	 */
+	Q_PROPERTY(QVariantList entrances READ entrances NOTIFY changed)
 	/** What the others see of it now: {kind: "none"|"colour"|"skin", colour, skin (id), store}. */
 	Q_PROPERTY(QVariantMap shown READ shown NOTIFY changed)
 	/** A valid supporter key: every skin is one's own. */
@@ -75,6 +101,16 @@ class LiveSkins : public QObject
 		void setMine(const QString &value);
 		QString shape() const;
 		void setShape(const QString &value);
+		QString plate() const;
+		void setPlate(const QString &value);
+		QVariantList plates() const;
+		QVariantList servedPlates() const { return served_plates; }
+		QString entrance() const;
+		/** Wears entrance `id` from the next session on, while one owns it; "" for Pop in. */
+		Q_INVOKABLE void setEntrance(const QString &id);
+		QVariantList entrances() const;
+		/** Whether this installation may arrive in entrance `id`: Pop in always; a supporter every one sold; else by its proof. */
+		Q_INVOKABLE bool entranceOwned(const QString &id) const;
 		QVariantMap shown() const;
 		bool supporter() const;
 		QVariantList credits() const;
@@ -90,6 +126,12 @@ class LiveSkins : public QObject
 		Q_INVOKABLE void choose(const QString &code_end, const QString &skin);
 		/** What QML needs to stack a skin of skins::Store (skins::Store::Describe). */
 		Q_INVOKABLE QVariantMap describe(const QString &store) const;
+		/**
+		 * Whether one may send from an emote pack (docs/emotes.md): the free one, a supporter's every one
+		 * but an earned one (Kindred), or one whose proof is kept here (StreamSession::coplayEmotePacks
+		 * outside a session). Stream scenes' Use the whole set asks it.
+		 */
+		Q_INVOKABLE bool emotePackOwned(const QString &pack) const;
 
 		/** What a redeemed code brought (QmlSettings::TakeRedeemed): its skins, and how many it may still choose. */
 		void TakeCode(const QString &code, const QStringList &skins, int credits);
@@ -115,10 +157,23 @@ class LiveSkins : public QObject
 		 */
 		static QVariantMap OwnPad(Settings *settings, QString *proof = nullptr);
 		/**
+		 * The nameplate others see (docs/controller-skins.md "Nameplates"): the one chosen, while this
+		 * installation owns it (a supporter's, or bought: `proof` gets its ownership proof "plate:<id>"),
+		 * else "".
+		 */
+		static QString OwnPlate(Settings *settings, QString *proof = nullptr);
+		/**
+		 * The entrance others see one arrive in (docs/entrances.md): the one chosen, while this
+		 * installation owns it (a supporter's, but Kindred; or bought: `proof` gets its ownership proof
+		 * "entrance:<id>"), else "" (Pop in).
+		 */
+		static QString OwnEntrance(Settings *settings, QString *proof = nullptr);
+		/**
 		 * Whether this installation may show this skin: a supporter's, or bought, by its ownership proof
 		 * (coplay/ownership.h; `proof` gets it), or by the settings' list until proofs are needed.
 		 */
-		static bool OwnsSkin(Settings *settings, const QString &id, QString *proof = nullptr);
+		/** earned: an earned skin (Kindred), which a supporter has only by its proof. */
+		static bool OwnsSkin(Settings *settings, const QString &id, QString *proof = nullptr, bool earned = false);
 		/** Fresh ownership proofs from the looks server (ShopCodes::Proof), where something was bought. */
 		void RefreshProofs();
 		QString colourDs4() const;
@@ -148,8 +203,25 @@ class LiveSkins : public QObject
 		bool demo_on = false;
 		/** The skins this installation has a valid proof for (supporter::Proven()). */
 		QStringList proven;
+		/** The nameplates this installation has a valid proof for. */
+		QStringList proven_plates;
+		/** The skins of earned looks (Kindred): never a supporter's, only by their proof. */
+		QSet<QString> earned_skins;
+		bool PlateOwned(const QString &id) const;
+		/** Earned, never sold: Kindred, or a served nameplate marked so; never a supporter's without its proof. */
+		bool PlateEarned(const QString &id) const;
+		/** The looks' own nameplates the server lists (only those out), as its list gave them. */
+		QVariantList served_plates;
+		/** The entrances this installation has a valid proof for. */
+		QStringList proven_entrances;
+		/** Earned, never sold: Kindred, or a served entrance marked so; never a supporter's without its proof. */
+		bool EntranceEarned(const QString &id) const;
+		/** The entrances the server lists (only those out): {id, look, earned, kofi}. */
+		QVariantList served_entrances;
 		class QTimer *proof_timer = nullptr;
 		bool Owned(const QString &id) const;
+		/** A skin the list marks earned, never sold (Kindred): a supporter has it only by its proof. */
+		bool Earned(const QString &id) const;
 		QString FilePath(const QString &id, int version) const;
 		void LoadKept();
 		void Fetch(const QString &id, int version);

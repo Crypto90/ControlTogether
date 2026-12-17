@@ -142,9 +142,31 @@ bool Client::Connect(std::string *error)
 			&& SignWithInstallation(config.installation_key, OwnershipChallenge(hello.guest_nonce, own_skin.hash), hello.ownership_sig))
 			hello.ownership_proof = config.ownership_proof;
 	}
+	// What we wear, each proof signed for this Hello (a supporter's items go without one)
+	for(const Wear &wear : config.wears)
+	{
+		if(hello.wears.size() >= kMaxWears || !ValidWearItem(wear.item))
+			continue;
+		Wear signed_wear;
+		signed_wear.item = wear.item;
+		if(!wear.proof.empty() && config.has_installation_key
+			&& SignWithInstallation(config.installation_key, WearChallenge(hello.guest_nonce, wear.item), signed_wear.sig))
+			signed_wear.proof = wear.proof;
+		else if(hello.supporter_proof.empty() || WearNeedsProof(wear.item))
+			continue;
+		hello.wears.push_back(std::move(signed_wear));
+	}
 	std::vector<uint8_t> body;
 	ByteWriter w(body);
 	WriteHello(w, hello);
+	// The Hello is one packet: what we wear goes first if it does not fit, the last first
+	while(body.size() > kMaxPayload && !hello.wears.empty())
+	{
+		hello.wears.pop_back();
+		body.clear();
+		ByteWriter again(body);
+		WriteHello(again, hello);
+	}
 	std::vector<uint8_t> hello_packet;
 	if(!SealHandshakePacket(hello_key, PacketType::Hello, body.data(), body.size(), hello_packet))
 		return fail("Cannot build the join request");
@@ -583,6 +605,84 @@ static const uint32_t kControlResendMs = 120;
 static const uint32_t kChatGiveUpMs = 20000;
 static const size_t kChatSeenSize = 256;
 static const size_t kMaxChatImages = 24;
+
+bool Client::SendEmote(const std::string &pack, uint8_t index, const std::string &proof)
+{
+	if(!connected || lost || !ValidEmotePack(pack) || index >= kEmotesPerPack)
+		return false;
+	const uint64_t now_ms = NowMs();
+	EmoteUp up;
+	std::vector<uint8_t> payload;
+	{
+		std::lock_guard<std::mutex> lock(emote_mutex);
+		if(emote_sent && now_ms - emote_ms < kEmoteGapMs)
+			return false;
+		if(!emote_sent)
+			RandomBytes(reinterpret_cast<uint8_t *>(&emote_id), sizeof(emote_id));
+		emote_sent = true;
+		emote_ms = now_ms;
+		up.id = ++emote_id;
+		up.pack = pack;
+		up.index = index;
+		// A pack we own, signed for this session (a supporter needs none: the host knows it from our Hello)
+		if(pack != kFreeEmotePack && !proof.empty() && config.has_installation_key
+			&& SignWithInstallation(config.installation_key, EmoteChallenge(welcome.guest_nonce, pack), up.sig))
+			up.proof = proof;
+		ByteWriter w(payload);
+		WriteEmoteUp(w, up);
+		emote_repeats.emplace_back(now_ms + kEmoteRepeatMs, payload);
+		while(emote_repeats.size() > 8)
+			emote_repeats.erase(emote_repeats.begin());
+	}
+	Send(PacketType::EmoteUp, payload);
+	// Ours shows at once; when the host passes it back it is not new any more
+	Emote e;
+	e.slot = welcome.slot;
+	e.id = up.id;
+	e.pack = pack;
+	e.index = index;
+	EmoteIsNew(e.slot, e.id, now_ms);
+	if(callbacks.on_emote)
+		callbacks.on_emote(e);
+	return true;
+}
+
+void Client::RepeatEmotes(uint64_t now_ms)
+{
+	std::vector<std::vector<uint8_t>> due;
+	{
+		std::lock_guard<std::mutex> lock(emote_mutex);
+		for(auto it = emote_repeats.begin(); it != emote_repeats.end();)
+		{
+			if(now_ms >= it->first)
+			{
+				due.push_back(std::move(it->second));
+				it = emote_repeats.erase(it);
+			}
+			else
+				++it;
+		}
+	}
+	for(const auto &payload : due)
+		Send(PacketType::EmoteUp, payload);
+}
+
+bool Client::EmoteIsNew(uint8_t slot, uint16_t id, uint64_t now_ms)
+{
+	std::lock_guard<std::mutex> lock(emote_mutex);
+	// Long enough for both copies; a player who comes back starts counting elsewhere
+	while(!emotes_seen.empty() && now_ms - emotes_seen.front().ms > 10000)
+		emotes_seen.pop_front();
+	for(const SeenEmote &seen : emotes_seen)
+	{
+		if(seen.slot == slot && seen.id == id)
+			return false;
+	}
+	emotes_seen.push_back({ slot, id, now_ms });
+	while(emotes_seen.size() > 64)
+		emotes_seen.pop_front();
+	return true;
+}
 
 uint32_t Client::SendChat(const std::string &text, const ChatEmbed &embed, const std::vector<uint8_t> &image, uint32_t reply)
 {
@@ -1496,6 +1596,15 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				callbacks.on_picture(state);
 			break;
 		}
+		case PacketType::Emote: {
+			// Somebody's emote (it comes twice): each once
+			Emote e;
+			if(!ReadEmote(r, e) || !EmoteIsNew(e.slot, e.id, now_ms))
+				break;
+			if(callbacks.on_emote)
+				callbacks.on_emote(e);
+			break;
+		}
 		case PacketType::FriendAsk: {
 			// The host asks whether we are its friend (it lets its friends control its computer).
 			// Worked on once a second at most; the same ask again gets the same answer.
@@ -1590,6 +1699,7 @@ void Client::Tick(uint64_t now_ms)
 	}
 
 	ResendChats(now_ms);
+	RepeatEmotes(now_ms);
 	SendPicture(now_ms);
 
 	if(now_ms - last_blob_poll_ms >= 50)

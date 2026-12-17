@@ -15,19 +15,27 @@
 //                 ctPad.card(id, night, moment)  a picture of the game night (recap.js, 1080 x 1350):
 //                                                 night {minutes, game, console, when (ms), frame
 //                                                 (JPEG base64), people [{name, avatar (JPEG base64),
-//                                                 pad, skin (the file, base64)}], oneself first};
+//                                                 pad, skin (the file, base64), plate (a nameplate's
+//                                                 id, nameplates.js)}], oneself first};
 //                                                 moment null for the evening's card; {numbers,
 //                                                 stars} for "In numbers" (numbers as highlights.js
 //                                                 numbers() gives them, players with their names;
 //                                                 stars [{kind, minute}]); else a moment {kind,
 //                                                 minute, rank, words, frame}
 //   page -> app   {type: 'card', id, png}         the card as a PNG (base64), "" if it could not be drawn
+//                 {type: 'plates'}                a card's nameplate the page does not know: the app fetches
+//                                                 the looks server's list, ctPad.plates(text)
+//                 {type: 'plateArtWanted', id, part}  what decorates a nameplate's ring (platesart.js): the
+//                                                 app fetches its file, checks it (ct_plate_art_check) and
+//                                                 hands it over with ctPad.plateArt(base64); nothing if it cannot
 //
 // The drawing itself is padcanvas.js's.
 
 import { padCanvas } from './padcanvas.js';
 import { readSkinFile } from './skinrender.js';
 import { drawHighlight, drawNumbers, drawRecap } from './recap.js';
+import { addPlates, nameplateOf } from './nameplates.js';
+import { addCheckedPlateArt, setPlateArtSource } from './platesart.js';
 
 function post(message) {
   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
@@ -46,6 +54,33 @@ function bytes(base64) {
   } catch (e) {
     return null;
   }
+}
+
+// The app fetches and checks the nameplates' pictures (the web view may not check their signature)
+setPlateArtSource((id, part) => post({ type: 'plateArtWanted', id, part }));
+
+/** The looks server's list as the app fetched it (every nameplate), once; null while it is asked. */
+let platesListed = null;
+let platesDone = null;
+
+/** Every nameplate of `ids` known here, or the list asked of the app once (at most `wait` ms). */
+export function platesFor(ids, wait = 8000) {
+  if (!ids.some((id) => id && !nameplateOf(id))) return Promise.resolve();
+  if (!platesListed) {
+    platesListed = new Promise((resolve) => {
+      // No answer: asked again for the next card
+      const timer = setTimeout(() => {
+        platesListed = null;
+        resolve();
+      }, wait);
+      platesDone = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      post({ type: 'plates' });
+    });
+  }
+  return platesListed;
 }
 
 /** The PNG of one controller, as base64 with its size; png "" for none. */
@@ -88,8 +123,11 @@ export async function cardPicture(night, moment) {
     const file = p.skin ? await readSkinFile(bytes(p.skin) || new Uint8Array(0)).catch(() => null) : null;
     const pic = bytes(p.avatar);
     return { name: String(p.name || ''), pad: p.pad || null, skin: file && file.skin ? file.skin : null,
+      plate: typeof p.plate === 'string' ? p.plate : '',
       avatarUrl: pic && pic.length ? URL.createObjectURL(new Blob([pic], { type: 'image/jpeg' })) : '' };
   }));
+  // Their nameplates come with the looks server's list (nameplates.js): asked of the app once
+  await platesFor(people.map((p) => p.plate));
   const base = { minutes: Number(night.minutes) || 0, game: String(night.game || ''), console: String(night.console || ''),
     when: new Date(Number(night.when) || Date.now()), logo: 'img/logo.svg', people };
   const canvas = document.createElement('canvas');
@@ -115,6 +153,22 @@ window.ctPad.card = (id, night, moment) => {
     }
     post({ type: 'card', id: String(id), png });
   });
+};
+
+/** The looks server's list (its text), after a plates: every nameplate the cards may show. */
+window.ctPad.plates = (text) => {
+  try {
+    const a = JSON.parse(text);
+    addPlates(a && a.plates);
+  } catch (e) {
+    // none, then: the cards without frames
+  }
+  if (platesDone) platesDone();
+};
+
+/** A nameplate's pictures file the app has fetched and checked (ct_plate_art_check), after a plateArtWanted. */
+window.ctPad.plateArt = (base64) => {
+  if (base64) addCheckedPlateArt(String(base64)).catch(() => {});
 };
 
 post({ type: 'ready' });

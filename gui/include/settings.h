@@ -481,6 +481,12 @@ class Settings : public QObject
 		/** Controller shape: how one's controller is drawn for everybody, "" (the one held), "ds", "ds4" or "xb". */
 		QString GetSkinsShape() const	{ return settings.value("skins/shape").toString(); }
 		void SetSkinsShape(const QString &v)	{ settings.setValue("skins/shape", v); }
+		/** One's nameplate (coplay/nameplates.h), "" for none: shown only while one owns it. */
+		QString GetSkinsPlate() const	{ return settings.value("skins/plate").toString(); }
+		void SetSkinsPlate(const QString &v)	{ settings.setValue("skins/plate", v); }
+		/** One's entrance (coplay/entrances.h), "" for Pop in: worn only while one owns it. */
+		QString GetSkinsEntrance() const	{ return settings.value("skins/entrance").toString(); }
+		void SetSkinsEntrance(const QString &v)	{ settings.setValue("skins/entrance", v); }
 		QStringList GetSkinsOwned() const	{ return settings.value("skins/owned").toStringList(); }
 		void SetSkinsOwned(const QStringList &v)	{ settings.setValue("skins/owned", v); }
 		/** Purchases linked by e-mail (docs/kofi-link.md): the address as typed here (shown on this device only), whether linked, the purchases seen. */
@@ -569,6 +575,23 @@ class Settings : public QObject
 		/** The room's music is switched off here (and not sent here at all). */
 		bool GetCoPlayMusicMuted() const		{ return settings.value("coplay/music_muted", false).toBool(); }
 		void SetCoPlayMusicMuted(bool on)		{ settings.setValue("coplay/music_muted", on); }
+		/** The emotes' sounds here (everybody's, our own too); their pictures always show. */
+		bool GetCoPlayEmoteSounds() const		{ return settings.value("coplay/emote_sounds", true).toBool(); }
+		void SetCoPlayEmoteSounds(bool on)		{ settings.setValue("coplay/emote_sounds", on); }
+		/**
+		 * The others' controller presses heard while the session shows the players' controllers (presssounds.h),
+		 * and how loud, 0..100; our own stay silent. Into our live stream and the OBS overlay as heard.
+		 */
+		bool GetCoPlayPressSounds() const		{ return settings.value("coplay/press_sounds", true).toBool(); }
+		void SetCoPlayPressSounds(bool on)		{ settings.setValue("coplay/press_sounds", on); }
+		int GetCoPlayPressVolume() const		{ return qBound(0, settings.value("coplay/press_volume", 50).toInt(), 100); }
+		void SetCoPlayPressVolume(int volume)		{ settings.setValue("coplay/press_volume", qBound(0, volume, 100)); }
+		/** Holding Create (Share, View) on a controller opens the emote wheel; it then stays out of the game. */
+		bool GetCoPlayEmoteCombo() const		{ return settings.value("coplay/emote_combo", true).toBool(); }
+		void SetCoPlayEmoteCombo(bool on)		{ settings.setValue("coplay/emote_combo", on); }
+		/** The pack the keys 1 to 8 and the wheel send from (web/js/emotemotion.js). */
+		QString GetCoPlayEmotePack() const		{ return settings.value("coplay/emote_pack", QStringLiteral("free")).toString(); }
+		void SetCoPlayEmotePack(const QString &pack)	{ settings.setValue("coplay/emote_pack", pack); }
 		/** The music goes down while somebody else talks. */
 		bool GetCoPlayMusicDuck() const			{ return settings.value("coplay/music_duck", true).toBool(); }
 		/** Friends in the room may switch a SteamOS game computer between Game Mode and Desktop Mode. */

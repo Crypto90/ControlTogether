@@ -10,9 +10,12 @@
 /** The app's move arrows (gui/res/twitch/move.svg) on the title of an element while arranging. */
 const MOVE_ICON = '<svg width="12" height="12" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><path d="M60 10 V110 M10 60 H110 M60 10 L40 30 M60 10 L80 30 M60 110 L40 90 M60 110 L80 90 M10 60 L30 40 M10 60 L30 80 M110 60 L90 40 M110 60 L90 80" stroke="#04262a" stroke-width="12" fill="none" stroke-linecap="round"/></svg>';
 import { button, el } from './dom.js';
+import { EmoteLayer } from './emotes.js';
+import { EntranceLayer } from './entrances.js';
 import { SkinPadView } from './skinpad.js';
 import { shapeForController } from './skinrender.js';
 import { PAD_BITS, PAD_SHAPES, padFolder } from './padshapes.js';
+import { plateFrame, plateName } from './plateview.js';
 
 // ------------------------------------------------------------------ one controller
 
@@ -240,6 +243,8 @@ function avatar(size, ringWidth) {
   face.style.fontSize = Math.round((size - inset * 2) * 0.46) + 'px';
   a.style.borderWidth = ringWidth + 'px';
   a.append(face);
+  let plateId = '';
+  let frame = null;
   return {
     el: a,
     set(url, name) {
@@ -249,6 +254,18 @@ function avatar(size, ringWidth) {
     },
     ring(color) {
       a.style.borderColor = color || 'transparent';
+    },
+    /** Their nameplate's frame round the picture (plateview.js), moving gently; '' for none. */
+    plate(id) {
+      const want = typeof id === 'string' ? id : '';
+      if (want === plateId) return;
+      plateId = want;
+      if (frame) {
+        frame.stop();
+        frame.remove();
+      }
+      frame = plateFrame(want, size, { always: true, fps: 24 });
+      if (frame) a.append(frame);
     },
   };
 }
@@ -295,6 +312,9 @@ const playerName = (p) => p.name || `Player ${p.slot + 1}`;
 
 // ------------------------------------------------------------------ the display
 
+/** A colour a seat, for an entrance's name until nameplates give one (StreamHud.qml's). */
+const ENTRANCE_ACCENTS = ['#5ff0ff', '#ff5fa2', '#34d399', '#ffd84d', '#c77dff', '#8c52ff', '#ff8a3d', '#4dd0e1'];
+
 export class Hud {
   /**
    * @param {HTMLElement} root fills the game picture
@@ -335,13 +355,26 @@ export class Hud {
     this.toasts = el('div', 'hud-toasts');
     this.notes = el('div', 'hud-notes');
     this.card = this.buildCard();
-    root.append(this.veil, this.layer, this.toasts, this.notes, this.card);
+    // Who comes in arrives over the picture in their entrance (entrances.js, docs/entrances.md)
+    this.entrances = new EntranceLayer();
+    root.append(this.veil, this.layer, this.entrances.el, this.toasts, this.notes, this.card);
 
     this.playersEl = this.element('players', 'Players');
     this.camsEl = this.element('cams', 'Webcams');
     this.padsEl = this.element('pads', "Everybody's controller");
     this.combinedEl = this.element('combined', 'What the console gets');
     this.ownPads = new Map(); // slot -> element, while every controller is placed by itself
+    // Emotes: at the players' names and over the picture, and the controller's wheel (emotes.js)
+    this.emoteLayer = new EmoteLayer(root, {
+      chipOf: (slot) => {
+        const chip = (this.chips || []).find((c) => c.slot === slot);
+        return chip && !chip.avatar.el.hidden && !this.playersEl.outer.hidden ? chip.avatar.el : null;
+      },
+      nameOf: (slot) => {
+        const p = this.players.find((x) => x.slot === slot);
+        return p ? playerName(p) : `Player ${slot + 1}`;
+      },
+    });
 
     this.onKey = (e) => {
       if (this.editing && e.key === 'Escape') {
@@ -551,12 +584,35 @@ export class Hud {
       return;
     }
     const now = new Map(this.players.map((p) => [p.slot, playerName(p)]));
+    // Who comes in arrives in their entrance, which says who it is; a note only without one
+    if (this.knownReady) {
+      for (const p of this.players) {
+        if (this.known.has(p.slot)) continue;
+        if (this.cfg.entrances !== false) this.arrive(p);
+        else if (this.cfg.notices) this.toast(`${playerName(p)} joined`, true);
+      }
+    }
     if (this.knownReady && this.cfg.notices) {
-      for (const [slot, name] of now) if (!this.known.has(slot)) this.toast(`${name} joined`, true);
       for (const [slot, name] of this.known) if (!now.has(slot)) this.toast(`${name} left`, false);
     }
     this.known = now;
     if (this.players.length > 0) this.knownReady = true;
+  }
+
+  /** Somebody came in: their entrance (Pop in unless they wear another), their name, picture and a colour. */
+  arrive(p) {
+    this.entrances.play({
+      entrance: p.entrance || 'hello',
+      name: playerName(p),
+      picture: p.avatarUrl || '',
+      accent: ENTRANCE_ACCENTS[p.slot % ENTRANCE_ACCENTS.length],
+      seed: p.slot * 7 + Date.now() % 97,
+    });
+  }
+
+  /** Whether entrances play their sounds (they follow the emotes' sound switch). */
+  setEntranceSounds(on) {
+    this.entrances.muted = !on;
   }
 
   /** @param {Set<number>} talking the places of those who are heard right now */
@@ -583,6 +639,18 @@ export class Hud {
     }
     if (this.speaker !== before) this.speakerSince = now;
     return this.speaker !== before;
+  }
+
+  /**
+   * Where a player's controller is drawn, -1 (the left edge) to 1 (the right edge): their presses are heard from
+   * there (presssounds.js). Only the console's controller shown: everybody from it.
+   */
+  padPlace(slot) {
+    const view = this.padViews.get(String(slot)) || this.padViews.get('combined');
+    const r = view && view.el ? view.el.getBoundingClientRect() : null;
+    const w = (typeof window !== 'undefined' && window.innerWidth) || 0;
+    if (!r || !r.width || !w) return 0;
+    return Math.max(-1, Math.min(1, ((r.left + r.width / 2) / w) * 2 - 1));
   }
 
   /** @param {object} states place -> what that player presses, and "combined" for what the console gets */
@@ -650,8 +718,9 @@ export class Hud {
       const a = avatar(34, 2);
       a.set(p.avatarUrl || '', p.name || '');
       a.el.hidden = !cfg.avatars;
+      if (cfg.avatars) a.plate(p.plate || '');
       const column = el('div', 'hud-chip-text');
-      const name = el('div', 'hud-chip-name', playerName(p));
+      const name = plateName(el('div', 'hud-chip-name', playerName(p)), p.plate || '');
       name.hidden = !cfg.names;
       const tags = el('div', 'hud-chip-tags');
       if (p.player > 0) tags.append(el('span', 'hud-tag-player', `P${p.player}`));
@@ -880,8 +949,24 @@ export class Hud {
     setTimeout(() => note.remove(), 7700);
   }
 
+  /**
+   * Somebody's emote, ours too ({slot, id, pack, index}): at their name and over the picture; not
+   * while arranging. @returns {{pack: object, emote: object}|null} what it is, null for one not known here
+   */
+  emote(e) {
+    if (this.editing) return null;
+    return this.emoteLayer.add(e);
+  }
+
+  /** The controller's emote wheel (controllers.js EmoteCombo.wheel(), with holdName and padKind). */
+  setEmoteWheel(w) {
+    this.emoteLayer.setWheel(w);
+  }
+
   /** The session is over: nothing is left standing. */
   clear() {
+    this.emoteLayer.clear();
+    this.entrances.clear();
     this.players = [];
     this.shared = false;
     this.exclusive = false;

@@ -1,0 +1,1619 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Effects
+
+import org.streetpea.chiaking
+import "controls" as C
+import "controls/shopmodel.mjs" as M
+
+// The shop (docs/shop.md), as the page draws it (web/js/shopview.js, the same choices from
+// shopmodel.mjs): browsed like a store, a look's own page with each way to get it, bought on Ko-fi.
+// For a friend it ends wrapped and sent into their chat (friendgift.h); for oneself, redeemed here.
+// ShopPopup.qml puts it over the window.
+Item {
+    id: shop
+
+    /** "friend" (a gift) or "me". */
+    property string mode: "friend"
+    /** The friend it is for: {fp, name, owned: {items, all} as their apps told it, or null}. */
+    property var friend: null
+    /** Whose picture the look's nameplate goes round: {name, picture, plate}. */
+    property var who: null
+    /** One shelf's key ("" for all). */
+    property string only: ""
+    /** What was picked and typed, per friend, while the app runs: fp -> {what, code, design, note}. */
+    property var drafts: ({})
+    signal closed()
+    signal sent(string fp)
+    /** Where a piece of one's own is worn (its settings page). */
+    signal wear(string what)
+
+    readonly property bool forFriend: mode === "friend"
+    readonly property string friendName: friend ? friend.name || qsTr("your friend") : ""
+    readonly property var fr: Chiaki.friends || null
+    readonly property bool narrow: width < 720
+    readonly property string today: new Date().toISOString().slice(0, 10)
+
+    // ---- what can be bought (the gift catalogue, friendgift.h), and the looks' names and days
+    readonly property var storeLooks: Chiaki.scenes ? Chiaki.scenes.storeLooks || [] : []
+    readonly property var looks: storeLooks.map((l) => ({ id: l.id, name: l.name, from: l.from || "", earned: !!l.earned }))
+    property var items: fr && fr.giftCatalogue ? fr.giftCatalogue(storeLooks, Chiaki.skins ? Chiaki.skins.skins || [] : [], pieces) : []
+    readonly property var pieces: {
+        const out = [];
+        const plates = Chiaki.skins ? Chiaki.skins.servedPlates || [] : [];
+        for (let i = 0; i < plates.length; ++i)
+            out.push({ kind: "plate", id: plates[i].id, name: plates[i].name || "", look: plates[i].look || "", earned: !!plates[i].earned });
+        const packs = Chiaki.emotes ? Chiaki.emotes.packs || [] : [];
+        for (let i = 0; i < packs.length; ++i)
+            out.push({ kind: "emotes", id: packs[i].id, name: packs[i].name || "", look: packs[i].look || "", kofi: packs[i].kofi || "", earned: !!packs[i].earned });
+        return out;
+    }
+
+    // ---- who owns what: oneself (Chiaki.owned), or the friend (what their apps told)
+    readonly property var owner: {
+        if (mode === "me") {
+            const o = Chiaki.owned || ({});
+            const have = o.items || [];
+            return { owns: (w) => have.indexOf(w) >= 0, supporter: !!o.all };
+        }
+        if (!friend || !friend.owned)
+            return null;
+        const theirs = friend.owned.items || [];
+        return { owns: (w) => theirs.indexOf(w) >= 0, supporter: !!friend.owned.all };
+    }
+    function mine(what) {
+        return owner ? M.mineOf(items, what, owner) : "";
+    }
+    function mineWords(m) {
+        if (!m)
+            return "";
+        return forFriend ? qsTr("Has it") : m === "included" ? qsTr("Included") : qsTr("Yours");
+    }
+
+    readonly property var shelves: {
+        const o = { looks: looks, today: today, words: search.text, only: only };
+        if (owner) {
+            o.owns = owner.owns;
+            o.supporter = owner.supporter;
+        }
+        return M.shelves(items, o);
+    }
+    readonly property var counts: M.counts(items, { looks: looks, today: today })
+    readonly property var heroes: M.newest(items, looks, 3)
+    property int heroAt: 0
+    readonly property var hero: heroes.length ? heroes[heroAt % heroes.length] : null
+    /** The next look's tease (its day and hint, nothing that names it), while it is still to come. */
+    readonly property var nextLook: Chiaki.scenes ? Chiaki.scenes.nextLook || ({}) : ({})
+
+    // ---- a page: a look's (each way to get it) or an item's own; then buy, paste, wrap or redeem
+    /** null, {look: id}, {what: item} or {code: true}. */
+    property var page: null
+    property var item: null
+    property string code: ""
+    property var peek: null
+    property bool peeking: false
+    property string design: "winter"
+    property string purchaseRef: ""
+    property bool giving: false
+    property string note: ""
+    property bool done: false
+    readonly property var options: page && page.look ? M.lookPage(items, page.look) : []
+    readonly property var pageLook: {
+        if (!page || !page.look)
+            return null;
+        for (let i = 0; i < storeLooks.length; ++i) {
+            if (storeLooks[i].id === page.look)
+                return storeLooks[i];
+        }
+        return null;
+    }
+    readonly property string fits: peek ? peek.fits || "" : ""
+    readonly property var holdsItem: {
+        const h = peek ? peek.holds || "" : "";
+        for (let i = 0; i < items.length; ++i) {
+            if (items[i].what === h)
+                return items[i];
+        }
+        return null;
+    }
+    readonly property string itemMine: item ? mine(item.what) : ""
+    readonly property bool canSend: purchaseRef ? !!item && !giving
+                                    : !!item && !itemMine && code.length === 19 && !peeking && ["other", "unknown", "replaced", "bad"].indexOf(fits) < 0
+    readonly property bool redeeming: Chiaki.settings && Chiaki.settings.codeBusy && Chiaki.settings.codeWhere === "shop"
+    readonly property bool canRedeem: code.length === 19 && !peeking && !redeeming && ["unknown", "replaced", "bad"].indexOf(fits) < 0
+    /** The linked purchases nobody uses yet (docs/kofi-link.md). */
+    readonly property var purchases: {
+        if (!Chiaki.settings || !Chiaki.settings.kofiLinked)
+            return [];
+        const all = Chiaki.settings.kofiPurchases || [];
+        const out = [];
+        for (let i = 0; i < all.length; ++i) {
+            const p = all[i];
+            const what = fr && fr.giftWhatOf ? fr.giftWhatOf(p) : "";
+            if (p.used === 0 && !p.given && what)
+                out.push({ ref: p.ref, what: what, item: itemFor(what, p) });
+        }
+        return out;
+    }
+
+    function itemFor(what, p) {
+        for (let i = 0; i < items.length; ++i) {
+            if (items[i].what === what && (what !== "year" || !p || !p.member))
+                return items[i];
+        }
+        return { what: what, name: p && p.member ? qsTr("Membership: %1").arg(p.member) : qsTr("A Ko-fi purchase"), line: "", price: "", kofi: "" };
+    }
+
+    function kindOf(what) {
+        const s = String(what || "");
+        return s.indexOf(":") > 0 ? s.split(":")[0] : s;
+    }
+
+    function idOf(what) {
+        const s = String(what || "");
+        return s.indexOf(":") > 0 ? s.slice(s.indexOf(":") + 1) : "";
+    }
+
+    function dayWords(from) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(from || "");
+        // In the app's own words (English), as the page: "11 December"
+        const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+        return m ? Number(m[3]) + " " + months[Number(m[2]) - 1] : "";
+    }
+
+    // ---------------------------------------------------- opening and closing
+
+    /** Opens the shop: {mode, friend, who, only, what (an item to open at once), ref (a linked purchase)}. */
+    function start(a) {
+        mode = a.mode === "me" ? "me" : "friend";
+        friend = a.friend || null;
+        who = a.who || null;
+        only = a.only || "";
+        search.text = "";
+        page = null;
+        reset();
+        heroAt = 0;
+        if (Chiaki.scenes && Chiaki.scenes.refreshStore)
+            Chiaki.scenes.refreshStore();
+        if (Chiaki.skins && Chiaki.skins.refresh)
+            Chiaki.skins.refresh();
+        if (Chiaki.settings && Chiaki.settings.kofiLinked)
+            Chiaki.settings.refreshPurchases();
+        const d = forFriend && friend ? drafts[friend.fp] : null;
+        if (a.ref) {
+            for (let i = 0; i < purchases.length; ++i) {
+                if (purchases[i].ref === a.ref)
+                    takePurchase(purchases[i]);
+            }
+        } else if (a.what) {
+            openItem(a.what, false);
+        } else if (d && (d.what || d.code)) {
+            design = d.design || "winter";
+            noteField.text = d.note || "";
+            codeField.text = d.code || "";
+            if (d.what)
+                openItem(d.what, true);
+            else
+                openCode();
+        }
+        shopBody.contentY = 0;
+        forceActiveFocus();
+    }
+
+    function reset() {
+        item = null;
+        code = "";
+        peek = null;
+        peeking = false;
+        design = "winter";
+        purchaseRef = "";
+        giving = false;
+        note = "";
+        done = false;
+        codeField.text = "";
+        noteField.text = "";
+    }
+
+    function close() {
+        keep();
+        closed();
+    }
+
+    function keep() {
+        if (!forFriend || !friend)
+            return;
+        const all = Object.assign({}, drafts);
+        all[friend.fp] = { what: item ? item.what : "", code: codeField.text, design: design, note: noteField.text };
+        drafts = all;
+    }
+
+    function openItem(what, keepCode) {
+        let it = null;
+        for (let i = 0; i < items.length; ++i) {
+            if (items[i].what === what)
+                it = items[i];
+        }
+        if (!it)
+            return;
+        const kind = kindOf(what);
+        const look = kind === "set" || kind === "look" || kind === "lookskin" ? idOf(what) : it.option ? it.look : "";
+        if (!keepCode)
+            reset();
+        page = look ? { look: look } : { what: what };
+        item = it;
+        purchaseRef = "";
+        if (code)
+            check();
+        keep();
+        pageFlick.contentY = 0;
+    }
+
+    function openCode() {
+        page = { code: true };
+        item = null;
+        codeField.forceActiveFocus();
+    }
+
+    function closePage() {
+        keep();
+        page = null;
+    }
+
+    function choose(op) {
+        if (purchaseRef)
+            return;
+        item = op;
+        peek = null;
+        if (code)
+            check();
+        keep();
+    }
+
+    // ---------------------------------------------------- the code: what it holds, then give or redeem it
+
+    /** Asks what the code holds for the item chosen now; an answer for another code or item is not taken. */
+    function check() {
+        peek = null;
+        peeking = !!code;
+        if (code && fr)
+            fr.peekGift(code, item ? item.what : "");
+    }
+
+    function codeTyped(text) {
+        const found = fr ? fr.giftCode(text).code : "";
+        if (found !== code) {
+            code = found;
+            done = false;
+            note = "";
+            check();
+        }
+        keep();
+    }
+
+    function send() {
+        if (!canSend)
+            return;
+        // A linked purchase: the server makes its gift's code now (the one from the e-mail stops working)
+        if (purchaseRef) {
+            giving = true;
+            note = "";
+            Chiaki.settings.givePurchase(purchaseRef, false);
+            return;
+        }
+        wrapAndSend(code);
+    }
+
+    function wrapAndSend(giftCode) {
+        const ok = fr.sendGift(friend.fp, { code: giftCode, what: item.what, name: item.name, design: design, note: noteField.text.trim() });
+        if (!ok)
+            return;
+        if (Chiaki.settings && Chiaki.settings.noteGiven)
+            Chiaki.settings.noteGiven(giftCode, friend.name || "");
+        const all = Object.assign({}, drafts);
+        delete all[friend.fp];
+        drafts = all;
+        sent(friend.fp);
+    }
+
+    function redeem() {
+        if (!canRedeem)
+            return;
+        note = "";
+        Chiaki.settings.redeemCode(code, "shop");
+    }
+
+    /** A linked purchase nobody uses yet: given to the friend without a code, or used here. */
+    function takePurchase(p) {
+        if (forFriend) {
+            reset();
+            const kind = kindOf(p.what);
+            const look = kind === "set" || kind === "look" || kind === "lookskin" ? idOf(p.what) : p.item.option ? p.item.look : "";
+            page = look ? { look: look } : { what: p.what };
+            item = p.item;
+            purchaseRef = p.ref;
+            return;
+        }
+        Chiaki.settings.usePurchase(p.ref);
+    }
+
+    Connections {
+        target: Chiaki.settings || null
+        ignoreUnknownSignals: true
+        function onPurchaseGiven(ref, code, error, reason) {
+            if (ref !== shop.purchaseRef || !shop.giving)
+                return;
+            shop.giving = false;
+            if (code) {
+                shop.wrapAndSend(code);
+                return;
+            }
+            shop.note = reason === "used" ? qsTr("This purchase is in use already, so it can't be given.")
+                      : reason === "given" ? qsTr("This purchase was given before.")
+                      : qsTr("It could not be given: %1").arg(error);
+        }
+        function onCodeChanged() {
+            if (!Chiaki.settings || Chiaki.settings.codeWhere !== "shop" || Chiaki.settings.codeBusy || shop.forFriend || !shop.page)
+                return;
+            shop.note = Chiaki.settings.codeNote || "";
+            shop.done = !Chiaki.settings.codeFailed;
+        }
+    }
+
+    Connections {
+        target: shop.fr
+        ignoreUnknownSignals: true
+        function onGiftPeeked(code, answer) {
+            if (code !== shop.code || (answer.what || "") !== (shop.item ? shop.item.what : ""))
+                return;
+            shop.peeking = false;
+            shop.peek = answer;
+            // A code bought without picking here first: it says what it is, and its page opens
+            if (!shop.item && shop.holdsItem)
+                shop.openItem(shop.holdsItem.what, true);
+        }
+    }
+
+    Timer {
+        // The newest looks, one after another (not while one looks at them, nor with less motion asked for)
+        interval: 8000
+        repeat: true
+        running: shop.visible && !shop.page && shop.heroes.length > 1 && !heroArea.containsMouse
+        onTriggered: shop.heroAt = (shop.heroAt + 1) % shop.heroes.length
+    }
+
+    Keys.onEscapePressed: shop.page ? shop.closePage() : shop.close()
+
+    // ================================================================ drawing
+
+    // A click on the shop stays in it (beside it, the popup closes it)
+    MouseArea {
+        anchors.fill: parent
+    }
+
+    Rectangle {
+        id: box
+        anchors.fill: parent
+        radius: shop.narrow ? 0 : 22
+        border.width: shop.narrow ? 0 : 1
+        border.color: C.Theme.lineStrong
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "#14112c" }
+            GradientStop { position: 0.4; color: "#0d0b20" }
+        }
+    }
+
+    Item {
+        id: inner
+        anchors.fill: parent
+        layer.enabled: !shop.narrow
+        layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: boxMask
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
+
+            // ---- the head: whose shop, a search, close
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: shop.narrow ? 16 : 22
+                Layout.rightMargin: shop.narrow ? 16 : 22
+                Layout.topMargin: shop.narrow ? 14 : 18
+                Layout.bottomMargin: 12
+                spacing: 14
+
+                Rectangle {
+                    implicitWidth: 34
+                    implicitHeight: 34
+                    radius: 11
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: C.Theme.brandFrom }
+                        GradientStop { position: 1.0; color: C.Theme.brandTo }
+                    }
+                    C.Icon {
+                        anchors.centerIn: parent
+                        iconName: "gift"
+                        size: 18
+                        color: "white"
+                    }
+                }
+                Label {
+                    text: shop.forFriend ? qsTr("Gift shop") : qsTr("Shop")
+                    font.pixelSize: shop.narrow ? 18 : 20
+                    font.weight: Font.Black
+                    color: C.Theme.text
+                }
+                // For whom
+                Rectangle {
+                    implicitWidth: forRow.implicitWidth + 20
+                    implicitHeight: 40
+                    radius: 20
+                    color: Qt.rgba(1, 1, 1, 0.05)
+                    border.color: C.Theme.line
+                    Layout.maximumWidth: shop.narrow ? 180 : 320
+                    RowLayout {
+                        id: forRow
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: shop.who && shop.who.picture ? 6 : 12
+                        spacing: 8
+                        C.Avatar {
+                            visible: !!(shop.who && shop.who.picture)
+                            Layout.preferredWidth: 30
+                            Layout.preferredHeight: 30
+                            source: shop.who ? shop.who.picture || "" : ""
+                            name: shop.who ? shop.who.name || "" : ""
+                        }
+                        Label {
+                            text: qsTr("for")
+                            color: C.Theme.textSoft
+                            font.pixelSize: 13
+                        }
+                        Label {
+                            text: shop.forFriend ? shop.friendName : qsTr("you")
+                            color: C.Theme.text
+                            font.pixelSize: 14
+                            font.bold: true
+                            elide: Text.ElideRight
+                            Layout.maximumWidth: 180
+                        }
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                C.Field {
+                    id: search
+                    visible: !shop.narrow
+                    Layout.preferredWidth: 280
+                    iconName: "search"
+                    hint: qsTr("Search looks, skins, emotes…")
+                    Accessible.name: qsTr("Search the shop")
+                }
+                C.IconButton {
+                    iconName: "close"
+                    tip: qsTr("Close the shop")
+                    round: true
+                    onClicked: shop.close()
+                }
+            }
+
+            // ---- the shelves' buttons
+            Flickable {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 48
+                contentWidth: chipRow.implicitWidth + 44
+                flickableDirection: Flickable.HorizontalFlick
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                Row {
+                    id: chipRow
+                    x: shop.narrow ? 16 : 22
+                    spacing: 8
+                    Repeater {
+                        model: [{ key: "", title: qsTr("All"), n: 0 }].concat(M.SHELVES.filter((s) => shop.counts[s.key]).map((s) => ({
+                            key: s.key, title: shop.forFriend ? s.title : s.titleMine, n: shop.counts[s.key] })))
+                        delegate: ShopChip {
+                            required property var modelData
+                            words: modelData.title
+                            count: modelData.n
+                            on: shop.only === modelData.key
+                            onClicked: {
+                                shop.only = modelData.key;
+                                shopBody.contentY = 0;
+                            }
+                        }
+                    }
+                    ShopChip {
+                        iconName: "enter"
+                        words: shop.forFriend ? qsTr("I have a code") : qsTr("Redeem a code")
+                        onClicked: shop.openCode()
+                    }
+                }
+            }
+
+            // ---- the shop itself
+            Flickable {
+                id: shopBody
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentHeight: bodyColumn.implicitHeight + 28
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                Column {
+                    id: bodyColumn
+                    x: shop.narrow ? 16 : 22
+                    width: shopBody.width - 2 * x
+                    spacing: 14
+
+                    C.Field {
+                        visible: shop.narrow
+                        width: parent.width
+                        iconName: "search"
+                        hint: qsTr("Search looks, skins, emotes…")
+                        onTextChanged: search.text = text
+                    }
+
+                    // The newest looks, large
+                    Item {
+                        id: heroBox
+                        visible: !!shop.hero && !shop.only && !search.text
+                        width: parent.width
+                        height: shop.narrow ? 170 + heroWords.implicitHeight + 22 : Math.max(268, heroWords.implicitHeight + 52)
+                        readonly property var heroLook: {
+                            if (!shop.hero)
+                                return null;
+                            for (let i = 0; i < shop.storeLooks.length; ++i) {
+                                if (shop.storeLooks[i].id === shop.hero.look)
+                                    return shop.storeLooks[i];
+                            }
+                            return null;
+                        }
+                        readonly property var heroSkin: {
+                            const list = Chiaki.skins ? Chiaki.skins.skins || [] : [];
+                            for (let i = 0; i < list.length; ++i) {
+                                if (shop.hero && list[i].look === shop.hero.look)
+                                    return list[i];
+                            }
+                            return null;
+                        }
+                        readonly property var heroPlate: {
+                            if (!shop.hero)
+                                return null;
+                            for (let i = 0; i < shop.hero.options.length; ++i) {
+                                if (shop.kindOf(shop.hero.options[i].what) === "plate")
+                                    return shop.hero.options[i];
+                            }
+                            return null;
+                        }
+
+                        Rectangle {
+                            id: heroGround
+                            anchors.fill: parent
+                            radius: 20
+                            color: "#0b1622"
+                            border.color: Qt.rgba(242 / 255, 196 / 255, 106 / 255, 0.25)
+                            layer.enabled: true
+                            layer.effect: MultiEffect {
+                                maskEnabled: true
+                                maskSource: heroMask
+                                maskThresholdMin: 0.5
+                                maskSpreadAtMin: 1.0
+                            }
+                            Image {
+                                anchors.fill: parent
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                sourceSize.width: 1280
+                                source: heroBox.heroLook && heroBox.heroLook.previewUrl ? heroBox.heroLook.previewUrl : ""
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                gradient: Gradient {
+                                    orientation: shop.narrow ? Gradient.Vertical : Gradient.Horizontal
+                                    GradientStop { position: 0.0; color: shop.narrow ? Qt.rgba(8 / 255, 12 / 255, 24 / 255, 0.1) : Qt.rgba(8 / 255, 12 / 255, 24 / 255, 0.96) }
+                                    GradientStop { position: 0.38; color: Qt.rgba(8 / 255, 12 / 255, 24 / 255, shop.narrow ? 0.5 : 0.82) }
+                                    GradientStop { position: shop.narrow ? 0.62 : 0.7; color: Qt.rgba(8 / 255, 12 / 255, 24 / 255, shop.narrow ? 0.96 : 0.1) }
+                                    GradientStop { position: 1.0; color: Qt.rgba(8 / 255, 12 / 255, 24 / 255, shop.narrow ? 0.96 : 0.05) }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            id: heroMask
+                            anchors.fill: parent
+                            radius: 20
+                            visible: false
+                            layer.enabled: true
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 20
+                            color: "transparent"
+                            border.color: Qt.rgba(242 / 255, 196 / 255, 106 / 255, 0.25)
+                        }
+                        MouseArea {
+                            id: heroArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            acceptedButtons: Qt.NoButton
+                        }
+
+                        // The look's skin and the person's picture in its nameplate
+                        Item {
+                            id: heroShow
+                            x: shop.narrow ? 0 : heroWords.width
+                            width: parent.width - x
+                            height: shop.narrow ? 170 : parent.height
+                            C.SkinPad {
+                                id: heroPad
+                                visible: ready
+                                store: heroBox.heroSkin ? heroBox.heroSkin.store || "" : ""
+                                factor: shop.narrow ? 0.27 : 0.36
+                                rotation: -6
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.right: parent.right
+                                anchors.rightMargin: shop.narrow ? 64 : 190
+                            }
+                            Item {
+                                visible: !!heroBox.heroPlate && !!shop.who
+                                width: plateAvatar.width
+                                height: plateAvatar.height
+                                anchors.right: parent.right
+                                anchors.rightMargin: shop.narrow ? 26 : 150
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: shop.narrow ? 6 : 26
+                                C.Avatar {
+                                    id: plateAvatar
+                                    width: shop.narrow ? 52 : 64
+                                    height: width
+                                    source: shop.who ? shop.who.picture || "" : ""
+                                    name: shop.who ? shop.who.name || "" : ""
+                                }
+                                C.Nameplate {
+                                    anchors.centerIn: plateAvatar
+                                    radius: plateAvatar.width / 2
+                                    plateId: heroBox.heroPlate ? shop.idOf(heroBox.heroPlate.what) : ""
+                                    running: shop.visible
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            id: heroWords
+                            x: shop.narrow ? 20 : 30
+                            y: shop.narrow ? 170 : 26
+                            width: shop.narrow ? parent.width - 40 : Math.min(460, parent.width - 60)
+                            spacing: 9
+                            RowLayout {
+                                spacing: 8
+                                Rectangle {
+                                    implicitWidth: 7
+                                    implicitHeight: 7
+                                    radius: 4
+                                    color: "#f2c46a"
+                                }
+                                Label {
+                                    text: (shop.hero && M.isNew(shop.hero.from, shop.today) ? qsTr("New this week")
+                                           : shop.hero && shop.hero.from ? qsTr("Out since %1").arg(shop.dayWords(shop.hero.from)) : qsTr("In the shop")).toUpperCase()
+                                    color: "#f2c46a"
+                                    font.pixelSize: 11
+                                    font.weight: Font.Black
+                                    font.letterSpacing: 1.6
+                                }
+                            }
+                            Label {
+                                text: shop.hero ? shop.hero.name : ""
+                                color: "white"
+                                font.pixelSize: shop.narrow ? 32 : 38
+                                font.weight: Font.Black
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 5
+                                Repeater {
+                                    model: {
+                                        if (!shop.hero)
+                                            return [];
+                                        const has = shop.hero.options.map((i) => shop.kindOf(i.what));
+                                        const all = [["look", qsTr("Look")], ["lookskin", qsTr("Skin")], ["plate", qsTr("Nameplate")], ["emotes", qsTr("8 emotes")], ["entrance", qsTr("Entrance")]];
+                                        return all.filter((p) => has.indexOf(p[0]) >= 0).map((p) => p[1]);
+                                    }
+                                    delegate: Rectangle {
+                                        required property string modelData
+                                        implicitWidth: pieceRow.implicitWidth + 18
+                                        implicitHeight: 24
+                                        radius: 12
+                                        color: Qt.rgba(1, 1, 1, 0.07)
+                                        border.color: Qt.rgba(1, 1, 1, 0.1)
+                                        Row {
+                                            id: pieceRow
+                                            anchors.centerIn: parent
+                                            spacing: 6
+                                            Rectangle {
+                                                width: 6
+                                                height: 6
+                                                radius: 3
+                                                color: "#6fc8d0"
+                                                anchors.verticalCenter: parent.verticalCenter
+                                            }
+                                            Label {
+                                                text: modelData
+                                                color: C.Theme.text
+                                                font.pixelSize: 12
+                                                font.bold: true
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Flow {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 8
+                                spacing: 10
+                                C.PillButton {
+                                    readonly property var first: shop.hero ? shop.hero.options[0] : null
+                                    readonly property string owned: first ? shop.mine(first.what) : ""
+                                    width: shop.narrow ? heroWords.width : implicitWidth
+                                    kind: owned ? "ghost" : "brand"
+                                    iconName: owned ? "check" : shop.forFriend ? "gift" : "enter"
+                                    text: !first ? "" : owned ? (shop.forFriend ? qsTr("%1 has it").arg(shop.friendName) : owned === "included" ? qsTr("Included for you") : qsTr("Yours already"))
+                                          : (shop.forFriend ? qsTr("Give %1 · %2") : qsTr("Get %1 · %2")).arg(shop.kindOf(first.what) === "set" ? qsTr("the whole set") : qsTr("it")).arg(first.price)
+                                    onClicked: if (first) shop.openItem(first.what, false)
+                                }
+                                C.PillButton {
+                                    visible: !!shop.hero && shop.hero.options.length > 1
+                                    width: shop.narrow ? heroWords.width : implicitWidth
+                                    kind: "ghost"
+                                    text: qsTr("Pick a piece")
+                                    onClicked: shop.openItem(shop.hero.options[1].what, false)
+                                }
+                            }
+                        }
+
+                        Row {
+                            visible: shop.heroes.length > 1
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 16
+                            spacing: 4
+                            Repeater {
+                                model: shop.heroes.length
+                                delegate: AbstractButton {
+                                    required property int index
+                                    width: 22
+                                    height: 22
+                                    Accessible.name: shop.heroes[index] ? shop.heroes[index].name : ""
+                                    onClicked: shop.heroAt = index
+                                    background: null
+                                    contentItem: Item {
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            height: 7
+                                            width: index === shop.heroAt % shop.heroes.length ? 20 : 7
+                                            radius: 4
+                                            color: index === shop.heroAt % shop.heroes.length ? "#f2c46a" : Qt.rgba(1, 1, 1, 0.3)
+                                            Behavior on width { NumberAnimation { duration: 200 } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // The next look, still to come: its day and hint, nothing that names it
+                    Rectangle {
+                        visible: !!shop.nextLook.day && !shop.only && !search.text
+                        width: parent.width
+                        height: 52
+                        radius: 14
+                        color: Qt.rgba(1, 1, 1, 0.03)
+                        border.color: C.Theme.line
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 14
+                            anchors.rightMargin: 14
+                            spacing: 12
+                            C.Icon {
+                                iconName: "calendar"
+                                size: 18
+                                color: "#f2c46a"
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                color: C.Theme.textSoft
+                                font.pixelSize: 13
+                                text: qsTr("Next look %1 (%2)").arg(shop.nextLook.when || "").arg(shop.nextLook.day || "")
+                                      + (shop.nextLook.hint ? " · " + shop.nextLook.hint : "")
+                            }
+                            Label {
+                                color: C.Theme.textDim
+                                font.pixelSize: 12
+                                text: shop.forFriend ? qsTr("Give it from %1").arg(shop.nextLook.weekday || "") : (Chiaki.owned && Chiaki.owned.all ? qsTr("Yours on %1").arg(shop.nextLook.weekday || "") : "")
+                            }
+                        }
+                    }
+
+                    // Bought already, nobody uses it
+                    Repeater {
+                        model: shop.only ? [] : shop.purchases
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: bodyColumn.width
+                            height: 66
+                            radius: 16
+                            gradient: Gradient {
+                                orientation: Gradient.Horizontal
+                                GradientStop { position: 0.0; color: Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.12) }
+                                GradientStop { position: 1.0; color: Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.03) }
+                            }
+                            border.color: Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.25)
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                spacing: 14
+                                GiftPicture {
+                                    Layout.preferredWidth: 66
+                                    Layout.preferredHeight: 44
+                                    radius: 10
+                                    what: modelData.what
+                                    design: "neon"
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Label {
+                                        text: modelData.item.name
+                                        color: C.Theme.text
+                                        font.bold: true
+                                        font.pixelSize: 14
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                    Label {
+                                        text: shop.forFriend ? qsTr("Bought on Ko-fi, not used yet: give it without a code") : qsTr("Bought on Ko-fi, not used yet")
+                                        color: C.Theme.textSoft
+                                        font.pixelSize: 13
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                                C.PillButton {
+                                    small: true
+                                    kind: "ghost"
+                                    iconName: shop.forFriend ? "gift" : "check"
+                                    text: shop.forFriend ? qsTr("Give it") : qsTr("Use it here")
+                                    onClicked: shop.takePurchase(modelData)
+                                }
+                            }
+                        }
+                    }
+
+                    // Shelves (a shelf's cards in a row) or one shelf (all its cards)
+                    Repeater {
+                        model: shop.shelves
+                        delegate: Column {
+                            id: shelf
+                            required property var modelData
+                            readonly property bool wide: modelData.key === "sets" || modelData.key === "more"
+                            width: bodyColumn.width
+                            spacing: 10
+                            topPadding: 10
+
+                            RowLayout {
+                                width: parent.width
+                                spacing: 10
+                                Label {
+                                    text: shop.forFriend ? shelf.modelData.title : (M.SHELVES.find((s) => s.key === shelf.modelData.key) || {}).titleMine || shelf.modelData.title
+                                    color: C.Theme.text
+                                    font.pixelSize: 17
+                                    font.weight: Font.Black
+                                }
+                                Label {
+                                    text: shelf.modelData.line
+                                    color: C.Theme.textDim
+                                    font.pixelSize: 13
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                                C.TextLink {
+                                    visible: !shop.only
+                                    text: qsTr("See all %1").arg(shelf.modelData.cards.length) + " ›"
+                                    onClicked: {
+                                        shop.only = shelf.modelData.key;
+                                        shopBody.contentY = 0;
+                                    }
+                                }
+                            }
+                            ListView {
+                                id: row
+                                visible: !shop.only
+                                width: parent.width
+                                height: (shelf.wide ? 150 : 128) * (shop.narrow ? 0.82 : 1) + 70
+                                orientation: ListView.Horizontal
+                                spacing: 14
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                model: shop.only ? [] : shelf.modelData.cards
+                                delegate: ShopCard {
+                                    card: modelData
+                                    wide: shelf.wide
+                                }
+                                C.IconButton {
+                                    visible: !shop.narrow && row.contentWidth > row.width && !row.atXEnd
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 6
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    round: true
+                                    iconName: "chevron-right"
+                                    tip: qsTr("More")
+                                    onClicked: row.contentX = Math.min(row.contentX + row.width * 0.8, row.contentWidth - row.width)
+                                }
+                            }
+                            Flow {
+                                visible: !!shop.only
+                                width: parent.width
+                                spacing: 14
+                                Repeater {
+                                    model: shop.only ? shelf.modelData.cards : []
+                                    delegate: ShopCard {
+                                        card: modelData
+                                        wide: shelf.wide
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Label {
+                        visible: shop.shelves.length === 0
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
+                        topPadding: 40
+                        color: C.Theme.textDim
+                        text: shop.items.length > 2 ? qsTr("Nothing by that name") : qsTr("Opening the shop…")
+                    }
+                }
+            }
+        }
+
+        // ---- a look's or an item's page, over the right side
+        Rectangle {
+            anchors.fill: parent
+            visible: !!shop.page
+            color: Qt.rgba(5 / 255, 4 / 255, 16 / 255, 0.55)
+            MouseArea {
+                anchors.fill: parent
+                onClicked: shop.closePage()
+            }
+        }
+        Rectangle {
+            id: pageBox
+            visible: !!shop.page
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.right: parent.right
+            width: shop.narrow ? parent.width : Math.min(430, parent.width)
+            color: "#120f27"
+            border.color: C.Theme.lineStrong
+            border.width: shop.narrow ? 0 : 1
+
+            MouseArea {
+                anchors.fill: parent
+            }
+
+            Flickable {
+                id: pageFlick
+                anchors.fill: parent
+                contentHeight: pageColumn.implicitHeight + 24
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                ColumnLayout {
+                    id: pageColumn
+                    width: pageFlick.width
+                    spacing: 10
+
+                    GiftPicture {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 190
+                        radius: 0
+                        what: shop.item ? shop.item.what : ""
+                        design: shop.forFriend ? shop.design : "winter"
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 20
+                        Layout.rightMargin: 20
+                        Layout.bottomMargin: 20
+                        spacing: 10
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: shop.page && shop.page.code ? (shop.forFriend ? qsTr("Give a code you bought") : qsTr("Redeem a code"))
+                                  : shop.pageLook ? shop.pageLook.name : shop.item ? shop.item.name : ""
+                            color: C.Theme.text
+                            font.pixelSize: 24
+                            font.weight: Font.Black
+                            wrapMode: Text.Wrap
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.topMargin: -6
+                            wrapMode: Text.Wrap
+                            color: C.Theme.textSoft
+                            font.pixelSize: 13
+                            text: shop.page && shop.page.code ? (shop.forFriend ? qsTr("Paste it: the shop sees what it holds, and it goes to %1 wrapped.").arg(shop.friendName)
+                                                                                : qsTr("Paste the code from Ko-fi's e-mail: the shop sees what it holds."))
+                                  : shop.pageLook ? (M.isNew(shop.pageLook.from, shop.today) ? qsTr("This week's look, out since %1").arg(shop.dayWords(shop.pageLook.from))
+                                                    : shop.pageLook.from ? qsTr("Out since %1").arg(shop.dayWords(shop.pageLook.from)) : qsTr("A look for the stream scenes"))
+                                  : shop.item ? shop.item.price + " · " + shop.item.line : ""
+                        }
+
+                        // Each way to get a look
+                        Repeater {
+                            model: shop.options.length > 1 ? shop.options : []
+                            delegate: AbstractButton {
+                                id: option
+                                required property var modelData
+                                readonly property string kind: shop.kindOf(modelData.what)
+                                readonly property bool on: !!shop.item && shop.item.what === modelData.what
+                                readonly property string owned: shop.mine(modelData.what)
+                                readonly property var words: M.OPTION_WORDS[kind] || { name: modelData.name, line: modelData.line }
+                                Layout.fillWidth: true
+                                implicitHeight: 52
+                                enabled: !shop.purchaseRef || on
+                                opacity: enabled ? 1 : 0.45
+                                Accessible.role: Accessible.RadioButton
+                                Accessible.name: words.name + ", " + (owned ? shop.mineWords(owned) : modelData.price)
+                                Accessible.checked: on
+                                onClicked: shop.choose(modelData)
+                                background: Rectangle {
+                                    radius: 13
+                                    color: option.on ? Qt.rgba(140 / 255, 82 / 255, 1, 0.12) : option.hovered ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.04)
+                                    border.width: option.on ? 2 : 1
+                                    border.color: option.on ? C.Theme.brandFrom : option.visualFocus ? C.Theme.focus : C.Theme.line
+                                }
+                                contentItem: RowLayout {
+                                    spacing: 12
+                                    Rectangle {
+                                        Layout.leftMargin: 13
+                                        implicitWidth: 18
+                                        implicitHeight: 18
+                                        radius: 9
+                                        color: "transparent"
+                                        border.width: 2
+                                        border.color: option.on ? C.Theme.brandTo : C.Theme.textDim
+                                        Rectangle {
+                                            anchors.centerIn: parent
+                                            visible: option.on
+                                            width: 8
+                                            height: 8
+                                            radius: 4
+                                            color: C.Theme.brandTo
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 0
+                                        Label {
+                                            text: option.words.name
+                                            color: C.Theme.text
+                                            font.pixelSize: 14
+                                            font.bold: true
+                                        }
+                                        Label {
+                                            text: shop.forFriend ? option.words.line : option.words.line.replace("they arrive", "you arrive")
+                                            color: C.Theme.textDim
+                                            font.pixelSize: 12
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+                                    Label {
+                                        Layout.rightMargin: 13
+                                        text: option.owned ? shop.mineWords(option.owned) : option.modelData.price
+                                        color: option.owned ? "#8df0c4" : C.Theme.text
+                                        font.pixelSize: option.owned ? 13 : 15
+                                        font.weight: Font.Black
+                                    }
+                                }
+                            }
+                        }
+
+                        // One's own (or the friend's) already: nothing to buy
+                        Rectangle {
+                            visible: !!shop.itemMine
+                            Layout.fillWidth: true
+                            implicitHeight: mineRow.implicitHeight + 20
+                            radius: 12
+                            color: Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.1)
+                            border.color: Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.3)
+                            RowLayout {
+                                id: mineRow
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                spacing: 8
+                                C.Icon {
+                                    iconName: "check"
+                                    size: 16
+                                    color: "#b8f5dc"
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                    color: "#b8f5dc"
+                                    font.pixelSize: 14
+                                    font.bold: true
+                                    text: !shop.forFriend ? (shop.itemMine === "included" ? qsTr("Included for you as a supporter.") : qsTr("This is yours already."))
+                                          : shop.itemMine === "included" ? qsTr("%1 has everything as a supporter.").arg(shop.friendName)
+                                          : qsTr("%1 has this already. Pick something else for them.").arg(shop.friendName)
+                                }
+                            }
+                        }
+
+                        // Some pieces of the look owned already: the whole set would bring them twice
+                        Label {
+                            readonly property var had: shop.options.filter((op) => ["look", "plate", "emotes", "entrance"].indexOf(shop.kindOf(op.what)) >= 0 && shop.mine(op.what))
+                            readonly property var rest: shop.options.filter((op) => ["look", "plate", "emotes", "entrance"].indexOf(shop.kindOf(op.what)) >= 0 && !shop.mine(op.what))
+                            readonly property bool hasSkin: !!shop.item && !!shop.item.skin && !!shop.owner && shop.owner.owns("skin:" + shop.item.skin)
+                            readonly property bool partly: !shop.itemMine && !!shop.item && ["set", "lookskin"].indexOf(shop.kindOf(shop.item.what)) >= 0 && (had.length > 0 || hasSkin)
+                            visible: partly
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            padding: 10
+                            color: "#ffe3a3"
+                            font.pixelSize: 13
+                            background: Rectangle {
+                                radius: 12
+                                color: Qt.rgba(242 / 255, 196 / 255, 106 / 255, 0.1)
+                                border.color: Qt.rgba(242 / 255, 196 / 255, 106 / 255, 0.3)
+                            }
+                            text: {
+                                if (!partly)
+                                    return "";
+                                const names = { look: qsTr("the look"), plate: qsTr("the nameplate"), emotes: qsTr("the emotes"), entrance: qsTr("the entrance") };
+                                const have = had.map((op) => names[shop.kindOf(op.what)]).concat(hasSkin ? [qsTr("the controller skin")] : []);
+                                const list = have.length > 1 ? have.slice(0, -1).join(", ") + " " + qsTr("and") + " " + have[have.length - 1] : have[0] || "";
+                                const left = rest.map((op) => M.OPTION_WORDS[shop.kindOf(op.what)].name + " · " + op.price);
+                                return (shop.forFriend ? qsTr("%1 has %2 already.").arg(shop.friendName).arg(list) : qsTr("You have %1 already.").arg(list))
+                                       + (left.length ? " " + qsTr("On their own: %1.").arg(left.join(", ")) : "");
+                            }
+                        }
+
+                        Label {
+                            visible: !!shop.purchaseRef
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            color: C.Theme.textDim
+                            font.pixelSize: 12
+                            text: qsTr("From your Ko-fi purchases: no code to paste. Its gift's code is made as you send it, and the code from Ko-fi's e-mail stops working then.")
+                        }
+
+                        // 1. Buy it
+                        ShopStep {
+                            visible: !!shop.item && !shop.itemMine && !shop.purchaseRef && !shop.done
+                            number: 1
+                            words: qsTr("Buy it on Ko-fi")
+                        }
+                        C.PillButton {
+                            visible: !!shop.item && !shop.itemMine && !shop.purchaseRef && !shop.done
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 34
+                            kind: shop.code ? "ghost" : "brand"
+                            iconName: "enter"
+                            text: shop.item ? qsTr("Buy on Ko-fi · %1").arg(shop.item.price) : ""
+                            onClicked: if (shop.item && shop.fr) Qt.openUrlExternally(shop.fr.giftKofiUrl(shop.item.what, shop.item.kofi || ""))
+                        }
+                        Label {
+                            visible: !!shop.item && !shop.itemMine && !shop.purchaseRef && !shop.done
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 34
+                            Layout.topMargin: -4
+                            wrapMode: Text.Wrap
+                            color: C.Theme.textDim
+                            font.pixelSize: 12
+                            // A matching set's item brings a code for each friend (every code the whole set)
+                            text: !shop.item ? ""
+                                  : shop.kindOf(shop.item.what) === "match"
+                                  ? (shop.forFriend ? (shop.item.of === 4 ? qsTr("Ko-fi e-mails you four codes after paying: one is yours, each of the others goes to a friend. Paste one of those here.")
+                                                                         : qsTr("Ko-fi e-mails you two codes after paying: one is yours, the other goes to %1. Paste that one here.").arg(shop.friendName))
+                                                    : (shop.item.of === 4 ? qsTr("Ko-fi e-mails you four codes after paying: redeem one here, give the others to your friends.")
+                                                                         : qsTr("Ko-fi e-mails you two codes after paying: redeem one here, give the other to your friend.")))
+                                  : (shop.item.option ? qsTr("On Ko-fi, choose “%1”.").arg(shop.item.option) + " " : "")
+                                    + (shop.forFriend ? qsTr("Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.") : qsTr("Ko-fi e-mails you the code after paying."))
+                        }
+
+                        // 2. The code
+                        ShopStep {
+                            visible: !shop.itemMine && !shop.purchaseRef && !shop.done
+                            number: shop.page && shop.page.code || !shop.item ? 1 : 2
+                            words: qsTr("Paste the code from Ko-fi's e-mail")
+                        }
+                        RowLayout {
+                            visible: !shop.itemMine && !shop.purchaseRef && !shop.done
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 34
+                            spacing: 8
+                            C.Field {
+                                id: codeField
+                                objectName: "giftCode"
+                                Layout.fillWidth: true
+                                hint: "ABCD-EFGH-JKLM-NPQR"
+                                maximumLength: 2000
+                                inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhPreferUppercase
+                                onTextChanged: shop.codeTyped(text)
+                            }
+                            C.PillButton {
+                                small: true
+                                kind: "ghost"
+                                iconName: "copy"
+                                text: qsTr("Paste")
+                                onClicked: {
+                                    codeField.text = "";
+                                    codeField.paste();
+                                }
+                            }
+                        }
+                        Label {
+                            readonly property string typed: codeField.text.trim()
+                            visible: text !== "" && !shop.itemMine && !shop.purchaseRef && !shop.done
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 34
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 13
+                            color: shop.fits === "ok" ? C.Theme.good : shop.fits === "used" || shop.peeking ? C.Theme.textSoft : C.Theme.bad
+                            text: shop.peeking ? qsTr("Looking at the code…")
+                                  : shop.code.length !== 19 ? (typed.length >= 16 ? qsTr("That's no code: a code has 16 letters and digits.") : "")
+                                  : shop.fits === "ok" ? qsTr("✓ The code for %1, not used yet.").arg(shop.item ? shop.item.name : qsTr("this"))
+                                  : shop.fits === "used" ? (shop.forFriend ? qsTr("This code is in use already: %1 would share it with whoever uses it now (it works on six installations).").arg(shop.friendName)
+                                                                          : qsTr("This code is in use already; it works on six installations."))
+                                  : shop.fits === "other" ? (shop.holdsItem ? qsTr("This code is for %1.").arg(shop.holdsItem.name) : qsTr("This code is for something else."))
+                                  : shop.fits === "unknown" ? qsTr("This code isn't known. Check it against the e-mail.")
+                                  : shop.fits === "replaced" ? qsTr("This code was replaced by a newer one. Use the code from the newest e-mail.") : ""
+                        }
+                        C.PillButton {
+                            visible: shop.fits === "other" && !!shop.holdsItem && !shop.purchaseRef
+                            Layout.leftMargin: 34
+                            small: true
+                            kind: "ghost"
+                            text: shop.holdsItem ? qsTr("It's %1: take that").arg(shop.holdsItem.name) : ""
+                            onClicked: shop.openItem(shop.holdsItem.what, true)
+                        }
+
+                        // 3. For a friend: wrap it and send it
+                        ShopStep {
+                            visible: shop.forFriend && !!shop.item && !shop.itemMine
+                            number: shop.purchaseRef ? 1 : 3
+                            words: qsTr("Wrap it and send it")
+                        }
+                        Row {
+                            visible: shop.forFriend && !!shop.item && !shop.itemMine
+                            Layout.leftMargin: 34
+                            spacing: 8
+                            Repeater {
+                                model: [["winter", qsTr("Winter night")], ["ginger", qsTr("Gingerbread")], ["neon", qsTr("Neon")]]
+                                delegate: AbstractButton {
+                                    id: paper
+                                    required property var modelData
+                                    readonly property bool on: shop.design === modelData[0]
+                                    implicitWidth: 80
+                                    implicitHeight: 70
+                                    Accessible.name: modelData[1]
+                                    onClicked: {
+                                        shop.design = modelData[0];
+                                        shop.keep();
+                                    }
+                                    background: Rectangle {
+                                        radius: 12
+                                        color: "transparent"
+                                        border.width: 2
+                                        border.color: paper.on || paper.visualFocus ? C.Theme.focus : "transparent"
+                                    }
+                                    contentItem: Column {
+                                        spacing: 4
+                                        topPadding: 3
+                                        GiftPicture {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            width: 70
+                                            height: 46
+                                            radius: 9
+                                            design: paper.modelData[0]
+                                        }
+                                        Label {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            text: paper.modelData[1]
+                                            font.pixelSize: 11
+                                            color: paper.on ? C.Theme.text : C.Theme.textSoft
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        C.Field {
+                            id: noteField
+                            visible: shop.forFriend && !!shop.item && !shop.itemMine
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 34
+                            hint: qsTr("A few words for %1 (optional)").arg(shop.friendName)
+                            maximumLength: 200
+                            onTextChanged: shop.keep()
+                        }
+                        C.PillButton {
+                            visible: shop.forFriend && !!shop.item && !shop.itemMine
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 34
+                            kind: shop.canSend ? "brand" : "ghost"
+                            enabled: shop.canSend
+                            iconName: "gift"
+                            text: shop.giving ? qsTr("Wrapping…") : qsTr("Send the gift to %1").arg(shop.friendName)
+                            onClicked: shop.send()
+                        }
+                        Label {
+                            visible: shop.forFriend && !!shop.item && !shop.itemMine
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 34
+                            wrapMode: Text.Wrap
+                            color: C.Theme.textDim
+                            font.pixelSize: 12
+                            text: qsTr("It goes into your chat, sealed like every message. %1 opens it with one click and gets it on up to six of their devices.").arg(shop.friendName)
+                        }
+
+                        // 3. For oneself: redeem it here
+                        ShopStep {
+                            visible: !shop.forFriend && !shop.itemMine && !shop.done
+                            number: shop.page && shop.page.code || !shop.item ? 2 : 3
+                            words: qsTr("Redeem it here")
+                        }
+                        C.PillButton {
+                            visible: !shop.forFriend && !shop.itemMine && !shop.done
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 34
+                            kind: shop.canRedeem ? "brand" : "ghost"
+                            enabled: shop.canRedeem
+                            iconName: "check"
+                            text: shop.redeeming ? qsTr("Redeeming…") : qsTr("Redeem")
+                            onClicked: shop.redeem()
+                        }
+                        Label {
+                            visible: shop.note !== ""
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 34
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 13
+                            color: shop.done ? C.Theme.good : C.Theme.bad
+                            text: shop.note
+                        }
+                        C.PillButton {
+                            visible: !shop.forFriend && !!shop.item && (!!shop.itemMine || shop.done)
+                            Layout.fillWidth: true
+                            kind: "ghost"
+                            text: ["emotes", "entrance"].indexOf(shop.kindOf(shop.item ? shop.item.what : "")) >= 0 ? qsTr("See it") : qsTr("Wear it")
+                            onClicked: {
+                                shop.wear(shop.item.what);
+                                shop.close();
+                            }
+                        }
+                    }
+                }
+            }
+
+            C.IconButton {
+                x: 14
+                y: 14
+                round: true
+                iconName: "back"
+                tip: qsTr("Back to the shop")
+                onClicked: shop.closePage()
+            }
+        }
+    }
+    Rectangle {
+        id: boxMask
+        anchors.fill: parent
+        radius: 22
+        visible: false
+        layer.enabled: true
+    }
+
+    // ================================================================ its parts
+
+    /** A shelf's button, with how many it holds. */
+    component ShopChip: AbstractButton {
+        id: chip
+        property string words
+        property int count: 0
+        property bool on: false
+        property string iconName
+        implicitHeight: 34
+        implicitWidth: chipContent.implicitWidth + 30
+        Accessible.role: Accessible.PageTab
+        Accessible.name: words
+        background: Rectangle {
+            radius: 17
+            color: chip.on ? "transparent" : chip.hovered ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.05)
+            border.color: chip.on ? "transparent" : chip.visualFocus ? C.Theme.focus : C.Theme.line
+            gradient: chip.on ? onGradient : null
+            Gradient {
+                id: onGradient
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: C.Theme.brandFrom }
+                GradientStop { position: 1.0; color: C.Theme.brandTo }
+            }
+        }
+        contentItem: Item {
+            Row {
+                id: chipContent
+                anchors.centerIn: parent
+                spacing: 7
+                C.Icon {
+                    visible: !!chip.iconName
+                    iconName: chip.iconName || "gift"
+                    size: 15
+                    color: C.Theme.textSoft
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Label {
+                    text: chip.words
+                    color: chip.on ? "white" : C.Theme.textSoft
+                    font.pixelSize: 13
+                    font.bold: true
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Label {
+                    visible: chip.count > 0
+                    text: String(chip.count)
+                    color: chip.on ? Qt.rgba(1, 1, 1, 0.75) : C.Theme.textDim
+                    font.pixelSize: 13
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+        }
+    }
+
+    /** A card on a shelf: its picture, its price (or "Yours", "Has it"), its name and words. */
+    component ShopCard: AbstractButton {
+        id: cardBtn
+        property var card
+        property bool wide: false
+        readonly property real pictureHeight: (wide ? 150 : 128) * (shop.narrow ? 0.82 : 1)
+        width: (wide ? 262 : 206) * (shop.narrow ? 0.8 : 1)
+        height: pictureHeight + 70
+        Accessible.name: cardBtn.card.name + ", " + (cardBtn.card.mine ? shop.mineWords(cardBtn.card.mine) : cardBtn.card.price)
+        onClicked: shop.openItem(cardBtn.card.choose || cardBtn.card.what, false)
+        transform: Translate { y: cardBtn.hovered || cardBtn.visualFocus ? -3 : 0 }
+        background: Rectangle {
+            radius: 16
+            color: C.Theme.card
+            border.color: cardBtn.hovered || cardBtn.visualFocus ? Qt.rgba(167 / 255, 123 / 255, 1, 0.6) : C.Theme.line
+        }
+        contentItem: Item {
+            Item {
+                id: cardInner
+                anchors.fill: parent
+                layer.enabled: true
+                layer.effect: MultiEffect {
+                    maskEnabled: true
+                    maskSource: cardMask
+                    maskThresholdMin: 0.5
+                    maskSpreadAtMin: 1.0
+                }
+                GiftPicture {
+                    width: parent.width
+                    height: cardBtn.pictureHeight
+                    radius: 0
+                    what: cardBtn.card.what
+                    design: cardBtn.card.kind === "emotes" ? "neon" : cardBtn.card.kind === "four" ? "ginger" : cardBtn.card.kind === "year" ? "neon" : "winter"
+                }
+                Column {
+                    y: cardBtn.pictureHeight + 10
+                    x: 13
+                    width: parent.width - 26
+                    spacing: 3
+                    Label {
+                        width: parent.width
+                        text: cardBtn.card.name
+                        color: C.Theme.text
+                        font.pixelSize: 14
+                        font.bold: true
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        width: parent.width
+                        text: cardBtn.card.line
+                        color: C.Theme.textDim
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+            Rectangle {
+                id: cardMask
+                anchors.fill: parent
+                radius: 16
+                visible: false
+                layer.enabled: true
+            }
+            Rectangle {
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 10
+                height: 24
+                width: tag.implicitWidth + 20
+                radius: 12
+                color: cardBtn.card.mine ? Qt.rgba(20 / 255, 70 / 255, 52 / 255, 0.9) : Qt.rgba(10 / 255, 8 / 255, 26 / 255, 0.78)
+                border.color: cardBtn.card.mine ? Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.5) : Qt.rgba(1, 1, 1, 0.14)
+                Label {
+                    id: tag
+                    anchors.centerIn: parent
+                    text: cardBtn.card.mine ? shop.mineWords(cardBtn.card.mine) : cardBtn.card.price
+                    color: cardBtn.card.mine ? "#b8f5dc" : "white"
+                    font.pixelSize: 12
+                    font.weight: Font.Black
+                }
+            }
+            Rectangle {
+                visible: !!cardBtn.card.isNew
+                x: 10
+                y: 10
+                height: 22
+                width: newWord.implicitWidth + 16
+                radius: 11
+                color: "#f2c46a"
+                Label {
+                    id: newWord
+                    anchors.centerIn: parent
+                    text: qsTr("NEW")
+                    color: "#1b1405"
+                    font.pixelSize: 10
+                    font.weight: Font.Black
+                    font.letterSpacing: 0.8
+                }
+            }
+        }
+    }
+
+    /** A step of buying: its number in the brand's colours, its words. */
+    component ShopStep: RowLayout {
+        id: stepRoot
+        property int number: 1
+        property string words
+        Layout.fillWidth: true
+        Layout.topMargin: 6
+        spacing: 10
+        Rectangle {
+            implicitWidth: 24
+            implicitHeight: 24
+            radius: 12
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: C.Theme.brandFrom }
+                GradientStop { position: 1.0; color: C.Theme.brandTo }
+            }
+            Label {
+                anchors.centerIn: parent
+                text: String(stepRoot.number)
+                color: "white"
+                font.pixelSize: 12
+                font.bold: true
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            text: stepRoot.words
+            color: C.Theme.text
+            font.pixelSize: 14
+            font.weight: Font.Black
+            wrapMode: Text.Wrap
+        }
+    }
+}

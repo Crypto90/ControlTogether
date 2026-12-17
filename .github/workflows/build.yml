@@ -19,7 +19,10 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
+  # Pull requests into main only: one stacked on another branch builds once its base is main
   pull_request:
+    branches:
+      - main
     paths-ignore:
       - '**.md'
       - 'docs/**'

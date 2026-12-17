@@ -202,6 +202,9 @@ QtObject {
     property int coplayVoiceVolume: 0
     property int coplayMusicVolume: 0
     property bool coplayMusicMuted: false
+    property bool coplayEmoteSounds: false
+    property bool coplayEmoteCombo: false
+    property string coplayEmotePack: ""
     property bool coplayMusicDuck: false
     property bool coplayGuestsSwitchModes: false
     property bool coplayMusicInStreams: false
@@ -309,6 +312,8 @@ QtObject {
     function toggleStreamStats() { return undefined; }
     function supportNoticeDue() { return false; }
     function supportNoticeShown() { return undefined; }
+    function bringShown() { return false; }
+    function setBringShown() { return undefined; }
     function statsKeyFor() { return ""; }
     function refreshStartWithComputer() { return undefined; }
     function restartApplication() { return false; }

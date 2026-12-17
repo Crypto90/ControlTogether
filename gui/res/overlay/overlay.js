@@ -47,7 +47,7 @@
   const root = document.getElementById('root');
 
   let config = {
-    players: true, pads: true, combined: true, cams: true, voice: true, battery: true, notices: true, chat: true,
+    players: true, pads: true, combined: true, cams: true, voice: true, battery: true, notices: true, entrances: true, chat: true,
     layout: 'row', scale: 30, skin: 'auto', skins: ['PS5'],
     // 'transparent': no boxes, the stream shows through; 'glass': see-through boxes; 'solid': dark boxes
     style: 'transparent',
@@ -225,6 +225,16 @@
     if (text !== undefined) e.textContent = text;
     return e;
   }
+
+  // For the emotes (index.html): a player's picture on their card, their name as the overlay shows it
+  window.psrptAvatarOf = function (slot) {
+    const card = cards.get('p' + slot);
+    return card && card.avatar.offsetParent ? card.avatar : null;
+  };
+  window.psrptNameOf = function (slot) {
+    const p = (state.players || []).find(function (x) { return x.slot === slot; });
+    return p && p.name ? p.name : 'Player ' + (slot + 1);
+  };
 
   function createCard(key) {
     const card = { key: key, skin: null, ready: false, pad: null };
@@ -448,6 +458,9 @@
   document.body.append(toastBox);
   let known = null; // slot -> name; null until the first list of a session
 
+  /** A colour a seat, for an entrance's name (StreamHud.qml's and hud.js's). */
+  const ENTRANCE_ACCENTS = ['#5ff0ff', '#ff5fa2', '#34d399', '#ffd84d', '#c77dff', '#8c52ff', '#ff8a3d', '#4dd0e1'];
+
   function toast(text, joined) {
     const t = el('div', 'toast' + (joined ? ' joined' : ' left'), text);
     toastBox.append(t);
@@ -462,9 +475,22 @@
     }
     const now = {};
     state.players.forEach(function (p) { now[p.slot] = p.name || ('Player ' + (p.slot + 1)); });
-    // Not for everybody who was already there when the page came in
+    // Not for everybody who was already there when the page came in. Who comes in arrives in their
+    // entrance (index.html, docs/entrances.md), which says who it is; a note only without one
+    if (known) {
+      state.players.forEach(function (p) {
+        if (p.slot in known) return;
+        if (c.entrances !== false && window.psrptEntrances) {
+          window.psrptEntrances.play({
+            entrance: p.entrance || 'hello', name: now[p.slot], picture: p.avatar ? '/avatar/' + p.avatar : '',
+            accent: ENTRANCE_ACCENTS[p.slot % ENTRANCE_ACCENTS.length], seed: p.slot * 7,
+          });
+        } else if (c.notices) {
+          toast(now[p.slot] + ' joined', true);
+        }
+      });
+    }
     if (known && c.notices) {
-      Object.keys(now).forEach(function (slot) { if (!(slot in known)) toast(now[slot] + ' joined', true); });
       Object.keys(known).forEach(function (slot) { if (!(slot in now)) toast(known[slot] + ' left', false); });
     }
     known = now;
@@ -637,6 +663,40 @@
     runVoice();
   }
 
+  // ------------------------------------------------------------------ presses
+
+  // The others' controller presses (web/js/presssounds.js, made in index.html), as the app plays them: the app's
+  // setting (Settings › Sound & Wi-Fi) and level, the streamer's own left out, while this source plays sound
+  // (the voices') and shows the players' controllers. Each from where its card is.
+  function pressesWanted() {
+    const c = effectiveConfig();
+    return voiceWanted() && !!c.presses && !!(c.pads || c.combined) && !!state.active && liveSession;
+  }
+
+  function placeOf(slot) {
+    const card = cards.get('p' + slot) || cards.get('combined');
+    const box = card && (card.padWrap || card.el);
+    if (!box) return 0;
+    const r = box.getBoundingClientRect();
+    const w = window.innerWidth || 1;
+    return Math.max(-1, Math.min(1, ((r.left + r.width / 2) / w) * 2 - 1));
+  }
+
+  function pressLook() {
+    const presses = window.psrptPresses;
+    if (!presses) return;
+    const c = effectiveConfig();
+    if (audio && presses.context !== audio) presses.useContext(audio);
+    presses.configure({ on: pressesWanted() && !!audio, volume: c.press_volume });
+    if (!presses.on) return;
+    const states = {};
+    const players = state.players || [];
+    players.forEach(function (p) { if (p.pad) states[String(p.slot)] = p.pad; });
+    const own = players.find(function (p) { return p.you; });
+    presses.look(states, players, own ? own.slot : -1, placeOf);
+  }
+  window.psrptPressLook = pressLook;
+
   // ------------------------------------------------------------------ chat
 
   // The latest messages, bottom left, each for half a minute. Messages that were
@@ -685,10 +745,15 @@
       config = Object.assign(config, JSON.parse(event.data));
       render();
       updateVoice();
+      pressLook();
     });
     // The Twitch elements are drawn by twitch.js
     source.addEventListener('twitch', function (event) {
       if (window.psrptTwitch) window.psrptTwitch(JSON.parse(event.data));
+    });
+    // Somebody's emote (OverlayServer::OnEmote): drawn by the page's own module (index.html, /js/emotes.js)
+    source.addEventListener('emote', function (event) {
+      if (window.psrptEmotes) window.psrptEmotes.add(JSON.parse(event.data));
     });
     source.addEventListener('chat', function (event) {
       const list = JSON.parse(event.data) || [];
@@ -711,6 +776,7 @@
       liveSession = true;
       state = next;
       render();
+      pressLook();
     });
     source.onerror = function () {
       // The app was closed. The browser reconnects by itself; show nothing meanwhile.

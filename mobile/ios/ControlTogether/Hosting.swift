@@ -242,6 +242,13 @@ final class HostShare: ObservableObject {
             let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
             DispatchQueue.main.async { h.apply(o) }
         }
+        // Everybody's emotes, ours too, and the controller's wheel: to the display
+        cb.emote = { user, json in
+            guard let user, let json else { return }
+            let text = String(cString: json)
+            let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
+            DispatchQueue.main.async { h.display?.emote(text) }
+        }
         cb.chat = { user, json in
             guard let user, let json, let data = String(cString: json).data(using: .utf8),
                   let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
@@ -324,6 +331,9 @@ final class HostShare: ObservableObject {
         ct_host_set_room(h, choice.room)
         let key = settings.validSupporterKey
         if !key.isEmpty { ct_host_set_supporter(h, key) }
+        // One's nameplate and entrance, which the app checked one owns: everybody sees them
+        ct_host_set_plate(h, settings.ownPlate())
+        ct_host_set_entrance(h, settings.ownEntrance())
         // One's controller in front of the cover in the list: a bought skin with its proof, which this
         // installation's key signs for the room (a supporter's skin needs none)
         let look = settings.ownLook()
@@ -460,6 +470,24 @@ final class HostShare: ObservableObject {
         }
     }
 
+    /// Emotes: the packs we may send (our proofs; a supporter every one).
+    lazy var emotePacks: [String] = settings.map { Emotes.packs(proofs: $0.proofs, seed: $0.installationSeed) } ?? ["free"]
+
+    func setEmotePack(_ pack: String) {
+        settings?.emotePack = pack
+        let packs = emotePacks.joined(separator: ",")
+        let wheel: Int32 = (settings?.emoteWheel ?? true) ? 1 : 0
+        withHandle { ct_host_set_emotes($0, packs, pack, wheel) }
+    }
+
+    /// Our emote: to everybody, and back on the display at once. False sooner than a second after the last.
+    @discardableResult func emote(_ pack: String, _ index: Int) -> Bool {
+        guard emotePacks.contains(pack) else { return false }
+        var sent = false
+        withHandle { sent = ct_host_emote($0, pack, Int32(index)) != 0 }
+        return sent
+    }
+
     private func withHandle(_ body: (OpaquePointer) -> Void) {
         gate.lock()
         defer { gate.unlock() }
@@ -535,7 +563,8 @@ final class HostShare: ObservableObject {
                    controller: p["controller"] as? Int ?? 0, web: p["web"] as? Bool ?? false, supporter: p["supporter"] as? Bool ?? false,
                    mayWake: false, battery: p["battery"] as? Int ?? 255, media: p["media"] as? Int ?? 0, avatar: p["avatar"] as? String ?? "",
                    pad: PadLook.ofPlayer(p["look"], controller: p["controller"] as? Int ?? 0),
-                   skinHash: (p["look"] as? [String: Any])?["skin"] as? String ?? "")
+                   skinHash: (p["look"] as? [String: Any])?["skin"] as? String ?? "",
+                   plate: p["plate"] as? String ?? "")
         }
         pending = (o["pending"] as? [[String: Any]] ?? []).map {
             Knock(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", web: $0["web"] as? Bool ?? false)
@@ -573,6 +602,9 @@ final class HostShare: ObservableObject {
 
     /// Before sharing starts: the Network page's ports, address and UPnP, and the room's choices kept from the last time.
     static func roomSetup(_ h: OpaquePointer, settings: AppSettings, preview: Bool, gameComputer: Bool, device: Bool) {
+        // Emotes: the packs we may send, the one chosen last, the controller's wheel while shared
+        let packs = Emotes.packs(proofs: settings.proofs, seed: settings.installationSeed).joined(separator: ",")
+        ct_host_set_emotes(h, packs, settings.emotePack, settings.emoteWheel ? 1 : 0)
         if ct_host_set_ports(h, Int32(settings.hostPort), Int32(settings.hostWebPort)) == 0 { _ = ct_host_set_ports(h, 0, 0) }
         ct_host_set_public_address(h, settings.hostAddress)
         ct_host_set_upnp(h, settings.hostUpnp ? 1 : 0)

@@ -8,7 +8,7 @@
 
 import * as P from './proto.js';
 import { Converter, LAYOUTS, keyInput } from './keypad.js';
-import { DEFAULT_BY_POSITION, DpadTouch, faceSwap, readMapped } from './controllers.js';
+import { DEFAULT_BY_POSITION, DpadTouch, EmoteCombo, faceSwap, readMapped } from './controllers.js';
 
 /**
  * Keys, the mouse and the controls on the screen count as a controller while they play: something
@@ -105,6 +105,10 @@ export class Pad {
     this.byPosition = DEFAULT_BY_POSITION;
     /** "Touchpad from the D-pad" (Controllers): applied last, to everything together, while a game is on the screen. */
     this.dpadTouch = new DpadTouch();
+    /** Create held in a session: the emote wheel (the app wires its sending and its packs). */
+    this.emoteCombo = new EmoteCombo();
+    /** Whether emotes go now (in a session with others); set by the app. */
+    this.emotesActive = () => false;
     /** The buttons of the last read() before the D-pad became the touchpad: what the menus go by. */
     this.rawButtons = 0;
     this.onKeyDown = (e) => this.key(e, true);
@@ -273,6 +277,8 @@ export class Pad {
     }
     // The D-pad as the touchpad, as the app does it with everything together; only in a game
     this.rawButtons = pad.buttons;
+    // Create held in a session: the emote wheel; it and what is pressed with it stay out of the game
+    this.emoteCombo.apply(pad, performance.now(), this.playing() && this.emotesActive());
     if (this.playing()) this.dpadTouch.apply(pad, performance.now());
     return pad;
   }

@@ -3,6 +3,7 @@
     <file alias="changelog.md">../../CHANGELOG.md</file>
   </qresource>
   <qresource prefix="/sounds">
+    <file alias="chime.flac">../../web/sounds/chime.flac</file>
     <file alias="follow.flac">sounds/follow.flac</file>
     <file alias="subscribe.flac">sounds/subscribe.flac</file>
     <file alias="resub.flac">sounds/resub.flac</file>
@@ -22,6 +23,17 @@
     <file alias="music-brb.flac">sounds/music-brb.flac</file>
     <file alias="music-ending.flac">sounds/music-ending.flac</file>
     <file alias="intro.flac">sounds/intro.flac</file>
+    <file alias="entrances/hello.mp3">../../web/sounds/entrances/hello.mp3</file>
+    <file alias="emotes/free/gg.mp3">../../web/sounds/emotes/free/gg.mp3</file>
+    <file alias="emotes/free/laugh.mp3">../../web/sounds/emotes/free/laugh.mp3</file>
+    <file alias="emotes/free/fire.mp3">../../web/sounds/emotes/free/fire.mp3</file>
+    <file alias="emotes/free/heart.mp3">../../web/sounds/emotes/free/heart.mp3</file>
+    <file alias="emotes/free/wow.mp3">../../web/sounds/emotes/free/wow.mp3</file>
+    <file alias="emotes/free/thumbs.mp3">../../web/sounds/emotes/free/thumbs.mp3</file>
+    <file alias="emotes/free/clap.mp3">../../web/sounds/emotes/free/clap.mp3</file>
+    <file alias="emotes/free/shock.mp3">../../web/sounds/emotes/free/shock.mp3</file>
+    <file alias="presses/presses.mp3">../../web/sounds/presses/presses.mp3</file>
+    <file alias="presses/presses.json">../../web/sounds/presses/presses.json</file>
   </qresource>
   <qresource prefix="/twitch">
     <file alias="follow-big.svg">twitch/follow-big.svg</file>
@@ -54,6 +66,19 @@
     <file alias="target.svg">twitch/target.svg</file>
     <file alias="viewer.svg">twitch/viewer.svg</file>
     <file alias="vip.svg">twitch/vip.svg</file>
+  </qresource>
+  <qresource prefix="/entrances">
+    <file alias="hello/plate.svg">../../web/img/entrances/hello/plate.svg</file>
+  </qresource>
+  <qresource prefix="/emotes">
+    <file alias="free/gg.svg">../../web/img/emotes/free/gg.svg</file>
+    <file alias="free/laugh.svg">../../web/img/emotes/free/laugh.svg</file>
+    <file alias="free/fire.svg">../../web/img/emotes/free/fire.svg</file>
+    <file alias="free/heart.svg">../../web/img/emotes/free/heart.svg</file>
+    <file alias="free/wow.svg">../../web/img/emotes/free/wow.svg</file>
+    <file alias="free/thumbs.svg">../../web/img/emotes/free/thumbs.svg</file>
+    <file alias="free/clap.svg">../../web/img/emotes/free/clap.svg</file>
+    <file alias="free/shock.svg">../../web/img/emotes/free/shock.svg</file>
   </qresource>
   <qresource prefix="/fonts">
     <file alias="PlusJakartaSans.ttf">fonts/PlusJakartaSans.ttf</file>

@@ -1,0 +1,14 @@
+{
+  "ups": [
+    {"id": 1, "pack": "free", "index": 0, "proof": "", "hex": "00010466726565000000"},
+    {"id": 48879, "pack": "free", "index": 7, "proof": "", "hex": "beef0466726565070000"},
+    {"id": 513, "pack": "neon", "index": 3, "proof": "psrpt-o1.e30.c2ln", "hex": "0201046e656f6e03001170737270742d6f312e6533302e63326c6e01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3ba"},
+    {"id": 65535, "pack": "a-b-9", "index": 4, "proof": "", "hex": "ffff05612d622d39040000"}
+  ],
+  "emotes": [
+    {"slot": 0, "id": 1, "pack": "free", "index": 2, "hex": "000001046672656502"},
+    {"slot": 3, "id": 40000, "pack": "neon", "index": 7, "hex": "039c40046e656f6e07"},
+    {"slot": 15, "id": 9, "pack": "x", "index": 0, "hex": "0f0009017800"}
+  ],
+  "challenge": {"nonce": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf", "pack": "neon", "hex": "70737270742d6f776e3120656d6f7465207061636b20696e20746869732073657373696f6ea0a1a2a3a4a5a6a7a8a9aaabacadaeaf046e656f6e"}
+}

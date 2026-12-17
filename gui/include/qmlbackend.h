@@ -95,6 +95,14 @@ class QmlBackend : public QObject
     Q_PROPERTY(QObject* scenes READ liveScenes CONSTANT)
     // Controller skins: the released ones, which are one's own, one's own look (docs/controller-skins.md)
     Q_PROPERTY(QObject* skins READ liveSkins CONSTANT)
+    // The premium emote packs' pictures and sounds (docs/emotes.md)
+    Q_PROPERTY(QObject* emotes READ liveEmotes CONSTANT)
+    // What decorates nameplates' rings: the project's pictures, fetched and kept (docs/controller-skins.md "Nameplates")
+    Q_PROPERTY(QObject* plateArt READ livePlateArt CONSTANT)
+    // The premium entrances' drawings and sounds (docs/entrances.md)
+    Q_PROPERTY(QObject* entrances READ liveEntrances CONSTANT)
+    /** What this computer owns: {items: ["look:<id>", "skin:<id>", ...], all} (the shop's "Yours"; friends are told it). */
+    Q_PROPERTY(QVariantMap owned READ owned NOTIFY ownedChanged)
     /** Your game night (gamenight.h): the evening's moments and pictures, across reconnects. */
     Q_PROPERTY(QObject* gameNight READ gameNightObject CONSTANT)
     // The player's Twitch account and its events, and the alerts made of them
@@ -346,6 +354,10 @@ public:
     QObject *liveController() const;
     QObject *liveScenes() const;
     QObject *liveSkins() const;
+    QObject *liveEmotes() const;
+    QObject *livePlateArt() const;
+    QObject *liveEntrances() const;
+    QVariantMap owned() const;
     QObject *gameNightObject() const;
     class LiveSkins *LiveSkinsBackend() const { return live_skins; }
     QObject *twitchClient() const;
@@ -426,6 +438,7 @@ public:
 #endif
 
 signals:
+    void ownedChanged();
     void sessionChanged(StreamSession *session);
     void automationProblemChanged();
     /** A session that was running is over for good, as opposed to lost and being reconnected. */
@@ -665,6 +678,9 @@ private:
     class LiveController *live_controller = {};
     class LiveScenes *live_scenes = {};
     class LiveSkins *live_skins = {};
+    class LiveEmotes *live_emotes = {};
+    class LivePlateArt *live_plate_art = {};
+    class LiveEntrances *live_entrances = {};
     class GameNight *game_night = {};
     class TwitchClient *twitch = {};
     class LiveAlerts *live_alerts = {};
@@ -681,6 +697,15 @@ private:
     /** The name and a small picture of the profile, for the friends' card. */
     void updateFriendsProfile();
     void updateFriendsPad();
+    /** What this computer owns, told to the friends (docs/friends-protocol.md "Owned"). */
+    void updateFriendsOwned();
+    QVariantMap owned_last;
+    /** Whether friends were on at the last change (updateFriendsOwned once they come on). */
+    bool friends_owned_on = false;
+    /** Bring your friends: our invite code and how far it is, from the looks server, onto the friend card. */
+    void bringRefresh();
+    class ShopCodes *bring_shop = {};
+    bool bring_asked = false;
     /** What this computer does, for the friends' status: the game, the session to join. */
     void updateFriendsActivity();
     class PresetSettings *overlay_settings = {};

@@ -381,6 +381,24 @@ Item {
         stack.push(controllerMappingDialogComponent)
     }
 
+    /**
+     * The shop for oneself: on one shelf ("sets", "looks", "plates", "emotes", "skins", "more"; "" all),
+     * or at one thing's page (what: "look:<id>", "skin:<id>", ...).
+     */
+    function showShop(only = "", what = "") {
+        ownShop.show({ mode: "me", only: only, what: what,
+                       who: { name: Chiaki.settings.coplayName || "", picture: Chiaki.settings.coplayAvatarUrl || "", plate: Chiaki.skins ? Chiaki.skins.plate || "" : "" } });
+    }
+
+    /** Where a piece bought is worn: a look (and its whole set) in Stream scenes, skins and nameplates in Controller skins. */
+    function wearPiece(what) {
+        const kind = String(what || "").split(":")[0];
+        if (kind === "look" || kind === "set" || kind === "lookskin")
+            showSettingsDialog("scenes");
+        else if (kind === "skin" || kind === "plate" || kind === "four" || kind === "year")
+            showSettingsDialog("skins");
+    }
+
     /** Friends: the panel with the lists, or at a friend's chat (their fingerprint). */
     function showFriends(fp = "") {
         friendsPanel.show(fp);
@@ -681,6 +699,12 @@ Item {
         id: friendsPanel
     }
 
+    // The shop for oneself (Shop.qml; the friends panel has its own for gifts)
+    ShopPopup {
+        id: ownShop
+        onWear: (what) => root.wearPiece(what)
+    }
+
     ConfirmDialog {
         id: confirmDialog
     }
@@ -701,6 +725,21 @@ Item {
             close();
             root.showSettingsDialog("scenes", qsTr("Looks"));
         }
+    }
+
+    /** This week's look: the newest of the project's looks out within the last 7 days, or null. */
+    readonly property var weeklyLook: (Chiaki.scenes ? Chiaki.scenes.storeLooks || [] : []).find((l) => l.isNew) || null
+
+    /** This week's look's window, at any time (the start page's head): as on its Friday, then not again by itself. */
+    function showWeeklyLook() {
+        const look = root.weeklyLook;
+        if (!look || weeklyLookNotice.visible)
+            return;
+        const next = Chiaki.scenes.nextLook || {};
+        weeklyLookNotice.look = { id: look.id, name: look.name, previewUrl: look.previewUrl || "", accent: look.accent || "",
+                                  hint: next.hint || "", weekday: next.weekday || "" };
+        weeklyLookNotice.open();
+        Chiaki.scenes.weeklyNoticeShown(look.id);
     }
 
     function showWeeklyLookNotice() {
@@ -776,6 +815,8 @@ Item {
                 own: shape === "xb" ? p.lookColourXb || "" : shape === "ds4" ? p.lookColourDs4 || "" : "" }, store: "" });
         else if (p.look === "skin" && p.skin)
             Object.assign(out, { pad: { kind: "skin", id: "", shape: shape }, store: p.skin });
+        if (p.plate)
+            out.plate = p.plate;
         return out;
     }
 
@@ -812,6 +853,9 @@ Item {
                     own: shape === "xb" ? p.lookColourXb || "" : shape === "ds4" ? p.lookColourDs4 || "" : "" }, store: "" });
             else if (p.look === "skin" && p.skin)
                 list[at] = Object.assign({}, list[at], { pad: { kind: "skin", id: "", shape: shape }, store: p.skin });
+            // Their nameplate round the picture and in the name on the evening's cards
+            if (p.plate)
+                list[at] = Object.assign({}, list[at], { plate: p.plate });
         }
         root.supportPeople = list;
     }
@@ -822,6 +866,43 @@ Item {
         triggeredOnStart: true
         running: !!Chiaki.session
         onTriggered: root.gatherSupportPeople()
+    }
+
+    // Bring your friends (docs/friends.md): every half minute of a session, who else is in it,
+    // counted with the friends who came through one's link and the one one came through
+    Timer {
+        interval: 30000
+        repeat: true
+        running: !!Chiaki.session && !!Chiaki.friends
+        onTriggered: {
+            const players = Chiaki.session ? Chiaki.session.coplayPlayers || [] : [];
+            const names = players.filter((p) => !p.you && p.name).map((p) => p.name);
+            if (names.length > 0)
+                Chiaki.friends.played(names, 30000);
+        }
+    }
+
+    // The Kindred set became one's: said once (Put it on: the code redeemed, Controller skins)
+    BringEarnedDialog {
+        id: bringEarned
+        onPutOn: (code) => {
+            if (Chiaki.settings && Chiaki.settings.redeemCode)
+                Chiaki.settings.redeemCode(code, "shop");
+            root.showSettingsDialog("skins");
+        }
+    }
+
+    Connections {
+        target: Chiaki.friends
+        function onChanged() {
+            const i = Chiaki.friends.invite || {};
+            if (!i.rewarded || !i.code || Chiaki.settings.bringShown())
+                return;
+            Chiaki.settings.setBringShown();
+            bringEarned.friends = (Chiaki.friends.bring || {}).brought || [];
+            bringEarned.code = i.code;
+            bringEarned.open();
+        }
     }
 
     function supportSessionChanged() {

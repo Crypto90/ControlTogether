@@ -62,6 +62,13 @@ struct ClientConfig
 	std::array<uint8_t, 32> installation_key{};
 	bool has_installation_key = false;
 	/**
+	 * What we wear that everybody sees (protocol.h, Wear: "plate:<id>", "entrance:<id>"), each with its
+	 * ownership proof (empty as a supporter: supporter_proof covers it); the Hello signs each proof with
+	 * installation_key. What does not fit the Hello's one packet is left out, the last first: the
+	 * nameplate goes before the entrance, which is seen only for a moment.
+	 */
+	std::vector<Wear> wears;
+	/**
 	 * Our friends identity and our friends (their keys, from their cards), for a host that asks
 	 * whether we are its friend (FriendAsk, docs/friends-protocol.md "Friends in a session"): we
 	 * answer only a host on this list whose signature in the ask is good, and only it can read the
@@ -136,6 +143,11 @@ struct ClientCallbacks
 	std::function<void(const BlobRef &)> on_chat_image;
 	/** Somebody read further or reacted to a message; see Client::GetChatMarks(). */
 	std::function<void()> on_chat_marks;
+	/**
+	 * Somebody's emote (protocol.h, Emote), each once; ours right away from SendEmote(). Also
+	 * of packs this app may not know: it is the app's to show only what it can draw.
+	 */
+	std::function<void(const Emote &)> on_emote;
 	/** Which picture we get and why (only hosts that offer a choice say so); see Client::Picture(). */
 	std::function<void(const PictureState &)> on_picture;
 	/** Not called after Stop(). */
@@ -256,6 +268,13 @@ class Client
 		void React(uint32_t seq, const std::string &emoji, bool on);
 		/** Deletes one of our messages for everybody; asked again until the host's marks show it. */
 		void DeleteChat(uint32_t seq);
+		/**
+		 * Our emote (protocol.h, EmoteUp), to everybody through the host, and to on_emote right away.
+		 * `proof` is our ownership proof of the pack ("emote:<pack>"), for one other than the free pack
+		 * when we are no supporter; it is signed for this session with the installation's key.
+		 * @return false if it came sooner than kEmoteGapMs after the last one, or we are not in a session
+		 */
+		bool SendEmote(const std::string &pack, uint8_t index, const std::string &proof = std::string());
 		/** Who read how far, and the reactions, as the host told us. */
 		ChatMarks GetChatMarks();
 		/**
@@ -299,6 +318,9 @@ class Client
 		void SendPicture(uint64_t now_ms);
 		void ResendChats(uint64_t now_ms);
 		void ResendMarks(uint64_t now_ms);
+		/** Our emotes once more (kEmoteRepeatMs), and whether an emote (slot, id) is new to us. */
+		void RepeatEmotes(uint64_t now_ms);
+		bool EmoteIsNew(uint8_t slot, uint16_t id, uint64_t now_ms);
 
 		ClientConfig config;
 		ClientCallbacks callbacks;
@@ -424,6 +446,19 @@ class Client
 			uint64_t first_ms = 0;
 			uint64_t last_ms = 0;
 		};
+		std::mutex emote_mutex;
+		uint16_t emote_id = 0;
+		bool emote_sent = false;
+		uint64_t emote_ms = 0;
+		std::vector<std::pair<uint64_t, std::vector<uint8_t>>> emote_repeats;
+		struct SeenEmote
+		{
+			uint8_t slot = 0;
+			uint16_t id = 0;
+			uint64_t ms = 0;
+		};
+		std::deque<SeenEmote> emotes_seen;
+
 		std::mutex chat_mutex;
 		std::map<uint32_t, PendingChat> chat_out; // what the host has not confirmed yet
 		uint32_t chat_up_seq = 0;

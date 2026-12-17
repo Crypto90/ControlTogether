@@ -18,6 +18,7 @@ import { INPUTS, TRIGGERS, ViewerActions } from './actions.js';
 import { chosenLook } from './lookpacks.js';
 import { LookStore, localRedeemed } from './lookstore.js';
 import { lookGroup as makeLookGroup } from './lookcards.js';
+import { SetStage } from './setstage.js';
 import { el, button } from '../dom.js';
 import { group, pill, row, segmented, slider, toggle } from '../setparts.js';
 import { moveIn } from '../padnav.js';
@@ -397,8 +398,15 @@ function scenesPage() {
     values, set, store: looks, bind,
     open: (url) => post({ type: 'open', url }),
     openSkins: () => post({ type: 'look-open-skins' }),
+    // The shop for oneself, on the Controller skins page of the app (looksapp.js ctLooks.shop)
+    openShop: (only, what) => post({ type: 'look-open-shop', only: only || '', what: what || '' }),
   });
   looks.refresh().then(() => looks.refreshStore());
+
+  // The look in use on a stage, its whole set (the desktop's LookSetStage.qml)
+  const stage = new SetStage({ look: () => chosenLook(values, localRedeemed()).look, skins: () => looks.skins,
+    listed: (id) => looks.store().find((l) => l.id === id) || null });
+  bind(() => stage.update());
 
   const brand = toggle('The app\'s name in the scenes', !!values('scenes/show_brand'), (on) => set('scenes/show_brand', on));
   const brandRow = row({ title: 'The app\'s name in the scenes', switch: brand });
@@ -470,7 +478,7 @@ function scenesPage() {
   return {
     title: 'Stream scenes',
     text: 'Pictures for your stream that are not the game: starting soon, a lobby with everybody\'s webcams, be right back, play with us, technical difficulties and thanks for watching. Pick one in the session\'s menu under Scenes; the app fills in the players, the game and the room.',
-    parts: [once, lookGroup, group('', [brandRow]), whileStreaming, music, texts],
+    parts: [once, stage.el, lookGroup, group('', [brandRow]), whileStreaming, music, texts],
   };
 }
 

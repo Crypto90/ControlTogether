@@ -268,8 +268,16 @@ a code that is not known, was replaced, or holds something else. A gift is a `te
 `gift` = `{"v": 1, "code", "what", "name", "design", "note"}`:
 
 - `code`: `XXXX-XXXX-XXXX-XXXX` of `2-9`, `A-H`, `J-N`, `P-Z` (as the looks server writes it);
-- `what`: `skin:<id>`, `look:<id>`, `lookskin:<id>` (a look with its skin), `four` (any four skins),
-  `year` (a year as a supporter); an id is 1 to 40 of `a-z`, `0-9`, `-`, not starting with `-`;
+- `what`: `skin:<id>`, `look:<id>`, `lookskin:<id>` (a look with its skin), `match:<set>` (one code of a
+  set of matching skins: the set's item gives a code for each friend, every code holding the whole set,
+  and `peek` names the set as `"set"`), `set:<look>` (a look's whole set: the look, its skin, nameplate,
+  emote pack and entrance), `plate:<id>` (a nameplate), `emotes:<pack>` (an emote pack),
+  `entrance:<id>`, `four` (any four skins), `year` (a year as a supporter); an id is 1 to 40 of `a-z`,
+  `0-9`, `-`, not starting with `-`. An app older than a kind keeps such a gift as text: the code,
+  where to redeem it and the note. A look's pieces are offered once the looks server lists them (its
+  nameplate with the look, its emote pack in `emotes`), on their own Ko-fi item or as an option of the
+  look's ("Full set", "Nameplate", "Emote pack", "Entrance"); what is earned (Kindred) is never
+  offered and a code holding it never fits;
 - `name` (at most 80 bytes, one line), `design` (`winter`, `ginger` or `neon`; anything else is
   `winter`), `note` (the giver's words, at most 500 bytes, line breaks kept).
 
@@ -286,6 +294,20 @@ skins › Bought on Ko-fi), and only if that worked, the device sends a receipt:
 as opened when its chat has a receipt for it from somebody else than its giver; both sides and all
 their devices see it that way. A browser does not redeem (skins are worn in the apps): its card says
 to open it in the app and shows the code.
+
+**Owned** (`t: "owned"`, to each friend, never to a group): what the sender's app owns, so that a
+friend's gift shop marks it ("Has it") and gives nothing twice (`web/js/shopview.js`, `Shop.qml`).
+`{"t": "owned", "items": ["look:<id>", "skin:<id>", "plate:<id>", "emotes:<id>", "entrance:<id>"],
+"all": true | false}`: `all` for a supporter, who has everything sold (an earned piece such as
+Kindred is in `items` only by its proof); at most 600 items. A client keeps only well-formed items,
+sorted, as the friend's `owned`, and drops it for `{"t": "owned", "off": true}`. It is sent to every
+friend whenever the list changes, and to a new friend with the friends key (or the accept); never
+while it is not known (a web browser owns nothing it could tell). On unless the player switches it
+off (Settings › Friends & chats › Show what I own): then `off` goes to every friend once. It is a
+note between friends only: the card, which anybody with the friend link can read, does not carry it.
+The apps make the list from their codes and the looks server's proofs (desktop:
+`QmlBackend::updateFriendsOwned`; phones: `web/js/ownedhere.js`, kept by the Controller skins page
+and told by the friends panel of the same app).
 
 ## Status
 

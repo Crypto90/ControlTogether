@@ -520,6 +520,35 @@ function pictureUrl(avatar) {
   return text && /^[A-Za-z0-9+/]+={0,2}$/.test(text) ? `data:image/jpeg;base64,${text}` : '';
 }
 
+/** Bring your friends: minutes played together before a new friend vouches; how long one is new. */
+export const BRING_MINUTES = 20;
+const NEW_FOR_MS = 14 * 24 * 3600 * 1000;
+
+/** A profile's "invite": an invite code of the looks server's (10 letters) as it is, else ''. */
+function inviteField(v) {
+  return typeof v === 'string' && /^[2-9a-hjkmnp-z]{10}$/.test(v) ? v : '';
+}
+
+/** Each kind of thing one can own, as the shop names it (shopmodel.js): "<kind>:<id>". */
+const OWNED_ITEM = /^(?:look|skin|plate|emotes|entrance):[a-z0-9][a-z0-9-]{0,39}$/;
+/** At most this many owned things in one note (docs/friends-protocol.md "Owned"). */
+export const OWNED_MOST = 600;
+
+/** What is owned, as told ({items, all}), only well-formed; null for nothing usable. */
+export function ownedField(v) {
+  if (!isObject(v)) return null;
+  const items = Array.isArray(v.items) ? [...new Set(v.items.filter((x) => typeof x === 'string' && OWNED_ITEM.test(x)))].slice(0, OWNED_MOST) : [];
+  return { items: items.sort(), all: v.all === true };
+}
+
+/**
+ * A profile's "plate": a nameplate's id as it is (of the looks server's list, which may come after: any
+ * id of its form, as coplay's NameplateIdForm), else ''.
+ */
+function plateField(v) {
+  return typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(v) ? v : '';
+}
+
 function avatarUrl(f) {
   return pictureUrl(f.avatar);
 }
@@ -555,6 +584,12 @@ export class FriendsClient extends EventTarget {
   #profileAvatar = null;
   /** The own controller in its look (pad.js), or null: friends see it next to the name. */
   #profilePad = null;
+  /** The own nameplate's id (nameplates.js), or '': friends see its frame and colours. */
+  #profilePlate = '';
+  /** What this app owns (setOwned), null while it does not know: a browser owns nothing it could tell. */
+  #owned = null;
+  /** The own invite code of Bring your friends (the looks server's), or '': on the card for new friends. */
+  #profileInvite = '';
   /** Everything kept: the app's state object, with CryptoKeys where the app has hex. */
   #state = {};
   /** Friends' statuses as last read (fp -> status), when each card was fetched (fp -> ms): not kept. */
@@ -718,6 +753,146 @@ export class FriendsClient extends EventTarget {
     });
   }
 
+  /**
+   * The own nameplate (nameplates.js: its id, '' for none), as friends see it round the picture and
+   * in the name (docs/friends.md "Their nameplate"). Told like the controller.
+   */
+  setPlate(id) {
+    const p = plateField(id);
+    if (p === this.#profilePlate) return Promise.resolve();
+    this.#profilePlate = p;
+    if (!this.#enabled) return Promise.resolve();
+    return this.#publishCard().then(async () => {
+      if (!this.#enabled || (this.#state.plate || '') === p) return;
+      if (p) this.#state.plate = p;
+      else delete this.#state.plate;
+      await this.#save();
+      for (const [fp, f] of Object.entries(this.#friendsObj())) {
+        if (f.state === 'friend') this.#spawn(this.#sendPayload(fp, { t: 'card' }, false));
+      }
+    });
+  }
+
+  /**
+   * What this app owns ({items: ["look:<id>", "skin:<id>", "plate:<id>", "emotes:<id>", "entrance:<id>"],
+   * all: true for a supporter}), told to the friends while sharing it is on (docs/friends-protocol.md
+   * "Owned"), so that nobody gives one something twice. Told once for each change.
+   */
+  setOwned(owned) {
+    const o = ownedField(owned);
+    if (JSON.stringify(o) === JSON.stringify(this.#owned)) return Promise.resolve();
+    this.#owned = o;
+    return this.#tellOwned();
+  }
+
+  /** Whether friends are told what one owns (on unless switched off). */
+  get shareOwned() {
+    return this.#state.share_owned !== false;
+  }
+
+  setShareOwned(on) {
+    if ((on !== false) === this.shareOwned) return Promise.resolve();
+    if (on === false) this.#state.share_owned = false;
+    else delete this.#state.share_owned;
+    this.#changed();
+    return this.#save().then(() => this.#tellOwned());
+  }
+
+  /** The note of what one owns for a friend; {off} once switched off; null while nothing is known. */
+  #ownedPayload() {
+    if (!this.shareOwned) return { t: 'owned', off: true };
+    return this.#owned ? { t: 'owned', items: this.#owned.items, all: this.#owned.all } : null;
+  }
+
+  async #tellOwned() {
+    const p = this.#ownedPayload();
+    if (!this.#enabled || !p) return;
+    const key = JSON.stringify(p);
+    if (this.#state.owned_told === key) return;
+    this.#state.owned_told = key;
+    await this.#save();
+    for (const [fp, f] of Object.entries(this.#friendsObj())) {
+      if (f.state === 'friend') this.#spawn(this.#sendPayload(fp, p, false));
+    }
+  }
+
+  /**
+   * One's invite code of Bring your friends (docs/friends.md "Bring your friends"; the looks server's
+   * action=invite), '' for none: on the card, sealed as the rest, so that a friend new to
+   * ControlTogether who comes through one's link can vouch for one after playing together.
+   */
+  setInvite(r) {
+    const code = inviteField(r);
+    if (code === this.#profileInvite) return Promise.resolve();
+    this.#profileInvite = code;
+    return this.#enabled ? this.#publishCard() : Promise.resolve();
+  }
+
+  /**
+   * Bring your friends as this browser sees it: who came through one's link ({fp, name, avatar,
+   * minutes, done}: 20 minutes played together), and the friend one came through oneself, if one is
+   * new ({fp, name, r, minutes, vouched}), or null.
+   */
+  get bring() {
+    const brought = [];
+    let came = null;
+    if (!this.#enabled) return { brought, came };
+    for (const [fp, f] of Object.entries(this.#friendsObj())) {
+      if (f.state !== 'friend') continue;
+      const minutes = Math.floor(num(f.together_ms) / 60000);
+      if (f.brought === true) {
+        brought.push({ fp, name: str(f.name), avatar: avatarUrl(f), minutes: Math.min(minutes, BRING_MINUTES), done: minutes >= BRING_MINUTES });
+      }
+      if (isObject(f.came) && inviteField(f.came.r)) {
+        came = { fp, name: str(f.name), r: f.came.r, minutes: Math.min(minutes, BRING_MINUTES), vouched: f.came.vouched === true };
+      }
+    }
+    brought.sort((x, y) => Number(y.done) - Number(x.done) || y.minutes - x.minutes);
+    return { brought, came };
+  }
+
+  /**
+   * Some time played together in a session with these players (their names as the session shows
+   * them): a friend of Bring your friends among them (one who came through one's link, or the one
+   * one came through) gets the time. The friend one came through, once 20 minutes are together, is
+   * vouched for: 'vouch' ({fp, r}) tells the app, which signs it with its installation key and then
+   * calls vouched().
+   */
+  played(names, ms) {
+    if (!this.#enabled || !(ms > 0)) return Promise.resolve();
+    const here = new Set((Array.isArray(names) ? names : []).map((n) => str(n)).filter((n) => n));
+    let changed = false;
+    const due = [];
+    for (const [fp, f] of Object.entries(this.#friendsObj())) {
+      if (f.state !== 'friend' || !(f.brought === true || isObject(f.came)) || !here.has(str(f.name))) continue;
+      const before = num(f.together_ms);
+      if (before >= BRING_MINUTES * 60000 && !(isObject(f.came) && f.came.vouched !== true)) continue;
+      f.together_ms = before + Math.min(ms, 120000);
+      changed = true;
+      if (isObject(f.came) && f.came.vouched !== true && f.together_ms >= BRING_MINUTES * 60000) due.push({ fp, r: f.came.r });
+    }
+    if (!changed) return Promise.resolve();
+    this.#changed();
+    for (const d of due) this.#emit('vouch', d);
+    return this.#save();
+  }
+
+  /** The friend one came through was vouched for (or cannot be any more): asked no more. */
+  vouched(fp) {
+    const f = this.#friendsObj()[fp];
+    if (!f || !isObject(f.came) || f.came.vouched === true) return Promise.resolve();
+    f.came.vouched = true;
+    this.#changed();
+    return this.#save();
+  }
+
+  /** New to ControlTogether: friends switched on here lately, and no friend yet but maybe `fp`. */
+  #isNew(fp) {
+    const born = num(this.#state.born);
+    if (!born || Date.now() - born > NEW_FOR_MS) return false;
+    return !Object.entries(this.#friendsObj()).some(([k, f]) => k !== fp && f.state === 'friend');
+  }
+
   /** What this browser is doing, for the status: "In a session with friends", a room to join (or null). */
   setActivity(text, room = null) {
     const t = String(text ?? '');
@@ -828,7 +1003,7 @@ export class FriendsClient extends EventTarget {
     return this.#enabled ? this.#devicesList.map((d) => ({ ...d })) : [];
   }
 
-  /** Each: fp, name, avatar (data URL), state (online, away, busy, web, offline), activity, room, free, checked, safety, pad (pad.js, or null). */
+  /** Each: fp, name, avatar (data URL), state (online, away, busy, web, offline), activity, room, free, checked, safety, pad (pad.js, or null), plate (nameplates.js id, or ''). */
   get friends() {
     const out = [];
     if (!this.#enabled) return out;
@@ -847,6 +1022,8 @@ export class FriendsClient extends EventTarget {
         checked: f.checked === true,
         safety: this.#safety.get(fp) || '',
         pad: padField(f.pad),
+        plate: plateField(f.plate),
+        owned: isObject(f.owned) ? ownedField(f.owned) : null,
       });
     }
     // Who plays or is online first, then by name
@@ -1091,6 +1268,8 @@ export class FriendsClient extends EventTarget {
         fk: { epoch: 1, key: hex(fc.randomBytes(32)), start: Date.now() },
         // A token for the own devices' inboxes
         self_token: b64(fc.randomBytes(16)),
+        // When friends came on here: new to ControlTogether for a while (Bring your friends)
+        born: Date.now(),
       };
       this.#statuses.clear();
       this.#safety.clear();
@@ -1353,6 +1532,12 @@ export class FriendsClient extends EventTarget {
         return;
       }
       await this.#refreshProfile(key, card);
+      // New here, through a link with an invite on it: one came through them (Bring your friends)
+      const asked = this.#friendsObj()[key];
+      if (asked && inviteField(asked.invite) && this.#isNew(key)) {
+        asked.came = { r: asked.invite };
+        payload.brought = true;
+      }
       this.#changed();
       await this.#save();
       if (!(await this.#sendPayload(key, payload, true))) await unsent();
@@ -1375,6 +1560,9 @@ export class FriendsClient extends EventTarget {
       const f = this.#friendsObj()[fp];
       if (!f || f.state !== 'incoming') return;
       const myToken = this.#newToken(fp);
+      // New here, and their card has an invite: one came through them (Bring your friends)
+      const brought = !!inviteField(f.invite) && this.#isNew(fp);
+      if (brought) f.came = { r: f.invite };
       f.state = 'friend';
       f.my_token = myToken;
       f.since = Date.now();
@@ -1383,9 +1571,11 @@ export class FriendsClient extends EventTarget {
       await this.#call('token_add', { hash: await tokenHash(myToken) }, true);
       const fk = isObject(this.#state.fk) ? this.#state.fk : {};
       const sending = this.#sendPayload(fp, { t: 'accept', lk: b64(unhex(this.#state.lk, 16)), token: myToken,
-        fk: { key: fk.key, epoch: fk.epoch } }, true);
+        fk: { key: fk.key, epoch: fk.epoch }, ...(brought ? { brought: true } : {}) }, true);
       this.#syncOwn(fp);
       this.#spawn(this.#putStatus());
+      const owned = this.#ownedPayload();
+      if (owned && !owned.off) this.#spawn(this.#sendPayload(fp, owned, false));
       await sending;
     });
   }
@@ -1508,6 +1698,9 @@ export class FriendsClient extends EventTarget {
   #sendFriendsKey(fp) {
     const fk = isObject(this.#state.fk) ? this.#state.fk : {};
     this.#spawn(this.#sendPayload(fp, { t: 'fk', key: fk.key, epoch: fk.epoch }, false));
+    // A new friend learns what one owns with it (docs/friends-protocol.md "Owned")
+    const owned = this.#ownedPayload();
+    if (owned && !owned.off) this.#spawn(this.#sendPayload(fp, owned, false));
   }
 
   /** Tells the own other devices about a changed friend, the friends key or the link key. */
@@ -3349,6 +3542,8 @@ export class FriendsClient extends EventTarget {
     const profile = { name: this.#profileName };
     if (this.#profileAvatar) profile.avatar = standardBase64(this.#profileAvatar);
     if (this.#profilePad) profile.pad = this.#profilePad;
+    if (this.#profilePlate) profile.plate = this.#profilePlate;
+    if (this.#profileInvite) profile.invite = this.#profileInvite;
     const lk = unhex(this.#state.lk, 16) || new Uint8Array(16);
     const card = { seq: seq + 1, devices, profile: await fc.sealProfile(lk, id.fp, JSON.stringify(profile)) };
     const out = await fc.encodeCard(id, card);
@@ -3504,6 +3699,12 @@ export class FriendsClient extends EventTarget {
     const pad = padField(profile.pad);
     if (pad) f.pad = pad;
     else delete f.pad;
+    const plate = plateField(profile.plate);
+    if (plate) f.plate = plate;
+    else delete f.plate;
+    const invite = inviteField(profile.invite);
+    if (invite) f.invite = invite;
+    else delete f.invite;
   }
 
   /** A card, from the cache if it was fetched a short while ago, else from the server; null if none. */
@@ -3790,6 +3991,10 @@ export class FriendsClient extends EventTarget {
       out.avatar = avatar.length <= 16000 ? avatar : '';
       const pad = padField(profile.pad);
       if (pad) out.pad = pad;
+      const plate = plateField(profile.plate);
+      if (plate) out.plate = plate;
+      const invite = inviteField(profile.invite);
+      if (invite) out.invite = invite;
     }
     return out;
   }
@@ -3908,7 +4113,7 @@ export class FriendsClient extends EventTarget {
       // Both asked each other at once: that is a yes from both sides
       const both = nowState === 'requested';
       const record = { ...(now || {}), ...profile, state: both ? 'friend' : 'incoming', token: str(p.token),
-        text: str(p.text).slice(0, 200), since: Date.now() };
+        text: str(p.text).slice(0, 200), since: Date.now(), ...(p.brought === true ? { brought: true } : {}) };
       this.#friendsObj()[from] = record;
       if (both) this.#sendFriendsKey(from);
       else this.#emit('request', { fp: from, name: str(record.name) });
@@ -3920,7 +4125,7 @@ export class FriendsClient extends EventTarget {
       const now = this.#friendsObj()[from];
       if (!profile || !now || now.state !== 'requested') return;
       this.#friendsObj()[from] = { ...now, ...profile, state: 'friend', token: str(p.token), fk: isObject(p.fk) ? p.fk : {},
-        since: Date.now() };
+        since: Date.now(), ...(p.brought === true ? { brought: true } : {}) };
       // And our friends key for them
       this.#sendFriendsKey(from);
       this.#spawn(this.#putStatus());
@@ -3939,6 +4144,13 @@ export class FriendsClient extends EventTarget {
       if (p.key !== undefined) fk.key = p.key;
       if (p.epoch !== undefined) fk.epoch = p.epoch;
       f.fk = fk;
+      await this.#save();
+    } else if (t === 'owned') {
+      // What the friend owns (docs/friends-protocol.md "Owned"): the shop marks it; "off" forgets it
+      const o = p.off === true ? null : ownedField(p);
+      if (o) f.owned = { items: o.items, all: o.all, at: Date.now() };
+      else delete f.owned;
+      this.#changed();
       await this.#save();
     } else if (t === 'lk') {
       const lk = unb64(p.lk, 16);

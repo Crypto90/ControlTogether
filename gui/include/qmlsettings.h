@@ -274,6 +274,13 @@ class QmlSettings : public QObject
     Q_PROPERTY(int coplayVoiceVolume READ coplayVoiceVolume WRITE setCoplayVoiceVolume NOTIFY coplayChanged)
     Q_PROPERTY(int coplayMusicVolume READ coplayMusicVolume WRITE setCoplayMusicVolume NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayMusicMuted READ coplayMusicMuted WRITE setCoplayMusicMuted NOTIFY coplayChanged)
+    /** Emotes in a session: their sounds here, the controller's Create held for the wheel, the pack of the keys and the wheel. */
+    Q_PROPERTY(bool coplayEmoteSounds READ coplayEmoteSounds WRITE setCoplayEmoteSounds NOTIFY coplayChanged)
+    /** The others' controller presses heard in a session (presssounds.h), and how loud, 0..100. */
+    Q_PROPERTY(bool coplayPressSounds READ coplayPressSounds WRITE setCoplayPressSounds NOTIFY coplayChanged)
+    Q_PROPERTY(int coplayPressVolume READ coplayPressVolume WRITE setCoplayPressVolume NOTIFY coplayChanged)
+    Q_PROPERTY(bool coplayEmoteCombo READ coplayEmoteCombo WRITE setCoplayEmoteCombo NOTIFY coplayChanged)
+    Q_PROPERTY(QString coplayEmotePack READ coplayEmotePack WRITE setCoplayEmotePack NOTIFY coplayChanged)
     Q_PROPERTY(bool coplayMusicDuck READ coplayMusicDuck WRITE setCoplayMusicDuck NOTIFY coplayChanged)
     /** Friends may switch a SteamOS game computer between Game Mode and Desktop Mode (off at first). */
     Q_PROPERTY(bool coplayGuestsSwitchModes READ coplayGuestsSwitchModes WRITE setCoplayGuestsSwitchModes NOTIFY coplayChanged)
@@ -422,6 +429,9 @@ public:
      */
     Q_INVOKABLE bool supportNoticeDue() const;
     Q_INVOKABLE void supportNoticeShown();
+    /** Bring your friends: whether the card that the Kindred set is one's was shown (once). */
+    Q_INVOKABLE bool bringShown() const;
+    Q_INVOKABLE void setBringShown();
     /**
      * A key pressed in the settings as the statistics' key: QKeySequence's portable text, or empty
      * where it cannot be one (a modifier alone; only letters, digits and F1 to F12 can, so that the
@@ -1087,6 +1097,16 @@ public:
     void setCoplayMusicVolume(int percent);
     bool coplayMusicMuted() const;
     void setCoplayMusicMuted(bool on);
+    bool coplayEmoteSounds() const;
+    bool coplayPressSounds() const;
+    void setCoplayPressSounds(bool on);
+    int coplayPressVolume() const;
+    void setCoplayPressVolume(int volume);
+    void setCoplayEmoteSounds(bool on);
+    bool coplayEmoteCombo() const;
+    void setCoplayEmoteCombo(bool on);
+    QString coplayEmotePack() const;
+    void setCoplayEmotePack(const QString &pack);
     bool coplayMusicDuck() const;
     void setCoplayMusicDuck(bool on);
     bool coplayGuestsSwitchModes() const;
@@ -1290,6 +1310,8 @@ signals:
     void purchaseGiven(const QString &ref, const QString &code, const QString &error, const QString &reason);
     /** A code brought looks: the project's looks are to be listed again. */
     void codeRedeemed();
+    /** A code brought nameplates, emote packs or entrances: their proofs are new (LiveSkins reads them again). */
+    void piecesRedeemed();
     /** A redeemed code's controller skins, and how many it may still choose (LiveSkins::TakeCode). */
     void skinsRedeemed(const QString &code, const QStringList &skins, int credits);
     void looksWeeklyChanged();
@@ -1416,7 +1438,7 @@ private:
      * settings; `lead` starts the note.
      */
     void TakeRedeemed(const QStringList &looks, const QString &member, const QString &key, bool replace_own, const QString &lead,
-        const QString &code = QString(), const QStringList &skins = QStringList(), int skin_credits = 0);
+        const QString &code = QString(), const QStringList &skins = QStringList(), int skin_credits = 0, int pieces = 0);
     /** A key from a membership: asked for anew once a day while it runs out within 10 days. */
     class QTimer *renew_timer = nullptr;
     qint64 renew_asked_ms = 0;
@@ -1437,6 +1459,16 @@ private:
     CoPlayRecent *coplay_recent = {};
     /** Why switching the start with the computer failed the last time; empty if it worked. */
     QString start_with_computer_error;
+    /**
+     * Start with the computer as the system said last (autostart::IsOn, autostart::Note), asked off the
+     * GUI thread by askStartWithComputer(): a Mac asks smd each time, 100 ms and more, and Settings ›
+     * General read it six times as it opened.
+     */
+    bool start_with_computer_on = false;
+    QString start_with_computer_note;
+    bool start_with_computer_asking = false;
+    bool start_with_computer_again = false;
+    void askStartWithComputer();
     QStringList audio_in_devices;
     QStringList audio_out_devices;
 };

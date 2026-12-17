@@ -44,6 +44,9 @@ import { WEAK_DEFAULT_PERCENT, WeakNote } from './weaknote.js';
 import { JoinError, Session } from './session.js';
 import { Skins, checkSupporterKey } from './skins.js';
 import { SupporterProof } from './supporterproof.js';
+import { EmoteSounds, ownedPacks } from './emotes.js';
+import { emotePackList, wantReleasedPacks } from './emotepacks.js';
+import { emoteFeeling, emoteOf, packEarned } from './emotemotion.js';
 import { KOFI_SHOP, SessionTally, openSupportNotice, supportNoticeDue, supportNoticeShown } from './supportnotice.js';
 import { GameNight, gameNightNote, openGameNight } from './gamenight.js';
 import { lengthText } from './recap.js';
@@ -59,11 +62,13 @@ import { resolveRoomLink, roomLinkName } from './roomlinks.js';
 import { parseRoomCode, resolveRoomCode } from './roomcode.js';
 import { PAGE_URL } from './servers.js';
 import { VoiceDialog } from './voicedialog.js';
+import { DEFAULT_VOLUME as PRESS_VOLUME, PressSounds } from './presssounds.js';
 import { SkinsDialog } from './skinsdialog.js';
 import { VideoPlayer } from './video.js';
 import { Upscaler } from './upscale.js';
 import { OwnMusic } from './ownmusic.js';
 import { appDownload, appLink, onPhoneOrTablet } from './applink.js';
+import { nameplateOf } from './nameplates.js';
 
 const $ = (id) => document.getElementById(id);
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -161,6 +166,8 @@ const SLOT_COLORS = ['#b18cff', '#00f2ff', '#34d399', '#f472b6', '#fbbf24', '#60
 
 let invite = null;
 let session = null;
+/** The looks server's list asked once for a look's own nameplate in the session (onState). */
+let platesAsked = false;
 let player = null;
 /** Mouse and keyboard for a game on the host's computer, when the host lets this player. */
 let keyMouse = null;
@@ -223,6 +230,61 @@ let lobbyOn = true;
 const skins = new Skins();
 // A supporter's heart in a session: the looks server's proof for this browser, never the key (supporterproof.js)
 const supporterProof = new SupporterProof();
+
+// ------------------------------------------------------------------ emotes (emotes.js)
+//
+// Somebody's emote at their name and over the picture, with its sound (each person mutes theirs);
+// ours from the stream menu, the keys 1 to 8 and the controller (Create held, then the D-pad or a
+// face button). The page buys no packs: the free one, every pack for a supporter (its Hello proves it).
+const emoteSounds = new EmoteSounds();
+/** Whether this session's Hello proved that we support the project. */
+let emoteSupporter = false;
+
+function emotePack() {
+  let pack = 'free';
+  try {
+    pack = localStorage.getItem('psrpt.emotePack') || 'free';
+  } catch (e) {
+    // A browser that keeps nothing: the free pack
+  }
+  return ownedPacks(emoteSupporter).includes(pack) ? pack : 'free';
+}
+
+function chooseEmotePack(pack) {
+  try {
+    localStorage.setItem('psrpt.emotePack', pack);
+  } catch (e) {
+    // kept for this visit only
+  }
+  showEmotePicker();
+}
+
+function sendEmote(pack, index) {
+  return !!session && ownedPacks(emoteSupporter).includes(pack) && session.sendEmote(pack, index);
+}
+
+function onEmote(e) {
+  // Your game night counts it: the same feeling from two or more is a moment (highlights.js)
+  const sent = emoteOf(e.pack, e.index);
+  if (sent && gameNight.running && nightEmotes.length < 64) {
+    nightEmotes.push({ id: e.slot + 1, name: emoteFeeling(e.pack, sent.emote.id) || sent.emote.id });
+  }
+  const known = hud.emote(e);
+  if (known) emoteSounds.play(e.pack, known.emote.id);
+}
+
+/** What the controller's button held is called, and its face buttons' symbols. */
+function emoteHold() {
+  const kind = pad ? pad.kind : 0;
+  return { holdName: kind === P.CONTROLLER_DUALSENSE ? 'Create' : kind === P.CONTROLLER_DUALSHOCK4 ? 'Share' : 'View',
+    padKind: kind === P.CONTROLLER_DUALSENSE || kind === P.CONTROLLER_DUALSHOCK4 ? 'ps' : 'xbox' };
+}
+
+function showEmotePicker() {
+  if (!menu) return;
+  menu.setEmotes(!!session && !!lastState, { owned: ownedPacks(emoteSupporter), packId: emotePack(), soundsOn: emoteSounds.on,
+    holdName: emoteHold().holdName, controller: !!(pad && pad.kind) });
+}
 // A supporter's proof ahead of the first session, so that joining does not wait for it
 checkSupporterKey(skins.supporterKey).then((c) => (c.valid ? supporterProof.refresh(skins.supporterKey) : null)).catch(() => {});
 // The card after a good session (supportnotice.js): how long and with whom, gathered while it runs
@@ -255,8 +317,20 @@ try {
 }
 const dualsense = new DualSense();
 const sound = new Sound();
+// The others' controller presses while the display shows the controllers (presssounds.js), in the page's sound
+const presses = new PressSounds();
 const camera = new Camera();
 let avatar = null; // {ref, data}
+/** Our picture as a url, for the entrance's stage under Controller skins (made again when it changes). */
+let ownPictureOf = { avatar: null, url: '' };
+function ownPicture() {
+  if (!avatar) return '';
+  if (ownPictureOf.avatar !== avatar) {
+    if (ownPictureOf.url) URL.revokeObjectURL(ownPictureOf.url);
+    ownPictureOf = { avatar, url: URL.createObjectURL(new Blob([avatar.data], { type: 'image/jpeg' })) };
+  }
+  return ownPictureOf.url;
+}
 let voiceOn = false;
 let micMuted = false;
 let deafened = false;
@@ -286,6 +360,8 @@ let talkTimer = 0;
 let nightTimer = 0;
 const nightPresses = new Map();
 const nightButtons = new Map();
+/** The emotes sent since the last half second ({id: slot + 1, name}), ours too. */
+const nightEmotes = [];
 let nightPending = null;
 const gameNight = new GameNight(() => (player ? player.grab(960) : Promise.resolve(null)));
 let idleTimer = 0;
@@ -303,7 +379,7 @@ let statsLast = { at: 0, bytes: 0, shown: 0, fragments: 0, nacks: 0 };
 let weakNote = new WeakNote();
 let numbers = { mbps: '0.0', fps: 0, loss: 0 };
 const prefs = { volume: 100, voiceVolume: 100, camSize: 1, camOn: false, mode: 'fit', zoom: 0, noStreams: false, showCams: true, picture: P.PICTURE_AUTO, quality: 'default',
-  musicVolume: 70, musicDuck: true, musicMuted: false };
+  musicVolume: 70, musicDuck: true, musicMuted: false, pressSounds: true, pressVolume: PRESS_VOLUME };
 
 // ------------------------------------------------------------------ small helpers
 
@@ -1683,7 +1759,16 @@ function makeSession() {
       if (!skins.supporter) return null;
       // A proof missing or older than 6 hours: asked for now, a few seconds at most
       await Promise.race([supporterProof.refresh(skins.supporterKey).catch(() => false), new Promise((r) => setTimeout(r, 3000))]);
-      return supporterProof.forHello(nonce);
+      const signed = await supporterProof.forHello(nonce);
+      emoteSupporter = !!signed;
+      // a supporter has every released pack: their files name them (emotepacks.js)
+      if (emoteSupporter) wantReleasedPacks();
+      return signed;
+    },
+    // The entrance we arrive in (Controller skins…): a supporter's, which their proof above covers
+    wears: () => {
+      const entrance = skinsDialog ? skinsDialog.entrance : '';
+      return entrance ? [`entrance:${entrance}`] : [];
     },
     want: wantFlags(),
     // The picture it asks for: the host decides (Auto), its console's own, or a smaller one it makes
@@ -1723,6 +1808,7 @@ function makeSession() {
     onChat,
     onChatFailed: chatFailed,
     onChatMarks,
+    onEmote,
     onBlob,
     onCamFragment,
     onClosed,
@@ -1928,6 +2014,7 @@ function enterStage(fresh = false) {
     applyWant();
     nightPresses.clear();
     nightButtons.clear();
+    nightEmotes.length = 0;
     nightPending = null;
     document.querySelector('.game-night-note')?.remove();
   }
@@ -2150,7 +2237,7 @@ function sampleNight() {
   const voice = new Map([...levels].map(([slot, v]) => [slot + 1, v]));
   const presses = new Map([...nightPresses].map(([slot, n]) => [slot + 1, n]));
   nightPresses.clear();
-  gameNight.sample(players, voice, presses, []);
+  gameNight.sample(players, voice, presses, nightEmotes.splice(0));
 }
 
 function leaveStage() {
@@ -2436,6 +2523,8 @@ function padTick() {
     }
   }
   const state = pad.read();
+  // The controller's emote wheel while Create is held
+  hud.setEmoteWheel({ ...pad.emoteCombo.wheel(performance.now()), ...emoteHold() });
   // The buttons as they are on the controller, also while its D-pad swipes on the touchpad
   const raw = pad.rawButtons !== undefined ? pad.rawButtons : state.buttons;
   shownController(session);
@@ -2569,6 +2658,15 @@ function applyFeedback(f, force) {
 }
 
 /** Everybody in the session, the way the display and the menu want them. */
+/** Bring your friends: this browser's invite code and how far it is (the looks server's), onto the friends card and panel. */
+function bringRefresh() {
+  // Only with friends on: an invite goes on the friend card
+  if (!friends || !friends.fr || !friends.fr.enabled) return;
+  supporterProof.invite().then((state) => {
+    if (state && friends) friends.setBring(state);
+  }).catch(() => {});
+}
+
 function playersNow() {
   const s = lastState;
   if (!s) return [];
@@ -2603,6 +2701,10 @@ function playersNow() {
     // 0: no controller at all (the keyboard and the controls on the screen count as one)
     controller: p.controller,
     avatarUrl: p.avatar.valid ? (blobUrls.get(P.hashKey(p.avatar.hash)) || '') : '',
+    // Their nameplate round the picture and in the name, as the host checked it ('' for none)
+    plate: p.plate || '',
+    // The entrance they arrive in, as the host checked it ('' for Pop in)
+    entrance: p.entrance || '',
     // How their controller looks: a free colour, or a skin once it is here and checked
     ...lookOf(p),
   }));
@@ -2879,6 +2981,12 @@ function stopDesktop() {
 function onState(s) {
   const before = lastState;
   lastState = s;
+  if (!before) showEmotePicker();
+  // A look's own nameplate this page does not know yet: the looks server's list once, then drawn
+  if (!platesAsked && s.participants.some((p) => p.plate && !nameplateOf(p.plate))) {
+    platesAsked = true;
+    looksSource().list().then(() => hud.rebuild()).catch(() => {});
+  }
   supportTally.see(playersNow().map((p) => ({ ...p, ...padOfPlayer(p) })));
   updateKeyMouse(s);
   updateDesktop(s);
@@ -3283,6 +3391,28 @@ function onInputs(inputs) {
     nightButtons.set(p.slot, p.buttons >>> 0);
   }
   hud.setPadStates(states);
+  pressLook(states);
+}
+
+/** The others' presses heard with the picture of them, from where each controller is drawn; ours stay silent. */
+function pressLook(states) {
+  if (!sound.context) return;
+  presses.useContext(sound.context);
+  presses.configure({ on: prefs.pressSounds && hud.wantPads, volume: prefs.pressVolume });
+  presses.look(states, playersNow(), lastState ? lastState.yourSlot : -1, (slot) => hud.padPlace(slot));
+}
+
+/** "Hear their button presses" and its volume (Voice & webcam › Friends' controllers), as the app's. */
+function setPressSounds(on, volume) {
+  if (on !== undefined) {
+    prefs.pressSounds = !!on;
+    remember('psrpt.pressSounds', prefs.pressSounds ? '1' : '0');
+  }
+  if (volume !== undefined) {
+    prefs.pressVolume = Math.max(0, Math.min(100, Math.round(volume)));
+    remember('psrpt.pressVolume', prefs.pressVolume);
+  }
+  presses.configure({ on: prefs.pressSounds && hud.wantPads && !!sound.context, volume: prefs.pressVolume });
 }
 
 // ------------------------------------------------------------------ chat
@@ -3830,6 +3960,12 @@ function keyLabel(code) {
 
 function start() {
   pad = new Pad(typing);
+  // Create held in a session: the emote wheel (controllers.js EmoteCombo)
+  pad.emotesActive = () => !!session && !!lastState && !menu.open;
+  pad.emoteCombo.send = sendEmote;
+  pad.emoteCombo.packs = () => ownedPacks(emoteSupporter);
+  pad.emoteCombo.packNow = emotePack;
+  pad.emoteCombo.packChosen = chooseEmotePack;
   touch = new TouchControls(ui.touch, ui.screen);
   pad.touch = touch;
   pad.dualsense = dualsense;
@@ -3861,6 +3997,10 @@ function start() {
   prefs.musicVolume = Number.isFinite(musicVolume) ? Math.max(0, Math.min(100, Math.round(musicVolume))) : 70;
   prefs.musicDuck = recall('psrpt.musicDuck', '1') !== '0';
   prefs.musicMuted = recall('psrpt.musicMuted') === '1';
+  // The others' controller presses: on, quiet, unless changed
+  prefs.pressSounds = recall('psrpt.pressSounds', '1') !== '0';
+  const pressVolume = Number(recall('psrpt.pressVolume', String(PRESS_VOLUME)));
+  prefs.pressVolume = Number.isFinite(pressVolume) ? Math.max(0, Math.min(100, Math.round(pressVolume))) : PRESS_VOLUME;
   sound.setGameVolume(prefs.volume / 100);
   sound.setVoiceVolume(prefs.voiceVolume / 100);
   sound.setMusicVolume(prefs.musicVolume / 100);
@@ -3883,6 +4023,8 @@ function start() {
 
   // ------------------------------------------------ the display, the menu, the options
   hud = new Hud($('hud'), hudSettings);
+  // Entrances play their sounds with the emotes' (their switch is the picker's)
+  hud.setEntranceSounds(emoteSounds.on);
   lobby = new Lobby($('lobby'));
   connect = new ConnectScreen(ui.connect, { onAction: connectAction });
   hud.skinOf = (player) => (player && player.skinKey ? peerSkins.get(player.skinKey) || null : null);
@@ -3895,6 +4037,34 @@ function start() {
   });
   menu = new StreamMenu($('menu'), {
     onLeave: askLeave,
+    // An emote from the picker: back to the game, where it plays
+    onEmote: (pack, index) => {
+      if (sendEmote(pack, index)) menu.close();
+    },
+    onEmotePack: chooseEmotePack,
+    onEmoteSounds: () => {
+      emoteSounds.on = !emoteSounds.on;
+      if (hud) hud.setEntranceSounds(emoteSounds.on);
+      showEmotePicker();
+    },
+    onEmoteGet: (pack) => {
+      // An earned pack (Kindred) is never sold: its button opens one's friends, to bring three
+      if (packEarned(pack)) {
+        menu.close();
+        if (friends) friends.show();
+        return;
+      }
+      // The pack's own Ko-fi item once the looks server names it; the window opened at once (a pop-up
+      // blocker lets only a click's own window through), its address set when the list answers
+      const w = window.open('', '_blank');
+      if (w) w.opener = null;
+      emotePackList().then((list) => {
+        const kofi = list.get(pack) && list.get(pack).kofi;
+        const url = kofi && /^[a-z0-9]{1,40}$/i.test(kofi) ? `https://ko-fi.com/s/${kofi}` : KOFI_SHOP;
+        if (w) w.location.href = url;
+        else window.open(url, '_blank', 'noopener');
+      });
+    },
     onChat: () => {
       menu.close();
       openChat(true);
@@ -4077,8 +4247,18 @@ function start() {
       if (pad.kind === 'skin') window.open(listed && listed.kofi ? `https://ko-fi.com/s/${listed.kofi}` : KOFI_SHOP, '_blank', 'noopener');
       else if (skinsDialog) skinsDialog.show();
     },
+    // Bring your friends: 20 minutes played with the friend we came through, vouched for with this browser's key
+    onVouch: (r) => supporterProof.vouch(r),
+    onBring: () => bringRefresh(),
   });
   friendsPad();
+  setInterval(bringRefresh, 3600 * 1000);
+  // Bring your friends counts the time played together: every half minute in a session, who else is in it
+  setInterval(() => {
+    if (!session || !session.welcome || !lastState) return;
+    const names = playersNow().filter((p) => !p.you).map((p) => p.name);
+    if (names.length) friends.played(names, 30000);
+  }, 30000);
   $('friends-button').addEventListener('click', () => friends.show());
   showFriendsCount(0, 0);
 
@@ -4377,6 +4557,8 @@ function start() {
       canVoice: Sound.supported(),
       musicVolume: prefs.musicVolume,
       musicDuck: prefs.musicDuck,
+      pressSounds: prefs.pressSounds,
+      pressVolume: prefs.pressVolume,
     }),
     onPref: (name, value) => {
       if (name === 'voice') remember('psrpt.voice', value ? '1' : '0');
@@ -4384,6 +4566,8 @@ function start() {
       else if (name === 'voiceVolume') setVoiceVolume(value);
       else if (name === 'musicVolume') setMusicVolume(value);
       else if (name === 'musicDuck') setMusicDuck(value);
+      else if (name === 'pressSounds') setPressSounds(value, undefined);
+      else if (name === 'pressVolume') setPressSounds(undefined, value);
       else if (name === 'showCams') {
         prefs.showCams = !!value;
         remember('psrpt.cams', value ? '1' : '0');
@@ -4410,7 +4594,7 @@ function start() {
   // One's own controller: the Controller shape, a free colour, the supporter key (js/skinsdialog.js)
   const skinsWindow = $('skins');
   skinsDialog = new SkinsDialog(skinsWindow, $('skins-body'), skins, { onChange: refreshOwnLook, heldKind: () => (pad ? pad.kind : 0),
-    ownPad: () => (pad ? pad.read() : null) });
+    ownPad: () => (pad ? pad.read() : null), ownName: () => $('join-name').value.trim(), ownPicture });
   $('skins-close').addEventListener('click', () => skinsWindow.close());
   $('join-skins').addEventListener('click', () => skinsDialog.show());
   $('keys-close').addEventListener('click', () => keys.close());
@@ -4441,6 +4625,14 @@ function start() {
   // ------------------------------------------------ keys and the mouse
   window.addEventListener('keydown', (e) => {
     if (ui.stage.hidden) return;
+    // 1 to 8 in a session: an emote of the chosen pack, unless the keyboard plays with that key
+    const digit = /^(?:Digit|Numpad)([1-8])$/.exec(e.code);
+    if (digit && session && lastState && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !typing() && !menu.open
+        && !friends.isOpen && ui.chat.hidden && !(pad && pad.keyboardOn && pad.keypad.bound('k:' + e.code))) {
+      e.preventDefault();
+      if (!e.repeat) sendEmote(emotePack(), Number(digit[1]) - 1);
+      return;
+    }
     // When it did not work: Return joins again (or goes back), Escape goes back, as the app's screen
     if (connectFailure) {
       if (e.key === 'Escape') {

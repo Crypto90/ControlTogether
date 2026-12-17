@@ -198,8 +198,9 @@ struct BigCam: View {
 }
 
 /**
- One of the apps' sounds (ct_sound: a turn's note, the speaker test), played once; stop() ends it
- early. 16-bit stereo at 48 kHz from the shared core, played as the system plays a short file.
+ One of the apps' sounds (a turn's note, the speaker test), played once; stop() ends it early. Recorded:
+ web/sounds/<name>.flac in the app (ct_sound_file names it; scripts/sounds/make_real_sounds.py), the
+ desktop's and the page's file, played as the system plays a short file.
  */
 final class CtSound: NSObject, AVAudioPlayerDelegate {
     private var player: AVAudioPlayer?
@@ -209,11 +210,9 @@ final class CtSound: NSObject, AVAudioPlayerDelegate {
 
     init(_ kind: Int32) {
         super.init()
-        let frames = ct_sound(kind, nil, 0)
-        guard frames > 0 else { return }
-        var pcm = [Int16](repeating: 0, count: frames * 2)
-        let made = ct_sound(kind, &pcm, frames)
-        player = try? AVAudioPlayer(data: Self.wave(pcm, frames: made))
+        guard let name = ct_sound_file(kind),
+              let url = LivePageFiles.bundleWeb?.appendingPathComponent("sounds/\(String(cString: name)).flac") else { return }
+        player = try? AVAudioPlayer(contentsOf: url)
         player?.delegate = self
     }
 
@@ -250,19 +249,6 @@ final class CtSound: NSObject, AVAudioPlayerDelegate {
     static func turn(_ kind: Int32) {
         CtSound(kind).play()
         UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: kind == Int32(CT_SOUND_TURN_NOW) ? 1 : 0.7)
-    }
-
-    /// The samples as a WAV file in memory.
-    private static func wave(_ pcm: [Int16], frames: Int) -> Data {
-        var d = Data()
-        func put32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
-        func put16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
-        let bytes = UInt32(frames * 4)
-        d.append(contentsOf: Array("RIFF".utf8)); put32(36 + bytes); d.append(contentsOf: Array("WAVE".utf8))
-        d.append(contentsOf: Array("fmt ".utf8)); put32(16); put16(1); put16(2); put32(48000); put32(48000 * 4); put16(4); put16(16)
-        d.append(contentsOf: Array("data".utf8)); put32(bytes)
-        pcm.withUnsafeBytes { d.append(contentsOf: $0.prefix(Int(bytes))) } // little-endian already, as WAV wants
-        return d
     }
 }
 

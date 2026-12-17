@@ -25,8 +25,13 @@ import { button, el } from '../dom.js';
 import { icon } from '../menu.js';
 import { ask, group, menuUnder, pill, row, toggle } from '../setparts.js';
 import { FriendsClient, MUTE_FOREVER } from './client.js';
-import { GiftSheet, GiftSource, giftCard } from './giftview.js';
+import { GiftSource, giftCard } from './giftview.js';
+import { ShopView } from '../shopview.js';
 import { padBadge, padName, padOf } from './padbadge.js';
+import { plateFrame, plateName } from '../plateview.js';
+import { drawFrame, nameplateOf } from '../nameplates.js';
+import { onPlateArt, plateArt } from '../platesart.js';
+import { BRING_MINUTES } from './client.js';
 import { KofiLink } from '../kofilink.js';
 import { DEFAULT_LOOKS_URL } from '../servers.js';
 import * as push from './push.js';
@@ -118,6 +123,20 @@ function avatar(size) {
     face.classList.toggle('picture', ok);
     dot.hidden = !presence;
     dot.className = `fr-dot ${V.stateTone(presence)}`;
+  };
+  // A nameplate's frame round the picture (plateview.js), under the status dot; '' for none
+  let plateId = '';
+  let frame = null;
+  a.setPlate = (id, hover = null) => {
+    const want = typeof id === 'string' ? id : '';
+    if (want === plateId) return;
+    plateId = want;
+    if (frame) {
+      frame.stop();
+      frame.remove();
+    }
+    frame = plateFrame(want, size, { hover });
+    if (frame) a.insertBefore(frame, dot);
   };
   return a;
 }
@@ -447,6 +466,14 @@ export class FriendsPanel {
     this.fr.addEventListener('request', (e) => this.event('request', e.detail));
     this.fr.addEventListener('message', (e) => this.event('message', e.detail));
     this.fr.addEventListener('hosting', (e) => this.event('hosting', e.detail));
+    // Bring your friends: 20 minutes played with the one we came through, vouched for by the app or page
+    this.fr.addEventListener('vouch', (e) => {
+      const d = e.detail;
+      if (!this.o.onVouch || !d) return;
+      Promise.resolve(this.o.onVouch(d.r)).then((done) => {
+        if (done) this.fr.vouched(d.fp);
+      }).catch(() => {});
+    });
     document.addEventListener('visibilitychange', () => {
       if (this.isOpen) this.render();
     });
@@ -619,6 +646,20 @@ export class FriendsPanel {
     this.fr.setPad(this.profile.pad);
   }
 
+  /** The own nameplate (nameplates.js id, '' for none), as friends see it round the picture and in the name. */
+  setPlate(id) {
+    this.profile.plate = typeof id === 'string' ? id : '';
+    this.fr.setPlate(this.profile.plate);
+    // Every nameplate comes with the looks server's list (nameplates.js): asked for once, then drawn
+    if (this.profile.plate && !nameplateOf(this.profile.plate)) {
+      this.giftSource.list().then(() => {
+        this.friendsKey = '';
+        if (this.isOpen) this.render();
+      }).catch(() => {});
+    }
+    if (this.isOpen) this.render();
+  }
+
   /** What this browser is doing, for the status ("Playing … with friends"); empty when nothing. */
   /** A host's ask in a session whether we are its friend: our proof, or null (FriendsClient.answerFriendAsk). */
   answerFriendAsk(ask, helloNonce) {
@@ -706,6 +747,7 @@ export class FriendsPanel {
 
   close() {
     if (!this.isOpen || inAppSettings()) return;
+    if (this.shop.open) this.shop.close();
     this.isOpen = false;
     clearInterval(this.nowTimer);
     this.root.classList.remove('shown');
@@ -738,6 +780,12 @@ export class FriendsPanel {
       this.subscribe().then(() => this.notified());
     }
     if (!this.fr.enabled) this.pushTried = false;
+    // Friends came on: Bring your friends' invite, once each time (the app or page asks the looks server)
+    if (this.fr.enabled && !this.bringAsked && this.o.onBring) {
+      this.bringAsked = true;
+      this.o.onBring();
+    }
+    if (!this.fr.enabled) this.bringAsked = false;
     if (this.fr.enabled && this.pendingLink && this.isOpen) this.takePendingLink();
     if (this.o.onCount) this.o.onCount(this.news, this.online);
     if (this.isOpen) this.render();
@@ -775,10 +823,11 @@ export class FriendsPanel {
     this.listsFace = this.buildLists();
     this.chatFace = this.buildChat();
     this.sheetFace = this.buildSheet();
-    this.giftSheet = new GiftSheet({
+    // The gift shop (../shopview.js): over the whole window, the panel behind it
+    this.shop = new ShopView({
       source: this.giftSource,
       send: (fp, gift) => this.fr.sendGift(fp, gift),
-      back: () => {
+      closed: () => {
         this.sheet = '';
         this.render();
         this.focusFirst();
@@ -791,12 +840,10 @@ export class FriendsPanel {
       },
       open: (url) => (this.o.onOpenUrl ? this.o.onOpenUrl(url) : window.open(url, '_blank', 'noopener')),
       kofi: this.kofi,
-      field, pillButton, iconButton,
     });
-    this.giftFace = this.giftSheet.face;
     this.setFace = this.buildSettings();
-    this.panel.append(this.offFace, this.listsFace, this.chatFace, this.sheetFace, this.giftFace, this.setFace);
-    this.root.append(veil, this.panel);
+    this.panel.append(this.offFace, this.listsFace, this.chatFace, this.sheetFace, this.setFace);
+    this.root.append(veil, this.panel, this.shop.el);
     document.body.append(this.root);
   }
 
@@ -806,19 +853,24 @@ export class FriendsPanel {
     if (e.key === 'Escape' && !e.defaultPrevented) {
       e.preventDefault();
       e.stopPropagation();
-      // An emoji picker of the chat first
+      // The shop over the panel first, then an emoji picker of the chat
+      if (this.shop.open) {
+        this.shop.close();
+        return;
+      }
       if (this.closeChatPickers()) return;
       this.close();
       return;
     }
-    // The keys stay in the panel while it is open
+    // The keys stay in the panel (or the shop over it) while it is open
     if (e.key === 'Tab') {
-      const items = Array.from(this.currentFace().querySelectorAll('button, input, select, a[href]'))
+      const box = this.shop.open ? this.shop.el : this.currentFace();
+      const items = Array.from(box.querySelectorAll('button, input, select, a[href]'))
         .filter((n) => !n.disabled && n.getClientRects().length > 0 && !n.closest('[inert]'));
       if (!items.length) return;
       const first = items[0];
       const last = items[items.length - 1];
-      if (!this.panel.contains(document.activeElement)) {
+      if (!(this.shop.open ? this.shop.el : this.panel).contains(document.activeElement)) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
       } else if (e.shiftKey && document.activeElement === first) {
@@ -932,6 +984,8 @@ export class FriendsPanel {
     this.listScroll = el('div', 'fr-scroll');
     this.friendsTab = el('div', 'fr-tab');
     this.friendsTab.append(this.buildAdd());
+    this.bringCard = this.buildBring();
+    this.friendsTab.append(this.bringCard);
     this.requestsHead = heading('REQUESTS');
     this.requestsList = el('div', 'fr-list');
     this.requestsList.dataset.name = 'requests';
@@ -1003,6 +1057,171 @@ export class FriendsPanel {
     c.append(el('div', 'fr-card-title', 'Add a friend'), this.linkField, this.lookErrorLine, this.lookedRow, this.noteField,
       this.alreadyLine, this.requestButton, el('div', 'fr-rule'), this.codeRow, mine);
     return c;
+  }
+
+  // ------------------------------------------------------------ Bring your friends (docs/friends.md)
+
+  /**
+   * The card at the top of the list: the Kindred set for three friends new to ControlTogether who
+   * each play 20 minutes with one; who came so far and how long they played; one's link to share.
+   * Shown while the looks server gave an invite code and the set is not one's yet (setBring()).
+   */
+  buildBring() {
+    const c = el('section', 'fr-bring');
+    c.setAttribute('aria-label', 'Bring your friends');
+    c.hidden = true;
+    const prize = document.createElement('canvas');
+    prize.className = 'fr-bring-prize';
+    prize.setAttribute('aria-hidden', 'true');
+    this.bringPrize = prize;
+    const words = el('div', 'fr-bring-words');
+    words.append(el('div', 'fr-bring-kick', 'BRING YOUR FRIENDS'), el('b', 'fr-bring-title', 'The Kindred set, never sold'),
+      el('p', '', `Invite three friends who are new to ControlTogether. Once each has played with you for ${BRING_MINUTES} minutes, the whole set is yours.`));
+    const pieces = el('div', 'fr-bring-pieces');
+    for (const word of ['Skin', 'Nameplate', 'Emotes', 'Entrance', 'Look']) pieces.append(el('span', '', word));
+    this.bringSlots = el('div', 'fr-bring-slots');
+    this.bringHow = el('p', 'fr-bring-how', 'Give a friend your friend link. When they are new to ControlTogether and add you with it, they count once they have played with you for '
+      + `${BRING_MINUTES} minutes, in your session or theirs. Three friends, from more than one home and on more than one day, bring you the set: `
+      + 'a controller skin, a nameplate, emotes, an entrance and a stream look, made for it and never sold, not even to supporters.');
+    this.bringHow.hidden = true;
+    const share = pillButton('primary', 'Share your friend link', '', () => this.shareLink(share));
+    const how = pillButton('', 'How it works', '', () => {
+      this.bringHow.hidden = !this.bringHow.hidden;
+      how.setAttribute('aria-expanded', String(!this.bringHow.hidden));
+    });
+    how.setAttribute('aria-expanded', 'false');
+    const buttons = el('div', 'fr-bring-buttons');
+    buttons.append(share, how);
+    c.append(prize, words, pieces, this.bringSlots, buttons, this.bringHow);
+    return c;
+  }
+
+  /**
+   * Bring your friends from the app or page: {r, rewarded, code} of the looks server's invite; null
+   * hides the card. The set's code, the first time it is there, opens the card that says so.
+   */
+  setBring(state) {
+    this.bring = state && typeof state.r === 'string' ? { r: state.r, rewarded: !!state.rewarded } : null;
+    if (this.bring) this.fr.setInvite(this.bring.r);
+    if (this.isOpen) this.render();
+    if (state && state.rewarded && typeof state.code === 'string' && state.code && !recall('ct.bring.shown')) this.showEarned(state.code);
+  }
+
+  /** Some time played together in a session with these players (their names): Bring your friends counts it. */
+  played(names, ms) {
+    return this.fr.played(names, ms);
+  }
+
+  /**
+   * The set is one's: the friends who came, the five pieces, and Put it on (the apps: their
+   * Controller skins with the code; the page: the code to enter in the app).
+   */
+  showEarned(code) {
+    remember('ct.bring.shown', '1');
+    const d = el('dialog', 'dialog ask-card fr-earned');
+    d.setAttribute('aria-label', 'The Kindred set is yours');
+    const faces = el('div', 'fr-earned-faces');
+    for (const f of this.fr.bring.brought.slice(0, 3)) {
+      const pic = avatar(52);
+      pic.set(f.avatar, f.name);
+      faces.append(pic);
+    }
+    const names = this.fr.bring.brought.slice(0, 3).map((f) => f.name).filter((n) => n);
+    const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] || 'Your friends';
+    const pieces = el('div', 'fr-bring-pieces fr-earned-pieces');
+    for (const word of ['Controller skin', 'Nameplate', '8 emotes', 'Entrance', 'Stream look']) pieces.append(el('span', '', word));
+    const words = this.o.onEarned
+      ? `${who} came because of you. Five pieces nobody can buy, and everybody you play with sees them.`
+      : `${who} came because of you. Five pieces nobody can buy. They are for the app: in Controller skins, Redeem a code, enter ${code}.`;
+    const close = () => d.close();
+    const later = pillButton('', 'Later', '', close, false);
+    const put = pillButton('primary', this.o.onEarned ? 'Put it on' : 'Copy the code', '', async () => {
+      if (this.o.onEarned) this.o.onEarned(code);
+      else await copyText(code);
+      close();
+    }, false);
+    const buttons = el('div', 'fr-bring-buttons fr-earned-buttons');
+    buttons.append(later, put);
+    d.append(el('div', 'fr-bring-kick', 'YOU BROUGHT YOUR FRIENDS'), el('h2', '', 'The Kindred set is yours'), faces, el('p', '', words), pieces, buttons);
+    d.addEventListener('close', () => d.remove());
+    document.body.append(d);
+    d.showModal();
+  }
+
+  /** One's friend link: shared where the system can, else copied (for the app or a web browser). */
+  async shareLink(from) {
+    const link = this.fr.webLink || this.fr.link;
+    if (navigator.share && link) {
+      try {
+        await navigator.share({ title: 'Play with me on ControlTogether', url: link });
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+      }
+    }
+    menuUnder(from, [
+      ['For the app', () => this.copy(this.fr.link, 'link')],
+      ['For a web browser', () => this.copy(this.fr.webLink, 'link')],
+    ]);
+  }
+
+  renderBring() {
+    const c = this.bringCard;
+    c.hidden = !this.bring || this.bring.rewarded;
+    if (c.hidden) return;
+    const { brought } = this.fr.bring;
+    const key = JSON.stringify(brought);
+    if (key !== this.bringKey) {
+      this.bringKey = key;
+      const slots = [];
+      for (let i = 0; i < 3; i++) {
+        const f = brought[i];
+        const slot = el('span', 'fr-bring-slot' + (f ? (f.done ? ' done' : ' half') : ''));
+        if (f && f.avatar) slot.style.backgroundImage = `url("${f.avatar}")`;
+        else slot.textContent = f ? (f.name || '?').charAt(0).toUpperCase() : String(i + 1);
+        slot.setAttribute('aria-hidden', 'true');
+        slots.push(slot);
+      }
+      const done = brought.filter((f) => f.done).length;
+      const playing = brought.find((f) => !f.done);
+      const line = el('small', '', `${Math.min(done, 3)} of 3` + (playing ? ` · ${playing.name || 'A friend'}: ${playing.minutes} of ${BRING_MINUTES} min` : ''));
+      this.bringSlots.replaceChildren(...slots, line);
+      this.bringSlots.setAttribute('aria-label', line.textContent);
+    }
+    if (!this.bringDrawn) {
+      this.bringDrawn = true;
+      const ctx = this.bringPrize.getContext('2d');
+      const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1));
+      this.bringPrize.width = 128 * dpr;
+      this.bringPrize.height = 128 * dpr;
+      if (ctx) {
+        ctx.scale(dpr, dpr);
+        const face = new Image();
+        const draw = () => {
+          ctx.clearRect(0, 0, 128, 128);
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(64, 64, 34, 0, Math.PI * 2);
+          ctx.clip();
+          if (face.complete && face.naturalWidth) ctx.drawImage(face, 30, 30, 68, 68);
+          else {
+            const g = ctx.createLinearGradient(0, 30, 0, 98);
+            g.addColorStop(0, '#8c52ff');
+            g.addColorStop(1, '#f0469b');
+            ctx.fillStyle = g;
+            ctx.fillRect(30, 30, 68, 68);
+          }
+          ctx.restore();
+          drawFrame(ctx, nameplateOf('kindred'), 64, 64, 34, 2.0, plateArt('kindred'), dpr);
+        };
+        face.onload = draw;
+        // Kindred's nameplate's pictures (and the looks server's list) once they are here
+        onPlateArt((id) => { if (id === 'kindred') draw(); });
+        if (!nameplateOf('kindred')) this.giftSource.list().then(draw).catch(() => {});
+        if (this.profile.avatarUrl) face.src = this.profile.avatarUrl;
+        draw();
+      }
+    }
   }
 
   /** Copies the own code or link; its title says Copied for a moment. */
@@ -1336,6 +1555,9 @@ export class FriendsPanel {
     this.joinSwitch = toggle('Friends can join my sessions', true, (on) => {
       this.fr.friendsJoin = on ? 'always' : 'never';
     });
+    this.ownedSwitch = toggle('Show what I own', true, (on) => {
+      this.fr.setShareOwned(on);
+    });
     this.seeGroup = group('What friends see', [
       row({ title: 'Show my status', subtitle: 'Online, away or busy, and when you are free. Off: you look offline to everybody and still see your friends.', switch: this.statusSwitch }),
       row({ title: 'Show what I play', subtitle: 'The game and the console, e.g. “Playing Astro Bot on PS5”.', switch: this.gameSwitch }),
@@ -1343,6 +1565,10 @@ export class FriendsPanel {
       ...(this.o.hosts ? [row({ title: 'Friends can join my sessions',
         subtitle: 'While you host, friends see your session with Join. They come in as the session\'s Who gets in says: Ask to join, Join as viewers or Join and play.',
         switch: this.joinSwitch })] : []),
+      // The apps own what they redeem; a browser owns nothing it could show (docs/friends-protocol.md "Owned")
+      ...(this.o.hosts ? [row({ title: 'Show what I own',
+        subtitle: 'Your looks, skins, nameplates, emotes and entrances, so that nobody gives you something twice. As a supporter, friends see that you have everything.',
+        switch: this.ownedSwitch })] : []),
     ]);
 
     // (Notifications are under General, as the app has them: js/generaldialog.js)
@@ -1547,7 +1773,9 @@ export class FriendsPanel {
   giveGift(f) {
     if (!f || !f.fp) return;
     this.sheet = 'gift';
-    this.giftSheet.start({ fp: f.fp, name: f.name || '' });
+    // What the friend has already (their apps told it: docs/friends-protocol.md "Owned"), so nothing comes twice
+    this.shop.start({ mode: 'friend', friend: { fp: f.fp, name: f.name || '', owned: f.owned || null },
+      who: { name: f.name || '', picture: SAFE_PICTURE.test(f.avatar || '') ? f.avatar : '', plate: f.plate || '' } });
     this.render();
   }
 
@@ -1750,19 +1978,16 @@ export class FriendsPanel {
     // A page of the app's Settings (ctFriends.settings): its settings, whatever was pressed
     if (this.face === 'settings' || inAppSettings()) return this.setFace;
     if (!this.fr.enabled) return this.offFace;
-    if (this.sheet === 'gift') return this.giftFace;
-    if (this.sheet) return this.sheetFace;
+    // The gift shop is over the window: the panel shows what it showed
+    if (this.sheet && this.sheet !== 'gift') return this.sheetFace;
     return this.chat ? this.chatFace : this.listsFace;
   }
 
   render() {
     if (!this.isOpen) return;
     const face = this.currentFace();
-    for (const f of [this.offFace, this.listsFace, this.chatFace, this.sheetFace, this.giftFace, this.setFace]) f.hidden = f !== face;
-    if (face === this.giftFace) {
-      this.giftSheet.render();
-      return;
-    }
+    for (const f of [this.offFace, this.listsFace, this.chatFace, this.sheetFace, this.setFace]) f.hidden = f !== face;
+    if (this.shop.open) this.shop.render();
     if (face === this.offFace) this.renderOff();
     else if (face === this.listsFace) this.renderLists();
     else if (face === this.chatFace) this.renderChat();
@@ -1796,7 +2021,9 @@ export class FriendsPanel {
   renderLists() {
     const fr = this.fr;
     this.ownAvatar.set(this.profile.avatarUrl, this.profile.name || '?', V.ownPresence(fr.myState));
+    this.ownAvatar.setPlate(this.profile.plate || '', this.ownAvatar);
     this.ownName.textContent = this.profile.name || 'No name yet';
+    plateName(this.ownName, this.profile.name ? this.profile.plate || '' : '');
     if (this.stateSelect.value !== fr.myState) this.stateSelect.value = fr.myState;
     if (document.activeElement !== this.freeField.input && this.freeField.input.value !== fr.myFree) this.freeField.input.value = fr.myFree;
     this.offline.hidden = fr.online;
@@ -1833,14 +2060,19 @@ export class FriendsPanel {
 
     this.requestsHead.hidden = requests.length === 0;
     this.fill(this.requestsList, JSON.stringify(requests), () => requests.map((r) => this.requestRow(r)));
+    this.renderBring();
     this.friendsHead.hidden = friends.length === 0;
     this.noFriends.hidden = friends.length > 0 || requests.length > 0;
     // The names of friends' skins come with the looks server's list (once; a list that did not come leaves them out)
-    if (!this.padNamesAsked && friends.some((f) => f.pad && f.pad.kind === 'skin')) {
+    if (!this.padNamesAsked && friends.some((f) => (f.pad && f.pad.kind === 'skin') || (f.plate && !nameplateOf(f.plate)))) {
       this.padNamesAsked = true;
-      this.giftSource.list().then(() => { if (this.isOpen) this.render(); });
+      // The looks' own nameplates come with the list too (giftview.js adds them)
+      this.giftSource.list().then(() => {
+        this.friendsKey = '';
+        if (this.isOpen) this.render();
+      });
     }
-    this.fill(this.friendsList, JSON.stringify([friends, !!this.giftSource.listed]), () => friends.map((f) => this.friendRow(f)));
+    this.fill(this.friendsList, JSON.stringify([friends, !!this.giftSource.listed, this.friendsKey]), () => friends.map((f) => this.friendRow(f)));
 
     const chats = fr.chats;
     this.newGroupButton.hidden = friends.length === 0;
@@ -1887,9 +2119,11 @@ export class FriendsPanel {
     });
     const pic = avatar(40);
     pic.set(f.avatar, f.name, f.state);
+    // Their nameplate: its frame round the picture (moving where the pointer is), its colours in the name
+    pic.setPlate(f.plate, r);
     const col = el('div', 'fr-friend-words');
     const name = el('div', 'fr-friend-name');
-    name.append(el('b', '', f.name || 'A friend'));
+    name.append(plateName(el('b', '', f.name || 'A friend'), f.name ? f.plate : ''));
     if (f.checked) {
       const shield = icon('shield', 13, 'fr-checked');
       shield.removeAttribute('aria-hidden');
@@ -2260,6 +2494,7 @@ export class FriendsPanel {
     this.gameSwitch.checked = fr.showGame;
     this.readSwitch.checked = fr.readReceipts;
     this.joinSwitch.checked = fr.friendsJoin !== 'never';
+    this.ownedSwitch.checked = fr.shareOwned;
 
     // The own devices
     this.devicesGroup.hidden = !on;

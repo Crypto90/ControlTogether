@@ -27,7 +27,10 @@ PadView 1.0 PadView.qml
 SkinPad 1.0 SkinPad.qml
 PlayerPad 1.0 PlayerPad.qml
 PadBadge 1.0 PadBadge.qml
+Nameplate 1.0 Nameplate.qml
+NameText 1.0 NameText.qml
 PadShape 1.0 PadShape.qml
+StageGround 1.0 StageGround.qml
 PillButton 1.0 PillButton.qml
 PopupCard 1.0 PopupCard.qml
 RadioButton 1.0 RadioButton.qml
@@ -60,3 +63,6 @@ Toast 1.0 Toast.qml
 PanelFrame 1.0 PanelFrame.qml
 ProgressSteps 1.0 ProgressSteps.qml
 ProgressDialog 1.0 ProgressDialog.qml
+EmoteView 1.0 EmoteView.qml
+EmotePicker 1.0 EmotePicker.qml
+EntranceView 1.0 EntranceView.qml

@@ -27,8 +27,43 @@
 //                                               a big tile in the lobby); false when nothing was. In
 //                                               Settings › Overlays only naming a preset or "Sure?"
 //                   ctHud.focus()               the remote comes into the display: where it starts in it
+//                   ctHud.emote(json)           somebody's emote, ours too: {slot, id, pack, index} (ct_callbacks.emote),
+//                                               played with its sound unless ctHud.emoteSounds(false)
+//                   ctHud.emoteWheel(json)      the controller's wheel while Create is held ({wheel: {...}}, ct_emote_pad)
+//                   ctHud.react(json)           the app's menu asks to send one: the picker over the picture,
+//                                               {owned, packId, soundsOn, holdName, controller}; closes by itself
+//                   ctHud.pressSounds(on, volume)  the others' controller presses heard (presssounds.js), as the
+//                                               app's Settings › Sound & Wi-Fi say: on, and how loud (0..100)
+//                   ctHud.emotePack(base64)     a premium emote pack's file the app has fetched and checked
+//                                               (ct_emote_pack_check), after an emotePackWanted or before
+//                   ctHud.plates(text)          the looks server's list (every nameplate), after a plates
+//                   ctHud.plateArt(base64)      a nameplate's pictures file the app has fetched and checked
+//                                               (ct_plate_art_check), after a plateArtWanted
+//                   ctHud.entrance(base64)      a premium entrance's file the app has fetched and checked
+//                                               (ct_entrance_check), after an entranceWanted
+//   display -> app  {type: 'emote', pack, index}   one chosen in the picker (ct_session_emote, ct_host_emote)
+//                   {type: 'emotePack', pack}   the picker's or the wheel's pack chosen (kept by the app)
+//                   {type: 'emoteSounds', on}   the picker's sound switch
+//                   {type: 'pressPcm', rate, pcm}  while live: the others' presses as heard here, for the stream's mix
+//                                               (CT_LIVE_PRESSES): interleaved stereo 16-bit little endian, base64
+//                   {type: 'emoteGet', pack}    "Get it" on a pack not owned
+//                   {type: 'emotePackWanted', pack}  a premium pack's pictures and sounds are needed: the app
+//                                               fetches its file from the looks server (or has it) and
+//                                               hands it over with ctHud.emotePack; nothing if it cannot
+//                   {type: 'plates'}            a player's nameplate the display does not know: the app
+//                                               fetches the looks server's list, ctHud.plates(text)
+//                   {type: 'plateArtWanted', id, part}  what decorates a nameplate's ring (platesart.js): the
+//                                               app fetches its file ("base" or "large"), checks it
+//                                               (ct_plate_art_check) and hands it over with
+//                                               ctHud.plateArt(base64); nothing if it cannot
+//                   {type: 'entranceWanted', entrance}  a premium entrance's drawings and sound are needed:
+//                                               the app hands it over with ctHud.entrance; nothing if it cannot
 
 import { Hud } from './hud.js';
+import { DEFAULT_VOLUME as PRESS_VOLUME, PressSounds } from './presssounds.js';
+import { EmotePicker, EmoteSounds } from './emotes.js';
+import { addEmotePack, readEmotePackBody, setEmotePackSource } from './emotepacks.js';
+import { addEntrance, readEntranceBody, setEntranceSource } from './entrancefiles.js';
 import { inSettings } from './insettings.js';
 import { Lobby } from './lobby.js';
 import { OverlayOptions } from './options.js';
@@ -37,6 +72,8 @@ import { HUD_KEYS, HUD_PRESETS, PresetSettings } from './presets.js';
 import { readSkinBody } from './skinrender.js';
 import { turnTags } from './turns.js';
 import * as P from './proto.js';
+import { addPlates, nameplateOf } from './nameplates.js';
+import { addCheckedPlateArt, setPlateArtSource } from './platesart.js';
 
 function post(message) {
   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
@@ -44,6 +81,20 @@ function post(message) {
   } else if (window.CtNative) {
     window.CtNative.post(JSON.stringify(message));
   }
+}
+
+// The app fetches and checks the premium emote packs (the web view cannot check their signature)
+setEmotePackSource((pack) => post({ type: 'emotePackWanted', pack }));
+// ... and the nameplates' pictures (their signature too); the frames draw themselves again once they are here
+setPlateArtSource((id, part) => post({ type: 'plateArtWanted', id, part }));
+setEntranceSource((entrance) => post({ type: 'entranceWanted', entrance }));
+
+/** 16-bit samples as base64, for the app (pressPcm). */
+function base64Of(pcm) {
+  const b = new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+  let text = '';
+  for (let i = 0; i < b.length; i += 0x8000) text += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(text);
 }
 
 function bytes(base64) {
@@ -77,8 +128,56 @@ const lobby = new Lobby(document.getElementById('lobby'));
 let lobbyOn = true;
 let lobbyNote = 'No game is shared · tap the room for the menu';
 
+// Emotes: their sounds here (the app's setting says whether), and the picker the app's menu opens
+const emoteSounds = new EmoteSounds();
+// The others' controller presses (presssounds.js) in a sound of the display's own; the app says on and how loud
+const presses = new PressSounds();
+let pressOn = true;
+let pressVolume = PRESS_VOLUME;
+let emoteSoundsOn = true;
+let reactState = { owned: ['free'], packId: 'free', soundsOn: true, holdName: 'Create', controller: false };
+const reactSheet = document.createElement('div');
+reactSheet.className = 'gpanel emote-sheet';
+reactSheet.hidden = true;
+const picker = new EmotePicker({
+  // the app's own shop (docs/shop.md): More opens it on the emote packs
+  onShop: (pack) => {
+    post({ type: 'emoteShop', pack: pack || '' });
+    closeReact();
+  },
+  onSend: (pack, index) => {
+    post({ type: 'emote', pack, index });
+    closeReact();
+  },
+  onPack: (pack) => {
+    reactState.packId = pack;
+    picker.update(reactState);
+    post({ type: 'emotePack', pack });
+  },
+  onSounds: () => {
+    reactState.soundsOn = !reactState.soundsOn;
+    emoteSoundsOn = reactState.soundsOn;
+    hud.setEntranceSounds(emoteSoundsOn);
+    picker.update(reactState);
+    post({ type: 'emoteSounds', on: reactState.soundsOn });
+  },
+  onGet: (pack) => post({ type: 'emoteGet', pack }),
+});
+reactSheet.append(picker.el);
+// A tap beside the picker closes it
+const reactVeil = document.createElement('div');
+reactVeil.className = 'emote-sheet-veil';
+reactVeil.hidden = true;
+reactVeil.addEventListener('pointerdown', () => closeReact());
+document.querySelector('.stage').append(reactVeil, reactSheet);
+function closeReact() {
+  reactSheet.hidden = true;
+  reactVeil.hidden = true;
+  syncTouch();
+}
+
 function syncTouch() {
-  const on = hud.editing || options.isOpen || lobby.shown;
+  const on = hud.editing || options.isOpen || lobby.shown || !reactSheet.hidden;
   if (on === touching) return;
   touching = on;
   post({ type: 'touch', on });
@@ -138,6 +237,10 @@ function playerOf(p, s) {
     controller: p.controller,
     live: (p.media & P.MEDIA_LIVE) !== 0,
     avatarUrl: p.avatar ? blobUrls.get(p.avatar) || '' : '',
+    // Their nameplate round the picture and in the name, as the host checked it
+    plate: typeof p.plate === 'string' ? p.plate : '',
+    // The entrance they arrive in, as the host checked it ('' for Pop in)
+    entrance: typeof p.entrance === 'string' ? p.entrance : '',
     ...lookPart,
   };
 }
@@ -162,9 +265,16 @@ function turnsOf(s) {
   return turnTags(state, performance.now());
 }
 
+/** Asked once: a look's own nameplate in the session the page does not know yet (the app fetches the list). */
+let platesAsked = false;
+
 function show() {
   if (!last) return;
   const s = last;
+  if (!platesAsked && (s.players || []).some((p) => typeof p.plate === 'string' && p.plate && !nameplateOf(p.plate))) {
+    platesAsked = true;
+    post({ type: 'plates' });
+  }
   const players = (s.players || []).map((p) => playerOf(p, s));
   const mode = MODES[s.mode] ?? P.MIX_TOGETHER;
   const exclusive = mode === P.MIX_LAST_ACTIVE || mode === P.MIX_HOST_ONLY;
@@ -200,6 +310,7 @@ let tv = false;
 
 /** What takes the remote's arrows now: the options, the arrange bar, the lobby; null: nothing of the display's. */
 function remoteScope() {
+  if (!reactSheet.hidden) return reactSheet;
   if (options.isOpen) return $('options');
   if (hud.editing) return hud.root;
   if (lobby.shown) return $('lobby');
@@ -243,6 +354,15 @@ window.addEventListener('resize', fitToScreen);
 window.ctHud = {
   /** What Settings › Overlays set meanwhile (the storage event is the page's own way; this, the app's) */
   reload: () => settings.reload(),
+  /** The looks server's list (its text), fetched by the app ({type: 'plates'}): the looks' own nameplates. */
+  plates(text) {
+    try {
+      const a = JSON.parse(text);
+      if (addPlates(a && a.plates)) hud.rebuild();
+    } catch (e) {
+      // none, then
+    }
+  },
   state(json) {
     try {
       last = typeof json === 'string' ? JSON.parse(json) : json;
@@ -262,6 +382,15 @@ window.ctHud = {
     const states = { combined: inputs.combined };
     for (const p of inputs.players || []) states[String(p.slot)] = p;
     hud.setPadStates(states);
+    // The others' presses heard with the picture of them, from where each controller is drawn; ours stay silent
+    presses.configure({ on: pressOn && hud.wantPads, volume: pressVolume });
+    presses.look(states, hud.players, last ? last.you : -1, (slot) => hud.padPlace(slot));
+  },
+  pressSounds(on, volume) {
+    pressOn = !!on;
+    const v = Number(volume);
+    pressVolume = Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : PRESS_VOLUME;
+    presses.configure({ on: pressOn && hud.wantPads, volume: pressVolume });
   },
   blob(hash, base64, checked) {
     if (!hash || !base64) return;
@@ -337,6 +466,8 @@ window.ctHud = {
   },
   /** This player is live now: who asked to be left out of streams says NOT IN STREAM. */
   live(on) {
+    // Live: the stream hears the others' presses as they are heard here (the app's CT_LIVE_PRESSES)
+    presses.setTap(on ? (pcm, rate) => post({ type: 'pressPcm', rate, pcm: base64Of(pcm) }) : null);
     if (hud.meLive === !!on) return;
     hud.meLive = !!on;
     hud.settingsChanged();
@@ -371,7 +502,10 @@ window.ctHud = {
       }
       return done;
     }
-    if (options.isOpen) {
+    if (!reactSheet.hidden) {
+      closeReact();
+      done = true;
+    } else if (options.isOpen) {
       if (options.mode) options.setMode('');
       else options.close();
       done = true;
@@ -397,6 +531,48 @@ window.ctHud = {
     const first = scope.querySelector('.gpanel-close, button, input, select, [tabindex]');
     if (first) first.focus({ preventScroll: true });
   },
+  emote(json) {
+    const e = typeof json === 'string' ? JSON.parse(json) : json;
+    const known = hud.emote(e);
+    if (known && emoteSoundsOn) emoteSounds.play(e.pack, known.emote.id);
+  },
+  emoteWheel(json) {
+    const w = typeof json === 'string' ? JSON.parse(json) : json;
+    const wheel = w.wheel || w;
+    hud.setEmoteWheel({ ...wheel, litAt: performance.now() - (wheel.litAgo || 0), holdName: reactState.holdName,
+      padKind: reactState.holdName === 'View' ? 'xbox' : 'ps' });
+  },
+  emoteSounds(on) {
+    emoteSoundsOn = !!on;
+    hud.setEntranceSounds(emoteSoundsOn);
+    reactState.soundsOn = emoteSoundsOn;
+  },
+  emotePack(base64) {
+    if (!base64) return;
+    readEmotePackBody(bytes(base64)).then((read) => {
+      if (read.pack) addEmotePack(read.pack);
+    });
+  },
+  /** A nameplate's pictures file the app has fetched and checked (ct_plate_art_check), after a plateArtWanted. */
+  plateArt(base64) {
+    if (base64) addCheckedPlateArt(base64).catch(() => {});
+  },
+  entrance(base64) {
+    if (!base64) return;
+    readEntranceBody(bytes(base64)).then((read) => {
+      if (read.entrance) addEntrance(read.entrance);
+    });
+  },
+  react(json) {
+    const s = typeof json === 'string' ? JSON.parse(json) : json;
+    reactState = { ...reactState, ...s };
+    emoteSoundsOn = reactState.soundsOn !== false;
+    hud.setEntranceSounds(emoteSoundsOn);
+    picker.update(reactState);
+    reactSheet.hidden = false;
+    reactVeil.hidden = false;
+    syncTouch();
+  },
   lobby(on, note) {
     lobbyOn = !!on;
     if (note) lobbyNote = note;
@@ -412,7 +588,9 @@ window.ctHud = {
     camUrls.clear();
     skins.clear();
     options.close();
+    closeReact();
     hud.clear();
+    presses.forget();
   },
 };
 

@@ -75,6 +75,10 @@ export const PT = {
   FriendProof: 0x35,
   /** How the picture arrives and plays here (statsFrame), once a second, for the host's statistics. From 1.0.1. */
   StatsUp: 0x36,
+  /** An emote of ours (emoteUpFrame), sent twice; the host passes one a second of each player on. Older hosts ignore it. From 1.3.0. */
+  EmoteUp: 0x37,
+  /** host -> guest: somebody's emote, the host's own too (readEmote), sent twice: each (slot, id) once. From 1.3.0. */
+  Emote: 0x38,
   Bye: 0x40,
   BlobRequest: 0x41,
   BlobChunk: 0x42,
@@ -587,8 +591,11 @@ export function readLook(r) {
  * The first message: the version in front, then what a guest says about itself. `supporterProof` and
  * `supporterSig` (64 bytes): the looks server's proof that we support the project and its signature for
  * this Hello (supporterproof.js), for the heart next to our name; never the supporter key itself.
+ * `wears`: what we wear that everybody sees ("entrance:<id>", coplay protocol.h Wear): the page has no
+ * ownership proofs, so only a supporter's, which their proof covers, and never one that is not sold
+ * (Kindred); written after the supporter's proof, without a proof of their own.
  */
-export function helloFrame({ nonce, want, controller, name, avatar, media, battery, playerId, look, supporterProof, supporterSig }) {
+export function helloFrame({ nonce, want, controller, name, avatar, media, battery, playerId, look, supporterProof, supporterSig, wears }) {
   const w = new Writer(96);
   w.u8(PT.Hello);
   w.u8(PROTOCOL_VERSION);
@@ -618,6 +625,15 @@ export function helloFrame({ nonce, want, controller, name, avatar, media, batte
     w.bytes(new Uint8Array(64));
     w.str16(proof);
     w.bytes(supporterSig);
+    // What we wear, a supporter's: hosts before 1.3.0 stop reading at the supporter's proof
+    const items = (Array.isArray(wears) ? wears : []).filter((item) => validWearItem(item) && !wearNeedsProof(item)).slice(0, MAX_WEARS);
+    if (items.length) {
+      w.u8(items.length);
+      for (const item of items) {
+        w.str8(item, MAX_WEAR_ITEM);
+        w.str16(''); // no proof of its own: no signature either
+      }
+    }
   }
   return w.done();
 }
@@ -695,11 +711,80 @@ export function readState(payload) {
       }
       // Whether we may control the host's computer (remote desktop, from 0.9.8)
       if (r.ok && r.remaining > 0) s.desktop = (r.u8() & 1) !== 0;
+      if (!r.ok) s.desktop = false;
+      // What players wear that everybody sees (from 1.3.0): something broken costs only that
+      if (r.ok && r.remaining > 0) readWears(r, s.participants);
+      return finishState(s);
     }
   }
   if (!r.ok) s.desktop = false;
+  return finishState(s);
+}
+
+/**
+ * The state's last touches: every player's nameplate ('' for none) and the entrance they arrive in ('' for
+ * Pop in), the desktop as true or false.
+ */
+function finishState(s) {
   s.desktop = !!s.desktop;
+  for (const p of s.participants) {
+    if (!Array.isArray(p.wears)) p.wears = [];
+    p.plate = wornOf(p.wears, 'plate');
+    p.entrance = wornOf(p.wears, 'entrance');
+  }
   return s;
+}
+
+/** At most this many items worn for each player (coplay protocol.h kMaxWears), each at most this long. */
+const MAX_WEARS = 4;
+const MAX_WEAR_ITEM = 48;
+
+/**
+ * Whether an item worn is one this page knows ("plate:<a nameplate's id>", "entrance:<an entrance's id>":
+ * the apps' own or a look's of the looks server's list, by its form; never Pop in, everybody's; coplay
+ * ValidWearItem). Drawn once its data is here.
+ */
+export function validWearItem(item) {
+  if (typeof item !== 'string' || item.length > MAX_WEAR_ITEM) return false;
+  if (item.startsWith('plate:')) return /^[a-z0-9][a-z0-9-]{0,31}$/.test(item.slice(6));
+  if (item.startsWith('entrance:')) return /^[a-z0-9][a-z0-9-]{0,31}$/.test(item.slice(9)) && item !== 'entrance:hello';
+  return false;
+}
+
+/** Whether an item needs its own ownership proof, a supporter's too: one never sold (Kindred; coplay WearNeedsProof). */
+export function wearNeedsProof(item) {
+  return item === 'plate:kindred' || item === 'entrance:kindred';
+}
+
+/** Of the items worn, the id of the one of `kind` ('plate'); '' for none. */
+export function wornOf(wears, kind) {
+  const prefix = `${kind}:`;
+  for (const item of wears || []) {
+    if (item.length > prefix.length && item.startsWith(prefix) && validWearItem(item)) return item.slice(prefix.length);
+  }
+  return '';
+}
+
+/** The session state's items worn (after the desktop byte); something broken leaves every player's as none. */
+function readWears(r, participants) {
+  const players = r.u8();
+  if (!r.ok || players > MAX_GUESTS + 1) return;
+  const got = [];
+  for (let i = 0; i < players; i++) {
+    const slot = r.u8();
+    const n = r.u8();
+    if (!r.ok || n > MAX_WEARS) return;
+    const items = [];
+    for (let k = 0; k < n; k++) {
+      const item = r.str8();
+      if (!r.ok) return;
+      if (validWearItem(item)) items.push(item);
+    }
+    got.push([slot, items]);
+  }
+  for (const [slot, items] of got) {
+    for (const p of participants) if (p.slot === slot) p.wears = items;
+  }
 }
 
 // ------------------------------------------------------------------ who plays, one at a time
@@ -1145,6 +1230,56 @@ export function validReaction(emoji) {
 /** The chat is read up to this message (the host's numbering). */
 export function chatSeenFrame(seq) {
   return u32Frame(PT.ChatSeen, seq);
+}
+
+// ------------------------------------------------------------------ emotes (coplay protocol.h)
+
+/** The pack everybody has; eight to a pack; one a second of each player; each sent twice, this far apart. */
+export const FREE_EMOTE_PACK = 'free';
+export const EMOTES_PER_PACK = 8;
+export const MAX_EMOTE_PACK = 32;
+export const EMOTE_GAP_MS = 1000;
+export const EMOTE_REPEAT_MS = 120;
+
+/** Whether this can be a pack's id: 1 to 32 of a-z, 0-9 and -. */
+export function validEmotePack(pack) {
+  return typeof pack === 'string' && /^[a-z0-9-]{1,32}$/.test(pack);
+}
+
+/**
+ * EmoteUp: u16 id, str8 pack, u8 index, str16 proof, and with a proof its 64-byte signature (the
+ * installation's of emoteChallenge(); a pack other than the free one from a player who is no supporter).
+ */
+export function emoteUpFrame(id, pack, index, proof = '', sig = null) {
+  const proofBytes = proof && sig && sig.length === 64 ? utf8.encode(proof) : new Uint8Array(0);
+  const w = new Writer(8 + pack.length + proofBytes.length + 64);
+  w.u8(PT.EmoteUp);
+  w.u16(id & 0xffff);
+  w.str8(pack, MAX_EMOTE_PACK);
+  w.u8(index);
+  w.u16(proofBytes.length);
+  w.bytes(proofBytes);
+  if (proofBytes.length) w.bytes(sig);
+  return w.done();
+}
+
+/** Emote: u8 slot, u16 id, str8 pack, u8 index. @returns {{slot: number, id: number, pack: string, index: number}|null} */
+export function readEmote(payload) {
+  const r = new Reader(payload);
+  const e = { slot: r.u8(), id: r.u16(), pack: r.str8(), index: r.u8() };
+  return r.ok && validEmotePack(e.pack) && e.index < EMOTES_PER_PACK ? e : null;
+}
+
+/** What a guest signs for an emote of a pack it owns: the words, its Hello's nonce, the pack (ownership.cpp EmoteChallenge). */
+export function emoteChallenge(nonce, pack) {
+  const words = utf8.encode('psrpt-own1 emote pack in this session');
+  const name = utf8.encode(pack);
+  const m = new Uint8Array(words.length + nonce.length + 1 + name.length);
+  m.set(words, 0);
+  m.set(nonce, words.length);
+  m[words.length + nonce.length] = name.length;
+  m.set(name, words.length + nonce.length + 1);
+  return m;
 }
 
 /** A reaction given or taken back (ChatReactUp: u32 seq, u8 on, str8 emoji). */

@@ -156,6 +156,15 @@ test("the project's list, the next look and what the Look page shows", () => {
   assert.ok(a.next.tease && a.next.skinTease);
   assert.equal(a.skins[0].lookName, 'Newest');
   assert.equal(a.skins[0].kofi, 'xyz');
+  // Matching skins: a skin of a set the list has gets the set's name, size and item; any other set is none
+  const withSets = L.parseList(Object.assign({}, answer, {
+    skins: [{ id: 'golden-hour', name: 'Golden Hour', family: 'matching', set: 'perfect-fit' }, { id: 'odd', name: 'Odd', set: 'no-such-set' }],
+    sets: [{ id: 'perfect-fit', name: 'Perfect Fit', of: 2, kofi: 'AB12', about: 'Two skies.' }, { id: 'three', name: 'Three', of: 3 }, { id: 'Bad Id', of: 2 }],
+  }), '2026-12-03');
+  assert.deepEqual(withSets.skins.map((s) => [s.id, s.set, s.setName, s.setOf, s.setKofi, s.setAbout]),
+    [['golden-hour', 'perfect-fit', 'Perfect Fit', 2, 'ab12', 'Two skies.'], ['odd', undefined, undefined, undefined, undefined, undefined]]);
+  assert.deepEqual(Object.keys(L.parseSets({ sets: [{ id: 'perfect-fit', of: 2 }, { id: 'three', of: 3 }, { id: 'Bad Id', of: 2 }, null] })), ['perfect-fit']);
+  assert.deepEqual(L.withSet({ id: 'x', set: 'gone', setName: 'Old' }, {}), { id: 'x' });
   // Out by now: no next look
   assert.equal(L.parseList(answer, '2026-12-07').next, null);
   assert.equal(L.parseList(Object.assign({}, answer, { next: { from: '2026-12-07', hint: '  ' } }), '2026-12-03').next, null);

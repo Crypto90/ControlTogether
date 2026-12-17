@@ -469,14 +469,20 @@ void QmlSettings::redeemCode(const QString &text, const QString &where)
             emit codeChanged();
             return;
         }
-        TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Redeemed."), code_last, a.skins, a.skin_credits);
+        TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Redeemed."), code_last, a.skins, a.skin_credits,
+            int(a.plates.size() + a.emotes.size() + a.entrances.size()));
     });
 }
 
 void QmlSettings::TakeRedeemed(const QStringList &looks, const QString &member, const QString &key, bool replace_own, const QString &lead,
-    const QString &code, const QStringList &skins, int skin_credits)
+    const QString &code, const QStringList &skins, int skin_credits, int pieces)
 {
     QStringList said;
+    // Nameplates, emote packs and entrances: theirs by the proofs that came with the answer
+    if (pieces > 0) {
+        said << tr("Its nameplates, emotes and entrances are yours: the nameplate under Settings › Controller skins, emotes and entrances in every session.");
+        emit piecesRedeemed();
+    }
     // Controller skins: those it covers are this computer's for good; skins it may still choose wait there
     if (!skins.isEmpty() || skin_credits > 0) {
         emit skinsRedeemed(code, skins, skin_credits);
@@ -622,7 +628,8 @@ void QmlSettings::confirmMove(const QString &number)
             move_sent = false;
             move_failed = false;
             move_note.clear();
-            TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Moved to this computer."), code_last, a.skins, a.skin_credits);
+            TakeRedeemed(a.looks, a.member, a.key, replace_own, tr("Moved to this computer."), code_last, a.skins, a.skin_credits,
+            int(a.plates.size() + a.emotes.size() + a.entrances.size()));
             return;
         }
         move_failed = true;
@@ -927,7 +934,8 @@ void QmlSettings::usePurchase(const QString &ref)
             return;
         }
         // Skins to choose are chosen by the purchase's ref: there is no code here
-        TakeRedeemed(a.looks, a.member, a.key, false, tr("It's yours here."), QStringLiteral("ref:") + ref, a.skins, a.skin_credits);
+        TakeRedeemed(a.looks, a.member, a.key, false, tr("It's yours here."), QStringLiteral("ref:") + ref, a.skins, a.skin_credits,
+            int(a.plates.size() + a.emotes.size() + a.entrances.size()));
         refreshPurchases();
     });
 }
@@ -1874,6 +1882,72 @@ void QmlSettings::setCoplayMusicVolume(int percent)
     settings->SetCoPlayMusicVolume(qBound(0, percent, 100));
     emit coplayChanged();
     emit coplayMusicChanged();
+}
+
+bool QmlSettings::coplayEmoteSounds() const
+{
+    return settings->GetCoPlayEmoteSounds();
+}
+
+void QmlSettings::setCoplayEmoteSounds(bool on)
+{
+    if (on == settings->GetCoPlayEmoteSounds())
+        return;
+    settings->SetCoPlayEmoteSounds(on);
+    emit coplayChanged();
+}
+
+bool QmlSettings::coplayPressSounds() const
+{
+    return settings->GetCoPlayPressSounds();
+}
+
+void QmlSettings::setCoplayPressSounds(bool on)
+{
+    if (on == settings->GetCoPlayPressSounds())
+        return;
+    settings->SetCoPlayPressSounds(on);
+    emit coplayChanged();
+}
+
+int QmlSettings::coplayPressVolume() const
+{
+    return settings->GetCoPlayPressVolume();
+}
+
+void QmlSettings::setCoplayPressVolume(int volume)
+{
+    volume = std::clamp(volume, 0, 100);
+    if (volume == settings->GetCoPlayPressVolume())
+        return;
+    settings->SetCoPlayPressVolume(volume);
+    emit coplayChanged();
+}
+
+bool QmlSettings::coplayEmoteCombo() const
+{
+    return settings->GetCoPlayEmoteCombo();
+}
+
+void QmlSettings::setCoplayEmoteCombo(bool on)
+{
+    if (on == settings->GetCoPlayEmoteCombo())
+        return;
+    settings->SetCoPlayEmoteCombo(on);
+    emit coplayChanged();
+}
+
+QString QmlSettings::coplayEmotePack() const
+{
+    return settings->GetCoPlayEmotePack();
+}
+
+void QmlSettings::setCoplayEmotePack(const QString &pack)
+{
+    if (pack == settings->GetCoPlayEmotePack() || pack.isEmpty() || pack.size() > 32)
+        return;
+    settings->SetCoPlayEmotePack(pack);
+    emit coplayChanged();
 }
 
 bool QmlSettings::coplayMusicMuted() const
