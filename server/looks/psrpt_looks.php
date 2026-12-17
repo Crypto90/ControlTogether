@@ -4020,7 +4020,7 @@ if ($action === 'link') {
     $now = time();
     $gift_hash = '';
     if ($gift_code !== null) {
-        $gift = json_decode((string) @file_get_contents(psrpt_looks_code_file($codes, $gift_code)), true);
+        $gift = json_decode((string) @file_get_contents(psrpt_looks_code_file($codes, $gift_code)), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash of a well-formed code, never the caller's text
         $gift_hash = is_array($gift) && psrpt_looks_keepable($gift, $owner, $mark) ? hash('sha256', $gift_code) : '';
     }
     // An address that bought something, or any address for an installation that has gifts to keep with it
@@ -4119,7 +4119,7 @@ if ($action === 'keep') {
         psrpt_looks_answer(429, ['ok' => false, 'code' => 'rate_limited', 'error' => 'enough for today; try again tomorrow']);
     }
     $kept = psrpt_looks_keep_one($codes, hash('sha256', $code), $owner, $mark, time());
-    $record = $kept ? [] : json_decode((string) @file_get_contents(psrpt_looks_code_file($codes, $code)), true);
+    $record = $kept ? [] : json_decode((string) @file_get_contents(psrpt_looks_code_file($codes, $code)), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash of a well-formed code, never the caller's text
     psrpt_looks_answer(200, ['ok' => true, 'kept' => $kept || (is_array($record) && psrpt_looks_live($record) && psrpt_looks_marked($record, $mark))]);
 }
 
