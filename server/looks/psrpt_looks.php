@@ -489,8 +489,8 @@ function psrpt_looks_worn_id($value, string $list): ?string
 {
     $id = psrpt_looks_id($value);
     if ($id !== null && strlen($id) > PSRPT_LOOKS_WORN_ID_MAX) {
-        error_log('psrpt_looks: ' . $list . ' leaves out "' . $id . '": an id has at most ' . PSRPT_LOOKS_WORN_ID_MAX
-            . ' letters, or a whole set would not fit a guest\'s Hello');
+        // Left out without a word (this file writes no log): the project's tools refuse such an id before it
+        // reaches a list (promo/looks check_look_id), as a whole set would not fit a guest's Hello
         return null;
     }
     return $id;
