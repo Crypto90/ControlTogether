@@ -179,6 +179,9 @@ private fun Header(
     name: String, avatar: ByteArray?, friendsNews: Int, tv: Boolean, compact: Boolean, phone: Boolean,
     onIntro: () -> Unit, onYou: () -> Unit, onFriends: () -> Unit, onSettings: () -> Unit,
 ) {
+    // The shop (web/js/shopview.js in the app's looks page, LooksWeb): everything ControlTogether sells, at any time;
+    // a supporter's own is marked Included there (the desktop's Shop button on its start page)
+    val onShop = { net.gamernova.controltogether.LiveLooks.openShop?.invoke("", "") ?: Unit }
     if (compact && !phone) {
         // The desktop's compact header (under 760): one row, no tagline, How it works as its icon, You play as its picture
         Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -190,6 +193,8 @@ private fun Header(
                 maxLines = 1, modifier = Modifier.weight(1f),
             )
             WeekPill(short = true, trailing = 8.dp)
+            CtIconButton("gift", "Shop", onShop, size = 42.dp)
+            Spacer(Modifier.size(8.dp))
             NewDot { CtIconButton("play", "How it works", onIntro, size = 42.dp) }
             Spacer(Modifier.size(8.dp))
             Profile(name, avatar, onYou, small = true)
@@ -218,6 +223,8 @@ private fun Header(
                 Spacer(Modifier.size(8.dp))
                 WeekPill(short = true)
                 Spacer(Modifier.weight(1f))
+                CtIconButton("gift", "Shop", onShop, size = 42.dp)
+                Spacer(Modifier.size(8.dp))
                 CtIconButton("people", "Friends", onFriends, badge = friendsNews, size = 42.dp)
                 Spacer(Modifier.size(8.dp))
                 CtIconButton("sliders", "Settings", onSettings, size = 42.dp)
@@ -239,6 +246,7 @@ private fun Header(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             WeekPill(short = false)
+            CtButton("Shop", primary = false, onClick = onShop, icon = "gift", padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp))
             NewDot { CtButton("How it works", primary = false, onClick = onIntro, icon = "play", padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) }
             Profile(name, avatar, onYou)
             CtIconButton("people", "Friends", onFriends, badge = friendsNews)

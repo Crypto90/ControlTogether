@@ -14,6 +14,16 @@
   margin-left: auto;
 }
 
+/* The Shop, just before Friends: the two together on the right */
+:where(.front) button.appbar-shop {
+  position: relative;
+  margin-left: auto;
+}
+
+:where(.front) button.appbar-shop + button.appbar-friends {
+  margin-left: 8px;
+}
+
 /* What is new (pink, with a number) or that friends are online (a green dot) */
 .fr-badge {
   position: absolute;
