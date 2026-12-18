@@ -91,6 +91,11 @@
       <caption>Four players on one game picture, each controller in its own colour</caption>
       <image type="source" width="1600" height="1000">https://raw.githubusercontent.com/Crypto90/ControlTogether/main/docs/images/screenshots/playing.jpg</image>
     </screenshot>
+    <!-- A look's whole set: on controltogether.com (no premium design goes into the repository) -->
+    <screenshot>
+      <caption>A look's whole set: controller skin, nameplate, emotes and entrance, a new one every Friday</caption>
+      <image type="source" width="1280" height="720">https://controltogether.com/img/store/look-set.jpg</image>
+    </screenshot>
     <screenshot>
       <caption>The start page: host or join, and your consoles and game computers</caption>
       <image type="source" width="1600" height="1000">https://raw.githubusercontent.com/Crypto90/ControlTogether/main/docs/images/screenshots/start-page.jpg</image>
@@ -123,6 +128,16 @@
 
   <!-- Newest first; the whole story of each is in CHANGELOG.md -->
   <releases>
+    <release version="1.3.7" date="2026-12-18">
+      <description>
+        <ul>
+          <li>A faster start: the kept looks load beside the window, the shop when it first opens</li>
+          <li>Looks come even on a busy day: a few downloads at a time, asked again soon when one fails</li>
+          <li>You as your friends see you: your nameplate and your controller on the start page and in Friends</li>
+          <li>The AppImage carries its update information for AppImage tools</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.6" date="2026-12-18">
       <description>
         <ul>
