@@ -74,6 +74,7 @@ file_put_contents($work . '/looks/neon-night-music.mp3', "ID3" . str_repeat('m',
 file_put_contents($work . '/looks/neon-night-sounds.mp3', "ID3" . str_repeat('s', 90));
 file_put_contents($work . '/looks/neon-night-other.jpg', "\xFF\xD8\xFF\xE0" . str_repeat('o', 80));
 file_put_contents($work . '/looks/later-brb.jpg', "\xFF\xD8\xFF\xE0" . str_repeat('b', 80));
+file_put_contents($work . '/looks/later-sounds.mp3', "ID3" . str_repeat('s', 90));
 file_put_contents($work . '/looks/ember.psrptpack', $ember);
 file_put_contents($work . '/looks/later.psrptpack', 'later');
 file_put_contents($work . '/looks/secret.txt', 'not a look');
@@ -181,6 +182,8 @@ check('not a show that is not there', $s === 404, $s);
 check('nor a file that is no show', $s === 404, $s);
 [$s] = call($url, 'GET', ['v' => '1', 'preview' => 'neon-night', 'show' => '../secret']);
 check('nor a path', $s === 404, $s);
+[$s] = call($url, 'GET', ['v' => '1', 'preview' => 'later', 'show' => 'sounds']);
+check('nor its alerts\' sounds before its day', $s === 404, $s);
 [$s] = call($url, 'GET', ['v' => '1', 'preview' => 'later', 'show' => 'brb']);
 check('nor more of a look before its day', $s === 404, $s);
 
