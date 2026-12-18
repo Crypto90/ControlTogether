@@ -12,6 +12,7 @@ find_package(OpenSSL REQUIRED)
 # skin files: APPSHOT_SKINS, a folder of .psrptskin files signed with APPSHOT_SKIN_PUBKEY's key.
 add_executable(appshot ../intro/filmshot.cpp providers.cpp ../../gui/src/qmlsvgprovider.cpp ../../third-party/qrcodegen/qrcodegen.cpp
 	../../gui/src/skins.cpp ../../gui/src/skinprovider.cpp ../../coplay/src/skin.cpp ../../coplay/src/blob.cpp ../../coplay/src/supporter.cpp ../../coplay/src/crypto.cpp)
-target_compile_definitions(appshot PRIVATE FILMSHOT_HOOK)
+# QT_QML_DEBUG: the QML profiler may attach (qmlprofiler, only when asked with -qmljsdebugger; bench.sh PROFILE=)
+target_compile_definitions(appshot PRIVATE FILMSHOT_HOOK QT_QML_DEBUG)
 target_include_directories(appshot PRIVATE ../../gui/include ../../coplay/include ../../third-party/qrcodegen)
 target_link_libraries(appshot Qt6::Quick Qt6::Gui Qt6::GuiPrivate Qt6::Svg OpenSSL::Crypto)

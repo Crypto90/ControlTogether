@@ -10,6 +10,7 @@ QtObject {
     property var next: []
     property bool paused: false
     property var style: ({})
+    property bool hearing: false
     function set() { return undefined; }
     function test() { return undefined; }
     function skip() { return undefined; }
@@ -18,4 +19,7 @@ QtObject {
     function preview() { return undefined; }
     function setSound() { return undefined; }
     function playEntrance() { return undefined; }
+    function hearEmote() { return false; }
+    function hearEntrance() { return false; }
+    function stopHearing() { return undefined; }
 }

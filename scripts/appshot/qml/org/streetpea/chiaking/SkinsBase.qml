@@ -8,6 +8,7 @@ QtObject {
     property string plate: ""
     property var plates: []
     property var servedPlates: []
+    property int platesRevision: 0
     property string entrance: ""
     property var entrances: []
     property var shown: ({})

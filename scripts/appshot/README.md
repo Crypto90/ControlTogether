@@ -80,6 +80,24 @@ streaming, Twitch, friends, …). Here they are QML objects in `qml/org/streetpe
 
 Made-up names and addresses only: 203.0.113.x and 2001:db8:: are the documentation ranges.
 
+## How smoothly the lists of premium pieces scroll
+
+`bench.sh` opens the shop (all shelves, or one with `only=<shelf>`), Controller skins (`view=skins`) or Your style
+(`view=style`) from `bench.qml`, with the looks server's list and pictures that `shopdata.py` put into
+`build/shop-preview` and the skins' files of `build/looks-server/1.3.0/skins`, every list `copies` times over (5 by
+default: some 200 or more of each). It runs in a window on the screen (appshot's `window` mode, the scene graph the
+app draws with), waits a moment, scrolls down and up at `speed` pixels a second, and prints how long the page took
+to make, its first frame and settling, and the frames' times while it scrolls:
+
+    scripts/appshot/bench.sh view=shop only=plates
+
+The window must stay on the screen (a covered one is drawn rarely). Where the time goes: the same command under
+`qmlprofiler --include javascript,binding,handlingsignal,creating -o trace.qtd build/appshot/appshot …` with
+`FILMSHOT_PROFILED=1` (appshot is built with `QT_QML_DEBUG`; that variable ends it properly, so that the profiler gets
+its trace). The page's shop has
+its own, `shopbench.html`, served from the checkout's root on this computer (`python3 -m http.server 8765 --bind
+127.0.0.1`), `?web=` another copy of `web/` to compare against, at a phone's size in the browser.
+
 ## Good to know
 
 - A page is rendered after `FILMSHOT_SETTLE` milliseconds (4000 by default) of its own animations;
