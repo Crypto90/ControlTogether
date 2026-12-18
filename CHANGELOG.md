@@ -10,7 +10,7 @@ The section of a version becomes the "What's new" part of its release notes
 - **Bring your friends without an empty band.** Where the Kindred set's picture could not come (the looks server out of reach), the card showed an empty band over its words; now the picture shows once it is there. In every app.
 - **Connect a controller.** The stream scenes' steps for viewers said "Plug in a controller" on the phones; they say "Connect a controller" now, as in the app for computers: by cable or Bluetooth.
 - **Looks come even on a busy day.** A new installation asked the looks server for every look's piece at once, and many were turned away until the next round, hours later. Now a few go at a time, and one turned away is asked again after a few seconds; a list of looks that could not come is asked again after a minute, then two, four and so on, instead of six hours later. In the apps for computers, phones, tablets and TVs.
-- **The store pictures of today.** The pictures of the AppImage catalog and Discover show the app as it is now, a look's whole set among them, and its description tells about the looks, skins, nameplates, emotes and entrances.
+- **The store pictures of today.** The pictures of the AppImage catalog and Discover show the app as it is now, and its description tells about the looks, skins, nameplates, emotes and entrances.
 - **The AppImage updates with AppImage tools too.** It carries its update information, and each release a .zsync file beside it: AppImageUpdate, Gear Lever and software centres that know AppImages update it by fetching only what changed. The app's own update in *Updates & logs* stays as it was.
 
 ## 1.3.6
