@@ -55,6 +55,10 @@ LiveSkins::LiveSkins(Settings *settings, QObject *parent)
 		RefreshProofs();
 	});
 	proof_timer->start(20 * 1000);
+	// The list (the skins, the looks' nameplates and entrances) a moment after the start, as the emote packs' and the
+	// entrances' lists: what shows a nameplate at the start (New this week, the friends list) has it without a page
+	// opened first
+	QTimer::singleShot(3000, this, &LiveSkins::refresh);
 }
 
 QString LiveSkins::FilePath(const QString &id, int version) const

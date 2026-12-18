@@ -11,6 +11,7 @@
 //
 //   build/gui/scenepacks-test
 
+#include "releaseday.h"
 #include "scenepacks.h"
 #include "weeklylook.h"
 
@@ -745,6 +746,18 @@ int main(int argc, char **argv)
 			&& !Day("2026-13-01").isValid() && !Day(" 2026-12-07").isValid());
 		Check("new on its day and the six after it, by UTC date", weeklylook::IsNew(monday, monday) && weeklylook::IsNew(monday, monday.addDays(6))
 			&& !weeklylook::IsNew(monday, monday.addDays(7)) && !weeklylook::IsNew(monday, monday.addDays(-1)) && !weeklylook::IsNew(QDate(), monday));
+
+		// A look comes out at 00:00 UTC of its day: the lists are asked again right after it (looksReleased)
+		const QDateTime late(QDate(2026, 12, 17), QTime(23, 59, 30), QTimeZone::UTC);
+		Check("the next release is the next midnight UTC, spread by up to three minutes",
+			releaseday::MsToNextRelease(late, 0) == 30000 && releaseday::MsToNextRelease(late, 60000) == 90000
+			&& releaseday::MsToNextRelease(late, 10LL * 60 * 1000) == 30000 + releaseday::kSpreadMs
+			&& releaseday::MsToNextRelease(late, -5) == 30000
+			&& releaseday::MsToNextRelease(QDateTime(QDate(2026, 12, 18), QTime(0, 0), QTimeZone::UTC), 0) == 24LL * 3600 * 1000
+			&& releaseday::MsToNextRelease(QDateTime(QDate(2026, 12, 18), QTime(0, 59, 30), QTimeZone::fromSecondsAheadOfUtc(3600)), 0) == 30000);
+		Check("a list from before today (UTC) is old, whatever the local clock says",
+			releaseday::ListedBeforeToday(late.toMSecsSinceEpoch(), late.addSecs(60)) && !releaseday::ListedBeforeToday(late.toMSecsSinceEpoch(), late.addSecs(20))
+			&& releaseday::ListedBeforeToday(0, late));
 
 		auto look = [](const char *id, const char *from) {
 			return QVariant(QVariantMap{ { "id", id }, { "from", from } });

@@ -87,6 +87,14 @@ What the apps read of it as data (`web/js/emotemotion.js` `packData`, which take
 - **The phone and TV apps** fetch, check (`ct_emote_pack_check`) and keep the files natively and hand them
   to their display (`ctHud.emotePack`), as they do skins.
 
+A new look's pack (and its entrance, skin and nameplate) is out from 00:00 UTC of its day, while apps run for
+days. So every app asks its lists again then: the desktop app right after midnight UTC (a moment later, up to
+three minutes, so that not every app asks at once: `releaseday::MsToNextRelease()`, `LiveScenes::looksReleased`),
+when the shop opens, and when something asks for a pack its list does not know after the UTC day changed
+(`releaseday::ListedBeforeToday()`, gui/include/releaseday.h); the page and the phone and TV apps on a new UTC day or after six hours
+(`GiftSource.stale()` in web/js/friends/giftview.js, `ListAge` on Android and iOS). Before 1.3.3 a look that came
+out while the app ran showed its pieces only hours later, or after a restart (Coffee House, 2026-12-18).
+
 The sources (pictures, their generators, the sounds' recipes, the motions the tracks are recorded from) and
 the packer are private (`promo/`); the packer is run with the key by its keeper, never by a script that reads
 the key.

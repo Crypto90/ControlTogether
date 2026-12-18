@@ -8,8 +8,10 @@ import CTCore
 import Foundation
 
 enum Entrances {
-    /// The released entrances (id -> version, Ko-fi code), asked once a run.
+    /// The released entrances (id -> version, Ko-fi code); asked again on a new UTC day (ListAge in Emotes.swift).
     private static var listed: [String: (version: Int, kofi: String)]?
+    private static var listedAt: Double = 0
+    private static var failedAt: Double = 0
     private static var fetching = Set<String>()
     private static let lock = NSLock()
 
@@ -33,11 +35,19 @@ enum Entrances {
     }
 
     private static func list() async -> [String: (version: Int, kofi: String)] {
+        // A look that came out while the app runs: its entrance is listed at once (ListAge)
         lock.lock()
-        if let l = listed { lock.unlock(); return l }
+        if let l = listed, !ListAge.stale(listedAt: listedAt, failedAt: failedAt) { lock.unlock(); return l }
+        if listed == nil, !ListAge.stale(listedAt: 0, failedAt: failedAt) { lock.unlock(); return [:] }
         lock.unlock()
         guard let body = await get(LooksWeb.looksURL + "?v=1", limit: 1 << 20),
-              let o = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return [:] }
+              let o = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+            lock.lock()
+            failedAt = ListAge.now()
+            let old = listed ?? [:]
+            lock.unlock()
+            return old
+        }
         var out: [String: (version: Int, kofi: String)] = [:]
         for p in o["entrances"] as? [[String: Any]] ?? [] {
             guard let id = p["id"] as? String, valid(id) else { continue }
@@ -48,6 +58,7 @@ enum Entrances {
         }
         lock.lock()
         listed = out
+        listedAt = ListAge.now()
         lock.unlock()
         return out
     }
