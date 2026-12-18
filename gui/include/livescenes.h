@@ -15,6 +15,8 @@
 #include <QTimer>
 #include <QVariantMap>
 
+#include "listcache.h"
+
 class QNetworkAccessManager;
 class Settings;
 class StreamSession;
@@ -249,6 +251,10 @@ class LiveScenes : public QObject
 		void listeningChanged();
 
 	private:
+		/** The lists QML reads element by element, built once per change (listcache.h) */
+		ListCache<QVariantList> looks_cache, store_cache;
+		QVariantList BuildLooks() const;
+		QVariantList BuildStoreLooks() const;
 		QString listening_look;
 		QString listening_show;
 		bool listening_busy = false;

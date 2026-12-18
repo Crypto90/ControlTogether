@@ -91,6 +91,15 @@ QString Initial(const QString &name)
 LiveScenes::LiveScenes(Settings *settings, QObject *parent)
 	: QObject(parent), settings(settings)
 {
+	// Before anyone else hears of a change: the lists are built anew for them (listcache.h); the
+	// installed looks, the project's list and what was tried, noticed or redeemed come with one of these
+	const auto drop = [this] {
+		looks_cache.Clear();
+		store_cache.Clear();
+	};
+	connect(this, &LiveScenes::lookChanged, this, drop);
+	connect(this, &LiveScenes::storeChanged, this, drop);
+	connect(this, &LiveScenes::weeklyNoticeChanged, this, drop);
 	const Key keys[] = {
 		// What the player fills in once
 		{ "channel", QString() },
@@ -1100,6 +1109,11 @@ void LiveScenes::SetMusicNote(const QString &scene, const QString &note)
 
 QVariantList LiveScenes::looks() const
 {
+	return looks_cache.Get(this, [this] { return BuildLooks(); });
+}
+
+QVariantList LiveScenes::BuildLooks() const
+{
 	QVariantList list = scenepacks::Installed(scenepacks::Folder());
 	for(QVariant &v : list)
 	{
@@ -1359,6 +1373,11 @@ void LiveScenes::stopListening()
 }
 
 QVariantList LiveScenes::storeLooks() const
+{
+	return store_cache.Get(this, [this] { return BuildStoreLooks(); });
+}
+
+QVariantList LiveScenes::BuildStoreLooks() const
 {
 	QMap<QString, int> installed;
 	QMap<QString, QString> accents;

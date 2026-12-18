@@ -56,6 +56,8 @@ constexpr qint64 kListSoonMs = 10 * 60 * 1000;
 LiveEntrances::LiveEntrances(QObject *parent, const QString &content_key)
 	: QObject(parent), key(content_key.isEmpty() ? QStringLiteral(PSRPT_SKIN_PUBKEY) : content_key), net(new QNetworkAccessManager(this))
 {
+	// Before anyone else hears of a change: the list is built anew for them (listcache.h)
+	connect(this, &LiveEntrances::changed, this, [this] { data_cache.Clear(); });
 	LoadKept();
 	QTimer::singleShot(5000, this, &LiveEntrances::refresh);
 	auto *again = new QTimer(this);
@@ -90,6 +92,11 @@ void LiveEntrances::LoadKept()
 }
 
 QVariantList LiveEntrances::entranceData() const
+{
+	return data_cache.Get(this, [this] { return BuildEntranceData(); });
+}
+
+QVariantList LiveEntrances::BuildEntranceData() const
 {
 	QVariantList out;
 	for(auto it = entrances.constBegin(); it != entrances.constEnd(); ++it)

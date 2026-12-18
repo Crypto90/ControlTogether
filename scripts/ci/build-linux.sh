@@ -99,6 +99,8 @@ echo "== KDE Plasma's own screen sharing (what it lists, the desktop file)"
 build_appimage/gui/pckwin-test
 echo "== Control the game computer by its mode"
 build_appimage/gui/gcdesktop-test
+echo "== The lists QML reads element by element, built once per change"
+build_appimage/gui/listcache-test
 echo "== The mouse pointer drawn into a shared picture"
 build_appimage/gui/pccursor-test
 echo "== HEVC and AV1 on the graphics card (the key frames it tries)"

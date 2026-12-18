@@ -9,6 +9,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include "listcache.h"
+
 class QNetworkAccessManager;
 class ShopCodes;
 class Settings;
@@ -206,6 +208,12 @@ class LiveSkins : public QObject
 		void CheckSupporter();
 
 	private:
+		/** The lists QML reads element by element, built once per change (listcache.h) */
+		ListCache<QVariantList> skins_cache, plates_cache, entrances_cache, credits_cache;
+		QVariantList BuildSkins() const;
+		QVariantList BuildPlates() const;
+		QVariantList BuildEntrances() const;
+		QVariantList BuildCredits() const;
 		bool demo_on = false;
 		/** The skins this installation has a valid proof for (supporter::Proven()). */
 		QStringList proven;
