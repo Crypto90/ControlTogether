@@ -778,6 +778,15 @@ Item {
                             }
                             return null;
                         }
+                        /** A look's picture for the banner: its background without any words where the server has it
+                            (the scene's words would stand behind the banner's), else its Starting soon. */
+                        function heroPicture(id) {
+                            for (let i = 0; i < shop.storeLooks.length; ++i) {
+                                if (shop.storeLooks[i].id === id)
+                                    return (shop.storeLooks[i].showUrls || {}).ground || shop.storeLooks[i].previewUrl || "";
+                            }
+                            return "";
+                        }
                         Rectangle {
                             id: heroGround
                             anchors.fill: parent
@@ -791,14 +800,14 @@ Item {
                                 maskThresholdMin: 0.5
                                 maskSpreadAtMin: 1.0
                             }
-                            Image {
+                            // The newest looks one after another, each fading in over the last once it is there (no
+                            // flicker between them), the next one loaded ahead
+                            C.CrossFadeImage {
                                 anchors.fill: parent
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                sourceSize.width: 1280
-                                // Its background without any words where the server has it (the scene's words would stand
-                                // behind the banner's), else its Starting soon
-                                source: !heroBox.heroLook ? "" : (heroBox.heroLook.showUrls || {}).ground || heroBox.heroLook.previewUrl || ""
+                                sourceWidth: 1280
+                                duration: 800
+                                source: shop.hero ? heroBox.heroPicture(shop.hero.look) : ""
+                                next: shop.heroes.length > 1 ? heroBox.heroPicture(shop.heroes[(shop.heroAt + 1) % shop.heroes.length].look) : ""
                             }
                             Rectangle {
                                 anchors.fill: parent

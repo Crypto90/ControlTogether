@@ -657,9 +657,30 @@ export class ShopView {
       free: 0.4,
     });
     show.append(this.heroShow.el);
-    // Its background without any words where the server has it, else its Starting soon
+    // Its background without any words where the server has it, else its Starting soon. The last look's stays
+    // until the new one is decoded, which then fades in over it (no empty banner between them)
+    const before = this.heroPicture || '';
+    if (before) pic.style.backgroundImage = `url("${before}")`;
     this.o.source.show(h.look, 'ground').then((url) => url || this.o.source.preview(h.look)).then((url) => {
-      if (url) pic.style.backgroundImage = `url("${url}")`;
+      if (!url || url === before) return;
+      const img = new Image();
+      img.src = url;
+      (typeof img.decode === 'function' ? img.decode() : Promise.resolve()).catch(() => {}).then(() => {
+        if (!pic.isConnected) return;
+        this.heroPicture = url;
+        if (!before) {
+          pic.style.backgroundImage = `url("${url}")`;
+          return;
+        }
+        const coming = el('div', 'shop-hero-pic-coming');
+        coming.style.backgroundImage = `url("${url}")`;
+        pic.append(coming);
+        requestAnimationFrame(() => requestAnimationFrame(() => coming.classList.add('on')));
+        setTimeout(() => {
+          pic.style.backgroundImage = `url("${url}")`;
+          coming.remove();
+        }, 900);
+      });
     });
     if (Array.isArray(lookInfo.shows) && lookInfo.shows.includes('music')) {
       const listen = pill('ghost shop-hero-listen', 'Listen', 'music', () => this.toggleMusic(h.look, listen));

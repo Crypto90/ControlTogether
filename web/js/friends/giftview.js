@@ -372,6 +372,11 @@ function slides(first, more, animate, seed, held = false) {
   img0.src = first;
   wrap.append(img0);
   const imgs = [img0];
+  // A scene shows once it is decoded: never half there
+  const decoded = (img) => {
+    if (typeof img.decode !== 'function') img.ready = true;
+    else img.decode().then(() => { img.ready = true; }, () => {});
+  };
   if (!more.length) return wrap;
   const dots = el('span', 'gift-dots');
   const dot = [first, ...more].map((_, i) => dots.appendChild(el('i', i === 0 ? 'on' : '')));
@@ -392,23 +397,36 @@ function slides(first, more, animate, seed, held = false) {
       const img = el('img', 'gift-preview');
       img.alt = '';
       img.src = url;
+      decoded(img);
       wrap.insertBefore(img, dots);
       imgs.push(img);
     });
   };
   let timer = 0;
+  // The next scene fades in over the one showing, which stays as it is underneath until it is covered: no
+  // flicker between them (both fading at once let the card's ground show through, until 1.3.5)
+  const show = (i) => {
+    if (i === at) return;
+    const was = imgs[at];
+    clearTimeout(was.leave);
+    was.classList.remove('on');
+    was.classList.add('was');
+    was.leave = setTimeout(() => was.classList.remove('was'), 750);
+    dot[at].classList.remove('on');
+    at = i;
+    clearTimeout(imgs[at].leave);
+    imgs[at].classList.remove('was');
+    imgs[at].classList.add('on');
+    dot[at].classList.add('on');
+  };
   const step = () => {
     fetchNext();
     if (imgs.length < 2) return;
     const total = more.length + 1;
     const next = (at + 1) % total;
     // its picture not here yet: it waits a turn
-    if (next >= imgs.length || !imgs[next].complete) return;
-    imgs[at].classList.remove('on');
-    dot[at].classList.remove('on');
-    at = next;
-    imgs[at].classList.add('on');
-    dot[at].classList.add('on');
+    if (next >= imgs.length || (next > 0 && !imgs[next].ready)) return;
+    show(next);
   };
   // A card's (held): only while it is pointed at or focused, its first scene again after; else while it is seen
   (held ? whileSeenAndHeld : whileSeen)(wrap, () => {
@@ -418,12 +436,7 @@ function slides(first, more, animate, seed, held = false) {
     timer = setInterval(step, held ? 1400 : every);
   }, () => {
     clearInterval(timer);
-    if (!held || at === 0) return;
-    imgs[at].classList.remove('on');
-    dot[at].classList.remove('on');
-    at = 0;
-    imgs[0].classList.add('on');
-    dot[0].classList.add('on');
+    if (held) show(0);
   });
   return wrap;
 }

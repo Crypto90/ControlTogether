@@ -1748,8 +1748,10 @@
 .gift-pic .pad.skin-pad { position: relative; flex: none; }
 /* A look's scenes taking turns (the desktop's GiftPicture.qml), dots for which one shows */
 .gift-pic .gift-slides { position: absolute; inset: 0; }
-.gift-pic .gift-slides .gift-preview { opacity: 0; transition: opacity 0.7s ease-in-out; }
-.gift-pic .gift-slides .gift-preview.on { opacity: 1; }
+/* The scene coming fades in on top; the one going stays whole underneath until it is covered (no flicker) */
+.gift-pic .gift-slides .gift-preview { opacity: 0; z-index: 0; transition: opacity 0.7s ease-in-out; }
+.gift-pic .gift-slides .gift-preview.on { opacity: 1; z-index: 2; }
+.gift-pic .gift-slides .gift-preview.was { opacity: 1; z-index: 1; transition: none; }
 .gift-pic .gift-dots { position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); display: flex; gap: 4px; z-index: 3; }
 .gift-pic .gift-dots[hidden] { display: none; }
 .gift-pic .gift-dots i { width: 5px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.45); transition: width 0.2s; }

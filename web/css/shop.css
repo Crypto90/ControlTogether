@@ -64,7 +64,11 @@
 .shop-hero { position: relative; min-height: 372px; border-radius: 20px; overflow: hidden; display: flex; align-items: stretch;
   border: 1px solid rgba(242, 196, 106, 0.25); background: #0b1622; }
 .shop-hero[hidden] { display: none; }
-.shop-hero-pic { position: absolute; inset: 0; background: center 40% / cover no-repeat; transition: background-image 0.4s; }
+.shop-hero-pic { position: absolute; inset: 0; background: center 40% / cover no-repeat; }
+/* The next look's picture fading in over the last one's (shopview.js renderHero) */
+.shop-hero-pic-coming { position: absolute; inset: 0; background: inherit; background-position: center 40%; background-size: cover;
+  background-repeat: no-repeat; opacity: 0; transition: opacity 0.8s ease-in-out; }
+.shop-hero-pic-coming.on { opacity: 1; }
 .shop-hero::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(90deg, rgba(8, 12, 24, 0.96) 0, rgba(8, 12, 24, 0.82) 38%, rgba(8, 12, 24, 0.1) 70%, rgba(8, 12, 24, 0.05)); }
 .shop-hero-words { position: relative; z-index: 2; padding: 26px 30px; display: flex; flex-direction: column; gap: 9px; flex: none; width: 520px;

@@ -186,7 +186,7 @@ Item {
     Item {
         id: backdrop
         anchors.fill: parent
-        visible: preview.status === Image.Ready || previewNext.status === Image.Ready
+        visible: preview.ready
         // its corners rounded and darker behind a piece: none of it for a look on a card (cut by the card itself)
         layer.enabled: visible && (pic.radius > 0 || pic.kind !== "look")
         layer.effect: MultiEffect {
@@ -196,31 +196,17 @@ Item {
             maskSpreadAtMin: 1.0
             brightness: pic.kind === "look" ? 0 : pic.kind === "lookskin" ? -0.18 : pic.kind === "emotes" ? -0.16 : -0.1
         }
-        // two layers taking turns: the next scene is there before it shows
-        Image {
+        // The scene showing and the next one loaded ahead: each fades in over the last once it is there, without a
+        // flicker between them (C.CrossFadeImage)
+        C.CrossFadeImage {
             id: preview
             anchors.fill: parent
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            sourceSize.width: 640
-            readonly property int at: pic.slide % 2 === 0 ? pic.slide : pic.slide + 1
-            source: pic.scenes.length ? pic.scenes[at % pic.scenes.length]
+            sourceWidth: 640
+            duration: 700
+            source: pic.scenes.length ? pic.scenes[pic.slide % pic.scenes.length]
                     : (pic.kind === "set" || pic.kind === "emotes" || pic.kind === "entrance") && pic.look
                       ? (pic.ground || (pic.kind === "set" ? pic.look.previewUrl || "" : "")) : ""
-            opacity: pic.slide % 2 === 0 ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 700; easing.type: Easing.InOutQuad } }
-        }
-        Image {
-            id: previewNext
-            anchors.fill: parent
-            visible: pic.scenes.length > 1
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            sourceSize.width: 640
-            readonly property int at: pic.slide % 2 === 1 ? pic.slide : pic.slide + 1
-            source: pic.scenes.length > 1 ? pic.scenes[at % pic.scenes.length] : ""
-            opacity: pic.slide % 2 === 1 ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 700; easing.type: Easing.InOutQuad } }
+            next: pic.scenes.length > 1 ? pic.scenes[(pic.slide + 1) % pic.scenes.length] : ""
         }
     }
     // A look's scenes: which one shows, as small dots
@@ -520,10 +506,10 @@ Item {
     readonly property bool here: {
         switch (pic.kind) {
         case "look":
-            return preview.status === Image.Ready;
+            return preview.ready;
         case "lookskin":
         case "set":
-            return preview.status === Image.Ready || pad.loaded;
+            return preview.ready || pad.loaded;
         case "skin":
             return pad.loaded;
         case "match":
