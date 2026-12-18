@@ -15,6 +15,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QElapsedTimer>
 #include <QStandardPaths>
 
 #include <cstdio>
@@ -69,6 +70,16 @@ int main(int argc, char **argv)
 	keep(QStringLiteral("named-v1.psrptemote"), Pack(priv, QStringLiteral("other-name")));
 
 	LiveEmotes emotes(nullptr, QString::fromStdString(coplay::SupporterPublicKeyToText(pub)));
+	// The kept files are read on a thread of their own (the start held the window for them): there a moment later,
+	// with one changed() for all of them
+	int changes = 0;
+	QObject::connect(&emotes, &LiveEmotes::changed, &app, [&changes] { changes++; });
+	CHECK(!emotes.KeptLoaded());
+	QElapsedTimer waited;
+	waited.start();
+	while(!emotes.KeptLoaded() && waited.elapsed() < 10000)
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	CHECK(emotes.KeptLoaded() && changes == 1);
 	const QString picture = emotes.picture(QStringLiteral("good"), QStringLiteral("a"));
 	CHECK(picture.startsWith(QStringLiteral("data:image/svg+xml;base64,")));
 	CHECK(QByteArray::fromBase64(picture.mid(26).toLatin1()) == QByteArray(kSvg));

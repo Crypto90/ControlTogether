@@ -114,7 +114,7 @@ endif()
 find_package(Qt6 QUIET COMPONENTS Quick)
 if(TARGET coplay AND Qt6Network_FOUND AND Qt6Quick_FOUND AND TARGET FFMPEG::avcodec)
 	add_executable(plateart-unit plateart.cpp "${CMAKE_SOURCE_DIR}/gui/src/liveplateart.cpp"
-		"${CMAKE_SOURCE_DIR}/gui/include/liveplateart.h")
+		"${CMAKE_SOURCE_DIR}/gui/include/liveplateart.h" "${CMAKE_SOURCE_DIR}/gui/src/looksfetch.cpp")
 	target_include_directories(plateart-unit PRIVATE "${CMAKE_SOURCE_DIR}/gui/include")
 	target_link_libraries(plateart-unit coplay Qt6::Core Qt6::Network Qt6::Quick FFMPEG::avcodec FFMPEG::avutil)
 	set_target_properties(plateart-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON AUTOMOC ON)

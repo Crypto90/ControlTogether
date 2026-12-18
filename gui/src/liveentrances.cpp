@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include "inbackground.h"
 #include "looksfetch.h"
 #include "liveentrances.h"
 #include "releaseday.h"
@@ -79,17 +80,35 @@ QString LiveEntrances::FilePath(const QString &id, int version)
 
 void LiveEntrances::LoadKept()
 {
-	static const QRegularExpression name(QStringLiteral("^([a-z0-9-]{1,32})-v[0-9]+\\.psrptentrance$"));
-	for(const QString &file : QDir(Folder()).entryList({ QStringLiteral("*.psrptentrance") }, QDir::Files))
-	{
-		const QRegularExpressionMatch m = name.match(file);
-		QFile f(Folder() + QStringLiteral("/") + file);
-		if(!m.hasMatch() || !f.open(QIODevice::ReadOnly))
-			continue;
-		QString why;
-		if(!Take(f.readAll(), m.captured(1), &why))
-			qWarning("Entrance %s not taken: %s", qPrintable(file), qPrintable(why));
-	}
+	const QString content_key = key;
+	InBackground<std::vector<KeptEntrance>>(this, [content_key] {
+		std::vector<KeptEntrance> out;
+		static const QRegularExpression name(QStringLiteral("^([a-z0-9-]{1,32})-v[0-9]+\\.psrptentrance$"));
+		for(const QString &file : QDir(Folder()).entryList({ QStringLiteral("*.psrptentrance") }, QDir::Files))
+		{
+			const QRegularExpressionMatch m = name.match(file);
+			QFile f(Folder() + QStringLiteral("/") + file);
+			if(!m.hasMatch() || !f.open(QIODevice::ReadOnly))
+				continue;
+			KeptEntrance kept;
+			kept.id = m.captured(1);
+			QString why;
+			if(Read(f.readAll(), kept.id, content_key, &kept.entrance, &kept.font, &why))
+				out.push_back(std::move(kept));
+			else
+				qWarning("Entrance %s not taken: %s", qPrintable(file), qPrintable(why));
+		}
+		return out;
+	}, [this](std::vector<KeptEntrance> &kept) {
+		bool taken = false;
+		for(const KeptEntrance &k : kept)
+			taken = Keep(k.id, k.entrance, k.font) || taken;
+		kept_loaded = true;
+		if(taken)
+			emit changed();
+		if(list_waits)
+			refresh();
+	});
 }
 
 QVariantList LiveEntrances::entranceData() const
@@ -147,6 +166,36 @@ QByteArray LiveEntrances::Font(const QString &entrance) const
 
 bool LiveEntrances::Take(const QByteArray &file, const QString &id, QString *why)
 {
+	Entrance e;
+	QByteArray font;
+	if(!Read(file, id, key, &e, &font, why))
+		return false;
+	if(Keep(id, e, font))
+		emit changed();
+	return true;
+}
+
+bool LiveEntrances::Keep(const QString &id, Entrance e, const QByteArray &font)
+{
+	if(entrances.value(id).version > e.version)
+		return false;
+	if(!font.isEmpty())
+	{
+		const int added = QFontDatabase::addApplicationFontFromData(font);
+		const QStringList families = added >= 0 ? QFontDatabase::applicationFontFamilies(added) : QStringList();
+		if(!families.isEmpty())
+		{
+			e.font = font;
+			e.family = families.first();
+		}
+	}
+	entrances.insert(id, e);
+	rev++;
+	return true;
+}
+
+bool LiveEntrances::Read(const QByteArray &file, const QString &id, const QString &key, Entrance *out, QByteArray *font_out, QString *why)
+{
 	const std::vector<uint8_t> bytes(file.begin(), file.end());
 	const coplay::EmotePackCheck check = coplay::CheckEntranceFile(bytes, key.toStdString());
 	if(check != coplay::EmotePackCheck::Valid)
@@ -192,26 +241,21 @@ bool LiveEntrances::Take(const QByteArray &file, const QString &id, QString *why
 		e.data = QJsonDocument(data).toJson(QJsonDocument::Compact);
 		const QByteArray font = QByteArray::fromBase64(o.value(QStringLiteral("font")).toString().toLatin1());
 		if(!font.isEmpty() && font.size() <= 300 * 1024)
-		{
-			const int added = QFontDatabase::addApplicationFontFromData(font);
-			const QStringList families = added >= 0 ? QFontDatabase::applicationFontFamilies(added) : QStringList();
-			if(!families.isEmpty())
-			{
-				e.font = font;
-				e.family = families.first();
-			}
-		}
+			*font_out = font;
 	}
-	if(entrances.value(id).version > e.version)
-		return true;
-	entrances.insert(id, e);
-	rev++;
-	emit changed();
+	*out = e;
 	return true;
 }
 
 void LiveEntrances::refresh()
 {
+	// The list is compared with the kept files: before they are read, every entrance would come again
+	if(!kept_loaded)
+	{
+		list_waits = true;
+		return;
+	}
+	list_waits = false;
 	if(listing)
 		return;
 	listing = true;

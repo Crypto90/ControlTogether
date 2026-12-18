@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include "inbackground.h"
 #include "looksfetch.h"
+#include "startupmarks.h"
 #include "liveskins.h"
 
 #include <coplay/entrances.h>
@@ -51,10 +53,13 @@ LiveSkins::LiveSkins(Settings *settings, QObject *parent)
 		entrances_cache.Clear();
 		credits_cache.Clear();
 	});
+	startupmarks::Mark("the skins' shop codes");
 	supporter_valid = supporter::Valid(settings->GetSupporterKey());
+	startupmarks::Mark("the supporter key");
 	proven = supporter::Proven(settings, QStringLiteral("skin"));
 	proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
 	proven_entrances = supporter::Proven(settings, QStringLiteral("entrance"));
+	startupmarks::Mark("the proofs");
 	LoadKept();
 	// Fresh ownership proofs a moment after the start, and every 6 hours (they last a year)
 	proof_timer = new QTimer(this);
@@ -80,17 +85,37 @@ void LiveSkins::LoadKept()
 	QFile kept(Folder() + QStringLiteral("/list.json"));
 	if(kept.open(QIODevice::ReadOnly))
 		list = QJsonDocument::fromJson(kept.readAll()).array().toVariantList();
-	static const QRegularExpression name_re(QStringLiteral("^([a-z0-9][a-z0-9-]{0,39})-v([0-9]{1,6})\\.psrptskin$"));
-	for(const QString &name : QDir(Folder()).entryList({ QStringLiteral("*.psrptskin") }, QDir::Files))
-	{
-		const QRegularExpressionMatch m = name_re.match(name);
-		QFile f(Folder() + QStringLiteral("/") + name);
-		if(!m.hasMatch() || f.size() > 64 * 1024 || !f.open(QIODevice::ReadOnly))
-			continue;
-		const QString store = skins::Store::Instance().Add(f.readAll());
-		if(!store.isEmpty())
-			stored[m.captured(1)] = QVariantMap{ { QStringLiteral("store"), store }, { QStringLiteral("version"), m.captured(2).toInt() } };
-	}
+	// The files (decrypted, their signatures checked) on a thread of their own: on the window's thread they held a Windows
+	// computer's start for 3 s (1.3.7). skins::Store is for every thread; a skin chosen for a session reads its file itself
+	// (OwnLook), and pictures follow changed() (their store's name comes with the list)
+	InBackground<QHash<QString, QVariant>>(this, [] {
+		QHash<QString, QVariant> out;
+		static const QRegularExpression name_re(QStringLiteral("^([a-z0-9][a-z0-9-]{0,39})-v([0-9]{1,6})\\.psrptskin$"));
+		for(const QString &name : QDir(Folder()).entryList({ QStringLiteral("*.psrptskin") }, QDir::Files))
+		{
+			const QRegularExpressionMatch m = name_re.match(name);
+			QFile f(Folder() + QStringLiteral("/") + name);
+			if(!m.hasMatch() || f.size() > 64 * 1024 || !f.open(QIODevice::ReadOnly))
+				continue;
+			const QString store = skins::Store::Instance().Add(f.readAll());
+			const int version = m.captured(2).toInt();
+			if(!store.isEmpty() && out.value(m.captured(1)).toMap().value(QStringLiteral("version")).toInt() < version)
+				out[m.captured(1)] = QVariantMap{ { QStringLiteral("store"), store }, { QStringLiteral("version"), version } };
+		}
+		return out;
+	}, [this](QHash<QString, QVariant> &kept) {
+		// One fetched meanwhile is as new or newer
+		for(auto it = kept.constBegin(); it != kept.constEnd(); ++it)
+		{
+			if(stored.value(it.key()).toMap().value(QStringLiteral("version")).toInt() < it.value().toMap().value(QStringLiteral("version")).toInt())
+				stored[it.key()] = it.value();
+		}
+		kept_loaded = true;
+		if(!kept.isEmpty())
+			emit changed();
+		if(list_waits)
+			refresh();
+	});
 }
 
 QVariantList LiveSkins::skins() const
@@ -584,6 +609,13 @@ void LiveSkins::CheckSupporter()
 
 void LiveSkins::refresh()
 {
+	// The list is compared with the kept files: before they are read, every skin would come again
+	if(!kept_loaded)
+	{
+		list_waits = true;
+		return;
+	}
+	list_waits = false;
 	CheckSupporter();
 	QUrl url(supporter::LooksUrl());
 	url.setQuery(QStringLiteral("v=1"));

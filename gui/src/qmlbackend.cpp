@@ -511,9 +511,10 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<QmlSettings>(uri, 1, 0, "ChiakiSettings", {});
     qmlRegisterUncreatableType<StreamSession>(uri, 1, 0, "ChiakiSession", {});
 
+    startupmarks::Mark("the backend begun");
     live_controller = new LiveController(settings, this);
     connect(this, &QmlBackend::sessionChanged, live_controller, &LiveController::SetSession);
-    startupmarks::Mark("the backend's own");
+    startupmarks::Mark("the controller part");
     live_scenes = new LiveScenes(settings, this);
     startupmarks::Mark("the looks");
     connect(this, &QmlBackend::sessionChanged, live_scenes, &LiveScenes::SetSession);
@@ -586,6 +587,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // app; macOS asks again for each differently signed build, so there it is a file only this
     // user can read, next to the data.
     friends_client = new FriendsClient(this);
+    startupmarks::Mark("the friends");
 #ifdef Q_OS_MACOS
     const QString friends_secret;
 #else
@@ -636,6 +638,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     });
     // Programs on this computer that run the sessions (docs/automation.md): off unless switched on
     automation = new AutomationServer(this);
+    startupmarks::Mark("the shop codes");
     automation->SetAppVersion(QCoreApplication::applicationVersion());
     automation_target = std::make_unique<SessionAutomation>();
     automation->SetTarget(automation_target.get());
@@ -672,6 +675,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
             device_check->stopAll();
     });
     app_updater = new AppUpdater(this);
+    startupmarks::Mark("the tray");
     // The new version is in place and starts once this app has gone
     connect(app_updater, &AppUpdater::restarting, this, []() {
         QTimer::singleShot(600, qApp, &QCoreApplication::quit);
@@ -712,6 +716,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(settings_qml, &QmlSettings::audioVolumeChanged, this, &QmlBackend::updateAudioVolume);
     connect(settings_qml, &QmlSettings::coplayMusicChanged, this, &QmlBackend::updateRoomMusic);
     initOverlay();
+    startupmarks::Mark("the overlay");
     connect(settings_qml, &QmlSettings::placeboChanged, window, &QmlMainWindow::updatePlacebo);
     // frame delivery switches during a stream, at the next draw
     connect(settings_qml, &QmlSettings::directFrameMappingChanged, window, &QmlMainWindow::updatePlacebo);

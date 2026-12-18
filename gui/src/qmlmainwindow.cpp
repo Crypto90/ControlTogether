@@ -6092,6 +6092,7 @@ renderer_backend_ready:
         .log = placebo_log,
         .max_total_size = 10 << 20, // 10 MB
     };
+    startupmarks::Mark("the graphics device");
     placebo_cache = pl_cache_create(&cache_params);
     pl_gpu_set_cache(placeboGpu(), placebo_cache);
     FILE *file = fopen(qPrintable(shader_cache_path()), "rb");
@@ -6116,6 +6117,7 @@ renderer_backend_ready:
             qCCritical(chiakiGui) << "Failed to create quick Vulkan semaphore";
     }
 
+    startupmarks::Mark("the shader cache");
     quick_render = new RenderControl(this);
 
     QQuickWindow::setDefaultAlphaBuffer(true);
@@ -6158,6 +6160,7 @@ renderer_backend_ready:
     }
     connect(qml_engine, &QQmlEngine::quit, this, &QWindow::close);
 
+    startupmarks::Mark("the window's Qt Quick");
     backend = new QmlBackend(settings, this);
     stats_overlay_widget = new StatsOverlayWidget(this, backend, settings);
     // The statistics' key from the system while a game on this computer is in front (sharing it)

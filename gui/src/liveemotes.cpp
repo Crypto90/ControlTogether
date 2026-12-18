@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include "inbackground.h"
 #include "looksfetch.h"
 #include "liveemotes.h"
 #include "releaseday.h"
@@ -79,17 +80,35 @@ QString LiveEmotes::FilePath(const QString &id, int version)
 
 void LiveEmotes::LoadKept()
 {
-	static const QRegularExpression name(QStringLiteral("^([a-z0-9-]{1,32})-v[0-9]+\\.psrptemote$"));
-	for(const QString &file : QDir(Folder()).entryList({ QStringLiteral("*.psrptemote") }, QDir::Files))
-	{
-		const QRegularExpressionMatch m = name.match(file);
-		QFile f(Folder() + QStringLiteral("/") + file);
-		if(!m.hasMatch() || !f.open(QIODevice::ReadOnly))
-			continue;
-		QString why;
-		if(!Take(f.readAll(), m.captured(1), &why))
-			qWarning("Emote pack %s not taken: %s", qPrintable(file), qPrintable(why));
-	}
+	const QString content_key = key;
+	InBackground<std::vector<KeptPack>>(this, [content_key] {
+		std::vector<KeptPack> out;
+		static const QRegularExpression name(QStringLiteral("^([a-z0-9-]{1,32})-v[0-9]+\\.psrptemote$"));
+		for(const QString &file : QDir(Folder()).entryList({ QStringLiteral("*.psrptemote") }, QDir::Files))
+		{
+			const QRegularExpressionMatch m = name.match(file);
+			QFile f(Folder() + QStringLiteral("/") + file);
+			if(!m.hasMatch() || !f.open(QIODevice::ReadOnly))
+				continue;
+			KeptPack kept;
+			kept.id = m.captured(1);
+			QString why;
+			if(Read(f.readAll(), kept.id, content_key, &kept.pack, &kept.ids, &kept.feelings, &why))
+				out.push_back(std::move(kept));
+			else
+				qWarning("Emote pack %s not taken: %s", qPrintable(file), qPrintable(why));
+		}
+		return out;
+	}, [this](std::vector<KeptPack> &kept) {
+		bool taken = false;
+		for(const KeptPack &k : kept)
+			taken = Keep(k.id, k.pack, k.ids, k.feelings) || taken;
+		kept_loaded = true;
+		if(taken)
+			emit changed();
+		if(list_waits)
+			refresh();
+	});
 }
 
 QVariantList LiveEmotes::packData() const
@@ -137,6 +156,30 @@ QByteArray LiveEmotes::DataListJson() const
 
 bool LiveEmotes::Take(const QByteArray &file, const QString &id, QString *why)
 {
+	Pack pack;
+	std::vector<std::string> ids;
+	std::vector<std::string> feelings;
+	if(!Read(file, id, key, &pack, &ids, &feelings, why))
+		return false;
+	if(Keep(id, pack, ids, feelings))
+		emit changed();
+	return true;
+}
+
+bool LiveEmotes::Keep(const QString &id, const Pack &pack, const std::vector<std::string> &ids, const std::vector<std::string> &feelings)
+{
+	if(!pack.data.isEmpty() && packs.value(id).version <= pack.version)
+		coplay::SetEmotePackData(id.toStdString(), ids, feelings);
+	if(packs.value(id).version > pack.version)
+		return false;
+	packs.insert(id, pack);
+	rev++;
+	return true;
+}
+
+bool LiveEmotes::Read(const QByteArray &file, const QString &id, const QString &key, Pack *out, std::vector<std::string> *ids,
+	std::vector<std::string> *feelings, QString *why)
+{
 	const std::vector<uint8_t> bytes(file.begin(), file.end());
 	const coplay::EmotePackCheck check = coplay::CheckEmotePackFile(bytes, key.toStdString());
 	if(check != coplay::EmotePackCheck::Valid)
@@ -180,32 +223,31 @@ bool LiveEmotes::Take(const QByteArray &file, const QString &id, QString *why)
 		data.remove(QStringLiteral("version"));
 		data.remove(QStringLiteral("licence"));
 		QJsonArray list;
-		std::vector<std::string> ids;
-		std::vector<std::string> feelings;
 		for(const QJsonValue &v : emotes)
 		{
 			QJsonObject e = v.toObject();
 			e.remove(QStringLiteral("svg"));
 			e.remove(QStringLiteral("sound"));
-			ids.push_back(e.value(QStringLiteral("id")).toString().toStdString());
-			feelings.push_back(e.value(QStringLiteral("feeling")).toString().toStdString());
+			ids->push_back(e.value(QStringLiteral("id")).toString().toStdString());
+			feelings->push_back(e.value(QStringLiteral("feeling")).toString().toStdString());
 			list.append(e);
 		}
 		data.insert(QStringLiteral("emotes"), list);
 		pack.data = QJsonDocument(data).toJson(QJsonDocument::Compact);
-		if(packs.value(id).version <= pack.version)
-			coplay::SetEmotePackData(id.toStdString(), ids, feelings);
 	}
-	if(packs.value(id).version > pack.version)
-		return true;
-	packs.insert(id, pack);
-	rev++;
-	emit changed();
+	*out = pack;
 	return true;
 }
 
 void LiveEmotes::refresh()
 {
+	// The list is compared with the kept files: before they are read, every pack would come again
+	if(!kept_loaded)
+	{
+		list_waits = true;
+		return;
+	}
+	list_waits = false;
 	if(listing)
 		return;
 	listing = true;

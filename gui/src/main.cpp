@@ -366,6 +366,7 @@ int real_main(int argc, char *argv[])
 	if(parser.isSet(profile_option))
 		settings.SetCurrentProfile(parser.value(profile_option));
 	Settings alt_settings(parser.isSet(profile_option) ? "" : settings.GetCurrentProfile());
+	startupmarks::Mark("the settings");
 	if(!settings.GetCurrentProfile().isEmpty())
 		QGuiApplication::setApplicationDisplayName(QString("ControlTogether:%1").arg(settings.GetCurrentProfile()));
 	bool use_alt_settings = false;

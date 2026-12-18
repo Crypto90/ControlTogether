@@ -247,7 +247,12 @@ class LiveSkins : public QObject
 		/** A skin the list marks earned, never sold (Kindred): a supporter has it only by its proof. */
 		bool Earned(const QString &id) const;
 		QString FilePath(const QString &id, int version) const;
+		/** The kept list at once, the kept files on a thread of their own (inbackground.h), then the list: it compares
+		 * with them. */
 		void LoadKept();
+		/** Whether the kept files are read (LoadKept). */
+		bool kept_loaded = false;
+		bool list_waits = false;
 		void Fetch(const QString &id, int version);
 
 		Settings *settings;

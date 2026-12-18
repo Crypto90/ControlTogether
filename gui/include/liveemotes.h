@@ -10,6 +10,9 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <string>
+#include <vector>
+
 #include "listcache.h"
 #include "looksfetch.h"
 
@@ -44,6 +47,8 @@ class LiveEmotes : public QObject
 		explicit LiveEmotes(QObject *parent = nullptr, const QString &content_key = QString());
 
 		int revision() const { return rev; }
+		/** Whether the kept files are read (they are, a moment after the start: LoadKept). */
+		bool KeptLoaded() const { return kept_loaded; }
 		QVariantList packList() const { return pack_list; }
 		QVariantList packData() const;
 		/** The packs that came as data, as "id@version": dataJson() gives each one's data. */
@@ -87,10 +92,24 @@ class LiveEmotes : public QObject
 			/** A look's pack (its file names it and its emotes): the JSON without pictures and sounds (compact). */
 			QByteArray data;
 		};
+		/** A kept file read on another thread (LoadKept). */
+		struct KeptPack
+		{
+			QString id;
+			Pack pack;
+			std::vector<std::string> ids;
+			std::vector<std::string> feelings;
+		};
 
 		static QString Folder();
 		static QString FilePath(const QString &id, int version);
+		/** The kept files on a thread of their own (inbackground.h), then the list: it compares with them. */
 		void LoadKept();
+		/** Checks a file (signature, form): its pack and what the session learns of it, or why not. Any thread. */
+		static bool Read(const QByteArray &file, const QString &id, const QString &key, Pack *pack, std::vector<std::string> *ids,
+			std::vector<std::string> *feelings, QString *why);
+		/** Takes a checked pack unless a newer one is here (true: taken); on the window's thread, without changed(). */
+		bool Keep(const QString &id, const Pack &pack, const std::vector<std::string> &ids, const std::vector<std::string> &feelings);
 		/** Checks a file (signature, form) and takes its pack; false with why otherwise. */
 		bool Take(const QByteArray &file, const QString &id, QString *why);
 		void Fetch(const QString &id, int version);
@@ -105,6 +124,9 @@ class LiveEmotes : public QObject
 		QSet<QString> fetching;
 		qint64 listed_at = 0;
 		bool listing = false;
+		/** The kept files read (LoadKept); a list asked for before waits for them. */
+		bool kept_loaded = false;
+		bool list_waits = false;
 		int rev = 0;
 };
 

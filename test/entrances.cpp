@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QElapsedTimer>
 #include <QStandardPaths>
 
 #include <cstdio>
@@ -65,6 +66,16 @@ int main(int argc, char **argv)
 	keep(QStringLiteral("named-v1.psrptentrance"), Entrance(priv, QStringLiteral("other-name"), art));
 
 	LiveEntrances entrances(nullptr, QString::fromStdString(coplay::SupporterPublicKeyToText(pub)));
+	// The kept files are read on a thread of their own (the start held the window for them): there a moment later,
+	// with one changed() for all of them
+	int changes = 0;
+	QObject::connect(&entrances, &LiveEntrances::changed, &app, [&changes] { changes++; });
+	CHECK(!entrances.KeptLoaded() && !entrances.ready(QStringLiteral("royal")));
+	QElapsedTimer waited;
+	waited.start();
+	while(!entrances.KeptLoaded() && waited.elapsed() < 10000)
+		QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+	CHECK(entrances.KeptLoaded() && changes == 1);
 	const QString plate = entrances.picture(QStringLiteral("royal"), QStringLiteral("plate"));
 	CHECK(plate.startsWith(QStringLiteral("data:image/svg+xml;base64,")));
 	CHECK(QByteArray::fromBase64(plate.mid(26).toLatin1()) == QByteArray(kSvg));
