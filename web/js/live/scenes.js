@@ -298,9 +298,9 @@ export class LiveScenes {
     let steps;
     const roomTitle = d.roomTitle;
     const hostForSteps = hostName || 'the host';
-    const lastStep = policy === 2 || policy === 'play' ? 'Plug in a controller and join – you play right away.'
-      : policy === 1 || policy === 'viewers' ? `Plug in a controller and join – ${hostForSteps} lets you play.`
-        : `Plug in a controller and knock – ${hostForSteps} lets you in.`;
+    const lastStep = policy === 2 || policy === 'play' ? 'Connect a controller and join – you play right away.'
+      : policy === 1 || policy === 'viewers' ? `Connect a controller and join – ${hostForSteps} lets you play.`
+        : `Connect a controller and knock – ${hostForSteps} lets you in.`;
     const roomLink = hosting ? room.link || '' : '';
     d.joinLink = !!roomLink;
     if (roomLink) {

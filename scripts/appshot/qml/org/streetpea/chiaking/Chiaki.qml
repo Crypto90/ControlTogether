@@ -371,7 +371,7 @@ BackendBase {
             mixText: "Everybody plays together", policyText: "Ask to join", joinLink: false, joinMode: "web",
             steps: ["Open the link below in Chrome, Edge, Firefox or Safari.",
                     "Pick “Late night boss practice” under Public rooms.",
-                    "Plug in a controller and knock – Alex lets you in."],
+                    "Connect a controller and knock – Alex lets you in."],
             joinUrl: "https://play.controltogether.com/", joinShown: "play.controltogether.com",
             qrRows: typeof appshotQrRows !== "undefined" ? appshotQrRows : [], showBrand: true,
             countdown: "04:12", countdownDone: false, progress: 0.16, breakMinutes: 5,
