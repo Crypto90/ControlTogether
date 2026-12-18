@@ -67,49 +67,5 @@ ComboBox {
         color: Theme.textSoft
         rotation: control.popup.visible ? 180 : 0
     }
-
-    delegate: QQC.ItemDelegate {
-        id: entry
-        required property int index
-        required property var model
-        readonly property bool chosen: index === control.currentIndex
-
-        width: ListView.view ? ListView.view.width : implicitWidth
-        implicitHeight: 38
-        leftPadding: 12
-        rightPadding: 12
-        hoverEnabled: true
-        highlighted: control.highlightedIndex === index
-        text: {
-            const data = model.modelData;
-            if (!control.textRole)
-                return data !== undefined ? data : "";
-            if (data !== undefined && data !== null && typeof data === "object")
-                return data[control.textRole];
-            return model[control.textRole];
-        }
-
-        contentItem: Text {
-            text: entry.text
-            elide: Text.ElideRight
-            verticalAlignment: Text.AlignVCenter
-            font.pixelSize: 14
-            font.weight: entry.chosen ? Font.ExtraBold : Font.DemiBold
-            color: entry.chosen ? Theme.text : "#d9d5f2"
-        }
-
-        background: Rectangle {
-            radius: 8
-            color: entry.highlighted || entry.hovered ? Qt.rgba(140 / 255, 82 / 255, 1, 0.22) : "transparent"
-        }
-    }
-
-    popup.y: control.height + 4
-    popup.padding: 4
-    popup.background: Rectangle {
-        radius: 12
-        color: Theme.popup
-        border.width: 1
-        border.color: Theme.lineStrong
-    }
+    // Its opened list: C.ComboBox's, of the app's own look
 }

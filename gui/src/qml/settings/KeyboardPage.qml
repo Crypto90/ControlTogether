@@ -588,7 +588,7 @@ C.SettingsPage {
                     C.Menu {
                         id: layoutsMenu
 
-                        QQC.MenuItem {
+                        C.MenuEntry {
                             text: qsTr("Mouse and WASD, as in games on a computer")
                             onTriggered: page.confirm(qsTr("Mouse and WASD?"),
                                                                 qsTr("Every key and mouse button gets what games on a computer give it: WASD walks, the mouse aims, the left button fires, the right one aims, Space jumps. What you set yourself is replaced, and the mouse aims from now on."),
@@ -596,7 +596,7 @@ C.SettingsPage {
                                                                 { kind: "warning", icon: "keyboard", danger: true, kicker: qsTr("Keyboard & mouse"), yes: qsTr("Replace my keys"), no: qsTr("Cancel") })
                         }
 
-                        QQC.MenuItem {
+                        C.MenuEntry {
                             text: qsTr("Keys only, as the app came")
                             onTriggered: page.confirm(qsTr("Keys only?"),
                                                                 qsTr("Every button gets the key it came with: the arrows for the D-pad, Return for Cross, the number keys for the shoulders. What you set yourself is replaced, and the mouse no longer aims."),

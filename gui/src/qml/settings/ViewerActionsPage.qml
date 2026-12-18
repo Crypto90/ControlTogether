@@ -124,7 +124,7 @@ C.SettingsPage {
                             onEditingFinished: if (text !== row.modelData.title) page.va.setAction(row.index, { title: text })
                         }
 
-                        C.ComboBox {
+                        C.Dropdown {
                             Layout.preferredWidth: 150
                             model: page.triggerNames
                             currentIndex: Math.max(0, page.triggerKeys.indexOf(row.modelData.trigger))
@@ -146,7 +146,7 @@ C.SettingsPage {
                     RowLayout {
                         spacing: 6
 
-                        C.ComboBox {
+                        C.Dropdown {
                             Layout.preferredWidth: 150
                             model: page.inputNames
                             currentIndex: Math.max(0, page.inputKeys.indexOf(row.modelData.input))
@@ -154,7 +154,7 @@ C.SettingsPage {
                             onActivated: (i) => page.va.setAction(row.index, { input: page.inputKeys[i] })
                         }
 
-                        C.ComboBox {
+                        C.Dropdown {
                             Layout.preferredWidth: 150
                             model: page.holdNames
                             currentIndex: Math.max(0, page.holdValues.indexOf(row.modelData.hold))

@@ -1356,11 +1356,13 @@ Popup {
                                         C.Menu {
                                             id: copyMenu
 
-                                            MenuItem {
+                                            C.MenuEntry {
+                                                iconName: "gamepad"
                                                 text: qsTr("For the app")
                                                 onTriggered: panel.copyText(panel.fr.link, "link")
                                             }
-                                            MenuItem {
+                                            C.MenuEntry {
+                                                iconName: "browser"
                                                 text: qsTr("For a web browser")
                                                 onTriggered: panel.copyText(panel.fr.webLink, "link")
                                             }
@@ -1656,19 +1658,25 @@ Popup {
                                         C.Menu {
                                             id: friendMenu
 
-                                            MenuItem {
+                                            C.MenuEntry {
+                                                iconName: "gift"
                                                 text: qsTr("Give a gift…")
                                                 onTriggered: panel.giveGift(row.modelData)
                                             }
-                                            MenuItem {
+                                            C.MenuEntry {
+                                                iconName: "shield"
                                                 text: row.modelData.checked ? qsTr("Safety code (checked)…") : qsTr("Safety code…")
                                                 onTriggered: panel.showSafetyCode(row.modelData)
                                             }
-                                            MenuItem {
+                                            C.MenuEntry {
+                                                iconName: "remove-person"
+                                                danger: true
                                                 text: qsTr("Remove as friend…")
                                                 onTriggered: panel.askUnfriend(row.modelData)
                                             }
-                                            MenuItem {
+                                            C.MenuEntry {
+                                                iconName: "block"
+                                                danger: true
                                                 text: qsTr("Block…")
                                                 onTriggered: panel.askBlock(row.modelData.fp, row.modelData.name)
                                             }
@@ -1928,70 +1936,85 @@ Popup {
                     C.Menu {
                         id: chatMenu
 
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "people"
                             visible: !!panel.chatGroup
                             height: visible ? implicitHeight : 0
                             text: qsTr("Members…")
                             onTriggered: panel.sheet = "members"
                         }
                         // Muting: no notifications, unless a message mentions you
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "bell-off"
                             visible: panel.mutedUntil === 0
                             height: visible ? implicitHeight : 0
                             text: qsTr("Mute for 1 hour")
                             onTriggered: panel.muteFor(60)
                         }
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "bell-off"
                             visible: panel.mutedUntil === 0
                             height: visible ? implicitHeight : 0
                             text: qsTr("Mute for 8 hours")
                             onTriggered: panel.muteFor(480)
                         }
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "bell-off"
                             visible: panel.mutedUntil === 0
                             height: visible ? implicitHeight : 0
                             text: qsTr("Mute until I turn it back on")
                             onTriggered: panel.muteFor(-1)
                         }
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "speaker"
                             visible: panel.mutedUntil > 0
                             height: visible ? implicitHeight : 0
                             text: qsTr("Unmute")
                             onTriggered: panel.muteFor(0)
                         }
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "calendar"
                             text: qsTr("Plan a time…")
                             onTriggered: panel.sheet = "plan"
                         }
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "gift"
                             visible: !panel.chatGroup && !!panel.chatFriend
                             height: visible ? implicitHeight : 0
                             text: qsTr("Give a gift…")
                             onTriggered: panel.giveGift(panel.chatFriend)
                         }
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "shield"
                             visible: !panel.chatGroup
                             height: visible ? implicitHeight : 0
                             text: qsTr("Safety code…")
                             onTriggered: panel.showSafetyCode(panel.chatFriend)
                         }
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "alert"
                             text: qsTr("Report…")
                             onTriggered: panel.askReport()
                         }
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "leave"
+                            danger: true
                             visible: !!panel.chatGroup
                             height: visible ? implicitHeight : 0
                             text: qsTr("Leave group…")
                             onTriggered: panel.askLeave()
                         }
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "remove-person"
+                            danger: true
                             visible: !panel.chatGroup
                             height: visible ? implicitHeight : 0
                             text: qsTr("Remove as friend…")
                             onTriggered: panel.askUnfriend(panel.chatFriend)
                         }
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "block"
+                            danger: true
                             visible: !panel.chatGroup
                             height: visible ? implicitHeight : 0
                             text: qsTr("Block…")
@@ -2436,18 +2459,23 @@ Popup {
                                     C.Menu {
                                         id: memberMenu
 
-                                        MenuItem {
+                                        C.MenuEntry {
+                                            iconName: "key"
                                             text: memberRow.modelData.admin ? qsTr("No longer admin") : qsTr("Make admin")
                                             onTriggered: panel.fr.setGroupAdmin(panel.chat, memberRow.modelData.fp, !memberRow.modelData.admin)
                                         }
-                                        MenuItem {
+                                        C.MenuEntry {
+                                            iconName: "remove-person"
+                                            danger: true
                                             text: qsTr("Remove from the group…")
                                             onTriggered: panel.confirm(qsTr("Remove %1?").arg(memberRow.modelData.name),
                                                 qsTr("%1 no longer gets the group's messages. They can be added again.").arg(memberRow.modelData.name),
                                                 () => panel.fr.removeFromGroup(panel.chat, memberRow.modelData.fp, false),
                                                 { kind: "danger", icon: "remove-person", kicker: qsTr("Group"), yes: qsTr("Remove"), no: qsTr("Cancel") })
                                         }
-                                        MenuItem {
+                                        C.MenuEntry {
+                                            iconName: "block"
+                                            danger: true
                                             text: qsTr("Remove and ban…")
                                             onTriggered: panel.confirm(qsTr("Ban %1?").arg(memberRow.modelData.name),
                                                 qsTr("%1 no longer gets the group's messages, and nobody but an admin can add them again.").arg(memberRow.modelData.name),

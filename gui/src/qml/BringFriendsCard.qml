@@ -209,11 +209,13 @@ Rectangle {
                 C.Menu {
                     id: shareMenu
 
-                    MenuItem {
+                    C.MenuEntry {
+                        iconName: "gamepad"
                         text: qsTr("For the app")
                         onTriggered: card.copyLink(card.fr.link)
                     }
-                    MenuItem {
+                    C.MenuEntry {
+                        iconName: "browser"
                         text: qsTr("For a web browser")
                         onTriggered: card.copyLink(card.fr.webLink)
                     }
