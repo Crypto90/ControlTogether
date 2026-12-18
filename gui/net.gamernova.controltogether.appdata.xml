@@ -122,6 +122,14 @@
 
   <!-- Newest first; the whole story of each is in CHANGELOG.md -->
   <releases>
+    <release version="1.3.4" date="2026-12-18">
+      <description>
+        <ul>
+          <li>The shop and Your style stay quick however many looks there are: pieces are drawn as they come into view, with a quiet placeholder until then</li>
+          <li>Hear it: emote packs, entrances and a look's alerts play their sounds in the shop when you ask, never by themselves</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.3" date="2026-12-18">
       <description>
         <ul>
