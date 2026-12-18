@@ -186,6 +186,11 @@ Item {
             Chiaki.scenes.refreshStore();
         if (Chiaki.skins && Chiaki.skins.refresh)
             Chiaki.skins.refresh();
+        // The emote packs and entrances too: a look that came out while the app ran shows its pieces at once
+        if (Chiaki.emotes && Chiaki.emotes.refresh)
+            Chiaki.emotes.refresh();
+        if (Chiaki.entrances && Chiaki.entrances.refresh)
+            Chiaki.entrances.refresh();
         if (Chiaki.settings && Chiaki.settings.kofiLinked)
             Chiaki.settings.refreshPurchases();
         const d = forFriend && friend ? drafts[friend.fp] : null;

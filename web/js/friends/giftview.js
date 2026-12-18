@@ -27,6 +27,10 @@ import { packOf } from '../emotemotion.js';
 const DESIGN_WORDS = { winter: ['#9fe1ff', '#d7c8ff'], ginger: ['#fff4e3', '#ffc98f'], neon: ['#59e3ff', '#c08bff'] };
 import { parseSets, withSet } from '../skinsets.js';
 
+/** A list is asked again after this long at the latest, and on a new UTC day (GiftSource.stale()). */
+const LIST_AGAIN_MS = 6 * 3600 * 1000;
+const DAY_MS = 24 * 3600 * 1000;
+
 /** The designs' names, as the app's sheet says them. */
 export const DESIGN_NAMES = { winter: 'Winter night', ginger: 'Gingerbread', neon: 'Neon' };
 
@@ -40,32 +44,59 @@ export class GiftSource {
     this.url = url;
     this.listed = null;
     this.listing = null;
+    /** When the list came (ms), and when asking for it last failed: a list from before today's looks is asked again. */
+    this.listedAt = 0;
+    this.failedAt = 0;
+    this.now = () => Date.now();
     this.pictures = new Map();
     this.onChange = null;
   }
 
-  /** {looks, skins, plates, emotes} as the server lists them; {looks: [], skins: []} without an answer. */
+  /**
+   * Whether the list is worth asking for again: it came before the UTC day began (a look comes out at 00:00 UTC
+   * with its skin, nameplate, emotes and entrance, and the phone apps keep this page open for days), or more than
+   * six hours ago; not within a minute of a failed try.
+   */
+  stale() {
+    if (!this.listed) return true;
+    const now = this.now();
+    if (now - this.failedAt < 60 * 1000) return false;
+    return now - this.listedAt > LIST_AGAIN_MS || Math.floor(now / DAY_MS) !== Math.floor(this.listedAt / DAY_MS);
+  }
+
+  /**
+   * {looks, skins, plates, emotes, entrances, next} as the server lists them; {looks: [], skins: []} without an answer.
+   * A list from before today is asked again: its callers draw with the new one once it is here.
+   */
   list() {
-    if (this.listed) return Promise.resolve(this.listed);
+    if (this.listed && !this.stale()) return Promise.resolve(this.listed);
     if (!this.listing) {
       this.listing = (async () => {
+        let fresh = null;
         try {
           const r = await this.fetch(`${this.url}?v=1`, { method: 'GET' });
           const a = r.ok ? JSON.parse(await r.text()) : null;
           const arr = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
           // A matching skin with its set's name, size and Ko-fi item (a set the list does not have is none)
           const sets = a && a.ok ? parseSets(a) : {};
-          this.listed = a && a.ok ? { looks: arr(a.looks), skins: arr(a.skins).map((s) => withSet(s, sets)), plates: arr(a.plates), emotes: arr(a.emotes),
+          fresh = a && a.ok ? { looks: arr(a.looks), skins: arr(a.skins).map((s) => withSet(s, sets)), plates: arr(a.plates), emotes: arr(a.emotes),
             entrances: arr(a.entrances),
             // The next look: its day and hint, nothing that names it (the shop's "Next look")
             next: a.next && typeof a.next === 'object' ? a.next : null } : null;
           // The looks' own nameplates, drawn from these data (nameplates.js)
-          if (a && a.ok) addPlates(a.plates);
+          if (fresh) addPlates(a.plates);
         } catch (e) {
-          this.listed = null;
+          fresh = null;
+        }
+        // No answer: the list from before stays (none: none)
+        if (fresh) {
+          this.listed = fresh;
+          this.listedAt = this.now();
+        } else {
+          this.failedAt = this.now();
         }
         this.listing = null;
-        if (this.listed && this.onChange) this.onChange();
+        if (fresh && this.onChange) this.onChange();
         return this.listed || { looks: [], skins: [] };
       })();
     }

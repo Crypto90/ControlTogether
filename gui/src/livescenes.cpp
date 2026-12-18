@@ -28,7 +28,9 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRandomGenerator>
 #include <QSaveFile>
+#include <QSet>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QRegularExpression>
@@ -162,6 +164,14 @@ LiveScenes::LiveScenes(Settings *settings, QObject *parent)
 	// The look of the week: a new day changes what is new and the days left
 	connect(&supporter_timer, &QTimer::timeout, this, &LiveScenes::CheckDay);
 	supporter_timer.start();
+	// ... and right when a look comes out (00:00 UTC, a moment later: weeklylook::MsToNextRelease()), so that
+	// a look that came out while the app runs is in its lists at once, with its skin, nameplate, emotes and entrance
+	release_timer.setSingleShot(true);
+	connect(&release_timer, &QTimer::timeout, this, [this] {
+		CheckDay();
+		ArmReleaseTimer();
+	});
+	ArmReleaseTimer();
 	// A look chosen before the app kept the looks tried: tried
 	if(!map.value(QStringLiteral("look")).toString().isEmpty())
 		Remember(&Settings::GetLooksTried, &Settings::SetLooksTried, map.value(QStringLiteral("look")).toString());
@@ -1425,6 +1435,13 @@ void LiveScenes::refreshStore()
 		}
 		// The released looks newest first, and the next one by its day, hint and tease alone (weeklylook.h)
 		const weeklylook::Answer answer = weeklylook::Parse(o, QDateTime::currentDateTimeUtc().date());
+		// A look the list did not have before came out: the lists of its pieces are asked again (looksReleased)
+		QSet<QString> before;
+		for(const QVariant &v : store_list)
+			before.insert(v.toMap().value(QStringLiteral("id")).toString());
+		bool released = false;
+		for(const QVariant &v : answer.looks)
+			released = released || (!before.isEmpty() && !before.contains(v.toMap().value(QStringLiteral("id")).toString()));
 		store_list = answer.looks;
 		store_next.clear();
 		if(!answer.next.isEmpty())
@@ -1436,8 +1453,18 @@ void LiveScenes::refreshStore()
 		}
 		store_problem.clear();
 		emit storeChanged();
+		if(released)
+			emit looksReleased();
 		AfterStore();
 	});
+}
+
+void LiveScenes::ArmReleaseTimer()
+{
+	// Not every app in the same second: up to weeklylook::kReleaseSpreadMs later
+	const qint64 ms = weeklylook::MsToNextRelease(QDateTime::currentDateTimeUtc(),
+		static_cast<qint64>(QRandomGenerator::global()->bounded(static_cast<quint32>(weeklylook::kReleaseSpreadMs))) + 20000);
+	release_timer.start(static_cast<int>(std::min<qint64>(ms, 24LL * 3600 * 1000 + weeklylook::kReleaseSpreadMs + 20000)));
 }
 
 void LiveScenes::installStoreLook(const QString &id)

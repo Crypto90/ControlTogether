@@ -538,6 +538,13 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     live_plate_art = new LivePlateArt(this);
     // The premium entrances' drawings and sounds, fetched and kept (docs/entrances.md)
     live_entrances = new LiveEntrances(this);
+    // A look that came out while the app runs (the store list has a new one): the lists of its skin, nameplate,
+    // emote pack and entrance at once, not hours later
+    connect(live_scenes, &LiveScenes::looksReleased, this, [this]() {
+        live_skins->refresh();
+        live_emotes->refresh();
+        live_entrances->refresh();
+    });
     live_alerts = new LiveAlerts(settings, live_scenes, this);
     live_alerts->SetEmotes(live_emotes);
     live_alerts->SetEntrances(live_entrances);

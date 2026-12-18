@@ -20,8 +20,10 @@ object Entrances {
     private val main = Handler(Looper.getMainLooper())
     private val ID = Regex("^[a-z0-9-]{1,32}$")
 
-    /** The released entrances (id -> version, Ko-fi code), asked once a run; null until then. */
+    /** The released entrances (id -> version, Ko-fi code); null until asked. Asked again on a new UTC day (ListAge). */
     @Volatile private var listed: Map<String, Pair<Int, String>>? = null
+    @Volatile private var listedAt = 0L
+    @Volatile private var failedAt = 0L
     private val fetching = HashSet<String>()
 
     private fun folder(context: Context) = File(context.filesDir, "entrances").apply { mkdirs() }
@@ -49,8 +51,13 @@ object Entrances {
     }.getOrNull()
 
     private fun list(): Map<String, Pair<Int, String>> {
-        listed?.let { return it }
-        val body = get(LooksWeb.LOOKS_URL + "?v=1", 1 shl 20) ?: return emptyMap()
+        // A look that came out while the app runs: its pieces are listed at once (ListAge)
+        listed?.let { if (!ListAge.stale(listedAt, failedAt)) return it }
+        if (listed == null && !ListAge.stale(0, failedAt)) return emptyMap()
+        val body = get(LooksWeb.LOOKS_URL + "?v=1", 1 shl 20) ?: run {
+            failedAt = System.currentTimeMillis()
+            return listed ?: emptyMap()
+        }
         val out = HashMap<String, Pair<Int, String>>()
         runCatching {
             val a = JSONObject(String(body)).optJSONArray("entrances") ?: JSONArray()
@@ -63,6 +70,7 @@ object Entrances {
             }
         }
         listed = out
+        listedAt = System.currentTimeMillis()
         return out
     }
 

@@ -24,8 +24,10 @@ enum Emotes {
         return list
     }
 
-    /// The released packs (id -> version, Ko-fi code), asked once a run.
+    /// The released packs (id -> version, Ko-fi code); asked again on a new UTC day (ListAge).
     private static var listed: [String: (version: Int, kofi: String)]?
+    private static var listedAt: Double = 0
+    private static var failedAt: Double = 0
     private static var fetching = Set<String>()
     private static let lock = NSLock()
 
@@ -49,11 +51,19 @@ enum Emotes {
     }
 
     private static func list() async -> [String: (version: Int, kofi: String)] {
+        // A look that came out while the app runs: its pieces are listed at once (ListAge)
         lock.lock()
-        if let l = listed { lock.unlock(); return l }
+        if let l = listed, !ListAge.stale(listedAt: listedAt, failedAt: failedAt) { lock.unlock(); return l }
+        if listed == nil, !ListAge.stale(listedAt: 0, failedAt: failedAt) { lock.unlock(); return [:] }
         lock.unlock()
         guard let body = await get(LooksWeb.looksURL + "?v=1", limit: 1 << 20),
-              let o = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return [:] }
+              let o = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+            lock.lock()
+            failedAt = ListAge.now()
+            let old = listed ?? [:]
+            lock.unlock()
+            return old
+        }
         var out: [String: (version: Int, kofi: String)] = [:]
         for p in o["emotes"] as? [[String: Any]] ?? [] {
             guard let id = p["id"] as? String, valid(id) else { continue }
@@ -64,6 +74,7 @@ enum Emotes {
         }
         lock.lock()
         listed = out
+        listedAt = ListAge.now()
         lock.unlock()
         return out
     }
@@ -171,5 +182,22 @@ enum Emotes {
         let o: [String: Any] = ["owned": owned, "packId": owned.contains(pack) ? pack : "free", "controller": controller]
         guard let data = try? JSONSerialization.data(withJSONObject: o), let text = String(data: data, encoding: .utf8) else { return "{}" }
         return text
+    }
+}
+
+/// When a list of the looks server is worth asking for again (as web/js/friends/giftview.js GiftSource.stale(),
+/// Android's ListAge.kt and the desktop's weeklylook::ListedBeforeToday()): a look comes out at 00:00 UTC of its
+/// day with its skin, nameplate, emote pack and entrance, and the app runs for days, so a list from before the UTC
+/// day began, or older than six hours, is old; never within a minute of a failed try. Times in ms since 1970.
+enum ListAge {
+    static let againMs: Double = 6 * 3600 * 1000
+    static let retryMs: Double = 60 * 1000
+    private static let dayMs: Double = 24 * 3600 * 1000
+
+    static func now() -> Double { Date().timeIntervalSince1970 * 1000 }
+
+    static func stale(listedAt: Double, failedAt: Double, now: Double = ListAge.now()) -> Bool {
+        if now - failedAt < retryMs { return false }
+        return listedAt <= 0 || now - listedAt > againMs || (now / dayMs).rounded(.down) != (listedAt / dayMs).rounded(.down)
     }
 }

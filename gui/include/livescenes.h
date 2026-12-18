@@ -238,6 +238,8 @@ class LiveScenes : public QObject
 		void musicNotesChanged();
 		void lookChanged();
 		void storeChanged();
+		/** A store list brought a look the one before did not have: the lists of its pieces are asked again (QmlBackend). */
+		void looksReleased();
 		void weeklyNoticeChanged();
 		void lobbyChanged();
 		void listeningChanged();
@@ -283,6 +285,8 @@ class LiveScenes : public QObject
 		void RefreshDue();
 		/** Every hour: a new day (UTC or where the user is) changes what is new and the days left. */
 		void CheckDay();
+		/** Arms release_timer for the next moment a look may come out (weeklylook::MsToNextRelease()). */
+		void ArmReleaseTimer();
 		/** Adds an id to a list of the settings (looks/tried, ...). */
 		void Remember(QStringList (Settings::*get)() const, void (Settings::*set)(const QStringList &), const QString &id);
 
@@ -293,6 +297,8 @@ class LiveScenes : public QObject
 		/** The looks this installation has a valid ownership proof for (supporter::Proven()). */
 		QStringList looks_proven;
 		QTimer supporter_timer;
+		/** Fires right after the next moment a look may come out (ArmReleaseTimer()). */
+		QTimer release_timer;
 		QQmlPropertyMap map;
 		QNetworkAccessManager *store_net = nullptr;
 		QVariantList store_list;
