@@ -4,6 +4,10 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.3.5
+
+- **"The Kindred set is yours" shows all it brings.** The window that says you have earned the Kindred set by bringing your friends had a question mark in its corner where a green tick belongs, and its row of the five pieces ran off the card's edge, cutting off *Stream look*. Now it has its tick, and the pieces go on to a second line where they need it. In the app for computers; the page for web browsers and the phone apps already showed it right.
+
 ## 1.3.4
 
 - **The shop and your style stay quick, however many looks there are.** With every look, skin, nameplate, emote pack and entrance growing week by week, the shop took longer and longer to open and stuttered as you scrolled, a shelf of nameplates most of all, and Your style froze for seconds. Now every list makes only the cards you see, top to bottom, and the next ones as you scroll; a card moves only while it is on the screen; pictures come a few at a time, those you look at first; and the looks' emotes and entrances are read once each instead of again for every card. Until a card's piece is there it shows a quiet placeholder of its size, never an empty coloured box. With five times today's catalogue the shop opens in under a second instead of half a minute, and the shop, Controller skins and Your style scroll smoothly. In the apps for computers, phones, tablets and TVs, and on the page for web browsers.

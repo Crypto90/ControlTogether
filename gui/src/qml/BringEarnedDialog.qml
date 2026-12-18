@@ -21,7 +21,7 @@ C.ModalDialog {
     readonly property string who: names.length > 1 ? qsTr("%1 and %2").arg(names.slice(0, -1).join(", ")).arg(names[names.length - 1])
                                                    : names[0] || qsTr("Your friends")
 
-    kind: "success"
+    kind: "done"
     kicker: qsTr("YOU BROUGHT YOUR FRIENDS")
     title: qsTr("The Kindred set is yours")
     size: "medium"
@@ -50,9 +50,9 @@ C.ModalDialog {
         }
     }
 
+    // The body is a Column (ModalDialog.qml): the pieces wrap at its width, or the last ran off the card's edge
     Flow {
-        Layout.fillWidth: true
-        Layout.topMargin: 10
+        width: parent ? parent.width : implicitWidth
         spacing: 6
 
         Repeater {
