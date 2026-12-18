@@ -419,6 +419,28 @@ Item {
         onTriggered: shop.heroAt = (shop.heroAt + 1) % shop.heroes.length
     }
 
+    // The entrances' cards at rest found ahead, a little at a time while the shop is open (Pieces.warmEntrances)
+    Timer {
+        id: warmTimer
+        interval: 40
+        repeat: true
+        running: shop.visible && Chiaki.entrances !== null && Chiaki.entrances !== undefined
+        onTriggered: {
+            Pieces.entrances(Chiaki.entrances);
+            if (!Pieces.warmEntrances(1))
+                warmTimer.stop();
+        }
+    }
+    Connections {
+        target: Chiaki.entrances || null
+        ignoreUnknownSignals: true
+        // a new entrance came: find it ahead too
+        function onChanged() {
+            if (shop.visible)
+                warmTimer.restart();
+        }
+    }
+
     Keys.onEscapePressed: shop.page ? shop.closePage() : shop.close()
     // gone however it went (its popup closed): no sound left behind
     onVisibleChanged: if (!visible) stopHearing()

@@ -117,13 +117,16 @@ Item {
         }
         return null;
     }
-    // A set's emotes and an entrance come as signed files: asked for once
-    Component.onCompleted: {
+    // A set's emotes and an entrance come as signed files: asked for once (again for another piece, a card in a long
+    // list being reused for the next)
+    function wantFiles() {
         if (kind === "set" && Chiaki.emotes)
             Chiaki.emotes.want(itemId);
         if (kind === "entrance" && itemId !== "hello" && Chiaki.entrances)
             Chiaki.entrances.want(itemId);
     }
+    Component.onCompleted: wantFiles()
+    onWhatChanged: wantFiles()
 
     Rectangle {
         id: ground
@@ -444,6 +447,8 @@ Item {
                 rotation: index === 0 ? -10 : index === 2 ? 10 : 0
                 fillMode: Image.PreserveAspectFit
                 smooth: true
+                // read without holding up the app (a shelf of packs makes many): the placeholder stays until all are here
+                asynchronous: true
                 sourceSize.width: 192
                 source: Chiaki.emotes ? (Chiaki.emotes.revision, Chiaki.emotes.picture(emoteRow.packId, modelData.id)) : ""
                 onStatusChanged: if (status === Image.Ready) emoteRow.shown++
@@ -526,7 +531,7 @@ Item {
     }
     /** A piece that did not come in a while (its file on its way, or none): its sign instead. */
     property bool gaveUp: false
-    onWhatChanged: gaveUp = false
+    onItemIdChanged: gaveUp = false
     Timer {
         interval: 15000
         running: pic.needsPiece && !pic.here && !pic.gaveUp && pic.visible

@@ -41,3 +41,29 @@ function entrances(source) {
     }
     return Entrance.allEntrances();
 }
+
+var warmed = {};
+
+/**
+ * Finds ahead, in the background, the frames an entrance's card shows at rest (its recorded motion, found as it
+ * first plays: a shelf of new entrances found them all at once as it scrolled), `count` entrances a call. Whether
+ * some are still to find.
+ */
+function warmEntrances(count) {
+    var list = Entrance.allEntrances();
+    var done = 0;
+    for (var i = 0; i < list.length && done < count; ++i) {
+        var e = list[i];
+        if (!e.timeline || warmed[e.id])
+            continue;
+        warmed[e.id] = true;
+        // a card's entrance at rest (GiftPicture.qml: seed 0, 2 s in)
+        Entrance.entranceFrame(e.id, 2.0, 0, "", "#8c52ff");
+        done++;
+    }
+    for (var j = 0; j < list.length; ++j) {
+        if (list[j].timeline && !warmed[list[j].id])
+            return true;
+    }
+    return false;
+}

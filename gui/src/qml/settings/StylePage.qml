@@ -417,6 +417,9 @@ C.SettingsPage {
                             Timer {
                                 id: bannerWait
                                 property bool done: false
+                                // a tile reused for another entrance waits for its banner anew
+                                readonly property string banner: entranceTile.banner
+                                onBannerChanged: done = false
                                 interval: 15000
                                 running: bannerImage.status !== Image.Ready
                                 onTriggered: done = true

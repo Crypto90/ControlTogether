@@ -13,6 +13,8 @@ Item {
     property real cardWidth: 200
     property real cardHeight: 180
     property real spacing: 12
+    /** Cards scrolled away are reused for those coming (they must take a new modelData as theirs). */
+    property bool reuse: true
     /** The page's scrolling area: the first Flickable up the parents that scrolls up and down, unless given. */
     property Flickable flick: null
 
@@ -63,6 +65,8 @@ Item {
         cellHeight: grid.cardHeight + grid.spacing
         // the next screen made ahead, in the background (incubated)
         cacheBuffer: Math.max(0, Math.round(height))
+        // a card scrolled away becomes the next one (its parts of the same kind stay), not made anew
+        reuseItems: grid.reuse
         boundsBehavior: Flickable.StopAtBounds
         model: grid.model
         delegate: grid.delegate
