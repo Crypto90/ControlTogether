@@ -5819,6 +5819,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         (new MainThreadWatchdog())->setParent(this);
         qCInfo(chiakiGui) << "Main thread watchdog on: logs when the GUI thread is held more than 100 ms";
     }
+    startupmarks::Mark("the window begun");
     render_backend = settings->GetRenderBackend();
     setSurfaceType(render_backend == RenderBackend::Vulkan ? QWindow::VulkanSurface : QWindow::OpenGLSurface);
     qparams = {};
@@ -5949,6 +5950,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         }
         settings->SetVulkanStartupPending(true);
         settings->Sync();
+        startupmarks::Mark("Vulkan's start noted");
 
         const char *vk_exts[] = {
             nullptr,
@@ -5979,6 +5981,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             .num_opt_extensions = 1,
         };
         placebo_vk_inst = pl_vk_inst_create(placebo_log, &vk_inst_params);
+        startupmarks::Mark("the Vulkan instance");
         if (!placebo_vk_inst) {
             fallbackToOpenGL(QStringLiteral("Failed to create Vulkan instance"));
         } else {
@@ -6023,6 +6026,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             .num_opt_extensions = 4,
         };
         placebo_vulkan = pl_vulkan_create(placebo_log, &vulkan_params);
+        startupmarks::Mark("the Vulkan device");
         if (!placebo_vulkan) {
             fallbackToOpenGL(QStringLiteral("Failed to create Vulkan device"));
         } else {
