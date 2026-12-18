@@ -43,6 +43,13 @@ bool IsId(const QString &id)
 LiveSkins::LiveSkins(Settings *settings, QObject *parent)
 	: QObject(parent), settings(settings), net(new QNetworkAccessManager(this)), shop(new ShopCodes(settings, this))
 {
+	// Before anyone else hears of a change: the lists are built anew for them (listcache.h)
+	connect(this, &LiveSkins::changed, this, [this] {
+		skins_cache.Clear();
+		plates_cache.Clear();
+		entrances_cache.Clear();
+		credits_cache.Clear();
+	});
 	supporter_valid = supporter::Valid(settings->GetSupporterKey());
 	proven = supporter::Proven(settings, QStringLiteral("skin"));
 	proven_plates = supporter::Proven(settings, QStringLiteral("plate"));
@@ -86,6 +93,11 @@ void LiveSkins::LoadKept()
 }
 
 QVariantList LiveSkins::skins() const
+{
+	return skins_cache.Get(this, [this] { return BuildSkins(); });
+}
+
+QVariantList LiveSkins::BuildSkins() const
 {
 	QVariantList out;
 	for(const QVariant &v : list)
@@ -298,6 +310,11 @@ bool LiveSkins::PlateOwned(const QString &id) const
 
 QVariantList LiveSkins::plates() const
 {
+	return plates_cache.Get(this, [this] { return BuildPlates(); });
+}
+
+QVariantList LiveSkins::BuildPlates() const
+{
 	QVariantList out;
 	// The apps' own, then the looks' own the server lists (only those out, with their looks)
 	QStringList ids;
@@ -365,6 +382,11 @@ bool LiveSkins::entranceOwned(const QString &id) const
 }
 
 QVariantList LiveSkins::entrances() const
+{
+	return entrances_cache.Get(this, [this] { return BuildEntrances(); });
+}
+
+QVariantList LiveSkins::BuildEntrances() const
 {
 	QVariantList out;
 	// The apps' own, then the looks' own the server lists (only those out, with their looks)
@@ -518,6 +540,11 @@ QStringList LiveSkins::colours() const
 }
 
 QVariantList LiveSkins::credits() const
+{
+	return credits_cache.Get(this, [this] { return BuildCredits(); });
+}
+
+QVariantList LiveSkins::BuildCredits() const
 {
 	QVariantList out;
 	const QVariantMap codes = settings->GetSkinCredits();

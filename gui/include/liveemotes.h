@@ -10,6 +10,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include "listcache.h"
+
 class QNetworkAccessManager;
 
 /**
@@ -70,6 +72,10 @@ class LiveEmotes : public QObject
 		void changed();
 
 	private:
+		/** The lists QML reads element by element, built once per change (listcache.h) */
+		ListCache<QVariantList> data_cache;
+		QVariantList BuildPackData() const;
+
 		struct Pack
 		{
 			int version = 0;

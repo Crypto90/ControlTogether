@@ -55,6 +55,8 @@ constexpr qint64 kListSoonMs = 10 * 60 * 1000;
 LiveEmotes::LiveEmotes(QObject *parent, const QString &content_key)
 	: QObject(parent), key(content_key.isEmpty() ? QStringLiteral(PSRPT_SKIN_PUBKEY) : content_key), net(new QNetworkAccessManager(this))
 {
+	// Before anyone else hears of a change: the list is built anew for them (listcache.h)
+	connect(this, &LiveEmotes::changed, this, [this] { data_cache.Clear(); });
 	LoadKept();
 	// The list a moment after start, then again now and then, as the skins'
 	QTimer::singleShot(4000, this, &LiveEmotes::refresh);
@@ -90,6 +92,11 @@ void LiveEmotes::LoadKept()
 }
 
 QVariantList LiveEmotes::packData() const
+{
+	return data_cache.Get(this, [this] { return BuildPackData(); });
+}
+
+QVariantList LiveEmotes::BuildPackData() const
 {
 	QVariantList out;
 	for(auto it = packs.constBegin(); it != packs.constEnd(); ++it)

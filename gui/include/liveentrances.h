@@ -10,6 +10,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include "listcache.h"
+
 class QNetworkAccessManager;
 
 /**
@@ -76,6 +78,10 @@ class LiveEntrances : public QObject
 		void changed();
 
 	private:
+		/** The lists QML reads element by element, built once per change (listcache.h) */
+		ListCache<QVariantList> data_cache;
+		QVariantList BuildEntranceData() const;
+
 		struct Entrance
 		{
 			int version = 0;
