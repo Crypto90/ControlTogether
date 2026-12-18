@@ -23,6 +23,11 @@ import { drawEntrance } from './entrances.js';
 import { entranceArt, onEntrances, wantEntrance } from './entrancefiles.js';
 import { allPlates } from './nameplates.js';
 import { plateFrame, plateName } from './plateview.js';
+import { hearing } from './hearing.js';
+
+/** The speaker's two pictures (menu.js's speaker and speaker-off). */
+const SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>';
+const SPEAKER_OFF = '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="m17 9 4 6M21 9l-4 6"/>';
 
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -145,8 +150,19 @@ export class WeekShow {
     x.textContent = '×';
     x.addEventListener('click', onClose);
 
+    // Its sound, off at first (never by itself): on, the entrance and the emotes play with theirs (the desktop's
+    // WeeklyLookNotice.qml), the emote sounds' switch kept (Your style)
+    this.sound = false;
+    this.heardArrival = -1;
+    this.heardEmote = -1;
+    this.speaker = el('button', 'ls-sound');
+    this.speaker.type = 'button';
+    this.speaker.setAttribute('aria-label', 'Sound of the entrance and the emotes');
+    this.speaker.addEventListener('click', () => this.setSound(!this.sound));
+    this.setSound(false);
+
     this.hero.append(this.canvas, titles, this.skinBox, this.skinWord, this.emoteBox, this.emoteWord,
-      this.entranceWord, this.you, x);
+      this.entranceWord, this.you, this.speaker, x);
     foot.classList.add('ls-foot');
     d.append(this.back, this.hero, foot);
 
@@ -157,6 +173,41 @@ export class WeekShow {
     // The look's emote pack and entrance: asked for, drawn as they come
     wantSetPieces(look.id);
     this.stopPieces = onSetPieces(() => this.piecesChanged());
+  }
+
+  /** The speaker on (from the start: the entrance arrives now, with its sound) or off (quiet again). */
+  setSound(on) {
+    const may = hearing.on;
+    this.sound = !!on && may;
+    this.speaker.disabled = !may;
+    this.speaker.classList.toggle('on', this.sound);
+    this.speaker.setAttribute('aria-pressed', String(this.sound));
+    this.speaker.title = !may ? 'Emote sounds are off: Your style' : this.sound ? 'Sound off' : 'Hear the entrance and the emotes';
+    this.speaker.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${this.sound ? SPEAKER : SPEAKER_OFF}</svg>`;
+    this.speaker.hidden = !this.pieces.pack && !this.pieces.entrance;
+    if (this.sound) {
+      this.t = 0;
+      this.heardArrival = -1;
+      this.heardEmote = -1;
+    } else {
+      hearing.stop();
+    }
+  }
+
+  /** The pieces' sounds at this moment: the entrance as each of its rounds begins, each emote as it plays (polite). */
+  hearNow(alive) {
+    if (!this.sound) return;
+    const round = Math.floor(this.t / 6.4);
+    const e = this.pieces.entrance;
+    if (e && round !== this.heardArrival) {
+      this.heardArrival = round;
+      hearing.entrance(e.id);
+    }
+    if (alive !== this.heardEmote) {
+      this.heardEmote = alive;
+      const pack = this.pieces.pack;
+      if (alive >= 0 && pack) hearing.emote(pack.id, pack.emotes[alive].id, true);
+    }
   }
 
   /** The emotes (one view each) and the words of the emotes and the entrance, for the pieces now. */
@@ -173,6 +224,7 @@ export class WeekShow {
     this.emoteWord.hidden = !pack;
     this.entranceWord.textContent = this.pieces.entrance ? `Entrance · ${this.pieces.entrance.name}` : '';
     this.entranceWord.hidden = !this.pieces.entrance;
+    if (this.speaker) this.speaker.hidden = !pack && !this.pieces.entrance;
   }
 
   /** A pack or an entrance has come: the look's own now. */
@@ -205,6 +257,8 @@ export class WeekShow {
   stop() {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    this.sound = false;
+    hearing.stop();
     if (this.stopPieces) this.stopPieces();
     window.removeEventListener('resize', this.resize);
     if (this.plateCanvas && this.plateCanvas.stop) this.plateCanvas.stop();
@@ -350,6 +404,7 @@ export class WeekShow {
     }
     const n = this.emotes.length;
     const alive = n ? Math.floor(t / 1.1) % n : -1;
+    this.hearNow(alive);
     this.emotes.forEach((v, i) => {
       v.draw(i === alive ? t % 1.1 : -1);
       const bob = 4 * Math.sin(t * 1.4 + i * 1.7);

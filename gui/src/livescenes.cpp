@@ -1271,9 +1271,11 @@ static QString StoreError(QNetworkReply *reply, const QByteArray &body)
 	return status ? LiveScenes::tr("The looks answered with %1.").arg(status) : reply->errorString();
 }
 
-void LiveScenes::listen(const QString &look)
+void LiveScenes::listen(const QString &look, const QString &show)
 {
-	const bool again = look == listening_look;
+	// its music, or its alerts' sounds (the looks server's "sounds"); again: it stops
+	const QString what = show == QLatin1String("sounds") ? QStringLiteral("sounds") : QStringLiteral("music");
+	const bool again = look == listening_look && what == listening_show;
 	stopListening();
 	if(again)
 		return;
@@ -1282,13 +1284,14 @@ void LiveScenes::listen(const QString &look)
 	{
 		const QVariantMap m = v.toMap();
 		if(m.value(QStringLiteral("id")).toString() == look && m.value(QStringLiteral("preview")).toBool()
-			&& m.value(QStringLiteral("shows")).toStringList().contains(QStringLiteral("music")))
-			url = LooksUrl() + QStringLiteral("?v=1&preview=") + QString::fromLatin1(QUrl::toPercentEncoding(look)) + QStringLiteral("&show=music");
+			&& m.value(QStringLiteral("shows")).toStringList().contains(what))
+			url = LooksUrl() + QStringLiteral("?v=1&preview=") + QString::fromLatin1(QUrl::toPercentEncoding(look)) + QStringLiteral("&show=") + what;
 	}
 #ifdef CHIAKI_HAVE_MULTIMEDIA
 	if(url.isEmpty())
 		return;
 	listening_look = look;
+	listening_show = what;
 	listening_busy = true;
 	emit listeningChanged();
 	const quint64 serial = ++listening_serial;
@@ -1350,6 +1353,7 @@ void LiveScenes::stopListening()
 	if(listening_look.isEmpty() && !listening_busy)
 		return;
 	listening_look.clear();
+	listening_show.clear();
 	listening_busy = false;
 	emit listeningChanged();
 }

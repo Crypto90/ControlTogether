@@ -579,12 +579,17 @@ void LiveSkins::refresh()
 		};
 		QHash<QString, QJsonObject> looks;
 		// The looks' own nameplates (out with their looks): drawn by the app from these data
-		served_plates.clear();
+		QVariantList plates;
 		for(const QJsonValue &v : o.value(QStringLiteral("plates")).toArray())
 		{
 			const QJsonObject p = v.toObject();
 			if(coplay::NameplateIdForm(p.value(QStringLiteral("id")).toString().toStdString()))
-				served_plates.append(p.toVariantMap());
+				plates.append(p.toVariantMap());
+		}
+		if(plates != served_plates)
+		{
+			served_plates = plates;
+			plates_rev++;
 		}
 		// The entrances out (docs/entrances.md): the apps' own and the looks' own, to choose from
 		served_entrances.clear();

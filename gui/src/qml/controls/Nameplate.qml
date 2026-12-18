@@ -20,10 +20,13 @@ Canvas {
     property bool running: false
     property real t: Plates.STILL
 
-    /** The nameplates the looks server lists (LiveSkins.servedPlates), known before drawing. */
-    property var served: Chiaki.skins ? Chiaki.skins.servedPlates : []
+    /**
+     * The nameplates the looks server lists (LiveSkins.servedPlates), known before drawing: read again only when
+     * they change (platesRevision), not by every nameplate drawn.
+     */
     readonly property var plate: {
-        Plates.addPlates(served || []);
+        if (Chiaki.skins)
+            Plates.addPlatesOf(Chiaki.skins.platesRevision, () => Chiaki.skins.servedPlates || []);
         return Plates.nameplateOf(plateId);
     }
     /** Its decoration's pictures, as far as they are here (the large sheet only drawn big and moving). */
@@ -38,7 +41,9 @@ Canvas {
     visible: !!plate
     width: Math.ceil(radius * Plates.ROOM)
     height: width
-    renderStrategy: Canvas.Cooperative
+    // Drawn on a thread of its own: a long list's nameplates moving together kept the app's own thread busy (the
+    // shop's Nameplates shelf ran at a few frames a second with Cooperative)
+    renderStrategy: Canvas.Threaded
 
     /** The pictures of `art` the Canvas has loaded, for drawFrame(); those still loading are left out. */
     function loaded() {

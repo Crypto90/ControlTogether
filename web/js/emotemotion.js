@@ -78,8 +78,11 @@ const HEX = /^#[0-9a-f]{6}$/i;
 const PART = /^[a-z0-9-]{1,32}$/;
 const FEELING_WORDS = ['gg', 'laugh', 'cheer', 'surprise'];
 
-/** A pack file's JSON as a pack of this list ({id, name, premium, data, look, bits, emotes}), or null. */
-export function packData(json) {
+/**
+ * A pack file's JSON as a pack of this list ({id, name, premium, data, look, bits, emotes}), or null. Lazy (the
+ * lists take it so): its emotes' recorded motions are checked as each first plays, not all of them now.
+ */
+export function packData(json, lazy = false) {
   if (!json || typeof json !== 'object' || !PART.test(json.id) || json.id === 'free') return null;
   if (typeof json.name !== 'string' || !json.name.trim() || json.name.length > 40) return null;
   if (!Array.isArray(json.emotes) || json.emotes.length !== 8) return null;
@@ -87,7 +90,7 @@ export function packData(json) {
   for (const e of json.emotes) {
     if (!e || !PART.test(e.id) || typeof e.name !== 'string' || !e.name.trim() || e.name.length > 32) return null;
     const named = typeof e.motion === 'string' && /^[a-z0-9]{1,16}\.[a-z0-9]{1,24}$/.test(e.motion);
-    const track = e.track === undefined ? null : trackData(e.track);
+    const track = e.track === undefined ? null : trackData(e.track, lazy);
     if (!HEX.test(e.color) || (e.motion !== undefined && !named) || (e.track !== undefined && !track) || (!named && !track)) return null;
     const recolor = {};
     if (e.recolor !== undefined) {
@@ -120,7 +123,7 @@ export function packData(json) {
  * null for anything else.
  */
 const TRACK_KINDS = ['dot', 'spark', 'line', 'heart', 'glow', 'tear', 'pixel', 'ember', 'zig', 'zee', 'puff', 'ring'];
-export function trackData(json) {
+export function trackData(json, lazy = false) {
   if (!json || typeof json !== 'object' || !Number.isInteger(json.fps) || json.fps < 20 || json.fps > 120) return null;
   const kinds = json.kinds;
   const colours = json.colours;
@@ -132,32 +135,58 @@ export function trackData(json) {
   const variants = [];
   for (const data of takes) {
     if (!Array.isArray(data) || data.length > frames * (7 + 24 * 7)) return null;
-    const starts = [];
-    let at = 0;
-    while (at < data.length) {
-      if (at + 7 > data.length || starts.length >= frames) return null;
-      starts.push(at);
-      const n = data[at + 6];
-      if (!Number.isInteger(n) || n < 0 || n > 24) return null;
-      const end = at + 7 + n * 7;
-      if (end > data.length) return null;
-      for (let i = at; i < end; i++) {
-        if (!Number.isInteger(data[i]) || Math.abs(data[i]) > 1e6) return null;
-      }
-      for (let b = at + 7; b < end; b += 7) {
-        if (data[b] < 0 || data[b] >= kinds.length || data[b + 6] < 0 || data[b + 6] >= colours.length) return null;
-      }
-      at = end;
-    }
-    if (!starts.length) return null;
-    variants.push({ data, starts });
+    variants.push({ data, starts: null, bad: false });
   }
-  return { fps: json.fps, kinds, colours: colours.map((c) => c.toLowerCase()), variants };
+  const track = { fps: json.fps, frames, kinds, colours: colours.map((c) => c.toLowerCase()), variants };
+  // every take's frames now, unless lazy (the lists take them so: found as each first plays, trackTake())
+  for (let take = 0; !lazy && take < variants.length; take++) if (!trackTake(track, take)) return null;
+  return track;
+}
+
+/**
+ * A take of a recorded motion with its frames found and checked, once (a pack's eight are many numbers: found as
+ * each first plays); null for one that is not one.
+ */
+function trackTake(track, take) {
+  const v = track.variants[take];
+  if (!v || v.bad) return null;
+  if (v.starts) return v;
+  const data = v.data;
+  const starts = [];
+  let at = 0;
+  while (at < data.length) {
+    let ok = at + 7 <= data.length && starts.length < track.frames;
+    const n = ok ? data[at + 6] : 0;
+    ok = ok && Number.isInteger(n) && n >= 0 && n <= 24;
+    const end = at + 7 + n * 7;
+    ok = ok && end <= data.length;
+    for (let i = at; ok && i < end; i++) ok = Number.isInteger(data[i]) && Math.abs(data[i]) <= 1e6;
+    for (let b = at + 7; ok && b < end; b += 7) {
+      ok = data[b] >= 0 && data[b] < track.kinds.length && data[b + 6] >= 0 && data[b + 6] < track.colours.length;
+    }
+    if (!ok) {
+      v.bad = true;
+      return null;
+    }
+    starts.push(at);
+    at = end;
+  }
+  if (!starts.length) {
+    v.bad = true;
+    return null;
+  }
+  v.starts = starts;
+  return v;
 }
 
 /** A recorded motion's frame at `t`: its picture's place, size, turn and opacity between two frames; its bits as recorded. */
 function replay(track, t, seed, f) {
-  const v = track.variants[(seed >>> 0) % track.variants.length];
+  const v = trackTake(track, (seed >>> 0) % track.variants.length);
+  // a take that is not one shows nothing
+  if (!v) {
+    f.o = 0;
+    return;
+  }
   const last = v.starts.length - 1;
   const pos = Math.max(0, t * track.fps);
   // a frame's own time lands on it (123 / 60 * 60 is 122.999...)
@@ -206,17 +235,63 @@ export function setPackData(list) {
   if (list === dataSource) return allPacks();
   dataSource = list;
   DATA_PACKS.clear();
+  allCache = null;
   for (const json of Array.isArray(list) ? list : plainList(list)) addPackData(json);
   return allPacks();
 }
 
-/** One pack's data, from its file's JSON (the page's packs come one by one). Whether it was taken. */
+/**
+ * Each file's pack as taken, by "id@version": a list read again takes only what is new (the app reads its whole
+ * list again whenever a file comes, and a pack's recorded motions are large).
+ */
+const TAKEN_PACKS = new Map();
+
+/** One pack's data, from its file's JSON (the page's packs come one by one), taken once a version. Whether it was taken. */
 export function addPackData(json) {
-  const pack = packData(json);
+  const key = json && typeof json === 'object' && Number.isInteger(json.version) ? `${json.id}@${json.version}` : '';
+  const pack = key && TAKEN_PACKS.has(key) ? TAKEN_PACKS.get(key) : packData(json, true);
+  if (key) TAKEN_PACKS.set(key, pack);
   if (!pack || EMOTE_PACKS.some((p) => p.id === pack.id)) return false;
   DATA_PACKS.set(pack.id, pack);
   allCache = null;
   return true;
+}
+
+/**
+ * The packs that came as data, as the app lists them: `keys` their "id@version", `json(id)` one's data (its file's
+ * JSON as an object). Only those not taken yet are read; those no longer listed are forgotten. Cheap when nothing
+ * changed. Returns allPacks().
+ */
+export function syncPackData(keys, json) {
+  const listed = new Set();
+  for (const key of Array.from(keys || [])) {
+    const k = String(key);
+    const id = k.slice(0, k.lastIndexOf('@'));
+    if (!PART.test(id)) continue;
+    listed.add(id);
+    if (!TAKEN_PACKS.has(k)) {
+      let data = null;
+      try {
+        data = json(id);
+      } catch (e) {
+        data = null;
+      }
+      TAKEN_PACKS.set(k, data && data.id === id ? packData(data, true) : null);
+    }
+    const pack = TAKEN_PACKS.get(k);
+    if (pack && !EMOTE_PACKS.some((p) => p.id === id) && DATA_PACKS.get(id) !== pack) {
+      DATA_PACKS.set(id, pack);
+      allCache = null;
+    }
+  }
+  for (const id of [...DATA_PACKS.keys()]) {
+    if (!listed.has(id)) {
+      DATA_PACKS.delete(id);
+      allCache = null;
+    }
+  }
+  dataSource = null;
+  return allPacks();
 }
 
 /** Every pack this app knows: its own, then those that came as data (those of no look first, each by name). */

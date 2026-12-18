@@ -156,6 +156,9 @@
 .shop-card { position: relative; flex: none; width: 206px; padding: 0; text-align: left; border-radius: 16px; overflow: hidden; background: var(--card);
   border: 1px solid var(--line); cursor: pointer; scroll-snap-align: start; transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s; }
 .shop-grid .shop-card { width: auto; }
+/* Long shelves: a card off the screen is not laid out or painted (its picture fills itself as it comes near) */
+.shop-card { content-visibility: auto; contain-intrinsic-size: auto 198px; }
+.shop-card.wide { contain-intrinsic-size: auto 220px; }
 .shop-card.wide { width: 262px; }
 .shop-card:hover, .shop-card:focus-visible { transform: translateY(-3px); border-color: rgba(167, 123, 255, 0.6); box-shadow: 0 12px 30px rgba(140, 82, 255, 0.25); }
 .shop-card .gift-pic { height: 128px; border-radius: 0; }
@@ -250,3 +253,14 @@
   .shop-page { animation: none; }
   .shop-card { transition: none; }
 }
+/* Hear it: a pack's eight or an entrance with their sounds, only when asked (shopview.js hearRow) */
+.shop-get-pack { display: flex; flex-direction: column; gap: 8px; }
+.shop-get .emote-stage button.emote-cell { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; cursor: pointer; border-radius: 10px; }
+.shop-get .emote-stage button.emote-cell:focus-visible { outline: 2px solid var(--focus, #a77bff); outline-offset: 2px; }
+.shop-hear { display: flex; align-items: center; gap: 10px; }
+.shop-hear .pill[disabled] { opacity: 0.5; cursor: default; }
+.shop-hear-words { color: var(--text-dim); font-size: 12px; }
+/* the eight share the stage's width (a phone's is narrower than eight cells) */
+.shop-get .emote-stage { gap: 2px; padding-left: 6px; padding-right: 6px; }
+.shop-get .emote-stage .emote-cell { width: auto; flex: 1 1 0; min-width: 0; }
+.shop-listen-row { display: flex; flex-wrap: wrap; gap: 8px; }

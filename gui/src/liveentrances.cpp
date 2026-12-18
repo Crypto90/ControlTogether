@@ -95,9 +95,36 @@ QVariantList LiveEntrances::entranceData() const
 	for(auto it = entrances.constBegin(); it != entrances.constEnd(); ++it)
 	{
 		if(!it->data.isEmpty())
-			out.append(it->data);
+			out.append(QJsonDocument::fromJson(it->data).object().toVariantMap());
 	}
 	return out;
+}
+
+QStringList LiveEntrances::dataKeys() const
+{
+	QStringList out;
+	for(auto it = entrances.constBegin(); it != entrances.constEnd(); ++it)
+	{
+		if(!it->data.isEmpty())
+			out.append(QStringLiteral("%1@%2").arg(it.key()).arg(it->version));
+	}
+	return out;
+}
+
+QString LiveEntrances::dataJson(const QString &entrance) const
+{
+	return QString::fromUtf8(entrances.value(entrance).data);
+}
+
+QByteArray LiveEntrances::DataListJson() const
+{
+	QByteArrayList all;
+	for(auto it = entrances.constBegin(); it != entrances.constEnd(); ++it)
+	{
+		if(!it->data.isEmpty())
+			all.append(it->data);
+	}
+	return "[" + all.join(',') + "]";
 }
 
 QString LiveEntrances::font(const QString &entrance) const
@@ -154,7 +181,7 @@ bool LiveEntrances::Take(const QByteArray &file, const QString &id, QString *why
 		QJsonObject data = o;
 		for(const char *k : { "format", "version", "licence", "art", "sound", "font" })
 			data.remove(QLatin1String(k));
-		e.data = data.toVariantMap();
+		e.data = QJsonDocument(data).toJson(QJsonDocument::Compact);
 		const QByteArray font = QByteArray::fromBase64(o.value(QStringLiteral("font")).toString().toLatin1());
 		if(!font.isEmpty() && font.size() <= 300 * 1024)
 		{

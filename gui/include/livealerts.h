@@ -57,6 +57,8 @@ class LiveAlerts : public QObject
 	 * whose "app" sound is the look's own)}.
 	 */
 	Q_PROPERTY(QVariantMap style READ style NOTIFY styleChanged)
+	/** Whether a preview's sound plays now (hearEmote(), hearEntrance()): its button says Stop meanwhile. */
+	Q_PROPERTY(bool hearing READ hearing NOTIFY hearingChanged)
 
 	public:
 		LiveAlerts(Settings *settings, LiveScenes *scenes, QObject *parent = nullptr);
@@ -118,11 +120,24 @@ class LiveAlerts : public QObject
 		Q_INVOKABLE void playEntrance(const QString &entrance);
 		/** Where the premium entrances' sounds are (Pop in's is the app's own). */
 		void SetEntrances(class LiveEntrances *e) { entrances = e; }
+		/**
+		 * Sound in the previews of premium pieces, only when asked (the shop's Hear it, New this week's speaker, a pack
+		 * or an entrance chosen under Your style, an emote tapped; web/js/hearing.js on the page): an emote's or an
+		 * entrance's own sound, one at a time (the one before stops), as loud as in a session, and only while the
+		 * emote sounds are on. A polite one plays only when none does (an emote over an entrance waits its turn).
+		 * Whether it plays (false: the sounds are off, or its file is not here yet).
+		 */
+		Q_INVOKABLE bool hearEmote(const QString &pack, const QString &emote, bool polite = false);
+		Q_INVOKABLE bool hearEntrance(const QString &entrance, bool polite = false);
+		/** Stops a preview's sound (its window or page closed, Stop). */
+		Q_INVOKABLE void stopHearing();
+		bool hearing() const { return is_hearing; }
 		/** A viewer's text made safe to show: one line, no control characters, blocked words hidden, at most max. */
 		QString Clean(const QString &text, int max) const;
 
 	signals:
 		void currentChanged();
+		void hearingChanged();
 		void leftChanged();
 		void valuesChanged();
 		void styleChanged();
@@ -179,6 +194,9 @@ class LiveAlerts : public QObject
 		QHash<QString, std::shared_ptr<const std::vector<int16_t>>> sound_cache;
 		/** Plays on this computer (Qt Multimedia); null without it. */
 		QObject *local = nullptr;
+		bool is_hearing = false;
+		/** Plays a preview's sound (decoded) at the session's level, as hearEmote() and hearEntrance() say. */
+		bool Hear(const std::shared_ptr<const std::vector<int16_t>> &pcm, bool polite);
 		qint64 chat_sound_ms = 0;
 		/** Chat sounds that went to the stream, for the OBS page to play each once. */
 		int chat_count = 0;

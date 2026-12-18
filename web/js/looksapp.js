@@ -567,7 +567,8 @@ class Page {
         const read = f && f.ok ? await readSkinBody(bytes(f.data)) : null;
         if (read && read.skin) {
           this.read.set(s.id, read.skin);
-          this.scheduleDraw();
+          // its card filled in place (the page drawn anew only for the skin worn or tried on: its stage)
+          if (!this.fillCard(s.id) || s.id === skins.skin || s.id === this.tryOn) this.scheduleDraw();
         } else {
           this.read.delete(s.id);
         }
@@ -875,10 +876,24 @@ class Page {
     return box;
   }
 
+  /** A skin's card waiting for its file: its picture now (once it comes near the screen). Whether one was there. */
+  fillCard(id) {
+    const skin = this.read.get(id);
+    const wait = skin ? [...document.querySelectorAll('.skin-card-wait[data-skin]')].find((e) => e.dataset.skin === id) : null;
+    if (!wait) return false;
+    wait.replaceWith(this.lazyPicture(skin, this.dialog.shape));
+    return true;
+  }
+
   card(s, credits) {
     const skin = this.read.get(s.id);
     const shape = this.dialog.shape;
-    const picture = skin ? this.lazyPicture(skin, shape) : el('div', 'skin-card-wait');
+    let picture = skin ? this.lazyPicture(skin, shape) : null;
+    if (!picture) {
+      // a quiet placeholder until its file comes (mobileapp.css)
+      picture = el('div', 'skin-card-wait');
+      picture.dataset.skin = s.id;
+    }
     const owned = this.owns(s.id);
     const inUse = this.worn === s.id;
     const line = inUse ? 'In use' : owned ? 'Use' : this.tryOn === s.id ? 'Trying on'
@@ -887,7 +902,9 @@ class Page {
         : credits > 0 && !skins.supporter ? 'Try it on · choose it' : 'Try it on · 3 €';
     return this.dialog.cardShell(picture, s.name, line, {
       chosen: inUse,
-      onClick: inUse || !skin ? null : () => {
+      // its file may come after the card is drawn: asked at the click
+      onClick: inUse ? null : () => {
+        if (!this.read.get(s.id)) return;
         if (owned) {
           this.tryOn = '';
           skins.setSkin(s.id);

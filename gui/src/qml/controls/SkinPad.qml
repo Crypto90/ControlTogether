@@ -31,6 +31,15 @@ Item {
     readonly property int buttons: pad ? (pad.b || 0) : 0
     /** Whether the skin could be drawn at all (its file is here and has this shape). */
     readonly property bool ready: drawn !== null
+    /** Whether its pictures at rest are drawn (a card shows it once they are, a placeholder until then). */
+    readonly property bool loaded: ready && restCount > 0 && restLoaded >= restCount
+    property int restLoaded: 0
+    readonly property int restCount: drawn ? drawn.sprites.filter((n) => skinPad.atRest(n)).length : 0
+    function atRest(name) {
+        return name === "back" || name === "front" || name === "top" || name === "cap0" || name === "cap1";
+    }
+    onStoreChanged: restLoaded = 0
+    onShapeChanged: restLoaded = 0
 
     // Bits of the controller state, the same as PadView's
     readonly property var bits: ({
@@ -94,6 +103,7 @@ Item {
             sourceSize.height: Math.ceil(skinPad.height * Screen.devicePixelRatio)
             asynchronous: true
             smooth: true
+            onStatusChanged: if (status === Image.Ready && skinPad.atRest(modelData)) skinPad.restLoaded++
             visible: skinPad.shown(modelData)
             opacity: modelData === "press.l2" ? (skinPad.pad ? (skinPad.pad.l2 || 0) / 255 : 0)
                      : modelData === "press.r2" ? (skinPad.pad ? (skinPad.pad.r2 || 0) / 255 : 0) : 1

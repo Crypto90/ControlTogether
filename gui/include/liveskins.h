@@ -49,6 +49,11 @@ class LiveSkins : public QObject
 	 */
 	Q_PROPERTY(QVariantList servedPlates READ servedPlates NOTIFY changed)
 	/**
+	 * Goes up whenever servedPlates changes: QML reads the list again only then (nameplates.mjs addPlatesOf()), as
+	 * every read copies all of it and every nameplate drawn asks.
+	 */
+	Q_PROPERTY(int platesRevision READ platesRevision NOTIFY changed)
+	/**
 	 * One's entrance (docs/entrances.md): how one arrives over the game picture when one comes into a
 	 * session, which everybody already in it sees. Its id, "" for Pop in (everybody's); another shows
 	 * only while one owns it. setEntrance() changes it (also from QML: Use the whole set).
@@ -105,6 +110,7 @@ class LiveSkins : public QObject
 		void setPlate(const QString &value);
 		QVariantList plates() const;
 		QVariantList servedPlates() const { return served_plates; }
+		int platesRevision() const { return plates_rev; }
 		QString entrance() const;
 		/** Wears entrance `id` from the next session on, while one owns it; "" for Pop in. */
 		Q_INVOKABLE void setEntrance(const QString &id);
@@ -212,6 +218,7 @@ class LiveSkins : public QObject
 		bool PlateEarned(const QString &id) const;
 		/** The looks' own nameplates the server lists (only those out), as its list gave them. */
 		QVariantList served_plates;
+		int plates_rev = 0;
 		/** The entrances this installation has a valid proof for. */
 		QStringList proven_entrances;
 		/** Earned, never sold: Kindred, or a served entrance marked so; never a supporter's without its proof. */

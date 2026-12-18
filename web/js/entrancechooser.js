@@ -11,6 +11,8 @@ import { group, row } from './setparts.js';
 import { ENTRANCE_SECONDS, entranceFrame, entranceOf } from './entrancemotion.js';
 import { entranceArt, entranceArtUrl, entranceFont, entranceReady, onEntrances, wantEntrance } from './entrancefiles.js';
 import { drawEntrance } from './entrances.js';
+import { hearing } from './hearing.js';
+import { watch } from './inview.js';
 
 /** Where the choice is kept ('' for Pop in), on the page and in the phones' web view alike. */
 export const KEY_ENTRANCE = 'ct.skins.entrance';
@@ -48,7 +50,7 @@ export function wearableEntrances(listed) {
 
 /**
  * A small stage on which one entrance plays over and over, with one's picture and name, as everybody sees
- * one arrive: drawn while it is on the screen, quiet (the entrance's sound plays in a session only).
+ * one arrive: drawn while it is on the screen, quiet (its sound only when one is chosen: entranceGroup()).
  */
 export class EntranceStage {
   constructor({ name = 'You', picture = '' } = {}) {
@@ -69,6 +71,12 @@ export class EntranceStage {
     this.start = 0;
     this.raf = 0;
     this.idle = 0;
+    // drawn only while it is on the screen (scrolled to, its page shown)
+    this.seen = typeof IntersectionObserver !== 'function';
+    this.stopSeeing = watch(this.el, (on) => {
+      this.seen = on;
+      if (on) this.kick();
+    });
     this.stopWaiting = onEntrances(() => this.kick());
   }
 
@@ -90,8 +98,11 @@ export class EntranceStage {
     // Gone with its window, or not on the screen: no more frames until it is shown again
     if (!this.el.isConnected) {
       this.stopWaiting();
+      this.stopSeeing();
       return;
     }
+    // scrolled away: no frames until it is seen again (watch() starts it)
+    if (!this.seen) return;
     if (!this.el.getClientRects().length) {
       // hidden (its window closed, its page not shown): looked at again in a while
       if (!this.idle) {
@@ -193,8 +204,10 @@ export function entranceGroup(o) {
     // Under the pointer or the keyboard's focus: on the stage. One's own is put on; another is only tried
     b.addEventListener('pointerenter', () => show(e));
     b.addEventListener('focus', () => show(e));
+    // chosen (or tried): it arrives again with its sound (asked for by this click, never on the pointer alone)
     b.addEventListener('click', () => {
       show(e);
+      hearing.entrance(e.id || 'hello');
       if (owned && !chosen) o.choose(e.id || '');
     });
     grid.append(b);

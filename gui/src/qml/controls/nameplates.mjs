@@ -63,6 +63,19 @@ export function addPlates(list) {
   return added;
 }
 
+let platesRead = null;
+
+/**
+ * addPlates() of a list that changes only with its `revision` (the app's, LiveSkins' platesRevision): `list()` is
+ * asked for it only when the revision is new, as reading the app's list copies all of it, and every nameplate drawn
+ * asks. How many were added.
+ */
+export function addPlatesOf(revision, list) {
+  if (revision === platesRead) return 0;
+  platesRead = revision;
+  return addPlates(list());
+}
+
 /** Every nameplate known here: those the looks server listed. */
 export function allPlates() {
   return Object.assign({}, SERVED);

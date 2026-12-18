@@ -78,6 +78,7 @@ Item {
                      owned: stage.all, store: (typeof appshotSkins !== "undefined" && appshotSkins[s.id]) || "" };
         })
         readonly property var servedPlates: stage.list.plates || []
+        readonly property int platesRevision: 1
         readonly property var entrances: (stage.list.entrances || []).map((e) => ({ id: e.id, name: e.name || "", look: e.look || "", kofi: e.kofi || "",
                                                                                     earned: !!e.earned, sold: !e.earned, owned: stage.all }))
         readonly property bool supporter: stage.all

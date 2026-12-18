@@ -8,6 +8,7 @@ import "controls" as C
 import "controls/padshapes.js" as Shapes
 import "controls/emotemotion.js" as EmoteMotion
 import "controls/entrancemotion.js" as EntranceMotion
+import "controls/pieces.js" as Pieces
 
 // This week's look, once per look (Chiaki.scenes.weeklyNotice, docs/stream-scenes.md), and from the
 // start page's "New this week" (WeekBanner.qml) at any time: a showcase of its set, all of it at once,
@@ -52,13 +53,13 @@ C.ModalDialog {
     readonly property var emotePack: {
         if (!notice.lookId)
             return null;
-        const known = EmoteMotion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : []);
+        const known = Pieces.packs(Chiaki.emotes);
         return known.find((p) => p.id !== "free" && (p.look === notice.lookId || p.id === notice.lookId)) || null;
     }
     readonly property var entrance: {
         if (!notice.lookId)
             return null;
-        const known = EntranceMotion.setEntranceData(Chiaki.entrances ? Chiaki.entrances.entrances : []);
+        const known = Pieces.entrances(Chiaki.entrances);
         return known.find((e) => e.id !== "hello" && (e.look === notice.lookId || e.id === notice.lookId)) || null;
     }
     /** The controller the skin stands on: the shape chosen under Controller skins, else the one held, else the PS5's. */
@@ -74,6 +75,25 @@ C.ModalDialog {
     /** Seconds since the window opened: everything in it moves by this. */
     property real t: 0
     property var pad: null
+    /**
+     * Its pieces with their sounds (the speaker, off at first, never by itself): the entrance as it arrives, each
+     * emote as it plays (one waiting while the entrance sounds), the emote sounds' switch kept (Your style).
+     */
+    property bool sound: false
+    property int heardArrival: -1
+    property int heardEmote: -1
+    readonly property bool soundsOn: !!Chiaki.alerts && !!Chiaki.alerts.hearEmote && Chiaki.settings.coplayEmoteSounds
+    onSoundChanged: {
+        if (sound) {
+            // from the start: the entrance arrives now, with its sound
+            notice.t = 0;
+            notice.heardArrival = -1;
+            notice.heardEmote = -1;
+        } else if (Chiaki.alerts && Chiaki.alerts.stopHearing) {
+            Chiaki.alerts.stopHearing();
+        }
+    }
+    onClosed: notice.sound = false
     onOpened: {
         notice.t = 0;
         // Its nameplate comes with the looks server's list (LiveSkins.servedPlates): asked for as the window opens,
@@ -119,6 +139,22 @@ C.ModalDialog {
         onTriggered: {
             notice.t += frameTime;
             notice.pad = notice.hasSkin ? Shapes.demoPad(notice.t + 3) : null;
+            if (!notice.sound || !notice.soundsOn)
+                return;
+            // the entrance as each of its rounds begins (the hero's arrival, every 6.4 s)
+            const round = Math.floor(notice.t / 6.4);
+            if (notice.entrance && round !== notice.heardArrival) {
+                notice.heardArrival = round;
+                Chiaki.alerts.hearEntrance(notice.entrance.id, false);
+            }
+            // each emote as it plays (one every 1.1 s, round the skin)
+            const n = notice.emotePack ? notice.emotePack.emotes.length : 0;
+            const alive = n ? Math.floor(notice.t / 1.1) % n : -1;
+            if (alive !== notice.heardEmote) {
+                notice.heardEmote = alive;
+                if (alive >= 0)
+                    Chiaki.alerts.hearEmote(notice.emotePack.id, notice.emotePack.emotes[alive].id, true);
+            }
         }
         onRunningChanged: if (!running) notice.pad = null
     }
@@ -437,6 +473,42 @@ C.ModalDialog {
                     weight: Font.ExtraBold
                     maxWidth: heroItem.w * 0.25
                 }
+            }
+        }
+
+        // Its sound, off at first: on, the entrance and the emotes play with theirs (beside the ×)
+        QQC.AbstractButton {
+            id: heroSound
+            visible: !!notice.entrance || !!notice.emotePack
+            x: heroClose.x - width - 8
+            y: 14
+            width: 34
+            height: 34
+            hoverEnabled: true
+            enabled: notice.soundsOn
+            checkable: true
+            checked: notice.sound
+            Accessible.role: Accessible.CheckBox
+            Accessible.name: qsTr("Sound of the entrance and the emotes")
+            QQC.ToolTip.visible: hovered
+            QQC.ToolTip.delay: 400
+            QQC.ToolTip.text: !notice.soundsOn ? qsTr("Emote sounds are off: Settings › Your style")
+                              : notice.sound ? qsTr("Sound off") : qsTr("Hear the entrance and the emotes")
+            onToggled: notice.sound = checked
+
+            background: Rectangle {
+                radius: 17
+                color: notice.sound ? Qt.rgba(notice.accent.r, notice.accent.g, notice.accent.b, heroSound.hovered ? 0.7 : 0.55)
+                                    : Qt.rgba(0, 0, 0, heroSound.hovered ? 0.55 : 0.38)
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.18)
+            }
+
+            contentItem: C.Icon {
+                iconName: notice.sound ? "speaker" : "speaker-off"
+                size: 15
+                color: "#ffffff"
+                opacity: heroSound.enabled ? 1 : 0.5
             }
         }
 

@@ -19,6 +19,8 @@ import { SetShow } from './setshow.js';
 import { EmoteView } from './emotes.js';
 import { packOf } from './emotemotion.js';
 import { wantEmotePack, onEmotePacks } from './emotepacks.js';
+import { hearing } from './hearing.js';
+import { watch } from './inview.js';
 
 const DRAFTS = 'ct.gift.drafts';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -124,6 +126,7 @@ export class ShopView {
     this.el.hidden = true;
     clearInterval(this.heroTimer);
     this.stopMusic();
+    hearing.stop();
     if (this.heroShow) this.heroShow.stop();
     if (this.o.closed) this.o.closed();
   }
@@ -256,6 +259,7 @@ export class ShopView {
 
   closePage() {
     if (this.page && this.mode === 'friend') this.keep();
+    hearing.stop();
     this.page = null;
     this.render();
   }
@@ -667,6 +671,10 @@ export class ShopView {
     if (all.length < 2) dots.hidden = true;
     this.hero.replaceChildren(pic, show, words_, dots);
     requestAnimationFrame(() => this.heroShow && this.heroShow.start());
+    // still while the shop is scrolled past it
+    if (this.stopHeroSeen) this.stopHeroSeen();
+    const heroShow = this.heroShow;
+    this.stopHeroSeen = watch(this.hero, (on) => heroShow.seen(on));
   }
 
   /** The next look, still to come: its day and hint, nothing that names it (its skin and pieces neither). */
@@ -737,6 +745,12 @@ export class ShopView {
 
   renderShelves() {
     const list = shelves(this.items(), this.model());
+    // Drawn anew only when what they show changed: a render for a typed letter or a page opened leaves the cards
+    // (and their pictures) as they are
+    const key = JSON.stringify([this.only, this.mode, this.shownName(), !!this.o.source.listed, list.map((s) => [s.key, s.title, s.line,
+      s.cards.map((c) => `${c.what}|${c.choose || ''}|${c.name}|${c.line}|${c.price}|${c.mine || ''}|${c.isNew ? 1 : 0}`)])]);
+    if (this.shelvesBox.dataset.key === key) return;
+    this.shelvesBox.dataset.key = key;
     const out = [];
     for (const s of list) {
       const sec = el('section', 'shop-shelf');
@@ -773,75 +787,137 @@ export class ShopView {
     return this.mode === 'friend' ? (this.friend && this.friend.name) || 'Your friend' : (this.who && this.who.name) || 'You';
   }
 
-  /** What you get, more of it: a look's scenes, two by two, its alerts and a piece of its music; a pack's eight emotes. */
+  /**
+   * What you get, more of it: a look's scenes, two by two, its alerts and a piece of its music; a pack's eight emotes
+   * (Hear it: the eight with their sounds once through, a tap: one with its sound); an entrance's Hear it (it arrives
+   * again on the picture above, with its sound). Sound only when asked, never by itself.
+   */
   renderGet(look, it) {
     const box = this.whatYouGet;
     const key = `${look ? look.id : ''}|${it ? it.what : ''}`;
     if (box.dataset.key === key) return;
     box.dataset.key = key;
     this.stopMusic();
+    hearing.stop();
     if (this.packTimer) cancelAnimationFrame(this.packTimer);
+    if (this.stopHearWatch) this.stopHearWatch();
+    this.stopHearWatch = null;
     box.replaceChildren();
     box.hidden = true;
     const src = this.o.source;
-    const head = () => el('div', 'shop-get-head', 'What you get');
+    let headed = false;
+    const head = () => {
+      if (headed) return [];
+      headed = true;
+      return [el('div', 'shop-get-head', 'What you get')];
+    };
     if (look && look.preview) {
       const names = [['lobby', 'Lobby'], ['brb', 'Be right back'], ['play', 'Play with us'], ['difficulties', 'Technical difficulties'], ['ending', 'Thanks for watching']];
       const shows = Array.isArray(look.shows) ? look.shows : [];
       const scenes = [['', 'Starting soon']].concat(names.filter(([n]) => shows.includes(n)));
-      if (scenes.length < 2 && !shows.includes('alerts') && !shows.includes('music')) return;
-      box.hidden = false;
-      const grid = el('div', 'shop-get-scenes');
-      for (const [n, words] of scenes) {
-        const cell = el('figure', 'shop-get-scene');
-        const img = el('img', '');
-        img.alt = words;
-        cell.append(img, el('figcaption', '', words));
-        grid.append(cell);
-        (n ? src.show(look.id, n) : src.preview(look.id)).then((url) => {
-          if (url) img.src = url;
-        });
+      if (scenes.length > 1 || shows.includes('alerts') || shows.includes('music')) {
+        box.hidden = false;
+        const grid = el('div', 'shop-get-scenes');
+        for (const [n, words] of scenes) {
+          const cell = el('figure', 'shop-get-scene');
+          const img = el('img', '');
+          img.alt = words;
+          img.loading = 'lazy';
+          cell.append(img, el('figcaption', '', words));
+          grid.append(cell);
+          (n ? src.show(look.id, n) : src.preview(look.id)).then((url) => {
+            if (url) img.src = url;
+          });
+        }
+        box.append(...head(), grid);
+        if (shows.includes('alerts')) {
+          const alerts = el('img', 'shop-get-alerts');
+          alerts.alt = 'Its alerts';
+          src.show(look.id, 'alerts').then((url) => {
+            if (url) alerts.src = url;
+          });
+          box.append(alerts);
+        }
+        // a piece of its music, and its alerts' sounds one after another (where the looks server has them)
+        const heard = el('div', 'shop-listen-row');
+        if (shows.includes('music')) {
+          const listen = pill('small ghost shop-listen', 'Listen to its music', 'music', () => this.toggleMusic(look.id, listen));
+          heard.append(listen);
+        }
+        if (shows.includes('sounds')) {
+          const alerts = pill('small ghost shop-listen shop-listen-sounds', 'Hear its alerts', 'speaker', () => this.toggleMusic(look.id, alerts, 'sounds'));
+          heard.append(alerts);
+        }
+        if (heard.childElementCount) box.append(heard);
       }
-      box.append(head(), grid);
-      if (shows.includes('alerts')) {
-        const alerts = el('img', 'shop-get-alerts');
-        alerts.alt = 'Its alerts';
-        src.show(look.id, 'alerts').then((url) => {
-          if (url) alerts.src = url;
-        });
-        box.append(alerts);
-      }
-      if (shows.includes('music')) {
-        const listen = pill('small ghost shop-listen', 'Listen to its music', 'music', () => this.toggleMusic(look.id, listen));
-        box.append(listen);
-      }
-      return;
     }
-    if (it && kindOf(it.what) === 'emotes') {
+    const kind = it ? kindOf(it.what) : '';
+    if (kind === 'emotes') {
       const id = idOf(it.what);
+      const packBox = el('div', 'shop-get-pack');
+      box.append(packBox);
       const draw = () => {
         const pack = packOf(id);
         if (!pack || box.dataset.key !== key) return false;
         box.hidden = false;
         const stage = el('div', 'emote-stage');
+        // Hear it: the eight with their sounds, once through; a tap: that one with its sound
+        let t = 0;
+        let alive = -1;
+        let run = false;
+        let heard = 0;
+        const hearRow = this.hearRow(() => {
+          if (run) {
+            run = false;
+            hearing.stop();
+          } else {
+            this.stopMusic();
+            t = 0;
+            alive = -1;
+            heard = 0;
+            run = true;
+          }
+          hearRow.set(run);
+        }, 'Or tap an emote.');
         const views = pack.emotes.map((x, i) => {
-          const cell = el('span', 'emote-cell');
-          const v = new EmoteView(40);
+          const cell = button('emote-cell', '', () => {
+            run = false;
+            this.stopMusic();
+            hearRow.set(false);
+            t = i * 1.3 + 0.001;
+            alive = i;
+            hearing.emote(id, x.id);
+          });
+          cell.setAttribute('aria-label', `${x.name || x.id}: hear it`);
+          // the eight fit a phone's width too
+          const v = new EmoteView(globalThis.matchMedia && matchMedia('(max-width: 420px)').matches ? 34 : 40);
           v.set(id, x.id, i);
           cell.append(v.el, el('small', '', String(i + 1)));
           stage.append(cell);
           return v;
         });
-        box.replaceChildren(head(), stage);
-        let t = 0;
+        packBox.replaceChildren(...head(), stage, hearRow.el);
         let last = 0;
         const step = (now) => {
           if (!stage.isConnected) return;
           this.packTimer = requestAnimationFrame(step);
           t += last ? Math.min(0.1, (now - last) / 1000) : 0;
           last = now;
-          const alive = Math.floor(t / 1.3) % views.length;
-          views.forEach((v, i) => v.draw(i === alive ? t % 1.3 : -1));
+          const at = Math.floor(t / 1.3) % views.length;
+          if (at !== alive) {
+            alive = at;
+            if (run) {
+              // once through, then quiet again
+              if (heard >= views.length || !hearing.on) {
+                run = false;
+                hearRow.set(false);
+              } else {
+                heard++;
+                hearing.emote(id, pack.emotes[at].id);
+              }
+            }
+          }
+          views.forEach((v, i) => v.draw(i === at ? t % 1.3 : -1));
         };
         this.packTimer = requestAnimationFrame(step);
         return true;
@@ -853,21 +929,58 @@ export class ShopView {
         wantEmotePack(id);
       }
     }
+    if (kind === 'entrance') {
+      const id = idOf(it.what);
+      box.hidden = false;
+      const hearRow = this.hearRow(() => {
+        if (hearing.playing) {
+          hearing.stop();
+          return;
+        }
+        this.stopMusic();
+        const pic = this.pagePicture.querySelector('.gift-pic');
+        if (pic && pic.replay) pic.replay();
+        hearing.entrance(id);
+      }, '');
+      this.stopHearWatch = hearing.onChange((playing) => hearRow.set(playing));
+      box.append(...head(), hearRow.el);
+    }
   }
 
-  /** A piece of a look's music, here only (a second click, another look's or the shop closing stops it). */
-  async toggleMusic(id, button) {
-    if (this.music && this.music.look === id) {
+  /**
+   * Hear it, beside its words (`more`, while the sounds are on): `toggle` plays or stops; set(on) shows Stop while it
+   * plays. With the emote sounds off (Your style) it says so and plays nothing.
+   */
+  hearRow(toggle, more) {
+    const row = el('div', 'shop-hear');
+    const on = hearing.on;
+    const b = pill('small ghost shop-hear-it', 'Hear it', 'speaker', toggle);
+    b.disabled = !on;
+    const words = el('small', 'shop-hear-words', on ? more : 'Emote sounds are off: Your style, Emote sounds.');
+    row.append(b, words);
+    return {
+      el: row,
+      set: (playing) => b.set(playing ? 'Stop' : 'Hear it', playing ? 'pause' : 'speaker'),
+    };
+  }
+
+  /**
+   * A piece of a look's music, or its alerts' sounds one after another (show "sounds"), here only (a second click,
+   * another's or the shop closing stops it); one sound at a time with the previews (hearing.js).
+   */
+  async toggleMusic(id, button, show = 'music') {
+    if (this.music && this.music.look === id && this.music.show === show) {
       this.stopMusic();
       return;
     }
     this.stopMusic();
-    const url = await this.o.source.show(id, 'music');
+    hearing.stop();
+    const url = await this.o.source.show(id, show);
     if (!url) return;
     const audio = new Audio(url);
     audio.volume = 0.7;
-    this.music = { look: id, audio, button };
-    button.set('Stop the music', 'pause');
+    this.music = { look: id, audio, button, show };
+    button.set(show === 'sounds' ? 'Stop' : 'Stop the music', 'pause');
     audio.addEventListener('ended', () => this.stopMusic());
     audio.play().catch(() => this.stopMusic());
   }
@@ -875,7 +988,9 @@ export class ShopView {
   stopMusic() {
     if (!this.music) return;
     this.music.audio.pause();
-    this.music.button.set(this.music.button.classList.contains('shop-hero-listen') ? 'Listen' : 'Listen to its music', 'music');
+    const b = this.music.button;
+    if (b.classList.contains('shop-listen-sounds')) b.set('Hear its alerts', 'speaker');
+    else b.set(b.classList.contains('shop-hero-listen') ? 'Listen' : 'Listen to its music', 'music');
     this.music = null;
   }
 

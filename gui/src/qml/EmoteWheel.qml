@@ -4,6 +4,7 @@ import QtQuick.Shapes
 import "controls" as C
 import "controls/emotemotion.js" as Motion
 import org.streetpea.chiaking
+import "controls/pieces.js" as Pieces
 
 // While Create (Share, View) is held on a controller: the eight emotes of the pack, four on
 // the D-pad and four on the face buttons, where the thumb finds them. L1 and R1 switch packs.
@@ -22,7 +23,7 @@ Rectangle {
     property bool more: known.length > 1
 
     /** Its pack: the app's own or a look's that came as data (Chiaki.emotes.packData). */
-    readonly property var known: Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : [])
+    readonly property var known: Pieces.packs(Chiaki.emotes)
     readonly property var pack: known.find((p) => p.id === packId) || known[0]
 
     width: 548

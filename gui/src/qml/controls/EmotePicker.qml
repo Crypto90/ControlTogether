@@ -3,6 +3,7 @@ import QtQuick.Controls
 import org.streetpea.chiaking
 
 import "emotemotion.js" as Motion
+import "pieces.js" as Pieces
 
 // The emotes in the stream menu: one's own packs as tabs of pictures, a row of eight (keys 1 to 8), whether
 // their sounds play here, and how to send one from a controller. "More packs" opens the shop's emote packs
@@ -37,7 +38,7 @@ Column {
     signal settingsRequested()
 
     /** Every pack this app knows (its own and the looks' that came as data). */
-    readonly property var allPacks: Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : [])
+    readonly property var allPacks: Pieces.packs(Chiaki.emotes)
     /** The tabs: the packs this player has. */
     readonly property var packs: allPacks.filter((p) => owned.indexOf(p.id) >= 0)
     /** The others ("More packs"). */

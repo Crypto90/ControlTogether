@@ -28,6 +28,11 @@ Item {
     property var art: null
     /** The look's own typeface (a family loaded from the entrance's file) for a title in the font "look". */
     property string lookFont: ""
+    /**
+     * One of many (the shop's cards, Your style's tiles): its drawings read without holding up the app, each shown a
+     * moment later. In a session they are there at once (false).
+     */
+    property bool quick: false
 
     readonly property var frame: elapsed < 0 || elapsed > Motion.ENTRANCE_SECONDS ? null
         : Motion.entranceFrame(entrance, elapsed, seed, name, accent.toString())
@@ -311,6 +316,8 @@ Item {
         property real u: 66
         property var url: null
         property bool pixelArt: false
+        property bool quick: false
+        asynchronous: quick
         width: p.w * u
         height: p.h * u
         x: p.x * u - width / 2
@@ -341,6 +348,7 @@ Item {
         property real u: 66
         property var url: null
         property bool pixelArt: false
+        property bool quick: false
         readonly property var none: ({ x: 0, y: 0, w: 0, h: 0, s: 0, o: 0, r: 0, c: "#000000", pts: [], len: 0, d: 0,
             x1: 0, y1: 0, x2: 0, y2: 0, w1: 0, w2: 0, a: "", k: "" })
         readonly property var kinds: {
@@ -368,6 +376,7 @@ Item {
                 u: pieces.u
                 url: pieces.url
                 pixelArt: pieces.pixelArt
+                quick: pieces.quick
                 visible: index < pieces.kinds.art.length
             }
         }
@@ -458,7 +467,7 @@ Item {
         x: view.width * view.atX + (view.frame ? view.frame.shake.x * view.u : 0)
         y: view.height * view.atY + (view.frame ? view.frame.shake.y * view.u : 0)
 
-        Pieces { list: view.frame ? view.frame.back : []; u: view.u; url: view.artUrl; pixelArt: view.pixelArt }
+        Pieces { list: view.frame ? view.frame.back : []; u: view.u; url: view.artUrl; pixelArt: view.pixelArt; quick: view.quick }
 
         Item {
             id: group
@@ -470,7 +479,7 @@ Item {
             opacity: g.o
             visible: opacity > 0.001
 
-            Pieces { list: view.frame ? view.frame.gback : []; u: view.u; url: view.artUrl; pixelArt: view.pixelArt }
+            Pieces { list: view.frame ? view.frame.gback : []; u: view.u; url: view.artUrl; pixelArt: view.pixelArt; quick: view.quick }
 
             // ------------------------------------------------ the plate
             Item {
@@ -508,6 +517,7 @@ Item {
                             height: plate.ph
                             opacity: gh.o
                             source: view.artUrl(gh.a)
+                            asynchronous: view.quick
                             sourceSize.width: Math.ceil(plate.pw * 2)
                         }
                     }
@@ -531,6 +541,7 @@ Item {
                                 id: plateArt
                                 anchors.fill: parent
                                 source: plate.pd ? view.artUrl(plate.pd.a) : ""
+                                asynchronous: view.quick
                                 sourceSize.width: view.pixelArt ? 118 : Math.ceil(plate.pw * 2)
                                 sourceSize.height: view.pixelArt ? 28 : Math.ceil(plate.ph * 2)
                                 smooth: !view.pixelArt
@@ -546,6 +557,7 @@ Item {
                                 anchors.fill: parent
                                 source: plateArt.source
                                 sourceSize: plateArt.sourceSize
+                                asynchronous: view.quick
                                 smooth: plateArt.smooth
                                 visible: false
                                 layer.enabled: true
@@ -636,7 +648,7 @@ Item {
                 }
             }
 
-            Pieces { list: view.frame ? view.frame.gmid : []; u: view.u; url: view.artUrl; pixelArt: view.pixelArt }
+            Pieces { list: view.frame ? view.frame.gmid : []; u: view.u; url: view.artUrl; pixelArt: view.pixelArt; quick: view.quick }
 
             // ------------------------------------------------ the picture
             Item {
@@ -981,10 +993,10 @@ Item {
                 }
             }
 
-            Pieces { list: view.frame ? view.frame.gfront : []; u: view.u; url: view.artUrl; pixelArt: view.pixelArt }
+            Pieces { list: view.frame ? view.frame.gfront : []; u: view.u; url: view.artUrl; pixelArt: view.pixelArt; quick: view.quick }
         }
 
-        Pieces { list: view.frame ? view.frame.front : []; u: view.u; url: view.artUrl; pixelArt: view.pixelArt }
+        Pieces { list: view.frame ? view.frame.front : []; u: view.u; url: view.artUrl; pixelArt: view.pixelArt; quick: view.quick }
     }
 
     Rectangle {

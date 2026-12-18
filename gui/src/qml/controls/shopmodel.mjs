@@ -68,6 +68,34 @@ function lookOfItem(item) {
 }
 
 /**
+ * The catalogue looked up once (asked for every card: a catalogue of hundreds was read through again for each of
+ * them): each look's ways to get it by kind, the first of each as listed; each item by its what, the last as listed.
+ */
+let indexedItems = null;
+let indexed = null;
+function catalogueIndex(items) {
+  if (items === indexedItems && indexed) return indexed;
+  const pages = new Map();
+  const byWhat = new Map();
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    byWhat.set(it.what, it);
+    const kind = kindOf(it.what);
+    if (OPTION_ORDER.indexOf(kind) < 0) continue;
+    const look = lookOfItem(it);
+    let page = pages.get(look);
+    if (!page) {
+      page = {};
+      pages.set(look, page);
+    }
+    if (!page[kind]) page[kind] = it;
+  }
+  indexedItems = items;
+  indexed = { pages: pages, byWhat: byWhat };
+  return indexed;
+}
+
+/**
  * A look's own page: its name, its day and each way to get it, in OPTION_ORDER. [] of options
  * when nothing of it can be bought.
  * @param {Array} items the catalogue
@@ -75,14 +103,9 @@ function lookOfItem(item) {
  */
 export function lookPage(items, look) {
   const options = [];
-  for (let k = 0; k < OPTION_ORDER.length; k++) {
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      if (kindOf(it.what) === OPTION_ORDER[k] && lookOfItem(it) === look) {
-        options.push(it);
-        break;
-      }
-    }
+  const page = catalogueIndex(items).pages.get(look);
+  for (let k = 0; page && k < OPTION_ORDER.length; k++) {
+    if (page[OPTION_ORDER[k]]) options.push(page[OPTION_ORDER[k]]);
   }
   return options;
 }
@@ -134,10 +157,10 @@ export function newest(items, looks, most) {
 export function shelves(items, o) {
   o = o || {};
   const looks = Array.isArray(o.looks) ? o.looks : [];
-  const dayOf = (id) => {
-    for (let i = 0; i < looks.length; i++) if (looks[i] && looks[i].id === id) return looks[i].from || '';
-    return '';
-  };
+  // each look's day, looked up once (the first as listed)
+  const days = new Map();
+  for (let i = 0; i < looks.length; i++) if (looks[i] && !days.has(looks[i].id)) days.set(looks[i].id, looks[i].from || '');
+  const dayOf = (id) => days.get(id) || '';
   const words = String(o.words || '').trim().toLowerCase();
   const out = [];
   for (let s = 0; s < SHELVES.length; s++) {
@@ -207,8 +230,7 @@ export function mineOf(items, what, o) {
   if (kind === 'lookskin' || kind === 'set') {
     const id = idOf(what);
     if (!o.owns('look:' + id)) return '';
-    let item = null;
-    for (let i = 0; i < items.length; i++) if (items[i].what === what) item = items[i];
+    const item = catalogueIndex(items).byWhat.get(what) || null;
     if (item && item.skin && !o.owns('skin:' + item.skin)) return '';
     if (kind === 'set') {
       const options = lookPage(items, id);

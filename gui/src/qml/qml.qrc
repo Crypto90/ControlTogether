@@ -114,6 +114,8 @@
     <file>StreamSettingsWindow.qml</file>
     <file>controls/PadView.qml</file>
     <file>controls/SkinPad.qml</file>
+    <file>controls/LazyGrid.qml</file>
+    <file>controls/Shimmer.qml</file>
     <file>controls/PlayerPad.qml</file>
     <file>controls/PadBadge.qml</file>
     <file>controls/PadShape.qml</file>
@@ -122,6 +124,7 @@
     <file>controls/EmoteView.qml</file>
     <file>controls/EntranceView.qml</file>
     <file>controls/entrancemotion.js</file>
+    <file>controls/pieces.js</file>
     <file>controls/EmotePicker.qml</file>
     <file>controls/emotemotion.js</file>
     <file>controls/nameplates.mjs</file>

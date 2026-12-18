@@ -95,9 +95,36 @@ QVariantList LiveEmotes::packData() const
 	for(auto it = packs.constBegin(); it != packs.constEnd(); ++it)
 	{
 		if(!it->data.isEmpty())
-			out.append(it->data);
+			out.append(QJsonDocument::fromJson(it->data).object().toVariantMap());
 	}
 	return out;
+}
+
+QStringList LiveEmotes::dataKeys() const
+{
+	QStringList out;
+	for(auto it = packs.constBegin(); it != packs.constEnd(); ++it)
+	{
+		if(!it->data.isEmpty())
+			out.append(QStringLiteral("%1@%2").arg(it.key()).arg(it->version));
+	}
+	return out;
+}
+
+QString LiveEmotes::dataJson(const QString &pack) const
+{
+	return QString::fromUtf8(packs.value(pack).data);
+}
+
+QByteArray LiveEmotes::DataListJson() const
+{
+	QByteArrayList all;
+	for(auto it = packs.constBegin(); it != packs.constEnd(); ++it)
+	{
+		if(!it->data.isEmpty())
+			all.append(it->data);
+	}
+	return "[" + all.join(',') + "]";
 }
 
 bool LiveEmotes::Take(const QByteArray &file, const QString &id, QString *why)
@@ -157,7 +184,7 @@ bool LiveEmotes::Take(const QByteArray &file, const QString &id, QString *why)
 			list.append(e);
 		}
 		data.insert(QStringLiteral("emotes"), list);
-		pack.data = data.toVariantMap();
+		pack.data = QJsonDocument(data).toJson(QJsonDocument::Compact);
 		if(packs.value(id).version <= pack.version)
 			coplay::SetEmotePackData(id.toStdString(), ids, feelings);
 	}

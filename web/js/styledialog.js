@@ -12,6 +12,11 @@ import { group, pill, row, toggle } from './setparts.js';
 import { packOf } from './emotemotion.js';
 import { EmoteSounds, EmoteView } from './emotes.js';
 import { emotePicture } from './emotepacks.js';
+import { hearing } from './hearing.js';
+import { whileSeen } from './inview.js';
+
+/** The pack just chosen: its stage, drawn anew, plays its eight once with their sounds. */
+let hearNext = '';
 
 /** Emotes from the controller (Create held, then the D-pad or a face button), on unless switched off here. */
 export const EMOTE_WHEEL_KEY = 'psrpt.emoteWheel';
@@ -53,47 +58,87 @@ function packTile(id, chosen, choose) {
   }
   b.append(faces, el('b', 'pack-name', pack ? pack.name : id), el('small', 'pack-line', on ? 'In use' : 'Use'));
   b.addEventListener('click', () => {
-    if (!on) choose(id);
+    if (on) return;
+    // chosen: its eight once through with their sounds (asked for by this click, never by itself)
+    hearNext = id;
+    choose(id);
   });
   return b;
 }
 
-/** The pack's eight on a stage, one after another playing (the one under the pointer at once), while it is on the page. */
+/**
+ * The pack's eight on a stage, one after another playing (the one under the pointer at once, quiet), while it is on
+ * the screen; the pack just chosen plays its eight once with their sounds, and a tap plays one with its sound.
+ */
 function emoteStage(chosen) {
   const pack = packOf(chosen);
   const stage = el('div', 'emote-stage');
   stage.setAttribute('aria-label', `The emotes of ${pack ? pack.name : chosen}`);
   let hover = -1;
   let t = 0;
+  let run = hearNext === chosen && !!pack;
+  hearNext = '';
+  let heard = 0;
+  let alive = -1;
   const views = (pack ? pack.emotes : []).map((x, i) => {
-    const cell = el('span', 'emote-cell');
+    const cell = el('button', 'emote-cell');
+    cell.type = 'button';
+    cell.setAttribute('aria-label', `${x.name || x.id}: hear it`);
     const v = new EmoteView(52);
     v.set(chosen, x.id, i);
     cell.append(v.el, el('small', '', String(i + 1)));
     cell.addEventListener('pointerenter', () => {
+      if (run) return;
       hover = i;
       t = 0;
     });
     cell.addEventListener('pointerleave', () => {
       if (hover === i) hover = -1;
     });
+    // a tap: this one, with its sound (the pointer alone plays it quiet)
+    cell.addEventListener('click', () => {
+      run = false;
+      hover = i;
+      t = 0;
+      hearing.emote(chosen, x.id);
+    });
     stage.append(cell);
     return v;
   });
   if (!views.length) stage.append(el('span', 'emote-wait', `${chosen} is on its way…`));
   let last = 0;
+  let raf = 0;
   const still = calm();
   const step = (now) => {
-    // gone from the page (drawn anew): its clock stops
-    if (last && !stage.isConnected) return;
-    requestAnimationFrame(step);
+    raf = requestAnimationFrame(step);
     if (last && now - last < 30) return;
     t += last ? Math.min(0.1, (now - last) / 1000) : 0;
     last = now;
-    const alive = hover >= 0 ? hover : Math.floor(t / 1.3) % Math.max(1, views.length);
-    views.forEach((v, i) => v.draw(i === alive && !still ? t % 1.3 : -1));
+    const at = hover >= 0 ? hover : Math.floor(t / 1.3) % Math.max(1, views.length);
+    if (run && hover < 0 && at !== alive) {
+      alive = at;
+      // once through, then quiet again
+      if (heard >= views.length) run = false;
+      else {
+        heard++;
+        hearing.emote(chosen, pack.emotes[at].id);
+      }
+    }
+    views.forEach((v, i) => v.draw(i === at && !still ? t % 1.3 : -1));
   };
-  requestAnimationFrame(step);
+  // only while it is on the screen (gone from the page, drawn anew: stopped for good)
+  const draw = () => views.forEach((v) => v.draw(-1));
+  draw();
+  if (still) {
+    // asked for less motion: still pictures, the sounds when asked
+    if (run) pack.emotes.forEach((x, i) => setTimeout(() => hearing.emote(chosen, x.id), i * 1300));
+    run = false;
+    return stage;
+  }
+  whileSeen(stage, () => {
+    last = 0;
+    raf = requestAnimationFrame(step);
+  }, () => cancelAnimationFrame(raf));
   return stage;
 }
 
@@ -172,6 +217,11 @@ export class StyleDialog {
   show() {
     this.draw();
     if (!this.dialog.open) this.dialog.showModal();
+    // a sound asked for here stops with the dialog
+    if (!this.closeHeard) {
+      this.closeHeard = true;
+      this.dialog.addEventListener('close', () => hearing.stop());
+    }
   }
 
   draw() {

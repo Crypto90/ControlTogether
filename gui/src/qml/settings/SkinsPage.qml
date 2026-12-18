@@ -290,6 +290,7 @@ C.SettingsPage {
         contentItem: Item {
             // The skin itself, as a look's card shows its preview
             C.SkinPad {
+                id: cardPad
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: 6
                 visible: card.here
@@ -298,6 +299,15 @@ C.SettingsPage {
                 factor: 0.2
                 onlyShown: true
                 opacity: card.owned ? 1 : 0.9
+            }
+            // Until the skin is drawn (its file fetched, its pictures read): a quiet placeholder
+            C.Shimmer {
+                x: cardPad.x
+                y: cardPad.y
+                width: cardPad.width
+                height: cardPad.height
+                radius: 12
+                waiting: !cardPad.loaded
             }
 
             // Tried on: it stands on the stage now
@@ -1509,20 +1519,35 @@ C.SettingsPage {
                     text: familyBox.modelData.note
                 }
 
-                Flow {
+                // Made as they come on the screen (a supporter has every skin); next Friday's first, as next week's look
+                // leads the Look page's From the project
+                C.LazyGrid {
                     visible: familyBox.modelData.key !== "matching"
                     Layout.fillWidth: true
+                    Layout.preferredHeight: visible ? implicitHeight : 0
                     spacing: 12
+                    cardWidth: 200
+                    cardHeight: 180
+                    model: familyBox.modelData.key !== "matching" ? (familyBox.teased ? [{ teaser: true }] : []).concat(familyBox.members) : []
 
-                    // Next Friday's first, as next week's look leads the Look page's From the project
-                    SkinTeaser {
-                        visible: familyBox.teased
-                    }
+                    delegate: Item {
+                        id: skinCell
+                        required property var modelData
+                        width: 200
+                        height: 180
 
-                    Repeater {
-                        model: familyBox.modelData.key !== "matching" ? familyBox.members : []
-
-                        SkinCard {}
+                        Loader {
+                            anchors.fill: parent
+                            active: !!skinCell.modelData.teaser
+                            sourceComponent: SkinTeaser {}
+                        }
+                        Loader {
+                            anchors.fill: parent
+                            active: !skinCell.modelData.teaser
+                            sourceComponent: SkinCard {
+                                modelData: skinCell.modelData
+                            }
+                        }
                     }
                 }
 

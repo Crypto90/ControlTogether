@@ -11,6 +11,7 @@ import "controls" as C
 import "controls/emotemotion.js" as Motion
 import "controls/entrancemotion.js" as Entrance
 import "scenes"
+import "controls/pieces.js" as Pieces
 
 // The display on top of the game picture: who is playing, their webcams, what
 // everybody presses and what the console gets out of it. Four elements, each
@@ -862,7 +863,7 @@ Item {
     // move is the page's (controls/emotemotion.js); their sound is LiveAlerts::OnEmote's.
 
     /** The packs that came as data, known to the motions (emotemotion.js) before one of them arrives. */
-    readonly property var emotePacks: Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : [])
+    readonly property var emotePacks: Pieces.packs(Chiaki.emotes)
     /** The emotes playing now, the newest last: {key, slot, pack, emote, start (ms), seed, lane}. */
     property var emotes: []
     property real emoteNow: 0
@@ -1043,7 +1044,7 @@ Item {
     readonly property var entranceAccents: ["#5ff0ff", "#ff5fa2", "#34d399", "#ffd84d", "#c77dff", "#8c52ff", "#ff8a3d", "#4dd0e1"]
 
     /** The looks' entrances that came as data (their style, colours, words), known to the motion before one plays. */
-    readonly property var entranceData: Entrance.setEntranceData(Chiaki.entrances ? Chiaki.entrances.entrances : [])
+    readonly property var entranceData: Pieces.entrances(Chiaki.entrances)
 
     function arrive(p) {
         // a look's entrance may not be known yet: it is fetched, and plays once its file is here

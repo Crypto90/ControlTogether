@@ -713,6 +713,33 @@
   outline-offset: 3px;
 }
 
+/* Its sound, off at first: on, the entrance and the emotes play with theirs (weekshow.js setSound) */
+.look-show .ls-sound {
+  position: absolute;
+  right: 58px;
+  top: 14px;
+  width: 34px;
+  height: 34px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 17px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.38);
+  color: #ffffff;
+  cursor: pointer;
+}
+.look-show .ls-sound[hidden] { display: none; }
+.look-show .ls-sound:hover { background: rgba(0, 0, 0, 0.55); }
+.look-show .ls-sound.on { background: color-mix(in srgb, var(--accent) 60%, transparent); }
+.look-show .ls-sound:disabled { opacity: 0.5; cursor: default; }
+.look-show .ls-sound:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
 .look-show .modal-foot.ls-foot {
   z-index: 1;
   align-items: center;
