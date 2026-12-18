@@ -76,6 +76,10 @@ C.ModalDialog {
     property var pad: null
     onOpened: {
         notice.t = 0;
+        // Its nameplate comes with the looks server's list (LiveSkins.servedPlates): asked for as the window opens,
+        // which is often right at the start, before anything else asked
+        if (notice.lookId && notice.plateId.length === 0 && Chiaki.skins && Chiaki.skins.refresh)
+            Chiaki.skins.refresh();
         if (notice.lookId && Chiaki.emotes)
             Chiaki.emotes.want(notice.lookId);
         if (notice.lookId && Chiaki.entrances)
