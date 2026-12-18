@@ -1,3 +1,4 @@
+#include "startupmarks.h"
 #include "qmlmainwindow.h"
 #include "roommusicfiles.h"
 #include "framegen.h"
@@ -3818,7 +3819,9 @@ void QmlMainWindow::setSettings(Settings *new_settings)
 
 void QmlMainWindow::show()
 {
+    startupmarks::Mark("the backend");
     QQmlComponent component(qml_engine, QUrl(QStringLiteral("qrc:/Main.qml")));
+    startupmarks::Mark("the pages loaded");
     if (!component.isReady()) {
         qCCritical(chiakiGui) << "Component not ready\n" << component.errors();
         // Say why instead of closing without a word (0.4.0 to 0.4.2 on Windows and Linux)
@@ -3834,6 +3837,9 @@ void QmlMainWindow::show()
     QVariantMap props;
     props[QStringLiteral("parent")] = QVariant::fromValue(quick_window->contentItem());
     quick_item = qobject_cast<QQuickItem*>(component.createWithInitialProperties(props));
+    startupmarks::Mark("the pages made");
+    // the first picture on the screen, once
+    connect(quick_window, &QQuickWindow::afterRendering, this, [] { static bool once = false; if (!once) { once = true; startupmarks::Mark("the first picture"); } }, Qt::DirectConnection);
     if (!quick_item) {
         qCCritical(chiakiGui) << "Failed to create root item\n" << component.errors();
         QMetaObject::invokeMethod(QGuiApplication::instance(), &QGuiApplication::quit, Qt::QueuedConnection);

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include "looksfetch.h"
 #include "liveemotes.h"
 #include "releaseday.h"
 #include "supporterlinks.h"
@@ -212,13 +213,16 @@ void LiveEmotes::refresh()
 	url.setQuery(QStringLiteral("v=1"));
 	QNetworkRequest request(url);
 	request.setTransferTimeout(20000);
-	QNetworkReply *reply = net->get(request);
-	connect(reply, &QNetworkReply::finished, this, [this, reply] {
+	looksfetch::Get(net, request, this, [this](QNetworkReply *reply) {
 		reply->deleteLater();
 		listing = false;
 		const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).object();
 		if(reply->error() != QNetworkReply::NoError || !o.value(QStringLiteral("ok")).toBool())
+		{
+			list_retry.Failed("The emote packs' list", reply->error() != QNetworkReply::NoError ? reply->errorString() : QStringLiteral("not a list"));
 			return;
+		}
+		list_retry.Succeeded();
 		listed_at = QDateTime::currentMSecsSinceEpoch();
 		listed.clear();
 		kofi.clear();
@@ -262,8 +266,7 @@ void LiveEmotes::Fetch(const QString &id, int version)
 	url.setQuery(q);
 	QNetworkRequest request(url);
 	request.setTransferTimeout(30000);
-	QNetworkReply *reply = net->get(request);
-	connect(reply, &QNetworkReply::finished, this, [this, reply, id, version] {
+	looksfetch::Get(net, request, this, [this, id, version](QNetworkReply *reply) {
 		reply->deleteLater();
 		fetching.remove(id);
 		const QByteArray file = reply->read(qint64(coplay::kMaxEmotePackSize) + 1);

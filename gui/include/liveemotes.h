@@ -11,6 +11,7 @@
 #include <QVariantMap>
 
 #include "listcache.h"
+#include "looksfetch.h"
 
 class QNetworkAccessManager;
 
@@ -72,6 +73,8 @@ class LiveEmotes : public QObject
 		void changed();
 
 	private:
+		/** Its list asked for again soon after a failure (looksfetch.h). */
+		looksfetch::ListRetry list_retry { this, [this] { refresh(); } };
 		/** The lists QML reads element by element, built once per change (listcache.h) */
 		ListCache<QVariantList> data_cache;
 		QVariantList BuildPackData() const;

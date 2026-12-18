@@ -83,7 +83,7 @@ endif()
 find_package(Qt6 QUIET COMPONENTS Network)
 if(TARGET coplay AND Qt6Network_FOUND)
 	add_executable(emotepacks-unit emotepacks.cpp "${CMAKE_SOURCE_DIR}/gui/src/liveemotes.cpp"
-		"${CMAKE_SOURCE_DIR}/gui/include/liveemotes.h")
+		"${CMAKE_SOURCE_DIR}/gui/include/liveemotes.h" "${CMAKE_SOURCE_DIR}/gui/src/looksfetch.cpp")
 	target_include_directories(emotepacks-unit PRIVATE "${CMAKE_SOURCE_DIR}/gui/include")
 	target_link_libraries(emotepacks-unit coplay Qt6::Core Qt6::Network)
 	set_target_properties(emotepacks-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON AUTOMOC ON)
@@ -91,7 +91,7 @@ if(TARGET coplay AND Qt6Network_FOUND)
 	# a look's entrance brings its typeface (QFontDatabase): Qt Gui too
 	if(TARGET Qt6::Gui)
 		add_executable(entrances-unit entrances.cpp "${CMAKE_SOURCE_DIR}/gui/src/liveentrances.cpp"
-			"${CMAKE_SOURCE_DIR}/gui/include/liveentrances.h")
+			"${CMAKE_SOURCE_DIR}/gui/include/liveentrances.h" "${CMAKE_SOURCE_DIR}/gui/src/looksfetch.cpp")
 		target_include_directories(entrances-unit PRIVATE "${CMAKE_SOURCE_DIR}/gui/include")
 		target_link_libraries(entrances-unit coplay Qt6::Core Qt6::Gui Qt6::Network)
 		set_target_properties(entrances-unit PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON AUTOMOC ON)

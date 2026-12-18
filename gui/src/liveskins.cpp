@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include "looksfetch.h"
 #include "liveskins.h"
 
 #include <coplay/entrances.h>
@@ -588,20 +589,21 @@ void LiveSkins::refresh()
 	url.setQuery(QStringLiteral("v=1"));
 	QNetworkRequest request(url);
 	request.setTransferTimeout(20000);
-	QNetworkReply *reply = net->get(request);
 	fetching++;
 	problem_text.clear();
 	emit changed();
-	connect(reply, &QNetworkReply::finished, this, [this, reply] {
+	looksfetch::Get(net, request, this, [this](QNetworkReply *reply) {
 		reply->deleteLater();
 		fetching--;
 		const QJsonObject o = QJsonDocument::fromJson(reply->readAll()).object();
 		if(reply->error() != QNetworkReply::NoError || !o.value(QStringLiteral("ok")).toBool())
 		{
 			problem_text = tr("The skins could not be fetched: %1").arg(reply->error() != QNetworkReply::NoError ? reply->errorString() : o.value(QStringLiteral("error")).toString());
+			list_retry.Failed("The skins' list", problem_text);
 			emit changed();
 			return;
 		}
+		list_retry.Succeeded();
 		// "kofi": the code of an item in the Ko-fi shop (ko-fi.com/s/<code>), once the server has one: a
 		// skin's own, and for a look's skin its look's too (the look's item sells both together)
 		static const QRegularExpression kofi_re(QStringLiteral("^[a-z0-9]{1,40}$"));
@@ -751,9 +753,8 @@ void LiveSkins::Fetch(const QString &id, int version)
 	url.setQuery(q);
 	QNetworkRequest request(url);
 	request.setTransferTimeout(20000);
-	QNetworkReply *reply = net->get(request);
 	fetching++;
-	connect(reply, &QNetworkReply::finished, this, [this, reply, id, version] {
+	looksfetch::Get(net, request, this, [this, id, version](QNetworkReply *reply) {
 		reply->deleteLater();
 		fetching--;
 		const QByteArray file = reply->read(64 * 1024);

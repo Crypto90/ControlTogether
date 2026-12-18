@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include "looksfetch.h"
 #include "liveplateart.h"
 #include "supporterlinks.h"
 
@@ -270,8 +271,7 @@ void LivePlateArt::Fetch(const QString &id, int version, const QString &part)
 	url.setQuery(q);
 	QNetworkRequest request(url);
 	request.setTransferTimeout(30000);
-	QNetworkReply *reply = net->get(request);
-	connect(reply, &QNetworkReply::finished, this, [this, reply, k, id, version, part] {
+	looksfetch::Get(net, request, this, [this, k, id, version, part](QNetworkReply *reply) {
 		reply->deleteLater();
 		fetching.remove(k);
 		const QByteArray file = reply->read(qint64(coplay::kMaxPlateArtSize) + 1);
