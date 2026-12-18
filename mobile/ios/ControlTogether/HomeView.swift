@@ -22,6 +22,8 @@ enum HomeTestPage {
 
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
+    /// Your controller and nameplate as friends see them (You play as)
+    @ObservedObject private var own = OwnStyle.shared
     /// A link that came during a session: the Join page's field starts with it.
     @State private var text = ""
     @State private var controllerOnly = AppOptions.controllerOnly
@@ -219,7 +221,11 @@ struct HomeView: View {
     private func profile(small: Bool) -> some View {
         Button { model.openSettings(at: "profile") } label: {
             HStack(spacing: 9) {
-                avatar(32)
+                // You as your friends see you: your picture in your nameplate, your controller beside your name
+                ZStack {
+                    avatar(32)
+                    PlateImage(plateId: own.plate, avatar: model.avatar, name: model.name, size: 32)
+                }
                 if !small {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("You play as").font(Ct.font(11)).foregroundColor(Ct.textDim).lineLimit(1)
@@ -227,6 +233,10 @@ struct HomeView: View {
                             .frame(maxWidth: 160, alignment: .leading)
                     }
                     .fixedSize()
+                    if let pad = own.pad {
+                        PadImage(pad: pad, width: 34, tilt: -9, shadow: 2)
+                            .padding(.leading, 1)
+                    }
                 }
             }
             .padding(.leading, 5).padding(.trailing, small ? 5 : 16).padding(.vertical, 5)

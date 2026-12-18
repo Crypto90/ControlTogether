@@ -1267,8 +1267,11 @@ final class AppModel: ObservableObject {
         // Bring your friends counts the time played together with friends
         SupportNotice.shared.onPlayed = { [weak self] names, ms in self?.friends.played(names, ms: ms) }
         // One's controller chosen anew on Controller skins: friends see it next to the name
+        // and You play as on the start page (OwnStyle), from the start
+        OwnStyle.shared.refresh(settings)
         lookWatch = NotificationCenter.default.publisher(for: .ctLookChanged).sink { [weak self] _ in
             guard let self else { return }
+            OwnStyle.shared.refresh(self.settings)
             self.friends.setPad(self.settings.ownPad())
             self.friends.setPlate(self.settings.ownPlate())
         }
