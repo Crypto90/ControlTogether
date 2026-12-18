@@ -108,6 +108,18 @@ async function padShape() {
   return held ? shapeOfKind(held) : 'ds';
 }
 
+/** A piece of a look's music as an object URL (kept while the page lives), or '' without. */
+const musicUrls = new Map();
+async function lookMusic(id) {
+  if (!musicUrls.has(id)) {
+    const r = await lookCall('music', { id }, 60000);
+    const b = r && r.ok && typeof r.data === 'string' && r.data ? bytes(r.data) : null;
+    if (!b || b.length < 4) return '';
+    musicUrls.set(id, URL.createObjectURL(new Blob([b], { type: 'audio/mpeg' })));
+  }
+  return musicUrls.get(id);
+}
+
 /** The look's controller skin (its own, or the one it was made for), read from its file, or null. */
 async function lookSkin(id) {
   const s = skinOfLook(store.skins, store.list, id);
@@ -139,6 +151,8 @@ async function open(look) {
   foot.append(note, no, yes);
   const listed = store.store().find((l) => l.id === look.id) || {};
   const show = new WeekShow(d, Object.assign({ day: listed.day || '' }, look), foot, () => d.close('no'));
+  // Its music, as the shop's banner plays it: fetched by the app (its page may load nothing from elsewhere)
+  if (((store.list || []).find((l) => l.id === look.id) || {}).music) show.setMusic(lookMusic);
 
   const refresh = () => {
     const s = store.store().find((l) => l.id === look.id) || {};

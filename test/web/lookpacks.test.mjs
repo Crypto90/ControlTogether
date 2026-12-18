@@ -140,7 +140,7 @@ test("the project's list, the next look and what the Look page shows", () => {
   const answer = {
     ok: true,
     looks: [
-      { id: 'older', name: 'Older', version: 1, from: '2026-11-23', preview: true, kofi: 'abc123' },
+      { id: 'older', name: 'Older', version: 1, from: '2026-11-23', preview: true, kofi: 'abc123', shows: ['lobby', 'music'] },
       { id: 'newest', name: 'Newest', version: 3, from: '2026-11-30', preview: false, colors: { accent: '#AABBCC' } },
       { id: 'Bad Id', name: 'x' },
       { id: 'undated', name: 'Undated', version: 2.5 },
@@ -152,6 +152,8 @@ test("the project's list, the next look and what the Look page shows", () => {
   assert.deepEqual(a.looks.map((l) => l.id), ['newest', 'older', 'undated']);
   assert.equal(a.looks[0].accent, '#aabbcc');
   assert.equal(a.looks[2].version, 1);
+  // Its music: only with its pictures (preview) and a music among its shows
+  assert.deepEqual(a.looks.map((l) => l.music), [false, true, false]);
   assert.equal(a.next.hint, 'Snow falls');
   assert.ok(a.next.tease && a.next.skinTease);
   assert.equal(a.skins[0].lookName, 'Newest');

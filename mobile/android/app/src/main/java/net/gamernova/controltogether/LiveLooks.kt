@@ -199,6 +199,7 @@ object LiveLooks {
         }
         "preview" -> JSONObject().put("ok", preview(context, a.optString("id"), a.optInt("version", 1)))
         "skinFile" -> skinFile(context, a.optString("id"), a.optInt("version"))
+        "music" -> music(a.optString("id"))
         "shape" -> JSONObject().put("shape", Keep(context).shape).put("held", JSONArray(heldKinds()))
         "setState" -> lookSet(context, a, false)
         "useSet" -> lookSet(context, a, true)
@@ -415,6 +416,14 @@ object LiveLooks {
             file.writeBytes(got)
         }
         return JSONObject().put("ok", true).put("data", Base64.encodeToString(data, Base64.NO_WRAP))
+    }
+
+    /** A piece of a look's music (New this week's speaker, looknotice.js lookMusic), from the looks server. */
+    private fun music(id: String): JSONObject {
+        if (id.isEmpty() || id.length > 40 || !id.all { it.isLowerCase() && it.isLetter() || it.isDigit() || it == '-' }) return JSONObject().put("ok", false)
+        val (status, got, _) = request("${LooksWeb.LOOKS_URL}?v=1&preview=${URLEncoder.encode(id, "UTF-8")}&show=music", "", 4 * 1024 * 1024, 30000)
+        if (status != 200 || got.size < 4) return JSONObject().put("ok", false)
+        return JSONObject().put("ok", true).put("data", Base64.encodeToString(got, Base64.NO_WRAP))
     }
 
     private fun open(context: Context, address: String) {
