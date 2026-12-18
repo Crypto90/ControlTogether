@@ -5,7 +5,6 @@ import QtQuick.Layouts
 import org.streetpea.chiaking
 
 import "controls" as C
-import "controls/nameplates.mjs" as Plates
 
 // Bring your friends (docs/friends.md), at the top of the friends list as the page's panel shows it
 // (web/js/friends/panel.js buildBring): the Kindred set, one piece of every premium kind, for three
@@ -48,37 +47,6 @@ Rectangle {
         }
     }
 
-    // The prize: one's own picture in the Kindred nameplate, its lights gathered
-    Item {
-        anchors.right: parent.right
-        anchors.rightMargin: 4
-        anchors.top: parent.top
-        anchors.topMargin: 18
-        width: 120
-        height: 120
-
-        C.Avatar {
-            id: prize
-            anchors.centerIn: parent
-            width: 64
-            height: 64
-            source: Chiaki.settings.coplayAvatarUrl
-            name: Chiaki.settings.coplayName || "?"
-        }
-
-        C.Nameplate {
-            anchors.centerIn: prize
-            radius: 32
-            plateId: "kindred"
-            t: 2.0
-            running: hover.hovered
-        }
-
-        HoverHandler {
-            id: hover
-        }
-    }
-
     ColumnLayout {
         id: column
         anchors {
@@ -88,6 +56,25 @@ Rectangle {
             margins: 16
         }
         spacing: 6
+
+        // The prize, all of it: the Kindred set as the shop shows a whole set (its skin, its emotes, you in its
+        // nameplate, on its look), moving while it is pointed at
+        GiftPicture {
+            id: prize
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.round(width * 0.46)
+            Layout.bottomMargin: 6
+            what: "set:kindred"
+            design: "ginger"
+            radius: 12
+            held: true
+            animate: card.visible && prizeHover.hovered
+            name: Chiaki.settings.coplayName || qsTr("You")
+
+            HoverHandler {
+                id: prizeHover
+            }
+        }
 
         Label {
             textFormat: Text.PlainText
@@ -101,7 +88,6 @@ Rectangle {
         Label {
             textFormat: Text.PlainText
             Layout.fillWidth: true
-            Layout.rightMargin: 108
             wrapMode: Text.WordWrap
             font.pixelSize: 17
             font.bold: true
@@ -112,7 +98,6 @@ Rectangle {
         Label {
             textFormat: Text.PlainText
             Layout.fillWidth: true
-            Layout.rightMargin: 108
             wrapMode: Text.WordWrap
             font.pixelSize: 13
             lineHeight: 1.15

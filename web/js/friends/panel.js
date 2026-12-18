@@ -25,12 +25,11 @@ import { button, el } from '../dom.js';
 import { icon } from '../menu.js';
 import { ask, group, menuUnder, pill, row, toggle } from '../setparts.js';
 import { FriendsClient, MUTE_FOREVER } from './client.js';
-import { GiftSource, giftCard } from './giftview.js';
+import { GiftSource, giftCard, giftPicture } from './giftview.js';
 import { ShopView } from '../shopview.js';
 import { padBadge, padName, padOf } from './padbadge.js';
 import { plateFrame, plateName } from '../plateview.js';
-import { drawFrame, nameplateOf } from '../nameplates.js';
-import { onPlateArt, plateArt } from '../platesart.js';
+import { nameplateOf } from '../nameplates.js';
 import { BRING_MINUTES } from './client.js';
 import { KofiLink } from '../kofilink.js';
 import { DEFAULT_LOOKS_URL } from '../servers.js';
@@ -1176,9 +1175,8 @@ export class FriendsPanel {
     const c = el('section', 'fr-bring');
     c.setAttribute('aria-label', 'Bring your friends');
     c.hidden = true;
-    const prize = document.createElement('canvas');
-    prize.className = 'fr-bring-prize';
-    prize.setAttribute('aria-hidden', 'true');
+    // The prize, all of it: the Kindred set as the shop shows a whole set (render(): once the looks server's list is here)
+    const prize = el('div', 'fr-bring-set');
     this.bringPrize = prize;
     const words = el('div', 'fr-bring-words');
     words.append(el('div', 'fr-bring-kick', 'BRING YOUR FRIENDS'), el('b', 'fr-bring-title', 'The Kindred set, never sold'),
@@ -1296,37 +1294,12 @@ export class FriendsPanel {
     }
     if (!this.bringDrawn) {
       this.bringDrawn = true;
-      const ctx = this.bringPrize.getContext('2d');
-      const dpr = Math.min(2, Math.max(1, globalThis.devicePixelRatio || 1));
-      this.bringPrize.width = 128 * dpr;
-      this.bringPrize.height = 128 * dpr;
-      if (ctx) {
-        ctx.scale(dpr, dpr);
-        const face = new Image();
-        const draw = () => {
-          ctx.clearRect(0, 0, 128, 128);
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(64, 64, 34, 0, Math.PI * 2);
-          ctx.clip();
-          if (face.complete && face.naturalWidth) ctx.drawImage(face, 30, 30, 68, 68);
-          else {
-            const g = ctx.createLinearGradient(0, 30, 0, 98);
-            g.addColorStop(0, '#8c52ff');
-            g.addColorStop(1, '#f0469b');
-            ctx.fillStyle = g;
-            ctx.fillRect(30, 30, 68, 68);
-          }
-          ctx.restore();
-          drawFrame(ctx, nameplateOf('kindred'), 64, 64, 34, 2.0, plateArt('kindred'), dpr);
-        };
-        face.onload = draw;
-        // Kindred's nameplate's pictures (and the looks server's list) once they are here
-        onPlateArt((id) => { if (id === 'kindred') draw(); });
-        if (!nameplateOf('kindred')) this.giftSource.list().then(draw).catch(() => {});
-        if (this.profile.avatarUrl) face.src = this.profile.avatarUrl;
-        draw();
-      }
+      // Its skin, its emotes, you in its nameplate, on its look; moving while it is pointed at (giftview.js)
+      this.giftSource.list().then(() => {
+        this.bringPrize.replaceChildren(giftPicture(this.giftSource, 'set:kindred', 'ginger', '', { animate: 'hover', name: this.profile.name || 'You' }));
+      }).catch(() => {
+        this.bringDrawn = false;
+      });
     }
   }
 

@@ -87,12 +87,16 @@ Item {
         const list = Chiaki.skins ? Chiaki.skins.skins || [] : [];
         // a look's own skin, or the one it was made for (the list's "skin": a skin out before it, a matching one)
         const made = (kind === "lookskin" || kind === "set") && look && look.skin ? look.skin : "";
+        let named = null;
         for (let i = 0; i < list.length; ++i) {
             const s = list[i];
             if ((kind === "skin" && s.id === itemId) || ((kind === "lookskin" || kind === "set") && (s.look === itemId || (made && s.id === made))))
                 return s;
+            // an earned set's skin, of the same name as its look and naming none (Kindred's: earned with friends)
+            if (kind === "set" && s.id === itemId && s.earned && look && look.earned)
+                named = s;
         }
-        return null;
+        return named;
     }
     /** The look's pictures the server has: its scenes (Starting soon first) and its background without words. */
     readonly property var scenes: {
@@ -109,6 +113,11 @@ Item {
         const plates = Chiaki.skins ? Chiaki.skins.servedPlates || [] : [];
         for (let j = 0; j < plates.length; ++j) {
             if (plates[j].look === itemId)
+                return plates[j].id;
+        }
+        // an earned set's, of the same name as its look and naming none (Kindred's)
+        for (let j = 0; j < plates.length; ++j) {
+            if (plates[j].id === itemId && plates[j].earned && look && look.earned)
                 return plates[j].id;
         }
         return "";

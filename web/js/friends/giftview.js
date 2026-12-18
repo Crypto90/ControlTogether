@@ -204,7 +204,9 @@ export class GiftSource {
   skinOfLook(id) {
     const l = this.listed || { looks: [], skins: [] };
     const look = (l.looks || []).find((x) => x.id === id);
-    return (l.skins || []).find((s) => s.look === id) || (look && look.skin ? (l.skins || []).find((s) => s.id === look.skin) : null) || null;
+    return (l.skins || []).find((s) => s.look === id) || (look && look.skin ? (l.skins || []).find((s) => s.id === look.skin) : null)
+      // an earned look's, of the same name and naming none (Kindred's: earned with friends)
+      || (look && look.earned ? (l.skins || []).find((s) => s.id === id && s.earned) : null) || null;
   }
 
   /** A skin read and checked (skinrender.js), or null. */
@@ -333,9 +335,11 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
     }
     // A whole set: its nameplate small in a corner, three of its emotes in another
     if (kind === 'set') {
-      const plate = (list.plates || []).find((p) => p.look === id);
+      // the look's own, or an earned look's of the same name, naming none (Kindred's)
+      const earnedLook = (list.looks || []).some((l) => l.id === id && l.earned);
+      const plate = (list.plates || []).find((p) => p.look === id) || (earnedLook ? (list.plates || []).find((p) => p.id === id && p.earned) : null);
       if (plate) plateIn(box, plate.id, design, { corner: true });
-      const pack = (list.emotes || []).find((p) => p.look === id && p.id !== 'free');
+      const pack = (list.emotes || []).find((p) => p.look === id && p.id !== 'free') || (list.emotes || []).find((p) => p.id === id && p.id !== 'free');
       if (pack) emotesIn(box, pack.id, 'in-set');
     }
     return (await Promise.all(parts)).some(Boolean);
@@ -373,10 +377,7 @@ function slides(first, more, animate, seed, held = false) {
   wrap.append(img0);
   const imgs = [img0];
   // A scene shows once it is decoded: never half there
-  const decoded = (img) => {
-    if (typeof img.decode !== 'function') img.ready = true;
-    else img.decode().then(() => { img.ready = true; }, () => {});
-  };
+  const ready = (img) => decoded(img).then(() => { img.ready = true; });
   if (!more.length) return wrap;
   const dots = el('span', 'gift-dots');
   const dot = [first, ...more].map((_, i) => dots.appendChild(el('i', i === 0 ? 'on' : '')));
@@ -397,7 +398,7 @@ function slides(first, more, animate, seed, held = false) {
       const img = el('img', 'gift-preview');
       img.alt = '';
       img.src = url;
-      decoded(img);
+      ready(img);
       wrap.insertBefore(img, dots);
       imgs.push(img);
     });
