@@ -1772,6 +1772,16 @@ h3 {
   color: var(--good);
 }
 
+/* Your controller in your colour where the controller's sign stands (app.js showOwnPad) */
+.status-icon.own-pad {
+  background: none;
+  overflow: visible;
+}
+
+.status-icon.own-pad .pad-badge {
+  transform: rotate(-9deg);
+}
+
 .status-row.ok .status-ok {
   display: block;
 }

@@ -69,6 +69,11 @@ class LiveSkins : public QObject
 	Q_PROPERTY(QVariantList entrances READ entrances NOTIFY changed)
 	/** What the others see of it now: {kind: "none"|"colour"|"skin", colour, skin (id), store}. */
 	Q_PROPERTY(QVariantMap shown READ shown NOTIFY changed)
+	/**
+	 * One's own controller as friends see it next to one's name (OwnPad: a skin or a free colour, on its shape,
+	 * {} for none): the start page's You play as and one's row in Friends show it too.
+	 */
+	Q_PROPERTY(QVariantMap ownPad READ ownPad NOTIFY changed)
 	/** A valid supporter key: every skin is one's own. */
 	Q_PROPERTY(bool supporter READ supporter NOTIFY changed)
 	/** Codes with skins still to choose: {code (its last four), left}. */
@@ -109,6 +114,7 @@ class LiveSkins : public QObject
 		QString shape() const;
 		void setShape(const QString &value);
 		QString plate() const;
+		QVariantMap ownPad() const { return OwnPad(settings); }
 		void setPlate(const QString &value);
 		QVariantList plates() const;
 		QVariantList servedPlates() const { return served_plates; }

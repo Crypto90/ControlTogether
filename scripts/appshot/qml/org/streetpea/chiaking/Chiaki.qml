@@ -412,6 +412,8 @@ BackendBase {
     // Controller skins (Settings › Controller skins): Cosmic Red on the PS5, white on the Xbox, the
     // PS4 following; Demo plays on the stage
     skins: SkinsBase {
+        // Alex's controller as friends see it: the purple DualSense of the session pictures
+        ownPad: ({ kind: "colour", colour: "PS5 (galactic purple)", own: "", shape: "ds" })
         // settings:skins:elite: the Xbox Elite Series 2 on the stage, one of the free colours since 1.0.0
         readonly property bool elite: chiaki.page === "settings:skins:elite"
         colours: colourNames

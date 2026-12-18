@@ -1098,6 +1098,30 @@ Popup {
                         plateId: Chiaki.settings.coplayName && Chiaki.skins ? Chiaki.skins.plate : ""
                     }
 
+                    // Your controller as your friends see it beside your name (a skin or your colour, on its shape)
+                    C.PadBadge {
+                        id: ownPadBadge
+                        readonly property var own: Chiaki.skins ? Chiaki.skins.ownPad : null
+                        visible: !!own && !!own.kind
+                        Layout.preferredWidth: 46
+                        Layout.preferredHeight: Math.round(46 * 672 / 868)
+                        pad: own && own.kind ? own : null
+                        rotation: ownPadHover.hovered ? -2 : -9
+                        scale: ownPadHover.hovered ? 1.14 : 1
+                        Behavior on rotation { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
+                        Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
+                        ToolTip.visible: ownPadHover.hovered
+                        ToolTip.delay: 500
+                        ToolTip.text: ownPadBadge.name ? qsTr("Your controller, as your friends see it: %1").arg(ownPadBadge.name)
+                                                       : qsTr("Your controller, as your friends see it")
+                        Accessible.role: Accessible.Graphic
+                        Accessible.name: ToolTip.text
+
+                        HoverHandler {
+                            id: ownPadHover
+                        }
+                    }
+
                     C.Dropdown {
                         id: stateBox
                         Accessible.name: qsTr("Your status")
