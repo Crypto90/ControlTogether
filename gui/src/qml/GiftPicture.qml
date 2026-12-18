@@ -29,6 +29,12 @@ Item {
     property real radius: 12
     /** It moves: a look's scenes one after another, an entrance arriving (the shop's cards while seen). */
     property bool animate: false
+    /**
+     * A list's card (the shop's): still but while `animate` (pointed at or focused), its nameplate too, and back to
+     * its first scene after; a whole row of cards moving at once flickers (1.3.5).
+     */
+    property bool held: false
+    onAnimateChanged: if (!animate && held) slide = 0
     /** The name on a nameplate's or an entrance's picture. */
     property string name: qsTr("You")
     /**
@@ -170,8 +176,10 @@ Item {
         return h;
     }
     Timer {
-        interval: 2200 + pic.pace % 1600
+        interval: pic.held ? 1400 : 2200 + pic.pace % 1600
         repeat: true
+        // a card's next scene at once as it is pointed at
+        triggeredOnStart: pic.held
         running: pic.animate && pic.seen && pic.visible && pic.scenes.length > 1
         onTriggered: pic.slide = (pic.slide + 1) % pic.scenes.length
     }
@@ -382,7 +390,7 @@ Item {
                     y: plateBox.cy - height / 2
                     radius: plateBox.r
                     plateId: pic.plateShown
-                    running: pic.visible && pic.seen
+                    running: pic.visible && pic.seen && (!pic.held || pic.animate)
                 }
                 // The name in its colours, and a line under it, as a friend in the list (where there is room)
                 Column {

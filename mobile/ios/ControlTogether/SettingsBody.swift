@@ -515,8 +515,13 @@ private struct SupporterKeyGroup: View {
                 // Settings › Controller skins, where keys and Ko-fi codes are entered
                 SButton("Open") { go("skins") }
             }
-            SRow("Get a key", "On Ko-fi: a coffee a month keeps the project going. Opens in your browser.", keywords: "kofi support donate buy") {
-                SButton("Ko-fi", icon: "heart") { if let u = URL(string: "https://ko-fi.com/crypto90") { UIApplication.shared.open(u) } }
+            // The memberships side by side, in the shop (its "Everything, every week", web/js/shopview.js renderMembers)
+            SRow("Get a key", "Unlock everything for as long as your membership on Ko-fi runs, from 4 € a month (Supporter, Streamer or Venue), or for a year with 40 € at once.",
+                 keywords: "kofi support donate buy membership tiers subscription") {
+                SButton("See the memberships", icon: "heart") {
+                    if let open = LiveLooks.openShop { open("", "memberships") }
+                    else if let u = URL(string: "https://ko-fi.com/crypto90/tiers") { UIApplication.shared.open(u) }
+                }
             }
         }
     }

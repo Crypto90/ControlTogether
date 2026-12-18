@@ -601,8 +601,12 @@ private fun SupporterKeyGroup() {
             val go = LocalSettingsGo.current
             CtButton("Open", primary = false, onClick = { if (env.webPage != null) go("skins") else env.onLooks() }, padding = SmallPad)
         }
-        SRow("Get a key", "On Ko-fi: a coffee a month keeps the project going. Opens in your browser.", "kofi support donate buy") {
-            CtButton("Ko-fi", primary = false, onClick = { openLink(linkContext, "https://ko-fi.com/crypto90") }, padding = SmallPad, icon = "heart")
+        // The memberships side by side, in the shop (its "Everything, every week", web/js/shopview.js renderMembers)
+        SRow("Get a key", "Unlock everything for as long as your membership on Ko-fi runs, from 4 € a month (Supporter, Streamer or Venue), or for a year with 40 € at once.",
+            "kofi support donate buy membership tiers subscription") {
+            CtButton("See the memberships", primary = false, onClick = {
+                net.gamernova.controltogether.LiveLooks.openShop?.invoke("", "memberships") ?: openLink(linkContext, "https://ko-fi.com/crypto90/tiers")
+            }, padding = SmallPad, icon = "heart")
         }
     }
 }

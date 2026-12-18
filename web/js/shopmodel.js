@@ -20,6 +20,35 @@ export const SHELVES = [
   { key: 'more', title: 'Bigger gifts', titleMine: 'Bundles', line: 'Any four skins, or a year of everything' },
 ];
 
+/**
+ * The memberships on Ko-fi that unlock everything sold (never the earned Kindred set): one page lists the three
+ * tiers, each with its Join (KOFI_TIERS); the year is an item of the shop ('year', friends/gift.js). Ko-fi gives
+ * no tier to somebody else, so a gift shop offers the year alone (membershipView()).
+ */
+export const KOFI_TIERS = 'https://ko-fi.com/crypto90/tiers';
+export const MEMBERSHIPS = [
+  { key: 'supporter', name: 'Supporter', mark: '\u2665', price: '4 \u20ac', per: 'a month',
+    line: 'Every look and controller skin with its nameplate, emotes and entrance, new ones every Friday, while you are a member',
+    points: ['The project\'s relay: rooms of 16, you included', 'Your own room link, \u2665 next to your name'] },
+  { key: 'streamer', name: 'Streamer', mark: '\u2605', price: '9 \u20ac', per: 'a month',
+    line: 'Everything in Supporter, and a look made just for you once a year',
+    points: ['Your colours, your name, music of its own', 'Your wishes looked at first'] },
+  { key: 'venue', name: 'Venue', mark: '', price: '29 \u20ac', per: 'a month',
+    line: 'For LAN caf\u00e9s, gaming bars and events: everything in Supporter for up to 4 consoles',
+    points: ['A supporter key and a room link for each console', 'Help with setting it up'] },
+];
+
+/**
+ * What the shop shows of the memberships, at its top: 'offer' (the three tiers and the year, for oneself), 'member'
+ * (a supporter: everything is theirs), 'gift' (the year alone, for a friend), '' (one shelf open, or a search).
+ * @param {{only?: string, search?: string, friend?: boolean, supporter?: boolean}} o
+ */
+export function membershipView(o) {
+  if (!o || o.only || (o.search && String(o.search).trim())) return '';
+  if (o.friend) return 'gift';
+  return o.supporter ? 'member' : 'offer';
+}
+
 /** A look's ways to get it, in the order its page shows them. */
 export const OPTION_ORDER = ['set', 'lookskin', 'look', 'plate', 'emotes', 'entrance'];
 

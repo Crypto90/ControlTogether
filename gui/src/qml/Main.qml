@@ -383,7 +383,7 @@ Item {
 
     /**
      * The shop for oneself: on one shelf ("sets", "looks", "plates", "emotes", "skins", "more"; "" all),
-     * or at one thing's page (what: "look:<id>", "skin:<id>", ...).
+     * or at one thing's page (what: "look:<id>", "skin:<id>", ...), or at its memberships (what: "memberships").
      */
     function showShop(only = "", what = "") {
         ownShop.show({ mode: "me", only: only, what: what,

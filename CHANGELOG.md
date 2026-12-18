@@ -4,6 +4,11 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.3.5
+
+- **Single pieces or everything, at a glance.** The shop now opens with its two ways side by side: **Buy single pieces**, paid once and yours for good, from 2 € a piece; or **Unlock everything** from 4 € a month, every look, skin, nameplate, emote pack and entrance for as long as your membership runs. Under the newest look, **Everything, every week** shows all three memberships (Supporter ♥ 4 €, Streamer ★ 9 €, Venue 29 € a month) and a year of everything for 40 € at once, each card with a picture of what it unlocks: the newest looks fanned out, a look in a gold frame, four consoles lighting up, a year of Fridays. Supporters see that everything is theirs; a gift shop offers the year. Settings › Supporter's **See the memberships** leads there. In every app, and on controltogether.com.
+- **A calm shop.** The cards on a shelf stay still until you point at one: a row of looks no longer flickers with all their scenes changing at once.
+
 ## 1.3.4
 
 - **The shop and your style stay quick, however many looks there are.** With every look, skin, nameplate, emote pack and entrance growing week by week, the shop took longer and longer to open and stuttered as you scrolled, a shelf of nameplates most of all, and Your style froze for seconds. Now every list makes only the cards you see, top to bottom, and the next ones as you scroll; a card moves only while it is on the screen; pictures come a few at a time, those you look at first; and the looks' emotes and entrances are read once each instead of again for every card. Until a card's piece is there it shows a quiet placeholder of its size, never an empty coloured box. With five times today's catalogue the shop opens in under a second instead of half a minute, and the shop, Controller skins and Your style scroll smoothly. In the apps for computers, phones, tablets and TVs, and on the page for web browsers.
