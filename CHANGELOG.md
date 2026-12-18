@@ -8,6 +8,7 @@ The section of a version becomes the "What's new" part of its release notes
 
 - **Single pieces or everything, at a glance.** The shop now opens with its two ways side by side: **Buy single pieces**, paid once and yours for good, from 2 € a piece; or **Unlock everything** from 4 € a month, every look, skin, nameplate, emote pack and entrance for as long as your membership runs. Under the newest look, **Everything, every week** shows all three memberships (Supporter ♥ 4 €, Streamer ★ 9 €, Venue 29 € a month) and a year of everything for 40 € at once, each card with a picture of what it unlocks: the newest looks fanned out, a look in a gold frame, four consoles lighting up, a year of Fridays. Supporters see that everything is theirs; a gift shop offers the year. Settings › Supporter's **See the memberships** leads there. In every app, and on controltogether.com.
 - **A calm shop.** The cards on a shelf stay still until you point at one: a row of looks no longer flickers with all their scenes changing at once.
+- **"The Kindred set is yours" shows all it brings.** The window that says you have earned the Kindred set by bringing your friends had a question mark in its corner where a green tick belongs, and its row of the five pieces ran off the card's edge, cutting off *Stream look*. Now it has its tick, and the pieces go on to a second line where they need it. In the app for computers; the page for web browsers and the phone apps already showed it right.
 
 ## 1.3.4
 
