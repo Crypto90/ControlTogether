@@ -273,9 +273,13 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
   const lookId = kind === 'look' || kind === 'lookskin' || kind === 'set' ? id : typeof pieceLook === 'string' ? pieceLook : '';
   const look = (list.looks || []).find((l) => l.id === lookId) || null;
   const name = o.name || 'You';
+  // Who the nameplate, a whole set's and an entrance show (the shop's: one's own, or the friend's a gift is for, as its
+  // banner): their picture, else their initial on the brand's colours; a quiet head and shoulders with no name either
+  const face = o.picture ? faceOf(o.picture) : null;
+  const person = { name, face, personal: !!face || (!!o.name && o.name !== 'You') };
   const load = async () => {
     const parts = [];
-    if (kind === 'plate') parts.push(Promise.resolve(plateIn(box, id, design, { name, row: true, held: o.animate === 'hover' })));
+    if (kind === 'plate') parts.push(Promise.resolve(plateIn(box, id, design, { name, row: true, held: o.animate === 'hover', person })));
     if (kind === 'emotes') parts.push(emotesIn(box, id));
     if (kind === 'entrance') parts.push(entranceIn(box, id, look, name, !!o.animate));
     if (members.length) {
@@ -338,7 +342,7 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
       // the look's own, or an earned look's of the same name, naming none (Kindred's)
       const earnedLook = (list.looks || []).some((l) => l.id === id && l.earned);
       const plate = (list.plates || []).find((p) => p.look === id) || (earnedLook ? (list.plates || []).find((p) => p.id === id && p.earned) : null);
-      if (plate) plateIn(box, plate.id, design, { corner: true });
+      if (plate) plateIn(box, plate.id, design, { corner: true, person });
       const pack = (list.emotes || []).find((p) => p.look === id && p.id !== 'free') || (list.emotes || []).find((p) => p.id === id && p.id !== 'free');
       if (pack) emotesIn(box, pack.id, 'in-set');
     }
@@ -351,6 +355,18 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
     setTimeout(none, 15000);
   });
   return box;
+}
+
+/** A person's picture, loaded once for every card that shows it. */
+const faces = new Map();
+function faceOf(url) {
+  if (!faces.has(url)) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+    faces.set(url, img);
+  }
+  return faces.get(url);
 }
 
 /** Once an image is decoded (or failed): what is shown is shown whole. */
@@ -468,10 +484,12 @@ function entranceIn(box, id, look, name, animate) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.scale(dpr, dpr);
         drawEntrance(ctx, entranceFrame(id, Math.min(t, ENTRANCE_SECONDS - 0.01), 0, name, accent), {
-          w, h, u: Math.min(h * 0.2, w / 7.6), atX: 0.5, atY: 0.5, name, picture: null, pixelArt: id === 'pixel', art: (piece) => entranceArt(id, piece),
+          w, h, u: Math.min(h * 0.2, w / 7.6), atX: 0.5, atY: 0.5, name, picture: face, pixelArt: id === 'pixel', art: (piece) => entranceArt(id, piece),
         });
       };
       draw(2.0);
+      // their picture once it is here
+      if (face && !face.complete) face.addEventListener('load', () => draw(2.0), { once: true });
       box.append(canvas);
       box.dataset.drawn = '1';
       let raf = 0;
@@ -547,30 +565,54 @@ function plateIn(box, id, design, o = {}) {
     box.style.setProperty('--plate-b', ring[Math.min(2, ring.length - 1)]);
     box.classList.add('plate-ground');
   }
+  const person = o.person || { name: o.name || 'You', face: null, personal: false };
+  let at = 0.6;
   const draw = (t) => {
+    at = t;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    // The picture: the design's colours, a head and shoulders, quietly
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.clip();
-    const g = ctx.createLinearGradient(cx, cy - r, cx, cy + r);
-    g.addColorStop(0, a);
-    g.addColorStop(1, b);
-    ctx.fillStyle = g;
-    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.beginPath();
-    ctx.arc(cx, cy - r * 0.24, r * 0.36, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(cx, cy + r * 0.74, r * 0.66, 0, Math.PI * 2);
-    ctx.fill();
+    const face = person.face;
+    if (face && face.complete && face.naturalWidth > 0) {
+      // Their picture, cropped to a square
+      const s = Math.min(face.naturalWidth, face.naturalHeight);
+      ctx.drawImage(face, (face.naturalWidth - s) / 2, (face.naturalHeight - s) / 2, s, s, cx - r, cy - r, r * 2, r * 2);
+    } else if (person.personal) {
+      // Their initial on the brand's colours (the app's C.Avatar)
+      const g = ctx.createLinearGradient(cx, cy - r, cx, cy + r);
+      g.addColorStop(0, '#8c52ff');
+      g.addColorStop(1, '#f0469b');
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 ${Math.round(r * 0.92)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText((person.name || '?').trim().charAt(0).toUpperCase(), cx, cy + r * 0.04);
+    } else {
+      // Nobody of their own: the design's colours, a head and shoulders, quietly
+      const g = ctx.createLinearGradient(cx, cy - r, cx, cy + r);
+      g.addColorStop(0, a);
+      g.addColorStop(1, b);
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.beginPath();
+      ctx.arc(cx, cy - r * 0.24, r * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy + r * 0.74, r * 0.66, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
     drawFrame(ctx, plate, cx, cy, r, t, plate ? plateArt(plate.id, r * scale > 43) : null, scale);
   };
   draw(0.6);
+  // their picture once it is here
+  if (person.face && !person.face.complete) person.face.addEventListener('load', () => draw(at), { once: true });
   box.append(canvas);
   if (wide) {
     const words = el('span', 'gift-plate-words');

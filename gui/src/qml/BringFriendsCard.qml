@@ -70,6 +70,7 @@ Rectangle {
             held: true
             animate: card.visible && prizeHover.hovered
             name: Chiaki.settings.coplayName || qsTr("You")
+            picture: Chiaki.settings.coplayAvatarUrl || ""
 
             HoverHandler {
                 id: prizeHover

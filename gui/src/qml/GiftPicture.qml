@@ -38,6 +38,13 @@ Item {
     /** The name on a nameplate's or an entrance's picture. */
     property string name: qsTr("You")
     /**
+     * The picture in a nameplate, a whole set's and an entrance (the shop's: one's own, or the friend's a gift is for,
+     * as its banner): "" for their initial on the brand's colours (C.Avatar), and a quiet head and shoulders with no
+     * name of their own either.
+     */
+    property string picture: ""
+    readonly property bool personal: picture.length > 0 || name !== qsTr("You")
+    /**
      * On the screen now (a card in a long list tells it): only then does anything in it move, its nameplate
      * included. Off the screen it stands still.
      */
@@ -336,7 +343,18 @@ Item {
             active: plateBox.visible
             sourceComponent: Item {
 
+                // Their picture (one's own in one's shop), else their initial
+                C.Avatar {
+                    visible: pic.personal
+                    x: plateBox.cx - width / 2
+                    y: plateBox.cy - height / 2
+                    width: plateBox.r * 2
+                    height: width
+                    source: pic.picture
+                    name: pic.name
+                }
                 Rectangle {
+                    visible: !pic.personal
                     x: plateBox.cx - width / 2
                     y: plateBox.cy - height / 2
                     width: plateBox.r * 2
@@ -499,7 +517,7 @@ Item {
             entrance: pic.itemId
             elapsed: Math.min(pic.arrivedAt, Entrance.ENTRANCE_SECONDS - 0.01)
             name: pic.name
-            picture: ""
+            picture: pic.picture
             accent: pic.look && pic.look.accent ? pic.look.accent : "#8c52ff"
             atY: 0.5
             unit: Math.min(pic.height * 0.2, pic.width / 7.6)

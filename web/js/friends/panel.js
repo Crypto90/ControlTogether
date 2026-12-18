@@ -799,7 +799,9 @@ export class FriendsPanel {
     this.chat = '';
     this.shopAlone = true;
     this.open();
-    this.shop.start({ mode: 'me', who: null, only });
+    // Your name and picture, for the nameplates, whole sets and entrances (as the app's shop)
+    const picture = this.profile.avatarUrl || '';
+    this.shop.start({ mode: 'me', who: { name: this.profile.name || '', picture: /^(blob:|data:image\/)/.test(picture) ? picture : '' }, only });
     this.render();
   }
 
@@ -1296,7 +1298,7 @@ export class FriendsPanel {
       this.bringDrawn = true;
       // Its skin, its emotes, you in its nameplate, on its look; moving while it is pointed at (giftview.js)
       this.giftSource.list().then(() => {
-        this.bringPrize.replaceChildren(giftPicture(this.giftSource, 'set:kindred', 'ginger', '', { animate: 'hover', name: this.profile.name || 'You' }));
+        this.bringPrize.replaceChildren(giftPicture(this.giftSource, 'set:kindred', 'ginger', '', { animate: 'hover', name: this.profile.name || 'You', picture: this.profile.avatarUrl || '' }));
       }).catch(() => {
         this.bringDrawn = false;
       });

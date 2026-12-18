@@ -33,6 +33,12 @@ Item {
 
     readonly property bool forFriend: mode === "friend"
     readonly property string friendName: friend ? friend.name || qsTr("your friend") : ""
+    /**
+     * Who the nameplates, whole sets and entrances show (the banner and every card alike): one's own name and picture,
+     * the friend's for a gift; without a picture their initial on the brand's colours (C.Avatar).
+     */
+    readonly property string personName: forFriend ? friendName : (Chiaki.settings.coplayName || qsTr("You"))
+    readonly property string personPicture: who && who.picture ? who.picture : forFriend ? "" : (Chiaki.settings.coplayAvatarUrl || "")
     readonly property var fr: Chiaki.friends || null
     readonly property bool narrow: width < 720
     /**
@@ -852,8 +858,8 @@ Item {
                             free: Math.min(0.42, (heroWords.x + heroWords.width + 20) / Math.max(1, parent.width))
                             // not while the shop is scrolled past it
                             running: shop.visible && heroBox.visible && !shop.page && heroBox.y + heroBox.height > shopBody.contentY
-                            name: shop.forFriend ? shop.friendName : (Chiaki.settings.coplayName || qsTr("You"))
-                            picture: shop.who && shop.who.picture ? shop.who.picture : Chiaki.settings.coplayAvatarUrl
+                            name: shop.personName
+                            picture: shop.personPicture
                         }
 
                         ColumnLayout {
@@ -1402,7 +1408,8 @@ Item {
                         what: shop.item ? shop.item.what : ""
                         design: shop.forFriend ? shop.design : "winter"
                         animate: shop.visible && !!shop.page
-                        name: shop.forFriend ? shop.friendName : (Chiaki.settings.coplayName || qsTr("You"))
+                        name: shop.personName
+                        picture: shop.personPicture
                     }
 
                     ColumnLayout {
@@ -2155,7 +2162,8 @@ Item {
                     held: true
                     animate: shop.visible && !shop.page && (cardBtn.hovered || cardBtn.activeFocus)
                     seen: cardBtn.seen
-                    name: shop.forFriend ? shop.friendName : (Chiaki.settings.coplayName || qsTr("You"))
+                    name: shop.personName
+                    picture: shop.personPicture
                     design: cardBtn.card.kind === "emotes" ? "neon" : cardBtn.card.kind === "four" ? "ginger" : cardBtn.card.kind === "year" ? "neon" : "winter"
                 }
                 Column {

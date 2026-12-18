@@ -325,6 +325,10 @@ final class LooksWeb: NSObject, WKScriptMessageHandler {
         switch name {
         case "identity":
             done(["owner": settings.ownerToken, "inst": settings.installationPublic])
+        case "me":
+            // Your name and picture, for the shop's nameplates, whole sets and entrances (as LiveLooks' look-me)
+            let (name, avatar) = LiveLooks.me()
+            done(["name": name, "avatar": avatar.map { "data:image/jpeg;base64," + $0.base64EncodedString() } ?? ""])
         case "fetch":
             // binary: a look's preview for the shop (web/js/shopview.js), as base64
             let binary = a["binary"] as? Bool ?? false
