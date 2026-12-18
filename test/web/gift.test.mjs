@@ -64,6 +64,9 @@ test('the catalogue: a year, any four, each set of matching skins, each look alo
   assert.deepEqual(items.map((i) => i.what), ['year', 'four', 'match:perfect-fit', 'match:four-of-a-kind', 'look:ember', 'lookskin:ember',
     'skin:ember-glow', 'skin:walnut']);
   assert.equal(items.find((i) => i.what === 'lookskin:ember').name, 'Ember look with controller skin');
+  // A look's own skin names its look (the shop's shelf: as new as the look), any other skin none
+  assert.equal(items.find((i) => i.what === 'skin:ember-glow').look, 'ember');
+  assert.equal(items.find((i) => i.what === 'skin:walnut').look, undefined);
   assert.equal(items.find((i) => i.what === 'match:perfect-fit').name, 'Perfect Fit');
   assert.equal(items.find((i) => i.what === 'match:four-of-a-kind').of, 4);
   // Each with its price and words, as the app's catalogue

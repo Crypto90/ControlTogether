@@ -57,6 +57,25 @@ test('shelves: full sets, one card a look, nameplates, emote packs, skins, bundl
   assert.ok(!shelves.some((s) => s.cards.some((c) => c.look === 'kindred')), 'never Kindred');
 });
 
+test('controller skins: a look\'s own skin as new as its look and first, as the server lists it anywhere', () => {
+  // As the server lists them: the newest look's skin far back, an older look's skin before it
+  const server = {
+    looks: [...list.looks, { id: 'golden', name: 'Golden', kofi: 'ab12ab12ab', from: '2026-12-11', skin: 'walnut' }],
+    skins: [{ id: 'walnut', name: 'Walnut', kofi: 'ff66aa77bb' }, { id: 'sugar-glaze', name: 'Gingerbread', look: 'gingerbread', kofi: 'ee55ff66aa' },
+      { id: 'night-drive', name: 'Night Drive', kofi: '1a2b3c4d5e' }, { id: 'harbour-light', name: 'Lighthouse', look: 'lighthouse', kofi: 'dd44ee55ff' }],
+  };
+  const skins = S.shelves(catalogue(server, pieces), { looks: server.looks, today: '2026-12-14' }).find((s) => s.key === 'skins').cards;
+  // Lighthouse (11 December, new), Gingerbread (4 December), then the skins of their own as listed; Walnut stays as old as
+  // it is, though a new look (Golden) was made for it
+  assert.deepEqual(skins.map((c) => [c.name, c.isNew]), [['Lighthouse', true], ['Gingerbread', false], ['Walnut', false], ['Night Drive', false]]);
+  // The skin's card is the skin's, not its look's (its picture, its page)
+  assert.deepEqual(skins.map((c) => c.look), ['', '', '', '']);
+  assert.equal(skins[0].what, 'skin:harbour-light');
+  // A week on, nothing is new and the order stays newest first
+  assert.deepEqual(S.shelves(catalogue(server, pieces), { looks: server.looks, today: '2026-12-21' }).find((s) => s.key === 'skins').cards
+    .map((c) => [c.name, c.isNew]), [['Lighthouse', false], ['Gingerbread', false], ['Walnut', false], ['Night Drive', false]]);
+});
+
 test('a look\'s page: each way to get it, the whole set first', () => {
   assert.deepEqual(S.lookPage(items, 'lighthouse').map((i) => [i.what, i.price]), [['set:lighthouse', '9 €'], ['lookskin:lighthouse', '5 €'],
     ['look:lighthouse', '3 €'], ['plate:lighthouse', '2 €'], ['emotes:lighthouse', '2 €']]);

@@ -219,6 +219,10 @@ QVariantList Catalogue(const QVariantList &looks, const QVariantList &skins, con
 			continue;
 		QVariantMap e = entry(QStringLiteral("skin:") + id, name, kofi);
 		e.insert("skin", id);
+		// A look's own skin names its look: as new as the look on the shop's shelf (skins have no day of their own)
+		const QString look = s.value("look").toString();
+		if(!look.isEmpty() && WhatRe().match(QStringLiteral("look:") + look).hasMatch())
+			e.insert("look", look);
 		out.append(e);
 	}
 	// A look's own pieces as the app knows them ({kind: plate | emotes | entrance, id, name, look, kofi, earned}): each
