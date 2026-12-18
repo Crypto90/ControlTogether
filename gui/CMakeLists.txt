@@ -570,6 +570,11 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(gcdesktop-test "${CMAKE_SOURCE_DIR}/test/gcdesktop.cpp" include/gcdesktop.h)
 	target_include_directories(gcdesktop-test PRIVATE include)
 	target_link_libraries(gcdesktop-test coplay Qt::Core)
+	# The lists QML reads element by element, built once while they cannot have changed (test/listcache.cpp,
+	# gui/include/listcache.h): the start page froze without it in 1.3.0 to 1.3.4
+	add_executable(listcache-test "${CMAKE_SOURCE_DIR}/test/listcache.cpp" include/listcache.h)
+	target_include_directories(listcache-test PRIVATE include)
+	target_link_libraries(listcache-test Qt::Core)
 	# The mouse pointer drawn into a shared picture: its tip, the edges, the byte orders (test/pccursor.cpp)
 	add_executable(pccursor-test "${CMAKE_SOURCE_DIR}/test/pccursor.cpp" include/pccursor.h src/pccursor.cpp)
 	target_include_directories(pccursor-test PRIVATE include)
