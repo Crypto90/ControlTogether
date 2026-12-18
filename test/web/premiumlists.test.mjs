@@ -337,3 +337,36 @@ test('the app\'s long grids are made as they come on the screen, with a quiet pl
   assert.ok((pic.match(/pic\.seen/g) || []).length >= 3);
   assert.match(read('gui/src/qml/controls/Nameplate.qml'), /renderStrategy: Canvas\.Threaded/);
 });
+
+// ---------------------------------------------------------------- a card moves only while pointed at (1.3.5)
+
+test('a shop card moves only while seen and pointed at or focused, never a whole row by itself', async () => {
+  const { whileSeenAndHeld } = await import(path.join(web, 'inview.js'));
+  // A card with its listeners, and no IntersectionObserver: seen at once (as the test above)
+  const listeners = {};
+  let hovered = false;
+  const card = {
+    addEventListener: (k, fn) => { listeners[k] = fn; },
+    removeEventListener: (k) => { delete listeners[k]; },
+    matches: (q) => q === ':hover' && hovered,
+    contains: () => false,
+  };
+  const picture = { closest: (sel) => (sel === '.shop-card' ? card : null) };
+  const log = [];
+  const off = whileSeenAndHeld(picture, () => log.push('start'), () => log.push('stop'));
+  assert.deepEqual(log, [], 'seen, but nobody points at it: still');
+  hovered = true;
+  listeners.pointerenter();
+  assert.deepEqual(log, ['start'], 'pointed at: it moves');
+  hovered = false;
+  listeners.pointerleave();
+  assert.deepEqual(log, ['start', 'stop'], 'left: still again');
+  listeners.focusin();
+  assert.deepEqual(log, ['start', 'stop', 'start'], 'focused by the keyboard: it moves');
+  listeners.focusout({ type: 'focusout', relatedTarget: null });
+  assert.deepEqual(log, ['start', 'stop', 'start', 'stop']);
+  listeners.pointerenter();
+  off();
+  assert.deepEqual(log.slice(-2), ['start', 'stop'], 'stopped when unwatched');
+  assert.equal(Object.keys(listeners).length, 0, 'its listeners gone');
+});

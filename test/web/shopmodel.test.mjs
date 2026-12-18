@@ -102,3 +102,20 @@ test('a search and one shelf', () => {
   assert.equal(n.sets, 1);
   assert.equal(n.all, 1 + 3 + 2 + 2 + 3 + 2);
 });
+
+test('the memberships: three tiers on Ko-fi, the year for a friend, a supporter\'s bar, nothing on a shelf or a search', () => {
+  assert.deepEqual(S.MEMBERSHIPS.map((m) => [m.key, m.price, m.per]),
+    [['supporter', '4 \u20ac', 'a month'], ['streamer', '9 \u20ac', 'a month'], ['venue', '29 \u20ac', 'a month']]);
+  assert.equal(S.KOFI_TIERS, 'https://ko-fi.com/crypto90/tiers');
+  for (const m of S.MEMBERSHIPS) assert.ok(m.name && m.line && Array.isArray(m.points) && m.points.length, m.key);
+  assert.match(S.MEMBERSHIPS[0].line, /while you are a member/, 'a membership unlocks only while it runs');
+  assert.equal(S.membershipView({}), 'offer');
+  assert.equal(S.membershipView({ supporter: true }), 'member');
+  assert.equal(S.membershipView({ friend: true, supporter: true }), 'gift', 'a gift shop offers the year, whoever gives it');
+  assert.equal(S.membershipView({ only: 'sets' }), '');
+  assert.equal(S.membershipView({ search: 'neon' }), '');
+  assert.equal(S.membershipView({ search: '   ' }), 'offer');
+  assert.equal(S.membershipView(null), '');
+  // the year stays an item of the shop (friends/gift.js), so that it can be given
+  assert.ok(catalogue({ looks: [], skins: [] }, []).some((i) => i.what === 'year'));
+});

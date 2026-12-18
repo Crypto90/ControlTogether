@@ -17,6 +17,26 @@ The shop shows what there is, says which Ko-fi item and option to choose, and ta
 
 Settings list only what one owns (and the free colours); everything else is in the shop.
 
+## Single pieces or everything (1.3.5)
+
+The shop says at once that there are two ways, in a bar at its very top (`renderWays` in `web/js/shopview.js`, the
+`waysBar` in `Shop.qml`): **Buy single pieces** (pay once, yours for good, from 2 € a piece) and **Unlock everything**
+(from 4 € a month, while the membership runs); each leads to its part. Under the banner, **Everything, every week**
+shows the three memberships on Ko-fi (Supporter ♥ 4 €, Streamer ★ 9 €, Venue 29 € a month: `MEMBERSHIPS` and
+`KOFI_TIERS` in `web/js/shopmodel.js`, one Ko-fi page with each tier's Join) and **A year of everything** (40 € once,
+the shop's `year` item, no renewal). Each card has a picture of what it unlocks, moving only while the section is
+seen (`web/js/memberart.js`, `MemberArt.qml`): the newest looks fanned out, one in a gold frame, four controllers
+lighting up, twelve months round "52 looks"; Supporter's border goes round in the brand's colours.
+
+`membershipView()` decides: `offer` for oneself, `member` for a supporter (the bar says everything is theirs while the
+membership runs, no cards), `gift` in a gift shop (the year alone: Ko-fi gives no tier to somebody else), nothing on one
+shelf or while searching. Settings › Supporter's **See the memberships** opens the shop there (`what: "memberships"`).
+The words always say it: a piece bought on its own stays for good; a membership unlocks only while it runs.
+
+The cards of a shelf stay still until pointed at or focused (1.3.5): a look's scenes, a nameplate's ring and an
+entrance move on the card under the pointer alone (`whileSeenAndHeld()` in `web/js/inview.js`, `held` in
+`GiftPicture.qml`), so a row never flickers; the banner and an item's page still move by themselves.
+
 ## What it shows
 
 - **The newest looks**, large and one after another: the whole set at once as this week's look's window

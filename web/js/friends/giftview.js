@@ -22,7 +22,7 @@ import { drawEntrance } from '../entrances.js';
 import { entranceArt, entranceReady, onEntrances, wantEntrance } from '../entrancefiles.js';
 import { plateName } from '../plateview.js';
 import { packOf } from '../emotemotion.js';
-import { Lanes, whenNear, whileSeen } from '../inview.js';
+import { Lanes, whenNear, whileSeen, whileSeenAndHeld } from '../inview.js';
 
 /** The designs' two colours of their words (GiftPicture.qml): a nameplate's picture is drawn in them. */
 const DESIGN_WORDS = { winter: ['#9fe1ff', '#d7c8ff'], ginger: ['#fff4e3', '#ffc98f'], neon: ['#59e3ff', '#c08bff'] };
@@ -229,7 +229,7 @@ export class GiftSource {
  *
  * Made once it comes near the screen (a list of every piece fills itself top to bottom), a quiet placeholder of its
  * size until its piece is drawn (never the design with an empty sign), then shown at once; it moves (o.animate) only
- * while it is seen. An entrance's picture has replay(): it arrives again (the shop's Hear it, with its sound).
+ * while it is seen, and with o.animate 'hover' (a list's card) only while its card is pointed at or focused. An entrance's picture has replay(): it arrives again (the shop's Hear it, with its sound).
  */
 export function giftPicture(source, what, design = 'winter', className = '', o = {}) {
   const box = el('div', `gift-pic ${DESIGNS.includes(design) ? design : 'winter'} ${className}`.trim());
@@ -273,7 +273,7 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
   const name = o.name || 'You';
   const load = async () => {
     const parts = [];
-    if (kind === 'plate') parts.push(Promise.resolve(plateIn(box, id, design, { name, row: true })));
+    if (kind === 'plate') parts.push(Promise.resolve(plateIn(box, id, design, { name, row: true, held: o.animate === 'hover' })));
     if (kind === 'emotes') parts.push(emotesIn(box, id));
     if (kind === 'entrance') parts.push(entranceIn(box, id, look, name, !!o.animate));
     if (members.length) {
@@ -312,7 +312,7 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
         box.classList.toggle('dim', kind !== 'look');
         box.classList.toggle('dimmer', kind === 'emotes');
         const more = scenes && Array.isArray(look.shows) ? ['lobby', 'brb', 'play', 'difficulties', 'ending'].filter((n) => look.shows.includes(n)) : [];
-        const wrap = slides(first, more.map((n) => () => source.show(lookId, n)), !!o.animate && scenes, id);
+        const wrap = slides(first, more.map((n) => () => source.show(lookId, n)), !!o.animate && scenes, id, o.animate === 'hover');
         box.prepend(wrap);
         parts.push(decoded(wrap.querySelector('img')));
       }
@@ -365,7 +365,7 @@ function padsDrawn(root) {
  * A look's pictures taking turns (its scenes), each a little after another card's; one alone stays. The first is
  * there; each next one is asked for as the one before it shows, and they change only while the picture is seen.
  */
-function slides(first, more, animate, seed) {
+function slides(first, more, animate, seed, held = false) {
   const wrap = el('div', 'gift-slides');
   const img0 = el('img', 'gift-preview on');
   img0.alt = '';
@@ -410,11 +410,21 @@ function slides(first, more, animate, seed) {
     imgs[at].classList.add('on');
     dot[at].classList.add('on');
   };
-  whileSeen(wrap, () => {
+  // A card's (held): only while it is pointed at or focused, its first scene again after; else while it is seen
+  (held ? whileSeenAndHeld : whileSeen)(wrap, () => {
     fetchNext();
     clearInterval(timer);
-    timer = setInterval(step, every);
-  }, () => clearInterval(timer));
+    if (held) step();
+    timer = setInterval(step, held ? 1400 : every);
+  }, () => {
+    clearInterval(timer);
+    if (!held || at === 0) return;
+    imgs[at].classList.remove('on');
+    dot[at].classList.remove('on');
+    at = 0;
+    imgs[0].classList.add('on');
+    dot[0].classList.add('on');
+  });
   return wrap;
 }
 
@@ -568,7 +578,7 @@ function plateIn(box, id, design, o = {}) {
     last = now;
     draw(t);
   };
-  whileSeen(canvas, () => {
+  (o.held ? whileSeenAndHeld : whileSeen)(canvas, () => {
     last = 0;
     raf = requestAnimationFrame(step);
   }, () => cancelAnimationFrame(raf));

@@ -13,14 +13,15 @@ import { DESIGN_NAMES, giftPicture } from './friends/giftview.js';
 import { whatOfPurchase } from './kofilink.js';
 import { SkinPadView } from './skinpad.js';
 import { plateFrame } from './plateview.js';
-import { OPTION_WORDS, SHELVES, counts, isNew, lookPage, mineOf, newest, shelves } from './shopmodel.js';
+import { memberArt } from './memberart.js';
+import { KOFI_TIERS, MEMBERSHIPS, OPTION_WORDS, SHELVES, counts, isNew, lookPage, membershipView, mineOf, newest, shelves } from './shopmodel.js';
 import { nextLook } from './live/lookpacks.js';
 import { SetShow } from './setshow.js';
 import { EmoteView } from './emotes.js';
 import { packOf } from './emotemotion.js';
 import { wantEmotePack, onEmotePacks } from './emotepacks.js';
 import { hearing } from './hearing.js';
-import { watch } from './inview.js';
+import { watch, whileSeen } from './inview.js';
 
 const DRAFTS = 'ct.gift.drafts';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -111,7 +112,10 @@ export class ShopView {
     const draft = this.mode === 'friend' && this.friend ? this.drafts()[this.friend.fp] : null;
     this.o.source.list().then(() => {
       if (this.el.hidden) return;
-      if (a.what) this.openItem(a.what);
+      // at its memberships (Settings › Supporter in the apps): there, once drawn
+      if (a.what === 'memberships') requestAnimationFrame(() => this.body.scrollTo({ top: Math.max(0, this.members.getBoundingClientRect().top
+        - this.body.getBoundingClientRect().top + this.body.scrollTop - 12) }));
+      else if (a.what) this.openItem(a.what);
       else if (draft && (draft.what || draft.code)) this.fromDraft(draft);
       this.render();
     });
@@ -308,12 +312,15 @@ export class ShopView {
 
     // ---- the shop itself
     this.body = el('div', 'shop-body');
+    // The two ways to get things, first: single pieces once, or everything with a membership (renderMembers)
+    this.ways = el('div', 'shop-ways');
     this.hero = el('div', 'shop-hero');
     this.next = el('div', 'shop-next-look');
+    this.members = el('section', 'shop-members');
     this.bought = el('div', 'shop-bought-list');
     this.linkBox = this.buildLink();
     this.shelvesBox = el('div', 'shop-shelves');
-    this.body.append(this.hero, this.next, this.bought, this.linkBox, this.shelvesBox);
+    this.body.append(this.ways, this.hero, this.next, this.members, this.bought, this.linkBox, this.shelvesBox);
 
     // ---- a look's or an item's page
     this.pageVeil = el('div', 'shop-page-veil');
@@ -565,6 +572,7 @@ export class ShopView {
     this.renderChips();
     this.renderHero();
     this.renderNext();
+    this.renderMembers();
     this.renderBought();
     this.renderShelves();
     this.renderPage();
@@ -689,6 +697,121 @@ export class ShopView {
       ...(side ? [el('small', '', side)] : []));
   }
 
+  /**
+   * Everything, every week (shopmodel.js MEMBERSHIPS, membershipView()): for oneself the three tiers on Ko-fi and the
+   * year; a supporter sees that everything is theirs; a gift shop offers the year alone (Ko-fi gives no tier to another).
+   */
+  renderMembers() {
+    const supporter = this.mode === 'me' && !!(this.o.supporter && this.o.supporter());
+    const view = membershipView({ only: this.only, search: this.search.input.value, friend: this.mode === 'friend', supporter });
+    const year = this.items().find((i) => i.what === 'year') || null;
+    const key = JSON.stringify([view, year ? year.price : '', this.mode === 'friend' && this.friend ? this.friend.name : '']);
+    this.ways.hidden = !view;
+    this.members.hidden = !view || view === 'member';
+    if (!view || this.members.dataset.key === key) return;
+    this.members.dataset.key = key;
+    this.renderWays(view, year);
+    const head = (title, line) => {
+      const h = el('div', 'shop-members-head');
+      h.append(el('h3', '', title), el('p', '', line));
+      return h;
+    };
+    const looks = this.o.source && this.o.source.listed ? this.o.source.listed.looks || [] : [];
+    const yearCard = (words) => {
+      const b = button('shop-member year', '', () => this.openItem('year'));
+      b.append(memberArt('year', this.o.source, looks));
+      b.append(el('span', 'shop-member-name', words), el('span', 'shop-member-price', year ? year.price : '40 \u20ac'),
+        el('span', 'shop-member-per', 'once, for a year'),
+        el('span', 'shop-member-line', 'Every look, skin, nameplate, emote pack and entrance for a year, new ones too: one payment, no renewal'));
+      const go = el('span', 'shop-member-go');
+      go.append(icon(this.mode === 'friend' ? 'gift' : 'enter', 15), el('span', '', this.mode === 'friend' ? 'Give it' : 'See it'));
+      b.append(go);
+      return b;
+    };
+    if (view === 'member') {
+      this.members.replaceChildren();
+      return;
+    }
+    if (view === 'gift') {
+      const name = (this.friend && this.friend.name) || 'your friend';
+      const row = el('div', 'shop-members-row one');
+      row.append(yearCard(`A year of everything for ${name}`));
+      this.members.replaceChildren(head('Everything, for a year', `Every look and piece there is, and each new one every Friday, for ${name}.`), row);
+      return;
+    }
+    const row = el('div', 'shop-members-row');
+    for (const m of MEMBERSHIPS) {
+      const b = button(`shop-member ${m.key}`, '', () => this.o.open(KOFI_TIERS));
+      b.setAttribute('aria-label', `${m.name}, ${m.price} ${m.per}, on Ko-fi`);
+      b.append(memberArt(m.key, this.o.source, looks));
+      if (m.key === 'supporter') b.append(el('span', 'shop-member-badge', 'Recommended'));
+      const name = el('span', 'shop-member-name', m.name);
+      if (m.mark) name.append(el('i', '', ` ${m.mark}`));
+      b.append(name, el('span', 'shop-member-price', m.price), el('span', 'shop-member-per', m.per), el('span', 'shop-member-line', m.line));
+      const points = el('ul', 'shop-member-points');
+      for (const p of m.points) points.append(el('li', '', p));
+      const go = el('span', 'shop-member-go');
+      go.append(icon('enter', 15), el('span', '', 'Join on Ko-fi'));
+      b.append(points, go);
+      row.append(b);
+    }
+    row.append(yearCard('A year of everything'));
+    this.watchMembers();
+    this.members.replaceChildren(head('Everything, every week', 'While your membership runs, every look and piece there is is yours, each new one every Friday; when it ends, what you bought on its own stays. Or a year at once.'), row);
+  }
+
+  /** The memberships' pictures move while the section is seen (memberart.js, `.moving`), never with less motion asked for. */
+  watchMembers() {
+    if (this.membersWatched) return;
+    this.membersWatched = true;
+    whileSeen(this.members, () => this.members.classList.add('moving'), () => this.members.classList.remove('moving'));
+  }
+
+  /**
+   * The bar at the shop's top: the two ways, side by side, each leading to its part (the shelves, the memberships);
+   * a supporter's says everything is theirs; a gift shop's, one piece or a year of everything.
+   */
+  renderWays(view, year) {
+    // where the part is within the shop's scrolling body, whatever lies between
+    const go = (target) => this.body.scrollTo({ top: Math.max(0, target.getBoundingClientRect().top - this.body.getBoundingClientRect().top
+      + this.body.scrollTop - 12), behavior: 'smooth' });
+    const way = (cls, iconName, title, line, action, words) => {
+      const b = button(`shop-way ${cls}`, '', action);
+      const mark = el('span', 'shop-way-icon');
+      mark.append(icon(iconName, 20));
+      const w = el('span', 'shop-way-words');
+      w.append(el('b', '', title), el('span', '', line));
+      b.append(mark, w);
+      if (words) {
+        const g = el('span', 'shop-way-go', words);
+        g.append(icon('chevron-down', 14));
+        b.append(g);
+      }
+      return b;
+    };
+    if (view === 'member') {
+      const band = el('div', 'shop-way member');
+      const mark = el('span', 'shop-way-icon');
+      mark.append(icon('heart', 20));
+      const w = el('span', 'shop-way-words');
+      w.append(el('b', '', 'You\'re a supporter \u2665: everything is yours'),
+        el('span', '', 'Every look, skin, nameplate, emote pack and entrance, and each new one every Friday, while your membership runs.'));
+      band.append(mark, w);
+      this.ways.replaceChildren(band);
+      return;
+    }
+    if (view === 'gift') {
+      const name = (this.friend && this.friend.name) || 'your friend';
+      this.ways.replaceChildren(
+        way('single', 'gift', 'Give one piece', `A look, a skin, a nameplate, emotes or an entrance, ${name}'s for good`, () => go(this.shelvesBox), 'Below'),
+        way('all', 'heart', `A year of everything \u00b7 ${year ? year.price : '40 \u20ac'}`, `Every look and piece there is for ${name}, new ones every Friday`, () => go(this.members), 'Below'));
+      return;
+    }
+    this.ways.replaceChildren(
+      way('single', 'gift', 'Buy single pieces', 'Pay once, yours for good: from 2 \u20ac a piece, a look\'s whole set 9 \u20ac', () => go(this.shelvesBox), 'Browse'),
+      way('all', 'heart', 'Unlock everything \u00b7 from 4 \u20ac a month', 'Every look, skin, nameplate, emote pack and entrance while your membership runs, new ones every Friday', () => go(this.members), 'Memberships'));
+  }
+
   startHero() {
     clearInterval(this.heroTimer);
     if (globalThis.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -732,8 +855,9 @@ export class ShopView {
   card(c, wide) {
     const b = button(`shop-card${wide ? ' wide' : ''}`, '', () => this.openItem(c.choose || c.what));
     b.setAttribute('aria-label', `${c.name}, ${c.mine ? this.mineWords(c.mine) : c.price}`);
+    // Still until pointed at or focused: a whole row of moving cards flickers (the item page and the banner move)
     b.append(giftPicture(this.o.source, c.what, c.kind === 'emotes' ? 'neon' : c.kind === 'four' ? 'ginger' : c.kind === 'year' ? 'neon' : 'winter', '',
-      { animate: true, name: this.shownName() }));
+      { animate: 'hover', name: this.shownName() }));
     const tag = el('span', `shop-tag${c.mine ? ' mine' : ''}`, c.mine ? this.mineWords(c.mine) : c.price);
     b.append(tag);
     if (c.isNew) b.append(el('span', 'shop-new', 'NEW'));

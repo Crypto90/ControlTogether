@@ -35,6 +35,41 @@ Item {
     readonly property string friendName: friend ? friend.name || qsTr("your friend") : ""
     readonly property var fr: Chiaki.friends || null
     readonly property bool narrow: width < 720
+    /**
+     * The memberships at the top (shopmodel.mjs MEMBERSHIPS, membershipView()): "offer" (the three tiers on Ko-fi and the
+     * year), "member" (a supporter: everything is theirs), "gift" (the year alone), "" (one shelf, a search).
+     */
+    readonly property string membersView: M.membershipView({ only: shop.only, search: search.text, friend: shop.forFriend,
+                                                               supporter: !shop.forFriend && !!(Chiaki.owned && Chiaki.owned.all) })
+    readonly property var yearItem: shop.items.find((i) => i.what === "year") || null
+    /** The newest looks' pictures for the memberships' cards (MemberArt.qml), newest first. */
+    readonly property var memberPictures: shop.storeLooks.filter((l) => !l.earned && !!l.previewUrl)
+        .slice().sort((a, b) => String(b.from || "").localeCompare(String(a.from || ""))).slice(0, 3).map((l) => l.previewUrl)
+    /** The memberships are on the screen: their pictures move (only then). */
+    readonly property bool membersSeen: shop.visible && !shop.page && membersBox.visible
+        && membersBox.y + membersBox.height > shopBody.contentY && membersBox.y < shopBody.contentY + shopBody.height
+    /** The Supporter card's border: its colours going round, 0..1 in nine seconds while seen. */
+    property real borderPhase: 0
+    NumberAnimation on borderPhase {
+        running: shop.membersSeen
+        from: 0
+        to: 1
+        duration: 9000
+        loops: Animation.Infinite
+    }
+    /** A colour of the brand's three (violet, pink, gold) at a point 0..1 round them. */
+    function brandAt(p) {
+        const c = [Qt.color("#8c52ff"), Qt.color("#f0469b"), Qt.color("#f2c46a")];
+        const q = ((p % 1) + 1) % 1 * 3;
+        const i = Math.floor(q), f = q - i;
+        const a = c[i % 3], b = c[(i + 1) % 3];
+        return Qt.rgba(a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f, 1);
+    }
+    /** Scrolls the shop's body to one of its parts (the two ways' buttons). */
+    function scrollToPart(part) {
+        const y = part.mapToItem(bodyColumn, 0, 0).y;
+        shopBody.contentY = Math.max(0, Math.min(y - 12, shopBody.contentHeight - shopBody.height));
+    }
     readonly property string today: new Date().toISOString().slice(0, 10)
 
     // ---- what can be bought (the gift catalogue, friendgift.h), and the looks' names and days
@@ -200,7 +235,7 @@ Item {
                 if (purchases[i].ref === a.ref)
                     takePurchase(purchases[i]);
             }
-        } else if (a.what) {
+        } else if (a.what && a.what !== "memberships") {
             openItem(a.what, false);
         } else if (d && (d.what || d.code)) {
             design = d.design || "winter";
@@ -213,6 +248,9 @@ Item {
         }
         shopBody.contentY = 0;
         forceActiveFocus();
+        // Opened at the memberships (Settings › Supporter): there once it is laid out
+        if (a.what === "memberships")
+            Qt.callLater(() => Qt.callLater(() => shop.scrollToPart(membersBox)));
     }
 
     function reset() {
@@ -620,6 +658,111 @@ Item {
                         onTextChanged: search.text = text
                     }
 
+                    // The two ways to get things, first: single pieces once, or everything with a membership; a
+                    // supporter's says everything is theirs, a gift shop's one piece or a year of everything
+                    GridLayout {
+                        id: waysBar
+                        visible: shop.membersView.length > 0
+                        width: parent.width
+                        columns: shop.narrow || shop.membersView === "member" ? 1 : 2
+                        columnSpacing: 12
+                        rowSpacing: 10
+
+                        Repeater {
+                            model: shop.membersView === "member"
+                                ? [{ key: "member", icon: "heart", title: qsTr("You're a supporter ♥: everything is yours"),
+                                     line: qsTr("Every look, skin, nameplate, emote pack and entrance, and each new one every Friday, while your membership runs."), go: "" }]
+                                : shop.membersView === "gift"
+                                ? [{ key: "single", icon: "gift", title: qsTr("Give one piece"),
+                                     line: qsTr("A look, a skin, a nameplate, emotes or an entrance, %1's for good").arg(shop.friendName), go: qsTr("Below") },
+                                   { key: "all", icon: "heart", title: qsTr("A year of everything · %1").arg(shop.yearItem ? shop.yearItem.price : "40 €"),
+                                     line: qsTr("Every look and piece there is for %1, new ones every Friday").arg(shop.friendName), go: qsTr("Below") }]
+                                : [{ key: "single", icon: "gift", title: qsTr("Buy single pieces"),
+                                     line: qsTr("Pay once, yours for good: from 2 € a piece, a look's whole set 9 €"), go: qsTr("Browse") },
+                                   { key: "all", icon: "heart", title: qsTr("Unlock everything · from 4 € a month"),
+                                     line: qsTr("Every look, skin, nameplate, emote pack and entrance while your membership runs, new ones every Friday"), go: qsTr("Memberships") }]
+                            delegate: AbstractButton {
+                                id: wayBtn
+                                required property var modelData
+                                Layout.fillWidth: true
+                                implicitHeight: Math.max(66, wayRow.implicitHeight + 24)
+                                enabled: modelData.key !== "member"
+                                hoverEnabled: true
+                                Accessible.name: modelData.title
+                                onClicked: shop.scrollToPart(modelData.key === "all" ? membersBox : shelvesColumn)
+                                background: Rectangle {
+                                    radius: 16
+                                    border.width: 1
+                                    border.color: wayBtn.modelData.key === "single" ? (wayBtn.hovered ? Qt.rgba(169 / 255, 176 / 255, 1, 0.55) : C.Theme.line)
+                                                                                      : Qt.rgba(240 / 255, 70 / 255, 155 / 255, wayBtn.hovered ? 0.6 : 0.4)
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0; color: wayBtn.modelData.key === "single" ? Qt.rgba(1, 1, 1, 0.04) : Qt.rgba(240 / 255, 70 / 255, 155 / 255, 0.18) }
+                                        GradientStop { position: 1; color: wayBtn.modelData.key === "single" ? Qt.rgba(1, 1, 1, 0.04) : Qt.rgba(140 / 255, 82 / 255, 1, 0.08) }
+                                    }
+                                }
+                                contentItem: Item {}
+                                RowLayout {
+                                    id: wayRow
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    anchors.leftMargin: 14
+                                    anchors.rightMargin: 14
+                                    spacing: 12
+                                    Rectangle {
+                                        Layout.preferredWidth: 40
+                                        Layout.preferredHeight: 40
+                                        radius: 12
+                                        color: Qt.rgba(1, 1, 1, 0.06)
+                                        // the brand's colours behind everything's heart
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: parent.radius
+                                            visible: wayBtn.modelData.key !== "single"
+                                            gradient: Gradient {
+                                                orientation: Gradient.Horizontal
+                                                GradientStop { position: 0; color: C.Theme.brandFrom }
+                                                GradientStop { position: 1; color: C.Theme.brandTo }
+                                            }
+                                        }
+                                        C.Icon {
+                                            anchors.centerIn: parent
+                                            iconName: wayBtn.modelData.icon
+                                            size: 20
+                                            color: wayBtn.modelData.key === "single" ? "#c9c3ff" : "white"
+                                        }
+                                    }
+                                    Column {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Label {
+                                            width: parent.width
+                                            wrapMode: Text.Wrap
+                                            color: C.Theme.text
+                                            font.pixelSize: 15
+                                            font.weight: Font.ExtraBold
+                                            text: wayBtn.modelData.title
+                                        }
+                                        Label {
+                                            width: parent.width
+                                            wrapMode: Text.Wrap
+                                            color: C.Theme.textSoft
+                                            font.pixelSize: 13
+                                            text: wayBtn.modelData.line
+                                        }
+                                    }
+                                    Label {
+                                        visible: !!wayBtn.modelData.go && !shop.narrow
+                                        color: "#c9c3ff"
+                                        font.pixelSize: 13
+                                        font.weight: Font.Bold
+                                        text: wayBtn.modelData.go + "  ›"
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // The newest looks, large
                     Item {
                         id: heroBox
@@ -873,6 +1016,175 @@ Item {
                         }
                     }
 
+                    // Everything, every week: the three tiers on Ko-fi (one page lists them, each with its Join) and the
+                    // year as the shop's item; for a friend the year alone (Ko-fi gives no tier to somebody else)
+                    Column {
+                        id: membersBox
+                        visible: shop.membersView === "offer" || shop.membersView === "gift"
+                        width: parent.width
+                        spacing: 10
+                        Column {
+                            width: parent.width
+                            spacing: 4
+                            Label {
+                                color: C.Theme.text
+                                font.pixelSize: 17
+                                font.weight: Font.ExtraBold
+                                text: shop.membersView === "gift" ? qsTr("Everything, for a year") : qsTr("Everything, every week")
+                            }
+                            Label {
+                                width: parent.width
+                                wrapMode: Text.Wrap
+                                color: C.Theme.textSoft
+                                font.pixelSize: 13
+                                text: shop.membersView === "gift" ? qsTr("Every look and piece there is, and each new one every Friday, for %1.").arg(shop.friendName)
+                                                                  : qsTr("While your membership runs, every look and piece there is is yours, each new one every Friday; when it ends, what you bought on its own stays. Or a year at once.")
+                            }
+                        }
+                        GridLayout {
+                            width: shop.membersView === "gift" ? Math.min(parent.width, 420) : parent.width
+                            columns: shop.membersView === "gift" ? 1 : shop.narrow ? 1 : parent.width < 980 ? 2 : 4
+                            columnSpacing: 12
+                            rowSpacing: 12
+                            Repeater {
+                                model: (shop.membersView === "gift" ? [] : M.MEMBERSHIPS).concat([{ key: "year",
+                                    name: shop.forFriend ? qsTr("A year of everything for %1").arg(shop.friendName) : qsTr("A year of everything"),
+                                    mark: "", price: shop.yearItem ? shop.yearItem.price : "40 €", per: qsTr("once, for a year"),
+                                    line: qsTr("Every look, skin, nameplate, emote pack and entrance for a year, new ones too: one payment, no renewal"), points: [] }])
+                                delegate: AbstractButton {
+                                    id: tierBtn
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    Layout.preferredWidth: 1
+                                    implicitHeight: tierColumn.implicitHeight + 30
+                                    hoverEnabled: true
+                                    Accessible.name: qsTr("%1, %2 %3").arg(modelData.name).arg(modelData.price).arg(modelData.per)
+                                    onClicked: modelData.key === "year" ? shop.openItem("year") : Qt.openUrlExternally(M.KOFI_TIERS)
+                                    // lifted a little while pointed at; Supporter's border in the brand's colours, going round
+                                    transform: Translate { y: tierBtn.hovered ? -3 : 0; Behavior on y { NumberAnimation { duration: 180 } } }
+                                    background: Item {
+                                        Rectangle {
+                                            visible: tierBtn.modelData.key === "supporter"
+                                            anchors.fill: parent
+                                            radius: 18
+                                            gradient: Gradient {
+                                                orientation: Gradient.Horizontal
+                                                GradientStop { position: 0; color: shop.brandAt(shop.borderPhase) }
+                                                GradientStop { position: 0.5; color: shop.brandAt(shop.borderPhase + 1 / 3) }
+                                                GradientStop { position: 1; color: shop.brandAt(shop.borderPhase + 2 / 3) }
+                                            }
+                                        }
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            anchors.margins: tierBtn.modelData.key === "supporter" ? 1.5 : 0
+                                            radius: 18
+                                            border.width: tierBtn.modelData.key === "supporter" ? 0 : 1
+                                            border.color: tierBtn.hovered ? Qt.rgba(169 / 255, 176 / 255, 1, 0.55) : C.Theme.line
+                                            gradient: Gradient {
+                                                GradientStop { position: 0; color: tierBtn.modelData.key === "supporter" ? "#2a1c55" : "#1d1a33" }
+                                                GradientStop { position: 1; color: tierBtn.modelData.key === "supporter" ? "#191433" : "#15132a" }
+                                            }
+                                        }
+                                    }
+                                    contentItem: Item {}
+                                    Rectangle {
+                                        visible: tierBtn.modelData.key === "supporter"
+                                        z: 2
+                                        x: tierBtn.width - width - 10
+                                        y: 10
+                                        width: badgeText.implicitWidth + 18
+                                        height: 20
+                                        radius: 10
+                                        gradient: Gradient {
+                                            orientation: Gradient.Horizontal
+                                            GradientStop { position: 0; color: C.Theme.brandFrom }
+                                            GradientStop { position: 1; color: C.Theme.brandTo }
+                                        }
+                                        Label {
+                                            id: badgeText
+                                            anchors.centerIn: parent
+                                            color: "white"
+                                            font.pixelSize: 11
+                                            font.weight: Font.ExtraBold
+                                            text: qsTr("Recommended")
+                                        }
+                                    }
+                                    Column {
+                                        id: tierColumn
+                                        x: 16
+                                        y: 15
+                                        width: tierBtn.width - 32
+                                        spacing: 2
+                                        MemberArt {
+                                            width: parent.width
+                                            key: tierBtn.modelData.key
+                                            pictures: shop.memberPictures
+                                            running: shop.membersSeen
+                                        }
+                                        Item { width: 1; height: 8 }
+                                        Label {
+                                            textFormat: Text.StyledText
+                                            color: C.Theme.text
+                                            font.pixelSize: 15
+                                            font.weight: Font.ExtraBold
+                                            text: tierBtn.modelData.name + (tierBtn.modelData.mark
+                                                  ? " <font color='" + (tierBtn.modelData.key === "streamer" ? "#f2c46a" : "#f0469b") + "'>" + tierBtn.modelData.mark + "</font>" : "")
+                                        }
+                                        Label {
+                                            topPadding: 6
+                                            color: C.Theme.text
+                                            font.pixelSize: 26
+                                            font.weight: Font.Black
+                                            text: tierBtn.modelData.price
+                                        }
+                                        Label {
+                                            color: C.Theme.textDim
+                                            font.pixelSize: 12
+                                            text: tierBtn.modelData.per === "a month" ? qsTr("a month") : tierBtn.modelData.per
+                                        }
+                                        Label {
+                                            topPadding: 10
+                                            width: parent.width
+                                            wrapMode: Text.Wrap
+                                            color: C.Theme.textSoft
+                                            font.pixelSize: 13
+                                            lineHeight: 1.15
+                                            text: tierBtn.modelData.line
+                                        }
+                                        Repeater {
+                                            model: tierBtn.modelData.points
+                                            delegate: Label {
+                                                required property string modelData
+                                                topPadding: 4
+                                                width: tierColumn.width
+                                                wrapMode: Text.Wrap
+                                                color: C.Theme.textSoft
+                                                font.pixelSize: 12
+                                                text: "•  " + modelData
+                                            }
+                                        }
+                                        Row {
+                                            topPadding: 12
+                                            spacing: 6
+                                            C.Icon {
+                                                iconName: tierBtn.modelData.key === "year" ? (shop.forFriend ? "gift" : "enter") : "enter"
+                                                size: 15
+                                                color: "#c9c3ff"
+                                            }
+                                            Label {
+                                                color: "#c9c3ff"
+                                                font.pixelSize: 13
+                                                font.weight: Font.Bold
+                                                text: tierBtn.modelData.key === "year" ? (shop.forFriend ? qsTr("Give it") : qsTr("See it")) : qsTr("Join on Ko-fi")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Bought already, nobody uses it
                     Repeater {
                         model: shop.only ? [] : shop.purchases
@@ -926,6 +1238,13 @@ Item {
                                 }
                             }
                         }
+                    }
+
+                    // Where "Buy single pieces" leads: the shelves, below
+                    Item {
+                        id: shelvesColumn
+                        width: parent.width
+                        height: 1
                     }
 
                     // Shelves (a shelf's cards in a row) or one shelf (all its cards)
@@ -1822,8 +2141,10 @@ Item {
                     height: cardBtn.pictureHeight
                     radius: 0
                     what: cardBtn.card.what
-                    // a look's scenes one after another; an entrance arriving while pointed at
-                    animate: shop.visible && !shop.page && (cardBtn.card.kind === "look" || cardBtn.card.kind === "lookskin" || cardBtn.hovered)
+                    // still until pointed at or focused, then a look's scenes one after another, an entrance arriving,
+                    // a nameplate moving: a whole row of moving cards flickers (the banner and the item page move)
+                    held: true
+                    animate: shop.visible && !shop.page && (cardBtn.hovered || cardBtn.activeFocus)
                     seen: cardBtn.seen
                     name: shop.forFriend ? shop.friendName : (Chiaki.settings.coplayName || qsTr("You"))
                     design: cardBtn.card.kind === "emotes" ? "neon" : cardBtn.card.kind === "four" ? "ginger" : cardBtn.card.kind === "year" ? "neon" : "winter"

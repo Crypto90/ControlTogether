@@ -97,15 +97,21 @@ C.SettingsPage {
         C.SettingsRow {
             visible: !!Chiaki.settings.supporterAvailable && !page.valid
             title: qsTr("Get a key")
-            subtitle: qsTr("Support the project on Ko-fi, from 4 € a month or 40 € a year. A code comes by e-mail right away: enter it above, and your key renews by itself.")
+            subtitle: qsTr("Unlock everything for as long as your membership on Ko-fi runs, from 4 € a month (Supporter, Streamer or Venue), or for a year with 40 € at once. A code comes by e-mail right away: enter it above, and your key renews by itself while you are a member.")
             textMinimum: 150
 
+            // The memberships side by side, in the shop (its "Everything, every week")
             C.PillButton {
                 small: true
                 kind: "primary"
                 iconName: "heart"
-                text: qsTr("Support on Ko-fi")
-                onClicked: Qt.openUrlExternally("https://ko-fi.com/crypto90")
+                text: qsTr("See the memberships")
+                onClicked: {
+                    if (typeof root !== "undefined" && root.showShop)
+                        root.showShop("", "memberships");
+                    else
+                        Qt.openUrlExternally("https://ko-fi.com/crypto90/tiers");
+                }
             }
         }
     }

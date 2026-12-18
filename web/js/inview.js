@@ -98,6 +98,62 @@ export function whileSeen(el, start, stop) {
 }
 
 /**
+ * As whileSeen(), and only while the card it is on (its nearest `.shop-card`, else the element itself) is pointed
+ * at or has the keyboard's focus: a list's card moves when one looks at it, never a whole row at once (1.3.5; the
+ * look cards' scenes took turns all the time, a row of them flickering). Gives a function that stops watching.
+ */
+export function whileSeenAndHeld(el, start, stop) {
+  let seen = false;
+  let held = false;
+  let running = false;
+  let host = null;
+  const update = () => {
+    const want = seen && held;
+    if (want === running) return;
+    running = want;
+    if (want) start();
+    else stop();
+  };
+  const enter = () => {
+    held = true;
+    update();
+  };
+  const leave = (e) => {
+    // focus moving within the card keeps it held
+    if (e && e.type === 'focusout' && host && e.relatedTarget && host.contains(e.relatedTarget)) return;
+    held = !!(host && host.matches && host.matches(':hover'));
+    update();
+  };
+  const hook = () => {
+    if (host) return;
+    host = (el.closest && el.closest('.shop-card')) || el;
+    host.addEventListener('pointerenter', enter);
+    host.addEventListener('pointerleave', leave);
+    host.addEventListener('focusin', enter);
+    host.addEventListener('focusout', leave);
+  };
+  const off = whileSeen(el, () => {
+    seen = true;
+    hook();
+    update();
+  }, () => {
+    seen = false;
+    update();
+  });
+  return () => {
+    off();
+    if (host) {
+      host.removeEventListener('pointerenter', enter);
+      host.removeEventListener('pointerleave', leave);
+      host.removeEventListener('focusin', enter);
+      host.removeEventListener('focusout', leave);
+    }
+    if (running) stop();
+    running = false;
+  };
+}
+
+/**
  * A few at a time, the latest asked first (where one looks now), in the order asked within a moment (a list's
  * cards top to bottom): the pictures of a long list come in the order they are seen, and a quick scroll past
  * does not keep the ones further down waiting for all those above.
