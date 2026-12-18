@@ -36,6 +36,7 @@
 Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
 
 #include <algorithm>
+#include <functional>
 #include <cstring>
 
 namespace {
@@ -146,6 +147,59 @@ class LocalSounds : public QObject
 			});
 			sink->start(buffer);
 		}
+
+		/**
+		 * A preview's sound: one at a time (the one before stops), `ended` told once it has played or was stopped.
+		 * Whether it plays.
+		 */
+		bool Preview(const std::vector<int16_t> &pcm, int volume, std::function<void()> ended)
+		{
+			StopPreview();
+			if(pcm.empty() || volume <= 0)
+				return false;
+			QAudioFormat format;
+			format.setSampleRate(sound::kRate);
+			format.setChannelCount(2);
+			format.setSampleFormat(QAudioFormat::Int16);
+			const QAudioDevice device = QMediaDevices::defaultAudioOutput();
+			if(device.isNull() || !device.isFormatSupported(format))
+				return false;
+			auto *sink = new QAudioSink(device, format, this);
+			auto *buffer = new QBuffer(sink);
+			buffer->setData(QByteArray(reinterpret_cast<const char *>(pcm.data()), static_cast<qsizetype>(pcm.size() * sizeof(int16_t))));
+			buffer->open(QIODevice::ReadOnly);
+			sink->setVolume(Gain(volume));
+			preview = sink;
+			preview_ended = std::move(ended);
+			connect(sink, &QAudioSink::stateChanged, this, [this, sink](QAudio::State state) {
+				if((state == QAudio::IdleState || state == QAudio::StoppedState) && sink == preview)
+					StopPreview();
+			});
+			sink->start(buffer);
+			return true;
+		}
+
+		bool Previewing() const { return preview != nullptr; }
+
+		void StopPreview()
+		{
+			QAudioSink *sink = preview;
+			preview = nullptr;
+			if(sink)
+			{
+				sink->disconnect(this);
+				sink->stop();
+				sink->deleteLater();
+			}
+			auto ended = std::move(preview_ended);
+			preview_ended = nullptr;
+			if(sink && ended)
+				ended();
+		}
+
+	private:
+		QAudioSink *preview = nullptr;
+		std::function<void()> preview_ended;
 };
 #endif
 
@@ -1041,6 +1095,66 @@ void LiveAlerts::playEntrance(const QString &entrance)
 #else
 	Q_UNUSED(pcm);
 #endif
+}
+
+bool LiveAlerts::Hear(const std::shared_ptr<const std::vector<int16_t>> &pcm, bool polite)
+{
+	if(!pcm || pcm->empty() || !settings->GetCoPlayEmoteSounds())
+		return false;
+#ifdef CHIAKI_HAVE_MULTIMEDIA
+	auto *sounds = static_cast<LocalSounds *>(local);
+	if(!sounds || (polite && sounds->Previewing()))
+		return false;
+	// as loud as the emotes and entrances in a session (OnEmote(), playEntrance())
+	const bool plays = sounds->Preview(*pcm, 75, [this] {
+		if(is_hearing)
+		{
+			is_hearing = false;
+			emit hearingChanged();
+		}
+	});
+	if(plays != is_hearing)
+	{
+		is_hearing = plays;
+		emit hearingChanged();
+	}
+	return plays;
+#else
+	Q_UNUSED(polite);
+	return false;
+#endif
+}
+
+bool LiveAlerts::hearEmote(const QString &pack, const QString &emote, bool polite)
+{
+	static const QRegularExpression safe(QStringLiteral("^[a-z0-9-]{1,32}$"));
+	if(!settings->GetCoPlayEmoteSounds() || !safe.match(pack).hasMatch() || !safe.match(emote).hasMatch())
+		return false;
+	const QString key = QStringLiteral("emote:%1/%2").arg(pack, emote);
+	// The free pack's from the resources, a premium pack's from its file once it is here
+	return Hear(Decoded(key, sound_cache.contains(key) || !emotes ? QByteArray() : emotes->Sound(pack, emote)), polite);
+}
+
+bool LiveAlerts::hearEntrance(const QString &entrance, bool polite)
+{
+	static const QRegularExpression safe(QStringLiteral("^[a-z0-9-]{1,32}$"));
+	if(!settings->GetCoPlayEmoteSounds() || !safe.match(entrance).hasMatch())
+		return false;
+	const QString key = QStringLiteral("entrance:%1").arg(entrance);
+	return Hear(Decoded(key, sound_cache.contains(key) || !entrances ? QByteArray() : entrances->Sound(entrance)), polite);
+}
+
+void LiveAlerts::stopHearing()
+{
+#ifdef CHIAKI_HAVE_MULTIMEDIA
+	if(local)
+		static_cast<LocalSounds *>(local)->StopPreview();
+#endif
+	if(is_hearing)
+	{
+		is_hearing = false;
+		emit hearingChanged();
+	}
 }
 
 void LiveAlerts::OnRoomChat(const QVariantMap &message)

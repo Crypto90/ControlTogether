@@ -7,6 +7,7 @@ import org.streetpea.chiaking
 import "controls" as C
 import "controls/shopmodel.mjs" as M
 import "controls/emotemotion.js" as EmotePreview
+import "controls/pieces.js" as Pieces
 
 // The shop (docs/shop.md), as the page draws it (web/js/shopview.js, the same choices from
 // shopmodel.mjs): browsed like a store, a look's own page with each way to get it, bought on Ko-fi.
@@ -232,8 +233,25 @@ Item {
         keep();
         if (Chiaki.scenes && Chiaki.scenes.stopListening)
             Chiaki.scenes.stopListening();
+        stopHearing();
         closed();
     }
+
+    /** A preview's sound stopped (the shop or its page closed, another item opened); a look's music or sounds too. */
+    function stopHearing() {
+        if (Chiaki.alerts && Chiaki.alerts.stopHearing)
+            Chiaki.alerts.stopHearing();
+        if (Chiaki.scenes && Chiaki.scenes.stopListening && Chiaki.scenes.listening)
+            Chiaki.scenes.stopListening();
+    }
+    /** A look's music or its alerts' sounds (LiveScenes.listen), one sound at a time with the previews. */
+    function listen(look, show) {
+        if (Chiaki.alerts && Chiaki.alerts.stopHearing)
+            Chiaki.alerts.stopHearing();
+        Chiaki.scenes.listen(look, show);
+    }
+    /** Whether a preview may sound: the emote sounds on (Your style). */
+    readonly property bool soundsOn: !!Chiaki.alerts && !!Chiaki.alerts.hearEmote && Chiaki.settings.coplayEmoteSounds
 
     function keep() {
         if (!forFriend || !friend)
@@ -255,6 +273,7 @@ Item {
         const look = kind === "set" || kind === "look" || kind === "lookskin" ? idOf(what) : it.option ? it.look : "";
         if (!keepCode)
             reset();
+        stopHearing();
         page = look ? { look: look } : { what: what };
         item = it;
         purchaseRef = "";
@@ -272,12 +291,14 @@ Item {
 
     function closePage() {
         keep();
+        stopHearing();
         page = null;
     }
 
     function choose(op) {
         if (purchaseRef)
             return;
+        stopHearing();
         item = op;
         peek = null;
         if (code)
@@ -399,6 +420,8 @@ Item {
     }
 
     Keys.onEscapePressed: shop.page ? shop.closePage() : shop.close()
+    // gone however it went (its popup closed): no sound left behind
+    onVisibleChanged: if (!visible) stopHearing()
 
     // ================================================================ drawing
 
@@ -653,7 +676,8 @@ Item {
                             look: heroBox.heroLook
                             narrow: shop.narrow
                             free: Math.min(0.42, (heroWords.x + heroWords.width + 20) / Math.max(1, parent.width))
-                            running: shop.visible && heroBox.visible && !shop.page
+                            // not while the shop is scrolled past it
+                            running: shop.visible && heroBox.visible && !shop.page && heroBox.y + heroBox.height > shopBody.contentY
                             name: shop.forFriend ? shop.friendName : (Chiaki.settings.coplayName || qsTr("You"))
                             picture: shop.who && shop.who.picture ? shop.who.picture : Chiaki.settings.coplayAvatarUrl
                         }
@@ -752,12 +776,13 @@ Item {
                                 // A piece of its music (the looks server's, on this computer only)
                                 C.PillButton {
                                     readonly property bool on: !!shop.hero && Chiaki.scenes && Chiaki.scenes.listening === shop.hero.look
+                                                               && Chiaki.scenes.listeningShow !== "sounds"
                                     visible: !!heroBox.heroLook && !!(heroBox.heroLook.showUrls || {}).music
                                     width: shop.narrow ? heroWords.width : implicitWidth
                                     kind: "ghost"
                                     iconName: on ? "pause" : "music"
                                     text: on ? (Chiaki.scenes.listeningBusy ? qsTr("Coming…") : qsTr("Stop the music")) : qsTr("Listen")
-                                    onClicked: Chiaki.scenes.listen(shop.hero.look)
+                                    onClicked: shop.listen(shop.hero.look, "music")
                                 }
                             }
                         }
@@ -888,6 +913,11 @@ Item {
                             id: shelf
                             required property var modelData
                             readonly property bool wide: modelData.key === "sets" || modelData.key === "more"
+                            /** Its row of cards on the screen (its cards move only then). */
+                            readonly property bool rowSeen: shop.visible && !shop.page && shelf.y + row.y + row.height > shopBody.contentY
+                                                            && shelf.y + row.y < shopBody.contentY + shopBody.height
+                            readonly property real cardWidth: (wide ? 262 : 206) * (shop.narrow ? 0.8 : 1)
+                            readonly property real cardHeight: (wide ? 150 : 128) * (shop.narrow ? 0.82 : 1) + 70
                             width: bodyColumn.width
                             spacing: 10
                             topPadding: 10
@@ -930,6 +960,7 @@ Item {
                                 delegate: ShopCard {
                                     card: modelData
                                     wide: shelf.wide
+                                    seen: shelf.rowSeen && x + width > row.contentX && x < row.contentX + row.width
                                 }
                                 C.IconButton {
                                     visible: !shop.narrow && row.contentWidth > row.width && !row.atXEnd
@@ -942,16 +973,22 @@ Item {
                                     onClicked: row.contentX = Math.min(row.contentX + row.width * 0.8, row.contentWidth - row.width)
                                 }
                             }
-                            Flow {
+                            // One shelf, all of it: made as it comes on the screen, top to bottom
+                            C.LazyGrid {
+                                id: shelfGrid
                                 visible: !!shop.only
                                 width: parent.width
+                                flick: shopBody
                                 spacing: 14
-                                Repeater {
-                                    model: shop.only ? shelf.modelData.cards : []
-                                    delegate: ShopCard {
-                                        card: modelData
-                                        wide: shelf.wide
-                                    }
+                                cardWidth: shelf.cardWidth
+                                cardHeight: shelf.cardHeight
+                                model: shop.only ? shelf.modelData.cards : []
+                                delegate: ShopCard {
+                                    id: gridCard
+                                    required property var modelData
+                                    card: modelData
+                                    wide: shelf.wide
+                                    seen: !shop.page && shelfGrid.seen(gridCard)
                                 }
                             }
                         }
@@ -1008,6 +1045,7 @@ Item {
                     spacing: 10
 
                     GiftPicture {
+                        id: pagePicture
                         Layout.fillWidth: true
                         Layout.preferredHeight: 190
                         radius: 0
@@ -1164,10 +1202,12 @@ Item {
                                 if (!shop.item || shop.kindOf(shop.item.what) !== "emotes")
                                     return null;
                                 const id = shop.idOf(shop.item.what);
-                                const packs = EmotePreview.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : []);
+                                const packs = Pieces.packs(Chiaki.emotes);
                                 return packs.find((p) => p.id === id) || null;
                             }
-                            visible: !shop.page || !shop.page.code ? (scenes.length > 1 || !!pack) : false
+                            /** An entrance's id, on its page (Hear it: it arrives again, with its sound). */
+                            readonly property string entrance: shop.item && shop.kindOf(shop.item.what) === "entrance" ? shop.idOf(shop.item.what) : ""
+                            visible: !shop.page || !shop.page.code ? (scenes.length > 1 || !!pack || entrance.length > 0) : false
                             Layout.fillWidth: true
                             Layout.topMargin: 6
                             spacing: 8
@@ -1235,26 +1275,91 @@ Item {
                                 source: preview.more.alerts || ""
                             }
 
-                            C.PillButton {
-                                readonly property bool on: !!preview.look && Chiaki.scenes && Chiaki.scenes.listening === preview.look.id
-                                visible: !!preview.more.music
-                                kind: "ghost"
-                                small: true
-                                iconName: on ? "pause" : "music"
-                                text: on ? (Chiaki.scenes.listeningBusy ? qsTr("Coming…") : qsTr("Stop the music")) : qsTr("Listen to its music")
-                                onClicked: Chiaki.scenes.listen(preview.look.id)
+                            // A piece of its music, and its alerts' sounds one after another (where the looks server has them)
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                C.PillButton {
+                                    readonly property bool on: !!preview.look && Chiaki.scenes && Chiaki.scenes.listening === preview.look.id
+                                                               && Chiaki.scenes.listeningShow !== "sounds"
+                                    visible: !!preview.more.music
+                                    kind: "ghost"
+                                    small: true
+                                    iconName: on ? "pause" : "music"
+                                    text: on ? (Chiaki.scenes.listeningBusy ? qsTr("Coming…") : qsTr("Stop the music")) : qsTr("Listen to its music")
+                                    onClicked: shop.listen(preview.look.id, "music")
+                                }
+                                C.PillButton {
+                                    readonly property bool on: !!preview.look && Chiaki.scenes && Chiaki.scenes.listening === preview.look.id
+                                                               && Chiaki.scenes.listeningShow === "sounds"
+                                    visible: !!preview.more.sounds
+                                    kind: "ghost"
+                                    small: true
+                                    iconName: on ? "pause" : "speaker"
+                                    text: on ? (Chiaki.scenes.listeningBusy ? qsTr("Coming…") : qsTr("Stop")) : qsTr("Hear its alerts")
+                                    onClicked: shop.listen(preview.look.id, "sounds")
+                                }
                             }
 
-                            // A pack's eight, one after another playing, each with its key
+                            // A pack's eight, one after another playing, each with its key; with their sounds once when asked
+                            // (Hear it), one with its sound when tapped
                             Item {
                                 id: packStage
                                 visible: !!preview.pack
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 104
                                 property real t: 0
+                                /** Hear it: the eight with their sounds, once through. */
+                                property bool hearing: false
+                                property int heard: 0
+                                property int alive: -1
+                                readonly property int count: preview.pack ? preview.pack.emotes.length : 0
+                                function hearAll() {
+                                    shop.stopHearing();
+                                    packStage.t = 0;
+                                    packStage.alive = -1;
+                                    packStage.heard = 0;
+                                    packStage.hearing = true;
+                                }
+                                function stop() {
+                                    packStage.hearing = false;
+                                    shop.stopHearing();
+                                }
+                                /** One emote now, with its sound. */
+                                function hearOne(index) {
+                                    packStage.hearing = false;
+                                    if (Chiaki.scenes && Chiaki.scenes.listening)
+                                        Chiaki.scenes.stopListening();
+                                    packStage.t = index * 1.3 + 0.001;
+                                    packStage.alive = index;
+                                    if (shop.soundsOn && preview.pack)
+                                        Chiaki.alerts.hearEmote(preview.pack.id, preview.pack.emotes[index].id, false);
+                                }
+                                onVisibleChanged: if (!visible) hearing = false
+                                Connections {
+                                    target: preview
+                                    function onPackChanged() {
+                                        packStage.hearing = false;
+                                    }
+                                }
                                 FrameAnimation {
                                     running: packStage.visible && shop.visible
-                                    onTriggered: packStage.t += frameTime
+                                    onTriggered: {
+                                        packStage.t += frameTime;
+                                        const now = packStage.count ? Math.floor(packStage.t / 1.3) % packStage.count : -1;
+                                        if (now === packStage.alive)
+                                            return;
+                                        packStage.alive = now;
+                                        if (!packStage.hearing)
+                                            return;
+                                        // once through: each as it comes, then quiet again
+                                        if (packStage.heard >= packStage.count || !shop.soundsOn) {
+                                            packStage.hearing = false;
+                                            return;
+                                        }
+                                        packStage.heard++;
+                                        Chiaki.alerts.hearEmote(preview.pack.id, preview.pack.emotes[now].id, false);
+                                    }
                                 }
                                 Rectangle {
                                     anchors.fill: parent
@@ -1291,9 +1396,54 @@ Item {
                                                 font.pixelSize: 10
                                                 font.bold: true
                                             }
+                                            // a tap: this one, with its sound
+                                            TapHandler {
+                                                onTapped: packStage.hearOne(index)
+                                            }
+                                            HoverHandler {
+                                                cursorShape: Qt.PointingHandCursor
+                                            }
                                         }
                                     }
                                 }
+                            }
+                        }
+
+                        // Hear it: a pack's eight with their sounds, or an entrance arriving with its sound; never by itself
+                        RowLayout {
+                            visible: preview.visible && (!!preview.pack || preview.entrance.length > 0)
+                            Layout.fillWidth: true
+                            spacing: 10
+                            C.PillButton {
+                                readonly property bool on: preview.pack ? packStage.hearing : !!Chiaki.alerts && Chiaki.alerts.hearing
+                                kind: "ghost"
+                                small: true
+                                enabled: shop.soundsOn
+                                iconName: on ? "pause" : "speaker"
+                                text: on ? qsTr("Stop") : qsTr("Hear it")
+                                Accessible.name: preview.pack ? (on ? qsTr("Stop the emotes' sounds") : qsTr("Hear the emotes with their sounds"))
+                                                             : (on ? qsTr("Stop the entrance's sound") : qsTr("Hear the entrance with its sound"))
+                                onClicked: {
+                                    if (preview.pack) {
+                                        if (packStage.hearing)
+                                            packStage.stop();
+                                        else
+                                            packStage.hearAll();
+                                    } else if (on) {
+                                        shop.stopHearing();
+                                    } else {
+                                        shop.stopHearing();
+                                        pagePicture.replay();
+                                        Chiaki.alerts.hearEntrance(preview.entrance, false);
+                                    }
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                color: C.Theme.textDim
+                                font.pixelSize: 12
+                                text: shop.soundsOn ? (preview.pack ? qsTr("Or tap an emote.") : "") : qsTr("Emote sounds are off: Settings › Your style.")
                             }
                         }
 
@@ -1621,6 +1771,8 @@ Item {
         id: cardBtn
         property var card
         property bool wide: false
+        /** On the screen now: its picture moves only then. */
+        property bool seen: true
         readonly property real pictureHeight: (wide ? 150 : 128) * (shop.narrow ? 0.82 : 1)
         width: (wide ? 262 : 206) * (shop.narrow ? 0.8 : 1)
         height: pictureHeight + 70
@@ -1650,6 +1802,7 @@ Item {
                     what: cardBtn.card.what
                     // a look's scenes one after another; an entrance arriving while pointed at
                     animate: shop.visible && !shop.page && (cardBtn.card.kind === "look" || cardBtn.card.kind === "lookskin" || cardBtn.hovered)
+                    seen: cardBtn.seen
                     name: shop.forFriend ? shop.friendName : (Chiaki.settings.coplayName || qsTr("You"))
                     design: cardBtn.card.kind === "emotes" ? "neon" : cardBtn.card.kind === "four" ? "ginger" : cardBtn.card.kind === "year" ? "neon" : "winter"
                 }

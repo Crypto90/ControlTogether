@@ -29,6 +29,10 @@ class LiveEntrances : public QObject
 	 * name, look, style, colours, words, plate), for entrancemotion.js setEntranceData().
 	 */
 	Q_PROPERTY(QVariantList entrances READ entranceData NOTIFY changed)
+	/**
+	 * QML reads the entrances that came as data one by one, only those that are new (pieces.js): the whole list
+	 * holds every file's recorded motion, a copy of all of it whenever it is read.
+	 */
 
 	public:
 		/** content_key: the project's (PSRPT_SKIN_PUBKEY) unless given, as the tests do. */
@@ -36,6 +40,12 @@ class LiveEntrances : public QObject
 
 		int revision() const { return rev; }
 		QVariantList entranceData() const;
+		/** The entrances that came as data, as "id@version": dataJson() gives each one's data. */
+		Q_INVOKABLE QStringList dataKeys() const;
+		/** One entrance's data (its file's JSON without drawings, sound and typeface) as text; "" for none. */
+		Q_INVOKABLE QString dataJson(const QString &entrance) const;
+		/** Every entrance's data as one JSON array (the overlay's list). */
+		QByteArray DataListJson() const;
 		/** The family of a look entrance's own typeface (the title's font "look"), or "". */
 		Q_INVOKABLE QString font(const QString &entrance) const;
 		/** A look entrance's typeface file (TTF), for the overlay; empty if none. */
@@ -71,8 +81,8 @@ class LiveEntrances : public QObject
 			int version = 0;
 			QHash<QString, QByteArray> art;
 			QByteArray sound;
-			/** A look's entrance: the JSON without drawings, sound and typeface; its typeface and its family. */
-			QVariantMap data;
+			/** A look's entrance: the JSON without drawings, sound and typeface (compact), its typeface and its family. */
+			QByteArray data;
 			QByteArray font;
 			QString family;
 		};

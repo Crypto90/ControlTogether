@@ -8,6 +8,7 @@ import "scenes" as Scenes
 import "controls/padshapes.js" as Shapes
 import "controls/emotemotion.js" as EmoteMotion
 import "controls/entrancemotion.js" as EntranceMotion
+import "controls/pieces.js" as Pieces
 
 // A look's whole set on a stage (docs/stream-scenes.md "The look's set"), as Controller skins' stage
 // shows a controller: its scene as a screen standing on the stage's floor (drawn live by the app's own
@@ -74,13 +75,13 @@ Item {
     readonly property var emotePack: {
         if (!listedPack)
             return null;
-        const known = EmoteMotion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : []);
+        const known = Pieces.packs(Chiaki.emotes);
         return known.find((p) => p.id === listedPack.id) || null;
     }
     readonly property var entrance: {
         if (!lookId)
             return null;
-        const known = EntranceMotion.setEntranceData(Chiaki.entrances ? Chiaki.entrances.entrances : []);
+        const known = Pieces.entrances(Chiaki.entrances);
         return known.find((e) => e.id !== "hello" && (e.look === lookId || e.id === lookId)) || null;
     }
     onListedPackChanged: if (listedPack && Chiaki.emotes) Chiaki.emotes.want(listedPack.id)

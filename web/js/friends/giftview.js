@@ -22,6 +22,7 @@ import { drawEntrance } from '../entrances.js';
 import { entranceArt, entranceReady, onEntrances, wantEntrance } from '../entrancefiles.js';
 import { plateName } from '../plateview.js';
 import { packOf } from '../emotemotion.js';
+import { Lanes, whenNear, whileSeen } from '../inview.js';
 
 /** The designs' two colours of their words (GiftPicture.qml): a nameplate's picture is drawn in them. */
 const DESIGN_WORDS = { winter: ['#9fe1ff', '#d7c8ff'], ginger: ['#fff4e3', '#ffc98f'], neon: ['#59e3ff', '#c08bff'] };
@@ -49,6 +50,8 @@ export class GiftSource {
     this.failedAt = 0;
     this.now = () => Date.now();
     this.pictures = new Map();
+    /** Pictures and skins' files, a few at a time, the latest asked first (where one looks now). */
+    this.lanes = new Lanes(4);
     this.onChange = null;
   }
 
@@ -158,7 +161,7 @@ export class GiftSource {
   /** The bytes of a look's preview or a skin's file, kept for the page's life; null without them. */
   async bytes(query) {
     if (this.pictures.has(query)) return this.pictures.get(query);
-    const p = (async () => {
+    const p = this.lanes.run(async () => {
       try {
         const r = await this.fetch(`${this.url}?v=1&${query}`, { method: 'GET', binary: true });
         if (!r.ok) return null;
@@ -166,7 +169,7 @@ export class GiftSource {
       } catch (e) {
         return null;
       }
-    })();
+    });
     this.pictures.set(query, p);
     return p;
   }
@@ -182,15 +185,15 @@ export class GiftSource {
   }
 
   /**
-   * More of a look for the shop (the server's "shows" of it: a scene, its background, its alerts, its music) as a
-   * blob: address, or "" where it has none.
+   * More of a look for the shop (the server's "shows" of it: a scene, its background, its alerts, its music, its
+   * alerts' sounds) as a blob: address, or "" where it has none.
    */
   async show(id, name) {
     const look = ((this.listed && this.listed.looks) || []).find((l) => l.id === id);
     if (!look || !Array.isArray(look.shows) || !look.shows.includes(name)) return '';
     const key = `preview=${encodeURIComponent(id)}&show=${encodeURIComponent(name)}`;
     const b = await this.bytes(key);
-    const music = name === 'music';
+    const music = name === 'music' || name === 'sounds';
     if (!b || b.length < 4 || (!music && (b[0] !== 0xff || b[1] !== 0xd8))) return '';
     if (!this.showUrls) this.showUrls = new Map();
     if (!this.showUrls.has(key)) this.showUrls.set(key, URL.createObjectURL(new Blob([b], { type: music ? 'audio/mpeg' : 'image/jpeg' })));
@@ -223,6 +226,10 @@ export class GiftSource {
  * matching skins (a pair turned to each other, four fanned out as a hand of cards), the "4" of any
  * four, the heart of a year; a look's whole set as the look with its skin, a nameplate round a
  * picture over its look, three of an emote pack's emotes. `what` "" is the paper alone.
+ *
+ * Made once it comes near the screen (a list of every piece fills itself top to bottom), a quiet placeholder of its
+ * size until its piece is drawn (never the design with an empty sign), then shown at once; it moves (o.animate) only
+ * while it is seen. An entrance's picture has replay(): it arrives again (the shop's Hear it, with its sound).
  */
 export function giftPicture(source, what, design = 'winter', className = '', o = {}) {
   const box = el('div', `gift-pic ${DESIGNS.includes(design) ? design : 'winter'} ${className}`.trim());
@@ -235,8 +242,24 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
   };
   if (kind === 'four') sign('4');
   else if (kind === 'year') sign('♥');
-  else if (kind) box.append(icon('gift', 28, 'gift-sign'));
-  if (!source || !kind || kind === 'four' || kind === 'year') return box;
+  if (!source || !kind || kind === 'four' || kind === 'year') {
+    if (kind && kind !== 'four' && kind !== 'year') box.append(icon('gift', 28, 'gift-sign'));
+    return box;
+  }
+  // Waiting for its piece: the placeholder (friends.css .gift-pic.wait); the piece's own sign if none comes
+  box.classList.add('wait');
+  let settled = false;
+  const shown = () => {
+    settled = true;
+    box.querySelector(':scope > .gift-sign')?.remove();
+    box.classList.remove('wait');
+  };
+  const none = () => {
+    if (settled) return;
+    settled = true;
+    box.append(icon('gift', 28, 'gift-sign'));
+    box.classList.remove('wait');
+  };
   const list = source.listed || { looks: [], skins: [] };
   const skins = list.skins || [];
   const skin = kind === 'skin' ? skins.find((s) => s.id === id) : kind === 'lookskin' || kind === 'set' ? source.skinOfLook(id) : null;
@@ -249,9 +272,10 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
   const look = (list.looks || []).find((l) => l.id === lookId) || null;
   const name = o.name || 'You';
   const load = async () => {
-    if (kind === 'plate') plateIn(box, id, design, { name, row: true });
-    if (kind === 'emotes') emotesIn(box, id);
-    if (kind === 'entrance') entranceIn(box, id, look, name, !!o.animate);
+    const parts = [];
+    if (kind === 'plate') parts.push(Promise.resolve(plateIn(box, id, design, { name, row: true })));
+    if (kind === 'emotes') parts.push(emotesIn(box, id));
+    if (kind === 'entrance') parts.push(entranceIn(box, id, look, name, !!o.animate));
     if (members.length) {
       const read = await Promise.all(members.map((s) => source.skin(s.id)));
       if (read.every(Boolean)) {
@@ -272,22 +296,25 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
             + `transform:rotate(${at * (n > 2 ? 9 : 14)}deg);transform-origin:${n > 2 ? '50% 100%' : '50% 50%'};z-index:${i}`;
           set.append(pad.el);
         });
-        box.querySelector('.gift-sign')?.remove();
         box.append(set);
+        await padsDrawn(set);
+        return true;
       }
-      return;
+      return false;
     }
     // The look's pictures: its scenes one after another (a look, a look with its skin), or its background without
     // words behind one of its pieces (a whole set, an emote pack, an entrance); never a scene's words behind a piece
     if (lookId && look && kind !== 'plate') {
       const scenes = kind === 'look' || kind === 'lookskin';
-      const urls = scenes ? [await source.preview(lookId), ...(await Promise.all(['lobby', 'brb', 'play', 'difficulties', 'ending'].map((n) => source.show(lookId, n))))].filter(Boolean)
-        : [(await source.show(lookId, 'ground')) || (kind === 'set' ? await source.preview(lookId) : '')].filter(Boolean);
-      if (urls.length && box.isConnected !== false) {
-        box.querySelector('.gift-sign')?.remove();
+      // the first now; a look's other scenes as it first moves (slides())
+      const first = scenes ? await source.preview(lookId) : (await source.show(lookId, 'ground')) || (kind === 'set' ? await source.preview(lookId) : '');
+      if (first && box.isConnected !== false) {
         box.classList.toggle('dim', kind !== 'look');
         box.classList.toggle('dimmer', kind === 'emotes');
-        box.prepend(slides(urls, !!o.animate && scenes, id));
+        const more = scenes && Array.isArray(look.shows) ? ['lobby', 'brb', 'play', 'difficulties', 'ending'].filter((n) => look.shows.includes(n)) : [];
+        const wrap = slides(first, more.map((n) => () => source.show(lookId, n)), !!o.animate && scenes, id);
+        box.prepend(wrap);
+        parts.push(decoded(wrap.querySelector('img')));
       }
     }
     if (skin) {
@@ -300,8 +327,8 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
         const factor = Math.min(w * share, h * tall * 868 / 672) / 807;
         const pad = new SkinPadView(read, 'ds', factor);
         pad.el.classList.add('gift-skin', `on-${kind}`);
-        box.querySelector('.gift-sign')?.remove();
         box.append(pad.el);
+        parts.push(padsDrawn(pad.el));
       }
     }
     // A whole set: its nameplate small in a corner, three of its emotes in another
@@ -311,118 +338,170 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
       const pack = (list.emotes || []).find((p) => p.look === id && p.id !== 'free');
       if (pack) emotesIn(box, pack.id, 'in-set');
     }
+    return (await Promise.all(parts)).some(Boolean);
   };
-  // Pictures once they come into view: a list of every skin and look asks for them a few at a time
-  if (typeof IntersectionObserver === 'function') {
-    const seen = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      seen.disconnect();
-      load();
-    }, { rootMargin: '200px' });
-    seen.observe(box);
-  } else load();
+  // Made once it comes near the screen: a list of every skin and look asks for its pictures a few at a time
+  whenNear(box, () => {
+    load().then((drawn) => (drawn ? shown() : none()), none);
+    // a piece that does not come in a while (its file on its way, or none): its sign
+    setTimeout(none, 15000);
+  });
   return box;
 }
 
-/** A look's pictures taking turns (its scenes), each a little after another card's; one alone stays. */
-function slides(urls, animate, seed) {
+/** Once an image is decoded (or failed): what is shown is shown whole. */
+function decoded(img) {
+  if (!img) return Promise.resolve(false);
+  const done = img.decode ? img.decode().then(() => true, () => img.complete && img.naturalWidth > 0) : Promise.resolve(true);
+  return Promise.race([done, new Promise((r) => setTimeout(() => r(true), 4000))]);
+}
+
+/** Once a skin's pictures (its sprites) are drawn. */
+function padsDrawn(root) {
+  return Promise.all([...root.querySelectorAll('img')].map(decoded)).then(() => true);
+}
+
+/**
+ * A look's pictures taking turns (its scenes), each a little after another card's; one alone stays. The first is
+ * there; each next one is asked for as the one before it shows, and they change only while the picture is seen.
+ */
+function slides(first, more, animate, seed) {
   const wrap = el('div', 'gift-slides');
-  const imgs = urls.map((u, i) => {
-    const img = el('img', 'gift-preview' + (i === 0 ? ' on' : ''));
-    img.alt = '';
-    img.src = u;
-    wrap.append(img);
-    return img;
-  });
-  if (urls.length < 2) return wrap;
+  const img0 = el('img', 'gift-preview on');
+  img0.alt = '';
+  img0.src = first;
+  wrap.append(img0);
+  const imgs = [img0];
+  if (!more.length) return wrap;
   const dots = el('span', 'gift-dots');
-  const dot = urls.map((_, i) => dots.appendChild(el('i', i === 0 ? 'on' : '')));
+  const dot = [first, ...more].map((_, i) => dots.appendChild(el('i', i === 0 ? 'on' : '')));
   wrap.append(dots);
   dots.hidden = !animate;
-  if (!animate || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return wrap;
+  if (!animate) return wrap;
   let at = 0;
   // a pace of its own (from its id, as GiftPicture.qml's), so that the cards do not all change at once
   let pace = 0;
   for (const ch of String(seed)) pace = (pace * 31 + ch.charCodeAt(0)) % 100003;
   const every = 2200 + pace % 1600;
-  const timer = setInterval(() => {
-    if (!wrap.isConnected) {
-      clearInterval(timer);
-      return;
-    }
+  // the next scene asked for ahead of its turn, once
+  const fetchNext = () => {
+    const k = imgs.length;
+    if (k > more.length || imgs[k - 1].next) return;
+    imgs[k - 1].next = more[k - 1]().then((url) => {
+      if (!url) return;
+      const img = el('img', 'gift-preview');
+      img.alt = '';
+      img.src = url;
+      wrap.insertBefore(img, dots);
+      imgs.push(img);
+    });
+  };
+  let timer = 0;
+  const step = () => {
+    fetchNext();
+    if (imgs.length < 2) return;
+    const total = more.length + 1;
+    const next = (at + 1) % total;
+    // its picture not here yet: it waits a turn
+    if (next >= imgs.length || !imgs[next].complete) return;
     imgs[at].classList.remove('on');
     dot[at].classList.remove('on');
-    at = (at + 1) % imgs.length;
+    at = next;
     imgs[at].classList.add('on');
     dot[at].classList.add('on');
-  }, every);
+  };
+  whileSeen(wrap, () => {
+    fetchNext();
+    clearInterval(timer);
+    timer = setInterval(step, every);
+  }, () => clearInterval(timer));
   return wrap;
 }
 
-/** An entrance's banner as everybody sees you arrive: at rest, or arriving again and again while it moves. */
+/**
+ * An entrance's banner as everybody sees you arrive: at rest, or arriving again and again while it moves (pointed at).
+ * box.replay() has it arrive once from its start. Resolves once it is drawn (false if it cannot be).
+ */
 function entranceIn(box, id, look, name, animate) {
-  const show = () => {
-    if (!box.isConnected && box.dataset.drawn) return true;
-    if (id !== 'hello' && !entranceReady(id)) return false;
-    const w = box.clientWidth || 206;
-    const h = box.clientHeight || 128;
-    const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
-    const canvas = el('canvas', 'gift-entrance');
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return true;
-    const accent = (look && look.colors && look.colors.accent) || '#8c52ff';
-    const draw = (t) => {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.scale(dpr, dpr);
-      drawEntrance(ctx, entranceFrame(id, Math.min(t, ENTRANCE_SECONDS - 0.01), 0, name, accent), {
-        w, h, u: Math.min(h * 0.2, w / 7.6), atX: 0.5, atY: 0.5, name, picture: null, pixelArt: id === 'pixel', art: (piece) => entranceArt(id, piece),
-      });
-    };
-    draw(2.0);
-    box.querySelector('.gift-sign')?.remove();
-    box.append(canvas);
-    box.dataset.drawn = '1';
-    // Arriving again and again while pointed at (the shop's card)
-    if (animate && typeof requestAnimationFrame === 'function' && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-      const card = box.closest('.shop-card') || box;
+  return new Promise((resolve) => {
+    const show = () => {
+      if (!box.isConnected && box.dataset.drawn) return true;
+      if (id !== 'hello' && !entranceReady(id)) return false;
+      const w = box.clientWidth || 206;
+      const h = box.clientHeight || 128;
+      const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+      const canvas = el('canvas', 'gift-entrance');
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(false);
+        return true;
+      }
+      const accent = (look && look.colors && look.colors.accent) || '#8c52ff';
+      const draw = (t) => {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.scale(dpr, dpr);
+        drawEntrance(ctx, entranceFrame(id, Math.min(t, ENTRANCE_SECONDS - 0.01), 0, name, accent), {
+          w, h, u: Math.min(h * 0.2, w / 7.6), atX: 0.5, atY: 0.5, name, picture: null, pixelArt: id === 'pixel', art: (piece) => entranceArt(id, piece),
+        });
+      };
+      draw(2.0);
+      box.append(canvas);
+      box.dataset.drawn = '1';
       let raf = 0;
       let start = 0;
+      let again = true;
       const step = (now) => {
         if (!canvas.isConnected) return;
-        const t = ((now - start) / 1000) % (ENTRANCE_SECONDS + 1.4);
-        draw(t);
+        const t = (now - start) / 1000;
+        // asked once (replay): to its rest, then still
+        if (!again && t > ENTRANCE_SECONDS) {
+          draw(2.0);
+          raf = 0;
+          return;
+        }
+        draw(t % (ENTRANCE_SECONDS + 1.4));
         raf = requestAnimationFrame(step);
       };
-      card.addEventListener('pointerenter', () => {
+      const play = (loop) => {
+        if (typeof requestAnimationFrame !== 'function') return;
+        again = loop;
         start = performance.now();
         cancelAnimationFrame(raf);
         raf = requestAnimationFrame(step);
-      });
-      card.addEventListener('pointerleave', () => {
-        cancelAnimationFrame(raf);
-        draw(2.0);
-      });
-    }
-    return true;
-  };
-  if (show()) return;
-  const off = onEntrances(() => {
-    if (show() || !box.isConnected) off?.();
+      };
+      box.replay = () => play(false);
+      // Arriving again and again while pointed at (the shop's card)
+      if (animate && typeof requestAnimationFrame === 'function' && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+        const card = box.closest('.shop-card') || box;
+        card.addEventListener('pointerenter', () => play(true));
+        card.addEventListener('pointerleave', () => {
+          cancelAnimationFrame(raf);
+          raf = 0;
+          draw(2.0);
+        });
+      }
+      resolve(true);
+      return true;
+    };
+    if (show()) return;
+    const off = onEntrances(() => {
+      if (show() || !box.isConnected) off?.();
+    });
+    wantEntrance(id);
   });
-  wantEntrance(id);
 }
 
 /**
- * A nameplate round a picture in the design's colours, moving a little while it is on the page: alone with a name in
- * its colours and a line under it, as the friends list shows it (row), on its own colours; small in a whole set's
- * corner (corner).
+ * A nameplate round a picture in the design's colours, moving a little while it is seen: alone with a name in its
+ * colours and a line under it, as the friends list shows it (row), on its own colours; small in a whole set's corner
+ * (corner). Whether it is drawn.
  */
 function plateIn(box, id, design, o = {}) {
   const plate = nameplateOf(id);
-  if (!plate) return;
+  if (!plate) return false;
   const w = box.clientWidth || 72;
   const h = box.clientHeight || 56;
   const scale = Math.min(2, globalThis.devicePixelRatio || 1);
@@ -430,7 +509,7 @@ function plateIn(box, id, design, o = {}) {
   canvas.width = Math.round(w * scale);
   canvas.height = Math.round(h * scale);
   const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+  if (!ctx) return false;
   const corner = !!o.corner;
   const wide = !corner && o.row && w >= 160;
   const r = Math.min(w, h) * (corner ? 0.15 : 0.2);
@@ -468,7 +547,6 @@ function plateIn(box, id, design, o = {}) {
     drawFrame(ctx, plate, cx, cy, r, t, plate ? plateArt(plate.id, r * scale > 43) : null, scale);
   };
   draw(0.6);
-  if (!corner) box.querySelector('.gift-sign')?.remove();
   box.append(canvas);
   if (wide) {
     const words = el('span', 'gift-plate-words');
@@ -478,41 +556,55 @@ function plateIn(box, id, design, o = {}) {
     words.append(n, el('small', '', 'Online'));
     box.append(words);
   }
-  // Moving while shown and nobody asked for less motion
-  if (typeof requestAnimationFrame !== 'function' || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-  const start = performance.now();
+  // Moving while it is seen (and nobody asked for less motion), 30 times a second as the app's
+  if (typeof requestAnimationFrame !== 'function') return true;
+  let raf = 0;
+  let last = 0;
+  let t = 0.6;
   const step = (now) => {
-    if (!canvas.isConnected) return;
-    draw(0.6 + (now - start) / 1000);
-    requestAnimationFrame(step);
+    raf = requestAnimationFrame(step);
+    if (last && now - last < 30) return;
+    t += last ? Math.min(0.1, (now - last) / 1000) : 0;
+    last = now;
+    draw(t);
   };
-  requestAnimationFrame(step);
+  whileSeen(canvas, () => {
+    last = 0;
+    raf = requestAnimationFrame(step);
+  }, () => cancelAnimationFrame(raf));
+  return true;
 }
 
-/** Three of an emote pack's emotes, the middle one in front, once the pack's pictures are here (a whole set's in its corner). */
+/**
+ * Three of an emote pack's emotes, the middle one in front, once the pack's pictures are here (a whole set's in its
+ * corner). Resolves once they are drawn.
+ */
 function emotesIn(box, packId, className = '') {
-  // the pack's emotes come with its file (emotemotion.js packOf, once emotepacks.js has it)
-  const show = () => {
-    const pack = packOf(packId);
-    if (!pack) return false;
-    const urls = pack.emotes.slice(0, 3).map((e) => emotePicture(packId, e.id));
-    if (urls.some((u) => !u) || !box.isConnected) return false;
-    const row = el('div', `gift-emotes ${className}`.trim());
-    urls.forEach((u, i) => {
-      const img = el('img', `gift-emote e${i}`);
-      img.alt = '';
-      img.src = u;
-      row.append(img);
+  return new Promise((resolve) => {
+    // the pack's emotes come with its file (emotemotion.js packOf, once emotepacks.js has it)
+    const show = () => {
+      const pack = packOf(packId);
+      if (!pack) return false;
+      const urls = pack.emotes.slice(0, 3).map((e) => emotePicture(packId, e.id));
+      if (urls.some((u) => !u) || !box.isConnected) return false;
+      const row = el('div', `gift-emotes ${className}`.trim());
+      const imgs = urls.map((u, i) => {
+        const img = el('img', `gift-emote e${i}`);
+        img.alt = '';
+        img.src = u;
+        row.append(img);
+        return img;
+      });
+      box.append(row);
+      Promise.all(imgs.map(decoded)).then(() => resolve(true));
+      return true;
+    };
+    if (show()) return;
+    const off = onEmotePacks(() => {
+      if (show() || !box.isConnected) off?.();
     });
-    if (!className) box.querySelector('.gift-sign')?.remove();
-    box.append(row);
-    return true;
-  };
-  if (show()) return;
-  const off = onEmotePacks(() => {
-    if (show() || !box.isConnected) off?.();
+    wantEmotePack(packId);
   });
-  wantEmotePack(packId);
 }
 
 /** The ribbon and bow over a wrapped gift. */

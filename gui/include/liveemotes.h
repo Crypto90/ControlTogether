@@ -31,6 +31,10 @@ class LiveEmotes : public QObject
 	 * each emote's name, colour, motion, colours and feeling), for emotemotion.js setPackData().
 	 */
 	Q_PROPERTY(QVariantList packData READ packData NOTIFY changed)
+	/**
+	 * QML reads the packs that came as data one by one, only those that are new (pieces.js): the whole list holds
+	 * every pack's recorded motions, a copy of all of it whenever it is read.
+	 */
 
 	public:
 		/** content_key: the project's (PSRPT_SKIN_PUBKEY) unless given, as test/emotepacks.cpp does. */
@@ -39,6 +43,12 @@ class LiveEmotes : public QObject
 		int revision() const { return rev; }
 		QVariantList packList() const { return pack_list; }
 		QVariantList packData() const;
+		/** The packs that came as data, as "id@version": dataJson() gives each one's data. */
+		Q_INVOKABLE QStringList dataKeys() const;
+		/** One pack's data (its file's JSON without pictures and sounds) as text; "" for none. */
+		Q_INVOKABLE QString dataJson(const QString &pack) const;
+		/** Every pack's data as one JSON array (the overlay's list). */
+		QByteArray DataListJson() const;
 
 		/**
 		 * An emote's picture for an Image: the free pack's from the resources, a premium pack's as a data
@@ -65,8 +75,8 @@ class LiveEmotes : public QObject
 			int version = 0;
 			QHash<QString, QByteArray> pictures;
 			QHash<QString, QByteArray> sounds;
-			/** A look's pack (its file names it and its emotes): the JSON without pictures and sounds. */
-			QVariantMap data;
+			/** A look's pack (its file names it and its emotes): the JSON without pictures and sounds (compact). */
+			QByteArray data;
 		};
 
 		static QString Folder();

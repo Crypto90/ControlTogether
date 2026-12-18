@@ -9,6 +9,7 @@ import "../controls" as C
 import "../controls/nameplates.mjs" as Plates
 import "../controls/entrancemotion.js" as Entrance
 import "../controls/emotemotion.js" as Motion
+import "../controls/pieces.js" as Pieces
 
 // Your style (docs/emotes.md, docs/entrances.md, docs/controller-skins.md "Nameplates"): how you show up to your friends and in every session, apart from your
 // controller (Controller skins) and your stream (Stream scenes): a nameplate round your picture and in your
@@ -36,7 +37,41 @@ C.SettingsPage {
         return !!app && w === app.quickWindow && app.visible && app.visibility !== Window.Minimized;
     }
 
-    Component.onCompleted: if (page.skins) page.skins.refresh()
+    Component.onCompleted: {
+        if (page.skins)
+            page.skins.refresh();
+        for (let p = page.parent; p; p = p.parent) {
+            if (p.contentItem !== undefined && p.contentY !== undefined && p.flickableDirection !== undefined) {
+                page.flick = p;
+                break;
+            }
+        }
+    }
+
+    /** Whether a piece may sound when asked: the emote sounds on (below). */
+    readonly property bool soundsOn: !!Chiaki.alerts && !!Chiaki.alerts.hearEmote && Chiaki.settings.coplayEmoteSounds
+    function stopHearing() {
+        if (Chiaki.alerts && Chiaki.alerts.stopHearing)
+            Chiaki.alerts.stopHearing();
+    }
+    // A sound asked for here stops as the page goes
+    onOnScreenChanged: if (!onScreen) stopHearing()
+    onEnabledChanged: if (!enabled) stopHearing()
+    Component.onDestruction: stopHearing()
+
+    /** The settings' scrolling area the page stands in: its stages play only while they show in it. */
+    property Flickable flick: null
+    /** Whether `item` shows in the scrolling area now (again as it scrolls). */
+    function shows(item) {
+        const f = page.flick;
+        if (!f || !item)
+            return true;
+        f.contentY;
+        f.height;
+        f.contentHeight;
+        const p = item.mapToItem(f, 0, 0);
+        return p.y + item.height > 0 && p.y < f.height;
+    }
 
     /** The shop for oneself (Shop.qml, Main.showShop): a shelf, or one thing's page. */
     function shop(only, what) {
@@ -70,105 +105,107 @@ C.SettingsPage {
             textMinimum: 150
         }
 
-        Flow {
+        // One's own: the others are in the shop. Made as they come on the screen (a supporter has every one)
+        C.LazyGrid {
             id: plateGrid
             Layout.fillWidth: true
             Layout.leftMargin: 14
             Layout.rightMargin: 14
             Layout.topMargin: 4
             Layout.bottomMargin: 8
+            Layout.preferredHeight: implicitHeight
+            flick: page.flick
             spacing: 10
+            cardWidth: 112
+            cardHeight: 132
             readonly property string chosen: page.skins ? page.skins.plate : ""
+            model: [{ id: "", owned: true }].concat((page.skins ? page.skins.plates : []).filter((p) => p.owned))
 
-            Repeater {
-                // One's own: the others are in the shop
-                model: [{ id: "", owned: true }].concat((page.skins ? page.skins.plates : []).filter((p) => p.owned))
+            delegate: QQC.AbstractButton {
+                id: plateTile
+                required property var modelData
+                readonly property bool chosen: plateGrid.chosen === modelData.id
+                readonly property var plate: {
+                    if (page.skins)
+                        Plates.addPlatesOf(page.skins.platesRevision, () => page.skins.servedPlates || []);
+                    return Plates.nameplateOf(modelData.id);
+                }
+                width: 112
+                height: 132
+                enabled: modelData.owned
+                hoverEnabled: true
+                focusPolicy: Qt.StrongFocus
+                Accessible.role: Accessible.RadioButton
+                Accessible.checked: chosen
+                Accessible.name: (plate ? plate.name : qsTr("No nameplate")) + (modelData.owned ? "" : ". " + qsTr("Not yours yet"))
+                QQC.ToolTip.visible: hovered && !modelData.owned
+                QQC.ToolTip.delay: 400
+                QQC.ToolTip.text: modelData.sold === false ? qsTr("Never sold: bring three friends to ControlTogether (Friends, Bring your friends)")
+                                                           : qsTr("2 € on Ko-fi, or every nameplate while you're a supporter")
+                onClicked: page.skins.plate = modelData.id
 
-                QQC.AbstractButton {
-                    id: plateTile
-                    required property var modelData
-                    readonly property bool chosen: plateGrid.chosen === modelData.id
-                    readonly property var plate: {
-                        Plates.addPlates(page.skins ? page.skins.servedPlates || [] : []);
-                        return Plates.nameplateOf(modelData.id);
-                    }
-                    width: 112
-                    height: 132
-                    enabled: modelData.owned
-                    hoverEnabled: true
-                    focusPolicy: Qt.StrongFocus
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.checked: chosen
-                    Accessible.name: (plate ? plate.name : qsTr("No nameplate")) + (modelData.owned ? "" : ". " + qsTr("Not yours yet"))
-                    QQC.ToolTip.visible: hovered && !modelData.owned
-                    QQC.ToolTip.delay: 400
-                    QQC.ToolTip.text: modelData.sold === false ? qsTr("Never sold: bring three friends to ControlTogether (Friends, Bring your friends)")
-                                                               : qsTr("2 € on Ko-fi, or every nameplate while you're a supporter")
-                    onClicked: page.skins.plate = modelData.id
+                background: Rectangle {
+                    radius: 14
+                    color: plateTile.chosen ? Qt.rgba(1, 1, 1, 0.08) : plateTile.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+                    border.width: plateTile.chosen || plateTile.visualFocus ? 2 : 0
+                    border.color: C.Theme.focus
+                }
 
-                    background: Rectangle {
-                        radius: 14
-                        color: plateTile.chosen ? Qt.rgba(1, 1, 1, 0.08) : plateTile.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
-                        border.width: plateTile.chosen || plateTile.visualFocus ? 2 : 0
-                        border.color: C.Theme.focus
-                    }
+                contentItem: Item {
+                    opacity: plateTile.modelData.owned ? 1 : 0.55
 
-                    contentItem: Item {
-                        opacity: plateTile.modelData.owned ? 1 : 0.55
-
-                        C.Avatar {
-                            id: platePicture
-                            width: 52
-                            height: 52
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: 22
-                            source: Chiaki.settings.coplayAvatarUrl
-                            name: Chiaki.settings.coplayName || "?"
-                        }
-
-                        C.Nameplate {
-                            anchors.centerIn: platePicture
-                            radius: 26
-                            plateId: plateTile.modelData.id
-                            running: plateTile.hovered || plateTile.chosen
-                        }
-
-                        C.NameText {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: 88
-                            maxWidth: parent.width - 12
-                            pixelSize: 14
-                            plainColor: C.Theme.text
-                            text: Chiaki.settings.coplayName || qsTr("You")
-                            plateId: plateTile.modelData.id
-                        }
-
-                        Row {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: 110
-                            spacing: 3
-
-                            C.Icon {
-                                visible: !plateTile.modelData.owned || plateTile.chosen
-                                anchors.verticalCenter: parent.verticalCenter
-                                iconName: plateTile.chosen ? "check" : "lock"
-                                size: 11
-                                color: plateTile.chosen ? C.Theme.focus : C.Theme.textDim
-                            }
-
-                            Text {
-                                textFormat: Text.PlainText
-                                font.pixelSize: 11
-                                font.weight: Font.Bold
-                                color: plateTile.chosen ? C.Theme.focus : C.Theme.textDim
-                                text: plateTile.plate ? plateTile.plate.name : qsTr("None")
-                            }
-                        }
+                    C.Avatar {
+                        id: platePicture
+                        width: 52
+                        height: 52
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 22
+                        source: Chiaki.settings.coplayAvatarUrl
+                        name: Chiaki.settings.coplayName || "?"
                     }
 
-                    HoverHandler {
-                        cursorShape: plateTile.modelData.owned ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    C.Nameplate {
+                        anchors.centerIn: platePicture
+                        radius: 26
+                        plateId: plateTile.modelData.id
+                        running: plateTile.hovered || plateTile.chosen
                     }
+
+                    C.NameText {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 88
+                        maxWidth: parent.width - 12
+                        pixelSize: 14
+                        plainColor: C.Theme.text
+                        text: Chiaki.settings.coplayName || qsTr("You")
+                        plateId: plateTile.modelData.id
+                    }
+
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 110
+                        spacing: 3
+
+                        C.Icon {
+                            visible: !plateTile.modelData.owned || plateTile.chosen
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: plateTile.chosen ? "check" : "lock"
+                            size: 11
+                            color: plateTile.chosen ? C.Theme.focus : C.Theme.textDim
+                        }
+
+                        Text {
+                            textFormat: Text.PlainText
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            color: plateTile.chosen ? C.Theme.focus : C.Theme.textDim
+                            text: plateTile.plate ? plateTile.plate.name : qsTr("None")
+                        }
+                    }
+                }
+
+                HoverHandler {
+                    cursorShape: plateTile.modelData.owned ? Qt.PointingHandCursor : Qt.ArrowCursor
                 }
             }
         }
@@ -181,7 +218,7 @@ C.SettingsPage {
         note: qsTr("Seen by everybody already in a session when you come in: over their game picture, for a moment.")
 
         /** The looks' entrances that came as data (their style, colours, words), known to the motion before one plays. */
-        readonly property var entranceData: Entrance.setEntranceData(Chiaki.entrances ? Chiaki.entrances.entrances : [])
+        readonly property var entranceData: Pieces.entrances(Chiaki.entrances)
         /** The entrance worn ("" for Pop in). */
         readonly property string chosen: page.skins ? page.skins.entrance : ""
         /** The one on the stage: the one under the pointer or picked last, else the one worn. */
@@ -230,7 +267,7 @@ C.SettingsPage {
             Timer {
                 interval: 33
                 repeat: true
-                running: entranceStage.visible && page.enabled && page.onScreen && entranceStage.drawable
+                running: entranceStage.visible && page.enabled && page.onScreen && entranceStage.drawable && page.shows(entranceStage)
                 onTriggered: entranceStage.at = entranceStage.at > Entrance.ENTRANCE_SECONDS + 1.2 ? 0 : entranceStage.at + 0.033
             }
             Connections {
@@ -296,125 +333,137 @@ C.SettingsPage {
             }
         }
 
-        Flow {
+        // Made as they come on the screen
+        C.LazyGrid {
             id: entranceGrid
             Layout.fillWidth: true
             Layout.leftMargin: 14
             Layout.rightMargin: 14
             Layout.topMargin: 10
             Layout.bottomMargin: 8
+            Layout.preferredHeight: implicitHeight
+            flick: page.flick
             spacing: 10
+            cardWidth: 132
+            cardHeight: 96
             /** Pop in, then the apps' own and the looks' own one can wear: {id, owned, sold, look, kofi}. */
             readonly property var tiles: [{ id: "hello", owned: true, sold: true }].concat(page.skins ? page.skins.entrances : [])
+            model: entranceGrid.tiles
 
-            Repeater {
-                model: entranceGrid.tiles
+            delegate: QQC.AbstractButton {
+                id: entranceTile
+                required property var modelData
+                readonly property bool chosen: modelData.id === "hello" ? entranceGroup.chosen === "" : entranceGroup.chosen === modelData.id
+                readonly property string title: entranceGroup.nameOf(modelData.id)
+                readonly property string banner: Chiaki.entrances ? (Chiaki.entrances.revision, Chiaki.entrances.picture(modelData.id, "plate")) : ""
+                width: 132
+                height: 96
+                hoverEnabled: true
+                focusPolicy: Qt.StrongFocus
+                Accessible.role: Accessible.RadioButton
+                Accessible.checked: chosen
+                Accessible.name: title + (modelData.owned ? "" : ". " + qsTr("Not yours yet"))
+                QQC.ToolTip.visible: hovered && !modelData.owned
+                QQC.ToolTip.delay: 400
+                QQC.ToolTip.text: modelData.sold === false ? qsTr("Never sold: bring three friends to ControlTogether (Friends, Bring your friends)")
+                                                           : qsTr("2 € on Ko-fi, or every entrance while you're a supporter")
+                // Under the pointer or the keyboard's focus: on the stage. One's own is put on; another is only tried
+                onHoveredChanged: if (hovered) entranceGroup.previewId = modelData.id
+                onActiveFocusChanged: if (activeFocus) entranceGroup.previewId = modelData.id
+                // chosen (or tried): it arrives on the stage once more, with its sound (never on the pointer alone)
+                onClicked: {
+                    entranceGroup.previewId = modelData.id;
+                    entranceStage.at = 0;
+                    if (page.soundsOn)
+                        Chiaki.alerts.hearEntrance(modelData.id, false);
+                    if (modelData.owned && page.skins)
+                        page.skins.setEntrance(modelData.id === "hello" ? "" : modelData.id);
+                }
 
-                QQC.AbstractButton {
-                    id: entranceTile
-                    required property var modelData
-                    readonly property bool chosen: modelData.id === "hello" ? entranceGroup.chosen === "" : entranceGroup.chosen === modelData.id
-                    readonly property string title: entranceGroup.nameOf(modelData.id)
-                    readonly property string banner: Chiaki.entrances ? (Chiaki.entrances.revision, Chiaki.entrances.picture(modelData.id, "plate")) : ""
-                    width: 132
-                    height: 96
-                    hoverEnabled: true
-                    focusPolicy: Qt.StrongFocus
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.checked: chosen
-                    Accessible.name: title + (modelData.owned ? "" : ". " + qsTr("Not yours yet"))
-                    QQC.ToolTip.visible: hovered && !modelData.owned
-                    QQC.ToolTip.delay: 400
-                    QQC.ToolTip.text: modelData.sold === false ? qsTr("Never sold: bring three friends to ControlTogether (Friends, Bring your friends)")
-                                                               : qsTr("2 € on Ko-fi, or every entrance while you're a supporter")
-                    // Under the pointer or the keyboard's focus: on the stage. One's own is put on; another is only tried
-                    onHoveredChanged: if (hovered) entranceGroup.previewId = modelData.id
-                    onActiveFocusChanged: if (activeFocus) entranceGroup.previewId = modelData.id
-                    onClicked: {
-                        entranceGroup.previewId = modelData.id;
-                        entranceStage.at = 0;
-                        if (modelData.owned && page.skins)
-                            page.skins.setEntrance(modelData.id === "hello" ? "" : modelData.id);
+                background: Rectangle {
+                    radius: 14
+                    color: entranceTile.chosen ? Qt.rgba(1, 1, 1, 0.08) : entranceTile.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+                    border.width: entranceTile.chosen || entranceTile.visualFocus ? 2 : 0
+                    border.color: C.Theme.focus
+                }
+
+                contentItem: Item {
+                    // The entrance's banner, as small as a tile takes it
+                    Item {
+                        id: bannerBox
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 12
+                        width: 112
+                        height: 34
+                        opacity: entranceTile.modelData.owned ? 1 : 0.55
+
+                        Image {
+                            id: bannerImage
+                            anchors.fill: parent
+                            visible: entranceTile.banner !== ""
+                            source: entranceTile.banner
+                            sourceSize.width: 224
+                            sourceSize.height: 68
+                            fillMode: Image.PreserveAspectFit
+                            smooth: entranceTile.modelData.id !== "pixel"
+                            asynchronous: true
+                        }
+
+                        // Until its drawing is here: a quiet placeholder (no box in the entrance's colour)
+                        C.Shimmer {
+                            anchors.fill: parent
+                            radius: 8
+                            waiting: bannerImage.status !== Image.Ready && !bannerWait.done
+                            Timer {
+                                id: bannerWait
+                                property bool done: false
+                                interval: 15000
+                                running: bannerImage.status !== Image.Ready
+                                onTriggered: done = true
+                            }
+                        }
                     }
 
-                    background: Rectangle {
-                        radius: 14
-                        color: entranceTile.chosen ? Qt.rgba(1, 1, 1, 0.08) : entranceTile.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
-                        border.width: entranceTile.chosen || entranceTile.visualFocus ? 2 : 0
-                        border.color: C.Theme.focus
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 54
+                        width: parent.width - 8
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        font.pixelSize: 13
+                        font.weight: Font.ExtraBold
+                        color: C.Theme.text
+                        opacity: entranceTile.modelData.owned ? 1 : 0.55
+                        text: entranceTile.title
                     }
 
-                    contentItem: Item {
-                        // The entrance's banner, as small as a tile takes it
-                        Item {
-                            id: bannerBox
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: 12
-                            width: 112
-                            height: 34
-                            opacity: entranceTile.modelData.owned ? 1 : 0.55
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 74
+                        spacing: 3
 
-                            Rectangle {
-                                anchors.fill: parent
-                                visible: entranceTile.banner === ""
-                                radius: 8
-                                color: Entrance.entranceOf(entranceTile.modelData.id).color || "#8c52ff"
-                                opacity: 0.35
-                            }
-
-                            Image {
-                                anchors.fill: parent
-                                visible: entranceTile.banner !== ""
-                                source: entranceTile.banner
-                                sourceSize.width: 224
-                                sourceSize.height: 68
-                                fillMode: Image.PreserveAspectFit
-                                smooth: entranceTile.modelData.id !== "pixel"
-                                asynchronous: true
-                            }
+                        C.Icon {
+                            visible: !entranceTile.modelData.owned || entranceTile.chosen
+                            anchors.verticalCenter: parent.verticalCenter
+                            iconName: entranceTile.chosen ? "check" : "lock"
+                            size: 11
+                            color: entranceTile.chosen ? C.Theme.focus : C.Theme.textDim
                         }
 
                         Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: 54
-                            width: parent.width - 8
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
                             textFormat: Text.PlainText
-                            font.pixelSize: 13
-                            font.weight: Font.ExtraBold
-                            color: C.Theme.text
-                            opacity: entranceTile.modelData.owned ? 1 : 0.55
-                            text: entranceTile.title
-                        }
-
-                        Row {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: 74
-                            spacing: 3
-
-                            C.Icon {
-                                visible: !entranceTile.modelData.owned || entranceTile.chosen
-                                anchors.verticalCenter: parent.verticalCenter
-                                iconName: entranceTile.chosen ? "check" : "lock"
-                                size: 11
-                                color: entranceTile.chosen ? C.Theme.focus : C.Theme.textDim
-                            }
-
-                            Text {
-                                textFormat: Text.PlainText
-                                font.pixelSize: 11
-                                font.weight: Font.Bold
-                                color: entranceTile.chosen ? C.Theme.focus : C.Theme.textDim
-                                text: entranceTile.chosen ? qsTr("In use") : entranceTile.modelData.owned ? qsTr("Use")
-                                      : entranceTile.modelData.sold === false ? qsTr("Bring 3 friends") : qsTr("2 € · Ko-fi")
-                            }
+                            font.pixelSize: 11
+                            font.weight: Font.Bold
+                            color: entranceTile.chosen ? C.Theme.focus : C.Theme.textDim
+                            text: entranceTile.chosen ? qsTr("In use") : entranceTile.modelData.owned ? qsTr("Use")
+                                  : entranceTile.modelData.sold === false ? qsTr("Bring 3 friends") : qsTr("2 € · Ko-fi")
                         }
                     }
+                }
 
-                    HoverHandler {
-                        cursorShape: Qt.PointingHandCursor
-                    }
+                HoverHandler {
+                    cursorShape: Qt.PointingHandCursor
                 }
             }
         }
@@ -439,7 +488,7 @@ C.SettingsPage {
             return out;
         }
         /** The packs whose files are here: their emotes, names and colours. */
-        readonly property var known: Motion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : [])
+        readonly property var known: Pieces.packs(Chiaki.emotes)
         readonly property string chosen: emoteGroup.ownIds.indexOf(Chiaki.settings.coplayEmotePack) >= 0 ? Chiaki.settings.coplayEmotePack : "free"
         readonly property var chosenPack: emoteGroup.known.find((p) => p.id === emoteGroup.chosen) || null
         function nameOf(id) {
@@ -476,11 +525,49 @@ C.SettingsPage {
 
             property real t: 0
             property int hoveredIndex: -1
+            /** The pack just chosen: its eight with their sounds, once through. */
+            property bool hearing: false
+            property int heard: 0
+            property int alive: -1
+            function hearAll() {
+                emoteStage.hoveredIndex = -1;
+                emoteStage.t = 0;
+                emoteStage.alive = -1;
+                emoteStage.heard = 0;
+                emoteStage.hearing = true;
+            }
+            /** One emote now with its sound (tapped). */
+            function hearOne(index) {
+                emoteStage.hearing = false;
+                emoteStage.hoveredIndex = index;
+                emoteStage.t = 0;
+                const pack = emoteGroup.chosenPack;
+                if (page.soundsOn && pack && pack.emotes[index])
+                    Chiaki.alerts.hearEmote(emoteGroup.chosen, pack.emotes[index].id, false);
+            }
             Timer {
                 interval: 33
                 repeat: true
-                running: emoteStage.visible && page.enabled && page.onScreen && !!emoteGroup.chosenPack
-                onTriggered: emoteStage.t += 0.033
+                running: emoteStage.visible && page.enabled && page.onScreen && !!emoteGroup.chosenPack && page.shows(emoteStage)
+                onTriggered: {
+                    emoteStage.t += 0.033;
+                    if (!emoteStage.hearing)
+                        return;
+                    const pack = emoteGroup.chosenPack;
+                    const n = pack ? pack.emotes.length : 0;
+                    const now = n ? Math.floor(emoteStage.t / 1.3) % n : -1;
+                    if (now === emoteStage.alive)
+                        return;
+                    emoteStage.alive = now;
+                    // once through, then quiet again
+                    if (emoteStage.heard >= n || !page.soundsOn) {
+                        emoteStage.hearing = false;
+                        return;
+                    }
+                    emoteStage.heard++;
+                    Chiaki.alerts.hearEmote(emoteGroup.chosen, pack.emotes[now].id, false);
+                }
+                onRunningChanged: if (!running) emoteStage.hearing = false
             }
 
             Row {
@@ -521,7 +608,10 @@ C.SettingsPage {
                         }
 
                         HoverHandler {
+                            cursorShape: Qt.PointingHandCursor
                             onHoveredChanged: {
+                                if (emoteStage.hearing)
+                                    return;
                                 if (hovered) {
                                     emoteStage.hoveredIndex = emoteCell.index;
                                     emoteStage.t = 0;
@@ -529,6 +619,10 @@ C.SettingsPage {
                                     emoteStage.hoveredIndex = -1;
                                 }
                             }
+                        }
+                        // a tap: this one, with its sound (the pointer alone plays it quiet)
+                        TapHandler {
+                            onTapped: emoteStage.hearOne(emoteCell.index)
                         }
                     }
                 }
@@ -544,156 +638,177 @@ C.SettingsPage {
             }
         }
 
-        // One's own packs, each by three of its emotes; the others are in the shop
-        Flow {
+        // One's own packs, each by three of its emotes, then More packs; the others are in the shop. Made as they come on
+        // the screen
+        C.LazyGrid {
             id: packGrid
             Layout.fillWidth: true
             Layout.leftMargin: 14
             Layout.rightMargin: 14
             Layout.topMargin: 10
             Layout.bottomMargin: 4
+            Layout.preferredHeight: implicitHeight
+            flick: page.flick
             spacing: 10
+            cardWidth: 132
+            cardHeight: 96
+            model: emoteGroup.ownIds.concat(["+more"])
 
-            Repeater {
-                model: emoteGroup.ownIds
+            delegate: Item {
+                id: packCell
+                required property string modelData
+                width: 132
+                height: 96
 
-                QQC.AbstractButton {
-                    id: packTile
-                    required property string modelData
-                    readonly property bool chosen: emoteGroup.chosen === modelData
-                    readonly property var pack: emoteGroup.known.find((p) => p.id === packTile.modelData) || null
-                    width: 132
-                    height: 96
-                    hoverEnabled: true
-                    focusPolicy: Qt.StrongFocus
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.checked: chosen
-                    Accessible.name: emoteGroup.nameOf(modelData)
-                    onClicked: Chiaki.settings.coplayEmotePack = modelData
+                Loader {
+                    anchors.fill: parent
+                    active: packCell.modelData !== "+more"
+                    sourceComponent: QQC.AbstractButton {
+                        id: packTile
+                        readonly property string modelData: packCell.modelData
+                        readonly property bool chosen: emoteGroup.chosen === modelData
+                        readonly property var pack: emoteGroup.known.find((p) => p.id === packTile.modelData) || null
+                        width: 132
+                        height: 96
+                        hoverEnabled: true
+                        focusPolicy: Qt.StrongFocus
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.checked: chosen
+                        Accessible.name: emoteGroup.nameOf(modelData)
+                        // chosen: its eight play once through with their sounds
+                        onClicked: {
+                            Chiaki.settings.coplayEmotePack = modelData;
+                            emoteStage.hearAll();
+                        }
 
-                    background: Rectangle {
-                        radius: 14
-                        color: packTile.chosen ? Qt.rgba(1, 1, 1, 0.08) : packTile.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
-                        border.width: packTile.chosen || packTile.visualFocus ? 2 : 0
-                        border.color: C.Theme.focus
-                    }
+                        background: Rectangle {
+                            radius: 14
+                            color: packTile.chosen ? Qt.rgba(1, 1, 1, 0.08) : packTile.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"
+                            border.width: packTile.chosen || packTile.visualFocus ? 2 : 0
+                            border.color: C.Theme.focus
+                        }
 
-                    contentItem: Item {
-                        // Three of its emotes, the middle one in front
-                        Row {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: 8
-                            spacing: -8
-                            Repeater {
-                                model: packTile.pack ? packTile.pack.emotes.slice(0, 3) : []
-                                Image {
-                                    required property var modelData
-                                    required property int index
-                                    width: index === 1 ? 44 : 36
-                                    height: width
-                                    anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                                    z: index === 1 ? 1 : 0
-                                    rotation: index === 0 ? -10 : index === 2 ? 10 : 0
-                                    fillMode: Image.PreserveAspectFit
-                                    smooth: true
-                                    sourceSize.width: 96
-                                    source: packTile.modelData === "free" ? "qrc:/emotes/free/" + modelData.id + ".svg"
-                                            : Chiaki.emotes ? (Chiaki.emotes.revision, Chiaki.emotes.picture(packTile.modelData, modelData.id)) : ""
+                        contentItem: Item {
+                            // Three of its emotes, the middle one in front
+                            Row {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 8
+                                spacing: -8
+                                Repeater {
+                                    model: packTile.pack ? packTile.pack.emotes.slice(0, 3) : []
+                                    Image {
+                                        required property var modelData
+                                        required property int index
+                                        width: index === 1 ? 44 : 36
+                                        height: width
+                                        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+                                        z: index === 1 ? 1 : 0
+                                        rotation: index === 0 ? -10 : index === 2 ? 10 : 0
+                                        fillMode: Image.PreserveAspectFit
+                                        smooth: true
+                                        sourceSize.width: 96
+                                        source: packTile.modelData === "free" ? "qrc:/emotes/free/" + modelData.id + ".svg"
+                                                : Chiaki.emotes ? (Chiaki.emotes.revision, Chiaki.emotes.picture(packTile.modelData, modelData.id)) : ""
+                                    }
+                                }
+                            }
+
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 56
+                                width: parent.width - 8
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                font.pixelSize: 13
+                                font.weight: Font.ExtraBold
+                                color: C.Theme.text
+                                text: emoteGroup.nameOf(packTile.modelData)
+                            }
+
+                            Row {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 76
+                                spacing: 3
+
+                                C.Icon {
+                                    visible: packTile.chosen
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    iconName: "check"
+                                    size: 11
+                                    color: C.Theme.focus
+                                }
+
+                                Text {
+                                    textFormat: Text.PlainText
+                                    font.pixelSize: 11
+                                    font.weight: Font.Bold
+                                    color: packTile.chosen ? C.Theme.focus : C.Theme.textDim
+                                    text: packTile.chosen ? qsTr("In use") : qsTr("Use")
                                 }
                             }
                         }
 
-                        Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: 56
-                            width: parent.width - 8
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            textFormat: Text.PlainText
-                            font.pixelSize: 13
-                            font.weight: Font.ExtraBold
-                            color: C.Theme.text
-                            text: emoteGroup.nameOf(packTile.modelData)
+                        HoverHandler {
+                            cursorShape: Qt.PointingHandCursor
+                        }
+                    }
+                }
+
+                // More packs: the shop's emote packs
+                Loader {
+                    anchors.fill: parent
+                    active: packCell.modelData === "+more"
+                    sourceComponent: QQC.AbstractButton {
+                        id: morePacks
+                        width: 132
+                        height: 96
+                        hoverEnabled: true
+                        focusPolicy: Qt.StrongFocus
+                        Accessible.name: qsTr("More emote packs in the shop")
+                        onClicked: page.shop("emotes", "")
+
+                        background: Rectangle {
+                            radius: 14
+                            color: morePacks.hovered ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.025)
+                            border.width: 1
+                            border.color: morePacks.visualFocus ? C.Theme.focus : C.Theme.line
                         }
 
-                        Row {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: 76
-                            spacing: 3
-
+                        contentItem: Item {
                             C.Icon {
-                                visible: packTile.chosen
-                                anchors.verticalCenter: parent.verticalCenter
-                                iconName: "check"
-                                size: 11
-                                color: C.Theme.focus
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 18
+                                iconName: "gift"
+                                size: 26
+                                color: C.Theme.textSoft
                             }
 
                             Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 56
+                                textFormat: Text.PlainText
+                                font.pixelSize: 13
+                                font.weight: Font.ExtraBold
+                                color: C.Theme.text
+                                text: qsTr("More packs")
+                            }
+
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 76
                                 textFormat: Text.PlainText
                                 font.pixelSize: 11
                                 font.weight: Font.Bold
-                                color: packTile.chosen ? C.Theme.focus : C.Theme.textDim
-                                text: packTile.chosen ? qsTr("In use") : qsTr("Use")
+                                color: C.Theme.textDim
+                                text: qsTr("In the shop")
                             }
                         }
+
+                        HoverHandler {
+                            cursorShape: Qt.PointingHandCursor
+                        }
                     }
-
-                    HoverHandler {
-                        cursorShape: Qt.PointingHandCursor
-                    }
-                }
-            }
-
-            // More packs: the shop's emote packs
-            QQC.AbstractButton {
-                id: morePacks
-                width: 132
-                height: 96
-                hoverEnabled: true
-                focusPolicy: Qt.StrongFocus
-                Accessible.name: qsTr("More emote packs in the shop")
-                onClicked: page.shop("emotes", "")
-
-                background: Rectangle {
-                    radius: 14
-                    color: morePacks.hovered ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(1, 1, 1, 0.025)
-                    border.width: 1
-                    border.color: morePacks.visualFocus ? C.Theme.focus : C.Theme.line
-                }
-
-                contentItem: Item {
-                    C.Icon {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: 18
-                        iconName: "gift"
-                        size: 26
-                        color: C.Theme.textSoft
-                    }
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: 56
-                        textFormat: Text.PlainText
-                        font.pixelSize: 13
-                        font.weight: Font.ExtraBold
-                        color: C.Theme.text
-                        text: qsTr("More packs")
-                    }
-
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: 76
-                        textFormat: Text.PlainText
-                        font.pixelSize: 11
-                        font.weight: Font.Bold
-                        color: C.Theme.textDim
-                        text: qsTr("In the shop")
-                    }
-                }
-
-                HoverHandler {
-                    cursorShape: Qt.PointingHandCursor
                 }
             }
         }

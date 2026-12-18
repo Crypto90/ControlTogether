@@ -372,7 +372,7 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 	// The looks' entrances that came as data (style, colours, words), and their typefaces
 	else if(path == "/entrances/list.json")
 		Respond(socket, 200, "application/json",
-			QJsonDocument(QJsonArray::fromVariantList(entrances ? entrances->entranceData() : QVariantList())).toJson(QJsonDocument::Compact));
+			entrances ? entrances->DataListJson() : QByteArray("[]"));
 	else if(path.startsWith("/entrances/font/"))
 	{
 		static const QRegularExpression name("^/entrances/font/([a-z0-9-]+)\\.ttf$");
@@ -396,7 +396,7 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 	// The looks' packs that came as data (their names, motions and colours), for the page's motions
 	else if(path == "/emotes/packs.json")
 		Respond(socket, 200, "application/json",
-			QJsonDocument(QJsonArray::fromVariantList(emotes ? emotes->packData() : QVariantList())).toJson(QJsonDocument::Compact));
+			emotes ? emotes->DataListJson() : QByteArray("[]"));
 	else if(path.startsWith("/img/emotes/"))
 	{
 		static const QRegularExpression name("^/img/emotes/([a-z0-9-]+)/([a-z0-9-]+)\\.svg$");

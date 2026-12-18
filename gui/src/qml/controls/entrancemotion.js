@@ -54,6 +54,11 @@ const ENTRANCES = [
 const DATA_ENTRANCES = new Map();
 let entranceSource = null;
 let entranceCache = null;
+/**
+ * Each file's entrance as taken, by "id@version": a list read again takes only what is new, and keeps what was
+ * found of a recorded motion (the app reads its whole list again whenever a file comes).
+ */
+const TAKEN = new Map();
 
 /** The entrances the host never counts as sold (coplay/entrances.h EntranceSold): Kindred, earned with Bring your friends. */
 const EARNED_IDS = ['kindred'];
@@ -84,12 +89,15 @@ const HEX6 = /^#[0-9a-f]{6}$/i;
 const STYLES = { drop, rise, mist, flicker, ember, stamp, swing, assemble, deal };
 const ID = /^[a-z0-9-]{1,32}$/;
 
-/** An entrance file's JSON as an entrance of this list, or null. */
-function entranceData(json) {
+/**
+ * An entrance file's JSON as an entrance of this list, or null. Lazy (the lists take it so): a recorded motion's
+ * frames are checked as it first plays (timelineTake(): one that is not one plays nothing), not all of it now.
+ */
+function entranceData(json, lazy = false) {
   if (!json || typeof json !== 'object' || !ID.test(json.id) || ENTRANCES.some((e) => e.id === json.id)) return null;
   if (typeof json.name !== 'string' || !json.name.trim() || json.name.length > 40) return null;
   // a style of this file's, or its own motion recorded
-  const timeline = json.timeline === undefined ? null : timelineData(json.timeline);
+  const timeline = json.timeline === undefined ? null : timelineData(json.timeline, lazy);
   if (json.timeline !== undefined ? !timeline : !Object.prototype.hasOwnProperty.call(STYLES, json.style)) return null;
   // the style's colours by their names
   const palette = {};
@@ -143,13 +151,53 @@ function setEntranceData(list) {
   return allEntrances();
 }
 
-/** One entrance's data from its file's JSON. Whether it was taken. */
+/** One entrance's data from its file's JSON, taken once a version (a file's "version"). Whether it was taken. */
 function addEntranceData(json) {
-  const e = entranceData(json);
+  const key = json && typeof json === 'object' && Number.isInteger(json.version) ? `${json.id}@${json.version}` : '';
+  const e = key && TAKEN.has(key) ? TAKEN.get(key) : entranceData(json, true);
+  if (key) TAKEN.set(key, e);
   if (!e) return false;
   DATA_ENTRANCES.set(e.id, e);
   entranceCache = null;
   return true;
+}
+
+/**
+ * The entrances that came as data, as the app lists them: `keys` their "id@version", `json(id)` one's data (its
+ * file's JSON as an object). Only those not taken yet are read; those no longer listed are forgotten. Cheap when
+ * nothing changed: the app's list holds every file's recorded motion, too much to read whole for each change.
+ * Returns allEntrances().
+ */
+function syncEntranceData(keys, json) {
+  const listed = new Set();
+  for (const key of Array.from(keys || [])) {
+    const k = String(key);
+    const id = k.slice(0, k.lastIndexOf('@'));
+    if (!ID.test(id)) continue;
+    listed.add(id);
+    if (!TAKEN.has(k)) {
+      let data = null;
+      try {
+        data = json(id);
+      } catch (e) {
+        data = null;
+      }
+      TAKEN.set(k, data && data.id === id ? entranceData(data, true) : null);
+    }
+    const e = TAKEN.get(k);
+    if (e && DATA_ENTRANCES.get(id) !== e) {
+      DATA_ENTRANCES.set(id, e);
+      entranceCache = null;
+    }
+  }
+  for (const id of [...DATA_ENTRANCES.keys()]) {
+    if (!listed.has(id)) {
+      DATA_ENTRANCES.delete(id);
+      entranceCache = null;
+    }
+  }
+  entranceSource = null;
+  return allEntrances();
 }
 
 /** Every entrance this app knows: its own, then those that came as data (by name). */
@@ -462,52 +510,120 @@ function encodeTimelineFrame(f, tables, g = []) {
   return out;
 }
 
-/** A take's frame from `at` as its values and their kinds, or null where it is not one (out of its tables). */
-function frameValues(data, at, tl) {
-  const vals = [];
-  const kinds = [];
-  let i = at;
-  const take = (kind) => {
-    if (i >= data.length) return null;
+/** A line's points among a piece's fields (its count, then the numbers), beside N, COLOUR, DRAWING and TEXT. */
+const POINTS = 6;
+/** The kinds of FRAME's values, and of each piece's fields by its kind's index: a frame is read without looking them up. */
+const FRAME_KINDS = FRAME.map(([, type]) => TYPE[type]);
+const PIECE_FIELDS = PIECE_KINDS.map((kind) => PIECES[kind].map(([, type]) => (type === 'p' ? POINTS : TYPE[type])));
+const FILL_KINDS = [COLOUR];
+const GHOST_KINDS = [DRAWING, N, N, N];
+const NUMBER_KINDS = [N];
+
+/**
+ * Values of the kinds `kinds` from data at i (each a whole number, a colour, drawing or text one of the timeline's
+ * tables): where they end, or -1 where they are not. Into `vals` where one is given (a frame drawn), else checked.
+ */
+function readKinds(data, i, kinds, tl, vals) {
+  const n = data.length;
+  for (let k = 0; k < kinds.length; k++) {
+    const kind = kinds[k];
+    if (i < 0 || i >= n) return -1;
     const v = data[i++];
-    if (!Number.isInteger(v) || Math.abs(v) > 1e7) return null;
-    if (kind === COLOUR && !(v >= 0 && v < tl.colours.length)) return null;
-    if (kind === DRAWING && !(v >= 0 && v < tl.art.length)) return null;
-    if (kind === TEXT && !(v >= 0 && v < tl.texts.length)) return null;
-    vals.push(v);
-    kinds.push(kind);
-    return v;
-  };
-  const count = (max) => {
-    const n = take(COUNT);
-    return n !== null && n >= 0 && n <= max ? n : null;
-  };
-  for (const [, type] of FRAME) if (take(TYPE[type]) === null) return null;
-  const fills = count(6);
-  if (fills === null || fills < 1) return null;
-  for (let k = 0; k < fills; k++) if (take(COLOUR) === null) return null;
-  const ghosts = count(8);
-  if (ghosts === null) return null;
-  for (let k = 0; k < ghosts; k++) if (take(DRAWING) === null || take(N) === null || take(N) === null || take(N) === null) return null;
-  const gs = count(8);
-  if (gs === null) return null;
-  for (let k = 0; k < gs; k++) if (take(N) === null) return null;
+    if (!Number.isInteger(v) || v > 1e7 || v < -1e7) return -1;
+    if (kind === POINTS) {
+      if (v < 0 || v > 64 || v % 2 || i + v > n) return -1;
+      if (vals) vals.push(v);
+      for (let q = 0; q < v; q++) {
+        const p = data[i++];
+        if (!Number.isInteger(p) || p > 1e7 || p < -1e7) return -1;
+        if (vals) vals.push(p);
+      }
+      continue;
+    }
+    if (kind === COLOUR ? !(v >= 0 && v < tl.colours.length) : kind === DRAWING ? !(v >= 0 && v < tl.art.length)
+      : kind === TEXT ? !(v >= 0 && v < tl.texts.length) : false) return -1;
+    if (vals) vals.push(v);
+  }
+  return i;
+}
+
+/** How many follow (from min to max) at i, then that many runs of `kinds`: where they end, or -1. */
+function readCounted(data, i, min, max, kinds, tl, vals) {
+  if (i < 0 || i >= data.length) return -1;
+  const c = data[i++];
+  if (!Number.isInteger(c) || c < min || c > max) return -1;
+  if (vals) vals.push(c);
+  for (let k = 0; k < c && i >= 0; k++) i = readKinds(data, i, kinds, tl, vals);
+  return i;
+}
+
+/** Each piece's number of fields by its kind's index, and where a line's points count stands among them (-1: none). */
+const PIECE_SIZES = PIECE_FIELDS.map((f) => f.length);
+const PIECE_POINTS = PIECE_FIELDS.map((f) => f.indexOf(POINTS));
+
+/**
+ * Where a take's frame from `at` ends, by its counts and kinds alone (its values are checked as it is drawn,
+ * frameEnd()): a recorded motion is found quickly as it first plays. -1 where its counts are not.
+ */
+function frameSkip(data, at) {
+  const n = data.length;
+  const count = (i, min, max) => (i >= 0 && i < n && Number.isInteger(data[i]) && data[i] >= min && data[i] <= max ? data[i] : -1);
+  let i = at + FRAME_KINDS.length;
+  let c = count(i, 1, 6);
+  if (c < 0) return -1;
+  i += 1 + c;
+  c = count(i, 0, 8);
+  if (c < 0) return -1;
+  i += 1 + 4 * c;
+  c = count(i, 0, 8);
+  if (c < 0) return -1;
+  i += 1 + c;
   for (let l = 0; l < LISTS.length; l++) {
-    const n = count(240);
-    if (n === null) return null;
-    for (let k = 0; k < n; k++) {
-      const kind = take(KIND);
-      if (kind === null || !(kind >= 0 && kind < PIECE_KINDS.length)) return null;
-      for (const [, type] of PIECES[PIECE_KINDS[kind]]) {
-        if (type === 'p') {
-          const pts = count(64);
-          if (pts === null || pts % 2) return null;
-          for (let q = 0; q < pts; q++) if (take(N) === null) return null;
-        } else if (take(TYPE[type]) === null) return null;
+    c = count(i, 0, 240);
+    if (c < 0) return -1;
+    i++;
+    for (let k = 0; k < c; k++) {
+      const kind = count(i, 0, PIECE_SIZES.length - 1);
+      if (kind < 0) return -1;
+      i++;
+      const at = PIECE_POINTS[kind];
+      if (at >= 0) {
+        // the fields before its points, its points' count and points, the fields after them
+        const pts = count(i + at, 0, 64);
+        if (pts < 0 || pts % 2) return -1;
+        i += PIECE_SIZES[kind] + pts;
+      } else {
+        i += PIECE_SIZES[kind];
       }
     }
   }
-  return { end: i, vals, kinds };
+  return i <= n ? i : -1;
+}
+
+/**
+ * A take's frame from `at`: where the next one begins, or -1 where it is not one (out of its tables). Its values
+ * (the counts and the pieces' kinds among them) go into `vals` where one is given, in order, for fillFrame().
+ */
+function frameEnd(data, at, tl, vals = null) {
+  let i = readKinds(data, at, FRAME_KINDS, tl, vals);
+  i = readCounted(data, i, 1, 6, FILL_KINDS, tl, vals);
+  i = readCounted(data, i, 0, 8, GHOST_KINDS, tl, vals);
+  i = readCounted(data, i, 0, 8, NUMBER_KINDS, tl, vals);
+  for (let l = 0; l < LISTS.length; l++) {
+    if (i < 0 || i >= data.length) return -1;
+    const c = data[i++];
+    if (!Number.isInteger(c) || c < 0 || c > 240) return -1;
+    if (vals) vals.push(c);
+    for (let k = 0; k < c; k++) {
+      if (i >= data.length) return -1;
+      const kind = data[i++];
+      if (!Number.isInteger(kind) || kind < 0 || kind >= PIECE_FIELDS.length) return -1;
+      if (vals) vals.push(kind);
+      i = readKinds(data, i, PIECE_FIELDS[kind], tl, vals);
+      if (i < 0) return -1;
+    }
+  }
+  return i;
 }
 
 /** Puts a frame's values into f (the player's colour for "accent"); returns its letters' numbers. */
@@ -605,8 +721,11 @@ function lettersData(L, tl, takes) {
   return out;
 }
 
-/** A timeline (an entrance file's "timeline"), checked and ready to play, or null. */
-function timelineData(json) {
+/**
+ * A timeline (an entrance file's "timeline"), checked and ready to play, or null. Lazy: its takes' frames are found
+ * and checked as each first plays (timelineTake()), not all now.
+ */
+function timelineData(json, lazy = false) {
   if (!json || typeof json !== 'object' || !Number.isInteger(json.fps) || json.fps < 10 || json.fps > 120) return null;
   const strings = (a, max, re) => Array.isArray(a) && a.length >= 1 && a.length <= max && a.every((v) => typeof v === 'string' && re.test(v));
   if (!strings(json.colours, 96, /^(#[0-9a-f]{6}|accent)$/i) || !strings(json.art, 24, ID)) return null;
@@ -615,25 +734,54 @@ function timelineData(json) {
   const takes = json.variants;
   if (!Array.isArray(takes) || takes.length < 1 || takes.length > 4) return null;
   if (!Array.isArray(json.seeds) || json.seeds.length !== takes.length || !json.seeds.every((v) => Number.isInteger(v) && v >= 0 && v < 2 ** 31)) return null;
-  const frames = Math.ceil(ENTRANCE_SECONDS * json.fps) + 1;
+  tl.frames = Math.ceil(ENTRANCE_SECONDS * json.fps) + 1;
   tl.variants = [];
   for (const data of takes) {
     if (!Array.isArray(data) || data.length > 400000) return null;
-    const starts = [];
-    let at = 0;
-    while (at < data.length) {
-      if (starts.length >= frames) return null;
-      const read = frameValues(data, at, tl);
-      if (!read) return null;
-      starts.push(at);
-      at = read.end;
-    }
-    if (starts.length !== frames) return null;
-    tl.variants.push({ data, starts });
+    tl.variants.push({ data, starts: null, bad: false });
   }
   tl.seeds = json.seeds;
   tl.letters = lettersData(json.letters, tl, takes.length);
-  return tl.letters ? tl : null;
+  if (!tl.letters) return null;
+  // every take's frames now and every value checked, unless lazy (then each take found as it first plays, each frame's
+  // values checked as it is drawn)
+  tl.lazy = !!lazy;
+  for (let take = 0; !lazy && take < tl.variants.length; take++) if (!timelineTake(tl, take)) return null;
+  return tl;
+}
+
+/**
+ * A take of a timeline with its frames found and checked (a recorded motion is large: found as it first plays, and
+ * lazily only as far as frame `upTo`, the rest as it plays on); null for one that is not one (a frame out of its
+ * tables, too few or too many).
+ */
+function timelineTake(tl, take, upTo = Infinity) {
+  const v = tl.variants[take];
+  if (!v || v.bad) return null;
+  if (!v.starts) {
+    v.starts = [];
+    v.at = 0;
+  }
+  const want = Math.min(tl.frames, upTo + 1);
+  while (v.at < v.data.length && v.starts.length < want) {
+    const end = tl.lazy ? frameSkip(v.data, v.at) : frameEnd(v.data, v.at, tl);
+    if (end < 0) {
+      v.bad = true;
+      return null;
+    }
+    v.starts.push(v.at);
+    v.at = end;
+  }
+  // found all of it: exactly its frames
+  if (v.at >= v.data.length ? v.starts.length !== tl.frames : v.starts.length >= tl.frames) {
+    v.bad = true;
+    return null;
+  }
+  if (v.starts.length < want) {
+    v.bad = true;
+    return null;
+  }
+  return v;
 }
 
 /** The letters of a name of n at t, as the timeline's "letters" say; and its bits, cursor and font. */
@@ -706,15 +854,36 @@ function timelineLetters(f, L, tl, take, g, t, seed, name) {
  */
 function replayTimeline(f, tl, t, seed, name, accent) {
   const take = (seed >>> 0) % tl.variants.length;
-  const v = tl.variants[take];
-  const last = v.starts.length - 1;
   const pos = Math.max(0, t * tl.fps);
+  // as far as the frame after this one
+  const v = timelineTake(tl, take, Math.floor(pos + 1e-6) + 1);
+  // a take that is not one plays nothing
+  if (!v) {
+    f.group.o = 0;
+    f.title.o = 0;
+    f.avatar.o = 0;
+    f.plate.o = 0;
+    return;
+  }
+  const last = tl.frames - 1;
   const i0 = Math.min(last, Math.floor(pos + 1e-6));
-  let g = fillFrame(f, frameValues(v.data, v.starts[i0], tl).vals, tl, accent);
+  const vals = [];
+  // a frame whose values are not (a take found by its counts alone): nothing
+  if (frameEnd(v.data, v.starts[i0], tl, vals) !== (i0 < last ? v.starts[i0 + 1] : v.data.length)) {
+    f.group.o = 0;
+    f.title.o = 0;
+    f.avatar.o = 0;
+    f.plate.o = 0;
+    return;
+  }
+  let g = fillFrame(f, vals, tl, accent);
   // the letters' numbers move smoothly (a light's place, a fade): those between two frames
   const u = pos - i0;
   if (g.length && i0 < last && u > 1e-6) {
-    const next = globalsOf(frameValues(v.data, v.starts[i0 + 1], tl).vals);
+    const nextVals = [];
+    const ok = i0 + 2 < v.starts.length ? frameEnd(v.data, v.starts[i0 + 1], tl, nextVals) === v.starts[i0 + 2]
+      : frameEnd(v.data, v.starts[i0 + 1], tl, nextVals) >= 0;
+    const next = ok ? globalsOf(nextVals) : [];
     if (next.length === g.length) g = g.map((x, j) => x + (next[j] - x) * u);
   }
   timelineLetters(f, tl.letters, tl, take, g, t, tl.seeds[take], name);

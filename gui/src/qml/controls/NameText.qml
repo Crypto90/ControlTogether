@@ -19,10 +19,10 @@ Item {
     property color plainColor: "#f3f1ff"
     property real maxWidth: 400
 
-    /** The looks' own nameplates the looks server lists (LiveSkins.servedPlates), known before drawing. */
-    property var served: Chiaki.skins ? Chiaki.skins.servedPlates : []
+    /** The looks' own nameplates the looks server lists (LiveSkins.servedPlates), known before drawing (once a change). */
     readonly property var plate: {
-        Plates.addPlates(served || []);
+        if (Chiaki.skins)
+            Plates.addPlatesOf(Chiaki.skins.platesRevision, () => Chiaki.skins.servedPlates || []);
         return Plates.nameplateOf(plateId);
     }
 

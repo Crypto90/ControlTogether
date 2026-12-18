@@ -563,6 +563,23 @@
   width: 58px;
 }
 
+/* a tap on one plays it with its sound (styledialog.js, shopview.js) */
+button.emote-cell {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 10px;
+}
+
+button.emote-cell:focus-visible {
+  outline: 2px solid var(--focus, #a77bff);
+  outline-offset: 2px;
+}
+
 .emote-cell small,
 .emote-wait {
   font-size: 11px;

@@ -7,6 +7,7 @@ import "controls" as C
 import "controls/padshapes.js" as Shapes
 import "controls/emotemotion.js" as EmoteMotion
 import "controls/entrancemotion.js" as EntranceMotion
+import "controls/pieces.js" as Pieces
 
 // A look's whole set at once, as this week's look's window shows it (WeeklyLookNotice.qml), for the shop's
 // banner (Shop.qml): its controller skin large in the look's light, playing by itself; its emotes round it,
@@ -51,13 +52,13 @@ Item {
     readonly property var emotePack: {
         if (!show.lookId)
             return null;
-        const known = EmoteMotion.setPackData(Chiaki.emotes ? Chiaki.emotes.packData : []);
+        const known = Pieces.packs(Chiaki.emotes);
         return known.find((p) => p.id !== "free" && (p.look === show.lookId || p.id === show.lookId)) || null;
     }
     readonly property var entrance: {
         if (!show.lookId)
             return null;
-        const known = EntranceMotion.setEntranceData(Chiaki.entrances ? Chiaki.entrances.entrances : []);
+        const known = Pieces.entrances(Chiaki.entrances);
         return known.find((e) => e.id !== "hello" && (e.look === show.lookId || e.id === show.lookId)) || null;
     }
     readonly property string padShape: {

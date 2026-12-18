@@ -40,6 +40,36 @@ Settings list only what one owns (and the free colours); everything else is in t
 - **A look made for a skin of its own** (a classic skin out before it, a matching one) names it in the
   list (`"skin"`): its whole set and its look with its skin bring that skin.
 
+## Sound, only when asked
+
+Every preview is quiet until it is asked to sound, and never sounds by itself or under the pointer:
+
+- **The shop**: a look's page has *Listen to its music* and, where the looks server has them (its show
+  `sounds`, `<id>-sounds.mp3`: four of its alert sounds one after another), *Hear its alerts*; an emote pack's
+  *Hear it* plays its eight once through with their sounds, and a tap on one emote plays that one; an
+  entrance's *Hear it* has it arrive again on the picture above, with its sound.
+- **New this week**: a small speaker beside its ×, off whenever the window opens; on, the entrance plays with
+  its sound as it arrives and each emote with its own (an emote waits while the entrance sounds).
+- **Your style**: choosing an emote pack plays its eight once with their sounds, a tap on an emote plays it,
+  choosing an entrance has it arrive with its sound.
+
+One sound at a time (a new one stops the one before, a look's music too), as loud as in a session, and none
+with *Emote sounds* off under Your style (the buttons say so). A sound stops with its window or page. The
+sounds are the packs' and entrances' own (`LiveAlerts::hearEmote()`, `hearEntrance()` in the apps for
+computers; `web/js/hearing.js` on the page, which the phone and TV apps show).
+
+## Long lists stay quick
+
+The shelves, Controller skins and Your style make their cards as they come on the screen, top to bottom
+(`controls/LazyGrid.qml`; on the page `web/js/inview.js` and `content-visibility`), with a quiet placeholder
+of each card's size until its piece is drawn (`controls/Shimmer.qml`, `.gift-pic.wait`: never a box in a
+colour of its own). A card moves only while it is on the screen. Pictures and skins' files come a few at a
+time, the latest asked first (`Lanes`). The looks' emote packs and entrances are read once a file, their
+recorded motion found as it first plays, and nameplates once a change of the list (`controls/pieces.js`,
+`addPlatesOf()`): reading and checking all of them for every card froze the app as the catalogue grew.
+`scripts/appshot/bench.sh` (desktop) and `scripts/appshot/shopbench.html` (page) measure it with the
+catalogue many times over.
+
 ## Never twice
 
 - For oneself, what one owns says *Yours* (a supporter's: *Included*), and nothing of it can be bought.

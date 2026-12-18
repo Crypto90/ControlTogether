@@ -84,6 +84,8 @@ class LiveScenes : public QObject
 	/** The look whose piece of music plays in the shop now (listen()), "" for none; listeningBusy while it comes. */
 	Q_PROPERTY(QString listening READ listening NOTIFY listeningChanged)
 	Q_PROPERTY(bool listeningBusy READ listeningBusy NOTIFY listeningChanged)
+	/** What of it plays: "music" (a piece of its music) or "sounds" (its alerts' sounds, Hear its alerts). */
+	Q_PROPERTY(QString listeningShow READ listeningShow NOTIFY listeningChanged)
 	/**
 	 * This week's look is due its notice in the main window (once per look, never during a session):
 	 * id, name, previewUrl, accent, and the next look's hint and weekday ("" without); empty with none.
@@ -180,11 +182,13 @@ class LiveScenes : public QObject
 		QVariantMap nextLook() const;
 		QString listening() const { return listening_look; }
 		bool listeningBusy() const { return listening_busy; }
+		QString listeningShow() const { return listening_show; }
 		/**
-		 * The shop: a short piece of a look's music (its showUrls' music), on this computer only, never in the
-		 * stream; again for the same look, or another look's, stops it first. One at a time.
+		 * The shop: a short piece of a look's music (its showUrls' music), or its alerts' sounds one after another
+		 * (show "sounds", Hear its alerts), on this computer only, never in the stream; again for the same, or
+		 * another, stops it first. One at a time.
 		 */
-		Q_INVOKABLE void listen(const QString &look);
+		Q_INVOKABLE void listen(const QString &look, const QString &show = QStringLiteral("music"));
 		Q_INVOKABLE void stopListening();
 		QVariantMap weeklyNotice() const { return weekly_notice; }
 		/** The notice of this look is on the screen: never again for it. */
@@ -246,6 +250,7 @@ class LiveScenes : public QObject
 
 	private:
 		QString listening_look;
+		QString listening_show;
 		bool listening_busy = false;
 		quint64 listening_serial = 0;
 		/** The QAudioSink playing it, with its buffer as its child (only with Qt Multimedia). */

@@ -198,6 +198,12 @@ export class SetShow {
     let last = 0;
     const step = (now) => {
       if (this.stopped) return;
+      // scrolled away (the shop's banner): no frames until it shows again (seen())
+      if (this.away) {
+        this.raf = 0;
+        last = 0;
+        return;
+      }
       this.raf = requestAnimationFrame(step);
       if (last && now - last < 30) return;
       this.t += last ? Math.min(0.1, (now - last) / 1000) : 0;
@@ -205,7 +211,14 @@ export class SetShow {
       if (!this.w) this.layout();
       this.frame();
     };
+    this.step = step;
     this.raf = requestAnimationFrame(step);
+  }
+
+  /** Whether it is on the screen: it moves only then (the shop's banner scrolled past stands still). */
+  seen(on) {
+    this.away = !on;
+    if (on && !this.stopped && this.step && !this.raf) this.raf = requestAnimationFrame(this.step);
   }
 
   stop() {

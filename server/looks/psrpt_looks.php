@@ -39,6 +39,8 @@
 //                        ending, 640 x 360), its background without any words (ground, 640 x 360) and its alerts
 //                        (alerts, 960 x 540)
 //     <id>-music.mp3     a short piece of its music (about 15 s), optional
+//     <id>-sounds.mp3    some of its alert sounds one after another (about 10 s: follow, subscription, bits, raid),
+//                        optional: the shop's Hear its alerts
 //     <id>-tease.png     a picture of at most 12 x 7 pixels and 2 KB, made with the pack, optional:
 //                        a blur of colour shown ahead of its day with the hint
 //     skins.json         the controller skins (docs/controller-skins.md):
@@ -128,7 +130,7 @@
 //                          and "emotes":[{"id","name","kofi","version","size"}], the released emote packs of
 //                          emotes.json ("size" once its file is there)
 //     ?v=1&preview=<id>    a released look's preview, image/jpeg
-//     ?v=1&preview=<id>&show=<show>  more of it (one of its "shows"): image/jpeg, the music audio/mpeg
+//     ?v=1&preview=<id>&show=<show>  more of it (one of its "shows"): image/jpeg, the music and the sounds audio/mpeg
 //     ?v=1&skin=<id>       a released skin's file, to anybody (the app's picker draws not-owned skins from it)
 //     ?v=1&emote=<id>      a released emote pack's file, to anybody (everybody in a session draws everybody's emotes)
 //     ?v=1&plate=<id>&part=base|large  a released nameplate's pictures (coplay/nameplateart.h), to anybody
@@ -688,15 +690,21 @@ function psrpt_looks_next(string $dir): ?array
         + ($skin_tease !== null ? ['skin' => ['tease' => base64_encode($skin_tease)]] : []);
 }
 
-/** What more of a look the shop may show (<id>-<show>.jpg, the music <id>-music.mp3), in this order. */
-const PSRPT_LOOKS_SHOWS = ['lobby', 'brb', 'play', 'difficulties', 'ending', 'ground', 'alerts', 'music'];
+/** What more of a look the shop may show (<id>-<show>.jpg, the music and its alerts' sounds <id>-<show>.mp3), in this order. */
+const PSRPT_LOOKS_SHOWS = ['lobby', 'brb', 'play', 'difficulties', 'ending', 'ground', 'alerts', 'music', 'sounds'];
+
+/** Whether a show (PSRPT_LOOKS_SHOWS) is to hear (audio/mpeg), not to see. */
+function psrpt_looks_show_heard(string $show): bool
+{
+    return $show === 'music' || $show === 'sounds';
+}
 
 /**
  * The file of a look's show (PSRPT_LOOKS_SHOWS) in the folder, whether or not it is there.
  */
 function psrpt_looks_show_file(string $dir, string $id, string $show): string
 {
-    return $dir . DIRECTORY_SEPARATOR . basename($id) . '-' . basename($show) . ($show === 'music' ? '.mp3' : '.jpg');
+    return $dir . DIRECTORY_SEPARATOR . basename($id) . '-' . basename($show) . (psrpt_looks_show_heard($show) ? '.mp3' : '.jpg');
 }
 
 /**
@@ -3595,7 +3603,7 @@ if ($method !== 'POST') {
                 psrpt_looks_answer(404, ['ok' => false, 'error' => 'no such preview']);
             }
             $file = psrpt_looks_show_file($dir, $id, $show);
-            $type = $show === 'music' ? 'audio/mpeg' : 'image/jpeg';
+            $type = psrpt_looks_show_heard($show) ? 'audio/mpeg' : 'image/jpeg';
         }
         psrpt_looks_cors_header();
         header('Content-Type: ' . $type);
