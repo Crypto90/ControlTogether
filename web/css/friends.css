@@ -1932,6 +1932,51 @@
 }
 .gift-again:disabled { opacity: 0.6; }
 
+/* Keep it safe: a gift opened, kept with the friend's own e-mail address (docs/kofi-link.md "Gifts kept") */
+.gift-kept {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--good);
+  font-size: 12px;
+}
+.gift-keep {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px;
+  padding: 7px 14px;
+  border: 1px solid rgba(169, 176, 255, 0.45);
+  border-radius: 999px;
+  background: rgba(140, 82, 255, 0.14);
+  color: var(--heading-soft);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.gift-keep:hover:not(:disabled) { background: rgba(140, 82, 255, 0.26); }
+.gift-keep:disabled { opacity: 0.6; cursor: default; }
+.gift-keep-line { color: var(--text-soft); font-size: 11px; line-height: 1.35; }
+
+/* Its window: the address, then the number from the e-mail */
+.fr-keep-badge {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 12px;
+  border-radius: 16px;
+  background-image: linear-gradient(135deg, var(--brand-from, #8c52ff), var(--brand-to, #f0469b));
+  color: #ffffff;
+}
+.fr-keep .fr-field { margin-top: 16px; }
+.fr-keep .fr-field input { width: 100%; box-sizing: border-box; padding-left: 42px; }
+.dialog.ask-card p.fr-keep-note { margin-top: 10px; font-size: 13px; color: var(--good); }
+.dialog.ask-card p.fr-keep-note:empty { display: none; }
+.dialog.ask-card p.fr-keep-note.bad { color: var(--bad); }
+
 /* The sheet that gives one */
 .gift-row { display: flex; align-items: center; gap: 8px; }
 .gift-row > .fr-field { flex: 1; }

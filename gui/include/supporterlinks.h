@@ -132,6 +132,8 @@ class ShopCodes : public QObject
 			QString reason;
 			/** Redeem said "full": the code can be moved here with the e-mail address of its order. */
 			bool movable = false;
+			/** keep: the gift is safe with the linked address now (docs/kofi-link.md "Gifts kept"). */
+			bool kept = false;
 			/** move_confirm said "wrong": the tries left. */
 			int left = -1;
 			/** The ownership proofs of everything this installation owns (redeem, choose, move_confirm, proof). */
@@ -181,8 +183,13 @@ class ShopCodes : public QObject
 		 * this installation's signed word. ok, or reason "already", "own" or "unknown" (it never can).
 		 */
 		void Vouch(const QString &r, Done done);
-		/** Purchases linked by e-mail (docs/kofi-link.md): a number to the address, when it bought anything. */
-		void Link(const QString &owner, const QString &email, Done done);
+		/**
+		 * Purchases linked by e-mail (docs/kofi-link.md): a number to the address, when it bought anything; with a
+		 * gift's code, also to an address that bought nothing, to keep that gift with it ("Gifts kept").
+		 */
+		void Link(const QString &owner, const QString &email, const QString &gift, Done done);
+		/** A gift (or a code opened here) kept with the linked address: Answer::kept. */
+		void Keep(const QString &owner, const QString &code, Done done);
 		/** The number from the e-mail: this installation is linked; answers with the purchases. */
 		void LinkConfirm(const QString &owner, const QString &number, Done done);
 		/** The linked address's purchases (reason "not_linked" without a link). */

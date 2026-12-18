@@ -47,7 +47,7 @@ the address bought anything (no way to test addresses):
 
 | Action | Fields | Does |
 | --- | --- | --- |
-| `link` | `owner`, `email` | when the address bought something: a 6-digit number to it, valid for an hour, 5 tries; 3 a day per address, 10 a day per installation |
+| `link` | `owner`, `email` | when the address bought something (or keeps a gift, "Gifts kept" below): a 6-digit number to it, valid for an hour, 5 tries; 3 a day per address, 10 a day per installation |
 | `link_confirm` | `owner`, `number` | the installation keeps the mail mark in `owners/<token hash>.json` (`"mail"`); answers as `purchases` |
 | `purchases` | `owner` | the linked address's purchases: `[{ref, looks, skins, skin_credits, member, used, most, here, given}]` |
 | `use` | `owner`, `ref` | redeems that purchase on this installation (as `redeem`, without the code) |
@@ -60,7 +60,8 @@ the address bought anything (no way to test addresses):
 - `here`: this installation has it; `used`: how many installations have it; `given`: given away with
   `give` (it stays the buyer's to recover with Lost, as a gift card's does today).
 - A code that is given keeps the buyer's mail mark (Lost goes through the buyer, as for gift cards
-  now), but no longer counts as *not used yet*.
+  now), but no longer counts as *not used yet*. The friend who gets it may keep it with their own
+  address as well ("Gifts kept" below).
 - Nothing new is stored but the mail mark per linked installation and the number's hash for an hour.
   The address itself is only used to send the number, as Move does.
 - The webhook on gamernova.net needs no change: new orders already carry the mail mark. Orders from
@@ -89,6 +90,35 @@ Where it is: server `server/looks/psrpt_looks.php` (`link` … `unlink`, `choose
 `GiftSheet.qml`, the note in `Main.qml`; page and apps `web/js/kofilink.js` (tests
 `test/web/kofilink.test.mjs`), `looksapp.js` (Bought on Ko-fi), `friends/giftview.js` (the gift
 sheet), the apps' owner token through `friendsapp.js` (`identity`).
+
+## Gifts kept (1.3.3)
+
+A gift lived only in the friend's app and in the chat: its code kept the **giver's** mail mark, so Lost
+and Move went through the giver, and a friend who lost their devices (and the chat with them) lost the
+gift. Now the friend keeps it with an e-mail address of their own, bought on Ko-fi or not: no account,
+no password, the same 6-digit number as linking.
+
+- **Marked as a gift.** As the gift goes into the chat, the giver's app tells the looks server
+  (`gift` with the code; `give` marks its new code itself). Only a code nobody uses yet; the code keeps
+  the buyer's mark too (`"gift": <time>` in its record).
+- **Kept.** The friend's app links an address (`link` with `gift=<code>` from the gift's card,
+  `link_confirm`), or is linked already: every gift it opened is kept with that address
+  (`"kept": <mark>`), and every gift it opens from then on at once. A gift sent by an older app (never
+  marked) is kept too once the friend's installation opened it: the card's **Keep it safe** sends its
+  code (`keep` when linked, `link` with `gift` when not). A gift is kept by one address only, never
+  changed after, and never by its buyer's.
+- **What the friend's address can then do**, as the buyer's: list it (`purchases`, with `"gift": true`),
+  use it on another device (`use`), get it anew when every device is gone (`lost`: the e-mail says
+  *keeps as a gift*), move it (`move`). For the buyer it shows as given.
+- **In the apps:** the friend's gift card, once opened, says *Kept safe with your e-mail*, or offers
+  **Keep it safe** (an address and the number, in a small window); opening a gift on a linked app keeps
+  it by itself. *Settings › Supporter › Bought on Ko-fi* lists the kept gifts with the purchases.
+
+| Action | Fields | Does |
+| --- | --- | --- |
+| `gift` | `code` | marks a code nobody uses yet as a gift; the same answer always, 10 a code and day |
+| `keep` | `owner`, `code` | a linked installation keeps a gift (or a code it opened) with its address: `{kept}` |
+| `link` | `owner`, `email`, `gift` | as before, and the number also goes to an address that bought nothing when this installation has a gift to keep (opened, or the `gift` code) |
 
 ## Safety
 

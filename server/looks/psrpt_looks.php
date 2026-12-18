@@ -151,18 +151,32 @@
 //           and "member" (its tier) for a code with a membership, "set" for one of a set's codes: what a code holds, without redeeming
 //           it and without writing anything (a gift: the giver's app checks the code before sending it
 //           to a friend); errors as redeem (400, 404, 410 "replaced")
-//     v=1 action=link owner=<owner token> email=<address>
-//   answer: {"v":1,"ok":true}, always the same: when the address bought anything, a number of 6 digits goes
-//           to it (PSRPT_LOOKS_LINKS_PER_DAY an address and day, 10 an installation), valid for an hour
+//     v=1 action=gift code=<code>
+//   answer: {"v":1,"ok":true}, always the same: a code nobody uses yet is marked as a gift ("gift"), as the
+//           giver's app sends it to a friend, so that the friend may keep it with their own e-mail address
+//           once they open it (link); give marks its new code so too. At most 10 a code and day
+//     v=1 action=link owner=<owner token> email=<address> [gift=<code>]
+//   answer: {"v":1,"ok":true}, always the same: when the address bought anything, or this installation has
+//           opened a gift nobody keeps yet, or gift is a code it may keep (a gift, or one it opened), a number
+//           of 6 digits goes to it (PSRPT_LOOKS_LINKS_PER_DAY an address and day, 10 an installation), valid
+//           for an hour
 //     v=1 action=link_confirm owner=<owner token> number=<6 digits>
 //   answer: as purchases, the installation now linked to the address (docs/kofi-link.md); or 403 "wrong"
-//           with "left", 403 "tries", 410 "expired", 404 "none", as move_confirm
+//           with "left", 403 "tries", 410 "expired", 404 "none", as move_confirm. The gifts it has opened that
+//           nobody keeps yet are kept with the address ("kept"), and so is each gift it opens from then on: that
+//           address then lists them, uses them on another installation, gets them anew (lost) and moves them,
+//           as the buyer's still can
 //     v=1 action=purchases owner=<owner token>
 //   answer: {"v":1,"ok":true,"purchases":[{"ref","looks","skins","skin_credits","member","used","most","here",
-//           "given","at"}]}, newest first, never a code (ref: the first 16 hex digits of the code's hash);
+//           "given","at"}]} and "gift" for a gift the address keeps, newest first, never a code (ref: the first
+//           16 hex digits of the code's hash);
 //           404 "not_linked" for an installation linked to no address
 //     v=1 action=use owner=<owner token> ref=<ref>
 //   answer: as redeem, for a purchase of the linked address
+//     v=1 action=keep owner=<owner token> code=<code>
+//   answer: {"v":1,"ok":true,"kept":true|false}: the code kept with the linked address, when it is a gift or
+//           this installation opened it, nobody keeps it yet and the address did not buy it ("kept": true also
+//           when the address has it already); 404 "not_linked", at most 50 an installation and day
 //     v=1 action=give owner=<owner token> ref=<ref> [again=1]
 //   answer: {"v":1,"ok":true,"code":"<a new code>","ref":"<its ref>"}: a purchase nobody uses yet, as a gift
 //           (the old code stops working); 409 "used" (somebody uses it), 409 "given" (given before: again=1
@@ -198,8 +212,8 @@
 //           codes (a computer being sold or reset); what it installed stays, without updates
 // An owner token is 32 random bytes in base64url that an installation of the app makes once.
 // The page for web browsers (another origin, PSRPT_LOOKS_ORIGINS) may ask for the list, a skin's file,
-// redeem, peek, choose and renew, for the skins of its players, and link, link_confirm, purchases, use,
-// give and unlink, to give its player's purchases as gifts; packs and everything else are for the app alone.
+// redeem, peek, choose and renew, for the skins of its players, and link, link_confirm, purchases, keep, use,
+// give, gift and unlink, to give its player's purchases as gifts; packs and everything else are for the app alone.
 // A code notes when each of its installations last asked (redeem, get, renew; at most once a day):
 // a move takes the place of the one seen longest ago, or of one never seen since this was added.
 //
@@ -1583,14 +1597,15 @@ function psrpt_looks_mail_sign(): string
 }
 /**
  * The e-mail with new codes for a lost one: [subject, text, HTML]. $words: each new code => what it holds
- * (psrpt_looks_code_words()).
+ * (psrpt_looks_code_words()); $gifts: some of them are gifts the address keeps (docs/kofi-link.md "Gifts kept").
  *
  * @param array<string, string> $words
  * @return array{0: string, 1: string, 2: string}
  */
-function psrpt_looks_mail_lost(array $words): array
+function psrpt_looks_mail_lost(array $words, bool $gifts = false): array
 {
     $one = count($words) === 1;
+    $for = $gifts ? 'for what this address bought on Ko-fi or keeps as a gift' : 'for what this address bought on Ko-fi';
     $lines = '';
     $boxes = '';
     foreach ($words as $code => $what) {
@@ -1603,7 +1618,7 @@ function psrpt_looks_mail_lost(array $words): array
     $where_cp = ['Supporter & purchases', 'Bought on Ko-fi'];
     $not_you = 'If you did not ask for it, you may ignore this e-mail: only this address gets the new code, and your purchases stay yours.';
     $text = "Hello,\n\n"
-        . "a new code was asked for in ControlTogether or CryptoPad for what this address bought on Ko-fi, most likely by you.\n\n"
+        . 'a new code was asked for in ControlTogether or CryptoPad ' . $for . ", most likely by you.\n\n"
         . ($one ? "Your new code:\n\n" : "Your new codes:\n\n") . $lines . "\n"
         . $replaces . ' ' . $kept . "\n"
         . 'On another computer, enter it in ControlTogether under ' . implode(' > ', $where_ct)
@@ -1612,7 +1627,7 @@ function psrpt_looks_mail_lost(array $words): array
         . psrpt_looks_mail_sign();
     $html = psrpt_looks_mail_html('Your purchases', $one ? 'Your new code' : 'Your new codes',
         ($one ? 'Your new code is inside. ' : 'Your new codes are inside. ') . $replaces,
-        psrpt_looks_mail_p('A new code was asked for in ControlTogether or CryptoPad for what this address bought on Ko-fi, most likely by you.')
+        psrpt_looks_mail_p('A new code was asked for in ControlTogether or CryptoPad ' . $for . ', most likely by you.')
         . $boxes
         . psrpt_looks_mail_p(psrpt_looks_mail_e($replaces . ' ' . $kept))
         . psrpt_looks_mail_steps([
@@ -1622,13 +1637,14 @@ function psrpt_looks_mail_lost(array $words): array
         ])
         . psrpt_looks_mail_button(PSRPT_LOOKS_MAIL_SITE . '/#download', 'Get the app')
         . psrpt_looks_mail_quiet('Not you?', $not_you),
-        'You get this e-mail because a new code was asked for with this address, the one of an order in the ControlTogether shop on Ko-fi.');
+        'You get this e-mail because a new code was asked for with this address, ' . ($gifts ? 'which keeps a gift in ControlTogether' : 'the one of an order in the ControlTogether shop on Ko-fi') . '.');
     return [$one ? 'Your new code for ControlTogether' : 'Your new codes for ControlTogether', $text, $html];
 }
 
 /**
  * The e-mail with a number of six digits: [subject, text, HTML]. $why: "link" (an app linked to the
- * address's purchases) or "move" (the code ending in $code_end, to another computer).
+ * address's purchases), "keep" (an app linked to an address that bought nothing, to keep the gifts it has opened with
+ * it) or "move" (the code ending in $code_end, to another computer).
  *
  * @return array{0: string, 1: string, 2: string}
  */
@@ -1643,8 +1659,17 @@ function psrpt_looks_mail_number(string $why, string $number, string $code_end =
         $title = 'Your code, on another computer';
         $step = 'Type it in the app on that computer, where it asks for the number.';
         $footer = 'You get this e-mail because this address bought the code in the ControlTogether shop on Ko-fi.';
+    } elseif ($why === 'keep') {
+        $asked = 'Somebody asked in ControlTogether to keep the gifts they got with this e-mail address, most likely you.';
+        $then = 'Those gifts then stay yours with this address: on a new phone or computer, link it again and they are there, with no code to look for.';
+        $type = 'Type it in the app within an hour.';
+        $not_you = 'If you did not ask for it, you may ignore this e-mail: nothing is kept without the number.';
+        $kicker = 'Your e-mail';
+        $title = 'Keep your gifts safe';
+        $step = 'Type it in the app where you asked for it, and choose ' . psrpt_looks_mail_b('Link') . '.';
+        $footer = 'You get this e-mail because this address was typed in ControlTogether to keep a gift with it.';
     } else {
-        $asked = 'Somebody asked in ControlTogether or CryptoPad to link an app to what this address bought on Ko-fi, most likely you.';
+        $asked = 'Somebody asked in ControlTogether or CryptoPad to link an app to what this address bought on Ko-fi and the gifts kept with it, most likely you.';
         $then = 'That app then lists your purchases and shows new ones by itself, with no code to type. It can use them, and ControlTogether can give them to a friend.';
         $type = 'Type it in the app within an hour.';
         $not_you = 'If you did not ask for it, you may ignore this e-mail: nothing is linked without the number.';
@@ -1763,7 +1788,7 @@ function psrpt_looks_lost(string $codes, string $dir, string $mark, string $addr
             continue;
         }
         [$handle, $record] = $locked;
-        if (!psrpt_looks_live($record) || !is_string($record['mail'] ?? null) || !hash_equals($record['mail'], $mark)) {
+        if (!psrpt_looks_live($record) || !psrpt_looks_marked($record, $mark)) {
             psrpt_looks_unlock($handle);
             continue;
         }
@@ -1788,7 +1813,8 @@ function psrpt_looks_lost(string $codes, string $dir, string $mark, string $addr
     foreach ($made as $hash => $code) {
         $words[$code] = psrpt_looks_code_words($found[$hash][1], $names, $skin_names, $emote_names, $set_names);
     }
-    [$subject, $text, $html] = psrpt_looks_mail_lost($words);
+    $gifts = (bool) array_filter($found, fn ($f) => psrpt_looks_kept_by($f[1], $mark));
+    [$subject, $text, $html] = psrpt_looks_mail_lost($words, $gifts);
     $sent = $found && count($made) === count($found) && psrpt_looks_send($mailer, $address, $subject, $text, $html);
     if (!$sent) {
         foreach ($made as $code) {
@@ -2862,6 +2888,12 @@ function psrpt_looks_take(string $codes, string $file, string $code_hash, string
         psrpt_looks_answer(503, ['ok' => false, 'error' => 'this code cannot be read right now, try again']);
     }
     $now = time();
+    // A gift opened on an installation linked to an e-mail address is kept with that address at once
+    $keep = psrpt_looks_keeps($codes, $owner, $record);
+    if ($keep !== '') {
+        $record['kept'] = $keep;
+        $record['kept_at'] = $now;
+    }
     if (!in_array($owner, $owners, true)) {
         // A membership of more places (a venue) takes one installation for each
         $most = psrpt_looks_most($codes, $member);
@@ -2869,7 +2901,8 @@ function psrpt_looks_take(string $codes, string $file, string $code_hash, string
             psrpt_looks_unlock($handle);
             // Movable here when the buyer can prove the order with its e-mail address (move)
             psrpt_looks_answer(403, ['ok' => false, 'code' => 'full',
-                'move' => psrpt_looks_mail_setup() !== null && is_string($record['mail'] ?? null) && preg_match('/^[0-9a-f]{64}$/', $record['mail']) === 1,
+                'move' => psrpt_looks_mail_setup() !== null && (preg_match('/^[0-9a-f]{64}$/', (string) ($record['mail'] ?? '')) === 1
+                    || preg_match('/^[0-9a-f]{64}$/', (string) ($record['kept'] ?? '')) === 1),
                 'error' => "this code is already in use on $most computers; it works on no more"]);
         }
         $record['owners'] = array_merge($owners, [$owner]);
@@ -2881,7 +2914,7 @@ function psrpt_looks_take(string $codes, string $file, string $code_hash, string
         $record['seen'] = [$owner => $now] + psrpt_looks_seen_of($record);
         psrpt_looks_unlock($handle, $record);
     } else {
-        psrpt_looks_unlock($handle);
+        psrpt_looks_unlock($handle, $keep !== '' ? $record : null);
     }
     psrpt_looks_redeemed($codes, $owner, $code_hash, $looks, $member, $record, $skins_released);
 }
@@ -2916,6 +2949,99 @@ function psrpt_looks_linked(string $codes, string $owner): string
     return preg_match('/^[0-9a-f]{64}$/', $mark) ? $mark : '';
 }
 
+/**
+ * A gift (a code marked "gift": wrapped for a friend, or given with give) nobody keeps yet, opened on an installation
+ * linked to an e-mail address that is not the buyer's: that address's mark, to keep it with ("kept"); "" otherwise.
+ */
+function psrpt_looks_keeps(string $codes, string $owner, array $record): string
+{
+    if (!is_int($record['gift'] ?? null) || isset($record['kept'])) {
+        return '';
+    }
+    $mark = psrpt_looks_linked($codes, $owner);
+    return $mark !== '' && !psrpt_looks_marked($record, $mark) ? $mark : '';
+}
+
+/**
+ * Whether a code may be kept with a mark by an installation: it works, nobody keeps it yet, the mark is not its
+ * buyer's, and it is a gift ("gift") or this installation opened it (a gift sent by an app before gifts were marked).
+ */
+function psrpt_looks_keepable(array $record, string $owner, string $mark): bool
+{
+    $owners = is_array($record['owners'] ?? null) ? $record['owners'] : [];
+    return psrpt_looks_live($record) && !isset($record['kept']) && !psrpt_looks_marked($record, $mark)
+        && (is_int($record['gift'] ?? null) || in_array($owner, $owners, true));
+}
+
+/** Keeps one code (by its hash) with a mark, when it may be (psrpt_looks_keepable()); whether it is kept by it now. */
+function psrpt_looks_keep_one(string $codes, string $hash, string $owner, string $mark, int $now): bool
+{
+    if (!preg_match('/^[0-9a-f]{64}$/', $hash)) {
+        return false;
+    }
+    $locked = psrpt_looks_lock($codes . DIRECTORY_SEPARATOR . $hash . '.json', false);
+    if ($locked === null) {
+        return false;
+    }
+    [$handle, $record] = $locked;
+    if (psrpt_looks_live($record) && psrpt_looks_kept_by($record, $mark)) {
+        psrpt_looks_unlock($handle);
+        return true;
+    }
+    if (!psrpt_looks_keepable($record, $owner, $mark)) {
+        psrpt_looks_unlock($handle);
+        return false;
+    }
+    $record['kept'] = $mark;
+    $record['kept_at'] = $now;
+    return psrpt_looks_unlock($handle, $record);
+}
+
+/** Whether the mark is the one a gift is kept with (a friend's, not the buyer's). */
+function psrpt_looks_kept_by(array $record, string $mark): bool
+{
+    return is_string($record['kept'] ?? null) && hash_equals($record['kept'], $mark)
+        && !(is_string($record['mail'] ?? null) && hash_equals($record['mail'], $mark));
+}
+
+/** The gifts an installation has opened that nobody keeps yet: their code hashes. @return list<string> */
+function psrpt_looks_gifts_to_keep(string $codes, string $owner): array
+{
+    $out = [];
+    foreach (psrpt_looks_index($codes, $owner) as $hash) {
+        $record = json_decode((string) @file_get_contents($codes . DIRECTORY_SEPARATOR . $hash . '.json'), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash from the installation's index
+        $owners = is_array($record) && is_array($record['owners'] ?? null) ? $record['owners'] : [];
+        if (is_array($record) && psrpt_looks_live($record) && is_int($record['gift'] ?? null) && !isset($record['kept'])
+            && in_array($owner, $owners, true)) {
+            $out[] = $hash;
+        }
+    }
+    return $out;
+}
+
+/** Keeps every gift an installation has opened that nobody keeps yet with the mark it was just linked to. */
+function psrpt_looks_keep_gifts(string $codes, string $owner, string $mark, int $now): void
+{
+    foreach (psrpt_looks_gifts_to_keep($codes, $owner) as $hash) {
+        psrpt_looks_keep_one($codes, $hash, $owner, $mark, $now);
+    }
+}
+
+/**
+ * Whether a code carries an e-mail address's mail mark: its order's ("mail", the buyer's), or, for a gift, that of
+ * the friend who got it and keeps it with their own address ("kept", docs/kofi-link.md "Gifts kept"). Both may
+ * then list it, use it on another device, get it anew (lost) and move it.
+ */
+function psrpt_looks_marked(array $record, string $mark): bool
+{
+    foreach (['mail', 'kept'] as $field) {
+        if (is_string($record[$field] ?? null) && hash_equals($record[$field], $mark)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** The codes that work and carry a mail mark: their hash => their record (read without a lock, for listing). @return array<string, array> */
 function psrpt_looks_codes_of_mark(string $codes, string $mark): array
 {
@@ -2927,7 +3053,7 @@ function psrpt_looks_codes_of_mark(string $codes, string $mark): array
             continue;
         }
         $record = json_decode($raw, true);
-        if (is_array($record) && psrpt_looks_live($record) && is_string($record['mail'] ?? null) && hash_equals($record['mail'], $mark)) {
+        if (is_array($record) && psrpt_looks_live($record) && psrpt_looks_marked($record, $mark)) {
             $out[$hash] = $record;
         }
     }
@@ -2937,7 +3063,8 @@ function psrpt_looks_codes_of_mark(string $codes, string $mark): array
 /**
  * What a linked installation's address bought, newest first, never a code: ref (the first 16 hex
  * digits of the code's hash), looks, skins (released ones), skin_credits, emotes, set (one of a set's codes), member (its tier), used
- * (installations), most, here (this installation has it), given (given away with give).
+ * (installations), most, here (this installation has it), given (given away with give), gift (a gift this address
+ * keeps, docs/kofi-link.md "Gifts kept").
  */
 function psrpt_looks_purchases(string $codes, string $owner, string $mark, array $skins_released): array
 {
@@ -2959,7 +3086,8 @@ function psrpt_looks_purchases(string $codes, string $owner, string $mark, array
         $out[] = ['ref' => substr($hash, 0, 16), 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits, 'emotes' => $emotes,
             'plates' => $plates, 'entrances' => $entrances,
             'used' => count($owners), 'most' => psrpt_looks_most($codes, $member), 'here' => in_array($owner, $owners, true),
-            'given' => is_int($record['given'] ?? null), 'at' => (int) ($record['created'] ?? 0)]
+            'given' => (is_int($record['given'] ?? null) || isset($record['kept'])) && !psrpt_looks_kept_by($record, $mark), 'at' => (int) ($record['created'] ?? 0)]
+            + (psrpt_looks_kept_by($record, $mark) ? ['gift' => true] : [])
             + ($set !== '' && $skins ? ['set' => $set] : [])
             + ($member !== '' ? ['member' => $tier !== '' ? $tier : 'Supporter'] : []);
     }
@@ -2978,7 +3106,7 @@ function psrpt_looks_ref_file(string $codes, string $mark, $ref): string
         return '';
     }
     $record = json_decode((string) @file_get_contents($files[0]), true);
-    return is_array($record) && is_string($record['mail'] ?? null) && hash_equals($record['mail'], $mark) ? $files[0] : '';
+    return is_array($record) && psrpt_looks_marked($record, $mark) ? $files[0] : '';
 }
 
 /** For purchases, use, give: the installation and the mark it is linked to, or the answer (400, 404 "not_linked"). @return array{0: string, 1: string} */
@@ -3432,7 +3560,7 @@ if (isset($_SERVER['HTTP_ORIGIN'])) {
         $allowed = $allowed || ($page !== '' && strcasecmp($page, $origin) === 0 && preg_match('#^https?://[A-Za-z0-9.:\[\]-]+$#', $origin));
     }
     $what = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' ? (string) ($_POST['action'] ?? '') : (isset($_GET['preview']) ? 'preview' : 'list');
-    if (!$allowed || !in_array($what, ['list', 'preview', 'redeem', 'peek', 'choose', 'renew', 'link', 'link_confirm', 'purchases', 'use', 'give', 'unlink', 'proof',
+    if (!$allowed || !in_array($what, ['list', 'preview', 'redeem', 'peek', 'choose', 'renew', 'link', 'link_confirm', 'purchases', 'keep', 'use', 'give', 'gift', 'unlink', 'proof',
         'invite', 'vouch'], true)) {
         psrpt_looks_answer(403, ['ok' => false, 'error' => 'the looks are for the app, not for web pages']);
     }
@@ -3758,7 +3886,7 @@ if ($action === 'move') {
         exit;
     }
     [$handle, $record] = $locked;
-    if (!psrpt_looks_live($record) || !is_string($record['mail'] ?? null) || !hash_equals($record['mail'], $mark)
+    if (!psrpt_looks_live($record) || !psrpt_looks_marked($record, $mark)
         || !psrpt_looks_limit($codes, 'move:' . $code_hash, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_MOVES_PER_DAY', (string) PSRPT_LOOKS_MOVES_PER_DAY)), $now)) {
         psrpt_looks_unlock($handle);
         exit;
@@ -3845,6 +3973,34 @@ if ($action === 'move_confirm') {
     psrpt_looks_redeemed($codes, $owner, $code_hash, $looks, $member, $record, $skins_released);
 }
 
+if ($action === 'gift') {
+    // A code about to go to a friend as a gift (the gift sheet, as it sends it): marked, so that the friend may keep it
+    // with their own e-mail address once they open it (docs/kofi-link.md "Gifts kept"); it stays the buyer's too. Only a
+    // code nobody uses yet. The same answer whatever it finds, given before it looks
+    $code = psrpt_looks_code($_POST['code'] ?? null);
+    if ($code === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'this is not a code: a code has 16 letters and digits, such as ABCD-EFGH-JKLM-NPQR']);
+    }
+    psrpt_looks_answer_first(200, ['ok' => true]);
+    $now = time();
+    if (!psrpt_looks_limit($codes, 'gift:' . hash('sha256', $code), 10, $now)) {
+        exit;
+    }
+    $locked = psrpt_looks_lock(psrpt_looks_code_file($codes, $code), false);
+    if ($locked === null) {
+        exit;
+    }
+    [$handle, $record] = $locked;
+    $owners = is_array($record['owners'] ?? null) ? array_filter($record['owners'], 'is_string') : [];
+    if (!psrpt_looks_live($record) || $owners || is_int($record['gift'] ?? null)) {
+        psrpt_looks_unlock($handle);
+        exit;
+    }
+    $record['gift'] = $now;
+    psrpt_looks_unlock($handle, $record);
+    exit;
+}
+
 if ($action === 'link') {
     // Linking this installation to the e-mail address of Ko-fi orders: a number goes to the address
     // when it bought anything. The same answer whatever it finds, given before it looks
@@ -3858,9 +4014,18 @@ if ($action === 'link') {
         psrpt_looks_answer(400, ['ok' => false, 'error' => 'this is not an e-mail address']);
     }
     $mark = psrpt_looks_mail_mark($mail_key, $address);
+    // A gift to keep with the address, by its code (the gift's card: "Keep it safe")
+    $gift_code = psrpt_looks_code($_POST['gift'] ?? null);
     psrpt_looks_answer_first(200, ['ok' => true]);
     $now = time();
-    if (!psrpt_looks_codes_of_mark($codes, $mark)
+    $gift_hash = '';
+    if ($gift_code !== null) {
+        $gift = json_decode((string) @file_get_contents(psrpt_looks_code_file($codes, $gift_code)), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash of a well-formed code, never the caller's text
+        $gift_hash = is_array($gift) && psrpt_looks_keepable($gift, $owner, $mark) ? hash('sha256', $gift_code) : '';
+    }
+    // An address that bought something, or any address for an installation that has gifts to keep with it
+    $bought = (bool) psrpt_looks_codes_of_mark($codes, $mark);
+    if ((!$bought && $gift_hash === '' && !psrpt_looks_gifts_to_keep($codes, $owner))
         || !psrpt_looks_limit($codes, 'link:' . $mark, max(1, (int) psrpt_looks_setting('PSRPT_LOOKS_LINKS_PER_DAY', (string) PSRPT_LOOKS_LINKS_PER_DAY)), $now)
         || !psrpt_looks_limit($codes, 'linkby:' . $owner, 10, $now)) {
         exit;
@@ -3871,9 +4036,10 @@ if ($action === 'link') {
     }
     // A new number replaces one sent before
     $number = sprintf('%06d', random_int(0, 999999));
-    $pending = ['mark' => $mark, 'number' => psrpt_looks_link_hash($owner, $mark, $number), 'until' => $now + 3600, 'tries' => 0];
+    $pending = ['mark' => $mark, 'number' => psrpt_looks_link_hash($owner, $mark, $number), 'until' => $now + 3600, 'tries' => 0]
+        + ($gift_hash !== '' ? ['gift' => $gift_hash] : []);
     if (psrpt_looks_replace(psrpt_looks_link_file($codes, $owner, 'linking'), (string) json_encode($pending))) {
-        [$subject, $text, $html] = psrpt_looks_mail_number('link', $number);
+        [$subject, $text, $html] = psrpt_looks_mail_number($bought ? 'link' : 'keep', $number);
         psrpt_looks_send($mailer, $address, $subject, $text, $html);
     }
     exit;
@@ -3924,6 +4090,11 @@ if ($action === 'link_confirm') {
     if (!psrpt_looks_replace(psrpt_looks_link_file($codes, $owner, 'link'), (string) json_encode(['mark' => $mark, 'at' => $now]))) {
         psrpt_looks_answer(503, ['ok' => false, 'error' => 'this app cannot be linked right now, try again']);
     }
+    // The gifts this installation has opened are kept with the address from now on, and the one asked for
+    psrpt_looks_keep_gifts($codes, $owner, $mark, $now);
+    if (is_string($pending['gift'] ?? null)) {
+        psrpt_looks_keep_one($codes, $pending['gift'], $owner, $mark, $now);
+    }
     psrpt_looks_answer(200, ['ok' => true, 'purchases' => psrpt_looks_purchases($codes, $owner, $mark, $skins_released)]);
 }
 
@@ -3934,6 +4105,22 @@ if ($action === 'purchases') {
         psrpt_looks_answer(429, ['ok' => false, 'code' => 'rate_limited', 'error' => 'enough for today; try again tomorrow']);
     }
     psrpt_looks_answer(200, ['ok' => true, 'purchases' => psrpt_looks_purchases($codes, $owner, $mark, $skins_released)]);
+}
+
+if ($action === 'keep') {
+    // A gift kept with the address this installation is linked to, by its code (the gift's card): a gift, or a
+    // code this installation opened, that nobody keeps yet and that its address did not buy
+    [$owner, $mark] = psrpt_looks_link_ready($codes);
+    $code = psrpt_looks_code($_POST['code'] ?? null);
+    if ($code === null) {
+        psrpt_looks_answer(400, ['ok' => false, 'error' => 'this is not a code: a code has 16 letters and digits, such as ABCD-EFGH-JKLM-NPQR']);
+    }
+    if (!psrpt_looks_limit($codes, 'keep:' . $owner, 50, time())) {
+        psrpt_looks_answer(429, ['ok' => false, 'code' => 'rate_limited', 'error' => 'enough for today; try again tomorrow']);
+    }
+    $kept = psrpt_looks_keep_one($codes, hash('sha256', $code), $owner, $mark, time());
+    $record = $kept ? [] : json_decode((string) @file_get_contents(psrpt_looks_code_file($codes, $code)), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the codes folder and a sha256 hash of a well-formed code, never the caller's text
+    psrpt_looks_answer(200, ['ok' => true, 'kept' => $kept || (is_array($record) && psrpt_looks_live($record) && psrpt_looks_marked($record, $mark))]);
 }
 
 if ($action === 'use') {
@@ -3977,10 +4164,12 @@ if ($action === 'give') {
         psrpt_looks_answer(409, ['ok' => false, 'code' => 'given', 'error' => 'this purchase was given before; giving it again stops the code given then']);
     }
     $new = $record;
-    unset($new['move'], $new['seen']);
+    // A gift given on (a friend's kept gift, given again) is the next friend's to keep
+    unset($new['move'], $new['seen'], $new['kept'], $new['kept_at']);
     $new['owners'] = [];
     $new['created'] = $now;
     $new['given'] = $now;
+    $new['gift'] = $now;
     $code = psrpt_looks_code_store($codes, $new);
     if ($code === null || !psrpt_looks_unlock($handle, ['v' => 1, 'replaced' => $now])) {
         if ($code !== null) {

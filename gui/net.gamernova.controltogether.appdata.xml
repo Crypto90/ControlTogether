@@ -122,6 +122,14 @@
 
   <!-- Newest first; the whole story of each is in CHANGELOG.md -->
   <releases>
+    <release version="1.3.3" date="2026-12-18">
+      <description>
+        <ul>
+          <li>Gifts are never lost: keep a gift from a friend safe with an e-mail address of yours, and it is yours again on a new device</li>
+          <li>Bought on Ko-fi lists the gifts you keep with your purchases</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.2" date="2026-12-17">
       <description>
         <ul>

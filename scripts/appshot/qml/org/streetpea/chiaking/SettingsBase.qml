@@ -331,6 +331,8 @@ QtObject {
     function sendLostCode() { return undefined; }
     function releasePurchases() { return undefined; }
     function linkKofi() { return undefined; }
+    function keepGift() { return undefined; }
+    function giftIsKept() { return false; }
     function confirmKofi() { return undefined; }
     function refreshPurchases() { return undefined; }
     function usePurchase() { return undefined; }
@@ -373,6 +375,7 @@ QtObject {
     signal codeChanged()
     signal kofiChanged()
     signal purchaseGiven(var a0, var a1, var a2, var a3)
+    signal giftKept(var a0, var a1, var a2)
     signal codeRedeemed()
     signal piecesRedeemed()
     signal skinsRedeemed(var a0, var a1, var a2)

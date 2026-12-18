@@ -101,3 +101,50 @@ test('a server that does not know linking yet, or says the link is gone', async 
   await gone.refresh();
   assert.equal(gone.linked, false);
 });
+
+test('a gift kept with an address of the friend\'s own (docs/kofi-link.md "Gifts kept")', async () => {
+  store.clear();
+  const code = 'GIFT-2345-6789-ABCD';
+  const ref = await K.refOf(code);
+  const asked = [];
+  let kept = false;
+  const answers = {
+    link: () => ({ status: 200, answer: { v: 1, ok: true } }),
+    link_confirm: () => ({ status: 200, answer: { ok: true, purchases: [{ ref, looks: ['ember'], used: 1, most: 6, here: true, gift: true, at: 1 }] } }),
+    keep: () => ({ status: 200, answer: { ok: true, kept } }),
+    unlink: () => ({ status: 200, answer: { ok: true } }),
+  };
+  const k = new K.KofiLink(async (fields) => {
+    asked.push(fields);
+    return answers[fields.action](fields);
+  });
+  // Not linked: keep says no without asking; linking sends the gift's code with the address
+  assert.equal(await k.keep(code), false);
+  assert.equal(asked.length, 0);
+  assert.equal(await k.isKept(code), false);
+  assert.equal(await k.link('mia@example.org', code), true);
+  assert.deepEqual(asked.at(-1), { action: 'link', email: 'mia@example.org', gift: code });
+  assert.match(k.note, /A number is on its way/);
+  assert.equal(await k.confirm('123456'), true);
+  // Linked: the gift is kept, and listed as a gift
+  assert.equal(await k.isKept(code), true);
+  assert.equal(k.purchases[0].gift, true);
+  assert.equal(K.stateOf(k.purchases[0]), 'A gift, yours here');
+  assert.equal(K.stateOf({ ...k.purchases[0], here: false }), 'A gift, kept safe');
+  // Another gift, kept on the linked app by its code
+  const other = 'MORE-2345-6789-ABCD';
+  assert.equal(await k.keep(other), false);
+  assert.equal(await k.isKept(other), false);
+  kept = true;
+  assert.equal(await k.keep(other), true);
+  assert.deepEqual(asked.at(-1), { action: 'keep', code: other });
+  assert.equal(await k.isKept(other), true);
+  // Unlinked: nothing is kept on this device any more
+  await k.unlink();
+  assert.equal(await k.isKept(other), false);
+  // The link gone on the server: keep notices
+  store.set('ct.kofi.linked', '1');
+  const gone = new K.KofiLink(async () => ({ status: 404, answer: { ok: false, code: 'not_linked' } }));
+  assert.equal(await gone.keep(code), false);
+  assert.equal(gone.linked, false);
+});

@@ -968,7 +968,7 @@ class Page {
     return p.skins.map(skinName).join(', ') || 'A Ko-fi purchase';
   }
 
-  /** Your Ko-fi e-mail (docs/kofi-link.md): the address once, a number, then the purchases. */
+  /** Your e-mail (docs/kofi-link.md): the address once, a number, then the purchases and kept gifts. */
   kofiRows() {
     const k = this.kofi;
     const rows = [];
@@ -990,10 +990,10 @@ class Page {
       this.draw();
     })] : [])];
     rows.push(row({
-      title: 'Your Ko-fi e-mail',
+      title: 'Your e-mail',
       textMin: 150,
-      subtitle: k.note || (k.linked ? `Linked to ${k.email || 'your address'}. What you buy on Ko-fi with it shows up here by itself. No account, no password: only this device knows the address.`
-        : 'Link the address you pay with on Ko-fi, and your purchases show up here without codes. A number comes to it once; no account, no password.'),
+      subtitle: k.note || (k.linked ? `Linked to ${k.email || 'your address'}. What you buy on Ko-fi with it, and the gifts friends gave you, show up here by themselves. No account, no password: only this device knows the address.`
+        : 'Link the address you pay with on Ko-fi, and your purchases show up here without codes. Gifts from friends stay yours with it too, with any address of yours. A number comes to it once; no account, no password.'),
       controls,
     }));
     if (k.linked) {

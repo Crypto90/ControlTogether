@@ -8,6 +8,8 @@
 //
 // Used by the looks page of the phone, tablet and TV apps (looksapp.js: link, use) and by the
 // friends' gift sheet (friends/giftview.js: link, give), in the apps and on the page for browsers.
+// A gift a friend sent is kept with an address of this player's own the same way (link with the
+// gift's code, or keep when linked: docs/kofi-link.md "Gifts kept"), bought on Ko-fi or not.
 // `post(fields)` sends one request to the looks server with this installation's owner token (and
 // installation key) and resolves to {status, answer}.
 
@@ -17,6 +19,7 @@ const EMAIL_KEY = 'ct.kofi.email';
 const LINKED_KEY = 'ct.kofi.linked';
 const SEEN_KEY = 'ct.kofi.seen';
 const GIVEN_KEY = 'ct.kofi.given';
+const KEPT_KEY = 'ct.kofi.kept';
 
 const REF = /^[0-9a-f]{16}$/;
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -64,6 +67,8 @@ export function cleanPurchase(p) {
     emotes: ids(p.emotes), plates: ids(p.plates), entrances: ids(p.entrances),
     member: typeof p.member === 'string' ? p.member.slice(0, 40) : '', used: int(p.used), most: int(p.most),
     here: p.here === true, given: p.given === true, at: Number(p.at) || 0,
+    // A gift a friend sent, kept with this address (docs/kofi-link.md "Gifts kept")
+    ...(p.gift === true ? { gift: true } : {}),
     // One of a set's codes (matching skins): a gift of it is match:<set>
     ...(typeof p.set === 'string' && ID.test(p.set) ? { set: p.set } : {}) };
 }
@@ -82,6 +87,8 @@ export async function refOf(code) {
 /** How a purchase stands, in words (as the desktop's Bought on Ko-fi). */
 export function stateOf(p) {
   if (p.given) return p.givenTo ? `Given to ${p.givenTo}` : 'Given away';
+  if (p.gift && p.here) return 'A gift, yours here';
+  if (p.gift) return 'A gift, kept safe';
   if (p.here) return p.used > 1 ? `Yours here, and on ${p.used - 1} more device${p.used - 1 === 1 ? '' : 's'}` : 'Yours here';
   if (p.used > 0) return `In use on ${p.used} device${p.used === 1 ? '' : 's'}`;
   return 'Not used yet';
@@ -96,6 +103,8 @@ export class KofiLink {
     this.busy = false;
     this.note = '';
     this.failed = false;
+    /** The gift's code a number was asked for (link with gift), kept as such once linked. */
+    this.keeping = '';
   }
 
   get linked() {
@@ -121,16 +130,19 @@ export class KofiLink {
     });
   }
 
-  /** A number to the address, when it bought anything (the same note whether or not). */
-  async link(email) {
+  /**
+   * A number to the address, when it bought anything (the same note whether or not); with a gift's code
+   * (`gift`), to any address of this player's, to keep that gift with it.
+   */
+  async link(email, gift = '') {
     const address = addressIn(email);
     if (!address) {
       this.failed = true;
-      this.note = 'That is not an e-mail address. Type the one you pay with on Ko-fi.';
+      this.note = gift ? 'That is not an e-mail address. Type one of yours.' : 'That is not an e-mail address. Type the one you pay with on Ko-fi.';
       return false;
     }
     this.busy = true;
-    const { status, answer } = await this.post({ action: 'link', email: address });
+    const { status, answer } = await this.post({ action: 'link', email: address, ...(gift ? { gift: String(gift) } : {}) });
     this.busy = false;
     this.failed = !answer || !answer.ok;
     if (this.failed) {
@@ -139,7 +151,9 @@ export class KofiLink {
     }
     write(EMAIL_KEY, address);
     this.waiting = true;
-    this.note = 'If this address bought something on Ko-fi, a number is on its way to it. Type it here within an hour.';
+    this.keeping = gift ? String(gift) : '';
+    this.note = gift ? 'A number is on its way to this address. Type it here within an hour.'
+      : 'If this address bought something on Ko-fi, or you have a gift here to keep safe, a number is on its way to it. Type it here within an hour.';
     return true;
   }
 
@@ -166,6 +180,13 @@ export class KofiLink {
     this.waiting = false;
     write(LINKED_KEY, '1');
     this.purchases = (Array.isArray(answer.purchases) ? answer.purchases : []).map(cleanPurchase).filter(Boolean);
+    // The gift asked for, and every gift the server now lists for the address, are kept here as such
+    const keeping = this.keeping;
+    this.keeping = '';
+    if (keeping) {
+      const ref = await refOf(keeping);
+      if (this.purchases.some((p) => p.ref === ref)) await this.noteKept(keeping);
+    }
     // What was there before linking is not new
     write(SEEN_KEY, this.purchases.map((p) => p.ref));
     this.note = this.purchases.length ? `Linked: ${this.purchases.length} purchase${this.purchases.length === 1 ? '' : 's'} found.`
@@ -193,6 +214,37 @@ export class KofiLink {
     return { error: (answer && answer.error) || 'no answer', reason: (answer && answer.code) || '' };
   }
 
+  /**
+   * A gift kept with the linked address, by its code (docs/kofi-link.md "Gifts kept"): true when it is safe
+   * with it now (kept, or bought with it), false when not (or not linked: then link with the gift).
+   */
+  async keep(code) {
+    if (!this.linked) return false;
+    const { status, answer } = await this.post({ action: 'keep', code: String(code) });
+    if (status === 404 && answer && answer.code === 'not_linked') {
+      write(LINKED_KEY, null);
+      return false;
+    }
+    const kept = !!(answer && answer.ok && answer.kept === true);
+    if (kept) await this.noteKept(code);
+    return kept;
+  }
+
+  /** Whether a gift's code is safe with this device's linked address (kept here, or listed as the address's). */
+  async isKept(code) {
+    if (!this.linked) return false;
+    const ref = await refOf(code);
+    return readJson(KEPT_KEY, []).includes(ref) || this.purchases.some((p) => p.ref === ref && !p.given);
+  }
+
+  /** Notes a gift kept with the linked address, so that its card says so on this device. */
+  async noteKept(code) {
+    const kept = readJson(KEPT_KEY, []).filter((r) => typeof r === 'string');
+    const ref = await refOf(code);
+    if (!kept.includes(ref)) kept.push(ref);
+    write(KEPT_KEY, kept.slice(-300));
+  }
+
   /** One used here: the server's answer, as redeem's. */
   async use(ref) {
     return this.post({ action: 'use', ref });
@@ -202,6 +254,7 @@ export class KofiLink {
     await this.post({ action: 'unlink' });
     write(LINKED_KEY, null);
     write(SEEN_KEY, null);
+    write(KEPT_KEY, null);
     this.purchases = [];
     this.waiting = false;
     this.failed = false;
@@ -211,6 +264,7 @@ export class KofiLink {
   /** Starts again with another address. */
   restart() {
     this.waiting = false;
+    this.keeping = '';
     this.failed = false;
     this.note = '';
   }

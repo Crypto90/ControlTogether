@@ -31,7 +31,7 @@ import { parseSets, withSet } from '../skinsets.js';
 export const DESIGN_NAMES = { winter: 'Winter night', ginger: 'Gingerbread', neon: 'Neon' };
 
 /**
- * The looks server for gifts: the list of what is out, pictures, and peek. `fetch` as the panel's
+ * The looks server for gifts: the list of what is out, pictures, peek, and marking a gift sent. `fetch` as the panel's
  * (the apps' own, or the browser's).
  */
 export class GiftSource {
@@ -105,6 +105,22 @@ export class GiftSource {
     } catch (e) {
       // A server that does not know peek yet, or no answer: the gift goes without the check
       return { fits: '' };
+    }
+  }
+
+  /**
+   * Marks a code sent to a friend as a gift (action gift), so that the friend may keep it with their own
+   * e-mail address once they open it (docs/kofi-link.md "Gifts kept"). Nothing to wait for: the same answer
+   * whatever it finds, and an older server's 400 changes nothing.
+   */
+  async mark(code) {
+    const c = normalCode(code);
+    if (!c) return;
+    try {
+      await this.fetch(this.url, { method: 'POST', body: new URLSearchParams({ v: '1', action: 'gift', code: c }).toString(),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+    } catch (e) {
+      // No answer: the gift goes all the same, only the friend cannot keep it with an address
     }
   }
 
@@ -510,7 +526,8 @@ function nameFor(gift) {
 
 /**
  * A gift in a chat (GiftCard.qml). o: {mine, person, opened, busy, note, failed, time, app (the
- * phone and TV apps open it; a browser shows where), onOpen, onUse, onCopy, source}.
+ * phone and TV apps open it; a browser shows where), onOpen, onUse, onCopy, source, kept (kept with
+ * an e-mail address: true, false, null while not known), keeping, onKeep}.
  */
 export function giftCard(gift, o) {
   const kind = kindOf(gift.what);
@@ -556,6 +573,19 @@ export function giftCard(gift, o) {
   foot.append(copy, el('span', 'gift-time', o.time || ''));
   body.append(foot);
   if (again) body.append(again);
+  // Opened in the app: kept with an e-mail address of the friend's own, it is theirs again on a new
+  // device (docs/kofi-link.md "Gifts kept"); kept (true), not (false) or not known yet (null)
+  if (!o.mine && o.opened && o.app && o.kept === true) {
+    const kept = el('div', 'gift-kept good');
+    kept.append(icon('shield', 14), el('span', '', 'Kept safe with your e-mail'));
+    body.append(kept);
+  } else if (!o.mine && o.opened && o.app && o.kept === false && o.onKeep) {
+    const keep = button('gift-keep', '', () => o.onKeep());
+    keep.append(icon('shield', 15), el('span', '', o.keeping ? 'Keeping it safe…' : 'Keep it safe'));
+    keep.disabled = !!o.keeping;
+    keep.title = 'Keep it with your e-mail address, so that it is yours again on a new device';
+    body.append(keep, el('div', 'gift-keep-line', 'With your e-mail, it is yours again on a new phone or computer.'));
+  }
   c.append(top, body);
   return c;
 }

@@ -4,6 +4,11 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.3.3
+
+- **Gifts are never lost.** A gift from a friend lived only on the device that opened it and in your chat: lose the device and the chat with it, and the gift was gone, because getting a code anew went through the giver's e-mail. Now an opened gift's card offers **Keep it safe**: type an e-mail address of yours, any address, bought on Ko-fi or not, and the number that comes to it. The gift is then yours with that address, as your own purchases are with yours: on a new phone or computer, link the address under *Bought on Ko-fi*, and it is there; *Lost your code?* sends it anew to you, and *Move* works with your address too. On an app already linked to your e-mail, a gift is kept by itself as you open it, and its card says *Kept safe with your e-mail*. Gifts sent from older apps can be kept once they are opened on that device. The giver still sees it as given. In the apps for computers, phones, tablets and TVs.
+- **Your e-mail.** The row under *Bought on Ko-fi* is now called *Your e-mail*: it lists your purchases and the gifts you keep, each with what it is (*A gift, yours here*, *A gift, kept safe*).
+
 ## 1.3.2
 
 - **Your style.** Your nameplate, your entrance and your emotes have a settings page of their own, right under Your profile, in every app: they left Controller skins, which links there, as do Your profile and the stream menu's React. Emotes is new there: the pack you send, its eight playing one after another, your packs to choose and the others in the shop, *Emote sounds*, and *Emotes from your controller* (Create held, then the D-pad or a face button), which had no switch anywhere before. A nameplate, an emote pack or an entrance you were given is worn there. The page for web browsers has its own Your style: the entrance, the emotes, and where nameplates are chosen.

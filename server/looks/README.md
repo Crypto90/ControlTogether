@@ -503,13 +503,18 @@ POST v=1 action=redeem code=<code> owner=<owner token>
                            and while it is active "key" and "until" (paid until, Unix seconds);
                            403 {"code":"full","move":<bool: movable here>} when its places are taken,
                            410 {"code":"replaced"} for a code a new one replaced
-POST v=1 action=link owner=<owner token> email=<address>
-                           {"v":1,"ok":true} always; a number of 6 digits to an address that bought (docs/kofi-link.md)
+POST v=1 action=link owner=<owner token> email=<address> [gift=<code>]
+                           {"v":1,"ok":true} always; a number of 6 digits to an address that bought (docs/kofi-link.md),
+                           or to any address when this installation has a gift to keep (opened, or the gift code)
 POST v=1 action=link_confirm owner=<owner token> number=<6 digits>
                            as purchases, the installation now linked; 403 wrong/tries, 410 expired, 404 none
 POST v=1 action=purchases owner=<owner token>
                            {"v":1,"ok":true,"purchases":[{"ref","looks","skins","skin_credits","set","member","used","most",
-                           "here","given","at"}]}, never a code ("set" for one of a set's codes); 404 not_linked
+                           "here","given","at"}]}, never a code ("set" for one of a set's codes, "gift" for a gift the
+                           address keeps); 404 not_linked
+POST v=1 action=keep owner=<owner token> code=<code>
+                           {"v":1,"ok":true,"kept":<bool>}: a gift (or a code this installation opened) kept with the
+                           linked address (docs/kofi-link.md "Gifts kept"); 404 not_linked
 POST v=1 action=use owner=<owner token> ref=<ref>
                            as redeem, for a linked purchase
 POST v=1 action=give owner=<owner token> ref=<ref> [again=1]
@@ -517,6 +522,9 @@ POST v=1 action=give owner=<owner token> ref=<ref> [again=1]
                            working); 409 used, 409 given
 POST v=1 action=unlink owner=<owner token>
                            {"v":1,"ok":true}; release unlinks too
+POST v=1 action=gift code=<code>
+                           {"v":1,"ok":true} always: a code nobody uses yet marked as a gift as it goes to a friend,
+                           so that the friend may keep it with their own address (docs/kofi-link.md "Gifts kept")
 POST v=1 action=peek code=<code>
                            {"v":1,"ok":true,"looks":[...],"skins":[...],"skin_credits":<n>,"emotes":[...],
                            "plates":[...],"entrances":[...],"used":<installations>,"most":<places>} and "member"

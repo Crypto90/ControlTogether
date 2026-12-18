@@ -754,7 +754,7 @@ void QmlSettings::CheckSupporterValidity()
 
 // ------------------------------------------------------------------ purchases linked by e-mail (docs/kofi-link.md)
 
-void QmlSettings::linkKofi(const QString &email)
+void QmlSettings::linkKofi(const QString &email, const QString &gift)
 {
     if (kofi_busy)
         return;
@@ -762,21 +762,24 @@ void QmlSettings::linkKofi(const QString &email)
     if (email.trimmed().isEmpty()) {
         kofi_waiting = false;
         kofi_failed = false;
+        kofi_keeping.clear();
         kofi_note.clear();
         emit kofiChanged();
         return;
     }
     const QString address = AddressIn(email);
+    const QString keeping = supporter::CodeIn(gift);
     if (address.isEmpty()) {
         kofi_failed = true;
-        kofi_note = tr("That is not an e-mail address. Type the one you pay with on Ko-fi.");
+        kofi_note = keeping.isEmpty() ? tr("That is not an e-mail address. Type the one you pay with on Ko-fi.")
+                                      : tr("That is not an e-mail address. Type one of yours.");
         emit kofiChanged();
         return;
     }
     kofi_busy = true;
     kofi_note.clear();
     emit kofiChanged();
-    Shop()->Link(supporter::OwnerToken(settings), address, [this, address](const ShopCodes::Answer &a) {
+    Shop()->Link(supporter::OwnerToken(settings), address, keeping, [this, address, keeping](const ShopCodes::Answer &a) {
         kofi_busy = false;
         kofi_failed = !a.ok;
         if (!a.ok) {
@@ -786,8 +789,64 @@ void QmlSettings::linkKofi(const QString &email)
             // The same answer whether or not the address bought: the server never says which did
             settings->SetKofiEmail(address);
             kofi_waiting = true;
-            kofi_note = tr("If this address bought something on Ko-fi, a number is on its way to it. Type it here within an hour.");
+            kofi_keeping = keeping;
+            kofi_note = keeping.isEmpty() ? tr("If this address bought something on Ko-fi, or you have a gift here to keep safe, a number is on its way to it. Type it here within an hour.")
+                                          : tr("A number is on its way to this address. Type it here within an hour.");
         }
+        emit kofiChanged();
+    });
+}
+
+static QString RefOfCode(const QString &code)
+{
+    return QString::fromLatin1(QCryptographicHash::hash(code.toUtf8(), QCryptographicHash::Sha256).toHex().left(16));
+}
+
+void QmlSettings::NoteKept(const QString &code)
+{
+    QStringList kept = settings->GetKofiKept();
+    const QString ref = RefOfCode(code);
+    if (!kept.contains(ref))
+        kept << ref;
+    settings->SetKofiKept(kept.mid(std::max<qsizetype>(0, kept.size() - 300)));
+}
+
+bool QmlSettings::giftIsKept(const QString &code) const
+{
+    const QString normal = supporter::CodeIn(code);
+    if (normal.isEmpty() || !settings->GetKofiLinked())
+        return false;
+    const QString ref = RefOfCode(normal);
+    if (settings->GetKofiKept().contains(ref))
+        return true;
+    for (const QVariant &v : kofi_purchases) {
+        const QVariantMap p = v.toMap();
+        if (p.value(QStringLiteral("ref")).toString() == ref && !p.value(QStringLiteral("given")).toBool())
+            return true;
+    }
+    return false;
+}
+
+void QmlSettings::keepGift(const QString &code)
+{
+    const QString normal = supporter::CodeIn(code);
+    if (normal.isEmpty())
+        return;
+    if (!settings->GetKofiLinked()) {
+        emit giftKept(normal, false, QStringLiteral("not_linked"));
+        return;
+    }
+    Shop()->Keep(supporter::OwnerToken(settings), normal, [this, normal](const ShopCodes::Answer &a) {
+        if (a.reason == QLatin1String("not_linked")) {
+            // Unlinked elsewhere (Remove this computer): so it is here
+            settings->SetKofiLinked(false);
+            kofi_purchases.clear();
+            emit kofiChanged();
+        }
+        const bool kept = a.ok && a.kept;
+        if (kept)
+            NoteKept(normal);
+        emit giftKept(normal, kept, a.ok ? (kept ? QString() : QStringLiteral("not_here")) : a.reason);
         emit kofiChanged();
     });
 }
@@ -821,6 +880,17 @@ void QmlSettings::confirmKofi(const QString &number)
         }
         kofi_waiting = false;
         settings->SetKofiLinked(true);
+        // The gift a number was asked for (Keep it safe) is kept with the address now, as the list says
+        const QString keeping = kofi_keeping;
+        kofi_keeping.clear();
+        if (!keeping.isEmpty()) {
+            bool listed = false;
+            for (const QVariant &v : a.purchases)
+                listed = listed || v.toMap().value(QStringLiteral("ref")).toString() == RefOfCode(keeping);
+            if (listed)
+                NoteKept(keeping);
+            emit giftKept(keeping, listed, listed ? QString() : QStringLiteral("not_here"));
+        }
         // What was there before linking is not new: only what is bought from now on gets the banner
         QStringList seen;
         for (const QVariant &v : a.purchases)
@@ -953,6 +1023,7 @@ void QmlSettings::unlinkKofi()
     Shop()->Unlink(supporter::OwnerToken(settings), nullptr);
     settings->SetKofiLinked(false);
     settings->SetKofiSeen(QStringList());
+    settings->SetKofiKept(QStringList());
     kofi_purchases.clear();
     kofi_waiting = false;
     kofi_failed = false;

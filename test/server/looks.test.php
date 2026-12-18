@@ -1330,6 +1330,113 @@ check('given before: not again without saying so', $s === 409 && ($b['code'] ?? 
 check('the friend opens the gift with the new code', $s === 200 && ($b['looks'] ?? null) === ['ember'], [$s, $b]);
 [$s, , $b] = $post(['action' => 'give', 'owner' => $linker[0], 'ref' => $ref($gift), 'again' => '1']);
 check('a gift opened is in use: not given again, even when asked', $s === 409 && ($b['code'] ?? '') === 'used', [$s, $b]);
+// Gifts kept (docs/kofi-link.md): a code sent to a friend is marked as a gift; the friend keeps it with an e-mail
+// address of their own, bought on Ko-fi or not, and may then get it anew, list it and move it as the buyer can
+$given_rec = $record_of($gift);
+check('give marks its new code as a gift', is_int($given_rec['gift'] ?? null) && !isset($given_rec['kept']), $given_rec);
+$giver = $mark('giver@example.com');
+[$g1] = $lib('return psrpt_looks_code_create($codes, ["neon-night"], "kofi-order-0310", "", $in[0]);', [$giver]);
+[$g2] = $lib('return psrpt_looks_code_create($codes, ["ember"], "kofi-order-0311", "", $in[0]);', [$giver]);
+[$g3] = $lib('return psrpt_looks_code_create($codes, ["ember"], "kofi-order-0312", "", $in[0]);', [$giver]);
+$g1 = (string) $g1;
+$g2 = (string) $g2;
+$g3 = (string) $g3;
+$friends = array_map(fn () => $b64(random_bytes(32)), range(0, 3));
+[$s, $raw] = $post(['action' => 'gift', 'code' => 'not a code']);
+check('gift wants a code', $s === 400, [$s, $raw]);
+[$s, $raw] = $post(['action' => 'gift', 'code' => 'ABCD-EFGH-JKLM-NPQR']);
+[$s2, $raw2] = $post(['action' => 'gift', 'code' => $g1]);
+check('gift: the same answer for a code that is not known and one that is', $s === 200 && $s2 === 200 && $raw === $raw2 && $raw === '{"v":1,"ok":true}', [$raw, $raw2]);
+check('the code is marked as a gift; nothing else changes', is_int($record_of($g1)['gift'] ?? null) && ($record_of($g1)['mail'] ?? '') === $giver
+    && ($record_of($g1)['owners'] ?? []) === [], $record_of($g1));
+[$s] = $redeem($g3, $friends[3]);
+$post(['action' => 'gift', 'code' => $g3]);
+check('a code somebody uses is never marked as a gift', $s === 200 && !isset($record_of($g3)['gift']), $record_of($g3));
+[$s, , $b] = $redeem($g1, $friends[0]);
+check('the friend opens it, linked to no address: nobody keeps it yet', $s === 200 && !isset($record_of($g1)['kept']), [$s, $b]);
+[$s, $raw] = $post(['action' => 'link', 'owner' => $friends[1], 'email' => 'leo@example.org']);
+check('an address that bought nothing, from an app with no gift to keep: no e-mail still', $s === 200 && $mails() === [], [$s, $raw]);
+[$s, $raw] = $post(['action' => 'link', 'owner' => $friends[0], 'email' => ' Leo@Example.org ']);
+$sent = $mails();
+$number = $number_in($sent[0] ?? []);
+check('from the app that opened a gift: a number goes to the address, though it bought nothing', $s === 200 && $raw === '{"v":1,"ok":true}'
+    && count($sent) === 1 && ($sent[0]['to'] ?? '') === 'Leo@Example.org' && $number !== '', $sent);
+check('that e-mail says it keeps the gifts safe, in text and HTML', strpos((string) ($sent[0]['html'] ?? ''), 'Keep your gifts safe') !== false
+    && $html_ok((string) ($sent[0]['html'] ?? '')) && strpos((string) ($sent[0]['text'] ?? ''), 'keep the gifts') !== false, $sent);
+$leo = $mark('leo@example.org');
+[$s, , $b] = $post(['action' => 'link_confirm', 'owner' => $friends[0], 'number' => $number]);
+$kept = $find($b, $ref($g1));
+check('linked: the gift is kept with the friend\'s address and listed as a gift', $s === 200 && ($record_of($g1)['kept'] ?? '') === $leo
+    && ($record_of($g1)['mail'] ?? '') === $giver && ($kept['gift'] ?? null) === true && ($kept['given'] ?? null) === false
+    && ($kept['here'] ?? null) === true && count($b['purchases'] ?? []) === 1, $b);
+$post(['action' => 'gift', 'code' => $g2]);
+[$s, , $b] = $redeem($g2, $friends[0]);
+check('a gift opened on a linked app is kept with its address at once', $s === 200 && ($record_of($g2)['kept'] ?? '') === $leo, $record_of($g2));
+[$s, , $b] = $post(['action' => 'purchases', 'owner' => $linker[0]]);
+check('the buyer\'s own purchases are never kept with the buyer\'s address', !isset($record_of($l1)['kept']) && !isset($record_of($gift)['kept']), [$record_of($l1), $record_of($gift)]);
+[$plain_kept] = $lib('return psrpt_looks_code_create($codes, ["ember"], "kofi-order-0313", "", $in[0]);', [$giver]);
+$plain_kept = (string) $plain_kept;
+$redeem($plain_kept, $friends[0]);
+check('a code that is no gift is never kept with another address', !isset($record_of($plain_kept)['kept']), $record_of($plain_kept));
+// The giver links too: the gifts are still the giver's purchases, given
+$giver_app = $b64(random_bytes(32));
+$post(['action' => 'link', 'owner' => $giver_app, 'email' => 'giver@example.com']);
+$giver_number = $number_in($mails()[0] ?? []);
+[$s, , $b] = $post(['action' => 'link_confirm', 'owner' => $giver_app, 'number' => $giver_number]);
+check('for the buyer it stays a purchase, given', $s === 200 && ($find($b, $ref($g1))['given'] ?? null) === true && !isset($find($b, $ref($g1))['gift']), $b);
+// The friend loses everything: their address gets the gifts anew, and the app they still have keeps them
+[$s] = $post(['action' => 'lost', 'email' => 'leo@example.org']);
+$sent = $mails();
+$anew = $codes_in((string) ($sent[0]['text'] ?? ''));
+check('lost with the friend\'s address: a new code for each gift kept', $s === 200 && count($sent) === 1 && count($anew) === 2
+    && !in_array($g1, $anew, true) && !in_array($g2, $anew, true) && strpos((string) ($sent[0]['text'] ?? ''), 'keeps as a gift') !== false, $sent);
+[$s, , $b] = $redeem($g1, $friends[2]);
+check('the old code no longer works', $s === 410 && ($b['code'] ?? '') === 'replaced', [$s, $b]);
+$new_rec = $record_of($anew[0]);
+check('the new code is still the buyer\'s and still kept by the friend', ($new_rec['kept'] ?? '') === $leo && ($new_rec['mail'] ?? '') === $giver
+    && in_array($h($friends[0]), $new_rec['owners'] ?? [], true), $new_rec);
+[$s, , $b] = $redeem($anew[0], $friends[2]);
+check('the friend\'s new device opens the gift with the new code', $s === 200, [$s, $b]);
+// And moves it with their own address
+[$s] = $post(['action' => 'move', 'code' => $anew[1], 'owner' => $friends[3], 'email' => 'leo@example.org']);
+check('the friend\'s address may move a gift it keeps', $s === 200 && count($mails()) === 1 && isset($record_of($anew[1])['move']), $record_of($anew[1]));
+[$s] = $post(['action' => 'move', 'code' => $anew[1], 'owner' => $friends[3], 'email' => 'somebody@example.org']);
+check('another address may not', count($mails()) === 0, $s);
+
+// A gift by its code (the gift's card, "Keep it safe"): also one sent by an app before gifts were marked, when
+// this installation opened it; keep for an installation linked already
+[$g4] = $lib('return psrpt_looks_code_create($codes, ["ember"], "kofi-order-0314", "", $in[0]);', [$giver]);
+[$g5] = $lib('return psrpt_looks_code_create($codes, ["ember"], "kofi-order-0315", "", $in[0]);', [$giver]);
+[$g6] = $lib('return psrpt_looks_code_create($codes, ["ember"], "kofi-order-0316", "", $in[0]);', [$giver]);
+$g4 = (string) $g4;
+$g5 = (string) $g5;
+$g6 = (string) $g6;
+$mia = $b64(random_bytes(32));
+[$s] = $post(['action' => 'link', 'owner' => $mia, 'email' => 'mia@example.org', 'gift' => $g4]);
+check('a gift\'s code not opened here and never marked: no e-mail', $s === 200 && $mails() === [], $s);
+$redeem($g4, $mia);
+[$s] = $post(['action' => 'link', 'owner' => $mia, 'email' => 'mia@example.org', 'gift' => $g4]);
+$mia_number = $number_in($mails()[0] ?? []);
+check('opened here, though never marked: a number to an address that bought nothing', $s === 200 && $mia_number !== '', $mia_number);
+[$s, , $b] = $post(['action' => 'link_confirm', 'owner' => $mia, 'number' => $mia_number]);
+check('linked: that gift is kept with it', $s === 200 && ($record_of($g4)['kept'] ?? '') === $mark('mia@example.org')
+    && ($find($b, $ref($g4))['gift'] ?? null) === true, [$record_of($g4), $b]);
+[$s, , $b] = $post(['action' => 'keep', 'owner' => $friends[1], 'code' => $g5]);
+check('keep wants a linked installation', $s === 404 && ($b['code'] ?? '') === 'not_linked', [$s, $b]);
+[$s, , $b] = $post(['action' => 'keep', 'owner' => $friends[0], 'code' => $g5]);
+check('keep: a code that is no gift and was not opened here stays as it is', $s === 200 && ($b['kept'] ?? null) === false && !isset($record_of($g5)['kept']), [$s, $b]);
+$redeem($g5, $friends[0]);
+check('opened on a linked app but never marked: not kept by itself', !isset($record_of($g5)['kept']), $record_of($g5));
+[$s, , $b] = $post(['action' => 'keep', 'owner' => $friends[0], 'code' => $g5]);
+check('keep: kept with the linked address', $s === 200 && ($b['kept'] ?? null) === true && ($record_of($g5)['kept'] ?? '') === $leo, [$s, $b]);
+[$s, , $b] = $post(['action' => 'keep', 'owner' => $mia, 'code' => $g5]);
+check('a gift kept is never kept by another address', ($b['kept'] ?? null) === false && ($record_of($g5)['kept'] ?? '') === $leo, $b);
+$redeem($g6, $giver_app);
+[$s, , $b] = $post(['action' => 'keep', 'owner' => $giver_app, 'code' => $g6]);
+check('the buyer\'s own code: safe with its address already, never kept by it', ($b['kept'] ?? null) === true && !isset($record_of($g6)['kept']), [$b, $record_of($g6)]);
+[$s, , $b] = $post(['action' => 'keep', 'owner' => $friends[0], 'code' => 'not a code']);
+check('keep wants a code', $s === 400, [$s, $b]);
+
 // Any four skins used through the link, without its code: chosen by the purchase's ref
 [$l4] = $lib('return psrpt_looks_code_create($codes, [], "kofi-order-0302", "", $in[0], [], 4);', [$lk]);
 $l4 = (string) $l4;
