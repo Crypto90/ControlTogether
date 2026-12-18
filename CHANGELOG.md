@@ -4,6 +4,15 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.3.6
+
+- **Smooth look pictures.** Wherever a look shows its scenes one after another (a look's card under the pointer in the shop, a look's page, a gift card) and wherever the shop's banner goes on to the next look, the picture flickered between them: the one going changed before the next was there, or both faded at once and the card's ground showed through. Now the next picture loads behind, unseen, and fades in over the one showing, which stays whole until it is covered. In the apps for computers, phones, tablets and TVs, and on the page for web browsers.
+- **A new look's controller skin is new in the shop too.** Every shelf put this week's look first and said *New*, but Controller skins kept the order the looks server lists them in and never said *New*. Now a look's own skin is as new as its look and stands first, the skins of their own after the looks' newest first. In every app.
+- **New this week plays its music.** The window's speaker played the entrance's and the emotes' sounds, while the shop's banner plays the look's music. Now the speaker plays the same music, until it ends, a second click or the window closes. In the apps for computers, phones, tablets and TVs.
+- **Bring your friends shows the whole Kindred set.** The card in the friends list showed only your picture in the Kindred ring. Now it shows the whole set as the shop shows one: its controller skin, its emotes, you in its nameplate, on its look, moving while you point at it. In every app.
+- **Every menu in the app's own look.** The start page's *More*, a console's menu, *Share your friend link*, the friends' and groups' menus, the music player's, a gift's, *Keyboard* and *Bought on Ko-fi* opened Qt's plain grey menus, and most dropdowns a plain list. Now they all look like the stream menu's: rounded, with an icon for each line, what removes in red, a controller's button where it does the same. In the app for computers.
+- **Your style shows each nameplate once.** The nameplates every app has were listed twice. In the app for computers.
+
 ## 1.3.5
 
 - **The app answers at once again.** Since 1.3.0 the app for computers stopped answering for a while as it started, until *New this week* appeared at the top: on a Mac with a spinning cursor for a few seconds, and on many Windows computers for good, the window greyed out as *Not responding* on the start page, also in 1.3.3 and 1.3.4. Every list of looks, skins, nameplates, emote packs and entrances the start page and the shop look at was made anew each time one of its pieces was looked at, and on Windows that meant reading the settings over and over. Now each list is made once whenever it changes, and the app is ready within a moment of its window, as before 1.3.0. In the app for computers (Windows, Linux, macOS); the page for web browsers and the phone apps were never slowed by it.
