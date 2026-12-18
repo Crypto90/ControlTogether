@@ -320,8 +320,13 @@ QVariantList LiveSkins::BuildPlates() const
 	QStringList ids;
 	for(const char *id : coplay::kNameplateIds)
 		ids.append(QString::fromLatin1(id));
+	// The server lists the apps' own too: each once (Your style showed them twice, 1.3.0 to 1.3.5)
 	for(const QVariant &v : served_plates)
-		ids.append(v.toMap().value(QStringLiteral("id")).toString());
+	{
+		const QString id = v.toMap().value(QStringLiteral("id")).toString();
+		if(!id.isEmpty() && !ids.contains(id))
+			ids.append(id);
+	}
 	for(const QString &name : ids)
 	{
 		const std::string id = name.toStdString();
