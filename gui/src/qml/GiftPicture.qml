@@ -38,6 +38,13 @@ Item {
     /** The name on a nameplate's or an entrance's picture. */
     property string name: qsTr("You")
     /**
+     * The picture in a nameplate, a whole set's and an entrance (the shop's: one's own, or the friend's a gift is for,
+     * as its banner): "" for their initial on the brand's colours (C.Avatar), and a quiet head and shoulders with no
+     * name of their own either.
+     */
+    property string picture: ""
+    readonly property bool personal: picture.length > 0 || name !== qsTr("You")
+    /**
      * On the screen now (a card in a long list tells it): only then does anything in it move, its nameplate
      * included. Off the screen it stands still.
      */
@@ -87,12 +94,16 @@ Item {
         const list = Chiaki.skins ? Chiaki.skins.skins || [] : [];
         // a look's own skin, or the one it was made for (the list's "skin": a skin out before it, a matching one)
         const made = (kind === "lookskin" || kind === "set") && look && look.skin ? look.skin : "";
+        let named = null;
         for (let i = 0; i < list.length; ++i) {
             const s = list[i];
             if ((kind === "skin" && s.id === itemId) || ((kind === "lookskin" || kind === "set") && (s.look === itemId || (made && s.id === made))))
                 return s;
+            // an earned set's skin, of the same name as its look and naming none (Kindred's: earned with friends)
+            if (kind === "set" && s.id === itemId && s.earned && look && look.earned)
+                named = s;
         }
-        return null;
+        return named;
     }
     /** The look's pictures the server has: its scenes (Starting soon first) and its background without words. */
     readonly property var scenes: {
@@ -109,6 +120,11 @@ Item {
         const plates = Chiaki.skins ? Chiaki.skins.servedPlates || [] : [];
         for (let j = 0; j < plates.length; ++j) {
             if (plates[j].look === itemId)
+                return plates[j].id;
+        }
+        // an earned set's, of the same name as its look and naming none (Kindred's)
+        for (let j = 0; j < plates.length; ++j) {
+            if (plates[j].id === itemId && plates[j].earned && look && look.earned)
                 return plates[j].id;
         }
         return "";
@@ -186,7 +202,7 @@ Item {
     Item {
         id: backdrop
         anchors.fill: parent
-        visible: preview.status === Image.Ready || previewNext.status === Image.Ready
+        visible: preview.ready
         // its corners rounded and darker behind a piece: none of it for a look on a card (cut by the card itself)
         layer.enabled: visible && (pic.radius > 0 || pic.kind !== "look")
         layer.effect: MultiEffect {
@@ -196,31 +212,17 @@ Item {
             maskSpreadAtMin: 1.0
             brightness: pic.kind === "look" ? 0 : pic.kind === "lookskin" ? -0.18 : pic.kind === "emotes" ? -0.16 : -0.1
         }
-        // two layers taking turns: the next scene is there before it shows
-        Image {
+        // The scene showing and the next one loaded ahead: each fades in over the last once it is there, without a
+        // flicker between them (C.CrossFadeImage)
+        C.CrossFadeImage {
             id: preview
             anchors.fill: parent
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            sourceSize.width: 640
-            readonly property int at: pic.slide % 2 === 0 ? pic.slide : pic.slide + 1
-            source: pic.scenes.length ? pic.scenes[at % pic.scenes.length]
+            sourceWidth: 640
+            duration: 700
+            source: pic.scenes.length ? pic.scenes[pic.slide % pic.scenes.length]
                     : (pic.kind === "set" || pic.kind === "emotes" || pic.kind === "entrance") && pic.look
                       ? (pic.ground || (pic.kind === "set" ? pic.look.previewUrl || "" : "")) : ""
-            opacity: pic.slide % 2 === 0 ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 700; easing.type: Easing.InOutQuad } }
-        }
-        Image {
-            id: previewNext
-            anchors.fill: parent
-            visible: pic.scenes.length > 1
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            sourceSize.width: 640
-            readonly property int at: pic.slide % 2 === 1 ? pic.slide : pic.slide + 1
-            source: pic.scenes.length > 1 ? pic.scenes[at % pic.scenes.length] : ""
-            opacity: pic.slide % 2 === 1 ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 700; easing.type: Easing.InOutQuad } }
+            next: pic.scenes.length > 1 ? pic.scenes[(pic.slide + 1) % pic.scenes.length] : ""
         }
     }
     // A look's scenes: which one shows, as small dots
@@ -341,7 +343,18 @@ Item {
             active: plateBox.visible
             sourceComponent: Item {
 
+                // Their picture (one's own in one's shop), else their initial
+                C.Avatar {
+                    visible: pic.personal
+                    x: plateBox.cx - width / 2
+                    y: plateBox.cy - height / 2
+                    width: plateBox.r * 2
+                    height: width
+                    source: pic.picture
+                    name: pic.name
+                }
                 Rectangle {
+                    visible: !pic.personal
                     x: plateBox.cx - width / 2
                     y: plateBox.cy - height / 2
                     width: plateBox.r * 2
@@ -504,7 +517,7 @@ Item {
             entrance: pic.itemId
             elapsed: Math.min(pic.arrivedAt, Entrance.ENTRANCE_SECONDS - 0.01)
             name: pic.name
-            picture: ""
+            picture: pic.picture
             accent: pic.look && pic.look.accent ? pic.look.accent : "#8c52ff"
             atY: 0.5
             unit: Math.min(pic.height * 0.2, pic.width / 7.6)
@@ -520,10 +533,10 @@ Item {
     readonly property bool here: {
         switch (pic.kind) {
         case "look":
-            return preview.status === Image.Ready;
+            return preview.ready;
         case "lookskin":
         case "set":
-            return preview.status === Image.Ready || pad.loaded;
+            return preview.ready || pad.loaded;
         case "skin":
             return pad.loaded;
         case "match":

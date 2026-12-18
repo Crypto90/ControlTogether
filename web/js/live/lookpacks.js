@@ -346,6 +346,8 @@ export function parseList(answer, today = todayUtc()) {
       earned: l.earned === true,
       // The skin it was made for, where that skin is not its own (a skin out before it, a matching one)
       skin: typeof l.skin === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(l.skin) ? l.skin : '',
+      // A piece of its music to listen to (New this week's speaker, the shop's Listen)
+      music: l.preview === true && Array.isArray(l.shows) && l.shows.includes('music'),
     });
   }
   const out = { looks: sortNewestFirst(looks), next: null, skins: [] };

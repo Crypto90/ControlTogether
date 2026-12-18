@@ -346,13 +346,15 @@ Item {
                         id: giftMenu
 
                         // Opened on another of this player's devices: this one redeems it too (six places a code)
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "download"
                             visible: !card.mine && card.opened
                             height: visible ? implicitHeight : 0
                             text: qsTr("Open on this device too")
                             onTriggered: card.open()
                         }
-                        MenuItem {
+                        C.MenuEntry {
+                            iconName: "copy"
                             text: qsTr("Copy the code")
                             onTriggered: card.copyCode()
                         }

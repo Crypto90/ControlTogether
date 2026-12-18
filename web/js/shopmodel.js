@@ -197,10 +197,13 @@ export function shelves(items, o) {
     if (o.only && o.only !== shelf.key) continue;
     const cards = [];
     const seenLooks = {};
+    // each card's day: its look's (a look's own skin has its look's, skins have no day of their own)
+    const dayOfCard = {};
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       if (shelfOf(it) !== shelf.key) continue;
       const look = lookOfItem(it);
+      const dayLook = look || (shelf.key === 'skins' && typeof it.look === 'string' ? it.look : '');
       let card;
       if (shelf.key === 'looks') {
         // One card a look: the look itself, its page chosen on the look with its skin if there is one
@@ -224,18 +227,20 @@ export function shelves(items, o) {
         const named = it.name.replace(/ (nameplate|emotes|entrance)$/, '');
         card = cardOf(it, look, named, it.line, it.price);
       }
-      card.isNew = !!look && isNew(dayOf(look), o.today);
+      card.isNew = !!dayLook && isNew(dayOf(dayLook), o.today);
       if (card.mine === undefined) card.mine = mineOf(items, it.what, o);
       if (words && (card.name + ' ' + card.line + ' ' + it.name).toLowerCase().indexOf(words) < 0) continue;
+      dayOfCard[card.what] = dayLook ? dayOf(dayLook) : '';
       cards.push(card);
     }
     // A look's things newest first (a look without a day after the dated ones), the rest as listed
-    if (shelf.key === 'sets' || shelf.key === 'looks' || shelf.key === 'plates' || shelf.key === 'emotes' || shelf.key === 'entrances') {
+    if (shelf.key === 'sets' || shelf.key === 'looks' || shelf.key === 'plates' || shelf.key === 'emotes' || shelf.key === 'entrances'
+      || shelf.key === 'skins') {
       const at = {};
       for (let i = 0; i < cards.length; i++) at[cards[i].what] = i;
       cards.sort((a, b) => {
-        const da = a.look ? dayOf(a.look) : '';
-        const db = b.look ? dayOf(b.look) : '';
+        const da = dayOfCard[a.what] || '';
+        const db = dayOfCard[b.what] || '';
         return da === db ? at[a.what] - at[b.what] : db.localeCompare(da);
       });
     }

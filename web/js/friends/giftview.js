@@ -204,7 +204,9 @@ export class GiftSource {
   skinOfLook(id) {
     const l = this.listed || { looks: [], skins: [] };
     const look = (l.looks || []).find((x) => x.id === id);
-    return (l.skins || []).find((s) => s.look === id) || (look && look.skin ? (l.skins || []).find((s) => s.id === look.skin) : null) || null;
+    return (l.skins || []).find((s) => s.look === id) || (look && look.skin ? (l.skins || []).find((s) => s.id === look.skin) : null)
+      // an earned look's, of the same name and naming none (Kindred's: earned with friends)
+      || (look && look.earned ? (l.skins || []).find((s) => s.id === id && s.earned) : null) || null;
   }
 
   /** A skin read and checked (skinrender.js), or null. */
@@ -271,9 +273,13 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
   const lookId = kind === 'look' || kind === 'lookskin' || kind === 'set' ? id : typeof pieceLook === 'string' ? pieceLook : '';
   const look = (list.looks || []).find((l) => l.id === lookId) || null;
   const name = o.name || 'You';
+  // Who the nameplate, a whole set's and an entrance show (the shop's: one's own, or the friend's a gift is for, as its
+  // banner): their picture, else their initial on the brand's colours; a quiet head and shoulders with no name either
+  const face = o.picture ? faceOf(o.picture) : null;
+  const person = { name, face, personal: !!face || (!!o.name && o.name !== 'You') };
   const load = async () => {
     const parts = [];
-    if (kind === 'plate') parts.push(Promise.resolve(plateIn(box, id, design, { name, row: true, held: o.animate === 'hover' })));
+    if (kind === 'plate') parts.push(Promise.resolve(plateIn(box, id, design, { name, row: true, held: o.animate === 'hover', person })));
     if (kind === 'emotes') parts.push(emotesIn(box, id));
     if (kind === 'entrance') parts.push(entranceIn(box, id, look, name, !!o.animate));
     if (members.length) {
@@ -333,9 +339,11 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
     }
     // A whole set: its nameplate small in a corner, three of its emotes in another
     if (kind === 'set') {
-      const plate = (list.plates || []).find((p) => p.look === id);
-      if (plate) plateIn(box, plate.id, design, { corner: true });
-      const pack = (list.emotes || []).find((p) => p.look === id && p.id !== 'free');
+      // the look's own, or an earned look's of the same name, naming none (Kindred's)
+      const earnedLook = (list.looks || []).some((l) => l.id === id && l.earned);
+      const plate = (list.plates || []).find((p) => p.look === id) || (earnedLook ? (list.plates || []).find((p) => p.id === id && p.earned) : null);
+      if (plate) plateIn(box, plate.id, design, { corner: true, person });
+      const pack = (list.emotes || []).find((p) => p.look === id && p.id !== 'free') || (list.emotes || []).find((p) => p.id === id && p.id !== 'free');
       if (pack) emotesIn(box, pack.id, 'in-set');
     }
     return (await Promise.all(parts)).some(Boolean);
@@ -347,6 +355,18 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
     setTimeout(none, 15000);
   });
   return box;
+}
+
+/** A person's picture, loaded once for every card that shows it. */
+const faces = new Map();
+function faceOf(url) {
+  if (!faces.has(url)) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+    faces.set(url, img);
+  }
+  return faces.get(url);
 }
 
 /** Once an image is decoded (or failed): what is shown is shown whole. */
@@ -372,6 +392,8 @@ function slides(first, more, animate, seed, held = false) {
   img0.src = first;
   wrap.append(img0);
   const imgs = [img0];
+  // A scene shows once it is decoded: never half there
+  const ready = (img) => decoded(img).then(() => { img.ready = true; });
   if (!more.length) return wrap;
   const dots = el('span', 'gift-dots');
   const dot = [first, ...more].map((_, i) => dots.appendChild(el('i', i === 0 ? 'on' : '')));
@@ -392,23 +414,36 @@ function slides(first, more, animate, seed, held = false) {
       const img = el('img', 'gift-preview');
       img.alt = '';
       img.src = url;
+      ready(img);
       wrap.insertBefore(img, dots);
       imgs.push(img);
     });
   };
   let timer = 0;
+  // The next scene fades in over the one showing, which stays as it is underneath until it is covered: no
+  // flicker between them (both fading at once let the card's ground show through, until 1.3.5)
+  const show = (i) => {
+    if (i === at) return;
+    const was = imgs[at];
+    clearTimeout(was.leave);
+    was.classList.remove('on');
+    was.classList.add('was');
+    was.leave = setTimeout(() => was.classList.remove('was'), 750);
+    dot[at].classList.remove('on');
+    at = i;
+    clearTimeout(imgs[at].leave);
+    imgs[at].classList.remove('was');
+    imgs[at].classList.add('on');
+    dot[at].classList.add('on');
+  };
   const step = () => {
     fetchNext();
     if (imgs.length < 2) return;
     const total = more.length + 1;
     const next = (at + 1) % total;
     // its picture not here yet: it waits a turn
-    if (next >= imgs.length || !imgs[next].complete) return;
-    imgs[at].classList.remove('on');
-    dot[at].classList.remove('on');
-    at = next;
-    imgs[at].classList.add('on');
-    dot[at].classList.add('on');
+    if (next >= imgs.length || (next > 0 && !imgs[next].ready)) return;
+    show(next);
   };
   // A card's (held): only while it is pointed at or focused, its first scene again after; else while it is seen
   (held ? whileSeenAndHeld : whileSeen)(wrap, () => {
@@ -418,12 +453,7 @@ function slides(first, more, animate, seed, held = false) {
     timer = setInterval(step, held ? 1400 : every);
   }, () => {
     clearInterval(timer);
-    if (!held || at === 0) return;
-    imgs[at].classList.remove('on');
-    dot[at].classList.remove('on');
-    at = 0;
-    imgs[0].classList.add('on');
-    dot[0].classList.add('on');
+    if (held) show(0);
   });
   return wrap;
 }
@@ -454,10 +484,12 @@ function entranceIn(box, id, look, name, animate) {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.scale(dpr, dpr);
         drawEntrance(ctx, entranceFrame(id, Math.min(t, ENTRANCE_SECONDS - 0.01), 0, name, accent), {
-          w, h, u: Math.min(h * 0.2, w / 7.6), atX: 0.5, atY: 0.5, name, picture: null, pixelArt: id === 'pixel', art: (piece) => entranceArt(id, piece),
+          w, h, u: Math.min(h * 0.2, w / 7.6), atX: 0.5, atY: 0.5, name, picture: face, pixelArt: id === 'pixel', art: (piece) => entranceArt(id, piece),
         });
       };
       draw(2.0);
+      // their picture once it is here
+      if (face && !face.complete) face.addEventListener('load', () => draw(2.0), { once: true });
       box.append(canvas);
       box.dataset.drawn = '1';
       let raf = 0;
@@ -533,30 +565,54 @@ function plateIn(box, id, design, o = {}) {
     box.style.setProperty('--plate-b', ring[Math.min(2, ring.length - 1)]);
     box.classList.add('plate-ground');
   }
+  const person = o.person || { name: o.name || 'You', face: null, personal: false };
+  let at = 0.6;
   const draw = (t) => {
+    at = t;
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    // The picture: the design's colours, a head and shoulders, quietly
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.clip();
-    const g = ctx.createLinearGradient(cx, cy - r, cx, cy + r);
-    g.addColorStop(0, a);
-    g.addColorStop(1, b);
-    ctx.fillStyle = g;
-    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.beginPath();
-    ctx.arc(cx, cy - r * 0.24, r * 0.36, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(cx, cy + r * 0.74, r * 0.66, 0, Math.PI * 2);
-    ctx.fill();
+    const face = person.face;
+    if (face && face.complete && face.naturalWidth > 0) {
+      // Their picture, cropped to a square
+      const s = Math.min(face.naturalWidth, face.naturalHeight);
+      ctx.drawImage(face, (face.naturalWidth - s) / 2, (face.naturalHeight - s) / 2, s, s, cx - r, cy - r, r * 2, r * 2);
+    } else if (person.personal) {
+      // Their initial on the brand's colours (the app's C.Avatar)
+      const g = ctx.createLinearGradient(cx, cy - r, cx, cy + r);
+      g.addColorStop(0, '#8c52ff');
+      g.addColorStop(1, '#f0469b');
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 ${Math.round(r * 0.92)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText((person.name || '?').trim().charAt(0).toUpperCase(), cx, cy + r * 0.04);
+    } else {
+      // Nobody of their own: the design's colours, a head and shoulders, quietly
+      const g = ctx.createLinearGradient(cx, cy - r, cx, cy + r);
+      g.addColorStop(0, a);
+      g.addColorStop(1, b);
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.beginPath();
+      ctx.arc(cx, cy - r * 0.24, r * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy + r * 0.74, r * 0.66, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
     drawFrame(ctx, plate, cx, cy, r, t, plate ? plateArt(plate.id, r * scale > 43) : null, scale);
   };
   draw(0.6);
+  // their picture once it is here
+  if (person.face && !person.face.complete) person.face.addEventListener('load', () => draw(at), { once: true });
   box.append(canvas);
   if (wide) {
     const words = el('span', 'gift-plate-words');

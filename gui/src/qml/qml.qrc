@@ -130,6 +130,7 @@
     <file>controls/emotemotion.js</file>
     <file>controls/nameplates.mjs</file>
     <file>controls/shopmodel.mjs</file>
+    <file>controls/CrossFadeImage.qml</file>
     <file>controls/Nameplate.qml</file>
     <file>controls/NameText.qml</file>
     <file>controls/Avatar.qml</file>
@@ -160,6 +161,8 @@
     <file>controls/qmldir</file>
     <file>controls/Button.qml</file>
     <file>controls/Menu.qml</file>
+    <file>controls/MenuEntry.qml</file>
+    <file>controls/MenuLine.qml</file>
     <file>controls/CheckBox.qml</file>
     <file>controls/ComboBox.qml</file>
     <file>controls/RadioButton.qml</file>

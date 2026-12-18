@@ -150,16 +150,16 @@ export class WeekShow {
     x.textContent = '×';
     x.addEventListener('click', onClose);
 
-    // Its sound, off at first (never by itself): on, the entrance and the emotes play with theirs (the desktop's
-    // WeeklyLookNotice.qml), the emote sounds' switch kept (Your style)
-    this.sound = false;
-    this.heardArrival = -1;
-    this.heardEmote = -1;
+    // Its music, off at first (never by itself): the same piece of it the shop's banner plays with Listen (the
+    // desktop's WeeklyLookNotice.qml), one sound at a time with the previews, stopped as the window closes.
+    // setMusic() gives what fetches it (looknotice.js); without, no speaker
+    this.musicOf = null;
+    this.audio = null;
     this.speaker = el('button', 'ls-sound');
     this.speaker.type = 'button';
-    this.speaker.setAttribute('aria-label', 'Sound of the entrance and the emotes');
-    this.speaker.addEventListener('click', () => this.setSound(!this.sound));
-    this.setSound(false);
+    this.speaker.setAttribute('aria-label', 'Its music');
+    this.speaker.addEventListener('click', () => this.toggleMusic());
+    this.setPlaying(false);
 
     this.hero.append(this.canvas, titles, this.skinBox, this.skinWord, this.emoteBox, this.emoteWord,
       this.entranceWord, this.you, this.speaker, x);
@@ -175,39 +175,49 @@ export class WeekShow {
     this.stopPieces = onSetPieces(() => this.piecesChanged());
   }
 
-  /** The speaker on (from the start: the entrance arrives now, with its sound) or off (quiet again). */
-  setSound(on) {
-    const may = hearing.on;
-    this.sound = !!on && may;
-    this.speaker.disabled = !may;
-    this.speaker.classList.toggle('on', this.sound);
-    this.speaker.setAttribute('aria-pressed', String(this.sound));
-    this.speaker.title = !may ? 'Emote sounds are off: Your style' : this.sound ? 'Sound off' : 'Hear the entrance and the emotes';
-    this.speaker.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${this.sound ? SPEAKER : SPEAKER_OFF}</svg>`;
-    this.speaker.hidden = !this.pieces.pack && !this.pieces.entrance;
-    if (this.sound) {
-      this.t = 0;
-      this.heardArrival = -1;
-      this.heardEmote = -1;
-    } else {
-      hearing.stop();
-    }
+  /** What fetches the look's music (an object URL, or '' without): the speaker shows with it. */
+  setMusic(musicOf) {
+    this.musicOf = typeof musicOf === 'function' ? musicOf : null;
+    this.setPlaying(false);
   }
 
-  /** The pieces' sounds at this moment: the entrance as each of its rounds begins, each emote as it plays (polite). */
-  hearNow(alive) {
-    if (!this.sound) return;
-    const round = Math.floor(this.t / 6.4);
-    const e = this.pieces.entrance;
-    if (e && round !== this.heardArrival) {
-      this.heardArrival = round;
-      hearing.entrance(e.id);
+  /** The speaker as the music is: off, coming, or playing. */
+  setPlaying(on, coming = false) {
+    this.speaker.hidden = !this.musicOf;
+    this.speaker.classList.toggle('on', !!on);
+    this.speaker.setAttribute('aria-pressed', String(!!on));
+    this.speaker.title = coming ? 'Coming…' : on ? 'Stop the music' : 'Listen to its music';
+    this.speaker.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${on ? SPEAKER : SPEAKER_OFF}</svg>`;
+  }
+
+  /** Its music on, or off again (a second click). */
+  async toggleMusic() {
+    if (this.audio) {
+      this.stopMusic();
+      return;
     }
-    if (alive !== this.heardEmote) {
-      this.heardEmote = alive;
-      const pack = this.pieces.pack;
-      if (alive >= 0 && pack) hearing.emote(pack.id, pack.emotes[alive].id, true);
+    if (!this.musicOf) return;
+    hearing.stop();
+    const audio = new Audio();
+    this.audio = audio;
+    this.setPlaying(true, true);
+    const url = await this.musicOf(this.look.id).catch(() => '');
+    // closed or stopped meanwhile
+    if (this.audio !== audio) return;
+    if (!url) {
+      this.stopMusic();
+      return;
     }
+    audio.src = url;
+    audio.volume = 0.7;
+    audio.addEventListener('ended', () => this.stopMusic());
+    audio.play().then(() => this.audio === audio && this.setPlaying(true), () => this.stopMusic());
+  }
+
+  stopMusic() {
+    if (this.audio) this.audio.pause();
+    this.audio = null;
+    this.setPlaying(false);
   }
 
   /** The emotes (one view each) and the words of the emotes and the entrance, for the pieces now. */
@@ -224,7 +234,6 @@ export class WeekShow {
     this.emoteWord.hidden = !pack;
     this.entranceWord.textContent = this.pieces.entrance ? `Entrance · ${this.pieces.entrance.name}` : '';
     this.entranceWord.hidden = !this.pieces.entrance;
-    if (this.speaker) this.speaker.hidden = !pack && !this.pieces.entrance;
   }
 
   /** A pack or an entrance has come: the look's own now. */
@@ -257,8 +266,7 @@ export class WeekShow {
   stop() {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
-    this.sound = false;
-    hearing.stop();
+    this.stopMusic();
     if (this.stopPieces) this.stopPieces();
     window.removeEventListener('resize', this.resize);
     if (this.plateCanvas && this.plateCanvas.stop) this.plateCanvas.stop();
@@ -404,7 +412,6 @@ export class WeekShow {
     }
     const n = this.emotes.length;
     const alive = n ? Math.floor(t / 1.1) % n : -1;
-    this.hearNow(alive);
     this.emotes.forEach((v, i) => {
       v.draw(i === alive ? t % 1.1 : -1);
       const bob = 4 * Math.sin(t * 1.4 + i * 1.7);

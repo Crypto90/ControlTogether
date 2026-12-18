@@ -76,24 +76,29 @@ C.ModalDialog {
     property real t: 0
     property var pad: null
     /**
-     * Its pieces with their sounds (the speaker, off at first, never by itself): the entrance as it arrives, each
-     * emote as it plays (one waiting while the entrance sounds), the emote sounds' switch kept (Your style).
+     * Its music (the speaker, off at first, never by itself): the same piece of it the shop's banner plays with
+     * Listen (LiveScenes.listen), one sound at a time with the previews, stopped as the window closes.
      */
-    property bool sound: false
-    property int heardArrival: -1
-    property int heardEmote: -1
-    readonly property bool soundsOn: !!Chiaki.alerts && !!Chiaki.alerts.hearEmote && Chiaki.settings.coplayEmoteSounds
-    onSoundChanged: {
-        if (sound) {
-            // from the start: the entrance arrives now, with its sound
-            notice.t = 0;
-            notice.heardArrival = -1;
-            notice.heardEmote = -1;
-        } else if (Chiaki.alerts && Chiaki.alerts.stopHearing) {
-            Chiaki.alerts.stopHearing();
+    readonly property bool hasMusic: {
+        const id = notice.look ? notice.look.id || "" : "";
+        const list = Chiaki.scenes ? Chiaki.scenes.storeLooks || [] : [];
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].id === id)
+                return !!(list[i].showUrls || {}).music;
         }
+        return false;
     }
-    onClosed: notice.sound = false
+    readonly property bool music: !!notice.look && !!Chiaki.scenes && Chiaki.scenes.listening === notice.look.id
+                                  && Chiaki.scenes.listeningShow !== "sounds"
+    function toggleMusic() {
+        if (Chiaki.alerts && Chiaki.alerts.stopHearing)
+            Chiaki.alerts.stopHearing();
+        Chiaki.scenes.listen(notice.look.id, "music");
+    }
+    onClosed: {
+        if (notice.music && Chiaki.scenes.stopListening)
+            Chiaki.scenes.stopListening();
+    }
     onOpened: {
         notice.t = 0;
         // Its nameplate comes with the looks server's list (LiveSkins.servedPlates): asked for as the window opens,
@@ -139,22 +144,6 @@ C.ModalDialog {
         onTriggered: {
             notice.t += frameTime;
             notice.pad = notice.hasSkin ? Shapes.demoPad(notice.t + 3) : null;
-            if (!notice.sound || !notice.soundsOn)
-                return;
-            // the entrance as each of its rounds begins (the hero's arrival, every 6.4 s)
-            const round = Math.floor(notice.t / 6.4);
-            if (notice.entrance && round !== notice.heardArrival) {
-                notice.heardArrival = round;
-                Chiaki.alerts.hearEntrance(notice.entrance.id, false);
-            }
-            // each emote as it plays (one every 1.1 s, round the skin)
-            const n = notice.emotePack ? notice.emotePack.emotes.length : 0;
-            const alive = n ? Math.floor(notice.t / 1.1) % n : -1;
-            if (alive !== notice.heardEmote) {
-                notice.heardEmote = alive;
-                if (alive >= 0)
-                    Chiaki.alerts.hearEmote(notice.emotePack.id, notice.emotePack.emotes[alive].id, true);
-            }
         }
         onRunningChanged: if (!running) notice.pad = null
     }
@@ -476,36 +465,34 @@ C.ModalDialog {
             }
         }
 
-        // Its sound, off at first: on, the entrance and the emotes play with theirs (beside the ×)
+        // Its music, off at first: the same the shop's banner plays (beside the ×)
         QQC.AbstractButton {
             id: heroSound
-            visible: !!notice.entrance || !!notice.emotePack
+            visible: notice.hasMusic
             x: heroClose.x - width - 8
             y: 14
             width: 34
             height: 34
             hoverEnabled: true
-            enabled: notice.soundsOn
-            checkable: true
-            checked: notice.sound
             Accessible.role: Accessible.CheckBox
-            Accessible.name: qsTr("Sound of the entrance and the emotes")
+            Accessible.checkable: true
+            Accessible.checked: notice.music
+            Accessible.name: qsTr("Its music")
             QQC.ToolTip.visible: hovered
             QQC.ToolTip.delay: 400
-            QQC.ToolTip.text: !notice.soundsOn ? qsTr("Emote sounds are off: Settings › Your style")
-                              : notice.sound ? qsTr("Sound off") : qsTr("Hear the entrance and the emotes")
-            onToggled: notice.sound = checked
+            QQC.ToolTip.text: notice.music ? (Chiaki.scenes.listeningBusy ? qsTr("Coming…") : qsTr("Stop the music")) : qsTr("Listen to its music")
+            onClicked: notice.toggleMusic()
 
             background: Rectangle {
                 radius: 17
-                color: notice.sound ? Qt.rgba(notice.accent.r, notice.accent.g, notice.accent.b, heroSound.hovered ? 0.7 : 0.55)
+                color: notice.music ? Qt.rgba(notice.accent.r, notice.accent.g, notice.accent.b, heroSound.hovered ? 0.7 : 0.55)
                                     : Qt.rgba(0, 0, 0, heroSound.hovered ? 0.55 : 0.38)
                 border.width: 1
                 border.color: Qt.rgba(1, 1, 1, 0.18)
             }
 
             contentItem: C.Icon {
-                iconName: notice.sound ? "speaker" : "speaker-off"
+                iconName: notice.music ? "speaker" : "speaker-off"
                 size: 15
                 color: "#ffffff"
                 opacity: heroSound.enabled ? 1 : 0.5

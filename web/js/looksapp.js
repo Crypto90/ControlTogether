@@ -381,7 +381,14 @@ class Page {
       });
       document.body.append(this.shop.el);
     }
-    this.shop.start({ mode: 'me', only, what, who: null });
+    this.shop.start({ mode: 'me', only, what, who: this.me || null });
+    // Your name and picture, for the nameplates, whole sets and entrances (the app's own; again: they may have changed)
+    call('me').then((m) => {
+      const me = m && (m.name || m.avatar) ? { name: String(m.name || ''), picture: /^data:image\/(jpeg|png);base64,/.test(m.avatar || '') ? m.avatar : '' } : null;
+      if (!me || (this.me && this.me.name === me.name && this.me.picture === me.picture)) return;
+      this.me = me;
+      if (this.shop && this.shop.setWho) this.shop.setWho(me);
+    });
   }
 
   draw() {

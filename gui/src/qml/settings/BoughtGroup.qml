@@ -227,7 +227,8 @@ C.SettingsGroup {
                             onTriggered: root.giveFromPurchase({ fp: modelData.fp, name: modelData.name || "" }, purchaseRow.modelData.ref)
                         }
                     }
-                    MenuItem {
+                    C.MenuEntry {
+                        iconName: "people"
                         enabled: false
                         visible: !Chiaki.friends || !Chiaki.friends.enabled || Chiaki.friends.friends.length === 0
                         height: visible ? implicitHeight : 0

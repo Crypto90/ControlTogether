@@ -205,6 +205,8 @@ enum LiveLooks {
             preview(a["id"] as? String ?? "", version: (a["version"] as? NSNumber)?.intValue ?? 1) { done(["ok": $0]) }
         case "skinFile":
             skinFile(a["id"] as? String ?? "", version: (a["version"] as? NSNumber)?.intValue ?? 0, done: done)
+        case "music":
+            music(a["id"] as? String ?? "", done: done)
         case "shape":
             done(["shape": AppSettings().shape, "held": onMain(heldKinds)])
         case "setState":
@@ -379,6 +381,16 @@ enum LiveLooks {
     }
 
     /// A controller skin's file, as the Controller skins page gets it (LooksWeb's skinFile).
+    /** A piece of a look's music (New this week's speaker, looknotice.js lookMusic), from the looks server. */
+    private static func music(_ id: String, done: @escaping ([String: Any]?) -> Void) {
+        guard !id.isEmpty, id.count <= 40, id.allSatisfy({ ($0.isLetter && $0.isLowercase) || $0.isNumber || $0 == "-" }) else { return done(["ok": false]) }
+        let q = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id
+        request("\(LooksWeb.looksURL)?v=1&preview=\(q)&show=music", body: "", most: 4 * 1024 * 1024) { status, data, _ in
+            guard status == 200, data.count >= 4 else { return done(["ok": false]) }
+            done(["ok": true, "data": data.base64EncodedString()])
+        }
+    }
+
     private static func skinFile(_ id: String, version: Int, done: @escaping ([String: Any]?) -> Void) {
         guard !id.isEmpty, id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) else { return done(["ok": false]) }
         let file = AppSettings().skinFile(id, version: version)

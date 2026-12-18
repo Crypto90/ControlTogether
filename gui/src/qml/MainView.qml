@@ -840,13 +840,15 @@ Pane {
                     font.pixelSize: 15
                     onClosed: consolePane.menuClosed(moreButton, byKeys)
 
-                    MenuItem {
+                    C.MenuEntry {
+                        iconName: "refresh"
                         visible: !!Chiaki.settings.psnAuthToken
                         height: visible ? implicitHeight : 0
                         text: consolePane.padConnected ? qsTr("Refresh PSN consoles  (R1)") : qsTr("Refresh PSN consoles")
                         onTriggered: Chiaki.refreshPsnToken()
                     }
-                    MenuItem {
+                    C.MenuEntry {
+                        iconName: "plus"
                         visible: typeof Chiaki.createSteamShortcut === "function"
                         height: visible ? implicitHeight : 0
                         text: consolePane.padConnected ? qsTr("Create Steam shortcut  (L3)") : qsTr("Create Steam shortcut")
@@ -1734,7 +1736,8 @@ Pane {
                                                 font.pixelSize: 15
                                                 onClosed: consolePane.menuClosed(menuButton, byKeys)
 
-                                                MenuItem {
+                                                C.MenuEntry {
+                                                    iconName: "power"
                                                     visible: delegate.canWake
                                                     height: visible ? implicitHeight : 0
                                                     text: qsTr("Wake")
@@ -1742,13 +1745,16 @@ Pane {
                                                     icon.color: "transparent"
                                                     onTriggered: delegate.wakeUpHost()
                                                 }
-                                                MenuItem {
+                                                C.MenuEntry {
+                                                    iconName: "eye"
                                                     visible: delegate.isGameComputer && !!modelData.registered
                                                     height: visible ? implicitHeight : 0
                                                     text: qsTr("What it shares…")
                                                     onTriggered: delegate.chooseShare()
                                                 }
-                                                MenuItem {
+                                                C.MenuEntry {
+                                                    iconName: delegate.isGameComputer || modelData.manual ? "trash" : "eye"
+                                                    danger: delegate.isGameComputer || modelData.manual
                                                     visible: delegate.canRemove
                                                     height: visible ? implicitHeight : 0
                                                     text: delegate.isGameComputer ? qsTr("Forget") : modelData.manual ? qsTr("Delete") : qsTr("Hide")

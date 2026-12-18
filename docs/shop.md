@@ -68,8 +68,10 @@ Every preview is quiet until it is asked to sound, and never sounds by itself or
   `sounds`, `<id>-sounds.mp3`: four of its alert sounds one after another), *Hear its alerts*; an emote pack's
   *Hear it* plays its eight once through with their sounds, and a tap on one emote plays that one; an
   entrance's *Hear it* has it arrive again on the picture above, with its sound.
-- **New this week**: a small speaker beside its ×, off whenever the window opens; on, the entrance plays with
-  its sound as it arrives and each emote with its own (an emote waits while the entrance sounds).
+- **New this week**: a small speaker beside its ×, off whenever the window opens; on, the look's music plays,
+  the same piece the shop's banner plays with *Listen*, until it ends, a second click or the window closes
+  (1.3.6; before, it played the entrance's and the emotes' sounds). The phone and TV apps fetch it through
+  the app (`LiveLooks` call `music`): their notice page loads nothing from elsewhere.
 - **Your style**: choosing an emote pack plays its eight once with their sounds, a tap on an emote plays it,
   choosing an entrance has it arrive with its sound.
 

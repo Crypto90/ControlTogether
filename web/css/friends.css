@@ -1747,9 +1747,12 @@
 .gift-pic .gift-emote.e2 { transform: rotate(10deg); }
 .gift-pic .pad.skin-pad { position: relative; flex: none; }
 /* A look's scenes taking turns (the desktop's GiftPicture.qml), dots for which one shows */
-.gift-pic .gift-slides { position: absolute; inset: 0; }
-.gift-pic .gift-slides .gift-preview { opacity: 0; transition: opacity 0.7s ease-in-out; }
-.gift-pic .gift-slides .gift-preview.on { opacity: 1; }
+/* a stacking context of its own: its scenes' z-index stays inside it (the piece in front of the look stays in front) */
+.gift-pic .gift-slides { position: absolute; inset: 0; isolation: isolate; z-index: 0; }
+/* The scene coming fades in on top; the one going stays whole underneath until it is covered (no flicker) */
+.gift-pic .gift-slides .gift-preview { opacity: 0; z-index: 0; transition: opacity 0.7s ease-in-out; }
+.gift-pic .gift-slides .gift-preview.on { opacity: 1; z-index: 2; }
+.gift-pic .gift-slides .gift-preview.was { opacity: 1; z-index: 1; transition: none; }
 .gift-pic .gift-dots { position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); display: flex; gap: 4px; z-index: 3; }
 .gift-pic .gift-dots[hidden] { display: none; }
 .gift-pic .gift-dots i { width: 5px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.45); transition: width 0.2s; }
@@ -2235,17 +2238,17 @@
   display: none;
 }
 
-.fr-bring-prize {
-  position: absolute;
-  top: 18px;
-  right: -4px;
-  width: 128px;
-  height: 128px;
-  pointer-events: none;
+/* The prize, all of it: the Kindred set as the shop shows a whole set (panel.js buildBring) */
+.fr-bring-set {
+  aspect-ratio: 100 / 46;
+  margin: 0 0 12px;
+  border-radius: 12px;
+  overflow: hidden;
 }
 
-.fr-bring-words {
-  max-width: calc(100% - 112px);
+.fr-bring-set .gift-pic {
+  width: 100%;
+  height: 100%;
 }
 
 .fr-bring-kick {

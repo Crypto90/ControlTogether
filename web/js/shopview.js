@@ -99,6 +99,14 @@ export class ShopView {
    *   (whose picture the look's nameplate goes round), only: a shelf, what: an item to open at once}.
    *   A friend's owned: {items: ["look:<id>", "skin:<id>", ...], all} as their apps told it, or null
    */
+  /** Whose name and picture the nameplates, whole sets and entrances show, once known (the phones' app tells it). */
+  setWho(who) {
+    this.who = who || null;
+    if (this.el.hidden) return;
+    this.hero.dataset.key = '';
+    this.render();
+  }
+
   start(a) {
     this.mode = a.mode === 'me' ? 'me' : 'friend';
     this.friend = a.friend || null;
@@ -653,13 +661,34 @@ export class ShopView {
     if (this.heroShow) this.heroShow.stop();
     this.heroShow = new SetShow({ id: h.look, accent: lookInfo.colors ? lookInfo.colors.accent : '' }, {
       skin: skin ? this.o.source.skin(skin.id).then((read) => (read ? Object.assign({ name: skin.name }, read) : null)) : Promise.resolve(null),
-      me: { name: this.shownName(), picture: this.who && this.who.picture ? this.who.picture : '' },
+      me: { name: this.shownName(), picture: this.shownPicture() },
       free: 0.4,
     });
     show.append(this.heroShow.el);
-    // Its background without any words where the server has it, else its Starting soon
+    // Its background without any words where the server has it, else its Starting soon. The last look's stays
+    // until the new one is decoded, which then fades in over it (no empty banner between them)
+    const before = this.heroPicture || '';
+    if (before) pic.style.backgroundImage = `url("${before}")`;
     this.o.source.show(h.look, 'ground').then((url) => url || this.o.source.preview(h.look)).then((url) => {
-      if (url) pic.style.backgroundImage = `url("${url}")`;
+      if (!url || url === before) return;
+      const img = new Image();
+      img.src = url;
+      (typeof img.decode === 'function' ? img.decode() : Promise.resolve()).catch(() => {}).then(() => {
+        if (!pic.isConnected) return;
+        this.heroPicture = url;
+        if (!before) {
+          pic.style.backgroundImage = `url("${url}")`;
+          return;
+        }
+        const coming = el('div', 'shop-hero-pic-coming');
+        coming.style.backgroundImage = `url("${url}")`;
+        pic.append(coming);
+        requestAnimationFrame(() => requestAnimationFrame(() => coming.classList.add('on')));
+        setTimeout(() => {
+          pic.style.backgroundImage = `url("${url}")`;
+          coming.remove();
+        }, 900);
+      });
     });
     if (Array.isArray(lookInfo.shows) && lookInfo.shows.includes('music')) {
       const listen = pill('ghost shop-hero-listen', 'Listen', 'music', () => this.toggleMusic(h.look, listen));
@@ -857,7 +886,7 @@ export class ShopView {
     b.setAttribute('aria-label', `${c.name}, ${c.mine ? this.mineWords(c.mine) : c.price}`);
     // Still until pointed at or focused: a whole row of moving cards flickers (the item page and the banner move)
     b.append(giftPicture(this.o.source, c.what, c.kind === 'emotes' ? 'neon' : c.kind === 'four' ? 'ginger' : c.kind === 'year' ? 'neon' : 'winter', '',
-      { animate: 'hover', name: this.shownName() }));
+      { animate: 'hover', name: this.shownName(), picture: this.shownPicture() }));
     const tag = el('span', `shop-tag${c.mine ? ' mine' : ''}`, c.mine ? this.mineWords(c.mine) : c.price);
     b.append(tag);
     if (c.isNew) b.append(el('span', 'shop-new', 'NEW'));
@@ -871,7 +900,7 @@ export class ShopView {
     const list = shelves(this.items(), this.model());
     // Drawn anew only when what they show changed: a render for a typed letter or a page opened leaves the cards
     // (and their pictures) as they are
-    const key = JSON.stringify([this.only, this.mode, this.shownName(), !!this.o.source.listed, list.map((s) => [s.key, s.title, s.line,
+    const key = JSON.stringify([this.only, this.mode, this.shownName(), this.shownPicture(), !!this.o.source.listed, list.map((s) => [s.key, s.title, s.line,
       s.cards.map((c) => `${c.what}|${c.choose || ''}|${c.name}|${c.line}|${c.price}|${c.mine || ''}|${c.isNew ? 1 : 0}`)])]);
     if (this.shelvesBox.dataset.key === key) return;
     this.shelvesBox.dataset.key = key;
@@ -909,6 +938,11 @@ export class ShopView {
   /** The name on the pictures of a nameplate and an entrance: the friend's for a gift, else one's own. */
   shownName() {
     return this.mode === 'friend' ? (this.friend && this.friend.name) || 'Your friend' : (this.who && this.who.name) || 'You';
+  }
+
+  /** The picture the nameplates, whole sets and entrances show (the banner and every card alike), '' for their initial. */
+  shownPicture() {
+    return this.who && this.who.picture ? this.who.picture : '';
   }
 
   /**
@@ -1130,10 +1164,10 @@ export class ShopView {
     const options = this.page.look ? lookPage(items, this.page.look) : [];
     const lookInfo = this.page.look && this.o.source.listed ? this.o.source.listed.looks.find((l) => l.id === this.page.look) : null;
     // The picture of what is chosen
-    const key = `${it ? it.what : ''}|${this.design}`;
+    const key = `${it ? it.what : ''}|${this.design}|${this.shownPicture()}`;
     if (this.pagePicture.dataset.key !== key) {
       this.pagePicture.dataset.key = key;
-      this.pagePicture.replaceChildren(giftPicture(this.o.source, it ? it.what : '', friend ? this.design : 'winter', 'shop-big', { animate: true, name: this.shownName() }));
+      this.pagePicture.replaceChildren(giftPicture(this.o.source, it ? it.what : '', friend ? this.design : 'winter', 'shop-big', { animate: true, name: this.shownName(), picture: this.shownPicture() }));
     }
     this.pageTitle.textContent = this.page.code ? (friend ? 'Give a code you bought' : 'Redeem a code') : lookInfo ? lookInfo.name : it ? it.name : '';
     this.pageSub.textContent = this.page.code ? (friend ? `Paste it: the shop sees what it holds, and it goes to ${name} wrapped.` : 'Paste the code from Ko-fi\'s e-mail: the shop sees what it holds.')

@@ -158,6 +158,10 @@ class LooksWeb(
         "identity" -> JSONObject().put("owner", keep.ownerToken)
             .put("inst", keep.installationSeed?.let { Native.installationPublic(it) } ?: "")
         "fetch" -> fetch(a.optString("url"), a.optString("body"), a.optBoolean("binary"))
+        // Your name and picture, for the shop's nameplates, whole sets and entrances (as LiveLooks' look-me)
+        "me" -> JSONObject()
+            .put("name", context.getSharedPreferences("controltogether", Context.MODE_PRIVATE).getString("name", null)?.takeIf { it.isNotBlank() } ?: "")
+            .put("avatar", runCatching { keep.avatar() }.getOrNull()?.let { "data:image/jpeg;base64," + Base64.encodeToString(it, Base64.NO_WRAP) } ?: "")
         "skinFile" -> skinFile(a.optString("id"), a.optInt("version"))
         "checkSupporter" -> JSONObject(Native.supporterCheck(a.optString("key")))
         "setLook" -> {

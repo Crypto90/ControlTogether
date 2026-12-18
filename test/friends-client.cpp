@@ -207,6 +207,9 @@ static void GiftVectors()
 		QStringLiteral("5 €"), QStringLiteral("3 €"), QStringLiteral("3 €") }));
 	// A look's skin carries the look's name: the two together name it once, then the types
 	CHECK(items.at(5).toMap().value(QStringLiteral("name")).toString() == QLatin1String("Ember look with controller skin"));
+	// A look's own skin names its look (the shop's shelf: as new as the look), any other skin none
+	CHECK(items.at(6).toMap().value(QStringLiteral("look")).toString() == QLatin1String("ember"));
+	CHECK(!items.at(7).toMap().contains(QStringLiteral("look")));
 	// A look's own pieces: each on its own item or its look's, its whole set once its emote pack is out, never anything earned
 	auto map = [](std::initializer_list<std::pair<QString, QVariant>> l) {
 		QVariantMap m;

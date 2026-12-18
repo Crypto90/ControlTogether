@@ -138,7 +138,10 @@ export function catalogue(list, pieces = []) {
   }
   for (const s of skins) {
     if (!s || !WHAT.test(`skin:${s.id}`) || typeof s.name !== 'string' || !s.kofi) continue;
-    out.push({ what: `skin:${s.id}`, name: s.name, line: lineOf(`skin:${s.id}`), price: priceOf(`skin:${s.id}`), kofi: s.kofi, skin: s.id });
+    const item = { what: `skin:${s.id}`, name: s.name, line: lineOf(`skin:${s.id}`), price: priceOf(`skin:${s.id}`), kofi: s.kofi, skin: s.id };
+    // A look's own skin names its look: as new as the look on the shop's shelf (skins have no day of their own)
+    if (typeof s.look === 'string' && WHAT.test(`look:${s.look}`)) item.look = s.look;
+    out.push(item);
   }
   const looks = new Map();
   for (const l of Array.isArray(list?.looks) ? list.looks : []) {

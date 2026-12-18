@@ -156,54 +156,7 @@ C.SettingsPage {
     }
 
     /** A line of a preset's menu. */
-    component MenuEntry: QQC.MenuItem {
-        id: entry
-        property string iconName
-        /** Throws something away: red. */
-        property bool danger: false
-
-        height: visible ? implicitHeight : 0
-        implicitHeight: 38
-        leftPadding: 10
-        rightPadding: 16
-        topPadding: 0
-        bottomPadding: 0
-        font.pixelSize: 14
-        font.weight: danger ? Font.Bold : Font.DemiBold
-        opacity: enabled ? 1 : 0.45
-        indicator: Item {}
-        arrow: Item {}
-
-        contentItem: Item {
-            // Measured at once: the menu takes its width before it opens
-            readonly property int iconSpace: entry.iconName.length > 0 ? 27 : 0
-            implicitWidth: iconSpace + entryText.implicitWidth
-            implicitHeight: 20
-
-            C.Icon {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: entry.iconName.length > 0
-                iconName: entry.iconName
-                size: 17
-                color: entry.danger ? "#ff8fa8" : C.Theme.textSoft
-            }
-
-            Text {
-                id: entryText
-                anchors.verticalCenter: parent.verticalCenter
-                x: parent.iconSpace
-                text: entry.text
-                font: entry.font
-                color: entry.danger ? "#ffb3c4" : C.Theme.text
-            }
-        }
-
-        background: Rectangle {
-            implicitHeight: 38
-            radius: 10
-            color: entry.highlighted ? Qt.rgba(140 / 255, 82 / 255, 1, 0.20) : "transparent"
-        }
-    }
+    component MenuEntry: C.MenuEntry {}
 
     /**
      * Choose, add, rename, delete and reset the presets of Chiaki.hud or
@@ -326,16 +279,7 @@ C.SettingsPage {
                     { kind: "danger", kicker: qsTr("Overlays & OBS"), yes: qsTr("Delete"), no: qsTr("Cancel"), size: "small" })
             }
 
-            QQC.MenuSeparator {
-                topPadding: 4
-                bottomPadding: 4
-                leftPadding: 6
-                rightPadding: 6
-                contentItem: Rectangle {
-                    implicitHeight: 1
-                    color: C.Theme.line
-                }
-            }
+            C.MenuLine {}
 
             MenuEntry {
                 iconName: "refresh"

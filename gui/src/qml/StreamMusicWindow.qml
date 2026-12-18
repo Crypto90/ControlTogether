@@ -683,37 +683,45 @@ Window {
         }
     }
 
-    Menu {
+    C.Menu {
         id: addMenu
-        MenuItem {
+        C.MenuEntry {
+            iconName: "music"
             text: qsTr("Add songs…")
             onTriggered: win.session.coplayMusicChooseFiles()
         }
-        MenuItem {
+        C.MenuEntry {
+            iconName: "folder"
             text: qsTr("Add a folder…")
             onTriggered: win.session.coplayMusicChooseFolder()
         }
-        MenuSeparator {}
-        MenuItem {
+        C.MenuLine {}
+        C.MenuEntry {
+            iconName: "trash"
+            danger: true
             text: qsTr("Clear the list")
             onTriggered: win.session.coplayMusicClear()
         }
     }
 
-    Menu {
+    C.Menu {
         id: rowMenu
         property int index: -1
-        MenuItem {
+        C.MenuEntry {
+            iconName: "play"
             text: qsTr("Play now")
             onTriggered: win.session.coplayMusicPlay(rowMenu.index)
         }
-        MenuItem {
+        C.MenuEntry {
+            iconName: "skip"
             text: qsTr("Play next")
             enabled: win.current >= 0 && rowMenu.index !== win.current && rowMenu.index !== win.current + 1
             onTriggered: win.session.coplayMusicMove(rowMenu.index, rowMenu.index < win.current ? win.current : win.current + 1)
         }
-        MenuSeparator {}
-        MenuItem {
+        C.MenuLine {}
+        C.MenuEntry {
+            iconName: "minus"
+            danger: true
             text: qsTr("Take out of the list")
             onTriggered: win.session.coplayMusicRemove(rowMenu.index)
         }

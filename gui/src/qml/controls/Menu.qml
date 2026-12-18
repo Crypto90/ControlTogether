@@ -13,6 +13,16 @@ Menu {
 
     // Keeps it inside the window
     margins: 8
+    // The app's own look (its lines: C.MenuEntry, C.MenuLine)
+    padding: 6
+    font.pixelSize: 14
+    background: Rectangle {
+        implicitWidth: 220
+        radius: 16
+        color: Theme.popup
+        border.width: 1
+        border.color: Theme.lineStrong
+    }
 
     property Item restoreTo: null
     property bool restoreRing: false
