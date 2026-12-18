@@ -62,8 +62,10 @@ Rectangle {
         GiftPicture {
             id: prize
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.round(width * 0.46)
-            Layout.bottomMargin: 6
+            // only once its pieces are here: never an empty band (the looks server not reached, its list on its way)
+            visible: prize.here
+            Layout.preferredHeight: visible ? Math.round(width * 0.46) : 0
+            Layout.bottomMargin: visible ? 6 : 0
             what: "set:kindred"
             design: "ginger"
             radius: 12
