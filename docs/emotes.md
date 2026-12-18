@@ -89,9 +89,9 @@ What the apps read of it as data (`web/js/emotemotion.js` `packData`, which take
 
 A new look's pack (and its entrance, skin and nameplate) is out from 00:00 UTC of its day, while apps run for
 days. So every app asks its lists again then: the desktop app right after midnight UTC (a moment later, up to
-three minutes, so that not every app asks at once: `weeklylook::MsToNextRelease()`, `LiveScenes::looksReleased`),
+three minutes, so that not every app asks at once: `releaseday::MsToNextRelease()`, `LiveScenes::looksReleased`),
 when the shop opens, and when something asks for a pack its list does not know after the UTC day changed
-(`weeklylook::ListedBeforeToday()`); the page and the phone and TV apps on a new UTC day or after six hours
+(`releaseday::ListedBeforeToday()`, gui/include/releaseday.h); the page and the phone and TV apps on a new UTC day or after six hours
 (`GiftSource.stale()` in web/js/friends/giftview.js, `ListAge` on Android and iOS). Before 1.3.3 a look that came
 out while the app ran showed its pieces only hours later, or after a restart (Coffee House, 2026-12-18).
 

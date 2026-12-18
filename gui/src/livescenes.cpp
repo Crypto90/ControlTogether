@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "livescenes.h"
+#include "releaseday.h"
 #include "scenemusic.h"
 #include "scenepacks.h"
 #include "settings.h"
@@ -164,7 +165,7 @@ LiveScenes::LiveScenes(Settings *settings, QObject *parent)
 	// The look of the week: a new day changes what is new and the days left
 	connect(&supporter_timer, &QTimer::timeout, this, &LiveScenes::CheckDay);
 	supporter_timer.start();
-	// ... and right when a look comes out (00:00 UTC, a moment later: weeklylook::MsToNextRelease()), so that
+	// ... and right when a look comes out (00:00 UTC, a moment later: releaseday::MsToNextRelease()), so that
 	// a look that came out while the app runs is in its lists at once, with its skin, nameplate, emotes and entrance
 	release_timer.setSingleShot(true);
 	connect(&release_timer, &QTimer::timeout, this, [this] {
@@ -1461,10 +1462,10 @@ void LiveScenes::refreshStore()
 
 void LiveScenes::ArmReleaseTimer()
 {
-	// Not every app in the same second: up to weeklylook::kReleaseSpreadMs later
-	const qint64 ms = weeklylook::MsToNextRelease(QDateTime::currentDateTimeUtc(),
-		static_cast<qint64>(QRandomGenerator::global()->bounded(static_cast<quint32>(weeklylook::kReleaseSpreadMs))) + 20000);
-	release_timer.start(static_cast<int>(std::min<qint64>(ms, 24LL * 3600 * 1000 + weeklylook::kReleaseSpreadMs + 20000)));
+	// Not every app in the same second: up to releaseday::kSpreadMs later
+	const qint64 ms = releaseday::MsToNextRelease(QDateTime::currentDateTimeUtc(),
+		static_cast<qint64>(QRandomGenerator::global()->bounded(static_cast<quint32>(releaseday::kSpreadMs))) + 20000);
+	release_timer.start(static_cast<int>(std::min<qint64>(ms, 24LL * 3600 * 1000 + releaseday::kSpreadMs + 20000)));
 }
 
 void LiveScenes::installStoreLook(const QString &id)

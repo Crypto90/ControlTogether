@@ -107,18 +107,6 @@ QString NoticeFor(const QVariantList &looks, const QDate &today_utc, const QStri
  */
 QStringList ToInstall(const QVariantList &looks, const QDate &today_utc, const QStringList &came);
 
-/**
- * Milliseconds from `now` until the lists are worth asking for again because a look may have come out: a
- * look (and its skin, nameplate, emote pack and entrance) is out from 00:00 UTC of its day, so the next UTC
- * midnight, plus `spread_ms` (0 .. kReleaseSpreadMs) so that every app does not ask in the same second.
- */
-qint64 MsToNextRelease(const QDateTime &now, qint64 spread_ms);
-/** At most this much later than midnight UTC (MsToNextRelease()). */
-constexpr qint64 kReleaseSpreadMs = 3 * 60 * 1000;
-
-/** Whether a list taken at `listed_ms` (ms since 1970, 0: never) is from before the UTC day of `now`. */
-bool ListedBeforeToday(qint64 listed_ms, const QDateTime &now);
-
 } // namespace weeklylook
 
 #endif // CHIAKI_WEEKLYLOOK_H

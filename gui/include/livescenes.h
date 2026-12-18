@@ -285,7 +285,7 @@ class LiveScenes : public QObject
 		void RefreshDue();
 		/** Every hour: a new day (UTC or where the user is) changes what is new and the days left. */
 		void CheckDay();
-		/** Arms release_timer for the next moment a look may come out (weeklylook::MsToNextRelease()). */
+		/** Arms release_timer for the next moment a look may come out (releaseday::MsToNextRelease()). */
 		void ArmReleaseTimer();
 		/** Adds an id to a list of the settings (looks/tried, ...). */
 		void Remember(QStringList (Settings::*get)() const, void (Settings::*set)(const QStringList &), const QString &id);

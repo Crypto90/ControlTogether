@@ -20,20 +20,6 @@ QDate Day(const QString &text)
 	return day_re.match(text).hasMatch() ? QDate::fromString(text, Qt::ISODate) : QDate();
 }
 
-qint64 MsToNextRelease(const QDateTime &now, qint64 spread_ms)
-{
-	const QDateTime utc = now.toUTC();
-	const QDateTime midnight(utc.date().addDays(1), QTime(0, 0), QTimeZone::UTC);
-	return std::max<qint64>(0, utc.msecsTo(midnight)) + std::clamp<qint64>(spread_ms, 0, kReleaseSpreadMs);
-}
-
-bool ListedBeforeToday(qint64 listed_ms, const QDateTime &now)
-{
-	if(listed_ms <= 0)
-		return true;
-	return QDateTime::fromMSecsSinceEpoch(listed_ms, QTimeZone::UTC).date() < now.toUTC().date();
-}
-
 bool IsNew(const QDate &from, const QDate &today_utc)
 {
 	return from.isValid() && today_utc.isValid() && from <= today_utc && from.daysTo(today_utc) < kNewDays;

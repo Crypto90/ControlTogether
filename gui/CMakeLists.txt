@@ -146,6 +146,7 @@ set(SOURCE_FILES
 	src/livescenes.cpp
 	include/weeklylook.h
 	src/weeklylook.cpp
+	include/releaseday.h
 	include/websocketclient.h
 	src/websocketclient.cpp
 	include/twitch.h

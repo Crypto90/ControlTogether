@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "liveemotes.h"
-#include "weeklylook.h"
+#include "releaseday.h"
 #include "supporterlinks.h"
 
 #include <coplay/emotepack.h>
@@ -258,7 +258,7 @@ void LiveEmotes::want(const QString &pack)
 	if(listed.contains(pack))
 		Fetch(pack, listed.value(pack));
 	// Not listed: ask again, at most every few minutes, and at once when the list is from before today's looks came out
-	else if(QDateTime::currentMSecsSinceEpoch() - listed_at > kListSoonMs || weeklylook::ListedBeforeToday(listed_at, QDateTime::currentDateTimeUtc()))
+	else if(QDateTime::currentMSecsSinceEpoch() - listed_at > kListSoonMs || releaseday::ListedBeforeToday(listed_at, QDateTime::currentDateTimeUtc()))
 		refresh();
 }
 

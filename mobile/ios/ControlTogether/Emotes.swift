@@ -186,7 +186,7 @@ enum Emotes {
 }
 
 /// When a list of the looks server is worth asking for again (as web/js/friends/giftview.js GiftSource.stale(),
-/// Android's ListAge.kt and the desktop's weeklylook::ListedBeforeToday()): a look comes out at 00:00 UTC of its
+/// Android's ListAge.kt and the desktop's releaseday::ListedBeforeToday()): a look comes out at 00:00 UTC of its
 /// day with its skin, nameplate, emote pack and entrance, and the app runs for days, so a list from before the UTC
 /// day began, or older than six hours, is old; never within a minute of a failed try. Times in ms since 1970.
 enum ListAge {
