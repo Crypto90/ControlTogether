@@ -1775,7 +1775,8 @@ function psrpt_looks_limit(string $codes, string $name, int $most, int $now): bo
  * skins.json), its emote packs' ($emote_names, emotes.json), a set of matching skins by its name
  * ($set_names, psrpt_looks_sets_list()), and a membership.
  */
-function psrpt_looks_code_words(array $record, array $names, array $skin_names = [], array $emote_names = [], array $set_names = []): string
+function psrpt_looks_code_words(array $record, array $names, array $skin_names = [], array $emote_names = [], array $set_names = [],
+    array $plate_names = [], array $entrance_names = []): string
 {
     $words = [];
     foreach (is_array($record['looks'] ?? null) ? $record['looks'] : [] as $id) {
@@ -1800,6 +1801,12 @@ function psrpt_looks_code_words(array $record, array $names, array $skin_names =
     }
     foreach (psrpt_looks_code_emotes($record) as $id) {
         $words[] = 'the emotes ' . ($emote_names[$id]['name'] ?? $id);
+    }
+    foreach (psrpt_looks_code_plates($record) as $id) {
+        $words[] = 'the nameplate ' . ($plate_names[$id]['name'] ?? $id);
+    }
+    foreach (psrpt_looks_code_entrances($record) as $id) {
+        $words[] = 'the entrance ' . ($entrance_names[$id]['name'] ?? $id);
     }
     if (is_string($record['member'] ?? null)) {
         $words[] = 'your membership\'s supporter key';
@@ -1849,9 +1856,12 @@ function psrpt_looks_lost(string $codes, string $dir, string $mark, string $addr
     $skin_names = psrpt_looks_skins_list($dir);
     $emote_names = psrpt_looks_emotes_list($dir);
     $set_names = psrpt_looks_sets_list($dir);
+    $released = psrpt_looks_released($dir);
+    $plate_names = psrpt_looks_plates_released($dir, $released);
+    $entrance_names = psrpt_looks_entrances_list($dir, $released);
     $words = [];
     foreach ($made as $hash => $code) {
-        $words[$code] = psrpt_looks_code_words($found[$hash][1], $names, $skin_names, $emote_names, $set_names);
+        $words[$code] = psrpt_looks_code_words($found[$hash][1], $names, $skin_names, $emote_names, $set_names, $plate_names, $entrance_names);
     }
     $gifts = (bool) array_filter($found, fn ($f) => psrpt_looks_kept_by($f[1], $mark));
     [$subject, $text, $html] = psrpt_looks_mail_lost($words, $gifts);

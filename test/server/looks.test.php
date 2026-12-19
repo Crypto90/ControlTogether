@@ -1230,6 +1230,8 @@ $redeem($set_credits, $pair_owner);
 check('skins to choose never pick a matching skin: it comes only with its set', $s === 403 && ($b['code'] ?? '') === 'set', [$s, $b]);
 [$s, , $b] = $choose($set_credits, $pair_owner, 'lone-star');
 check('but any other skin', $s === 200 && ($b['skins'] ?? null) === ['lone-star'], [$s, $b]);
+[$words] = $lib('return psrpt_looks_code_words(["plates" => ["aurora", "neon-sign"], "entrances" => ["spotlight"]], [], [], [], [], ["neon-sign" => ["name" => "Neon Sign"]], ["spotlight" => ["name" => "Spotlight"]]);', []);
+check('a new code\'s e-mail names its nameplates and entrances', $words === 'the nameplate aurora, the nameplate Neon Sign, the entrance Spotlight', $words);
 [$words] = $lib('$dir = psrpt_looks_setting("PSRPT_LOOKS_DIR", PSRPT_LOOKS_DIR); return psrpt_looks_code_words(["skins" => ["golden-hour", "blue-hour"], "set" => "perfect-fit"], [],'
     . ' psrpt_looks_skins_list($dir), [], psrpt_looks_sets_list($dir));', []);
 check('a set\'s code in words for its e-mail', $words === 'the matching skins Perfect Fit (Golden Hour and Blue Hour)', $words);
