@@ -28,7 +28,10 @@ test('addresses, purchases and what they are as gifts', async () => {
   assert.equal(K.cleanPurchase({ ref: '0123456789abcdef', set: 'Bad Set' }).set, undefined);
   const p = K.cleanPurchase({ ref: '0123456789abcdef', looks: ['ember', 'Bad Id'], skins: ['ember-glow'], skin_credits: -1, used: 0, most: 6, here: 1, code: 'ABCD-EFGH-JKLM-NPQR' });
   assert.deepEqual(p, { ref: '0123456789abcdef', looks: ['ember'], skins: ['ember-glow'], skin_credits: 0, emotes: [], plates: [], entrances: [],
-    member: '', used: 0, most: 6, here: false, given: false, at: 0 });
+    member: '', member_days: 0, member_waits: false, used: 0, most: 6, here: false, given: false, at: 0 });
+  // A membership bought to give away: its days wait, and it is a gift of its own (friends/gift.js)
+  const gift = K.cleanPurchase({ ref: '0123456789abcdef', looks: [], skins: [], member: 'Streamer', member_days: 93, member_waits: true, used: 0, most: 6 });
+  assert.deepEqual([gift.member_days, gift.member_waits, K.whatOfPurchase(gift)], [93, true, 'member:streamer-3']);
   // A full set's pieces and a piece alone: kept, and a piece alone is a gift
   const piece = K.cleanPurchase({ ref: '0123456789abcdef', plates: ['coffee-house', 'Bad Id'], emotes: [], entrances: [] });
   assert.deepEqual(piece.plates, ['coffee-house']);

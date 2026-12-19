@@ -181,6 +181,9 @@ test('memberships for a time, to give or paid once: each tier with its lengths, 
   assert.ok(!on({}).some((w) => w.startsWith('member:')));
   assert.deepEqual(on({ words: 'streamer' }), ['member:streamer-12', 'member:streamer-1']);
   assert.equal(S.counts(items, { memberships: 'gift' }).more, 2 + 2);
+  // Paid once its words promise nothing of a running membership, and speak of the friend in a gift shop
+  assert.ok(!S.timedLine(S.MEMBERSHIPS[0].line, false).includes('member'));
+  assert.match(S.timedLine(S.MEMBERSHIPS[1].line, true), /just for them/);
   // Nobody has it already, whatever they own: a supporter can be given more time, and can give it away
   assert.equal(S.mineOf(items, 'member:supporter-3', { owns: () => true, supporter: true }), '');
 });

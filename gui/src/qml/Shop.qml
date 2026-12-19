@@ -1080,7 +1080,7 @@ Item {
                             rowSpacing: 12
                             Repeater {
                                 model: (shop.membersView === "gift" ? shop.timedTiers.map((t) => ({ key: t.key, name: t.name, mark: t.mark, price: t.lengths[0].price,
-                                    per: qsTr("for %1, or longer").arg(shop.monthsWords(t.lengths[0].what)), line: t.line.replace(", while you are a member", "").replace("just for you", "just for them"),
+                                    per: qsTr("for %1, or longer").arg(shop.monthsWords(t.lengths[0].what)), line: M.timedLine(t.line, true),
                                     points: [], what: t.lengths[0].what })) : M.MEMBERSHIPS).concat([{ key: "year",
                                     name: shop.forFriend ? qsTr("A year of everything for %1").arg(shop.friendName) : qsTr("A year of everything"),
                                     mark: "", price: shop.yearItem ? shop.yearItem.price : "40 €", per: qsTr("once, for a year"),
@@ -1481,8 +1481,8 @@ Item {
                             font.pixelSize: 13
                             text: shop.page && shop.page.code ? (shop.forFriend ? qsTr("Paste it: the shop sees what it holds, and it goes to %1 wrapped.").arg(shop.friendName)
                                                                                 : qsTr("Paste the code from Ko-fi's e-mail: the shop sees what it holds."))
-                                  : shop.pageTier ? (shop.forFriend ? qsTr("%1. Paid once, it ends by itself, and its time begins when %2 redeems it.").arg(shop.pageTier.line).arg(shop.friendName)
-                                                                    : qsTr("%1. Paid once, it ends by itself.").arg(shop.pageTier.line))
+                                  : shop.pageTier ? (shop.forFriend ? qsTr("%1. Paid once, it ends by itself, and its time begins when %2 redeems it.").arg(M.timedLine(shop.pageTier.line, true)).arg(shop.friendName)
+                                                                    : qsTr("%1. Paid once, it ends by itself.").arg(M.timedLine(shop.pageTier.line, false)))
                                   : shop.pageLook ? (M.isNew(shop.pageLook.from, shop.today) ? qsTr("This week's look, out since %1").arg(shop.dayWords(shop.pageLook.from))
                                                     : shop.pageLook.from ? qsTr("Out since %1").arg(shop.dayWords(shop.pageLook.from)) : qsTr("A look for the stream scenes"))
                                   : shop.item ? shop.item.price + " · " + shop.item.line : ""
@@ -1542,6 +1542,7 @@ Item {
                                             font.bold: true
                                         }
                                         Label {
+                                            visible: text.length > 0
                                             text: shop.forFriend ? option.words.line : option.words.line.replace("they arrive", "you arrive")
                                             color: C.Theme.textDim
                                             font.pixelSize: 12

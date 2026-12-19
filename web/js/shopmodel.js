@@ -67,6 +67,12 @@ export function memberLengths(items, tier) {
   return out;
 }
 
+/** A tier's words when it is paid once for a time, for oneself or for a friend (MEMBERSHIPS' are a running one's). */
+export function timedLine(line, friend) {
+  const s = line.replace(', while you are a member', '');
+  return friend ? s.replace('just for you', 'just for them') : s;
+}
+
 /** The tiers that can be bought for a time, or given: each membership with its lengths, only where it has some. */
 export function memberTiers(items) {
   const out = [];

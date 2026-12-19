@@ -8,6 +8,7 @@ import "../../gui/src/qml" as App
 // their files (APPSHOT_SKINS, APPSHOT_SKIN_PUBKEY: the project's content key's public half).
 //   view=me|friend     for oneself (default) or as a gift
 //   supporter=1        everything one's own ("Included")
+//   members=1          the memberships for 1, 3, 6 and 12 months, as the server's list offers them
 //   only=<shelf>       one shelf (sets, looks, plates, emotes, entrances, skins, matching, more)
 //   what=<item>        an item's page open (set:lighthouse, plate:aurora, emotes:neon, entrance:royal, ...)
 //   scroll=<px>        the shop scrolled down so far
@@ -19,6 +20,7 @@ Item {
     property string view: "me"
     property string supporter: ""
     property string only: ""
+    property string members: ""
     property string what: ""
     property string scroll: "0"
 
@@ -111,7 +113,13 @@ Item {
         id: friends
         // What can be bought: the page's catalogue (gift.js, the same entries as the app's), worked out by shopdata.py
         function giftCatalogue(looks, skinList, pieces) {
-            return stage.shopData.items || [];
+            const items = stage.shopData.items || [];
+            if (!stage.members)
+                return items;
+            const of = (tier, name, line, prices) => prices.map((p) => ({ what: "member:" + tier + "-" + p[0], name: name + ", " + p[2], line: line, price: p[1], kofi: "aaaaaa1111", option: p[2] }));
+            return items.concat(of("supporter", "Supporter", "Every look and every skin while it runs, new ones too", [[1, "4 €", "1 month"], [3, "12 €", "3 months"], [6, "22 €", "6 months"]]),
+                                of("streamer", "Streamer", "Everything in Supporter, and a look made just for them", [[1, "9 €", "1 month"], [3, "27 €", "3 months"], [6, "50 €", "6 months"], [12, "90 €", "1 year"]]),
+                                of("venue", "Venue", "Everything in Supporter, for up to 4 consoles", [[1, "29 €", "1 month"], [3, "87 €", "3 months"], [6, "160 €", "6 months"], [12, "290 €", "1 year"]]));
         }
         function giftWhatOf() { return ""; }
     }

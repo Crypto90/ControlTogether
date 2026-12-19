@@ -14,7 +14,7 @@ import { whatOfPurchase } from './kofilink.js';
 import { SkinPadView } from './skinpad.js';
 import { plateFrame } from './plateview.js';
 import { memberArt } from './memberart.js';
-import { KOFI_TIERS, MEMBERSHIPS, OPTION_WORDS, SHELVES, counts, isNew, lookPage, memberLengths, memberTiers, membershipView, mineOf, newest, shelves, tierOf } from './shopmodel.js';
+import { KOFI_TIERS, MEMBERSHIPS, OPTION_WORDS, SHELVES, counts, isNew, lookPage, memberLengths, memberTiers, membershipView, mineOf, newest, shelves, tierOf, timedLine } from './shopmodel.js';
 import { nextLook } from './live/lookpacks.js';
 import { SetShow } from './setshow.js';
 import { EmoteView } from './emotes.js';
@@ -772,7 +772,7 @@ export class ShopView {
         const title = el('span', 'shop-member-name', t.name);
         if (t.mark) title.append(el('i', '', ` ${t.mark}`));
         b.append(title, el('span', 'shop-member-price', t.lengths[0].price), el('span', 'shop-member-per', `for ${monthsWords(memberOf(t.lengths[0].what).months)}, or longer`),
-          el('span', 'shop-member-line', t.line.replace(', while you are a member', '').replace('just for you', 'just for them')));
+          el('span', 'shop-member-line', timedLine(t.line, true)));
         const go = el('span', 'shop-member-go');
         go.append(icon('gift', 15), el('span', '', 'Choose how long'));
         b.append(go);
@@ -1195,7 +1195,7 @@ export class ShopView {
     this.pageTitle.textContent = this.page.code ? (friend ? 'Give a code you bought' : 'Redeem a code') : lookInfo ? lookInfo.name : tier ? tier.name : it ? it.name : '';
     this.pageSub.textContent = this.page.code ? (friend ? `Paste it: the shop sees what it holds, and it goes to ${name} wrapped.` : 'Paste the code from Ko-fi\'s e-mail: the shop sees what it holds.')
       : lookInfo ? (isNew(lookInfo.from, today()) ? `This week's look, out since ${dayWords(lookInfo.from)}` : lookInfo.from ? `Out since ${dayWords(lookInfo.from)}` : 'A look for the stream scenes')
-        : tier ? `${tier.line}. Paid once, it ends by itself${friend ? `, and its time begins when ${name} redeems it` : ''}.` : it ? `${it.price} · ${it.line}` : '';
+        : tier ? `${timedLine(tier.line, friend)}. Paid once, it ends by itself${friend ? `, and its time begins when ${name} redeems it` : ''}.` : it ? `${it.price} · ${it.line}` : '';
     // Each way to get a look
     this.options.hidden = options.length < 2;
     this.options.replaceChildren(...options.map((op) => {
@@ -1214,7 +1214,8 @@ export class ShopView {
       b.setAttribute('aria-checked', String(!!on));
       const words = OPTION_WORDS[k] || (tier ? { name: monthsWords(memberOf(op.what).months), line: op.what === 'year' ? 'The best price' : '' } : { name: op.name, line: op.line });
       const w = el('span', 'shop-option-words');
-      w.append(el('b', '', words.name), el('small', '', friend ? words.line : words.line.replace('they arrive', 'you arrive')));
+      w.append(el('b', '', words.name));
+      if (words.line) w.append(el('small', '', friend ? words.line : words.line.replace('they arrive', 'you arrive')));
       b.append(el('span', 'shop-radio'), w, el('span', 'shop-option-price', mine ? this.mineWords(mine) : op.price));
       b.disabled = !!this.purchaseRef && !on;
       return b;
