@@ -163,6 +163,23 @@ export async function makeVideo(clip, what, progress, stop, logo, sink = null) {
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d', { alpha: false });
+    // A few pictures wait in the encoder at a time. One that wants more before it gives the first back gets them; one
+    // that stays silent is given up (the iPhone simulator's is)
+    let most = 4;
+    let moved = performance.now();
+    const room = async () => {
+      let size = encoder.encodeQueueSize;
+      while (size > most && !problem && !stop.stopped) {
+        await tick();
+        if (encoder.encodeQueueSize < size) moved = performance.now();
+        size = encoder.encodeQueueSize;
+        const still = performance.now() - moved;
+        if (still > 400 && most < 16) {
+          most += 4;
+          moved = performance.now();
+        } else if (still > 10000) throw new Error('This device\'s video encoder does not answer. Try it once more, or restart the device.');
+      }
+    };
     const count = Math.max(1, Math.trunc((to - from) * fps / 1000));
     for (let i = 0; i < count; i++) {
       if (stop.stopped) return null;
@@ -171,7 +188,7 @@ export async function makeVideo(clip, what, progress, stop, logo, sink = null) {
       const frame = new VideoFrame(canvas, { timestamp: Math.trunc(i * 1000000 / fps), duration: Math.trunc(1000000 / fps) });
       encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
       frame.close();
-      while (encoder.encodeQueueSize > 4 && !problem && !stop.stopped) await tick();
+      await room();
       progress(0.95 * (i + 1) / count);
       // The page stays awake: its buttons, and Stop
       if (i % 4 === 3) await tick();

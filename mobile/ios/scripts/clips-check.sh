@@ -4,7 +4,8 @@
 # Clips on the iPhone (docs/clips.md), in the simulator (mobile.yml): a made-up clip put where the app keeps its own
 # (test/web/make-clip.mjs), the note about it on the start page, its trim page, and its video, which the app makes by
 # itself for this check (--page clip-save) and leaves in its temporary folder: H.264 and AAC, 3 seconds, read by
-# macOS's own avmediainfo. Where the simulator's web view has no video encoder, it says so and that part is left out.
+# macOS's own avmediainfo. The simulator's video encoder never answers (an iPhone's does, and macOS's own WebKit made the
+# same videos), so the clip's own pictures are the video here, and the app makes its sound and its file.
 #
 #   clips-check.sh DEVICE OUT    OUT: the folder for the pictures and clips-check.txt
 set -euo pipefail

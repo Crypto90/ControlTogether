@@ -31,6 +31,21 @@ const picture = async (data, type) => {
   }
 };
 
+/**
+ * A part (of 0 to 1 each way) of a video's picture into `at`: the whole picture, larger, cut at the edges. WebKit
+ * (Safari 18, iPhones) takes no part of a VideoFrame: drawImage() squeezes the whole one in.
+ */
+function drawPart(ctx, frame, part, at) {
+  const w = at.w / part.w;
+  const h = at.h / part.h;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(at.x, at.y, at.w, at.h);
+  ctx.clip();
+  ctx.drawImage(frame, at.x - part.x * w, at.y - part.y * h, w, h);
+  ctx.restore();
+}
+
 export class ClipRender {
   /** @param {import('./core.js').Clip} clip @param {string} logo the icon's address */
   constructor(clip, logo = 'img/icon-192.png') {
@@ -199,17 +214,23 @@ export class ClipRender {
     ctx.fillStyle = '#08061a';
     ctx.fillRect(0, 0, scene.width, scene.height);
     if (frame) {
-      const fw = frame.displayWidth;
-      const fh = frame.displayHeight;
-      if (scene.backdrop) this.backdrop(ctx, frame, scene);
-      const { game: g, part: p } = scene;
+      const { game: g, part } = scene;
       if (scene.backdrop) {
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-        ctx.shadowBlur = 40 * scale;
-      }
-      ctx.drawImage(frame, p.x * fw, p.y * fh, p.w * fw, p.h * fh, g.x, g.y, g.w, g.h);
-      ctx.shadowColor = 'transparent';
-      ctx.shadowBlur = 0;
+        // The video's picture is drawn once only, which is the slow part (WebKit's most): the rest comes from that
+        const game = this.game || (this.game = document.createElement('canvas'));
+        const gw = Math.max(1, Math.round(g.w * scale));
+        const gh = Math.max(1, Math.round(g.h * scale));
+        if (game.width !== gw || game.height !== gh) {
+          game.width = gw;
+          game.height = gh;
+        }
+        const c = game.getContext('2d', { alpha: false });
+        c.imageSmoothingQuality = 'high';
+        drawPart(c, frame, part, { x: 0, y: 0, w: gw, h: gh });
+        this.backdrop(ctx, game, scene);
+        this.shadow(ctx, scene, scale);
+        ctx.drawImage(game, g.x, g.y, g.w, g.h);
+      } else drawPart(ctx, frame, part, g);
     }
     const at = lastBefore(this.talk, ms);
     const talking = at >= 0 ? this.talk[at].slots : 0;
@@ -221,7 +242,7 @@ export class ClipRender {
   }
 
   /** The game once more behind everything: made small and large again it is soft, then darker. */
-  backdrop(ctx, frame, scene) {
+  backdrop(ctx, game, scene) {
     if (!this.soft) {
       this.soft = document.createElement('canvas');
       this.soft.width = 36;
@@ -230,18 +251,37 @@ export class ClipRender {
       this.softer.width = 144;
       this.softer.height = 256;
     }
-    const shape = scene.width / scene.height * frame.displayHeight / frame.displayWidth;
-    const pw = Math.min(1, shape) * frame.displayWidth;
-    const ph = Math.min(1, 1 / shape) * frame.displayHeight;
+    const shape = scene.width / scene.height * game.height / game.width;
+    const pw = Math.min(1, shape) * game.width;
+    const ph = Math.min(1, 1 / shape) * game.height;
     const a = this.soft.getContext('2d');
     a.imageSmoothingQuality = 'high';
-    a.drawImage(frame, (frame.displayWidth - pw) / 2, (frame.displayHeight - ph) / 2, pw, ph, 0, 0, 36, 64);
+    a.drawImage(game, (game.width - pw) / 2, (game.height - ph) / 2, pw, ph, 0, 0, 36, 64);
     const b = this.softer.getContext('2d');
     b.imageSmoothingQuality = 'high';
     b.drawImage(this.soft, 0, 0, 144, 256);
     ctx.drawImage(this.softer, 0, 0, scene.width, scene.height);
     ctx.fillStyle = 'rgba(8, 6, 26, 0.51)';
     ctx.fillRect(0, 0, scene.width, scene.height);
+  }
+
+  /** The game's soft shadow on its backdrop: drawn once for a size, as a blur for each picture is slow (WebKit's most). */
+  shadow(ctx, scene, scale) {
+    const { x, y, w, h } = scene.game;
+    const key = `${scale}/${x}/${y}/${w}/${h}`;
+    if (this.shade !== key) {
+      this.shade = key;
+      this.shadeCanvas = document.createElement('canvas');
+      this.shadeCanvas.width = Math.ceil(scene.width * scale);
+      this.shadeCanvas.height = Math.ceil((h + 160) * scale);
+      const s = this.shadeCanvas.getContext('2d');
+      s.scale(scale, scale);
+      s.shadowColor = 'rgba(0, 0, 0, 0.5)';
+      s.shadowBlur = 40 * scale;
+      s.fillStyle = '#000000';
+      s.fillRect(x, 80, w, h);
+    }
+    ctx.drawImage(this.shadeCanvas, 0, y - 80, scene.width, h + 160);
   }
 
   person(slot) {

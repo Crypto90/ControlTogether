@@ -68,10 +68,12 @@ The preview and the video are drawn by the same code, so what one sees is what o
 
 - **Two packets** tell everybody (`ClipUp` 0x39, `Clip` 0x3a): who and how many seconds, nothing else. Older versions
   ignore them.
+- **WebKit** (Safari 18, iPhones) takes no part of a video's picture: `drawImage()` squeezes the whole one in. `draw.js` draws
+  the whole picture and cuts it. Each such drawing is slow there (16 to 23 ms in Full HD), so each picture is drawn once.
 - **Encoder run-up.** An AAC encoder puts some silence in front of the sound, each another length. Apple's says how much;
   elsewhere a click is encoded and decoded once to measure it, so that voices stay in time with the picture.
-- **What it needs.** The page: a browser with WebCodecs and an H.264 encoder (tried in Chromium on a Mac; Safari and Firefox
-  are not tried yet); where there is none, "Save clip" stays away and the settings say why. iPhones and iPads: iOS 16.4. Android: a current
+- **What it needs.** The page: a browser with WebCodecs and an H.264 encoder (tried in Chromium and in macOS's WebKit;
+  Firefox not yet; Safari before 26 has no sound for pages at all, so its clips have none either); where there is none, "Save clip" stays away and the settings say why. iPhones and iPads: iOS 16.4. Android: a current
   System WebView.
 
 ## Who is in it

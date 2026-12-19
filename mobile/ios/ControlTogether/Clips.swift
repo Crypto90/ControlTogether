@@ -227,7 +227,8 @@ final class ClipsWeb: NSObject, WKScriptMessageHandler {
     private var video: OpaquePointer?
     private let made = FileManager.default.temporaryDirectory.appendingPathComponent("clip.mp4")
     private var held: UInt32 = 0
-    /// The tests (--page clip-save): nobody presses there, so its video is made at once and stays in the temporary folder.
+    /// The tests (--page clip-save): the simulator's video encoder never answers, so the clip's own pictures become the
+    /// video at once (ctClips.test), and it stays in the temporary folder.
     var testing = false
     lazy var view: WKWebView = makeView(self, files: files, page: "clip.html", clear: false)
 
@@ -283,11 +284,7 @@ final class ClipsWeb: NSObject, WKScriptMessageHandler {
         case "opened":
             let problem = m["problem"] as? String ?? ""
             AppLog.info(problem.isEmpty ? "Your clip is open" : problem)
-            if testing && problem.isEmpty {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
-                    self?.js("document.querySelectorAll('.modal-foot button')[1].click()")
-                }
-            }
+            if testing && problem.isEmpty { js("ctClips.test()") }
         case "remove": Clips.shared.remove(m["id"] as? String ?? "")
         case "close": onClose?()
         case "begin":
@@ -424,8 +421,10 @@ struct ClipsLayer: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var clips = Clips.shared
     @ObservedObject private var night = GameNight.shared
-    /// The start page with nothing over it.
+    /// The start page with nothing over it, read while a note waits.
     let allowed: () -> Bool
+    @State private var free = false
+    @State private var tick = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
 
     private var plays: Bool { model.session != nil || model.consoleSession != nil || model.hostShare != nil || model.deviceShare.host != nil }
     /// One's own console without a room: only oneself is in a clip.
@@ -444,7 +443,7 @@ struct ClipsLayer: View {
                         try? await Task.sleep(nanoseconds: 8_000_000_000)
                         if clips.note === c { clips.note = nil }
                     }
-                } else if !plays, let c = clips.waiting.first, night.note == nil, night.sheet == nil, allowed() {
+                } else if !plays, let c = clips.waiting.first, night.note == nil, night.sheet == nil, free {
                     VStack {
                         Spacer()
                         ClipNote(clip: c, waiting: clips.waiting.count, onOpen: { clips.open?(c.id) }, onClose: { clips.waiting = [] })
@@ -460,6 +459,7 @@ struct ClipsLayer: View {
                 ClipsView(web: web).ignoresSafeArea(edges: .bottom).background(Ct.ground.ignoresSafeArea())
             }
         }
+        .onReceive(tick) { _ in if !clips.waiting.isEmpty && free != allowed() { free.toggle() } }
         .onAppear { told() }
         .onChange(of: plays) { _ in told() }
         .onChange(of: alone) { _ in told() }
