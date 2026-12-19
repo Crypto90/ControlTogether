@@ -105,6 +105,8 @@ class LiveSkins : public QObject
 	 * empty without one. Never its id or name: the server tells neither before the day.
 	 */
 	Q_PROPERTY(QVariantMap nextSkin READ nextSkin NOTIFY changed)
+	/** The memberships sold for a time, from the server's list: [{tier, kofi, lengths: [{months, price}]}] (friendgift::Catalogue). */
+	Q_PROPERTY(QVariantList memberships READ memberships NOTIFY changed)
 
 	public:
 		LiveSkins(Settings *settings, QObject *parent = nullptr);
@@ -134,6 +136,7 @@ class LiveSkins : public QObject
 		QString problem() const { return problem_text; }
 		QString note() const { return note_text; }
 		QVariantMap nextSkin() const;
+		QVariantList memberships() const { return member_list; }
 
 		/** Fetches the list and the files not here yet, and asks again what the codes with credits hold. */
 		Q_INVOKABLE void refresh();
@@ -262,6 +265,7 @@ class LiveSkins : public QObject
 		QVariantList list;
 		/** Skin id -> id in skins::Store, for those whose file is here. */
 		QVariantMap stored;
+		QVariantList member_list;
 		int fetching = 0;
 		bool choosing = false;
 		bool supporter_valid = false;

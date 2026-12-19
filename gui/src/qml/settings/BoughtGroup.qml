@@ -74,7 +74,8 @@ C.SettingsGroup {
         return out;
     }
     readonly property var catalogue: Chiaki.friends && Chiaki.friends.giftCatalogue
-        ? Chiaki.friends.giftCatalogue(Chiaki.scenes ? Chiaki.scenes.storeLooks || [] : [], Chiaki.skins ? Chiaki.skins.skins || [] : [], giftPieces()) : []
+        ? Chiaki.friends.giftCatalogue(Chiaki.scenes ? Chiaki.scenes.storeLooks || [] : [], Chiaki.skins ? Chiaki.skins.skins || [] : [], giftPieces(),
+                                         Chiaki.skins ? Chiaki.skins.memberships || [] : []) : []
 
     /** A purchase as a gift's "what" and its name, from the shop's list. */
     function whatOf(p) {

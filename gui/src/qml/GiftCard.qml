@@ -54,13 +54,14 @@ Item {
     })[gift && gift.design ? gift.design : "winter"] || ({ ribbon: "#eef4ff", edge: "#b8c8ea", soft: Qt.rgba(225 / 255, 235 / 255, 1, 0.82), line: Qt.rgba(190 / 255, 215 / 255, 1, 0.45) })
     readonly property string name: gift && gift.name ? gift.name
                                    : kind === "four" ? qsTr("Any 4 controller skins")
-                                   : kind === "year" ? qsTr("A year as a supporter") : qsTr("A gift")
+                                   : kind === "year" ? qsTr("A year as a supporter") : kind === "member" ? qsTr("A membership") : qsTr("A gift")
     readonly property string line: mine ? (kind === "skin" ? qsTr("A controller skin, theirs for good")
                                            : kind === "look" ? qsTr("A look for their stream scenes")
                                            : kind === "lookskin" ? qsTr("A look and its controller skin")
                                            : kind === "match" ? qsTr("Matching controller skins: now you match")
                                            : kind === "four" ? qsTr("Any four controller skins of their choice")
                                            : kind === "year" ? qsTr("Every look and every skin for a year, new ones too")
+                                           : kind === "member" ? qsTr("Every look and every skin while it runs, new ones too")
                                            : kind === "set" ? qsTr("The look with its controller skin, nameplate, emotes and entrance")
                                            : kind === "plate" ? qsTr("A nameplate round their picture and name")
                                            : kind === "emotes" ? qsTr("8 emotes for them to send in every session")
@@ -71,6 +72,7 @@ Item {
                                    : kind === "match" ? qsTr("Matching controller skins: pick yours, and you match %1").arg(person)
                                    : kind === "four" ? qsTr("Pick any four controller skins you like")
                                    : kind === "year" ? qsTr("Every look and every skin for a year, new ones too")
+                                   : kind === "member" ? qsTr("Every look and every skin while it runs, new ones too")
                                    : kind === "set" ? qsTr("The look with its controller skin, nameplate, emotes and entrance")
                                    : kind === "plate" ? qsTr("A nameplate round your picture and name")
                                    : kind === "emotes" ? qsTr("8 emotes to send in every session")
@@ -78,7 +80,7 @@ Item {
     readonly property string useText: kind === "four" ? qsTr("Choose your 4")
                                       : kind === "match" ? qsTr("Pick yours")
                                       : kind === "look" || kind === "set" ? qsTr("See it in Stream scenes")
-                                      : kind === "year" ? qsTr("See your skins") : qsTr("Wear it")
+                                      : kind === "year" || kind === "member" ? qsTr("See your skins") : qsTr("Wear it")
     /** Emotes and an entrance are simply there in every session: nothing to put on. */
     readonly property bool usable: kind !== "emotes" && kind !== "entrance"
 

@@ -37,7 +37,14 @@
     ["emotes:neon", "emotes", "neon"],
     ["entrance:lighthouse", "entrance", "lighthouse"],
     ["set:", "", ""],
-    ["plates:x", "", ""]
+    ["plates:x", "", ""],
+    ["member:supporter-1", "member", "supporter-1"],
+    ["member:streamer-12", "member", "streamer-12"],
+    ["member:venue-24", "member", "venue-24"],
+    ["member:venue-25", "", ""],
+    ["member:owner-3", "", ""],
+    ["member:streamer-0", "", ""],
+    ["member:streamer", "", ""]
   ],
   "clean": [
     [{"v": 1, "code": "ABCD-EFGH-JKLM-NPQR", "what": "skin:walnut", "name": "Walnut", "design": "neon", "note": "Merry Christmas!\nLeo"},
@@ -53,7 +60,8 @@
     [{"v": 2, "code": "ABCD-EFGH-JKLM-NPQR", "what": "four"}, null],
     [{"code": "ABCD-EFGH-JKLM-NPQR", "what": "four"}, null],
     [["ABCD-EFGH-JKLM-NPQR"], null],
-    ["ABCD-EFGH-JKLM-NPQR", null]
+    ["ABCD-EFGH-JKLM-NPQR", null],
+    [{"v": 1, "code": "ABCD-EFGH-JKLM-NPQR", "what": "member:venue-6", "name": "Venue, 6 months", "design": "neon", "note": ""}, {"v": 1, "code": "ABCD-EFGH-JKLM-NPQR", "what": "member:venue-6", "name": "Venue, 6 months", "design": "neon", "note": ""}]
   ],
   "fits": [
     ["skin:walnut", {"ok": true, "looks": [], "skins": ["walnut"], "skin_credits": 0, "used": 0}, "ok"],
@@ -80,7 +88,15 @@
     ["plate:coffee-house", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "used": 0, "plates": ["spectrum"]}, "other"],
     ["emotes:neon", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "used": 0, "emotes": ["neon"]}, "ok"],
     ["entrance:lighthouse", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "used": 0, "entrances": ["lighthouse"]}, "ok"],
-    ["set:kindred", {"ok": true, "looks": ["kindred"], "skins": ["kindred"], "skin_credits": 0, "used": 0, "plates": ["kindred"], "emotes": ["kindred"], "entrances": ["kindred"]}, "other"]
+    ["set:kindred", {"ok": true, "looks": ["kindred"], "skins": ["kindred"], "skin_credits": 0, "used": 0, "plates": ["kindred"], "emotes": ["kindred"], "entrances": ["kindred"]}, "other"],
+    ["member:streamer-3", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Streamer ★", "used": 0, "member_days": 93, "member_waits": true}, "ok"],
+    ["member:streamer-3", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Streamer", "used": 0, "member_days": 186}, "other"],
+    ["member:streamer-3", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Supporter", "used": 0, "member_days": 93}, "other"],
+    ["member:supporter-1", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Supporter", "used": 1, "member_days": 31}, "used"],
+    ["year", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Supporter", "used": 0, "member_days": 365}, "ok"],
+    ["year", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Supporter", "used": 0, "member_days": 31}, "other"],
+    ["year", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Venue", "used": 0, "member_days": 365}, "other"],
+    ["member:venue-12", {"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Venue", "used": 0, "member_days": 365}, "ok"]
   ],
   "whatOfPeek": [
     [{"ok": true, "looks": [], "skins": ["walnut"], "skin_credits": 0}, "skin:walnut"],
@@ -98,6 +114,11 @@
     [{"ok": true, "looks": [], "skins": [], "skin_credits": 0, "entrances": ["lighthouse"]}, "entrance:lighthouse"],
     [{"ok": true, "looks": [], "skins": [], "skin_credits": 0, "emotes": ["neon", "comic"]}, ""],
     [{"ok": true, "looks": [], "skins": ["walnut"], "skin_credits": 0, "plates": ["walnut"]}, ""],
-    [{"ok": true, "looks": ["kindred"], "skins": ["kindred"], "skin_credits": 0, "plates": ["kindred"], "emotes": ["kindred"], "entrances": ["kindred"]}, ""]
+    [{"ok": true, "looks": ["kindred"], "skins": ["kindred"], "skin_credits": 0, "plates": ["kindred"], "emotes": ["kindred"], "entrances": ["kindred"]}, ""],
+    [{"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Streamer ★", "used": 0, "member_days": 93}, "member:streamer-3"],
+    [{"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Supporter", "used": 0, "member_days": 365}, "year"],
+    [{"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Venue", "used": 0, "member_days": 365}, "member:venue-12"],
+    [{"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Friend of the house", "used": 0, "member_days": 31}, "member:supporter-1"],
+    [{"ok": true, "looks": [], "skins": [], "skin_credits": 0, "member": "Supporter", "used": 0, "member_days": 61}, "member:supporter-2"]
   ]
 }

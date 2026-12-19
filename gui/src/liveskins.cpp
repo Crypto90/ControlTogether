@@ -689,6 +689,7 @@ void LiveSkins::refresh()
 			if(IsId(set.value(QStringLiteral("id")).toString()) && (of == 2 || of == 4))
 				sets.insert(set.value(QStringLiteral("id")).toString(), set);
 		}
+		member_list = o.value(QStringLiteral("memberships")).toArray().toVariantList();
 		// Only what the server lists is out: a look's skin comes with its look, never before
 		QVariantList fresh;
 		QJsonArray keep;

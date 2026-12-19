@@ -149,7 +149,38 @@ test('the memberships: three tiers on Ko-fi, the year for a friend, a supporter\
   assert.deepEqual(on({ only: 'more', words: 'year' }), ['year']);
   assert.ok(on({}).includes('year'));
   // Its number: what one sees there, the three tiers with the year and the four skins; as a gift the year and the four
-  assert.equal(S.counts(items, { memberships: true }).more, S.MEMBERSHIPS.length + 2);
+  assert.equal(S.counts(items, { memberships: 'mine' }).more, S.MEMBERSHIPS.length + 2);
   assert.equal(S.counts(items, {}).more, 2);
+  assert.equal(S.counts(items, { memberships: 'gift' }).more, 2, 'no lengths on the server: the year alone, as before');
   assert.equal(S.SHELVES.find((s) => s.key === 'more').tabMine, 'Memberships');
+});
+
+test('memberships for a time, to give or paid once: each tier with its lengths, from the server', () => {
+  const memberships = [
+    { tier: 'supporter', kofi: 'aaaaaa1111', lengths: [{ months: 1, price: '4 \u20ac' }, { months: 3, price: '12 \u20ac' }, { months: 6, price: '22 \u20ac' }, { months: 12, price: '40 \u20ac' }] },
+    { tier: 'streamer', kofi: 'aaaaaa2222', lengths: [{ months: 12, price: '90 \u20ac' }, { months: 1, price: '9 \u20ac' }] },
+    { tier: 'venue', kofi: '', lengths: [{ months: 1, price: '29 \u20ac' }] },
+    { tier: 'owner', kofi: 'aaaaaa3333', lengths: [{ months: 1, price: '1 \u20ac' }] },
+  ];
+  const items = catalogue({ looks: [], skins: [], memberships }, []);
+  const what = items.map((i) => i.what);
+  // Supporter's twelve months are the year, which has an item of its own; a tier without an item is not offered
+  assert.deepEqual(what, ['year', 'four', 'member:supporter-1', 'member:supporter-3', 'member:supporter-6', 'member:streamer-12', 'member:streamer-1']);
+  const three = items.find((i) => i.what === 'member:supporter-3');
+  assert.deepEqual([three.name, three.price, three.kofi, three.option], ['Supporter, 3 months', '12 \u20ac', 'aaaaaa1111', '3 months']);
+  // A tier's page: the shortest first, Supporter's ends with the year
+  assert.deepEqual(S.memberLengths(items, 'supporter').map((i) => i.what), ['member:supporter-1', 'member:supporter-3', 'member:supporter-6', 'year']);
+  assert.deepEqual(S.memberLengths(items, 'streamer').map((i) => i.price), ['9 \u20ac', '90 \u20ac']);
+  assert.deepEqual(S.memberTiers(items).map((t) => [t.key, t.lengths.length]), [['supporter', 4], ['streamer', 2]]);
+  assert.equal(S.tierOf(items, 'member:streamer-12'), 'streamer');
+  assert.equal(S.tierOf(items, 'year'), 'supporter');
+  assert.equal(S.tierOf(catalogue({ looks: [], skins: [] }, []), 'year'), '', 'without lengths the year is a page of its own');
+  assert.equal(S.tierOf(items, 'skin:walnut'), '');
+  // Cards above the shelf, not eleven more on it; a search finds each; the tab counts the tiers
+  const on = (o) => S.shelves(items, o).flatMap((s) => s.cards.map((c) => c.what));
+  assert.ok(!on({}).some((w) => w.startsWith('member:')));
+  assert.deepEqual(on({ words: 'streamer' }), ['member:streamer-12', 'member:streamer-1']);
+  assert.equal(S.counts(items, { memberships: 'gift' }).more, 2 + 2);
+  // Nobody has it already, whatever they own: a supporter can be given more time, and can give it away
+  assert.equal(S.mineOf(items, 'member:supporter-3', { owns: () => true, supporter: true }), '');
 });

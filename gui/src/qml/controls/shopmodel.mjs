@@ -50,6 +50,40 @@ export function membershipView(o) {
   return o.supporter ? 'member' : 'offer';
 }
 
+/**
+ * A tier's lengths paid once, the shortest first: its items ("member:streamer-3"), and for Supporter the year, which
+ * has an item of its own. [] when the shop has none of it.
+ */
+export function memberLengths(items, tier) {
+  const out = [];
+  for (let i = 0; i < items.length; i++) {
+    const what = items[i].what;
+    if (kindOf(what) === 'member' && idOf(what).slice(0, idOf(what).lastIndexOf('-')) === tier) out.push(items[i]);
+  }
+  if (!out.length) return [];
+  const months = (it) => Number(it.what.slice(it.what.lastIndexOf('-') + 1));
+  out.sort((a, b) => months(a) - months(b));
+  if (tier === 'supporter') for (let i = 0; i < items.length; i++) if (items[i].what === 'year') out.push(items[i]);
+  return out;
+}
+
+/** The tiers that can be bought for a time, or given: each membership with its lengths, only where it has some. */
+export function memberTiers(items) {
+  const out = [];
+  for (let i = 0; i < MEMBERSHIPS.length; i++) {
+    const m = MEMBERSHIPS[i];
+    const lengths = memberLengths(items, m.key);
+    if (lengths.length) out.push({ key: m.key, name: m.name, mark: m.mark, line: m.line, points: m.points, lengths: lengths });
+  }
+  return out;
+}
+
+/** The tier whose page an item is on ("" for one that is no membership with lengths). */
+export function tierOf(items, what) {
+  if (kindOf(what) === 'member') return idOf(what).slice(0, idOf(what).lastIndexOf('-'));
+  return what === 'year' && memberLengths(items, 'supporter').length ? 'supporter' : '';
+}
+
 /** A look's ways to get it, in the order its page shows them. */
 export const OPTION_ORDER = ['set', 'lookskin', 'look', 'plate', 'emotes', 'entrance'];
 
@@ -85,7 +119,7 @@ export function shelfOf(item) {
   if (kind === 'entrance') return 'entrances';
   if (kind === 'skin') return 'skins';
   if (kind === 'match') return 'matching';
-  if (kind === 'four' || kind === 'year') return 'more';
+  if (kind === 'four' || kind === 'year' || kind === 'member') return 'more';
   return '';
 }
 
@@ -205,6 +239,8 @@ export function shelves(items, o) {
       if (shelfOf(it) !== shelf.key) continue;
       // On its own tab the year stands above the shelf, beside the tiers (not while searching: they are away then)
       if (o.only === 'more' && !words && kindOf(it.what) === 'year') continue;
+      // A tier's lengths are chosen on its page, from its card above (memberTiers()): only a search lists each
+      if (!words && kindOf(it.what) === 'member') continue;
       const look = lookOfItem(it);
       const dayLook = look || (shelf.key === 'skins' && typeof it.look === 'string' ? it.look : '');
       let card;
@@ -262,7 +298,7 @@ export function shelves(items, o) {
 export function mineOf(items, what, o) {
   if (!o || typeof o.owns !== 'function') return '';
   const kind = kindOf(what);
-  if (kind === 'four' || kind === 'year') return '';
+  if (kind === 'four' || kind === 'year' || kind === 'member') return '';
   if (o.supporter) return 'included';
   if (kind === 'lookskin' || kind === 'set') {
     const id = idOf(what);
@@ -289,10 +325,12 @@ export function counts(items, o) {
     out[all[i].key] = all[i].cards.length;
     out.all += all[i].cards.length;
   }
-  // For oneself the last tab has the memberships too: its three tiers stand above its shelf (membershipView())
-  if (o && o.memberships) {
-    out.more = (out.more || 0) + MEMBERSHIPS.length;
-    out.all += MEMBERSHIPS.length;
+  // The last tab has the memberships too, above its shelf (membershipView()): for oneself the three tiers, as a gift
+  // those that can be given (memberTiers())
+  const tiers = !o ? 0 : o.memberships === 'mine' ? MEMBERSHIPS.length : o.memberships === 'gift' ? memberTiers(items).length : 0;
+  if (tiers) {
+    out.more = (out.more || 0) + tiers;
+    out.all += tiers;
   }
   return out;
 }

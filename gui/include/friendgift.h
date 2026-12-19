@@ -29,10 +29,14 @@ constexpr int NoteBytes = 500;
 QString NormalCode(const QString &text);
 /** The first code in a text (an e-mail pasted whole), or "". */
 QString CodeIn(const QString &text);
-/** skin, look, lookskin, match (one code of a set of matching skins), four or year; "" for anything else. */
+/** skin, look, lookskin, match (one code of a set of matching skins), member (a tier for so many months), four or year; "" for anything else. */
 QString KindOf(const QString &what);
 /** The id of a skin's, look's or set's gift; "" for four and year. */
 QString IdOf(const QString &what);
+/** A membership's tier ("member:streamer-3"; the year is Supporter's), "" for anything else. */
+QString MemberTier(const QString &what);
+/** So many months in words, as the Ko-fi item's variations are called: "1 month", "3 months", "1 year". */
+QString MonthsWords(int months);
 /** The Ko-fi page to buy a gift on. */
 QString KofiUrl(const QString &what, const QString &kofi);
 /** What a gift is, in a few words. */
@@ -48,8 +52,9 @@ QString PriceOf(const QString &what, int of = 2);
  * pieces: a look's own pieces the app knows ({kind: plate | emotes | entrance, id, name, look, kofi, earned}):
  * each a gift of its own, and a look whose emote pack is out has its whole set too (as gift.js catalogue()).
  * option: the option to choose on the look's Ko-fi item ("" for the look alone or an item of its own).
+ * memberships: the server's ([{tier, kofi, lengths: [{months, price}]}]): each tier for each of its lengths.
  */
-QVariantList Catalogue(const QVariantList &looks, const QVariantList &skins, const QVariantList &pieces = {});
+QVariantList Catalogue(const QVariantList &looks, const QVariantList &skins, const QVariantList &pieces = {}, const QVariantList &memberships = {});
 /** "ok", "other", "used" or "" (see gift.js fits()). */
 QString Fits(const QString &what, const QJsonObject &peek);
 /** What a peek says the code holds, as a gift's "what", when it is one thing; "" otherwise. */

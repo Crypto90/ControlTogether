@@ -13,7 +13,7 @@ import { icon } from '../menu.js';
 import { readSkinFile } from '../skinrender.js';
 import { SkinPadView } from '../skinpad.js';
 import { DEFAULT_LOOKS_URL } from '../servers.js';
-import { DESIGNS, catalogue, fits, kindOf, idOf, normalCode, whatOfPeek } from './gift.js';
+import { DESIGNS, catalogue, fits, kindOf, idOf, memberOf, memberSign, normalCode, whatOfPeek } from './gift.js';
 import { addPlates, drawFrame, nameplateOf } from '../nameplates.js';
 import { plateArt } from '../platesart.js';
 import { emotePicture, onEmotePacks, wantEmotePack } from '../emotepacks.js';
@@ -83,7 +83,7 @@ export class GiftSource {
           // A matching skin with its set's name, size and Ko-fi item (a set the list does not have is none)
           const sets = a && a.ok ? parseSets(a) : {};
           fresh = a && a.ok ? { looks: arr(a.looks), skins: arr(a.skins).map((s) => withSet(s, sets)), plates: arr(a.plates), emotes: arr(a.emotes),
-            entrances: arr(a.entrances),
+            entrances: arr(a.entrances), memberships: arr(a.memberships),
             // The next look: its day and hint, nothing that names it (the shop's "Next look")
             next: a.next && typeof a.next === 'object' ? a.next : null } : null;
           // The looks' own nameplates, drawn from these data (nameplates.js)
@@ -243,9 +243,9 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
     box.replaceChildren(s);
   };
   if (kind === 'four') sign('4');
-  else if (kind === 'year') sign('♥');
-  if (!source || !kind || kind === 'four' || kind === 'year') {
-    if (kind && kind !== 'four' && kind !== 'year') box.append(icon('gift', 28, 'gift-sign'));
+  else if (memberOf(what)) sign(memberSign(what));
+  if (!source || !kind || kind === 'four' || memberOf(what)) {
+    if (kind && kind !== 'four' && !memberOf(what)) box.append(icon('gift', 28, 'gift-sign'));
     return box;
   }
   // Waiting for its piece: the placeholder (friends.css .gift-pic.wait); the piece's own sign if none comes
@@ -694,7 +694,7 @@ function lineFor(kind, mine = false, person = '') {
     return {
       skin: 'A controller skin, theirs for good', look: 'A look for their stream scenes', lookskin: 'A look and its controller skin',
       match: 'Matching controller skins: now you match', four: 'Any four controller skins of their choice',
-      year: 'Every look and every skin for a year, new ones too',
+      year: 'Every look and every skin for a year, new ones too', member: 'Every look and every skin while it runs, new ones too',
       set: 'The look with its controller skin, nameplate, emotes and entrance', plate: 'A nameplate round their picture and name',
       emotes: '8 emotes for them to send in every session', entrance: 'How they arrive in every session',
     }[kind] || '';
@@ -702,7 +702,7 @@ function lineFor(kind, mine = false, person = '') {
   return {
     skin: 'A controller skin, yours for good', look: 'A look for your stream scenes', lookskin: 'A look and its controller skin',
     match: `Matching controller skins: pick yours, and you match ${person || 'them'}`, four: 'Pick any four controller skins you like',
-    year: 'Every look and every skin for a year, new ones too',
+    year: 'Every look and every skin for a year, new ones too', member: 'Every look and every skin while it runs, new ones too',
     set: 'The look with its controller skin, nameplate, emotes and entrance', plate: 'A nameplate round your picture and name',
     emotes: '8 emotes to send in every session', entrance: 'How you arrive in every session',
   }[kind] || '';
@@ -742,7 +742,7 @@ export function giftCard(gift, o) {
   } else if (!o.mine) {
     const b = button(`${wrapped ? 'brand ' : ''}gift-go`, '', () => (wrapped ? o.onOpen() : o.onUse()));
     const words = o.busy ? 'Opening…' : wrapped ? (o.app ? 'Open the gift' : 'Open it in the app')
-      : kind === 'four' ? 'Choose your 4' : kind === 'match' ? 'Pick yours' : kind === 'look' || kind === 'set' ? 'See it in Stream scenes' : kind === 'year' ? 'See your skins' : 'Wear it';
+      : kind === 'four' ? 'Choose your 4' : kind === 'match' ? 'Pick yours' : kind === 'look' || kind === 'set' ? 'See it in Stream scenes' : kind === 'year' || kind === 'member' ? 'See your skins' : 'Wear it';
     if (wrapped) b.append(icon('gift', 16));
     b.append(el('span', '', words));
     b.disabled = !!o.busy;

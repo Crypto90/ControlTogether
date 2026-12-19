@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include <QHash>
 #include <QJsonArray>
 #include <QRegularExpression>
 #include <QSet>
@@ -15,8 +16,9 @@ namespace {
 const QRegularExpression &WhatRe()
 {
 	// A look's full set (set:<look>) and a look's single pieces: its nameplate, emote pack and entrance;
-	// a set of matching skins (match:<set>)
-	static const QRegularExpression re(QStringLiteral("^(?:(?:skin|look|lookskin|set|plate|emotes|entrance|match):[a-z0-9][a-z0-9-]{0,39}|four|year)$"));
+	// a set of matching skins (match:<set>); a membership for so many months (member:<tier>-<months>, since 1.3.9)
+	static const QRegularExpression re(QStringLiteral("^(?:(?:skin|look|lookskin|set|plate|emotes|entrance|match):[a-z0-9][a-z0-9-]{0,39}"
+		"|member:(?:supporter|streamer|venue)-(?:[1-9]|1[0-9]|2[0-4])|four|year)$"));
 	return re;
 }
 
@@ -98,6 +100,37 @@ QString IdOf(const QString &what)
 	return WhatRe().match(what).hasMatch() && what.contains(':') ? what.section(':', 1) : QString();
 }
 
+QString MemberTier(const QString &what)
+{
+	if(what == QLatin1String("year"))
+		return QStringLiteral("supporter");
+	return KindOf(what) == QLatin1String("member") ? IdOf(what).section('-', 0, 0) : QString();
+}
+
+QString MonthsWords(int months)
+{
+	return months == 12 ? QStringLiteral("1 year") : months == 1 ? QStringLiteral("1 month") : QStringLiteral("%1 months").arg(months);
+}
+
+/** What a code's membership is as a gift, from the server's peek (no days: an older server's year). */
+static QString MemberWhat(const QJsonObject &peek)
+{
+	const QString member = peek.value("member").toString();
+	if(member.isEmpty())
+		return QString();
+	static const QRegularExpression other(QStringLiteral("[^a-z0-9]"));
+	QString tier = member.toLower().remove(other);
+	const int days = peek.value("member_days").isDouble() ? peek.value("member_days").toInt() : 0;
+	if(days < 1)
+		return QStringLiteral("year");
+	// The days the shop gives for so many months (PSRPT_KOFI_MEMBER_ITEMS on the website)
+	static const QHash<int, int> known{{31, 1}, {93, 3}, {186, 6}, {365, 12}};
+	const int months = known.value(days, qBound(1, qRound(days / 30.4), 24));
+	if(tier != QLatin1String("streamer") && tier != QLatin1String("venue"))
+		tier = QStringLiteral("supporter");
+	return tier == QLatin1String("supporter") && months == 12 ? QStringLiteral("year") : QStringLiteral("member:%1-%2").arg(tier).arg(months);
+}
+
 QString KofiUrl(const QString &what, const QString &kofi)
 {
 	static const QRegularExpression item(QStringLiteral("^[0-9a-fA-F]{6,20}$"));
@@ -124,6 +157,13 @@ QString LineOf(const QString &what)
 		return QStringLiteral("Any 4 controller skins of their choice");
 	if(kind == QLatin1String("year"))
 		return QStringLiteral("Every look and every skin for a year, new ones too");
+	if(kind == QLatin1String("member"))
+	{
+		const QString tier = MemberTier(what);
+		return tier == QLatin1String("streamer") ? QStringLiteral("Everything in Supporter, and a look made just for them")
+			: tier == QLatin1String("venue") ? QStringLiteral("Everything in Supporter, for up to 4 consoles")
+			: QStringLiteral("Every look and every skin while it runs, new ones too");
+	}
 	if(kind == QLatin1String("set"))
 		return QStringLiteral("The whole set: look, controller skin, nameplate, emotes and entrance");
 	if(kind == QLatin1String("plate"))
@@ -148,16 +188,36 @@ QString PriceOf(const QString &what, int of)
 		return QStringLiteral("2 €");
 	if(kind == QLatin1String("year"))
 		return QStringLiteral("40 €");
+	if(kind == QLatin1String("member"))
+		return QString(); // the server's list has it
 	return kind.isEmpty() ? QString() : QStringLiteral("3 €");
 }
 
-QVariantList Catalogue(const QVariantList &looks, const QVariantList &skins, const QVariantList &pieces)
+QVariantList Catalogue(const QVariantList &looks, const QVariantList &skins, const QVariantList &pieces, const QVariantList &memberships)
 {
 	auto entry = [](const QString &what, const QString &name, const QString &kofi) {
 		return QVariantMap{{"what", what}, {"name", name}, {"line", LineOf(what)}, {"price", PriceOf(what)}, {"kofi", kofi}};
 	};
 	QVariantList out{entry(QStringLiteral("year"), QStringLiteral("A year as a supporter"), KofiYear),
 		entry(QStringLiteral("four"), QStringLiteral("Any 4 controller skins"), KofiFour)};
+	// Each tier of membership for each of its lengths, with the server's prices; Supporter for twelve months is the year
+	QSet<QString> lengths;
+	for(const QVariant &v : memberships)
+	{
+		const QVariantMap m = v.toMap();
+		const QString tier = m.value("tier").toString(), kofi = m.value("kofi").toString();
+		for(const QVariant &w : m.value("lengths").toList())
+		{
+			const QVariantMap l = w.toMap();
+			const int months = l.value("months").toInt();
+			const QString what = QStringLiteral("member:%1-%2").arg(tier).arg(months), price = l.value("price").toString();
+			if(kofi.isEmpty() || price.isEmpty() || !WhatRe().match(what).hasMatch() || what == QLatin1String("member:supporter-12") || lengths.contains(what))
+				continue;
+			lengths.insert(what);
+			out.append(QVariantMap{{"what", what}, {"name", tier.left(1).toUpper() + tier.mid(1) + QStringLiteral(", ") + MonthsWords(months)},
+				{"line", LineOf(what)}, {"price", price}, {"kofi", kofi}, {"option", MonthsWords(months)}});
+		}
+	}
 	// A set: its item brings a code for each friend; one of them goes as the gift
 	QSet<QString> sets;
 	for(const QVariant &v : skins)
@@ -312,8 +372,8 @@ QString Fits(const QString &what, const QJsonObject &peek)
 		holds = peek.value("set") == QJsonValue(id) && !skins.isEmpty(); // one of a set's codes: the server names its set
 	else if(kind == QLatin1String("four"))
 		holds = credits + skins.size() >= 4 && looks.isEmpty();
-	else if(kind == QLatin1String("year"))
-		holds = peek.value("member").isString() && !peek.value("member").toString().isEmpty();
+	else if(kind == QLatin1String("year") || kind == QLatin1String("member"))
+		holds = MemberWhat(peek) == what;
 	else if(kind == QLatin1String("set"))
 		holds = looks.contains(id) && plates.size() + emotes.size() + entrances.size() > 0; // more of the look than its skin
 	else if(kind == QLatin1String("plate"))
@@ -344,7 +404,7 @@ QString WhatOfPeek(const QJsonObject &peek)
 			return QString();
 	}
 	if(peek.value("member").isString() && !peek.value("member").toString().isEmpty())
-		return QStringLiteral("year");
+		return MemberWhat(peek);
 	if(peek.value("set").isString() && WhatRe().match(QStringLiteral("match:") + peek.value("set").toString()).hasMatch() && looks.isEmpty() && !credits)
 		return QStringLiteral("match:") + peek.value("set").toString();
 	if(looks.size() == 1 && skins.size() <= 1 && !credits)
