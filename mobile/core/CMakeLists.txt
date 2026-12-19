@@ -12,6 +12,18 @@ option(CTMOBILE_SYSTEM_OPUS "Use the system's libopus instead of building one" O
 
 get_filename_component(CTMOBILE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 
+# The libraries fetched further down, already here (mobile/scripts/fetch-sources.sh): nothing is downloaded then
+set(CTMOBILE_SOURCES "" CACHE PATH "Folder of mobile/scripts/fetch-sources.sh with the core's libraries")
+if(CTMOBILE_SOURCES)
+	foreach(_lib libdatachannel opus json-c miniupnpc)
+		if(NOT IS_DIRECTORY "${CTMOBILE_SOURCES}/${_lib}")
+			message(FATAL_ERROR "No ${_lib} in ${CTMOBILE_SOURCES}: run mobile/scripts/fetch-sources.sh")
+		endif()
+		string(TOUPPER "${_lib}" _LIB)
+		set(FETCHCONTENT_SOURCE_DIR_${_LIB} "${CTMOBILE_SOURCES}/${_lib}" CACHE PATH "" FORCE)
+	endforeach()
+endif()
+
 # The app's version, from the top CMakeLists.txt (PSRPT_VERSION_MAJOR/MINOR/PATCH)
 file(STRINGS "${CTMOBILE_ROOT}/CMakeLists.txt" _ct_version_lines REGEX "set\\(PSRPT_VERSION_(MAJOR|MINOR|PATCH) [0-9]+\\)")
 set(_ct_v "")
