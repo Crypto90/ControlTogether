@@ -1,0 +1,7 @@
+<RCC>
+  <!-- What a clip's picture needs of the app's resources (gui/res/resources.qrc), for the tests of it alone:
+       all of them in every test take a compiler gigabytes of memory -->
+  <qresource prefix="/icons">
+    <file alias="ui/app-icon.svg">../gui/res/ui/app-icon.svg</file>
+  </qresource>
+</RCC>
