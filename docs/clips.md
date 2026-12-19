@@ -1,22 +1,32 @@
-# Clips (design)
+# Clips
 
 Something funny happened: one press keeps the last 30 seconds, and afterwards they become a video, wide or
 upright, with the friends who were there. The same in the app for computers, on the page for web browsers and in
 the apps for Android and iOS.
 
-**Status:** design, nothing built yet. What is marked *open* waits for a decision.
+From 1.4.0, in every app. On by default; **Settings › General › While streaming › Clips** switches it off (the page: **General**).
 
 ## What a player does
 
-1. **Save clip** in the stream menu (a key and a controller combination too) keeps the last 30 seconds. A note on
-   the game picture says so, with **Open**; the game goes on. Everybody in the session reads
-   "Nova saved a clip of the last 30 seconds".
+1. **Save clip** in the stream menu keeps the last 30 seconds (Ctrl+K, ⌘K; on the page Alt+K, ⌥K, since browsers keep
+   Ctrl+K; with a controller, hold Create and press R3). A note on the game picture says so, with **Open**; the game
+   goes on. Everybody in the session reads "Nova saved a clip of the last 30 seconds".
 2. **Your clip** shows it, now or later: cut it, choose **Wide** (16:9) or **Upright** (9:16), and what is in it:
-   webcams, voices, names, the small "controltogether.com".
-3. **Save video** (a computer, a browser) or **Share** (a phone's own share sheet) makes the MP4.
+   webcams, voices, names. After a session with clips nobody opened, the start page says once more that they wait.
+3. **Save video** makes the MP4; **Share…** on phones, and wherever a browser can hand videos on, opens the system's
+   share sheet. 1080p with 60 pictures a second where the game has them, H.264 and AAC, so that it goes everywhere.
 
-Upright has three layouts, each shown as a small picture of the clip itself: **Friends** (the game above, the
-webcams below), **Whole game** (the whole picture in the middle, webcams above and below) and **Game only**.
+Upright has three layouts, each shown as a small picture of the clip itself: **Friends** (the game above, the webcams
+below), **Whole game** (the whole picture in the middle, webcams above and below) and **Game only**. Where only a part of
+the game fits, dragging the picture moves that part.
+
+The small "controltogether.com" in the corner is how others find the app; supporters can leave it out.
+
+| | Where the clips stay | How many |
+| --- | --- | --- |
+| Computers | the app's data folder | the last 10 |
+| Phones, tablets, TVs | the app's own storage, not in the backup | the last 5 |
+| The page | the browser's memory, until the page is closed | the last 5 |
 
 ## How it is made
 
@@ -35,39 +45,47 @@ as they came, and puts them together only when the video is made. So:
 | Webcams | the JPEGs as they come | 5 to 20 MB |
 | Names, who talks, who plays | a line whenever it changes | nothing to speak of |
 
-**Key frames.** A video can only begin at a whole picture (a key frame), so the kept part always begins at one.
+**Key frames.** A video can only begin at a whole picture (a key frame), so the kept part always begins at one. Where
+none came for a long time, the clip keeps from the last one on, up to a limit (200 MB; 120 MB on phones), and reaches
+back less far rather than making the picture stutter. A host's own encoder makes one about every 30 seconds. How often a
+PlayStation sends one is not measured yet: the app's log says it at the end of each session ("Clips: N whole pictures
+came in this session, at most S s apart"). If that turns out to be rare, the host could ask for one now and then
+(`StreamSession::RequestIDR`), which skips pictures until it comes.
 
-| Who | How often one comes | If it is too long ago |
+## How it is built
+
+One rule everywhere, `coplay/clip.h`: the buffer, the clip's file (`.ctclip`), the sound's mix, where everything goes in
+the picture, and the MP4 (no build of FFmpeg we ship can write one). The page has the same in JavaScript
+(`web/js/clip/core.js`, `mp4.js`); `test/web/clip.test.mjs` checks both against `clip-vectors.json`, byte for byte.
+
+| | Keeps the pieces | Draws and encodes |
 | --- | --- | --- |
-| Host sharing a computer, a game computer | about every 30 seconds from its own encoder | ask the encoder (`PcCapture::RequestKeyframe`) |
-| Host playing a PlayStation | *not known yet: to be measured with a real console* | `StreamSession::RequestIDR`, which skips pictures until it comes: at most one in 20 seconds, and only where the measuring shows it goes unseen |
-| Guest | whenever the host sends one | the host's, not asked for by the clip: each request counts as trouble for Auto picture |
+| Computers | `gui/src/streamsession_clips.cpp`, `clips.cpp` | `cliprender.cpp` (Qt, FFmpeg's decoders), `h264encoder.cpp` (as for going live), FFmpeg's AAC |
+| The page | `web/js/clip/clips.js` | `draw.js`, `make.js` (WebCodecs; Opus where the browser has no AAC encoder) |
+| Android, iOS | `mobile/core/src/ctclip.cpp`, fed by the live stream's taps (`ctlive.cpp`) | the page's own trim page in the app (`web/clip.html`, `clipapp.js`); the sound and the file natively (`clip_jni.cpp`, `Clips.swift`) |
 
-Where none came for a long time, the clip keeps from the last one on, up to a limit in megabytes, and reaches back
-less far rather than making the picture stutter.
+The preview and the video are drawn by the same code, so what one sees is what one gets.
 
-## Where the pieces are taken (read on 2026-12-19, nothing tried yet)
-
-- **Computers, host:** `StreamSession::CoPlayVideoSampleCb` sees every encoded picture in both host roles, before
-  the `local_video_off` return; `coplay::ClassifyFrame` says which are whole. It has no times: the clip uses its own
-  clock on arrival.
-- **Computers, guest:** `on_video_config` and `on_video_frame` (key flag, the host's `capture_ms`).
-- **Sound:** the game in `PushAudioFrame`; while this computer is shared, from `streamsession_pc.cpp`'s Opus (the
-  local sound is off there); each voice in `VoiceChat::PushVoice`, the own microphone in `ProcessFrame`.
-- **Webcams:** `CoPlayOnCamFrame`, one JPEG at a time per player; today only the latest is kept.
-- **Page:** `VideoPlayer.push()`, `audio.js` `post(id, ...)`, `showCamFrame(slot, jpeg)`.
-- **Android, iOS:** `ctlive::VideoFrame` sees every role's picture in the core; sound and voices per stream there too.
-
-## What is new to build
-
-- An MP4 writer of our own in the shared C++ (H.264 and AAC in, one file out): FFmpeg on Windows and Linux is built
-  without the mp4 muxer, the phones and the page have none. The page gets the same in JavaScript.
-- Drawing the clip (both formats, the layouts) and encoding it when it is saved: the computer's own H.264 encoder as
-  for going live, MediaCodec, VideoToolbox, the browser's `VideoEncoder`.
-- *To check per browser:* H.264 and AAC encoding; where it lacks one, the page says that the app can do it.
+- **Two packets** tell everybody (`ClipUp` 0x39, `Clip` 0x3a): who and how many seconds, nothing else. Older versions
+  ignore them.
+- **Encoder run-up.** An AAC encoder puts some silence in front of the sound, each another length. Apple's says how much;
+  elsewhere a click is encoded and decoded once to measure it, so that voices stay in time with the picture.
+- **What it needs.** The page: a browser with WebCodecs and an H.264 encoder (tried in Chromium on a Mac; Safari and Firefox
+  are not tried yet); where there is none, "Save clip" stays away and the settings say why. iPhones and iPads: iOS 16.4. Android: a current
+  System WebView.
 
 ## Who is in it
 
-- **Leave me out of their streams** counts for clips too: no voice, no webcam, "Player N".
+- **Leave me out of their streams** counts for clips too: no voice, no webcam, no name.
+- Somebody you muted for yourself is not heard in your clips, and the room's music is never in them.
 - Everybody is told when somebody saves a clip, also browser guests.
-- *Open:* a switch for the host, "Friends may save clips".
+
+## Trying it
+
+- `build/coplay/coplay-tests clip`, `build/gui/cliprender-test`, `build/gui/clips-test`, the core's `ctclip-test`, and
+  `node --experimental-default-type=module --test test/web/clip*.test.mjs`.
+- The page against a simulated host: [web-guests.md](web-guests.md#trying-it-on-one-machine), with `--voice --cam A.jpg,B.jpg`;
+  `coplay-sim host` prints who saved a clip. The test picture must be 4:2:0, as a console's is.
+- The phones: `mobile/android/scripts/clips-check.sh` (the emulator, from Ctrl+K to a video FFmpeg reads) and
+  `mobile/ios/scripts/clips-check.sh` (the simulator, with a made-up clip from `test/web/make-clip.mjs`); both run in
+  `mobile.yml`.
