@@ -11,6 +11,7 @@ import "../../gui/src/qml" as App
 //   members=1          the memberships for 1, 3, 6 and 12 months, as the server's list offers them
 //   only=<shelf>       one shelf (sets, looks, plates, emotes, entrances, skins, matching, more)
 //   what=<item>        an item's page open (set:lighthouse, plate:aurora, emotes:neon, entrance:royal, ...)
+//   see=<piece>        on a look's page: that piece on the stage (look, skin, plate, emotes, entrance), the choice as it is
 //   scroll=<px>        the shop scrolled down so far
 //   QML_XHR_ALLOW_FILE_READ=1 FILMSHOT_DPR=2 QML_IMPORT_PATH=$PWD/scripts/appshot/qml:$PWD/gui/src/qml \
 //     build/appshot/appshot scripts/appshot/shop.qml 1400 860 shot out.png 6 supporter=1
@@ -23,6 +24,7 @@ Item {
     property string members: ""
     property string what: ""
     property string scroll: "0"
+    property string see: ""
 
     readonly property url base: Qt.resolvedUrl("../../build/shop-preview/")
     readonly property var shopData: {
@@ -175,6 +177,14 @@ Item {
                             walk(kids[i]);
                     };
                     walk(theShop);
+                    const look = (o) => {
+                        if (o && o.see && o.pieces && stage.see)
+                            o.see(stage.see);
+                        const kids = o ? o.children || [] : [];
+                        for (let i = 0; i < kids.length; ++i)
+                            look(kids[i]);
+                    };
+                    look(theShop);
                     if (found.length)
                         found[0].contentY = Number(stage.scroll) || 0;
                 }

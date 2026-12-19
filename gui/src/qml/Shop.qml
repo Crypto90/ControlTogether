@@ -6,7 +6,6 @@ import QtQuick.Effects
 import org.streetpea.chiaking
 import "controls" as C
 import "controls/shopmodel.mjs" as M
-import "controls/emotemotion.js" as EmotePreview
 import "controls/pieces.js" as Pieces
 
 // The shop (docs/shop.md), as the page draws it (web/js/shopview.js, the same choices from
@@ -123,7 +122,7 @@ Item {
     }
 
     readonly property var shelves: {
-        const o = { looks: looks, today: today, words: search.text, only: only };
+        const o = { looks: looks, today: today, words: search.text, only: only, friend: forFriend };
         if (owner) {
             o.owns = owner.owns;
             o.supporter = owner.supporter;
@@ -150,6 +149,52 @@ Item {
     property string note: ""
     property bool done: false
     readonly property var options: page && page.look ? M.lookPage(items, page.look) : page && page.tier ? M.memberLengths(items, page.tier) : []
+    /** The ways to get it, row by row: a look's whole set in one of its own, the rest side by side; a membership's lengths. */
+    readonly property var optionRows: {
+        if (options.length < 2)
+            return [];
+        if (page && page.tier)
+            return [options];
+        const of = (kinds) => options.filter((op) => kinds.indexOf(shop.kindOf(op.what)) >= 0);
+        return [of(["set"]), of(["lookskin", "look"]), of(["plate", "emotes", "entrance"])].filter((row) => row.length > 0);
+    }
+    /**
+     * The one thing to do next, for the button that is always there: {act, words, icon, off (not yet), said, tone}. Buy
+     * it; once a code is being typed, send or redeem it; once it is one's own, wear it. No words: no button.
+     */
+    readonly property var nextStep: {
+        const typed = codeField.text.trim().length > 0;
+        const note = shop.note ? { said: shop.note, tone: shop.done ? "good" : "bad" } : {};
+        if (shop.itemMine || shop.done) {
+            const said = shop.note ? note : { tone: "good", said: !shop.forFriend ? (shop.itemMine === "included" ? qsTr("Included for you as a supporter.") : qsTr("This is yours already."))
+                : shop.itemMine === "included" ? qsTr("%1 has everything as a supporter.").arg(shop.friendName)
+                : qsTr("%1 has this already. Pick something else for them.").arg(shop.friendName) };
+            if (shop.forFriend || !shop.item)
+                return said;
+            return Object.assign({ act: "wear", icon: "check", words: ["emotes", "entrance"].indexOf(shop.kindOf(shop.item.what)) >= 0 ? qsTr("See it") : qsTr("Wear it") }, said);
+        }
+        if (shop.purchaseRef || (shop.forFriend && (!shop.item || typed)))
+            return Object.assign({ act: "send", icon: "gift", off: !shop.canSend, words: shop.giving ? qsTr("Wrapping…") : qsTr("Send the gift to %1").arg(shop.friendName) }, note);
+        if (!shop.item || typed)
+            return Object.assign({ act: "redeem", icon: "check", off: !shop.canRedeem, words: shop.redeeming ? qsTr("Redeeming…") : qsTr("Redeem") }, note);
+        return Object.assign({ act: "buy", icon: "enter", words: qsTr("Buy on Ko-fi · %1").arg(shop.item.price), tone: "",
+                               said: shop.item.option ? qsTr("On Ko-fi, choose “%1”.").arg(shop.item.option) : "" }, note);
+    }
+    function doNext() {
+        const next = nextStep;
+        if (next.off || !next.act)
+            return;
+        if (next.act === "buy" && fr) {
+            Qt.openUrlExternally(fr.giftKofiUrl(item.what, item.kofi || ""));
+        } else if (next.act === "send") {
+            send();
+        } else if (next.act === "redeem") {
+            redeem();
+        } else if (next.act === "wear") {
+            wear(item.what);
+            close();
+        }
+    }
     readonly property var pageTier: page && page.tier ? M.MEMBERSHIPS.find((m) => m.key === page.tier) || null : null
     /** The memberships that can be paid once for a time, or given (shopmodel.mjs memberTiers()). */
     readonly property var timedTiers: M.memberTiers(items)
@@ -1423,7 +1468,7 @@ Item {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.right: parent.right
-            width: shop.narrow ? parent.width : Math.min(430, parent.width)
+            width: shop.narrow ? parent.width : Math.min(460, parent.width)
             color: "#120f27"
             border.color: C.Theme.lineStrong
             border.width: shop.narrow ? 0 : 1
@@ -1432,10 +1477,55 @@ Item {
                 anchors.fill: parent
             }
 
+            // Its name, always there
+            RowLayout {
+                id: pageHead
+                x: 14
+                width: parent.width - 34
+                height: 62
+                spacing: 12
+                C.IconButton {
+                    round: true
+                    iconName: "back"
+                    tip: qsTr("Back to the shop")
+                    onClicked: shop.closePage()
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 1
+                    Label {
+                        Layout.fillWidth: true
+                        text: shop.page && shop.page.code ? (shop.forFriend ? qsTr("Give a code you bought") : qsTr("Redeem a code"))
+                              : shop.pageLook ? shop.pageLook.name : shop.pageTier ? shop.pageTier.name : shop.item ? shop.item.name : ""
+                        color: C.Theme.text
+                        font.pixelSize: 20
+                        font.weight: Font.Black
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                        color: C.Theme.textSoft
+                        font.pixelSize: 12
+                        text: shop.page && shop.page.code ? (shop.forFriend ? qsTr("Paste it: the shop sees what it holds, and it goes to %1 wrapped.").arg(shop.friendName)
+                                                                            : qsTr("Paste the code from Ko-fi's e-mail: the shop sees what it holds."))
+                              : shop.pageTier ? (shop.forFriend ? qsTr("Paid once, it ends by itself; its time begins when %1 redeems it.").arg(shop.friendName) : qsTr("Paid once, it ends by itself."))
+                              : shop.pageLook ? (M.isNew(shop.pageLook.from, shop.today) ? qsTr("This week's look, out since %1").arg(shop.dayWords(shop.pageLook.from))
+                                                : shop.pageLook.from ? qsTr("Out since %1").arg(shop.dayWords(shop.pageLook.from)) : qsTr("A look for the stream scenes"))
+                              : !shop.item ? "" : shop.item.what === "four" ? (shop.forFriend ? qsTr("%1 picks the four, whenever they like").arg(shop.friendName) : qsTr("Pick the four you like, whenever you like"))
+                              : shop.forFriend ? shop.item.line : M.ownWords(shop.item.line)
+                    }
+                }
+            }
+
             Flickable {
                 id: pageFlick
-                anchors.fill: parent
-                contentHeight: pageColumn.implicitHeight + 24
+                anchors.top: pageHead.bottom
+                anchors.bottom: pageFoot.top
+                width: parent.width
+                contentHeight: pageColumn.implicitHeight
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -1443,413 +1533,59 @@ Item {
                 ColumnLayout {
                     id: pageColumn
                     width: pageFlick.width
-                    spacing: 10
+                    spacing: 0
 
-                    GiftPicture {
-                        id: pagePicture
+                    // The thing itself, with its sound
+                    ShopStage {
+                        id: pageStage
+                        readonly property var member: shop.pageTier || (shop.item && shop.item.what === "year" ? M.MEMBERSHIPS[0] : null)
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 190
-                        radius: 0
+                        Layout.preferredHeight: implicitHeight
+                        pieces: shop.page && shop.page.look && shop.item ? M.stagePieces(shop.options, shop.item.what) : []
                         what: shop.item ? shop.item.what : ""
-                        design: shop.forFriend ? shop.design : "winter"
-                        animate: shop.visible && !!shop.page
+                        look: shop.pageLook
+                        forFriend: shop.forFriend
                         name: shop.personName
                         picture: shop.personPicture
+                        design: shop.forFriend ? shop.design : "winter"
+                        art: shop.pageTier ? shop.pageTier.key : member ? "year" : ""
+                        points: member ? [M.timedLine(member.line, shop.forFriend)].concat(member.points.map((w) => shop.forFriend ? M.theirWords(w) : w)) : []
+                        pictures: shop.memberPictures
+                        running: shop.visible && !!shop.page
+                        soundsOn: shop.soundsOn
+                        onListen: (lookId, show) => shop.listen(lookId, show)
+                        onQuiet: shop.stopHearing()
                     }
 
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.leftMargin: 20
                         Layout.rightMargin: 20
+                        Layout.topMargin: 14
                         Layout.bottomMargin: 20
                         spacing: 10
 
-                        Label {
+                        // Each way to get it: the whole set in a row of its own, the rest side by side
+                        Column {
+                            id: ways
+                            visible: shop.optionRows.length > 0
                             Layout.fillWidth: true
-                            text: shop.page && shop.page.code ? (shop.forFriend ? qsTr("Give a code you bought") : qsTr("Redeem a code"))
-                                  : shop.pageLook ? shop.pageLook.name : shop.pageTier ? shop.pageTier.name : shop.item ? shop.item.name : ""
-                            color: C.Theme.text
-                            font.pixelSize: 24
-                            font.weight: Font.Black
-                            wrapMode: Text.Wrap
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            Layout.topMargin: -6
-                            wrapMode: Text.Wrap
-                            color: C.Theme.textSoft
-                            font.pixelSize: 13
-                            text: shop.page && shop.page.code ? (shop.forFriend ? qsTr("Paste it: the shop sees what it holds, and it goes to %1 wrapped.").arg(shop.friendName)
-                                                                                : qsTr("Paste the code from Ko-fi's e-mail: the shop sees what it holds."))
-                                  : shop.pageTier ? (shop.forFriend ? qsTr("%1. Paid once, it ends by itself, and its time begins when %2 redeems it.").arg(M.timedLine(shop.pageTier.line, true)).arg(shop.friendName)
-                                                                    : qsTr("%1. Paid once, it ends by itself.").arg(M.timedLine(shop.pageTier.line, false)))
-                                  : shop.pageLook ? (M.isNew(shop.pageLook.from, shop.today) ? qsTr("This week's look, out since %1").arg(shop.dayWords(shop.pageLook.from))
-                                                    : shop.pageLook.from ? qsTr("Out since %1").arg(shop.dayWords(shop.pageLook.from)) : qsTr("A look for the stream scenes"))
-                                  : shop.item ? shop.item.price + " · " + shop.item.line : ""
-                        }
-
-                        // Each way to get a look
-                        Repeater {
-                            model: shop.options.length > 1 ? shop.options : []
-                            delegate: AbstractButton {
-                                id: option
-                                required property var modelData
-                                readonly property string kind: shop.kindOf(modelData.what)
-                                readonly property bool on: !!shop.item && shop.item.what === modelData.what
-                                readonly property string owned: shop.mine(modelData.what)
-                                readonly property var words: M.OPTION_WORDS[kind] || (shop.pageTier
-                                    ? { name: shop.monthsWords(modelData.what), line: modelData.what === "year" ? qsTr("The best price") : "" } : { name: modelData.name, line: modelData.line })
-                                Layout.fillWidth: true
-                                implicitHeight: 52
-                                enabled: !shop.purchaseRef || on
-                                opacity: enabled ? 1 : 0.45
-                                Accessible.role: Accessible.RadioButton
-                                Accessible.name: words.name + ", " + (owned ? shop.mineWords(owned) : modelData.price)
-                                Accessible.checked: on
-                                onClicked: shop.choose(modelData)
-                                background: Rectangle {
-                                    radius: 13
-                                    color: option.on ? Qt.rgba(140 / 255, 82 / 255, 1, 0.12) : option.hovered ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.04)
-                                    border.width: option.on ? 2 : 1
-                                    border.color: option.on ? C.Theme.brandFrom : option.visualFocus ? C.Theme.focus : C.Theme.line
-                                }
-                                contentItem: RowLayout {
-                                    spacing: 12
-                                    Rectangle {
-                                        Layout.leftMargin: 13
-                                        implicitWidth: 18
-                                        implicitHeight: 18
-                                        radius: 9
-                                        color: "transparent"
-                                        border.width: 2
-                                        border.color: option.on ? C.Theme.brandTo : C.Theme.textDim
-                                        Rectangle {
-                                            anchors.centerIn: parent
-                                            visible: option.on
-                                            width: 8
-                                            height: 8
-                                            radius: 4
-                                            color: C.Theme.brandTo
-                                        }
-                                    }
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 0
-                                        Label {
-                                            text: option.words.name
-                                            color: C.Theme.text
-                                            font.pixelSize: 14
-                                            font.bold: true
-                                        }
-                                        Label {
-                                            visible: text.length > 0
-                                            text: shop.forFriend ? option.words.line : option.words.line.replace("they arrive", "you arrive")
-                                            color: C.Theme.textDim
-                                            font.pixelSize: 12
-                                            elide: Text.ElideRight
-                                            Layout.fillWidth: true
-                                        }
-                                    }
-                                    Label {
-                                        Layout.rightMargin: 13
-                                        text: option.owned ? shop.mineWords(option.owned) : option.modelData.price
-                                        color: option.owned ? "#8df0c4" : C.Theme.text
-                                        font.pixelSize: option.owned ? 13 : 15
-                                        font.weight: Font.Black
-                                    }
-                                }
-                            }
-                        }
-
-                        // One's own (or the friend's) already: nothing to buy
-                        Rectangle {
-                            visible: !!shop.itemMine
-                            Layout.fillWidth: true
-                            implicitHeight: mineRow.implicitHeight + 20
-                            radius: 12
-                            color: Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.1)
-                            border.color: Qt.rgba(52 / 255, 211 / 255, 153 / 255, 0.3)
-                            RowLayout {
-                                id: mineRow
-                                anchors.fill: parent
-                                anchors.margins: 10
-                                spacing: 8
-                                C.Icon {
-                                    iconName: "check"
-                                    size: 16
-                                    color: "#b8f5dc"
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    wrapMode: Text.Wrap
-                                    color: "#b8f5dc"
-                                    font.pixelSize: 14
-                                    font.bold: true
-                                    text: !shop.forFriend ? (shop.itemMine === "included" ? qsTr("Included for you as a supporter.") : qsTr("This is yours already."))
-                                          : shop.itemMine === "included" ? qsTr("%1 has everything as a supporter.").arg(shop.friendName)
-                                          : qsTr("%1 has this already. Pick something else for them.").arg(shop.friendName)
-                                }
-                            }
-                        }
-
-                        // What it is, more of it: a look's scenes, its alerts and a piece of its music; a pack's eight emotes
-                        ColumnLayout {
-                            id: preview
-                            readonly property var look: shop.pageLook
-                            readonly property var more: look ? look.showUrls || {} : {}
-                            readonly property var scenes: {
-                                if (!look || !look.previewUrl)
-                                    return [];
-                                const names = [["lobby", qsTr("Lobby")], ["brb", qsTr("Be right back")], ["play", qsTr("Play with us")],
-                                               ["difficulties", qsTr("Technical difficulties")], ["ending", qsTr("Thanks for watching")]];
-                                return [{ url: look.previewUrl, name: qsTr("Starting soon") }].concat(names.filter((n) => !!preview.more[n[0]]).map((n) => ({ url: preview.more[n[0]], name: n[1] })));
-                            }
-                            readonly property var pack: {
-                                if (!shop.item || shop.kindOf(shop.item.what) !== "emotes")
-                                    return null;
-                                const id = shop.idOf(shop.item.what);
-                                const packs = Pieces.packs(Chiaki.emotes);
-                                return packs.find((p) => p.id === id) || null;
-                            }
-                            /** An entrance's id, on its page (Hear it: it arrives again, with its sound). */
-                            readonly property string entrance: shop.item && shop.kindOf(shop.item.what) === "entrance" ? shop.idOf(shop.item.what) : ""
-                            visible: !shop.page || !shop.page.code ? (scenes.length > 1 || !!pack || entrance.length > 0) : false
-                            Layout.fillWidth: true
-                            Layout.topMargin: 6
-                            spacing: 8
-
-                            Label {
-                                text: qsTr("What you get").toUpperCase()
-                                color: C.Theme.textDim
-                                font.pixelSize: 11
-                                font.weight: Font.Black
-                                font.letterSpacing: 1.4
-                            }
-
-                            // The look's scenes, two by two, each named
-                            GridLayout {
-                                visible: preview.scenes.length > 1
-                                Layout.fillWidth: true
-                                columns: 2
-                                columnSpacing: 8
-                                rowSpacing: 8
-                                Repeater {
-                                    model: preview.scenes.length > 1 ? preview.scenes : []
-                                    delegate: Item {
-                                        required property var modelData
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: width * 9 / 16 + 20
-                                        Rectangle {
-                                            id: sceneFrame
-                                            width: parent.width
-                                            height: width * 9 / 16
-                                            radius: 8
-                                            color: "#0b0916"
-                                            border.color: C.Theme.line
-                                            clip: true
-                                            Image {
-                                                anchors.fill: parent
-                                                anchors.margins: 1
-                                                fillMode: Image.PreserveAspectCrop
-                                                asynchronous: true
-                                                sourceSize.width: 400
-                                                source: modelData.url
-                                            }
-                                        }
-                                        Label {
-                                            anchors.top: sceneFrame.bottom
-                                            anchors.topMargin: 3
-                                            text: modelData.name
-                                            color: C.Theme.textSoft
-                                            font.pixelSize: 11
-                                            font.bold: true
-                                            elide: Text.ElideRight
-                                            width: parent.width
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Its alerts, as they come over the stream
-                            Image {
-                                visible: !!preview.more.alerts && status === Image.Ready
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: width * 9 / 16
-                                fillMode: Image.PreserveAspectFit
-                                asynchronous: true
-                                sourceSize.width: 800
-                                source: preview.more.alerts || ""
-                            }
-
-                            // A piece of its music, and its alerts' sounds one after another (where the looks server has them)
-                            Flow {
-                                Layout.fillWidth: true
-                                spacing: 8
-                                C.PillButton {
-                                    readonly property bool on: !!preview.look && Chiaki.scenes && Chiaki.scenes.listening === preview.look.id
-                                                               && Chiaki.scenes.listeningShow !== "sounds"
-                                    visible: !!preview.more.music
-                                    kind: "ghost"
-                                    small: true
-                                    iconName: on ? "pause" : "music"
-                                    text: on ? (Chiaki.scenes.listeningBusy ? qsTr("Coming…") : qsTr("Stop the music")) : qsTr("Listen to its music")
-                                    onClicked: shop.listen(preview.look.id, "music")
-                                }
-                                C.PillButton {
-                                    readonly property bool on: !!preview.look && Chiaki.scenes && Chiaki.scenes.listening === preview.look.id
-                                                               && Chiaki.scenes.listeningShow === "sounds"
-                                    visible: !!preview.more.sounds
-                                    kind: "ghost"
-                                    small: true
-                                    iconName: on ? "pause" : "speaker"
-                                    text: on ? (Chiaki.scenes.listeningBusy ? qsTr("Coming…") : qsTr("Stop")) : qsTr("Hear its alerts")
-                                    onClicked: shop.listen(preview.look.id, "sounds")
-                                }
-                            }
-
-                            // A pack's eight, one after another playing, each with its key; with their sounds once when asked
-                            // (Hear it), one with its sound when tapped
-                            Item {
-                                id: packStage
-                                visible: !!preview.pack
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: 104
-                                property real t: 0
-                                /** Hear it: the eight with their sounds, once through. */
-                                property bool hearing: false
-                                property int heard: 0
-                                property int alive: -1
-                                readonly property int count: preview.pack ? preview.pack.emotes.length : 0
-                                function hearAll() {
-                                    shop.stopHearing();
-                                    packStage.t = 0;
-                                    packStage.alive = -1;
-                                    packStage.heard = 0;
-                                    packStage.hearing = true;
-                                }
-                                function stop() {
-                                    packStage.hearing = false;
-                                    shop.stopHearing();
-                                }
-                                /** One emote now, with its sound. */
-                                function hearOne(index) {
-                                    packStage.hearing = false;
-                                    if (Chiaki.scenes && Chiaki.scenes.listening)
-                                        Chiaki.scenes.stopListening();
-                                    packStage.t = index * 1.3 + 0.001;
-                                    packStage.alive = index;
-                                    if (shop.soundsOn && preview.pack)
-                                        Chiaki.alerts.hearEmote(preview.pack.id, preview.pack.emotes[index].id, false);
-                                }
-                                onVisibleChanged: if (!visible) hearing = false
-                                Connections {
-                                    target: preview
-                                    function onPackChanged() {
-                                        packStage.hearing = false;
-                                    }
-                                }
-                                FrameAnimation {
-                                    running: packStage.visible && shop.visible
-                                    onTriggered: {
-                                        packStage.t += frameTime;
-                                        const now = packStage.count ? Math.floor(packStage.t / 1.3) % packStage.count : -1;
-                                        if (now === packStage.alive)
-                                            return;
-                                        packStage.alive = now;
-                                        if (!packStage.hearing)
-                                            return;
-                                        // once through: each as it comes, then quiet again
-                                        if (packStage.heard >= packStage.count || !shop.soundsOn) {
-                                            packStage.hearing = false;
-                                            return;
-                                        }
-                                        packStage.heard++;
-                                        Chiaki.alerts.hearEmote(preview.pack.id, preview.pack.emotes[now].id, false);
-                                    }
-                                }
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: 12
-                                    gradient: Gradient {
-                                        GradientStop { position: 0; color: "#1d1638" }
-                                        GradientStop { position: 1; color: "#0b0916" }
-                                    }
-                                }
-                                Grid {
-                                    anchors.centerIn: parent
-                                    columns: 8
-                                    spacing: 2
+                            spacing: 7
+                            Repeater {
+                                model: shop.optionRows
+                                delegate: Row {
+                                    id: wayRowOf
+                                    required property var modelData
+                                    spacing: 7
                                     Repeater {
-                                        model: preview.pack ? preview.pack.emotes : []
-                                        delegate: Item {
+                                        model: wayRowOf.modelData
+                                        delegate: ShopOption {
                                             required property var modelData
-                                            required property int index
-                                            width: Math.floor((packStage.width - 30) / 8)
-                                            height: width + 16
-                                            C.EmoteView {
-                                                anchors.horizontalCenter: parent.horizontalCenter
-                                                size: parent.width * 0.9
-                                                pack: preview.pack ? preview.pack.id : ""
-                                                emote: modelData.id
-                                                seed: index
-                                                elapsed: Math.floor(packStage.t / 1.3) % 8 === index ? packStage.t % 1.3 : -1
-                                            }
-                                            Label {
-                                                anchors.horizontalCenter: parent.horizontalCenter
-                                                anchors.bottom: parent.bottom
-                                                text: String(index + 1)
-                                                color: C.Theme.textDim
-                                                font.pixelSize: 10
-                                                font.bold: true
-                                            }
-                                            // a tap: this one, with its sound
-                                            TapHandler {
-                                                onTapped: packStage.hearOne(index)
-                                            }
-                                            HoverHandler {
-                                                cursorShape: Qt.PointingHandCursor
-                                            }
+                                            width: (ways.width - 7 * (wayRowOf.modelData.length - 1)) / wayRowOf.modelData.length
+                                            op: modelData
                                         }
                                     }
                                 }
-                            }
-                        }
-
-                        // Hear it: a pack's eight with their sounds, or an entrance arriving with its sound; never by itself
-                        RowLayout {
-                            visible: preview.visible && (!!preview.pack || preview.entrance.length > 0)
-                            Layout.fillWidth: true
-                            spacing: 10
-                            C.PillButton {
-                                readonly property bool on: preview.pack ? packStage.hearing : !!Chiaki.alerts && Chiaki.alerts.hearing
-                                kind: "ghost"
-                                small: true
-                                enabled: shop.soundsOn
-                                iconName: on ? "pause" : "speaker"
-                                text: on ? qsTr("Stop") : qsTr("Hear it")
-                                Accessible.name: preview.pack ? (on ? qsTr("Stop the emotes' sounds") : qsTr("Hear the emotes with their sounds"))
-                                                             : (on ? qsTr("Stop the entrance's sound") : qsTr("Hear the entrance with its sound"))
-                                onClicked: {
-                                    if (preview.pack) {
-                                        if (packStage.hearing)
-                                            packStage.stop();
-                                        else
-                                            packStage.hearAll();
-                                    } else if (on) {
-                                        shop.stopHearing();
-                                    } else {
-                                        shop.stopHearing();
-                                        pagePicture.replay();
-                                        Chiaki.alerts.hearEntrance(preview.entrance, false);
-                                    }
-                                }
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                wrapMode: Text.Wrap
-                                color: C.Theme.textDim
-                                font.pixelSize: 12
-                                text: shop.soundsOn ? (preview.pack ? qsTr("Or tap an emote.") : "") : qsTr("Emote sounds are off: Settings › Your style.")
                             }
                         }
 
@@ -1897,15 +1633,6 @@ Item {
                             number: 1
                             words: qsTr("Buy it on Ko-fi")
                         }
-                        C.PillButton {
-                            visible: !!shop.item && !shop.itemMine && !shop.purchaseRef && !shop.done
-                            Layout.fillWidth: true
-                            Layout.leftMargin: 34
-                            kind: shop.code ? "ghost" : "brand"
-                            iconName: "enter"
-                            text: shop.item ? qsTr("Buy on Ko-fi · %1").arg(shop.item.price) : ""
-                            onClicked: if (shop.item && shop.fr) Qt.openUrlExternally(shop.fr.giftKofiUrl(shop.item.what, shop.item.kofi || ""))
-                        }
                         Label {
                             visible: !!shop.item && !shop.itemMine && !shop.purchaseRef && !shop.done
                             Layout.fillWidth: true
@@ -1921,8 +1648,7 @@ Item {
                                                                          : qsTr("Ko-fi e-mails you two codes after paying: one is yours, the other goes to %1. Paste that one here.").arg(shop.friendName))
                                                     : (shop.item.of === 4 ? qsTr("Ko-fi e-mails you four codes after paying: redeem one here, give the others to your friends.")
                                                                          : qsTr("Ko-fi e-mails you two codes after paying: redeem one here, give the other to your friend.")))
-                                  : (shop.item.option ? qsTr("On Ko-fi, choose “%1”.").arg(shop.item.option) + " " : "")
-                                    + (shop.forFriend ? qsTr("Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.") : qsTr("Ko-fi e-mails you the code after paying."))
+                                  : shop.forFriend ? qsTr("Ko-fi e-mails you the code after paying: don't redeem it yourself, it's theirs.") : qsTr("Ko-fi e-mails you the code after paying.")
                         }
 
                         // 2. The code
@@ -1986,7 +1712,7 @@ Item {
                         ShopStep {
                             visible: shop.forFriend && !!shop.item && !shop.itemMine
                             number: shop.purchaseRef ? 1 : 3
-                            words: qsTr("Wrap it and send it")
+                            words: qsTr("Wrap it")
                         }
                         Row {
                             visible: shop.forFriend && !!shop.item && !shop.itemMine
@@ -2018,6 +1744,7 @@ Item {
                                             anchors.horizontalCenter: parent.horizontalCenter
                                             width: 70
                                             height: 46
+                                            clip: true // its light ends with the paper
                                             radius: 9
                                             design: paper.modelData[0]
                                         }
@@ -2040,16 +1767,6 @@ Item {
                             maximumLength: 200
                             onTextChanged: shop.keep()
                         }
-                        C.PillButton {
-                            visible: shop.forFriend && !!shop.item && !shop.itemMine
-                            Layout.fillWidth: true
-                            Layout.leftMargin: 34
-                            kind: shop.canSend ? "brand" : "ghost"
-                            enabled: shop.canSend
-                            iconName: "gift"
-                            text: shop.giving ? qsTr("Wrapping…") : qsTr("Send the gift to %1").arg(shop.friendName)
-                            onClicked: shop.send()
-                        }
                         Label {
                             visible: shop.forFriend && !!shop.item && !shop.itemMine
                             Layout.fillWidth: true
@@ -2059,53 +1776,66 @@ Item {
                             font.pixelSize: 12
                             text: qsTr("It goes into your chat, sealed like every message. %1 opens it with one click and gets it on up to six of their devices.").arg(shop.friendName)
                         }
-
-                        // 3. For oneself: redeem it here
-                        ShopStep {
-                            visible: !shop.forFriend && !shop.itemMine && !shop.done
-                            number: shop.page && shop.page.code || !shop.item ? 2 : 3
-                            words: qsTr("Redeem it here")
-                        }
-                        C.PillButton {
-                            visible: !shop.forFriend && !shop.itemMine && !shop.done
-                            Layout.fillWidth: true
-                            Layout.leftMargin: 34
-                            kind: shop.canRedeem ? "brand" : "ghost"
-                            enabled: shop.canRedeem
-                            iconName: "check"
-                            text: shop.redeeming ? qsTr("Redeeming…") : qsTr("Redeem")
-                            onClicked: shop.redeem()
-                        }
-                        Label {
-                            visible: shop.note !== ""
-                            Layout.fillWidth: true
-                            Layout.leftMargin: 34
-                            wrapMode: Text.Wrap
-                            font.pixelSize: 13
-                            color: shop.done ? C.Theme.good : C.Theme.bad
-                            text: shop.note
-                        }
-                        C.PillButton {
-                            visible: !shop.forFriend && !!shop.item && (!!shop.itemMine || shop.done)
-                            Layout.fillWidth: true
-                            kind: "ghost"
-                            text: ["emotes", "entrance"].indexOf(shop.kindOf(shop.item ? shop.item.what : "")) >= 0 ? qsTr("See it") : qsTr("Wear it")
-                            onClicked: {
-                                shop.wear(shop.item.what);
-                                shop.close();
-                            }
-                        }
                     }
                 }
             }
 
-            C.IconButton {
-                x: 14
-                y: 14
-                round: true
-                iconName: "back"
-                tip: qsTr("Back to the shop")
-                onClicked: shop.closePage()
+            // What comes next, always in reach: buy it; a code typed, send or redeem it; one's own, wear it
+            Rectangle {
+                id: pageFoot
+                anchors.bottom: parent.bottom
+                width: parent.width
+                readonly property bool needed: !!shop.nextStep.said || !!shop.nextStep.words
+                height: needed ? footColumn.implicitHeight + 26 : 0
+                visible: needed
+                color: "#17132f"
+                Rectangle {
+                    width: parent.width
+                    height: 1
+                    color: C.Theme.line
+                }
+                ColumnLayout {
+                    id: footColumn
+                    x: 20
+                    y: 12
+                    width: parent.width - 40
+                    spacing: 9
+                    RowLayout {
+                        id: footSaid
+                        visible: !!shop.nextStep.said
+                        Layout.fillWidth: true
+                        spacing: 7
+                        Item { Layout.fillWidth: true }
+                        C.Icon {
+                            visible: shop.nextStep.tone === "good"
+                            iconName: "check"
+                            size: 15
+                            color: "#b8f5dc"
+                        }
+                        Label {
+                            Layout.maximumWidth: footColumn.width - 24
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            text: shop.nextStep.said || ""
+                            color: shop.nextStep.tone === "good" ? "#b8f5dc" : shop.nextStep.tone === "bad" ? C.Theme.bad : C.Theme.textSoft
+                            font.pixelSize: 13
+                            font.bold: true
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+                    C.PillButton {
+                        id: footAct
+                        objectName: "shopNext"
+                        visible: !!shop.nextStep.words
+                        Layout.fillWidth: true
+                        implicitHeight: 46
+                        kind: shop.nextStep.off ? "ghost" : "brand"
+                        enabled: !shop.nextStep.off
+                        iconName: shop.nextStep.icon || ""
+                        text: shop.nextStep.words || ""
+                        onClicked: shop.doNext()
+                    }
+                }
             }
         }
     }
@@ -2279,6 +2009,85 @@ Item {
                     font.weight: Font.Black
                     font.letterSpacing: 0.8
                 }
+            }
+        }
+    }
+
+    /** A way to get it: the whole set wide, with what it holds; the others small, side by side; a membership's length. */
+    component ShopOption: AbstractButton {
+        id: option
+        property var op: ({ what: "", price: "", name: "" })
+        readonly property string kind: shop.kindOf(op.what)
+        readonly property bool full: kind === "set"
+        readonly property bool on: !!shop.item && shop.item.what === op.what
+        readonly property string owned: shop.mine(op.what)
+        readonly property var words: M.OPTION_WORDS[kind] || ({ name: shop.pageTier ? shop.monthsWords(op.what) : op.name, line: "" })
+        implicitHeight: full ? 58 : 52
+        padding: 0
+        leftPadding: 13
+        rightPadding: 13
+        enabled: !shop.purchaseRef || on
+        opacity: enabled ? 1 : 0.45
+        hoverEnabled: true
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: words.name + ", " + (owned ? shop.mineWords(owned) : op.price)
+        Accessible.checked: on
+        onClicked: shop.choose(op)
+        background: Rectangle {
+            radius: 13
+            color: option.on ? Qt.rgba(140 / 255, 82 / 255, 1, 0.16) : option.hovered ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(1, 1, 1, 0.04)
+            border.width: option.on ? 2 : 1
+            border.color: option.on ? C.Theme.brandFrom : option.visualFocus ? C.Theme.focus : C.Theme.line
+            Rectangle {
+                visible: !!shop.pageTier && option.op.what === "year"
+                anchors.right: parent.right
+                anchors.rightMargin: 8
+                y: -8
+                width: best.implicitWidth + 14
+                height: 16
+                radius: 8
+                color: "#f2c46a"
+                Label {
+                    id: best
+                    anchors.centerIn: parent
+                    text: qsTr("Best price")
+                    color: "#1b1405"
+                    font.pixelSize: 10
+                    font.weight: Font.Black
+                }
+            }
+        }
+        contentItem: Item {
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - (option.full ? fullPrice.implicitWidth + 12 : 0)
+                spacing: 1
+                Label {
+                    width: parent.width
+                    text: option.words.short || option.words.name
+                    color: C.Theme.text
+                    font.pixelSize: option.full ? 15 : 13
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+                Label {
+                    width: parent.width
+                    text: option.full ? option.words.line : option.owned ? shop.mineWords(option.owned) : option.op.price
+                    color: option.full ? C.Theme.textDim : option.owned ? "#8df0c4" : "#d9c8ff"
+                    font.pixelSize: option.full ? 12 : 13
+                    font.weight: option.full ? Font.Normal : Font.Black
+                    elide: Text.ElideRight
+                }
+            }
+            Label {
+                id: fullPrice
+                visible: option.full
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: parent.right
+                text: option.owned ? shop.mineWords(option.owned) : option.op.price
+                color: option.owned ? "#8df0c4" : C.Theme.text
+                font.pixelSize: option.owned ? 13 : 17
+                font.weight: Font.Black
             }
         }
     }

@@ -61,21 +61,43 @@ entrance move on the card under the pointer alone (`whileSeenAndHeld()` in `web/
   other scenes of it), a whole set its skin, three of its emotes and its nameplate on the look's background,
   a nameplate as a friend in the list on its own colours, an emote pack three of its emotes, an entrance
   its banner (arriving while pointed at). A look's piece never stands on a scene and its words.
-- **A look's page**: each way to get it (the whole set 9 €, the look with its skin 5 €, the look
-  3 €, its nameplate, emotes and entrance 2 € each) with the option to choose on the look's Ko-fi
-  item, then *What you get* (its scenes, its alerts, a piece of its music; an emote pack's eight playing),
-  then buy, paste the code (checked first: action=peek), and wrap and send or redeem.
+- **A look's or an item's page**, over the right side: see below.
 - **A look made for a skin of its own** (a classic skin out before it, a matching one) names it in the
   list (`"skin"`): its whole set and its look with its skin bring that skin.
+
+## The right side (1.4.0)
+
+Whatever is clicked in the shop opens the same page over its right side (`web/js/shopstage.js` and `buildPage()` in
+`web/js/shopview.js`; `ShopStage.qml` and `pageBox` in `Shop.qml`). Until 1.3.9 each kind had its own: a look's scenes
+under "What you get" whatever was chosen, a whole set without its emotes and entrance, an entrance's *Hear it* far below
+its picture, nothing at all for a skin or a membership. From top to bottom:
+
+- **Its name**, always there, with the way back.
+- **The stage**: the thing itself, large and moving, with its sound's button on it, at the top right. Always as high,
+  whatever stands on it: what is under it never jumps. In its lower part there is more of the piece: a look's scenes and
+  alerts (one after another, a click stays on one), a pack's eight emotes (a click plays one with its sound), a skin on
+  a PS5, PS4 and Xbox controller. Any four skins show four of them, a membership its picture from the shop's cards and
+  under it what it brings.
+- **The row of its pieces**, on a look's page: All, Look, Skin, Nameplate, Emotes, Entrance (`stagePieces()` in
+  `shopmodel.js`). A click shows that piece on the stage; what the chosen way does not hold is dimmed and says *Not part
+  of your choice*. **Looking never chooses.** Choosing a way brings its piece on the stage (`stageStart()`).
+- **The ways to get it**: the whole set in a row of its own (9 €), under it the look with its skin and the look alone
+  (5 €, 3 €), then its nameplate, emotes and entrance (2 € each); a membership's lengths side by side.
+- **The code**, and for a friend the paper and a few words.
+- **The button for what comes next**, always at the bottom (`nextStep()` / `nextStep`): buy it, with the option to choose
+  on the look's Ko-fi item over it; once a code is being typed, *Redeem* or *Send the gift*; once it is one's own, *Wear it*.
+
+The catalogue's words are a giver's ("theirs for good"); one's own shop says them to oneself (`ownWords()`), and a gift shop
+says a piece's words of the friend (`theirWords()`).
 
 ## Sound, only when asked
 
 Every preview is quiet until it is asked to sound, and never sounds by itself or under the pointer:
 
-- **The shop**: a look's page has *Listen to its music* and, where the looks server has them (its show
-  `sounds`, `<id>-sounds.mp3`: four of its alert sounds one after another), *Hear its alerts*; an emote pack's
+- **The shop**: on the stage, where the piece is. A look has *Music* and, where the looks server has them (its show
+  `sounds`, `<id>-sounds.mp3`: four of its alert sounds one after another), *Alerts*; an emote pack's
   *Hear it* plays its eight once through with their sounds, and a tap on one emote plays that one; an
-  entrance's *Hear it* has it arrive again on the picture above, with its sound.
+  entrance's *Hear it* has it arrive again with its sound. Looking at another piece stops it.
 - **New this week**: a small speaker beside its ×, off whenever the window opens; on, the look's music plays,
   the same piece the shop's banner plays with *Listen*, until it ends, a second click or the window closes
   (1.3.6; before, it played the entrance's and the emotes' sounds). The phone and TV apps fetch it through
@@ -112,10 +134,10 @@ catalogue many times over.
 
 - The choices, once: `web/js/shopmodel.js`, the same file word for word as
   `gui/src/qml/controls/shopmodel.mjs` (`test/web/shopmodel.test.mjs`).
-- The page and the phone and TV apps: `web/js/shopview.js`, `web/css/shop.css`; the friends panel
+- The page and the phone and TV apps: `web/js/shopview.js`, its stage `web/js/shopstage.js`, `web/css/shop.css`; the friends panel
   opens it for a friend, the apps' Controller skins page (`web/js/looksapp.js`, `ctLooks.shop`) for
   oneself, also asked by their Stream scenes page (`look-open-shop`).
-- The desktop app: `gui/src/qml/Shop.qml` in `ShopPopup.qml`, from the friends panel and
+- The desktop app: `gui/src/qml/Shop.qml` and its stage `ShopStage.qml`, in `ShopPopup.qml`, from the friends panel and
   `Main.showShop(only, what)`.
 - What can be bought: the gift catalogue (`web/js/friends/gift.js` `catalogue()`, desktop
   `friendgift::Catalogue`), from the looks server's list.
