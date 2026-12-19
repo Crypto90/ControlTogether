@@ -4,6 +4,10 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.3.8
+
+- **A live stream keeps its last seconds.** Stopped while the upload was behind, the apps for phones, tablets and TVs threw away what was still waiting to be sent, so a stream over a slow connection ended some seconds early. Now they send the rest first, for five seconds at most, as the app for computers always did.
+
 ## 1.3.7
 
 - **A faster start.** The app for computers read every kept look's piece (controller skins, emote packs, entrances) before its window could answer, and made two hidden shops that it made anew whenever a list changed. Now the pieces load beside the window and each shop is made when it first opens: on a Windows computer that took 11 seconds, the window answers after under 4.

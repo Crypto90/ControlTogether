@@ -1492,6 +1492,37 @@ static void TestReconnect()
 	std::printf("a lost connection: made again after %lld ms, from a key frame: done\n", static_cast<long long>(gap));
 }
 
+// Stopped while the upload is behind: what was taken for the stream still arrives (until 1.3.7 the phones threw it
+// away, the desktop app did not)
+static void TestStopSendsTheRest()
+{
+	Server server(nullptr, 4096);
+	std::string error;
+	CHECK(Start(server.Url(), nullptr, error));
+	CHECK(WaitFor([] { return ct_live_state() == CT_LIVE_LIVE; }, 5000));
+	feeder.next_id = 0;
+	feeder.want_key = true;
+	feeder.allow_key = true;
+	feeder.Start(60000);
+	CHECK(WaitFor([&] { return server.Snapshot(0).Pictures() >= 10; }, 5000));
+	// The upload stops until the queue is full: then pictures are left out, which says it is
+	server.pause = true;
+	CHECK(WaitFor([] { return Number(Stats(), "dropped") > 0; }, 12000));
+	feeder.Stop();
+	const long taken = Number(Stats(), "frames");
+	const long arrived = static_cast<long>(server.Snapshot(0).Pictures());
+	ct_live_stop();
+	server.pause = false;
+	ct_live_shutdown();
+	WaitFor([&] { return static_cast<long>(server.Snapshot(0).Pictures()) >= taken; }, 3000);
+	const ConnLog log = server.Snapshot(0);
+	std::printf("stopped with the upload behind: %ld of %ld pictures had arrived, %ld in the end\n", arrived, taken,
+		static_cast<long>(log.Pictures()));
+	CHECK(arrived < taken);
+	CHECK(static_cast<long>(log.Pictures()) == taken);
+	CHECK(TimesInOrder(log));
+}
+
 static void TestBacklog()
 {
 	Server server(nullptr, 4096);
@@ -1794,6 +1825,7 @@ int main(int argc, char **argv)
 	TestWords();
 	TestPlain();
 	TestReconnect();
+	TestStopSendsTheRest();
 	TestBacklog();
 	TestRefusedKey();
 	TestTls();
