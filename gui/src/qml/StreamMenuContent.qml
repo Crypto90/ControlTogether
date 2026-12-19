@@ -698,7 +698,11 @@ FocusScope {
                 enabled: !Chiaki.clips.saving
                 text: qsTr("Save clip")
                 Accessible.description: qsTr("Keeps the last 30 seconds, to make a video of them")
-                onClicked: Chiaki.clips.save()
+                // Back to the game, where the note says it, as in every app
+                onClicked: {
+                    Chiaki.clips.save();
+                    streamMenu.closeRequested();
+                }
 
                 ToolTip.visible: hovered
                 ToolTip.delay: 500

@@ -1105,6 +1105,11 @@ Item {
         id: toasts
     }
 
+    /** A line at the top for a few seconds, as "Pixel joined". */
+    function say(text) {
+        toasts.append({ text: text, joined: true });
+    }
+
     Column {
         anchors {
             top: parent.top

@@ -14,8 +14,15 @@ Rectangle {
     /** The clip it shows ({id, thumb, seconds}), and how many wait (after a session). */
     property var clip: null
     property int waiting: 0
-    /** On the game picture: at the top. Otherwise at the foot, above `above`. */
+    /**
+     * On the game picture, in a window of its own (StreamView.qml), which puts it in its place. Otherwise at the
+     * foot of the start page, above `above`.
+     */
     property bool playing: false
+    /** The clip's page can show now: not over a stream drawn by OpenGL, where the app's own pages are behind it. */
+    property bool canOpen: true
+    /** How wide it may be. */
+    property int room: parent ? parent.width : 600
     property Item above: null
 
     signal open(string id)
@@ -33,9 +40,9 @@ Rectangle {
 
     visible: false
     z: 31
-    x: parent ? Math.round((parent.width - width) / 2) : 0
-    y: !parent ? 0 : playing ? 64 : parent.height - height - 22 - (above && above.visible ? above.height + 12 : 0)
-    width: Math.min(playing ? 520 : 560, (parent ? parent.width : 600) - 32)
+    x: playing || !parent ? 0 : Math.round((parent.width - width) / 2)
+    y: playing || !parent ? 0 : parent.height - height - 22 - (above && above.visible ? above.height + 12 : 0)
+    width: Math.min(playing ? 520 : 560, room - 32)
     height: content.implicitHeight + 20
     radius: 18
     border.width: 1
@@ -94,7 +101,8 @@ Rectangle {
             Label {
                 Layout.fillWidth: true
                 text: note.waiting > 0 ? qsTr("Cut it and make a video of it, wide or upright")
-                                       : qsTr("Make a video of them now, or after the game")
+                    : note.canOpen ? qsTr("Make a video of them now, or after the game")
+                                   : qsTr("They wait for you on the start page, after the game")
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 font.pixelSize: 12
@@ -103,6 +111,7 @@ Rectangle {
         }
 
         C.PillButton {
+            visible: note.canOpen
             kind: "primary"
             small: true
             text: qsTr("Open")

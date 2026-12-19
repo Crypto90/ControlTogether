@@ -786,7 +786,6 @@ Item {
 
     ClipNote {
         id: clipNote
-        playing: !!Chiaki.session
         above: gameNightNote
         onOpen: (id) => root.showClip(id)
     }
@@ -809,12 +808,9 @@ Item {
 
     Connections {
         target: Chiaki.clips
+        // Over the game the note is the stream view's (StreamView.qml)
         function onSaved(clip) {
             root.sessionClips = [clip].concat(root.sessionClips);
-            clipNote.show(clip, 0);
-        }
-        function onSaveFailed(why) {
-            toast.show(qsTr("No clip"), why);
         }
     }
 
