@@ -105,17 +105,6 @@
 .set-show .ss-avatar canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .set-show .ss-avatar-letter { display: grid; place-items: center; width: 100%; height: 100%; font-weight: 800; font-size: 1.4em; color: #ffffff; }
 .set-show .ss-you-name { font-weight: 800; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
-/* What you get, on an item's page: a look's scenes two by two, its alerts, its music; a pack's eight emotes */
-.shop-get { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
-.shop-get[hidden] { display: none; }
-.shop-get-head { font-size: 11px; font-weight: 900; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-dim); }
-.shop-get-scenes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.shop-get-scene { margin: 0; }
-.shop-get-scene img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: #0b0916; }
-.shop-get-scene figcaption { margin-top: 3px; font-size: 11px; font-weight: 700; color: var(--text-soft); }
-.shop-get-alerts { display: block; width: 100%; border-radius: 8px; }
-.shop-get .shop-listen { align-self: flex-start; }
-.shop-get .emote-stage { margin: 0; }
 .shop-hero-dots { position: absolute; z-index: 3; right: 20px; top: 16px; display: flex; gap: 4px; }
 .shop-dot { width: 22px; height: 22px; border: 0; background: none; padding: 0; display: grid; place-items: center; cursor: pointer; }
 .shop-dot::after { content: ""; width: 7px; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.3); transition: width 0.2s; }
@@ -177,39 +166,103 @@
 .shop-card-words small { display: block; margin-top: 3px; color: var(--text-dim); font-size: 12px; line-height: 1.35; }
 .shop-empty { color: var(--text-dim); text-align: center; padding: 40px 0; }
 
-/* A look's or an item's page */
+/* The right side (shopview.js buildPage, shopstage.js): its name, the stage with the thing itself, the ways to get it, the
+   code; the button for what comes next always at the bottom */
 .shop-page-veil { position: absolute; inset: 0; background: rgba(5, 4, 16, 0.55); z-index: 3; }
 .shop-page-veil[hidden], .shop-page[hidden] { display: none; }
-.shop-page { position: absolute; top: 0; right: 0; bottom: 0; width: 430px; max-width: 100%; z-index: 4; display: flex; flex-direction: column;
-  background: #120f27; border-left: 1px solid var(--line-strong); box-shadow: -20px 0 50px rgba(0, 0, 0, 0.45); overflow: hidden auto;
-  overscroll-behavior: contain; animation: shop-page-in 0.18s cubic-bezier(0.33, 1, 0.68, 1); }
+.shop-page { position: absolute; top: 0; right: 0; bottom: 0; width: 460px; max-width: 100%; z-index: 4; display: flex; flex-direction: column;
+  background: #120f27; border-left: 1px solid var(--line-strong); box-shadow: -20px 0 50px rgba(0, 0, 0, 0.45); overflow: hidden;
+  animation: shop-page-in 0.18s cubic-bezier(0.33, 1, 0.68, 1); }
 @keyframes shop-page-in { from { transform: translateX(30px); opacity: 0; } }
-.shop-page-picture { flex: none; }
-.shop-page-picture .gift-pic.shop-big { height: 190px; border-radius: 0; }
-.shop-page-back { position: absolute; z-index: 2; top: 14px; left: 14px; width: 36px; height: 36px; border-radius: 18px; display: grid; place-items: center;
-  border: 0; background: rgba(10, 8, 26, 0.7); backdrop-filter: blur(8px); cursor: pointer; }
-.shop-page-in { padding: 14px 20px 24px; display: flex; flex-direction: column; gap: 10px; }
-.shop-page-in > [hidden] { display: none; }
-.shop-page h2 { margin: 0; font-size: 24px; font-weight: 900; }
-.shop-page-sub { margin: -6px 0 0; color: var(--text-soft); font-size: 13px; }
-.shop-options { display: flex; flex-direction: column; gap: 6px; }
-.shop-option { display: flex; align-items: center; gap: 12px; padding: 8px 13px; border-radius: 13px; background: rgba(255, 255, 255, 0.04);
-  border: 1px solid var(--line); text-align: left; cursor: pointer; }
+.shop-page [hidden] { display: none; }
+.shop-page-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 20px 12px 14px; }
+.shop-page-back { flex: none; width: 38px; height: 38px; border-radius: 19px; display: grid; place-items: center; border: 0;
+  background: rgba(255, 255, 255, 0.07); cursor: pointer; }
+.shop-page-back:hover { background: rgba(255, 255, 255, 0.13); }
+.shop-page-names { min-width: 0; }
+.shop-page h2 { margin: 0; font-size: 20px; line-height: 1.2; font-weight: 900; }
+.shop-page-sub { margin: 1px 0 0; color: var(--text-soft); font-size: 12.5px; line-height: 1.35; }
+.shop-page-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.shop-page-in { padding: 14px 20px 20px; display: flex; flex-direction: column; gap: 10px; }
+
+/* The stage: the piece itself, its sound's button on it, and under it, in the same height, more of it: a look's scenes, a
+   pack's eight, a skin on each controller */
+.shop-stage { display: flex; flex-direction: column; height: 290px; background: #0b0916; }
+.shop-stage-view { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.shop-stage-more { flex: none; display: grid; align-content: center; height: 58px; padding: 0 14px; }
+.shop-stage-layers, .shop-stage-layer { position: absolute; inset: 0; }
+.shop-stage-layer.come { animation: shop-stage-come 0.24s ease-out; }
+@keyframes shop-stage-come { from { opacity: 0; } }
+.shop-stage .gift-pic.shop-big { width: 100%; height: 100%; border-radius: 0; }
+.shop-stage .shop-scene { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: shop-stage-come 0.4s ease-out; }
+.shop-stage .shop-stage-ground { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; filter: brightness(0.72); transition: opacity 0.4s ease; z-index: 0; }
+.shop-stage .shop-stage-ground.here { opacity: 1; }
+.shop-stage-skin { z-index: 1; will-change: transform; }
+.shop-stage-emote { z-index: 1; margin-bottom: 14px; }
+.shop-stage-member { width: 62%; }
+.shop-stage-member .ma { transform: scale(1.55); margin: 0; background: none; overflow: visible; }
+.shop-stage-tag { position: absolute; left: 14px; bottom: 12px; z-index: 3; max-width: 46%; padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 800;
+  background: rgba(10, 8, 26, 0.66); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shop-stage-sounds { position: absolute; right: 12px; top: 12px; z-index: 3; display: flex; gap: 8px; }
+.shop-sound { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px 0 11px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 17px;
+  background: rgba(10, 8, 26, 0.66); backdrop-filter: blur(8px); color: #fff; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.shop-sound:hover:not(:disabled) { background: rgba(140, 82, 255, 0.55); }
+.shop-sound:disabled { color: var(--text-dim); cursor: default; }
+
+/* The row of a look's pieces: a tap shows one; what the chosen way does not hold is dimmed */
+.shop-rail { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; padding: 8px 14px 0; background: #0e0b20; }
+.shop-tile { min-width: 0; padding: 3px 3px 5px; border: 0; border-radius: 12px; background: none; color: var(--text-soft); font: inherit; font-size: 11px; font-weight: 800;
+  text-align: center; cursor: pointer; transition: opacity 0.2s; }
+.shop-tile .gift-pic { display: grid; width: 100%; height: 42px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); margin-bottom: 4px; pointer-events: none; }
+.shop-tile span { white-space: nowrap; }
+.shop-tile:hover { background: rgba(255, 255, 255, 0.06); }
+.shop-tile.out { opacity: 0.42; }
+.shop-tile.out.on, .shop-tile.out:hover { opacity: 0.8; }
+.shop-tile.on { background: rgba(140, 82, 255, 0.28); color: var(--text); }
+.shop-stage-about { margin: 0; padding: 7px 20px 11px; background: #0e0b20; font-size: 12.5px; line-height: 1.4; color: var(--text-soft); }
+.shop-stage-about b { margin-right: 7px; color: var(--text); font-weight: 800; }
+.shop-stage-about em { margin-left: 7px; font-style: normal; font-weight: 700; color: #f2c46a; white-space: nowrap; }
+
+.shop-strip { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.shop-strip-one { position: relative; padding: 0; border: 0; border-radius: 7px; overflow: hidden; aspect-ratio: 16 / 10; background: rgba(255, 255, 255, 0.05); cursor: pointer; }
+.shop-strip-one img { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.3s; filter: brightness(0.7); }
+.shop-strip-one.here img { opacity: 1; }
+.shop-strip-one.on img, .shop-strip-one:hover img { filter: none; }
+.shop-strip-one::after { content: ""; position: absolute; inset: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line); }
+.shop-strip-one.on::after { box-shadow: inset 0 0 0 2px var(--brand-to); }
+.shop-eight { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.shop-eight-one { display: grid; place-items: center; height: 46px; padding: 0; border: 0; border-radius: 12px; background: rgba(255, 255, 255, 0.04); cursor: pointer; }
+.shop-eight-one:hover { background: rgba(255, 255, 255, 0.1); }
+.shop-eight-one.on { background: rgba(140, 82, 255, 0.28); box-shadow: inset 0 0 0 1.5px var(--brand-from); }
+.shop-shapes { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-soft); }
+.shop-shapes span { margin-right: auto; }
+.shop-shape { height: 30px; padding: 0 13px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.04); color: var(--text-soft); font: inherit;
+  font-size: 12.5px; font-weight: 800; cursor: pointer; }
+.shop-shape.on { border-color: var(--brand-from); background: rgba(140, 82, 255, 0.2); color: var(--text); }
+.shop-points { margin: 0; padding: 16px 20px 2px; list-style: none; display: flex; flex-direction: column; gap: 7px; font-size: 13.5px; line-height: 1.4; }
+.shop-points li { display: flex; gap: 9px; }
+.shop-points svg { flex: none; margin-top: 2px; color: #8df0c4; }
+.shop-show button:focus-visible { outline: 2px solid var(--focus, #a77bff); outline-offset: 2px; }
+
+/* The ways to get it: the whole set in a row of its own, the rest side by side */
+.shop-options { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 7px; }
+.shop-option { position: relative; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; min-height: 52px; padding: 7px 12px; border-radius: 13px;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); text-align: left; cursor: pointer; }
+.shop-option.full { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; }
 .shop-option:hover:not(:disabled) { background: rgba(255, 255, 255, 0.07); }
 .shop-option:disabled { opacity: 0.45; cursor: default; }
-.shop-option.on { border-color: var(--brand-from); background: rgba(140, 82, 255, 0.12); box-shadow: inset 0 0 0 1px var(--brand-from); }
-.shop-radio { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--text-dim); flex: none; display: grid; place-items: center; box-sizing: border-box; }
-.shop-option.on .shop-radio { border-color: var(--brand-to); }
-.shop-option.on .shop-radio::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--brand-to); }
-.shop-option-words { flex: 1; min-width: 0; }
-.shop-option-words b { display: block; font-size: 14px; line-height: 1.3; }
-.shop-option-words small { color: var(--text-dim); font-size: 12px; }
-.shop-option-price { font-weight: 900; font-size: 15px; white-space: nowrap; }
+.shop-option.on { border-color: var(--brand-from); background: rgba(140, 82, 255, 0.16); box-shadow: inset 0 0 0 1px var(--brand-from); }
+.shop-option-words { min-width: 0; }
+.shop-option-words b { display: block; font-size: 13.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shop-option.full b { font-size: 15px; }
+.shop-option-words small { display: block; color: var(--text-dim); font-size: 12px; }
+.shop-option-price { font-weight: 900; font-size: 13.5px; white-space: nowrap; color: #d9c8ff; }
+.shop-option.full .shop-option-price { font-size: 17px; color: var(--text); }
 .shop-option.mine .shop-option-price { color: #8df0c4; font-size: 13px; }
-.shop-mine-said { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; color: #b8f5dc; font-size: 14px; font-weight: 700;
-  background: rgba(52, 211, 153, 0.1); border: 1px solid rgba(52, 211, 153, 0.3); }
+.shop-option-best { position: absolute; right: 8px; top: -8px; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 900; color: #1b1405; background: #f2c46a; }
 .shop-part-said { margin: 0; padding: 9px 12px; border-radius: 12px; font-size: 13px; color: #ffe3a3; background: rgba(242, 196, 106, 0.1);
   border: 1px solid rgba(242, 196, 106, 0.3); }
+.shop-part-said.soft { color: var(--text-soft); background: rgba(255, 255, 255, 0.04); border-color: var(--line); }
 .shop-step { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-weight: 900; font-size: 14px; }
 .shop-step-n { width: 24px; height: 24px; flex: none; border-radius: 12px; display: grid; place-items: center; font-style: normal; font-size: 12px;
   background: linear-gradient(135deg, var(--brand-from), var(--brand-to)); color: #fff; }
@@ -221,6 +274,14 @@
 .shop-status.good { color: var(--good); }
 .shop-status.bad { color: var(--bad); }
 .shop-status.soft { color: var(--text-soft); }
+/* What comes next: the one button, always there */
+.shop-foot { flex: none; padding: 11px 20px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: #17132f; }
+.shop-foot .pill { width: 100%; height: 46px; }
+.shop-foot-said { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 0 0 9px; font-size: 13px; font-weight: 700; color: var(--text-soft); text-align: center; }
+.shop-foot-said:last-child, .shop-foot-said:has(+ [hidden]) { margin-bottom: 0; }
+.shop-foot-said.good { color: #b8f5dc; }
+.shop-foot-said.bad { color: var(--bad); }
+.shop-foot-said svg { flex: none; }
 .shop-papers { display: flex; gap: 8px; }
 .shop-paper { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 3px; border-radius: 12px; border: 2px solid transparent;
   background: none; cursor: pointer; font-size: 11px; color: var(--text-soft); }
@@ -250,24 +311,24 @@
   .shop-next-words { white-space: normal; flex-basis: calc(100% - 40px); }
   .shop-next-look small { margin-left: 30px; }
   .shop-row { -webkit-mask-image: none; mask-image: none; }
-  .shop-page { width: auto; left: 0; border: 0; }
+  .shop-page { width: auto; left: 0; border: 0; padding-top: env(safe-area-inset-top); }
+  .shop-stage { height: min(290px, 74vw); }
+  .shop-page-in { padding: 12px 16px 18px; }
+  .shop-stage-more { height: 52px; padding: 0 12px; }
+  .shop-points { padding: 14px 16px 2px; }
+  .shop-stage-about { padding: 7px 16px 10px; }
+  .shop-rail { padding: 8px 10px 0; gap: 3px; }
+  .shop-tile { padding: 3px 2px 5px; font-size: 10px; letter-spacing: -0.01em; }
+  .shop-option { padding: 7px 9px; }
+  .shop-option.full { padding: 7px 13px; }
+  .shop-option-words b { font-size: 12.5px; }
+  .shop-foot { padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); }
   .shop-code-chip { margin-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .shop-page { animation: none; }
+  .shop-page, .shop-stage-layer.come, .shop-stage .shop-scene { animation: none; }
   .shop-card { transition: none; }
 }
-/* Hear it: a pack's eight or an entrance with their sounds, only when asked (shopview.js hearRow) */
-.shop-get-pack { display: flex; flex-direction: column; gap: 8px; }
-.shop-get .emote-stage button.emote-cell { background: none; border: 0; padding: 0; margin: 0; color: inherit; font: inherit; cursor: pointer; border-radius: 10px; }
-.shop-get .emote-stage button.emote-cell:focus-visible { outline: 2px solid var(--focus, #a77bff); outline-offset: 2px; }
-.shop-hear { display: flex; align-items: center; gap: 10px; }
-.shop-hear .pill[disabled] { opacity: 0.5; cursor: default; }
-.shop-hear-words { color: var(--text-dim); font-size: 12px; }
-/* the eight share the stage's width (a phone's is narrower than eight cells) */
-.shop-get .emote-stage { gap: 2px; padding-left: 6px; padding-right: 6px; }
-.shop-get .emote-stage .emote-cell { width: auto; flex: 1 1 0; min-width: 0; }
-.shop-listen-row { display: flex; flex-wrap: wrap; gap: 8px; }
 /* Everything, every week: the memberships on Ko-fi and the year (shopview.js renderMembers, shopmodel.js MEMBERSHIPS) */
 .shop-members { margin-top: 18px; }
 .shop-members[hidden] { display: none; }
@@ -361,19 +422,19 @@
 .shop-member:hover, .shop-member:focus-visible { transform: translateY(-3px); }
 @media (prefers-reduced-motion: no-preference) {
   .shop-members.moving .shop-member.supporter { animation: ma-spin 9s linear infinite; }
-  .shop-members.moving .ma-fan-0 { animation: ma-bob 5s ease-in-out infinite; }
-  .shop-members.moving .ma-fan-1 { animation: ma-bob-left 6s ease-in-out infinite; }
-  .shop-members.moving .ma-fan-2 { animation: ma-bob-right 6.5s ease-in-out infinite; }
-  .shop-members.moving .ma-heart { animation: ma-beat 1.6s ease-in-out infinite; }
-  .shop-members.moving .ma-gold { animation: ma-glow 3.2s ease-in-out infinite; }
-  .shop-members.moving .ma-star { animation: ma-twinkle 2.4s ease-in-out infinite; }
-  .shop-members.moving .ma-star-1 { animation-delay: 0.8s; }
-  .shop-members.moving .ma-star-2 { animation-delay: 1.6s; }
-  .shop-members.moving .ma-pad { animation: ma-light 4s ease-in-out infinite; }
-  .shop-members.moving .ma-pad-1 { animation-delay: 1s; }
-  .shop-members.moving .ma-pad-2 { animation-delay: 2s; }
-  .shop-members.moving .ma-pad-3 { animation-delay: 3s; }
-  .shop-members.moving .ma-month { animation: ma-month 6s linear infinite; animation-delay: calc(var(--i) * 0.5s - 6s); }
+  .moving .ma-fan-0 { animation: ma-bob 5s ease-in-out infinite; }
+  .moving .ma-fan-1 { animation: ma-bob-left 6s ease-in-out infinite; }
+  .moving .ma-fan-2 { animation: ma-bob-right 6.5s ease-in-out infinite; }
+  .moving .ma-heart { animation: ma-beat 1.6s ease-in-out infinite; }
+  .moving .ma-gold { animation: ma-glow 3.2s ease-in-out infinite; }
+  .moving .ma-star { animation: ma-twinkle 2.4s ease-in-out infinite; }
+  .moving .ma-star-1 { animation-delay: 0.8s; }
+  .moving .ma-star-2 { animation-delay: 1.6s; }
+  .moving .ma-pad { animation: ma-light 4s ease-in-out infinite; }
+  .moving .ma-pad-1 { animation-delay: 1s; }
+  .moving .ma-pad-2 { animation-delay: 2s; }
+  .moving .ma-pad-3 { animation-delay: 3s; }
+  .moving .ma-month { animation: ma-month 6s linear infinite; animation-delay: calc(var(--i) * 0.5s - 6s); }
 }
 @keyframes ma-spin { to { --ma-angle: 360deg; } }
 @keyframes ma-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }

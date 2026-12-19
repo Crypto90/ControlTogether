@@ -11,15 +11,13 @@ import { icon } from './menu.js';
 import { DESIGNS, codeIn, kindOf, idOf, kofiUrl, memberOf, monthsWords, normalCode } from './friends/gift.js';
 import { DESIGN_NAMES, giftPicture } from './friends/giftview.js';
 import { whatOfPurchase } from './kofilink.js';
-import { SkinPadView } from './skinpad.js';
+import { ShopStage } from './shopstage.js';
 import { plateFrame } from './plateview.js';
 import { memberArt, newestLooks } from './memberart.js';
-import { KOFI_TIERS, MEMBERSHIPS, OPTION_WORDS, SHELVES, counts, isNew, lookPage, memberLengths, memberTiers, membershipView, mineOf, newest, shelves, tierOf, timedLine } from './shopmodel.js';
+import { KOFI_TIERS, MEMBERSHIPS, OPTION_WORDS, SHELVES, counts, isNew, lookPage, memberLengths, memberTiers, membershipView, mineOf, newest, ownWords, shelves, stagePieces,
+  theirWords, tierOf, timedLine } from './shopmodel.js';
 import { nextLook } from './live/lookpacks.js';
 import { SetShow } from './setshow.js';
-import { EmoteView } from './emotes.js';
-import { packOf } from './emotemotion.js';
-import { wantEmotePack, onEmotePacks } from './emotepacks.js';
 import { hearing } from './hearing.js';
 import { watch, whileSeen } from './inview.js';
 
@@ -237,6 +235,7 @@ export class ShopView {
   model() {
     const listed = this.o.source.listed;
     const o = { looks: listed ? listed.looks : [], today: today(), words: this.search.input.value, only: this.only };
+    o.friend = this.mode === 'friend';
     const who = this.owner();
     if (who) {
       o.owns = who.owns;
@@ -259,7 +258,7 @@ export class ShopView {
     if (this.code) this.check();
     this.keep();
     this.render();
-    this.pageBox.scrollTop = 0;
+    this.pageScroll.scrollTop = 0;
   }
 
   /** A code bought before, without picking here: the page of the code alone, then what it holds. */
@@ -362,33 +361,40 @@ export class ShopView {
     return box;
   }
 
+  /**
+   * The right side (docs/shop.md "The right side"): the same for everything the shop has. Its name on top; the stage
+   * with the thing itself and its sound (shopstage.js); the ways to get it; the code; and at the bottom, always there,
+   * the one button for what comes next.
+   */
   buildPage() {
-    const p = this.pageBox;
-    this.pagePicture = el('div', 'shop-page-picture');
+    const head = el('div', 'shop-page-head');
     const back = button('shop-page-back', '', () => this.closePage());
     back.append(icon('back', 18));
     back.setAttribute('aria-label', 'Back to the shop');
-    this.pageIn = el('div', 'shop-page-in');
+    const names = el('div', 'shop-page-names');
     this.pageTitle = el('h2', '');
     this.pageSub = el('p', 'shop-page-sub');
+    names.append(this.pageTitle, this.pageSub);
+    head.append(back, names);
+    this.pageScroll = el('div', 'shop-page-scroll');
+    this.stage = new ShopStage({
+      source: this.o.source,
+      music: (look, show, b) => this.toggleMusic(look, b, show),
+      stopMusic: () => this.stopMusic(),
+    });
+    this.pageIn = el('div', 'shop-page-in');
     this.options = el('div', 'shop-options');
     this.options.setAttribute('role', 'radiogroup');
-    this.mineSaid = el('div', 'shop-mine-said');
     this.partSaid = el('p', 'shop-part-said');
-    // What it is, more of it: a look's scenes, its alerts and a piece of its music; a pack's eight emotes
-    this.whatYouGet = el('div', 'shop-get');
 
     const step = (n, words) => {
       const s = el('div', 'shop-step');
       s.append(el('i', 'shop-step-n', String(n)), el('span', '', words));
       return s;
     };
-    this.fromPurchase = el('p', 'shop-note');
+    this.fromPurchase = el('p', 'shop-part-said soft');
     this.fromPurchase.textContent = 'From your Ko-fi purchases: no code to paste. Its gift\'s code is made as you send it, and the code from Ko-fi\'s e-mail stops working then.';
     this.buyStep = step(1, 'Buy it on Ko-fi');
-    this.buy = pill('shop-buy shop-wide', 'Buy on Ko-fi', 'enter', () => {
-      if (this.item) this.o.open(kofiUrl(this.item.what, this.item.kofi || ''));
-    });
     this.buyNote = el('p', 'shop-note');
     this.codeStep = step(2, 'Paste the code from Ko-fi\'s e-mail');
     const codeRow = el('div', 'shop-row-line shop-wide');
@@ -412,7 +418,7 @@ export class ShopView {
       if (h) this.openItem(h.what, true);
     });
     // For a friend: wrap it and send it
-    this.wrapStep = step(3, 'Wrap it and send it');
+    this.wrapStep = step(3, 'Wrap it');
     this.papers = el('div', 'shop-papers shop-wide');
     this.paperButtons = DESIGNS.map((d) => {
       const b = button('shop-paper', '', () => {
@@ -429,25 +435,23 @@ export class ShopView {
     this.noteField = field('A few words (optional)', 200);
     this.noteField.classList.add('shop-wide');
     this.noteField.input.addEventListener('input', () => this.keep());
-    this.send = pill('shop-buy shop-wide', 'Send the gift', 'gift', () => this.sendIt());
     this.sendNote = el('p', 'shop-note');
     // For oneself on a page that redeems nothing (a browser): the code goes into the app
     this.inAppStep = step(2, 'Redeem the code in the ControlTogether app');
     this.inAppNote = el('p', 'shop-note');
-    this.inAppNote.textContent = 'Settings → Supporter → Bought on Ko-fi, on up to six of your devices. Codes from Ko-fi work in CryptoPad too.';
-    // For oneself: redeem it here
-    this.redeemStep = step(3, 'Redeem it here');
-    this.redeemButton = pill('shop-buy shop-wide', 'Redeem', 'check', () => this.redeemIt());
-    this.said = el('p', 'shop-status');
-    this.wearButton = pill('ghost shop-wide', 'Wear it', '', () => {
-      if (this.o.wear && this.item) this.o.wear(this.item.what);
-      this.close();
+    this.inAppNote.textContent = 'Settings \u2192 Supporter \u2192 Bought on Ko-fi, on up to six of your devices. Codes from Ko-fi work in CryptoPad too.';
+    this.pageIn.append(this.options, this.partSaid, this.fromPurchase, this.buyStep, this.buyNote, this.codeStep, codeRow, this.status, this.instead,
+      this.wrapStep, this.papers, this.noteField, this.sendNote, this.inAppStep, this.inAppNote);
+    this.pageScroll.append(this.stage.el, this.pageIn);
+    // What comes next, always in reach
+    this.foot = el('div', 'shop-foot');
+    this.footSaid = el('p', 'shop-foot-said');
+    this.act = pill('shop-buy', '', '', () => {
+      const next = this.nextStep();
+      if (next.run && !next.off) next.run();
     });
-
-    this.pageIn.append(this.pageTitle, this.pageSub, this.options, this.whatYouGet, this.mineSaid, this.partSaid, this.fromPurchase, this.buyStep, this.buy, this.buyNote,
-      this.codeStep, codeRow, this.status, this.instead, this.wrapStep, this.papers, this.noteField, this.send, this.sendNote,
-      this.inAppStep, this.inAppNote, this.redeemStep, this.redeemButton, this.said, this.wearButton);
-    p.append(this.pagePicture, back, this.pageIn);
+    this.foot.append(this.footSaid, this.act);
+    this.pageBox.append(head, this.pageScroll, this.foot);
   }
 
   // ---------------------------------------------------- the code: what it holds, then give or redeem it
@@ -694,6 +698,7 @@ export class ShopView {
     });
     if (Array.isArray(lookInfo.shows) && lookInfo.shows.includes('music')) {
       const listen = pill('ghost shop-hero-listen', 'Listen', 'music', () => this.toggleMusic(h.look, listen));
+      listen.playing = (on) => listen.set(on ? 'Stop the music' : 'Listen', on ? 'pause' : 'music');
       act.append(listen);
     }
     const dots = el('div', 'shop-hero-dots');
@@ -969,183 +974,6 @@ export class ShopView {
   }
 
   /**
-   * What you get, more of it: a look's scenes, two by two, its alerts and a piece of its music; a pack's eight emotes
-   * (Hear it: the eight with their sounds once through, a tap: one with its sound); an entrance's Hear it (it arrives
-   * again on the picture above, with its sound). Sound only when asked, never by itself.
-   */
-  renderGet(look, it) {
-    const box = this.whatYouGet;
-    const key = `${look ? look.id : ''}|${it ? it.what : ''}`;
-    if (box.dataset.key === key) return;
-    box.dataset.key = key;
-    this.stopMusic();
-    hearing.stop();
-    if (this.packTimer) cancelAnimationFrame(this.packTimer);
-    if (this.stopHearWatch) this.stopHearWatch();
-    this.stopHearWatch = null;
-    box.replaceChildren();
-    box.hidden = true;
-    const src = this.o.source;
-    let headed = false;
-    const head = () => {
-      if (headed) return [];
-      headed = true;
-      return [el('div', 'shop-get-head', 'What you get')];
-    };
-    if (look && look.preview) {
-      const names = [['lobby', 'Lobby'], ['brb', 'Be right back'], ['play', 'Play with us'], ['difficulties', 'Technical difficulties'], ['ending', 'Thanks for watching']];
-      const shows = Array.isArray(look.shows) ? look.shows : [];
-      const scenes = [['', 'Starting soon']].concat(names.filter(([n]) => shows.includes(n)));
-      if (scenes.length > 1 || shows.includes('alerts') || shows.includes('music')) {
-        box.hidden = false;
-        const grid = el('div', 'shop-get-scenes');
-        for (const [n, words] of scenes) {
-          const cell = el('figure', 'shop-get-scene');
-          const img = el('img', '');
-          img.alt = words;
-          img.loading = 'lazy';
-          cell.append(img, el('figcaption', '', words));
-          grid.append(cell);
-          (n ? src.show(look.id, n) : src.preview(look.id)).then((url) => {
-            if (url) img.src = url;
-          });
-        }
-        box.append(...head(), grid);
-        if (shows.includes('alerts')) {
-          const alerts = el('img', 'shop-get-alerts');
-          alerts.alt = 'Its alerts';
-          src.show(look.id, 'alerts').then((url) => {
-            if (url) alerts.src = url;
-          });
-          box.append(alerts);
-        }
-        // a piece of its music, and its alerts' sounds one after another (where the looks server has them)
-        const heard = el('div', 'shop-listen-row');
-        if (shows.includes('music')) {
-          const listen = pill('small ghost shop-listen', 'Listen to its music', 'music', () => this.toggleMusic(look.id, listen));
-          heard.append(listen);
-        }
-        if (shows.includes('sounds')) {
-          const alerts = pill('small ghost shop-listen shop-listen-sounds', 'Hear its alerts', 'speaker', () => this.toggleMusic(look.id, alerts, 'sounds'));
-          heard.append(alerts);
-        }
-        if (heard.childElementCount) box.append(heard);
-      }
-    }
-    const kind = it ? kindOf(it.what) : '';
-    if (kind === 'emotes') {
-      const id = idOf(it.what);
-      const packBox = el('div', 'shop-get-pack');
-      box.append(packBox);
-      const draw = () => {
-        const pack = packOf(id);
-        if (!pack || box.dataset.key !== key) return false;
-        box.hidden = false;
-        const stage = el('div', 'emote-stage');
-        // Hear it: the eight with their sounds, once through; a tap: that one with its sound
-        let t = 0;
-        let alive = -1;
-        let run = false;
-        let heard = 0;
-        const hearRow = this.hearRow(() => {
-          if (run) {
-            run = false;
-            hearing.stop();
-          } else {
-            this.stopMusic();
-            t = 0;
-            alive = -1;
-            heard = 0;
-            run = true;
-          }
-          hearRow.set(run);
-        }, 'Or tap an emote.');
-        const views = pack.emotes.map((x, i) => {
-          const cell = button('emote-cell', '', () => {
-            run = false;
-            this.stopMusic();
-            hearRow.set(false);
-            t = i * 1.3 + 0.001;
-            alive = i;
-            hearing.emote(id, x.id);
-          });
-          cell.setAttribute('aria-label', `${x.name || x.id}: hear it`);
-          // the eight fit a phone's width too
-          const v = new EmoteView(globalThis.matchMedia && matchMedia('(max-width: 420px)').matches ? 34 : 40);
-          v.set(id, x.id, i);
-          cell.append(v.el, el('small', '', String(i + 1)));
-          stage.append(cell);
-          return v;
-        });
-        packBox.replaceChildren(...head(), stage, hearRow.el);
-        let last = 0;
-        const step = (now) => {
-          if (!stage.isConnected) return;
-          this.packTimer = requestAnimationFrame(step);
-          t += last ? Math.min(0.1, (now - last) / 1000) : 0;
-          last = now;
-          const at = Math.floor(t / 1.3) % views.length;
-          if (at !== alive) {
-            alive = at;
-            if (run) {
-              // once through, then quiet again
-              if (heard >= views.length || !hearing.on) {
-                run = false;
-                hearRow.set(false);
-              } else {
-                heard++;
-                hearing.emote(id, pack.emotes[at].id);
-              }
-            }
-          }
-          views.forEach((v, i) => v.draw(i === at ? t % 1.3 : -1));
-        };
-        this.packTimer = requestAnimationFrame(step);
-        return true;
-      };
-      if (!draw()) {
-        const off = onEmotePacks(() => {
-          if (draw() || box.dataset.key !== key) off();
-        });
-        wantEmotePack(id);
-      }
-    }
-    if (kind === 'entrance') {
-      const id = idOf(it.what);
-      box.hidden = false;
-      const hearRow = this.hearRow(() => {
-        if (hearing.playing) {
-          hearing.stop();
-          return;
-        }
-        this.stopMusic();
-        const pic = this.pagePicture.querySelector('.gift-pic');
-        if (pic && pic.replay) pic.replay();
-        hearing.entrance(id);
-      }, '');
-      this.stopHearWatch = hearing.onChange((playing) => hearRow.set(playing));
-      box.append(...head(), hearRow.el);
-    }
-  }
-
-  /**
-   * Hear it, beside its words (`more`, while the sounds are on): `toggle` plays or stops; set(on) shows Stop while it
-   * plays. With the emote sounds off (Your style) it says so and plays nothing.
-   */
-  hearRow(toggle, more) {
-    const row = el('div', 'shop-hear');
-    const on = hearing.on;
-    const b = pill('small ghost shop-hear-it', 'Hear it', 'speaker', toggle);
-    b.disabled = !on;
-    const words = el('small', 'shop-hear-words', on ? more : 'Emote sounds are off: Your style, Emote sounds.');
-    row.append(b, words);
-    return {
-      el: row,
-      set: (playing) => b.set(playing ? 'Stop' : 'Hear it', playing ? 'pause' : 'speaker'),
-    };
-  }
-
-  /**
    * A piece of a look's music, or its alerts' sounds one after another (show "sounds"), here only (a second click,
    * another's or the shop closing stops it); one sound at a time with the previews (hearing.js).
    */
@@ -1161,7 +989,7 @@ export class ShopView {
     const audio = new Audio(url);
     audio.volume = 0.7;
     this.music = { look: id, audio, button, show };
-    button.set(show === 'sounds' ? 'Stop' : 'Stop the music', 'pause');
+    button.playing(true);
     audio.addEventListener('ended', () => this.stopMusic());
     audio.play().catch(() => this.stopMusic());
   }
@@ -1169,41 +997,53 @@ export class ShopView {
   stopMusic() {
     if (!this.music) return;
     this.music.audio.pause();
-    const b = this.music.button;
-    if (b.classList.contains('shop-listen-sounds')) b.set('Hear its alerts', 'speaker');
-    else b.set(b.classList.contains('shop-hero-listen') ? 'Listen' : 'Listen to its music', 'music');
+    this.music.button.playing(false);
     this.music = null;
   }
 
-  renderPage() {
-    const open = !!this.page;
-    this.pageBox.hidden = this.pageVeil.hidden = !open;
-    this.el.querySelector('.shop-box').classList.toggle('paged', open);
-    if (!open) return;
+  /**
+   * The one thing to do next, for the button at the bottom: {words, icon, run, off (not yet), said, tone}. Buy it; once
+   * a code is being typed, send or redeem it; once it is one's own, wear it. No words: no button.
+   */
+  nextStep() {
     const friend = this.mode === 'friend';
     const name = friend ? (this.friend && this.friend.name) || 'your friend' : '';
-    const items = this.items();
     const it = this.item;
-    const tier = this.page.tier ? MEMBERSHIPS.find((m) => m.key === this.page.tier) : null;
-    const options = this.page.look ? lookPage(items, this.page.look) : tier ? memberLengths(items, tier.key) : [];
-    const lookInfo = this.page.look && this.o.source.listed ? this.o.source.listed.looks.find((l) => l.id === this.page.look) : null;
-    // The picture of what is chosen
-    const key = `${it ? it.what : ''}|${this.design}|${this.shownPicture()}`;
-    if (this.pagePicture.dataset.key !== key) {
-      this.pagePicture.dataset.key = key;
-      this.pagePicture.replaceChildren(giftPicture(this.o.source, it ? it.what : '', friend ? this.design : 'winter', 'shop-big', { animate: true, name: this.shownName(), picture: this.shownPicture() }));
+    const mine = it ? this.mine(it.what) : '';
+    const note = this.note ? { said: this.note, tone: this.done ? 'good' : 'bad' } : null;
+    if (mine || this.done) {
+      const said = note || { tone: 'good', said: !friend ? (mine === 'included' ? 'Included for you as a supporter.' : 'This is yours already.')
+        : mine === 'included' ? `${name} has everything as a supporter.` : `${name} has this already. Pick something else for them.` };
+      if (friend || !it || !this.o.wear) return said;
+      return Object.assign({ words: ['emotes', 'entrance'].includes(kindOf(it.what)) ? 'See it' : 'Wear it', icon: 'check', run: () => {
+        this.o.wear(it.what);
+        this.close();
+      } }, said);
     }
-    this.pageTitle.textContent = this.page.code ? (friend ? 'Give a code you bought' : 'Redeem a code') : lookInfo ? lookInfo.name : tier ? tier.name : it ? it.name : '';
-    this.pageSub.textContent = this.page.code ? (friend ? `Paste it: the shop sees what it holds, and it goes to ${name} wrapped.` : 'Paste the code from Ko-fi\'s e-mail: the shop sees what it holds.')
-      : lookInfo ? (isNew(lookInfo.from, today()) ? `This week's look, out since ${dayWords(lookInfo.from)}` : lookInfo.from ? `Out since ${dayWords(lookInfo.from)}` : 'A look for the stream scenes')
-        : tier ? `${timedLine(tier.line, friend)}. Paid once, it ends by itself${friend ? `, and its time begins when ${name} redeems it` : ''}.` : it ? `${it.price} · ${it.line}` : '';
-    // Each way to get a look
+    if (this.purchaseRef || (friend && (!it || this.codeField.input.value.trim()))) {
+      return Object.assign({ words: this.sending && this.purchaseRef ? 'Wrapping\u2026' : `Send the gift to ${name}`, icon: 'gift', off: !this.canSend(),
+        run: () => this.sendIt() }, note);
+    }
+    if (!friend && !this.browsing() && (!it || this.codeField.input.value.trim())) {
+      return Object.assign({ words: this.sending ? 'Redeeming\u2026' : 'Redeem', icon: 'check', off: !this.canRedeem(), run: () => this.redeemIt() }, note);
+    }
+    return Object.assign({ words: `Buy on Ko-fi \u00b7 ${it.price}`, icon: 'enter', run: () => this.o.open(kofiUrl(it.what, it.kofi || '')),
+      said: it.option ? `On Ko-fi, choose \u201c${it.option}\u201d.` : '', tone: '' }, note);
+  }
+
+  /** Each way to get it: a look's (the whole set in a row of its own, the rest side by side), a membership's lengths. */
+  renderOptions(options, tier) {
+    const friend = this.mode === 'friend';
+    const it = this.item;
+    const pairs = options.filter((op) => ['lookskin', 'look'].includes(kindOf(op.what))).length;
+    const small = options.filter((op) => ['plate', 'emotes', 'entrance'].includes(kindOf(op.what))).length;
     this.options.hidden = options.length < 2;
     this.options.replaceChildren(...options.map((op) => {
       const k = kindOf(op.what);
-      const on = it && it.what === op.what;
+      const on = !!it && it.what === op.what;
       const mine = this.mine(op.what);
-      const b = button(`shop-option${on ? ' on' : ''}${mine ? ' mine' : ''}`, '', () => {
+      const full = k === 'set';
+      const b = button(`shop-option${full ? ' full' : ''}${on ? ' on' : ''}${mine ? ' mine' : ''}`, '', () => {
         if (this.purchaseRef) return;
         this.item = op;
         this.peeked = null;
@@ -1211,22 +1051,50 @@ export class ShopView {
         this.keep();
         this.render();
       });
+      b.style.gridColumn = `span ${tier ? 12 / Math.min(4, options.length) : full ? 12 : ['lookskin', 'look'].includes(k) ? 12 / pairs : 12 / Math.max(1, small)}`;
       b.setAttribute('role', 'radio');
-      b.setAttribute('aria-checked', String(!!on));
-      const words = OPTION_WORDS[k] || (tier ? { name: monthsWords(memberOf(op.what).months), line: op.what === 'year' ? 'The best price' : '' } : { name: op.name, line: op.line });
+      b.setAttribute('aria-checked', String(on));
+      const words = OPTION_WORDS[k] || { name: tier ? monthsWords(op.what === 'year' ? 12 : memberOf(op.what).months) : op.name, line: '' };
       const w = el('span', 'shop-option-words');
-      w.append(el('b', '', words.name));
-      if (words.line) w.append(el('small', '', friend ? words.line : words.line.replace('they arrive', 'you arrive')));
-      b.append(el('span', 'shop-radio'), w, el('span', 'shop-option-price', mine ? this.mineWords(mine) : op.price));
+      w.append(el('b', '', words.short || words.name));
+      if (full) w.append(el('small', '', words.line));
+      b.append(w, el('span', 'shop-option-price', mine ? this.mineWords(mine) : op.price));
+      if (tier && op.what === 'year') b.append(el('small', 'shop-option-best', 'Best price'));
+      b.setAttribute('aria-label', `${words.name}, ${mine ? this.mineWords(mine) : op.price}`);
       b.disabled = !!this.purchaseRef && !on;
       return b;
     }));
-    this.renderGet(lookInfo, it);
-    // One's own already: nothing to buy
+    this.options.setAttribute('aria-label', tier ? 'How long' : friend ? 'What to give' : 'What to get');
+  }
+
+  renderPage() {
+    const open = !!this.page;
+    this.pageBox.hidden = this.pageVeil.hidden = !open;
+    this.el.querySelector('.shop-box').classList.toggle('paged', open);
+    if (!open) {
+      if (this.stage.page) this.stage.hide();
+      return;
+    }
+    const friend = this.mode === 'friend';
+    const name = friend ? (this.friend && this.friend.name) || 'your friend' : '';
+    const items = this.items();
+    const it = this.item;
+    const kind = it ? kindOf(it.what) : '';
+    const tier = this.page.tier ? MEMBERSHIPS.find((m) => m.key === this.page.tier) : null;
+    const options = this.page.look ? lookPage(items, this.page.look) : tier ? memberLengths(items, tier.key) : [];
+    const lookInfo = this.page.look && this.o.source.listed ? this.o.source.listed.looks.find((l) => l.id === this.page.look) : null;
+    this.pageTitle.textContent = this.page.code ? (friend ? 'Give a code you bought' : 'Redeem a code') : lookInfo ? lookInfo.name : tier ? tier.name : it ? it.name : '';
+    this.pageSub.textContent = this.page.code ? (friend ? `Paste it: the shop sees what it holds, and it goes to ${name} wrapped.` : 'Paste the code from Ko-fi\'s e-mail: the shop sees what it holds.')
+      : lookInfo ? (isNew(lookInfo.from, today()) ? `This week's look, out since ${dayWords(lookInfo.from)}` : lookInfo.from ? `Out since ${dayWords(lookInfo.from)}` : 'A look for the stream scenes')
+        : tier ? `Paid once, it ends by itself${friend ? `; its time begins when ${name} redeems it` : ''}.` : !it ? '' : kind === 'four' ? (friend ? `${name} picks the four, whenever they like` : 'Pick the four you like, whenever you like')
+            : friend ? it.line : ownWords(it.line);
+    // The thing itself, with its sound
+    const member = tier || (kind === 'year' ? MEMBERSHIPS[0] : null);
+    const points = member ? [timedLine(member.line, friend)].concat(member.points.map((w) => (friend ? theirWords(w) : w))) : null;
+    this.stage.show({ pieces: this.page.look && it ? stagePieces(options, it.what) : [], what: it ? it.what : '', look: lookInfo || null, friend,
+      name: this.shownName(), picture: this.shownPicture(), design: friend ? this.design : 'winter', art: tier ? tier.key : member ? 'year' : '', points });
+    this.renderOptions(options, tier);
     const mine = it ? this.mine(it.what) : '';
-    this.mineSaid.hidden = !mine;
-    this.mineSaid.replaceChildren(icon('check', 16), el('span', '', !friend ? (mine === 'included' ? 'Included for you as a supporter.' : 'This is yours already.')
-      : mine === 'included' ? `${name} has everything as a supporter.` : `${name} has this already. Pick something else for them.`));
     // Some pieces of a look owned already: the whole set would bring them twice, so the rest is named
     const PIECE_WORDS = { look: 'the look', plate: 'the nameplate', emotes: 'the emotes', entrance: 'the entrance' };
     const pieceKinds = ['look', 'plate', 'emotes', 'entrance'];
@@ -1234,39 +1102,37 @@ export class ShopView {
     const rest = options.filter((op) => pieceKinds.includes(kindOf(op.what)) && !this.mine(op.what));
     const skinOf = options.find((op) => kindOf(op.what) === 'set' || kindOf(op.what) === 'lookskin');
     const hasSkin = skinOf && skinOf.skin && this.owner() ? this.owner().owns(`skin:${skinOf.skin}`) : false;
-    const partly = !mine && it && ['set', 'lookskin'].includes(kindOf(it.what)) && (had.length > 0 || hasSkin);
+    const partly = !mine && it && ['set', 'lookskin'].includes(kind) && (had.length > 0 || hasSkin);
     this.partSaid.hidden = !partly;
     if (partly) {
       const have = had.map((op) => PIECE_WORDS[kindOf(op.what)]).concat(hasSkin ? ['the controller skin'] : []);
       const list = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0] || '');
       const who = friend ? `${name} has` : 'You have';
-      const left = rest.map((op) => `${OPTION_WORDS[kindOf(op.what)].name} · ${op.price}`);
+      const left = rest.map((op) => `${OPTION_WORDS[kindOf(op.what)].name} \u00b7 ${op.price}`);
       this.partSaid.textContent = `${who} ${list(have)} already.${left.length ? ` On their own: ${left.join(', ')}.` : ''}`;
     }
     const buying = !!it && !mine && !this.purchaseRef && !this.done;
     const fromPurchase = !!this.purchaseRef;
     this.fromPurchase.hidden = !fromPurchase;
-    for (const e of [this.buyStep, this.buy, this.buyNote]) e.hidden = !buying;
+    this.buyStep.hidden = this.buyNote.hidden = !buying;
     const codeShown = !mine && !fromPurchase && !this.done && !this.browsing();
     this.codeStep.hidden = this.codeRow.hidden = !codeShown;
     this.codeStep.querySelector('.shop-step-n').textContent = this.page.code || !it ? '1' : '2';
-    if (it && buying) {
-      this.buy.set(`Buy on Ko-fi · ${it.price}`, 'enter');
-      this.buy.classList.toggle('quiet', !!this.code);
+    if (buying) {
       // A matching set's item brings a code for each friend (every code the whole set)
-      this.buyNote.textContent = kindOf(it.what) === 'match'
+      this.buyNote.textContent = kind === 'match'
         ? (friend ? `Ko-fi e-mails you ${it.of === 4 ? 'four codes' : 'two codes'} after paying: one is yours, ${it.of === 4 ? 'each of the others goes to a friend. Paste one of those here.' : `the other goes to ${name}. Paste that one here.`}`
           : `Ko-fi e-mails you ${it.of === 4 ? 'four codes' : 'two codes'} after paying: redeem one here, give the ${it.of === 4 ? 'others to your friends' : 'other to your friend'}.`)
-        : `${it.option ? `On Ko-fi, choose “${it.option}”. ` : ''}Ko-fi e-mails you the code after paying${friend ? ': don\'t redeem it yourself, it\'s theirs.' : '.'}`;
+        : `Ko-fi e-mails you the code after paying${friend ? ': don\'t redeem it yourself, it\'s theirs.' : '.'}`;
     }
     // What the code holds
     const f = this.peeked ? this.peeked.fits : '';
     const holds = this.holdsItem();
     const typed = this.codeField.input.value.trim();
     this.status.className = `shop-status ${f === 'ok' ? 'good' : f === 'used' || this.peeking ? 'soft' : 'bad'}`;
-    this.status.textContent = !codeShown ? '' : this.peeking ? 'Looking at the code…'
+    this.status.textContent = !codeShown ? '' : this.peeking ? 'Looking at the code\u2026'
       : this.code.length !== 19 ? (typed.length >= 16 ? 'That\'s no code: a code has 16 letters and digits.' : '')
-        : f === 'ok' ? `✓ The code for ${it ? it.name : 'this'}, not used yet.`
+        : f === 'ok' ? `\u2713 The code for ${it ? it.name : 'this'}, not used yet.`
           : f === 'used' ? (friend ? `This code is in use already: ${name} would share it with whoever uses it now (it works on six installations).`
             : 'This code is in use already; it works on six installations.')
             : f === 'other' ? (holds ? `This code is for ${holds.name}.` : 'This code is for something else.')
@@ -1275,30 +1141,28 @@ export class ShopView {
     this.status.hidden = !this.status.textContent;
     this.instead.hidden = !(codeShown && f === 'other' && holds);
     if (holds) this.instead.set(`It's ${holds.name}: take that`, '');
-    // For a friend: wrap and send
+    // For a friend: wrap it, with a few words
     const wrapping = friend && !!it && !mine;
-    for (const e of [this.wrapStep, this.papers, this.noteField, this.send, this.sendNote]) e.hidden = !wrapping;
+    for (const e of [this.wrapStep, this.papers, this.noteField, this.sendNote]) e.hidden = !wrapping;
     this.wrapStep.querySelector('.shop-step-n').textContent = fromPurchase ? '1' : '3';
     if (wrapping) {
       for (const b of this.paperButtons) b.classList.toggle('on', b.dataset.design === this.design);
       this.noteField.input.placeholder = `A few words for ${name} (optional)`;
-      this.send.set(this.sending && fromPurchase ? 'Wrapping…' : `Send the gift to ${name}`, 'gift');
-      this.send.disabled = !this.canSend();
-      this.send.classList.toggle('quiet', !this.canSend());
       this.sendNote.textContent = `It goes into your chat, sealed like every message. ${name} opens it with one click and gets it on up to six of their devices.`;
     }
-    // For oneself: redeem (on a page that redeems nothing: in the app)
+    // For oneself on a page that redeems nothing: in the app
     this.inAppStep.hidden = this.inAppNote.hidden = !(this.browsing() && it && !mine);
-    const redeeming = !friend && !mine && !this.done && !this.browsing();
-    this.redeemStep.hidden = this.redeemButton.hidden = !redeeming;
-    this.redeemStep.querySelector('.shop-step-n').textContent = this.page.code || !it ? '2' : '3';
-    this.redeemButton.set(this.sending ? 'Redeeming…' : 'Redeem', 'check');
-    this.redeemButton.disabled = !this.canRedeem();
-    this.redeemButton.classList.toggle('quiet', !this.canRedeem());
-    this.said.textContent = this.note || '';
-    this.said.className = `shop-status ${this.done ? 'good' : 'bad'}`;
-    this.said.hidden = !this.note;
-    this.wearButton.hidden = friend || !it || !(mine || this.done) || !this.o.wear;
-    this.wearButton.set(['emotes', 'entrance'].includes(kindOf(it ? it.what : '')) ? 'See it' : 'Wear it', '');
+    // What comes next, always in reach
+    const next = this.nextStep();
+    this.footSaid.hidden = !next.said;
+    this.footSaid.className = `shop-foot-said ${next.tone || ''}`.trim();
+    this.footSaid.replaceChildren(...(next.tone === 'good' ? [icon('check', 15)] : []), el('span', '', next.said || ''));
+    this.act.hidden = !next.words;
+    if (next.words) {
+      this.act.set(next.words, next.icon);
+      this.act.disabled = !!next.off;
+      this.act.classList.toggle('quiet', !!next.off);
+    }
+    this.foot.hidden = !next.said && !next.words;
   }
 }

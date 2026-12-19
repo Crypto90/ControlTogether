@@ -281,27 +281,11 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
     const parts = [];
     if (kind === 'plate') parts.push(Promise.resolve(plateIn(box, id, design, { name, row: true, held: o.animate === 'hover', person })));
     if (kind === 'emotes') parts.push(emotesIn(box, id));
-    if (kind === 'entrance') parts.push(entranceIn(box, id, look, name, !!o.animate));
+    if (kind === 'entrance') parts.push(entranceIn(box, id, look, person, o.animate || false));
     if (members.length) {
       const read = await Promise.all(members.map((s) => source.skin(s.id)));
       if (read.every(Boolean)) {
-        const h = box.clientHeight || 56;
-        const w = box.clientWidth || 72;
-        const n = read.length;
-        // each controller as wide as the set fits: a pair side by side, four overlapping (GiftPicture.qml)
-        const each = n > 2 ? Math.min(w * 0.34, h * 0.62 * 868 / 672) : Math.min(w * 0.46, h * 0.8 * 868 / 672);
-        const set = el('div', 'gift-set');
-        set.style.cssText = 'position:relative;width:100%;height:100%';
-        read.forEach((r, i) => {
-          const at = i - (n - 1) / 2;
-          const pad = new SkinPadView(r, 'ds', each / 807);
-          pad.el.classList.add('gift-skin');
-          const dx = at * (n > 2 ? each * 0.4 : each * 0.92);
-          const dy = n > 2 ? Math.abs(at) * each * 0.03 - each * 0.04 : 0;
-          pad.el.style.cssText += `;position:absolute;left:${(w - pad.width) / 2 + dx}px;top:${(h - pad.height) / 2 + dy}px;`
-            + `transform:rotate(${at * (n > 2 ? 9 : 14)}deg);transform-origin:${n > 2 ? '50% 100%' : '50% 50%'};z-index:${i}`;
-          set.append(pad.el);
-        });
+        const set = skinsFan(box, read);
         box.append(set);
         await padsDrawn(set);
         return true;
@@ -355,6 +339,31 @@ export function giftPicture(source, what, design = 'winter', className = '', o =
     setTimeout(none, 15000);
   });
   return box;
+}
+
+/**
+ * Several skins at once, for the size of `box`: a pair side by side, four overlapping as a hand of cards
+ * (GiftPicture.qml): a set of matching skins, and any four of the shop's (shopstage.js).
+ */
+export function skinsFan(box, read) {
+  const h = box.clientHeight || 56;
+  const w = box.clientWidth || 72;
+  const n = read.length;
+  // each controller as wide as the set fits
+  const each = n > 2 ? Math.min(w * 0.34, h * 0.62 * 868 / 672) : Math.min(w * 0.46, h * 0.8 * 868 / 672);
+  const set = el('div', 'gift-set');
+  set.style.cssText = 'position:relative;width:100%;height:100%';
+  read.forEach((r, i) => {
+    const at = i - (n - 1) / 2;
+    const pad = new SkinPadView(r, 'ds', each / 807);
+    pad.el.classList.add('gift-skin');
+    const dx = at * (n > 2 ? each * 0.4 : each * 0.92);
+    const dy = n > 2 ? Math.abs(at) * each * 0.03 - each * 0.04 : 0;
+    pad.el.style.cssText += `;position:absolute;left:${(w - pad.width) / 2 + dx}px;top:${(h - pad.height) / 2 + dy}px;`
+      + `transform:rotate(${at * (n > 2 ? 9 : 14)}deg);transform-origin:${n > 2 ? '50% 100%' : '50% 50%'};z-index:${i}`;
+    set.append(pad.el);
+  });
+  return set;
 }
 
 /** A person's picture, loaded once for every card that shows it. */
@@ -460,9 +469,11 @@ function slides(first, more, animate, seed, held = false) {
 
 /**
  * An entrance's banner as everybody sees you arrive: at rest, or arriving again and again while it moves (pointed at).
- * box.replay() has it arrive once from its start. Resolves once it is drawn (false if it cannot be).
+ * box.replay() has it arrive once from its start. animate 'loop': by itself while it is seen (the shop's stage).
+ * person: {name, face: their picture or null}. Resolves once it is drawn (false if it cannot be).
  */
-function entranceIn(box, id, look, name, animate) {
+function entranceIn(box, id, look, person, animate) {
+  const { name, face } = person;
   return new Promise((resolve) => {
     const show = () => {
       if (!box.isConnected && box.dataset.drawn) return true;
@@ -495,16 +506,20 @@ function entranceIn(box, id, look, name, animate) {
       let raf = 0;
       let start = 0;
       let again = true;
+      const loops = animate === 'loop' && typeof requestAnimationFrame === 'function' && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       const step = (now) => {
         if (!canvas.isConnected) return;
         const t = (now - start) / 1000;
-        // asked once (replay): to its rest, then still
-        if (!again && t > ENTRANCE_SECONDS) {
+        // asked once (replay): to its rest, then still (or on as before, on the stage)
+        if (!again && loops && t > ENTRANCE_SECONDS) {
+          again = true;
+          start = now;
+        } else if (!again && t > ENTRANCE_SECONDS) {
           draw(2.0);
           raf = 0;
           return;
         }
-        draw(t % (ENTRANCE_SECONDS + 1.4));
+        draw(((now - start) / 1000) % (ENTRANCE_SECONDS + 1.4));
         raf = requestAnimationFrame(step);
       };
       const play = (loop) => {
@@ -515,8 +530,9 @@ function entranceIn(box, id, look, name, animate) {
         raf = requestAnimationFrame(step);
       };
       box.replay = () => play(false);
+      if (loops) whileSeen(canvas, () => play(true), () => cancelAnimationFrame(raf));
       // Arriving again and again while pointed at (the shop's card)
-      if (animate && typeof requestAnimationFrame === 'function' && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      else if (animate && typeof requestAnimationFrame === 'function' && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
         const card = box.closest('.shop-card') || box;
         card.addEventListener('pointerenter', () => play(true));
         card.addEventListener('pointerleave', () => {

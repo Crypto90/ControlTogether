@@ -93,15 +93,71 @@ export function tierOf(items, what) {
 /** A look's ways to get it, in the order its page shows them. */
 export const OPTION_ORDER = ['set', 'lookskin', 'look', 'plate', 'emotes', 'entrance'];
 
-/** The words of a look's ways, on its page (for a friend; "mine" for oneself). */
+/** The words of a look's ways, on its page (for a friend; "mine" for oneself); short: where two stand side by side. */
 export const OPTION_WORDS = {
   set: { name: 'The whole set', line: 'Look, skin, nameplate, 8 emotes, entrance' },
-  lookskin: { name: 'Look with its controller skin', line: 'Stream scenes and controller' },
+  lookskin: { name: 'Look with its controller skin', short: 'Look with skin', line: 'Stream scenes and controller' },
   look: { name: 'Just the look', line: 'The stream scenes' },
   plate: { name: 'Nameplate', line: 'Round the picture and name' },
   emotes: { name: 'Emotes', line: '8 emotes with their sounds' },
   entrance: { name: 'Entrance', line: 'How they arrive in a session' },
 };
+
+/**
+ * The pieces of a look's set as the right side shows them (the stage and the row under it: shopstage.js,
+ * ShopStage.qml), in that order: what each is, in a few words for oneself, and the ways to get the look that hold it.
+ */
+export const PIECES = [
+  { key: 'look', name: 'Look', line: 'Your stream scenes, alerts and music', ways: ['set', 'lookskin', 'look'] },
+  { key: 'skin', name: 'Skin', line: 'On your controller, for everybody in the session to see', ways: ['set', 'lookskin'] },
+  { key: 'plate', name: 'Nameplate', line: 'Round your picture and name', ways: ['set', 'plate'] },
+  { key: 'emotes', name: 'Emotes', line: '8 to send in every session, each with its sound', ways: ['set', 'emotes'] },
+  { key: 'entrance', name: 'Entrance', line: 'How you arrive in every session', ways: ['set', 'entrance'] },
+];
+
+/**
+ * What the right side can show of a look, whichever way is chosen: [{key, name, line, what, inside}], the whole set
+ * ("All") first where there is one. `inside`: the chosen way holds it (the others are shown dimmed: a look at them
+ * costs nothing). [] when there is but one thing to show.
+ * @param {Array} options the look's ways (lookPage())
+ * @param {string} what the chosen one
+ */
+export function stagePieces(options, what) {
+  const by = {};
+  for (let i = 0; i < options.length; i++) by[kindOf(options[i].what)] = options[i];
+  const kind = kindOf(what);
+  const scenes = by.look || by.lookskin || by.set;
+  const skin = (by.set && by.set.skin) || (by.lookskin && by.lookskin.skin) || '';
+  const shown = { look: scenes ? 'look:' + idOf(scenes.what) : '', skin: skin ? 'skin:' + skin : '', plate: by.plate ? by.plate.what : '',
+    emotes: by.emotes ? by.emotes.what : '', entrance: by.entrance ? by.entrance.what : '' };
+  const out = [];
+  if (by.set) out.push({ key: 'set', name: 'All', line: 'Everything of it, in one go', what: by.set.what, inside: kind === 'set' });
+  for (let i = 0; i < PIECES.length; i++) {
+    const p = PIECES[i];
+    if (shown[p.key]) out.push({ key: p.key, name: p.name, line: p.line, what: shown[p.key], inside: p.ways.indexOf(kind) >= 0 });
+  }
+  return out.length > 1 ? out : [];
+}
+
+/** Which piece stands on the stage as a way is chosen: the whole set's all of it, a look's its scenes, a piece itself. */
+export function stageStart(what) {
+  const kind = kindOf(what);
+  return kind === 'lookskin' ? 'look' : kind;
+}
+
+/**
+ * The catalogue's words are a giver's ("theirs for good"); one's own shop says them to oneself, and a gift shop
+ * says the words for oneself (PIECES) of the friend.
+ */
+export function ownWords(line) {
+  return String(line || '').replace('theirs for good', 'yours for good').replace('of their choice', 'of your choice')
+    .replace('for their stream', 'for your stream').replace('round their picture', 'round your picture')
+    .replace('as they join', 'as you join').replace('to match with you', 'to match with a friend').replace('just for them', 'just for you');
+}
+export function theirWords(line) {
+  return String(line || '').replace('how you arrive', 'how they arrive').replace('How you arrive', 'How they arrive').replace('you included', 'them included')
+    .replace(/\byour\b/g, 'their').replace(/\bYour\b/g, 'Their');
+}
 
 function kindOf(what) {
   const s = String(what || '');
@@ -222,7 +278,8 @@ export function newest(items, looks, most) {
  * @param {Array} items the catalogue
  * @param {object} o {looks: the server's looks (for their names and days), today: 'YYYY-MM-DD',
  *   words: a search ('' for all), only: one shelf's key ('' for all), owns: (what) => bool for
- *   oneself (null for a friend), supporter: true when everything is one's own}
+ *   oneself (null for a friend), supporter: true when everything is one's own, friend: a gift shop
+ *   (its words of the friend; one's own shop says them to oneself)}
  */
 export function shelves(items, o) {
   o = o || {};
@@ -262,7 +319,7 @@ export function shelves(items, o) {
           if (kindOf(options[k].what) === 'lookskin') both = options[k];
         }
         const base = own || it;
-        card = cardOf(base, look, base.name, both ? 'With its controller skin, or the look alone' : base.line,
+        card = cardOf(base, look, base.name, both ? 'With its controller skin, or the look alone' : o.friend ? base.line : ownWords(base.line),
           both ? 'from ' + base.price : base.price);
         card.choose = (both || base).what;
         card.mine = mineOf(items, base.what, o);
@@ -270,7 +327,7 @@ export function shelves(items, o) {
         card = cardOf(it, look, it.name.replace(/, the whole set$/, ''), 'Look, skin, nameplate, emotes, entrance', it.price);
       } else {
         const named = it.name.replace(/ (nameplate|emotes|entrance)$/, '');
-        card = cardOf(it, look, named, it.line, it.price);
+        card = cardOf(it, look, named, o.friend ? it.line : ownWords(it.line), it.price);
       }
       card.isNew = !!dayLook && isNew(dayOf(dayLook), o.today);
       if (card.mine === undefined) card.mine = mineOf(items, it.what, o);
