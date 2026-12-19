@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import net.gamernova.controltogether.Clips
 import net.gamernova.controltogether.FriendCard
 import net.gamernova.controltogether.HostRoom
 import net.gamernova.controltogether.HostSetup
@@ -143,6 +144,7 @@ fun HostPanel(
                 waiting = room.invite.isEmpty())) { LiveBadge() }
             TopPill(closeLabel, "back", onClick = onClose)
             GoLivePill()
+            ClipPill { Clips.onCombo?.invoke() }
             if (onOtherScreen != null) TopPill("Move to the other screen", "monitor", onClick = onOtherScreen)
             LiveDockMenus()
         }

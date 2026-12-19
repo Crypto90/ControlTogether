@@ -2,4 +2,6 @@
 <!-- Your game night's picture, shared from the app's cache (ui/GameNightSheet.kt share()) -->
 <paths>
     <cache-path name="night" path="night/" />
+    <!-- A clip's video (ClipsWeb.kt share()) -->
+    <cache-path name="clips" path="clips/share/" />
 </paths>

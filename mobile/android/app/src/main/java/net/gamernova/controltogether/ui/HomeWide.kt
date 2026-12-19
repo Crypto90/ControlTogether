@@ -195,6 +195,7 @@ private fun Header(
             WeekPill(short = true, trailing = 8.dp)
             CtIconButton("gift", "Shop", onShop, size = 42.dp)
             Spacer(Modifier.size(8.dp))
+            YourClips(42.dp)
             NewDot { CtIconButton("play", "How it works", onIntro, size = 42.dp) }
             Spacer(Modifier.size(8.dp))
             Profile(name, avatar, onYou, small = true)
@@ -225,6 +226,7 @@ private fun Header(
                 Spacer(Modifier.weight(1f))
                 CtIconButton("gift", "Shop", onShop, size = 42.dp)
                 Spacer(Modifier.size(8.dp))
+                YourClips(42.dp)
                 CtIconButton("people", "Friends", onFriends, badge = friendsNews, size = 42.dp)
                 Spacer(Modifier.size(8.dp))
                 CtIconButton("sliders", "Settings", onSettings, size = 42.dp)
@@ -249,12 +251,22 @@ private fun Header(
             CtButton("Shop", primary = false, onClick = onShop, icon = "gift", padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp))
             NewDot { CtButton("How it works", primary = false, onClick = onIntro, icon = "play", padding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)) }
             Profile(name, avatar, onYou)
+            if (net.gamernova.controltogether.Clips.kept.isNotEmpty())
+                CtIconButton("clip", "Your clips", { net.gamernova.controltogether.Clips.open?.invoke("") })
             CtIconButton("people", "Friends", onFriends, badge = friendsNews)
             CtIconButton("sliders", "Settings", onSettings)
         }
     }
 }
 
+
+/** The kept clips (Clips.kt), there once one was saved, with the space after it. */
+@Composable
+private fun YourClips(size: Dp) {
+    if (net.gamernova.controltogether.Clips.kept.isEmpty()) return
+    CtIconButton("clip", "Your clips", { net.gamernova.controltogether.Clips.open?.invoke("") }, size = size)
+    Spacer(Modifier.size(8.dp))
+}
 
 /**
  * "New this week" (the desktop's WeekBanner.qml): this week's look as itself, a small banner of its own picture

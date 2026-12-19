@@ -19,6 +19,7 @@ internal val UI_ICONS: Map<String, List<IconShape>> = mapOf(
     "check" to listOf(IconShape("M20 6 9 17l-5-5", 3.2f)),
     "chevron-down" to listOf(IconShape("m6 9 6 6 6-6", 2.4f)),
     "chevron-right" to listOf(IconShape("m9 6 6 6-6 6", 2.0f)),
+    "clip" to listOf(IconShape("M3.2 6.5a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0 -5.6 0z", 2.0f), IconShape("M3.2 17.5a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0 -5.6 0z", 2.0f), IconShape("M8.4 8 20 17M8.4 16 20 7", 2.0f)),
     "clock" to listOf(IconShape("M3.0 12.0a9.0 9.0 0 1 0 18.0 0a9.0 9.0 0 1 0 -18.0 0z", 2.0f), IconShape("M12 7v5l3 2", 2.0f)),
     "close" to listOf(IconShape("M6 6l12 12M18 6 6 18", 2.4f)),
     "cloud" to listOf(IconShape("M7 18a4.5 4.5 0 0 1-.5-9 6 6 0 0 1 11.5 1.5A3.8 3.8 0 0 1 17.5 18z", 2.0f)),

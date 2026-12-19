@@ -206,6 +206,9 @@ fun SessionGroups() {
         }
         SToggle("Streamer mode", "Hides addresses, invites and console IDs while your screen is on a stream.", Streamer.on,
             keywords = "streamer privacy hide invite address obs twitch") { options.streamerMode = it }
+        SToggle("Clips", "Keeps the last 30 seconds in memory while you play. Save clip in the stream menu, Create held and R3, or Ctrl+K make a " +
+            "clip of them. Nothing leaves this device.", net.gamernova.controltogether.Clips.wanted,
+            keywords = "clip replay record recording video last seconds save highlight") { net.gamernova.controltogether.Clips.setWanted(it) }
         SToggle("Stream menu on the controller", "Hold these buttons together. On the keyboard it is always Ctrl+O.", menuOn,
             keywords = "menu combo buttons controller open") { menuOn = it; PlaySettings.menuCombo = it }
         ButtonsHeld(title = "Buttons", text = "Held together, they open the stream menu.", enabled = menuOn, sub = true,

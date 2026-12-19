@@ -27,6 +27,7 @@ enum UiIconData {
         "check": [IconShape(path: iconCheck1(), line: 3.2)],
         "chevron-down": [IconShape(path: iconChevronDown1(), line: 2.4)],
         "chevron-right": [IconShape(path: iconChevronRight1(), line: 2)],
+        "clip": [IconShape(path: iconClip1(), line: 2), IconShape(path: iconClip2(), line: 2), IconShape(path: iconClip3(), line: 2)],
         "clock": [IconShape(path: iconClock1(), line: 2), IconShape(path: iconClock2(), line: 2)],
         "close": [IconShape(path: iconClose1(), line: 2.4)],
         "cloud": [IconShape(path: iconCloud1(), line: 2)],
@@ -349,6 +350,37 @@ enum UiIconData {
         p.m(9, 6)
         p.l(15, 12)
         p.l(9, 18)
+        return p
+    }
+
+    private static func iconClip1() -> Path {
+        var p = Path()
+        p.m(3.2, 6.5)
+        p.c(3.2, 8.0464, 4.4536, 9.3, 6, 9.3)
+        p.c(7.5464, 9.3, 8.8, 8.0464, 8.8, 6.5)
+        p.c(8.8, 4.9536, 7.5464, 3.7, 6, 3.7)
+        p.c(4.4536, 3.7, 3.2, 4.9536, 3.2, 6.5)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconClip2() -> Path {
+        var p = Path()
+        p.m(3.2, 17.5)
+        p.c(3.2, 19.0464, 4.4536, 20.3, 6, 20.3)
+        p.c(7.5464, 20.3, 8.8, 19.0464, 8.8, 17.5)
+        p.c(8.8, 15.9536, 7.5464, 14.7, 6, 14.7)
+        p.c(4.4536, 14.7, 3.2, 15.9536, 3.2, 17.5)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconClip3() -> Path {
+        var p = Path()
+        p.m(8.4, 8)
+        p.l(20, 17)
+        p.m(8.4, 16)
+        p.l(20, 7)
         return p
     }
 

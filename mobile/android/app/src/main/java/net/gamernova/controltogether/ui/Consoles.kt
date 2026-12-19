@@ -60,6 +60,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import net.gamernova.controltogether.Clips
 import net.gamernova.controltogether.ConsoleSession
 import net.gamernova.controltogether.Emotes
 import net.gamernova.controltogether.FoundGameComputer
@@ -503,7 +504,7 @@ private fun OwnMenu(
     StreamMenu(
         onClose = onClose, exitText = "End session", onExit = onLeave, cap = menuCap(tv, padInUse),
         connection = { m -> ConnectionPill(conn, m) { LiveBadge() } },
-        extraExits = { GoLivePill() },
+        extraExits = { GoLivePill(); ClipPill { onClose(); Clips.onCombo?.invoke() } },
         below = { LiveProblem() },
         madeBy = madeByLine(),
         panel = {
