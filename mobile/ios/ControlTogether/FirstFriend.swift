@@ -235,7 +235,7 @@ struct FirstFriendCard: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Circle().fill(good ? Ct.good : Ct.wait).frame(width: 8, height: 8)
             Text(good ? "Friends over the internet can get in"
-                 : "Some friends over the internet may not get in: " + (most == nil ? "the room below says why" : "the stream menu says why"))
+                 : "Some friends over the internet may not get in: " + (most == nil ? "the lines below say why" : "the stream menu says why"))
                 .font(Ct.font(small ? 12 : 13, .bold)).foregroundColor(good ? Color(hex: 0x9FF0CC) : Color(hex: 0xFBD98C))
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -246,16 +246,17 @@ struct FirstFriendCard: View {
     @ViewBuilder private func failed(_ size: Size) -> some View {
         if size == .small {
             HStack(spacing: 8) {
-                Button(action: openMenu) { IconLabel(text: "What helps", icon: "help").minimumScaleFactor(0.8) }
+                // Both on one line, on the smallest screens too
+                Button(action: openMenu) { Text("What helps").lineLimit(1).minimumScaleFactor(0.8) }
                     .buttonStyle(PillButtonStyle(kind: "ghost", small: true))
-                messageButton
+                messageButton("Copy a message")
             }
         } else {
             ForEach(Array(host.helpSteps.enumerated()), id: \.offset) { i, step in
                 HelpStepRow(number: i + 1, step: step, amber: true)
             }
             Flow(spacing: 10) {
-                messageButton
+                messageButton("Copy a message for them")
                 // Not where a port cannot help (no address of one's own on the internet)
                 if host.helpSteps.count > 2 {
                     Button { openURL(HelpStep.portGuide) } label: { IconLabel(text: "How to open a port", trailing: "external") }
@@ -265,9 +266,9 @@ struct FirstFriendCard: View {
         }
     }
 
-    private var messageButton: some View {
+    private func messageButton(_ words: String) -> some View {
         Button { copy(host.helpMessage) } label: {
-            IconLabel(text: copied ? "Copied" : "Copy a message for them", icon: copied ? "check" : "copy").minimumScaleFactor(0.8)
+            IconLabel(text: copied ? "Copied" : words, icon: copied ? "check" : "copy").minimumScaleFactor(0.8)
         }
         .buttonStyle(PillButtonStyle(kind: "primary", small: true))
         .disabled(host.helpMessage.isEmpty)

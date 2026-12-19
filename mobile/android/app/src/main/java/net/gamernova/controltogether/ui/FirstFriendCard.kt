@@ -291,11 +291,13 @@ private fun CouldNotGetIn(
 ) {
     val context = LocalContext.current
     val message: @Composable () -> Unit = {
-        PillButton(if (copied) "Copied" else "Copy a message for them", onCopy, quiet, small = true, icon = if (copied) "check" else "copy")
+        // In the short form both are to be on one line, on the smallest screens too
+        PillButton(if (copied) "Copied" else if (onMenu != null) "Copy a message" else "Copy a message for them", onCopy, quiet, small = true,
+            icon = if (copied) "check" else "copy")
     }
     if (onMenu != null) {
-        ButtonRow(spacing = 8.dp) {
-            PillButton("What helps", onMenu, quiet, kind = "ghost", small = true, icon = "help")
+        ButtonRow(spacing = 6.dp) {
+            PillButton("What helps", onMenu, quiet, kind = "ghost", small = true)
             message()
         }
         return
