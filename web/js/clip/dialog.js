@@ -502,6 +502,8 @@ export function openClipDialog(o) {
         overText.textContent = 'Making the video…';
         overBar.style.width = '2%';
         refresh();
+        // The pressed button is off now: the keys, the remote and the controller have Stop meanwhile
+        stopOrClose.focus();
         const blob = await makeVideo(mine, { fromMs: mine.startMs + from, toMs: mine.startMs + to, look: { ...look }, voices: look.voices }, (part) => {
           overText.textContent = `Making the video… ${Math.round(part * 100)} %`;
           overBar.style.width = `${Math.max(2, part * 100)}%`;
@@ -521,6 +523,8 @@ export function openClipDialog(o) {
       said.textContent = e && e.message ? e.message : 'The video could not be made.';
     }
     refresh();
+    const pressed = then === o.share ? shareButton : saveButton;
+    if (d.isConnected && (document.activeElement === stopOrClose || !d.contains(document.activeElement))) pressed.focus();
   }
 
   function close() {
