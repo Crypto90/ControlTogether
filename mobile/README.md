@@ -150,7 +150,7 @@ again when a download breaks off; CMake takes them with `-DCTMOBILE_SOURCES=<dir
 `-PctSources=<dir>`, `build-core.sh` from `CT_SOURCES`. The workflow does it that way and keeps them.
 
 `.github/workflows/mobile.yml` does all of it: the core's test, the APK, the unsigned IPA, pictures
-of the iOS app in the simulator (an iPhone, then an iPad), the Android app joining a simulated host
+of the iOS app in the simulator (an iPhone and an iPad, a job each), the Android app joining a simulated host
 (`coplay-sim`) in the emulator, and beside that test its screens at five sizes, each in an emulator
 of its own (`android-screens`). For a release, the **Build** workflow (`build.yml`) calls it with `release: true`, which
 builds only the APK and the IPA, each with its `.sha256`, for the release's files (`docs/releasing.md`,
