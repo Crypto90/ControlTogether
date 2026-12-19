@@ -1338,6 +1338,9 @@ final class AppModel: ObservableObject {
                 case "support": SupportNotice.shared.showTest() // the card after a good session, once the start page is free
                 case "gamenight": GameNight.shared.showTest() // your game night's sheet, with a made-up evening
                 case "clip": self?.openClip("") // the newest kept clip on its trim page
+                case "clip-save": // the same, its video made at once and left in the temporary folder (scripts/clips-check.sh)
+                    self?.openClip("")
+                    self?.clipsWeb?.testing = true
                 case "clip-note": Clips.shared.waiting = Array(Clips.shared.kept.prefix(1))
                 case let page: GridTest.page = page
                 }

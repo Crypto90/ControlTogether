@@ -227,6 +227,8 @@ final class ClipsWeb: NSObject, WKScriptMessageHandler {
     private var video: OpaquePointer?
     private let made = FileManager.default.temporaryDirectory.appendingPathComponent("clip.mp4")
     private var held: UInt32 = 0
+    /// The tests (--page clip-save): nobody presses there, so its video is made at once and stays in the temporary folder.
+    var testing = false
     lazy var view: WKWebView = makeView(self, files: files, page: "clip.html", clear: false)
 
     init(first: String, supporter: Bool) {
@@ -281,6 +283,11 @@ final class ClipsWeb: NSObject, WKScriptMessageHandler {
         case "opened":
             let problem = m["problem"] as? String ?? ""
             AppLog.info(problem.isEmpty ? "Your clip is open" : problem)
+            if testing && problem.isEmpty {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+                    self?.js("document.querySelectorAll('.modal-foot button')[1].click()")
+                }
+            }
         case "remove": Clips.shared.remove(m["id"] as? String ?? "")
         case "close": onClose?()
         case "begin":
@@ -340,6 +347,12 @@ final class ClipsWeb: NSObject, WKScriptMessageHandler {
     // ---- what becomes of it
 
     private func save() {
+        if testing {
+            let copy = FileManager.default.temporaryDirectory.appendingPathComponent("clip-test.mp4")
+            try? FileManager.default.removeItem(at: copy)
+            try? FileManager.default.copyItem(at: made, to: copy)
+            return js("ctClips.done('Saved for the test')")
+        }
         guard UIVideoAtPathIsCompatibleWithSavedPhotosAlbum(made.path) else { return js("ctClips.failed('This device cannot keep this video in Photos.')") }
         UISaveVideoAtPathToSavedPhotosAlbum(made.path, self, #selector(saved(_:error:context:)), nil)
     }

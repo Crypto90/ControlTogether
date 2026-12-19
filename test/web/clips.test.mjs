@@ -24,6 +24,8 @@ const { clipsLine } = await import('../../web/js/generaldialog.js');
 const P = await import('../../web/js/proto.js');
 
 const CONFIG = Uint8Array.of(0, 0, 0, 1, 0x67, 1, 2, 3, 0, 0, 0, 1, 0x68, 1);
+// Little sound: with megabytes of it Node 22.2 now and then never ended (its garbage collector at the process's end)
+const SOUND = [new Float32Array(48).fill(0.1), new Float32Array(48).fill(0.1)];
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 async function page({ wanted = true, cannot = '' } = {}) {
@@ -39,7 +41,7 @@ async function page({ wanted = true, cannot = '' } = {}) {
     clips.videoConfig(CONFIG);
     for (let i = 0; i < seconds * 10; i++) {
       clips.video({ key: i % 20 === 0, data: new Uint8Array(40).fill(i) });
-      clips.sound(0, [new Float32Array(4800).fill(0.1), new Float32Array(4800).fill(0.1)]);
+      clips.sound(0, SOUND);
       state.now += 100;
     }
   };
