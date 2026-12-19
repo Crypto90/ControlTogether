@@ -12,6 +12,7 @@
 //   app -> page  ctClips.done(words)    the video was saved or shared: what to say ("" for nothing)
 //   app -> page  ctClips.failed(words)  it could not be
 //   app -> page  ctClips.back()         the phone's Back: a video under way stops, else {type: 'close'}
+//   app -> page  ctClips.key(name)      a controller's button as a key (iPhone, iPad): ArrowUp…, Enter, Escape
 //   page -> app  {type: 'ready'}, {type: 'look', look}, {type: 'remove', id}, {type: 'close'}
 //                {type: 'begin', id, from, to, voices, width, height}, then for each picture in order
 //                {type: 'picture', us, key, data: base64} (Annex B), {type: 'end', us} or {type: 'stop'}
@@ -113,6 +114,13 @@ window.ctClips = {
   made: (ok) => (ok ? settle('resolve', { made: true }) : settle('reject', new Error('The video could not be made.'))),
   done: (words) => settle('resolve', words || ''),
   failed: (words) => settle('reject', new Error(words || 'The video could not be saved.')),
+  /** A controller on an iPhone, whose web view has none: its arrows, Enter (Cross) and Escape (Circle). */
+  key(key) {
+    const at = document.activeElement;
+    if (key === 'Escape') window.ctClips.back();
+    else if (key === 'Enter') at && at !== document.body && at.click();
+    else (open ? open.element : document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  },
   back() {
     if (open) open.back();
     else post({ type: 'close' });

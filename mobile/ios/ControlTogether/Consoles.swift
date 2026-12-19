@@ -1585,7 +1585,10 @@ struct ConsolePlayView: View {
             onClose: { menu = false },
             // General › Closing the stream: asks first, or puts it to rest, as set (App.swift)
             onExit: { model.askLeaveConsole() },
-            exits: { GoLivePill() },
+            exits: {
+                GoLivePill()
+                ClipPill { menu = false }
+            },
             below: { LiveProblem() },
             panel: { ownPanel },
             dock: { ownDock })

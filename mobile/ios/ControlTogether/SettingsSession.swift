@@ -44,6 +44,7 @@ struct WhileStreamingSection: View {
     @State private var picture = !PlaySettings.noPicture
     @State private var sound = !PlaySettings.noSound
     @State private var combo = PlaySettings.menuCombo
+    @ObservedObject private var clips = Clips.shared
 
     var body: some View {
         SGroup("While streaming") {
@@ -57,6 +58,9 @@ struct WhileStreamingSection: View {
             }
             SToggle("Streamer mode", "Hides addresses, invites and console IDs while your screen is on a stream.", on: streamer.on,
                     keywords: "streamer privacy hide invite address obs twitch") { streamer.on = $0 }
+            SToggle("Clips", "Keeps the last 30 seconds in memory while you play. Save clip in the stream menu, Create held and R3, or ⌘K make a "
+                        + "clip of them. Nothing leaves this device.", on: clips.wanted,
+                    keywords: "clip replay record recording video last seconds save highlight") { clips.wanted = $0 }
             SToggle("Stream menu on the controller", "Hold these buttons together. On the keyboard it is always ⌘O.", on: combo,
                     keywords: "menu combo buttons controller open") {
                 combo = $0

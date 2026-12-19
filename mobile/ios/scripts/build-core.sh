@@ -245,7 +245,7 @@ mkdir -p "$H"
 # ctown.h: one's own console and game computer's quality, microphone, waking and Steam), the renderer (ctrender.h:
 # Settings › Picture); going live (ctlive.h) and the stream scenes' looks (ctlooks.h, where there is one)
 cp "$ROOT/mobile/core/include/ctmobile.h" "$ROOT/mobile/core/include/ctroom.h" "$ROOT/mobile/core/include/ctguest.h" "$ROOT/mobile/core/include/ctown.h" \
-	"$ROOT/mobile/core/include/ctrender.h" "$ROOT/mobile/core/include/ctlive.h" "$H/"
+	"$ROOT/mobile/core/include/ctrender.h" "$ROOT/mobile/core/include/ctlive.h" "$ROOT/mobile/core/include/ctclip.h" "$H/"
 LOOKS_HEADER=""
 if [ -f "$ROOT/mobile/core/include/ctlooks.h" ]; then
 	cp "$ROOT/mobile/core/include/ctlooks.h" "$H/"
@@ -259,6 +259,7 @@ module CTCore {
     header "ctguest.h"
     header "ctown.h"
     header "ctlive.h"
+    header "ctclip.h"
 $LOOKS_HEADER
     export *
 }

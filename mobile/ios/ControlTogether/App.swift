@@ -81,6 +81,8 @@ final class AppModel: ObservableObject {
     }
     /// Keyboard & mouse (web/keys.html), over the settings or the session.
     @Published var keysWeb: KeysWeb?
+    /// Your clip (web/clip.html, Clips.swift): one of the kept clips, over the start page or the session.
+    @Published var clipsWeb: ClipsWeb?
     /// The intro film over everything: at the first start of a new installation, and from How it works.
     @Published var introOpen = false
 
@@ -115,7 +117,7 @@ final class AppModel: ObservableObject {
     }
 
     private var keysTaken: Bool {
-        (session != nil || consoleSession != nil) && !settingsOpen && looks == nil && !friendsOpen && keysWeb == nil
+        (session != nil || consoleSession != nil) && !settingsOpen && looks == nil && !friendsOpen && keysWeb == nil && clipsWeb == nil
     }
     private func keyNow() -> UInt64 { UInt64(ProcessInfo.processInfo.systemUptime * 1000) }
 
@@ -173,7 +175,7 @@ final class AppModel: ObservableObject {
         if let s = session { s.emote(s.emotePack, index) } else if let h = hostShare { h.emote(settings.emotePack, index) }
     }
 
-    /// ⌘O the menu, ⌘T the chat, ⌘⇧S the statistics: true when the key was one of them.
+    /// ⌘O the menu, ⌘T the chat, ⌘K a clip, ⌘⇧S the statistics: true when the key was one of them.
     private func shortcut(_ usage: Int, _ down: Bool) -> Bool {
         if !down { return shortcutKeys.remove(usage) != nil }
         if shortcutKeys.contains(usage) { return true }
@@ -182,6 +184,7 @@ final class AppModel: ObservableObject {
         switch usage {
         case 0x12 where !shift: playAsks.menuToggle += 1 // O
         case 0x17 where !shift && session != nil: playAsks.chat += 1 // T
+        case 0x0E where !shift: saveClip() // K
         case 0x16 where shift && session != nil: playAsks.stats += 1 // S
         default: return false
         }
@@ -1149,7 +1152,7 @@ final class AppModel: ObservableObject {
 
     /// The display steps back while something of the app's is in front of the game.
     func syncAway() {
-        hud?.away(front || settingsOpen || friendsOpen || looks != nil || keysWeb != nil || teachOpen || teachReset)
+        hud?.away(front || settingsOpen || friendsOpen || looks != nil || keysWeb != nil || clipsWeb != nil || teachOpen || teachReset)
     }
 
     /// The Controller shape chosen in Controller skins, while a controller is held; else the one held.
@@ -1219,10 +1222,14 @@ final class AppModel: ObservableObject {
         applyPadFx()
         // The keys and the mouse as Settings › Keyboard & mouse set them
         applyKeys(settings.keysJson)
+        // Clips: saving one (the menu, the controller) and opening one (Clips.swift)
+        Clips.shared.onSave = { [weak self] in self?.saveClip() }
+        Clips.shared.open = { [weak self] id in self?.openClip(id) }
         pads.onChange = { [weak self] state in
             guard let self else { return }
             self.sendPad()
             self.looks?.pad(state, kind: self.pads.kind)
+            self.clipsWeb?.pad(state)
             self.settingsLooks?.pad(state, kind: self.pads.kind)
         }
         // A game computer: each controller in hand its own player (Own.swift)
@@ -1330,6 +1337,8 @@ final class AppModel: ObservableObject {
                 case "intro": self?.introOpen = true
                 case "support": SupportNotice.shared.showTest() // the card after a good session, once the start page is free
                 case "gamenight": GameNight.shared.showTest() // your game night's sheet, with a made-up evening
+                case "clip": self?.openClip("") // the newest kept clip on its trim page
+                case "clip-note": Clips.shared.waiting = Array(Clips.shared.kept.prefix(1))
                 case let page: GridTest.page = page
                 }
             }
@@ -1598,7 +1607,7 @@ final class AppModel: ObservableObject {
     func sendPad() {
         padAgain?.invalidate()
         padAgain = nil
-        guard session != nil || consoleSession != nil, !settingsOpen, looks == nil else { return }
+        guard session != nil || consoleSession != nil, !settingsOpen, looks == nil, clipsWeb == nil else { return }
         // A game computer with several controllers in hand (each its own player): the extras go with player 1's
         let several = consoleSession?.isComputer == true && padPlayers.count > 1
         var held = (several ? padPlayers.states.first?.0 ?? PadState() : pads.state).merged(touch).merged(keyPad)
@@ -1653,7 +1662,7 @@ final class AppModel: ObservableObject {
             dpadFinger = finger
             sendExtras()
         }
-        if r & Int32(CT_PADFX_MENU) != 0 && !settingsOpen && looks == nil && keysWeb == nil && stopAsk == nil { playAsks.menuToggle += 1 }
+        if r & Int32(CT_PADFX_MENU) != 0 && !settingsOpen && looks == nil && keysWeb == nil && clipsWeb == nil && stopAsk == nil { playAsks.menuToggle += 1 }
         // A swipe goes on by itself
         if r & Int32(CT_PADFX_AGAIN) != 0 {
             padAgain = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: false) { [weak self] _ in self?.sendPad() }
@@ -1981,6 +1990,8 @@ struct RootView: View {
             SupportNoticeLayer(allowed: { [model] in model.startPageFree })
             // Your game night (GameNight.swift): its note on the start page once nothing is over it, and its sheet
             GameNightLayer(allowed: { [model] in model.startPageFree })
+            // Clips (Clips.swift): the note that one was kept, and the page to cut it and make its video
+            ClipsLayer(allowed: { [model] in model.startPageFree })
             // The app's questions and notes over everything, in the desktop's box (Dialogs.swift)
             DialogHost()
         }

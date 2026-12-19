@@ -174,6 +174,7 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             WeekPill(short: true)
             CtIconButton(icon: "gift", label: "Shop", size: 42) { openShop() }
+            YourClipsButton(size: 42)
             newDot(CtIconButton(icon: "play", label: "How it works", size: 42) { model.introOpen = true })
             profile(small: true)
             CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
@@ -198,6 +199,7 @@ struct HomeView: View {
                 newDot(Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
                     .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 12)))
                 profile(small: false)
+                YourClipsButton()
                 // Friends and Settings as the desktop's icon buttons
                 CtIconButton(icon: "people", label: "Friends", badge: model.friendsNews) { model.openFriends() }
                 CtIconButton(icon: "sliders", label: "Settings") { model.settingsOpen = true }
@@ -225,6 +227,7 @@ struct HomeView: View {
                 Spacer(minLength: 8)
                 CtIconButton(icon: "gift", label: "Shop", size: 42) { openShop() }
                     .padding(.trailing, 8)
+                YourClipsButton(size: 42, trailing: 8)
                 CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
                 CtIconButton(icon: "sliders", label: "Settings", size: 42) { model.settingsOpen = true }
                     .padding(.leading, 8)
