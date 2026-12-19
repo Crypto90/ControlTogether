@@ -906,6 +906,38 @@ function psrpt_looks_skins_released(string $dir, array $released_looks): array
 }
 
 /**
+ * The memberships sold as things of their own, for oneself or as a gift (memberships.json, psrpt_looks_member_gift()):
+ * {"memberships":[{"tier":"supporter"|"streamer"|"venue","kofi":"<the code of ko-fi.com/s/<code>>",
+ * "lengths":[{"months":1,"price":"4 \u20ac"}, ...]}]}. The months are the item's variations there; one without an item
+ * or without a length is not offered. The website's shop has the days of each (PSRPT_KOFI_MEMBER_ITEMS).
+ */
+function psrpt_looks_memberships_list(string $dir): array
+{
+    $data = json_decode((string) @file_get_contents($dir . DIRECTORY_SEPARATOR . 'memberships.json'), true);
+    $out = [];
+    foreach (is_array($data) && is_array($data['memberships'] ?? null) ? $data['memberships'] : [] as $one) {
+        $tier = is_array($one) ? ($one['tier'] ?? null) : null;
+        $kofi = is_array($one) && is_string($one['kofi'] ?? null) && preg_match('/^[0-9a-z]{1,40}$/i', $one['kofi']) ? $one['kofi'] : '';
+        if (!in_array($tier, ['supporter', 'streamer', 'venue'], true) || $kofi === '' || isset($out[$tier])) {
+            continue;
+        }
+        $lengths = [];
+        foreach (is_array($one['lengths'] ?? null) ? $one['lengths'] : [] as $length) {
+            $months = is_array($length) ? ($length['months'] ?? null) : null;
+            $price = is_array($length) && is_string($length['price'] ?? null) ? trim($length['price']) : '';
+            if (is_int($months) && $months >= 1 && $months <= 24 && $price !== '' && strlen($price) <= 16) {
+                $lengths[$months] = ['months' => $months, 'price' => $price];
+            }
+        }
+        ksort($lengths);
+        if ($lengths) {
+            $out[$tier] = ['tier' => $tier, 'kofi' => $kofi, 'lengths' => array_values($lengths)];
+        }
+    }
+    return array_values($out);
+}
+
+/**
  * The released emote packs (emotes.json), by id: {"id","name","kofi","version"} and "size" once the pack's
  * signed file (<id>.psrptemote) is there. A pack with a "from" day comes on that day, like a look; "free"
  * is everybody's, in the apps, and never one of them.
@@ -2095,7 +2127,8 @@ function psrpt_looks_member_read(string $codes, string $member): ?array
     }
     return ['v' => 1, 'tier' => is_string($record['tier'] ?? null) ? $record['tier'] : '', 'want' => max(1, (int) ($record['want'] ?? 1)),
         'until' => (int) ($record['until'] ?? 0), 'name' => is_string($record['name'] ?? null) ? $record['name'] : '',
-        'created' => (int) ($record['created'] ?? 0), 'period' => max(0, (int) ($record['period'] ?? 0)), 'places' => $places];
+        'created' => (int) ($record['created'] ?? 0), 'period' => max(0, (int) ($record['period'] ?? 0)),
+        'wait' => max(0, (int) ($record['wait'] ?? 0)), 'places' => $places];
 }
 
 /** Stores a membership: a whole new file in place of the old one. */
@@ -2207,6 +2240,56 @@ function psrpt_looks_member_pay(string $codes, string $member, string $name, str
 }
 
 /**
+ * A membership bought as a thing of its own in the shop, for oneself or for a friend (a tier for so many months, the
+ * year): never the buyer's own membership, which a monthly tier pays, so a supporter can give one away too. Nobody's
+ * time runs yet: its $days begin when its code is redeemed for the first time ("wait", psrpt_looks_member_key()).
+ * $member names it: a keyed hash of its order, not of an address. Gives the membership (the one there is, when the
+ * shop's message comes again), or null when it could not be stored.
+ */
+function psrpt_looks_member_gift(string $codes, string $member, string $tier, int $want, int $days, int $now): ?array
+{
+    if (psrpt_looks_member_file($codes, $member) === null || $days < 1) {
+        return null;
+    }
+    $lock = psrpt_looks_members_lock($codes);
+    if ($lock === null) {
+        return null;
+    }
+    try {
+        $record = psrpt_looks_member_read($codes, $member);
+        if ($record !== null) {
+            return $record;
+        }
+        $record = ['v' => 1, 'tier' => $tier, 'want' => min(16, max(1, $want)), 'until' => 0, 'name' => '', 'created' => $now,
+            'period' => $days, 'wait' => $days, 'places' => []];
+        return psrpt_looks_member_write($codes, $member, $record) ? $record : null;
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
+}
+
+/**
+ * Until when an installation is paid by its other memberships (0: by none): the time of one it is given begins after
+ * that, so nobody loses days they have already.
+ */
+function psrpt_looks_member_after(string $codes, string $owner, string $member, int $now): int
+{
+    $after = 0;
+    foreach (psrpt_looks_index($codes, $owner) as $code_hash) {
+        $record = json_decode((string) @file_get_contents($codes . DIRECTORY_SEPARATOR . basename($code_hash) . '.json'), true); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - a hash from the installation's own list, under basename()
+        $other = is_array($record) && is_string($record['member'] ?? null) ? $record['member'] : '';
+        $paid = $other === '' || $other === $member ? null : psrpt_looks_member_read($codes, $other);
+        foreach ($paid['places'] ?? [] as $place) {
+            if ($place['until'] >= $now && in_array($owner, $place['owners'], true)) {
+                $after = max($after, $place['until']);
+            }
+        }
+    }
+    return $after;
+}
+
+/**
  * An installation's supporter key in a membership. With $bind, an installation that has no place
  * yet gets one where there is room: one place takes up to PSRPT_LOOKS_OWNERS_PER_CODE
  * installations when the membership has one, else one each. Gives ["member" => "active" with "key"
@@ -2214,7 +2297,7 @@ function psrpt_looks_member_pay(string $codes, string $member, string $name, str
  *
  * @return array{member: string, key?: string, until?: int}
  */
-function psrpt_looks_member_key(string $codes, string $member, string $owner, bool $bind, int $now): array
+function psrpt_looks_member_key(string $codes, string $member, string $owner, bool $bind, int $now, int $after = 0): array
 {
     $lock = psrpt_looks_members_lock($codes);
     if ($lock === null) {
@@ -2226,7 +2309,28 @@ function psrpt_looks_member_key(string $codes, string $member, string $owner, bo
             return ['member' => 'ended'];
         }
         $before = json_encode($record);
+        $begins = $record['wait'] > 0;
+        if ($begins) {
+            // One given away (psrpt_looks_member_gift()): its time begins now, or after what this installation has ($after)
+            if (!$bind) {
+                return ['member' => 'waiting'];
+            }
+            $record['until'] = max($now, $after) + $record['wait'] * 86400;
+            foreach (array_keys($record['places']) as $i) {
+                $record['places'][$i]['until'] = $record['until'];
+            }
+        }
         $waiting = psrpt_looks_member_fill($codes, $record, $now);
+        if ($begins && $waiting > 0) {
+            // The pool has too few ids: no day is lost meanwhile, it begins at the next try that finds them
+            $record['until'] = 0;
+            foreach (array_keys($record['places']) as $i) {
+                $record['places'][$i]['until'] = 0;
+            }
+            psrpt_looks_member_write($codes, $member, $record);
+            return ['member' => 'waiting'];
+        }
+        $record['wait'] = 0;
         $mine = null;
         foreach ($record['places'] as $i => $place) {
             if (in_array($owner, $place['owners'], true)) {
@@ -2418,17 +2522,27 @@ function psrpt_looks_pool_install(string $codes, string $text): array
     }
 }
 
-/** Forgets memberships 90 days after their paid time ran out; their ids are never given again. Gives how many. */
+/**
+ * Forgets memberships 90 days after their paid time ran out, and ones given away that nobody redeemed within four
+ * years; their ids are never given again. Gives how many.
+ */
 function psrpt_looks_members_sweep(string $codes, int $now): int
 {
     $gone = 0;
     foreach (glob($codes . DIRECTORY_SEPARATOR . 'members' . DIRECTORY_SEPARATOR . '*.json') ?: [] as $file) {
         $record = psrpt_looks_member_read($codes, basename($file, '.json'));
-        if ($record !== null && $record['until'] + 90 * 86400 < $now && @unlink($file)) {
+        if ($record !== null && ($record['wait'] > 0 ? $record['created'] + 4 * 365 * 86400 : $record['until'] + 90 * 86400) < $now && @unlink($file)) {
             $gone++;
         }
     }
     return $gone;
+}
+
+/** What a code says of its membership to who looks at it: its tier, the days it was bought for, and whether they wait. */
+function psrpt_looks_member_says(?array $record): array
+{
+    return ['member' => ($record['tier'] ?? '') !== '' ? $record['tier'] : 'Supporter']
+        + (($record['period'] ?? 0) > 0 ? ['member_days' => $record['period']] : []) + (($record['wait'] ?? 0) > 0 ? ['member_waits' => true] : []);
 }
 
 /** The membership one of whose places has this supporter id: [its name, the membership], or null. */
@@ -2483,7 +2597,8 @@ function psrpt_looks_member_revoke(string $codes, string $member, int $now): ?ar
 function psrpt_looks_member_text(string $member, array $record): string
 {
     $text = 'membership ' . substr($member, 0, 12) . '…: ' . ($record['tier'] !== '' ? $record['tier'] : 'no tier') . ', ' . $record['want']
-        . ' place(s), paid until ' . gmdate('Y-m-d', $record['until']) . ' UTC' . ($record['until'] < time() ? ' (ended)' : '')
+        . ' place(s), ' . ($record['wait'] > 0 ? $record['wait'] . ' days that begin with its first redeeming'
+            : 'paid until ' . gmdate('Y-m-d', $record['until']) . ' UTC' . ($record['until'] < time() ? ' (ended)' : ''))
         . ', since ' . gmdate('Y-m-d', $record['created']) . "\n";
     foreach ($record['places'] as $place) {
         $text .= '    ' . ($place['id'] !== '' ? $place['id'] : '(waits for an id)') . ' until ' . gmdate('Y-m-d', $place['until'])
@@ -2867,7 +2982,7 @@ function psrpt_looks_redeemed(string $codes, string $owner, string $code_hash, a
         'emotes' => psrpt_looks_code_emotes($record), 'plates' => psrpt_looks_code_plates($record), 'entrances' => psrpt_looks_code_entrances($record),
         'proofs' => psrpt_looks_proofs($codes, $owner, $_POST['inst'] ?? null, $skins_released, time())]
         + ($set !== '' && $skins ? ['set' => $set] : [])
-        + ($member !== '' ? psrpt_looks_member_key($codes, $member, $owner, true, time()) : []));
+        + ($member !== '' ? psrpt_looks_member_key($codes, $member, $owner, true, time(), psrpt_looks_member_after($codes, $owner, $member, time())) : []));
 }
 
 /**
@@ -3089,7 +3204,7 @@ function psrpt_looks_purchases(string $codes, string $owner, string $mark, array
             continue;
         }
         $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
-        $tier = $member !== '' ? (string) (psrpt_looks_member_read($codes, $member)['tier'] ?? '') : '';
+        $paid = $member !== '' ? psrpt_looks_member_read($codes, $member) : null;
         $set = psrpt_looks_code_set($record);
         $out[] = ['ref' => substr($hash, 0, 16), 'looks' => $looks, 'skins' => $skins, 'skin_credits' => $credits, 'emotes' => $emotes,
             'plates' => $plates, 'entrances' => $entrances,
@@ -3097,7 +3212,7 @@ function psrpt_looks_purchases(string $codes, string $owner, string $mark, array
             'given' => (is_int($record['given'] ?? null) || isset($record['kept'])) && !psrpt_looks_kept_by($record, $mark), 'at' => (int) ($record['created'] ?? 0)]
             + (psrpt_looks_kept_by($record, $mark) ? ['gift' => true] : [])
             + ($set !== '' && $skins ? ['set' => $set] : [])
-            + ($member !== '' ? ['member' => $tier !== '' ? $tier : 'Supporter'] : []);
+            + ($member !== '' ? psrpt_looks_member_says($paid) : []);
     }
     usort($out, fn ($a, $b) => $b['at'] <=> $a['at']);
     return $out;
@@ -3685,10 +3800,12 @@ if ($method !== 'POST') {
     }
     // The next look: its day, its hint and its tease, nothing that names it (psrpt_looks_next())
     $next = psrpt_looks_next($dir);
+    $memberships = psrpt_looks_memberships_list($dir);
     psrpt_looks_answer(200, ['ok' => true, 'looks' => array_values($released), 'skins' => array_values($skins_released),
         'emotes' => array_values(psrpt_looks_emotes_list($dir)), 'plates' => array_values(psrpt_looks_plates_released($dir, $released)),
         'entrances' => array_values(psrpt_looks_entrances_list($dir, $released))]
         + ($sets_released ? ['sets' => array_values($sets_released)] : [])
+        + ($memberships ? ['memberships' => $memberships] : [])
         + ($next !== null ? ['next' => $next] : []));
 }
 
@@ -3733,14 +3850,14 @@ if ($action === 'peek') {
     $owners = is_array($record['owners'] ?? null) ? array_values(array_filter($record['owners'], 'is_string')) : [];
     // As redeem: a look's skin says nothing of itself before the look's day
     $code_skins = array_values(array_filter($code_skins, fn ($s) => isset($skins_released[$s])));
-    $tier = $member !== '' ? (string) (psrpt_looks_member_read($codes, $member)['tier'] ?? '') : '';
+    $paid = $member !== '' ? psrpt_looks_member_read($codes, $member) : null;
     // One of a set's codes: a gift of matching skins names its set (once its skins are out)
     $set = psrpt_looks_code_set($record);
     psrpt_looks_answer(200, ['ok' => true, 'looks' => $looks, 'skins' => $code_skins, 'skin_credits' => $code_credits,
         'emotes' => psrpt_looks_code_emotes($record), 'plates' => psrpt_looks_code_plates($record), 'entrances' => psrpt_looks_code_entrances($record),
         'used' => count($owners), 'most' => psrpt_looks_most($codes, $member)]
         + ($set !== '' && $code_skins ? ['set' => $set] : [])
-        + ($member !== '' ? ['member' => $tier !== '' ? $tier : 'Supporter'] : []));
+        + ($member !== '' ? psrpt_looks_member_says($paid) : []));
 }
 
 if ($action === 'choose') {

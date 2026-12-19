@@ -1874,6 +1874,96 @@ $text = (string) @file_get_contents($log);
 check('no warning, notice or error', preg_match('/(Warning|Notice|Deprecated|Fatal error|Parse error)/', $text) === 0, $text);
 check('no key in the folder', strpos(implode('', array_map('file_get_contents', array_filter(array_merge(glob($work . '/looks/*') ?: [], glob($work . '/looks/counts/*/*') ?: []), 'is_file'))), 'psrpt-s1.') === false);
 
+// ---- A membership bought as a thing of its own, to give away (psrpt_looks_member_gift()): not the buyer's, its days
+// begin when it is redeemed, after the ones its installation has already
+$pool_before = (string) file_get_contents($work . '/looks/codes/pool.txt');
+$gift_ids = array_map(fn () => bin2hex(random_bytes(8)), range(1, 7));
+file_put_contents($work . '/looks/codes/pool.txt', $pool_before . $pool_text($gift_ids, 16));
+$gift = fn (string $order, string $tier, int $want, int $days, int $at = 0) => $lib('return psrpt_looks_member_gift($codes, $in[0], $in[1], $in[2], $in[3], $in[4] ?: time());',
+    [hash('sha256', "a keyed hash of order $order"), $tier, $want, $days, $at])[0];
+$gift_code = fn (string $order) => $lib('return psrpt_looks_code_create($codes, [], "kofi-gift-" . $in[1], $in[0]);', [hash('sha256', "a keyed hash of order $order"), $order])[0];
+$gift_record = fn (string $order) => $lib('return psrpt_looks_member_read($codes, $in[0]);', [hash('sha256', "a keyed hash of order $order")])[0];
+$look_at = fn (string $c) => call($url, 'POST', ['v' => '1', 'action' => 'peek', 'code' => $c]);
+$gives = $b64(random_bytes(32));
+$given_to = $b64(random_bytes(32));
+$near = fn ($a, int $b) => is_int($a) && abs($a - $b) < 120;
+
+// The giver is a supporter themselves, and buys three months of Streamer for a friend
+$gives_own = $lib('return psrpt_looks_member_pay($codes, $in[0], "", "Supporter", 1, 31, time());', [hash('sha256', "a keyed hash of the giver's address")])[0];
+$gives_code = $lib('return psrpt_looks_code_create($codes, [], "kofi-giver", $in[0]);', [hash('sha256', "a keyed hash of the giver's address")])[0];
+[, , $b0] = $redeem($gives_code, $gives);
+$ago = time() - 20 * 86400;
+$made = $gift('A', 'Streamer', 1, 93, $ago);
+$again = $gift('A', 'Streamer', 1, 93);
+$code_a = $gift_code('A');
+check('a membership to give away waits: no time runs, no id of the pool is taken, the shop\'s message again changes nothing',
+    ($made['wait'] ?? 0) === 93 && ($made['until'] ?? -1) === 0 && ($made['places'] ?? null) === [] && ($again['created'] ?? 0) === $ago, [$made, $again]);
+check('the giver\'s own membership is as it was', $near($lib('return psrpt_looks_member_read($codes, $in[0]);', [hash('sha256', "a keyed hash of the giver's address")])[0]['until'] ?? 0,
+    (int) ($gives_own['record']['until'] ?? 0)));
+[$s, , $b] = $look_at((string) $code_a);
+check('its code says what it is: the tier, the days, that they wait, and that nobody used it', $s === 200 && ($b['member'] ?? '') === 'Streamer'
+    && ($b['member_days'] ?? 0) === 93 && ($b['member_waits'] ?? false) === true && ($b['used'] ?? -1) === 0, $b);
+[$s, , $b] = $redeem((string) $code_a, $given_to);
+check('its days begin when the friend redeems it, not when it was bought', $s === 200 && ($b['member'] ?? '') === 'active' && $near($b['until'] ?? 0, time() + 93 * 86400), [$s, $b]);
+$until_a = (int) ($b['until'] ?? 0);
+[$s, , $b] = $redeem((string) $code_a, $b64(random_bytes(32)));
+[$s2, , $b2] = $renew($given_to);
+check('a second computer and a renewal do not begin them anew', ($b['until'] ?? 0) === $until_a && ($b2['until'] ?? 0) === $until_a, [$b, $b2]);
+[, , $b] = $look_at((string) $code_a);
+check('once redeemed its code says so', !isset($b['member_waits']) && ($b['used'] ?? 0) === 2 && ($b['member_days'] ?? 0) === 93, $b);
+
+// The friend has one already: the next begins after it. The giver redeems one for themselves: after their own month
+$gift('B', 'Supporter', 1, 186);
+[$s, , $b] = $redeem((string) $gift_code('B'), $given_to);
+check('a friend who has a membership gets the days after it', $s === 200 && $near($b['until'] ?? 0, $until_a + 186 * 86400), [$s, $b]);
+[, , $b2] = $renew($given_to);
+check('and renews the one that lasts longest', ($b2['until'] ?? 0) === ($b['until'] ?? 1), [$b, $b2]);
+$gift('C', 'Supporter', 1, 365);
+[, , $b] = $redeem((string) $gift_code('C'), $gives);
+check('a year a supporter bought and redeems themselves adds to their own', $near($b['until'] ?? 0, (int) ($gives_own['record']['until'] ?? 0) + 365 * 86400), [$b0, $b]);
+
+// A venue's: a key for each of four consoles, all from the same day. Then the pool is empty: nothing begins, nothing is lost
+$gift('D', 'Venue', 4, 31);
+$code_d = (string) $gift_code('D');
+$consoles = array_map(fn () => $b64(random_bytes(32)), range(1, 5));
+[$s, , $b] = $redeem($code_d, $consoles[0]);
+check('without enough ids of the pool it waits, and no day runs', $s === 200 && ($b['member'] ?? '') === 'waiting' && ($gift_record('D')['wait'] ?? 0) === 31
+    && ($gift_record('D')['until'] ?? -1) === 0, [$b, $gift_record('D')]);
+file_put_contents($work . '/looks/codes/pool.txt', $pool_before . $pool_text(array_merge($gift_ids, array_map(fn () => bin2hex(random_bytes(8)), range(1, 4))), 16));
+[, , $b] = $renew($consoles[0]);
+$venue_keys = [$b['key'] ?? ''];
+foreach ([1, 2, 3] as $n) {
+    [, , $bn] = $redeem($code_d, $consoles[$n]);
+    $venue_keys[] = $bn['key'] ?? '';
+}
+check('with the pool filled it begins: four consoles, four keys, 31 days from now', ($b['member'] ?? '') === 'active' && $near($b['until'] ?? 0, time() + 31 * 86400)
+    && count(array_unique(array_filter($venue_keys))) === 4, [$b, $venue_keys]);
+[$s] = $redeem($code_d, $consoles[4]);
+check('a fifth console gets none', $s === 403, $s);
+
+// Nobody redeems it: kept for four years, then forgotten
+$gift('E', 'Supporter', 1, 31, time() - 3 * 365 * 86400);
+$gift('F', 'Supporter', 1, 31, time() - 4 * 365 * 86400 - 60);
+$lib('return psrpt_looks_members_sweep($codes, time());');
+check('one that waits is kept for four years', $gift_record('E') !== null && $gift_record('F') === null, [$gift_record('E'), $gift_record('F')]);
+check('the operator reads that it waits', strpos($lib('return psrpt_looks_member_text("x", psrpt_looks_member_read($codes, $in[0]));',
+    [hash('sha256', 'a keyed hash of order E')])[0] ?? '', '31 days that begin with its first redeeming') !== false);
+
+// What the shop offers of them: memberships.json, only what is whole
+file_put_contents($work . '/looks/memberships.json', json_encode(['memberships' => [
+    ['tier' => 'streamer', 'kofi' => 'abc123', 'lengths' => [['months' => 3, 'price' => '27 €'], ['months' => 1, 'price' => '9 €'], ['months' => 0, 'price' => '1 €'], ['months' => 6]]],
+    ['tier' => 'venue', 'kofi' => '', 'lengths' => [['months' => 1, 'price' => '29 €']]],
+    ['tier' => 'owner', 'kofi' => 'abc124', 'lengths' => [['months' => 1, 'price' => '1 €']]],
+    ['tier' => 'supporter', 'kofi' => 'abc125', 'lengths' => []],
+]]));
+[$s, , $b] = call($url . '?v=1', 'GET');
+check('the list offers the tiers that have an item and a length, the shortest first', $s === 200 && ($b['memberships'] ?? null) === [['tier' => 'streamer', 'kofi' => 'abc123',
+    'lengths' => [['months' => 1, 'price' => '9 €'], ['months' => 3, 'price' => '27 €']]]], $b['memberships'] ?? null);
+unlink($work . '/looks/memberships.json');
+[, , $b] = call($url . '?v=1', 'GET');
+check('without the file nothing of them', !isset($b['memberships']), array_keys($b ?? []));
+file_put_contents($work . '/looks/codes/pool.txt', $pool_before);
+
 proc_terminate($process);
 proc_close($process);
 
