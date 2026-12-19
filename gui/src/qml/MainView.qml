@@ -167,7 +167,7 @@ Pane {
             rows.push({ items: [hostButton, joinButton, roomsButton] });
         }
         rows.push({ items: [discoveryButton, addConsoleButton] });
-        rows.push({ items: [emptyTryButton, emptyAddButton, emptySearchButton] });
+        rows.push({ items: [emptyAddButton, emptySearchButton] });
         for (let i = 0; i < hostsRepeater.count; ++i) {
             const card = hostsRepeater.itemAt(i);
             if (card && card.shown)
@@ -1845,18 +1845,9 @@ Pane {
                             Layout.topMargin: 6
                             spacing: 10
 
-                            // Nothing here yet to play with: what it is like, with a test picture and one's own phone
-                            PageButton {
-                                id: emptyTryButton
-                                visible: !!Chiaki.phoneTry && Chiaki.phoneTry.possible
-                                kind: "primary"
-                                iconName: "gamepad"
-                                text: qsTr("Try it with your phone…")
-                                onClicked: root.showPhoneTry()
-                            }
-
                             PageButton {
                                 id: emptyAddButton
+                                kind: "primary"
                                 iconName: "plus"
                                 text: qsTr("Add a console by address")
                                 hint: "qrc:/icons/r3.svg"

@@ -630,9 +630,8 @@ final class HostShare: ObservableObject {
     // ---- room controls: the desktop's player menu, room panel and Network page
 
     /**
-     Before sharing starts: the way friends come in, as the settings say it, for a room and for "Try it with another device"
-     alike (TryPage.swift): the meeting point and the STUN server, one's own servers, the relay, the Network page's ports,
-     address and UPnP. Why the relay is left out, or "".
+     Before sharing starts: the way friends come in, as the settings say it: the meeting point and the STUN server, one's own
+     servers, the relay, the Network page's ports, address and UPnP. Why the relay is left out, or "".
      */
     static func wayIn(_ h: OpaquePointer, settings: AppSettings) -> String {
         _ = ct_host_set_network(h, settings.meet ? 1 : 0, settings.stun)

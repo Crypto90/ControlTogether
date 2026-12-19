@@ -211,8 +211,6 @@ fun ConsoleGrid(
     onDelete: ((MyConsole) -> Unit)? = null,
     /** Looking on this network switched on or off (NetworkSearch), as the desktop's pill. */
     onSearch: ((Boolean) -> Unit)? = null,
-    /** "Try it with another device" (TryPage.kt), offered while there is no console yet; null where it cannot be tried now. */
-    onTry: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val away = PsnAway.get(context)
@@ -373,7 +371,7 @@ fun ConsoleGrid(
                     val m = Modifier.weight(1f).fillMaxHeight()
                     when {
                         e == null -> DeviceCard(tv, narrow, m, onShareDevice)
-                        e === EMPTY -> EmptyCard(narrow, searching, m, onTry, onAdd,
+                        e === EMPTY -> EmptyCard(narrow, searching, m, onAdd,
                             onSearch = { NetworkSearch.set(context, true); onSearch?.invoke(true) }, onHowTo = { howTo = true })
                         else -> ConsoleCard(e, narrow, compact, m)
                     }
@@ -689,14 +687,14 @@ private fun DeviceCard(tv: Boolean, narrow: Boolean, modifier: Modifier, onShare
 
 /**
  * No console yet, as the desktop's: looking for it (a spinner for the first seconds), what shows up by
- * itself, after twenty seconds without one what keeps a console out of sight; Try it with another device
- * (what hosting is like, with a test picture), Add a console by address, Search this network (while the
- * search is off), Play on your Steam Deck or PC, and the line for those without a console.
+ * itself, after twenty seconds without one what keeps a console out of sight; Add a console by address,
+ * Search this network (while the search is off), Play on your Steam Deck or PC, and the line for those
+ * without a console.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun EmptyCard(
-    narrow: Boolean, searching: Boolean, modifier: Modifier, onTry: (() -> Unit)?, onAdd: () -> Unit, onSearch: () -> Unit, onHowTo: () -> Unit,
+    narrow: Boolean, searching: Boolean, modifier: Modifier, onAdd: () -> Unit, onSearch: () -> Unit, onHowTo: () -> Unit,
 ) {
     // The spinner turns for the first seconds of looking only, as the desktop's
     var lookedLong by remember { mutableStateOf(false) }
@@ -722,9 +720,7 @@ private fun EmptyCard(
             color = Ct.textSoft, fontFamily = Jakarta, fontSize = 14.sp, lineHeight = 20.sp)
         androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Nothing here yet to play with: what it is like, with a test picture and another device of one's own
-            if (onTry != null) CtButton(TRY_IT, onClick = onTry, icon = "gamepad", padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
-            CtButton("Add a console by address", primary = false, onClick = onAdd, icon = "plus", padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
+            CtButton("Add a console by address", onClick = onAdd, icon = "plus", padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
             if (!searching) CtButton("Search this network", primary = false, onClick = onSearch, icon = "search", padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
             CtButton("Play on your Steam Deck or PC", primary = false, onClick = onHowTo, icon = "console", padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
         }

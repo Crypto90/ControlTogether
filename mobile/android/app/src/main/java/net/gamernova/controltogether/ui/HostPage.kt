@@ -163,8 +163,6 @@ internal fun HostPage(
     hidden: List<net.gamernova.controltogether.OwnSettings.Hidden> = emptyList(),
     /** Set up this PS5, Pair it: the Register or Pair page over this one, which comes back with it ready. */
     onSetUp: (HostSource) -> Unit = {},
-    /** "Try it with another device" (TryPage.kt); null where it cannot be tried now. */
-    onTry: (() -> Unit)? = null,
     onStart: (HostSource, HostSetup) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -455,8 +453,6 @@ internal fun HostPage(
                         )
                     }
                     InvitesCard(publicRoom, web, keep.meet, relay)
-                    // The way a friend comes, tried alone first
-                    if (onTry != null) PillButton(TRY_IT, onTry, kind = "ghost", small = true, icon = "gamepad")
                 }
             }
             Column(

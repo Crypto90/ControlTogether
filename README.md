@@ -305,8 +305,6 @@ Guests never open a port.
 
 It works with ordinary home routers and over IPv6. It does not get through when a router gives every connection a new port ("symmetric NAT", common in mobile networks and with some fibre providers) and the router on the other side is strict as well. While you share, the stream menu says which case you are in. The details are in [docs/nat-traversal.md](docs/nat-traversal.md).
 
-**Want to know before you ask a friend?** Press **Try it with your phone…** on the start page or the Host page and scan the code: your phone joins a test picture the way a friend would, and the app says whether it got in. No console or game is needed. In the apps for phones it is **Try it with another device…**.
-
 For this the app asks a STUN server for your address on the internet (Google's by default) and uses the meeting point at gamernova.net. Both can be changed or switched off under **Settings → Network & invites**, and the meeting point is one small PHP file that you can host yourself: [server/meeting-point](server/meeting-point).
 
 > 💡 **Still no way through?** Put everybody into one virtual network with a mesh VPN such as Tailscale or ZeroTier, enter your VPN address under **Settings → Network & invites → Own internet address** and send that invite.

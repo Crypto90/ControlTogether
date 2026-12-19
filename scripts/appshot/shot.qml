@@ -4,7 +4,7 @@ import "../../gui/src/qml" as App
 
 // One picture of the app's own window (gui/src/qml/Main.qml) on one of its pages, with the stand-in
 // data of qml/org/streetpea/chiaking/Chiaki.qml. render.sh sets page=… (start, host, rooms, join,
-// start:new and start:found, host:new and host:found, regist:new, :signed and :known, try:scan and its other kinds,
+// start:new and start:found, host:new and host:found, regist:new, :signed and :known,
 // stream-first and stream-unreached (the card over the game),
 // settings:<page>, friends, stream, stream-menu, stream-turns, stream-chat, stream-friends, stream-music,
 // stream-overlays, stream-arrange, stream-twitch) and FILMSHOT_SETTLE, so that the
@@ -23,15 +23,6 @@ Item {
     App.Main {
         id: main
         anchors.fill: parent
-
-        // The renderer's overlay has no window's size: the dimmed page under a box is drawn here
-        Rectangle {
-            id: dim
-            anchors.fill: parent
-            z: 5
-            visible: false
-            color: Qt.rgba(5 / 255, 4 / 255, 14 / 255, 0.66)
-        }
     }
     Component.onCompleted: Qt.callLater(open)
     // the page comes at once, not sliding in
@@ -53,13 +44,6 @@ Item {
         switch (parts[0]) {
         case "host": main.showHostDialog(); if (parts[1] === "pc") hostPc.start(); break;
         case "regist": main.showRegistDialog("192.168.1.20", true); break;
-        case "try": {
-            dim.visible = true;
-            // The renderer has no window overlay of its size: the page itself
-            named("PhoneTryDialog").parent = main;
-            main.showPhoneTry();
-            break;
-        }
         case "rooms": main.showJoinDialog(1); break;
         case "join": main.showJoinDialog(0); break;
         case "settings": main.showSettingsDialog(parts[1] || "general", parts[2] || ""); break;

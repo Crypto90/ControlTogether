@@ -1228,6 +1228,17 @@ Item {
         // Somebody got in since: whoever could not before, or another; the words are old news
         onFriendsChanged: if (friends > 0 && session) unreachedClosed = session.coplayUnreached
 
+        function dismiss() {
+            if (failed)
+                unreachedClosed = session ? session.coplayUnreached : 0;
+            else
+                linkClosed = true;
+        }
+        // A controller cannot reach the card's ×: opening the stream menu, which has the link and says
+        // what helps, closes it then (as on a TV)
+        readonly property bool menuOpen: menuController.open
+        onMenuOpenChanged: if (menuOpen && wanted && Chiaki.controllers.length > 0) dismiss()
+
         Connections {
             target: Chiaki
 
@@ -1244,12 +1255,7 @@ Item {
             width: Math.min(470, Math.max(260, view.width - 24))
             session: firstFriendNote.session
             failed: firstFriendNote.failed
-            onClosed: {
-                if (failed)
-                    firstFriendNote.unreachedClosed = firstFriendNote.session ? firstFriendNote.session.coplayUnreached : 0;
-                else
-                    firstFriendNote.linkClosed = true;
-            }
+            onClosed: firstFriendNote.dismiss()
         }
     }
 

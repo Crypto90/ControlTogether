@@ -40,8 +40,6 @@ struct ReachFacts
 	uint16_t web_port = 0;
 	/** The host has a supporter key: the project's relay is theirs to switch on. */
 	bool supporter = false;
-	/** The one who tried is the host's own phone (tryroom.h), which was asked to use mobile data. */
-	bool own_phone = false;
 };
 
 /** For the host: what gets that friend in. */

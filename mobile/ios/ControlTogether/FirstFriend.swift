@@ -253,7 +253,7 @@ struct FirstFriendCard: View {
             }
         } else {
             ForEach(Array(host.helpSteps.enumerated()), id: \.offset) { i, step in
-                HelpStepRow(number: i + 1, step: step, amber: true)
+                HelpStepRow(number: i + 1, step: step)
             }
             Flow(spacing: 10) {
                 messageButton("Copy a message for them")
@@ -281,18 +281,16 @@ struct FirstFriendCard: View {
     }
 }
 
-/// A step with its number in a circle: amber for what helps, the brand's colours for what there is to do.
+/// One thing that helps, with its number in a circle.
 struct HelpStepRow: View {
     let number: Int
     let step: HelpStep
-    var amber = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             ZStack {
-                Circle().fill(amber ? AnyShapeStyle(Ct.wait.opacity(0.16))
-                              : AnyShapeStyle(LinearGradient(colors: [Color(hex: 0x8C52FF), Ct.brandTo], startPoint: .leading, endPoint: .trailing)))
-                Text("\(number)").font(Ct.font(13, .heavy)).foregroundColor(amber ? Ct.wait : .white)
+                Circle().fill(Ct.wait.opacity(0.16))
+                Text("\(number)").font(Ct.font(13, .heavy)).foregroundColor(Ct.wait)
             }
             .frame(width: 26, height: 26)
             VStack(alignment: .leading, spacing: 1) {

@@ -126,8 +126,7 @@ data class HostSetup(
 /**
  * A host made on this device (Native.hostNew), not started yet, as Settings › Hosting and Network &
  * invites have it: the meeting point, one's own servers, web browsers, the relay, the supporter key,
- * the ports and the router (UPnP). The same for sharing (HostShare) and for "Try it with another
- * device" (TryOut), so that what is tried is the way friends come. Why the relay cannot be used, or null.
+ * the ports and the router (UPnP). Why the relay cannot be used, or null.
  */
 internal fun setUpHost(context: Context, keep: Keep, h: Long): String? {
     Native.hostNetwork(h, keep.meet, keep.stun)
@@ -419,8 +418,6 @@ class HostShare(
     }
 
     private fun begin(h: Long): Boolean {
-        // "Try it with another device" just before: its room lets go of the ports first
-        TryOut.waitClosed()
         var answer = Native.hostStart(h, localAddress())
         // The UDP port of Settings › Hosting is taken here (another app has it): any free one then
         if (answer.startsWith("!") && keep.hostPort != 0 && Native.hostPorts(h, 0, 0)) answer = Native.hostStart(h, localAddress())
@@ -748,8 +745,8 @@ class HostShare(
     /** The UI pictures' room: a link, invites and a room code in the right form, which lead to nobody. */
     private fun madeUp(r: HostRoom): HostRoom {
         val invite = r.invite.ifEmpty { "controltogether://192.168.1.20:9410/AbCdEfGhIjKlMnOp" }
-        return r.copy(invite = invite, web = TryOut.DEMO_LINK, code = "2718 2818 2845", codeProblem = "",
-            invites = Invites(internet = invite.replace("192.168.1.20", "203.0.113.7"), lan = invite, web = TryOut.DEMO_LINK))
+        return r.copy(invite = invite, web = DemoRoom.LINK, code = "2718 2818 2845", codeProblem = "",
+            invites = Invites(internet = invite.replace("192.168.1.20", "203.0.113.7"), lan = invite, web = DemoRoom.LINK))
     }
 
     private fun shownOrEmpty(text: String) = if (text.isEmpty()) "" else Rooms.shown(text)
