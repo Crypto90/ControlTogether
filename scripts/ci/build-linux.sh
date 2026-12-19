@@ -70,7 +70,12 @@ cp scripts/qtwebengine_import.qml gui/src/qml/
 # linuxdeploy is unreliable when the AppDir sits on a mounted volume, so keep it in the container
 APPDIR_ROOT="${PSRPT_APPDIR:-/tmp/psrpt-appdir}"
 rm -rf "$APPDIR_ROOT"
-scripts/build-appimage.sh "$APPDIR_ROOT"
+# Update information in the app's AppImage (since 1.3.7, the AppImage catalog's suggestion): AppImage
+# tools (AppImageUpdate, Gear Lever, software centres) find the newest release's .zsync with it and
+# fetch only what changed. The app's own update (Updates & logs) does not use it. Not in
+# controltogether-host's own AppImage: the game computer updates itself (docs/game-computer.md)
+UPDATE_INFORMATION="gh-releases-zsync|${PSRPT_RELEASES:-Crypto90|ControlTogether}|latest|ControlTogether-*-linux-${ARCH}.AppImage.zsync"
+LDAI_UPDATE_INFORMATION="$UPDATE_INFORMATION" scripts/build-appimage.sh "$APPDIR_ROOT"
 
 echo "== Co-play tests"
 # A second try, as on macOS and for the relay: the tests over a long, lossy way depend on timing,
@@ -101,6 +106,8 @@ echo "== Control the game computer by its mode"
 build_appimage/gui/gcdesktop-test
 echo "== The lists QML reads element by element, built once per change"
 build_appimage/gui/listcache-test
+echo "== The looks server's requests a few at a time, the turned-away ones asked again"
+build_appimage/gui/looksfetch-test
 echo "== The mouse pointer drawn into a shared picture"
 build_appimage/gui/pccursor-test
 echo "== HEVC and AV1 on the graphics card (the key frames it tries)"
@@ -133,6 +140,33 @@ mkdir -p dist
 OUT="dist/ControlTogether-${VERSION}-linux-${ARCH}.AppImage"
 mv appimage/chiaki-ng.AppImage "$OUT"
 chmod +x "$OUT"
+
+echo "== Update information and its .zsync"
+# appimagetool made the .zsync for the name it packed under: the release has it under $OUT's name.
+# Its header names the file twice (Filename, URL); the sums after it stay true for the same bytes
+python3 - "appimage/chiaki-ng-${ARCH}.AppImage.zsync" "$OUT.zsync" "$(basename "$OUT")" <<'PY'
+import sys
+data = open(sys.argv[1], 'rb').read()
+head, sep, sums = data.partition(b'\n\n')
+if not sep:
+	sys.exit('the .zsync has no header')
+lines = []
+for line in head.split(b'\n'):
+	if line.startswith((b'Filename: ', b'URL: ')):
+		line = line.split(b': ', 1)[0] + b': ' + sys.argv[3].encode()
+	lines.append(line)
+open(sys.argv[2], 'wb').write(b'\n'.join(lines) + sep + sums)
+PY
+rm -f "appimage/chiaki-ng-${ARCH}.AppImage.zsync"
+# Read from the runtime's .upd_info section: asking the AppImage (--appimage-updateinformation) would start
+# the app under APPIMAGE_EXTRACT_AND_RUN
+embedded="$(readelf -p .upd_info "$OUT" 2>/dev/null | sed -n 's/^ *\[ *[0-9a-f]*\] *//p' | head -n 1)"
+if [ "$embedded" != "$UPDATE_INFORMATION" ]; then
+	echo "The AppImage's update information is \"$embedded\", not \"$UPDATE_INFORMATION\"" >&2
+	exit 1
+fi
+grep -aqx "URL: $(basename "$OUT")" "$OUT.zsync" || { echo "$OUT.zsync does not point to $(basename "$OUT")" >&2; exit 1; }
+grep -aqx "Length: $(stat -c %s "$OUT")" "$OUT.zsync" || { echo "$OUT.zsync is not for this AppImage (its length)" >&2; exit 1; }
 
 echo "== Checking that the AppImage starts"
 # "list" prints the registered consoles and exits; it loads every bundled library on the way

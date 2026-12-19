@@ -353,9 +353,13 @@ private fun Profile(name: String, avatar: ByteArray?, onClick: () -> Unit, small
             .padding(start = 5.dp, end = if (small) 5.dp else 16.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(32.dp).clip(CircleShape).background(Ct.raised), contentAlignment = Alignment.Center) {
-            if (image != null) Image(image, null, contentScale = ContentScale.Crop, modifier = Modifier.size(32.dp))
-            else Text(name.take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.labelLarge)
+        // You as your friends see you: your picture in your nameplate, your controller beside your name (OwnStyle)
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(32.dp).clip(CircleShape).background(Ct.raised), contentAlignment = Alignment.Center) {
+                if (image != null) Image(image, null, contentScale = ContentScale.Crop, modifier = Modifier.size(32.dp))
+                else Text(name.take(1).uppercase().ifEmpty { "?" }, style = MaterialTheme.typography.labelLarge)
+            }
+            net.gamernova.controltogether.PlateImage(net.gamernova.controltogether.OwnStyle.plate, avatar, name, 32.dp)
         }
         if (!small) {
             Spacer(Modifier.size(9.dp))
@@ -363,6 +367,10 @@ private fun Profile(name: String, avatar: ByteArray?, onClick: () -> Unit, small
                 Text("You play as", style = MaterialTheme.typography.bodySmall, color = Ct.textDim, fontSize = 11.sp, lineHeight = 13.sp)
                 Text(name.ifBlank { "Player" }, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(max = 160.dp))
+            }
+            net.gamernova.controltogether.OwnStyle.pad?.let { pad ->
+                Spacer(Modifier.size(10.dp))
+                net.gamernova.controltogether.PadImage(pad, 34.dp, tilt = -9f, skin = net.gamernova.controltogether.OwnStyle.skin, shadow = 2.dp)
             }
         }
     }

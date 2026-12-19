@@ -1052,7 +1052,10 @@ export class FriendsPanel {
     this.stateSelect.addEventListener('change', () => {
       this.fr.myState = this.stateSelect.value;
     });
-    own.append(this.ownAvatar, this.ownName, this.stateSelect);
+    // Your controller as your friends see it beside your name (a skin or your colour, on its shape)
+    this.ownPad = el('span', 'fr-own-pad');
+    this.ownPad.hidden = true;
+    own.append(this.ownAvatar, this.ownName, this.ownPad, this.stateSelect);
 
     this.freeField = field('clock', 'When you\'re free, e.g. “tonight from 8”', 80);
     const commitFree = () => {
@@ -2146,6 +2149,17 @@ export class FriendsPanel {
     this.ownAvatar.setPlate(this.profile.plate || '', this.ownAvatar);
     this.ownName.textContent = this.profile.name || 'No name yet';
     plateName(this.ownName, this.profile.name ? this.profile.plate || '' : '');
+    const padKey = JSON.stringify(this.profile.pad || null);
+    if (this.ownPadKey !== padKey) {
+      this.ownPadKey = padKey;
+      const pad = this.profile.pad;
+      this.ownPad.replaceChildren(...(pad ? [padBadge(this.giftSource, pad, 44)] : []));
+      const name = pad ? padName(this.giftSource, pad) : '';
+      this.ownPad.title = name ? `Your controller, as your friends see it: ${name}` : 'Your controller, as your friends see it';
+      this.ownPad.setAttribute('aria-label', this.ownPad.title);
+      this.ownPad.setAttribute('role', 'img');
+      this.ownPad.hidden = !pad;
+    }
     if (this.stateSelect.value !== fr.myState) this.stateSelect.value = fr.myState;
     if (document.activeElement !== this.freeField.input && this.freeField.input.value !== fr.myFree) this.freeField.input.value = fr.myFree;
     this.offline.hidden = fr.online;

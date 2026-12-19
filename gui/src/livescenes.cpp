@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
+#include "looksfetch.h"
 #include "livescenes.h"
 #include "releaseday.h"
 #include "scenemusic.h"
@@ -1313,8 +1314,7 @@ void LiveScenes::listen(const QString &look, const QString &show)
 		store_net = new QNetworkAccessManager(this);
 	QNetworkRequest request{QUrl(url)};
 	request.setTransferTimeout(20000);
-	QNetworkReply *reply = store_net->get(request);
-	connect(reply, &QNetworkReply::finished, this, [this, reply, serial] {
+	looksfetch::Get(store_net, request, this, [this, serial](QNetworkReply *reply) {
 		reply->deleteLater();
 		if(serial != listening_serial)
 			return;
@@ -1446,17 +1446,18 @@ void LiveScenes::refreshStore()
 	url.setQuery(q);
 	QNetworkRequest request(url);
 	request.setTransferTimeout(15000);
-	QNetworkReply *reply = store_net->get(request);
-	connect(reply, &QNetworkReply::finished, this, [this, reply] {
+	looksfetch::Get(store_net, request, this, [this](QNetworkReply *reply) {
 		reply->deleteLater();
 		const QByteArray body = reply->readAll();
 		const QJsonObject o = QJsonDocument::fromJson(body).object();
 		if(reply->error() != QNetworkReply::NoError || !o.value(QStringLiteral("ok")).toBool())
 		{
 			store_problem = tr("The project's looks could not be listed: %1").arg(StoreError(reply, body));
+			list_retry.Failed("The looks' list", store_problem);
 			emit storeChanged();
 			return;
 		}
+		list_retry.Succeeded();
 		// The released looks newest first, and the next one by its day, hint and tease alone (weeklylook.h)
 		const weeklylook::Answer answer = weeklylook::Parse(o, QDateTime::currentDateTimeUtc().date());
 		// A look the list did not have before came out: the lists of its pieces are asked again (looksReleased)

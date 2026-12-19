@@ -16,6 +16,7 @@
 #include <QVariantMap>
 
 #include "listcache.h"
+#include "looksfetch.h"
 
 class QNetworkAccessManager;
 class Settings;
@@ -251,6 +252,8 @@ class LiveScenes : public QObject
 		void listeningChanged();
 
 	private:
+		/** Its list asked for again soon after a failure (looksfetch.h). */
+		looksfetch::ListRetry list_retry { this, [this] { RefreshDue(); } };
 		/** The lists QML reads element by element, built once per change (listcache.h) */
 		ListCache<QVariantList> looks_cache, store_cache;
 		QVariantList BuildLooks() const;

@@ -1150,7 +1150,30 @@ function friendsProfile() {
  * without one. Skins are the app's (docs/controller-skins.md).
  */
 function friendsPad() {
+  showOwnPad();
   if (friends) friends.setPad(ownPad());
+}
+
+/**
+ * "You join as": your controller as your friends see it (this page's colour on its shape) where the controller's
+ * sign stands, tilted as in their friends list (the app's You play as shows it too); the sign without a colour.
+ */
+function showOwnPad() {
+  const icon = document.querySelector('#pad-status .status-icon');
+  if (!icon) return;
+  if (!icon.sign) icon.sign = icon.firstElementChild;
+  const pad = ownPad();
+  const key = JSON.stringify(pad);
+  if (icon.dataset.pad === key) return;
+  icon.dataset.pad = key;
+  icon.classList.toggle('own-pad', !!pad);
+  if (pad) {
+    icon.replaceChildren(padBadge(null, pad, 34));
+    icon.title = 'Your controller, as your friends see it';
+  } else {
+    icon.replaceChildren(...(icon.sign ? [icon.sign] : []));
+    icon.title = '';
+  }
 }
 
 /** This page's own controller (friends/pad.js): its free colour on its shape, or null. */
@@ -1648,6 +1671,7 @@ function fillYou() {
   }
   warning.hidden = problems.length === 0;
   warning.textContent = problems.join(' ');
+  showOwnPad();
   showAvatar();
   syncNoName();
   syncQuick();

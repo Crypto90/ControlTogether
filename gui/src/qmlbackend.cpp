@@ -1,3 +1,4 @@
+#include "startupmarks.h"
 #include "qmlbackend.h"
 
 #include <QScreen>
@@ -510,9 +511,12 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<QmlSettings>(uri, 1, 0, "ChiakiSettings", {});
     qmlRegisterUncreatableType<StreamSession>(uri, 1, 0, "ChiakiSession", {});
 
+    startupmarks::Mark("the backend begun");
     live_controller = new LiveController(settings, this);
     connect(this, &QmlBackend::sessionChanged, live_controller, &LiveController::SetSession);
+    startupmarks::Mark("the controller part");
     live_scenes = new LiveScenes(settings, this);
+    startupmarks::Mark("the looks");
     connect(this, &QmlBackend::sessionChanged, live_scenes, &LiveScenes::SetSession);
     connect(this, &QmlBackend::reconnectingChanged, live_scenes, [this]() { live_scenes->SetReconnecting(reconnecting()); });
     // The looks of a membership work while a valid supporter key is set: again when the key
@@ -521,6 +525,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(settings_qml, &QmlSettings::codeRedeemed, live_scenes, &LiveScenes::CheckSupporter);
     // Controller skins: every one with a valid supporter key; those a code brought, for good
     live_skins = new LiveSkins(settings, this);
+    startupmarks::Mark("the controller skins kept");
     game_night = new GameNight(this);
     connect(settings_qml, &QmlSettings::supporterChanged, live_skins, &LiveSkins::CheckSupporter);
     connect(settings_qml, &QmlSettings::skinsRedeemed, live_skins, &LiveSkins::TakeCode);
@@ -534,10 +539,12 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     twitch = new TwitchClient(settings, this);
     // The premium emote packs' pictures and sounds, fetched and kept (docs/emotes.md)
     live_emotes = new LiveEmotes(this);
+    startupmarks::Mark("the emote packs kept");
     // What decorates nameplates' rings: pictures fetched, checked and kept when a nameplate is drawn
     live_plate_art = new LivePlateArt(this);
     // The premium entrances' drawings and sounds, fetched and kept (docs/entrances.md)
     live_entrances = new LiveEntrances(this);
+    startupmarks::Mark("the entrances kept");
     // A look that came out while the app runs (the store list has a new one): the lists of its skin, nameplate,
     // emote pack and entrance at once, not hours later
     connect(live_scenes, &LiveScenes::looksReleased, this, [this]() {
@@ -580,6 +587,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // app; macOS asks again for each differently signed build, so there it is a file only this
     // user can read, next to the data.
     friends_client = new FriendsClient(this);
+    startupmarks::Mark("the friends");
 #ifdef Q_OS_MACOS
     const QString friends_secret;
 #else
@@ -630,6 +638,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     });
     // Programs on this computer that run the sessions (docs/automation.md): off unless switched on
     automation = new AutomationServer(this);
+    startupmarks::Mark("the shop codes");
     automation->SetAppVersion(QCoreApplication::applicationVersion());
     automation_target = std::make_unique<SessionAutomation>();
     automation->SetTarget(automation_target.get());
@@ -666,6 +675,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
             device_check->stopAll();
     });
     app_updater = new AppUpdater(this);
+    startupmarks::Mark("the tray");
     // The new version is in place and starts once this app has gone
     connect(app_updater, &AppUpdater::restarting, this, []() {
         QTimer::singleShot(600, qApp, &QCoreApplication::quit);
@@ -706,6 +716,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     connect(settings_qml, &QmlSettings::audioVolumeChanged, this, &QmlBackend::updateAudioVolume);
     connect(settings_qml, &QmlSettings::coplayMusicChanged, this, &QmlBackend::updateRoomMusic);
     initOverlay();
+    startupmarks::Mark("the overlay");
     connect(settings_qml, &QmlSettings::placeboChanged, window, &QmlMainWindow::updatePlacebo);
     // frame delivery switches during a stream, at the next draw
     connect(settings_qml, &QmlSettings::directFrameMappingChanged, window, &QmlMainWindow::updatePlacebo);

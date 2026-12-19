@@ -16,9 +16,12 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -119,6 +122,8 @@ object PadPictures {
     private val waiting = HashMap<String, MutableList<CompletableDeferred<ImageBitmap?>>>()
     /** The game night's cards asked for (ctPad.card), by id: each its PNG, or null. */
     private val cards = HashMap<String, CompletableDeferred<ByteArray?>>()
+    /** Pictures in their nameplates asked for (ctPad.plate), by id, with their keys. */
+    private val plates = HashMap<String, Pair<String, CompletableDeferred<ImageBitmap?>>>()
     private val beforeReady = ArrayList<String>()
     private val idle = Runnable { stop() }
 
@@ -170,6 +175,29 @@ object PadPictures {
             main.postDelayed(idle, 120_000)
         }
         return withTimeoutOrNull(30_000) { done.await() }
+    }
+
+    /**
+     * A picture in its nameplate, still, as friends see one round it (You play as): `avatar` (a JPEG, null for the
+     * initial of `name` on the brand's colours), `size` the picture's diameter in pixels; the ring's room round it
+     * (nameplates.js ROOM, 4.2 times). Null without a nameplate the page knows.
+     */
+    suspend fun plate(context: Context, plateId: String, avatar: ByteArray?, name: String, size: Int): ImageBitmap? {
+        if (plateId.isEmpty()) return null
+        val k = "plate|$plateId|$size|${name.take(1)}|" + (avatar?.let { java.util.Arrays.hashCode(it) } ?: 0)
+        pictures.get(k)?.let { return it }
+        val done = CompletableDeferred<ImageBitmap?>()
+        withContext(Dispatchers.Main) {
+            val id = "p" + (++seq)
+            plates[id] = k to done
+            val b64 = avatar?.let { Base64.encodeToString(it, Base64.NO_WRAP) } ?: ""
+            val call = "ctPad.plate(${JSONObject.quote(id)}, ${JSONObject.quote(plateId)}, ${JSONObject.quote(b64)}, ${JSONObject.quote(name)}, $size)"
+            start(context)
+            if (ready) view?.evaluateJavascript(call, null) else beforeReady.add(call)
+            main.removeCallbacks(idle)
+            main.postDelayed(idle, 120_000)
+        }
+        return withTimeoutOrNull(20_000) { done.await() }
     }
 
     /** A skin's file: kept here, or from the looks server (checked); null when neither has it. */
@@ -241,6 +269,8 @@ object PadPictures {
         waiting.clear()
         cards.values.forEach { it.complete(null) }
         cards.clear()
+        plates.values.forEach { it.second.complete(null) }
+        plates.clear()
     }
 
     private class Bridge {
@@ -259,6 +289,18 @@ object PadPictures {
                 "plateArtWanted" -> main.post {
                     val v = view ?: return@post
                     Plates.wanted(v.context, m) { b64 -> view?.evaluateJavascript("ctPad.plateArt(${JSONObject.quote(b64)})", null) }
+                }
+                "plate" -> {
+                    val png = m.optString("png")
+                    val image = if (png.isEmpty()) null else runCatching {
+                        val b = Base64.decode(png, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap()
+                    }.getOrNull()
+                    main.post {
+                        val (k, done) = plates.remove(m.optString("id")) ?: return@post
+                        if (image != null) pictures.put(k, image)
+                        done.complete(image)
+                    }
                 }
                 "card" -> {
                     val png = m.optString("png")
@@ -300,4 +342,35 @@ fun PadImage(pad: PadLook?, width: Dp, modifier: Modifier = Modifier, tilt: Floa
             modifier = Modifier.width(width).offset(y = shadow).blur(shadow, BlurredEdgeTreatment.Unbounded))
         Image(picture, contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.width(width))
     }
+}
+
+/**
+ * One's own controller and nameplate as friends see them (You play as), kept current by MainActivity (at the
+ * start, and as one's look changes: LooksWeb.onLookChanged), so the start page's header follows at once.
+ */
+object OwnStyle {
+    var pad by mutableStateOf<PadLook?>(null)
+    var skin by mutableStateOf<ByteArray?>(null)
+    var plate by mutableStateOf("")
+
+    fun refresh(keep: Keep) {
+        val p = keep.ownPad()
+        pad = p
+        skin = if (p?.skin == true) keep.keptSkin(p.id) else null
+        plate = keep.ownPlate()
+    }
+}
+
+/**
+ * A picture in its nameplate (PadPictures.plate): `size` the picture's diameter; the ring stands round it, over
+ * what is around (the picture itself is in it too). Nothing until it is drawn, or without a nameplate.
+ */
+@Composable
+fun PlateImage(plateId: String, avatar: ByteArray?, name: String, size: Dp, modifier: Modifier = Modifier) {
+    if (plateId.isEmpty()) return
+    val context = LocalContext.current
+    val px = with(LocalDensity.current) { size.roundToPx() }
+    val image by produceState<ImageBitmap?>(null, plateId, avatar, name, px) { value = PadPictures.plate(context, plateId, avatar, name, px) }
+    val picture = image ?: return
+    Image(picture, contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier.requiredSize(size * 4.2f))
 }

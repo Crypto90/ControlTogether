@@ -393,6 +393,22 @@
   gap: 10px;
 }
 
+/* Your controller as your friends see it (panel.js renderLists), tilted as in their rows */
+.fr-own-pad {
+  flex: none;
+  display: flex;
+  transform: rotate(-9deg);
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.fr-own-pad:hover {
+  transform: rotate(-2deg) scale(1.14);
+}
+
+.fr-own-pad[hidden] {
+  display: none;
+}
+
 .fr-own-name {
   flex: 1;
   min-width: 0;

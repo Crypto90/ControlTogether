@@ -71,10 +71,12 @@ set(SOURCE_FILES
 	include/skins.h
 	src/skins.cpp
 	include/liveskins.h
+	include/looksfetch.h
 	include/liveemotes.h
 	include/liveplateart.h
 	include/liveentrances.h
 	src/liveskins.cpp
+	src/looksfetch.cpp
 	src/liveemotes.cpp
 	src/liveplateart.cpp
 	src/liveentrances.cpp
@@ -575,6 +577,11 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(listcache-test "${CMAKE_SOURCE_DIR}/test/listcache.cpp" include/listcache.h)
 	target_include_directories(listcache-test PRIVATE include)
 	target_link_libraries(listcache-test Qt::Core)
+	# The looks server's requests a few at a time, the turned-away ones asked again (test/looksfetch.cpp,
+	# gui/include/looksfetch.h): a new installation's eighty at once were turned away in 1.3.0 to 1.3.6
+	add_executable(looksfetch-test "${CMAKE_SOURCE_DIR}/test/looksfetch.cpp" include/looksfetch.h src/looksfetch.cpp)
+	target_include_directories(looksfetch-test PRIVATE include)
+	target_link_libraries(looksfetch-test Qt::Core Qt::Network)
 	# The mouse pointer drawn into a shared picture: its tip, the edges, the byte orders (test/pccursor.cpp)
 	add_executable(pccursor-test "${CMAKE_SOURCE_DIR}/test/pccursor.cpp" include/pccursor.h src/pccursor.cpp)
 	target_include_directories(pccursor-test PRIVATE include)

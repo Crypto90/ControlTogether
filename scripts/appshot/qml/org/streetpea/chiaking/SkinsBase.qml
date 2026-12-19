@@ -12,6 +12,8 @@ QtObject {
     property string entrance: ""
     property var entrances: []
     property var shown: ({})
+    /** One's controller as friends see it (LiveSkins.ownPad). */
+    property var ownPad: ({})
     property bool supporter: false
     property var credits: []
     property var colours: []

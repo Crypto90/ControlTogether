@@ -91,6 +91,12 @@ export class LookStore {
     this.queue = [];
     this.notice = null;
     this.storeDue = false;
+    // A list that failed is asked again after 1, 2, 4 ... minutes, an hour at most (looksfetch::ListRetry):
+    // the first one failing left "New this week" away for six hours
+    this.failures = 0;
+    this.retryTimer = null;
+    this.later = o.setTimeout || ((fn, ms) => setTimeout(fn, ms));
+    this.cancel = o.clearTimeout || ((t) => clearTimeout(t));
     this.weeklyDue = false;
     this.dayUtc = todayUtc();
     this.dayLocal = new Date().toDateString();
@@ -174,6 +180,18 @@ export class LookStore {
 
   // ------------------------------------------------------------ the list
 
+  /** The list asked for again soon after a failure (looksfetch::ListRetry): 1, 2, 4 ... minutes, an hour at most. */
+  retryList() {
+    const minutes = Math.min(2 ** Math.min(this.failures, 6), 60);
+    this.failures++;
+    if (this.retryTimer) this.cancel(this.retryTimer);
+    this.retryTimer = this.later(() => {
+      this.retryTimer = null;
+      this.refreshDue();
+    }, minutes * 60 * 1000);
+    console.warn(`The looks' list could not be fetched (${this.failures} times now): asked again in ${minutes} min`);
+  }
+
   /** The project's list (LiveScenes::refreshStore). */
   async refreshStore() {
     const r = await lookCall('list', {}, 30000);
@@ -185,9 +203,13 @@ export class LookStore {
     }
     if (!a || !a.ok) {
       this.problem = `The project's looks could not be listed: ${storeError(r)}`;
+      this.retryList();
       this.onChange();
       return;
     }
+    this.failures = 0;
+    if (this.retryTimer) this.cancel(this.retryTimer);
+    this.retryTimer = null;
     const answer = parseList(a, todayUtc());
     this.list = answer.looks;
     this.nextRaw = answer.next;

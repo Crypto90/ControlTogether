@@ -10,7 +10,10 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <vector>
+
 #include "listcache.h"
+#include "looksfetch.h"
 
 class QNetworkAccessManager;
 
@@ -41,6 +44,8 @@ class LiveEntrances : public QObject
 		explicit LiveEntrances(QObject *parent = nullptr, const QString &content_key = QString());
 
 		int revision() const { return rev; }
+		/** Whether the kept files are read (they are, a moment after the start: LoadKept). */
+		bool KeptLoaded() const { return kept_loaded; }
 		QVariantList entranceData() const;
 		/** The entrances that came as data, as "id@version": dataJson() gives each one's data. */
 		Q_INVOKABLE QStringList dataKeys() const;
@@ -78,6 +83,8 @@ class LiveEntrances : public QObject
 		void changed();
 
 	private:
+		/** Its list asked for again soon after a failure (looksfetch.h). */
+		looksfetch::ListRetry list_retry { this, [this] { refresh(); } };
 		/** The lists QML reads element by element, built once per change (listcache.h) */
 		ListCache<QVariantList> data_cache;
 		QVariantList BuildEntranceData() const;
@@ -92,10 +99,23 @@ class LiveEntrances : public QObject
 			QByteArray font;
 			QString family;
 		};
+		/** A kept file read on another thread (LoadKept); its typeface is registered by Keep(). */
+		struct KeptEntrance
+		{
+			QString id;
+			Entrance entrance;
+			QByteArray font;
+		};
 
 		static QString Folder();
 		static QString FilePath(const QString &id, int version);
+		/** The kept files on a thread of their own (inbackground.h), then the list: it compares with them. */
 		void LoadKept();
+		/** Checks a file (signature, form): its entrance and its typeface (not yet registered), or why not. Any thread. */
+		static bool Read(const QByteArray &file, const QString &id, const QString &key, Entrance *entrance, QByteArray *font, QString *why);
+		/** Takes a checked entrance unless a newer one is here (true: taken), its typeface registered; on the window's thread,
+		 * without changed(). */
+		bool Keep(const QString &id, Entrance entrance, const QByteArray &font);
 		void Fetch(const QString &id, int version);
 
 		QString key;
@@ -107,6 +127,9 @@ class LiveEntrances : public QObject
 		QSet<QString> fetching;
 		qint64 listed_at = 0;
 		bool listing = false;
+		/** The kept files read (LoadKept); a list asked for before waits for them. */
+		bool kept_loaded = false;
+		bool list_waits = false;
 		int rev = 0;
 };
 

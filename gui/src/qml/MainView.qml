@@ -736,11 +736,24 @@ Pane {
                 contentItem: RowLayout {
                     spacing: 10
 
-                    C.Avatar {
+                    // You as your friends see you: your picture in your nameplate (moving while pointed at)
+                    Item {
                         Layout.preferredWidth: 32
                         Layout.preferredHeight: 32
-                        source: Chiaki.settings.coplayAvatarUrl
-                        name: Chiaki.settings.coplayName || "?"
+
+                        C.Avatar {
+                            id: youPicture
+                            anchors.fill: parent
+                            source: Chiaki.settings.coplayAvatarUrl
+                            name: Chiaki.settings.coplayName || "?"
+                        }
+
+                        C.Nameplate {
+                            anchors.centerIn: youPicture
+                            radius: youPicture.width / 2
+                            plateId: Chiaki.skins ? Chiaki.skins.plate : ""
+                            running: profileButton.hovered || profileButton.visualFocus
+                        }
                     }
 
                     ColumnLayout {
@@ -761,6 +774,20 @@ Pane {
                             color: C.Theme.text
                             text: Chiaki.settings.coplayName || qsTr("Set your name and picture")
                         }
+                    }
+
+                    // ... and your controller beside your name, as in their friends list (a skin or your colour)
+                    C.PadBadge {
+                        id: youPad
+                        readonly property var own: Chiaki.skins ? Chiaki.skins.ownPad : null
+                        visible: !consolePane.narrow && !!own && !!own.kind
+                        Layout.preferredWidth: 34
+                        Layout.preferredHeight: Math.round(34 * 672 / 868)
+                        pad: own && own.kind ? own : null
+                        rotation: profileButton.hovered || profileButton.visualFocus ? -2 : -9
+                        scale: profileButton.hovered || profileButton.visualFocus ? 1.1 : 1
+                        Behavior on rotation { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
+                        Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutBack } }
                     }
                 }
             }

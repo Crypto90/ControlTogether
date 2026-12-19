@@ -13,6 +13,7 @@
 int real_main(int argc, char *argv[]);
 int main(int argc, char *argv[]) { return real_main(argc, argv); }
 
+#include "startupmarks.h"
 #include "pcinput.h"
 #include <streamsession.h>
 #include <settings.h>
@@ -285,7 +286,9 @@ int real_main(int argc, char *argv[])
 #ifdef CHIAKI_HAVE_WEBENGINE
 	QtWebEngineQuick::initialize();
 #endif
+	startupmarks::Clock();
 	QApplication app(argc, argv);
+	startupmarks::Mark("the app");
 	// Guests' mouse and keyboard reach a game on this computer only while none of our windows is in front (Linux)
 	PcInput::SetAppInFront([] { return QGuiApplication::applicationState() == Qt::ApplicationActive; });
 
@@ -363,6 +366,7 @@ int real_main(int argc, char *argv[])
 	if(parser.isSet(profile_option))
 		settings.SetCurrentProfile(parser.value(profile_option));
 	Settings alt_settings(parser.isSet(profile_option) ? "" : settings.GetCurrentProfile());
+	startupmarks::Mark("the settings");
 	if(!settings.GetCurrentProfile().isEmpty())
 		QGuiApplication::setApplicationDisplayName(QString("ControlTogether:%1").arg(settings.GetCurrentProfile()));
 	bool use_alt_settings = false;

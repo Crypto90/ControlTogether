@@ -4,6 +4,16 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.3.7
+
+- **A faster start.** The app for computers read every kept look's piece (controller skins, emote packs, entrances) before its window could answer, and made two hidden shops that it made anew whenever a list changed. Now the pieces load beside the window and each shop is made when it first opens: on a Windows computer that took 11 seconds, the window answers after under 4.
+- **You, as your friends see you.** *You play as* on the start page shows your picture in your nameplate and your controller beside your name (your skin, or your colour, on your controller's shape), and your own row in Friends shows your controller too: just as your friends see you in their list. On the page for web browsers, your controller in your colour stands in *You join as* and in Friends. In the apps for computers, phones, tablets and TVs, and on the page for web browsers.
+- **Bring your friends without an empty band.** Where the Kindred set's picture could not come (the looks server out of reach), the card showed an empty band over its words; now the picture shows once it is there. In every app.
+- **Connect a controller.** The stream scenes' steps for viewers said "Plug in a controller" on the phones; they say "Connect a controller" now, as in the app for computers: by cable or Bluetooth.
+- **Looks come even on a busy day.** A new installation asked the looks server for every look's piece at once, and many were turned away until the next round, hours later. Now a few go at a time, and one turned away is asked again after a few seconds; a list of looks that could not come is asked again after a minute, then two, four and so on, instead of six hours later. In the apps for computers, phones, tablets and TVs.
+- **The store pictures of today.** The pictures of the AppImage catalog and Discover show the app as it is now, a look's whole set among them, and its description tells about the looks, skins, nameplates, emotes and entrances.
+- **The AppImage updates with AppImage tools too.** It carries its update information, and each release a .zsync file beside it: AppImageUpdate, Gear Lever and software centres that know AppImages update it by fetching only what changed. The app's own update in *Updates & logs* stays as it was.
+
 ## 1.3.6
 
 - **Smooth look pictures.** Wherever a look shows its scenes one after another (a look's card under the pointer in the shop, a look's page, a gift card) and wherever the shop's banner goes on to the next look, the picture flickered between them: the one going changed before the next was there, or both faded at once and the card's ground showed through. Now the next picture loads behind, unseen, and fades in over the one showing, which stays whole until it is covered. In the apps for computers, phones, tablets and TVs, and on the page for web browsers.

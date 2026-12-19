@@ -85,14 +85,38 @@ Item {
             const view = stage.named("StreamView");
             switch (stage.page) {
             case "stream-menu":
-            case "stream-turns":
             case "stream-gc": Chiaki.window.menuRequested(); break;
+            case "stream-turns": Chiaki.window.menuRequested(); turnsScroll.start(); break;
             case "stream-chat": stage.liftWindow("StreamChatPanel", (w) => Chiaki.window.chatRequested()); break;
             case "stream-friends": stage.liftWindow("StreamFriendsWindow", (w) => w.open = true); break;
             case "stream-music": stage.liftWindow("StreamMusicWindow", (w) => w.open = true); break;
             case "stream-overlays": stage.liftWindow("StreamSettingsWindow", (w) => w.page = "overlays"); break;
             case "stream-arrange": view.hud.editing = true; break;
             }
+        }
+    }
+
+    // stream-turns: the menu scrolled to Who controls (taking turns and the clock), below React and the music since 1.3
+    Timer {
+        id: turnsScroll
+        // once the menu stands (it slides open and lays itself out first)
+        interval: 2000
+        onTriggered: {
+            // every "Who controls" (the menu is in the stream view twice: docked, and as its window), and of the scroll
+            // areas round them the tallest: the one on the screen
+            const headings = [];
+            stage.walk(main, (o) => { if (o.text === "Who controls" && typeof o.mapToItem === "function") headings.push(o); return false; });
+            let best = null;
+            for (const h of headings) {
+                for (let f = h.parent; f; f = f.parent) {
+                    if (f.contentItem !== undefined && f.contentY !== undefined && f.contentHeight > f.height && (!best || f.height > best.flick.height))
+                        best = { flick: f, heading: h };
+                }
+            }
+            if (!best)
+                return;
+            const y = best.heading.mapToItem(best.flick.contentItem, 0, 0).y;
+            best.flick.contentY = Math.max(0, Math.min(best.flick.contentHeight - best.flick.height, y - 14));
         }
     }
 

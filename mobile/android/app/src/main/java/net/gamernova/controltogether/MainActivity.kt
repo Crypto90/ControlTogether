@@ -1435,7 +1435,10 @@ class MainActivity : ComponentActivity() {
         keyMouse.applyKeys(keep.keysJson)
         startSessionSettings() // the desktop's session settings (the end of this file)
         // One's controller chosen anew on Controller skins: friends see it next to the name
+        // and You play as on the start page (OwnStyle), from the start
+        OwnStyle.refresh(keep)
         LooksWeb.onLookChanged = {
+            OwnStyle.refresh(keep)
             friends?.setPad(keep.ownPad())
             friends?.setPlate(keep.ownPlate())
         }

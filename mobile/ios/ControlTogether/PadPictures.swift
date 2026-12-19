@@ -97,6 +97,8 @@ final class PadPictures: NSObject, WKScriptMessageHandler {
     private var beforeReady: [String] = []
     /// The game night's cards asked for (ctPad.card), by id: each gets its PNG, or nil.
     private var cards: [String: (Data?) -> Void] = [:]
+    /// Pictures in their nameplates asked for (ctPad.plate), by id, with their keys.
+    private var plates: [String: (String, (UIImage?) -> Void)] = [:]
     private var idle: DispatchWorkItem?
 
     private func key(_ pad: PadLook, _ width: Int, _ skin: Data?) -> String {
@@ -159,6 +161,28 @@ final class PadPictures: NSObject, WKScriptMessageHandler {
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in self?.cards.removeValue(forKey: id)?(nil) }
     }
 
+    /**
+     * A picture in its nameplate, still, as friends see one round it (You play as): `avatar` (a JPEG, nil for the
+     * initial of `name` on the brand's colours), `size` the picture's diameter in pixels; the ring's room round it
+     * (nameplates.js ROOM, 4.2 times). Nil without a nameplate the page knows.
+     */
+    func plate(_ plateId: String, avatar: Data?, name: String, size: Int, done: @escaping (UIImage?) -> Void) {
+        guard !plateId.isEmpty else { return done(nil) }
+        let k = "plate|\(plateId)|\(size)|\(name.prefix(1))|\(avatar?.hashValue ?? 0)"
+        if let image = pictures.object(forKey: k as NSString) { return done(image) }
+        seq += 1
+        let id = "p\(seq)"
+        plates[id] = (k, done)
+        let call = "ctPad.plate(\(jsQuote(id)), \(jsQuote(plateId)), \(jsQuote(avatar?.base64EncodedString() ?? "")), \(jsQuote(name)), \(size))"
+        start()
+        if ready { view?.evaluateJavaScript(call) } else { beforeReady.append(call) }
+        idle?.cancel()
+        let stop = DispatchWorkItem { [weak self] in self?.stop() }
+        idle = stop
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120, execute: stop)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.plates.removeValue(forKey: id)?.1(nil) }
+    }
+
     /// A skin's file: kept here (any version, the newest), or from the looks server (checked).
     private func skinFile(_ id: String, done: @escaping (Data?) -> Void) {
         if let f = fetched[id] { return done(f) }
@@ -212,6 +236,9 @@ final class PadPictures: NSObject, WKScriptMessageHandler {
         let asking = Array(cards.values)
         cards.removeAll()
         asking.forEach { $0(nil) }
+        let framed = Array(plates.values)
+        plates.removeAll()
+        framed.forEach { $0.1(nil) }
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -227,6 +254,13 @@ final class PadPictures: NSObject, WKScriptMessageHandler {
         case "plateArtWanted":
             // ... and what decorates their rings: their files, checked here (Plates)
             Plates.wanted(m) { [weak self] data in self?.view?.evaluateJavaScript("ctPad.plateArt(\(jsQuote(data)))") }
+        case "plate":
+            guard let (k, done) = plates.removeValue(forKey: m["id"] as? String ?? "") else { return }
+            let png = m["png"] as? String ?? ""
+            // At the screen's scale: `size` was in pixels
+            let image = Data(base64Encoded: png).flatMap { UIImage(data: $0, scale: UIScreen.main.scale) }
+            if let image { pictures.setObject(image, forKey: k as NSString) }
+            done(image)
         case "card":
             let png = m["png"] as? String ?? ""
             cards.removeValue(forKey: m["id"] as? String ?? "")?(png.isEmpty ? nil : Data(base64Encoded: png))
@@ -281,6 +315,64 @@ struct PadImage: View {
         }
         let px = Int((width * UIScreen.main.scale).rounded())
         PadPictures.shared.picture(pad, width: px, skin: skin) { got in
+            image = got
+            shownFor = want
+        }
+    }
+}
+
+/**
+ * One's own controller and nameplate as friends see them (You play as), kept current by the app's model (at the
+ * start, and as one's look changes), so the start page's header follows at once.
+ */
+final class OwnStyle: ObservableObject {
+    static let shared = OwnStyle()
+    /// A skin's file comes from where PadPictures keeps it (or the looks server): no file here.
+    @Published var pad: PadLook?
+    @Published var plate = ""
+
+    func refresh(_ settings: AppSettings) {
+        pad = settings.ownPad()
+        plate = settings.ownPlate()
+    }
+}
+
+/**
+ * A picture in its nameplate (PadPictures.plate): `size` the picture's diameter in points; the ring stands round
+ * it, over what is around (the picture itself is in it too). Nothing until it is drawn, or without a nameplate.
+ */
+struct PlateImage: View {
+    let plateId: String
+    let avatar: Data?
+    let name: String
+    let size: CGFloat
+    @State private var image: UIImage?
+    @State private var shownFor = ""
+
+    var body: some View {
+        let want = "\(plateId)|\(size)|\(name.prefix(1))|\(avatar?.hashValue ?? 0)"
+        Group {
+            if let image, shownFor == want, !plateId.isEmpty {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size * 4.2, height: size * 4.2)
+            }
+        }
+        .frame(width: size, height: size)
+        .onAppear { load(want) }
+        .onChange(of: want) { load($0) }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
+    private func load(_ want: String) {
+        guard !plateId.isEmpty else {
+            image = nil
+            return
+        }
+        let px = Int((size * UIScreen.main.scale).rounded())
+        PadPictures.shared.plate(plateId, avatar: avatar, name: name, size: px) { got in
             image = got
             shownFor = want
         }

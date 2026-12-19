@@ -1,3 +1,4 @@
+#include "startupmarks.h"
 #include "qmlmainwindow.h"
 #include "roommusicfiles.h"
 #include "framegen.h"
@@ -3818,7 +3819,9 @@ void QmlMainWindow::setSettings(Settings *new_settings)
 
 void QmlMainWindow::show()
 {
+    startupmarks::Mark("the backend");
     QQmlComponent component(qml_engine, QUrl(QStringLiteral("qrc:/Main.qml")));
+    startupmarks::Mark("the pages loaded");
     if (!component.isReady()) {
         qCCritical(chiakiGui) << "Component not ready\n" << component.errors();
         // Say why instead of closing without a word (0.4.0 to 0.4.2 on Windows and Linux)
@@ -3834,6 +3837,9 @@ void QmlMainWindow::show()
     QVariantMap props;
     props[QStringLiteral("parent")] = QVariant::fromValue(quick_window->contentItem());
     quick_item = qobject_cast<QQuickItem*>(component.createWithInitialProperties(props));
+    startupmarks::Mark("the pages made");
+    // the first picture on the screen, once
+    connect(quick_window, &QQuickWindow::afterRendering, this, [] { static bool once = false; if (!once) { once = true; startupmarks::Mark("the first picture"); } }, Qt::DirectConnection);
     if (!quick_item) {
         qCCritical(chiakiGui) << "Failed to create root item\n" << component.errors();
         QMetaObject::invokeMethod(QGuiApplication::instance(), &QGuiApplication::quit, Qt::QueuedConnection);
@@ -5813,6 +5819,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         (new MainThreadWatchdog())->setParent(this);
         qCInfo(chiakiGui) << "Main thread watchdog on: logs when the GUI thread is held more than 100 ms";
     }
+    startupmarks::Mark("the window begun");
     render_backend = settings->GetRenderBackend();
     setSurfaceType(render_backend == RenderBackend::Vulkan ? QWindow::VulkanSurface : QWindow::OpenGLSurface);
     qparams = {};
@@ -5943,6 +5950,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
         }
         settings->SetVulkanStartupPending(true);
         settings->Sync();
+        startupmarks::Mark("Vulkan's start noted");
 
         const char *vk_exts[] = {
             nullptr,
@@ -5973,6 +5981,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             .num_opt_extensions = 1,
         };
         placebo_vk_inst = pl_vk_inst_create(placebo_log, &vk_inst_params);
+        startupmarks::Mark("the Vulkan instance");
         if (!placebo_vk_inst) {
             fallbackToOpenGL(QStringLiteral("Failed to create Vulkan instance"));
         } else {
@@ -6017,6 +6026,7 @@ void QmlMainWindow::init(Settings *settings, bool exit_app_on_stream_exit)
             .num_opt_extensions = 4,
         };
         placebo_vulkan = pl_vulkan_create(placebo_log, &vulkan_params);
+        startupmarks::Mark("the Vulkan device");
         if (!placebo_vulkan) {
             fallbackToOpenGL(QStringLiteral("Failed to create Vulkan device"));
         } else {
@@ -6086,6 +6096,7 @@ renderer_backend_ready:
         .log = placebo_log,
         .max_total_size = 10 << 20, // 10 MB
     };
+    startupmarks::Mark("the graphics device");
     placebo_cache = pl_cache_create(&cache_params);
     pl_gpu_set_cache(placeboGpu(), placebo_cache);
     FILE *file = fopen(qPrintable(shader_cache_path()), "rb");
@@ -6110,6 +6121,7 @@ renderer_backend_ready:
             qCCritical(chiakiGui) << "Failed to create quick Vulkan semaphore";
     }
 
+    startupmarks::Mark("the shader cache");
     quick_render = new RenderControl(this);
 
     QQuickWindow::setDefaultAlphaBuffer(true);
@@ -6152,6 +6164,7 @@ renderer_backend_ready:
     }
     connect(qml_engine, &QQmlEngine::quit, this, &QWindow::close);
 
+    startupmarks::Mark("the window's Qt Quick");
     backend = new QmlBackend(settings, this);
     stats_overlay_widget = new StatsOverlayWidget(this, backend, settings);
     // The statistics' key from the system while a game on this computer is in front (sharing it)

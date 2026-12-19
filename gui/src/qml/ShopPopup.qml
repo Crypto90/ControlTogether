@@ -12,15 +12,24 @@ Popup {
     signal sent(string fp)
     signal wear(string what)
 
+    /**
+     * The shop is made when it first opens, and kept then (a friend's drafts live in it): the window made two at the start,
+     * here and in the friends panel, and made their rows anew with every change of the lists while nobody saw them; on a
+     * Windows computer that held the window for seconds (1.3.7).
+     */
+    property bool made: false
+
     /** Opens it: see Shop.start(). */
     function show(a) {
+        made = true;
         open();
-        shop.start(a);
+        shopLoader.item.start(a);
     }
 
     /** Something chosen at once (the friends panel's pictures, test/friends-shot.cpp). */
     function pick(it) {
-        shop.openItem(it.what, false);
+        if (shopLoader.item)
+            shopLoader.item.openItem(it.what, false);
     }
 
     parent: Overlay.overlay
@@ -38,23 +47,26 @@ Popup {
     contentItem: Item {
         MouseArea {
             anchors.fill: parent
-            onClicked: shop.close()
+            onClicked: if (shopLoader.item) shopLoader.item.close()
         }
-        Shop {
-            id: shop
+        Loader {
+            id: shopLoader
             readonly property bool small: popup.width < 760
+            active: popup.made
             anchors.fill: parent
             anchors.topMargin: small ? 0 : 20
             anchors.bottomMargin: small ? 0 : 20
             anchors.leftMargin: small ? 0 : Math.max(28, (parent.width - 1400) / 2)
             anchors.rightMargin: small ? 0 : Math.max(28, (parent.width - 1400) / 2)
-            onClosed: popup.close()
-            onSent: (fp) => {
-                popup.close();
-                popup.sent(fp);
+            sourceComponent: Shop {
+                onClosed: popup.close()
+                onSent: (fp) => {
+                    popup.close();
+                    popup.sent(fp);
+                }
+                onWear: (what) => popup.wear(what)
             }
-            onWear: (what) => popup.wear(what)
         }
     }
-    onClosed: shop.keep()
+    onClosed: if (shopLoader.item) shopLoader.item.keep()
 }

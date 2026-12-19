@@ -10,6 +10,7 @@
 #include <QVariantMap>
 
 #include "listcache.h"
+#include "looksfetch.h"
 
 class QNetworkAccessManager;
 class ShopCodes;
@@ -69,6 +70,11 @@ class LiveSkins : public QObject
 	Q_PROPERTY(QVariantList entrances READ entrances NOTIFY changed)
 	/** What the others see of it now: {kind: "none"|"colour"|"skin", colour, skin (id), store}. */
 	Q_PROPERTY(QVariantMap shown READ shown NOTIFY changed)
+	/**
+	 * One's own controller as friends see it next to one's name (OwnPad: a skin or a free colour, on its shape,
+	 * {} for none): the start page's You play as and one's row in Friends show it too.
+	 */
+	Q_PROPERTY(QVariantMap ownPad READ ownPad NOTIFY changed)
 	/** A valid supporter key: every skin is one's own. */
 	Q_PROPERTY(bool supporter READ supporter NOTIFY changed)
 	/** Codes with skins still to choose: {code (its last four), left}. */
@@ -109,6 +115,7 @@ class LiveSkins : public QObject
 		QString shape() const;
 		void setShape(const QString &value);
 		QString plate() const;
+		QVariantMap ownPad() const { return OwnPad(settings); }
 		void setPlate(const QString &value);
 		QVariantList plates() const;
 		QVariantList servedPlates() const { return served_plates; }
@@ -208,6 +215,8 @@ class LiveSkins : public QObject
 		void CheckSupporter();
 
 	private:
+		/** Its list asked for again soon after a failure (looksfetch.h). */
+		looksfetch::ListRetry list_retry { this, [this] { refresh(); } };
 		/** The lists QML reads element by element, built once per change (listcache.h) */
 		ListCache<QVariantList> skins_cache, plates_cache, entrances_cache, credits_cache;
 		QVariantList BuildSkins() const;
@@ -238,7 +247,12 @@ class LiveSkins : public QObject
 		/** A skin the list marks earned, never sold (Kindred): a supporter has it only by its proof. */
 		bool Earned(const QString &id) const;
 		QString FilePath(const QString &id, int version) const;
+		/** The kept list at once, the kept files on a thread of their own (inbackground.h), then the list: it compares
+		 * with them. */
 		void LoadKept();
+		/** Whether the kept files are read (LoadKept). */
+		bool kept_loaded = false;
+		bool list_waits = false;
 		void Fetch(const QString &id, int version);
 
 		Settings *settings;

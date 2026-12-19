@@ -22,7 +22,13 @@
 //                                                 numbers() gives them, players with their names;
 //                                                 stars [{kind, minute}]); else a moment {kind,
 //                                                 minute, rank, words, frame}
+//                 ctPad.plate(id, plate, avatar, name, size)  a picture in its nameplate (the apps' You play as): avatar
+//                                                 JPEG base64 ("" for the initial of name on the brand's
+//                                                 colours), plate a nameplate's id (nameplates.js), size the
+//                                                 picture's diameter in pixels
 //   page -> app   {type: 'card', id, png}         the card as a PNG (base64), "" if it could not be drawn
+//                 {type: 'plate', id, png, width, height}  the picture in its ring, square, the ring's room round
+//                                                 it (nameplates.js ROOM); png "" if it could not be drawn
 //                 {type: 'plates'}                a card's nameplate the page does not know: the app fetches
 //                                                 the looks server's list, ctPad.plates(text)
 //                 {type: 'plateArtWanted', id, part}  what decorates a nameplate's ring (platesart.js): the
@@ -34,8 +40,8 @@
 import { padCanvas } from './padcanvas.js';
 import { readSkinFile } from './skinrender.js';
 import { drawHighlight, drawNumbers, drawRecap } from './recap.js';
-import { addPlates, nameplateOf } from './nameplates.js';
-import { addCheckedPlateArt, setPlateArtSource } from './platesart.js';
+import { ROOM, addPlates, drawFrame, nameplateOf } from './nameplates.js';
+import { addCheckedPlateArt, plateArtReady, setPlateArtSource } from './platesart.js';
 
 function post(message) {
   if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.ct) {
@@ -152,6 +158,61 @@ window.ctPad.card = (id, night, moment) => {
       // none: the app shows the evening without that picture
     }
     post({ type: 'card', id: String(id), png });
+  });
+};
+
+/**
+ * A picture in its nameplate, still, as friends see one round it (the apps' You play as): its JPEG, or the
+ * initial on the brand's colours; the ring's room round it. A PNG's base64 with its size, png "" if none.
+ */
+export async function platePicture(plateId, avatarBase64, name, size) {
+  const id = typeof plateId === 'string' ? plateId : '';
+  await platesFor([id]);
+  const plate = nameplateOf(id);
+  if (!plate) return { png: '', width: 0, height: 0 };
+  const art = await plateArtReady(id);
+  const d = Math.max(24, Math.min(512, Math.round(Number(size) || 96)));
+  const r = d / 2;
+  const side = Math.ceil(r * ROOM);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = side;
+  const ctx = canvas.getContext('2d');
+  const c = side / 2;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(c, c, r, 0, Math.PI * 2);
+  ctx.clip();
+  const face = await jpeg(avatarBase64);
+  if (face) {
+    const s = Math.min(face.width, face.height);
+    ctx.drawImage(face, (face.width - s) / 2, (face.height - s) / 2, s, s, c - r, c - r, d, d);
+  } else {
+    const g = ctx.createLinearGradient(c, c - r, c, c + r);
+    g.addColorStop(0, '#8c52ff');
+    g.addColorStop(1, '#f0469b');
+    ctx.fillStyle = g;
+    ctx.fillRect(c - r, c - r, d, d);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `800 ${Math.round(r * 0.92)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText((String(name || '?').trim() || '?').charAt(0).toUpperCase(), c, c + r * 0.04);
+  }
+  ctx.restore();
+  drawFrame(ctx, plate, c, c, r, undefined, art, 1);
+  const url = canvas.toDataURL('image/png');
+  return { png: url.slice(url.indexOf(',') + 1), width: side, height: side };
+}
+
+window.ctPad.plate = (id, plateId, avatarBase64, name, size) => {
+  queue = queue.then(async () => {
+    let out = { png: '', width: 0, height: 0 };
+    try {
+      out = await platePicture(plateId, avatarBase64, name, size);
+    } catch (e) {
+      // none: the app shows the picture without its ring
+    }
+    post({ type: 'plate', id: String(id), ...out });
   });
 };
 
