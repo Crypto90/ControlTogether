@@ -2212,6 +2212,15 @@ function psrpt_looks_member_pay(string $codes, string $member, string $name, str
             $record = ['v' => 1, 'tier' => $tier, 'want' => max(1, $want), 'until' => 0, 'name' => $name, 'created' => $now, 'period' => 0, 'places' => []];
         }
         $record['period'] = $days;
+        if (($record['wait'] ?? 0) > 0) {
+            // Bought to give and not redeemed yet (psrpt_looks_member_gift()): more days that wait, none begins now
+            $record['period'] = $record['wait'] += $days;
+            if ($want > 0) {
+                $record['want'] = min(16, $want);
+                $record['tier'] = $tier;
+            }
+            return psrpt_looks_member_write($codes, $member, $record) ? ['new' => false, 'record' => $record, 'waiting' => 0] : null;
+        }
         if ($want > 0) {
             $record['want'] = min(16, $want);
             $record['tier'] = $tier;
@@ -2320,7 +2329,8 @@ function psrpt_looks_member_key(string $codes, string $member, string $owner, bo
                 $record['places'][$i]['until'] = $record['until'];
             }
         }
-        $waiting = psrpt_looks_member_fill($codes, $record, $now);
+        // An ended one takes no id of the pool any more
+        $waiting = $record['until'] >= $now ? psrpt_looks_member_fill($codes, $record, $now) : 0;
         if ($begins && $waiting > 0) {
             // The pool has too few ids: no day is lost meanwhile, it begins at the next try that finds them
             $record['until'] = 0;
@@ -2582,6 +2592,7 @@ function psrpt_looks_member_revoke(string $codes, string $member, int $now): ?ar
             return null;
         }
         $record['until'] = $now - 1;
+        $record['wait'] = 0; // one bought to give and not redeemed yet: it never begins
         foreach ($record['places'] as $i => $place) {
             $record['places'][$i]['until'] = $now - 1;
             $record['places'][$i]['owners'] = [];

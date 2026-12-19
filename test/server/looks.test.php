@@ -1949,6 +1949,21 @@ check('one that waits is kept for four years', $gift_record('E') !== null && $gi
 check('the operator reads that it waits', strpos($lib('return psrpt_looks_member_text("x", psrpt_looks_member_read($codes, $in[0]));',
     [hash('sha256', 'a keyed hash of order E')])[0] ?? '', '31 days that begin with its first redeeming') !== false);
 
+// The operator gives one more days before it is redeemed, and ends another (a refund): nothing begins, nothing is lost
+file_put_contents($work . '/looks/codes/pool.txt', $pool_before . $pool_text(array_map(fn () => bin2hex(random_bytes(8)), range(1, 4)), 16));
+$gift('G', 'Supporter', 1, 31);
+$more = $lib('return psrpt_looks_member_pay($codes, $in[0], "", "Streamer", 1, 31, time());', [hash('sha256', 'a keyed hash of order G')])[0];
+check('more days for one not redeemed yet wait with the others', ($more['record']['wait'] ?? 0) === 62 && ($more['record']['until'] ?? -1) === 0
+    && ($more['record']['tier'] ?? '') === 'Streamer' && ($more['record']['places'] ?? null) === [], $more);
+[$s, , $b] = $redeem((string) $gift_code('G'), $b64(random_bytes(32)));
+check('and all of them begin when it is redeemed', $s === 200 && ($b['member'] ?? '') === 'active' && $near($b['until'] ?? 0, time() + 62 * 86400), [$s, $b]);
+$gift('H', 'Supporter', 1, 31);
+$code_h = (string) $gift_code('H');
+$ended = $lib('return psrpt_looks_member_revoke($codes, $in[0], time());', [hash('sha256', 'a keyed hash of order H')])[0];
+[, , $b] = $redeem($code_h, $b64(random_bytes(32)));
+check('one the operator ended before anybody redeemed it gives no key', $ended === [] && !isset($b['key']) && ($gift_record('H')['wait'] ?? -1) === 0
+    && ($gift_record('H')['places'] ?? null) === [], [$ended, $b, $gift_record('H')]);
+
 // What the shop offers of them: memberships.json, only what is whole
 file_put_contents($work . '/looks/memberships.json', json_encode(['memberships' => [
     ['tier' => 'streamer', 'kofi' => 'abc123', 'lengths' => [['months' => 3, 'price' => '27 €'], ['months' => 1, 'price' => '9 €'], ['months' => 0, 'price' => '1 €'], ['months' => 6]]],
