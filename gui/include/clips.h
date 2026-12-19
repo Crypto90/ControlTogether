@@ -3,6 +3,7 @@
 #ifndef CHIAKI_CLIPS_H
 #define CHIAKI_CLIPS_H
 
+#include "clippieces.h"
 #include "cliprender.h"
 
 #include <QElapsedTimer>
@@ -25,12 +26,6 @@
 class Settings;
 class StreamSession;
 class ClipEditor;
-
-/**
- * The last seconds of the running session (docs/clips.md): the session's threads put every piece in as it
- * comes. It keeps nothing while clips are off or nothing plays.
- */
-coplay::ClipBuffer &ClipPieces();
 
 /**
  * Clips in the app: saving one of the last 30 seconds, the ones kept (a few, on this computer only, until

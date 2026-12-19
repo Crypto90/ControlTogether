@@ -29,12 +29,6 @@
 
 Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
 
-coplay::ClipBuffer &ClipPieces()
-{
-	static coplay::ClipBuffer buffer;
-	return buffer;
-}
-
 static QString DataUrl(const QImage &image, int quality = 82)
 {
 	QByteArray jpeg;

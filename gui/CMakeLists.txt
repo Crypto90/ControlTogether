@@ -84,6 +84,8 @@ set(SOURCE_FILES
 	src/gamenight.cpp
 	include/clips.h
 	src/clips.cpp
+	include/clippieces.h
+	src/clippieces.cpp
 	src/streamsession_clips.cpp
 	include/skinprovider.h
 	src/skinprovider.cpp
@@ -556,9 +558,9 @@ if(COPLAY_ENABLE_TESTS)
 	# voice chat can go while they open (test/voicechat-devices.cpp); not part of ctest (it needs
 	# SDL's sound): run build/gui/voicechat-devices-test. -DPSRPT_TEST_ASAN=ON builds it with ASan.
 	add_executable(voicechat-devices-test "${CMAKE_SOURCE_DIR}/test/voicechat-devices.cpp"
-		include/audiodevices.h src/audiodevices.cpp include/voicechat.h src/voicechat.cpp)
+		include/audiodevices.h src/audiodevices.cpp include/voicechat.h src/voicechat.cpp include/clippieces.h src/clippieces.cpp)
 	target_include_directories(voicechat-devices-test PRIVATE include ${Opus_INCLUDE_DIRS})
-	target_link_libraries(voicechat-devices-test Qt::Core SDL2::SDL2 chiaki-lib ${Opus_LIBRARIES})
+	target_link_libraries(voicechat-devices-test coplay Qt::Core SDL2::SDL2 chiaki-lib ${Opus_LIBRARIES})
 	option(PSRPT_TEST_ASAN "Build voicechat-devices-test with AddressSanitizer" OFF)
 	if(PSRPT_TEST_ASAN)
 		target_compile_options(voicechat-devices-test PRIVATE -fsanitize=address -fno-omit-frame-pointer)
@@ -635,7 +637,7 @@ if(COPLAY_ENABLE_TESTS)
 	# Clips in the app (test/clips.cpp), with stand-ins for the settings and the session (test/clips/): keeping one,
 	# the kept ones, cutting, its choices, its video, in Qt's own test folders
 	add_executable(clips-test "${CMAKE_SOURCE_DIR}/test/clips.cpp" "${CMAKE_SOURCE_DIR}/test/clips/streamsession.h"
-		include/clips.h src/clips.cpp include/h264encoder.h src/h264encoder.cpp include/cliprender.h src/cliprender.cpp
+		include/clips.h src/clips.cpp include/clippieces.h src/clippieces.cpp include/h264encoder.h src/h264encoder.cpp include/cliprender.h src/cliprender.cpp
 		include/audiodevices.h src/audiodevices.cpp res/resources.qrc)
 	target_include_directories(clips-test BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/test/clips" "${CMAKE_SOURCE_DIR}/test" include)
 	target_link_libraries(clips-test coplay FFMPEG::avcodec FFMPEG::avutil SDL2::SDL2 Qt::Core Qt::Gui Qt::Quick Qt::Svg)

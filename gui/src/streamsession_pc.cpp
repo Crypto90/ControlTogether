@@ -9,7 +9,7 @@
 #include "streamsession.h"
 #include <coplay/socket.h>
 #include "livestream.h"
-#include "clips.h"
+#include "clippieces.h"
 #include "pcsource.h"
 #include "pcinput.h"
 #include "virtualpads.h"

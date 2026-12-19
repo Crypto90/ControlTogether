@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "voicechat.h"
-#include "clips.h"
+#include "clippieces.h"
 #include <coplay/socket.h>
 #include "audiodevices.h"
 #include "livestream.h"
