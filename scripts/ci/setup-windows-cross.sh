@@ -88,7 +88,6 @@ download() { # url dest sha256: exactly that file, or the build stops and says w
 	sum="$(sha256sum "$2" | cut -d' ' -f1)"
 	if [ "$sum" != "$3" ]; then
 		echo "error: $1 is not the file this build expects: its SHA-256 is $sum, not $3" >&2
-		rm -f "$2"
 		exit 1
 	fi
 }

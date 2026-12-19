@@ -44,6 +44,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -164,11 +165,13 @@ def read_lock(path, args=None):
     return lock
 
 
-def read_index(cache_dir):
-    db_path = os.path.join(cache_dir, REPO + ".db")
-    fetch(REPO + ".db", db_path, [m + "/" + REPO + ".db" for m in MIRRORS])
-    raw = subprocess.run(["zstd", "-dc", db_path], check=True, stdout=subprocess.PIPE).stdout
-    os.remove(db_path)
+def read_index():
+    if not shutil.which("zstd"):
+        raise SystemExit("error: the zstd command is missing, MSYS2's index is packed with it")
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = os.path.join(tmp, REPO + ".db")
+        fetch(REPO + ".db", db_path, [m + "/" + REPO + ".db" for m in MIRRORS])
+        raw = subprocess.run(["zstd", "-dc", db_path], check=True, stdout=subprocess.PIPE).stdout
     packages = {}
     provides = {}
     with tarfile.open(fileobj=io.BytesIO(raw)) as tf:
@@ -197,7 +200,7 @@ def strip_constraint(dep):
 def write_lock(args):
     skip = {PKG_PREFIX + n for n in names(args.skip)}
     runtime_only = {PKG_PREFIX + n for n in names(args.runtime_only)}
-    packages, provides = read_index(os.path.dirname(os.path.abspath(args.lock)))
+    packages, provides = read_index()
 
     def resolve(name):
         if name in packages:

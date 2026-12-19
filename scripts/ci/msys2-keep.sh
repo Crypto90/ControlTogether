@@ -10,7 +10,7 @@
 # release, so no app takes it for a new version. Files stay in it for good: the source of an
 # older version still finds the ones its own lock file names. Run it on your own machine after
 # a renewal (docs/releasing.md, "The Windows build's libraries"); it needs gh signed in to the
-# project's account, python3, and some 50 MB free while it runs.
+# project's account, python3, and some 60 MB free while it runs.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
