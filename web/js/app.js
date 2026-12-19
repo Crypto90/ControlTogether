@@ -17,6 +17,9 @@ import {
   readGeneralPrefs, rumbleScale,
 } from './controllers.js';
 import { DEVICES_KEYS, chosenDevices } from './devices.js';
+import { Clips, clipNote, downloadVideo, hideClipNote, shareVideo } from './clip/clips.js';
+import { CLIP_GAME, CLIP_VOICE } from './clip/core.js';
+import { openClipDialog } from './clip/dialog.js';
 import { button, el } from './dom.js';
 import { GeneralDialog } from './generaldialog.js';
 import { PadKeys, cancelDialog, escapeFocused, moveIn, pressFocused, topDialog } from './padnav.js';
@@ -1803,10 +1806,17 @@ function makeSession() {
     onState,
     onVideoConfig: (config) => {
       if (player) player.setConfig(config);
+      clips.videoConfig(config);
     },
     onPicture: () => syncHostPicture(),
     onVideoFrame: (frame) => {
       if (player) player.push(frame);
+      clips.video(frame);
+    },
+    // Somebody else saved a clip: everybody knows
+    onClip: (c) => {
+      const who = lastState && lastState.participants.find((p) => p.slot === c.slot);
+      hud.toast(`${who && who.name ? who.name : 'Somebody'} saved a clip of the last ${c.seconds} seconds`, true);
     },
     onAudio: (opus) => sound.pushGame(opus),
     onVoice: (slot, opus) => sound.pushVoice(slot, opus),
@@ -2034,6 +2044,8 @@ async function join(from = {}) {
 /** `fresh`: a new join, whose first picture the connecting screen waits for; not getting one back. */
 function enterStage(fresh = false) {
   if (fresh) {
+    hideClipNote();
+    clips.begin();
     supportTally.start();
     gameNight.start();
     applyWant();
@@ -2065,6 +2077,11 @@ function enterStage(fresh = false) {
 
   makePlayer();
   sound.setGameFormat(session.welcome.audio);
+  // Every sound as it is heard here, for clips; the room's music is not in them
+  sound.onSamples = (slot, planes) => {
+    if (slot < 0) clips.sound(CLIP_GAME, planes);
+    else if (!sound.deafened && !sound.muted.has(slot)) clips.sound(CLIP_VOICE + slot, planes);
+  };
   sound.onVoiceFrame = (opus) => {
     if (session) session.sendVoice(opus);
   };
@@ -2126,6 +2143,7 @@ function makePlayer() {
   }, ui.screenSharp);
   player.setUpscale(prefs.quality === 'spatial');
   player.setCodec(session.welcome.stream.codec);
+  clips.setCodec(session.welcome.stream.codec);
 }
 
 /** Picture and sound here, or the controller only: at joining, and any time after. */
@@ -2265,7 +2283,60 @@ function sampleNight() {
   gameNight.sample(players, voice, presses, nightEmotes.splice(0));
 }
 
+// ------------------------------------------------------------------ clips (clip/clips.js)
+
+const clips = new Clips({
+  wanted: () => !gprefs || gprefs.clips,
+  game: () => nightGame().game,
+  tell: (seconds) => session && session.tellClip(seconds),
+  onSaved: (clip) => {
+    if (ui.stage.hidden) clipNote(clip, { waiting: 1, parent: document.body, onOpen: showClip });
+    else clipNote(clip, { parent: ui.stage, onOpen: showClip });
+  },
+  onFailed: (why) => notice(why),
+  onChange: () => {
+    $('clips-button').hidden = !clips.list.length;
+    if (menu) menu.setClips(clips.on, clips.saving);
+    if (clips.running && clips.buffer.on && !clips.buffer.lastPeople && lastState) clips.players(playersNow(), clipFace);
+  },
+});
+
+/** A player's own picture as its bytes: the host's, or one's own from here. */
+function clipFace(slot) {
+  const p = lastState && lastState.participants.find((q) => q.slot === slot);
+  if (!p) return null;
+  return (session && session.blob(p.avatar)) || (slot === lastState.yourSlot && avatar ? avatar.data : null);
+}
+
+/** One of the kept clips, the newest without an id: to cut it and make its video. */
+function showClip(id = '') {
+  const kept = clips.kept();
+  if (!kept.length) return;
+  hideClipNote();
+  clips.seen();
+  if (menu && menu.open) menu.close();
+  openClipDialog({
+    kept: () => clips.kept(),
+    load: (one) => clips.load(one),
+    remove: (one) => clips.remove(one),
+    id: id || kept[0].id,
+    supporter: !!skins.supporter,
+    look: recall('psrpt.clipLook'),
+    onLook: (look) => remember('psrpt.clipLook', look),
+    save: downloadVideo,
+    share: shareVideo(),
+    audio: () => {
+      sound.start();
+      return sound.context;
+    },
+  });
+}
+
 function leaveStage() {
+  // Clips that nobody has opened yet are said once more, on the front page
+  hideClipNote();
+  const left = clips.end();
+  if (left.length) setTimeout(() => ui.stage.hidden && clipNote(left[0], { waiting: left.length, parent: document.body, onOpen: showClip }), 600);
   const ended = supportTally.end();
   if (ended) supportPending = ended;
   clearInterval(nightTimer);
@@ -2777,6 +2848,7 @@ function lookOf(p) {
 function showPlayers() {
   if (!lastState) return;
   const players = playersNow();
+  clips.players(players, clipFace);
   // "In control" only says something when not everybody is
   const exclusive = lastState.mixMode === P.MIX_LAST_ACTIVE || lastState.mixMode === P.MIX_HOST_ONLY;
   // What the console gets is drawn as its own controller, as the app does
@@ -3018,6 +3090,7 @@ function onState(s) {
   showAsleep(s);
   syncGcMode(s);
   if (player) player.setCodec(s.stream.codec);
+  if (clips.streamCodec !== s.stream.codec) clips.setCodec(s.stream.codec);
   sound.setGameFormat(s.audio);
   // One's own voice never lowers the music
   sound.selfSlot = s.yourSlot;
@@ -3051,6 +3124,7 @@ function onState(s) {
 function updateTalking() {
   if (!lastState) return;
   const talking = sound.talkingNow(sound.micOn && !micMuted ? lastState.yourSlot : undefined);
+  clips.talking(talking);
   hud.setTalking(talking);
   lobby.setTalking(talking);
   if (menu.open) menu.setTalking(talking);
@@ -3320,6 +3394,7 @@ function showStats() {
 
 /** Puts a webcam picture on screen and gives the one before the last back. */
 function showCamFrame(slot, jpeg) {
+  clips.cam(slot, jpeg);
   const url = URL.createObjectURL(new Blob([jpeg], { type: 'image/jpeg' }));
   let shown = camShown.get(slot);
   if (!shown) {
@@ -3362,6 +3437,7 @@ function forgetCam(slot) {
   // One's own webcam is not the host's to end
   if (lastState && slot === lastState.yourSlot && camera.on) return;
   cams.delete(slot);
+  if (camShown.has(slot)) clips.cam(slot, null);
   const shown = camShown.get(slot);
   if (shown) for (const url of shown) URL.revokeObjectURL(url);
   camShown.delete(slot);
@@ -3777,6 +3853,7 @@ function setGeneralPref(name, value) {
   const entry = generalPrefEntry(name, value);
   if (entry) remember(entry[0], entry[1]);
   gprefs = { ...gprefs, [name]: value };
+  if (name === 'clips') clips.sync();
   // What the lines that name the stream menu's buttons say
   if (menu) syncController();
   // The stream statistics: their level, corner and line as chosen
@@ -3993,6 +4070,7 @@ function start() {
   pad.emoteCombo.packs = () => ownedPacks(emoteSupporter);
   pad.emoteCombo.packNow = emotePack;
   pad.emoteCombo.packChosen = chooseEmotePack;
+  pad.emoteCombo.clip = () => clips.save();
   touch = new TouchControls(ui.touch, ui.screen);
   pad.touch = touch;
   pad.dualsense = dualsense;
@@ -4064,6 +4142,9 @@ function start() {
   });
   menu = new StreamMenu($('menu'), {
     onLeave: askLeave,
+    onClip: () => {
+      if (clips.save()) menu.close();
+    },
     // An emote from the picker: back to the game, where it plays
     onEmote: (pack, index) => {
       if (sendEmote(pack, index)) menu.close();
@@ -4661,7 +4742,9 @@ function start() {
     // Kept by the friends panel, which has the push subscription and what the friends tell
     notifications: () => friends.notifications(),
     onNotifications: (on) => friends.setNotifications(on),
+    clipsProblem: () => clips.problem || '',
   });
+  $('clips-button').addEventListener('click', () => showClip());
   $('controllers-close').addEventListener('click', () => $('controllers').close());
   $('general-close').addEventListener('click', () => $('general').close());
   // Under "You join as", in the order of the app's settings: General, Controllers, Keyboard & mouse, Voice & webcam
@@ -4699,6 +4782,12 @@ function start() {
       e.preventDefault();
       if (menu.open) menu.close();
       openChat(ui.chat.hidden);
+      return;
+    }
+    // Save clip: the app has Ctrl+K / ⌘K, which browsers keep for their address bar; here it is Alt+K / ⌥K
+    if (e.code === 'KeyK' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      e.preventDefault();
+      if (!e.repeat) clips.save();
       return;
     }
     // The stream menu: the app's own shortcut
@@ -4809,6 +4898,7 @@ function start() {
       menu,
       options,
       hudSettings,
+      clips,
       startCamera,
       sizes: CAMERA_SIZES,
     };

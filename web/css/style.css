@@ -4000,6 +4000,7 @@ input.switch:disabled {
   justify-content: center;
   width: 32px;
   height: 32px;
+  min-height: 0;
   margin: -4px -6px 0 0;
   padding: 0;
   border: 0;

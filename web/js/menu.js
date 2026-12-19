@@ -95,6 +95,8 @@ const ICONS = {
   'chevron-down': [2.4, '<path d="m6 9 6 6 6-6"/>'],
   check: [3.2, '<path d="M20 6 9 17l-5-5"/>'],
   gamepad: [1.9, '<path d="M7 7h10a5 5 0 0 1 4.9 6l-.8 4a2.6 2.6 0 0 1-4.6 1.1L14.8 16H9.2l-1.7 2.1A2.6 2.6 0 0 1 2.9 17l-.8-4A5 5 0 0 1 7 7z"/><path d="M8 10.5v3M6.5 12h3"/><path d="M15.5 11h.01M17.5 13h.01"/>'],
+  // gui/res/ui/clip.svg
+  clip: [2, '<circle cx="6" cy="6.5" r="2.8"/><circle cx="6" cy="17.5" r="2.8"/><path d="M8.4 8 20 17M8.4 16 20 7"/>'],
   broadcast: [2, '<circle cx="12" cy="12" r="2.4"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 19.1a10 10 0 0 1 0-14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>'],
   eye: [2, '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'],
   fullscreen: [2, '<path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/>'],
@@ -294,7 +296,14 @@ export class StreamMenu {
     this.resumeButton.setAttribute('aria-keyshortcuts', 'Escape');
     this.leaveButton = button('mleave', '', () => h.onLeave());
     this.leaveButton.append(icon('leave', 18), el('span', '', 'Leave'));
-    exits.append(this.resumeButton, this.leaveButton);
+    // Something funny happened: the last 30 seconds as a clip (docs/clips.md), in the app's words
+    this.clipButton = button('mclip', '', () => h.onClip());
+    this.clipButton.append(icon('clip', 18), el('span', '', 'Save clip'));
+    this.clipButton.setAttribute('aria-label', 'Save clip');
+    this.clipButton.setAttribute('aria-keyshortcuts', 'Alt+K');
+    this.clipButton.title = `Keeps the last 30 seconds. ${/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '') ? '⌥K' : 'Alt+K'}, or hold Create and press R3`;
+    this.clipButton.hidden = true;
+    exits.append(this.resumeButton, this.leaveButton, this.clipButton);
     this.top.append(this.conn, exits);
 
     // ---------------------------------------- the side: Play Together
@@ -1200,6 +1209,14 @@ export class StreamMenu {
    * @param {boolean} shown
    * @param {object} [state]
    */
+  /** "Save clip": there while clips are on, waiting while one is being kept. */
+  setClips(shown, saving) {
+    this.clipButton.disabled = saving;
+    if (this.clipButton.hidden === !shown) return;
+    this.clipButton.hidden = !shown;
+    this.layout();
+  }
+
   setEmotes(shown, state = {}) {
     this.emotePicker.el.hidden = !shown;
     if (shown) this.emotePicker.update(state);

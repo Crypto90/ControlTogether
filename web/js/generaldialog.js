@@ -29,6 +29,12 @@ export function notificationsLine(n) {
   return n.can === 'ok' ? line : `${line} This browser shows them only while the page is open.`;
 }
 
+/** The line under "Clips": the app's words, and how long a page keeps them. */
+export function clipsLine(mac = MAC) {
+  return `Keeps the last 30 seconds in memory while you play. Save clip in the stream menu, ${mac ? '⌥K' : 'Alt+K'}, or Create held and R3 make a clip of them. `
+    + 'Nothing leaves this device, and your clips are kept until you close this page.';
+}
+
 export class GeneralDialog {
   /**
    * @param {HTMLDialogElement} dialog
@@ -39,6 +45,7 @@ export class GeneralDialog {
    * @param {() => {on: boolean, working: boolean, can: string, shows: boolean, denied: boolean, problem: string}} h.notifications
    *   where notifications stand (the friends panel keeps them: js/friends/panel.js)
    * @param {(on: boolean) => Promise<void>} h.onNotifications switches them on or off
+   * @param {() => string} [h.clipsProblem] why this browser has no clips, or ''
    */
   constructor(dialog, body, h) {
     this.dialog = dialog;
@@ -95,6 +102,8 @@ export class GeneralDialog {
     const ends = group('When a session ends', [closing, reconnect]);
 
     // ---- while streaming
+    this.clipsSwitch = toggle('Clips', prefs.clips, (on) => this.h.onPref('clips', on));
+    this.clipsRow = row({ title: 'Clips', subtitle: ' ', switch: this.clipsSwitch });
     this.menuCaps = el('span', 'ctl-caps-slot');
     this.menuChange = pill('ghost', 'Change…', '', () => {
       this.changingCombination = !this.changingCombination;
@@ -115,7 +124,7 @@ export class GeneralDialog {
       this.refresh();
     });
     this.menuButtonsRow = row({ title: 'Buttons', subtitle: 'Up to four, held together.', sub: true, textMin: 120, controls: [this.menuSelects] });
-    const streaming = group('While streaming', [menu, this.menuButtonsRow]);
+    const streaming = group('While streaming', [this.clipsRow, menu, this.menuButtonsRow]);
 
     // ---- Weak connection (the app's Settings › Sound & Wi-Fi): its warning and the stream statistics, the
     // same rows and words; what the app tells its own console (the loss, a fresh picture) is not a guest's
@@ -166,6 +175,11 @@ export class GeneralDialog {
     this.wordsRow.setEnabled(n.on);
     this.closingSeg.set(prefs.closing === 'on' ? 1 : 0);
     this.reconnectSwitch.checked = !!prefs.reconnect;
+    // Where the browser cannot make a video of a clip, the line says so
+    const cannot = this.h.clipsProblem ? this.h.clipsProblem() : '';
+    this.clipsSwitch.checked = !cannot && !!prefs.clips;
+    this.clipsSwitch.disabled = !!cannot;
+    this.clipsRow.setSubtitle(cannot || clipsLine());
     this.menuSwitch.checked = !!prefs.menuOn;
     this.menuCaps.replaceChildren(capsFor(prefs.menuButtons, MENU_CAPS));
     this.menuCaps.hidden = !prefs.menuOn;

@@ -1078,7 +1078,8 @@
 }
 
 .mresume,
-.mleave {
+.mleave,
+.mclip {
   position: relative;
   flex: none;
   height: 44px;
@@ -1137,8 +1138,44 @@
   background-image: linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.14));
 }
 
+.mclip {
+  padding: 0 20px 0 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 11, 30, 0.88);
+  color: var(--text);
+}
+
+.mclip:hover {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.07));
+}
+
+.mclip:active {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.14));
+}
+
+.mclip:disabled {
+  opacity: 0.55;
+}
+
+.mclip[hidden] {
+  display: none;
+}
+
+/* On a phone the three stand side by side: this one with its picture only */
+@media (max-width: 480px) {
+  .mclip {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .mclip span {
+    display: none;
+  }
+}
+
 /* The focus ring: for the keys and the controller (js/menu.js sets .keys), never for the mouse */
-.menu.keys :is(.mresume, .mleave, .mpill, .mdbtn, .mown-btn, .msend):focus {
+.menu.keys :is(.mresume, .mleave, .mclip, .mpill, .mdbtn, .mown-btn, .msend):focus {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
