@@ -188,14 +188,15 @@ export function openClipDialog(o) {
   said.setAttribute('role', 'status');
   const shelf = el('div', 'clip-shelf');
   const body = el('div', 'modal-body clip-body');
-  body.append(main, said, shelf);
+  body.append(main, shelf);
 
   const stopOrClose = button('modal-btn secondary', 'Close', () => (making ? (making.stopped = true) : close()));
   const saveButton = o.save ? button(`modal-btn ${o.share ? 'secondary' : 'primary'}`, 'Save video', () => make(o.save)) : null;
   const shareButton = o.share ? button('modal-btn primary', 'Share…', () => make(o.share)) : null;
   const foot = el('div', 'modal-foot');
   foot.append(stopOrClose, ...[saveButton, shareButton].filter(Boolean));
-  d.append(head, body, foot);
+  // What it says stands over the answers, where one sees it without scrolling
+  d.append(head, body, said, foot);
 
   // ------------------------------------------------------------------ the open clip
   let clip = null;
@@ -618,6 +619,7 @@ export function openClipDialog(o) {
   cannotMake().then((words) => {
     cannot = words && o.cannot ? o.cannot : words;
     if (cannot) said.textContent = cannot;
+    if (cannot && o.onOpened) o.onOpened(cannot);
     refresh();
   });
   addEventListener('resize', show);

@@ -676,8 +676,7 @@ jobs:
             grep -q "colours: adjusted" dist/android-log-colours.txt
             grep -q "Local automation is off" dist/android-automation.txt
             # Clips: one kept with the keyboard in a session, the host told, the trim page, and its video read by FFmpeg
-            # (the emulator's web view may have no H.264 encoder: then the report says so)
-            CLIPS_VIDEO_OPTIONAL=0 bash mobile/android/scripts/clips-check.sh
+            bash mobile/android/scripts/clips-check.sh
             # Settings › Picture's renderer (Rendering.kt, picture.cpp, the core's ctrender.h) on the still picture:
             # Fast leaves it to the system, High quality draws it with libplacebo, a linear screen darkens it
             adb shell am force-stop net.gamernova.controltogether

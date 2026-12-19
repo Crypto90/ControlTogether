@@ -29,7 +29,12 @@ import java.util.concurrent.Executors
  * (ClipNative), then it is saved to Movies/ControlTogether or handed to the share sheet.
  */
 @SuppressLint("SetJavaScriptEnabled")
-class ClipsWeb(private val context: Context, private val first: String, private val supporter: Boolean, private val onClose: () -> Unit) {
+class ClipsWeb(
+    private val context: Context, private val first: String, private val supporter: Boolean,
+    /** The tests (--es page clip_test): the clip's own pictures into a video at once (ctClips.test). */
+    private val testing: Boolean = false,
+    private val onClose: () -> Unit,
+) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
     private val loader = WebViewAssetLoader.Builder()
@@ -108,7 +113,10 @@ class ClipsWeb(private val context: Context, private val first: String, private 
             when (m.optString("type")) {
                 "ready" -> main.post { if (!gone) load() }
                 "look" -> Clips.look = m.optString("look")
-                "opened" -> AppLog.i(m.optString("problem").ifEmpty { "Your clip is open" })
+                "opened" -> {
+                    AppLog.i(m.optString("problem").ifEmpty { "Your clip is open" })
+                    if (testing && m.optString("problem").isEmpty()) js("ctClips.test()")
+                }
                 "remove" -> main.post { Clips.remove(m.optString("id")) }
                 "close" -> main.post { if (!gone) onClose() }
                 "begin" -> work {

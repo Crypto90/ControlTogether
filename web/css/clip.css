@@ -366,18 +366,20 @@
   color: var(--text-dim);
 }
 
-.clip-body .clip-said {
-  margin: 10px 0 0;
+.clip-dialog .clip-said {
+  flex: none;
+  margin: 12px 0 0;
+  text-align: right;
   font-size: 14px;
   font-weight: 700;
   color: var(--wait);
 }
 
-.clip-body .clip-said:empty {
+.clip-dialog .clip-said:empty {
   display: none;
 }
 
-.clip-body .clip-said.good {
+.clip-dialog .clip-said.good {
   color: var(--good);
 }
 
@@ -638,9 +640,19 @@ body.clip-app {
   margin-top: 12px;
 }
 
+.clip-page .modal-foot {
+  flex-wrap: nowrap;
+}
+
 .clip-page .modal-foot .modal-btn {
-  flex: 1 1 0;
+  flex: 1 1 auto;
+  min-width: 0;
   max-width: 260px;
+  padding: 0 10px;
+}
+
+.clip-page .clip-said {
+  text-align: center;
 }
 
 /* A phone on its side: the picture as high as there is room, the choices beside it */

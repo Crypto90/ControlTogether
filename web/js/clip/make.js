@@ -9,7 +9,7 @@ import { Mp4Writer } from './mp4.js';
 
 /** The encoder settings to try, the best first. */
 function videoChoices(width, height, fps) {
-  const bitrate = fps > 30 ? 16_000_000 : 10_000_000;
+  const bitrate = (fps > 30 ? 16_000_000 : 10_000_000) * (width * height < 1920 * 1080 ? 0.6 : 1);
   const list = [];
   for (const hardwareAcceleration of ['no-preference', 'prefer-software']) {
     for (const codec of ['avc1.64002a', 'avc1.4d002a', 'avc1.42002a', 'avc1.640033', 'avc1.42e033']) {
@@ -40,7 +40,7 @@ async function chooseAudio() {
 
 /** Whether this browser can make a video of a clip: '' or why not, in words for the player. */
 export async function cannotMake() {
-  if (typeof VideoDecoder !== 'function' || !await chooseVideo(1920, 1080, 30)) {
+  if (typeof VideoDecoder !== 'function' || !await chooseVideo(1280, 720, 30)) {
     return 'This browser cannot make videos. Chrome and Edge can, a current Safari too, and so do the apps.';
   }
   return '';
@@ -133,11 +133,15 @@ export async function makeVideo(clip, what, progress, stop, logo, sink = null) {
     const from = Math.max(what.fromMs, clip.startMs);
     const to = Math.min(what.toMs, clip.endMs);
     if (to < from + 200) throw new Error('There is nothing left of this clip.');
-    const [width, height] = what.look.format === FORMAT.Wide ? [1920, 1080] : [1080, 1920];
-    let { fps } = render;
-    let config = await chooseVideo(width, height, fps);
-    if (!config && fps > 30) {
-      fps = 30;
+    // Full HD with all its pictures; what a weaker phone's encoder cannot take, with half of them, then smaller
+    let width = 0;
+    let height = 0;
+    let fps = 0;
+    let config = null;
+    for (const [long, short, most] of [[1920, 1080, 60], [1920, 1080, 30], [1280, 720, 60], [1280, 720, 30]]) {
+      if (config || (most === 60 && render.fps < 60)) continue;
+      [width, height] = what.look.format === FORMAT.Wide ? [long, short] : [short, long];
+      fps = most;
       config = await chooseVideo(width, height, fps);
     }
     if (!config) throw new Error(await cannotMake() || 'The video could not be encoded.');

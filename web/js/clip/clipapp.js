@@ -17,9 +17,9 @@
 //                {type: 'begin', id, from, to, voices, width, height}, then for each picture in order
 //                {type: 'picture', us, key, data: base64} (Annex B), {type: 'end', us} or {type: 'stop'}
 //                {type: 'save' | 'share', name}  the video just made
-//                {type: 'opened', problem}  a clip is on the page, or why not (for the app's log)
+//                {type: 'opened', problem}  a clip is on the page, or why not, or why no video can be made (for the app's log)
 
-import { Clip } from './core.js';
+import { CLIP_KEY, Clip, PIECE } from './core.js';
 import { openClipDialog } from './dialog.js';
 
 const native = typeof window !== 'undefined' ? window.CtNative : null;
@@ -43,6 +43,7 @@ let kept = [];
 let now = '';
 let waiting = null; // the app's answer to `end`, `save` or `share`
 let context = null;
+let shown = null;
 
 const answer = () => new Promise((resolve, reject) => { waiting = { resolve, reject }; });
 
@@ -79,7 +80,8 @@ window.ctClips = {
         now = id;
         const answered = await fetch(`/clips/${id}.ctclip`);
         if (!answered.ok) throw new Error('This clip cannot be read any more.');
-        return Clip.read(new Uint8Array(await answered.arrayBuffer()));
+        shown = Clip.read(new Uint8Array(await answered.arrayBuffer()));
+        return shown;
       },
       remove: (id) => {
         kept = kept.filter((k) => k.id !== id);
@@ -106,6 +108,26 @@ window.ctClips = {
         post({ type: 'close' });
       },
     });
+  },
+  /**
+   * The apps' tests: an emulator's web view has no H.264 encoder, so the clip's own pictures go to the app as they
+   * are, for its half of the work (the sound, the file, where it is saved).
+   */
+  async test() {
+    const config = shown.pieces.find((p) => p.kind === PIECE.Config).data;
+    const pictures = shown.pieces.filter((p) => p.kind === PIECE.Video);
+    const from = pictures.findIndex((p) => (p.flags & CLIP_KEY) && p.ms >= shown.startMs);
+    const first = pictures[from];
+    sink.begin({ fromMs: first.ms, toMs: shown.endMs, voices: true, width: 1280, height: 720 });
+    for (const p of pictures.slice(from)) {
+      const key = (p.flags & CLIP_KEY) !== 0;
+      const data = new Uint8Array((key ? config.length : 0) + p.data.length);
+      if (key) data.set(config);
+      data.set(p.data, data.length - p.data.length);
+      sink.picture(data, (p.ms - first.ms) * 1000, key);
+    }
+    await sink.end((shown.endMs - first.ms) * 1000);
+    await then('save')(null, 'Clip test.mp4');
   },
   /** A clip's small picture that came after the page was open. */
   thumb(id, thumb) {

@@ -953,12 +953,12 @@ class MainActivity : ComponentActivity() {
 
     // ---- Clips (Clips.kt): the last 30 seconds kept, and the page to cut one and make its video
 
-    private fun openClip(id: String) {
+    private fun openClip(id: String, testing: Boolean = false) {
         val one = Clips.kept.firstOrNull { it.id == id } ?: Clips.kept.firstOrNull() ?: return
         letGoKeyMouse()
         Clips.seen()
         val supporter = keep.ownLook().supporter
-        if (clipsWeb == null) clipsWeb = ClipsWeb(this, one.id, supporter) { closeClips() }
+        if (clipsWeb == null) clipsWeb = ClipsWeb(this, one.id, supporter, testing) { closeClips() }
         syncAway()
     }
 
@@ -1948,6 +1948,7 @@ class MainActivity : ComponentActivity() {
             "gamenight" -> nightSheet = GameNight.demo()
             // The newest kept clip on its trim page, the start page's note about it (clip_note)
             "clip" -> openClip("")
+            "clip_test" -> openClip("", testing = true)
             "clip_note" -> Clips.waiting = Clips.kept.take(1)
             "howto", "forget", "cards" -> net.gamernova.controltogether.ui.GridTest.page = page
             else -> net.gamernova.controltogether.ui.HomeTest.page = page
