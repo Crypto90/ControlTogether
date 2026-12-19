@@ -159,6 +159,8 @@ if ! cmp -s "$MSYS2_LOCK" "$ROOT/msys2/lock.json"; then
 	if [ ! -f "$ROOT/msys2/clang64/lib/pkgconfig/sdl2.pc" ]; then
 		cp "$ROOT/msys2/clang64/lib/pkgconfig/sdl2-compat.pc" "$ROOT/msys2/clang64/lib/pkgconfig/sdl2.pc"
 	fi
+	# They carry MSYS2's dates: a build folder kept from before has to see that they are new
+	find "$ROOT/msys2/clang64/include" "$ROOT/msys2/clang64/lib" -type f -exec touch {} +
 	# Last: it says that all of them are there
 	cp "$MSYS2_LOCK" "$ROOT/msys2/lock.json"
 fi
