@@ -8,6 +8,7 @@
 // tries. When more than 2.5 seconds wait to be sent, pictures are left out until the next key frame;
 // the sound goes on.
 
+#include "ctclip_internal.h"
 #include "ctlive_internal.h"
 
 #include "qrcodegen.hpp"
@@ -894,6 +895,7 @@ void VideoConfig(void *source, AskKey ask, int codec, int width, int height, con
 {
 	if(!source || !data || !size)
 		return;
+	ctclip::VideoConfig(codec, width, height, data, size);
 	Engine &e = E();
 	{
 		std::lock_guard<std::mutex> lock(e.src_mutex);
@@ -917,6 +919,7 @@ void VideoFrame(void *source, AskKey ask, const uint8_t *data, size_t size, bool
 {
 	if(!source || !data || !size)
 		return;
+	ctclip::Video(data, size, key);
 	Engine &e = E();
 	{
 		std::lock_guard<std::mutex> lock(e.src_mutex);
@@ -989,6 +992,7 @@ void DeviceVideo(void *source, AskKey ask, const uint8_t *data, size_t size)
 
 void Sound(int part, int slot, const int16_t *pcm, size_t frames, int channels, int rate)
 {
+	ctclip::Sound(part, slot, pcm, frames, channels, rate);
 	E().Pcm(part, slot, pcm, frames, channels, rate);
 }
 
@@ -1000,6 +1004,7 @@ void SourceGone(void *source)
 		std::lock_guard<std::mutex> lock(device_mutex);
 		device_sizes.erase(source);
 	}
+	ctclip::VideoGone();
 	Engine &e = E();
 	std::unique_lock<std::mutex> lock(e.src_mutex);
 	if(!e.GoneLocked(source))

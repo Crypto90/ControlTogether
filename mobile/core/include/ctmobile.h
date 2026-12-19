@@ -180,6 +180,8 @@ typedef struct ct_callbacks
 	 * Emotes (coplay protocol.h; what they look like: web/js/emotemotion.js), as JSON: somebody's, ours
 	 * too, {"slot","id","pack","index","mine"} (ctHud.emote); and the controller's wheel while Create is
 	 * held (ct_emote_pad), {"wheel":{"shown","pack","lit","litAgo","more"}} (ctHud.emoteWheel).
+	 * And somebody else saved a clip of the session, {"clip":{"slot","seconds"}} (ctHud.emote too);
+	 * {"keep":true}: the right stick pressed while Create is held, the player's own Save clip (ctclip.h).
 	 */
 	void (*emote)(void *user, const char *json);
 } ct_callbacks;
