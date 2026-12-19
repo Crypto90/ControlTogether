@@ -13,7 +13,7 @@ import { DESIGN_NAMES, giftPicture } from './friends/giftview.js';
 import { whatOfPurchase } from './kofilink.js';
 import { SkinPadView } from './skinpad.js';
 import { plateFrame } from './plateview.js';
-import { memberArt } from './memberart.js';
+import { memberArt, newestLooks } from './memberart.js';
 import { KOFI_TIERS, MEMBERSHIPS, OPTION_WORDS, SHELVES, counts, isNew, lookPage, memberLengths, memberTiers, membershipView, mineOf, newest, shelves, tierOf, timedLine } from './shopmodel.js';
 import { nextLook } from './live/lookpacks.js';
 import { SetShow } from './setshow.js';
@@ -738,7 +738,9 @@ export class ShopView {
     const view = membershipView({ only: this.only, search: this.search.input.value, friend: this.mode === 'friend', supporter });
     const year = this.items().find((i) => i.what === 'year') || null;
     const tiers = memberTiers(this.items());
-    const key = JSON.stringify([view, year ? year.price : '', tiers.map((t) => [t.key, t.lengths.map((l) => l.price)]), this.mode === 'friend' && this.friend ? this.friend.name : '']);
+    const looks = this.o.source && this.o.source.listed ? this.o.source.listed.looks || [] : [];
+    // The newest looks are part of it: the shop can be open before the looks server's list is here, and the cards show them
+    const key = JSON.stringify([view, year ? year.price : '', tiers.map((t) => [t.key, t.lengths.map((l) => l.price)]), this.mode === 'friend' && this.friend ? this.friend.name : '', newestLooks(looks, 3)]);
     this.ways.hidden = !view || !!this.only;
     this.members.hidden = !view;
     if (!view || this.members.dataset.key === key) return;
@@ -749,7 +751,6 @@ export class ShopView {
       h.append(el('h3', '', title), el('p', '', line));
       return h;
     };
-    const looks = this.o.source && this.o.source.listed ? this.o.source.listed.looks || [] : [];
     const yearCard = (words) => {
       const b = button('shop-member year', '', () => this.openItem('year'));
       b.append(memberArt('year', this.o.source, looks));

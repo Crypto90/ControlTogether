@@ -144,6 +144,8 @@ if [ ! -f "$ROOT/ffmpeg/lib/pkgconfig/libavfilter.pc" ] || [ "$(cat "$ROOT/ffmpe
 		# Sharing this computer: scale_d3d11's output as single textures (some drivers refuse
 		# its array of NV12 render targets, and it wrote every picture into the array's first slice)
 		patch -p1 < "$SCRIPT_DIR/../ffmpeg-patches/0001-scale_d3d11-single-textures.patch"
+		# Vulkan headers from 1.4.370 on have no name for VK_KHR_portability_subset any more
+		patch -p1 < "$SCRIPT_DIR/../ffmpeg-patches/0002-vulkan-portability-subset-name.patch"
 		# The decoder and encoder lists are the ones of scripts/build-ffmpeg-windows.sh.
 		# Going live: H.264 from NVIDIA, AMD or Windows' own encoder (Media Foundation, which
 		# also uses Intel's), AAC, FLV over RTMP or RTMPS (TLS through Windows' Schannel).
