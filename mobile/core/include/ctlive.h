@@ -114,7 +114,8 @@ int64_t ct_live_clock_ms(void);
  * One picture, H.264 Annex B (start codes), in the order the encoder made them, without B-frames.
  * Parameter sets (SPS, PPS) may come alone (an encoder's codec config) or in front of a key frame;
  * the core keeps the newest. `key`: an IDR picture. Pictures that come while not connected, or while
- * the upload falls behind (until the next key frame), are left out.
+ * the upload falls behind (until the next key frame), are left out; so are pictures and sound taken before
+ * the connection was made, which an encoder far behind hands over after it.
  */
 void ct_live_video(const uint8_t *annexb, size_t size, int64_t time_ms, int key);
 /* One AAC-LC frame (raw, no ADTS header) of the sound the core handed out at `time_ms`. */

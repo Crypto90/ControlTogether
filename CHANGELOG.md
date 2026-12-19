@@ -4,6 +4,10 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.4.0
+
+- **A live stream starts smoothly on slow phones too.** On a phone, tablet or TV whose video encoder is far behind, the first pictures of a stream were older than the stream itself and all went out at the same moment: viewers saw a jump at the start. Now the stream begins with the first whole picture taken once it is on, in time with its sound, also after a lost connection. The app for computers never did this.
+
 ## 1.3.9
 
 - **Every membership in the shop, for supporters too.** With a running membership the shop only said that everything is yours; now it shows Supporter, Streamer, Venue and the year as well, to compare them or to change yours. They also have their place on the last tab, now *Memberships*, which only had the year and the four skins. In the apps for computers, phones, tablets and TVs.

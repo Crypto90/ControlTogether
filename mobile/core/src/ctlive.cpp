@@ -286,6 +286,8 @@ class Engine
 		std::deque<Item> queue;
 		int64_t queued_bytes = 0;
 		bool accepting = false;
+		/** When this connection was made, on the stream's clock: its times count from here. */
+		int64_t from_ms = 0;
 		bool need_key = true;
 		bool dropping = false;
 		bool avc_sent = false;
@@ -518,7 +520,7 @@ class Engine
 				const std::vector<uint8_t> aac = {0xaf, 0x00, 0x11, 0x90};
 				rtmp.Send(8, 0, aac.data(), aac.size());
 			}
-			int64_t base_ms = -1;
+			int64_t base_ms = 0;
 			{
 				std::lock_guard<std::mutex> lock(q_mutex);
 				queue.clear();
@@ -529,6 +531,7 @@ class Engine
 				if(avc_sent)
 					rtmp.Send(9, 0, avc.data(), avc.size());
 				accepting = true;
+				base_ms = from_ms = (NowUs() - t0_us.load()) / 1000;
 				need_key = true;
 				dropping = false;
 			}
@@ -567,9 +570,7 @@ class Engine
 				}
 				if(have)
 				{
-					if(base_ms < 0)
-						base_ms = item.time_ms;
-					const int64_t ts = std::max<int64_t>(0, item.time_ms - base_ms);
+					const int64_t ts = item.time_ms - base_ms; // never below 0: Video() and Audio() take nothing older
 					if(!rtmp.Send(item.type, static_cast<uint32_t>(ts & 0xffffffff), item.body.data(), item.body.size()))
 						break;
 				}
@@ -633,6 +634,10 @@ class Engine
 					avc_dirty = true;
 				}
 				if(nals.empty() || !accepting)
+					return;
+				// Taken before this connection, by an encoder that is far behind: it has no time in this stream. The key frame
+				// asked for when it began is still to come (until 1.3.9 all of them went out at 0, a jump at the start)
+				if(time_ms < from_ms)
 					return;
 				// The upload cannot keep up: pictures wait for the next key frame, the sound goes on
 				if(BacklogMsLocked() > kMaxBacklogMs)
@@ -708,7 +713,7 @@ class Engine
 			if(!running || !data || !size)
 				return;
 			std::lock_guard<std::mutex> lock(q_mutex);
-			if(!accepting || queued_bytes + static_cast<int64_t>(size) > kMaxQueuedBytes)
+			if(!accepting || time_ms < from_ms || queued_bytes + static_cast<int64_t>(size) > kMaxQueuedBytes)
 				return;
 			Item it;
 			it.type = 8;
