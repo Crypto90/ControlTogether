@@ -120,9 +120,12 @@ async function runUp(config) {
  * @param {{fromMs: number, toMs: number, look: object, voices: boolean}} what on the clip's own clock
  * @param {(part: number) => void} progress
  * @param {{stopped: boolean}} stop
- * @returns {Promise<Blob|null>} null when stopped; throws in words for the player
+ * @param {string} [logo]
+ * @param {{begin: function({fromMs, toMs, voices, width, height}), picture: function(Uint8Array, number, boolean), end: function(number): Promise<any>, stop: function()}} [sink]
+ *   the phone apps (clipapp.js): they take the encoded pictures and make the sound and the file themselves
+ * @returns {Promise<Blob|any|null>} the video (with a sink: what its end() gave); null when stopped; throws in words for the player
  */
-export async function makeVideo(clip, what, progress, stop, logo) {
+export async function makeVideo(clip, what, progress, stop, logo, sink = null) {
   const render = new ClipRender(clip, logo);
   let encoder = null;
   try {
@@ -138,14 +141,16 @@ export async function makeVideo(clip, what, progress, stop, logo) {
       config = await chooseVideo(width, height, fps);
     }
     if (!config) throw new Error(await cannotMake() || 'The video could not be encoded.');
-    const file = new Mp4Writer();
-    file.setVideo(width, height);
+    const file = sink ? null : new Mp4Writer();
+    if (file) file.setVideo(width, height);
+    else sink.begin({ fromMs: from, toMs: to, voices: what.voices, width, height });
     let problem = null;
     encoder = new VideoEncoder({
       output: (chunk) => {
         const data = new Uint8Array(chunk.byteLength);
         chunk.copyTo(data);
-        file.addVideo(data, chunk.timestamp, chunk.timestamp, chunk.type === 'key');
+        if (file) file.addVideo(data, chunk.timestamp, chunk.timestamp, chunk.type === 'key');
+        else sink.picture(data, chunk.timestamp, chunk.type === 'key');
       },
       error: (e) => { problem = e; },
     });
@@ -169,6 +174,12 @@ export async function makeVideo(clip, what, progress, stop, logo) {
     }
     await encoder.flush();
     if (problem) throw problem;
+    if (sink) {
+      if (stop.stopped) return null;
+      const made = await sink.end(Math.trunc(count * 1000000 / fps));
+      progress(1);
+      return made;
+    }
     const sound = await chooseAudio();
     if (sound) {
       const samples = mixClip(clip, from, to, { voices: what.voices });
@@ -190,6 +201,7 @@ export async function makeVideo(clip, what, progress, stop, logo) {
     throw e instanceof DOMException ? new Error('The video could not be encoded.') : e;
   } finally {
     if (encoder && encoder.state !== 'closed') encoder.close();
+    if (sink && stop.stopped) sink.stop();
     render.close();
   }
 }

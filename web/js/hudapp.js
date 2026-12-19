@@ -536,6 +536,12 @@ window.ctHud = {
   },
   emote(json) {
     const e = typeof json === 'string' ? JSON.parse(json) : json;
+    // Somebody else saved a clip (ct_callbacks.emote too): everybody knows
+    if (e.clip) {
+      const who = hud.players.find((p) => p.slot === e.clip.slot);
+      hud.toast(`${who && who.name ? who.name : 'Somebody'} saved a clip of the last ${e.clip.seconds} seconds`, true);
+      return;
+    }
     const known = hud.emote(e);
     if (known && emoteSoundsOn) emoteSounds.play(e.pack, known.emote.id);
   },

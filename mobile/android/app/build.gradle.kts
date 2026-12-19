@@ -33,7 +33,7 @@ val sources: String? = findProperty("ctSources") as String?
 val webAssets = layout.buildDirectory.dir("generated/webassets")
 val copyWeb by tasks.registering(Sync::class) {
     from(rootProject.file("../../web")) {
-        include("friends.html", "hud.html", "looks.html", "keys.html", "padpicture.html", "css/**", "js/**", "fonts/**", "img/**", "pad/**")
+        include("friends.html", "hud.html", "looks.html", "keys.html", "clip.html", "padpicture.html", "css/**", "js/**", "fonts/**", "img/**", "pad/**")
         // The emotes' sounds (the display plays them, web/js/emotes.js), the app's own small sounds (CtSound) and the
         // controller presses' (web/js/presssounds.js)
         include("sounds/emotes/**", "sounds/*.flac")

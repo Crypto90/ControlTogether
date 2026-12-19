@@ -213,7 +213,7 @@ done
 # ---- The page's parts in the app: Friends, the display on the game picture, Controller skins, Keyboard & mouse (project.yml: build/web)
 rm -rf "$OUT/web"
 mkdir -p "$OUT/web"
-(cd "$ROOT/web" && cp -R friends.html hud.html looks.html keys.html padpicture.html css js fonts img pad "$OUT/web/")
+(cd "$ROOT/web" && cp -R friends.html hud.html looks.html keys.html clip.html padpicture.html css js fonts img pad "$OUT/web/")
 # The emotes' sounds (the display plays them, web/js/emotes.js), the app's own small sounds (CtSound) and the
 # controller presses' (web/js/presssounds.js)
 mkdir -p "$OUT/web/sounds/presses" && cp -R "$ROOT/web/sounds/emotes" "$OUT/web/sounds/" && cp "$ROOT"/web/sounds/*.flac "$OUT/web/sounds/"

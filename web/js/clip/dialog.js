@@ -55,15 +55,17 @@ export function readLook(saved, supporter) {
  * @param {boolean} o.supporter
  * @param {string} o.look what was chosen last (a string from onLook)
  * @param {(look: string) => void} o.onLook
- * @param {(blob: Blob, name: string) => Promise<string>} o.save saves the video; what to say then
+ * @param {((blob: Blob, name: string) => Promise<string>)|null} o.save saves the video; what to say then
  * @param {((blob: Blob, name: string) => Promise<string>)|null} o.share hands it to the system's share sheet, where there is one
+ * @param {object} [o.sink] who makes the sound and the file (make.js); the video is what its end() gives then
+ * @param {string} [o.cannot] what to say where no video can be made, instead of the page's words
  * @param {string} [o.logo]
  * @param {() => AudioContext|null} o.audio
  * @param {HTMLElement} [o.page] a page of its own (the phone apps) instead of a dialog over the game
  * @param {() => void} [o.onClose]
  */
 export function openClipDialog(o) {
-  const d = el(o.page ? 'div' : 'dialog', (o.page ? 'clip-page' : 'dialog modal-card') + ' clip-dialog');
+  const d = el(o.page ? 'div' : 'dialog', `dialog modal-card clip-dialog${o.page ? ' clip-page' : ''}`);
   d.setAttribute('aria-labelledby', 'clip-title');
   const badge = el('div', 'modal-badge app');
   const logo = el('img', '');
@@ -188,10 +190,10 @@ export function openClipDialog(o) {
   body.append(main, said, shelf);
 
   const stopOrClose = button('modal-btn secondary', 'Close', () => (making ? (making.stopped = true) : close()));
-  const saveButton = button(`modal-btn ${o.share ? 'secondary' : 'primary'}`, 'Save video', () => make(o.save));
+  const saveButton = o.save ? button(`modal-btn ${o.share ? 'secondary' : 'primary'}`, 'Save video', () => make(o.save)) : null;
   const shareButton = o.share ? button('modal-btn primary', 'Share…', () => make(o.share)) : null;
   const foot = el('div', 'modal-foot');
-  foot.append(stopOrClose, saveButton, ...(shareButton ? [shareButton] : []));
+  foot.append(stopOrClose, ...[saveButton, shareButton].filter(Boolean));
   d.append(head, body, foot);
 
   // ------------------------------------------------------------------ the open clip
@@ -499,7 +501,7 @@ export function openClipDialog(o) {
         const blob = await makeVideo(mine, { fromMs: mine.startMs + from, toMs: mine.startMs + to, look: { ...look }, voices: look.voices }, (part) => {
           overText.textContent = `Making the video… ${Math.round(part * 100)} %`;
           overBar.style.width = `${Math.max(2, part * 100)}%`;
-        }, run, o.icon);
+        }, run, o.icon, o.sink || null);
         making = null;
         refresh();
         if (!blob) return;
@@ -611,14 +613,23 @@ export function openClipDialog(o) {
 
   let cannot = '';
   cannotMake().then((words) => {
-    cannot = words;
-    if (words) said.textContent = words;
+    cannot = words && o.cannot ? o.cannot : words;
+    if (cannot) said.textContent = cannot;
     refresh();
   });
   addEventListener('resize', show);
   (o.page || document.body).append(d);
   if (!o.page) d.showModal();
   open(o.id);
-  saveButton.focus();
-  return { element: d, close, open };
+  (shareButton || saveButton).focus();
+  return {
+    element: d,
+    close,
+    open,
+    /** A phone's Back: a video under way is stopped, then the page closes. */
+    back: () => {
+      if (making) making.stopped = true;
+      else close();
+    },
+  };
 }
