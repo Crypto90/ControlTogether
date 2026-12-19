@@ -127,8 +127,6 @@ struct MeetTally
 {
 	/** The room was counted before: it goes on (the computer slept, the line was gone). */
 	bool again = false;
-	/** Somebody tries the way in with their own phone (tryroom.h): no session, counted on its own. */
-	bool trying = false;
 	/** Friends who got in since the last time it was told, each once per room. */
 	uint32_t friends_in = 0;
 	/** The first of them is the room's first friend. */
@@ -213,8 +211,6 @@ struct MeetConfig
 	 * app that the friend could not get through (HostCallbacks::on_friend_unreached).
 	 */
 	uint32_t unreached_ms = 25000;
-	/** A host trying the way in with its owner's phone (MeetTally::trying). */
-	bool trying = false;
 	/** The meeting point has counted this room already: the host goes on with it (MeetTally::again). */
 	bool continues = false;
 

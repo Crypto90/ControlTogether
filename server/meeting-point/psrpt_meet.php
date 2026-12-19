@@ -194,7 +194,7 @@ function psrpt_meet_count(string $stats, array $add, array $most = []): void
     if (flock($handle, LOCK_EX)) {
         $read = json_decode((string) stream_get_contents($handle), true);
         $counts = ['v' => 1, 'day' => $day, 'sessions' => 0, 'guests' => 0, 'peak' => 0, 'telling' => 0,
-            'joined' => 0, 'friends_in' => 0, 'friends_out' => 0, 'tries' => 0, 'tries_in' => 0, 'tries_out' => 0];
+            'joined' => 0, 'friends_in' => 0, 'friends_out' => 0];
         foreach (is_array($read) ? $read : [] as $name => $value) {
             if (isset($counts[$name]) && is_int($value) && $name !== 'v') {
                 $counts[$name] = $value;
@@ -223,7 +223,7 @@ function psrpt_meet_number(string $name): int
     return is_string($value) && preg_match('/^\d{1,3}$/', $value) ? min(16, (int) $value) : 0;
 }
 
-/** Sessions here right now: rooms with a host's note that is not too old, without the tries of one's own. */
+/** Sessions here right now: rooms with a host's note that is not too old. */
 function psrpt_meet_sessions_now(string $dir, int $ttl): int
 {
     $now = time();
@@ -234,8 +234,7 @@ function psrpt_meet_sessions_now(string $dir, int $ttl): int
         }
         $entries = json_decode((string) @file_get_contents($file->getPathname()), true);
         foreach (is_array($entries) ? $entries : [] as $entry) {
-            if (is_array($entry) && ($entry['role'] ?? '') === 'h' && is_int($entry['t'] ?? null) && $now - $entry['t'] <= $ttl
-                && empty($entry['try'])) {
+            if (is_array($entry) && ($entry['role'] ?? '') === 'h' && is_int($entry['t'] ?? null) && $now - $entry['t'] <= $ttl) {
                 $sessions++;
                 break;
             }
@@ -338,7 +337,6 @@ if (!$handle) {
 $entries = [];
 // For the day's count: whether a host was here already, and the sender
 $had_host = false;
-$host_tries = false;
 $was_here = false;
 $raw = stream_get_contents($handle);
 if (is_string($raw) && $raw !== '') {
@@ -349,10 +347,7 @@ if (is_string($raw) && $raw !== '') {
                 && is_string($entry['id']) && is_string($entry['note']) && is_int($entry['t'])
                 && ($entry['role'] === 'h' || $entry['role'] === 'g')
                 && $now - $entry['t'] <= $ttl) { // what is too old is forgotten
-                if ($entry['role'] === 'h') {
-                    $had_host = true;
-                    $host_tries = $host_tries || !empty($entry['try']);
-                }
+                $had_host = $had_host || $entry['role'] === 'h';
                 if ($entry['id'] === $id) {
                     $was_here = true;
                     continue; // the sender's own note is replaced below
@@ -363,11 +358,8 @@ if (is_string($raw) && $raw !== '') {
     }
 }
 
-// A host that tries the way in with its owner's phone: no session, counted on its own
-$trying = $role === 'h' && ($_POST['try'] ?? '') === '1';
-
 if ($note !== '') {
-    $entries[] = ['id' => $id, 'role' => $role, 'note' => $note, 't' => $now] + ($trying ? ['try' => 1] : []);
+    $entries[] = ['id' => $id, 'role' => $role, 'note' => $note, 't' => $now];
     // Never more than a handful per role: the oldest make room
     $limit = ['h' => PSRPT_MEET_MAX_HOSTS, 'g' => PSRPT_MEET_MAX_GUESTS];
     foreach ($limit as $which => $most) {
@@ -417,24 +409,24 @@ if ($stats !== null && $role === 'h') {
     $out = psrpt_meet_number('out');
     $add = [];
     if (!$had_host && $again !== '1') {
-        $add[$trying ? 'tries' : 'sessions'] = 1;
-        if (!$trying && $again === '0') {
+        $add['sessions'] = 1;
+        if ($again === '0') {
             $add['telling'] = 1;
         }
     }
     if ($in > 0) {
-        $add[$trying ? 'tries_in' : 'friends_in'] = $in;
-        if (!$trying && ($_POST['first'] ?? '') === '1') {
+        $add['friends_in'] = $in;
+        if (($_POST['first'] ?? '') === '1') {
             $add['joined'] = 1;
         }
     }
     if ($out > 0) {
-        $add[$trying ? 'tries_out' : 'friends_out'] = $out;
+        $add['friends_out'] = $out;
     }
     if ($add) {
         psrpt_meet_count($stats, $add, isset($add['sessions']) ? ['peak' => psrpt_meet_sessions_now($dir, $ttl)] : []);
     }
-} elseif ($stats !== null && $role === 'g' && !$was_here && $had_host && !$host_tries) {
+} elseif ($stats !== null && $role === 'g' && !$was_here && $had_host) {
     psrpt_meet_count($stats, ['guests' => 1]);
 }
 

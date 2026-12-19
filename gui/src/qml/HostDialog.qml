@@ -27,7 +27,7 @@ DialogView {
      * and its invites stay as they are (QmlBackend::switchSource), so their parts of the page are not here.
      */
     property bool switching: false
-    /** For Main.qml: this page is open already, or was before a console was registered. */
+    /** For Main.qml: registering a console through PSN began here, and comes back here. */
     readonly property bool hostPage: true
 
     /**
@@ -2265,17 +2265,6 @@ DialogView {
                                     }
                                 }
                             }
-                        }
-
-                        // The way a friend comes, tried alone first (phonetry.h)
-                        C.PillButton {
-                            Layout.alignment: Qt.AlignLeft
-                            visible: !!Chiaki.phoneTry && Chiaki.phoneTry.possible
-                            kind: "ghost"
-                            small: true
-                            iconName: "gamepad"
-                            text: qsTr("Try it with your phone…")
-                            onClicked: root.showPhoneTry()
                         }
 
                         C.PillButton {

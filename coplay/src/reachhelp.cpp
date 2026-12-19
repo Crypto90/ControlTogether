@@ -7,9 +7,7 @@ namespace coplay {
 std::vector<HelpStep> FriendUnreachedSteps(const ReachFacts &facts)
 {
 	std::vector<HelpStep> steps;
-	// One's own phone was asked to use mobile data: that is the point of trying it
-	if(!facts.own_phone)
-		steps.push_back({ "Are they on mobile data?", "Home Wi-Fi usually works." });
+	steps.push_back({ "Are they on mobile data?", "Home Wi-Fi usually works." });
 	if(!facts.no_public_address)
 	{
 		std::string text = facts.web_port

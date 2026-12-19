@@ -137,7 +137,7 @@ BackendBase {
     readonly property bool inSession: page.startsWith("stream")
     // A new installation: no name, no console (start:new, host:new), or one found and not registered yet
     // (start:found, host:found, regist); and the room with nobody in it yet (stream-first, stream-unreached)
-    readonly property bool fresh: /:(new|found)$|^regist|^try/.test(page)
+    readonly property bool fresh: /:(new|found)$|^regist/.test(page)
     readonly property bool found: /:found$|^regist/.test(page)
     readonly property bool alone: page === "stream-first" || page === "stream-unreached"
 
@@ -515,31 +515,6 @@ BackendBase {
     }
 
     discoveryEnabled: true
-    // "Try it with your phone" (try:scan, try:here, try:works, try:home, try:failed), as coplay/src/tryroom.cpp says it
-    phoneTry: QtObject {
-        readonly property string at: chiaki.page.startsWith("try:") ? chiaki.page.slice(4) : "scan"
-        readonly property bool possible: true
-        readonly property string problem: ""
-        readonly property string link: "https://play.controltogether.com/#kF2mP8vQx1LzR7tYw3cN5A"
-        readonly property var qr: appshotQrRows
-        readonly property var card: ({
-            scan: { kind: "scan", title: "Be your own first friend", text: "No console, no game and no friend needed. A test picture runs here, and your phone joins it as a friend would.",
-                steps: [{ title: "Switch off Wi-Fi on your phone", text: "Then it comes over the internet, like a friend." }, { title: "Scan the code with its camera", text: "" },
-                        { title: "Press Join, then any button on its screen", text: "" }], checks: [] },
-            here: { kind: "here", title: "Your phone is in", text: "Now press any button on its screen.", steps: [],
-                checks: [{ text: "Joined over the internet", done: true }, { text: "Picture and sound arrive", done: true }, { text: "Its buttons arrive here", done: false }] },
-            works: { kind: "works", title: "It works: your friends can get in", text: "Your phone saw the test picture, and its buttons arrived here. A friend comes in the same way.", steps: [],
-                checks: [{ text: "Joined over the internet", done: true }, { text: "Picture and sound arrive", done: true }, { text: "Its buttons arrive here", done: true }] },
-            home: { kind: "home", title: "It works in your own network", text: "To try the way a friend comes, switch off Wi-Fi on your phone and open the link again.", steps: [],
-                checks: [{ text: "Joined through your own network", done: true }, { text: "Picture and sound arrive", done: true }, { text: "Its buttons arrive here", done: true }] },
-            failed: { kind: "failed", title: "Your phone could not get in", text: "It found this computer, but could not connect. Mobile networks are the hardest case: a friend at home often gets in all the same. What helps:",
-                steps: [{ title: "Open two ports on your router", text: "UDP 9410 and 9411 to this computer. Your router did not do it by itself." },
-                        { title: "Share through a relay", text: "Then everybody gets in, whatever the routers do. The project's is for supporters." }], checks: [] }
-        })[at]
-        function start() {}
-        function stop() {}
-        function copyLink() {}
-    }
     hosts: fresh ? (found ? [{ name: "PS5-482", ps5: true, registered: false, discovered: true, state: "ready", display: true,
           address: "192.168.1.20", mac: "a4:5e:60:c2:11:08", duid: page === "regist:known" ? "demo" : "" }] : []) : [
         { name: "PS5 Living Room", ps5: true, registered: true, discovered: true, state: "standby", display: true,

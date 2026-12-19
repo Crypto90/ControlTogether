@@ -15,7 +15,6 @@
 #include <coplay/meet.h>
 #include <coplay/socket.h>
 #include <coplay/stun.h>
-#include <coplay/tryroom.h>
 #include <coplay/web.h>
 
 #ifdef COPLAY_SIM_OPUS
@@ -170,10 +169,6 @@ static void Usage()
 		"      --dump FILE         write the received video stream to FILE\n"
 		"      --switch-mode S[,S] after S seconds, ask it to switch to its other mode (SteamOS: Game\n"
 		"                          Mode / Desktop Mode), as the app's Desktop Mode / Game Mode button\n"
-		"\n"
-		"coplay-sim try --meet URL|default --web PAGE|default [--name NAME] [--seconds N]\n"
-		"    The app's \"Try it with your phone\": a room with the test picture, its link, and what\n"
-		"    the phone that opens it shows.\n"
 		"\n"
 		"coplay-sim stun [server[:port] ...]\n"
 		"    Asks STUN servers under which address this machine is seen from the internet,\n"
@@ -1666,47 +1661,6 @@ static int RunGuest(const Options &o)
 
 // ---------------------------------------------------------------- public address
 
-/** The app's "Try it with your phone" (tryroom.h), its state printed as it changes. */
-static int RunTry(const Options &o)
-{
-	TryConfig c;
-	c.name = o.name.empty() ? "Simulator" : o.name;
-	c.port = static_cast<uint16_t>(o.port);
-	if(!MeetOptions(o, c.meet))
-		return 2;
-	c.page_url = WebUrlFromText(o.web == "default" ? std::string() : o.web);
-	c.link_meet = MeetUrlToInvite(c.meet.url);
-	if(c.link_meet.empty() && c.meet.url != kDefaultMeetUrl)
-		c.link_meet = c.meet.url; // a meeting point on this machine, not on HTTPS
-	c.link_stun = WebStunForLink(o.stun);
-	std::atomic<bool> news{true};
-	TryRoom room(c, [&] { news = true; });
-	std::string error;
-	if(!room.Start(&error))
-	{
-		std::fprintf(stderr, "%s\n", error.c_str());
-		return 1;
-	}
-	std::string link;
-	const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(o.seconds > 0 ? o.seconds : 24 * 3600);
-	while(!g_quit && std::chrono::steady_clock::now() < end)
-	{
-		if(news.exchange(false))
-		{
-			const TryState s = room.State();
-			if(!s.link.empty() && link != s.link)
-				std::printf("Link: %s\n", (link = s.link).c_str());
-			const TryCard card = TryCardFor(s, ReachFacts());
-			std::printf("[%s] %s: %s\n", card.kind.c_str(), card.title.c_str(), card.text.c_str());
-			for(const auto &check : card.checks)
-				std::printf("    %s %s\n", check.second ? "[x]" : "[ ]", check.first.c_str());
-			std::fflush(stdout);
-		}
-		std::this_thread::sleep_for(std::chrono::milliseconds(50));
-	}
-	return 0;
-}
-
 static int RunStun(const Options &o)
 {
 	std::vector<StunServer> servers;
@@ -2023,8 +1977,6 @@ int main(int argc, char **argv)
 		return RunHost(o);
 	if(command == "guest")
 		return RunGuest(o);
-	if(command == "try")
-		return RunTry(o);
 	if(command == "stun")
 		return RunStun(o);
 	Usage();

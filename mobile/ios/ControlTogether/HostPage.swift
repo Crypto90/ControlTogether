@@ -134,14 +134,11 @@ struct HostPage: View {
     var switching = false
     let start: (HostSource, ShareChoice) -> Void
     let close: () -> Void
-    /// "Try it with another device…" (TryPage.swift); nil where it cannot be.
-    var tryIt: (() -> Void)?
 
     var body: some View {
         FoundWatch(finder: model.finder, gcFinder: model.gcFinder) { found, computers in
             HostPageBody(found: HostTest.demo ? HostTest.found : found, foundComputers: HostTest.demo ? HostTest.foundComputers : computers,
-                         playing: playing, startAt: startAt, onlyDevice: onlyDevice, switching: switching, start: start, close: close,
-                         tryIt: tryIt)
+                         playing: playing, startAt: startAt, onlyDevice: onlyDevice, switching: switching, start: start, close: close)
         }
     }
 }
@@ -159,7 +156,6 @@ private struct HostPageBody: View {
     let switching: Bool
     let start: (HostSource, ShareChoice) -> Void
     let close: () -> Void
-    let tryIt: (() -> Void)?
 
     @State private var chosenKey = ""
     /// Chosen by hand: what shows up in the network later changes nothing any more.
@@ -558,11 +554,6 @@ private struct HostPageBody: View {
                 }
             }
             invites
-            // The way a friend comes, tried alone first (TryPage.swift)
-            if let tryIt {
-                Button(action: tryIt) { IconLabel(text: "Try it with another device…", icon: "gamepad") }
-                    .buttonStyle(PillButtonStyle(kind: "ghost", small: true))
-            }
         }
     }
 

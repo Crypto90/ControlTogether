@@ -155,13 +155,11 @@ struct ConsoleGridSection: View {
     let narrow: Bool
     let add: () -> Void
     let shareDevice: () -> Void
-    /// "Try it with another device…" (TryPage.swift).
-    let tryIt: () -> Void
 
     var body: some View {
         FoundWatch(finder: model.finder, gcFinder: model.gcFinder) { found, computers in
             ConsoleGrid(found: found, foundComputers: computers, looking: model.finder != nil, narrow: narrow,
-                        add: add, shareDevice: shareDevice, tryIt: tryIt)
+                        add: add, shareDevice: shareDevice)
         }
     }
 }
@@ -179,7 +177,6 @@ struct ConsoleGrid: View {
     let narrow: Bool
     let add: () -> Void
     let shareDevice: () -> Void
-    let tryIt: () -> Void
     /// A console on this network that is not one's own, asked whether to hide it.
     @State private var hiding: FoundConsole?
     @State private var forgetting: MyGameComputer?
@@ -434,8 +431,7 @@ struct ConsoleGrid: View {
         case .device:
             DeviceCard(share: model.deviceShare, narrow: narrow, start: shareDevice)
         case .empty:
-            EmptyCard(narrow: narrow, looking: looking, add: add, search: { StartPageLooks.ask(model) }, howTo: { howTo = true },
-                      tryIt: model.tryPossible ? tryIt : nil)
+            EmptyCard(narrow: narrow, looking: looking, add: add, search: { StartPageLooks.ask(model) }, howTo: { howTo = true })
         case .item:
             ConsoleCard(entry: e, narrow: narrow, compact: compact)
         }
@@ -704,8 +700,8 @@ private struct DeviceCard: View {
 
 /**
  No console yet, as the desktop's: looking for it, what shows up by itself (and after a while of nothing, what may be in
- the way), Try it with another device, Add a console by address, Search this network (while the search is off), Play on
- your Steam Deck or PC, and the line for those without a console.
+ the way), Add a console by address, Search this network (while the search is off), Play on your Steam Deck or PC, and the
+ line for those without a console.
  */
 private struct EmptyCard: View {
     let narrow: Bool
@@ -713,8 +709,6 @@ private struct EmptyCard: View {
     let add: () -> Void
     let search: () -> Void
     let howTo: () -> Void
-    /// Nothing here yet to play with: what it is like, with a test picture and another device of one's own; nil where it cannot be.
-    let tryIt: (() -> Void)?
     @State private var lookedLong = false
 
     var body: some View {
@@ -728,12 +722,8 @@ private struct EmptyCard: View {
                  : "Switch your PS5 or PS4 on (rest mode is fine) and make sure it is on the same network as this device. It shows up here by itself, and so does a computer with controltogether-host (a game computer). Somewhere else? Add it by its address.")
                 .font(Ct.font(14)).foregroundColor(Ct.textSoft).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             Flow(spacing: 10) {
-                if let tryIt {
-                    Button(action: tryIt) { IconLabel(text: "Try it with another device…", icon: "gamepad") }
-                        .buttonStyle(CtButtonStyle(primary: true, h: 18, v: 11))
-                }
                 Button(action: add) { IconLabel(text: "Add a console by address", icon: "plus") }
-                    .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 11))
+                    .buttonStyle(CtButtonStyle(primary: true, h: 18, v: 11))
                 if !looking {
                     Button(action: search) { IconLabel(text: "Search this network", icon: "search") }
                         .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 11))

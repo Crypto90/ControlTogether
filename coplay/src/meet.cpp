@@ -179,8 +179,6 @@ std::string MeetRequestBody(const std::string &room, uint64_t sender_id, MeetRol
 std::string MeetTallyFields(const MeetTally &tally)
 {
 	std::string text = tally.again ? "&again=1" : "&again=0";
-	if(tally.trying)
-		text += "&try=1";
 	if(tally.friends_in)
 		text += "&in=" + std::to_string(tally.friends_in);
 	if(tally.friends_in && tally.first_friend)
@@ -351,7 +349,6 @@ MeetWorker::MeetWorker(const MeetConfig &config, const Secret &secret, MeetRole 
 {
 	RandomBytes(reinterpret_cast<uint8_t *>(&sender_id), sizeof(sender_id));
 	tally.again = config.continues;
-	tally.trying = config.trying;
 	thread = std::thread(&MeetWorker::Run, this);
 }
 
@@ -487,8 +484,6 @@ void MeetWorker::Run()
 		extra_new = false;
 		HttpRequest extra_request = request;
 		extra_request.body = MeetRequestBody(round_room, sender_id + 1, role, extra);
-		if(host && told.trying)
-			extra_request.body += "&try=1";
 		lock.unlock();
 
 		// An old invite's room: our note out of it (an empty one takes it away), once

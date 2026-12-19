@@ -222,12 +222,6 @@ Item {
                        { kicker: qsTr("Picture"), icon: "monitor", detail: reason });
     }
 
-    /** "Try it with your phone" (PhoneTryDialog.qml): the way a friend comes in, tried alone. */
-    function showPhoneTry() {
-        phoneTryDialog.restoreFocusItem = Window.window.activeFocusItem;
-        phoneTryDialog.open();
-    }
-
 
     function showRegistDialog(host, ps5) {
         stack.push(registDialogComponent, {host: host, ps5: ps5});
@@ -704,12 +698,6 @@ Item {
         id: gameComputerUpdateDialog
     }
 
-    PhoneTryDialog {
-        id: phoneTryDialog
-        // From the Host page it is there already
-        onHost: if (!(stack.currentItem && stack.currentItem.hostPage === true)) root.showHostDialog()
-    }
-
     // This week's look, once per look (Chiaki.scenes.weeklyNotice): on the start page only, never
     // during a session or over another question; until then it waits
     WeeklyLookNotice {
@@ -739,7 +727,7 @@ Item {
         const look = Chiaki.scenes ? Chiaki.scenes.weeklyNotice : null;
         if (!look || !look.id || Chiaki.session || weeklyLookNotice.visible || supportNotice.visible || stack.depth > 1
             || !stack.currentItem || stack.currentItem.objectName !== "mainView" || confirmDialog.visible || infoDialog.visible
-            || sessionOverDialog.visible || phoneTryDialog.visible || friendsPanel.visible)
+            || sessionOverDialog.visible || friendsPanel.visible)
             return;
         weeklyLookNotice.look = look;
         weeklyLookNotice.open();
@@ -934,7 +922,7 @@ Item {
     function showSupportNotice() {
         if ((!root.supportPending && !root.nightNoteDue) || Chiaki.session || supportNotice.visible || weeklyLookNotice.visible || stack.depth > 1
             || !stack.currentItem || stack.currentItem.objectName !== "mainView" || confirmDialog.visible || infoDialog.visible
-            || sessionOverDialog.visible || phoneTryDialog.visible || friendsPanel.visible || gameNight.visible)
+            || sessionOverDialog.visible || friendsPanel.visible || gameNight.visible)
             return;
         const pending = root.supportPending;
         root.supportPending = null;

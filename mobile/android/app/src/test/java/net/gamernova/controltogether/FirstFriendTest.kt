@@ -6,14 +6,13 @@ import net.gamernova.controltogether.ui.cardForms
 import net.gamernova.controltogether.ui.chosenSource
 import net.gamernova.controltogether.ui.friendCardPlace
 import net.gamernova.controltogether.ui.internetText
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Getting the first friend in: the invites' order, the card over the game, what is set up from the Host page, the try-out's states. */
+/** Getting the first friend in: the invites' order, the card over the game, what is set up from the Host page. */
 class FirstFriendTest {
     private val web = "https://play.controltogether.com/#KEY"
 
@@ -158,22 +157,5 @@ class FirstFriendTest {
         val deck = FoundGameComputer("deck", "192.168.1.30", "Steam Deck", "steamdeck", "linux", "", false, false)
         assertEquals(listOf(deck), notPaired(listOf(deck), emptyList()))
         assertTrue(notPaired(listOf(deck), listOf(MyGameComputer("deck", "192.168.1.30", "Steam Deck", "steamdeck", ""))).isEmpty())
-    }
-
-    @Test
-    fun theTryOutsStates() {
-        val here = TryCard.parse(JSONObject("""{"try":true,"link":"$web","qr":["010","111","001"],"kind":"here","title":"Your other device is in",
-            "text":"Now press any button on its screen.","steps":[],"checks":[{"text":"Joined","done":true},{"text":"Its buttons arrive here","done":false}]}"""))!!
-        assertEquals("here", here.kind)
-        assertEquals(listOf("010", "111", "001"), here.qr)
-        assertEquals(listOf(TryCheck("Joined", true), TryCheck("Its buttons arrive here", false)), here.checks)
-        assertTrue(here.scans)
-        assertFalse(here.good)
-        val failed = TryCard.parse(JSONObject("""{"try":true,"kind":"failed","title":"t","steps":[{"title":"Share through a relay","text":"Then everybody gets in."}]}"""))!!
-        assertEquals(listOf(HelpStep("Share through a relay", "Then everybody gets in.")), failed.steps)
-        assertFalse(failed.scans)
-        assertNull("a room's state", TryCard.parse(JSONObject("""{"you":0,"mode":"together"}""")))
-        // The UI pictures' code is a whole one
-        assertTrue(TryOut.demoCard("scan").qr.let { rows -> rows.size == 33 && rows.all { it.length == 33 } })
     }
 }

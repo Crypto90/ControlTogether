@@ -1684,14 +1684,11 @@ void Host::TickUnreached(uint64_t now_ms, Deferred &d)
 			continue;
 		}
 		it = waiting_since.erase(it);
-		const bool pause_over = last_unreached_ms == 0 || ElapsedMs(now_ms, last_unreached_ms) >= kUnreachedEveryMs;
-		// Whoever tries the way in with their own phone asks every time
-		if(pause_over || config.meet.trying)
+		if(last_unreached_ms == 0 || ElapsedMs(now_ms, last_unreached_ms) >= kUnreachedEveryMs)
 		{
+			last_unreached_ms = now_ms;
 			d.friend_unreached = true;
-			if(pause_over)
-				last_unreached_ms = now_ms;
-			if(pause_over && meet_worker)
+			if(meet_worker)
 				meet_worker->Tell(0, false, 1);
 			d.logs.push_back("A friend found this host at the meeting point, but nothing of theirs arrived: the two routers could not connect");
 		}

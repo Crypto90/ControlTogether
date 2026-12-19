@@ -49,9 +49,6 @@ down; shot 05-host-public-2
 down; shot 05-host-public-3
 # Nothing set up yet, but a PS5 on the network: it is chosen, and the button sets it up
 open 6 --es page host --ez demo_found true; mode; shot 05-host-found
-# "Try it with another device" (ui/TryPage.kt), with states made up for it (no room, no network): the code to scan,
-# it works, the other device could not get in
-for kind in scan works failed; do open 6 --es page try-$kind; mode; shot "05-try-$kind"; done
 # Settings as the desktop's (ui/Settings.kt): as it opens (on a phone the list of pages), each page, a long one further
 # down, and the search
 open 6 --ez settings true; still; shot 06-settings
