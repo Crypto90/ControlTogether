@@ -8,6 +8,9 @@
 # with ctmobile.h and a module map, so that Swift says `import CTCore`. macOS with Xcode.
 #
 #   mobile/ios/scripts/build-core.sh [out dir, default: mobile/ios/build]
+#
+# Ninja builds the core (brew install ninja), with ccache where it is installed: a file that did not change is
+# not compiled again (kept in <out dir>/ccache). CT_SOURCES: mobile/scripts/fetch-sources.sh's folder.
 
 set -euo pipefail
 
@@ -28,6 +31,13 @@ ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 OUT="${1:-$ROOT/mobile/ios/build}"
 mkdir -p "$OUT"
 JOBS="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+CCACHE=()
+if command -v ccache > /dev/null; then
+	# By the compiler's and the files' contents: another Xcode or another source is another entry
+	export CCACHE_DIR="${CCACHE_DIR:-$OUT/ccache}" CCACHE_MAXSIZE=500M CCACHE_COMPILERCHECK=content
+	CCACHE=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+	ccache --zero-stats > /dev/null
+fi
 
 # ---- OpenSSL's libcrypto, for each platform
 openssl() { # platform (iphoneos|iphonesimulator)
@@ -169,18 +179,19 @@ moltenvk() {
 # ---- ctmobile with coplay and Opus, for each platform, in one static library
 core() { # platform
 	local p="$1" b="$OUT/core-$1" ssl="$OUT/openssl-$1"
-	cmake -S "$ROOT/mobile/core" -B "$b" -G Xcode \
+	cmake -S "$ROOT/mobile/core" -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release ${CCACHE[@]+"${CCACHE[@]}"} \
+		${CT_SOURCES:+"-DCTMOBILE_SOURCES=$CT_SOURCES"} \
 		-DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT="$p" -DCMAKE_OSX_ARCHITECTURES=arm64 \
-		-DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS -DCMAKE_XCODE_ATTRIBUTE_ONLY_ACTIVE_ARCH=NO \
+		-DCMAKE_OSX_DEPLOYMENT_TARGET=$MIN_IOS \
 		-DOPENSSL_ROOT_DIR="$ssl" -DOPENSSL_INCLUDE_DIR="$ssl/include" \
 		-DOPENSSL_CRYPTO_LIBRARY="$ssl/lib/libcrypto.a" -DOPENSSL_SSL_LIBRARY="$ssl/lib/libssl.a" \
 		-DOPENSSL_USE_STATIC_LIBS=TRUE -DCTMOBILE_FFMPEG="$OUT/ffmpeg-$p" \
 		-DCTMOBILE_PLACEBO="$OUT/placebo-$p" -DCTMOBILE_PLACEBO_BACKEND=vulkan > /dev/null
-	cmake --build "$b" --config Release -j "$JOBS" -- -sdk "$p" -quiet > "$b.log" 2>&1 || { tail -40 "$b.log"; exit 1; }
+	cmake --build "$b" -j "$JOBS" > "$b.log" 2>&1 || { tail -40 "$b.log"; exit 1; }
 	local libs
 	# The core, co-play, Opus, the WebRTC side for friends in a web browser (libdatachannel, libjuice,
 	# usrsctp), and one's own console: the console library and what it needs
-	libs="$(find "$b" -name '*.a' -path '*Release*' | grep -E 'libctmobile|libcoplay|libopus|libchiaki|libcurl|libjson-c|libminiupnpc|nanopb|libjerasure|libgf_complete|libdatachannel-static|libjuice-static|libusrsctp')"
+	libs="$(find "$b" -name '*.a' | grep -E 'libctmobile|libcoplay|libopus|libchiaki|libcurl|libjson-c|libminiupnpc|nanopb|libjerasure|libgf_complete|libdatachannel-static|libjuice-static|libusrsctp')"
 	# The renderer: libplacebo, glslang and MoltenVK
 	libtool -static -o "$OUT/libctcore-$p.a" $libs "$ssl/lib/libssl.a" "$ssl/lib/libcrypto.a" \
 		"$OUT/ffmpeg-$p/lib/libavcodec.a" "$OUT/ffmpeg-$p/lib/libavutil.a" \
@@ -195,6 +206,7 @@ for p in iphoneos iphonesimulator; do
 	placebo "$p"
 	core "$p"
 done
+[ ${#CCACHE[@]} = 0 ] || ccache --show-stats
 
 # ---- The page's parts in the app: Friends, the display on the game picture, Controller skins, Keyboard & mouse (project.yml: build/web)
 rm -rf "$OUT/web"

@@ -81,13 +81,22 @@ jobs:
             -Ddemos=false -Dtests=false -Dbench=false -Dfuzz=false -Dunwind=disabled -Dxxhash=disabled > /dev/null
           ninja -C build/placebo-build install > /dev/null
           rm -rf build/placebo-src build/placebo-build
+      - name: The core's libraries (cached)
+        id: sources
+        uses: actions/cache@v4
+        with:
+          path: build/sources
+          key: core-sources-${{ hashFiles('mobile/scripts/fetch-sources.sh', 'mobile/core/CMakeLists.txt', 'coplay/CMakeLists.txt', 'cmake/JsoncExternalProject.cmake', 'cmake/MiniupnpcExternalProject.cmake') }}
+      - name: The core's libraries
+        if: steps.sources.outputs.cache-hit != 'true'
+        run: mobile/scripts/fetch-sources.sh build/sources
       - name: Build and test
         env:
           # The renderer's test must draw here (Settings › Picture: each setting changes the pixels)
           CTMOBILE_TEST_GL: '1'
         run: |
           cmake -S mobile/core -B build/core -DCTMOBILE_TESTS=ON -DCTMOBILE_SYSTEM_OPUS=ON -DCMAKE_BUILD_TYPE=Debug \
-            -DCTMOBILE_PLACEBO="$PWD/build/placebo-linux" -DCTMOBILE_PLACEBO_BACKEND=opengl
+            -DCTMOBILE_SOURCES="$PWD/build/sources" -DCTMOBILE_PLACEBO="$PWD/build/placebo-linux" -DCTMOBILE_PLACEBO_BACKEND=opengl
           cmake --build build/core -j"$(nproc)"
           build/core/ctmobile-test
           # Going live (an RTMP and RTMPS server of the test's own) and the stream scenes' looks
@@ -178,6 +187,15 @@ jobs:
           else
             echo "::notice::No CT_ANDROID_KEYSTORE_BASE64 secret: the APK is signed with this machine's debug key, which no release can update"
           fi
+      - name: The core's libraries (cached)
+        id: sources
+        uses: actions/cache@v4
+        with:
+          path: build/sources
+          key: core-sources-${{ hashFiles('mobile/scripts/fetch-sources.sh', 'mobile/core/CMakeLists.txt', 'coplay/CMakeLists.txt', 'cmake/JsoncExternalProject.cmake', 'cmake/MiniupnpcExternalProject.cmake') }}
+      - name: The core's libraries
+        if: steps.sources.outputs.cache-hit != 'true'
+        run: mobile/scripts/fetch-sources.sh build/sources
       - name: Build
         working-directory: mobile/android
         env:
@@ -185,7 +203,7 @@ jobs:
           CT_ANDROID_KEY_ALIAS: ${{ secrets.CT_ANDROID_KEY_ALIAS }}
           CT_ANDROID_KEY_PASSWORD: ${{ secrets.CT_ANDROID_KEY_PASSWORD }}
         # and the JVM tests (app/src/test)
-        run: gradle assembleRelease testReleaseUnitTest -PctNdkVersion="$NDK_VERSION" -PctCmakeVersion="$CMAKE_VERSION" --stacktrace
+        run: gradle assembleRelease testReleaseUnitTest -PctNdkVersion="$NDK_VERSION" -PctCmakeVersion="$CMAKE_VERSION" -PctSources="$GITHUB_WORKSPACE/build/sources" --stacktrace
       - name: Name the APK
         env:
           RELEASE: ${{ inputs.release }}
@@ -220,7 +238,7 @@ jobs:
         run: git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
       - name: XcodeGen, the console library's generator tools and libplacebo's build tools
         run: |
-          brew install xcodegen protobuf meson ninja
+          brew install xcodegen protobuf meson ninja ccache
           python3 -m pip install --break-system-packages protobuf
       - name: OpenSSL (cached)
         uses: actions/cache@v4
@@ -241,8 +259,23 @@ jobs:
             mobile/ios/build/glslang-iphonesimulator
             mobile/ios/build/moltenvk
           key: placebo-ios-${{ hashFiles('mobile/ios/scripts/build-core.sh') }}
+      - name: The core's libraries (cached)
+        id: sources
+        uses: actions/cache@v4
+        with:
+          path: build/sources
+          key: core-sources-${{ hashFiles('mobile/scripts/fetch-sources.sh', 'mobile/core/CMakeLists.txt', 'coplay/CMakeLists.txt', 'cmake/JsoncExternalProject.cmake', 'cmake/MiniupnpcExternalProject.cmake') }}
+      - name: The core's libraries
+        if: steps.sources.outputs.cache-hit != 'true'
+        run: mobile/scripts/fetch-sources.sh build/sources
+      - name: Compiler cache for the core (what did not change is not compiled again)
+        uses: actions/cache@v4
+        with:
+          path: mobile/ios/build/ccache
+          key: ccache-ios-${{ hashFiles('mobile/core/**', 'coplay/**', 'lib/**', 'cmake/**', 'third-party/**', 'mobile/ios/scripts/build-core.sh') }}
+          restore-keys: ccache-ios-
       - name: Core
-        run: mobile/ios/scripts/build-core.sh
+        run: CT_SOURCES="$GITHUB_WORKSPACE/build/sources" mobile/ios/scripts/build-core.sh
       - name: Project
         working-directory: mobile/ios
         run: xcodegen generate
@@ -289,7 +322,7 @@ jobs:
           sleep 6
           xcrun simctl io "$device" screenshot ../../dist/ios-start.png
           # Join and Host as the desktop's (JoinPage.swift, HostPage.swift): the rooms, an invite's preview, consoles, a
-          # public room; on the iPhone, then on an iPad (two columns)
+          # public room; on the iPhone, and on an iPad further down (two columns)
           pages() {
             for shot in "join-rooms:--rooms --demo-rooms" \
                 "join-invite:--join --demo-rooms --join-text https://play.controltogether.com/#AbCdEfGh?n=Alex&c=ps5" \
@@ -302,14 +335,6 @@ jobs:
             xcrun simctl terminate "$1" net.gamernova.controltogether || true
           }
           pages "$device" ios
-          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Pro|Air)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-          if [ -n "$ipad" ]; then
-            xcrun simctl boot "$ipad"
-            xcrun simctl bootstatus "$ipad" -b > /dev/null
-            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
-            pages "$ipad" ipad
-            xcrun simctl shutdown "$ipad" || true
-          fi
           # Friends: the page's panel in the app (and whether its web view has WebCrypto)
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
           xcrun simctl launch "$device" net.gamernova.controltogether --friends
@@ -325,20 +350,6 @@ jobs:
             xcrun simctl io "$device" screenshot ../../dist/ios-page-$page.png
             xcrun simctl terminate "$device" net.gamernova.controltogether || true
           done
-          # An iPad: the start page in its wide steps, Friends as the desktop's side panel, a question and a page
-          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Pro|Air)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-          if [ -n "$ipad" ]; then
-            xcrun simctl boot "$ipad"
-            xcrun simctl bootstatus "$ipad" -b > /dev/null
-            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
-            for args in "--start" "--page cards" "--friends" "--page forget" "--page howto" "--page register" "--page intro" "--page support" "--page gamenight"; do
-              xcrun simctl launch "$ipad" net.gamernova.controltogether $args
-              sleep 8
-              xcrun simctl io "$ipad" screenshot "../../dist/ipad-$(echo $args | tr -d ' -').png"
-              xcrun simctl terminate "$ipad" net.gamernova.controltogether || true
-            done
-            xcrun simctl shutdown "$ipad" || true
-          fi
           # Friends' news in the background (FriendsNotify): the page answers without a window while the
           # app is in the background (friends are off here, so it has nothing to tell)
           # Into the background only once the app waits for it (a slow start would miss the going).
@@ -387,7 +398,7 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --settings --settings-controllers
           sleep 6
           xcrun simctl io "$device" screenshot ../../dist/ios-settings-2.png
-          # Settings as the desktop's (Settings.swift): its pages and the search on the iPhone, and on an iPad with the sidebar
+          # Settings as the desktop's (Settings.swift): its pages and the search on the iPhone (on an iPad further down)
           # The pages that are the app's web pages, as pages of Settings (SettingsWeb.swift): alerts, skins, friends, overlays
           for page in profile picture voice network alerts skins friends overlays; do
             xcrun simctl terminate "$device" net.gamernova.controltogether || true
@@ -399,19 +410,6 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --settings --settings-search=volume
           sleep 6
           xcrun simctl io "$device" screenshot ../../dist/ios-settings-search.png
-          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Air|Pro)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
-          if [ -n "$ipad" ]; then
-            xcrun simctl boot "$ipad"
-            xcrun simctl bootstatus "$ipad" -b > /dev/null
-            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
-            for page in general profile controllers live keyboard; do
-              xcrun simctl terminate "$ipad" net.gamernova.controltogether || true
-              xcrun simctl launch "$ipad" net.gamernova.controltogether --settings --settings-page=$page
-              sleep 6
-              xcrun simctl io "$ipad" screenshot ../../dist/ipad-settings-$page.png
-            done
-            xcrun simctl shutdown "$ipad" || true
-          fi
           # Controller skins: the page's page with the project's skins (from the live looks server)
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
           xcrun simctl launch "$device" net.gamernova.controltogether --looks
@@ -421,6 +419,30 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --looks --looks-skins
           sleep 30
           xcrun simctl io "$device" screenshot ../../dist/ios-skins-2.png
+          # An iPad, for everything it shows at once: starting one takes four minutes here, and until 1.3.7 this did it
+          # three times. Join and Host in two columns, ...
+          ipad=$(xcrun simctl list devices available | grep -m1 -E "iPad (Pro|Air)" | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          if [ -n "$ipad" ]; then
+            xcrun simctl boot "$ipad"
+            xcrun simctl bootstatus "$ipad" -b > /dev/null
+            xcrun simctl install "$ipad" build/Debug-iphonesimulator/ControlTogether.app
+            pages "$ipad" ipad
+            # ... the start page in its wide steps, Friends as the desktop's side panel, a question and the pages over it, ...
+            for args in "--start" "--page cards" "--friends" "--page forget" "--page howto" "--page register" "--page intro" "--page support" "--page gamenight"; do
+              xcrun simctl launch "$ipad" net.gamernova.controltogether $args
+              sleep 8
+              xcrun simctl io "$ipad" screenshot "../../dist/ipad-$(echo $args | tr -d ' -').png"
+              xcrun simctl terminate "$ipad" net.gamernova.controltogether || true
+            done
+            # ... and Settings with the sidebar
+            for page in general profile controllers live keyboard; do
+              xcrun simctl terminate "$ipad" net.gamernova.controltogether || true
+              xcrun simctl launch "$ipad" net.gamernova.controltogether --settings --settings-page=$page
+              sleep 6
+              xcrun simctl io "$ipad" screenshot ../../dist/ipad-settings-$page.png
+            done
+            xcrun simctl shutdown "$ipad" || true
+          fi
       - name: Settings › Picture's renderer in the simulator (colour bars with three settings)
         # Not for a release, as the other pictures: no simulator runs there (1.1.0's first tag stopped here)
         if: ${{ !inputs.release }}
@@ -546,9 +568,8 @@ jobs:
             sleep 1
             adb exec-out screencap -p > dist/android-settings-4.png
             adb shell am force-stop net.gamernova.controltogether
-            # Google Play Services update their modules and restart a few times after a fresh boot, and Android then ends
-            # every app with a web view (ours too): wait until they have stayed up for 50 s (at most 3 minutes)
-            last=""; same=0; for i in $(seq 1 90); do p=$(adb shell "pidof com.google.android.gms.persistent; pidof com.google.android.gms" | tr -d '\r' | tr '\n' ' '); if [ -n "$p" ] && [ "$p" = "$last" ]; then same=$((same + 1)); else same=0; fi; last=$p; [ $same -ge 25 ] && break; sleep 2; done; echo "Play Services settled ($same)"
+            # Google Play Services restart after a fresh boot and take every app with a web view along: until they stay
+            bash mobile/android/scripts/wait-services.sh
             # The TV remote (ui/Remote.kt; the d-pad's keys as a remote sends them). On the start page: down
             # until a text field has it, which waits for OK before the keyboard comes up. The emulator has a keyboard,
             # which types at once (remote_test: counted as none), and Android's keyboard shows with it
@@ -619,13 +640,9 @@ jobs:
             adb shell am force-stop net.gamernova.controltogether
             adb shell wm size reset
             adb shell wm density reset
-            # The app's screens on a TV, a tablet (both ways) and the AYN Thor's top screen, for comparing them with the
-            # desktop's (mobile/UI-COMPARISON.md); each with a session, its menu and chat
-            bash mobile/android/scripts/ui-pictures.sh tv 1920x1080 320 remote "$(cat build/invite.txt)"
-            bash mobile/android/scripts/ui-pictures.sh tablet 2560x1600 320 touch "$(cat build/invite.txt)"
-            bash mobile/android/scripts/ui-pictures.sh tablet-portrait 1600x2560 320 touch
-            bash mobile/android/scripts/ui-pictures.sh thor 1920x1080 480 touch "$(cat build/invite.txt)"
-            bash mobile/android/scripts/ui-pictures.sh phone 1080x1920 420 touch
+            # The session's voice chat asks for the microphone, and full screen explains itself once: not over the sessions below
+            adb shell pm grant net.gamernova.controltogether android.permission.RECORD_AUDIO
+            adb shell settings put secure immersive_mode_confirmations confirmed
             cat dist/android-remote.txt dist/android-remote-keyboard.txt
             # Join… took the remote; the field waited and the keyboard stayed away until OK, then came
             grep -q "remote: in Join a session" dist/android-remote.txt
@@ -760,3 +777,80 @@ jobs:
             dist/*.png
             dist/*.txt
             dist/ui-*/*.png
+
+  # The app's screens on a TV, a tablet (both ways), the AYN Thor's top screen and a phone, for comparing them with
+  # the desktop's (mobile/UI-COMPARISON.md); each with its sessions, menu and chat. An emulator of its own for each
+  # size, all at once: one after another they took 33 of the emulator test's 41 minutes until 1.3.7
+  android-screens:
+    name: Android's screens (${{ matrix.name }})
+    needs: android
+    if: ${{ !inputs.release }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: tv, size: 1920x1080, density: 320, input: remote, session: true }
+          - { name: tablet, size: 2560x1600, density: 320, input: touch, session: true }
+          - { name: tablet-portrait, size: 1600x2560, density: 320, input: touch, session: false }
+          - { name: thor, size: 1920x1080, density: 480, input: touch, session: true }
+          - { name: phone, size: 1080x1920, density: 420, input: touch, session: false }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: dist
+      - name: A host to join (coplay-sim with a test picture), as the emulator test's
+        if: ${{ matrix.session }}
+        run: |
+          sudo apt-get update && sudo apt-get install -y libssl-dev libopus-dev ffmpeg
+          cmake -S coplay -B build/coplay -DCOPLAY_ENABLE_TESTS=OFF -DCOPLAY_ENABLE_WEB=OFF -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build build/coplay --target coplay-sim -j"$(nproc)" > /dev/null
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=60 -t 20 -c:v libx264 -preset ultrafast \
+            -tune zerolatency -g 60 -bf 0 -pix_fmt yuv420p -bsf:v h264_mp4toannexb build/test.h264
+          # 10.0.2.2 is this machine as the emulator sees it
+          nohup build/coplay/coplay-sim host build/test.h264 --address 10.0.2.2 --port 9295 --name Mika --chat --seconds 3600 \
+            > build/host.log 2>&1 &
+          for i in $(seq 1 30); do grep -q "Invite:" build/host.log && break; sleep 1; done
+          # As people get it: with the project's name (coplay-sim prints the old one, which every version reads)
+          grep -oE '(psrpt|controltogether)://[^ ]+' build/host.log | head -1 | sed 's#^psrpt://#controltogether://#' > build/invite.txt
+          cat build/invite.txt
+          # A second host with a still picture (SMPTE bars), for Settings › Picture's renderer (render-check.sh)
+          ffmpeg -loglevel error -f lavfi -i smptehdbars=size=1280x720:rate=60 -t 20 -c:v libx264 -preset ultrafast \
+            -tune zerolatency -g 60 -bf 0 -pix_fmt yuv420p -bsf:v h264_mp4toannexb build/bars.h264
+          nohup build/coplay/coplay-sim host build/bars.h264 --address 10.0.2.2 --port 9297 --name Bars --seconds 3600 \
+            > build/host-bars.log 2>&1 &
+          for i in $(seq 1 30); do grep -q "Invite:" build/host-bars.log && break; sleep 1; done
+          grep -oE '(psrpt|controltogether)://[^ ]+' build/host-bars.log | head -1 | sed 's#^psrpt://#controltogether://#' > build/invite-bars.txt
+          cat build/invite-bars.txt
+      - name: KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Pictures of every screen
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          # A current Android: its web view reads the page's JavaScript (Friends); older ones are told to update it
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r dist/*.apk
+            # The first start shows the intro film by itself; Back skips it to the start page
+            adb shell am start -n net.gamernova.controltogether/.MainActivity
+            sleep 8
+            adb shell input keyevent KEYCODE_BACK
+            sleep 3
+            adb shell am force-stop net.gamernova.controltogether
+            bash mobile/android/scripts/wait-services.sh
+            bash mobile/android/scripts/ui-pictures.sh ${{ matrix.name }} ${{ matrix.size }} ${{ matrix.density }} ${{ matrix.input }} ${{ matrix.session && '"$(cat build/invite.txt)"' || '' }}
+            adb logcat -d -b crash > dist/ui-${{ matrix.name }}/crash.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screens-${{ matrix.name }}
+          path: dist/ui-*/

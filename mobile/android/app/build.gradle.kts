@@ -26,6 +26,8 @@ val ctKeystore: File? = System.getenv("CT_ANDROID_KEYSTORE")
 val openssl: String = (findProperty("ctOpenssl") as String?) ?: rootProject.file("build/openssl-android").absolutePath
 // libplacebo for Android, from scripts/build-placebo.sh: Settings › Picture's renderer (left out where not built)
 val placebo: String = (findProperty("ctPlacebo") as String?) ?: rootProject.file("build/placebo-android").absolutePath
+// The core's libraries, already fetched (mobile/scripts/fetch-sources.sh); without it CMake downloads them for each ABI
+val sources: String? = findProperty("ctSources") as String?
 
 // Friends come from the page (web/friends.html and what it needs), into the APK's assets
 val webAssets = layout.buildDirectory.dir("generated/webassets")
@@ -83,6 +85,7 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DCT_OPENSSL_ANDROID=$openssl", "-DCT_PLACEBO_ANDROID=$placebo", "-DANDROID_STL=c++_static")
+                sources?.let { arguments += "-DCTMOBILE_SOURCES=$it" }
             }
         }
     }

@@ -31,6 +31,8 @@ constexpr size_t kFifoSamples = kRate;             // one second of sound waits 
 constexpr size_t kPrimeSamples = kRate * 60 / 1000; // start a part once 60 ms are there
 constexpr size_t kMaxSamples = kRate * 400 / 1000;  // more than this waiting: catch up
 constexpr int64_t kMaxBacklogMs = 2500;
+/** Asked to stop: what is queued may still go out for this long (as the desktop app, gui/src/livestream.cpp). */
+constexpr int64_t kRestMs = 5000;
 constexpr int kFirstTries = 3;
 constexpr int kReconnectTries = 20;
 /** Even a dead upload never holds more than this in memory. */
@@ -538,13 +540,23 @@ class Engine
 			AskKeyframe();
 			int64_t rate_at = NowUs();
 			uint64_t rate_bytes = rtmp.BytesSent();
-			while(!stop)
+			int64_t rest_until = 0; // asked to stop: until then what is queued still goes out, nothing new
+			for(;;)
 			{
 				Item item;
 				bool have = false;
 				{
 					std::unique_lock<std::mutex> lk(q_mutex);
-					q_cv.wait_for(lk, std::chrono::milliseconds(50), [this] { return !queue.empty() || stop.load(); });
+					if(!rest_until)
+						q_cv.wait_for(lk, std::chrono::milliseconds(50), [this] { return !queue.empty() || stop.load(); });
+					if(!rest_until && stop)
+					{
+						// Those seconds were played already: thrown away (until 1.3.7), a slow upload lost a stream's end
+						accepting = false;
+						rest_until = NowUs() + kRestMs * 1000;
+					}
+					if(rest_until && (queue.empty() || NowUs() > rest_until))
+						break;
 					if(!queue.empty())
 					{
 						item = std::move(queue.front());
