@@ -1552,6 +1552,7 @@ Item {
                         points: member ? [M.timedLine(member.line, shop.forFriend)].concat(member.points.map((w) => shop.forFriend ? M.theirWords(w) : w)) : []
                         pictures: shop.memberPictures
                         running: shop.visible && !!shop.page
+                        stageHeight: Math.round(Math.max(200, Math.min(290, shop.height * 0.36)))
                         soundsOn: shop.soundsOn
                         onListen: (lookId, show) => shop.listen(lookId, show)
                         onQuiet: shop.stopHearing()

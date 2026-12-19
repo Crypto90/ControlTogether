@@ -35,6 +35,8 @@ Column {
     property var pictures: []
     /** The page is open and the shop on the screen: only then does anything move. */
     property bool running: false
+    /** How high the stage is: less in a low window, so that the ways to get it are seen too. */
+    property real stageHeight: 290
     /** The emote sounds are on (Your style): an emote and an entrance can be heard. */
     property bool soundsOn: false
     /** A look's music ("music") or its alerts' sounds ("sounds"), on or off; every sound off. */
@@ -68,7 +70,9 @@ Column {
     // Two places taking turns: the new piece fades in over the one before, which goes once it is covered
     property int front: 0
     function turnTo() {
-        const next = { what: stage.shown, kind: stage.art ? "art:" + stage.art : stage.kind, id: stage.shownId };
+        // its kind from the piece itself: `kind` may still be the one before while `shown` tells of its change
+        const what = stage.shown;
+        const next = { what: what, kind: stage.art ? "art:" + stage.art : what.indexOf(":") > 0 ? what.split(":")[0] : what };
         const now = stage.front === 0 ? one : two;
         if (now.piece && now.piece.what === next.what && now.piece.kind === next.kind)
             return;
@@ -383,7 +387,7 @@ Column {
 
     Rectangle {
         width: stage.width
-        height: 290
+        height: stage.stageHeight
         color: "#0b0916"
         clip: true
 
