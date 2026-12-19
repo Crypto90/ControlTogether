@@ -1,0 +1,65 @@
+# The phones' shared core for iOS and the app's Xcode project: what mobile.yml's two iOS jobs do first (the app for
+# devices with the iPhone's simulator, and the iPad's simulator). After actions/checkout, on macOS with Xcode.
+name: The iOS app's core and project
+description: Builds mobile/core for iOS (its libraries and compiled files cached) and generates the Xcode project
+inputs:
+  simulator-only:
+    description: "'true': only the simulator's half of the core (no app for devices is built then)"
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Submodules for the console library
+      shell: bash
+      run: git submodule update --init --depth 1 third-party/curl third-party/nanopb third-party/jerasure third-party/gf-complete
+    - name: XcodeGen, the console library's generator tools and libplacebo's build tools
+      shell: bash
+      run: |
+        brew install xcodegen protobuf meson ninja ccache
+        python3 -m pip install --break-system-packages protobuf
+    # The two kinds of job have caches of their own ("simulator", "all"): under one name, the first to finish would
+    # keep its half and the other could not add the rest
+    - name: OpenSSL (cached)
+      uses: actions/cache@v4
+      with:
+        path: |
+          mobile/ios/build/openssl-iphoneos
+          mobile/ios/build/openssl-iphonesimulator
+          mobile/ios/build/ffmpeg-iphoneos
+          mobile/ios/build/ffmpeg-iphonesimulator
+        key: openssl-ios-${{ inputs.simulator-only == 'true' && 'simulator' || 'all' }}-${{ hashFiles('mobile/ios/scripts/build-core.sh') }}
+    - name: libplacebo, glslang and MoltenVK for Settings › Picture (cached)
+      uses: actions/cache@v4
+      with:
+        path: |
+          mobile/ios/build/placebo-iphoneos
+          mobile/ios/build/placebo-iphonesimulator
+          mobile/ios/build/glslang-iphoneos
+          mobile/ios/build/glslang-iphonesimulator
+          mobile/ios/build/moltenvk
+        key: placebo-ios-${{ inputs.simulator-only == 'true' && 'simulator' || 'all' }}-${{ hashFiles('mobile/ios/scripts/build-core.sh') }}
+    - name: The core's libraries (cached)
+      id: sources
+      uses: actions/cache@v4
+      with:
+        path: build/sources
+        key: core-sources-${{ hashFiles('mobile/scripts/fetch-sources.sh', 'mobile/core/CMakeLists.txt', 'coplay/CMakeLists.txt', 'cmake/JsoncExternalProject.cmake', 'cmake/MiniupnpcExternalProject.cmake') }}
+    - name: The core's libraries
+      if: steps.sources.outputs.cache-hit != 'true'
+      shell: bash
+      run: mobile/scripts/fetch-sources.sh build/sources
+    - name: Compiler cache for the core (what did not change is not compiled again)
+      uses: actions/cache@v4
+      with:
+        path: mobile/ios/build/ccache
+        key: ccache-ios-${{ inputs.simulator-only == 'true' && 'simulator' || 'all' }}-${{ hashFiles('mobile/core/**', 'coplay/**', 'lib/**', 'cmake/**', 'third-party/**', 'mobile/ios/scripts/build-core.sh') }}
+        restore-keys: ccache-ios-${{ inputs.simulator-only == 'true' && 'simulator' || 'all' }}-
+    - name: Core
+      shell: bash
+      env:
+        CT_PLATFORMS: ${{ inputs.simulator-only == 'true' && 'iphonesimulator' || 'iphoneos iphonesimulator' }}
+      run: CT_SOURCES="$GITHUB_WORKSPACE/build/sources" mobile/ios/scripts/build-core.sh
+    - name: Project
+      shell: bash
+      working-directory: mobile/ios
+      run: xcodegen generate

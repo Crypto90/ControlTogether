@@ -11,6 +11,7 @@
 #
 # Ninja builds the core (brew install ninja), with ccache where it is installed: a file that did not change is
 # not compiled again (kept in <out dir>/ccache). CT_SOURCES: mobile/scripts/fetch-sources.sh's folder.
+# CT_PLATFORMS=iphonesimulator builds the simulator's half alone (default: both).
 
 set -euo pipefail
 
@@ -26,6 +27,7 @@ GLSLANG_TAG=16.7.0
 MOLTENVK_VERSION=v1.4.2
 MOLTENVK_SHA256=562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276
 MIN_IOS=16.0
+read -r -a PLATFORMS <<< "${CT_PLATFORMS:-iphoneos iphonesimulator}"
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 OUT="${1:-$ROOT/mobile/ios/build}"
@@ -199,7 +201,7 @@ core() { # platform
 }
 
 moltenvk
-for p in iphoneos iphonesimulator; do
+for p in "${PLATFORMS[@]}"; do
 	openssl "$p"
 	ffmpeg "$p"
 	glslang "$p"
@@ -261,8 +263,8 @@ $LOOKS_HEADER
     export *
 }
 MAP
-xcodebuild -create-xcframework \
-	-library "$OUT/libctcore-iphoneos.a" -headers "$H" \
-	-library "$OUT/libctcore-iphonesimulator.a" -headers "$H" \
+LIBRARIES=()
+for p in "${PLATFORMS[@]}"; do LIBRARIES+=(-library "$OUT/libctcore-$p.a" -headers "$H"); done
+xcodebuild -create-xcframework "${LIBRARIES[@]}" \
 	-output "$OUT/CTCore.xcframework" > /dev/null
 echo "Built $OUT/CTCore.xcframework"
