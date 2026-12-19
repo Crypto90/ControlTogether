@@ -1232,6 +1232,9 @@ static void TestPlain()
 	for(const Msg &msg : log.media)
 		CHECK(msg.stream == 1);
 	CHECK(TimesInOrder(log));
+	// The times count from the moment of the connection: the first picture has the few milliseconds until it was made
+	const uint32_t first_ts = log.media.size() > 2 ? log.media[2].ts : 0;
+	CHECK(first_ts < 1000);
 	// Every picture as it was made, without the delimiters, at its time; a new header before the one with new parameter sets
 	int seen = 0, headers = 0;
 	bool second_header_before_60 = false;
@@ -1251,7 +1254,7 @@ static void TestPlain()
 				const std::vector<uint8_t> sps = Bare(kSps2);
 				CHECK(msg.body.size() > 13 + sps.size() && std::equal(sps.begin(), sps.end(), msg.body.begin() + 13));
 				second_header_before_60 = seen == 60;
-				CHECK(msg.ts == 60 * 33);
+				CHECK(msg.ts == first_ts + 60 * 33);
 			}
 			continue;
 		}
@@ -1261,7 +1264,7 @@ static void TestPlain()
 		Be(want, static_cast<uint32_t>(nal.size()), 4);
 		want.insert(want.end(), nal.begin(), nal.end());
 		CHECK(msg.body == want);
-		CHECK(msg.ts == static_cast<uint32_t>(seen * 33));
+		CHECK(msg.ts == first_ts + static_cast<uint32_t>(seen * 33));
 		seen++;
 	}
 	CHECK(seen == 90 && headers == 2 && second_header_before_60);
@@ -1270,7 +1273,7 @@ static void TestPlain()
 	{
 		if(msg.type == 8 && msg.body[1] == 1)
 		{
-			CHECK(msg.ts == static_cast<uint32_t>(sound * 21));
+			CHECK(msg.ts == first_ts + static_cast<uint32_t>(sound * 21));
 			const std::vector<uint8_t> want = Aac(static_cast<uint32_t>(sound));
 			CHECK(std::equal(want.begin(), want.end(), msg.body.begin() + 2));
 			sound++;
@@ -1469,13 +1472,13 @@ static void TestReconnect()
 	const int64_t gap = second.accepted_ms - first.closed_ms;
 	CHECK(gap >= 1500 && gap <= 4500);
 	CHECK(second.c2_matches && second.published && second.HasCommand("connect") && second.HasCommand("publish"));
-	// From the start again: the headers, then a key frame first, the times from zero
+	// From the start again: the headers, then a key frame first, the times from the new connection on
 	CHECK(second.media.size() > 3);
 	if(second.media.size() > 3)
 	{
 		CHECK(second.media[0].type == 8 && second.media[0].body[1] == 0 && second.media[0].ts == 0);
 		CHECK(second.media[1].type == 9 && second.media[1].body[1] == 0 && second.media[1].ts == 0);
-		CHECK(second.media[2].ts == 0);
+		CHECK(second.media[2].ts < 1000);
 	}
 	const auto pics = Pictures(second);
 	CHECK(!pics.empty() && pics[0].second);
@@ -1490,6 +1493,55 @@ static void TestReconnect()
 	feeder.Stop();
 	Off();
 	std::printf("a lost connection: made again after %lld ms, from a key frame: done\n", static_cast<long long>(gap));
+}
+
+// An encoder far behind (a very slow phone): when the stream is on, it still hands over pictures and sound taken before the
+// connection. Until 1.3.9 all of those went out with the time 0, the stream began with a jump; now it begins with the first
+// key frame taken after the connection, and picture and sound keep their distance
+static void TestLateEncoder()
+{
+	Server server(nullptr);
+	std::string error;
+	CHECK(Start(server.Url(), nullptr, error));
+	CHECK(WaitFor([] { return ct_live_state() == CT_LIVE_LIVE; }, 5000));
+	const int64_t now = ct_live_clock_ms();
+	const int asks_before = app.keyframe_asks;
+	const auto sound = [&](uint32_t id, int64_t at) { const std::vector<uint8_t> s = Aac(id); ct_live_audio(s.data(), s.size(), now + at); };
+	const auto picture = [&](uint32_t id, int64_t at, bool key) {
+		const std::vector<uint8_t> f = key ? Cat({kAud, kSps1, kPps, Slice(true, id, 300)}) : Cat({kAud, Slice(false, id, 300)});
+		ct_live_video(f.data(), f.size(), now + at, key ? 1 : 0);
+	};
+	sound(0, -1021); // taken a second before the connection
+	sound(1, 0);
+	for(uint32_t id = 0; id < 9; id++) // a key frame and eight more, all from before it
+		picture(id, -1000 + static_cast<int64_t>(id) * 33, id == 0);
+	picture(9, 33, false); // after it, but nothing to decode it from: a key frame is asked for
+	CHECK(app.keyframe_asks > asks_before);
+	sound(2, 64);
+	for(uint32_t id = 10; id < 30; id++)
+		picture(id, static_cast<int64_t>(id - 8) * 33, id == 10);
+	sound(3, 750);
+	CHECK(WaitFor([&] { const ConnLog l = server.Snapshot(0); return l.Pictures() >= 20 && l.Sounds() >= 3; }, 5000));
+	const ConnLog log = server.Snapshot(0);
+	const auto pics = Pictures(log);
+	CHECK(pics.size() == 20 && pics[0].first == 10 && pics[0].second);
+	CHECK(log.Sounds() == 3);
+	std::vector<uint32_t> picture_times, sound_times;
+	for(const Msg &m : log.media)
+		if(m.body.size() > 1 && m.body[1] == 1)
+			(m.type == 9 ? picture_times : sound_times).push_back(m.ts);
+	CHECK(picture_times.size() == 20 && sound_times.size() == 3);
+	for(size_t i = 1; i < picture_times.size(); i++)
+		CHECK(picture_times[i] - picture_times[i - 1] == 33);
+	if(!picture_times.empty() && sound_times.size() == 3)
+	{
+		CHECK(sound_times[0] < 1000);
+		CHECK(sound_times[1] - sound_times[0] == 64 && sound_times[2] - sound_times[0] == 750);
+		CHECK(picture_times[0] - sound_times[0] == 66); // in time with each other
+	}
+	Off();
+	std::printf("an encoder far behind: the stream begins with picture %u at %u ms, its sound at %u ms\n", pics.empty() ? 0 : pics[0].first,
+		picture_times.empty() ? 0 : picture_times[0], sound_times.empty() ? 0 : sound_times[0]);
 }
 
 // Stopped while the upload is behind: what was taken for the stream still arrives (until 1.3.7 the phones threw it
@@ -1825,6 +1877,7 @@ int main(int argc, char **argv)
 	TestWords();
 	TestPlain();
 	TestReconnect();
+	TestLateEncoder();
 	TestStopSendsTheRest();
 	TestBacklog();
 	TestRefusedKey();
