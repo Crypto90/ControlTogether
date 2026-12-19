@@ -88,7 +88,7 @@ Rectangle {
 
             Label {
                 Layout.fillWidth: true
-                text: note.waiting > 1 ? qsTr("%n clip(s) of this evening are waiting", "", note.waiting)
+                text: note.waiting > 1 ? qsTr("%1 clips of this evening are waiting").arg(note.waiting)
                     : note.waiting === 1 ? qsTr("Your clip of this evening is waiting")
                     : note.clip ? qsTr("The last %1 seconds are saved").arg(note.clip.seconds) : ""
                 textFormat: Text.PlainText
