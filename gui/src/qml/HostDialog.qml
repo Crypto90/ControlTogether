@@ -27,24 +27,57 @@ DialogView {
      * and its invites stay as they are (QmlBackend::switchSource), so their parts of the page are not here.
      */
     property bool switching: false
+    /** For Main.qml: this page is open already, or was before a console was registered. */
+    readonly property bool hostPage: true
 
-    /** Registered consoles that can be played: index into Chiaki.hosts, name, state. */
+    /**
+     * The consoles that can be played: index into Chiaki.hosts, name, state. After them those the app
+     * found in the network and that still have to be set up once (setup: registered, or a game computer
+     * paired): the button at the foot of the page does that, and comes back here.
+     */
     readonly property var consoles: {
         let list = [];
+        let found = [];
         for (let i = 0; i < Chiaki.hosts.length; ++i) {
             const h = Chiaki.hosts[i];
-            if (h.display && h.registered)
-                list.push({ index: i, name: h.name, discovered: h.discovered, state: h.state, app: h.app || "", titleId: h.titleId || "", psn: !!h.duid, ps5: !!h.ps5,
+            const setup = !h.registered;
+            if (h.display && (!setup || (h.discovered && !switching)))
+                (setup ? found : list).push({ index: i, setup: setup, name: h.name, discovered: h.discovered, state: h.state, app: h.app || "", titleId: h.titleId || "", psn: !!h.duid, ps5: !!h.ps5,
+                            mac: h.mac || "", duid: h.duid || "", address: h.address || "",
                             gc: !!h.gameComputer, gcId: h.gcId || "", kind: h.kind || "", busyWith: h.busyWith || "", target: h.target || {} });
         }
-        return list;
+        return list.concat(found);
     }
-    /** Which console, by its place in consoles; one past the last is this computer, two past it just talking. */
-    property int consoleChoice: 0
-    readonly property bool pcChosen: consoleChoice === consoles.length
+    /**
+     * What is shared: "pc" (this computer), "talk", or a console out of consoles; null until there is
+     * one or somebody chose. Kept as what it is, never as a place in the list: consoles come and go
+     * while the page is open, and no choice may turn into another, least of all into this screen.
+     */
+    property var picked: null
+    function sameConsole(a, b) {
+        return a.gc || b.gc ? a.gc === b.gc && a.gcId === b.gcId
+            : a.mac && b.mac ? a.mac === b.mac
+            : a.duid && b.duid ? a.duid === b.duid
+            : a.address.length > 0 && a.address === b.address;
+    }
+    readonly property bool pcChosen: picked === "pc" || (!picked && consoles.length === 0)
     /** No game: voice, webcams and chat only, to meet before playing or to talk while each plays their own. */
-    readonly property bool talkChosen: consoleChoice > consoles.length
-    readonly property var chosen: consoleChoice < consoles.length ? consoles[consoleChoice] : null
+    readonly property bool talkChosen: picked === "talk"
+    /** The console as it is now; null for the two above, and while the one chosen is not there. */
+    readonly property var chosen: {
+        if (picked === "pc" || picked === "talk")
+            return null;
+        return (picked ? consoles.find((c) => sameConsole(c, picked)) : consoles[0]) || null;
+    }
+    // The first one stays the choice until somebody makes another, also when more are found before it
+    // (later: the list may be read for the first time by what depends on the choice)
+    onConsolesChanged: Qt.callLater(keepFirst)
+    function keepFirst() {
+        if (!picked && consoles.length > 0)
+            picked = consoles[0];
+    }
+    /** The one chosen was only found so far: it is set up first. */
+    readonly property bool settingUp: !!chosen && chosen.setup
     /** A game computer (docs/game-computer.md): its game takes several controllers, as one on this computer. */
     readonly property bool gcChosen: !!chosen && chosen.gc
 
@@ -94,7 +127,13 @@ DialogView {
     }
     onPcTargetChanged: pcGame = pcTarget ? Chiaki.pcGameIn(pcTarget) : ""
     onPcChosenChanged: if (pcChosen) refreshPc(); else refreshCard()
-    Component.onCompleted: if (pcChosen) refreshPc(); else refreshCard()
+    Component.onCompleted: {
+        keepFirst();
+        if (pcChosen)
+            refreshPc();
+        else
+            refreshCard();
+    }
 
     // A console on a capture card: friends get the card's picture and sound (pcsource.h)
     /** The capture devices there are, read when a console is chosen. */
@@ -190,6 +229,8 @@ DialogView {
     function consoleLine(c) {
         if (!c)
             return "";
+        if (c.setup)
+            return c.gc ? qsTr("Found in your network · pair it once, then start") : qsTr("Found in your network · set it up once, then start");
         if (c.gc) {
             if (c.state === "busy")
                 return c.busyWith ? qsTr("%1 plays on it now").arg(c.busyWith) : qsTr("In use by another app");
@@ -223,8 +264,9 @@ DialogView {
     }
 
     buttonText: switching ? (resting ? qsTr("Wake up & share it instead") : qsTr("Share it instead"))
+                          : settingUp ? (chosen.gc ? qsTr("Pair it") : qsTr("Set up this %1").arg(chosen.ps5 ? "PS5" : "PS4"))
                           : resting ? qsTr("Wake up & start") : qsTr("Start")
-    buttonEnabled: (talkChosen || (pcChosen ? !pcUnsupported && !pcPermission && !!pcTarget : !!chosen)) && (switching || !(publicRoom && !roomsOn))
+    buttonEnabled: (talkChosen || (pcChosen ? !pcUnsupported && !pcPermission && !!pcTarget : !!chosen)) && (switching || settingUp || !(publicRoom && !roomsOn))
     // Start is in the bar at the bottom of the page (it shows buttonText and buttonEnabled)
     buttonVisible: false
     onAccepted: {
@@ -249,6 +291,11 @@ DialogView {
         }
         // Whatever was typed last counts, also without pressing Enter
         Chiaki.settings.coplayRoomTitle = titleField.text;
+        // Registering or pairing opens over this page and comes back to it
+        if (settingUp) {
+            Chiaki.connectToHost(chosen.index, chosen.gc ? "" : chosen.name);
+            return;
+        }
         if (talkChosen) {
             Chiaki.hostTalk();
             return;
@@ -626,7 +673,7 @@ DialogView {
                                 wrapMode: Text.WordWrap
                                 color: "#fbd98c"
                                 font.pixelSize: 14
-                                text: qsTr("No registered console or paired game computer yet. Add yours on the start page first (\"Add console\"), or share a game on this computer.")
+                                text: qsTr("No console found yet. Switch your PS5 or PS4 on, in the same network as this computer: it shows up here by itself. Or share a game on this computer.")
                             }
 
                             GridLayout {
@@ -644,13 +691,14 @@ DialogView {
                                         required property int index
                                         readonly property bool awake: modelData.discovered && modelData.state === "ready"
 
-                                        chosen: index === dialog.consoleChoice
+                                        chosen: !!dialog.chosen && dialog.chosen.index === modelData.index
                                         tick: true
                                         title: modelData.name
                                         subtitle: dialog.consoleLine(modelData)
-                                        subtitleColor: modelData.state === "standby" ? "#fbd98c"
+                                        subtitleColor: modelData.setup ? "#9ff0cc"
+                                                     : modelData.state === "standby" ? "#fbd98c"
                                                      : consoleCard.awake ? "#9ff0cc" : C.Theme.textSoft
-                                        onClicked: dialog.consoleChoice = index
+                                        onClicked: dialog.picked = modelData
 
                                         ConsoleGlyph {
                                             visible: !consoleCard.modelData.gc
@@ -679,7 +727,7 @@ DialogView {
                                     title: qsTr("This computer")
                                     subtitle: dialog.pcUnsupported || qsTr("Share a game running here: a window or a whole screen")
                                     subtitleColor: dialog.pcUnsupported ? "#fbd98c" : C.Theme.textSoft
-                                    onClicked: dialog.consoleChoice = dialog.consoles.length
+                                    onClicked: dialog.picked = "pc"
 
                                     IconTile {
                                         iconName: "monitor"
@@ -692,7 +740,7 @@ DialogView {
                                     tick: true
                                     title: qsTr("Just talk")
                                     subtitle: qsTr("Voice, webcams and chat, no game: to meet before playing")
-                                    onClicked: dialog.consoleChoice = dialog.consoles.length + 1
+                                    onClicked: dialog.picked = "talk"
 
                                     IconTile {
                                         iconName: "chat"
@@ -760,7 +808,10 @@ DialogView {
                                                         && dialog.pcTarget.handle === modelData.handle
                                                 title: modelData.title
                                                 subtitle: dialog.pcLine(modelData)
-                                                onClicked: dialog.pcTarget = modelData
+                                                onClicked: {
+                                                    dialog.pcTarget = modelData;
+                                                    dialog.picked = "pc";
+                                                }
 
                                                 IconTile {
                                                     iconName: modelData.kind === "screen" || modelData.kind === "portal" ? "monitor"
@@ -2032,7 +2083,7 @@ DialogView {
                                         lineHeight: 1.15
                                         text: dialog.publicRoom
                                               ? qsTr("Players find your room in the list. To send friends straight to it, copy its invite. It is new for every public session.")
-                                              : qsTr("Send one of these to your friends. They work every time you host privately, until you make a new one in the Play Together settings.")
+                                              : qsTr("Send this to your friends, now or while you play. It stays the same every time you host privately, until you make a new one in the Play Together settings.")
                                     }
                                 }
 
@@ -2046,6 +2097,12 @@ DialogView {
                                     readonly property int lookup: Chiaki.settings.coplayPublicLookupState || 0
                                     readonly property string publicInvite: Chiaki.settings.coplayInvitePublic || ""
                                     readonly property string ipv6Invite: Chiaki.settings.coplayInviteIPv6 || ""
+                                    /** The link everybody can open, with or without the app; empty when browsers cannot join. */
+                                    readonly property string webLink: !!Chiaki.settings.coplayMeetOn && !!Chiaki.settings.coplayWebGuests
+                                                                      ? (Chiaki.settings.coplayInviteWeb || "") : ""
+                                    /** The app's own invites: shown at once only where there is no such link. */
+                                    property bool more: false
+                                    readonly property bool showApp: more || webLink.length === 0
 
                                     // The address on the internet is asked from a server out there: only now
                                     // that somebody wants an invite
@@ -2054,17 +2111,80 @@ DialogView {
                                             Chiaki.settings.coplayLookupPublicAddress();
                                     }
 
+                                    C.InviteLinkCard {
+                                        visible: invites.webLink.length > 0
+                                        link: invites.webLink
+                                        secret: Chiaki.settings.streamerMode
+                                    }
+
                                     // Twelve digits to say or type instead of an invite (docs/room-codes.md).
                                     // A public room's invites are new for every session: its code is in the room panel.
                                     C.RoomCodeRow {
                                         visible: !dialog.publicRoom && code.length > 0
                                         code: Chiaki.settings.coplayRoomCode || ""
                                         secret: Chiaki.settings.streamerMode
-                                        note: qsTr("Easier to say than an invite: friends type it under Join, in the app or at play.controltogether.com. It works while you host; a new invite makes a new one.")
+                                        note: qsTr("To say out loud: friends type it at play.controltogether.com or under Join in the app. It works while you host.")
+                                    }
+
+                                    // The app's own invites, for whom they help (a forwarded port, IPv6, a network of one's own)
+                                    AbstractButton {
+                                        id: moreInvites
+                                        Layout.fillWidth: true
+                                        visible: invites.webLink.length > 0
+                                        hoverEnabled: true
+                                        focusPolicy: Qt.StrongFocus
+                                        implicitHeight: 58
+                                        leftPadding: 16
+                                        rightPadding: 14
+                                        Accessible.name: qsTr("Other invites")
+                                        onClicked: invites.more = !invites.more
+                                        Keys.onPressed: (event) => C.FocusChain.handle(moreInvites, event)
+
+                                        background: Rectangle {
+                                            radius: 14
+                                            color: Qt.rgba(1, 1, 1, moreInvites.down ? 0.09 : moreInvites.hovered ? 0.06 : 0.03)
+                                            border.width: moreInvites.visualFocus ? 2 : 1
+                                            border.color: moreInvites.visualFocus ? C.Theme.focus : C.Theme.line
+                                        }
+
+                                        contentItem: RowLayout {
+                                            spacing: 12
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 2
+
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    elide: Text.ElideRight
+                                                    text: qsTr("Other invites")
+                                                    color: C.Theme.text
+                                                    font.pixelSize: 14
+                                                    font.weight: Font.Bold
+                                                }
+
+                                                Label {
+                                                    Layout.fillWidth: true
+                                                    elide: Text.ElideRight
+                                                    text: dialog.relayAddress.length > 0 ? qsTr("For the app only") : qsTr("For the app only: internet, same network")
+                                                    color: C.Theme.textDim
+                                                    font.pixelSize: 12
+                                                }
+                                            }
+
+                                            C.Icon {
+                                                iconName: "chevron-down"
+                                                size: 18
+                                                color: C.Theme.textSoft
+                                                rotation: invites.more ? 180 : 0
+                                                Behavior on rotation { NumberAnimation { duration: 150 } }
+                                            }
+                                        }
                                     }
 
                                     Invite {
-                                        emphasised: true
+                                        visible: invites.showApp
+                                        emphasised: invites.webLink.length === 0
                                         title: qsTr("Internet")
                                         secret: Chiaki.settings.streamerMode
                                         invite: invites.publicInvite
@@ -2093,7 +2213,7 @@ DialogView {
 
                                     Invite {
                                         // With a relay, the invite above leads everybody there
-                                        visible: dialog.relayAddress.length === 0
+                                        visible: invites.showApp && dialog.relayAddress.length === 0
                                         title: qsTr("Same network")
                                         dot: "#00f2ff"
                                         secret: Chiaki.settings.streamerMode
@@ -2102,7 +2222,7 @@ DialogView {
                                     }
 
                                     Invite {
-                                        visible: invites.ipv6Invite.length > 0
+                                        visible: invites.showApp && invites.ipv6Invite.length > 0
                                         title: qsTr("Internet, IPv6")
                                         dot: "#f0469b"
                                         secret: Chiaki.settings.streamerMode
@@ -2110,16 +2230,13 @@ DialogView {
                                         note: qsTr("Try this one if the other internet invite does not work: many connections share their IPv4 address with others and can only be reached over IPv6. Your friend needs IPv6 too, and your router has to let UDP port %1 through.").arg(invites.port)
                                     }
 
-                                    Invite {
-                                        visible: (!!Chiaki.settings.coplayWebSupported || dialog.relayAddress.length > 0) && !!Chiaki.settings.coplayWebGuests
-                                        title: qsTr("Web browser")
-                                        dot: "#34d399"
-                                        secret: Chiaki.settings.streamerMode
-                                        secretText: "https://••••••••••••••••"
-                                        invite: Chiaki.settings.coplayInviteWeb || ""
-                                        note: !Chiaki.settings.coplayMeetOn
-                                              ? qsTr("Friends without the app could join from a web browser, but the meeting point that leads a browser to you is switched off in the Play Together settings.")
-                                              : qsTr("For friends without the app: they open this link in Chrome, Edge, Firefox or Safari, connect a controller and play along.")
+                                    Label {
+                                        Layout.fillWidth: true
+                                        visible: !Chiaki.settings.coplayMeetOn && !!Chiaki.settings.coplayWebGuests
+                                        wrapMode: Text.WordWrap
+                                        color: C.Theme.textDim
+                                        font.pixelSize: 12
+                                        text: qsTr("Friends without the app could join from a web browser, but the meeting point that leads a browser to you is switched off in the Play Together settings.")
                                     }
                                 }
 
@@ -2148,6 +2265,17 @@ DialogView {
                                     }
                                 }
                             }
+                        }
+
+                        // The way a friend comes, tried alone first (phonetry.h)
+                        C.PillButton {
+                            Layout.alignment: Qt.AlignLeft
+                            visible: !!Chiaki.phoneTry && Chiaki.phoneTry.possible
+                            kind: "ghost"
+                            small: true
+                            iconName: "gamepad"
+                            text: qsTr("Try it with your phone…")
+                            onClicked: root.showPhoneTry()
                         }
 
                         C.PillButton {
@@ -2221,7 +2349,7 @@ DialogView {
 
                         C.PillButton {
                             kind: "brand"
-                            iconName: dialog.resting ? "power" : "play"
+                            iconName: dialog.settingUp ? "link" : dialog.resting ? "power" : "play"
                             text: dialog.buttonText
                             enabled: dialog.buttonEnabled
                             onClicked: dialog.accepted()

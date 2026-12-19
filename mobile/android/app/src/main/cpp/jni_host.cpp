@@ -3,7 +3,7 @@
 // Hosting from the Android app beyond sharing itself (net.gamernova.controltogether.HostNative),
 // from the shared core's ctroom.h: one at a time as the desktop's Who plays, each their own
 // controller on a game computer, its modes for friends, the chat's reactions, read marks and
-// deleting, the statistics of each guest, and a supporter's room link.
+// deleting, the statistics of each guest, a supporter's room link, and "Try it with another device".
 
 #include <jni.h>
 
@@ -135,6 +135,17 @@ JNIEXPORT jbyteArray JNICALL FN(roomLinkUrl)(JNIEnv *env, jobject, jbyteArray na
 JNIEXPORT jbyteArray JNICALL FN(roomLinksServer)(JNIEnv *env, jobject)
 {
 	return Bytes(env, Sized([&](char *out, size_t size) { return ct_room_links_server(out, size); }));
+}
+
+// ---- "Try it with another device"
+
+/** Nothing when the small room is open (its states come as a host's do), or why it is not. */
+JNIEXPORT jbyteArray JNICALL FN(tryStart)(JNIEnv *env, jobject, jlong h)
+{
+	char why[256] = "";
+	if(ct_host_try(H(h), why, sizeof(why)))
+		return Bytes(env, std::string());
+	return Bytes(env, why[0] ? std::string(why) : std::string("This cannot be tried here."));
 }
 
 } // extern "C"

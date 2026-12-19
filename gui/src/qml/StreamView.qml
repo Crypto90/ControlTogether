@@ -1201,6 +1201,58 @@ Item {
         }
     }
 
+    // Hosting: the link to send while nobody is here yet, and what helps when a friend could not get in
+    // (FirstFriendCard.qml). A window of its own like the banners above, so that it shows with every
+    // renderer; it leaves the keys and the controller to the game.
+    Window {
+        id: firstFriendNote
+        readonly property var session: Chiaki.session && Chiaki.session.coplayHosting ? Chiaki.session : null
+        /** Closed by hand: the link not again this session; a friend who could not get in, until the next one. */
+        property bool linkClosed: false
+        property int unreachedClosed: 0
+        readonly property int friends: session ? session.coplayPlayers.length - 1 : 0
+        readonly property bool failed: !!session && session.coplayUnreached > unreachedClosed
+        readonly property bool wanted: !!session && session.connected && (failed || (!linkClosed && !session.coplayHadFriend))
+        transientParent: view.streamWindow
+        flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint
+        color: "transparent"
+        width: friendCard.width
+        height: Math.max(1, friendCard.height)
+        x: view.streamGlobalX + Math.max(12, view.width - width - 24)
+        y: view.streamGlobalY + 24
+        visible: wanted && !Chiaki.reconnecting && !menuController.open && !menuController.closing
+                 && !view.sessionLoading && !view.sessionError
+                 && Chiaki.window.visibility !== Window.Hidden
+                 && Chiaki.window.visibility !== Window.Minimized
+                 && view.StackView.status === StackView.Active
+        // Somebody got in since: whoever could not before, or another; the words are old news
+        onFriendsChanged: if (friends > 0 && session) unreachedClosed = session.coplayUnreached
+
+        Connections {
+            target: Chiaki
+
+            function onSessionChanged() {
+                // Each session counts anew, also the one that takes a lost one's place
+                firstFriendNote.unreachedClosed = 0;
+                if (!Chiaki.session)
+                    firstFriendNote.linkClosed = false;
+            }
+        }
+
+        FirstFriendCard {
+            id: friendCard
+            width: Math.min(470, Math.max(260, view.width - 24))
+            session: firstFriendNote.session
+            failed: firstFriendNote.failed
+            onClosed: {
+                if (failed)
+                    firstFriendNote.unreachedClosed = firstFriendNote.session ? firstFriendNote.session.coplayUnreached : 0;
+                else
+                    firstFriendNote.linkClosed = true;
+            }
+        }
+    }
+
     StreamMenuWindow {
         id: separateMenuWindow
         transientParent: view.streamWindow

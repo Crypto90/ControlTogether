@@ -53,6 +53,10 @@ struct HostMemory
 	std::map<uint64_t, bool> control;
 	/** Each player's place (`slots` is a word Qt keeps for itself). */
 	std::map<uint64_t, uint8_t> places;
+	/** For the meeting point's totals (MeetTally): it counted this room, a friend was in, and who was counted. */
+	bool counted = false;
+	bool had_friend = false;
+	std::set<uint64_t> counted_friends;
 };
 
 /** Somebody who knocked and waits for the host to let them in (JoinPolicy::Ask). */
@@ -1177,6 +1181,10 @@ class Host
 		/** When the last Hello arrived, from anybody (admitted or not: it came through); when on_friend_unreached last fired. */
 		uint64_t last_hello_ms = 0;
 		uint64_t last_unreached_ms = 0;
+		/** The meeting point's totals: what was told of this room (HostMemory has the same from the one before). */
+		bool room_counted = false;
+		bool had_friend = false;
+		std::set<uint64_t> counted_friends;
 		static constexpr uint64_t kUnreachedEveryMs = 10 * 60 * 1000;
 		static constexpr size_t kMaxWaiting = 32;
 		/** Under the lock: a friend seen at the meeting point, from now on waited for. */

@@ -107,14 +107,36 @@ Off unless `PSRPT_MEET_STATS_DIR` names a folder (not reachable from the web).
 Then the script keeps one small file per day there, `meet-YYYY-MM-DD.json` (UTC):
 
 ```json
-{"v":1,"day":"2026-11-25","sessions":42,"guests":97,"peak":6}
+{"v":1,"day":"2026-12-20","sessions":42,"guests":97,"peak":6,"telling":30,"joined":12,
+ "friends_in":19,"friends_out":2,"tries":5,"tries_in":4,"tries_out":1}
 ```
 
 - `sessions`: sessions that began here: a host's note in a room where no host's
-  note was. A host that is gone for more than 30 seconds and comes back counts
-  again. Public rooms are among them (they always use the meeting point).
-- `guests`: guests who found their host here, each once per room.
+  note was, also when nobody ever joins. An app of 1.4 or newer says when it goes on
+  with a room (the computer slept, the line was gone for over 30 seconds), and that is
+  no session more; an older one counts again. Public rooms are among them (they always
+  use the meeting point).
+- `guests`: tries of guests to get in while their host was here, each once: also those
+  who were turned away or whose router could not connect, and a friend who comes back
+  counts again. It is no number of people who played.
 - `peak`: the most sessions here at once, counted whenever one began.
+- `telling`: the `sessions` whose app says how it went on (1.4 or newer). The next three
+  are about these only.
+- `joined`: rooms that at least one friend got into.
+- `friends_in`: friends who got in, each once per room, however often they come back.
+- `friends_out`: times a friend found a room and could not get in through the two routers
+  (at most once in ten minutes per room).
+- `tries`, `tries_in`, `tries_out`: "Try it with your phone" in the app: how often it was
+  started, and whether the phone got in or could not. Never among the sessions or guests.
+
+A host's app adds these to the note it posts anyway: `again=0|1` (the room goes on),
+`try=1`, `in=` and `out=` (since it last said so, at most 16 at once) and `first=1` with the
+room's first friend. Anybody can post such numbers, as anybody can open a room: they are
+for seeing a trend, not for accounting.
+
+The project's own builds open no rooms here: the emulator's picture of a shared device
+(`mobile/android/scripts/ui-pictures.sh`) runs without a meeting point. Until 19 December
+2026 it did not, and most `sessions` of those days are these builds.
 
 Numbers only: no room, note, id or address goes into the file, and nothing about
 a single session can be read from it. Sessions whose hosts switched the meeting

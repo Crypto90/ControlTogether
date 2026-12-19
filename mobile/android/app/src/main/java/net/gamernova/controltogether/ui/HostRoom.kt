@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 package net.gamernova.controltogether.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,7 +36,10 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import net.gamernova.controltogether.HostRoom
 import net.gamernova.controltogether.HostShare
+import net.gamernova.controltogether.InviteChoice
 import net.gamernova.controltogether.Knock
+import net.gamernova.controltogether.invitesListed
+import net.gamernova.controltogether.linkToSend
 
 /*
  * The room panel while hosting, as the desktop's (gui/src/qml/PlayTogetherBar.qml) for its host: the
@@ -49,10 +49,6 @@ import net.gamernova.controltogether.Knock
  * of one's own console or game computer (Consoles.kt), and on the page of this device shared
  * (HostPanel, Hosting.kt) in the same design.
  */
-
-private fun copy(context: Context, label: String, text: String) {
-    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(label, text))
-}
 
 /** The room panel's content for the host. */
 @Composable
@@ -66,6 +62,8 @@ fun ColumnScope.HostRoomPanel(
     onMusic: () -> Unit,
     /** Emotes: the picker on the game picture (the menu goes first). */
     onReact: () -> Unit = {},
+    /** The card right above says already what helps a friend who could not get in (HostPanel). */
+    helpAbove: Boolean = false,
     onStop: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -117,10 +115,11 @@ fun ColumnScope.HostRoomPanel(
         2 -> Note("Friends join through the relay.")
         3 -> Note(if (room.relayFallback) "The relay did not take your key: friends join this device directly." else "The relay: ${room.relayError}")
     }
+    internetText(room)?.let { Note(it) }
     upnpText(room)?.let { Note(it) }
-    // A friend tried and could not get in: what gets everybody in (it counts from the next time one shares)
-    if (room.unreached && room.relay == 0)
-        Note("A friend found your session but could not get in through the two routers. A relay gets everybody in: the project's, for supporters, on the Host page (from the next time you share).")
+    // A friend tried and could not get in, and nobody did since: what helps, also once the card over the game is closed
+    val friendCard by host.friendCard.collectAsState()
+    if (!helpAbove && room.unreached > friendCard.settled && room.helpSteps.isNotEmpty()) CouldNotGetInShort(room.helpSteps)
 
     // The console asleep: waking it
     val waking by host.waking.collectAsState()
@@ -256,7 +255,7 @@ private fun RoomCodeRow(code: String) {
             Text(net.gamernova.controltogether.Streamer.hideCode(code), color = Ct.focus, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.5.sp, maxLines = 1)
             PanelPill(if (copied) "Copied" else "Copy", if (copied) "check" else "copy", height = 30.dp, modifier = Modifier.padding(top = 4.dp)) {
-                copy(context, "Room code", code.replace(" ", ""))
+                copyText(context, "Room code", code.replace(" ", ""))
                 copied = true
             }
         }
@@ -264,9 +263,9 @@ private fun RoomCodeRow(code: String) {
 }
 
 /**
- * Invite: the invites as the desktop's invite menu has them (the same network, the internet, IPv6,
- * the link for a web browser), each copied at a press; the supporter's room link; Share… where the
- * device can send it on.
+ * Invite: the invites as the desktop's invite menu has them (invitesListed: the link everybody can open
+ * first, then those for the app only), each copied at a press; the supporter's room link; Share… where
+ * the device can send the link on.
  */
 @Composable
 private fun InviteButton(host: HostShare, room: HostRoom) {
@@ -275,30 +274,27 @@ private fun InviteButton(host: HostShare, room: HostRoom) {
     var open by remember { mutableStateOf(false) }
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
-    val inv = room.invites
-    val internet = inv.internet.ifEmpty { room.invite }
-    val oneForAll = inv.lan.isNotEmpty() && inv.lan == internet
-    val web = inv.web.ifEmpty { room.web }
-    val all = buildList {
-        if (inv.lan.isNotEmpty() && !oneForAll) add("For a friend in the same network" to inv.lan)
-        add((if (oneForAll) "For a friend, at home or elsewhere" else "For a friend over the internet") to internet)
-        if (inv.ipv6.isNotEmpty()) add("For a friend over the internet, IPv6" to inv.ipv6)
-        if (web.isNotEmpty()) add("For a friend without the app: a link for the web browser" to web)
-    }
+    val all = invitesListed(room)
     Box {
         PanelPill(if (copied) "Copied" else "Invite", if (copied) "check" else "copy", height = 34.dp) {
-            if (all.size == 1) { copy(context, "Invite", all[0].second); copied = true } else open = true
+            if (all.size == 1) { copyText(context, "Invite", all[0].link); copied = true } else open = true
         }
         SmMenu(open, { open = false }) {
-            all.forEach { (label, text) ->
-                SmEntry(label, net.gamernova.controltogether.Streamer.hide(text).take(60), icon = if (text == web) "globe" else "link") {
-                    copy(context, label, text)
+            all.forEachIndexed { i, c ->
+                SmEntry(c.label, net.gamernova.controltogether.Streamer.hide(c.link).take(60), icon = when (c.to) {
+                    InviteChoice.To.Everybody -> "link"
+                    InviteChoice.To.Home -> "home"
+                    InviteChoice.To.Internet -> "globe"
+                }) {
+                    copyText(context, c.label, c.link)
                     copied = true
                     open = false
                 }
+                // The others are for the app only
+                if (c.to == InviteChoice.To.Everybody && i < all.lastIndex) SmMenuLine()
             }
             if (room.roomLink.isNotEmpty()) SmEntry("Room link", room.roomLink.removePrefix("https://"), icon = "heart") {
-                copy(context, "Room link", room.roomLink)
+                copyText(context, "Room link", room.roomLink)
                 copied = true
                 open = false
             }
@@ -306,9 +302,7 @@ private fun InviteButton(host: HostShare, room: HostRoom) {
                 SmMenuLine()
                 SmEntry("Share…", icon = "forward") {
                     open = false
-                    val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, internet)
-                    if (runCatching { context.startActivity(Intent.createChooser(i, "Invite")) }.isFailure)
-                        noApp(context, "Nothing here can share it. Copy the invite instead.")
+                    shareText(context, linkToSend(room), "Invite", "Nothing here can share it. Copy the invite instead.")
                 }
             }
         }

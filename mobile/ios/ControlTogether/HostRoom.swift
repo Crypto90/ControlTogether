@@ -76,11 +76,10 @@ struct HostRoomPanel: View {
             note(host.listed ? "In Public rooms: anyone can find it." : host.listProblem.isEmpty ? "Putting it on the list of public rooms…" : host.listProblem)
         }
         if let line = relayLine { note(line) }
+        if let why = host.internetText { note(why) }
         if let upnp = host.upnpText { note(upnp) }
-        // A friend tried and could not get in: what gets everybody in (it counts from the next time one shares)
-        if host.unreached && host.relay == 0 {
-            note("A friend found your session but could not get in through the two routers. A relay gets everybody in: the project's, for supporters, on the Host page (from the next time you share).")
-        }
+        // A friend tried and could not get in through the two routers: the same steps as on the card over the game, in short
+        if host.unreached > 0 && !host.helpSteps.isEmpty && (host.relay == 0 || host.relayFallback) { FriendOutHelp(host: host) }
     }
 
     /// The console asleep, Open to newcomers, Room size, Who gets in, who knocks.
@@ -276,8 +275,8 @@ private struct RoomCodeRow: View {
 }
 
 /**
- Invite: the invites as the desktop's invite menu has them (the same network, the internet, IPv6, the
- link for a web browser), each copied at a press; the supporter's room link; Share… to send it on.
+ Invite: the invites as the desktop's invite menu has them, each copied at a press: the link everybody can open first,
+ then those for the app only (the same network, the internet, IPv6); the supporter's room link; Share… to send the link on.
  */
 private struct InviteButton: View {
     @ObservedObject var host: HostShare
@@ -287,24 +286,32 @@ private struct InviteButton: View {
 
     var body: some View {
         let inv = host.invites
-        let internet = inv.internet.isEmpty ? host.invite : inv.internet
+        let internet = host.appInvite
+        // With a relay both lead there: one entry is enough
         let oneForAll = !inv.lan.isEmpty && inv.lan == internet
-        let web = inv.web.isEmpty ? host.web : inv.web
-        var all: [(String, String)] = []
-        if !inv.lan.isEmpty && !oneForAll { all.append(("For a friend in the same network", inv.lan)) }
-        all.append((oneForAll ? "For a friend, at home or elsewhere" : "For a friend over the internet", internet))
-        if !inv.ipv6.isEmpty { all.append(("For a friend over the internet, IPv6", inv.ipv6)) }
-        if !web.isEmpty { all.append(("For a friend without the app: a link for the web browser", web)) }
+        let web = host.webLink
+        var app: [(String, String)] = []
+        if !inv.lan.isEmpty && !oneForAll { app.append(("For the app, in the same network", inv.lan)) }
+        app.append((oneForAll ? "For the app, at home or elsewhere" : "For the app, over the internet", internet))
+        if !inv.ipv6.isEmpty { app.append(("For the app, over the internet with IPv6", inv.ipv6)) }
         let link = host.roomLink
         return PanelPill(text: copied ? "Copied" : "Invite", icon: copied ? "check" : "copy", height: 34, id: "host.invite") {
-            if all.count == 1 && link.isEmpty {
-                UIPasteboard.general.string = all[0].1
+            if web.isEmpty && app.count == 1 && link.isEmpty {
+                UIPasteboard.general.string = app[0].1
                 flash()
                 return
             }
             SmPopups.shared.show(from: frame, returnTo: "host.invite") {
-                ForEach(Array(all.enumerated()), id: \.offset) { i, item in
-                    SmEntry(text: item.0, detail: String(Streamer.hide(item.1).prefix(60)), icon: item.1 == web ? "globe" : "link", id: "invite.\(i)") {
+                if !web.isEmpty {
+                    SmEntry(text: "Link for everybody: opens in any browser", detail: String(Streamer.hide(web).prefix(60)), icon: "link", id: "invite.web") {
+                        UIPasteboard.general.string = web
+                        flash()
+                    }
+                    SmMenuLine()
+                }
+                ForEach(Array(app.enumerated()), id: \.offset) { i, item in
+                    SmEntry(text: item.0, detail: String(Streamer.hide(item.1).prefix(60)), icon: item.1 == inv.lan && !oneForAll ? "home" : "globe",
+                            id: "invite.\(i)") {
                         UIPasteboard.general.string = item.1
                         flash()
                     }
@@ -320,7 +327,7 @@ private struct InviteButton: View {
             }
         }
         .globalFrame($frame)
-        .sheet(isPresented: $sharing) { ShareSheet(items: [internet]) }
+        .sheet(isPresented: $sharing) { ShareSheet(items: [host.friendLink]) }
     }
 
     private func flash() {
@@ -330,7 +337,7 @@ private struct InviteButton: View {
 }
 
 /// iOS's own way of sending something on.
-private struct ShareSheet: UIViewControllerRepresentable {
+struct ShareSheet: UIViewControllerRepresentable {
     let items: [Any]
     func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: items, applicationActivities: nil) }
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}

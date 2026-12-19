@@ -41,6 +41,16 @@ const CHAT_GIVE_UP_MS = 20000;
 const CONTROL_RESEND_MS = 120;
 
 /** Why joining did not work, in words for the person in front of the screen. */
+/**
+ * Found, and the two routers could not connect: the same steps as in the app
+ * (coplay/src/reachhelp.cpp, GuestUnreachedText), with the port browsers come in on,
+ * one above the sharing port unless the host changed it. A line each.
+ */
+export const UNREACHED_TEXT = 'The host is sharing, but your two routers could not connect. Try these, easiest first:\n'
+  + '1. Use your home Wi-Fi instead of mobile data.\n'
+  + '2. The host opens UDP port 9411 on their router to their computer.\n'
+  + '3. The host shares through a relay: then everybody gets in.';
+
 export class JoinError extends Error {
   constructor(message, kind = 'failed') {
     super(message);
@@ -257,16 +267,7 @@ export class Session {
     while (!opened && !this.closed) {
       const elapsed = nowMs() - started;
       if (failed || (answered && nowMs() - answeredMs > 25000)) {
-        // Said as in the app (coplay/src/client.cpp), with the port browsers come in on. The link
-        // may lead to a relay, which a guest cannot tell: forwarding helps only a host that shares
-        // from their own computer
-        throw new JoinError('The host is sharing, but no connection could be made through your two routers. '
-          + 'That happens when a router gives every connection a new port (mobile networks often do), or blocks this kind of traffic. '
-          + 'What helps: your home Wi-Fi instead of mobile data, or, when the host shares from their own computer, '
-          + 'them forwarding the port for browsers there (one above their sharing port, UDP 9411 unless they changed it; '
-          + 'Settings → Network & invites in the app), or the same VPN for both of you. '
-          + 'Or the host shares through a relay (the project\'s, for supporters, on their Host page): '
-          + 'then everybody gets in, whatever their routers do.', 'routers');
+        throw new JoinError(UNREACHED_TEXT, 'routers');
       }
       if (!answered && elapsed > 20000) {
         if (meetFailures > 3 && !hostSeen) {

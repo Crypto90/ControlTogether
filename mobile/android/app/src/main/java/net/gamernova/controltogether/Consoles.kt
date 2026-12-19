@@ -244,6 +244,24 @@ object Psn {
     fun refresh(refreshToken: String): Tokens =
         tokens(call(TOKEN_URL, form("grant_type=refresh_token&refresh_token=${URLEncoder.encode(refreshToken, "UTF-8")}")), refreshToken)
 
+    /**
+     * The account id that belongs to a PSN online ID, without signing in (the desktop's "Look it up by my
+     * PSN name", at the same place): only for accounts whose privacy settings let anyone find them. Blocking;
+     * throws with why not.
+     */
+    fun lookUp(onlineId: String): String {
+        val c = URL("https://psn.flipscreen.games/search.php?username=" + URLEncoder.encode(onlineId, "UTF-8").replace("+", "%20")).openConnection() as HttpURLConnection
+        c.connectTimeout = 10000
+        c.readTimeout = 15000
+        val text = try {
+            (if (c.responseCode >= 400) c.errorStream else c.inputStream)?.use { String(it.readBytes(), Charsets.UTF_8) } ?: ""
+        } finally {
+            c.disconnect()
+        }
+        val o = runCatching { JSONObject(text) }.getOrDefault(JSONObject())
+        return o.optString("encoded_id").ifEmpty { throw IllegalStateException(o.optString("error").ifEmpty { "there was no answer." }) }
+    }
+
     /** Whether a typed account id is one: base64 of 8 bytes. */
     fun isAccountId(text: String): Boolean = runCatching { Base64.decode(text.trim(), Base64.DEFAULT).size == 8 }.getOrDefault(false)
 }

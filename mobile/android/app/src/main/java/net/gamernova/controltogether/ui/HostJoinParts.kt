@@ -68,7 +68,10 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
@@ -576,6 +579,8 @@ internal fun PillButton(
     enabled: Boolean = true,
     icon: String? = null,
     minWidth: Dp = 0.dp,
+    /** The icon after the words (what leaves the app: "external"). */
+    iconAfter: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -609,12 +614,16 @@ internal fun PillButton(
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon != null) {
+            if (icon != null && !iconAfter) {
                 CtIcon(icon, Modifier.size(if (small) 15.dp else 17.dp), color = fg)
                 Spacer(Modifier.width(8.dp))
             }
             Text(text, color = fg, maxLines = 1, softWrap = false,
                 style = TextStyle(fontFamily = Jakarta, fontSize = if (small) 13.sp else 15.sp, fontWeight = if (kind == "ghost") FontWeight.Bold else FontWeight.ExtraBold))
+            if (icon != null && iconAfter) {
+                Spacer(Modifier.width(8.dp))
+                CtIcon(icon, Modifier.size(if (small) 14.dp else 16.dp), color = fg)
+            }
         }
     }
 }
@@ -638,18 +647,34 @@ internal fun Modifier.dashedFrame(color: Color, radius: Dp): Modifier = this.dra
         cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r))
 }
 
-/** A note in a tinted box with its dot (why something cannot be, what is going on): the desktop's. */
+/**
+ * A text of several lines (what went wrong, then what to try, a line each): the first in bold, the steps
+ * under it lighter. A single line stays as it is.
+ */
+internal fun withSteps(text: String): AnnotatedString = buildAnnotatedString {
+    val first = text.substringBefore('\n')
+    append(text)
+    if (first.length < text.length) {
+        addStyle(SpanStyle(fontWeight = FontWeight.Bold), 0, first.length)
+        addStyle(SpanStyle(fontWeight = FontWeight.Medium), first.length, text.length)
+    }
+}
+
+/**
+ * A note in a tinted box with its dot (why something cannot be, what is going on): the desktop's. One of
+ * several lines (withSteps) has its dot at the first.
+ */
 @Composable
 internal fun NoteBox(text: String, tone: BadgeTone, modifier: Modifier = Modifier, leading: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     val c = Color(tone.dot)
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.copy(alpha = 0.1f)).border(1.dp, c.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
             .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = if ('\n' in text) Alignment.Top else Alignment.CenterVertically,
     ) {
-        if (leading != null) leading() else Box(Modifier.size(8.dp).clip(CircleShape).background(c))
+        if (leading != null) leading() else Box(Modifier.padding(top = if ('\n' in text) 6.dp else 0.dp).size(8.dp).clip(CircleShape).background(c))
         Spacer(Modifier.width(12.dp))
-        Text(text, color = Color(tone.text), modifier = Modifier.weight(1f),
+        Text(withSteps(text), color = Color(tone.text), modifier = Modifier.weight(1f),
             style = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold))
         if (trailing != null) {
             Spacer(Modifier.width(10.dp))

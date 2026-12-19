@@ -54,6 +54,12 @@ object HostNative {
     external fun roomLinkUrl(name: ByteArray): ByteArray
     external fun roomLinksServer(): ByteArray
 
+    /**
+     * "Try it with another device" (TryOut) instead of Native.hostStart: a small room with a test picture,
+     * whose states come to the host's listener (onState, "try" in them). "" or why not; hostFree closes it.
+     */
+    external fun tryStart(host: Long): ByteArray
+
     /** What each guest's line shows until the host chooses: route, round trip, arriving frame rate, loss. */
     const val GUEST_DEFAULT = 1 or 2 or 8 or 128
 

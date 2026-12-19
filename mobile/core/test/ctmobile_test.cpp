@@ -2843,6 +2843,61 @@ int main()
 		}
 	}
 
+	// "Try it with another device": a room of its own, its link and code, counted as a try and not as a session
+	{
+		struct Tried
+		{
+			std::mutex mutex;
+			std::string state, bodies;
+			std::string State() { std::lock_guard<std::mutex> lock(mutex); return state; }
+			std::string Bodies() { std::lock_guard<std::mutex> lock(mutex); return bodies; }
+		} tried;
+		ct_callbacks tcb{};
+		tcb.user = &tried;
+		tcb.state = [](void *u, const char *json) {
+			auto *t = static_cast<Tried *>(u);
+			std::lock_guard<std::mutex> lock(t->mutex);
+			t->state = json;
+		};
+		tcb.http_post = [](void *u, void *answer, const char *, const char *body, uint32_t) -> int {
+			auto *t = static_cast<Tried *>(u);
+			std::lock_guard<std::mutex> lock(t->mutex);
+			t->bodies += std::string(body) + "\n";
+			const std::string reply = "psrpt-meet 1\npoll 1000\n";
+			ct_http_answer(answer, 200, reply.data(), reply.size());
+			return 1;
+		};
+		char why[256] = "";
+		ct_host *ht = ct_host_new("Nova", nullptr, 0, 4, 2, &tcb, why, sizeof(why));
+		CHECK(ht != nullptr);
+		if(ht)
+		{
+			CHECK(ct_host_set_network(ht, 1, "off") == 1);
+			const int started = ct_host_try(ht, why, sizeof(why));
+			if(started)
+			{
+				CHECK(WaitFor([&] { return tried.State().find("\"link\":\"https://") != std::string::npos; }, 8000));
+				const std::string st = tried.State();
+				CHECK(st.find("\"try\":true") != std::string::npos && st.find("\"kind\":\"scan\"") != std::string::npos);
+				CHECK(st.find("\"qr\":[\"") != std::string::npos && st.find("another phone or a computer") != std::string::npos);
+				CHECK(WaitFor([&] { return tried.Bodies().find("&try=1") != std::string::npos; }, 8000));
+				// Never two at once, and no room beside it
+				CHECK(ct_host_try(ht, why, sizeof(why)) == 0);
+			}
+			else
+				CHECK(std::string(why).find("web browser") != std::string::npos); // a build without WebRTC
+			ct_host_free(ht);
+		}
+		// Without the meeting point there is nothing to try
+		ct_host *off = ct_host_new("Nova", nullptr, 0, 4, 2, &tcb, why, sizeof(why));
+		if(off)
+		{
+			CHECK(ct_host_set_network(off, 0, "off") == 1);
+			CHECK(ct_host_try(off, why, sizeof(why)) == 0 && why[0]);
+			ct_host_free(off);
+		}
+	}
+
 	CHECK(ct_stun_check("") == 1);
 	CHECK(ct_stun_check("off") == 1);
 	CHECK(ct_stun_check("stun.example.org:3478") == 1);

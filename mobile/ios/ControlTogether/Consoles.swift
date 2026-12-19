@@ -203,6 +203,21 @@ enum Psn {
                    refresh: refreshToken)
     }
 
+    /**
+     The account id that belongs to a PSN online ID, without signing in (the desktop's "Look it up by my PSN name", at the
+     same place): only for accounts whose privacy settings let anyone find them. Throws with why not.
+     */
+    static func lookUp(_ onlineId: String) async throws -> String {
+        guard let url = URL(string: "https://psn.flipscreen.games/search.php?username=" + enc(onlineId)) else {
+            throw Failure(errorDescription: "there was no answer.")
+        }
+        let (data, _) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 15))
+        let o = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        if let id = o["encoded_id"] as? String, !id.isEmpty { return id }
+        let why = o["error"] as? String ?? ""
+        throw Failure(errorDescription: why.isEmpty ? "there was no answer." : why)
+    }
+
     static func isAccountId(_ text: String) -> Bool {
         Data(base64Encoded: text.trimmingCharacters(in: .whitespaces))?.count == 8
     }
@@ -893,116 +908,288 @@ final class ConsoleSession: ObservableObject {
 
 // The start page's cards of your consoles and game computers: ConsoleGrid.swift
 
-/// Registering this app with a console, once, as the desktop's page (RegistDialog): the number the console shows and the
-/// PSN account that plays. Signed in to PSN and PSN knows it: the desktop's question first, whether it registers by itself.
+/**
+ Registering this app with a console, once, as the desktop's page (RegistDialog): three steps in the order they are done,
+ the PlayStation account, the page on the console, the number it shows (or none, where the account knows the console).
+ What the app knows by itself is behind More. Signed in to PSN and PSN knows the console as the page opens: the desktop's
+ question first, whether it registers by itself. Opened from the Host page, it goes back there.
+ */
 struct RegisterView: View {
     @EnvironmentObject var model: AppModel
     let console: FoundConsole
     @State private var pin = ""
     @State private var account = ""
+    /// Its address, and which console it is (for a PS4 its system software, as the registration knows it: 1000 for 8.0 or
+    /// newer, 900 for 7.x): what the network said of it until another is chosen under More.
+    @State private var address: String
+    @State private var ps5: Bool
+    @State private var target: Int32
+    /// The passcode of the user on the console, entered for them from then on; "" none.
+    @State private var loginPin = ""
+    /// The rest of the fields: shown at once where the address is still missing.
+    @State private var more: Bool
     @State private var signingIn = false
+    @State private var signInError = ""
+    /// Look it up by my PSN name: its field under the step.
+    @State private var lookUp = false
+    /// Registering with the number, or by itself through PSN (the desktop's "Register by itself"), and why that did not work:
+    /// each said where it was pressed.
     @State private var busy = false
     @State private var error = ""
-    /// Registering through PSN, without the PIN (the desktop's "Register by itself").
     @State private var autoBusy = false
-    /// The desktop's question answered with "Register by hand": the PIN's form.
-    @State private var byHand = false
+    @State private var autoError = ""
+    /// Change: the account's field under More gets the focus.
+    @FocusState private var accountFocus: Bool
+    /// The desktop's question, until it is answered with "Register by hand": then the page with its steps.
+    @State private var asking: Bool
     @ObservedObject private var away = PsnAway.shared
+    @ObservedObject private var streamer = Streamer.shared
 
-    private var name: String { console.name.isEmpty ? (console.ps5 ? "PS5" : "PS4") : console.name }
-    private var ready: Bool { !busy && pin.filter(\.isNumber).count == 8 && Psn.isAccountId(account) }
+    init(console: FoundConsole) {
+        self.console = console
+        _address = State(initialValue: console.host)
+        _ps5 = State(initialValue: console.ps5)
+        _target = State(initialValue: console.target)
+        _more = State(initialValue: console.host.isEmpty)
+        _asking = State(initialValue: PsnAway.shared.registerDuid(for: console) != nil)
+    }
+
+    private var name: String { console.name.isEmpty ? (ps5 ? "PS5" : "PS4") : console.name }
+    private var host: String { address.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var signedIn: Bool { Psn.isAccountId(account) }
+    private var typed: Bool { pin.count == 8 }
+    private var working: Bool { busy || autoBusy }
+    private var ready: Bool {
+        !working && !host.isEmpty && typed && signedIn && (loginPin.isEmpty || loginPin.count == 4)
+    }
+    /// The PSN account signed in here knows this console (the one found, not another address typed): no number needed.
+    private var known: Bool {
+        RegisterTest.known || (host == console.host && ps5 == console.ps5 && away.registerDuid(for: console) != nil)
+    }
 
     var body: some View {
         Group {
-            // Signed in to PSN and PSN knows it: it registers by itself, without the number; as the desktop asks it first
-            if away.registerDuid(for: console) != nil && !byHand {
-                CtDialogLayer(spec: DialogSpec(
-                    title: autoBusy ? "Registering \(name)…" : "Register it by itself?",
-                    text: console.ps5 ? "With your PSN account the app registers the console by itself. Or register it by hand, with the number the console shows."
-                        : "With your PSN account the app registers the console by itself, if it is the main PS4 of that account. Or register it by hand, with the number the console shows.",
-                    kicker: "Your consoles", icon: "console",
-                    primary: autoBusy ? "Registering…" : "Register by itself", onPrimary: registerByItself,
-                    secondary: "Register by hand", onSecondary: { if !autoBusy { byHand = true; error = "" } },
-                    onDismiss: { if !autoBusy { model.registering = nil } }, cancelIsSecondary: false, primaryEnabled: !autoBusy
-                )) {
-                    if !error.isEmpty { Text(error).font(Ct.font(14)).foregroundColor(Ct.bad).fixedSize(horizontal: false, vertical: true) }
-                    if autoBusy { ProgressView().tint(Ct.focus) }
-                }
+            if asking {
+                question
             } else {
-                CtPage(title: "Register a console", header: name, button: busy ? "Registering…" : "Register", buttonEnabled: ready,
-                       back: { model.registering = nil }, press: { if ready { register() } }) {
-                    FormCard(title: "Link this app to your console",
-                             text: "Needed once per console. The console shows an 8-digit number that proves you are sitting in front of it; together with your PSN account it lets this app connect from then on.",
-                             footnote: console.ps5 ? "Where the number is: on the PS5 open Settings → System → Remote Play → Link Device (switch on Enable Remote Play first). It is valid for a few minutes."
-                                : "Where the number is: on the PS4 open Settings → Remote Play Connection Settings → Add Device. It is valid for a few minutes.") {
-                        FormLabel("Console")
-                        Text([name, Streamer.shared.on ? "address hidden" : console.host, "on this network"].joined(separator: "  ·  "))
-                            .font(Ct.font(15)).foregroundColor(Ct.text).padding(.bottom, 4)
-                        FormLabel("Number from the console")
-                        FormField(prompt: "8 digits", text: $pin, keyboard: .numberPad, big: true)
-                            .onChange(of: pin) { v in let d = String(v.filter(\.isNumber).prefix(8)); if d != v { pin = d } }
-                        FormLabel("PSN account ID")
-                        Text(account.isEmpty ? "The console wants to know who plays. Log in once with PlayStation, or type the account ID."
-                             : "The console wants to know who plays: this account. Log in again for another one.")
-                            .font(Ct.font(13)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
-                        HStack(spacing: 10) {
-                            FormField(prompt: "Log in or look it up", text: $account, keyboard: .asciiCapable) { if ready { register() } }
-                            Button(account.isEmpty ? "Log in to PSN" : "Log in again") { signingIn = true }
-                                .buttonStyle(CtButtonStyle(primary: account.isEmpty, h: 16, v: 12)).fixedSize()
-                        }
-                        if !error.isEmpty { Text(error).font(Ct.font(14)).foregroundColor(Ct.bad).fixedSize(horizontal: false, vertical: true) }
-                        if busy {
-                            HStack(spacing: 12) {
-                                ProgressView().tint(Ct.focus)
-                                Text("Registering the console…").font(Ct.font(14)).foregroundColor(Ct.textSoft)
-                            }
-                        }
-                    }
-                }
+                page
             }
         }
-        .onAppear { account = model.consoleStore.accountId }
+        .onAppear {
+            account = model.consoleStore.accountId
+            if RegisterTest.ready || RegisterTest.known { account = "AAECAwQFBgc=" }
+            if RegisterTest.ready { pin = "12345678" }
+        }
         .sheet(isPresented: $signingIn) {
             PsnSignInPage(close: { signingIn = false }) { result in
                 signingIn = false
                 switch result {
-                case .success(let id):
-                    account = id
-                    model.consoleStore.accountId = id
-                    error = ""
-                case .failure(let e):
-                    error = e.localizedDescription
+                case .success(let id): take(id)
+                case .failure(let e): signInError = e.localizedDescription
                 }
             }
         }
     }
 
-    private func field(_ prompt: String, text: Binding<String>, keyboard: UIKeyboardType) -> some View {
-        TextField("", text: text, prompt: Text(prompt).foregroundColor(Ct.textDim))
-            .font(Ct.font(16)).foregroundColor(Ct.text).keyboardType(keyboard)
-            .textInputAutocapitalization(.never).autocorrectionDisabled()
-            .padding(.horizontal, 12).padding(.vertical, 12)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Ct.field))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ct.lineStrong, lineWidth: 1))
+    /// The account, signed in to or looked up: kept for the next console too.
+    private func take(_ id: String) {
+        account = id
+        model.consoleStore.accountId = id
+        signInError = ""
+        lookUp = false
+    }
+
+    private func startSignIn() {
+        signInError = ""
+        signingIn = true
+    }
+
+    /// Signed in to PSN and PSN knows it: it registers by itself, without the number; as the desktop asks it first.
+    private var question: some View {
+        CtDialogLayer(spec: DialogSpec(
+            title: autoBusy ? "Registering \(name)…" : "Register it by itself?",
+            text: console.ps5 ? "With your PSN account the app registers the console by itself. Or register it by hand, with the number the console shows."
+                : "With your PSN account the app registers the console by itself, if it is the main PS4 of that account. Or register it by hand, with the number the console shows.",
+            kicker: "Your consoles", icon: "console",
+            primary: autoBusy ? "Registering…" : "Register by itself", onPrimary: registerByItself,
+            secondary: "Register by hand", onSecondary: { if !autoBusy { asking = false; autoError = "" } },
+            onDismiss: { if !autoBusy { model.registering = nil } }, cancelIsSecondary: false, primaryEnabled: !autoBusy
+        )) {
+            problem(autoError)
+            if autoBusy { ProgressView().tint(Ct.focus) }
+        }
+    }
+
+    private var page: some View {
+        CtPage(title: console.name.isEmpty ? "Register a console" : "Set up \(name)", button: working ? "Registering…" : "Register", buttonEnabled: ready,
+               back: { model.registering = nil }, press: { if ready { register() } }) {
+            signIn
+            if known { knownHere }
+            onTheConsole
+            theNumber
+            moreButton
+            if more { moreCard }
+            Text("Needed once per console.").font(Ct.font(13)).foregroundColor(Ct.textDim).padding(.leading, 4)
+        }
+    }
+
+    // ---- 1: the PlayStation account
+
+    private var signIn: some View {
+        RegisterStep(number: 1, done: signedIn, title: "Sign in to PlayStation") {
+            if signedIn {
+                HStack(alignment: .top, spacing: 12) {
+                    RegisterWords(text: "Done: the app has your account ID, never your password.")
+                    Button("Change") {
+                        withAnimation(.easeOut(duration: 0.15)) { more = true }
+                        // Shown first
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { accountFocus = true }
+                    }
+                    .buttonStyle(PillButtonStyle(kind: "ghost", small: true)).fixedSize()
+                }
+            } else {
+                RegisterWords(text: "On Sony's own page: the app gets your account ID, never your password.")
+                Flow(spacing: 8) {
+                    Button("Sign in", action: startSignIn).buttonStyle(PillButtonStyle(kind: "primary", small: true))
+                    Button("Look it up by my PSN name") { lookUp.toggle() }.buttonStyle(PillButtonStyle(kind: "ghost", small: true))
+                }
+                if lookUp { RegisterLookUp(found: take) }
+            }
+            problem(signInError)
+        }
+    }
+
+    // ---- the account knows this console: no number needed
+
+    private var knownHere: some View {
+        RegisterStep(number: 2, title: "Your account knows this console") {
+            RegisterWords(text: ps5 ? "The app registers it by itself. Or use the number below."
+                          : "The app registers it by itself, if it is the main PS4 of your account. Or use the number below.")
+            HStack(spacing: 12) {
+                Button(autoBusy ? "Registering…" : "Register by itself", action: registerByItself)
+                    .buttonStyle(PillButtonStyle(kind: "primary", small: true)).disabled(working)
+                if autoBusy { ProgressView().tint(Ct.focus) }
+            }
+            problem(autoError)
+        }
+    }
+
+    /// What did not work, in red.
+    @ViewBuilder private func problem(_ why: String) -> some View {
+        if !why.isEmpty { Text(why).font(Ct.font(14)).foregroundColor(Ct.bad).fixedSize(horizontal: false, vertical: true) }
+    }
+
+    // ---- 2: where the console shows the number
+
+    private var onTheConsole: some View {
+        let path = ps5 ? ["Settings", "System", "Remote Play", "Enable Remote Play: on", "Link Device"]
+            : ["Settings", "Remote Play Connection Settings", "Enable Remote Play: on", "Add Device"]
+        return RegisterStep(number: known ? 0 : 2, title: ps5 ? "On the PS5, open this page" : "On the PS4, open this page") {
+            Flow(spacing: 8) {
+                ForEach(Array(path.enumerated()), id: \.offset) { i, stop in
+                    HStack(spacing: 8) {
+                        MenuKeycap(text: stop)
+                        if i < path.count - 1 { CtIcon(name: "chevron-right", color: Ct.textDim).frame(width: 13, height: 13) }
+                    }
+                    .frame(height: 28)
+                }
+            }
+            RegisterWords(text: "It shows an 8-digit number, valid for a few minutes.")
+        }
+    }
+
+    // ---- 3: the number
+
+    private var theNumber: some View {
+        RegisterStep(number: known ? 0 : 3, done: typed, title: "Type the number here") {
+            FormField(prompt: "8 digits", text: $pin, keyboard: .numberPad, big: true, secure: streamer.on) { if ready { register() } }
+                .accessibilityLabel("Number from the console")
+                .onChange(of: pin) { v in let d = String(v.filter(\.isNumber).prefix(8)); if d != v { pin = d } }
+            if busy {
+                HStack(spacing: 12) {
+                    ProgressView().tint(Ct.focus)
+                    Text("Registering the console…").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                }
+            }
+            problem(error)
+        }
+    }
+
+    // ---- everything the app usually knows by itself
+
+    private var moreButton: some View {
+        Button { withAnimation(.easeOut(duration: 0.15)) { more.toggle() } } label: {
+            IconLabel(text: "More: address, PS4, login PIN", icon: more ? "chevron-down" : "chevron-right")
+        }
+        .buttonStyle(PillButtonStyle(kind: "ghost", small: true))
+    }
+
+    private var moreCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            RegisterField(label: "Console address") {
+                FormField(prompt: "IP address or host name", text: $address, keyboard: .numbersAndPunctuation, secure: streamer.on)
+            }
+            RegisterField(label: "Console") {
+                Segmented(items: ["PS5", "PS4"], chosen: ps5 ? 0 : 1) {
+                    ps5 = $0 == 0
+                    // The one the network showed keeps what it said of itself
+                    target = ps5 == console.ps5 ? console.target : ps5 ? 1000100 : 1000
+                }
+            }
+            // The PS4 registers differently by its system software
+            if !ps5 {
+                RegisterField(label: "PS4 system software") {
+                    Segmented(items: ["8.0 or newer", "7.0 to 7.55"], chosen: target == 900 ? 1 : target == 0 || target == 1000 ? 0 : -1) {
+                        target = $0 == 1 ? 900 : 1000
+                    }
+                    Text("The version is in Settings → System → System Information on the PS4. This app registers a PS4 from 7.0 on.").font(Ct.font(12)).foregroundColor(Ct.textDim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            RegisterField(label: "PSN account ID") {
+                FormField(prompt: "Filled in by signing in", text: $account, keyboard: .asciiCapable, secure: streamer.on)
+                    .focused($accountFocus)
+                if signedIn {
+                    Button("Sign in again", action: startSignIn).buttonStyle(PillButtonStyle(kind: "ghost", small: true))
+                }
+            }
+            RegisterField(label: "Login PIN, if you use one") {
+                FormField(prompt: "4 digits, or empty", text: $loginPin, keyboard: .numberPad, secure: streamer.on)
+                    .onChange(of: loginPin) { v in let d = String(v.filter(\.isNumber).prefix(4)); if d != v { loginPin = d } }
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Ct.card))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Ct.line, lineWidth: 1))
+    }
+
+    // ---- registering
+
+    /// Registered: kept under the id the network shows for it, which is its network card's number; with the login PIN typed
+    /// here, which the app enters from then on (as Your consoles › PIN saves it).
+    private func keep(_ c: FoundConsole, _ answer: String) {
+        let o = answer.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        let nick = o["nickname"] as? String ?? ""
+        let id = c.host == console.host ? console.consoleId : (o["mac"] as? String ?? "").uppercased()
+        let mine = MyConsole(consoleId: id, host: c.host, name: nick.isEmpty ? c.name : nick, ps5: c.ps5, registration: answer)
+        if loginPin.count == 4 { model.own.setConsolePin(mine, loginPin) }
+        model.keepConsole(mine)
     }
 
     /// Through PSN, without the PIN: blocking up to a minute, off the main thread.
     private func registerByItself() {
+        guard !working else { return }
         autoBusy = true
-        error = ""
+        autoError = ""
         let c = console
         DispatchQueue.global().async {
             let result = Result { try PsnAway.shared.register(c) }
             DispatchQueue.main.async {
                 autoBusy = false
                 switch result {
-                case .success(let answer):
-                    var name = c.name
-                    if let data = answer.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                       let nick = o["nickname"] as? String, !nick.isEmpty { name = nick }
-                    model.keepConsole(MyConsole(consoleId: c.consoleId, host: c.host, name: name, ps5: c.ps5, registration: answer))
-                case .failure(let e):
-                    error = e.localizedDescription
+                case .success(let answer): keep(c, answer)
+                case .failure(let e): autoError = e.localizedDescription
                 }
             }
         }
@@ -1011,10 +1198,12 @@ struct RegisterView: View {
     private func register() {
         busy = true
         error = ""
-        model.consoleStore.accountId = account
-        let c = console
-        let digits = pin.filter(\.isNumber)
-        let id = account
+        let id = account.trimmingCharacters(in: .whitespacesAndNewlines)
+        model.consoleStore.accountId = id
+        // As the network showed it, or as typed under More: another address is another console, without its name
+        let same = host == console.host && ps5 == console.ps5
+        let c = FoundConsole(host: host, name: same ? console.name : "", ps5: ps5, target: target, state: console.state, consoleId: "", running: "")
+        let digits = pin
         DispatchQueue.global().async {
             var out = [CChar](repeating: 0, count: 1024)
             var why = [CChar](repeating: 0, count: 256)
@@ -1023,12 +1212,112 @@ struct RegisterView: View {
             let reason = String(cString: why)
             DispatchQueue.main.async {
                 busy = false
-                guard ok else { error = reason; return }
-                var name = c.name
-                if let data = answer.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let nick = o["nickname"] as? String, !nick.isEmpty { name = nick }
-                model.keepConsole(MyConsole(consoleId: c.consoleId, host: c.host, name: name, ps5: c.ps5, registration: answer))
+                if ok { keep(c, answer) } else { error = reason }
             }
+        }
+    }
+}
+
+/// Look it up by my PSN name, as the desktop's page (PSNLoginDialog's look-up): the account's id without signing in.
+private struct RegisterLookUp: View {
+    let found: (String) -> Void
+    @State private var name = ""
+    @State private var looking = false
+    @State private var problem = ""
+    @ObservedObject private var streamer = Streamer.shared
+
+    var body: some View {
+        let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Looks up the account ID that belongs to a PSN online ID, without logging in. It works only if your PSN privacy settings let anyone find you when they search.")
+                .font(Ct.font(14)).foregroundColor(Ct.textDim).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            FormField(prompt: "Your PSN name", text: $name, keyboard: .asciiCapable, secure: streamer.on, submit: look)
+                .onChange(of: name) { v in if v.count > 32 { name = String(v.prefix(32)) } }
+            Button(action: look) { IconLabel(text: looking ? "Looking…" : "Look up", icon: "search") }
+                .buttonStyle(PillButtonStyle(kind: "primary", small: true)).disabled(looking || typed.isEmpty)
+            if !problem.isEmpty {
+                Text("That did not work: \(problem)").font(Ct.font(14)).foregroundColor(Ct.bad).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func look() {
+        let id = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !id.isEmpty, !looking else { return }
+        looking = true
+        problem = ""
+        Task { @MainActor in
+            do {
+                let account = try await Psn.lookUp(id)
+                looking = false
+                found(account)
+            } catch {
+                looking = false
+                problem = error.localizedDescription
+            }
+        }
+    }
+}
+
+/// The tests' pictures of the steps (--page register-ready: signed in and the number typed; register-known: the account
+/// knows the console), without a sign-in and without a network.
+private enum RegisterTest {
+    static let ready = GridTest.asked == "register-ready"
+    static let known = GridTest.asked == "register-known"
+}
+
+/// One step of the page: its number (0: none, for another way to do the same), or a tick once it is done; its title, what it takes.
+private struct RegisterStep<Content: View>: View {
+    let number: Int
+    var done = false
+    let title: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            ZStack {
+                if done {
+                    Circle().fill(Color(hex: 0x1F9D6F))
+                    CtIcon(name: "check").frame(width: 16, height: 16)
+                } else if number > 0 {
+                    Circle().fill(Color(hex: 0x8C52FF).opacity(0.22))
+                    Text("\(number)").font(Ct.font(15, .heavy)).foregroundColor(Color(hex: 0xD9C9FF))
+                }
+            }
+            .frame(width: 32, height: 32)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(title).font(Ct.font(17, .heavy)).foregroundColor(Ct.text).fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 32, alignment: .leading)
+                    .accessibilityValue(done ? "Done" : "")
+                content
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Ct.card))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Ct.line, lineWidth: 1))
+    }
+}
+
+/// A line of a step.
+private struct RegisterWords: View {
+    let text: String
+    var body: some View {
+        Text(text).font(Ct.font(14)).foregroundColor(Ct.textSoft).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A field under More with its label.
+private struct RegisterField<Content: View>: View {
+    let label: String
+    @ViewBuilder let content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            FormLabel(label)
+            content
         }
     }
 }
@@ -1108,6 +1397,13 @@ struct ConsolePlayView: View {
     /// The game's volume in the dock (Settings keeps it); the custom renderer settings from Placebo….
     @State private var volume = 100
     @State private var placebo = false
+
+    /// Where the card for the first friend may be over the game now (FirstFriend.swift); nil while something is in front of it.
+    private var friendCardPlace: FirstFriendPlace? {
+        guard model.hostShare != nil, session.state == .playing, session.gcSwitching == 0 else { return nil }
+        if menu || chatOpen || setupOpen || desktop { return nil }
+        return touch && !pads.inUse ? .touch : .free
+    }
 
     /// The menu can open: while it plays, and while the console sleeps in a room that stays.
     private var menuReachable: Bool { session.state == .playing || model.roomAsleep }
@@ -1262,6 +1558,7 @@ struct ConsolePlayView: View {
                 }
             }
         }
+        .modifier(FirstFriendSpot(place: friendCardPlace))
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
     }

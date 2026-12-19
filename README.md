@@ -295,8 +295,8 @@ Usually not.
 | Your friends are… | What the host does |
 | :--- | :--- |
 | in the same network or the same VPN | Nothing. Send the **Same network** invite. |
-| somewhere on the internet | With most routers: nothing. Send the **Internet** invite. The two apps find each other through a small **meeting point** on the internet and then connect directly. And while you share, the app asks your router to forward its ports by itself (UPnP) and closes them when you stop; the stream menu says whether the router did. |
-| somewhere on the internet, and it does not connect | Forward **UDP port 9410** to your computer in your router (if it has UPnP off, the app cannot do it for you). That always works, and it is used by itself as soon as it is there. The port can be changed under **Settings → Network & invites**, where **Open the ports on the router by itself** switches the UPnP part off. |
+| somewhere on the internet | With most routers: nothing. Send **Your link**: it opens in any browser, and a friend with the app can open it there. The two apps find each other through a small **meeting point** on the internet and then connect directly. And while you share, the app asks your router to forward its ports by itself (UPnP) and closes them when you stop; the stream menu says whether the router did. |
+| somewhere on the internet, and it does not connect | A card over your game says what helps. One way: forward **UDP port 9410** to your computer in your router: [how to open a port](docs/open-a-port.md). With UPnP off in the router, the app cannot do it for you. That always works, and it is used by itself as soon as it is there. The port can be changed under **Settings → Network & invites**, where **Open the ports on the router by itself** switches the UPnP part off. |
 | in a web browser, and it does not connect | Forward **UDP port 9411** as well: browsers come in on a port of their own, one above the sharing port. |
 
 Guests never open a port.
@@ -304,6 +304,8 @@ Guests never open a port.
 **How joining without a port works.** Host and guest each leave a short sealed note with their own addresses at the meeting point, read each other's, and send to each other at the same moment. That makes both routers let the other side in ("UDP hole punching"). The meeting point only passes these notes on: picture, sound and controllers go directly between the players, never through a server.
 
 It works with ordinary home routers and over IPv6. It does not get through when a router gives every connection a new port ("symmetric NAT", common in mobile networks and with some fibre providers) and the router on the other side is strict as well. While you share, the stream menu says which case you are in. The details are in [docs/nat-traversal.md](docs/nat-traversal.md).
+
+**Want to know before you ask a friend?** Press **Try it with your phone…** on the start page or the Host page and scan the code: your phone joins a test picture the way a friend would, and the app says whether it got in. No console or game is needed. In the apps for phones it is **Try it with another device…**.
 
 For this the app asks a STUN server for your address on the internet (Google's by default) and uses the meeting point at gamernova.net. Both can be changed or switched off under **Settings → Network & invites**, and the meeting point is one small PHP file that you can host yourself: [server/meeting-point](server/meeting-point).
 
@@ -340,7 +342,7 @@ PSRemotePlayTogether --name Alex join "controltogether://host.example.org:9410/�
 
 A friend who does not want to install anything can play from a browser.
 
-1. Host: copy the **Web browser** invite (on the **Host…** page, and during a game in the stream menu → **Copy invite**). It is a link.
+1. Host: copy **Your link** on the **Host…** page, or while you play from the card over the game or the stream menu → **Invite**.
 2. Friend: open the link in a current **Chrome, Edge, Firefox or Safari**, enter a name, press a button on the controller so that the browser sees it, and press **Join**. Or open [play.controltogether.com](https://play.controltogether.com/) and type the host's twelve-digit **room code** at the top.
 
 The page is **[play.controltogether.com](https://play.controltogether.com/)** since 0.9.1. The same page stays at [play.gamernova.net](https://play.gamernova.net/), where links of the app from 0.7.0 to 0.9.0 lead, and at [crypto90.github.io/ControlTogether](https://crypto90.github.io/ControlTogether/), where links of the app before 0.7.0 lead. Opened without an invite, it shows the public rooms, and an invite can be pasted there too. A browser keeps the page's friends and settings per address: whoever used play.gamernova.net brings them over to play.controltogether.com with one click, which the page offers there.
@@ -549,7 +551,7 @@ On a console, no: the console sees one controller, and all of you are that one p
 No. Only the host needs the game: the console and its PSN account, or the game on their computer. Guests need the invite and a controller (or keyboard and mouse), and either the app or just a web browser. Friends and chats need no account either.
 
 **Can a friend join without installing anything?**
-Yes: send them the **Web browser** invite, a link that opens in Chrome, Edge, Firefox or Safari. See [Join from a web browser](#join-from-a-web-browser-without-the-app). On a phone or tablet the page also offers **Open in the app**, for a friend who has [the app](#-phones-tablets-and-tvs) there.
+Yes: **Your link** on the Host page opens in Chrome, Edge, Firefox or Safari. See [Join from a web browser](#join-from-a-web-browser-without-the-app). On a phone or tablet the page also offers **Open in the app**, for a friend who has [the app](#-phones-tablets-and-tvs) there.
 
 **Is there an app for my phone, tablet or TV?**
 Yes, for Android (also Fire TV, Android TV and the AYN Thor) and for iPhone and iPad: [Phones, tablets and TVs](#-phones-tablets-and-tvs). It joins, plays your own console, hosts and goes live like the app for computers.

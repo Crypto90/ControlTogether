@@ -10,7 +10,6 @@ import "controls"
 Item {
     id: root
     property list<Item> restoreFocusItems
-    property bool initialAsk: false
     readonly property bool preferSeparateStreamSettingsWindows: Chiaki.window.runtimeRendererBackend === 1 && Chiaki.session
     property bool useSeparateStreamSettingsWindows: false
     // Colours of GamerNova.net
@@ -153,8 +152,22 @@ Item {
         stack.replace(stack.get(0), streamViewComponent, { afterWake: woke });
     }
 
+    /** Where a console registered through PSN is wanted: the Host page's choice, when it began there; else null. */
+    property var hostAfterPsn: null
+
     function showPsnView() {
+        const host = stack.find((item) => item.hostPage === true);
+        hostAfterPsn = host ? { picked: host.picked } : null;
         stack.replace(stack.get(0), psnViewComponent, {}, StackView.Immediate)
+    }
+
+    /** Registered through PSN: back to where that was asked for, the start page or the Host page. */
+    function psnRegistered() {
+        const host = hostAfterPsn;
+        hostAfterPsn = null;
+        showMainView();
+        if (host)
+            showHostDialog(host);
     }
 
     function showManualHostDialog() {
@@ -209,34 +222,10 @@ Item {
                        { kicker: qsTr("Picture"), icon: "monitor", detail: reason });
     }
 
-    /**
-     * A question asked at the start (RemindDialog.qml): the answer, Don't ask again, Remind me later.
-     * options: { kicker, icon, yes, brings (what the answer brings, as rows), later (where to find it later) }.
-     */
-    function showRemindDialog(title, text, remotePlay, callback, options = null) {
-        const o = options || {};
-        remindDialog.title = title;
-        remindDialog.text = text;
-        remindDialog.remotePlay = remotePlay;
-        remindDialog.callback = callback;
-        remindDialog.kicker = o.kicker || "";
-        remindDialog.iconName = o.icon || "";
-        remindDialog.primaryText = o.yes || qsTr("Yes");
-        remindDialog.brings = o.brings || [];
-        remindDialog.later = o.later || "";
-        remindDialog.restoreFocusItem = Window.window.activeFocusItem;
-        remindDialog.open();
-    }
-
-    /** Remote Play through PSN, asked at the start until it is set up or not wanted. */
-    function showPsnReminder() {
-        showRemindDialog(qsTr("Connect to PSN?"), "", true, () => root.showPSNTokenDialog(false), {
-            kicker: qsTr("PSN"),
-            icon: "link",
-            yes: qsTr("Connect"),
-            brings: [qsTr("Consoles register by themselves"), qsTr("Play away from home without port forwarding")],
-            later: qsTr("Later: Settings › Away from home (PSN).")
-        });
+    /** "Try it with your phone" (PhoneTryDialog.qml): the way a friend comes in, tried alone. */
+    function showPhoneTry() {
+        phoneTryDialog.restoreFocusItem = Window.window.activeFocusItem;
+        phoneTryDialog.open();
     }
 
 
@@ -369,8 +358,8 @@ Item {
         gameComputerUpdateDialog.open();
     }
 
-    function showSteamShortcutDialog(fromReminder) {
-        stack.push(steamShortcutDialogComponent, {fromReminder: fromReminder});
+    function showSteamShortcutDialog() {
+        stack.push(steamShortcutDialogComponent);
     }
 
     function showPSNTokenDialog(psnurl, expired) {
@@ -715,8 +704,10 @@ Item {
         id: gameComputerUpdateDialog
     }
 
-    RemindDialog {
-        id: remindDialog
+    PhoneTryDialog {
+        id: phoneTryDialog
+        // From the Host page it is there already
+        onHost: if (!(stack.currentItem && stack.currentItem.hostPage === true)) root.showHostDialog()
     }
 
     // This week's look, once per look (Chiaki.scenes.weeklyNotice): on the start page only, never
@@ -748,7 +739,7 @@ Item {
         const look = Chiaki.scenes ? Chiaki.scenes.weeklyNotice : null;
         if (!look || !look.id || Chiaki.session || weeklyLookNotice.visible || supportNotice.visible || stack.depth > 1
             || !stack.currentItem || stack.currentItem.objectName !== "mainView" || confirmDialog.visible || infoDialog.visible
-            || sessionOverDialog.visible || remindDialog.visible || friendsPanel.visible)
+            || sessionOverDialog.visible || phoneTryDialog.visible || friendsPanel.visible)
             return;
         weeklyLookNotice.look = look;
         weeklyLookNotice.open();
@@ -943,7 +934,7 @@ Item {
     function showSupportNotice() {
         if ((!root.supportPending && !root.nightNoteDue) || Chiaki.session || supportNotice.visible || weeklyLookNotice.visible || stack.depth > 1
             || !stack.currentItem || stack.currentItem.objectName !== "mainView" || confirmDialog.visible || infoDialog.visible
-            || sessionOverDialog.visible || remindDialog.visible || friendsPanel.visible || gameNight.visible)
+            || sessionOverDialog.visible || phoneTryDialog.visible || friendsPanel.visible || gameNight.visible)
             return;
         const pending = root.supportPending;
         root.supportPending = null;

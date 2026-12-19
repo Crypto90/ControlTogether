@@ -520,9 +520,12 @@ struct NoteBox<Leading: View, Trailing: View>: View {
 
     var body: some View {
         let c = tone.colours
-        HStack(spacing: 12) {
+        // Several lines (the steps that help when a join did not work): lighter, with the dot at the first one
+        let lines = text.contains("\n")
+        HStack(alignment: lines ? .firstTextBaseline : .center, spacing: 12) {
             leading
-            Text(text).font(Ct.font(14, .bold)).foregroundColor(c.1).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(Ct.font(14, lines ? .semibold : .bold)).foregroundColor(c.1).lineSpacing(lines ? 3 : 0)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             trailing
         }

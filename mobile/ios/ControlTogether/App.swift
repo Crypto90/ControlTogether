@@ -425,6 +425,8 @@ final class AppModel: ObservableObject {
 
     /// Sharing one's own console or game computer with friends from this device.
     @Published var hostShare: HostShare?
+    /// Over the game while it is shared: whether the card for the first friend may be there now, and where (FirstFriend.swift).
+    @Published var friendCard: FirstFriendPlace?
     /// Host… on the start page chose one's console or game computer: its sharing page opens by itself once it plays (ConsolePlayView).
     var shareWhenPlaying = false
     /// Sharing this device's own screen (the broadcast extension).
@@ -591,7 +593,7 @@ final class AppModel: ObservableObject {
             "roomLink": settings.roomLinkName,
             "roomLinkSpelling": settings.roomLinkSpelling,
             "guestItems": settings.guestItems,
-            // The room controls' and the Network page's (HostShare.roomSetup, in the extension)
+            // The room controls' and the Network page's (HostShare.roomSetup and wayIn, in the extension)
             "preview": choice.preview,
             "port": settings.hostPort,
             "webPort": settings.hostWebPort,
@@ -1319,8 +1321,10 @@ final class AppModel: ObservableObject {
             // The tests' way into the pages over the start page and its questions (mobile.yml), with a console made up for them
             if let i = CommandLine.arguments.firstIndex(of: "--page"), i + 1 < CommandLine.arguments.count {
                 switch CommandLine.arguments[i + 1] {
-                case "register": self?.registering = FoundConsole(host: "192.168.1.20", name: "PS5 Living Room", ps5: true, target: 1000100,
-                                                                   state: "ready", consoleId: "", running: "")
+                // The console's steps; signed in and the number typed; with the account knowing the console (RegisterTest)
+                case "register", "register-ready", "register-known":
+                    self?.registering = FoundConsole(host: "192.168.1.20", name: "PS5 Living Room", ps5: true, target: 1000100,
+                                                     state: "ready", consoleId: "", running: "")
                 case "pair": self?.pairingComputer = FoundGameComputer(id: "test", address: "192.0.2.1", name: "Steam Deck", game: "", busy: false, kind: "steamdeck")
                 case "shares": self?.sharesFor = MyGameComputer(id: "test", address: "192.0.2.1", name: "Steam Deck", kind: "steamdeck", pairing: "")
                 case "intro": self?.introOpen = true
@@ -1900,6 +1904,10 @@ struct RootView: View {
             if let hud = model.hud {
                 HudLayer(web: hud)
             }
+            // Hosting, over the game: the link to send while nobody is here yet, what helps when a friend could not get in
+            if let place = model.friendCard, let h = model.hostShare {
+                FirstFriendLayer(host: h, place: place, hud: model.hud) { model.playAsks.menuToggle += 1 }
+            }
             // The room panel's Change… while hosting: the Host page in its switching way (as the desktop's)
             if model.switchAsk, model.hostShare != nil {
                 HostPage(switching: true, start: { source, _ in
@@ -1958,6 +1966,8 @@ struct RootView: View {
             if RenderTestView.which != nil {
                 RenderTestView().ignoresSafeArea()
             }
+            // The tests' pictures of the card for the first friend (--page friend-…), over a made-up game
+            if FirstFriendTestView.wanted { FirstFriendTestView() }
             if let notice = model.notice {
                 Text(notice).font(Ct.font(14)).foregroundColor(Ct.text).lineLimit(2)
                     .padding(.horizontal, 14).padding(.vertical, 8)

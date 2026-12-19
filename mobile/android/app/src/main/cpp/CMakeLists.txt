@@ -31,7 +31,7 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../../core" ctmobile)
 # picture.cpp: the decoder chosen, the renderer and the picture's own colours (OpenGL ES, the system's EGL and GLESv3);
 # jni_settings.cpp: the settings' servers, Recent sessions' look, the Jam, an app's sound as music;
 # jni_guest.cpp: a guest's choices and extras (ctguest.h);
-# jni_host.cpp: hosting's turns, each their own, chat marks, guests' statistics, the room link
+# jni_host.cpp: hosting's turns, each their own, chat marks, guests' statistics, the room link, "Try it with another device"
 # jni_own.cpp: one's own console and game computer's quality, microphone, waking and Steam
 # going live and the stream scenes' looks: live_*.cpp, looks_*.cpp
 file(GLOB _ct_live_jni CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/live_*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/looks_*.cpp")

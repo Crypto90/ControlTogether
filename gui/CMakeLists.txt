@@ -180,6 +180,8 @@ set(SOURCE_FILES
 	src/coplayrecent.cpp
 	include/coplayupnp.h
 	src/coplayupnp.cpp
+	include/phonetry.h
+	src/phonetry.cpp
 	include/qmlsvgprovider.h
 	src/qmlsvgprovider.cpp
 	include/systemdinhibit.h

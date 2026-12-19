@@ -202,7 +202,9 @@ bool Host::Start(std::string *error)
 			web_on = web != nullptr && !relay_on;
 		}
 		// Before the network thread, which hands it the note; it asks nobody until it has one
-		meet_worker = std::make_unique<MeetWorker>(config.meet, config.secret, MeetRole::Host,
+		MeetConfig meet = config.meet;
+		meet.continues = meet.continues || room_counted;
+		meet_worker = std::make_unique<MeetWorker>(meet, config.secret, MeetRole::Host,
 			[this](const std::vector<MeetNote> &notes) { OnMeetNotes(notes); },
 			[this](const std::vector<std::string> &texts) { OnOtherNotes(texts); });
 	}
@@ -234,6 +236,9 @@ HostMemory Host::Memory()
 		if(entry.second->player_id)
 			m.places[entry.second->player_id] = entry.second->slot;
 	}
+	m.counted = room_counted || (meet_worker && meet_worker->Counted());
+	m.had_friend = had_friend;
+	m.counted_friends = counted_friends;
 	return m;
 }
 
@@ -245,6 +250,9 @@ void Host::Remember(const HostMemory &m)
 	for(const auto &c : m.control)
 		control_choice[c.first] = c.second;
 	remembered_slots = m.places;
+	room_counted = room_counted || m.counted;
+	had_friend = had_friend || m.had_friend;
+	counted_friends.insert(m.counted_friends.begin(), m.counted_friends.end());
 }
 
 void Host::StopWith(ByeReason reason)
@@ -292,10 +300,13 @@ void Host::StopWith(ByeReason reason)
 		gateway.reset(); // its thread has ended when this returns: nothing calls back any more
 	}
 	socket.Close();
-	meet_worker.reset();
 	meet_on = false;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
+		// Its thread has ended already. The room may go on (Memory()): it is the same one then
+		if(meet_worker)
+			room_counted = room_counted || meet_worker->Counted();
+		meet_worker.reset();
 		for(auto &entry : guests)
 			mixer.RemoveSource(entry.second->slot);
 		guests.clear();
@@ -873,6 +884,11 @@ void Host::ConfirmGuest(Guest &g, uint64_t now_ms, Deferred &d)
 {
 	g.confirmed = true;
 	g.awaiting_key = true;
+	// For the meeting point's totals: each friend once per room, however often they come back
+	const bool first_friend = !had_friend;
+	had_friend = true;
+	if((!g.player_id || counted_friends.insert(g.player_id).second) && meet_worker)
+		meet_worker->Tell(1, first_friend, 0);
 	mixer.SetSource(g.slot, PadState(), now_ms);
 	mixer.SetMask(g.slot, GuestMask(g));
 	if(std::find(turn_order.begin(), turn_order.end(), g.slot) == turn_order.end())
@@ -1668,10 +1684,15 @@ void Host::TickUnreached(uint64_t now_ms, Deferred &d)
 			continue;
 		}
 		it = waiting_since.erase(it);
-		if(last_unreached_ms == 0 || ElapsedMs(now_ms, last_unreached_ms) >= kUnreachedEveryMs)
+		const bool pause_over = last_unreached_ms == 0 || ElapsedMs(now_ms, last_unreached_ms) >= kUnreachedEveryMs;
+		// Whoever tries the way in with their own phone asks every time
+		if(pause_over || config.meet.trying)
 		{
-			last_unreached_ms = now_ms;
 			d.friend_unreached = true;
+			if(pause_over)
+				last_unreached_ms = now_ms;
+			if(pause_over && meet_worker)
+				meet_worker->Tell(0, false, 1);
 			d.logs.push_back("A friend found this host at the meeting point, but nothing of theirs arrived: the two routers could not connect");
 		}
 	}

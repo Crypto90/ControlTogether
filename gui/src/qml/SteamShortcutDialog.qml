@@ -11,7 +11,6 @@ DialogView {
     id: dialog
     property bool opening: false
     property bool succeeded: false
-    property bool fromReminder
     /** Where Steam is, when chosen; empty: found by itself. */
     property var steamBasePath: ""
     title: qsTr("Steam shortcut")
@@ -19,24 +18,14 @@ DialogView {
     buttonEnabled: name.text.trim() && !opening
     function close() {
         root.closeDialog();
-        if(dialog.fromReminder && Chiaki.settings.remotePlayAsk)
-        {
-            if(!Chiaki.settings.psnRefreshToken || !Chiaki.settings.psnAuthToken || !Chiaki.settings.psnAuthTokenExpiry || !Chiaki.settings.psnAccountId)
-                root.showPsnReminder();
-            else
-                Chiaki.settings.remotePlayAsk = false;
-        }
     }
     onAccepted: {
         opening = true;
         logDialog.begin();
         logDialog.open();
         Chiaki.createSteamShortcut(name.text.trim(), options.text.trim(), function(msg, ok, done) {
-            if(ok)
-            {
+            if (ok)
                 succeeded = true;
-                Chiaki.settings.addSteamShortcutAsk = false;
-            }
             logDialog.add(msg, ok, done);
             if (done)
                 opening = false;

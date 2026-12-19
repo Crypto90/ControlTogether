@@ -28,6 +28,7 @@
 #include <coplay/gamecomputer.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
+#include <coplay/reachhelp.h>
 #include <coplay/relay.h>
 #include <coplay/socket.h>
 #include <coplay/video.h>
@@ -170,8 +171,10 @@ struct CoPlayState
 	QString room_link_error;
 	/** The host's own supporter key is valid: the heart next to its name. */
 	bool own_supporter = false;
-	/** A friend found this session at the meeting point and never got in (on_friend_unreached). */
-	bool friend_unreached = false;
+	/** How often a friend found this session at the meeting point and never got in (on_friend_unreached). */
+	int unreached = 0;
+	/** Somebody was in this room, or in the one it goes on from. */
+	bool had_friend = false;
 	/** Taking turns: tells this player half a minute before their turn (GUI thread). */
 	QTimer *turn_notice = nullptr;
 	/** Whose turn it was when this player was last told that theirs is next. */
@@ -738,16 +741,13 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 			emit CoPlayChanged();
 		}, Qt::QueuedConnection);
 	};
-	// A friend found the session and could not get in: the two routers could not connect. A relay
-	// gets everybody in; the host is the one who can turn it on (for the next time it shares)
+	// A friend found the session and could not get in: the two routers could not connect. The note over
+	// the game says what helps (FirstFriendCard.qml)
 	callbacks.on_friend_unreached = [this] {
 		QMetaObject::invokeMethod(this, [this] {
 			if(!coplay)
 				return;
-			coplay->friend_unreached = true;
-			emit CoPlayNotice(coplay->own_supporter
-				? tr("A friend found your session but could not get in: your two routers could not connect. The project's relay gets everybody in: turn it on on the Host page and share again.")
-				: tr("A friend found your session but could not get in: your two routers could not connect. A relay gets everybody in: the project's is for supporters (ko-fi.com/crypto90), on the Host page."));
+			coplay->unreached++;
 			emit CoPlayChanged();
 		}, Qt::QueuedConnection);
 	};
@@ -900,7 +900,10 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	CoPlayApplyControl(connect_info.coplay_control);
 	// The room of the source before (a switch): its players come back as they were, and it stays closed if it was
 	if(connect_info.coplay_memory)
+	{
 		coplay->host->Remember(*connect_info.coplay_memory);
+		coplay->had_friend = connect_info.coplay_memory->had_friend;
+	}
 	if(connect_info.coplay_locked)
 	{
 		coplay->locked = true;
@@ -1833,7 +1836,7 @@ QString StreamSession::GetCoPlayReachText() const
 			if(open)
 				return router;
 			// A friend has already tried and failed: say what gets everybody in
-			if(coplay->friend_unreached)
+			if(coplay->unreached)
 				return both(tr("A friend found your session but could not get in through the two routers. A relay gets everybody in: the project's, for supporters, on the Host page (it counts from the next time you share)."), router);
 			if(reach.mapping == coplay::PortMapping::PerDestination)
 				return both(no_public
@@ -1863,10 +1866,52 @@ bool StreamSession::GetCoPlayReachGood() const
 		return open;
 	if(open && reach.meet != coplay::MeetState::Failed)
 		return true;
-	if(coplay->friend_unreached)
+	if(coplay->unreached)
 		return false;
 	return reach.meet == coplay::MeetState::Ok && reach.mapping != coplay::PortMapping::PerDestination
 		&& !(reach.public_address.empty() && reach.stun_silent);
+}
+
+bool StreamSession::GetCoPlayHadFriend() const
+{
+	return IsCoPlayHosting() && coplay->had_friend;
+}
+
+int StreamSession::GetCoPlayUnreached() const
+{
+	return IsCoPlayHosting() ? coplay->unreached : 0;
+}
+
+QVariantList StreamSession::GetCoPlayHelpSteps() const
+{
+	QVariantList list;
+	if(!IsCoPlayHosting() || !coplay->unreached)
+		return list;
+	coplay::ReachFacts facts;
+	facts.port = coplay->own_port;
+	facts.web_port = coplay->web_port;
+	facts.supporter = coplay->own_supporter;
+	if(coplay->ports)
+	{
+		const CoPlayPortMapping::Status s = coplay->ports->GetStatus();
+		facts.no_public_address = s.problem == CoPlayPortMapping::Problem::NoPublicAddress;
+		facts.router_did_not = s.state == CoPlayPortMapping::State::Done && !facts.no_public_address
+			&& (s.problem == CoPlayPortMapping::Problem::NoRouter || std::any_of(s.ports.begin(), s.ports.end(), [](const CoPlayPortMapping::PortResult &p) {
+				return p.outcome == CoPlayPortMapping::Outcome::Refused || p.outcome == CoPlayPortMapping::Outcome::Taken;
+			}));
+	}
+	for(const coplay::HelpStep &step : coplay::FriendUnreachedSteps(facts))
+		list.append(QVariantMap{ { QStringLiteral("title"), QString::fromStdString(step.title) },
+			{ QStringLiteral("text"), QString::fromStdString(step.text) } });
+	return list;
+}
+
+QString StreamSession::GetCoPlayHelpMessage() const
+{
+	if(!IsCoPlayHosting())
+		return QString();
+	const QString web = GetCoPlayInviteWeb();
+	return QString::fromStdString(coplay::FriendUnreachedMessage((web.isEmpty() ? ShownLink(GetCoPlayInvitePublic()) : web).toStdString()));
 }
 
 /** "UDP port 9410", "UDP ports 9410 and 9411". */
@@ -2911,7 +2956,9 @@ void StreamSession::CoPlayUpdatePlayers()
 		MediaToMap(me, coplay->host->LocalMedia());
 		me["mutedHere"] = false;
 		players.append(me);
-		for(const coplay::GuestInfo &g : coplay->host->Guests())
+		const std::vector<coplay::GuestInfo> here = coplay->host->Guests();
+		coplay->had_friend = coplay->had_friend || !here.empty();
+		for(const coplay::GuestInfo &g : here)
 		{
 			QVariantMap p;
 			p["slot"] = g.slot;

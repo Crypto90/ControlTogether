@@ -715,6 +715,16 @@ void ct_host_set_pad(ct_host *host, int kind, const char *what, const char *own,
 /* Starts sharing: into `invite` the link for friends (with `address`, this device's own, where one is
  * given; else the meeting point alone finds it; with a relay, the relay's). */
 int ct_host_start(ct_host *host, const char *address, char *invite, size_t invite_size, char *error, size_t error_size);
+/*
+ * "Try it with another device", as the desktop's "Try it with your phone" (coplay/tryroom.h): instead
+ * of ct_host_start, on a host set up in the same way (network, servers, relay, ports, UPnP), a small
+ * room of its own with a test picture, which another phone or a computer joins in a web browser as a
+ * friend would. No session: nobody else has its link, and it counts as a try. The state says how far it
+ * is, each time something changes: {"try":true,"link","qr":["0101",...] (rows of modules),
+ * "kind": "scan"|"here"|"works"|"home"|"failed"|"offline","title","text",
+ * "steps":[{"title","text"}],"checks":[{"text","done"}]}. ct_host_free closes it.
+ */
+int ct_host_try(ct_host *host, char *error, size_t error_size);
 /* What is shared: one's own console's or game computer's picture and sound go to the guests too,
  * and everybody's controllers, mixed (ct_host_set_mode), go to it. ct_console_set_pad() and
  * ct_gc_set_pad() are then the host player's own controller. Any ct_host_share_* may come again

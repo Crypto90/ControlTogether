@@ -246,13 +246,15 @@ no direct way can be made. A relay gets them in, whatever their routers do, sinc
 everybody sends to it. The apps say so where it happens:
 
 - **A friend's app or page** that found the host but could not connect ends with
-  "no connection could be made through your two routers", and names the relay
-  (the project's, for supporters, on the host's Host page) among what helps
-  (coplay/src/client.cpp, web/js/session.js).
+  what helps, the easiest first: home Wi-Fi instead of mobile data, the host's port,
+  the host's relay (coplay/src/reachhelp.cpp, web/js/session.js).
 - **The host** is told when a friend found the session at the meeting point and no
   word of theirs arrived within 25 seconds (`HostCallbacks::on_friend_unreached`, at
-  most once in ten minutes): a note in the window, and the stream menu's line about
-  how friends reach you says what a relay does. On a phone the room's page says it.
+  most once in ten minutes): a card over the game with the same steps, and a message to
+  send that friend (gui/src/qml/FirstFriendCard.qml). The port is left out where the
+  router has no internet address of its own.
+- **Beforehand**, "Try it with your phone" (coplay/include/coplay/tryroom.h) shows the
+  same with the own phone, also through a relay when one is on.
   The relay counts from the next time the host shares.
 
 ## Trouble

@@ -88,6 +88,8 @@ import net.gamernova.controltogether.MyConsole
 import net.gamernova.controltogether.MyGameComputer
 import net.gamernova.controltogether.PlaySettings
 import net.gamernova.controltogether.PsnAway
+import net.gamernova.controltogether.notPaired
+import net.gamernova.controltogether.notRegistered
 
 /** The look of a card's main button, as the desktop's PageButton kinds. */
 private enum class MainKind { Light, Ghost, Primary }
@@ -209,6 +211,8 @@ fun ConsoleGrid(
     onDelete: ((MyConsole) -> Unit)? = null,
     /** Looking on this network switched on or off (NetworkSearch), as the desktop's pill. */
     onSearch: ((Boolean) -> Unit)? = null,
+    /** "Try it with another device" (TryPage.kt), offered while there is no console yet; null where it cannot be tried now. */
+    onTry: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val away = PsnAway.get(context)
@@ -276,24 +280,23 @@ fun ConsoleGrid(
                 ),
             ))
         }
-        found.values.filter { f -> mine.none { (it.id.isNotEmpty() && it.id == f.id) || it.host == f.host } }
-            .filter { f -> hidden.none { it.id == f.id.ifEmpty { f.host } } }.forEach { f ->
-                val auto = away.registerDuid(f) != null
-                add(Entry(
-                    key = "f" + f.id + f.host, art = if (f.ps5) "console-ps5" else "console-ps4",
-                    light = if (f.state == "standby") "standby" else "on",
-                    glow = if (f.state == "ready") GLOW_ON else if (f.state == "standby") GLOW_REST else GLOW_OFF, dim = false,
-                    title = f.name.ifBlank { if (f.ps5) "PlayStation 5" else "PlayStation 4" },
-                    badges = listOfNotNull(
-                        if (f.state == "ready") Badge("On", "good") else if (f.state == "standby") Badge("Rest mode", "wait") else null,
-                        if (auto) Badge("Automatic registration available", "play") else Badge("Not registered yet", "bad"),
-                    ),
-                    line = listOfNotNull(if (hide) "Address hidden" else f.host, "on this network",
-                        f.id.takeIf { it.isNotEmpty() && !hide }?.let { "ID $it" }).joinToString("  ·  "),
-                    main = "Register" to { onRegister(f) }, mainKind = MainKind.Primary, mainIcon = null,
-                    menu = listOf(MenuEntry("Hide", "box") { hiding = f }),
-                ))
-            }
+        notRegistered(found.values, mine, hidden).forEach { f ->
+            val auto = away.registerDuid(f) != null
+            add(Entry(
+                key = "f" + f.id + f.host, art = if (f.ps5) "console-ps5" else "console-ps4",
+                light = if (f.state == "standby") "standby" else "on",
+                glow = if (f.state == "ready") GLOW_ON else if (f.state == "standby") GLOW_REST else GLOW_OFF, dim = false,
+                title = f.name.ifBlank { if (f.ps5) "PlayStation 5" else "PlayStation 4" },
+                badges = listOfNotNull(
+                    if (f.state == "ready") Badge("On", "good") else if (f.state == "standby") Badge("Rest mode", "wait") else null,
+                    if (auto) Badge("Automatic registration available", "play") else Badge("Not registered yet", "bad"),
+                ),
+                line = listOfNotNull(if (hide) "Address hidden" else f.host, "on this network",
+                    f.id.takeIf { it.isNotEmpty() && !hide }?.let { "ID $it" }).joinToString("  ·  "),
+                main = "Register" to { onRegister(f) }, mainKind = MainKind.Primary, mainIcon = null,
+                menu = listOf(MenuEntry("Hide", "box") { hiding = f }),
+            ))
+        }
         computers.forEach { g ->
             val seen = foundComputers[g.id]
             val asleep = seen == null && wakes(g)
@@ -325,7 +328,7 @@ fun ConsoleGrid(
                 ),
             ))
         }
-        foundComputers.values.filter { f -> computers.none { it.id == f.id } }.forEach { f ->
+        notPaired(foundComputers.values, computers).forEach { f ->
             add(Entry(
                 key = "p" + f.id, art = "gc-" + f.kind.ifBlank { "tower" }, light = if (f.busy) "standby" else "on",
                 glow = if (f.busy) GLOW_REST else GLOW_ON, dim = false,
@@ -370,7 +373,7 @@ fun ConsoleGrid(
                     val m = Modifier.weight(1f).fillMaxHeight()
                     when {
                         e == null -> DeviceCard(tv, narrow, m, onShareDevice)
-                        e === EMPTY -> EmptyCard(narrow, searching, m, onAdd,
+                        e === EMPTY -> EmptyCard(narrow, searching, m, onTry, onAdd,
                             onSearch = { NetworkSearch.set(context, true); onSearch?.invoke(true) }, onHowTo = { howTo = true })
                         else -> ConsoleCard(e, narrow, compact, m)
                     }
@@ -686,12 +689,15 @@ private fun DeviceCard(tv: Boolean, narrow: Boolean, modifier: Modifier, onShare
 
 /**
  * No console yet, as the desktop's: looking for it (a spinner for the first seconds), what shows up by
- * itself, Add a console by address, Search this network (while the search is off), Play on your Steam
- * Deck or PC, and the line for those without a console.
+ * itself, after twenty seconds without one what keeps a console out of sight; Try it with another device
+ * (what hosting is like, with a test picture), Add a console by address, Search this network (while the
+ * search is off), Play on your Steam Deck or PC, and the line for those without a console.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun EmptyCard(narrow: Boolean, searching: Boolean, modifier: Modifier, onAdd: () -> Unit, onSearch: () -> Unit, onHowTo: () -> Unit) {
+private fun EmptyCard(
+    narrow: Boolean, searching: Boolean, modifier: Modifier, onTry: (() -> Unit)?, onAdd: () -> Unit, onSearch: () -> Unit, onHowTo: () -> Unit,
+) {
     // The spinner turns for the first seconds of looking only, as the desktop's
     var lookedLong by remember { mutableStateOf(false) }
     LaunchedEffect(searching) { lookedLong = false; if (searching) { kotlinx.coroutines.delay(20000); lookedLong = true } }
@@ -708,12 +714,17 @@ private fun EmptyCard(narrow: Boolean, searching: Boolean, modifier: Modifier, o
             Text(if (searching) "Looking for your PlayStation…" else "No consoles yet", color = Ct.text, fontFamily = Jakarta,
                 fontSize = if (narrow) 18.sp else 20.sp, fontWeight = FontWeight.ExtraBold)
         }
-        Text("Switch your PS5 or PS4 on (rest mode is fine) and make sure it is on the same network as this device. It shows up here by itself, " +
-            "and so does a computer with controltogether-host (a game computer). Somewhere else? Add it by its address.",
+        Text(
+            if (lookedLong) "Nothing found yet. Is your PS5 or PS4 on or in rest mode, and in the same network as this device? A guest Wi-Fi or a VPN " +
+                "keeps them apart. Somewhere else? Add it by its address."
+            else "Switch your PS5 or PS4 on (rest mode is fine) and make sure it is on the same network as this device. It shows up here by itself, " +
+                "and so does a computer with controltogether-host (a game computer). Somewhere else? Add it by its address.",
             color = Ct.textSoft, fontFamily = Jakarta, fontSize = 14.sp, lineHeight = 20.sp)
         androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CtButton("Add a console by address", onClick = onAdd, icon = "plus", padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
+            // Nothing here yet to play with: what it is like, with a test picture and another device of one's own
+            if (onTry != null) CtButton(TRY_IT, onClick = onTry, icon = "gamepad", padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
+            CtButton("Add a console by address", primary = false, onClick = onAdd, icon = "plus", padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
             if (!searching) CtButton("Search this network", primary = false, onClick = onSearch, icon = "search", padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
             CtButton("Play on your Steam Deck or PC", primary = false, onClick = onHowTo, icon = "console", padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp))
         }
@@ -991,9 +1002,15 @@ internal class HostSourceCard(
     val running: String = "",
     val titleId: String = "",
     val enabled: Boolean = true,
+    /** Only found so far: what the start button says instead, which sets it up once ("Set up this PS5", "Pair it"); "" for the others. */
+    val setUp: String = "",
 )
 
-/** The cards, as the desktop's consoleLine says each one's state; `playing`: only what plays now. */
+/**
+ * The cards, as the desktop's consoleLine says each one's state; `playing`: only what plays now. After the
+ * consoles and game computers that are ready come those the network shows and that still have to be set up
+ * once (`setUps`: not while another source is chosen for a running room).
+ */
 @Composable
 internal fun hostSourceCards(
     consoles: List<MyConsole>,
@@ -1003,6 +1020,8 @@ internal fun hostSourceCards(
     wakes: (MyGameComputer) -> Boolean,
     tv: Boolean,
     playing: HostPlaying?,
+    hidden: List<net.gamernova.controltogether.OwnSettings.Hidden> = emptyList(),
+    setUps: Boolean = true,
 ): List<HostSourceCard> {
     val away = PsnAway.get(LocalContext.current)
     val ps = Color(0xFF7C5CFF)
@@ -1054,6 +1073,24 @@ internal fun hostSourceCards(
                 art = { HostArt(pc, dim = seen == null && !asleep) { m -> ConsoleArt("gc-" + g.kind.ifBlank { "tower" }, if (seen == null) "off" else if (seen.busy) "standby" else "on", m) } },
                 wakes = asleep, kind = "pc", running = seen?.game.orEmpty(),
             ))
+        }
+        // Their keys are those they have once they are set up, with a + in front (chosenSource)
+        if (setUps) {
+            notRegistered(found.values, consoles, hidden).forEach { f ->
+                val kind = if (f.ps5) "PS5" else "PS4"
+                add(HostSourceCard(
+                    "+c" + f.id + f.host, HostSource.Register(f), f.name.ifBlank { kind }, "Found in your network · set it up once, then start", awake,
+                    art = { HostArt(ps) { m -> ConsoleArt(if (f.ps5) "console-ps5" else "console-ps4", if (f.state == "standby") "standby" else "on", m) } },
+                    kind = kind.lowercase(), running = f.running, titleId = f.titleId, setUp = "Set up this $kind",
+                ))
+            }
+            notPaired(foundComputers.values, computers).forEach { f ->
+                add(HostSourceCard(
+                    "+g" + f.id, HostSource.Pair(f), f.name.ifBlank { "Game computer" }, "Found in your network · pair it once, then start", awake,
+                    art = { HostArt(pc) { m -> ConsoleArt("gc-" + f.kind.ifBlank { "tower" }, if (f.busy) "standby" else "on", m) } },
+                    kind = "pc", running = f.game, setUp = "Pair it",
+                ))
+            }
         }
         add(HostSourceCard(
             "device", HostSource.Device, "This device",

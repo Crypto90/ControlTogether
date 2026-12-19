@@ -166,6 +166,8 @@ h3 {
   color: #ffc2d1;
   font-size: 14px;
   font-weight: 600;
+  /* A text with steps has a line for each */
+  white-space: pre-line;
 }
 
 .problem::before {

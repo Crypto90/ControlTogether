@@ -1467,7 +1467,7 @@ JNIEXPORT void JNICALL FN(setAvatar)(JNIEnv *env, jobject, jlong h, jbyteArray d
 /** Null when in, else why not. Blocks: call it off the main thread. */
 JNIEXPORT jstring JNICALL FN(connect)(JNIEnv *env, jobject, jlong h)
 {
-	char why[256] = "";
+	char why[1024] = ""; // what helps where the routers could not connect has several lines (coplay/reachhelp.h)
 	if(ct_session_connect(From(h)->session, why, sizeof(why)))
 		return nullptr;
 	return env->NewStringUTF(why);
