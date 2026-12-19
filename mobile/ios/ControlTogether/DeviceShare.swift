@@ -220,6 +220,8 @@ struct DeviceSharingPanel: View {
     var body: some View {
         if let h = share.host {
             VStack(spacing: 12) {
+                // The link to send while nobody is here yet, what helps when a friend could not get in (FirstFriend.swift)
+                FirstFriendInline(host: h)
                 HostCams(host: h).frame(maxWidth: .infinity, alignment: .trailing)
                 HostPanel(host: h, embedded: true, stop: { h.stopRemote() })
             }

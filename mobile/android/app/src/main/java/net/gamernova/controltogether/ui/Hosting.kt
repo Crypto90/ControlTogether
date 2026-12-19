@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import net.gamernova.controltogether.FriendCard
 import net.gamernova.controltogether.HostRoom
 import net.gamernova.controltogether.HostSetup
 import net.gamernova.controltogether.HostShare
@@ -152,8 +153,13 @@ fun HostPanel(
                 .then(if (whole) Modifier else Modifier.verticalScroll(rememberScrollState())).padding(16.dp),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
         ) {
+            // Nobody here yet, or a friend who could not get in: the desktop's card over the game, here the page's first part
+            val friendCard by host.friendCard.collectAsState()
+            val card = friendCard.shown(room)
+            if (card != FriendCard.None) FirstFriendCard(failed = card == FriendCard.Failed, room = room, overGame = false, modifier = Modifier.fillMaxWidth(),
+                game = !host.talk, onClose = { host.closeFriendCard() })
             HostRoomPanel(host, onTalk = onTalk, onCamera = onCamera, onVoiceSettings = onVoiceSettings, onFriends = onFriends,
-                onChat = { chatOpen = true }, onMusic = { musicOpen = true }, onStop = onStop)
+                onChat = { chatOpen = true }, onMusic = { musicOpen = true }, helpAbove = card == FriendCard.Failed, onStop = onStop)
         }
     }
 }
@@ -170,6 +176,32 @@ private fun Toggle(title: String, text: String, checked: Boolean, modifier: Modi
             checked = checked, onCheckedChange = onChange,
             colors = SwitchDefaults.colors(checkedTrackColor = Ct.brandFrom, checkedThumbColor = Color.White, uncheckedTrackColor = Ct.raised),
         )
+    }
+}
+
+/**
+ * Why some friends over the internet may not get in (friendsReach), in the desktop's words; null while
+ * there is nothing to say. What the router answered (upnpText) and what helps a friend who could not
+ * (HostRoom.helpSteps) are said on their own.
+ */
+fun internetText(room: HostRoom): String? {
+    if (room.relay != 0 && !room.relayFallback) return null
+    val open = room.upnpState == 2 && room.upnpProblem == 0 && room.upnpPorts.isNotEmpty() && room.upnpPorts.all { it.second == 1 || it.second == 2 }
+    // No address of one's own on the internet: a forwarded port cannot help
+    val noPublic = room.upnpState == 2 && room.upnpProblem == 2
+    if (room.meet == 2 && !open && room.unreached == 0) {
+        if (room.mapping == 2)
+            return "Your router gives every connection a new port (symmetric NAT). Friends with an ordinary router may still get in" +
+                (if (noPublic) "." else "; if not, forward UDP port ${room.port}.")
+        if (room.stunSilent)
+            return "No STUN server answers, so friends cannot be told this device's address on the internet. Over IPv6 it may still work" +
+                (if (noPublic) "." else "; otherwise forward UDP port ${room.port}.")
+    }
+    if (room.meet != 3) return null
+    return when {
+        open -> "The meeting point cannot be reached, so friends in a web browser cannot find you. Your router forwards UDP port ${room.port} to this device, so friends with the app get in with the Internet invite."
+        noPublic -> "The meeting point cannot be reached, so friends over the internet cannot find you."
+        else -> "The meeting point cannot be reached: friends over the internet need UDP port ${room.port} forwarded to this device."
     }
 }
 

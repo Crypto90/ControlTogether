@@ -34,6 +34,8 @@ struct HomeView: View {
     @State private var youOver = false
     /// The page over the start page (Join…, Browse public rooms, You play as, Host…, Add console), or none.
     @State private var page: HomePage?
+    /// "Try it with another device" (TryPage.swift), over the start page or the Host page.
+    @State private var trying = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
 
@@ -55,13 +57,15 @@ struct HomeView: View {
                         DeviceSharingPanel(share: model.deviceShare, narrow: narrow)
                         if let h = model.hostShare, h.talk {
                             VStack(spacing: 12) {
+                                // The link to send while nobody is here yet, what helps when a friend could not get in
+                                FirstFriendInline(host: h)
                                 HostCams(host: h).frame(maxWidth: .infinity, alignment: .trailing)
                                 HostPanel(host: h, embedded: true, stop: { model.stopSharing() })
                             }
                             .padding(.top, narrow ? 16 : 28)
                         }
                         doors(narrow)
-                        ConsoleGridSection(narrow: narrow, add: { page = .add }, shareDevice: { deviceSetup = true })
+                        ConsoleGridSection(narrow: narrow, add: { page = .add }, shareDevice: { deviceSetup = true }, tryIt: openTry)
                             .padding(.top, narrow ? 26 : 34)
                         footer(narrow)
                     }
@@ -85,6 +89,7 @@ struct HomeView: View {
                 HomeTestPage.taken = true
                 let a = CommandLine.arguments
                 if a.contains("--join") { page = .join } else if a.contains("--rooms") { page = .rooms } else if a.contains("--host") { page = .host }
+                if TryTest.state != nil { trying = true }
             }
         }
         .onChange(of: model.link) { link in
@@ -95,7 +100,7 @@ struct HomeView: View {
         }
         .onChange(of: scenePhase) { phase in if phase == .active { model.deviceShare.refresh() } }
         // A page over the start page (Join, Host, You, Add console): the card after a good session waits (SupportNotice.swift)
-        .onChange(of: page != nil || deviceSetup || youOver) { covered in SupportNotice.shared.startPageCovered = covered }
+        .onChange(of: page != nil || deviceSetup || youOver || trying) { covered in SupportNotice.shared.startPageCovered = covered }
         .onDisappear { SupportNotice.shared.startPageCovered = false }
         .overlay {
             if deviceSetup {
@@ -106,7 +111,19 @@ struct HomeView: View {
             if youOver {
                 HomeSheet(title: "You", close: { youOver = false }) { youCard }
             }
+            if trying {
+                TryPage(host: {
+                    // From the Host page it is there already
+                    trying = false
+                    if !deviceSetup { page = .host }
+                }, close: { trying = false })
+            }
         }
+    }
+
+    /// "Try it with another device…", never beside a room or a session.
+    private func openTry() {
+        if model.tryPossible { trying = true }
     }
 
     // ---- the header
@@ -442,8 +459,9 @@ struct HomeView: View {
             case .device: model.shareDevice(choice)
             case .talk: model.startTalk(choice)
             case .playing: model.startSharing(choice)
+            case .setUp, .pair: break // the Host page opens these over itself, and stays
             }
-        }, close: { page = nil; deviceSetup = false })
+        }, close: { page = nil; deviceSetup = false }, tryIt: model.tryPossible ? openTry : nil)
     }
 
     /// You: your name and picture, playing with your controller only (You play as, on the start page).

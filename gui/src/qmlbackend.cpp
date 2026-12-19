@@ -12,6 +12,7 @@
 #include "liveplateart.h"
 #include "liveentrances.h"
 #include "gamenight.h"
+#include "phonetry.h"
 #include "supporterlinks.h"
 #include "livealerts.h"
 #include "devicecheck.h"
@@ -527,6 +528,10 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     live_skins = new LiveSkins(settings, this);
     startupmarks::Mark("the controller skins kept");
     game_night = new GameNight(this);
+    phone_try = new PhoneTry(this);
+    phone_try->SetSettings(settings);
+    // Whether it can be tried here is up to the settings (browsers, the meeting point, the relay)
+    connect(settings_qml, &QmlSettings::coplayChanged, phone_try, &PhoneTry::changed);
     connect(settings_qml, &QmlSettings::supporterChanged, live_skins, &LiveSkins::CheckSupporter);
     connect(settings_qml, &QmlSettings::skinsRedeemed, live_skins, &LiveSkins::TakeCode);
     // New ownership proofs: the looks bought count by them too
@@ -1031,6 +1036,9 @@ void QmlBackend::goToSleep()
 {
     qCInfo(chiakiGui) << "About to sleep";
     if (session && console_reconnecting) {
+        // The room goes on after the nap (a restart took its memory before it stopped, which knows more)
+        if (!session_info.coplay_memory)
+            session->CoPlayRemember(session_info);
         // The console is gone already; getting it back is for after waking up
         const bool waiting = console_reconnect_waiting;
         stopConsoleReconnect();
@@ -1042,9 +1050,13 @@ void QmlBackend::goToSleep()
         return;
     }
     if (session) {
+        // The room goes on after the nap: the same one, as its host left it
+        session->CoPlayRemember(session_info);
         if (this->settings->GetSuspendAction() == SuspendAction::Sleep)
             session->GoToBed();
-        session->Stop();
+        // Just talk and a sleeping console's room end at once, and are gone here
+        if (session)
+            session->Stop();
         if(!session_info.duid.isEmpty())
             psnCancel(true);
         resume_session = true;
@@ -1067,7 +1079,7 @@ void QmlBackend::resumeFromSleep()
         resume_session = false;
         if(session_info.duid.isEmpty())
         {
-            createSession({
+            StreamSessionConnectInfo next(
                 session_info.settings,
                 session_info.target,
                 session_info.host,
@@ -1079,8 +1091,16 @@ void QmlBackend::resumeFromSleep()
                 session_info.auto_regist,
                 session_info.fullscreen,
                 session_info.zoom,
-                session_info.stretch,
-            });
+                session_info.stretch);
+            next.coplay_memory = session_info.coplay_memory;
+            if (next.coplay_memory) {
+                // What was chosen in the room while it was open, as it was left
+                next.coplay_locked = session_info.coplay_locked;
+                next.coplay_max_guests = session_info.coplay_max_guests;
+                next.coplay_join_policy = session_info.coplay_join_policy;
+                next.coplay_mix_mode = session_info.coplay_mix_mode;
+            }
+            createSession(next);
         }
         else
         {
@@ -1104,6 +1124,7 @@ void QmlBackend::profileChanged()
         settings->deleteLater();
     settings_allocd = true;
     settings = settings_copy;
+    phone_try->SetSettings(settings);
     emit hostsChanged();
     updateControllerMappings();
     connect(settings, &Settings::RegisteredHostsUpdated, this, &QmlBackend::hostsChanged);
@@ -1585,6 +1606,9 @@ bool QmlBackend::enterAsleepRoom()
 {
     const StreamSessionConnectInfo console = session_info;
     StreamSessionConnectInfo info = console;
+    // The same room: who was let in and who plays, and for the meeting point's totals no new one
+    if (session)
+        session->CoPlayRemember(info);
     info.coplay_asleep = true;
     info.coplay_room_game = QString();
     asleep_console = std::make_unique<StreamSessionConnectInfo>(console);
@@ -1613,13 +1637,14 @@ void QmlBackend::wakeAsleepConsole(const QString &who)
 {
     if (!session || !session->IsAsleepRoom() || !asleep_console)
         return;
-    const StreamSessionConnectInfo console = *asleep_console;
+    StreamSessionConnectInfo console = *asleep_console;
     if (!sendWakeup(console.host, console.regist_key, chiaki_target_is_ps5(console.target))) {
         emit error(tr("Play Together"), tr("The console could not be woken from this computer."));
         return;
     }
     qCInfo(chiakiGui) << "Play Together:" << (who.isEmpty() ? QStringLiteral("the host") : who) << "wakes the console";
     session->SetKeepGuests(true);
+    session->CoPlayRemember(console);
     teardownSession();
     // createSession() waits for the console to come up (wakeup_start), then connects
     wakeup_nickname = console.nickname;
@@ -1722,6 +1747,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         qCWarning(chiakiGui) << "Another session is already active";
         return;
     }
+    // "Try it with your phone" has the ports a session wants
+    phone_try->stop();
 
     session_info = switching ? switched : connect_info;
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);
@@ -1873,6 +1900,9 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         session->SetGameNight(game_night);
         // Friends may control this computer: who is a friend, and the keys that ask them
         session->SetFriends(friends_client);
+        // The room's memory was for this one alone: the next one after it takes the room as it is then
+        session_info.coplay_memory.reset();
+        session_info.coplay_locked = false;
     } catch (const Exception &e) {
         emit error(tr("Couldn’t start the stream"), QString::fromLocal8Bit(e.what()));
         return;
@@ -2368,6 +2398,15 @@ bool QmlBackend::registerHost(const QString &host, const QString &psn_id, const 
         }
     });
     return true;
+}
+
+void QmlBackend::registerByPsn(int index)
+{
+    auto server = displayServerAt(index);
+    if (!server.valid || server.registered || server.duid.isEmpty())
+        return;
+    regist_dialog_server = server;
+    autoRegister();
 }
 
 void QmlBackend::autoRegister()

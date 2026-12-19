@@ -9,7 +9,7 @@ server only helps the two find each other.
 
 ## The short version
 
-- The host's app prints a link, the **Web browser** invite:
+- The host's app prints a link, **Your link** on the Host page:
   `https://<page>/#<key>`. The page is a folder of static files (`web/` in this
   repository). The key is the session's key, the same one the app's invites
   carry.
@@ -243,7 +243,7 @@ folder `web/` from anywhere with HTTPS and enter that address under
 
 libdatachannel is fetched and built by CMake at a pinned commit, statically,
 with only what data channels need. `-DCOPLAY_ENABLE_WEB=OFF` builds the app
-without it; **Web browser** invites then do not appear.
+without it; **Your link** then does not appear.
 
 A browser's connection has its own flow control. When a guest's line cannot
 keep up, the host notices that packets pile up in front of it, holds the

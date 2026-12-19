@@ -454,6 +454,15 @@ class StreamSession : public QObject
 	Q_PROPERTY(QVariantMap coplayInviteCard READ GetCoPlayInviteCard NOTIFY CoPlayChanged)
 	Q_PROPERTY(QString coplayReachText READ GetCoPlayReachText NOTIFY CoPlayChanged)
 	Q_PROPERTY(bool coplayReachGood READ GetCoPlayReachGood NOTIFY CoPlayChanged)
+	/**
+	 * Hosting: a friend was in this room (from then on the note that asks to send the link is gone),
+	 * how often one could not get in through the two routers (0: none; FirstFriendCard.qml), what
+	 * helps then ([{title, text}], coplay/reachhelp.h), and what to send that friend.
+	 */
+	Q_PROPERTY(bool coplayHadFriend READ GetCoPlayHadFriend NOTIFY CoPlayChanged)
+	Q_PROPERTY(int coplayUnreached READ GetCoPlayUnreached NOTIFY CoPlayChanged)
+	Q_PROPERTY(QVariantList coplayHelpSteps READ GetCoPlayHelpSteps NOTIFY CoPlayChanged)
+	Q_PROPERTY(QString coplayHelpMessage READ GetCoPlayHelpMessage NOTIFY CoPlayChanged)
 	Q_PROPERTY(QVariantList coplayPlayers READ GetCoPlayPlayers NOTIFY CoPlayChanged)
 	Q_PROPERTY(int coplayMixMode READ GetCoPlayMixMode WRITE SetCoPlayMixMode NOTIFY CoPlayChanged)
 	/**
@@ -1331,6 +1340,10 @@ class StreamSession : public QObject
 		QString GetCoPlayReachText() const;
 		/** Whether that sentence is good news. */
 		bool GetCoPlayReachGood() const;
+		bool GetCoPlayHadFriend() const;
+		int GetCoPlayUnreached() const;
+		QVariantList GetCoPlayHelpSteps() const;
+		QString GetCoPlayHelpMessage() const;
 		QVariantList GetCoPlayPlayers() const;
 		int GetCoPlayMixMode() const;
 		QVariantMap GetCoPlayControl() const;

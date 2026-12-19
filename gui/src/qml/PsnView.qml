@@ -130,11 +130,11 @@ Item {
         onTriggered: view.allowClose = !view.failed && !view.cancelling
     }
 
-    // Registered: a moment to read it, then back to the consoles, where it is now
+    // Registered: a moment to read it, then back to where it was asked for (the start page, the Host page)
     Timer {
         id: doneTimer
         interval: 2000
-        onTriggered: root.showMainView()
+        onTriggered: root.psnRegistered()
     }
 
     SessionPinDialog {

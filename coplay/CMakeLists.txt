@@ -38,11 +38,13 @@ add_library(coplay STATIC
 	include/coplay/picture.h
 	include/coplay/protocol.h
 	include/coplay/relay.h
+	include/coplay/reachhelp.h
 	include/coplay/roomcode.h
 	include/coplay/socket.h
 	include/coplay/stun.h
 	include/coplay/skin.h
 	include/coplay/supporter.h
+	include/coplay/tryroom.h
 	include/coplay/ownership.h
 	include/coplay/video.h
 	include/coplay/web.h
@@ -70,14 +72,26 @@ add_library(coplay STATIC
 	src/mixer.cpp
 	src/picture.cpp
 	src/protocol.cpp
+	src/reachhelp.cpp
 	src/roomcode.cpp
 	src/relay.cpp
 	src/socket.cpp
 	src/stun.cpp
+	src/tryroom.cpp
 	src/video.cpp
 	src/web.cpp
 	src/webrtc.cpp
 )
+# The picture and sound of "Try it with your phone" (coplay/tryroom.h, scripts/tryclip/make.py), as a
+# source file: every system builds it in the same way, and no app has to find a file
+set(COPLAY_TRY_CLIP "${CMAKE_CURRENT_SOURCE_DIR}/assets/try.bin")
+set(COPLAY_TRY_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/tryclip.cpp")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${COPLAY_TRY_CLIP}")
+file(READ "${COPLAY_TRY_CLIP}" COPLAY_TRY_HEX HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," COPLAY_TRY_HEX "${COPLAY_TRY_HEX}")
+file(WRITE "${COPLAY_TRY_SOURCE}.new" "#include <cstddef>\nnamespace coplay {\nextern const unsigned char kTryClipData[];\nextern const size_t kTryClipSize;\nconst unsigned char kTryClipData[] = {${COPLAY_TRY_HEX}};\nconst size_t kTryClipSize = sizeof(kTryClipData);\n} // namespace coplay\n")
+configure_file("${COPLAY_TRY_SOURCE}.new" "${COPLAY_TRY_SOURCE}" COPYONLY)
+target_sources(coplay PRIVATE "${COPLAY_TRY_SOURCE}")
 target_compile_features(coplay PUBLIC cxx_std_17)
 set_target_properties(coplay PROPERTIES CXX_EXTENSIONS OFF POSITION_INDEPENDENT_CODE ON)
 target_include_directories(coplay PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

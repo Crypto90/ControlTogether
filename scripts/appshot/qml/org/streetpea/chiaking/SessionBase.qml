@@ -55,6 +55,10 @@ QtObject {
     property var coplayInviteCard: ({})
     property string coplayReachText: ""
     property bool coplayReachGood: false
+    property bool coplayHadFriend: false
+    property int coplayUnreached: 0
+    property var coplayHelpSteps: []
+    property string coplayHelpMessage: ""
     property var coplayPlayers: []
     property int coplayMixMode: 0
     property var coplayControl: ({})

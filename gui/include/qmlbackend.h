@@ -105,6 +105,8 @@ class QmlBackend : public QObject
     Q_PROPERTY(QVariantMap owned READ owned NOTIFY ownedChanged)
     /** Your game night (gamenight.h): the evening's moments and pictures, across reconnects. */
     Q_PROPERTY(QObject* gameNight READ gameNightObject CONSTANT)
+    /** "Try it with your phone" (phonetry.h). */
+    Q_PROPERTY(QObject* phoneTry READ phoneTryObject CONSTANT)
     // The player's Twitch account and its events, and the alerts made of them
     Q_PROPERTY(QObject* twitch READ twitchClient CONSTANT)
     Q_PROPERTY(QObject* alerts READ liveAlerts CONSTANT)
@@ -359,6 +361,7 @@ public:
     QObject *liveEntrances() const;
     QVariantMap owned() const;
     QObject *gameNightObject() const;
+    QObject *phoneTryObject() const;
     class LiveSkins *LiveSkinsBackend() const { return live_skins; }
     QObject *twitchClient() const;
     QObject *liveAlerts() const;
@@ -429,6 +432,8 @@ public:
     Q_INVOKABLE void controllerMappingButtonQuit();
     Q_INVOKABLE void controllerMappingApply();
     Q_INVOKABLE void autoRegister();
+    /** Registers the console at this place in hosts by the PSN account signed in here (its duid is known). */
+    Q_INVOKABLE void registerByPsn(int index);
 #if CHIAKI_GUI_ENABLE_STEAM_SHORTCUT
     Q_INVOKABLE void createSteamShortcut(QString shortcutName, QString launchOptions, const QJSValue &callback, QString steamDir);
 #endif
@@ -682,6 +687,7 @@ private:
     class LivePlateArt *live_plate_art = {};
     class LiveEntrances *live_entrances = {};
     class GameNight *game_night = {};
+    class PhoneTry *phone_try = {};
     class TwitchClient *twitch = {};
     class LiveAlerts *live_alerts = {};
     class TwitchElements *twitch_elements = {};

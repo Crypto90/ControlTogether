@@ -47,6 +47,11 @@ open 6 --es page host --ez demo_consoles true; mode; shot 05-host
 open 6 --es page host --ez demo_consoles true --ez demo_public true; shot 05-host-public
 down; shot 05-host-public-2
 down; shot 05-host-public-3
+# Nothing set up yet, but a PS5 on the network: it is chosen, and the button sets it up
+open 6 --es page host --ez demo_found true; mode; shot 05-host-found
+# "Try it with another device" (ui/TryPage.kt), with states made up for it (no room, no network): the code to scan,
+# it works, the other device could not get in
+for kind in scan works failed; do open 6 --es page try-$kind; mode; shot "05-try-$kind"; done
 # Settings as the desktop's (ui/Settings.kt): as it opens (on a phone the list of pages), each page, a long one further
 # down, and the search
 open 6 --ez settings true; still; shot 06-settings
@@ -97,8 +102,10 @@ open 14 --es page gamenight; mode; shot 13-gamenight
 if [ "$input" = remote ]; then adb shell input keyevent KEYCODE_DPAD_RIGHT; sleep 1; shot 13-gamenight-lit
 # By touch: the row of pictures moved on (where it does not fit), to the moments' pictures, each with everybody
 else adb shell input swipe $((w * 4 / 5)) $((h / 2)) $((w / 5)) $((h / 2)) 500; sleep 2; shot 13-gamenight-moments; fi
-# The desktop's pages over the start page (CtPage): Register, the console's PIN, Pair, What it shares
-for page in register pin pair shares; do open 6 --es page $page; mode; shot "13-$page"; done
+# The desktop's pages over the start page (CtPage): Register (not signed in, signed in, the account knows the console,
+# More open for a PS4) with what is further down, the console's PIN, Pair, What it shares
+for page in register register-signed register-known register-more; do open 6 --es page $page; mode; shot "13-$page"; down; shot "13-$page-2"; done
+for page in pin pair shares; do open 6 --es page $page; mode; shot "13-$page"; done
 # The AYN Thor's lower screen (413 x 360, as an overlay display of its size on this one): what it shows beside the start page
 if [ "$name" = thor ]; then
   adb shell settings put global overlay_display_devices 1240x1080/480
@@ -136,9 +143,17 @@ if [ -n "$invite" ]; then
   adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_T; sleep 5; shot 11-chat
   adb shell input keyevent KEYCODE_BACK; sleep 1
 fi
-# The page of this device shared, in the room panel's design (no screen shared: the room only)
+# The card for whoever hosts over the game (ui/FirstFriendCard.kt), with a room made up for it: nobody here yet, a friend
+# who could not get in; between the touch controls, and at the right with a controller in use (a TV has words only)
+for kind in waiting failed; do
+  open 6 --es page friend-$kind; shot "11-friend-$kind"
+  [ "$input" = remote ] || { open 6 --es page friend-$kind --ez demo_pad true; shot "11-friend-$kind-pad"; }
+done
+# The page of this device shared, in the room panel's design (no screen shared: the room only, on this device alone,
+# its link and room code made up)
 open 8 --ez host_test true; mode; shot 12-sharing
 down; shot 12-sharing-2
+down; shot 12-sharing-3
 adb shell am force-stop $app
 adb shell wm size reset
 adb shell wm density reset

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Host a session, as the desktop's one page (gui/src/qml/HostDialog.qml) and the Android app's
-// (ui/HostPage.kt): what to share (one's consoles and game computers, This device, Just talk), who can
+// (ui/HostPage.kt): what to share (one's consoles and game computers, those the network shows and that still
+// have to be set up, which the page's button does first, This device, Just talk), who can
 // join (Private or Public room, its title and language, who gets in, the live picture in the list), the
 // players (room size, who controls), the switches and the relay; at the right from 900 pt your room as
 // the list shows it and the invites; at the bottom what is about to start, Cancel and Start (Wake up &
@@ -12,7 +13,8 @@ import CTCore
 import SwiftUI
 import UIKit
 
-/// What the Host page starts: one's console (through PSN where it is away), game computer, this device, no game, or what plays already.
+/// What the Host page starts: one's console (through PSN where it is away), game computer, this device, no game, or what plays
+/// already; and what the network shows and still has to be set up once (registered, or paired), which the page opens itself.
 enum HostSource: Equatable {
     case console(MyConsole, away: Bool)
     case computer(MyGameComputer)
@@ -20,6 +22,9 @@ enum HostSource: Equatable {
     case talk
     /// One's console or game computer plays already (Share with friends from its menu): Start shares it.
     case playing
+    /// Found in the network, not set up yet.
+    case setUp(FoundConsole)
+    case pair(FoundGameComputer)
 }
 
 /// One's console or game computer that plays already: its name, "ps5", "ps4" or "pc", a game computer's drawing, what it plays.
@@ -46,6 +51,21 @@ struct HostSourceCard: Identifiable {
     var running = ""
     var titleId = ""
     var enabled = true
+
+    /// Only found so far: it is set up first.
+    var settingUp: Bool {
+        switch source {
+        case .setUp, .pair: return true
+        default: return false
+        }
+    }
+    /// One's own console or game computer, ready to be shared.
+    var own: Bool {
+        switch source {
+        case .console, .computer: return true
+        default: return false
+        }
+    }
 }
 
 /// The Host page's choices that hold for the next time too (the rest are the settings').
@@ -61,18 +81,22 @@ private enum HostPageKeep {
 
 /// The tests' way to the Host page with consoles on it (the simulator's pictures).
 enum HostTest {
-    static var demo: Bool { CommandLine.arguments.contains("--demo-consoles") }
+    static var demo: Bool { CommandLine.arguments.contains("--demo-consoles") || unset }
+    /// A PS5 and a Steam Deck found in the network, neither set up yet.
+    static var unset: Bool { CommandLine.arguments.contains("--demo-found") }
     /// A public room, its title and language, as the desktop's picture has them.
     static var publicRoom: Bool { CommandLine.arguments.contains("--demo-public") }
-    static let consoles = [
+    static let consoles = unset ? [] : [
         MyConsole(consoleId: "demo-ps5", host: "192.168.1.20", name: "PS5 Living Room", ps5: true, registration: "{}"),
         MyConsole(consoleId: "demo-ps4", host: "192.168.1.21", name: "PS4 Bedroom", ps5: false, registration: "{}"),
     ]
-    static let found = [
+    static let found = unset ? [
+        "192.168.1.20": FoundConsole(host: "192.168.1.20", name: "PS5 Living Room", ps5: true, target: 0, state: "ready", consoleId: "demo-ps5", running: ""),
+    ] : [
         "192.168.1.20": FoundConsole(host: "192.168.1.20", name: "PS5 Living Room", ps5: true, target: 0, state: "standby", consoleId: "demo-ps5", running: ""),
         "192.168.1.21": FoundConsole(host: "192.168.1.21", name: "PS4 Bedroom", ps5: false, target: 0, state: "ready", consoleId: "demo-ps4", running: "Hollow Crown"),
     ]
-    static let computers = [MyGameComputer(id: "demo-gc", address: "192.168.1.30", name: "Steam Deck", kind: "steamdeck", pairing: "")]
+    static let computers = unset ? [] : [MyGameComputer(id: "demo-gc", address: "192.168.1.30", name: "Steam Deck", kind: "steamdeck", pairing: "")]
     static var foundComputers: [String: FoundGameComputer] {
         var g = FoundGameComputer(id: "demo-gc", address: "192.168.1.30", name: "Steam Deck", game: "", busy: false)
         g.kind = "steamdeck"
@@ -110,11 +134,14 @@ struct HostPage: View {
     var switching = false
     let start: (HostSource, ShareChoice) -> Void
     let close: () -> Void
+    /// "Try it with another device…" (TryPage.swift); nil where it cannot be.
+    var tryIt: (() -> Void)?
 
     var body: some View {
         FoundWatch(finder: model.finder, gcFinder: model.gcFinder) { found, computers in
             HostPageBody(found: HostTest.demo ? HostTest.found : found, foundComputers: HostTest.demo ? HostTest.foundComputers : computers,
-                         playing: playing, startAt: startAt, onlyDevice: onlyDevice, switching: switching, start: start, close: close)
+                         playing: playing, startAt: startAt, onlyDevice: onlyDevice, switching: switching, start: start, close: close,
+                         tryIt: tryIt)
         }
     }
 }
@@ -132,8 +159,11 @@ private struct HostPageBody: View {
     let switching: Bool
     let start: (HostSource, ShareChoice) -> Void
     let close: () -> Void
+    let tryIt: (() -> Void)?
 
     @State private var chosenKey = ""
+    /// Chosen by hand: what shows up in the network later changes nothing any more.
+    @State private var picked = false
     @State private var loaded = false
     @State private var publicRoom = false
     @State private var title = ""
@@ -205,10 +235,43 @@ private struct HostPageBody: View {
                                       }),
                                       wakes: asleep, kind: "pc", running: seen?.game ?? ""))
         }
+        if !switching { out += foundCards }
         // Switching: This device's room is the broadcast's own, so the room in the app cannot become it
         if !switching { out.append(device) }
         out.append(HostSourceCard(id: "talk", source: .talk, title: "Just talk", line: "Voice, webcams and chat, no game: to meet before playing",
                                   lineColor: Ct.textSoft, art: AnyView(IconTile(icon: "chat").frame(width: 56, height: 44))))
+        return out
+    }
+
+    /**
+     After them what the app found in the network and that still has to be set up once (a console registered, a game
+     computer paired): the button at the foot of the page does that, and comes back here. Each has the same key as once it is
+     one's own, so that it stays the chosen one. Not those hidden from the start page.
+     */
+    private var foundCards: [HostSourceCard] {
+        let mine = HostTest.demo ? HostTest.consoles : model.myConsoles
+        let computers = HostTest.demo ? HostTest.computers : model.myComputers
+        let awake = Color(hex: 0x9FF0CC)
+        let consoles = found.values
+            .filter { f in !mine.contains { ($0.consoleId == f.consoleId && !f.consoleId.isEmpty) || $0.host == f.host } }
+            .filter { f in !model.hidden.contains { $0.id == OwnSettings.hiddenId(f) } }
+            .sorted { $0.host < $1.host }
+        let others = foundComputers.values.filter { f in !computers.contains { $0.id == f.id } }.sorted { $0.name < $1.name }
+        var out: [HostSourceCard] = []
+        for f in consoles {
+            let art = AnyView(HostArt(glow: Color(hex: 0x7C5CFF)) {
+                ConsoleArtView(name: f.ps5 ? "console-ps5" : "console-ps4", light: f.state == "standby" ? "standby" : "on")
+            })
+            out.append(HostSourceCard(id: "c" + f.consoleId + f.host, source: .setUp(f), title: f.name.isEmpty ? (f.ps5 ? "PS5" : "PS4") : f.name,
+                                      line: "Found in your network · set it up once, then start", lineColor: awake, art: art, kind: f.ps5 ? "ps5" : "ps4"))
+        }
+        for f in others {
+            let art = AnyView(HostArt(glow: Color(hex: 0x00A7FF)) {
+                ConsoleArtView(name: "gc-" + (f.kind.isEmpty ? "tower" : f.kind), light: f.busy ? "standby" : "on")
+            })
+            out.append(HostSourceCard(id: "g" + f.id, source: .pair(f), title: f.name.isEmpty ? "Game computer" : f.name,
+                                      line: "Found in your network · pair it once, then start", lineColor: awake, art: art, kind: "pc"))
+        }
         return out
     }
 
@@ -227,7 +290,7 @@ private struct HostPageBody: View {
         let hostName = model.name.isEmpty ? "Host" : model.name
         let roomTitle = title.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
         let shownTitle = roomTitle.isEmpty ? "\(hostName)'s room" : roomTitle
-        let canStart = chosen.enabled && (switching || !(publicRoom && !roomsOn))
+        let canStart = chosen.enabled && (switching || chosen.settingUp || !(publicRoom && !roomsOn))
         let summary: [String] = (publicRoom ? ["Public room “\(shownTitle)”"] + (lang.isEmpty ? [] : [languageName(lang)]) : ["Private session"])
             + ["\(size) players", talk ? "Just talk" : device ? "Only me" : controlNames[shownMode]]
 
@@ -237,7 +300,7 @@ private struct HostPageBody: View {
                 hostingAs(hostName, showName: screen.width >= 520)
             }
         }, footer: AnyView(startBar(switching ? "The room and everybody in it stay. Your friends see the new picture as soon as it comes."
-                                    : summary.joined(separator: "  ·  "), chosen.wakes, canStart) { go(chosen, size: size, door: door, mode: shownMode) })) {
+                                    : summary.joined(separator: "  ·  "), chosen, canStart) { go(chosen, size: size, door: door, mode: shownMode) })) {
             GeometryReader { geo in
                 let gutter = pageGutter(screen)
                 let inner = max(0, min(geo.size.width - gutter * 2, 1336))
@@ -272,6 +335,8 @@ private struct HostPageBody: View {
             }
         }
         .onAppear { load(cards) }
+        // What the network shows comes a moment after the page
+        .onChange(of: cards.map(\.id)) { _ in if loaded && !picked { chosenKey = firstChoice(self.cards) } }
         .onChange(of: chosenKey) { _ in
             if let c = self.cards.first(where: { $0.id == chosenKey }), !c.running.isEmpty { gameName = c.running }
         }
@@ -287,7 +352,7 @@ private struct HostPageBody: View {
             PageGrid(items: cards, columns: max(1, min(cards.count, Int((main + 10) / 270)))) { c in
                 ChoiceCard(title: c.title, subtitle: c.line, chosen: c.id == chosen.id, subtitleColor: c.lineColor, tick: true, enabled: c.enabled,
                            subtitleLines: screen.short ? 2 : nil,
-                           action: { chosenKey = c.id }) { c.art }
+                           action: { chosenKey = c.id; picked = true }) { c.art }
             }
             Text("This device's screen cannot take the room's place here: on an iPhone or iPad its room lives in the screen broadcast.")
                 .font(Ct.font(12)).foregroundColor(Ct.textDim).fixedSize(horizontal: false, vertical: true)
@@ -299,14 +364,19 @@ private struct HostPageBody: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel(text: "Console")
-                if playing == nil && !onlyDevice && !cards.contains(where: { if case .console = $0.source { return true }; if case .computer = $0.source { return true }; return false }) {
-                    Text("No registered console or paired game computer yet. Add yours on the start page first (“Add console”), or share this device.")
+                if playing == nil && !onlyDevice && !cards.contains(where: { $0.own || $0.settingUp }) {
+                    Text("No console found yet. Switch your PS5 or PS4 on, in the same network as this device: it shows up here by itself. Or share this device.")
                         .font(Ct.font(14)).foregroundColor(Color(hex: 0xFBD98C)).fixedSize(horizontal: false, vertical: true)
+                    // The app has not looked yet (iOS asks first whether it may), or the search is switched off
+                    if model.finder == nil {
+                        Button { StartPageLooks.ask(model) } label: { IconLabel(text: "Search this network", icon: "search") }
+                            .buttonStyle(PillButtonStyle(kind: "ghost", small: true)).padding(.bottom, 4)
+                    }
                 }
                 PageGrid(items: cards, columns: max(1, min(cards.count, Int((main + 10) / 270)))) { c in
                     ChoiceCard(title: c.title, subtitle: c.line, chosen: c.id == chosen.id, subtitleColor: c.lineColor, tick: true, enabled: c.enabled,
                                subtitleLines: screen.short ? 2 : nil,
-                               action: { chosenKey = c.id }) { c.art }
+                               action: { chosenKey = c.id; picked = true }) { c.art }
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
@@ -488,6 +558,11 @@ private struct HostPageBody: View {
                 }
             }
             invites
+            // The way a friend comes, tried alone first (TryPage.swift)
+            if let tryIt {
+                Button(action: tryIt) { IconLabel(text: "Try it with another device…", icon: "gamepad") }
+                    .buttonStyle(PillButtonStyle(kind: "ghost", small: true))
+            }
         }
     }
 
@@ -525,16 +600,18 @@ private struct HostPageBody: View {
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Ct.heading.opacity(0.55), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
 
-    /// The invites, as the desktop's card has them in its order: they come once sharing starts (a new key for every session).
+    /// The invites, as the desktop's card has them in its order, the link everybody can open first and those for the app only
+    /// last, named as in the room's menu: they come once sharing starts (a new key for every session).
     private var invites: some View {
         let meet = model.settings.meet
-        var rows: [(String, Color, String)] = [("Internet", Color(hex: 0xA77BFF),
-            relay != 0 ? "For friends anywhere, also at home: they join through the relay."
-            : meet ? "For friends anywhere. With most routers they get in by themselves, through the meeting point."
-            : "For friends anywhere. The UDP port has to reach this device: forward it in your router.")]
-        if relay == 0 { rows.append(("Same network", Ct.focus, "For friends in your home network or in the same VPN. Works right away.")) }
-        if web && meet { rows.append(("Web browser", Ct.good, "For friends without the app: they open this link in Chrome, Edge, Firefox or Safari, connect a controller and play along.")) }
-        if meet { rows.append(("Room code", Ct.wait, "Easier to say than an invite: friends type it under Join, in the app or at play.controltogether.com.")) }
+        var rows: [(String, Color, String)] = []
+        if web && meet { rows.append(("Your link", Ct.good, "Opens in any browser, on a phone too: nothing to install. Friends with the app can open it there.")) }
+        if meet { rows.append(("Room code", Ct.wait, "To say out loud: friends type it at play.controltogether.com or under Join in the app. It works while you host.")) }
+        rows.append((relay != 0 ? "For the app, at home or elsewhere" : "For the app, over the internet", Color(hex: 0xA77BFF),
+                     relay != 0 ? "For friends anywhere, also at home: they join through the relay."
+                        : meet ? "For friends anywhere. With most routers they get in by themselves, through the meeting point."
+                        : "For friends anywhere. The UDP port has to reach this device: forward it in your router."))
+        if relay == 0 { rows.append(("For the app, in the same network", Ct.focus, "For friends in your home network or in the same VPN. Works right away.")) }
         return PageCard {
             SectionLabel(text: "Invites")
             Text(publicRoom ? "Players find your room in the list. To send friends straight to it, copy its invite once it runs: it is new for every public session."
@@ -578,14 +655,23 @@ private struct HostPageBody: View {
         }
     }
 
+    /// What the button at the foot of the page does with the chosen one: set it up, wake it, start it, or share it instead.
+    private func startWords(_ chosen: HostSourceCard) -> String {
+        if switching { return chosen.wakes ? "Wake up & share it instead" : "Share it instead" }
+        switch chosen.source {
+        case .setUp(let f): return f.ps5 ? "Set up this PS5" : "Set up this PS4"
+        case .pair: return "Pair it"
+        default: return chosen.wakes ? "Wake up & start" : "Start"
+        }
+    }
+
     /// What is about to start, Cancel and Start, as the desktop's bar at the bottom; narrow: the line above the buttons.
-    private func startBar(_ summary: String, _ wakes: Bool, _ enabled: Bool, go: @escaping () -> Void) -> some View {
+    private func startBar(_ summary: String, _ chosen: HostSourceCard, _ enabled: Bool, go: @escaping () -> Void) -> some View {
         let narrow = screen.width < 640
         let buttons = HStack(spacing: 14) {
             Button("Cancel", action: close).buttonStyle(PillButtonStyle(kind: "ghost"))
             Button(action: go) {
-                IconLabel(text: switching ? (wakes ? "Wake up & share it instead" : "Share it instead") : wakes ? "Wake up & start" : "Start",
-                          icon: wakes ? "power" : "play")
+                IconLabel(text: startWords(chosen), icon: chosen.settingUp ? "link" : chosen.wakes ? "power" : "play")
             }
                 .buttonStyle(PillButtonStyle(kind: "brand")).disabled(!enabled)
         }
@@ -608,13 +694,21 @@ private struct HostPageBody: View {
 
     // ---- starting
 
+    /// What is chosen until one chooses: what was hosted last, else one's first console or game computer, else the first one
+    /// the network shows, to be set up; This device only when there is nothing of them.
+    private func firstChoice(_ cards: [HostSourceCard]) -> String {
+        if playing != nil { return "playing" }
+        if onlyDevice { return "device" }
+        if !startAt.isEmpty { return startAt }
+        if cards.contains(where: { $0.id == HostPageKeep.source }) { return HostPageKeep.source }
+        return (cards.first { $0.own } ?? cards.first { $0.settingUp })?.id ?? "device"
+    }
+
     private func load(_ cards: [HostSourceCard]) {
         guard !loaded else { return }
         loaded = true
         let s = model.settings
-        chosenKey = playing != nil ? "playing" : onlyDevice ? "device" : !startAt.isEmpty ? startAt
-            : cards.contains(where: { $0.id == HostPageKeep.source }) ? HostPageKeep.source
-            : cards.first(where: { if case .console = $0.source { return true }; if case .computer = $0.source { return true }; return false })?.id ?? "device"
+        chosenKey = firstChoice(cards)
         publicRoom = s.sharePublic || HostTest.publicRoom
         title = HostTest.publicRoom ? "Late night boss practice" : s.shareTitle
         lang = HostTest.publicRoom ? "en" : s.shareLang
@@ -636,6 +730,18 @@ private struct HostPageBody: View {
         let device = chosen.source == .device
         let game = !talk && !device
         guard chosen.enabled else { return }
+        // Registering or pairing opens over this page and comes back to it, with that console ready
+        switch chosen.source {
+        case .setUp(let f):
+            picked = true
+            model.registering = f
+            return
+        case .pair(let f):
+            picked = true
+            model.pairingComputer = f
+            return
+        default: break
+        }
         // Switching: only the source; the room's settings stay as they are
         if switching {
             start(chosen.source, ShareChoice(policy: door, isPublic: publicRoom, room: "", preview: preview && !talk, gameComputer: chosen.kind == "pc",

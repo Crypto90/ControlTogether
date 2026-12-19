@@ -71,7 +71,7 @@ Rectangle {
     readonly property string inviteLan: hosting ? (session.coplayInviteLan || session.coplayInvite || "") : ""
     readonly property string invitePublic: hosting ? (session.coplayInvitePublic || "") : ""
     readonly property string inviteIPv6: hosting ? (session.coplayInviteIPv6 || "") : ""
-    /** The link for a friend without the app, who joins from a web browser. */
+    /** The link everybody can open: the page for web browsers, which opens the app for one who has it. */
     readonly property string inviteWeb: hosting ? (session.coplayInviteWeb || "") : ""
 
     /** The line under the room's name: the game, who hosts, how many are here. */
@@ -1953,12 +1953,25 @@ Rectangle {
         font.pixelSize: 14
         background: MenuGround {}
 
+        // The link everybody can open comes first; the others are for the app only
+        MenuEntry {
+            visible: panel.inviteWeb.length > 0
+            enabled: visible
+            iconName: "link"
+            text: qsTr("Link for everybody: opens in any browser")
+            onTriggered: panel.copyText(panel.inviteWeb)
+        }
+
+        MenuLine {
+            visible: panel.inviteWeb.length > 0
+        }
+
         MenuEntry {
             // With a relay both lead there: one entry is enough
             visible: panel.inviteLan.length > 0 && panel.inviteLan !== panel.invitePublic
             enabled: visible
             iconName: "home"
-            text: qsTr("For a friend in the same network")
+            text: qsTr("For the app, in the same network")
             onTriggered: panel.copyText(panel.inviteLan)
         }
 
@@ -1966,8 +1979,8 @@ Rectangle {
             visible: panel.invitePublic.length > 0
             enabled: visible
             iconName: "globe"
-            text: panel.inviteLan === panel.invitePublic ? qsTr("For a friend, at home or elsewhere")
-                                                         : qsTr("For a friend over the internet")
+            text: panel.inviteLan === panel.invitePublic ? qsTr("For the app, at home or elsewhere")
+                                                         : qsTr("For the app, over the internet")
             onTriggered: panel.copyText(panel.invitePublic)
         }
 
@@ -1975,16 +1988,8 @@ Rectangle {
             visible: panel.inviteIPv6.length > 0
             enabled: visible
             iconName: "globe"
-            text: qsTr("For a friend over the internet, IPv6")
+            text: qsTr("For the app, over the internet with IPv6")
             onTriggered: panel.copyText(panel.inviteIPv6)
-        }
-
-        MenuEntry {
-            visible: panel.inviteWeb.length > 0
-            enabled: visible
-            iconName: "browser"
-            text: qsTr("For a friend without the app: a link for the web browser")
-            onTriggered: panel.copyText(panel.inviteWeb)
         }
     }
 

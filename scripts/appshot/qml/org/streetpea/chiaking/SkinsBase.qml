@@ -12,7 +12,6 @@ QtObject {
     property string entrance: ""
     property var entrances: []
     property var shown: ({})
-    /** One's controller as friends see it (LiveSkins.ownPad). */
     property var ownPad: ({})
     property bool supporter: false
     property var credits: []
@@ -25,6 +24,7 @@ QtObject {
     property string problem: ""
     property string note: ""
     property var nextSkin: ({})
+    property var memberships: []
     function setEntrance() { return undefined; }
     function entranceOwned() { return false; }
     function refresh() { return undefined; }

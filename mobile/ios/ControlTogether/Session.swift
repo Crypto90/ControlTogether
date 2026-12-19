@@ -590,7 +590,8 @@ final class Session: ObservableObject {
                 s.publish { $0.onEffect?(o) }
             }
 
-            var error = [CChar](repeating: 0, count: 256)
+            // What helps where the routers could not connect has several lines (coplay/reachhelp.h)
+            var error = [CChar](repeating: 0, count: 1024)
             let h = ct_session_new(invite, name, playerId, controller, &cb, &error, error.count)
             guard let h else {
                 let why = String(cString: error)

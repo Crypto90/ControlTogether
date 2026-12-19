@@ -438,7 +438,7 @@ Friends can join from a web browser ([web-guests.md](web-guests.md)). The page
 they open is the folder `web/`: static files, nothing to build.
 `.github/workflows/pages.yml` publishes it to GitHub Pages at
 `https://crypto90.github.io/ControlTogether/`. Since 0.9.1 the app's
-**Web browser** invites and supporters' room links lead to
+Invite links (**Your link**) and supporters' room links lead to
 `https://play.controltogether.com/` (`PSRPT_PAGE_URL`, `PAGE_URL` in
 `web/js/servers.js`) unless a host enters another address. From 0.7.0 to 0.9.0 they
 led to `https://play.gamernova.net/`, which stays for good as the fallback. The

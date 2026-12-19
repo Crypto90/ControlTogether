@@ -22,13 +22,16 @@
 #include <coplay/invite.h>
 #include <coplay/meet.h>
 #include <coplay/ownership.h>
+#include <coplay/reachhelp.h>
 #include <coplay/relay.h>
 #include <coplay/roomcode.h>
 #include <coplay/stun.h>
 #include <coplay/supporter.h>
+#include <coplay/tryroom.h>
 #include <coplay/web.h>
 
 #include <opus.h>
+#include "qrcodegen.hpp"
 
 #if CTMOBILE_CONSOLE
 #include "coplayupnp.h" // the desktop's port forwarding through the router (miniupnpc, built for the console library)
@@ -543,6 +546,8 @@ struct ct_host
 		if(!cb.state || !host)
 			return;
 		const std::vector<GuestInfo> guests = host->Guests();
+		if(!guests.empty())
+			had_friend = true;
 		std::string own_plate, own_entrance;
 		{
 			std::lock_guard<std::mutex> lock(room_mutex);
@@ -578,7 +583,8 @@ struct ct_host
 			first = false;
 		}
 		const HostReach r = host->Reach();
-		j += "],\"meet\":" + std::to_string(static_cast<int>(r.meet)) + ",\"publicAddress\":" + Js(r.public_address);
+		j += "],\"meet\":" + std::to_string(static_cast<int>(r.meet)) + ",\"publicAddress\":" + Js(r.public_address)
+			+ ",\"mapping\":" + std::to_string(static_cast<int>(r.mapping)) + ",\"stunSilent\":" + Bool(r.stun_silent && r.public_address.empty());
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			j += ",\"invite\":" + Js(invite) + ",\"web\":" + Js(web_link);
@@ -594,8 +600,15 @@ struct ct_host
 		j += RoomJson(r);
 		j += ",\"relay\":" + std::to_string(static_cast<int>(r.relay)) + ",\"relayError\":" + Js(r.relay_error);
 		j += ",\"relayFallback\":" + std::string(r.relay_fallback ? "true" : "false");
-		// A friend tried and could not get in through the two routers: the app says what a relay does
-		j += ",\"unreached\":" + std::string(friend_unreached ? "true" : "false") + ExtrasState(this) + "}";
+		// A friend tried and could not get in through the two routers: how often, what helps, and what to send them
+		j += ",\"unreached\":" + std::to_string(friend_unreached.load()) + ",\"hadFriend\":" + Bool(had_friend || !guests.empty());
+		if(friend_unreached)
+		{
+			const std::string link = [this] { std::lock_guard<std::mutex> lock(mutex); return web_link.empty() ? invite : web_link; }();
+			j += ",\"helpSteps\":" + StepsJson(FriendUnreachedSteps(Facts(host->Port(), config.web.enabled ? config.web.port : 0)))
+				+ ",\"helpMessage\":" + Js(FriendUnreachedMessage(link));
+		}
+		j += ExtrasState(this) + "}";
 		cb.state(cb.user, j.c_str());
 	}
 
@@ -1084,8 +1097,18 @@ struct ct_host
 	int web_port_wanted = 0;
 	bool upnp_wanted = false;
 	std::atomic<bool> preview_on{true};
-	/** A friend found this session at the meeting point and never got in (on_friend_unreached): "unreached" in the state. */
-	std::atomic<bool> friend_unreached{false};
+	/** How often a friend found this session at the meeting point and never got in (on_friend_unreached): "unreached" in the state. */
+	std::atomic<int> friend_unreached{0};
+	/** Somebody was in this room: "hadFriend" in the state. */
+	std::atomic<bool> had_friend{false};
+	/** What is known about the way to the internet, for what helps then (coplay/reachhelp.h). */
+	ReachFacts Facts(uint16_t port, uint16_t web_port);
+	static std::string StepsJson(const std::vector<HelpStep> &steps);
+	/** "Try it with another device" (ct_host_try): instead of a room, never beside one. */
+	std::unique_ptr<TryRoom> trying;
+	/** One state after the other: the room's own thread says what is new, ct_host_try the first one. */
+	std::mutex try_mutex;
+	void SendTry();
 	// Under room_mutex: room codes of an earlier invite, to be taken off the list (alias id, token)
 	std::vector<std::pair<std::string, std::string>> codes_dropped;
 	// A shared game computer's one pointer (mouse and keyboard, remote desktop), under pointer_mutex
@@ -1534,7 +1557,7 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	};
 	hcb.on_reach_changed = [self] { self->OnReach(); };
 	hcb.on_friend_unreached = [self] {
-		self->friend_unreached = true;
+		self->friend_unreached++;
 		self->SendState();
 	};
 	hcb.on_voice = [self](uint8_t slot, const uint8_t *data, size_t size) { self->OnVoice(slot, data, size); };
@@ -1903,6 +1926,8 @@ void ct_host_free(ct_host *h)
 	}
 	if(h->host)
 		h->host->Stop();
+	if(h->trying)
+		h->trying->Stop(); // its news touch what goes next
 	ctlive::SourceFreed(h);
 	delete h;
 }
@@ -1935,6 +1960,63 @@ std::string ct_host::PlayerJson(const GuestInfo &g)
 		+ ",\"look\":{\"kind\":" + std::to_string(static_cast<int>(look.kind)) + ",\"colour\":" + Js(look.colour)
 		+ ",\"colourDs4\":" + Js(look.colour_ds4) + ",\"colourXb\":" + Js(look.colour_xb)
 		+ ",\"skin\":\"" + (look.kind == LookKind::Skin ? BlobHex(look.skin) : std::string()) + "\"}";
+}
+
+ReachFacts ct_host::Facts(uint16_t port, uint16_t web_port)
+{
+	ReachFacts facts;
+	facts.device = true;
+	facts.port = port;
+	facts.web_port = web_port;
+	facts.supporter = !config.own_supporter_key.empty();
+#if CTMOBILE_CONSOLE
+	if(ports)
+	{
+		const CoPlayPortMapping::Status s = ports->GetStatus();
+		facts.no_public_address = s.problem == CoPlayPortMapping::Problem::NoPublicAddress;
+		facts.router_did_not = s.state == CoPlayPortMapping::State::Done && !facts.no_public_address
+			&& (s.problem == CoPlayPortMapping::Problem::NoRouter || std::any_of(s.ports.begin(), s.ports.end(), [](const CoPlayPortMapping::PortResult &p) {
+				return p.outcome == CoPlayPortMapping::Outcome::Refused || p.outcome == CoPlayPortMapping::Outcome::Taken;
+			}));
+	}
+#endif
+	return facts;
+}
+
+std::string ct_host::StepsJson(const std::vector<HelpStep> &steps)
+{
+	std::string j = "[";
+	for(size_t i = 0; i < steps.size(); i++)
+		j += std::string(i ? "," : "") + "{\"title\":" + Js(steps[i].title) + ",\"text\":" + Js(steps[i].text) + "}";
+	return j + "]";
+}
+
+void ct_host::SendTry()
+{
+	if(!cb.state || !trying)
+		return;
+	std::lock_guard<std::mutex> lock(try_mutex);
+	const TryState s = trying->State();
+	const TryCard card = TryCardFor(s, Facts(trying->Port(), trying->WebPort()));
+	std::string j = "{\"try\":true,\"link\":" + Js(s.link) + ",\"qr\":[";
+	if(!s.link.empty())
+	{
+		using qrcodegen::QrCode;
+		const QrCode qr = QrCode::encodeText(s.link.c_str(), QrCode::Ecc::MEDIUM);
+		for(int y = 0; y < qr.getSize(); y++)
+		{
+			std::string row;
+			for(int x = 0; x < qr.getSize(); x++)
+				row += qr.getModule(x, y) ? '1' : '0';
+			j += std::string(y ? "," : "") + "\"" + row + "\"";
+		}
+	}
+	j += "],\"kind\":" + Js(card.kind) + ",\"title\":" + Js(card.title) + ",\"text\":" + Js(card.text)
+		+ ",\"steps\":" + StepsJson(card.steps) + ",\"checks\":[";
+	for(size_t i = 0; i < card.checks.size(); i++)
+		j += std::string(i ? "," : "") + "{\"text\":" + Js(card.checks[i].first) + ",\"done\":" + Bool(card.checks[i].second) + "}";
+	j += "]}";
+	cb.state(cb.user, j.c_str());
 }
 
 size_t ct_host::GuestLimit()
@@ -2417,6 +2499,56 @@ void ct_host_set_public_address(ct_host *h, const char *address)
 	}
 	if(h->host)
 		h->SendState();
+}
+
+int ct_host_try(ct_host *h, char *error, size_t error_size)
+{
+	if(!h || h->host || h->trying)
+		return 0;
+	TryConfig c;
+	c.name = h->name;
+	c.meet = h->config.meet;
+	if(c.meet.Enabled())
+		c.link_meet = MeetUrlToInvite(c.meet.url);
+	c.link_stun = WebStunForLink(h->stun_text);
+	c.page_url = h->web_page;
+	c.port = h->config.port;
+	c.web_port = static_cast<uint16_t>(h->web_port_wanted > 0 ? h->web_port_wanted : c.port > 0 && c.port < 65535 ? c.port + 1 : 0);
+	c.relay = h->config.relay;
+	c.relay_fallback = h->config.relay_fallback;
+	if(!WebGuestsSupported() && !c.relay.Valid())
+	{
+		Out("This app cannot take friends from a web browser.", error, error_size);
+		return 0;
+	}
+	h->trying = std::make_unique<TryRoom>(c, [h] { h->SendTry(); });
+#if CTMOBILE_CONSOLE
+	// Made before the room runs, whose thread asks it for the state (Facts)
+	if(h->upnp_wanted && !c.relay.Valid())
+		h->ports = std::make_unique<CoPlayPortMapping>([] {});
+#endif
+	std::string why;
+	if(!h->trying->Start(&why))
+	{
+		Out(why.empty() ? "This cannot be tried here." : why, error, error_size);
+		h->trying.reset();
+#if CTMOBILE_CONSOLE
+		h->ports.reset();
+#endif
+		return 0;
+	}
+#if CTMOBILE_CONSOLE
+	// The router opens the ports as for a session
+	if(h->ports)
+	{
+		std::vector<uint16_t> open = { h->trying->Port() };
+		if(h->trying->WebPort())
+			open.push_back(h->trying->WebPort());
+		h->ports->Open(open);
+	}
+#endif
+	h->SendTry();
+	return 1;
 }
 
 void ct_host_set_upnp(ct_host *h, int on)

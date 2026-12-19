@@ -14,6 +14,7 @@ QtObject {
     property var nextLook: ({})
     property string listening: ""
     property bool listeningBusy: false
+    property string listeningShow: ""
     property var weeklyNotice: ({})
     property string look: ""
     property var lockedLook: ({})
@@ -43,5 +44,6 @@ QtObject {
     function weeklyNoticeShown() { return undefined; }
     signal sceneChanged()
     signal storeChanged()
+    signal looksReleased()
     signal lobbyChanged()
 }

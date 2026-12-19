@@ -293,7 +293,10 @@ fun PlayScreen(
             }
             is Phase.Failed -> Centre {
                 Text("Couldn't join", style = MaterialTheme.typography.headlineSmall)
-                Text(p.why, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                // What to try has a line each: those start at the left, one line alone stays in the middle
+                val steps = '\n' in p.why
+                Text(withSteps(p.why), style = MaterialTheme.typography.bodyMedium, textAlign = if (steps) TextAlign.Start else TextAlign.Center,
+                    modifier = Modifier.padding(top = if (steps) 10.dp else 6.dp))
                 Spacer(Modifier.size(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CtButton("Try again", onClick = onAgain)

@@ -107,11 +107,13 @@ class MainActivity : ComponentActivity() {
         if (keep.voiceOn) hostTalk(true)
     }
 
-    private fun newHost(setup: HostSetup): HostShare {
-        val h = HostShare(this, keep, name.ifBlank { defaultName() }, avatar, setup)
+    /** `test`: the UI pictures' room, which nothing outside this device hears of (HostShare.startForTest). */
+    private fun newHost(setup: HostSetup, test: Boolean = false): HostShare {
+        closeTry()
+        val h = HostShare(this, keep, name.ifBlank { defaultName() }, avatar, setup, test)
         h.onCount = { n -> HostingService.update(this, n) }
         // Friends see the session in our status and join from there, as from the desktop app
-        h.onCard = { card -> runOnUiThread { friends?.setHosting(card) } }
+        if (!test) h.onCard = { card -> runOnUiThread { friends?.setHosting(card) } }
         // The card after a good session: from when sharing has started to Stop sharing, and who came (stopSharing)
         supportHost?.end()
         supportHost = SupportTally().also { it.host(lifecycleScope, h) { names, ms -> friends?.played(names, ms) } }
@@ -119,6 +121,25 @@ class MainActivity : ComponentActivity() {
         nightHost?.end(null)
         nightHost = GameNight().also { it.host(lifecycleScope, h) }
         return h
+    }
+
+    // ---- "Try it with another device" (TryOut.kt, ui/TryPage.kt), as the desktop's "Try it with your phone": from the
+    // start page's empty card and the Host page. Never beside a room or a session, which have the ports: whatever starts
+    // one closes it first
+
+    private var trying by mutableStateOf<TryOut?>(null)
+
+    /** It can be tried now: friends may join in a browser and find this device through the meeting point, and nothing runs. */
+    private fun tryPossible(): Boolean = keep.meet && keep.hostWeb && session == null && consoleSession == null && hostShare == null
+
+    private fun openTry() {
+        if (trying != null || !tryPossible()) return
+        trying = TryOut(this, keep, name.ifBlank { defaultName() }).also { it.start() }
+    }
+
+    private fun closeTry() {
+        trying?.close()
+        trying = null
     }
 
     // ---- The card after a good session (SupportNotice.kt, ui/SupportCard.kt), as the desktop's Main.qml: half an hour
@@ -186,6 +207,7 @@ class MainActivity : ComponentActivity() {
     private fun startFree(): Boolean =
         session == null && consoleSession == null && hostShare == null && !settingsOpen && looks == null
             && !introOpen && !friendsOpen && pairing == null && registering == null && shareAsk == 0 && !hostAsk
+            && trying == null && cardTest.isEmpty()
             && LiveStream.settingsPage == null && !LiveLooks.pageOpen()
             // nor over a page of the start page's or a console's (its PIN, what it shares, its details)
             && !net.gamernova.controltogether.ui.HomeTest.sheetOpen && pinFor == null && sharesFor == null && ownInfo == null
@@ -607,6 +629,7 @@ class MainActivity : ComponentActivity() {
 
     /** A session with one's own console or game computer begins: its sound, its microphone, the game in front. */
     private fun startOwn(s: ConsoleSession) {
+        closeTry()
         s.volume = keep.gameVolume / 100f
         if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             s.askMic = { runOnUiThread { consoleMic(true) } }
@@ -1512,6 +1535,8 @@ class MainActivity : ComponentActivity() {
                             onArrange = if (hostHudOn) { { hud?.arrange() } } else null,
                             mouseAims = if (keyMouse.keyboardOn && mouseThere()) mouseAims else null,
                             onMouseAims = { changeMouseAims(it) },
+                            // The other screen has the room, and the card for whoever hosts with it (HostPanel)
+                            friendCard = !secondOn,
                         )
                     }
                 } else if (s == null && hostShare?.let { it.device || it.talk } == true) {
@@ -1578,6 +1603,7 @@ class MainActivity : ComponentActivity() {
                                     myConsoles = consoleStore.forget(c)
                                 },
                                 onSearch = { on -> if (on) startFinder() else { stopFinder(); found = emptyMap(); foundComputers = emptyMap() } },
+                                onTry = if (tryPossible()) { { openTry() } } else null,
                             )
                         },
                         addConsole = { close ->
@@ -1656,6 +1682,16 @@ class MainActivity : ComponentActivity() {
                         keep = keep, name = name.ifBlank { defaultName() }, avatar = avatar, tv = tv,
                         consoles = myConsoles, found = found, computers = myComputers, foundComputers = foundComputers,
                         wakes = { own.gcWake(it.id).isNotEmpty() }, playing = playingNow, startAt = if (shareAsk == 2) "device" else "",
+                        hidden = hiddenConsoles,
+                        // Over this page, which is still there afterwards, with the console or game computer ready
+                        onSetUp = { source ->
+                            when (source) {
+                                is net.gamernova.controltogether.ui.HostSource.Register -> registering = source.console
+                                is net.gamernova.controltogether.ui.HostSource.Pair -> pairing = source.computer
+                                else -> {}
+                            }
+                        },
+                        onTry = if (tryPossible()) { { openTry() } } else null,
                         onStart = { source, setup ->
                             hostAsk = false
                             shareAsk = 0
@@ -1665,6 +1701,8 @@ class MainActivity : ComponentActivity() {
                                 net.gamernova.controltogether.ui.HostSource.Device -> shareDevice(setup)
                                 net.gamernova.controltogether.ui.HostSource.Talk -> startTalk(setup)
                                 net.gamernova.controltogether.ui.HostSource.Playing -> startSharing(setup)
+                                // Set up first (onSetUp), never started
+                                is net.gamernova.controltogether.ui.HostSource.Register, is net.gamernova.controltogether.ui.HostSource.Pair -> {}
                             }
                         },
                         onClose = { hostAsk = false; shareAsk = 0 },
@@ -1686,6 +1724,15 @@ class MainActivity : ComponentActivity() {
                         onDone = { c -> myConsoles = consoleStore.keep(c); registering = null },
                         onClose = { registering = null })
                 }
+                trying?.let { t ->
+                    net.gamernova.controltogether.ui.TryPage(t,
+                        onAgain = { closeTry(); openTry() },
+                        // From the Host page it is there already, with what was chosen on it
+                        onHost = { closeTry(); if (shareAsk == 0) hostAsk = true },
+                        onClose = { closeTry() })
+                }
+                if (cardTest.isNotEmpty())
+                    net.gamernova.controltogether.ui.FriendCardTest(failed = cardTest == "friend-failed", tv = tv, touch = !tv && !cardTestPad, onDone = { cardTest = "" })
                 sharesFor?.let { g ->
                     net.gamernova.controltogether.ui.GcShareScreen(g, gcStore.appId, own, onClose = { sharesFor = null })
                 }
@@ -1806,9 +1853,10 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("settings_page")?.let { net.gamernova.controltogether.ui.SettingsNav.at(it); settingsOpen = true }
         intent?.getStringExtra("settings_search")?.let { net.gamernova.controltogether.ui.SettingsNav.searchFor = it; settingsOpen = true }
         if (intent?.getBooleanExtra("remote_test", false) == true) net.gamernova.controltogether.ui.RemoteTest.noKeyboard = true // the tests' way in
-        // The UI pictures: the page of this device shared, its room open without the screen
+        // The UI pictures: the page of this device shared, its room open without the screen. On this device alone (no
+        // meeting point, no list of rooms, no router): its link and room code are made up
         if (intent?.getBooleanExtra("host_test", false) == true && hostShare == null)
-            hostShare = newHost(HostSetup(policy = 2, listed = false, title = "", game = "", lang = "", console = "", gameComputer = false, device = true))
+            hostShare = newHost(HostSetup(policy = 2, listed = false, title = "", game = "", lang = "", console = "", gameComputer = false, device = true), test = true)
                 .also { it.startForTest() }
         // The UI pictures (mobile/android/scripts/ui-pictures.sh): a page over the start page at once
         // The Join page with rooms, with an invite's preview; the Host page with consoles (demo_rooms, join_text, demo_consoles)
@@ -1816,12 +1864,29 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("join_text")?.let { net.gamernova.controltogether.ui.HomeTest.text = it }
         if (intent?.getBooleanExtra("demo_consoles", false) == true) net.gamernova.controltogether.ui.HostTest.demo = true
         if (intent?.getBooleanExtra("demo_public", false) == true) net.gamernova.controltogether.ui.HostTest.publicRoom = true
+        // The Host page with nothing set up yet but a PS5 on the network; the card over the game with a controller in use
+        if (intent?.getBooleanExtra("demo_found", false) == true) net.gamernova.controltogether.ui.HostTest.onlyFound = true
+        cardTestPad = intent?.getBooleanExtra("demo_pad", false) == true
         when (val page = intent?.getStringExtra("page")) {
             null, "" -> {}
             "host" -> hostAsk = true
             "intro" -> introOpen = true
             // The pages over the start page and the start page's questions, with a console or game computer made up for them
-            "register" -> registering = FoundConsole("192.168.1.20", "PS5 Living Room", true, 1000100, "ready", "", "", "")
+            // Register in its steps: as it opens, signed in, the account knows the console, More open for a PS4
+            "register", "register-signed", "register-known", "register-more" -> {
+                net.gamernova.controltogether.ui.RegisterTest.signedIn = page != "register"
+                net.gamernova.controltogether.ui.RegisterTest.known = page == "register-known"
+                net.gamernova.controltogether.ui.RegisterTest.more = page == "register-more"
+                registering = if (page == "register-more") FoundConsole("192.168.1.27", "PS4 Bedroom", false, 1000, "ready", "", "", "")
+                    else FoundConsole("192.168.1.20", "PS5 Living Room", true, 1000100, "ready", "", "", "")
+            }
+            // "Try it with another device" with states made up for it: no room, no network
+            "try-scan", "try-works", "try-failed" -> trying = TryOut(this, keep, "", TryOut.demoCard(page.removePrefix("try-")))
+            // The card for whoever hosts over a game (sideways, as a game is), with a room made up for it
+            "friend-waiting", "friend-failed" -> {
+                cardTest = page
+                if (!tv) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
             "pin" -> pinFor = MyConsole("", "192.168.1.20", "PS5 Living Room", true, "{}")
             "pair" -> pairing = FoundGameComputer("test", "192.0.2.1", "Steam Deck", "steamdeck", "linux", "", false, false)
             "shares" -> sharesFor = MyGameComputer("test", "192.0.2.1", "Steam Deck", "steamdeck", "")
@@ -1855,6 +1920,10 @@ class MainActivity : ComponentActivity() {
         if (session == null && link.isNotEmpty())
             join(link)
     }
+
+    /** The UI pictures: the card for whoever hosts over a game, "friend-waiting" or "friend-failed" ("" none); with a controller in use. */
+    private var cardTest by mutableStateOf("")
+    private var cardTestPad = false
 
     /** The desktop's command line and automation as intents and the icon's shortcuts (Automation.kt). */
     private val automationHooks by lazy {
@@ -1915,6 +1984,7 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
+        closeTry()
         session?.close()
         lastInvite = remembered
         link = ""
@@ -2028,6 +2098,7 @@ class MainActivity : ComponentActivity() {
         pads.onMicButton = null
         keysWeb?.destroy()
         keysWeb = null
+        closeTry()
         stopSharing()
         consoleSession?.close()
         session?.close()
@@ -2146,6 +2217,7 @@ class MainActivity : ComponentActivity() {
                     asleepRoom = roomAsleep, waking = roomWaking, onWakeRoom = { wakeRoomConsole() },
                     menuAsk = playAsks.menuToggle,
                     onFront = { menuFront = it },
+                    friendCard = false, // beside the game, with the room on the app's own screen
                 )
             }
             cs != null -> net.gamernova.controltogether.ui.OwnCompanionScreen(cs, h, onSwap = { swapScreens() }, onLeave = { askLeaveConsole() },
@@ -2540,6 +2612,8 @@ class MainActivity : ComponentActivity() {
                         net.gamernova.controltogether.ui.HostSource.Device -> switchToScreen()
                         net.gamernova.controltogether.ui.HostSource.Talk -> switchToTalk()
                         net.gamernova.controltogether.ui.HostSource.Playing -> switchAsk = false
+                        // Not offered while switching
+                        is net.gamernova.controltogether.ui.HostSource.Register, is net.gamernova.controltogether.ui.HostSource.Pair -> {}
                     }
                 },
                 onClose = { switchAsk = false },

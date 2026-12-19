@@ -159,4 +159,6 @@ dependencies {
     // Friends' news while the app is closed: Android's periodic work (FriendsNotify, FriendsCheck)
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     testImplementation("junit:junit:4.13.2")
+    // JSON as Android has it: android.jar's own only answers with nothing in the JVM tests
+    testImplementation("org.json:json:20240303")
 }

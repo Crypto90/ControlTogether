@@ -28,7 +28,7 @@ BackendBase {
         gameComputerCodec: chiaki.page === "settings:quality:gc" ? 2 : 0
         gameComputerHdr: chiaki.page === "settings:quality:gc"
         gameComputerMatchScreen: chiaki.page === "settings:quality:gc"
-        coplayName: "Alex"
+        coplayName: chiaki.fresh ? "" : "Alex"
         // settings:sound: the statistics in Compact with the guests' line, the key that shows or hides them
         streamStatsLevel: chiaki.page.startsWith("settings:sound") ? 1 : 0
         streamStatsItems: 1 | 4 | 8 | 16
@@ -47,13 +47,14 @@ BackendBase {
         overlayCombined: true
         overlayVoice: true
         overlayScale: 30
-        coplayAvatarUrl: chiaki.people + "alex.jpg"
+        coplayAvatarUrl: chiaki.fresh ? "" : chiaki.people + "alex.jpg"
         introState: "done"
         coplayRoomsOn: true
         fullscreenDoubleClick: true
         // the Host page: a public room, ask to join, four players together, browsers welcome
         // "host:private" shows the Host page of a private session, with its room code
-        coplayHostPublic: chiaki.page !== "host:private"
+        coplayHostPublic: chiaki.page !== "host:private" && !chiaki.fresh
+        psnAccountId: chiaki.page === "regist:signed" ? "aBcD1234eFg=" : ""
         coplayRoomTitle: "Late night boss practice"
         coplayRoomLanguage: "en"
         coplayLanguages: [["en", "English"], ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"], ["pt", "Português"], ["ja", "日本語"]]
@@ -65,11 +66,11 @@ BackendBase {
         coplayWebGuests: true
         coplayRoomPreview: true
         coplayPort: 9410
-        coplayInvite: "psrpt://203.0.113.24:9410/kF2mP8vQx1LzR7tYw3cN5A"
-        coplayInviteLan: "psrpt://192.168.1.12:9410/kF2mP8vQx1LzR7tYw3cN5A"
-        coplayInviteIPv6: "psrpt://[2001:db8::24]:9410/kF2mP8vQx1LzR7tYw3cN5A"
+        coplayInvite: "controltogether://203.0.113.24:9410/kF2mP8vQx1LzR7tYw3cN5A"
+        coplayInviteLan: "controltogether://192.168.1.12:9410/kF2mP8vQx1LzR7tYw3cN5A"
+        coplayInviteIPv6: "controltogether://[2001:db8::24]:9410/kF2mP8vQx1LzR7tYw3cN5A"
         coplayInviteWeb: "https://play.controltogether.com/#kF2mP8vQx1LzR7tYw3cN5A?n=Alex"
-        coplayInvitePublic: "psrpt://203.0.113.24:9410/Rm4tQ9wZ2bN7xK1pV6sH8D"
+        coplayInvitePublic: "controltogether://203.0.113.24:9410/Rm4tQ9wZ2bN7xK1pV6sH8D"
         coplayRoomCode: "4721 0386 5590"
         function stringForStreamMenuShortcut() { return "⌘O"; }
         overlaySkins: ["PS5", "PS5 (30th anniversary)", "PS5 (black)", "PS5 (chroma indigo)", "PS5 (chroma pearl)", "PS5 (chroma teal)",
@@ -105,7 +106,7 @@ BackendBase {
     // host:pc: this computer's main screen to share (QmlBackend::pcTargets), and what it sends for a height
     // and bit rate (QmlBackend::pcPicture, PcSource::BitrateFor), at the stream's 60 frames a second
     function pcTargets() {
-        return page === "host:pc" ? [{ kind: "screen", handle: 1, title: "Main screen", name: "Main screen", width: 2560, height: 1440 }] : [];
+        return page === "host:pc" || fresh ? [{ kind: "screen", handle: 1, title: "Main screen", name: "Main screen", width: 2560, height: 1440 }] : [];
     }
     function pcLastTarget() { return pcTargets()[0] || ({}); }
     function pcPicture(target, height, kbps) {
@@ -134,6 +135,11 @@ BackendBase {
         return arg ? String(arg).slice(5) : "start";
     }
     readonly property bool inSession: page.startsWith("stream")
+    // A new installation: no name, no console (start:new, host:new), or one found and not registered yet
+    // (start:found, host:found, regist); and the room with nobody in it yet (stream-first, stream-unreached)
+    readonly property bool fresh: /:(new|found)$|^regist|^try/.test(page)
+    readonly property bool found: /:found$|^regist/.test(page)
+    readonly property bool alone: page === "stream-first" || page === "stream-unreached"
 
     // What lies on the game picture (Chiaki.hud.values, gui/src/qmlbackend_display.cpp): players and
     // webcams as by default, and everybody's controller and the console's
@@ -192,7 +198,7 @@ BackendBase {
         coplayEmoteWheel: ({ shown: false, pack: "free", lit: -1, litAt: 0, holdName: "Create", padKind: "ps" })
         function coplayEmotePacks() { return ["free"]; }
         // The host plays its own music to the room (the music player's pictures: data/covers)
-        coplayMusicShared: !chiaki.gcEvening
+        coplayMusicShared: !chiaki.gcEvening && !chiaki.alone
         coplayMusicFiles: true
         coplayMusicTitle: "Nightdrive"
         coplayMusicMayPlay: true
@@ -240,11 +246,19 @@ BackendBase {
         coplayMaxGuests: 3
         coplayVoiceOn: true
         coplayCameraOn: false
-        coplayPublic: true
+        coplayPublic: !chiaki.alone
+        coplayReachText: "Friends over the internet can join without a forwarded port, through the meeting point."
+        coplayReachGood: chiaki.page !== "stream-unreached"
+        coplayHadFriend: !chiaki.alone
+        coplayUnreached: chiaki.page === "stream-unreached" ? 1 : 0
+        // as coplay/src/reachhelp.cpp says it
+        coplayHelpSteps: [{ title: "Are they on mobile data?", text: "Home Wi-Fi usually works." },
+            { title: "Open two ports on your router", text: "UDP 9410 and 9411 to this computer. Your router did not do it by itself." },
+            { title: "Share through a relay", text: "Then everybody gets in, whatever the routers do. The project's is for supporters." }]
         coplayRoomTitle: chiaki.gcEvening ? "Co-op night" : "Late night boss practice"
         coplayTalking: ({ "1": true })
         coplayCamSerial: 1
-        coplayPlayers: chiaki.players
+        coplayPlayers: chiaki.alone ? [chiaki.players[0]] : chiaki.players
         nickname: chiaki.gcEvening ? "Steam Machine" : "PS5 Living Room"
         host: chiaki.gcEvening ? "192.168.1.34" : "192.168.1.20"
         measuredBitrate: chiaki.gcEvening ? 38.4 : 15.2
@@ -501,7 +515,33 @@ BackendBase {
     }
 
     discoveryEnabled: true
-    hosts: [
+    // "Try it with your phone" (try:scan, try:here, try:works, try:home, try:failed), as coplay/src/tryroom.cpp says it
+    phoneTry: QtObject {
+        readonly property string at: chiaki.page.startsWith("try:") ? chiaki.page.slice(4) : "scan"
+        readonly property bool possible: true
+        readonly property string problem: ""
+        readonly property string link: "https://play.controltogether.com/#kF2mP8vQx1LzR7tYw3cN5A"
+        readonly property var qr: appshotQrRows
+        readonly property var card: ({
+            scan: { kind: "scan", title: "Be your own first friend", text: "No console, no game and no friend needed. A test picture runs here, and your phone joins it as a friend would.",
+                steps: [{ title: "Switch off Wi-Fi on your phone", text: "Then it comes over the internet, like a friend." }, { title: "Scan the code with its camera", text: "" },
+                        { title: "Press Join, then any button on its screen", text: "" }], checks: [] },
+            here: { kind: "here", title: "Your phone is in", text: "Now press any button on its screen.", steps: [],
+                checks: [{ text: "Joined over the internet", done: true }, { text: "Picture and sound arrive", done: true }, { text: "Its buttons arrive here", done: false }] },
+            works: { kind: "works", title: "It works: your friends can get in", text: "Your phone saw the test picture, and its buttons arrived here. A friend comes in the same way.", steps: [],
+                checks: [{ text: "Joined over the internet", done: true }, { text: "Picture and sound arrive", done: true }, { text: "Its buttons arrive here", done: true }] },
+            home: { kind: "home", title: "It works in your own network", text: "To try the way a friend comes, switch off Wi-Fi on your phone and open the link again.", steps: [],
+                checks: [{ text: "Joined through your own network", done: true }, { text: "Picture and sound arrive", done: true }, { text: "Its buttons arrive here", done: true }] },
+            failed: { kind: "failed", title: "Your phone could not get in", text: "It found this computer, but could not connect. Mobile networks are the hardest case: a friend at home often gets in all the same. What helps:",
+                steps: [{ title: "Open two ports on your router", text: "UDP 9410 and 9411 to this computer. Your router did not do it by itself." },
+                        { title: "Share through a relay", text: "Then everybody gets in, whatever the routers do. The project's is for supporters." }], checks: [] }
+        })[at]
+        function start() {}
+        function stop() {}
+        function copyLink() {}
+    }
+    hosts: fresh ? (found ? [{ name: "PS5-482", ps5: true, registered: false, discovered: true, state: "ready", display: true,
+          address: "192.168.1.20", mac: "a4:5e:60:c2:11:08", duid: page === "regist:known" ? "demo" : "" }] : []) : [
         { name: "PS5 Living Room", ps5: true, registered: true, discovered: true, state: "standby", display: true,
           address: "192.168.1.20", mac: "a4:5e:60:c2:11:08" },
         { name: "Steam Deck", gameComputer: true, kind: "steamdeck", state: "ready", paired: true, discovered: true,
