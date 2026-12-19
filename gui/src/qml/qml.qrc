@@ -40,7 +40,6 @@
     <file>GameComputerGamesDialog.qml</file>
     <file>SessionPinDialog.qml</file>
     <file>FirstFriendCard.qml</file>
-    <file>PhoneTryDialog.qml</file>
     <file>WeeklyLookNotice.qml</file>
     <file>WeekBanner.qml</file>
     <file>LookSetStage.qml</file>
@@ -142,7 +141,6 @@
         <file>controls/SettingRow.qml</file>
         <file>controls/InviteRow.qml</file>
         <file>controls/InviteLinkCard.qml</file>
-        <file>controls/QrCode.qml</file>
         <file>controls/RoomCodeDigits.qml</file>
         <file>controls/CoverArt.qml</file>
         <file>controls/MusicBars.qml</file>

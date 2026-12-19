@@ -107,8 +107,6 @@ class QmlBackend : public QObject
     Q_PROPERTY(QObject* gameNight READ gameNightObject CONSTANT)
     /** Clips (clips.h): the last 30 seconds kept, and the ones waiting to become a video. */
     Q_PROPERTY(QObject* clips READ clipsObject CONSTANT)
-    /** "Try it with your phone" (phonetry.h). */
-    Q_PROPERTY(QObject* phoneTry READ phoneTryObject CONSTANT)
     // The player's Twitch account and its events, and the alerts made of them
     Q_PROPERTY(QObject* twitch READ twitchClient CONSTANT)
     Q_PROPERTY(QObject* alerts READ liveAlerts CONSTANT)
@@ -364,7 +362,6 @@ public:
     QVariantMap owned() const;
     QObject *gameNightObject() const;
     QObject *clipsObject() const;
-    QObject *phoneTryObject() const;
     class LiveSkins *LiveSkinsBackend() const { return live_skins; }
     QObject *twitchClient() const;
     QObject *liveAlerts() const;
@@ -691,7 +688,6 @@ private:
     class LiveEntrances *live_entrances = {};
     class GameNight *game_night = {};
     class Clips *clip_shelf = {};
-    class PhoneTry *phone_try = {};
     class TwitchClient *twitch = {};
     class LiveAlerts *live_alerts = {};
     class TwitchElements *twitch_elements = {};

@@ -253,8 +253,6 @@ everybody sends to it. The apps say so where it happens:
   most once in ten minutes): a card over the game with the same steps, and a message to
   send that friend (gui/src/qml/FirstFriendCard.qml). The port is left out where the
   router has no internet address of its own.
-- **Beforehand**, "Try it with your phone" (coplay/include/coplay/tryroom.h) shows the
-  same with the own phone, also through a relay when one is on.
   The relay counts from the next time the host shares.
 
 ## Trouble

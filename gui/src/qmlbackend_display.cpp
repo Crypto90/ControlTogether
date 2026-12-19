@@ -22,7 +22,6 @@
 #include "liveentrances.h"
 #include "gamenight.h"
 #include "clips.h"
-#include "phonetry.h"
 #include "livealerts.h"
 #include "devicecheck.h"
 #include "keymouse.h"
@@ -181,11 +180,6 @@ QObject *QmlBackend::hudSettings() const
 QObject *QmlBackend::liveController() const
 {
     return live_controller;
-}
-
-QObject *QmlBackend::phoneTryObject() const
-{
-    return phone_try;
 }
 
 QObject *QmlBackend::gameNightObject() const

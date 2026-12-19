@@ -174,7 +174,7 @@ call($meet, 'POST', $second);
 check('meet count: a host that stopped and shares again opens a new one', ($meet_counts()['sessions'] ?? null) === 3 && ($meet_counts()['peak'] ?? null) === 2, $meet_counts());
 $text = (string) @file_get_contents($work . '/stats/meet-' . $day . '.json');
 check('meet count: numbers only, nothing of a room, an id or a note',
-    array_keys($meet_counts()) === ['v', 'day', 'sessions', 'guests', 'peak', 'telling', 'joined', 'friends_in', 'friends_out', 'tries', 'tries_in', 'tries_out']
+    array_keys($meet_counts()) === ['v', 'day', 'sessions', 'guests', 'peak', 'telling', 'joined', 'friends_in', 'friends_out']
     && strpos($text, $note['room']) === false
     && strpos($text, $note['id']) === false && strpos($text, hash('sha256', $note['room'])) === false && strpos($text, $guest['id']) === false, $text);
 // What newer apps say: whether the room goes on, and how many friends got in or could not
@@ -210,13 +210,6 @@ call($meet, 'POST', ['again' => '1', 'in' => '99999', 'out' => '-3'] + $new);
 check('meet count: no number is taken that makes no sense', $grew() === []);
 call($meet, 'POST', ['again' => '1', 'in' => '999'] + $new);
 check('meet count: and none is larger than a room', $grew() === ['friends_in' => 16]);
-$own = ['room' => b64(random_bytes(16)), 'id' => bin2hex(random_bytes(8)), 'try' => '1'] + $note;
-call($meet, 'POST', ['again' => '0'] + $own);
-check('meet count: trying it with one\'s own phone is no session', $grew() === ['tries' => 1]);
-call($meet, 'POST', ['room' => $own['room'], 'id' => bin2hex(random_bytes(8))] + $guest);
-check('meet count: and the phone no guest', $grew() === []);
-call($meet, 'POST', ['again' => '1', 'in' => '1', 'first' => '1', 'out' => '1'] + $own);
-check('meet count: whether the phone got in is counted on its own', $grew() === ['tries_in' => 1, 'tries_out' => 1]);
 call($meet, 'POST', ['room' => b64(random_bytes(16)), 'id' => bin2hex(random_bytes(8)), 'again' => '0', 'in' => '1'] + $guest);
 check('meet count: a guest tells nothing', $grew() === []);
 check('meet count: only the count of the day in its folder', array_map('basename', glob($work . '/stats/*') ?: []) === ['meet-' . $day . '.json'], glob($work . '/stats/*'));

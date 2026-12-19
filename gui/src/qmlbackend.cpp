@@ -13,7 +13,6 @@
 #include "liveentrances.h"
 #include "gamenight.h"
 #include "clips.h"
-#include "phonetry.h"
 #include "supporterlinks.h"
 #include "livealerts.h"
 #include "devicecheck.h"
@@ -533,10 +532,6 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     game_night = new GameNight(this);
     clip_shelf = new Clips(settings, this);
     connect(this, &QmlBackend::sessionChanged, clip_shelf, &Clips::SetSession);
-    phone_try = new PhoneTry(this);
-    phone_try->SetSettings(settings);
-    // Whether it can be tried here is up to the settings (browsers, the meeting point, the relay)
-    connect(settings_qml, &QmlSettings::coplayChanged, phone_try, &PhoneTry::changed);
     connect(settings_qml, &QmlSettings::supporterChanged, live_skins, &LiveSkins::CheckSupporter);
     connect(settings_qml, &QmlSettings::skinsRedeemed, live_skins, &LiveSkins::TakeCode);
     // New ownership proofs: the looks bought count by them too
@@ -1129,7 +1124,6 @@ void QmlBackend::profileChanged()
         settings->deleteLater();
     settings_allocd = true;
     settings = settings_copy;
-    phone_try->SetSettings(settings);
     clip_shelf->SetSettings(settings);
     emit hostsChanged();
     updateControllerMappings();
@@ -1753,8 +1747,6 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         qCWarning(chiakiGui) << "Another session is already active";
         return;
     }
-    // "Try it with your phone" has the ports a session wants
-    phone_try->stop();
 
     session_info = switching ? switched : connect_info;
     window->setStreamMaxFPS(connect_info.video_profile.max_fps);

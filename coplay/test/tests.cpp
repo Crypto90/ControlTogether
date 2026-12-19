@@ -30,7 +30,6 @@
 #include <coplay/socket.h>
 #include <coplay/stun.h>
 #include <coplay/supporter.h>
-#include <coplay/tryroom.h>
 #include <coplay/ownership.h>
 #include <coplay/video.h>
 #include <coplay/web.h>
@@ -15973,9 +15972,8 @@ TEST(meet_tally_fields)
 	t.first_friend = true;
 	t.friends_out = 1;
 	CHECK(MeetTallyFields(t) == "&again=1&in=2&first=1&out=1");
-	t.trying = true;
 	t.friends_in = 0;
-	CHECK(MeetTallyFields(t) == "&again=1&try=1&out=1"); // the first friend waits until one is in
+	CHECK(MeetTallyFields(t) == "&again=1&out=1"); // the first friend waits until one is in
 }
 
 TEST(net_host_tells_the_days_totals)
@@ -16029,7 +16027,7 @@ TEST(net_host_tells_the_days_totals)
 	SleepMs(300);
 	CHECK(point.Told("new") == 1);
 	CHECK(point.Told("in") == 2);
-	CHECK(point.Told("guest") == 0 && point.Told("try") == 0);
+	CHECK(point.Told("guest") == 0);
 	next.Stop();
 }
 
@@ -16051,132 +16049,11 @@ TEST(reach_help_steps)
 	f.no_public_address = true;
 	s = FriendUnreachedSteps(f);
 	CHECK(s.size() == 2 && s[1].title == "Share through a relay");
-	f.own_phone = true;
-	CHECK(FriendUnreachedSteps(f).size() == 1);
 	const std::string text = GuestUnreachedText(9410, false);
 	CHECK(std::count(text.begin(), text.end(), '\n') == 3);
 	CHECK(text.find("UDP port 9410") != std::string::npos);
 	CHECK(GuestUnreachedText(9410, true).find("Your own router") != std::string::npos);
 	CHECK(FriendUnreachedMessage("https://x/#k").find("https://x/#k") != std::string::npos);
-}
-
-TEST(try_clip_and_the_way_in)
-{
-	const TryClip &clip = BuiltInTryClip();
-	CHECK(clip.width == 960 && clip.height == 540 && clip.fps == 30);
-	CHECK(clip.pictures.size() == 180 && clip.sound.size() == 600);
-	CHECK(clip.config.size() > 8 && (clip.config[4] & 0x1f) == 7);
-	for(size_t i = 0; i < clip.pictures.size(); i++)
-		CHECK(clip.pictures[i].key == (i % 30 == 0));
-	TryClip none;
-	const uint8_t cut[] = { 'C', 'T', 'T', 'R', 'Y', '1', 1, 0, 1, 0, 30, 0, 0, 0, 0, 9, 1 };
-	CHECK(!ReadTryClip(cut, sizeof(cut), none));
-	CHECK(!ReadTryClip(cut, 4, none));
-
-	const std::string own = "203.0.113.9:9410", six = "2001:db8:1:2::5";
-	CHECK(TryWayOf("192.168.1.20:5000", GuestRoute::Browser, own, six) == TryWay::SameNetwork);
-	CHECK(TryWayOf("172.20.1.2:5000", GuestRoute::Browser, own, six) == TryWay::SameNetwork);
-	CHECK(TryWayOf("172.40.1.2:5000", GuestRoute::Browser, own, six) == TryWay::Internet);
-	CHECK(TryWayOf("203.0.113.9:5000", GuestRoute::Browser, own, six) == TryWay::SameNetwork);
-	CHECK(TryWayOf("198.51.100.4:5000", GuestRoute::Browser, own, six) == TryWay::Internet);
-	CHECK(TryWayOf("[2001:db8:1:2::77]:5000", GuestRoute::Browser, own, six) == TryWay::SameNetwork);
-	CHECK(TryWayOf("[2001:db8:9:2::77]:5000", GuestRoute::Browser, own, six) == TryWay::Internet);
-	CHECK(TryWayOf("[::ffff:192.168.1.20]:5000", GuestRoute::Direct, own, six) == TryWay::SameNetwork);
-	// As the WebRTC library writes them: no brackets
-	CHECK(TryWayOf("2001:db8:1:2:10f4:e667:84df:822e:50000", GuestRoute::Browser, own, six) == TryWay::SameNetwork);
-	CHECK(TryWayOf("2001:db8:9:2:10f4:e667:84df:822e:50000", GuestRoute::Browser, own, six) == TryWay::Internet);
-	CHECK(TryWayOf("2001:db8:9:2::7:50000", GuestRoute::Browser, own, six) == TryWay::Internet);
-	CHECK(TryWayOf("::1:50000", GuestRoute::Browser, own, six) == TryWay::SameNetwork);
-	CHECK(TryWayOf("[fe80::1%en0]:5000", GuestRoute::Browser, own, six) == TryWay::SameNetwork);
-	CHECK(TryWayOf("198.51.100.4:5000", GuestRoute::BrowserRelay, own, six) == TryWay::Relay);
-	CHECK(TryWayOf("", GuestRoute::Browser, own, six) == TryWay::Unknown);
-
-	TryState s;
-	ReachFacts f;
-	CHECK(TryCardFor(s, f).kind == "scan" && TryCardFor(s, f).steps.size() == 3);
-	CHECK(TryCardFor(s, f).text.find("No console") == 0);
-	f.device = true;
-	CHECK(TryCardFor(s, f).text.find("No game") == 0);
-	s.offline = true;
-	CHECK(TryCardFor(s, f).kind == "offline");
-	s.unreached = true;
-	CHECK(TryCardFor(s, f).kind == "failed" && TryCardFor(s, f).steps.size() == 2);
-	s.came = true;
-	s.way = TryWay::Internet;
-	CHECK(TryCardFor(s, f).kind == "here" && TryCardFor(s, f).checks.size() == 3);
-	s.picture = s.buttons = true;
-	CHECK(TryCardFor(s, f).kind == "works");
-	s.way = TryWay::SameNetwork;
-	CHECK(TryCardFor(s, f).kind == "home");
-}
-
-TEST(net_try_room)
-{
-	FakeMeetingPoint point;
-	TryConfig c;
-	c.name = "Alex";
-	c.page_url = "https://play.example/";
-	c.meet = TestMeet(point, {});
-	c.meet.unreached_ms = 400;
-	std::atomic<int> news{0};
-	TryRoom room(c, [&] { news++; });
-	std::string error;
-	CHECK(room.Start(&error));
-	CHECK(WaitFor([&] { return point.Notes("h") >= 1; }, 3000));
-	CHECK(WaitFor([&] { return point.Told("try") >= 1; }, 2000));
-	if(WebGuestsSupported())
-	{
-		CHECK(WaitFor([&] { return !room.State().link.empty(); }, 3000));
-		CHECK(room.State().link.find("https://play.example/#" + SecretToString(room.Key())) == 0);
-	}
-	CHECK(!room.State().came);
-	Invite invite;
-	invite.host = "127.0.0.1";
-	invite.port = room.Port();
-	invite.secret = room.Key();
-	{
-		TestGuest phone(invite, "Phone");
-		CHECK(phone.Connect());
-		CHECK(WaitFor([&] { return room.State().came; }, 3000));
-		CHECK(room.State().way == TryWay::SameNetwork);
-		CHECK(!room.State().buttons);
-		// The picture runs, with its parameter sets, and the sound
-		CHECK(WaitFor([&] { std::lock_guard<std::mutex> lock(phone.mutex); return phone.frames.size() > 20 && phone.audio.size() > 50 && !phone.configs.empty(); }, 5000));
-		PadState pad;
-		pad.buttons = kButtonCross;
-		phone.client->SetInput(pad);
-		CHECK(WaitFor([&] { return room.State().buttons; }, 3000));
-		CHECK(WaitFor([&] { return room.State().picture; }, 6000)); // it says once a second what arrives
-	}
-	// It left: what it showed stays true
-	SleepMs(600);
-	CHECK(room.State().came && room.State().buttons);
-	CHECK(news >= 2);
-	CHECK(WaitFor([&] { return point.Told("in") == 1; }, 2000));
-	CHECK(TryCardFor(room.State(), ReachFacts()).kind == "home");
-	// Now without Wi-Fi, and it does not get in: that is the news then, and again when it does not the next time
-	for(uint64_t id : { 71, 72 })
-	{
-		MeetWorker lost(TestMeet(point, {}), room.Key(), MeetRole::Guest, nullptr);
-		MeetNote note;
-		note.role = MeetRole::Guest;
-		note.peer_id = id;
-		note.seq = 1;
-		lost.SetNote(note);
-		CHECK(WaitFor([&] { return TryCardFor(room.State(), ReachFacts()).kind == "failed"; }, 4000));
-		lost.Stop();
-		TestGuest phone(invite, "Phone");
-		CHECK(phone.Connect());
-		CHECK(WaitFor([&] { return TryCardFor(room.State(), ReachFacts()).kind == "here"; }, 3000));
-	}
-	CHECK(point.Told("out") == 1); // for the totals it is one room that did not work
-	room.Stop();
-	CHECK(WaitFor([&] { return point.Notes("h") == 0; }, 2000) || point.Notes("h") <= 2);
-	// Without the meeting point there is no way to try
-	TryConfig off;
-	off.page_url = "https://play.example/";
-	TryRoom closed(off, nullptr);
-	CHECK(!closed.Start(&error) && error.find("meeting point") != std::string::npos);
 }
 
 // ------------------------------------------------------------------ clips (coplay/clip.h)

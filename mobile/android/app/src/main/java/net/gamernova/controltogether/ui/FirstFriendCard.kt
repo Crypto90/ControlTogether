@@ -51,13 +51,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import net.gamernova.controltogether.DemoRoom
 import net.gamernova.controltogether.FriendCard
 import net.gamernova.controltogether.FriendCardState
 import net.gamernova.controltogether.HelpStep
 import net.gamernova.controltogether.HostRoom
 import net.gamernova.controltogether.Invites
 import net.gamernova.controltogether.Streamer
-import net.gamernova.controltogether.TryOut
 import net.gamernova.controltogether.friendsReach
 import net.gamernova.controltogether.linkToSend
 
@@ -359,9 +359,9 @@ internal fun FriendCardTest(failed: Boolean, tv: Boolean, touch: Boolean, onDone
     BackHandler { onDone() }
     val room = remember(failed) {
         HostRoom(
-            invite = "controltogether://192.168.1.20:9410/AbCdEfGhIjKlMnOp", web = TryOut.DEMO_LINK, code = "2718 2818 2845", meet = 2,
-            invites = Invites(web = TryOut.DEMO_LINK), unreached = if (failed) 1 else 0,
-            helpSteps = if (failed) TryOut.DEMO_STEPS else emptyList(),
+            invite = "controltogether://192.168.1.20:9410/AbCdEfGhIjKlMnOp", web = DemoRoom.LINK, code = "2718 2818 2845", meet = 2,
+            invites = Invites(web = DemoRoom.LINK), unreached = if (failed) 1 else 0,
+            helpSteps = if (failed) DemoRoom.STEPS else emptyList(),
         )
     }
     Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF24406B), Color(0xFF5B3A78), Color(0xFFB0603F)))).keepTaps()) {

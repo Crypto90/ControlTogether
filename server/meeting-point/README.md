@@ -108,7 +108,7 @@ Then the script keeps one small file per day there, `meet-YYYY-MM-DD.json` (UTC)
 
 ```json
 {"v":1,"day":"2026-12-20","sessions":42,"guests":97,"peak":6,"telling":30,"joined":12,
- "friends_in":19,"friends_out":2,"tries":5,"tries_in":4,"tries_out":1}
+ "friends_in":19,"friends_out":2}
 ```
 
 - `sessions`: sessions that began here: a host's note in a room where no host's
@@ -126,12 +126,10 @@ Then the script keeps one small file per day there, `meet-YYYY-MM-DD.json` (UTC)
 - `friends_in`: friends who got in, each once per room, however often they come back.
 - `friends_out`: times a friend found a room and could not get in through the two routers
   (at most once in ten minutes per room).
-- `tries`, `tries_in`, `tries_out`: "Try it with your phone" in the app: how often it was
-  started, and whether the phone got in or could not. Never among the sessions or guests.
 
 A host's app adds these to the note it posts anyway: `again=0|1` (the room goes on),
-`try=1`, `in=` and `out=` (since it last said so, at most 16 at once) and `first=1` with the
-room's first friend. Anybody can post such numbers, as anybody can open a room: they are
+`in=` and `out=` (since it last said so, at most 16 at once) and `first=1` with the room's
+first friend. Anybody can post such numbers, as anybody can open a room: they are
 for seeing a trend, not for accounting.
 
 The project's own builds open no rooms here: the emulator's picture of a shared device

@@ -99,6 +99,18 @@ data class FriendCardState(
     }
 }
 
+/** The UI pictures' room: a link in the right form that leads to nobody, and what the core says helps there. */
+internal object DemoRoom {
+    const val LINK = "https://play.controltogether.com/#AbCdEfGh?n=Alex"
+
+    /** A friend could not get in, the host has no supporter key and its router did not answer. */
+    val STEPS = listOf(
+        HelpStep("Are they on mobile data?", "Home Wi-Fi usually works."),
+        HelpStep("Open two ports on your router", "UDP 9410 and 9411 to this device. Your router did not do it by itself."),
+        HelpStep("Share through a relay", "Then everybody gets in, whatever the routers do. The project's is for supporters."),
+    )
+}
+
 /** The consoles the network shows that are neither registered here nor hidden: to be set up once. */
 fun notRegistered(found: Collection<FoundConsole>, mine: List<MyConsole>, hidden: List<OwnSettings.Hidden>): List<FoundConsole> =
     found.filter { f -> mine.none { (it.id.isNotEmpty() && it.id == f.id) || it.host == f.host } }
