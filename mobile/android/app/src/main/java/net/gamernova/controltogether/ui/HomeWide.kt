@@ -217,6 +217,8 @@ private fun Header(
                     style = MaterialTheme.typography.titleMedium.copy(brush = Ct.nameGradient, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
                     maxLines = 1, modifier = Modifier.weight(1f),
                 )
+                // Up here: the row of buttons under it is full on a narrow phone
+                YourClips(42.dp)
                 Profile(name, avatar, onYou, small = true)
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -226,7 +228,6 @@ private fun Header(
                 Spacer(Modifier.weight(1f))
                 CtIconButton("gift", "Shop", onShop, size = 42.dp)
                 Spacer(Modifier.size(8.dp))
-                YourClips(42.dp)
                 CtIconButton("people", "Friends", onFriends, badge = friendsNews, size = 42.dp)
                 Spacer(Modifier.size(8.dp))
                 CtIconButton("sliders", "Settings", onSettings, size = 42.dp)

@@ -479,6 +479,7 @@ private struct ClipNote: View {
     let waiting: Int
     let onOpen: () -> Void
     let onClose: () -> Void
+    @Environment(\.ctScreen) private var screen
 
     private var title: String {
         waiting > 1 ? "\(waiting) clips of this evening are waiting" : waiting == 1 ? "Your clip of this evening is waiting"
@@ -487,11 +488,14 @@ private struct ClipNote: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
-                Color(hex: 0x08061A)
-                if let data = clip.thumb, let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFill() }
+            // An iPhone held upright has no room for the picture beside the words
+            if screen.width >= 480 {
+                ZStack {
+                    Color(hex: 0x08061A)
+                    if let data = clip.thumb, let image = UIImage(data: data) { Image(uiImage: image).resizable().scaledToFill() }
+                }
+                .frame(width: 86, height: 48).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            .frame(width: 86, height: 48).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(Ct.font(14, .bold)).foregroundColor(Ct.text).lineLimit(2)
                 Text(waiting > 0 ? "Cut it and make a video of it, wide or upright" : "Make a video of them now, or after the game")
@@ -503,7 +507,7 @@ private struct ClipNote: View {
             Button(action: onClose) { CtIcon(name: "close", color: Ct.textSoft).frame(width: 16, height: 16).padding(10) }
                 .accessibilityLabel("Close")
         }
-        .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 8)
+        .padding(.leading, screen.width >= 480 ? 10 : 16).padding(.trailing, 6).padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous)
             .fill(LinearGradient(stops: [.init(color: Color(hex: 0x2B1F55), location: 0), .init(color: Ct.cardHigh, location: 0.6)],
                                  startPoint: .leading, endPoint: .trailing)))

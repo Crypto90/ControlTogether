@@ -202,6 +202,8 @@ struct HomeView: View {
                 Text("ControlTogether").font(Ct.font(20, .heavy)).foregroundStyle(Ct.nameGradient)
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                // Up here: the row of buttons under it is full on a narrow phone
+                YourClipsButton(size: 42)
                 profile(small: true)
             }
             HStack(spacing: 0) {
@@ -212,7 +214,6 @@ struct HomeView: View {
                 Spacer(minLength: 8)
                 CtIconButton(icon: "gift", label: "Shop", size: 42) { openShop() }
                     .padding(.trailing, 8)
-                YourClipsButton(size: 42, trailing: 8)
                 CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
                 CtIconButton(icon: "sliders", label: "Settings", size: 42) { model.settingsOpen = true }
                     .padding(.leading, 8)

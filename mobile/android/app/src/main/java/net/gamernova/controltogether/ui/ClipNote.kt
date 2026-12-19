@@ -56,11 +56,12 @@ fun ClipNote(clip: KeptClip, waiting: Int, onOpen: () -> Unit, onClose: () -> Un
     Row(
         modifier.remoteLayer("the clip's note", active = remote).clip(shape)
             .background(Brush.horizontalGradient(0f to Color(0xFF2B1F55), 0.6f to Ct.cardHigh)).border(1.dp, Color(0x668C52FF), shape)
-            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = if (LocalCtScreen.current.width >= 480.dp) 10.dp else 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.width(86.dp).height(48.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF08061A))) {
+        // A phone held upright has no room for the picture beside the words
+        if (LocalCtScreen.current.width >= 480.dp) Box(Modifier.width(86.dp).height(48.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF08061A))) {
             if (image != null) Image(image, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
         Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -85,6 +86,11 @@ fun ClipNote(clip: KeptClip, waiting: Int, onOpen: () -> Unit, onClose: () -> Un
 fun ClipsScreen(web: ClipsWeb) {
     BackHandler { web.back() }
     Box(Modifier.fillMaxSize().background(Ct.ground).systemBarsPadding().remoteLayer("Your clip")) {
-        AndroidView(factory = { web.detached() }, modifier = Modifier.fillMaxSize())
+        // As high as the screen, said outright: without it the page's own full height (100dvh) is next to nothing
+        AndroidView(factory = {
+            web.detached().apply {
+                layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+        }, modifier = Modifier.fillMaxSize())
     }
 }

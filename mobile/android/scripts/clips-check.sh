@@ -76,7 +76,7 @@ adb shell rm -rf /sdcard/Movies/ControlTogether
 adb shell input keyevent KEYCODE_DPAD_LEFT
 sleep 1
 adb shell input keyevent KEYCODE_ENTER
-sleep 2
+sleep 1.5
 shot making
 if ! logged "A clip's video was made" 240; then
   shot failed

@@ -1749,14 +1749,19 @@ class MainActivity : ComponentActivity() {
                 if (clipsWeb == null && (clipNote != null || clipsWait.isNotEmpty())) {
                     val inGame = clipNote != null && plays
                     val shown = clipNote ?: clipsWait.first()
-                    if (inGame || (clipsWait.isNotEmpty() && nightNote == null && supportCard == null && nightSheet == null && startFree()))
+                    // Over the game in a window of its own: the display (names, webcams) is a view over all of Compose's
+                    if (inGame) androidx.compose.ui.window.Popup(
+                        alignment = androidx.compose.ui.Alignment.TopCenter,
+                        offset = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.unit.IntOffset(0, 58.dp.roundToPx()) },
+                    ) {
+                        net.gamernova.controltogether.ui.ClipNote(shown, 0, onOpen = { openClip(shown.id) }, onClose = { Clips.note = null },
+                            modifier = androidx.compose.ui.Modifier.padding(horizontal = 16.dp).widthIn(max = 560.dp))
+                    } else if (clipsWait.isNotEmpty() && nightNote == null && supportCard == null && nightSheet == null && startFree())
                         androidx.compose.foundation.layout.Box(
-                            androidx.compose.ui.Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = if (inGame) 58.dp else 16.dp),
-                            contentAlignment = if (inGame) androidx.compose.ui.Alignment.TopCenter else androidx.compose.ui.Alignment.BottomCenter,
+                            androidx.compose.ui.Modifier.fillMaxSize().padding(16.dp), contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
                         ) {
-                            net.gamernova.controltogether.ui.ClipNote(shown, if (inGame) 0 else clipsWait.size, onOpen = { openClip(shown.id) },
-                                onClose = { Clips.note = null; if (!inGame) Clips.waiting = emptyList() },
-                                modifier = androidx.compose.ui.Modifier.widthIn(max = 560.dp))
+                            net.gamernova.controltogether.ui.ClipNote(shown, clipsWait.size, onOpen = { openClip(shown.id) },
+                                onClose = { Clips.waiting = emptyList() }, modifier = androidx.compose.ui.Modifier.widthIn(max = 560.dp))
                         }
                     androidx.compose.runtime.LaunchedEffect(shown, inGame) {
                         kotlinx.coroutines.delay(if (inGame) 8_000 else 60_000)
