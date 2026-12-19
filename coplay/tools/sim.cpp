@@ -724,6 +724,11 @@ static int RunHost(const Options &o)
 		}
 		g_quit = true;
 	};
+	cb.on_clip = [&](const ClipNews &c) {
+		std::lock_guard<std::mutex> lock(print_mutex);
+		std::printf("[clip] player %u saved one of the last %u seconds\n", static_cast<unsigned>(c.slot), static_cast<unsigned>(c.seconds));
+		std::fflush(stdout);
+	};
 	cb.on_chat = [&](const ChatMessage &m) {
 		std::lock_guard<std::mutex> lock(print_mutex);
 		std::printf("[chat] %s: %s%s%s\n", m.name.c_str(), m.text.c_str(), m.embed.Valid() ? "  [preview: " : "",

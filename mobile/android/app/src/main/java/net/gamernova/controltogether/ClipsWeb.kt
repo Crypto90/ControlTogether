@@ -108,6 +108,7 @@ class ClipsWeb(private val context: Context, private val first: String, private 
             when (m.optString("type")) {
                 "ready" -> main.post { if (!gone) load() }
                 "look" -> Clips.look = m.optString("look")
+                "opened" -> AppLog.i(m.optString("problem").ifEmpty { "Your clip is open" })
                 "remove" -> main.post { Clips.remove(m.optString("id")) }
                 "close" -> main.post { if (!gone) onClose() }
                 "begin" -> work {

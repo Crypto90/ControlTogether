@@ -63,6 +63,7 @@ export function readLook(saved, supporter) {
  * @param {() => AudioContext|null} o.audio
  * @param {HTMLElement} [o.page] a page of its own (the phone apps) instead of a dialog over the game
  * @param {() => void} [o.onClose]
+ * @param {(problem: string) => void} [o.onOpened] the clip is on the page, or why not
  */
 export function openClipDialog(o) {
   const d = el(o.page ? 'div' : 'dialog', `dialog modal-card clip-dialog${o.page ? ' clip-page' : ''}`);
@@ -402,6 +403,7 @@ export function openClipDialog(o) {
       box.classList.remove('wait');
       problem.textContent = r && e && e.message ? e.message : 'This clip cannot be read any more.';
       problem.hidden = false;
+      if (o.onOpened) o.onOpened(problem.textContent);
       return;
     }
     if (mine !== turn) {
@@ -422,6 +424,7 @@ export function openClipDialog(o) {
     if (!d.contains(document.activeElement) || document.activeElement === x || document.activeElement === d) (shareButton || saveButton).focus();
     show();
     small(mine, next);
+    if (o.onOpened) o.onOpened('');
   }
 
   /** The small pictures, from a decoder of their own: each layout, then along the clip. */

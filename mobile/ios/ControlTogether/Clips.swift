@@ -278,6 +278,9 @@ final class ClipsWeb: NSObject, WKScriptMessageHandler {
         switch type {
         case "ready": load()
         case "look": Clips.look = m["look"] as? String ?? ""
+        case "opened":
+            let problem = m["problem"] as? String ?? ""
+            AppLog.info(problem.isEmpty ? "Your clip is open" : problem)
         case "remove": Clips.shared.remove(m["id"] as? String ?? "")
         case "close": onClose?()
         case "begin":

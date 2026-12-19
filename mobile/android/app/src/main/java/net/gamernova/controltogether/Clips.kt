@@ -77,7 +77,7 @@ object Clips {
     var wanted by mutableStateOf(true)
         private set
 
-    fun setWanted(want: Boolean) {
+    fun want(want: Boolean) {
         wanted = want
         prefs.edit().putBoolean("wanted", want).apply()
         sync()

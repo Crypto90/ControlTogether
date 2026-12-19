@@ -17,6 +17,7 @@
 //                {type: 'begin', id, from, to, voices, width, height}, then for each picture in order
 //                {type: 'picture', us, key, data: base64} (Annex B), {type: 'end', us} or {type: 'stop'}
 //                {type: 'save' | 'share', name}  the video just made
+//                {type: 'opened', problem}  a clip is on the page, or why not (for the app's log)
 
 import { Clip } from './core.js';
 import { openClipDialog } from './dialog.js';
@@ -98,6 +99,7 @@ window.ctClips = {
         if (context.state === 'suspended') context.resume().catch(() => {});
         return context;
       },
+      onOpened: (problem) => post({ type: 'opened', problem }),
       page: document.body,
       onClose: () => {
         open = null;
