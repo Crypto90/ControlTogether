@@ -272,7 +272,8 @@ a code that is not known, was replaced, or holds something else. A gift is a `te
   set of matching skins: the set's item gives a code for each friend, every code holding the whole set,
   and `peek` names the set as `"set"`), `set:<look>` (a look's whole set: the look, its skin, nameplate,
   emote pack and entrance), `plate:<id>` (a nameplate), `emotes:<pack>` (an emote pack),
-  `entrance:<id>`, `four` (any four skins), `year` (a year as a supporter); an id is 1 to 40 of `a-z`,
+  `entrance:<id>`, `four` (any four skins), `year` (a year as a supporter), since
+  1.3.9 `member:<tier>-<months>` (`supporter`, `streamer` or `venue`, 1 to 24 months; an app from before shows the text); an id is 1 to 40 of `a-z`,
   `0-9`, `-`, not starting with `-`. An app older than a kind keeps such a gift as text: the code,
   where to redeem it and the note. A look's pieces are offered once the looks server lists them (its
   nameplate with the look, its emote pack in `emotes`), on their own Ko-fi item or as an option of the

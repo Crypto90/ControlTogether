@@ -7,6 +7,7 @@ The section of a version becomes the "What's new" part of its release notes
 ## 1.3.9
 
 - **Every membership in the shop, for supporters too.** With a running membership the shop only said that everything is yours; now it shows Supporter, Streamer, Venue and the year as well, to compare them or to change yours. They also have their place on the last tab, now *Memberships*, which only had the year and the four skins. In the apps for computers, phones, tablets and TVs.
+- **Give any membership, for as long as you like.** Until now only a year as a supporter could be given. Now Supporter, Streamer and Venue can be given for 1, 3, 6 or 12 months, or bought for yourself, paid once and without a renewal. The time begins when the code is redeemed, not when you buy it, and after the time somebody has already. A membership you buy never goes into your own by itself any more: it always comes with a code, so a supporter can give one away too.
 
 ## 1.3.8
 
