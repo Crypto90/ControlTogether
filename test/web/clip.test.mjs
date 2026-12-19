@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+//
+// Clips on the page (web/js/clip/) against the app's own code (coplay/src/clip.cpp): what it wrote into
+// clip-vectors.json the page has to make alike, byte for byte: the kept clip's file, its sound, the MP4, the layouts.
+// Run with: node --test test/web/
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import * as C from '../../web/js/clip/core.js';
+import { Mp4Writer, nalUnits } from '../../web/js/clip/mp4.js';
+
+const vectors = JSON.parse(readFileSync(new URL('./clip-vectors.json', import.meta.url)));
+const unhex = (s) => Uint8Array.from(s.match(/../g) || [], (h) => parseInt(h, 16));
+const hex = (b) => Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('');
+const fnv = (values) => values.reduce((sum, v) => Math.imul(sum ^ v, 16777619) >>> 0, 2166136261);
+
+function joined(parts) {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+const PEOPLE = [{ slot: 1, name: 'Nova' }, { slot: 0, name: 'Jörg', self: true }, { slot: 2, name: 'Leo', leftOut: true }];
+
+function fed() {
+  const b = new C.ClipBuffer({ seconds: 2 });
+  b.setOn(true);
+  const tone = (frames, value) => new Float32Array(frames).fill(value / 32768);
+  for (const [what, ms, ...more] of vectors.feed) {
+    if (what === 'people') b.addPeople(PEOPLE, ms);
+    else if (what === 'face') b.addFace(more[0], unhex(more[1]), ms);
+    else if (what === 'config') b.addConfig(0, unhex(more[0]), ms);
+    else if (what === 'video') b.addVideo(0, more[0], unhex(more[1]), ms);
+    else if (what === 'cam') b.addCam(more[0], unhex(more[1]), ms);
+    else if (what === 'talk') b.addTalk(more[0], ms);
+    else if (what === 'game') b.addAudio(C.CLIP_GAME, [tone(2400, more[0]), tone(2400, more[0])], ms);
+    else if (what === 'voice') b.addAudio(C.CLIP_VOICE + more[0], [tone(2400, more[1])], ms);
+  }
+  return b;
+}
+
+test('a kept clip is the same file as the app\'s, and reads back', () => {
+  const clip = fed().take('Hollow Crown', 1790000000123, 5000);
+  const v = vectors.clip;
+  assert.deepEqual([clip.startMs, clip.endMs, clip.pieces.length], [v.start, v.end, v.pieces]);
+  const file = joined(clip.write());
+  assert.equal(file.length, v.size);
+  assert.equal(hex(file.subarray(0, 200)), v.head);
+  assert.equal(fnv(file), v.fnv);
+  const back = C.Clip.read(file);
+  assert.deepEqual([back.game, back.madeMs, back.startMs, back.endMs], ['Hollow Crown', 1790000000123, v.start, v.end]);
+  assert.deepEqual(back.people().map((p) => p.name), ['Jörg', 'Nova', 'Leo']);
+  assert.deepEqual(back.cams(), [1], 'Leo asked to be left out');
+  for (const cut of [0, 5, 20, 40, file.length >> 1, file.length - 1]) assert.throws(() => C.Clip.read(file.subarray(0, cut)));
+});
+
+test('its sound is the app\'s, sample for sample', () => {
+  const clip = fed().take('', 0, 5000);
+  for (const v of vectors.sound) {
+    const mix = C.mixClip(clip, clip.startMs, clip.endMs, v);
+    assert.equal(mix.length, v.samples);
+    assert.deepEqual(v.some.map((_, i) => mix[i * 9601]), v.some);
+    assert.equal(fnv(Array.from(mix, (x) => x & 0xffff)), v.fnv);
+  }
+});
+
+test('the MP4 is the app\'s, byte for byte', () => {
+  const picture = (key, mark, size) => {
+    const out = key ? [0, 0, 0, 1, 0x67, 0x64, 0, 0x28, 0xac, 0, 0, 0, 1, 0x68, 0xee, 0x3c, 0x80] : [];
+    out.push(0, 0, 0, 1, key ? 0x65 : 0x41, mark);
+    for (let i = 0; i < size; i++) out.push(((mark * 7 + i * 13) & 255) | 2);
+    return Uint8Array.from(out);
+  };
+  const w = new Mp4Writer();
+  assert.equal(w.finish(1000), null);
+  w.setVideo(1080, 1920);
+  w.setAudio('aac', 48000, 2, Uint8Array.of(0x11, 0x90), 1024);
+  for (let i = 0; i < 40; i++) {
+    const us = Math.trunc(i * 1000000 / 30) + (i > 20 ? 700000 : 0);
+    assert.equal(w.addVideo(picture(i % 20 === 0, i, 5 + i % 4), us + (i % 3 === 1 ? 33333 : 0), us, i % 20 === 0), true);
+  }
+  for (let i = 0; i < 97; i++) w.addAudio(new Uint8Array(3 + i % 4).fill(i + 1));
+  assert.equal(hex(w.finish(2100000)), vectors.mp4);
+  assert.deepEqual(nalUnits(Uint8Array.of(0, 0, 1, 5, 6, 0, 0, 0, 1, 7, 0, 0)), [[3, 2], [9, 1]]);
+  assert.deepEqual(nalUnits(new Uint8Array(0)), []);
+});
+
+test('every format and layout is laid out as in the app', () => {
+  const close = (a, b, what) => [a.x, a.y, a.w, a.h].forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 0.01, `${what}: ${v} is not ${b[i]}`));
+  const upTo = (n) => Array.from({ length: n }, (_, i) => i);
+  for (const v of vectors.layouts) {
+    const s = C.layOutClip(v.choice, v.game[0], v.game[1], upTo(v.slots), upTo(v.people));
+    const what = JSON.stringify(v.choice) + ' ' + v.slots;
+    assert.deepEqual([s.width, s.height, s.backdrop, s.tiles.length], [...v.size, v.backdrop, v.tiles.length], what);
+    close(s.game, v.at, what + ' game');
+    close(s.part, v.part, what + ' part');
+    close(s.names, v.names, what + ' names');
+    close(s.mark, v.mark, what + ' mark');
+    s.tiles.forEach((t, i) => {
+      assert.deepEqual([t.slot, t.radius, t.text], [v.tiles[i][0], v.tiles[i][2], v.tiles[i][3]], what);
+      close(t.at, v.tiles[i][1], what + ' tile ' + i);
+    });
+  }
+});
+
+test('off it keeps nothing; a long stretch without a key frame grows only to its limit', () => {
+  const b = new C.ClipBuffer({ maxBytes: 1000 });
+  b.addVideo(0, true, new Uint8Array(10), 0);
+  assert.equal(b.take('', 0, 100), null);
+  b.setOn(true);
+  b.addVideo(0, false, new Uint8Array(10), 0);
+  assert.equal(b.ready(100), 0);
+  b.addVideo(0, true, new Uint8Array(10), 100);
+  for (let ms = 120; ms < 40100; ms += 500) b.addVideo(0, false, new Uint8Array(10), ms);
+  assert.equal(b.ready(40100), 30000);
+  assert.equal(b.take('', 0, 40100).length, 30000);
+  b.addVideo(0, false, new Uint8Array(400), 40200);
+  assert.equal(b.ready(40200), 0);
+  b.setOn(false);
+  assert.equal(b.bytes(), 0);
+});
