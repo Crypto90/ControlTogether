@@ -40,7 +40,8 @@ archive() { # name url [sha256]
 	again curl -fsSL --connect-timeout 20 --max-time 300 -o "$work/archive.tar.gz" "$2"
 	[ -z "${3:-}" ] || [ "$(sha256 "$work/archive.tar.gz")" = "$3" ] || { echo "fetch-sources.sh: $2 is not the pinned file" >&2; exit 1; }
 	mkdir "$work/$1"
-	tar xzf "$work/archive.tar.gz" -C "$work/$1" --strip-components=1
+	# (as root, in a container, tar would give the files to the archive's own users)
+	tar xzf "$work/archive.tar.gz" -C "$work/$1" --strip-components=1 --no-same-owner
 	mv "$work/$1" "$DIR/$1"
 }
 checkout() { # name repository commit submodule...
