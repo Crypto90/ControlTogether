@@ -631,6 +631,8 @@ export function openClipDialog(o) {
     element: d,
     close,
     open,
+    /** The answer one came for has the focus; where no video can be made, Close. */
+    focus: () => [shareButton, saveButton, stopOrClose].find((b) => b && !b.disabled).focus(),
     /** A phone's Back: a video under way is stopped, then the page closes. */
     back: () => {
       if (making) making.stopped = true;

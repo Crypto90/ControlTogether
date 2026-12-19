@@ -79,7 +79,10 @@ if logged "Making a video needs" 3; then
   adb logcat -c
   adb shell am start -n $app/.MainActivity --ez remote_test true --es page clip_test > /dev/null
 else
-  # Share… has the focus: left of it is Save video
+  # The remote comes in (Down), to Share…: left of it is Save video
+  adb shell input keyevent KEYCODE_DPAD_DOWN
+  sleep 1
+  shot entered
   adb shell input keyevent KEYCODE_DPAD_LEFT
   sleep 1
   adb shell input keyevent KEYCODE_ENTER

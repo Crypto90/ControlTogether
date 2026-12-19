@@ -151,4 +151,12 @@ window.ctClips = {
   },
 };
 
+// The remote comes into the page: Android's web view puts it on the first button then, the ×, and OK would close it
+let entered = false;
+window.addEventListener('focus', () => {
+  if (entered) return;
+  entered = true;
+  setTimeout(() => open && open.focus(), 50);
+});
+
 post({ type: 'ready' });
