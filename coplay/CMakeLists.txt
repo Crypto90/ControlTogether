@@ -25,6 +25,7 @@ add_library(coplay STATIC
 	include/coplay/blob.h
 	include/coplay/bytes.h
 	include/coplay/client.h
+	include/coplay/clip.h
 	include/coplay/crypto.h
 	include/coplay/desktop.h
 	include/coplay/gamecomputer.h
@@ -50,6 +51,7 @@ add_library(coplay STATIC
 	include/coplay/web.h
 	src/blob.cpp
 	src/client.cpp
+	src/clip.cpp
 	src/crypto.cpp
 	src/desktop.cpp
 	src/friends_crypto.cpp

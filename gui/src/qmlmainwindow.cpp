@@ -9701,6 +9701,13 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
         if (!repeat)
             emit menuRequested();
         return true;
+    case Qt::Key_K:
+        // Keep the last 30 seconds as a clip (clips.h)
+        if (!session)
+            return false;
+        if (!repeat && backend)
+            QMetaObject::invokeMethod(backend->clipsObject(), "save");
+        return true;
     case Qt::Key_T:
         if (session && session->IsCoPlayActive() && !repeat)
             emit chatRequested();

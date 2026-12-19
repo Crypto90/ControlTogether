@@ -12,6 +12,7 @@
 #include "liveplateart.h"
 #include "liveentrances.h"
 #include "gamenight.h"
+#include "clips.h"
 #include "phonetry.h"
 #include "supporterlinks.h"
 #include "livealerts.h"
@@ -511,6 +512,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<QmlMainWindow>(uri, 1, 0, "ChiakiWindow", {});
     qmlRegisterUncreatableType<QmlSettings>(uri, 1, 0, "ChiakiSettings", {});
     qmlRegisterUncreatableType<StreamSession>(uri, 1, 0, "ChiakiSession", {});
+    qmlRegisterUncreatableType<ClipEditor>(uri, 1, 0, "ClipEditor", {});
+    qmlRegisterType<ClipView>(uri, 1, 0, "ClipView");
 
     startupmarks::Mark("the backend begun");
     live_controller = new LiveController(settings, this);
@@ -528,6 +531,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     live_skins = new LiveSkins(settings, this);
     startupmarks::Mark("the controller skins kept");
     game_night = new GameNight(this);
+    clip_shelf = new Clips(settings, this);
+    connect(this, &QmlBackend::sessionChanged, clip_shelf, &Clips::SetSession);
     phone_try = new PhoneTry(this);
     phone_try->SetSettings(settings);
     // Whether it can be tried here is up to the settings (browsers, the meeting point, the relay)
@@ -1125,6 +1130,7 @@ void QmlBackend::profileChanged()
     settings_allocd = true;
     settings = settings_copy;
     phone_try->SetSettings(settings);
+    clip_shelf->SetSettings(settings);
     emit hostsChanged();
     updateControllerMappings();
     connect(settings, &Settings::RegisteredHostsUpdated, this, &QmlBackend::hostsChanged);
@@ -1898,6 +1904,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         session = new StreamSession(session_info, this);
         // The evening's moments: this session feeds them while it runs (a reconnect goes on with them)
         session->SetGameNight(game_night);
+        // Clips keep its last seconds from the first picture on, which is a whole one
+        clip_shelf->SetSession(session);
         // Friends may control this computer: who is a friend, and the keys that ask them
         session->SetFriends(friends_client);
         // The room's memory was for this one alone: the next one after it takes the room as it is then

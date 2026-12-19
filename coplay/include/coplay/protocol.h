@@ -239,6 +239,14 @@ enum class PacketType : uint8_t
 	 * know it pass it on or ignore it, and an emote of a pack an app does not know is not shown.
 	 */
 	Emote = 0x38,
+	/**
+	 * guest -> host, from 1.4.0: this player saved a clip of the last seconds (ClipNews without its slot),
+	 * for the note everybody reads. Sent twice, a moment apart; the host acts on each `id` once. Nothing of
+	 * the clip goes anywhere: it is on the player's own device. Older hosts ignore it.
+	 */
+	ClipUp = 0x39,
+	/** host -> guest, from 1.4.0: somebody saved a clip, the host itself too (ClipNews), to everybody. Like Emote. */
+	Clip = 0x3a,
 
 	Bye = 0x40,             // both directions
 	BlobRequest = 0x41,     // both directions
@@ -1503,6 +1511,30 @@ struct Emote
 
 void WriteEmote(ByteWriter &w, const Emote &e);
 bool ReadEmote(ByteReader &r, Emote &e);
+
+/** Somebody saved a clip (docs/clips.md): so that everybody in it knows. */
+struct ClipNews
+{
+	/** Who: 0 the host. A guest's own ClipUp leaves it out. */
+	uint8_t slot = 0;
+	/** The sender's own count. */
+	uint16_t id = 0;
+	/** How long it is. */
+	uint8_t seconds = 0;
+};
+
+void WriteClipUp(ByteWriter &w, const ClipNews &c);
+bool ReadClipUp(ByteReader &r, ClipNews &c);
+void WriteClipNews(ByteWriter &w, const ClipNews &c);
+bool ReadClipNews(ByteReader &r, ClipNews &c);
+
+/** One of the small news that are sent twice (an emote, a saved clip): the second one waits for its time. */
+struct RepeatedNews
+{
+	uint64_t at_ms = 0;
+	PacketType type = PacketType::Emote;
+	std::vector<uint8_t> payload;
+};
 
 /**
  * One piece of a webcam picture. Pictures do not depend on each other, so a

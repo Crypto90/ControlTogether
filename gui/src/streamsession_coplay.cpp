@@ -726,6 +726,7 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	callbacks.on_emote = [this](const coplay::Emote &e) {
 		QMetaObject::invokeMethod(this, [this, e] { CoPlayOnEmote(e); }, Qt::QueuedConnection);
 	};
+	callbacks.on_clip = [this](const coplay::ClipNews &news) { ClipToldBy(news); };
 	ChiakiLog *session_log = GetChiakiLog();
 	callbacks.on_log = [session_log](const std::string &line) {
 		CHIAKI_LOGI(session_log, "Play Together: %s", line.c_str());
@@ -3235,6 +3236,7 @@ bool StreamSession::CoPlayVideoSampleCb(uint8_t *buf, size_t buf_size, int32_t f
 	auto self = static_cast<StreamSession *>(user);
 	// For noticing a console that stays connected but stopped sending, see CheckVideoStalled()
 	self->last_video_ms = chiaki_time_now_monotonic_ms();
+	self->ClipVideo(self->coplay ? self->coplay->console_stream.codec : coplay::VideoCodec::H264, buf, buf_size);
 	// Before decoding: the guests get the stream exactly as the console sent it
 	if(self->coplay && self->coplay->host)
 	{
@@ -3470,9 +3472,11 @@ void StreamSession::CoPlayStartGuest()
 	callbacks.on_video_config = [this, feed_decoder](const uint8_t *data, size_t size) {
 		// The host may switch us between its pictures, which may differ in codec
 		CoPlayGuestCodecFor(data, size);
+		ClipVideo(CoPlayGuestCodec(), data, size);
 		feed_decoder(data, size, 0, false);
 	};
 	callbacks.on_video_frame = [this, feed_decoder](const coplay::AssembledFrame &frame) {
+		ClipVideo(CoPlayGuestCodec(), frame.data.data(), frame.data.size());
 		feed_decoder(frame.data.data(), frame.data.size(), static_cast<int32_t>(frame.frames_lost), frame.recovered);
 
 		// The numbers shown in the stream overlay; they belong to our own thread
@@ -3834,6 +3838,7 @@ void StreamSession::CoPlayStartGuest()
 	callbacks.on_emote = [this](const coplay::Emote &e) {
 		QMetaObject::invokeMethod(this, [this, e] { CoPlayOnEmote(e); }, Qt::QueuedConnection);
 	};
+	callbacks.on_clip = [this](const coplay::ClipNews &news) { ClipToldBy(news); };
 	callbacks.on_disconnected = [this](coplay::DisconnectReason reason) {
 		// On the receiving thread, which ends as soon as this returns
 		bool lost = reason == coplay::DisconnectReason::Timeout || reason == coplay::DisconnectReason::HostReconnecting;
@@ -4340,6 +4345,7 @@ void StreamSession::CoPlayStartMedia()
 			coplay->cam_jpeg[slot] = jpeg;
 			coplay->cam_serial[slot]++;
 		}
+		ClipCam(slot, jpeg);
 		CoPlayCamProvider::Set(slot, image);
 		coplay->cam_serial_total++;
 		emit CoPlayCamChanged();
@@ -4639,6 +4645,7 @@ void StreamSession::CoPlayOnCamFrame(int slot, const QByteArray &jpeg)
 	// On a network thread; decoding the picture is work for ours
 	if(!coplay->show_cams)
 		return;
+	ClipCam(slot, jpeg);
 	QMetaObject::invokeMethod(this, [this, slot, jpeg] {
 		if(!coplay)
 			return;
@@ -4662,6 +4669,8 @@ void StreamSession::CoPlaySyncPlayers(const QVariantList &players)
 	// and whoever takes over a place must not inherit the old voice
 	if(!coplay)
 		return;
+	ClipPlayers(players);
+	coplay->voice->SetOwnSlot(CoPlayOwnSlot());
 	bool present[VoiceChat::kMaxPlayers] = {};
 	bool camera[VoiceChat::kMaxPlayers] = {};
 	uint32_t not_in_streams = 0;
@@ -4690,6 +4699,7 @@ void StreamSession::CoPlaySyncPlayers(const QVariantList &players)
 			{
 				coplay->cam_serial.remove(slot);
 				CoPlayCamProvider::Clear(slot);
+				ClipCam(slot, QByteArray());
 				cams_changed = true;
 			}
 		}
@@ -4733,6 +4743,7 @@ void StreamSession::CoPlayMediaTick()
 	if(talking != coplay->talking)
 	{
 		coplay->talking = talking;
+		ClipTalking(talking);
 		emit CoPlayTalkingChanged();
 	}
 }

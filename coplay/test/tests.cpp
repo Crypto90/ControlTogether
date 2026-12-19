@@ -7,6 +7,7 @@
 
 #include <coplay/blob.h>
 #include <coplay/client.h>
+#include <coplay/clip.h>
 #include <coplay/desktop.h>
 #include <coplay/friends_crypto.h>
 #include <coplay/gamecomputer.h>
@@ -1693,6 +1694,7 @@ struct TestHost
 	std::vector<ChatMessage> chats;
 	std::vector<BlobRef> chat_images;
 	std::vector<Emote> emotes;
+	std::vector<ClipNews> clips;
 	/** Guests that proved who they are on the friends list (on_friend_proven): slot, fingerprint. */
 	std::vector<std::pair<uint8_t, std::array<uint8_t, 16>>> friends_proven;
 	/** Called after a proof is recorded, as the app's own decision would be (whether it is a friend). */
@@ -1768,6 +1770,10 @@ struct TestHost
 			std::lock_guard<std::mutex> lock(mutex);
 			emotes.push_back(e);
 		};
+		cb.on_clip = [this](const ClipNews &c) {
+			std::lock_guard<std::mutex> lock(mutex);
+			clips.push_back(c);
+		};
 		cb.on_friend_proven = [this](uint8_t slot, const std::string &, const std::array<uint8_t, 16> &fp) {
 			std::function<void(uint8_t, const std::array<uint8_t, 16> &)> then;
 			{
@@ -1806,6 +1812,11 @@ struct TestHost
 		std::lock_guard<std::mutex> lock(mutex);
 		return emotes;
 	}
+	std::vector<ClipNews> Clips()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return clips;
+	}
 };
 
 struct TestGuest
@@ -1832,6 +1843,7 @@ struct TestGuest
 	std::vector<BlobRef> chat_images;
 	std::vector<PictureState> pictures;
 	std::vector<Emote> emotes;
+	std::vector<ClipNews> clips;
 
 	~TestGuest() { client->Stop(); } // callbacks use the members below
 
@@ -1935,6 +1947,10 @@ struct TestGuest
 				std::lock_guard<std::mutex> lock(mutex);
 				emotes.push_back(e);
 			};
+			cb.on_clip = [this](const ClipNews &c) {
+				std::lock_guard<std::mutex> lock(mutex);
+				clips.push_back(c);
+			};
 			client->Start(cb);
 		}
 		return ok;
@@ -1971,6 +1987,11 @@ struct TestGuest
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		return emotes;
+	}
+	std::vector<ClipNews> Clips()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return clips;
 	}
 
 	size_t CamCount(int slot = -1)
@@ -15788,6 +15809,32 @@ TEST(net_emotes_reach_everybody_once)
 	CHECK(b.Emotes().size() == 4);
 }
 
+TEST(net_a_saved_clip_is_told_to_everybody_once)
+{
+	TestHost h;
+	TestGuest a(h.MakeInvite(), "Ann");
+	TestGuest b(h.MakeInvite(), "Ben");
+	CHECK(a.Connect() && b.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	const uint8_t sa = a.client->Welcome().slot;
+	const auto count = [](const std::vector<ClipNews> &clips, uint8_t slot, uint8_t seconds) {
+		return std::count_if(clips.begin(), clips.end(), [=](const ClipNews &c) { return c.slot == slot && c.seconds == seconds; });
+	};
+	// Ann's: to Ben and the host, each once though sent twice; to herself it is no news
+	a.client->TellClip(30);
+	CHECK(WaitFor([&] { return count(b.Clips(), sa, 30) == 1 && count(h.Clips(), sa, 30) == 1; }, 1000));
+	SleepMs(3 * kEmoteRepeatMs + 100);
+	CHECK(count(b.Clips(), sa, 30) == 1 && count(h.Clips(), sa, 30) == 1 && a.Clips().empty());
+	// The host's own, to everybody
+	h.host->TellClip(12);
+	CHECK(WaitFor([&] { return count(a.Clips(), 0, 12) == 1 && count(b.Clips(), 0, 12) == 1; }, 1000));
+	SleepMs(3 * kEmoteRepeatMs + 100);
+	CHECK(a.Clips().size() == 1 && b.Clips().size() == 2 && h.Clips().size() == 1);
+	// Emotes go on as before beside it
+	CHECK(a.client->SendEmote(kFreeEmotePack, 2));
+	CHECK(WaitFor([&] { return CountEmotes(b.Emotes(), sa, "free", 2) == 1; }, 1000));
+}
+
 TEST(net_host_passes_one_emote_a_second_of_each_player_and_each_once)
 {
 	TestHost h;
@@ -16130,6 +16177,403 @@ TEST(net_try_room)
 	off.page_url = "https://play.example/";
 	TryRoom closed(off, nullptr);
 	CHECK(!closed.Start(&error) && error.find("meeting point") != std::string::npos);
+}
+
+// ------------------------------------------------------------------ clips (coplay/clip.h)
+
+/** A picture as an encoder gives it: parameter sets before a whole one, and something to tell it by. */
+static std::vector<uint8_t> ClipPicture(bool key, uint8_t mark, size_t size)
+{
+	std::vector<uint8_t> out;
+	const auto nal = [&out](std::vector<uint8_t> body) {
+		out.insert(out.end(), { 0, 0, 0, 1 });
+		out.insert(out.end(), body.begin(), body.end());
+	};
+	if(key)
+	{
+		nal({ 0x67, 0x42, 0x00, 0x28, 0x95, 0xa0 });
+		nal({ 0x68, 0xce, 0x3c, 0x80 });
+	}
+	std::vector<uint8_t> slice(size, 0xaa);
+	slice[0] = key ? 0x65 : 0x41;
+	slice[1] = mark;
+	nal(slice);
+	return out;
+}
+
+static std::vector<int16_t> Tone(size_t frames, uint32_t channels, int16_t value)
+{
+	return std::vector<int16_t>(frames * channels, value);
+}
+
+static void FeedClip(ClipBuffer &buffer, uint64_t from, uint64_t to, uint64_t key_every)
+{
+	const uint8_t config[] = { 0, 0, 0, 1, 0x67, 0x42, 0, 0x28, 0, 0, 0, 1, 0x68, 0xce };
+	for(uint64_t ms = from; ms < to; ms += 20)
+	{
+		const bool key = (ms - from) % key_every == 0;
+		if(key && ms == from)
+			buffer.Config(VideoCodec::H264, 1920, 1080, config, sizeof(config), ms);
+		const auto picture = ClipPicture(key, static_cast<uint8_t>(ms / 20), 1000);
+		buffer.Video(VideoCodec::H264, key, picture.data(), picture.size(), ms);
+		const auto game = Tone(960, 2, 1000);
+		buffer.Audio(kClipGame, game.data(), 960, 2, 48000, ms);
+	}
+}
+
+TEST(clip_buffer_keeps_whole_stretches)
+{
+	ClipBuffer buffer;
+	const uint8_t jpeg[] = { 0xff, 0xd8, 0xff, 0xd9 };
+	// Off, it keeps nothing
+	FeedClip(buffer, 1000, 3000, 1000);
+	CHECK(buffer.Bytes() == 0 && buffer.Ready(3000) == 0 && !buffer.Take("", 0, 3000));
+	buffer.SetOn(true);
+	// Nothing can be shown before the first whole picture
+	const auto delta = ClipPicture(false, 1, 100);
+	buffer.Video(VideoCodec::H264, false, delta.data(), delta.size(), 900);
+	CHECK(!buffer.Take("", 0, 1000) && buffer.KeyAge(1000) == 0);
+	ClipPerson me, nova, leo;
+	me.name = "Alex";
+	me.self = true;
+	nova.slot = 1;
+	nova.name = "Nova";
+	leo.slot = 2;
+	leo.name = "Leo";
+	leo.left_out = true;
+	buffer.People({ nova, me, leo }, 1000);
+	buffer.Cam(1, jpeg, sizeof(jpeg), 1000);
+	buffer.Cam(2, jpeg, sizeof(jpeg), 1000);
+	FeedClip(buffer, 1000, 101000, 12000);
+	CHECK(buffer.Ready(101000) == 30000);
+	const auto clip = buffer.Take("Hollow Crown", 1234567, 101000);
+	CHECK(clip != nullptr);
+	if(!clip)
+		return;
+	// 30 seconds to show, and the pictures from the key frame before them
+	CHECK(clip->Length() == 30000);
+	CHECK(clip->start_ms > 0 && clip->start_ms <= 12000);
+	bool first = true;
+	uint32_t last = 0;
+	size_t pictures = 0;
+	bool in_order = true;
+	for(const ClipPiece &p : clip->pieces)
+	{
+		in_order = in_order && p.ms >= last;
+		last = static_cast<uint32_t>(p.ms);
+		if(p.kind != ClipPieceKind::Video)
+			continue;
+		if(first)
+			CHECK(p.flags & kClipKey);
+		first = false;
+		pictures++;
+	}
+	CHECK(in_order && pictures >= 1500 && pictures <= 2100);
+	// What still held when it began came along: who was there, and Nova's webcam (Leo is left out of everything)
+	const auto people = clip->People();
+	CHECK(people.size() == 3 && people[0].name == "Alex" && people[0].self && people[2].left_out);
+	CHECK(clip->Cams() == std::vector<uint8_t>{ 1 });
+	// About 30 to 42 seconds of pictures are kept, not the whole 100
+	CHECK(buffer.Bytes() < 45u * 50u * (1100u + 3840u));
+	// Another size of picture: what was is of no use any more
+	const uint8_t config[] = { 0, 0, 0, 1, 0x67 };
+	buffer.Config(VideoCodec::H264, 1280, 720, config, sizeof(config), 101000);
+	CHECK(buffer.Ready(101000) == 0);
+	buffer.SetOn(false);
+	CHECK(buffer.Bytes() == 0);
+}
+
+TEST(clip_buffer_without_key_frames)
+{
+	// A PlayStation may send no key frame for a long time: the stretch grows, up to the limit
+	ClipBuffer::Limits limits;
+	limits.max_bytes = 12 * 1024 * 1024;
+	ClipBuffer buffer(limits);
+	buffer.SetOn(true);
+	FeedClip(buffer, 1000, 41000, 1000000);
+	CHECK(buffer.Ready(41000) == 30000 && buffer.KeyAge(41000) == 40000);
+	const auto clip = buffer.Take("", 0, 41000);
+	CHECK(clip && clip->start_ms == 10000 && clip->Length() == 30000);
+	// Over the limit it begins again with the next whole picture, rather than growing for ever
+	const auto big = ClipPicture(false, 1, 11 * 1024 * 1024);
+	buffer.Video(VideoCodec::H264, false, big.data(), big.size(), 41000);
+	CHECK(buffer.Ready(41000) == 0 && buffer.Bytes() <= limits.max_bytes);
+	const auto delta = ClipPicture(false, 1, 100);
+	buffer.Video(VideoCodec::H264, false, delta.data(), delta.size(), 41020);
+	CHECK(buffer.Ready(42000) == 0);
+	const auto key = ClipPicture(true, 1, 100);
+	buffer.Video(VideoCodec::H264, true, key.data(), key.size(), 42000);
+	CHECK(buffer.Ready(43000) == 1000);
+}
+
+TEST(clip_file_round)
+{
+	ClipBuffer buffer;
+	buffer.SetOn(true);
+	ClipPerson me;
+	me.slot = 3;
+	me.name = "J\xc3\xb6rg";
+	me.self = true;
+	buffer.People({ me }, 1000);
+	buffer.Talk(8, 1500);
+	FeedClip(buffer, 1000, 4000, 1000);
+	const auto clip = buffer.Take("Astral Drift", 1790000000123ull, 4000);
+	CHECK(clip != nullptr);
+	if(!clip)
+		return;
+	std::vector<uint8_t> file;
+	CHECK(clip->Write([&file](const void *data, size_t size) {
+		const uint8_t *p = static_cast<const uint8_t *>(data);
+		file.insert(file.end(), p, p + size);
+		return true;
+	}));
+	Clip back;
+	std::string error;
+	CHECK(Clip::Read(file.data(), file.size(), back, &error));
+	CHECK(back.game == "Astral Drift" && back.made_ms == 1790000000123ull && back.start_ms == clip->start_ms && back.end_ms == clip->end_ms);
+	CHECK(back.pieces.size() == clip->pieces.size());
+	bool same = back.pieces.size() == clip->pieces.size();
+	for(size_t i = 0; same && i < back.pieces.size(); i++)
+		same = back.pieces[i].kind == clip->pieces[i].kind && back.pieces[i].ms == clip->pieces[i].ms && *back.pieces[i].data == *clip->pieces[i].data;
+	CHECK(same);
+	CHECK(back.People().size() == 1 && back.People()[0].name == "J\xc3\xb6rg");
+	// Cut off anywhere, it says so and does not read on
+	for(size_t cut : { size_t(0), size_t(5), size_t(20), size_t(40), file.size() / 2, file.size() - 1 })
+		CHECK(!Clip::Read(file.data(), cut, back, &error) && !error.empty());
+	// A disk that is full
+	int left = 5;
+	CHECK(!clip->Write([&left](const void *, size_t) { return left-- > 0; }));
+}
+
+TEST(clip_sound)
+{
+	Clip clip;
+	clip.end_ms = 2000;
+	const auto add = [&clip](uint8_t track, uint32_t ms, size_t frames, uint32_t channels, int16_t value) {
+		ClipPiece p;
+		p.kind = ClipPieceKind::Audio;
+		p.track = track;
+		p.width = static_cast<uint16_t>(channels);
+		p.ms = ms;
+		std::vector<uint8_t> bytes;
+		for(size_t i = 0; i < frames * channels; i++)
+		{
+			bytes.push_back(static_cast<uint8_t>(value & 0xff));
+			bytes.push_back(static_cast<uint8_t>((value >> 8) & 0xff));
+		}
+		p.data = std::make_shared<const std::vector<uint8_t>>(bytes);
+		clip.pieces.push_back(p);
+	};
+	const auto at = [](const std::vector<int16_t> &mix, uint32_t ms) { return mix[static_cast<size_t>(ms) * 48 * 2]; };
+	// 20 ms each, as they come over a network: a little early, a little late, and without a seam all the same
+	for(uint32_t i = 0; i < 50; i++)
+		add(kClipGame, i * 20 + (i % 3) * 7, 960, 2, 1000);
+	// Nova talks from 1.2 s on, for a fifth of a second
+	for(uint32_t i = 0; i < 10; i++)
+		add(kClipVoice + 1, 1200 + i * 20, 960, 1, 2000);
+	std::stable_sort(clip.pieces.begin(), clip.pieces.end(), [](const ClipPiece &a, const ClipPiece &b) { return a.ms < b.ms; });
+	auto mix = MixClip(clip, 0, 2000, ClipSound());
+	CHECK(mix.size() == 2000 * 48 * 2);
+	bool whole = true;
+	for(uint32_t i = 100; i < 990 * 48; i++)
+		whole = whole && mix[i * 2] == 1000 && mix[i * 2 + 1] == 1000;
+	CHECK(whole);
+	CHECK(at(mix, 1100) == 0 && at(mix, 1250) == 2000 && at(mix, 1500) == 0);
+	// Only a part of it, and without the voices or the game
+	CHECK(at(MixClip(clip, 1000, 1400, ClipSound()), 250) == 2000);
+	ClipSound quiet;
+	quiet.voices = false;
+	CHECK(at(MixClip(clip, 0, 2000, quiet), 1250) == 0);
+	quiet.voices = true;
+	quiet.game = false;
+	CHECK(at(MixClip(clip, 0, 2000, quiet), 500) == 0);
+	// Whoever asked to be left out is not heard
+	ClipPerson nova;
+	nova.slot = 1;
+	nova.left_out = true;
+	ClipPiece people;
+	people.kind = ClipPieceKind::People;
+	people.data = std::make_shared<const std::vector<uint8_t>>(WriteClipPeople({ nova }));
+	clip.pieces.push_back(people);
+	CHECK(at(MixClip(clip, 0, 2000, ClipSound()), 1250) == 0);
+	// Loud together is bent, never turned around
+	clip.pieces.clear();
+	add(kClipGame, 0, 4800, 2, 30000);
+	add(kClipVoice, 0, 4800, 1, 30000);
+	mix = MixClip(clip, 0, 100, ClipSound());
+	CHECK(at(mix, 50) > 30000);
+	// 32 kHz is made 48, and a heap after a stall is not stretched out
+	ClipBuffer buffer;
+	buffer.SetOn(true);
+	const auto key = ClipPicture(true, 0, 10);
+	buffer.Video(VideoCodec::H264, true, key.data(), key.size(), 1000);
+	const auto tone = Tone(640, 1, 500);
+	for(int i = 0; i < 100; i++)
+		buffer.Audio(kClipGame, tone.data(), 640, 1, 32000, 1000);
+	buffer.Audio(kClipGame, tone.data(), 640, 1, 32000, 3000);
+	const auto heap = buffer.Take("", 0, 4000);
+	CHECK(heap != nullptr);
+	if(heap)
+	{
+		mix = MixClip(*heap, 0, 3000, ClipSound());
+		CHECK(at(mix, 100) == 500 && at(mix, 1000) == 0 && at(mix, 2010) == 500);
+	}
+}
+
+TEST(clip_layouts)
+{
+	const auto inside = [](const ClipScene &s) {
+		for(const ClipTile &t : s.tiles)
+		{
+			if(t.at.x < -0.5f || t.at.y < -0.5f || t.at.w < 100 || t.at.h < 60 || t.at.x + t.at.w > s.width + 0.5f || t.at.y + t.at.h > s.height + 0.5f)
+				return false;
+		}
+		for(size_t a = 0; a < s.tiles.size(); a++)
+		{
+			for(size_t b = a + 1; b < s.tiles.size(); b++)
+			{
+				const ClipRect &p = s.tiles[a].at, &q = s.tiles[b].at;
+				if(p.x < q.x + q.w - 1 && q.x < p.x + p.w - 1 && p.y < q.y + q.h - 1 && q.y < p.y + p.h - 1)
+					return false;
+			}
+		}
+		return s.game_part.x >= 0 && s.game_part.y >= 0 && s.game_part.x + s.game_part.w <= 1.001f && s.game_part.y + s.game_part.h <= 1.001f;
+	};
+	for(uint8_t n = 0; n <= 16; n++)
+	{
+		std::vector<uint8_t> slots;
+		for(uint8_t i = 0; i < n; i++)
+			slots.push_back(i);
+		for(ClipFormat format : { ClipFormat::Wide, ClipFormat::Upright })
+		{
+			for(ClipLayout layout : { ClipLayout::Friends, ClipLayout::Whole, ClipLayout::Game })
+			{
+				for(const auto &size : { std::pair<uint32_t, uint32_t>(1920, 1080), { 1280, 800 }, { 3440, 1440 }, { 1440, 1080 }, { 0, 0 } })
+				{
+					ClipChoice choice;
+					choice.format = format;
+					choice.layout = layout;
+					choice.focus = n / 16.0f;
+					CHECK(inside(LayOutClip(choice, size.first, size.second, slots, slots)));
+				}
+			}
+		}
+	}
+	ClipChoice choice;
+	choice.format = ClipFormat::Upright;
+	const std::vector<uint8_t> four = { 0, 1, 2, 3 };
+	ClipScene s = LayOutClip(choice, 1920, 1080, four, four);
+	CHECK(s.width == 1080 && s.height == 1920 && s.tiles.size() == 4 && s.game.h == 1110 && !s.backdrop);
+	// Nobody has a webcam on: their own pictures; without pictures of them, the game alone
+	CHECK(LayOutClip(choice, 1920, 1080, {}, four).tiles.size() == 4);
+	choice.cams = false;
+	s = LayOutClip(choice, 1920, 1080, four, four);
+	CHECK(s.tiles.empty() && s.game.h == 1920 && s.names.h > 0);
+	choice.cams = true;
+	choice.layout = ClipLayout::Whole;
+	s = LayOutClip(choice, 1920, 1080, four, four);
+	CHECK(s.backdrop && s.game.h == 607.5f && s.tiles.size() == 4 && s.tiles[0].at.y < s.game.y && s.tiles[3].at.y > s.game.y);
+	choice.format = ClipFormat::Wide;
+	s = LayOutClip(choice, 1920, 1080, four, four);
+	CHECK(s.width == 1920 && s.game.w == 1920 && s.tiles.size() == 4 && s.tiles[3].at.x + s.tiles[3].at.w < 1920);
+}
+
+TEST(clip_mp4)
+{
+	Mp4Writer none;
+	CHECK(none.Finish(1000).empty());
+	Mp4Writer writer;
+	writer.SetVideo(1080, 1920, {}, {});
+	writer.SetAudio(48000, 2, { 0x11, 0x90 }, 1024);
+	// Pictures at uneven times, with a hole of a second in them, and sound through all of it
+	std::vector<int64_t> times;
+	for(int64_t us = 0; us < 3000000; us += 33333)
+	{
+		if(us > 1000000 && us < 2000000)
+			continue;
+		times.push_back(us);
+	}
+	for(size_t i = 0; i < times.size(); i++)
+	{
+		const auto picture = ClipPicture(i % 30 == 0, static_cast<uint8_t>(i), 50 + i);
+		CHECK(writer.AddVideo(picture.data(), picture.size(), times[i], times[i], i % 30 == 0));
+	}
+	for(int i = 0; i < 141; i++)
+	{
+		const std::vector<uint8_t> frame(20 + static_cast<size_t>(i % 7), static_cast<uint8_t>(i));
+		writer.AddAudio(frame.data(), frame.size());
+	}
+	const std::vector<uint8_t> file = writer.Finish(3000000);
+	const auto u32 = [&file](size_t at) { return static_cast<uint32_t>(file[at] << 24 | file[at + 1] << 16 | file[at + 2] << 8 | file[at + 3]); };
+	// The boxes one after the other fill the file: ftyp, moov, mdat
+	std::vector<std::string> names;
+	for(size_t at = 0; at + 8 <= file.size(); at += u32(at))
+	{
+		names.emplace_back(file.begin() + static_cast<std::ptrdiff_t>(at) + 4, file.begin() + static_cast<std::ptrdiff_t>(at) + 8);
+		if(u32(at) < 8)
+			break;
+	}
+	CHECK((names == std::vector<std::string>{ "ftyp", "moov", "mdat" }));
+	// Every sample is where the index says: read back through stsc, stsz and stco of each track
+	const std::function<std::vector<size_t>(size_t, size_t, const std::string &)> find = [&](size_t from, size_t to, const std::string &type) {
+		std::vector<size_t> out;
+		for(size_t at = from; at + 8 <= to && u32(at) >= 8; at += u32(at))
+		{
+			const std::string name(file.begin() + static_cast<std::ptrdiff_t>(at) + 4, file.begin() + static_cast<std::ptrdiff_t>(at) + 8);
+			if(name == type)
+				out.push_back(at);
+			if(name == "moov" || name == "trak" || name == "mdia" || name == "minf" || name == "stbl")
+			{
+				for(size_t inner : find(at + 8, at + u32(at), type))
+					out.push_back(inner);
+			}
+		}
+		return out;
+	};
+	const auto stsz = find(0, file.size(), "stsz"), stsc = find(0, file.size(), "stsc"), stco = find(0, file.size(), "stco"), stts = find(0, file.size(), "stts");
+	CHECK(stsz.size() == 2 && stsc.size() == 2 && stco.size() == 2 && stts.size() == 2);
+	if(stsz.size() != 2 || stsc.size() != 2 || stco.size() != 2 || stts.size() != 2)
+		return;
+	for(int track = 0; track < 2; track++)
+	{
+		const uint32_t samples = u32(stsz[track] + 16), chunks = u32(stco[track] + 12), runs = u32(stsc[track] + 12);
+		CHECK(samples == (track ? 141u : times.size()));
+		uint32_t sample = 0;
+		bool right = true;
+		for(uint32_t c = 0; c < chunks; c++)
+		{
+			uint32_t count = 0;
+			for(uint32_t r = 0; r < runs; r++)
+			{
+				if(u32(stsc[track] + 16 + r * 12) <= c + 1)
+					count = u32(stsc[track] + 20 + r * 12);
+			}
+			size_t at = u32(stco[track] + 16 + c * 4);
+			for(uint32_t i = 0; i < count && sample < samples; i++, sample++)
+			{
+				const uint32_t size = u32(stsz[track] + 20 + sample * 4);
+				if(at + size > file.size())
+				{
+					right = false;
+					break;
+				}
+				// A picture: its length, then the slice with its mark; its parameter sets are in the index
+				right = right && (track ? file[at] == static_cast<uint8_t>(sample) && size == 20 + sample % 7
+					: u32(at) == size - 4 && (file[at + 4] == 0x65 || file[at + 4] == 0x41) && file[at + 5] == static_cast<uint8_t>(sample));
+				at += size;
+			}
+		}
+		CHECK(right && sample == samples);
+		// The lengths add up to the whole: three seconds of pictures, the sound's frames
+		uint64_t sum = 0;
+		for(uint32_t r = 0; r < u32(stts[track] + 12); r++)
+			sum += static_cast<uint64_t>(u32(stts[track] + 16 + r * 8)) * u32(stts[track] + 20 + r * 8);
+		CHECK(sum == (track ? 141u * 1024u : 270000u));
+	}
+	CHECK(NalUnits(nullptr, 0).empty());
+	const uint8_t odd[] = { 0, 0, 1, 5, 6, 0, 0, 0, 1, 7, 0, 0 };
+	const auto units = NalUnits(odd, sizeof(odd));
+	CHECK(units.size() == 2 && units[0].first == 3 && units[0].second == 2 && units[1].first == 9 && units[1].second == 1);
 }
 
 int main(int argc, char **argv)

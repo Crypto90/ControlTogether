@@ -332,6 +332,9 @@ BackendBase {
         function refresh() {}
     }
     // Your game night (gamenight.h): nothing is counted here; gamenight.qml gives the picker its evening
+    clips: ClipsBase {
+        wanted: true
+    }
     gameNight: QtObject {
         property bool running: false
         function start() {}

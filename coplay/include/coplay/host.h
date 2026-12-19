@@ -328,6 +328,8 @@ struct HostCallbacks
 	std::function<void()> on_chat_marks;
 	/** Somebody's emote, passed on to everybody; the host's own (SendEmote()) too. */
 	std::function<void(const Emote &)> on_emote;
+	/** A guest saved a clip (protocol.h, ClipNews): passed on to everybody. */
+	std::function<void(const ClipNews &)> on_clip;
 	/** What Host::Reach() says has changed. */
 	std::function<void()> on_reach_changed;
 	/**
@@ -488,6 +490,8 @@ class Host
 		 * after the last one, or is no emote
 		 */
 		bool SendEmote(const std::string &pack, uint8_t index);
+		/** The host saved a clip of the last `seconds`: every guest is told. */
+		void TellClip(uint8_t seconds);
 		/** The picture of a link preview, or null if it is not (yet) here. */
 		BlobData ChatImage(const BlobHash &hash);
 		/** The host has read the chat up to this message. */
@@ -778,6 +782,10 @@ class Host
 			bool have_emote = false;
 			uint16_t last_emote_id = 0;
 			uint64_t last_emote_ms = 0;
+			/** Its last ClipUp: told twice, and passed on at most once in two seconds. */
+			bool have_clip = false;
+			uint16_t last_clip_id = 0;
+			uint64_t last_clip_ms = 0;
 			std::set<std::string> emote_packs;
 			/** The number of the last ControlUp acted on. */
 			bool have_control_seq = false;
@@ -862,6 +870,7 @@ class Host
 			std::vector<std::pair<uint8_t, std::vector<uint8_t>>> cams;  // slot, picture
 			std::vector<ChatMessage> chats;
 			std::vector<Emote> emotes;
+			std::vector<ClipNews> clips;
 			std::vector<BlobRef> chat_images;
 			bool chat_marks_changed = false;
 			std::vector<KeyMouseUpdate> key_mouse;
@@ -1013,7 +1022,9 @@ class Host
 		void SendChatTo(Guest &g, uint32_t seq, uint64_t now_ms, bool history);
 		/** An emote to everybody (now and once more in kEmoteRepeatMs) and to the host's app. */
 		void PassEmote(const Emote &e, uint64_t now_ms, Deferred &d);
-		void SendEmoteToAll(const std::vector<uint8_t> &payload);
+		/** Small news to every guest (an emote, a saved clip), once more in a moment for whoever lost it. */
+		void SendNewsToAll(PacketType type, const std::vector<uint8_t> &payload);
+		void PassNews(PacketType type, const std::vector<uint8_t> &payload, uint64_t now_ms);
 		void RepeatEmotes(uint64_t now_ms);
 		void ResendChats(uint64_t now_ms);
 		/** Keeps the pictures of link previews to a few. */
@@ -1145,7 +1156,8 @@ class Host
 		uint16_t own_emote_id = 0;
 		uint64_t own_emote_ms = 0;
 		bool own_emote_sent = false;
-		std::vector<std::pair<uint64_t, std::vector<uint8_t>>> emote_repeats;
+		std::vector<RepeatedNews> emote_repeats;
+		uint16_t own_clip_id = 0;
 		BlobStore chat_blobs;
 		std::deque<BlobHash> chat_blob_order;
 		std::map<BlobHash, uint32_t> chat_blob_from; // picture -> conn_id of the guest that has it

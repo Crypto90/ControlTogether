@@ -791,6 +791,67 @@ Item {
         onOpen: root.showGameNight()
     }
 
+    // Clips (docs/clips.md): the note that one was kept, and the page to cut it and make its video
+    ClipDialog {
+        id: clipDialog
+    }
+
+    ClipNote {
+        id: clipNote
+        playing: !!Chiaki.session
+        above: gameNightNote
+        onOpen: (id) => root.showClip(id)
+    }
+
+    /** One of the kept clips, the newest without an id. */
+    function showClip(id) {
+        const kept = Chiaki.clips.kept;
+        if (kept.length > 0)
+            clipDialog.show(id || kept[0].id);
+    }
+
+    /** The clips of this session that nobody has opened yet: said once more when it is over. */
+    property var sessionClips: []
+
+    Binding {
+        target: Chiaki.clips
+        property: "game"
+        value: root.nightGame
+    }
+
+    Connections {
+        target: Chiaki.clips
+        function onSaved(clip) {
+            root.sessionClips = [clip].concat(root.sessionClips);
+            clipNote.show(clip, 0);
+        }
+        function onSaveFailed(why) {
+            toast.show(qsTr("No clip"), why);
+        }
+    }
+
+    Connections {
+        target: clipDialog
+        function onOpened() {
+            clipNote.hide();
+            root.sessionClips = [];
+        }
+    }
+
+    Connections {
+        target: Chiaki
+        function onSessionChanged() {
+            if (Chiaki.session || Chiaki.reconnecting)
+                return;
+            const left = root.sessionClips.filter((c) => Chiaki.clips.kept.some((k) => k.id === c.id));
+            root.sessionClips = [];
+            if (left.length > 0)
+                clipNote.show(left[0], left.length);
+            else
+                clipNote.hide();
+        }
+    }
+
     /** The evening's pictures to pick from: the note's Open, or the card's way to them. */
     function showGameNight() {
         if (!root.nightPending)

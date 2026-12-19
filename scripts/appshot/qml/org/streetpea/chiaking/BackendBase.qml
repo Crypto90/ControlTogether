@@ -15,6 +15,7 @@ QtObject {
     property var entrances: null
     property var owned: ({})
     property var gameNight: null
+    property var clips: null
     property var phoneTry: null
     property var twitch: null
     property var alerts: null

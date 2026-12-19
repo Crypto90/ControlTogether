@@ -7,6 +7,9 @@
 // which the game sees directly.
 
 #include "streamsession.h"
+#include <coplay/socket.h>
+#include "livestream.h"
+#include "clips.h"
 #include "pcsource.h"
 #include "pcinput.h"
 #include "virtualpads.h"
@@ -190,6 +193,11 @@ void StreamSession::PcStart()
 	callbacks.on_audio = [this](const uint8_t *data, size_t size) {
 		if(coplay::Host *host = IsCoPlayHosting() ? CoPlayHost() : nullptr)
 			host->PushAudio(data, size);
+	};
+	// The same sound as it is: this computer plays it itself, so nothing else here hands it to a live stream
+	callbacks.on_samples = [](const int16_t *samples, size_t frames) {
+		live::Engine::Get().PushGameAudio(samples, frames, static_cast<int>(PcCapture::kAudioChannels), static_cast<int>(PcCapture::kAudioRate));
+		ClipPieces().Audio(coplay::kClipGame, samples, frames, PcCapture::kAudioChannels, PcCapture::kAudioRate, coplay::NowMs());
 	};
 	callbacks.on_error = [this](const std::string &why) {
 		const QString text = QString::fromStdString(why);

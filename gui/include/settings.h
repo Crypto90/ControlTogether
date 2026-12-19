@@ -750,6 +750,12 @@ class Settings : public QObject
 		bool GetIntroSound() const					{ return default_settings.value("settings/intro_sound", true).toBool(); }
 		void SetIntroSound(bool on)					{ default_settings.setValue("settings/intro_sound", on); }
 
+		/** Clips (docs/clips.md): the last 30 seconds are kept in memory while one plays, and what was last in one's videos. */
+		bool GetClipsWanted() const					{ return default_settings.value("clips/wanted", true).toBool(); }
+		void SetClipsWanted(bool on)				{ default_settings.setValue("clips/wanted", on); }
+		QVariantMap GetClipLook() const				{ return default_settings.value("clips/look").toMap(); }
+		void SetClipLook(const QVariantMap &look)	{ default_settings.setValue("clips/look", look); }
+
 		/**
 		 * The tray (tray.h) and starting with the computer (autostart.h), for the whole app as
 		 * well. Whether the app starts with the computer at all is kept by the system itself.

@@ -208,6 +208,22 @@ C.SettingsPage {
         }
 
         C.SettingsRow {
+            title: qsTr("Clips")
+            subtitle: Qt.platform.os === "osx"
+                      ? qsTr("Keeps the last 30 seconds in memory while you play. Save clip in the stream menu, ⌘K, or Create held and R3 make a clip of them. Nothing leaves this computer.")
+                      : qsTr("Keeps the last 30 seconds in memory while you play. Save clip in the stream menu, Ctrl+K, or Create held and R3 make a clip of them. Nothing leaves this computer.")
+            keywords: qsTr("clip replay record recording video last seconds save highlight")
+            switchItem: clipsWanted
+
+            C.Toggle {
+                id: clipsWanted
+                Accessible.name: qsTr("Clips")
+                checked: Chiaki.clips.wanted
+                onToggled: Chiaki.clips.wanted = checked
+            }
+        }
+
+        C.SettingsRow {
             title: qsTr("Stream menu on the controller")
             subtitle: Qt.platform.os === "osx"
                       ? qsTr("Hold these buttons together. On the keyboard it is always ⌘O.")

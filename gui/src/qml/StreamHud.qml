@@ -1174,6 +1174,11 @@ Item {
                 return;
             toasts.append({ text: qsTr("%1 wants to join · open the menu to answer").arg(name), joined: true });
         }
+        function onClipSavedBy(name, seconds) {
+            if (hud.broadcast)
+                return;
+            toasts.append({ text: qsTr("%1 saved a clip of the last %2 seconds").arg(name).arg(seconds), joined: true });
+        }
     }
 
     Connections {

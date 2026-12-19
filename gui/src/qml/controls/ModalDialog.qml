@@ -53,6 +53,8 @@ QQC.Dialog {
     property bool primaryCloses: true
     /** The third answer leaves the dialog open (GameNight.qml's Save picture…: the pictures must still be there). */
     property bool tertiaryCloses: true
+    /** The secondary answer closes the box; false: it stays (ClipDialog.qml's Stop, while a video is made). */
+    property bool secondaryCloses: true
     /** The primary answer can be given now (false while something it started is busy). */
     property bool primaryEnabled: true
     /** The body beside the badge, under the title; false: across the card (steps, commands, logs). */
@@ -115,6 +117,10 @@ QQC.Dialog {
             primaryChosen();
             box.accept();
         } else if (which === "secondary") {
+            if (!secondaryCloses) {
+                secondaryChosen();
+                return;
+            }
             restoreFocus();
             secondaryChosen();
             box.reject();

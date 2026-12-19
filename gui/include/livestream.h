@@ -12,13 +12,14 @@
 #include <thread>
 #include <vector>
 
+#include "h264encoder.h"
+
 extern "C" {
 struct AVFormatContext;
 struct AVCodecContext;
 struct AVStream;
 struct AVFrame;
 struct AVPacket;
-struct AVBufferRef;
 }
 
 /**
@@ -211,15 +212,11 @@ class Engine
 
 		// the connection, only touched by the encoder thread (and the sender while it runs)
 		AVFormatContext *out = nullptr;
-		AVCodecContext *vctx = nullptr;
+		H264Encoder encoder;
 		AVCodecContext *actx = nullptr;
 		AVStream *vstream = nullptr;
 		AVStream *astream = nullptr;
-		AVFrame *vframe = nullptr;
 		AVFrame *aframe = nullptr;
-		AVBufferRef *hw_device = nullptr;
-		bool hw_upload = false;
-		bool planar_input = false; // the encoder wants YUV420P instead of NV12
 		std::string chosen_encoder;
 		std::atomic<bool> abort_io{false};
 		std::atomic<bool> connection_lost{false};

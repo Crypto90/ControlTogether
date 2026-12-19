@@ -686,6 +686,25 @@ FocusScope {
                     liveProblemTimer.restart();
                 }
             }
+
+            // Something funny happened: the last 30 seconds as a clip (docs/clips.md)
+            C.PillButton {
+                id: clipButton
+                visible: !!streamMenu.session && Chiaki.clips.wanted
+                iconName: "clip"
+                font.pixelSize: 14
+                firstInFocusChain: true
+                lastInFocusChain: true
+                enabled: !Chiaki.clips.saving
+                text: qsTr("Save clip")
+                Accessible.description: qsTr("Keeps the last 30 seconds, to make a video of them")
+                onClicked: Chiaki.clips.save()
+
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: Qt.platform.os === "osx" ? qsTr("Keeps the last 30 seconds. ⌘K, or hold Create and press R3")
+                                                         : qsTr("Keeps the last 30 seconds. Ctrl+K, or hold Create and press R3")
+            }
         }
     }
 

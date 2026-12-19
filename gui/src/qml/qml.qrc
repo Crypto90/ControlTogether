@@ -49,6 +49,8 @@
     <file>LookSetPieces.qml</file>
     <file>SupportNotice.qml</file>
     <file>EmoteWheel.qml</file>
+    <file>ClipDialog.qml</file>
+    <file>ClipNote.qml</file>
     <file>GameNight.qml</file>
     <file>GameNightCard.qml</file>
     <file>GameNightNote.qml</file>

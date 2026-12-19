@@ -82,6 +82,9 @@ set(SOURCE_FILES
 	src/liveentrances.cpp
 	include/gamenight.h
 	src/gamenight.cpp
+	include/clips.h
+	src/clips.cpp
+	src/streamsession_clips.cpp
 	include/skinprovider.h
 	src/skinprovider.cpp
 	include/scenepacks.h
@@ -122,6 +125,10 @@ set(SOURCE_FILES
 	src/keymouse.cpp
 	include/introsound.h
 	src/introsound.cpp
+	include/h264encoder.h
+	src/h264encoder.cpp
+	include/cliprender.h
+	src/cliprender.cpp
 	include/livestream.h
 	src/livestream.cpp
 	include/smallerpicture.h
@@ -618,6 +625,21 @@ if(COPLAY_ENABLE_TESTS)
 		include/sounddecoder.h src/sounddecoder.cpp)
 	target_include_directories(musicfiles-test PRIVATE include)
 	target_link_libraries(musicfiles-test psrpt-pc FFMPEG::avformat Qt::Core Qt::Gui Qt::Quick Qt::Concurrent)
+	# Clips (test/cliprender.cpp): a clip made up here, drawn in each format and layout, made a video of, and that
+	# video decoded again; CLIP_TEST_OUT=<folder> keeps the pictures and the videos to look at
+	add_executable(cliprender-test "${CMAKE_SOURCE_DIR}/test/cliprender.cpp" include/h264encoder.h src/h264encoder.cpp
+		include/cliprender.h src/cliprender.cpp res/resources.qrc)
+	target_include_directories(cliprender-test PRIVATE include)
+	target_link_libraries(cliprender-test coplay FFMPEG::avcodec FFMPEG::avformat FFMPEG::avutil Qt::Core Qt::Gui Qt::Svg)
+	set_target_properties(cliprender-test PROPERTIES AUTORCC ON)
+	# Clips in the app (test/clips.cpp), with stand-ins for the settings and the session (test/clips/): keeping one,
+	# the kept ones, cutting, its choices, its video, in Qt's own test folders
+	add_executable(clips-test "${CMAKE_SOURCE_DIR}/test/clips.cpp" "${CMAKE_SOURCE_DIR}/test/clips/streamsession.h"
+		include/clips.h src/clips.cpp include/h264encoder.h src/h264encoder.cpp include/cliprender.h src/cliprender.cpp
+		include/audiodevices.h src/audiodevices.cpp res/resources.qrc)
+	target_include_directories(clips-test BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/test/clips" "${CMAKE_SOURCE_DIR}/test" include)
+	target_link_libraries(clips-test coplay FFMPEG::avcodec FFMPEG::avutil SDL2::SDL2 Qt::Core Qt::Gui Qt::Quick Qt::Svg)
+	set_target_properties(clips-test PROPERTIES AUTORCC ON)
 	# The controller press sounds without an output (test/presssounds.cpp): the real recordings decoded, a friend's
 	# press from their side, our own silent, the level, mashing quieter, the live stream's tap
 	add_executable(presssounds-test "${CMAKE_SOURCE_DIR}/test/presssounds.cpp" "${CMAKE_SOURCE_DIR}/test/presssounds.qrc"
