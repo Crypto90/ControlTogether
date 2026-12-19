@@ -599,8 +599,8 @@ export class ShopView {
   }
 
   renderChips() {
-    const n = counts(this.items(), this.model());
-    const chips = [['', 'All', 0]].concat(SHELVES.filter((s) => n[s.key]).map((s) => [s.key, this.mode === 'me' ? s.titleMine : s.title, n[s.key]]));
+    const n = counts(this.items(), Object.assign({ memberships: this.mode === 'me' }, this.model()));
+    const chips = [['', 'All', 0]].concat(SHELVES.filter((s) => n[s.key]).map((s) => [s.key, this.mode === 'me' ? s.tabMine || s.titleMine : s.title, n[s.key]]));
     this.chips.replaceChildren(...chips.map(([key, words, count]) => {
       const b = button(`shop-chip${this.only === key ? ' on' : ''}`, '', () => {
         this.only = key;
@@ -728,15 +728,16 @@ export class ShopView {
 
   /**
    * Everything, every week (shopmodel.js MEMBERSHIPS, membershipView()): for oneself the three tiers on Ko-fi and the
-   * year; a supporter sees that everything is theirs; a gift shop offers the year alone (Ko-fi gives no tier to another).
+   * year, a supporter's too (to change the tier, or to see what there is); a gift shop offers the year alone (Ko-fi
+   * gives no tier to another). Also on the tab "Memberships".
    */
   renderMembers() {
     const supporter = this.mode === 'me' && !!(this.o.supporter && this.o.supporter());
     const view = membershipView({ only: this.only, search: this.search.input.value, friend: this.mode === 'friend', supporter });
     const year = this.items().find((i) => i.what === 'year') || null;
     const key = JSON.stringify([view, year ? year.price : '', this.mode === 'friend' && this.friend ? this.friend.name : '']);
-    this.ways.hidden = !view;
-    this.members.hidden = !view || view === 'member';
+    this.ways.hidden = !view || !!this.only;
+    this.members.hidden = !view;
     if (!view || this.members.dataset.key === key) return;
     this.members.dataset.key = key;
     this.renderWays(view, year);
@@ -757,10 +758,6 @@ export class ShopView {
       b.append(go);
       return b;
     };
-    if (view === 'member') {
-      this.members.replaceChildren();
-      return;
-    }
     if (view === 'gift') {
       const name = (this.friend && this.friend.name) || 'your friend';
       const row = el('div', 'shop-members-row one');
@@ -773,20 +770,22 @@ export class ShopView {
       const b = button(`shop-member ${m.key}`, '', () => this.o.open(KOFI_TIERS));
       b.setAttribute('aria-label', `${m.name}, ${m.price} ${m.per}, on Ko-fi`);
       b.append(memberArt(m.key, this.o.source, looks));
-      if (m.key === 'supporter') b.append(el('span', 'shop-member-badge', 'Recommended'));
+      if (m.key === 'supporter' && view === 'offer') b.append(el('span', 'shop-member-badge', 'Recommended'));
       const name = el('span', 'shop-member-name', m.name);
       if (m.mark) name.append(el('i', '', ` ${m.mark}`));
       b.append(name, el('span', 'shop-member-price', m.price), el('span', 'shop-member-per', m.per), el('span', 'shop-member-line', m.line));
       const points = el('ul', 'shop-member-points');
       for (const p of m.points) points.append(el('li', '', p));
       const go = el('span', 'shop-member-go');
-      go.append(icon('enter', 15), el('span', '', 'Join on Ko-fi'));
+      go.append(icon('enter', 15), el('span', '', view === 'member' ? 'See it on Ko-fi' : 'Join on Ko-fi'));
       b.append(points, go);
       row.append(b);
     }
     row.append(yearCard('A year of everything'));
     this.watchMembers();
-    this.members.replaceChildren(head('Everything, every week', 'While your membership runs, every look and piece there is is yours, each new one every Friday; when it ends, what you bought on its own stays. Or a year at once.'), row);
+    this.members.replaceChildren(view === 'member'
+      ? head('Memberships', 'Yours is running, so everything is yours already. To change it, choose another tier on Ko-fi.')
+      : head('Everything, every week', 'While your membership runs, every look and piece there is is yours, each new one every Friday; when it ends, what you bought on its own stays. Or a year at once.'), row);
   }
 
   /** The memberships' pictures move while the section is seen (memberart.js, `.moving`), never with less motion asked for. */
@@ -819,14 +818,8 @@ export class ShopView {
       return b;
     };
     if (view === 'member') {
-      const band = el('div', 'shop-way member');
-      const mark = el('span', 'shop-way-icon');
-      mark.append(icon('heart', 20));
-      const w = el('span', 'shop-way-words');
-      w.append(el('b', '', 'You\'re a supporter \u2665: everything is yours'),
-        el('span', '', 'Every look, skin, nameplate, emote pack and entrance, and each new one every Friday, while your membership runs.'));
-      band.append(mark, w);
-      this.ways.replaceChildren(band);
+      this.ways.replaceChildren(way('member', 'heart', 'You\'re a supporter \u2665: everything is yours',
+        'Every look, skin, nameplate, emote pack and entrance, and each new one every Friday, while your membership runs.', () => go(this.members), 'Memberships'));
       return;
     }
     if (view === 'gift') {

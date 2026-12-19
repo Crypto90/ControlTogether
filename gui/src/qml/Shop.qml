@@ -129,7 +129,7 @@ Item {
         }
         return M.shelves(items, o);
     }
-    readonly property var counts: M.counts(items, { looks: looks, today: today })
+    readonly property var counts: M.counts(items, { looks: looks, today: today, memberships: !forFriend })
     readonly property var heroes: M.newest(items, looks, 3)
     property int heroAt: 0
     readonly property var hero: heroes.length ? heroes[heroAt % heroes.length] : null
@@ -620,7 +620,7 @@ Item {
                     spacing: 8
                     Repeater {
                         model: [{ key: "", title: qsTr("All"), n: 0 }].concat(M.SHELVES.filter((s) => shop.counts[s.key]).map((s) => ({
-                            key: s.key, title: shop.forFriend ? s.title : s.titleMine, n: shop.counts[s.key] })))
+                            key: s.key, title: shop.forFriend ? s.title : (s.tabMine || s.titleMine), n: shop.counts[s.key] })))
                         delegate: ShopChip {
                             required property var modelData
                             words: modelData.title
@@ -665,10 +665,10 @@ Item {
                     }
 
                     // The two ways to get things, first: single pieces once, or everything with a membership; a
-                    // supporter's says everything is theirs, a gift shop's one piece or a year of everything
+                    // supporter's says everything is theirs and leads to the tiers, a gift shop's one piece or a year of everything
                     GridLayout {
                         id: waysBar
-                        visible: shop.membersView.length > 0
+                        visible: shop.membersView.length > 0 && !shop.only
                         width: parent.width
                         columns: shop.narrow || shop.membersView === "member" ? 1 : 2
                         columnSpacing: 12
@@ -677,7 +677,7 @@ Item {
                         Repeater {
                             model: shop.membersView === "member"
                                 ? [{ key: "member", icon: "heart", title: qsTr("You're a supporter ♥: everything is yours"),
-                                     line: qsTr("Every look, skin, nameplate, emote pack and entrance, and each new one every Friday, while your membership runs."), go: "" }]
+                                     line: qsTr("Every look, skin, nameplate, emote pack and entrance, and each new one every Friday, while your membership runs."), go: qsTr("Memberships") }]
                                 : shop.membersView === "gift"
                                 ? [{ key: "single", icon: "gift", title: qsTr("Give one piece"),
                                      line: qsTr("A look, a skin, a nameplate, emotes or an entrance, %1's for good").arg(shop.friendName), go: qsTr("Below") },
@@ -692,10 +692,9 @@ Item {
                                 required property var modelData
                                 Layout.fillWidth: true
                                 implicitHeight: Math.max(66, wayRow.implicitHeight + 24)
-                                enabled: modelData.key !== "member"
                                 hoverEnabled: true
                                 Accessible.name: modelData.title
-                                onClicked: shop.scrollToPart(modelData.key === "all" ? membersBox : shelvesColumn)
+                                onClicked: shop.scrollToPart(modelData.key === "single" ? shelvesColumn : membersBox)
                                 background: Rectangle {
                                     radius: 16
                                     border.width: 1
@@ -1035,7 +1034,7 @@ Item {
                     // year as the shop's item; for a friend the year alone (Ko-fi gives no tier to somebody else)
                     Column {
                         id: membersBox
-                        visible: shop.membersView === "offer" || shop.membersView === "gift"
+                        visible: shop.membersView.length > 0
                         width: parent.width
                         spacing: 10
                         Column {
@@ -1045,7 +1044,7 @@ Item {
                                 color: C.Theme.text
                                 font.pixelSize: 17
                                 font.weight: Font.ExtraBold
-                                text: shop.membersView === "gift" ? qsTr("Everything, for a year") : qsTr("Everything, every week")
+                                text: shop.membersView === "gift" ? qsTr("Everything, for a year") : shop.membersView === "member" ? qsTr("Memberships") : qsTr("Everything, every week")
                             }
                             Label {
                                 width: parent.width
@@ -1053,6 +1052,7 @@ Item {
                                 color: C.Theme.textSoft
                                 font.pixelSize: 13
                                 text: shop.membersView === "gift" ? qsTr("Every look and piece there is, and each new one every Friday, for %1.").arg(shop.friendName)
+                                    : shop.membersView === "member" ? qsTr("Yours is running, so everything is yours already. To change it, choose another tier on Ko-fi.")
                                                                   : qsTr("While your membership runs, every look and piece there is is yours, each new one every Friday; when it ends, what you bought on its own stays. Or a year at once.")
                             }
                         }
@@ -1104,7 +1104,7 @@ Item {
                                     }
                                     contentItem: Item {}
                                     Rectangle {
-                                        visible: tierBtn.modelData.key === "supporter"
+                                        visible: tierBtn.modelData.key === "supporter" && shop.membersView === "offer"
                                         z: 2
                                         x: tierBtn.width - width - 10
                                         y: 10
@@ -1191,7 +1191,8 @@ Item {
                                                 color: "#c9c3ff"
                                                 font.pixelSize: 13
                                                 font.weight: Font.Bold
-                                                text: tierBtn.modelData.key === "year" ? (shop.forFriend ? qsTr("Give it") : qsTr("See it")) : qsTr("Join on Ko-fi")
+                                                text: tierBtn.modelData.key === "year" ? (shop.forFriend ? qsTr("Give it") : qsTr("See it"))
+                                                    : shop.membersView === "member" ? qsTr("See it on Ko-fi") : qsTr("Join on Ko-fi")
                                             }
                                         }
                                     }

@@ -132,9 +132,24 @@ test('the memberships: three tiers on Ko-fi, the year for a friend, a supporter\
   assert.equal(S.membershipView({ supporter: true }), 'member');
   assert.equal(S.membershipView({ friend: true, supporter: true }), 'gift', 'a gift shop offers the year, whoever gives it');
   assert.equal(S.membershipView({ only: 'sets' }), '');
+  // Their own tab shows them too, to everybody (until 1.3.8 a supporter saw no tier anywhere, and nobody saw one there)
+  assert.equal(S.membershipView({ only: 'more' }), 'offer');
+  assert.equal(S.membershipView({ only: 'more', supporter: true }), 'member');
+  assert.equal(S.membershipView({ only: 'more', friend: true }), 'gift');
+  assert.equal(S.membershipView({ only: 'more', search: 'neon' }), '');
   assert.equal(S.membershipView({ search: 'neon' }), '');
   assert.equal(S.membershipView({ search: '   ' }), 'offer');
   assert.equal(S.membershipView(null), '');
   // the year stays an item of the shop (friends/gift.js), so that it can be given
   assert.ok(catalogue({ looks: [], skins: [] }, []).some((i) => i.what === 'year'));
+  // On that tab the year stands beside the tiers, not once more on the shelf below; a search still finds it
+  const items = catalogue({ looks: [], skins: [] }, []);
+  const on = (o) => S.shelves(items, o).flatMap((s) => s.cards.map((c) => c.what));
+  assert.deepEqual(on({ only: 'more' }), ['four']);
+  assert.deepEqual(on({ only: 'more', words: 'year' }), ['year']);
+  assert.ok(on({}).includes('year'));
+  // Its number: what one sees there, the three tiers with the year and the four skins; as a gift the year and the four
+  assert.equal(S.counts(items, { memberships: true }).more, S.MEMBERSHIPS.length + 2);
+  assert.equal(S.counts(items, {}).more, 2);
+  assert.equal(S.SHELVES.find((s) => s.key === 'more').tabMine, 'Memberships');
 });

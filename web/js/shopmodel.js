@@ -8,7 +8,7 @@
 // test/web/shopmodel.test.mjs), so it is written in JavaScript the app's engine reads (no spread,
 // no ?. and no ??).
 
-/** The shelves in their order: key, title (titleMine bought for oneself), the line beside it. */
+/** The shelves in their order: key, title (titleMine bought for oneself, tabMine its tab's words then), the line beside it. */
 export const SHELVES = [
   { key: 'sets', title: 'Full sets', titleMine: 'Full sets', line: 'Every piece of a look, for 9 €' },
   { key: 'looks', title: 'Looks', titleMine: 'Looks', line: 'For the stream scenes' },
@@ -17,7 +17,7 @@ export const SHELVES = [
   { key: 'entrances', title: 'Entrances', titleMine: 'Entrances', line: 'Arriving in a session' },
   { key: 'skins', title: 'Controller skins', titleMine: 'Controller skins', line: 'On the controller, in every session' },
   { key: 'matching', title: 'Matching skins', titleMine: 'Matching skins', line: 'One item, a code for each friend: for two or four' },
-  { key: 'more', title: 'Bigger gifts', titleMine: 'Bundles', line: 'Any four skins, or a year of everything' },
+  { key: 'more', title: 'Bigger gifts', titleMine: 'Bundles', tabMine: 'Memberships', line: 'Any four skins, or a year of everything' },
 ];
 
 /**
@@ -39,12 +39,13 @@ export const MEMBERSHIPS = [
 ];
 
 /**
- * What the shop shows of the memberships, at its top: 'offer' (the three tiers and the year, for oneself), 'member'
- * (a supporter: everything is theirs), 'gift' (the year alone, for a friend), '' (one shelf open, or a search).
+ * What the shop shows of the memberships, at its top and on the tab that has them ('more'): 'offer' (the three tiers
+ * and the year, for oneself), 'member' (the same for a supporter, whose everything is already), 'gift' (the year
+ * alone, for a friend), '' (another shelf open, or a search).
  * @param {{only?: string, search?: string, friend?: boolean, supporter?: boolean}} o
  */
 export function membershipView(o) {
-  if (!o || o.only || (o.search && String(o.search).trim())) return '';
+  if (!o || (o.only && o.only !== 'more') || (o.search && String(o.search).trim())) return '';
   if (o.friend) return 'gift';
   return o.supporter ? 'member' : 'offer';
 }
@@ -202,6 +203,8 @@ export function shelves(items, o) {
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       if (shelfOf(it) !== shelf.key) continue;
+      // On its own tab the year stands above the shelf, beside the tiers (not while searching: they are away then)
+      if (o.only === 'more' && !words && kindOf(it.what) === 'year') continue;
       const look = lookOfItem(it);
       const dayLook = look || (shelf.key === 'skins' && typeof it.look === 'string' ? it.look : '');
       let card;
@@ -285,6 +288,11 @@ export function counts(items, o) {
   for (let i = 0; i < all.length; i++) {
     out[all[i].key] = all[i].cards.length;
     out.all += all[i].cards.length;
+  }
+  // For oneself the last tab has the memberships too: its three tiers stand above its shelf (membershipView())
+  if (o && o.memberships) {
+    out.more = (out.more || 0) + MEMBERSHIPS.length;
+    out.all += MEMBERSHIPS.length;
   }
   return out;
 }

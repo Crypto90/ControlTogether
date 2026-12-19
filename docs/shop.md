@@ -29,8 +29,9 @@ seen (`web/js/memberart.js`, `MemberArt.qml`): the newest looks fanned out, one 
 lighting up, twelve months round "52 looks"; Supporter's border goes round in the brand's colours.
 
 `membershipView()` decides: `offer` for oneself, `member` for a supporter (the bar says everything is theirs while the
-membership runs, no cards), `gift` in a gift shop (the year alone: Ko-fi gives no tier to somebody else), nothing on one
-shelf or while searching. Settings › Supporter's **See the memberships** opens the shop there (`what: "memberships"`).
+membership runs; the same cards, to change the tier or to see what there is: until 1.3.8 a supporter saw none), `gift`
+in a gift shop (the year alone: Ko-fi gives no tier to somebody else), nothing on another shelf or while searching. The
+last tab, for oneself **Memberships**, has the same cards above its shelf (`only: "more"`). Settings › Supporter's **See the memberships** opens the shop there (`what: "memberships"`).
 The words always say it: a piece bought on its own stays for good; a membership unlocks only while it runs.
 
 The cards of a shelf stay still until pointed at or focused (1.3.5): a look's scenes, a nameplate's ring and an
