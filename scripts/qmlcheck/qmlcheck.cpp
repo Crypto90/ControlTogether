@@ -16,6 +16,7 @@
 #include <QGuiApplication>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQuickItem>
 #include <QRegularExpression>
 #include <QResource>
 
@@ -31,6 +32,16 @@ class StandIn : public QObject
 class StandInWindow : public StandIn { Q_OBJECT public: using StandIn::StandIn; };
 class StandInSettings : public StandIn { Q_OBJECT public: using StandIn::StandIn; };
 class StandInSession : public StandIn { Q_OBJECT public: using StandIn::StandIn; };
+
+/** The app's own items (QmlBackend registers them), with the properties the pages set. */
+class StandInClipView : public QQuickItem
+{
+	Q_OBJECT
+	Q_PROPERTY(QObject *editor MEMBER editor)
+	public:
+		using QQuickItem::QQuickItem;
+		QObject *editor = nullptr;
+};
 
 int main(int argc, char **argv)
 {
@@ -59,6 +70,7 @@ int main(int argc, char **argv)
 	qmlRegisterUncreatableType<StandInWindow>(uri, 1, 0, "ChiakiWindow", {});
 	qmlRegisterUncreatableType<StandInSettings>(uri, 1, 0, "ChiakiSettings", {});
 	qmlRegisterUncreatableType<StandInSession>(uri, 1, 0, "ChiakiSession", {});
+	qmlRegisterType<StandInClipView>(uri, 1, 0, "ClipView");
 
 	QQmlEngine engine;
 	QStringList files;
