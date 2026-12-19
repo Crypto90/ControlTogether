@@ -625,6 +625,11 @@ body.clip-app {
   animation: none;
 }
 
+/* No light behind the icon: the page is narrower than a TV, and it would end in a line there */
+.clip-page::before {
+  display: none;
+}
+
 .clip-page .clip-body {
   flex: 1;
 }
@@ -644,6 +649,10 @@ body.clip-app {
     display: none;
   }
 
+  .clip-page .modal-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
   .clip-page .clip-main {
     grid-template-columns: minmax(0, 1fr) min(300px, 44%);
     gap: 18px;
@@ -651,7 +660,7 @@ body.clip-app {
 
   .clip-page .clip-view {
     aspect-ratio: auto;
-    height: calc(100dvh - 200px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    height: calc(100dvh - 232px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     min-height: 120px;
     max-height: none;
   }
