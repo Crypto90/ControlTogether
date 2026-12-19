@@ -8,7 +8,7 @@
 // test/web/shopmodel.test.mjs), so it is written in JavaScript the app's engine reads (no spread,
 // no ?. and no ??).
 
-/** The shelves in their order: key, title (titleMine bought for oneself), the line beside it. */
+/** The shelves in their order: key, title (titleMine bought for oneself, tabMine its tab's words then), the line beside it. */
 export const SHELVES = [
   { key: 'sets', title: 'Full sets', titleMine: 'Full sets', line: 'Every piece of a look, for 9 €' },
   { key: 'looks', title: 'Looks', titleMine: 'Looks', line: 'For the stream scenes' },
@@ -17,7 +17,7 @@ export const SHELVES = [
   { key: 'entrances', title: 'Entrances', titleMine: 'Entrances', line: 'Arriving in a session' },
   { key: 'skins', title: 'Controller skins', titleMine: 'Controller skins', line: 'On the controller, in every session' },
   { key: 'matching', title: 'Matching skins', titleMine: 'Matching skins', line: 'One item, a code for each friend: for two or four' },
-  { key: 'more', title: 'Bigger gifts', titleMine: 'Bundles', line: 'Any four skins, or a year of everything' },
+  { key: 'more', title: 'Bigger gifts', titleMine: 'Bundles', tabMine: 'Memberships', line: 'Any four skins, or a year of everything' },
 ];
 
 /**
@@ -39,14 +39,55 @@ export const MEMBERSHIPS = [
 ];
 
 /**
- * What the shop shows of the memberships, at its top: 'offer' (the three tiers and the year, for oneself), 'member'
- * (a supporter: everything is theirs), 'gift' (the year alone, for a friend), '' (one shelf open, or a search).
+ * What the shop shows of the memberships, at its top and on the tab that has them ('more'): 'offer' (the three tiers
+ * and the year, for oneself), 'member' (the same for a supporter, whose everything is already), 'gift' (the year
+ * alone, for a friend), '' (another shelf open, or a search).
  * @param {{only?: string, search?: string, friend?: boolean, supporter?: boolean}} o
  */
 export function membershipView(o) {
-  if (!o || o.only || (o.search && String(o.search).trim())) return '';
+  if (!o || (o.only && o.only !== 'more') || (o.search && String(o.search).trim())) return '';
   if (o.friend) return 'gift';
   return o.supporter ? 'member' : 'offer';
+}
+
+/**
+ * A tier's lengths paid once, the shortest first: its items ("member:streamer-3"), and for Supporter the year, which
+ * has an item of its own. [] when the shop has none of it.
+ */
+export function memberLengths(items, tier) {
+  const out = [];
+  for (let i = 0; i < items.length; i++) {
+    const what = items[i].what;
+    if (kindOf(what) === 'member' && idOf(what).slice(0, idOf(what).lastIndexOf('-')) === tier) out.push(items[i]);
+  }
+  if (!out.length) return [];
+  const months = (it) => Number(it.what.slice(it.what.lastIndexOf('-') + 1));
+  out.sort((a, b) => months(a) - months(b));
+  if (tier === 'supporter') for (let i = 0; i < items.length; i++) if (items[i].what === 'year') out.push(items[i]);
+  return out;
+}
+
+/** A tier's words when it is paid once for a time, for oneself or for a friend (MEMBERSHIPS' are a running one's). */
+export function timedLine(line, friend) {
+  const s = line.replace(', while you are a member', '');
+  return friend ? s.replace('just for you', 'just for them') : s;
+}
+
+/** The tiers that can be bought for a time, or given: each membership with its lengths, only where it has some. */
+export function memberTiers(items) {
+  const out = [];
+  for (let i = 0; i < MEMBERSHIPS.length; i++) {
+    const m = MEMBERSHIPS[i];
+    const lengths = memberLengths(items, m.key);
+    if (lengths.length) out.push({ key: m.key, name: m.name, mark: m.mark, line: m.line, points: m.points, lengths: lengths });
+  }
+  return out;
+}
+
+/** The tier whose page an item is on ("" for one that is no membership with lengths). */
+export function tierOf(items, what) {
+  if (kindOf(what) === 'member') return idOf(what).slice(0, idOf(what).lastIndexOf('-'));
+  return what === 'year' && memberLengths(items, 'supporter').length ? 'supporter' : '';
 }
 
 /** A look's ways to get it, in the order its page shows them. */
@@ -84,7 +125,7 @@ export function shelfOf(item) {
   if (kind === 'entrance') return 'entrances';
   if (kind === 'skin') return 'skins';
   if (kind === 'match') return 'matching';
-  if (kind === 'four' || kind === 'year') return 'more';
+  if (kind === 'four' || kind === 'year' || kind === 'member') return 'more';
   return '';
 }
 
@@ -202,6 +243,10 @@ export function shelves(items, o) {
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       if (shelfOf(it) !== shelf.key) continue;
+      // On its own tab the year stands above the shelf, beside the tiers (not while searching: they are away then)
+      if (o.only === 'more' && !words && kindOf(it.what) === 'year') continue;
+      // A tier's lengths are chosen on its page, from its card above (memberTiers()): only a search lists each
+      if (!words && kindOf(it.what) === 'member') continue;
       const look = lookOfItem(it);
       const dayLook = look || (shelf.key === 'skins' && typeof it.look === 'string' ? it.look : '');
       let card;
@@ -259,7 +304,7 @@ export function shelves(items, o) {
 export function mineOf(items, what, o) {
   if (!o || typeof o.owns !== 'function') return '';
   const kind = kindOf(what);
-  if (kind === 'four' || kind === 'year') return '';
+  if (kind === 'four' || kind === 'year' || kind === 'member') return '';
   if (o.supporter) return 'included';
   if (kind === 'lookskin' || kind === 'set') {
     const id = idOf(what);
@@ -285,6 +330,13 @@ export function counts(items, o) {
   for (let i = 0; i < all.length; i++) {
     out[all[i].key] = all[i].cards.length;
     out.all += all[i].cards.length;
+  }
+  // The last tab has the memberships too, above its shelf (membershipView()): for oneself the three tiers, as a gift
+  // those that can be given (memberTiers())
+  const tiers = !o ? 0 : o.memberships === 'mine' ? MEMBERSHIPS.length : o.memberships === 'gift' ? memberTiers(items).length : 0;
+  if (tiers) {
+    out.more = (out.more || 0) + tiers;
+    out.all += tiers;
   }
   return out;
 }

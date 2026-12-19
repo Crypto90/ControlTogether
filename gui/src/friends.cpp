@@ -2926,9 +2926,10 @@ void FriendsClient::sendGiftOpened(const QString &chat, const QString &gift_id)
 	});
 }
 
-QVariantList FriendsClient::giftCatalogue(const QVariantList &looks, const QVariantList &skins, const QVariantList &pieces) const
+QVariantList FriendsClient::giftCatalogue(const QVariantList &looks, const QVariantList &skins, const QVariantList &pieces,
+	const QVariantList &memberships) const
 {
-	return friendgift::Catalogue(looks, skins, pieces);
+	return friendgift::Catalogue(looks, skins, pieces, memberships);
 }
 
 QVariantMap FriendsClient::giftCode(const QString &text) const

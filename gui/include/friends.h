@@ -240,7 +240,8 @@ class FriendsClient : public QObject
 		Q_INVOKABLE void sendGiftOpened(const QString &chat, const QString &giftMessage);
 		/** Everything that can be given (friendgift::Catalogue): from Chiaki.scenes.storeLooks and Chiaki.skins.skins. */
 		/** pieces: a look's own pieces the app knows (friendgift::Catalogue). */
-		Q_INVOKABLE QVariantList giftCatalogue(const QVariantList &looks, const QVariantList &skins, const QVariantList &pieces = {}) const;
+		Q_INVOKABLE QVariantList giftCatalogue(const QVariantList &looks, const QVariantList &skins, const QVariantList &pieces = {},
+			const QVariantList &memberships = {}) const;
 		/** {code}: the code in a pasted text (an e-mail whole, or the code as typed), "" if none. */
 		Q_INVOKABLE QVariantMap giftCode(const QString &text) const;
 		/** The Ko-fi page to buy a gift on. */

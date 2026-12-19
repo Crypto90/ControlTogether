@@ -397,7 +397,7 @@ Item {
             showSettingsDialog("scenes");
         else if (kind === "plate" || kind === "emotes" || kind === "entrance")
             showSettingsDialog("style");
-        else if (kind === "skin" || kind === "match" || kind === "four" || kind === "year")
+        else if (kind === "skin" || kind === "match" || kind === "four" || kind === "year" || kind === "member")
             showSettingsDialog("skins");
     }
 

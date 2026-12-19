@@ -359,6 +359,17 @@ before.
   (`psrpt_looks_members_sweep()`); its ids are never given again, so the room link of a supporter
   who comes back within those 90 days stays theirs.
 
+**One bought as a thing of its own** (a tier for 1, 3, 6 or 12 months, for oneself or as a gift) is made by
+`psrpt_looks_member_gift()`: never the buyer's own membership, so a supporter can give one away, and always with a code
+of its own. It has `"wait": <days>` and no paid time yet: its days begin when the code is redeemed for the first time,
+after the ones that installation has from another membership, so nothing is lost. It takes ids of the pool only then; with
+too few of them it goes on waiting. Nobody redeems it: forgotten after four years. `peek` and the linked purchases say
+`"member": "<tier>"`, `"member_days"` (what it was bought for) and `"member_waits": true` until it began.
+
+What the shop offers of them is in `memberships.json` beside `looks.json`, read into the list's `memberships`:
+`{"memberships":[{"tier":"streamer","kofi":"<code>","lengths":[{"months":3,"price":"27 €"}]}]}` (`tier`: `supporter`,
+`streamer` or `venue`; the months are the Ko-fi item's variations; one without an item or a length is not offered).
+
 **The pool** is the file `supporter-keys pool` writes (`coplay/tools/supporter-keys.cpp`), one line
 per key: `<id> <YYYY-MM> <expiry, Unix seconds> <key>`. Its keys are valid keys: keep it private, and
 back it up with the codes folder, since the memberships point into it. To give it more ids or months,

@@ -28,8 +28,17 @@ const decoder = new TextDecoder();
 const cut = (text, max) => decoder.decode(truncateUtf8(text, max));
 
 // A look's full set (set:<look>) and a look's single pieces: its nameplate, emote pack and entrance;
-// a set of matching skins (match:<set>)
-const WHAT = /^(?:(?:skin|look|lookskin|set|plate|emotes|entrance|match):[a-z0-9][a-z0-9-]{0,39}|four|year)$/;
+// a set of matching skins (match:<set>); a membership for so many months (member:<tier>-<months>, since 1.3.9; an app from
+// before shows such a gift by its text)
+const WHAT = /^(?:(?:skin|look|lookskin|set|plate|emotes|entrance|match):[a-z0-9][a-z0-9-]{0,39}|member:(?:supporter|streamer|venue)-(?:[1-9]|1[0-9]|2[0-4])|four|year)$/;
+/** The membership tiers that can be given: the name, the sign on its picture, what it brings. */
+const TIERS = {
+  supporter: { name: 'Supporter', sign: '\u2665', line: 'Every look and every skin while it runs, new ones too' },
+  streamer: { name: 'Streamer', sign: '\u2605', line: 'Everything in Supporter, and a look made just for them' },
+  venue: { name: 'Venue', sign: '\u2665\u00d74', line: 'Everything in Supporter, for up to 4 consoles' },
+};
+/** The days the shop gives for so many months (PSRPT_KOFI_MEMBER_ITEMS on the website). */
+const MONTHS_OF_DAYS = { 31: 1, 93: 3, 186: 6, 365: 12 };
 /** The kinds of a look's own pieces, and the word each is called by. */
 const PIECES = { plate: 'nameplate', emotes: 'emotes', entrance: 'entrance' };
 /** The option of a look's Ko-fi item a gift is bought as (PSRPT_KOFI_SET_OPTIONS on the website). */
@@ -51,7 +60,7 @@ export function codeIn(text) {
 
 /**
  * The kind of a gift's "what": skin, look, lookskin, match (a code of a set of matching skins: the
- * friend matches the giver), four or year; "" for anything else.
+ * friend matches the giver), member (a tier for so many months), four or year; "" for anything else.
  */
 export function kindOf(what) {
   return WHAT.test(String(what ?? '')) ? String(what).split(':')[0] : '';
@@ -61,6 +70,36 @@ export function kindOf(what) {
 export function idOf(what) {
   const s = String(what ?? '');
   return WHAT.test(s) && s.includes(':') ? s.slice(s.indexOf(':') + 1) : '';
+}
+
+/** A membership's tier and months ("member:streamer-3"; the year is twelve of Supporter), or null. */
+export function memberOf(what) {
+  if (what === 'year') return { tier: 'supporter', months: 12 };
+  if (kindOf(what) !== 'member') return null;
+  const id = idOf(what);
+  return { tier: id.slice(0, id.lastIndexOf('-')), months: Number(id.slice(id.lastIndexOf('-') + 1)) };
+}
+
+/** So many months in words, as the Ko-fi item's variations are called: "1 month", "3 months", "1 year". */
+export function monthsWords(months) {
+  return months === 12 ? '1 year' : months === 1 ? '1 month' : `${months} months`;
+}
+
+/** The sign on a membership's picture: its tier's. */
+export function memberSign(what) {
+  const m = memberOf(what);
+  return m ? TIERS[m.tier].sign : '';
+}
+
+/** What a code's membership is as a gift, from the server's peek ({member, member_days}; no days: an older server's year). */
+function memberWhat(peek) {
+  if (typeof peek.member !== 'string' || !peek.member) return '';
+  const tier = peek.member.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const days = Number.isInteger(peek.member_days) ? peek.member_days : 0;
+  if (days < 1) return 'year';
+  const months = MONTHS_OF_DAYS[days] || Math.min(24, Math.max(1, Math.round(days / 30.4)));
+  const key = TIERS[tier] ? tier : 'supporter';
+  return key === 'supporter' && months === 12 ? 'year' : `member:${key}-${months}`;
 }
 
 /** The Ko-fi page to buy a gift on. */
@@ -80,6 +119,7 @@ export function lineOf(what) {
     case 'match': return 'Matching controller skins, to match with you';
     case 'four': return 'Any 4 controller skins of their choice';
     case 'year': return 'Every look and every skin for a year, new ones too';
+    case 'member': return TIERS[memberOf(what).tier].line;
     case 'set': return 'The whole set: look, controller skin, nameplate, emotes and entrance';
     case 'plate': return 'A nameplate round their picture and name';
     case 'emotes': return '8 emotes to send in every session';
@@ -96,7 +136,8 @@ export function priceOf(what, of = 2) {
 
 /**
  * Everything that can be given, from the looks server's list ({looks, skins}, as the looks page has
- * it, a matching skin with its set's fields: lookpacks.js parseSets): a year, any four skins, each
+ * it, a matching skin with its set's fields: lookpacks.js parseSets): a year, any four skins, each tier of
+ * membership for each of its lengths (memberships: the server's, with their prices), each
  * set of matching skins, each look on its own and with its skin, each skin. Only what is out and has
  * a Ko-fi item. [{what, name, line, price, kofi, look, skin, of, option}]: option, the option to
  * choose on the Ko-fi item when it is the look's (the look alone is its first, "" here).
@@ -110,6 +151,15 @@ export function catalogue(list, pieces = []) {
     { what: 'year', name: 'A year as a supporter', line: lineOf('year'), price: priceOf('year'), kofi: KOFI_YEAR },
     { what: 'four', name: 'Any 4 controller skins', line: lineOf('four'), price: priceOf('four'), kofi: KOFI_FOUR },
   ];
+  for (const m of Array.isArray(list?.memberships) ? list.memberships : []) {
+    if (!m || typeof m.tier !== 'string' || !Object.hasOwn(TIERS, m.tier) || typeof m.kofi !== 'string' || !m.kofi) continue;
+    for (const l of Array.isArray(m.lengths) ? m.lengths : []) {
+      const what = `member:${m.tier}-${l?.months}`;
+      // Supporter for twelve months is the year, on its own item
+      if (!WHAT.test(what) || typeof l.price !== 'string' || !l.price || what === 'member:supporter-12' || out.some((i) => i.what === what)) continue;
+      out.push({ what, name: `${TIERS[m.tier].name}, ${monthsWords(l.months)}`, line: lineOf(what), price: l.price, kofi: m.kofi, option: monthsWords(l.months) });
+    }
+  }
   const skins = Array.isArray(list?.skins) ? list.skins : [];
   // A set: its item brings a code for each friend; one of them goes as the gift
   const sets = new Set();
@@ -194,7 +244,8 @@ export function fits(what, peek) {
     // One of a set's codes: the server names its set
     case 'match': holds = peek.set === id && skins.length > 0; break;
     case 'four': holds = credits + skins.length >= 4 && !looks.length; break;
-    case 'year': holds = typeof peek.member === 'string' && peek.member !== ''; break;
+    case 'year':
+    case 'member': holds = memberWhat(peek) === what; break;
     // The whole set: the look with more of its own than its skin (offered once its emote pack is out)
     case 'set': holds = looks.includes(id) && (list('plates').length + list('emotes').length + list('entrances').length) > 0; break;
     case 'plate': holds = list('plates').includes(id); break;
@@ -218,7 +269,7 @@ export function whatOfPeek(peek) {
   const pieces = plates.length + emotes.length + entrances.length;
   // Kindred is earned with friends, never given
   if ([looks, skins, plates, emotes, entrances].some((l) => l.includes('kindred'))) return '';
-  if (typeof peek.member === 'string' && peek.member) return 'year';
+  if (typeof peek.member === 'string' && peek.member) return memberWhat(peek);
   if (typeof peek.set === 'string' && WHAT.test(`match:${peek.set}`) && !looks.length && !credits) return `match:${peek.set}`;
   if (looks.length === 1 && skins.length <= 1 && !credits) return `${pieces ? 'set' : skins.length ? 'lookskin' : 'look'}:${looks[0]}`;
   if (!looks.length && !skins.length && !credits && pieces === 1) {

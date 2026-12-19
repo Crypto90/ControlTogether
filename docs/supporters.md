@@ -26,6 +26,21 @@ wishes first) and **Venue** (29 € a month, for LAN cafés and events: a key an
 link for each of up to 4 consoles, and help with the automation). Every one of them
 comes with a supporter key; what the key does is the same for all.
 
+**Paid once, for yourself or as a gift.** Each of the three can also be bought for 1, 3, 6 or
+12 months, paid once, and it ends by itself:
+
+| | 1 month | 3 months | 6 months | 1 year |
+|---|---|---|---|---|
+| [Supporter](https://ko-fi.com/s/f773486747) | 4 € | 12 € | 22 € | [40 €](https://ko-fi.com/s/d164df39ab) |
+| [Streamer](https://ko-fi.com/s/6bd0eedc69) | 9 € | 27 € | 50 € | 90 € |
+| [Venue](https://ko-fi.com/s/ac81d577b1) | 29 € | 87 € | 160 € | 290 € |
+
+You get one code by e-mail, to redeem yourself or to give to a friend (their card in the
+friends list → **Give a gift…**). Its time begins when the code is redeemed, not when you
+pay, and comes after the time of a membership that is there already. For the look made for a
+**Streamer**, whoever redeems the code writes to crypto90@gamernova.net with their colours
+and their channel.
+
 The key goes into **Settings → Supporter**. The app checks it there, by itself:
 nothing is sent anywhere to check it.
 

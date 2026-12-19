@@ -275,6 +275,7 @@
 .shop-members-head p { margin: 4px 0 12px; font-size: 13px; color: var(--text-soft); }
 .shop-members-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .shop-members-row.one { grid-template-columns: minmax(0, 420px); }
+.shop-members-once { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--text-soft); }
 .shop-member { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 16px 16px 14px; border-radius: 18px;
   text-align: left; color: var(--text); background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
   border: 1px solid var(--line); cursor: pointer; transition: border-color 0.15s, transform 0.15s; }
@@ -306,7 +307,7 @@
   background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); cursor: pointer; transition: border-color 0.15s; }
 .shop-way:hover, .shop-way:focus-visible { border-color: rgba(169, 176, 255, 0.55); }
 .shop-way.all { background: linear-gradient(90deg, rgba(240, 70, 155, 0.18), rgba(140, 82, 255, 0.08)); border-color: rgba(240, 70, 155, 0.4); }
-.shop-way.member { grid-column: 1 / -1; cursor: default; background: linear-gradient(90deg, rgba(240, 70, 155, 0.16), rgba(140, 82, 255, 0.05)); border-color: rgba(240, 70, 155, 0.35); }
+.shop-way.member { grid-column: 1 / -1; background: linear-gradient(90deg, rgba(240, 70, 155, 0.16), rgba(140, 82, 255, 0.05)); border-color: rgba(240, 70, 155, 0.35); }
 .shop-way-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); color: #c9c3ff; }
 .shop-way.all .shop-way-icon, .shop-way.member .shop-way-icon { background: linear-gradient(135deg, #8c52ff, #f0469b); color: #ffffff; }
 .shop-way-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

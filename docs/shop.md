@@ -29,8 +29,16 @@ seen (`web/js/memberart.js`, `MemberArt.qml`): the newest looks fanned out, one 
 lighting up, twelve months round "52 looks"; Supporter's border goes round in the brand's colours.
 
 `membershipView()` decides: `offer` for oneself, `member` for a supporter (the bar says everything is theirs while the
-membership runs, no cards), `gift` in a gift shop (the year alone: Ko-fi gives no tier to somebody else), nothing on one
-shelf or while searching. Settings › Supporter's **See the memberships** opens the shop there (`what: "memberships"`).
+membership runs; the same cards, to change the tier or to see what there is: until 1.3.8 a supporter saw none), `gift`
+in a gift shop (the year alone: Ko-fi gives no tier to somebody else), nothing on another shelf or while searching. The
+last tab, for oneself **Memberships**, has the same cards above its shelf (`only: "more"`). Settings › Supporter's **See the memberships** opens the shop there (`what: "memberships"`).
+**For a time, paid once** (1.3.9): where the server's list offers them (`memberships`, from its `memberships.json`), each
+tier can be given, or bought for oneself, for 1, 3, 6 or 12 months. A gift shop shows the tiers as cards and the lengths on
+a tier's page (`memberTiers()`, `memberLengths()`); one's own shop has them under the monthly cards (**Rather pay once?**).
+Each is an item `member:<tier>-<months>` (`friends/gift.js`, `gui/src/friendgift.cpp`; Supporter for twelve months is the
+`year`), with the length as the variation to choose on Ko-fi. Owning a membership never stands in the way of giving one: it is
+one of its own with a code of its own, and its days begin when the code is redeemed (`server/looks/README.md`).
+
 The words always say it: a piece bought on its own stays for good; a membership unlocks only while it runs.
 
 The cards of a shelf stay still until pointed at or focused (1.3.5): a look's scenes, a nameplate's ring and an

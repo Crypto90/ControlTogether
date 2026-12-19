@@ -256,6 +256,19 @@ static void GiftVectors()
 	}
 	CHECK(namedSkins == QStringList({ QStringLiteral("lookskin:glass-grape|glass-grape"), QStringLiteral("set:glass-grape|glass-grape") }));
 	CHECK(friendgift::KofiUrl(QStringLiteral("year"), QString()) == QLatin1String("https://ko-fi.com/s/d164df39ab"));
+	// Memberships for a time, from the server's list, as the page has them (test/web/shopmodel.test.mjs)
+	auto length = [](int months, const QString &price) { return QVariantMap{{"months", months}, {"price", price}}; };
+	const QVariantList tiers = friendgift::Catalogue({}, {}, {}, QVariantList{
+		QVariantMap{{"tier", "supporter"}, {"kofi", "aaaaaa1111"}, {"lengths", QVariantList{length(1, "4 €"), length(3, "12 €"), length(12, "40 €")}}},
+		QVariantMap{{"tier", "streamer"}, {"kofi", "aaaaaa2222"}, {"lengths", QVariantList{length(12, "90 €"), length(25, "1 €"), length(6, "")}}},
+		QVariantMap{{"tier", "venue"}, {"kofi", ""}, {"lengths", QVariantList{length(1, "29 €")}}},
+		QVariantMap{{"tier", "owner"}, {"kofi", "aaaaaa3333"}, {"lengths", QVariantList{length(1, "1 €")}}}});
+	QStringList offered;
+	for(const QVariant &v : tiers)
+		offered << v.toMap().value("what").toString() + "|" + v.toMap().value("name").toString() + "|" + v.toMap().value("price").toString() + "|" + v.toMap().value("option").toString();
+	CHECK(offered.mid(2) == QStringList({ "member:supporter-1|Supporter, 1 month|4 €|1 month", "member:supporter-3|Supporter, 3 months|12 €|3 months",
+		"member:streamer-12|Streamer, 1 year|90 €|1 year" }));
+	CHECK(friendgift::KofiUrl(QStringLiteral("member:streamer-12"), QStringLiteral("aaaaaa2222")) == QLatin1String("https://ko-fi.com/s/aaaaaa2222"));
 	CHECK(friendgift::KofiUrl(QStringLiteral("skin:x"), QStringLiteral("javascript:alert(1)")) == friendgift::KofiShop);
 	const QString text = friendgift::GiftText(friendgift::CleanGift(QJsonObject{ { QStringLiteral("v"), 1 }, { QStringLiteral("code"), QStringLiteral("ABCD-EFGH-JKLM-NPQR") },
 		{ QStringLiteral("what"), QStringLiteral("skin:walnut") }, { QStringLiteral("name"), QStringLiteral("Walnut") }, { QStringLiteral("note"), QStringLiteral("For you, Ava") } }));

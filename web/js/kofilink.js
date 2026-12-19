@@ -65,7 +65,7 @@ export function cleanPurchase(p) {
   const int = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
   return { ref: p.ref, looks: ids(p.looks), skins: ids(p.skins), skin_credits: int(p.skin_credits),
     emotes: ids(p.emotes), plates: ids(p.plates), entrances: ids(p.entrances),
-    member: typeof p.member === 'string' ? p.member.slice(0, 40) : '', used: int(p.used), most: int(p.most),
+    member: typeof p.member === 'string' ? p.member.slice(0, 40) : '', member_days: int(p.member_days), member_waits: p.member_waits === true, used: int(p.used), most: int(p.most),
     here: p.here === true, given: p.given === true, at: Number(p.at) || 0,
     // A gift a friend sent, kept with this address (docs/kofi-link.md "Gifts kept")
     ...(p.gift === true ? { gift: true } : {}),

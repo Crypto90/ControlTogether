@@ -8,13 +8,13 @@
 
 import { button, el } from './dom.js';
 import { icon } from './menu.js';
-import { DESIGNS, codeIn, kindOf, idOf, kofiUrl, normalCode } from './friends/gift.js';
+import { DESIGNS, codeIn, kindOf, idOf, kofiUrl, memberOf, monthsWords, normalCode } from './friends/gift.js';
 import { DESIGN_NAMES, giftPicture } from './friends/giftview.js';
 import { whatOfPurchase } from './kofilink.js';
 import { SkinPadView } from './skinpad.js';
 import { plateFrame } from './plateview.js';
 import { memberArt } from './memberart.js';
-import { KOFI_TIERS, MEMBERSHIPS, OPTION_WORDS, SHELVES, counts, isNew, lookPage, membershipView, mineOf, newest, shelves } from './shopmodel.js';
+import { KOFI_TIERS, MEMBERSHIPS, OPTION_WORDS, SHELVES, counts, isNew, lookPage, memberLengths, memberTiers, membershipView, mineOf, newest, shelves, tierOf, timedLine } from './shopmodel.js';
 import { nextLook } from './live/lookpacks.js';
 import { SetShow } from './setshow.js';
 import { EmoteView } from './emotes.js';
@@ -251,7 +251,8 @@ export class ShopView {
     const it = items.find((i) => i.what === what);
     if (!it) return;
     const look = ['set', 'look', 'lookskin'].includes(kindOf(what)) ? idOf(what) : it.option ? it.look : '';
-    this.page = look ? { look } : { what };
+    const tier = tierOf(items, what);
+    this.page = look ? { look } : tier ? { tier } : { what };
     if (!keepCode) this.reset();
     this.item = it;
     this.purchaseRef = '';
@@ -554,7 +555,8 @@ export class ShopView {
   /** A linked purchase nobody uses yet: given to the friend without a code, or used here. */
   async takePurchase(p, item) {
     if (this.mode === 'friend') {
-      this.page = item.option || ['set', 'look', 'lookskin'].includes(kindOf(item.what)) ? { look: item.look || idOf(item.what) } : { what: item.what };
+      this.page = item.option || ['set', 'look', 'lookskin'].includes(kindOf(item.what)) ? { look: item.look || idOf(item.what) }
+        : tierOf(this.items(), item.what) ? { tier: tierOf(this.items(), item.what) } : { what: item.what };
       this.reset();
       this.item = item;
       this.purchaseRef = p.ref;
@@ -599,8 +601,8 @@ export class ShopView {
   }
 
   renderChips() {
-    const n = counts(this.items(), this.model());
-    const chips = [['', 'All', 0]].concat(SHELVES.filter((s) => n[s.key]).map((s) => [s.key, this.mode === 'me' ? s.titleMine : s.title, n[s.key]]));
+    const n = counts(this.items(), Object.assign({ memberships: this.mode === 'me' ? 'mine' : 'gift' }, this.model()));
+    const chips = [['', 'All', 0]].concat(SHELVES.filter((s) => n[s.key]).map((s) => [s.key, this.mode === 'me' ? s.tabMine || s.titleMine : s.title, n[s.key]]));
     this.chips.replaceChildren(...chips.map(([key, words, count]) => {
       const b = button(`shop-chip${this.only === key ? ' on' : ''}`, '', () => {
         this.only = key;
@@ -728,18 +730,20 @@ export class ShopView {
 
   /**
    * Everything, every week (shopmodel.js MEMBERSHIPS, membershipView()): for oneself the three tiers on Ko-fi and the
-   * year; a supporter sees that everything is theirs; a gift shop offers the year alone (Ko-fi gives no tier to another).
+   * year, a supporter's too (to change the tier, or to see what there is); a gift shop offers the year alone (Ko-fi
+   * gives no tier to another). Also on the tab "Memberships".
    */
   renderMembers() {
     const supporter = this.mode === 'me' && !!(this.o.supporter && this.o.supporter());
     const view = membershipView({ only: this.only, search: this.search.input.value, friend: this.mode === 'friend', supporter });
     const year = this.items().find((i) => i.what === 'year') || null;
-    const key = JSON.stringify([view, year ? year.price : '', this.mode === 'friend' && this.friend ? this.friend.name : '']);
-    this.ways.hidden = !view;
-    this.members.hidden = !view || view === 'member';
+    const tiers = memberTiers(this.items());
+    const key = JSON.stringify([view, year ? year.price : '', tiers.map((t) => [t.key, t.lengths.map((l) => l.price)]), this.mode === 'friend' && this.friend ? this.friend.name : '']);
+    this.ways.hidden = !view || !!this.only;
+    this.members.hidden = !view;
     if (!view || this.members.dataset.key === key) return;
     this.members.dataset.key = key;
-    this.renderWays(view, year);
+    this.renderWays(view, year, tiers);
     const head = (title, line) => {
       const h = el('div', 'shop-members-head');
       h.append(el('h3', '', title), el('p', '', line));
@@ -757,15 +761,28 @@ export class ShopView {
       b.append(go);
       return b;
     };
-    if (view === 'member') {
-      this.members.replaceChildren();
-      return;
-    }
     if (view === 'gift') {
       const name = (this.friend && this.friend.name) || 'your friend';
-      const row = el('div', 'shop-members-row one');
+      const row = el('div', `shop-members-row${tiers.length ? '' : ' one'}`);
+      // Each tier for a time (memberTiers(): what the server's list offers), its lengths on its page; and the year
+      for (const t of tiers) {
+        const b = button(`shop-member ${t.key}`, '', () => this.openItem(t.lengths[0].what));
+        b.setAttribute('aria-label', `${t.name} for ${name}, from ${t.lengths[0].price}`);
+        b.append(memberArt(t.key, this.o.source, looks));
+        const title = el('span', 'shop-member-name', t.name);
+        if (t.mark) title.append(el('i', '', ` ${t.mark}`));
+        b.append(title, el('span', 'shop-member-price', t.lengths[0].price), el('span', 'shop-member-per', `for ${monthsWords(memberOf(t.lengths[0].what).months)}, or longer`),
+          el('span', 'shop-member-line', timedLine(t.line, true)));
+        const go = el('span', 'shop-member-go');
+        go.append(icon('gift', 15), el('span', '', 'Choose how long'));
+        b.append(go);
+        row.append(b);
+      }
       row.append(yearCard(`A year of everything for ${name}`));
-      this.members.replaceChildren(head('Everything, for a year', `Every look and piece there is, and each new one every Friday, for ${name}.`), row);
+      if (tiers.length) this.watchMembers();
+      this.members.replaceChildren(tiers.length
+        ? head('A membership', `For a month, a quarter, half a year or a year, paid once: it ends by itself, and its time begins when ${name} redeems it.`)
+        : head('Everything, for a year', `Every look and piece there is, and each new one every Friday, for ${name}.`), row);
       return;
     }
     const row = el('div', 'shop-members-row');
@@ -773,20 +790,31 @@ export class ShopView {
       const b = button(`shop-member ${m.key}`, '', () => this.o.open(KOFI_TIERS));
       b.setAttribute('aria-label', `${m.name}, ${m.price} ${m.per}, on Ko-fi`);
       b.append(memberArt(m.key, this.o.source, looks));
-      if (m.key === 'supporter') b.append(el('span', 'shop-member-badge', 'Recommended'));
+      if (m.key === 'supporter' && view === 'offer') b.append(el('span', 'shop-member-badge', 'Recommended'));
       const name = el('span', 'shop-member-name', m.name);
       if (m.mark) name.append(el('i', '', ` ${m.mark}`));
       b.append(name, el('span', 'shop-member-price', m.price), el('span', 'shop-member-per', m.per), el('span', 'shop-member-line', m.line));
       const points = el('ul', 'shop-member-points');
       for (const p of m.points) points.append(el('li', '', p));
       const go = el('span', 'shop-member-go');
-      go.append(icon('enter', 15), el('span', '', 'Join on Ko-fi'));
+      go.append(icon('enter', 15), el('span', '', view === 'member' ? 'See it on Ko-fi' : 'Join on Ko-fi'));
       b.append(points, go);
       row.append(b);
     }
     row.append(yearCard('A year of everything'));
     this.watchMembers();
-    this.members.replaceChildren(head('Everything, every week', 'While your membership runs, every look and piece there is is yours, each new one every Friday; when it ends, what you bought on its own stays. Or a year at once.'), row);
+    // The same tiers for a time, paid once: nothing that renews by itself
+    let once = null;
+    if (tiers.length) {
+      once = el('div', 'shop-members-once');
+      once.append(el('span', '', 'Rather pay once? For 1, 3, 6 or 12 months, without a renewal:'), ...tiers.map((t) => {
+        const b = pill('small ghost', `${t.name}, from ${t.lengths[0].price}`, 'enter', () => this.openItem(t.lengths[0].what));
+        return b.el || b;
+      }));
+    }
+    this.members.replaceChildren(view === 'member'
+      ? head('Memberships', 'Yours is running, so everything is yours already. To change it, choose another tier on Ko-fi.')
+      : head('Everything, every week', 'While your membership runs, every look and piece there is is yours, each new one every Friday; when it ends, what you bought on its own stays. Or a year at once.'), row, ...(once ? [once] : []));
   }
 
   /** The memberships' pictures move while the section is seen (memberart.js, `.moving`), never with less motion asked for. */
@@ -800,7 +828,7 @@ export class ShopView {
    * The bar at the shop's top: the two ways, side by side, each leading to its part (the shelves, the memberships);
    * a supporter's says everything is theirs; a gift shop's, one piece or a year of everything.
    */
-  renderWays(view, year) {
+  renderWays(view, year, tiers = []) {
     // where the part is within the shop's scrolling body, whatever lies between
     const go = (target) => this.body.scrollTo({ top: Math.max(0, target.getBoundingClientRect().top - this.body.getBoundingClientRect().top
       + this.body.scrollTop - 12), behavior: 'smooth' });
@@ -819,21 +847,15 @@ export class ShopView {
       return b;
     };
     if (view === 'member') {
-      const band = el('div', 'shop-way member');
-      const mark = el('span', 'shop-way-icon');
-      mark.append(icon('heart', 20));
-      const w = el('span', 'shop-way-words');
-      w.append(el('b', '', 'You\'re a supporter \u2665: everything is yours'),
-        el('span', '', 'Every look, skin, nameplate, emote pack and entrance, and each new one every Friday, while your membership runs.'));
-      band.append(mark, w);
-      this.ways.replaceChildren(band);
+      this.ways.replaceChildren(way('member', 'heart', 'You\'re a supporter \u2665: everything is yours',
+        'Every look, skin, nameplate, emote pack and entrance, and each new one every Friday, while your membership runs.', () => go(this.members), 'Memberships'));
       return;
     }
     if (view === 'gift') {
       const name = (this.friend && this.friend.name) || 'your friend';
       this.ways.replaceChildren(
         way('single', 'gift', 'Give one piece', `A look, a skin, a nameplate, emotes or an entrance, ${name}'s for good`, () => go(this.shelvesBox), 'Below'),
-        way('all', 'heart', `A year of everything \u00b7 ${year ? year.price : '40 \u20ac'}`, `Every look and piece there is for ${name}, new ones every Friday`, () => go(this.members), 'Below'));
+        way('all', 'heart', tiers.length ? `A membership \u00b7 from ${tiers[0].lengths[0].price}` : `A year of everything \u00b7 ${year ? year.price : '40 \u20ac'}`, `Every look and piece there is for ${name}, new ones every Friday`, () => go(this.members), 'Below'));
       return;
     }
     this.ways.replaceChildren(
@@ -868,7 +890,7 @@ export class ShopView {
     for (const p of k && k.linked && !this.only ? k.shown() : []) {
       const what = whatOfPurchase(p);
       if (p.used !== 0 || p.given || !what) continue;
-      const item = items.find((i) => i.what === what && (what !== 'year' || !p.member))
+      const item = items.find((i) => i.what === what && (!p.member || p.member_waits))
         || { what, name: p.member ? `Membership: ${p.member}` : 'A Ko-fi purchase', line: '', price: '', kofi: '' };
       const row = el('div', 'shop-bought');
       const words = el('div', 'shop-bought-words');
@@ -1161,7 +1183,8 @@ export class ShopView {
     const name = friend ? (this.friend && this.friend.name) || 'your friend' : '';
     const items = this.items();
     const it = this.item;
-    const options = this.page.look ? lookPage(items, this.page.look) : [];
+    const tier = this.page.tier ? MEMBERSHIPS.find((m) => m.key === this.page.tier) : null;
+    const options = this.page.look ? lookPage(items, this.page.look) : tier ? memberLengths(items, tier.key) : [];
     const lookInfo = this.page.look && this.o.source.listed ? this.o.source.listed.looks.find((l) => l.id === this.page.look) : null;
     // The picture of what is chosen
     const key = `${it ? it.what : ''}|${this.design}|${this.shownPicture()}`;
@@ -1169,10 +1192,10 @@ export class ShopView {
       this.pagePicture.dataset.key = key;
       this.pagePicture.replaceChildren(giftPicture(this.o.source, it ? it.what : '', friend ? this.design : 'winter', 'shop-big', { animate: true, name: this.shownName(), picture: this.shownPicture() }));
     }
-    this.pageTitle.textContent = this.page.code ? (friend ? 'Give a code you bought' : 'Redeem a code') : lookInfo ? lookInfo.name : it ? it.name : '';
+    this.pageTitle.textContent = this.page.code ? (friend ? 'Give a code you bought' : 'Redeem a code') : lookInfo ? lookInfo.name : tier ? tier.name : it ? it.name : '';
     this.pageSub.textContent = this.page.code ? (friend ? `Paste it: the shop sees what it holds, and it goes to ${name} wrapped.` : 'Paste the code from Ko-fi\'s e-mail: the shop sees what it holds.')
       : lookInfo ? (isNew(lookInfo.from, today()) ? `This week's look, out since ${dayWords(lookInfo.from)}` : lookInfo.from ? `Out since ${dayWords(lookInfo.from)}` : 'A look for the stream scenes')
-        : it ? `${it.price} · ${it.line}` : '';
+        : tier ? `${timedLine(tier.line, friend)}. Paid once, it ends by itself${friend ? `, and its time begins when ${name} redeems it` : ''}.` : it ? `${it.price} · ${it.line}` : '';
     // Each way to get a look
     this.options.hidden = options.length < 2;
     this.options.replaceChildren(...options.map((op) => {
@@ -1189,9 +1212,10 @@ export class ShopView {
       });
       b.setAttribute('role', 'radio');
       b.setAttribute('aria-checked', String(!!on));
-      const words = OPTION_WORDS[k] || { name: op.name, line: op.line };
+      const words = OPTION_WORDS[k] || (tier ? { name: monthsWords(memberOf(op.what).months), line: op.what === 'year' ? 'The best price' : '' } : { name: op.name, line: op.line });
       const w = el('span', 'shop-option-words');
-      w.append(el('b', '', words.name), el('small', '', friend ? words.line : words.line.replace('they arrive', 'you arrive')));
+      w.append(el('b', '', words.name));
+      if (words.line) w.append(el('small', '', friend ? words.line : words.line.replace('they arrive', 'you arrive')));
       b.append(el('span', 'shop-radio'), w, el('span', 'shop-option-price', mine ? this.mineWords(mine) : op.price));
       b.disabled = !!this.purchaseRef && !on;
       return b;

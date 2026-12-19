@@ -81,7 +81,8 @@ Item {
     // ---- what can be bought (the gift catalogue, friendgift.h), and the looks' names and days
     readonly property var storeLooks: Chiaki.scenes ? Chiaki.scenes.storeLooks || [] : []
     readonly property var looks: storeLooks.map((l) => ({ id: l.id, name: l.name, from: l.from || "", earned: !!l.earned }))
-    property var items: fr && fr.giftCatalogue ? fr.giftCatalogue(storeLooks, Chiaki.skins ? Chiaki.skins.skins || [] : [], pieces) : []
+    property var items: fr && fr.giftCatalogue ? fr.giftCatalogue(storeLooks, Chiaki.skins ? Chiaki.skins.skins || [] : [], pieces,
+                                                                                  Chiaki.skins ? Chiaki.skins.memberships || [] : []) : []
     readonly property var pieces: {
         const out = [];
         const plates = Chiaki.skins ? Chiaki.skins.servedPlates || [] : [];
@@ -129,7 +130,7 @@ Item {
         }
         return M.shelves(items, o);
     }
-    readonly property var counts: M.counts(items, { looks: looks, today: today })
+    readonly property var counts: M.counts(items, { looks: looks, today: today, memberships: forFriend ? "gift" : "mine" })
     readonly property var heroes: M.newest(items, looks, 3)
     property int heroAt: 0
     readonly property var hero: heroes.length ? heroes[heroAt % heroes.length] : null
@@ -137,7 +138,7 @@ Item {
     readonly property var nextLook: Chiaki.scenes ? Chiaki.scenes.nextLook || ({}) : ({})
 
     // ---- a page: a look's (each way to get it) or an item's own; then buy, paste, wrap or redeem
-    /** null, {look: id}, {what: item} or {code: true}. */
+    /** null, {look: id}, {tier: a membership's, with its lengths}, {what: item} or {code: true}. */
     property var page: null
     property var item: null
     property string code: ""
@@ -148,7 +149,20 @@ Item {
     property bool giving: false
     property string note: ""
     property bool done: false
-    readonly property var options: page && page.look ? M.lookPage(items, page.look) : []
+    readonly property var options: page && page.look ? M.lookPage(items, page.look) : page && page.tier ? M.memberLengths(items, page.tier) : []
+    readonly property var pageTier: page && page.tier ? M.MEMBERSHIPS.find((m) => m.key === page.tier) || null : null
+    /** The memberships that can be paid once for a time, or given (shopmodel.mjs memberTiers()). */
+    readonly property var timedTiers: M.memberTiers(items)
+    /** So many months in words: "1 month", "3 months", "1 year" (as friends/gift.js monthsWords()). */
+    function monthsWords(what) {
+        const n = what === "year" ? 12 : Number(what.slice(what.lastIndexOf("-") + 1));
+        return n === 12 ? qsTr("1 year") : n === 1 ? qsTr("1 month") : qsTr("%1 months").arg(n);
+    }
+    /** The page an item is on: its look's, its membership tier's, or its own. */
+    function pageOf(look, what) {
+        const tier = M.tierOf(items, what);
+        return look ? { look: look } : tier ? { tier: tier } : { what: what };
+    }
     readonly property var pageLook: {
         if (!page || !page.look)
             return null;
@@ -189,7 +203,7 @@ Item {
 
     function itemFor(what, p) {
         for (let i = 0; i < items.length; ++i) {
-            if (items[i].what === what && (what !== "year" || !p || !p.member))
+            if (items[i].what === what && (!p || !p.member || p.member_waits))
                 return items[i];
         }
         return { what: what, name: p && p.member ? qsTr("Membership: %1").arg(p.member) : qsTr("A Ko-fi purchase"), line: "", price: "", kofi: "" };
@@ -318,7 +332,7 @@ Item {
         if (!keepCode)
             reset();
         stopHearing();
-        page = look ? { look: look } : { what: what };
+        page = pageOf(look, what);
         item = it;
         purchaseRef = "";
         if (code)
@@ -409,7 +423,7 @@ Item {
             reset();
             const kind = kindOf(p.what);
             const look = kind === "set" || kind === "look" || kind === "lookskin" ? idOf(p.what) : p.item.option ? p.item.look : "";
-            page = look ? { look: look } : { what: p.what };
+            page = pageOf(look, p.what);
             item = p.item;
             purchaseRef = p.ref;
             return;
@@ -620,7 +634,7 @@ Item {
                     spacing: 8
                     Repeater {
                         model: [{ key: "", title: qsTr("All"), n: 0 }].concat(M.SHELVES.filter((s) => shop.counts[s.key]).map((s) => ({
-                            key: s.key, title: shop.forFriend ? s.title : s.titleMine, n: shop.counts[s.key] })))
+                            key: s.key, title: shop.forFriend ? s.title : (s.tabMine || s.titleMine), n: shop.counts[s.key] })))
                         delegate: ShopChip {
                             required property var modelData
                             words: modelData.title
@@ -665,10 +679,10 @@ Item {
                     }
 
                     // The two ways to get things, first: single pieces once, or everything with a membership; a
-                    // supporter's says everything is theirs, a gift shop's one piece or a year of everything
+                    // supporter's says everything is theirs and leads to the tiers, a gift shop's one piece or a year of everything
                     GridLayout {
                         id: waysBar
-                        visible: shop.membersView.length > 0
+                        visible: shop.membersView.length > 0 && !shop.only
                         width: parent.width
                         columns: shop.narrow || shop.membersView === "member" ? 1 : 2
                         columnSpacing: 12
@@ -677,11 +691,12 @@ Item {
                         Repeater {
                             model: shop.membersView === "member"
                                 ? [{ key: "member", icon: "heart", title: qsTr("You're a supporter ♥: everything is yours"),
-                                     line: qsTr("Every look, skin, nameplate, emote pack and entrance, and each new one every Friday, while your membership runs."), go: "" }]
+                                     line: qsTr("Every look, skin, nameplate, emote pack and entrance, and each new one every Friday, while your membership runs."), go: qsTr("Memberships") }]
                                 : shop.membersView === "gift"
                                 ? [{ key: "single", icon: "gift", title: qsTr("Give one piece"),
                                      line: qsTr("A look, a skin, a nameplate, emotes or an entrance, %1's for good").arg(shop.friendName), go: qsTr("Below") },
-                                   { key: "all", icon: "heart", title: qsTr("A year of everything · %1").arg(shop.yearItem ? shop.yearItem.price : "40 €"),
+                                   { key: "all", icon: "heart", title: shop.timedTiers.length ? qsTr("A membership · from %1").arg(shop.timedTiers[0].lengths[0].price)
+                                                                                 : qsTr("A year of everything · %1").arg(shop.yearItem ? shop.yearItem.price : "40 €"),
                                      line: qsTr("Every look and piece there is for %1, new ones every Friday").arg(shop.friendName), go: qsTr("Below") }]
                                 : [{ key: "single", icon: "gift", title: qsTr("Buy single pieces"),
                                      line: qsTr("Pay once, yours for good: from 2 € a piece, a look's whole set 9 €"), go: qsTr("Browse") },
@@ -692,10 +707,9 @@ Item {
                                 required property var modelData
                                 Layout.fillWidth: true
                                 implicitHeight: Math.max(66, wayRow.implicitHeight + 24)
-                                enabled: modelData.key !== "member"
                                 hoverEnabled: true
                                 Accessible.name: modelData.title
-                                onClicked: shop.scrollToPart(modelData.key === "all" ? membersBox : shelvesColumn)
+                                onClicked: shop.scrollToPart(modelData.key === "single" ? shelvesColumn : membersBox)
                                 background: Rectangle {
                                     radius: 16
                                     border.width: 1
@@ -1035,7 +1049,7 @@ Item {
                     // year as the shop's item; for a friend the year alone (Ko-fi gives no tier to somebody else)
                     Column {
                         id: membersBox
-                        visible: shop.membersView === "offer" || shop.membersView === "gift"
+                        visible: shop.membersView.length > 0
                         width: parent.width
                         spacing: 10
                         Column {
@@ -1045,24 +1059,29 @@ Item {
                                 color: C.Theme.text
                                 font.pixelSize: 17
                                 font.weight: Font.ExtraBold
-                                text: shop.membersView === "gift" ? qsTr("Everything, for a year") : qsTr("Everything, every week")
+                                text: shop.membersView === "gift" ? (shop.timedTiers.length ? qsTr("A membership") : qsTr("Everything, for a year")) : shop.membersView === "member" ? qsTr("Memberships") : qsTr("Everything, every week")
                             }
                             Label {
                                 width: parent.width
                                 wrapMode: Text.Wrap
                                 color: C.Theme.textSoft
                                 font.pixelSize: 13
-                                text: shop.membersView === "gift" ? qsTr("Every look and piece there is, and each new one every Friday, for %1.").arg(shop.friendName)
+                                text: shop.membersView === "gift" ? (shop.timedTiers.length ? qsTr("For a month, a quarter, half a year or a year, paid once: it ends by itself, and its time begins when %1 redeems it.").arg(shop.friendName)
+                                                                                              : qsTr("Every look and piece there is, and each new one every Friday, for %1.").arg(shop.friendName))
+                                    : shop.membersView === "member" ? qsTr("Yours is running, so everything is yours already. To change it, choose another tier on Ko-fi.")
                                                                   : qsTr("While your membership runs, every look and piece there is is yours, each new one every Friday; when it ends, what you bought on its own stays. Or a year at once.")
                             }
                         }
                         GridLayout {
-                            width: shop.membersView === "gift" ? Math.min(parent.width, 420) : parent.width
-                            columns: shop.membersView === "gift" ? 1 : shop.narrow ? 1 : parent.width < 980 ? 2 : 4
+                            readonly property bool one: shop.membersView === "gift" && !shop.timedTiers.length
+                            width: one ? Math.min(parent.width, 420) : parent.width
+                            columns: one ? 1 : shop.narrow ? 1 : parent.width < 980 ? 2 : 4
                             columnSpacing: 12
                             rowSpacing: 12
                             Repeater {
-                                model: (shop.membersView === "gift" ? [] : M.MEMBERSHIPS).concat([{ key: "year",
+                                model: (shop.membersView === "gift" ? shop.timedTiers.map((t) => ({ key: t.key, name: t.name, mark: t.mark, price: t.lengths[0].price,
+                                    per: qsTr("for %1, or longer").arg(shop.monthsWords(t.lengths[0].what)), line: M.timedLine(t.line, true),
+                                    points: [], what: t.lengths[0].what })) : M.MEMBERSHIPS).concat([{ key: "year",
                                     name: shop.forFriend ? qsTr("A year of everything for %1").arg(shop.friendName) : qsTr("A year of everything"),
                                     mark: "", price: shop.yearItem ? shop.yearItem.price : "40 €", per: qsTr("once, for a year"),
                                     line: qsTr("Every look, skin, nameplate, emote pack and entrance for a year, new ones too: one payment, no renewal"), points: [] }])
@@ -1075,7 +1094,7 @@ Item {
                                     implicitHeight: tierColumn.implicitHeight + 30
                                     hoverEnabled: true
                                     Accessible.name: qsTr("%1, %2 %3").arg(modelData.name).arg(modelData.price).arg(modelData.per)
-                                    onClicked: modelData.key === "year" ? shop.openItem("year") : Qt.openUrlExternally(M.KOFI_TIERS)
+                                    onClicked: modelData.what ? shop.openItem(modelData.what) : modelData.key === "year" ? shop.openItem("year") : Qt.openUrlExternally(M.KOFI_TIERS)
                                     // lifted a little while pointed at; Supporter's border in the brand's colours, going round
                                     transform: Translate { y: tierBtn.hovered ? -3 : 0; Behavior on y { NumberAnimation { duration: 180 } } }
                                     background: Item {
@@ -1104,7 +1123,7 @@ Item {
                                     }
                                     contentItem: Item {}
                                     Rectangle {
-                                        visible: tierBtn.modelData.key === "supporter"
+                                        visible: tierBtn.modelData.key === "supporter" && shop.membersView === "offer"
                                         z: 2
                                         x: tierBtn.width - width - 10
                                         y: 10
@@ -1183,7 +1202,7 @@ Item {
                                             topPadding: 12
                                             spacing: 6
                                             C.Icon {
-                                                iconName: tierBtn.modelData.key === "year" ? (shop.forFriend ? "gift" : "enter") : "enter"
+                                                iconName: shop.forFriend ? "gift" : "enter"
                                                 size: 15
                                                 color: "#c9c3ff"
                                             }
@@ -1191,10 +1210,36 @@ Item {
                                                 color: "#c9c3ff"
                                                 font.pixelSize: 13
                                                 font.weight: Font.Bold
-                                                text: tierBtn.modelData.key === "year" ? (shop.forFriend ? qsTr("Give it") : qsTr("See it")) : qsTr("Join on Ko-fi")
+                                                text: tierBtn.modelData.key === "year" ? (shop.forFriend ? qsTr("Give it") : qsTr("See it"))
+                                                    : tierBtn.modelData.what ? qsTr("Choose how long")
+                                                    : shop.membersView === "member" ? qsTr("See it on Ko-fi") : qsTr("Join on Ko-fi")
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+                        // The same tiers for a time, paid once: nothing that renews by itself (a gift shop's cards are these already)
+                        Flow {
+                            width: parent.width
+                            visible: shop.membersView !== "gift" && shop.timedTiers.length > 0
+                            topPadding: 4
+                            spacing: 8
+                            Label {
+                                height: 34
+                                verticalAlignment: Text.AlignVCenter
+                                color: C.Theme.textSoft
+                                font.pixelSize: 13
+                                text: qsTr("Rather pay once? For 1, 3, 6 or 12 months, without a renewal:")
+                            }
+                            Repeater {
+                                model: shop.timedTiers
+                                delegate: C.PillButton {
+                                    required property var modelData
+                                    kind: "ghost"
+                                    iconName: "enter"
+                                    text: qsTr("%1, from %2").arg(modelData.name).arg(modelData.lengths[0].price)
+                                    onClicked: shop.openItem(modelData.lengths[0].what, false)
                                 }
                             }
                         }
@@ -1422,7 +1467,7 @@ Item {
                         Label {
                             Layout.fillWidth: true
                             text: shop.page && shop.page.code ? (shop.forFriend ? qsTr("Give a code you bought") : qsTr("Redeem a code"))
-                                  : shop.pageLook ? shop.pageLook.name : shop.item ? shop.item.name : ""
+                                  : shop.pageLook ? shop.pageLook.name : shop.pageTier ? shop.pageTier.name : shop.item ? shop.item.name : ""
                             color: C.Theme.text
                             font.pixelSize: 24
                             font.weight: Font.Black
@@ -1436,6 +1481,8 @@ Item {
                             font.pixelSize: 13
                             text: shop.page && shop.page.code ? (shop.forFriend ? qsTr("Paste it: the shop sees what it holds, and it goes to %1 wrapped.").arg(shop.friendName)
                                                                                 : qsTr("Paste the code from Ko-fi's e-mail: the shop sees what it holds."))
+                                  : shop.pageTier ? (shop.forFriend ? qsTr("%1. Paid once, it ends by itself, and its time begins when %2 redeems it.").arg(M.timedLine(shop.pageTier.line, true)).arg(shop.friendName)
+                                                                    : qsTr("%1. Paid once, it ends by itself.").arg(M.timedLine(shop.pageTier.line, false)))
                                   : shop.pageLook ? (M.isNew(shop.pageLook.from, shop.today) ? qsTr("This week's look, out since %1").arg(shop.dayWords(shop.pageLook.from))
                                                     : shop.pageLook.from ? qsTr("Out since %1").arg(shop.dayWords(shop.pageLook.from)) : qsTr("A look for the stream scenes"))
                                   : shop.item ? shop.item.price + " · " + shop.item.line : ""
@@ -1450,7 +1497,8 @@ Item {
                                 readonly property string kind: shop.kindOf(modelData.what)
                                 readonly property bool on: !!shop.item && shop.item.what === modelData.what
                                 readonly property string owned: shop.mine(modelData.what)
-                                readonly property var words: M.OPTION_WORDS[kind] || { name: modelData.name, line: modelData.line }
+                                readonly property var words: M.OPTION_WORDS[kind] || (shop.pageTier
+                                    ? { name: shop.monthsWords(modelData.what), line: modelData.what === "year" ? qsTr("The best price") : "" } : { name: modelData.name, line: modelData.line })
                                 Layout.fillWidth: true
                                 implicitHeight: 52
                                 enabled: !shop.purchaseRef || on
@@ -1494,6 +1542,7 @@ Item {
                                             font.bold: true
                                         }
                                         Label {
+                                            visible: text.length > 0
                                             text: shop.forFriend ? option.words.line : option.words.line.replace("they arrive", "you arrive")
                                             color: C.Theme.textDim
                                             font.pixelSize: 12

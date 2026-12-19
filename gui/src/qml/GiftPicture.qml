@@ -528,7 +528,9 @@ Item {
 
     // ---- while its piece is on its way: a quiet placeholder (never the design with an empty sign), then the piece
     /** A piece to wait for (all but any four, a year, and the design alone). */
-    readonly property bool needsPiece: kind !== "" && kind !== "four" && kind !== "year"
+    readonly property bool needsPiece: kind !== "" && !signOnly
+    /** Any four, a year or a membership for a time: a big sign, no piece of its own. */
+    readonly property bool signOnly: kind === "four" || kind === "year" || kind === "member"
     /** Its piece is drawn: what shows of it is there. */
     readonly property bool here: {
         switch (pic.kind) {
@@ -568,7 +570,7 @@ Item {
     // Any four, a year, or a piece that did not come: big words in the design's colours, or the gift's sign (made only then)
     Loader {
         anchors.fill: parent
-        active: pic.kind === "four" || pic.kind === "year" || (pic.needsPiece && pic.gaveUp && !pic.here)
+        active: pic.signOnly || (pic.needsPiece && pic.gaveUp && !pic.here)
         sourceComponent: Item {
         Text {
             id: big
@@ -579,7 +581,8 @@ Item {
             font.pixelSize: Math.min(pic.height * 0.62, pic.width * 0.5)
             font.weight: Font.Black
             color: "white"
-            text: pic.kind === "four" ? "4" : pic.kind === "year" ? "♥" : "🎁"
+            text: pic.kind === "four" ? "4" : pic.kind === "year" ? "♥" : pic.kind !== "member" ? "🎁"
+                  : pic.what.indexOf("streamer") > 0 ? "★" : pic.what.indexOf("venue") > 0 ? "♥×4" : "♥"
         }
         Rectangle {
             id: wordsFill
@@ -597,13 +600,13 @@ Item {
             source: wordsFill
             maskEnabled: true
             maskSource: big
-            visible: pic.kind === "four" || pic.kind === "year"
+            visible: pic.signOnly
             layer.enabled: true
         }
         // A skin or look whose picture is not here: the gift's own sign, calm
         C.Icon {
             anchors.centerIn: parent
-            visible: pic.kind !== "four" && pic.kind !== "year"
+            visible: !pic.signOnly
             iconName: "gift"
             size: Math.min(pic.width, pic.height) * 0.42
             color: Qt.rgba(1, 1, 1, 0.85)
