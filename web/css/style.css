@@ -294,8 +294,9 @@ h3 {
 
 /* A pill at least 44 px high. Ghost unless it says otherwise: "primary" goes on, "brand" (the
    gradient) is the one step that starts something. The same in the windows of the page and in
-   the friends panel (css/friends.css), which lie outside the start page */
-:where(.front, .dialog, .friends) button {
+   the friends panel (css/friends.css), which lie outside the start page. Not in the shop, which the friends panel
+   shows: its cards and rows are buttons too, and css/shop.css says all they are */
+:where(.front, .dialog, .friends) button:where(:not(.shop *)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -314,11 +315,11 @@ h3 {
   transition: background-color 0.12s, filter 0.12s;
 }
 
-:where(.front, .dialog, .friends) button:hover:not(:disabled) {
+:where(.front, .dialog, .friends) button:where(:not(.shop *)):hover:not(:disabled) {
   background-color: rgba(255, 255, 255, 0.1);
 }
 
-:where(.front, .dialog, .friends) button:active:not(:disabled) {
+:where(.front, .dialog, .friends) button:where(:not(.shop *)):active:not(:disabled) {
   background-color: rgba(255, 255, 255, 0.14);
 }
 
