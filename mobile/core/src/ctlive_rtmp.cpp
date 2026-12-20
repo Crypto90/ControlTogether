@@ -1090,6 +1090,18 @@ void Rtmp::Close(bool graceful)
 	}
 	if(fd >= 0)
 	{
+		if(graceful)
+		{
+			// Closed with an answer of the server still unread, the system would break the connection off (a reset),
+			// and what was sent last could get lost on the way: say that nothing more comes, then read until the
+			// server is done too, for at most a second
+			shutdown(fd, SHUT_WR);
+			uint8_t rest[4096];
+			const uint64_t until = NowMs() + 1000;
+			for(uint64_t now = NowMs(); now < until; now = NowMs())
+				if(RecvRaw(rest, sizeof(rest), static_cast<int>(until - now)) < 0)
+					break;
+		}
 		close(fd);
 		fd = -1;
 	}
