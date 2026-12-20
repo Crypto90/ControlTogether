@@ -72,6 +72,10 @@ The preview and the video are drawn by the same code, so what one sees is what o
   the whole picture and cuts it. Each such drawing is slow there (16 to 23 ms in Full HD), so each picture is drawn once.
 - **Encoder run-up.** An AAC encoder puts some silence in front of the sound, each another length. Apple's says how much;
   elsewhere a click is encoded and decoded once to measure it, so that voices stay in time with the picture.
+- **The computer's encoder says one thing and writes another.** AMD's on Linux (VAAPI) puts other parameter sets into the
+  stream than into its header, and filler behind the pictures; AMD's on Windows may reorder pictures. Both MP4 writers take the
+  stream's own parameter sets, leave the filler out and keep each picture's own time. Checked on the cards themselves with
+  `cliprender-test` (Windows' Qt has no "offscreen": set `QT_QPA_PLATFORM=windows` there).
 - **What it needs.** The page: a browser with WebCodecs and an H.264 encoder (tried in Chromium and in macOS's WebKit;
   Firefox not yet; Safari before 26 has no sound for pages at all, so its clips have none either); where there is none, "Save clip" stays away and the settings say why. iPhones and iPads: iOS 16.4. Android: a current
   System WebView.

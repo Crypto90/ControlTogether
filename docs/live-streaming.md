@@ -80,6 +80,10 @@ works of:
 The sound is AAC, 160 kbit/s, 48 kHz stereo. Everything goes out as FLV over RTMP or
 RTMPS. `PSRPT_LIVE_ENCODER=<name>` forces one encoder, for trying them out.
 
+AMF runs in its low-latency mode: in "transcoding" older cards (seen with a Radeon R9 M395X)
+make three B-pictures in a row whatever else is asked, and FFmpeg's FLV writer refuses a
+picture shown before it is decoded, so a stream ended at its third picture.
+
 ## When the connection is slow or lost
 
 Encoding and sending run on threads of their own. When more than 2.5 seconds wait to
