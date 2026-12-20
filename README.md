@@ -435,6 +435,14 @@ The **chat** (**Ctrl+T**, **⌘T** on a Mac) and your **friends** open beside th
   </tr>
 </table>
 
+### Clips
+
+**Save clip** in the stream menu (**Ctrl+K**, **⌘K**, a key of your own or a button of your Stream Deck) keeps the last 30 seconds while the game goes on. Cut it and make a video of it, now or later: wide or upright, with everybody's webcam, controller and name, the emotes, a line of text and the part of the game that matters. It stays on your device until you share it. [More about clips](docs/clips.md)
+
+<div align="center">
+  <img src="docs/images/screenshots/clip.jpg" alt="Your clip: four friends light a tower's beacon, their webcams on top and their controllers below; cut it, choose wide or upright, and who is in it" width="820">
+</div>
+
 ### Settings
 
 Everything is in one window: **Playing** (general, picture, stream quality, sound, controllers, keyboard and mouse), **Play Together** (voice and webcam, friends and chats, overlays and OBS, live streaming, stream scenes, controller skins, Twitch, alerts, viewer actions, Twitch elements, network and invites), **Consoles** (yours, the game computer, and away from home with PSN) and **App** (setting sets, permissions, supporter, updates and logs), with your profile on top. The search field finds any setting and lights it up on its page. With a controller, L1 and R1 change the page.
