@@ -298,7 +298,7 @@ C.ModalDialog {
                     C.Icon {
                         anchors.centerIn: parent
                         anchors.horizontalCenterOffset: 2
-                        name: "play"
+                        iconName: "play"
                         size: 26
                     }
                 }

@@ -77,7 +77,7 @@ Rectangle {
             }
             C.Icon {
                 anchors.centerIn: parent
-                name: "play"
+                iconName: "play"
                 size: 20
             }
         }
