@@ -557,6 +557,8 @@ final class Session: ObservableObject {
                 guard let json else { return }
                 let text = String(cString: json)
                 let s = Session.of(user)
+                // Create held and the right stick pressed: the player's own Save clip (Clips.swift)
+                if text == "{\"keep\":true}" { return DispatchQueue.main.async { Clips.shared.onSave?() } }
                 DispatchQueue.main.async { s.display?.emote(text) }
             }
             cb.ended = { user, reason in
@@ -845,6 +847,9 @@ final class Session: ObservableObject {
         withHandle { sent = ct_session_emote($0, pack, Int32(index)) != 0 }
         return sent
     }
+
+    /// We saved a clip of the last seconds: everybody in the session reads it.
+    func tellClip(_ seconds: Int) { withHandle { ct_session_tell_clip($0, Int32(seconds)) } }
 
     /// Mute a player just for us, or hear them again (the core drops their voice, nor lets it lower the music).
     func muteForMe(_ slot: Int, _ on: Bool) {

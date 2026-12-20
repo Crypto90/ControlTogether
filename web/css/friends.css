@@ -14,13 +14,14 @@
   margin-left: auto;
 }
 
-/* The Shop, just before Friends: the two together on the right */
+/* The Shop, one's clips (once there is one) and Friends: together on the right */
 :where(.front) button.appbar-shop {
   position: relative;
   margin-left: auto;
 }
 
-:where(.front) button.appbar-shop + button.appbar-friends {
+:where(.front) button.appbar-shop + button.appbar-clips,
+:where(.front) button.appbar-clips + button.appbar-friends {
   margin-left: 8px;
 }
 

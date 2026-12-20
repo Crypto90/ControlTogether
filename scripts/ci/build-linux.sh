@@ -94,6 +94,7 @@ fi
 tail -1 "$TEST_LOG"
 echo "== Local automation tests"
 build_appimage/gui/automation-test
+build_appimage/gui/globalhotkey-test
 echo "== Look pack tests"
 build_appimage/gui/scenepacks-test
 echo "== What a game computer keeps"
@@ -133,8 +134,9 @@ QML_CHECK="build_appimage/qmlcheck"
 cmake --build "$QML_CHECK" >/dev/null
 "$QT_KIT/libexec/rcc" -binary gui/src/qml/qml.qrc -o "$QML_CHECK/qml.rcc"
 (cd gui/res && "$QT_KIT/libexec/rcc" -binary resources.qrc -o "../../$QML_CHECK/resources.rcc")
+"$QT_KIT/libexec/rcc" -binary gui/src/clipjs.qrc -o "$QML_CHECK/clipjs.rcc"
 QT_QPA_PLATFORM=offscreen QT_PLUGIN_PATH="$QT_KIT/plugins" QML_IMPORT_PATH="$QT_KIT/qml" \
-	LD_LIBRARY_PATH="$QT_KIT/lib:${LD_LIBRARY_PATH:-}" "$QML_CHECK/qmlcheck" "$QML_CHECK/qml.rcc" "$QML_CHECK/resources.rcc"
+	LD_LIBRARY_PATH="$QT_KIT/lib:${LD_LIBRARY_PATH:-}" "$QML_CHECK/qmlcheck" "$QML_CHECK/qml.rcc" "$QML_CHECK/resources.rcc" "$QML_CHECK/clipjs.rcc"
 
 mkdir -p dist
 OUT="dist/ControlTogether-${VERSION}-linux-${ARCH}.AppImage"

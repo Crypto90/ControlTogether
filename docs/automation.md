@@ -81,7 +81,7 @@ curl -s -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
 
 - `session` is `null` while no session runs; `"hosting": false` while this
   computer plays without sharing, or is a guest itself. Actions need a shared
-  session.
+  session, except `clip`.
 - `slot` is a player's place: 0 is the host, guests count from 1.
 - `holder` and `next` are `null` when nobody is. `leftSeconds` is `null` without
   a clock.
@@ -126,6 +126,7 @@ The time left of a turn counts down without events: work it out from
 | `kick` | `{"slot": 2, "block": false}` | Removes a guest; with `"block": true` also for the rest of the session |
 | `admit` | `{"id": "3", "allow": true}` | Lets somebody who waits in, or not (`id` from `waiting`) |
 | `say` | `{"text": "Five minutes left!"}` | Writes in the chat as the host (at most 400 bytes) |
+| `clip` | | Saves a [clip](clips.md) of the last seconds, as the app's own key does; also as a guest, or while you play alone. Answers with `seconds` |
 
 What an action changes holds for this session. The host's own choices for the
 next sessions are the ones made in the app.
@@ -177,10 +178,10 @@ Local automation**.
 
   `STATUS`, `LIST`, `LOCK` (`locked`), `MODE` (`mode`: `together`,
   `one-at-a-time`, `only-me`), `KICK` (`slot`), `ADMIT` (`id`, `allow`), `SAY`
-  (`text`). Other apps such as Tasker send them the same way.
+  (`text`), `CLIP`. Other apps such as Tasker send them the same way.
 - iPhone and iPad: the Shortcuts actions **Session status** (the JSON above),
-  **Lock the session**, **How everybody plays**, **Remove a guest**, **Let in**
-  and **Write in the chat**. iOS runs them only for the device's own user, so
+  **Lock the session**, **How everybody plays**, **Remove a guest**, **Let in**,
+  **Write in the chat** and **Save a clip**. iOS runs them only for the device's own user, so
   they take no key.
 
 The rest of the desktop's actions (`join-policy`, `max-guests`, `new-invite`,

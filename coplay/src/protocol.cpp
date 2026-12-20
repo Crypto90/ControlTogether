@@ -1463,6 +1463,31 @@ bool ReadEmote(ByteReader &r, Emote &e)
 	return r.ok() && ValidEmotePack(e.pack) && e.index < kEmotesPerPack;
 }
 
+void WriteClipUp(ByteWriter &w, const ClipNews &c)
+{
+	w.U16(c.id);
+	w.U8(c.seconds);
+}
+
+bool ReadClipUp(ByteReader &r, ClipNews &c)
+{
+	c.id = r.U16();
+	c.seconds = r.U8();
+	return r.ok();
+}
+
+void WriteClipNews(ByteWriter &w, const ClipNews &c)
+{
+	w.U8(c.slot);
+	WriteClipUp(w, c);
+}
+
+bool ReadClipNews(ByteReader &r, ClipNews &c)
+{
+	c.slot = r.U8();
+	return ReadClipUp(r, c);
+}
+
 bool ReadMusicNow(ByteReader &r, MusicNow &m)
 {
 	m.kind = r.U8();

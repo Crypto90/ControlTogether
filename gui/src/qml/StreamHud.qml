@@ -1105,6 +1105,11 @@ Item {
         id: toasts
     }
 
+    /** A line at the top for a few seconds, as "Pixel joined". */
+    function say(text) {
+        toasts.append({ text: text, joined: true });
+    }
+
     Column {
         anchors {
             top: parent.top
@@ -1173,6 +1178,11 @@ Item {
             if (hud.broadcast)
                 return;
             toasts.append({ text: qsTr("%1 wants to join · open the menu to answer").arg(name), joined: true });
+        }
+        function onClipSavedBy(name, seconds) {
+            if (hud.broadcast)
+                return;
+            toasts.append({ text: qsTr("%1 saved a clip of the last %2").arg(name).arg(Chiaki.clips.words(seconds)), joined: true });
         }
     }
 

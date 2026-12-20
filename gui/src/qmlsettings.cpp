@@ -187,7 +187,7 @@ QString QmlSettings::streamStatsKey() const
 
 void QmlSettings::setStreamStatsKey(const QString &key)
 {
-    // Only what statsKeyFor() makes of a key, or none
+    // Only what shortcutFor() makes of a key, or none
     const QString clean = key.isEmpty() ? QString() : QKeySequence::fromString(key, QKeySequence::PortableText).toString(QKeySequence::PortableText);
     if (clean == settings->GetStreamStatsKey())
         return;
@@ -197,8 +197,50 @@ void QmlSettings::setStreamStatsKey(const QString &key)
 
 QString QmlSettings::streamStatsKeyText() const
 {
-    const QString key = settings->GetStreamStatsKey();
+    return shortcutText(settings->GetStreamStatsKey());
+}
+
+QString QmlSettings::clipKey() const
+{
+    return settings->GetClipKey();
+}
+
+void QmlSettings::setClipKey(const QString &key)
+{
+    const QString clean = key.isEmpty() ? QString() : QKeySequence::fromString(key, QKeySequence::PortableText).toString(QKeySequence::PortableText);
+    if (clean == settings->GetClipKey())
+        return;
+    settings->SetClipKey(clean);
+    emit clipKeyChanged();
+}
+
+QString QmlSettings::clipKeyText() const
+{
+    return shortcutText(settings->GetClipKey());
+}
+
+QString QmlSettings::shortcutText(const QString &key) const
+{
     return key.isEmpty() ? QString() : QKeySequence::fromString(key, QKeySequence::PortableText).toString(QKeySequence::NativeText);
+}
+
+QString QmlSettings::shortcutUse(const QString &key, const QString &own) const
+{
+    // The window's own ones (QmlMainWindow::handleShortcut)
+    static const QList<QPair<QString, QString>> fixed = {
+        { QStringLiteral("Ctrl+O"), tr("the stream menu") }, { QStringLiteral("Ctrl+T"), tr("the chat") },
+        { QStringLiteral("Ctrl+M"), tr("the microphone") }, { QStringLiteral("Ctrl+S"), tr("the stretched picture") },
+        { QStringLiteral("Ctrl+Z"), tr("the zoomed picture") }, { QStringLiteral("Ctrl+Q"), tr("closing the app") },
+    };
+    for (const auto &f : fixed) {
+        if (f.first == key)
+            return f.second;
+    }
+    if (own != QLatin1String("stats") && key == settings->GetStreamStatsKey())
+        return tr("the stream statistics");
+    if (own != QLatin1String("clip") && key == settings->GetClipKey())
+        return tr("saving a clip");
+    return QString();
 }
 
 void QmlSettings::toggleStreamStats()
@@ -207,11 +249,11 @@ void QmlSettings::toggleStreamStats()
     setStreamStatsLevel(level > 0 ? 0 : settings->GetStreamStatsShownLevel());
 }
 
-QString QmlSettings::statsKeyFor(int key, int modifiers) const
+QString QmlSettings::shortcutFor(int key, int modifiers) const
 {
     const bool letter = key >= Qt::Key_A && key <= Qt::Key_Z;
     const bool digit = key >= Qt::Key_0 && key <= Qt::Key_9;
-    const bool function = key >= Qt::Key_F1 && key <= Qt::Key_F12;
+    const bool function = key >= Qt::Key_F1 && key <= Qt::Key_F24;
     // F11 is full screen already
     if ((!letter && !digit && !function) || key == Qt::Key_F11)
         return QString();
@@ -2209,6 +2251,7 @@ void QmlSettings::refreshAllKeys()
     emit streamStatsCornerChanged();
     emit streamStatsGuestsChanged();
     emit streamStatsKeyChanged();
+    emit clipKeyChanged();
     emit streamerModeChanged();
 #ifdef CHIAKI_GUI_ENABLE_STEAMDECK_NATIVE
     emit verticalDeckChanged();

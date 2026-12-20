@@ -27,7 +27,14 @@ bool ParseKey(const QString &text, int &key, Qt::KeyboardModifiers &mods)
 	key = sequence[0].key();
 	mods = sequence[0].keyboardModifiers();
 	return (key >= Qt::Key_A && key <= Qt::Key_Z) || (key >= Qt::Key_0 && key <= Qt::Key_9)
-		|| (key >= Qt::Key_F1 && key <= Qt::Key_F12);
+		|| (key >= Qt::Key_F1 && key <= Qt::Key_F24);
+}
+
+/** Each key the app takes has a number of its own: the system's word comes with it. */
+int NextId()
+{
+	static int last = 0x5052; // "PS" and on
+	return ++last;
 }
 
 } // namespace
@@ -37,20 +44,19 @@ bool ParseKey(const QString &text, int &key, Qt::KeyboardModifiers &mods)
 
 namespace {
 
-/** The one id the app's thread takes its key under. */
-constexpr int kHotkeyId = 0x5053; // "PS"
-
 class HotkeyFilter : public QAbstractNativeEventFilter
 {
 	public:
-		explicit HotkeyFilter(GlobalHotkey *owner) : owner(owner) {}
+		explicit HotkeyFilter(GlobalHotkey *owner) : id(NextId()), owner(owner) {}
+
+		const int id;
 
 		bool nativeEventFilter(const QByteArray &, void *message, qintptr *) override
 		{
 			// Registered without a window: WM_HOTKEY comes to the thread's queue, which Qt's event
 			// dispatcher shows its filters too
 			const MSG *msg = static_cast<const MSG *>(message);
-			if(msg && msg->message == WM_HOTKEY && msg->wParam == static_cast<WPARAM>(kHotkeyId))
+			if(msg && msg->message == WM_HOTKEY && msg->wParam == static_cast<WPARAM>(id))
 			{
 				QMetaObject::invokeMethod(owner, &GlobalHotkey::pressed, Qt::QueuedConnection);
 				return true;
@@ -92,7 +98,7 @@ GlobalHotkey::~GlobalHotkey()
 void GlobalHotkey::Release()
 {
 	if(d->registered)
-		UnregisterHotKey(nullptr, kHotkeyId);
+		UnregisterHotKey(nullptr, d->filter.id);
 	d->registered = false;
 	key.clear();
 }
@@ -107,7 +113,7 @@ bool GlobalHotkey::Set(const QString &text)
 	if(text.isEmpty() || !ParseKey(text, k, mods))
 		return text.isEmpty();
 	// Letters and digits are their own virtual keys ('A', '0'), the F keys from VK_F1 on
-	const UINT vk = k >= Qt::Key_F1 && k <= Qt::Key_F12 ? static_cast<UINT>(VK_F1 + (k - Qt::Key_F1)) : static_cast<UINT>(k);
+	const UINT vk = k >= Qt::Key_F1 && k <= Qt::Key_F24 ? static_cast<UINT>(VK_F1 + (k - Qt::Key_F1)) : static_cast<UINT>(k);
 	UINT modifiers = MOD_NOREPEAT;
 	if(mods & Qt::ControlModifier)
 		modifiers |= MOD_CONTROL;
@@ -117,7 +123,7 @@ bool GlobalHotkey::Set(const QString &text)
 		modifiers |= MOD_ALT;
 	if(mods & Qt::MetaModifier)
 		modifiers |= MOD_WIN;
-	if(!RegisterHotKey(nullptr, kHotkeyId, modifiers, vk))
+	if(!RegisterHotKey(nullptr, d->filter.id, modifiers, vk))
 		return false;
 	d->registered = true;
 	key = text;
@@ -139,26 +145,33 @@ bool MacKeyCode(int key, UInt32 &code)
 		kVK_ANSI_Y, kVK_ANSI_Z };
 	static const UInt32 digits[10] = { kVK_ANSI_0, kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5,
 		kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9 };
-	static const UInt32 functions[12] = { kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9,
-		kVK_F10, kVK_F11, kVK_F12 };
+	static const UInt32 functions[20] = { kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
+		kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19, kVK_F20 };
 	if(key >= Qt::Key_A && key <= Qt::Key_Z)
 		code = letters[key - Qt::Key_A];
 	else if(key >= Qt::Key_0 && key <= Qt::Key_9)
 		code = digits[key - Qt::Key_0];
-	else if(key >= Qt::Key_F1 && key <= Qt::Key_F12)
+	else if(key >= Qt::Key_F1 && key <= Qt::Key_F20)
 		code = functions[key - Qt::Key_F1];
 	else
 		return false;
 	return true;
 }
 
+struct HotkeyOwner
+{
+	GlobalHotkey *owner;
+	UInt32 id;
+};
+
 OSStatus HotkeyHandler(EventHandlerCallRef, EventRef event, void *user)
 {
+	const HotkeyOwner *of = static_cast<const HotkeyOwner *>(user);
 	EventHotKeyID id{};
 	if(GetEventParameter(event, kEventParamDirectObject, typeEventHotKeyID, nullptr, sizeof(id), nullptr, &id) != noErr
-			|| id.signature != kHotkeySignature)
-		return eventNotHandledErr;
-	QMetaObject::invokeMethod(static_cast<GlobalHotkey *>(user), &GlobalHotkey::pressed, Qt::QueuedConnection);
+			|| id.signature != kHotkeySignature || id.id != of->id)
+		return eventNotHandledErr; // another one's: its handler is asked next
+	QMetaObject::invokeMethod(of->owner, &GlobalHotkey::pressed, Qt::QueuedConnection);
 	return noErr;
 }
 
@@ -168,6 +181,8 @@ struct GlobalHotkey::Private
 {
 	EventHandlerRef handler = nullptr;
 	EventHotKeyRef ref = nullptr;
+	HotkeyOwner of;
+	explicit Private(GlobalHotkey *owner) : of{ owner, static_cast<UInt32>(NextId()) } {}
 };
 
 bool GlobalHotkey::Supported()
@@ -175,10 +190,10 @@ bool GlobalHotkey::Supported()
 	return true;
 }
 
-GlobalHotkey::GlobalHotkey(QObject *parent) : QObject(parent), d(new Private)
+GlobalHotkey::GlobalHotkey(QObject *parent) : QObject(parent), d(new Private(this))
 {
 	const EventTypeSpec type = { kEventClassKeyboard, kEventHotKeyPressed };
-	InstallApplicationEventHandler(&HotkeyHandler, 1, &type, this, &d->handler);
+	InstallApplicationEventHandler(&HotkeyHandler, 1, &type, &d->of, &d->handler);
 }
 
 GlobalHotkey::~GlobalHotkey()
@@ -217,7 +232,7 @@ bool GlobalHotkey::Set(const QString &text)
 		modifiers |= shiftKey;
 	if(mods & Qt::AltModifier)
 		modifiers |= optionKey;
-	const EventHotKeyID id = { kHotkeySignature, 1 };
+	const EventHotKeyID id = { kHotkeySignature, d->of.id };
 	if(RegisterEventHotKey(code, modifiers, id, GetApplicationEventTarget(), 0, &d->ref) != noErr)
 	{
 		d->ref = nullptr;

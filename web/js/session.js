@@ -164,6 +164,8 @@ export class Session {
     this.emoteId = (Math.random() * 0x10000) | 0;
     this.emoteSentMs = -Infinity;
     this.emoteRepeats = [];
+    /** The last clip heard of from each player (slot): it is told twice. */
+    this.clipsSeen = new Map();
     this.emotesSeen = [];
     /** Handing control on: sent a few times, until the state shows it is done. */
     this.controlSeq = 0;
@@ -653,6 +655,16 @@ export class Session {
     return true;
   }
 
+  /** This player saved a clip of the last seconds: everybody is told, through the host; nothing of the clip is sent. */
+  tellClip(seconds) {
+    if (!this.connected || this.closed || !this.welcome) return;
+    this.clipId = this.clipId === undefined ? Math.floor(Math.random() * 0x10000) : (this.clipId + 1) & 0xffff;
+    const payload = P.clipUpFrame(this.clipId, seconds);
+    this.clipsSeen.set(this.welcome.slot, this.clipId);
+    this.send(payload);
+    this.emoteRepeats.push({ at: nowMs() + P.EMOTE_REPEAT_MS, payload });
+  }
+
   /** Whether an emote (slot, id) is new here: each comes twice. */
   emoteIsNew(slot, id, now) {
     this.emotesSeen = this.emotesSeen.filter((s) => now - s.at < 10000);
@@ -967,6 +979,14 @@ export class Session {
         const e = P.readEmote(payload);
         if (!e || !this.emoteIsNew(e.slot, e.id, now)) break;
         if (this.h.onEmote) this.h.onEmote({ ...e, mine: !!this.welcome && e.slot === this.welcome.slot });
+        break;
+      }
+      case P.PT.Clip: {
+        // Somebody saved a clip (it comes twice): each once
+        const c = P.readClipNews(payload);
+        if (!c || this.clipsSeen.get(c.slot) === c.id) break;
+        this.clipsSeen.set(c.slot, c.id);
+        if (this.h.onClip) this.h.onClip(c);
         break;
       }
       case P.PT.FriendAsk:

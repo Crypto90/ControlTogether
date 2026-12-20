@@ -328,6 +328,7 @@ struct ConnLog
 	uint32_t peer_window = 0;
 	uint32_t client_chunk = 0;
 	bool closed = false;
+	bool broken = false; // not closed by the app but broken off (a reset)
 	bool published = false;
 
 	bool HasCommand(const std::string &name) const
@@ -429,6 +430,7 @@ class Server
 			SSL *ssl = nullptr;
 			std::vector<uint8_t> buf;
 			size_t pos = 0;
+			bool broken = false;
 		};
 
 		struct In
@@ -459,7 +461,10 @@ class Server
 				uint8_t tmp[65536];
 				const int n = p.ssl ? SSL_read(p.ssl, tmp, sizeof(tmp)) : static_cast<int>(recv(p.fd, tmp, sizeof(tmp), 0));
 				if(n <= 0)
+				{
+					p.broken = !p.ssl && n < 0;
 					return false;
+				}
 				p.buf.insert(p.buf.end(), tmp, tmp + n);
 				return true;
 			}
@@ -552,6 +557,7 @@ class Server
 				{
 					std::lock_guard<std::mutex> lock(mutex);
 					log->closed = true;
+					log->broken = p.broken;
 					log->closed_ms = NowMs();
 				}
 				if(p.ssl)
@@ -738,6 +744,17 @@ class Server
 							AmfNum(o, 1);
 							if(!Send(p, 3, 20, 0, o, out_chunk))
 								return;
+						}
+						else if(c.name == "deleteStream")
+						{
+							// The answer to the goodbye, as Twitch's servers have one: it must not break the connection off
+							std::this_thread::sleep_for(std::chrono::milliseconds(60));
+							AmfStr(o, "onStatus");
+							AmfNum(o, 0);
+							o.push_back(0x05);
+							if(!Send(p, 5, 20, 1, o, out_chunk))
+								return;
+							std::this_thread::sleep_for(std::chrono::milliseconds(60));
 						}
 						else if(c.name == "publish")
 						{
@@ -1284,10 +1301,8 @@ static void TestPlain()
 	std::printf("plain RTMP: handshake, commands, metadata, headers, %d pictures and %d sounds in order\n", seen, sound);
 
 	// ---- the mix, while live
-	{
-		std::lock_guard<std::mutex> lock(app.mutex);
-		CHECK(app.first_block_time == 0);
-	}
+	// The first block is due 21 ms after the start: all of the above can be through before it
+	CHECK(WaitFor([&] { std::lock_guard<std::mutex> lock(app.mutex); return app.first_block_time == 0; }, 2000));
 	SoundFeed feed;
 	feed.game_l = 8000;
 	feed.game_r = -8000;
@@ -1432,6 +1447,7 @@ static void TestPlain()
 	for(const Cmd &c : log.commands)
 		names.push_back(c.name);
 	CHECK(names.size() == 7 && names[5] == "FCUnpublish" && names[6] == "deleteStream");
+	CHECK(!log.broken);
 	if(names.size() == 7)
 	{
 		CHECK(log.commands[5].amf.strings.size() == 2 && log.commands[5].amf.strings[1] == kKey);

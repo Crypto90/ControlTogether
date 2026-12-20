@@ -31,6 +31,8 @@ QtObject {
     property int streamStatsGuestItems: 0
     property string streamStatsKey: ""
     property string streamStatsKeyText: ""
+    property string clipKey: ""
+    property string clipKeyText: ""
     property bool streamerMode: false
     property string introState: ""
     property bool introSound: false
@@ -316,7 +318,9 @@ QtObject {
     function supportNoticeShown() { return undefined; }
     function bringShown() { return false; }
     function setBringShown() { return undefined; }
-    function statsKeyFor() { return ""; }
+    function shortcutFor() { return ""; }
+    function shortcutUse() { return ""; }
+    function shortcutText() { return ""; }
     function refreshStartWithComputer() { return undefined; }
     function restartApplication() { return false; }
     function newAutomationToken() { return undefined; }

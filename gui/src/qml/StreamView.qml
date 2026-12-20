@@ -1259,6 +1259,43 @@ Item {
         }
     }
 
+    // The note that a clip was kept (ClipNote.qml, docs/clips.md), right after Save clip. A window of its own like the
+    // ones above: it shows with every renderer and takes clicks, never the keys or the controller
+    Window {
+        id: clipNoteWindow
+        transientParent: view.streamWindow
+        flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint
+        color: "transparent"
+        width: Math.max(1, clipNote.width)
+        height: Math.max(1, clipNote.height)
+        x: view.streamGlobalX + Math.round((view.width - width) / 2)
+        y: view.streamGlobalY + 64
+        visible: clipNote.visible && !Chiaki.reconnecting
+                 && Chiaki.window.visibility !== Window.Hidden
+                 && Chiaki.window.visibility !== Window.Minimized
+                 && view.StackView.status === StackView.Active
+
+        Connections {
+            target: Chiaki.clips
+            function onSaved(clip) {
+                clipNote.show(clip, 0);
+            }
+            function onSaveFailed(why) {
+                if (view.hud)
+                    view.hud.say(why);
+            }
+        }
+
+        ClipNote {
+            id: clipNote
+            playing: true
+            // The app's own pages are behind a stream that OpenGL draws
+            canOpen: !view.useSeparateMenuWindow
+            room: view.width
+            onOpen: (id) => root.showClip(id)
+        }
+    }
+
     StreamMenuWindow {
         id: separateMenuWindow
         transientParent: view.streamWindow

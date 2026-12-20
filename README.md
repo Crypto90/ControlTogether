@@ -241,6 +241,16 @@ Guests need **no console and no account**. The invite contains the host's addres
   </tr>
   <tr>
     <td width="50%">
+      <h3>✂️ Clips of the best moments</h3>
+      Something funny happened? <b>Save clip</b>, a key of your own or a button of your Stream Deck keeps the last 30 seconds, or up to 2 minutes. Cut it and make a video of it, wide for YouTube or upright for Shorts, Reels and TikTok: with everybody's webcam, controller skin and nameplate, the emotes you threw and the ones you add, your own text and the part of the game that matters. While you play it costs some memory and nothing else. <a href="docs/clips.md">More about clips</a>
+    </td>
+    <td width="50%">
+      <h3>🔒 Yours alone</h3>
+      A clip stays on your device until you share it. Everybody in the session sees that somebody saved one, and whoever asked to be left out of streams is neither seen nor heard in it.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
       <h3>🎨 Looks and controller skins</h3>
       A <b>look</b> gives your stream scenes their own colours, background, music, alerts and typeface, with a new one every Friday. Your <b>controller skin</b> shows on everybody's game picture and in their streams: a free colour, or one of the project's skins, a new one every Friday with its look.
     </td>

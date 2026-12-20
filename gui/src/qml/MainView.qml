@@ -852,6 +852,13 @@ Pane {
                     onClosed: consolePane.menuClosed(moreButton, byKeys)
 
                     C.MenuEntry {
+                        iconName: "clip"
+                        visible: Chiaki.clips.kept.length > 0
+                        height: visible ? implicitHeight : 0
+                        text: qsTr("Your clips")
+                        onTriggered: root.showClip("")
+                    }
+                    C.MenuEntry {
                         iconName: "refresh"
                         visible: !!Chiaki.settings.psnAuthToken
                         height: visible ? implicitHeight : 0

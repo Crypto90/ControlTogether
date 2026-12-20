@@ -618,7 +618,7 @@ bool Client::SendEmote(const std::string &pack, uint8_t index, const std::string
 			up.proof = proof;
 		ByteWriter w(payload);
 		WriteEmoteUp(w, up);
-		emote_repeats.emplace_back(now_ms + kEmoteRepeatMs, payload);
+		emote_repeats.push_back({ now_ms + kEmoteRepeatMs, PacketType::EmoteUp, payload });
 		while(emote_repeats.size() > 8)
 			emote_repeats.erase(emote_repeats.begin());
 	}
@@ -637,22 +637,43 @@ bool Client::SendEmote(const std::string &pack, uint8_t index, const std::string
 
 void Client::RepeatEmotes(uint64_t now_ms)
 {
-	std::vector<std::vector<uint8_t>> due;
+	std::vector<RepeatedNews> due;
 	{
 		std::lock_guard<std::mutex> lock(emote_mutex);
 		for(auto it = emote_repeats.begin(); it != emote_repeats.end();)
 		{
-			if(now_ms >= it->first)
+			if(now_ms >= it->at_ms)
 			{
-				due.push_back(std::move(it->second));
+				due.push_back(std::move(*it));
 				it = emote_repeats.erase(it);
 			}
 			else
 				++it;
 		}
 	}
-	for(const auto &payload : due)
-		Send(PacketType::EmoteUp, payload);
+	for(const RepeatedNews &news : due)
+		Send(news.type, news.payload);
+}
+
+void Client::TellClip(uint8_t seconds)
+{
+	if(!connected || lost)
+		return;
+	std::vector<uint8_t> payload;
+	{
+		std::lock_guard<std::mutex> lock(emote_mutex);
+		if(!clip_id)
+			RandomBytes(reinterpret_cast<uint8_t *>(&clip_id), sizeof(clip_id));
+		ClipNews news;
+		news.id = ++clip_id;
+		news.seconds = seconds;
+		// The host tells everybody, us too: our own is no news to us
+		clips_seen[welcome.slot] = news.id;
+		ByteWriter w(payload);
+		WriteClipUp(w, news);
+		emote_repeats.push_back({ NowMs() + kEmoteRepeatMs, PacketType::ClipUp, payload });
+	}
+	Send(PacketType::ClipUp, payload);
 }
 
 bool Client::EmoteIsNew(uint8_t slot, uint16_t id, uint64_t now_ms)
@@ -1591,6 +1612,22 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				break;
 			if(callbacks.on_emote)
 				callbacks.on_emote(e);
+			break;
+		}
+		case PacketType::Clip: {
+			// Somebody saved a clip (it comes twice): each once
+			ClipNews news;
+			if(!ReadClipNews(r, news))
+				break;
+			{
+				std::lock_guard<std::mutex> lock(emote_mutex);
+				const auto last = clips_seen.find(news.slot);
+				if(last != clips_seen.end() && last->second == news.id)
+					break;
+				clips_seen[news.slot] = news.id;
+			}
+			if(callbacks.on_clip)
+				callbacks.on_clip(news);
 			break;
 		}
 		case PacketType::FriendAsk: {

@@ -208,6 +208,55 @@ C.SettingsPage {
         }
 
         C.SettingsRow {
+            title: qsTr("Clips")
+            subtitle: qsTr("Keeps the last moments in memory while you play. Save clip in the stream menu, the key below, or Create held and R3 make a clip of them. Nothing leaves this computer.")
+            keywords: qsTr("clip replay record recording video last seconds save highlight")
+            switchItem: clipsWanted
+
+            C.Toggle {
+                id: clipsWanted
+                Accessible.name: qsTr("Clips")
+                checked: Chiaki.clips.wanted
+                onToggled: Chiaki.clips.wanted = checked
+            }
+        }
+
+        C.SettingsRow {
+            sub: true
+            enabled: Chiaki.clips.wanted
+            title: qsTr("Clip length")
+            subtitle: qsTr("How far back a clip reaches. A minute takes about 110 MB of memory while you play, at a PS5’s best quality twice that.")
+            keywords: qsTr("clip replay seconds minutes duration memory ram")
+
+            C.Segmented {
+                model: Chiaki.clips.lengths.map((s) => s < 60 ? qsTr("%1 s").arg(s) : qsTr("%1 min").arg(s / 60))
+                currentIndex: Chiaki.clips.lengths.indexOf(Chiaki.clips.seconds)
+                onActivated: (index) => Chiaki.clips.seconds = Chiaki.clips.lengths[index]
+            }
+        }
+
+        C.SettingsRow {
+            sub: true
+            enabled: Chiaki.clips.wanted
+            title: qsTr("Clip key")
+            subtitle: clipKey.waiting ? clipKey.hint
+                      : !Chiaki.settings.clipKey ? qsTr("None: the stream menu, or Create held and R3.")
+                      : Chiaki.window.clipKeyRefused ? qsTr("Another program has this key, so it only works in this window.")
+                      : !Chiaki.window.systemKeys ? qsTr("While you play, in this window. A Stream Deck can save a clip through Local automation, under Network & invites.")
+                      : Chiaki.settings.clipKey === "Ctrl+K" ? qsTr("While you play, in this window. A key of your own also works with another program in front, so a button of a Stream Deck can press it.")
+                      : qsTr("While you play, also with another program in front: set a button of a Stream Deck to this key.")
+            keywords: qsTr("clip hotkey shortcut key stream deck streamdeck button global save")
+
+            C.KeyButton {
+                id: clipKey
+                key: Chiaki.settings.clipKey
+                own: "clip"
+                what: qsTr("Key to save a clip")
+                onChosen: (key) => Chiaki.settings.clipKey = key
+            }
+        }
+
+        C.SettingsRow {
             title: qsTr("Stream menu on the controller")
             subtitle: Qt.platform.os === "osx"
                       ? qsTr("Hold these buttons together. On the keyboard it is always ⌘O.")

@@ -106,6 +106,8 @@ jobs:
           build/core/ctlooks-test
           # Your game night: what a session hears and sees becomes its moments, in words with names, and its numbers
           build/core/ctnight-test
+          # Clips: what a session keeps, with controllers, emotes and arrivals, and the video's sound and file
+          build/core/ctclip-test build/core
           # The picture's own colours (and the decoder on the processor where FFmpeg is built in: the iOS app's)
           build/core/ctpicture-test
       # Going live to FFmpeg's own RTMP server with a real H.264 picture and real AAC, as the apps hand
@@ -358,6 +360,11 @@ jobs:
           xcrun simctl launch "$device" net.gamernova.controltogether --looks --looks-skins
           sleep 30
           xcrun simctl io "$device" screenshot ../../dist/ios-skins-2.png
+      - name: Clips in the simulator (a made-up clip, its trim page, its video)
+        if: ${{ !inputs.release }}
+        run: |
+          device=$(xcrun simctl list devices booted | grep -m1 -oE '[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}')
+          mobile/ios/scripts/clips-check.sh "$device" dist
       - name: Settings › Picture's renderer in the simulator (colour bars with three settings)
         # Not for a release, as the other pictures: no simulator runs there (1.1.0's first tag stopped here)
         if: ${{ !inputs.release }}
@@ -670,6 +677,8 @@ jobs:
             grep -q "decoder: the processor's" dist/android-log-colours.txt
             grep -q "colours: adjusted" dist/android-log-colours.txt
             grep -q "Local automation is off" dist/android-automation.txt
+            # Clips: one kept with the keyboard in a session, the host told, the trim page, and its video read by FFmpeg
+            bash mobile/android/scripts/clips-check.sh
             # Settings › Picture's renderer (Rendering.kt, picture.cpp, the core's ctrender.h) on the still picture:
             # Fast leaves it to the system, High quality draws it with libplacebo, a linear screen darkens it
             adb shell am force-stop net.gamernova.controltogether

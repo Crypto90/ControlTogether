@@ -561,8 +561,13 @@ class HostShare(
     }
 
     override fun onEmote(json: ByteArray) {
-        display?.emote(String(json, Charsets.UTF_8))
+        val text = String(json, Charsets.UTF_8)
+        // Create held and the right stick pressed: the player's own Save clip (Clips.kt)
+        if (text == "{\"keep\":true}") Clips.onCombo?.invoke() else display?.emote(text)
     }
+
+    /** We saved a clip of the last `seconds`: everybody in the session reads it. */
+    fun tellClip(seconds: Int) = call { ClipNative.tellHost(it, seconds) }
 
     override fun onEvent(json: ByteArray) {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return

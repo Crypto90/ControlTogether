@@ -105,6 +105,8 @@ class QmlBackend : public QObject
     Q_PROPERTY(QVariantMap owned READ owned NOTIFY ownedChanged)
     /** Your game night (gamenight.h): the evening's moments and pictures, across reconnects. */
     Q_PROPERTY(QObject* gameNight READ gameNightObject CONSTANT)
+    /** Clips (clips.h): the last 30 seconds kept, and the ones waiting to become a video. */
+    Q_PROPERTY(QObject* clips READ clipsObject CONSTANT)
     // The player's Twitch account and its events, and the alerts made of them
     Q_PROPERTY(QObject* twitch READ twitchClient CONSTANT)
     Q_PROPERTY(QObject* alerts READ liveAlerts CONSTANT)
@@ -359,6 +361,7 @@ public:
     QObject *liveEntrances() const;
     QVariantMap owned() const;
     QObject *gameNightObject() const;
+    QObject *clipsObject() const;
     class LiveSkins *LiveSkinsBackend() const { return live_skins; }
     QObject *twitchClient() const;
     QObject *liveAlerts() const;
@@ -684,6 +687,7 @@ private:
     class LivePlateArt *live_plate_art = {};
     class LiveEntrances *live_entrances = {};
     class GameNight *game_night = {};
+    class Clips *clip_shelf = {};
     class TwitchClient *twitch = {};
     class LiveAlerts *live_alerts = {};
     class TwitchElements *twitch_elements = {};

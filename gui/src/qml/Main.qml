@@ -779,6 +779,66 @@ Item {
         onOpen: root.showGameNight()
     }
 
+    // Clips (docs/clips.md): the note that one was kept, and the page to cut it and make its video, which is made
+    // when it first opens (a start need not wait for it)
+    property var clipDialog: null
+    Component {
+        id: clipDialogComponent
+        ClipDialog {
+            onOpened: {
+                clipNote.hide();
+                root.sessionClips = [];
+            }
+        }
+    }
+
+    ClipNote {
+        id: clipNote
+        above: gameNightNote
+        onOpen: (id) => root.showClip(id)
+    }
+
+    /** One of the kept clips, the newest without an id. */
+    function showClip(id) {
+        const kept = Chiaki.clips.kept;
+        if (kept.length === 0)
+            return;
+        if (!clipDialog)
+            clipDialog = clipDialogComponent.createObject(root);
+        clipDialog.show(id || kept[0].id);
+    }
+
+    /** The clips of this session that nobody has opened yet: said once more when it is over. */
+    property var sessionClips: []
+
+    Binding {
+        target: Chiaki.clips
+        property: "game"
+        value: root.nightGame
+    }
+
+    Connections {
+        target: Chiaki.clips
+        // Over the game the note is the stream view's (StreamView.qml)
+        function onSaved(clip) {
+            root.sessionClips = [clip].concat(root.sessionClips);
+        }
+    }
+
+    Connections {
+        target: Chiaki
+        function onSessionChanged() {
+            if (Chiaki.session || Chiaki.reconnecting)
+                return;
+            const left = root.sessionClips.filter((c) => Chiaki.clips.kept.some((k) => k.id === c.id));
+            root.sessionClips = [];
+            if (left.length > 0)
+                clipNote.show(left[0], left.length);
+            else
+                clipNote.hide();
+        }
+    }
+
     /** The evening's pictures to pick from: the note's Open, or the card's way to them. */
     function showGameNight() {
         if (!root.nightPending)

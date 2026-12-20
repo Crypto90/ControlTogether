@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "sessionautomation.h"
+#include "clips.h"
 #include "streamsession.h"
 #include "shownlink.h"
 
@@ -139,11 +140,23 @@ QString SessionAutomation::Act(const QString &action, const QJsonObject &args, Q
 	static const QStringList kActions = { QStringLiteral("lock"), QStringLiteral("join-policy"), QStringLiteral("max-guests"),
 		QStringLiteral("new-invite"), QStringLiteral("start-over"), QStringLiteral("mode"), QStringLiteral("control"),
 		QStringLiteral("give"), QStringLiteral("next-turn"), QStringLiteral("pause-turns"), QStringLiteral("extend-turn"),
-		QStringLiteral("turn-order"), QStringLiteral("can-play"), QStringLiteral("kick"), QStringLiteral("admit"), QStringLiteral("say") };
+		QStringLiteral("turn-order"), QStringLiteral("can-play"), QStringLiteral("kick"), QStringLiteral("admit"), QStringLiteral("say"),
+		QStringLiteral("clip") };
 	if(!kActions.contains(action))
 		return QStringLiteral("unknown action");
 	if(!session)
 		return kNoSession;
+	// A clip is the player's own: also as a guest, or without a room
+	if(action == QStringLiteral("clip"))
+	{
+		if(!clips || !clips->wanted())
+			return QStringLiteral("clips are switched off (Settings, General)");
+		const int seconds = clips->save();
+		if(!seconds)
+			return QStringLiteral("there is nothing to keep yet, or one was saved a moment ago");
+		result.insert(QStringLiteral("seconds"), seconds);
+		return QString();
+	}
 	if(!session->IsCoPlayHosting())
 		return QStringLiteral("this computer does not host a shared session right now");
 

@@ -328,7 +328,10 @@ struct PlayView: View {
             onClose: { menu = false },
             // General › Closing the stream: the stop question where the host lets us decide (App.swift)
             onExit: { model.askLeave() },
-            exits: { GoLivePill() },
+            exits: {
+                GoLivePill()
+                ClipPill { menu = false }
+            },
             below: { LiveProblem() },
             panel: { guestPanel },
             dock: { guestDock })

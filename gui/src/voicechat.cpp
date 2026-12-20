@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "voicechat.h"
+#include "clippieces.h"
+#include <coplay/socket.h>
 #include "audiodevices.h"
 #include "livestream.h"
 
@@ -334,6 +336,7 @@ void VoiceChat::ProcessFrame(int16_t *frame)
 	// What the others hear of us goes into our own live stream too, if wanted
 	if(stream_own)
 		live::Engine::Get().PushOwnVoice(frame, kFrameSamples);
+	ClipPieces().Audio(static_cast<uint8_t>(coplay::kClipVoice + own_slot.load()), frame, kFrameSamples, 1, kRate, coplay::NowMs());
 
 	QMutexLocker locker(&own_mutex);
 	if(!tap_include_own)
@@ -462,6 +465,9 @@ void VoiceChat::PushVoice(int slot, const uint8_t *data, size_t size)
 	const double norm = rms / 32768.0;
 	p.loud_sum += norm * norm * samples;
 	p.loud_count += static_cast<uint64_t>(samples);
+	// As heard here: nobody muted on this computer is in its clips (who asked to be left out is marked so there)
+	if(!p.muted)
+		ClipPieces().Audio(static_cast<uint8_t>(coplay::kClipVoice + slot), pcm, static_cast<size_t>(samples), 1, kRate, coplay::NowMs());
 	for(int i = 0; i < samples; i++)
 	{
 		if(p.fill == p.ring.size())

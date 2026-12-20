@@ -19,7 +19,7 @@ import { EmoteView } from './emotes.js';
 import { onEmotePacks, wantEmotePack } from './emotepacks.js';
 import { allPacks } from './emotemotion.js';
 import { allEntrances, entranceFrame } from './entrancemotion.js';
-import { drawEntrance } from './entrances.js';
+import { drawEntrance } from './entrancedraw.js';
 import { entranceArt, onEntrances, wantEntrance } from './entrancefiles.js';
 import { allPlates } from './nameplates.js';
 import { plateFrame, plateName } from './plateview.js';

@@ -111,8 +111,9 @@ QT=/path/to/Qt/6.9.3/macos   # for example from: aqt install-qt mac desktop 6.9.
 cmake -S scripts/qmlcheck -B build/qmlcheck -G Ninja -DCMAKE_PREFIX_PATH=$QT && cmake --build build/qmlcheck
 $QT/libexec/rcc -binary gui/src/qml/qml.qrc -o build/qmlcheck/qml.rcc
 (cd gui/res && $QT/libexec/rcc -binary resources.qrc -o ../../build/qmlcheck/resources.rcc)
+$QT/libexec/rcc -binary gui/src/clipjs.qrc -o build/qmlcheck/clipjs.rcc
 DYLD_FRAMEWORK_PATH=$QT/lib QT_PLUGIN_PATH=$QT/plugins QML_IMPORT_PATH=$QT/qml \
-  build/qmlcheck/qmlcheck build/qmlcheck/qml.rcc build/qmlcheck/resources.rcc
+  build/qmlcheck/qmlcheck build/qmlcheck/qml.rcc build/qmlcheck/resources.rcc build/qmlcheck/clipjs.rcc
 ```
 
 It compiles and does not run: what a page reads from the app at run time is not checked.

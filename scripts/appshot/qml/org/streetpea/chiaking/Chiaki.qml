@@ -36,6 +36,9 @@ BackendBase {
         streamStatsGuestItems: 1 | 2 | 8 | 128
         streamStatsKey: "Ctrl+Shift+S"
         streamStatsKeyText: "⇧⌘S"
+        clipKey: "Ctrl+K"
+        clipKeyText: "⌘K"
+        function shortcutText(key) { return ({ "Ctrl+Shift+S": "⇧⌘S", "Ctrl+K": "⌘K" })[key] || key }
         // the game's sound at 80 % (128 is full)
         audioVolume: 102
         // the OBS overlay, on at its usual address (http://localhost:9412/)
@@ -100,6 +103,7 @@ BackendBase {
         loadingTransitionComplete: chiaki.inSession
         // a QWindow's own: shown, not hidden or minimized (the pages' scenes move only then)
         property int visibility: 2
+        systemKeys: true
         function grabInput() {}
         function releaseInput() {}
     }
@@ -332,6 +336,12 @@ BackendBase {
         function refresh() {}
     }
     // Your game night (gamenight.h): nothing is counted here; gamenight.qml gives the picker its evening
+    clips: ClipsBase {
+        wanted: true
+        seconds: 30
+        lengths: [15, 30, 60, 120]
+        function words(seconds) { return seconds === 120 ? "2 minutes" : seconds + " seconds" }
+    }
     gameNight: QtObject {
         property bool running: false
         function start() {}

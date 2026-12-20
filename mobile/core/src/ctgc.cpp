@@ -7,6 +7,7 @@
 
 #include "ctmobile.h"
 #include "ctinternal.h"
+#include "ctclip_internal.h"
 #include "ctlive_internal.h"
 #include "ctguest_internal.h"
 #include "ctgc_own.h"
@@ -460,6 +461,10 @@ void ct_gc_set_pad(ct_gc *gc, const ct_pad *p, int kind)
 				gc->own_hook();
 		}
 		return;
+	}
+	if(ctclip::On())
+	{
+		ctclip::OwnPad(s);
 	}
 	gc->client->SetPads({ s }, { k });
 }

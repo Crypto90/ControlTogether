@@ -432,6 +432,11 @@ void Host::Fire(Deferred &d)
 		for(const Emote &e : d.emotes)
 			callbacks.on_emote(e);
 	}
+	if(callbacks.on_clip)
+	{
+		for(const ClipNews &news : d.clips)
+			callbacks.on_clip(news);
+	}
 	if(callbacks.on_key_mouse)
 	{
 		for(const KeyMouseUpdate &u : d.key_mouse)
@@ -1440,6 +1445,24 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			e.pack = up.pack;
 			e.index = up.index;
 			PassEmote(e, now_ms, d);
+			break;
+		}
+		case PacketType::ClipUp: {
+			// A guest saved a clip: everybody is told, each once, and nobody is flooded with it
+			ClipNews news;
+			if(!ReadClipUp(r, news) || !g.confirmed)
+				break;
+			if(g.have_clip && (news.id == g.last_clip_id || now_ms - g.last_clip_ms < 2000))
+				break;
+			g.have_clip = true;
+			g.last_clip_id = news.id;
+			g.last_clip_ms = now_ms;
+			news.slot = g.slot;
+			std::vector<uint8_t> told;
+			ByteWriter w(told);
+			WriteClipNews(w, news);
+			PassNews(PacketType::Clip, told, now_ms);
+			d.clips.push_back(news);
 			break;
 		}
 		case PacketType::StatsUp: {
@@ -2699,6 +2722,12 @@ PadState Host::GuestInput(uint8_t slot)
 	if(!g || !g->confirmed || !g->can_control)
 		return PadState();
 	return mixer.Player(slot, NowMs());
+}
+
+ControllerKind Host::OwnController()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return config.controller;
 }
 
 void Host::SetController(ControllerKind kind)
@@ -4483,14 +4512,31 @@ void Host::PassEmote(const Emote &e, uint64_t now_ms, Deferred &d)
 	std::vector<uint8_t> payload;
 	ByteWriter w(payload);
 	WriteEmote(w, e);
-	SendEmoteToAll(payload);
-	// Once more in a moment, for whoever lost it: they play each (slot, id) once
-	if(emote_repeats.size() < 64)
-		emote_repeats.emplace_back(now_ms + kEmoteRepeatMs, payload);
+	PassNews(PacketType::Emote, payload, now_ms);
 	d.emotes.push_back(e);
 }
 
-void Host::SendEmoteToAll(const std::vector<uint8_t> &payload)
+void Host::TellClip(uint8_t seconds)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	ClipNews news;
+	news.id = ++own_clip_id;
+	news.seconds = seconds;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	WriteClipNews(w, news);
+	PassNews(PacketType::Clip, payload, NowMs());
+}
+
+void Host::PassNews(PacketType type, const std::vector<uint8_t> &payload, uint64_t now_ms)
+{
+	SendNewsToAll(type, payload);
+	// Once more in a moment, for whoever lost it: they act on each (slot, id) once
+	if(emote_repeats.size() < 64)
+		emote_repeats.push_back({ now_ms + kEmoteRepeatMs, type, payload });
+}
+
+void Host::SendNewsToAll(PacketType type, const std::vector<uint8_t> &payload)
 {
 	std::vector<Guest *> to;
 	for(auto &entry : guests)
@@ -4498,16 +4544,16 @@ void Host::SendEmoteToAll(const std::vector<uint8_t> &payload)
 		if(entry.second->confirmed)
 			to.push_back(entry.second.get());
 	}
-	SendToEach(to, PacketType::Emote, payload);
+	SendToEach(to, type, payload);
 }
 
 void Host::RepeatEmotes(uint64_t now_ms)
 {
 	for(auto it = emote_repeats.begin(); it != emote_repeats.end();)
 	{
-		if(now_ms >= it->first)
+		if(now_ms >= it->at_ms)
 		{
-			SendEmoteToAll(it->second);
+			SendNewsToAll(it->type, it->payload);
 			it = emote_repeats.erase(it);
 		}
 		else

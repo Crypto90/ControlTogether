@@ -588,8 +588,8 @@ export class Hud {
     if (this.knownReady) {
       for (const p of this.players) {
         if (this.known.has(p.slot)) continue;
-        if (this.cfg.entrances !== false) this.arrive(p);
-        else if (this.cfg.notices) this.toast(`${playerName(p)} joined`, true);
+        this.arrive(p, this.cfg.entrances !== false);
+        if (this.cfg.entrances === false && this.cfg.notices) this.toast(`${playerName(p)} joined`, true);
       }
     }
     if (this.knownReady && this.cfg.notices) {
@@ -600,14 +600,17 @@ export class Hud {
   }
 
   /** Somebody came in: their entrance (Pop in unless they wear another), their name, picture and a colour. */
-  arrive(p) {
-    this.entrances.play({
+  arrive(p, shown) {
+    const who = {
       entrance: p.entrance || 'hello',
       name: playerName(p),
       picture: p.avatarUrl || '',
       accent: ENTRANCE_ACCENTS[p.slot % ENTRANCE_ACCENTS.length],
       seed: p.slot * 7 + Date.now() % 97,
-    });
+    };
+    if (shown) this.entrances.play(who);
+    // For clips, which can show it later, also where it is not shown now (clip/clips.js)
+    if (this.onArrive) this.onArrive(p.slot, who);
   }
 
   /** Whether entrances play their sounds (they follow the emotes' sound switch). */

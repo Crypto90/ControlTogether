@@ -68,6 +68,8 @@ class VoiceChat
 		/** Muted: still recording (for the level meter), but nothing is sent. */
 		void SetMuted(bool muted) { mic_muted = muted; }
 		bool Muted() const { return mic_muted; }
+		/** Our own place in the session, for our voice in a clip (clips.h). */
+		void SetOwnSlot(int slot) { own_slot = slot; }
 
 		/** Starts opening the speakers; done as with OpenMicrophone(). */
 		void OpenSpeakers(const QString &device, QObject *context, Done done);
@@ -166,6 +168,7 @@ class VoiceChat
 		Link *mic_link = nullptr; // same
 		std::atomic<bool> mic_open{false};
 		std::atomic<bool> mic_muted{false};
+		std::atomic<int> own_slot{0};
 		OpusEncoder *encoder = nullptr;
 		std::vector<int16_t> capture_buf;
 		size_t capture_fill = 0;

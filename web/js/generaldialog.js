@@ -11,6 +11,8 @@ import { group, pill, row, segmented, slider, toggle } from './setparts.js';
 import { MENU_CAPS } from './controllers.js';
 import { buttonSelects, capsFor } from './controllersdialog.js';
 import { STATS_ITEMS } from './statsline.js';
+import { CLIP_LENGTHS } from './clip/core.js';
+import { CLIP_KEY_USUAL, keyOf, keyText, keyUse } from './clip/key.js';
 
 const MAC = /Mac|iPhone|iPad/.test((typeof navigator !== 'undefined' && (navigator.platform || navigator.userAgent)) || '');
 
@@ -29,6 +31,19 @@ export function notificationsLine(n) {
   return n.can === 'ok' ? line : `${line} This browser shows them only while the page is open.`;
 }
 
+/** The line under "Clips": the app's words, and how long a page keeps them. */
+export function clipsLine(withKey = true) {
+  return `Keeps the last moments in memory while you play. Save clip in the stream menu, ${withKey ? 'the key below, ' : ''}or Create held and R3 make a clip of them. `
+    + 'Nothing leaves this device, and your clips are kept until you close this page.';
+}
+
+/** The line under "Clip key". A page hears no key while another program is in front; the app for computers can. */
+export function clipKeyLine(key) {
+  if (!key) return 'None: the stream menu, or Create held and R3.';
+  return key === CLIP_KEY_USUAL ? 'While you play, with this page in front. A key of your own can be one that a button of a Stream Deck presses.'
+    : 'While you play, with this page in front: a button of a Stream Deck can press it too.';
+}
+
 export class GeneralDialog {
   /**
    * @param {HTMLDialogElement} dialog
@@ -39,6 +54,9 @@ export class GeneralDialog {
    * @param {() => {on: boolean, working: boolean, can: string, shows: boolean, denied: boolean, problem: string}} h.notifications
    *   where notifications stand (the friends panel keeps them: js/friends/panel.js)
    * @param {(on: boolean) => Promise<void>} h.onNotifications switches them on or off
+   * @param {() => string} [h.clipsProblem] why this browser has no clips, or ''
+   * @param {number} [h.longestClip] in seconds: a phone has less memory to give
+   * @param {boolean} [h.keys] there is a keyboard to choose a key on
    */
   constructor(dialog, body, h) {
     this.dialog = dialog;
@@ -95,6 +113,33 @@ export class GeneralDialog {
     const ends = group('When a session ends', [closing, reconnect]);
 
     // ---- while streaming
+    this.clipsSwitch = toggle('Clips', prefs.clips, (on) => this.h.onPref('clips', on));
+    this.clipsRow = row({ title: 'Clips', subtitle: ' ', switch: this.clipsSwitch });
+    this.clipLengths = CLIP_LENGTHS.filter((s) => s <= (this.h.longestClip || Infinity));
+    this.lengthSeg = segmented('Clip length', this.clipLengths.map((s) => (s < 60 ? `${s} s` : `${s / 60} min`)), this.clipLengths.indexOf(prefs.clipSeconds),
+      (index) => {
+        this.h.onPref('clipSeconds', this.clipLengths[index]);
+        this.refresh();
+      });
+    this.lengthRow = row({
+      title: 'Clip length',
+      subtitle: 'How far back a clip reaches. A minute takes about 110 MB of memory while you play, at a PS5’s best quality twice that.',
+      sub: true,
+      controls: [this.lengthSeg],
+    });
+    this.clipKeyButton = pill('ghost', ' ', '', () => {
+      this.waitingForKey = !this.waitingForKey;
+      this.keyHint = 'Press it now, on the keyboard or a Stream Deck. Escape keeps the one you have, Delete leaves none.';
+      this.refresh();
+    });
+    this.clipKeyButton.addEventListener('keydown', (e) => this.keyPressed(e));
+    this.clipKeyButton.addEventListener('blur', () => {
+      if (!this.waitingForKey) return;
+      this.waitingForKey = false;
+      this.refresh();
+    });
+    this.clipKeyRow = row({ title: 'Clip key', subtitle: ' ', sub: true, controls: [this.clipKeyButton] });
+    this.clipKeyRow.hidden = this.h.keys === false;
     this.menuCaps = el('span', 'ctl-caps-slot');
     this.menuChange = pill('ghost', 'Change…', '', () => {
       this.changingCombination = !this.changingCombination;
@@ -115,7 +160,7 @@ export class GeneralDialog {
       this.refresh();
     });
     this.menuButtonsRow = row({ title: 'Buttons', subtitle: 'Up to four, held together.', sub: true, textMin: 120, controls: [this.menuSelects] });
-    const streaming = group('While streaming', [menu, this.menuButtonsRow]);
+    const streaming = group('While streaming', [this.clipsRow, this.lengthRow, this.clipKeyRow, menu, this.menuButtonsRow]);
 
     // ---- Weak connection (the app's Settings › Sound & Wi-Fi): its warning and the stream statistics, the
     // same rows and words; what the app tells its own console (the loss, a fresh picture) is not a guest's
@@ -156,6 +201,29 @@ export class GeneralDialog {
     this.refresh();
   }
 
+  /** A key while the button of "Clip key" waits for one (KeyButton.qml). */
+  keyPressed(e) {
+    if (!this.waitingForKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // A modifier alone: wait for the rest
+    if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+    if (e.key === 'Escape' || e.key === 'Delete' || e.key === 'Backspace') {
+      this.waitingForKey = false;
+      if (e.key !== 'Escape') this.h.onPref('clipKey', '');
+    } else {
+      const key = keyOf(e);
+      const use = key && keyUse(key);
+      if (!key) this.keyHint = 'That one cannot be it: Ctrl, Alt or ⌘ with a letter or a digit, or F1 to F24.';
+      else if (use) this.keyHint = `${keyText(key)} is for ${use} already. Press another one.`;
+      else {
+        this.waitingForKey = false;
+        this.h.onPref('clipKey', key);
+      }
+    }
+    this.refresh();
+  }
+
   refresh() {
     const prefs = this.h.prefs();
     const n = this.h.notifications();
@@ -166,6 +234,17 @@ export class GeneralDialog {
     this.wordsRow.setEnabled(n.on);
     this.closingSeg.set(prefs.closing === 'on' ? 1 : 0);
     this.reconnectSwitch.checked = !!prefs.reconnect;
+    // Where the browser cannot make a video of a clip, the line says so
+    const cannot = this.h.clipsProblem ? this.h.clipsProblem() : '';
+    this.clipsSwitch.checked = !cannot && !!prefs.clips;
+    this.clipsSwitch.disabled = !!cannot;
+    this.clipsRow.setSubtitle(cannot || clipsLine(this.h.keys !== false));
+    this.lengthRow.setEnabled(this.clipsSwitch.checked);
+    this.lengthSeg.set(this.clipLengths.indexOf(prefs.clipSeconds));
+    this.clipKeyRow.setEnabled(this.clipsSwitch.checked);
+    this.clipKeyRow.setSubtitle(this.waitingForKey ? this.keyHint : clipKeyLine(prefs.clipKey));
+    this.clipKeyButton.set('ghost', this.waitingForKey ? 'Press the key…' : keyText(prefs.clipKey) || 'None', '');
+    this.clipKeyButton.setAttribute('aria-label', `Key to save a clip: ${keyText(prefs.clipKey) || 'none'}`);
     this.menuSwitch.checked = !!prefs.menuOn;
     this.menuCaps.replaceChildren(capsFor(prefs.menuButtons, MENU_CAPS));
     this.menuCaps.hidden = !prefs.menuOn;

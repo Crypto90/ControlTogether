@@ -73,7 +73,7 @@ class FriendsClient;
 class PcCapture;
 class PcInput;
 class QEvent;
-namespace coplay { struct KeyMouseUpdate; struct KeyMouseState; class DesktopPointer; }
+namespace coplay { enum class VideoCodec : uint8_t; struct ClipNews; struct KeyMouseUpdate; struct KeyMouseState; class DesktopPointer; }
 class PcPortal;
 class VirtualPads;
 namespace coplay { class GameComputerClient; struct GcStatus; struct GcHdrMeta; struct PadState; struct GcPadFeedback; struct GcGame; }
@@ -1072,6 +1072,23 @@ class StreamSession : public QObject
 		QAtomicInteger<int> room_picture_wanted = 0;
 		/** The backend's, which outlives every session (QmlBackend). */
 		GameNight *game_night = nullptr;
+		/** An encoded picture of the game (any role; the receiving or capturing thread). */
+		void ClipVideo(coplay::VideoCodec codec, const uint8_t *data, size_t size);
+		void ClipPlayers(const QVariantList &players);
+		void ClipTalking(const QVariantMap &talking);
+		/** A webcam's picture; empty when it went off. */
+		void ClipCam(int slot, const QByteArray &jpeg);
+		void ClipToldBy(const coplay::ClipNews &news);
+		void ClipLogKeys();
+		/** Sixty times a second while clips are kept: what everybody presses. */
+		void ClipPresses();
+		QTimer clip_presses;
+		/** Each player's own picture as the clip has it (a data: address), and how they look (ClipStyle, skin). */
+		QHash<int, QString> clip_people;
+		QHash<int, QString> clip_styles;
+		std::atomic<uint64_t> clip_keys{0};
+		uint64_t clip_key_ms = 0;
+		uint64_t clip_key_gap_ms = 0;
 		/** Every 50 ms of a co-play session: the buttons pressed; every tenth, a half second for the game night. */
 		void CoPlayNightTick();
 		/** The Twitch channel for the public room list, kept for a room that starts later. */
@@ -1104,6 +1121,8 @@ class StreamSession : public QObject
 		void CoPlayPictureGuest(coplay::ClientCallbacks &callbacks);
 		/** A guest: the decoder follows the codec of the parameter sets the host sends. */
 		void CoPlayGuestCodecFor(const uint8_t *config, size_t size);
+		/** The codec of the picture that comes now, as the decoder has it. */
+		coplay::VideoCodec CoPlayGuestCodec() const;
 		/** A guest: what the host said of its picture last, as coplayPicture shows it; empty before. */
 		QVariantMap coplay_picture;
 		/** A guest: the codec the decoder decodes now (ChiakiCodec), and the one of the original picture. */
@@ -1555,6 +1574,12 @@ class StreamSession : public QObject
 		void CoPlayRoomPicture(const QByteArray &jpeg);
 		/** Your game night (gamenight.h): this session feeds its moments while the evening runs. */
 		void SetGameNight(GameNight *night) { game_night = night; }
+
+		// Clips (streamsession_clips.cpp, clips.h): what this session gives to the last seconds
+		/** Clips were switched on while it runs: who is there now. */
+		void ClipBegin();
+		/** We saved a clip of this many seconds: everybody in the session is told. */
+		void ClipTell(int seconds);
 		Q_INVOKABLE void coplaySetCanControl(int slot, bool allowed);
 		/** Host: who plays, any of policy, mayPass, turnMinutes, hostTakesTurns, skipAbsent, guestSystemButtons. */
 		Q_INVOKABLE void coplaySetControl(const QVariantMap &choices);
@@ -1771,6 +1796,10 @@ class StreamSession : public QObject
 		void coplayKnock(const QString &name);
 		/** Somebody's emote, ours too: {slot, id, pack, index, mine} (QML: onCoplayEmote). */
 		void coplayEmote(const QVariantMap &emote);
+		/** Somebody else in the session saved a clip of the last seconds. */
+		void clipSavedBy(const QString &name, int seconds);
+		/** Create (or Share, View) held and the right stick pressed: save a clip. */
+		void clipComboPressed();
 		/** An emote of a pack whose file the app has not (yet): LiveEmotes fetches it, its next emotes show. */
 		void coplayEmotePackWanted(const QString &pack);
 		void coplayEmoteWheelChanged();

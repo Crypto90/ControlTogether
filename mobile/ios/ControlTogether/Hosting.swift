@@ -264,6 +264,8 @@ final class HostShare: ObservableObject {
             guard let user, let json else { return }
             let text = String(cString: json)
             let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
+            // Create held and the right stick pressed: the player's own Save clip (Clips.swift)
+            if text == "{\"keep\":true}" { return DispatchQueue.main.async { Clips.shared.onSave?() } }
             DispatchQueue.main.async { h.display?.emote(text) }
         }
         cb.chat = { user, json in
@@ -393,6 +395,9 @@ final class HostShare: ObservableObject {
         }
         return out
     }
+
+    /// We saved a clip of the last seconds: everybody in the session reads it.
+    func tellClip(_ seconds: Int) { withHandle { ct_host_tell_clip($0, Int32(seconds)) } }
 
     /// A picture of what is shared now, for your game night (as for the list's picture of the room); nil without one.
     func still(_ done: @escaping (CGImage?) -> Void) {
@@ -1138,6 +1143,7 @@ struct HostPanel: View {
             Flow(spacing: 8) {
                 if let close { TopPill(text: "Back to the game", icon: "back", id: "share.back", action: close) }
                 GoLivePill()
+                ClipPill()
                 LiveDockMenus()
             }
             LiveProblem()

@@ -87,6 +87,8 @@ class PlayRequests {
     var stats by mutableIntStateOf(0)
     /** Settings closed: what they set for the picture is read again. */
     var settings by mutableIntStateOf(0)
+    /** Save clip (Clips.kt): the activity knows what plays. */
+    var onClip: (() -> Unit)? = null
 }
 
 /** The Just talk lobby's note: how its menu opens. */
@@ -398,6 +400,7 @@ fun PlayScreen(
             onDisplay = onDisplay?.let { d -> { menu = false; d() } }, onArrange = onArrange?.let { a -> { menu = false; a() } },
             onChat = { menu = false; chatOpen = true }, onPlacebo = { menu = false; placebo = true },
             onReact = { menu = false; Emotes.react(session.emotePacks, session.emotePack, padInUse) },
+            onClip = { menu = false; requests?.onClip?.invoke() },
             onOwnMusic = session.ownMusic?.let { { menu = false; musicOpen = true } },
             mouseAims = mouseAims, onMouseAims = onMouseAims,
         )
@@ -464,6 +467,7 @@ internal fun GuestMenu(
     onChat: () -> Unit, onPlacebo: () -> Unit, onOwnMusic: (() -> Unit)?,
     mouseAims: Boolean?, onMouseAims: ((Boolean) -> Unit)?,
     onReact: () -> Unit = {},
+    onClip: () -> Unit = {},
 ) {
     val room by session.room.collectAsState()
     val stats by session.stats.collectAsState()
@@ -483,7 +487,7 @@ internal fun GuestMenu(
     StreamMenu(
         onClose = onClose, exitText = "Leave", onExit = onLeave, cap = menuCap(tv, padInUse),
         connection = { m -> ConnectionPill(conn, m) { LiveBadge() } },
-        extraExits = { GoLivePill() },
+        extraExits = { GoLivePill(); ClipPill(onClip) },
         below = { LiveProblem() },
         madeBy = madeByLine(),
         panel = { GuestPanel(session, desktop, onDesktop, onTalk, onCamera, onSettings, onFriends, onChat, onOwnMusic, onReact) },

@@ -53,8 +53,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
+import net.gamernova.controltogether.Clips
 import net.gamernova.controltogether.CtSound
 import net.gamernova.controltogether.GuestNative
+import net.gamernova.controltogether.HidKeys
 import net.gamernova.controltogether.KeysWeb
 import net.gamernova.controltogether.Options
 import net.gamernova.controltogether.Pads
@@ -206,10 +208,55 @@ fun SessionGroups() {
         }
         SToggle("Streamer mode", "Hides addresses, invites and console IDs while your screen is on a stream.", Streamer.on,
             keywords = "streamer privacy hide invite address obs twitch") { options.streamerMode = it }
+        SToggle("Clips", "Keeps the last moments in memory while you play. Save clip in the stream menu, or Create held and R3 make a " +
+            "clip of them. Nothing leaves this device.", Clips.wanted,
+            keywords = "clip replay record recording video last seconds save highlight") { Clips.want(it) }
+        SChoice("Clip length", "How far back a clip reaches. A minute takes about 110 MB of memory while you play; at a PS5’s best quality a clip can come out shorter.",
+            Clips.LENGTHS.map { if (it < 60) "$it s" else "${it / 60} min" }, Clips.LENGTHS.indexOf(Clips.seconds), enabled = Clips.wanted, sub = true,
+            keywords = "clip replay seconds minutes duration memory ram") { Clips.length(Clips.LENGTHS[it]) }
+        ClipKeyRow()
         SToggle("Stream menu on the controller", "Hold these buttons together. On the keyboard it is always Ctrl+O.", menuOn,
             keywords = "menu combo buttons controller open") { menuOn = it; PlaySettings.menuCombo = it }
         ButtonsHeld(title = "Buttons", text = "Held together, they open the stream menu.", enabled = menuOn, sub = true,
             buttons = PlaySettings.menuButtons, onButtons = { PlaySettings.menuButtons = it })
+    }
+}
+
+/** "Clip key" (the desktop's KeyButton.qml): press it, then the key. Only where a keyboard is there. */
+@Composable
+private fun ClipKeyRow() {
+    val there = remember { HidKeys.keyboardThere() }
+    if (!there) return
+    var waiting by remember { mutableStateOf(false) }
+    var hint by remember { mutableStateOf("") }
+    DisposableEffect(waiting) {
+        if (waiting) Clips.choosing = take@{ e ->
+            val code = e.keyCode
+            val key = HidKeys.shortcut(e)
+            // A remote's and a controller's keys still move around
+            if (key == 0 && !HidKeys.isKeyboard(e.device)) return@take false
+            if (e.action != android.view.KeyEvent.ACTION_DOWN || e.repeatCount > 0 || android.view.KeyEvent.isModifierKey(code)) return@take true
+            val use = HidKeys.shortcutUse(key)
+            when {
+                code == android.view.KeyEvent.KEYCODE_ESCAPE || code == android.view.KeyEvent.KEYCODE_BACK -> waiting = false
+                code == android.view.KeyEvent.KEYCODE_DEL || code == android.view.KeyEvent.KEYCODE_FORWARD_DEL -> { waiting = false; Clips.useKey(0) }
+                key == 0 -> hint = "That one cannot be it: Ctrl or Alt with a letter or a digit, or F1 to F24."
+                use.isNotEmpty() -> hint = "${HidKeys.shortcutText(key)} is for $use already. Press another one."
+                else -> { waiting = false; Clips.useKey(key) }
+            }
+            true
+        }
+        onDispose { Clips.choosing = null }
+    }
+    SRow("Clip key", when {
+        waiting -> hint
+        Clips.key == 0 -> "None: the stream menu, or Create held and R3."
+        else -> "While you play, on a keyboard or a macro pad at this device."
+    }, "clip hotkey shortcut key keyboard stream deck save", Clips.wanted, sub = true) {
+        CtButton(if (waiting) "Press the key…" else HidKeys.shortcutText(Clips.key).ifEmpty { "None" }, primary = false, onClick = {
+            waiting = !waiting
+            hint = "Press it now. Escape keeps the one you have, Delete leaves none."
+        }, padding = SmallPad)
     }
 }
 

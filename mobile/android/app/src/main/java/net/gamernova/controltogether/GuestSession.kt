@@ -816,8 +816,13 @@ class GuestSession(
     }
 
     override fun onEmote(json: ByteArray) {
-        display?.emote(String(json, Charsets.UTF_8))
+        val text = String(json, Charsets.UTF_8)
+        // Create held and the right stick pressed: the player's own Save clip (Clips.kt)
+        if (text == "{\"keep\":true}") Clips.onCombo?.invoke() else display?.emote(text)
     }
+
+    /** We saved a clip of the last `seconds`: everybody in the session reads it. */
+    fun tellClip(seconds: Int) = synchronized(lock) { if (started && !closed) ClipNative.tellGuest(handle, seconds) }
 
     fun react(seq: Int, emoji: String, on: Boolean) = synchronized(lock) {
         if (started && !closed) Native.react(handle, seq, emoji.toByteArray(Charsets.UTF_8), on)

@@ -21,6 +21,7 @@
 #include "liveplateart.h"
 #include "liveentrances.h"
 #include "gamenight.h"
+#include "clips.h"
 #include "livealerts.h"
 #include "devicecheck.h"
 #include "keymouse.h"
@@ -184,6 +185,11 @@ QObject *QmlBackend::liveController() const
 QObject *QmlBackend::gameNightObject() const
 {
     return game_night;
+}
+
+QObject *QmlBackend::clipsObject() const
+{
+    return clip_shelf;
 }
 
 QObject *QmlBackend::liveSkins() const

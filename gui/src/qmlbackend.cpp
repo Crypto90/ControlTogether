@@ -12,6 +12,7 @@
 #include "liveplateart.h"
 #include "liveentrances.h"
 #include "gamenight.h"
+#include "clips.h"
 #include "supporterlinks.h"
 #include "livealerts.h"
 #include "devicecheck.h"
@@ -510,6 +511,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<QmlMainWindow>(uri, 1, 0, "ChiakiWindow", {});
     qmlRegisterUncreatableType<QmlSettings>(uri, 1, 0, "ChiakiSettings", {});
     qmlRegisterUncreatableType<StreamSession>(uri, 1, 0, "ChiakiSession", {});
+    qmlRegisterUncreatableType<ClipEditor>(uri, 1, 0, "ClipEditor", {});
+    qmlRegisterType<ClipView>(uri, 1, 0, "ClipView");
 
     startupmarks::Mark("the backend begun");
     live_controller = new LiveController(settings, this);
@@ -527,6 +530,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     live_skins = new LiveSkins(settings, this);
     startupmarks::Mark("the controller skins kept");
     game_night = new GameNight(this);
+    clip_shelf = new Clips(settings, this);
+    connect(this, &QmlBackend::sessionChanged, clip_shelf, &Clips::SetSession);
     connect(settings_qml, &QmlSettings::supporterChanged, live_skins, &LiveSkins::CheckSupporter);
     connect(settings_qml, &QmlSettings::skinsRedeemed, live_skins, &LiveSkins::TakeCode);
     // New ownership proofs: the looks bought count by them too
@@ -545,6 +550,12 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // The premium entrances' drawings and sounds, fetched and kept (docs/entrances.md)
     live_entrances = new LiveEntrances(this);
     startupmarks::Mark("the entrances kept");
+    // Clips show the nameplates, emotes and entrances of their session with them
+    clip_shelf->SetArtSource([this](const ClipNeeds &needs) { return CollectClipArt(needs, live_emotes, live_entrances, live_plate_art, live_skins); });
+    connect(live_emotes, &LiveEmotes::changed, clip_shelf, &Clips::artChanged);
+    connect(live_entrances, &LiveEntrances::changed, clip_shelf, &Clips::artChanged);
+    connect(live_plate_art, &LivePlateArt::changed, clip_shelf, &Clips::artChanged);
+    connect(live_skins, &LiveSkins::changed, clip_shelf, &Clips::artChanged);
     // A look that came out while the app runs (the store list has a new one): the lists of its skin, nameplate,
     // emote pack and entrance at once, not hours later
     connect(live_scenes, &LiveScenes::looksReleased, this, [this]() {
@@ -641,6 +652,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     startupmarks::Mark("the shop codes");
     automation->SetAppVersion(QCoreApplication::applicationVersion());
     automation_target = std::make_unique<SessionAutomation>();
+    automation_target->SetClips(clip_shelf);
     automation->SetTarget(automation_target.get());
     connect(this, &QmlBackend::sessionChanged, this, [this](StreamSession *s) {
         automation_target->SetSession(s);
@@ -1119,6 +1131,7 @@ void QmlBackend::profileChanged()
         settings->deleteLater();
     settings_allocd = true;
     settings = settings_copy;
+    clip_shelf->SetSettings(settings);
     emit hostsChanged();
     updateControllerMappings();
     connect(settings, &Settings::RegisteredHostsUpdated, this, &QmlBackend::hostsChanged);
@@ -1890,6 +1903,8 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         session = new StreamSession(session_info, this);
         // The evening's moments: this session feeds them while it runs (a reconnect goes on with them)
         session->SetGameNight(game_night);
+        // Clips keep its last seconds from the first picture on, which is a whole one
+        clip_shelf->SetSession(session);
         // Friends may control this computer: who is a friend, and the keys that ask them
         session->SetFriends(friends_client);
         // The room's memory was for this one alone: the next one after it takes the room as it is then

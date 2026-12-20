@@ -49,6 +49,9 @@ class QmlSettings : public QObject
     Q_PROPERTY(QString streamStatsKey READ streamStatsKey WRITE setStreamStatsKey NOTIFY streamStatsKeyChanged)
     /** That key as this system writes it ("⇧⌘S" on a Mac), for the screen; empty for none. */
     Q_PROPERTY(QString streamStatsKeyText READ streamStatsKeyText NOTIFY streamStatsKeyChanged)
+    /** The key that saves a clip (clips.h), as streamStatsKey; empty for none. */
+    Q_PROPERTY(QString clipKey READ clipKey WRITE setClipKey NOTIFY clipKeyChanged)
+    Q_PROPERTY(QString clipKeyText READ clipKeyText NOTIFY clipKeyChanged)
     Q_PROPERTY(bool streamerMode READ streamerMode WRITE setStreamerMode NOTIFY streamerModeChanged)
     // The intro film: "pending" (plays by itself at the next start), "seen", or "" (never opened here)
     Q_PROPERTY(QString introState READ introState WRITE setIntroState NOTIFY introStateChanged)
@@ -421,6 +424,9 @@ public:
     QString streamStatsKey() const;
     void setStreamStatsKey(const QString &key);
     QString streamStatsKeyText() const;
+    QString clipKey() const;
+    void setClipKey(const QString &key);
+    QString clipKeyText() const;
     /** Shows the statistics at the level last shown, or hides them (the key for it). */
     Q_INVOKABLE void toggleStreamStats();
     /**
@@ -433,11 +439,15 @@ public:
     Q_INVOKABLE bool bringShown() const;
     Q_INVOKABLE void setBringShown();
     /**
-     * A key pressed in the settings as the statistics' key: QKeySequence's portable text, or empty
-     * where it cannot be one (a modifier alone; only letters, digits and F1 to F12 can, so that the
-     * system can take it while a game on this computer is in front).
+     * A key pressed in the settings as the statistics' key or the clips': QKeySequence's portable text, or
+     * empty where it cannot be one (a modifier alone; only letters, digits and F1 to F24 can, so that the
+     * system can take it while another program is in front).
      */
-    Q_INVOKABLE QString statsKeyFor(int key, int modifiers) const;
+    Q_INVOKABLE QString shortcutFor(int key, int modifiers) const;
+    /** What this key does in the app's window already, in words ("the stream menu"), or empty; `own`: not this one. */
+    Q_INVOKABLE QString shortcutUse(const QString &key, const QString &own) const;
+    /** "Ctrl+Shift+S", on a Mac "⇧⌘S". */
+    Q_INVOKABLE QString shortcutText(const QString &key) const;
 
     bool streamerMode() const;
     QString introState() const;
@@ -1262,6 +1272,7 @@ signals:
     void streamStatsCornerChanged();
     void streamStatsGuestsChanged();
     void streamStatsKeyChanged();
+    void clipKeyChanged();
     void gameComputerQualityChanged();
     void streamerModeChanged();
     void introStateChanged();

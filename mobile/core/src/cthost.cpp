@@ -10,6 +10,7 @@
 #include "ctinternal.h"
 #include "ctguest_internal.h"
 #include "ctroom_internal.h"
+#include "ctclip_internal.h"
 #include "ctlive_internal.h"
 #include "ctemotes.h"
 #include "ctnight_internal.h"
@@ -538,9 +539,38 @@ struct ct_host
 			opus_decoder_destroy(v.second);
 	}
 
+	/** Who is here, for clips (ctclip_internal.h). */
+	void ClipPeople(const std::vector<GuestInfo> &guests)
+	{
+		std::vector<ctclip::Who> people(1);
+		people[0].person.name = name;
+		people[0].person.self = true;
+		people[0].camera = (host->LocalMedia() & kMediaCamera) != 0;
+		people[0].avatar = host->OwnAvatar();
+		people[0].controller = host->OwnController();
+		people[0].look = host->OwnLook();
+		people[0].wears = host->OwnWears();
+		for(const GuestInfo &g : guests)
+		{
+			ctclip::Who w;
+			w.person.slot = g.slot;
+			w.person.name = g.name;
+			w.person.left_out = (g.media & kMediaNoStreams) != 0;
+			w.camera = (g.media & kMediaCamera) != 0;
+			w.avatar = g.avatar;
+			w.controller = g.controller;
+			w.look = g.look;
+			w.wears = g.wears;
+			people.push_back(std::move(w));
+		}
+		ctclip::People(people, [this](const BlobRef &ref) { return host->Avatar(ref.hash); });
+	}
+
 	/** Who is here, as a guest's state has them (the host first, slot 0), for the app's lists. */
 	void SendState()
 	{
+		if(host)
+			ClipPeople(host->Guests());
 		if(!cb.state || !host)
 			return;
 		const std::vector<GuestInfo> guests = host->Guests();
@@ -1525,8 +1555,10 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	HostCallbacks hcb;
 	hcb.on_input_changed = [self] {
 		// Each player's buttons, for the game night (each newly pressed one counts once)
-		for(const PlayerInput &p : self->host->Inputs().players)
+		const InputsSnapshot inputs = self->host->Inputs();
+		for(const PlayerInput &p : inputs.players)
 			self->ears.Buttons(p.slot, p.buttons);
+		ctclip::Pads(inputs);
 		self->Mixed();
 	};
 	hcb.on_keyframe_needed = [self] {
@@ -1556,6 +1588,7 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	hcb.on_voice = [self](uint8_t slot, const uint8_t *data, size_t size) { self->OnVoice(slot, data, size); };
 	// Friends' webcams, each picture whole
 	hcb.on_cam_frame = [self](uint8_t slot, const std::vector<uint8_t> &jpeg) {
+		ctclip::Cam(slot, jpeg.data(), jpeg.size());
 		if(self->cb.cam && !jpeg.empty())
 			self->cb.cam(self->cb.user, slot, jpeg.data(), jpeg.size());
 	};
@@ -1568,10 +1601,16 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 			+ ",\"text\":" + Js(m.text) + ",\"own\":" + (m.slot == 0 ? "true" : "false") + "}";
 		self->cb.chat(self->cb.user, j.c_str());
 	};
+	// A guest saved a clip: the display says so
+	hcb.on_clip = [self](const ClipNews &c) {
+		if(self->cb.emote)
+			self->cb.emote(self->cb.user, ctclip::NewsJson(c).c_str());
+	};
 	// Everybody's emotes, ours too: to the display
 	hcb.on_emote = [self](const Emote &e) {
 		// Your game night counts it (coplay/highlights.h: the same feeling from two or more is a moment)
 		self->ears.Emote(e.slot, EmoteNightName(e.pack, e.index));
+		ctclip::Emote(e);
 		if(!self->cb.emote)
 			return;
 		const std::string j = "{\"slot\":" + std::to_string(e.slot) + ",\"id\":" + std::to_string(e.id) + ",\"pack\":" + Js(e.pack)
@@ -1826,7 +1865,10 @@ void ct_host_set_camera(ct_host *h, int on)
 void ct_host_cam(ct_host *h, const uint8_t *jpeg, size_t size)
 {
 	if(h && h->host && jpeg && size && (h->host->LocalMedia() & kMediaCamera))
+	{
+		ctclip::OwnCam(jpeg, size);
 		h->host->PushCamFrame(jpeg, size);
+	}
 }
 
 void ct_host_set_desktop(ct_host *h, int slot, int allowed)
@@ -1896,6 +1938,7 @@ void ct_host_free(ct_host *h)
 			g_emote_host = nullptr;
 	}
 	ctlive::SourceGone(h);
+	ctclip::PeopleGone();
 	ExtrasStop(h);
 	{
 		std::lock_guard<std::mutex> lock(h->mutex);
@@ -3303,6 +3346,12 @@ void ct_host_set_emotes(ct_host *h, const char *packs, const char *pack, int whe
 	}
 	std::lock_guard<std::mutex> hold(g_emote_host_mutex);
 	g_emote_host = h;
+}
+
+void ct_host_tell_clip(ct_host *h, int seconds)
+{
+	if(h && h->host)
+		h->host->TellClip(static_cast<uint8_t>(std::clamp(seconds, 1, 255)));
 }
 
 int ct_host_emote(ct_host *h, const char *pack, int index)

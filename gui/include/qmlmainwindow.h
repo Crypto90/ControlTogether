@@ -76,6 +76,10 @@ class QmlMainWindow : public QWindow
      * visible itself (this window does). An item's Window.window is this one in the main window.
      */
     Q_PROPERTY(QObject *quickWindow READ quickWindowObject CONSTANT)
+    /** This system can hand the app a key while another program is in front (globalhotkey.h): Windows and macOS. */
+    Q_PROPERTY(bool systemKeys READ systemKeys CONSTANT)
+    /** The clips' key could not be had from the system: another program has it. */
+    Q_PROPERTY(bool clipKeyRefused READ clipKeyRefused NOTIFY clipKeyRefusedChanged)
     Q_PROPERTY(double queueDepthAverage READ queueDepthAverage NOTIFY queueDepthAverageChanged)
     Q_PROPERTY(double pendingFrameAge READ pendingFrameAge NOTIFY pendingFrameAgeChanged)
 
@@ -207,7 +211,11 @@ public slots:
 
     AVBufferRef *vulkanHwDeviceCtx();
 
+    bool systemKeys() const;
+    bool clipKeyRefused() const { return clip_key_refused; }
+
 signals:
+    void clipKeyRefusedChanged();
     void hasVideoChanged();
     void droppedFramesChanged();
     /** shownFps() and arrivingFps(), once a second. */
@@ -313,14 +321,18 @@ private:
     void refreshPendingFrameAge();
     void snapshotPendingFrame();
     bool handleShortcut(QKeyEvent *event);
-    /** The key that shows or hides the statistics (Settings: streamStatsKey) was pressed. */
-    bool isStatsKey(const QKeyEvent *event) const;
+    /** This key (QKeySequence's portable text, "" for none) was pressed, and the keyboard does not play the game with it. */
+    bool isShortcut(const QKeyEvent *event, const QString &key) const;
     /** Shows the statistics at their last level, or hides them: the key, in the window or from the system. */
     void toggleStreamStats();
     /** Takes the statistics' key from the system while sharing this computer, lets go of it otherwise. */
     void updateStatsHotkey();
     QElapsedTimer stats_toggled;
     class GlobalHotkey *stats_hotkey = nullptr;
+    /** The clips' key from the system (Settings: clipKey), while something plays. */
+    void updateClipHotkey();
+    class GlobalHotkey *clip_hotkey = nullptr;
+    bool clip_key_refused = false;
     bool event(QEvent *event) override;
     QObject *focusObject() const override;
     void updateQueueDepthAverage(int depth);
