@@ -786,11 +786,14 @@ bool Mp4Writer::AddVideo(const uint8_t *annexb, size_t size, int64_t pts_us, int
 		if(type == 7 || type == 8)
 		{
 			std::vector<uint8_t> &set = type == 7 ? sps : pps;
-			if(set.empty())
+			// The first picture's own win over what was given before: a driver may write others than the encoder
+			// said (AMD's on Linux does), and the pictures only decode with those
+			if(set.empty() || video.empty())
 				set.assign(nal, nal + unit.second);
 			continue;
 		}
-		if(type == 9)
+		// Access unit delimiters, and what only fills the line up to a constant rate
+		if(type == 9 || type == 12)
 			continue;
 		ByteWriter w(s.data);
 		w.U32(static_cast<uint32_t>(unit.second));

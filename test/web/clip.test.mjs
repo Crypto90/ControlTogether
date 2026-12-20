@@ -125,3 +125,13 @@ test('off it keeps nothing; a long stretch without a key frame grows only to its
   b.setOn(false);
   assert.equal(b.bytes(), 0);
 });
+
+test('an MP4 takes the first picture\'s own parameter sets, and no filler', () => {
+  const nal = (...bytes) => [0, 0, 0, 1, ...bytes];
+  const file = new Mp4Writer();
+  file.setVideo(1920, 1080, Uint8Array.of(0x67, 0x64, 0, 0x2a, 0xaa), Uint8Array.of(0x68, 0xbb));
+  assert.ok(file.addVideo(Uint8Array.from([...nal(0x67, 0x64, 0, 0x2a, 0xcc), ...nal(0x68, 0xdd), ...nal(0x65, 1, 2), ...nal(0x0c, 0xff, 0xff, 0x80)]), 0, 0, true));
+  const made = Buffer.from(file.finish(16667));
+  assert.ok(made.includes(Buffer.from([0x67, 0x64, 0, 0x2a, 0xcc])) && made.includes(Buffer.from([0x68, 0xdd])));
+  assert.ok(!made.includes(Buffer.from([0x67, 0x64, 0, 0x2a, 0xaa])) && !made.includes(Buffer.from([0x0c, 0xff, 0xff])));
+});

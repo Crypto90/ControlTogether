@@ -16355,6 +16355,45 @@ TEST(clip_layouts)
 	CHECK(s.width == 1920 && s.game.w == 1920 && s.tiles.size() == 4 && s.tiles[3].at.x + s.tiles[3].at.w < 1920);
 }
 
+TEST(clip_mp4_takes_the_pictures_own_parameter_sets)
+{
+	// As AMD's driver on Linux: other parameter sets in the stream than the encoder said, and filler to a constant rate
+	const std::vector<uint8_t> said_sps = { 0x67, 0x64, 0, 0x2a, 0xaa }, said_pps = { 0x68, 0xbb };
+	const std::vector<uint8_t> own_sps = { 0x67, 0x64, 0, 0x2a, 0xcc, 0xcd }, own_pps = { 0x68, 0xdd, 0xde };
+	const auto picture = [&](const std::vector<uint8_t> &sps, const std::vector<uint8_t> &pps, uint8_t type) {
+		std::vector<uint8_t> out;
+		const auto add = [&out](const std::vector<uint8_t> &nal) {
+			out.insert(out.end(), { 0, 0, 0, 1 });
+			out.insert(out.end(), nal.begin(), nal.end());
+		};
+		if(!sps.empty())
+		{
+			add(sps);
+			add(pps);
+		}
+		add({ type, 0x11, 0x22, 0x33 });
+		add({ 0x0c, 0xff, 0xff, 0xff, 0xff, 0x80 });
+		return out;
+	};
+	const auto holds = [](const std::vector<uint8_t> &file, const std::vector<uint8_t> &what) {
+		return std::search(file.begin(), file.end(), what.begin(), what.end()) != file.end();
+	};
+	Mp4Writer writer;
+	writer.SetVideo(1920, 1080, said_sps, said_pps);
+	const auto first = picture(own_sps, own_pps, 0x65), second = picture({}, {}, 0x41), third = picture(said_sps, said_pps, 0x65);
+	CHECK(writer.AddVideo(first.data(), first.size(), 0, 0, true));
+	CHECK(writer.AddVideo(second.data(), second.size(), 16667, 16667, false));
+	CHECK(writer.AddVideo(third.data(), third.size(), 33333, 33333, true));
+	const std::vector<uint8_t> file = writer.Finish(50000);
+	CHECK(holds(file, own_sps) && holds(file, own_pps) && !holds(file, said_sps));
+	CHECK(!holds(file, { 0x0c, 0xff, 0xff, 0xff, 0xff }));
+	// Without its own, what was said
+	Mp4Writer plain;
+	plain.SetVideo(1920, 1080, said_sps, said_pps);
+	CHECK(plain.AddVideo(second.data(), second.size(), 0, 0, true));
+	CHECK(holds(plain.Finish(16667), said_sps));
+}
+
 TEST(clip_mp4)
 {
 	Mp4Writer none;

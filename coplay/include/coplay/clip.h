@@ -250,8 +250,8 @@ class Mp4Writer
 		void SetAudio(uint32_t rate, uint32_t channels, const std::vector<uint8_t> &config, uint32_t priming);
 		/**
 		 * One picture, in Annex B (start codes) as encoders give it, with the times it is shown and decoded at
-		 * in microseconds from the clip's beginning. Parameter sets and access unit delimiters in it are left
-		 * out; if none were set yet, its own are taken.
+		 * in microseconds from the clip's beginning. Parameter sets, access unit delimiters and filler in it are
+		 * left out; the first picture's own parameter sets are taken, also over those set before.
 		 */
 		bool AddVideo(const uint8_t *annexb, size_t size, int64_t pts_us, int64_t dts_us, bool key);
 		/** One AAC frame of 1024 samples, without a header. */

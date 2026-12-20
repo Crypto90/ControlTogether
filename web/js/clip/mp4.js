@@ -122,10 +122,11 @@ export class Mp4Writer {
       const type = annexb[begin] & 0x1f;
       if (type === 7 || type === 8) {
         const set = type === 7 ? 'sps' : 'pps';
-        if (!this[set]) this[set] = annexb.slice(begin, begin + length);
+        // The first picture's own win over what was given before, as in clip.cpp
+        if (!this[set] || !this.video.length) this[set] = annexb.slice(begin, begin + length);
         continue;
       }
-      if (type === 9) continue;
+      if (type === 9 || type === 12) continue;
       units.push([begin, length]);
       size += 4 + length;
     }
