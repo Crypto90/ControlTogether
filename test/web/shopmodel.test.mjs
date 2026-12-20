@@ -224,3 +224,11 @@ test('one\'s own shop speaks to oneself, a gift shop of the friend', () => {
   for (const p of S.PIECES) assert.doesNotMatch(S.theirWords(p.line), /\b(you|your)\b/i, p.key);
   for (const m of S.MEMBERSHIPS) for (const words of m.points) assert.doesNotMatch(S.theirWords(words), /\b(you|your)\b/i, words);
 });
+
+test('the general look of buttons stays out of the shop, whose cards and rows are buttons too', () => {
+  const css = fs.readFileSync(new URL('../../web/css/style.css', import.meta.url), 'utf8');
+  const general = css.match(/^:where\(\.front, \.dialog, \.friends\) button(?::where\(:not\(\.shop \*\)\))?(?::hover:not\(:disabled\)|:active:not\(:disabled\))? \{$/gm);
+  assert.equal(general.length, 3);
+  // Without it they were flex rows in the real page: no picture on any card (the shop's preview has no window around it)
+  for (const rule of general) assert.ok(rule.includes('button:where(:not(.shop *))'), rule);
+});
