@@ -7,7 +7,7 @@
 # with the demonstration data of qml/org/streetpea/chiaking/Chiaki.qml, and of the web page and
 # the OBS overlay (page.py, obs.py): see README.md here. With --website also the website's
 # copies (img/app/*.webp), and the README's four drawings (drawings.html). Pictures named after
-# the options (a page of shot.qml, "people", "scenes", "web-rooms", "obs" or "drawings"): only those.
+# the options (a page of shot.qml, "people", "scenes", "web-rooms", "clip", "obs" or "drawings"): only those.
 set -e
 cd ${0:A:h}/../..
 ROOT=$PWD
@@ -38,7 +38,7 @@ typeset -A FILES=(
 )
 WEB=(public-rooms)
 ORDER=(people start host rooms stream stream-menu stream-turns stream-chat stream-friends settings:live stream-overlays stream-arrange
-	stream-twitch scenes web-rooms obs drawings)
+	stream-twitch scenes web-rooms clip obs drawings)
 (( $# )) && ORDER=($@)
 
 # the app's version, as the start page's corner and the stream menu show it (CMakeLists.txt)
@@ -69,6 +69,13 @@ for page in $ORDER; do
 		continue ;;
 	web-rooms)
 		python3 scripts/appshot/page.py $OUT/web-rooms.jpg ${WEBSITE:+$WEBSITE/img/app/web-rooms.webp} | sed "s#^$ROOT/##; s#^#web-rooms → #"
+		continue ;;
+	clip)
+		# The window "Your clip" with a clip of the website's game: only with the website's folder
+		[[ -n $WEBSITE ]] || { print "clip: needs --website, left as it is"; continue; }
+		node scripts/appshot/clip/clip.mjs --site $WEBSITE --out $TMP/clip --shot $TMP/clip.png=wide:People
+		sips -Z 1600 -s format jpeg -s formatOptions 86 $TMP/clip.png --out $OUT/clip.jpg >/dev/null
+		print "clip → docs/images/screenshots/clip.jpg"
 		continue ;;
 	obs)
 		python3 scripts/appshot/obs.py $OUT/obs-overlay.jpg | sed "s#^$ROOT/##; s#^#obs → #"

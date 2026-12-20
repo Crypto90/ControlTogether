@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL -->
+<!--
+  A made-up evening as a real clip: four friends light the tower's beacon together. The game is the website's own
+  (its js/game.js), the webcams are people.html's, the rest is put into the page's ClipBuffer as a session does it.
+  clip.mjs opens this and takes what comes out: clip.ctclip, and the videos the page's own code makes of it.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/web/">
+<style>
+  html, body { margin: 0; background: #0d0a1f; }
+  #game { width: 1920px; height: 1080px; position: relative; }
+  #game canvas { width: 100%; height: 100%; display: block; }
+  .game-tag { display: none; }
+  iframe { position: absolute; left: 0; top: 1100px; width: 480px; height: 270px; border: 0; }
+</style>
+<script>
+  // The game's own clock: one picture after the other, however long each takes to make
+  window.clock = { now: 1000, waiting: [], real: { now: performance.now.bind(performance), raf: requestAnimationFrame.bind(window) } };
+  performance.now = () => clock.now;
+  window.requestAnimationFrame = (fn) => { clock.waiting.push(fn); return clock.waiting.length; };
+  clock.step = (ms) => {
+    clock.now += ms;
+    const list = clock.waiting;
+    clock.waiting = [];
+    for (const fn of list) fn(clock.now);
+  };
+  clock.give = () => {
+    performance.now = clock.real.now;
+    window.requestAnimationFrame = clock.real.raf;
+  };
+</script>
+<script src="/site/js/core.js"></script>
+<script src="/site/js/game.js"></script>
+</head>
+<body>
+<div id="game"></div>
+<iframe id="people" src="/shot/people.html?who=0&tint=a77bff&shape=cam"></iframe>
+<script type="module" src="/shot/clip/record.js"></script>
+</body>
+</html>

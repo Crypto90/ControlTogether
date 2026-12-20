@@ -42,6 +42,7 @@ and the drawings are taken by Google Chrome without a window (`CHROME=` for anot
 | `chat`, `friends`, `overlay-options` | the same; these are windows of their own in the app (Qt.Tool), so `shot.qml` keeps them hidden and puts their page into the picture where they stand |
 | `stream-scenes` | `scene.qml`: the app's `StreamScene.qml`, Starting soon and Thanks for watching |
 | `web-rooms` | `page.py`: the page in `web/`, its room list (`?rooms=`, taken on localhost only) answered with the same rooms |
+| `clip` | `clip/clip.mjs`: the page's window *Your clip* (`web/js/clip/dialog.js`) with a real clip in it, see below; only with `--website` |
 | `obs-overlay` | `obs.py`: `gui/res/overlay/index.html`, served as the app's overlay server serves it, over the game picture |
 | `use-cases`, `how-it-works`, `quick-start`, `play-modes` | `drawings.html`, with the app's icons, console drawings and controller pictures |
 
@@ -79,6 +80,20 @@ streaming, Twitch, friends, …). Here they are QML objects in `qml/org/streetpe
   moment and a world).
 
 Made-up names and addresses only: 203.0.113.x and 2001:db8:: are the documentation ranges.
+
+## Clips, and their videos
+
+`clip/clip.mjs` makes a made-up evening into a real clip (`docs/clips.md`): the four people play the website's game
+(its `js/game.js`, picture by picture), their webcams are `people.html`'s, and who presses, talks and throws an emote
+when is in `clip/evening.js`. The page's own code then keeps it (`clip.ctclip`), makes its videos and shows it in the
+window *Your clip*:
+
+    node scripts/appshot/clip/clip.mjs --site <the website's folder> --out build/clip --looks wide,upright \
+         --shot build/clip/window.png=upright:People
+
+Every app opens the `clip.ctclip`, too. The website's "Keep the moment." has such videos, with released looks' skins and
+nameplates from their signed files (`--pieces`) and the website's own names (`--names`); what is made with `--pieces`
+stays out of the repository.
 
 ## How smoothly the lists of premium pieces scroll
 
