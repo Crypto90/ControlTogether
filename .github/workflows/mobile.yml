@@ -106,6 +106,8 @@ jobs:
           build/core/ctlooks-test
           # Your game night: what a session hears and sees becomes its moments, in words with names, and its numbers
           build/core/ctnight-test
+          # Clips: what a session keeps, with controllers, emotes and arrivals, and the video's sound and file
+          build/core/ctclip-test build/core
           # The picture's own colours (and the decoder on the processor where FFmpeg is built in: the iOS app's)
           build/core/ctpicture-test
       # Going live to FFmpeg's own RTMP server with a real H.264 picture and real AAC, as the apps hand

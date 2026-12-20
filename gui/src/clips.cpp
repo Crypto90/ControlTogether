@@ -10,12 +10,14 @@
 #include <coplay/socket.h>
 #include <coplay/supporter.h>
 
+#include <QJSEngine>
 #include <QBuffer>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
@@ -155,7 +157,8 @@ int Clips::save()
 	busy++;
 	emit savingChanged();
 	QPointer<Clips> self(this);
-	QThreadPool::globalInstance()->start([self, clip, folder, id, made, seconds]() {
+	const std::shared_ptr<const ClipArt> art = Art(ClipNeeds::Of(*clip));
+	QThreadPool::globalInstance()->start([self, clip, folder, id, made, seconds, art]() {
 		QString problem;
 		QVariantMap words;
 		QDir().mkpath(folder);
@@ -170,12 +173,8 @@ int Clips::save()
 		{
 			ClipRender render;
 			QImage thumb;
-			if(render.Open(clip, &problem))
-			{
-				ClipLook look;
-				look.mark = false;
-				thumb = render.Draw(clip->end_ms - std::min(clip->Length(), 4000u), look, QSize(480, 270));
-			}
+			if(render.Open(clip, &problem, art))
+				thumb = render.Draw(clip->end_ms - std::min(clip->Length(), 4000u), QStringLiteral("{\"mark\":false}"), QSize(480, 270));
 			else
 				QFile::remove(path);
 			words[QStringLiteral("game")] = QString::fromStdString(clip->game);
@@ -235,6 +234,15 @@ void Clips::remove(const QString &id)
 	}
 }
 
+QJSValue Clips::scene() const
+{
+	QJSEngine *engine = qjsEngine(this);
+	const QJSValue m = engine ? engine->importModule(QStringLiteral(":/clip/js/clip/scene.mjs")) : QJSValue();
+	if(m.isError())
+		qCWarning(chiakiGui).noquote() << "Clips:" << m.property(QStringLiteral("fileName")).toString() << "line" << m.property(QStringLiteral("lineNumber")).toInt() << m.toString();
+	return m;
+}
+
 ClipEditor *Clips::open(const QString &id)
 {
 	// Only one of the list: an id is part of a path
@@ -253,17 +261,29 @@ void Clips::showFolder(const QUrl &file)
 
 // ------------------------------------------------------------------ one of them open
 
-ClipEditor::ClipEditor(const QString &id, const QString &path, Settings *settings, QObject *parent)
-	: QObject(parent), clip_id(id), settings(settings)
+/** What of a look the sound depends on. */
+static QString SoundOf(const QString &look)
+{
+	const QJsonObject all = QJsonDocument::fromJson(look.toUtf8()).object();
+	QJsonObject of;
+	for(const char *key : { "game", "voice", "extra", "voices", "noVoice", "emotes", "entrances" })
+		of[QLatin1String(key)] = all.value(QLatin1String(key));
+	QJsonArray added;
+	for(const QJsonValue &v : all.value(QStringLiteral("added")).toArray())
+	{
+		const QJsonObject e = v.toObject();
+		added.append(QJsonArray{ e.value(QStringLiteral("pack")), e.value(QStringLiteral("index")), e.value(QStringLiteral("ms")) });
+	}
+	of[QStringLiteral("added")] = added;
+	return QString::fromUtf8(QJsonDocument(of).toJson(QJsonDocument::Compact));
+}
+
+ClipEditor::ClipEditor(const QString &id, const QString &path, Settings *settings, Clips *clips)
+	: QObject(clips), clip_id(id), settings(settings), clips(clips)
 {
 	supporter = supporter::Valid(settings->GetSupporterKey());
-	const QVariantMap last = settings->GetClipLook();
-	look.choice.format = last.value(QStringLiteral("format")).toInt() == 1 ? coplay::ClipFormat::Upright : coplay::ClipFormat::Wide;
-	look.choice.layout = static_cast<coplay::ClipLayout>(std::clamp(last.value(QStringLiteral("layout")).toInt(), 0, 2));
-	look.choice.cams = last.value(QStringLiteral("cams"), true).toBool();
-	look.choice.names = last.value(QStringLiteral("names"), true).toBool();
-	with_voices = last.value(QStringLiteral("voices"), true).toBool();
-	look.mark = !supporter || last.value(QStringLiteral("mark"), true).toBool();
+	// Something it is drawn with was fetched: several at once are one
+	connect(clips, &Clips::artChanged, this, [this]() { QMetaObject::invokeMethod(this, [this]() { CollectArt(true); }, Qt::QueuedConnection); });
 	timer.setInterval(16);
 	timer.setTimerType(Qt::PreciseTimer);
 	connect(&timer, &QTimer::timeout, this, &ClipEditor::Tick);
@@ -306,7 +326,7 @@ int ClipEditor::length() const
 	return clip ? static_cast<int>(clip->Length()) : 0;
 }
 
-/** The thread that reads the clip and draws it: the newest wish first, the small pictures when there is none. */
+/** The thread that reads the clip and draws it: the newest wish first, then the sound, the small pictures when there is none. */
 void ClipEditor::Work(QString path)
 {
 	auto read = std::make_shared<coplay::Clip>();
@@ -324,7 +344,7 @@ void ClipEditor::Work(QString path)
 	const std::shared_ptr<const coplay::Clip> of = read;
 	if(problem.isEmpty())
 		render.Open(of, &problem);
-	QMetaObject::invokeMethod(this, [this, of, problem]() { Opened(of, problem); }, Qt::QueuedConnection);
+	QMetaObject::invokeMethod(this, [this, of, problem, info = render.Info()]() { Opened(of, problem, info); }, Qt::QueuedConnection);
 	if(!problem.isEmpty())
 		return;
 	constexpr int kStrip = 12;
@@ -332,24 +352,48 @@ void ClipEditor::Work(QString path)
 	QStringList strip_done, layouts_done;
 	ClipRender small;
 	bool small_open = false;
+	std::shared_ptr<const ClipArt> with;
 	for(;;)
 	{
 		Wish now;
 		{
 			QMutexLocker locker(&mutex);
-			while(!quit && !wish.due && strip_at >= kStrip && layout_at >= 3)
+			while(!quit && !wish.due && !wish.sound && !wish.art && strip_at >= kStrip && layout_at >= 3)
 				wake.wait(&mutex);
 			if(quit)
 				return;
 			now = wish;
 			wish.due = false;
+			wish.art = nullptr;
+			if(!now.due)
+				wish.sound = false;
+		}
+		if(now.art)
+		{
+			with = now.art;
+			render.SetArt(with);
+			small.SetArt(with);
+			// The layouts' small pictures show names and controllers too
+			layout_at = 0;
+			layouts_done.clear();
 		}
 		if(now.due)
 		{
-			const QImage drawn = render.Draw(now.ms, now.look, now.size);
+			const QImage drawn = render.Draw(now.ms, now.look, now.size, now.from_ms);
 			QMetaObject::invokeMethod(this, [this, drawn]() {
 				image = drawn;
 				emit imageChanged();
+			}, Qt::QueuedConnection);
+			continue;
+		}
+		if(now.sound)
+		{
+			std::vector<int16_t> mix = coplay::MixClip(*of, of->start_ms, of->end_ms, render.Sound(now.look));
+			QMetaObject::invokeMethod(this, [this, mix = std::move(mix), key = SoundOf(now.look)]() mutable {
+				sound = std::move(mix);
+				sound_for = key;
+				if(runs)
+					StartSound();
 			}, Qt::QueuedConnection);
 			continue;
 		}
@@ -357,38 +401,38 @@ void ClipEditor::Work(QString path)
 		if(!small_open)
 		{
 			small_open = true;
-			if(!small.Open(of, &problem))
+			if(!small.Open(of, &problem, with))
 			{
 				strip_at = kStrip;
 				layout_at = 3;
 				continue;
 			}
 		}
-		ClipLook plain;
-		plain.mark = false;
+		if(strip_at < kStrip)
+		{
+			static const QString bare = QStringLiteral(R"({"cams":false,"pads":false,"names":2,"mark":false,"emotes":false,"entrances":false})");
+			strip_done << DataUrl(small.Draw(of->start_ms + of->Length() * (2 * strip_at + 1) / (2 * kStrip), bare, QSize(160, 90)), 76);
+			strip_at++;
+			QMetaObject::invokeMethod(this, [this, strip_done]() {
+				strip_pictures = strip_done;
+				emit stripChanged();
+			}, Qt::QueuedConnection);
+			continue;
+		}
 		if(layout_at < 3)
 		{
-			plain.choice.format = coplay::ClipFormat::Upright;
-			plain.choice.layout = static_cast<coplay::ClipLayout>(layout_at);
+			const QString plain = QStringLiteral(R"({"format":1,"layout":%1,"mark":false,"emotes":false,"entrances":false})").arg(layout_at);
 			layouts_done << DataUrl(small.Draw(of->start_ms + of->Length() / 2, plain, QSize(162, 288)), 88);
 			if(++layout_at == 3)
 				QMetaObject::invokeMethod(this, [this, layouts_done]() {
 					layout_pictures = layouts_done;
 					emit layoutsChanged();
 				}, Qt::QueuedConnection);
-			continue;
 		}
-		plain.choice.cams = plain.choice.names = false;
-		strip_done << DataUrl(small.Draw(of->start_ms + of->Length() * (2 * strip_at + 1) / (2 * kStrip), plain, QSize(160, 90)), 76);
-		strip_at++;
-		QMetaObject::invokeMethod(this, [this, strip_done]() {
-			strip_pictures = strip_done;
-			emit stripChanged();
-		}, Qt::QueuedConnection);
 	}
 }
 
-void ClipEditor::Opened(std::shared_ptr<const coplay::Clip> of, const QString &problem)
+void ClipEditor::Opened(std::shared_ptr<const coplay::Clip> of, const QString &problem, const QString &info)
 {
 	clip = problem.isEmpty() ? std::move(of) : nullptr;
 	why = problem;
@@ -396,14 +440,61 @@ void ClipEditor::Opened(std::shared_ptr<const coplay::Clip> of, const QString &p
 	if(clip)
 	{
 		cut_to = length();
-		cams_there = !clip->Cams().empty();
+		info_json = info;
+		QSet<int> cams, voices;
+		QHash<int, QString> faces;
+		for(const uint8_t slot : clip->Cams())
+			cams.insert(slot);
 		for(const coplay::ClipPiece &p : clip->pieces)
-			voices_there = voices_there || (p.kind == coplay::ClipPieceKind::Audio && p.track >= coplay::kClipVoice);
+		{
+			if(p.kind == coplay::ClipPieceKind::Audio && p.track >= coplay::kClipVoice)
+				voices.insert(p.track - coplay::kClipVoice);
+			if(p.kind == coplay::ClipPieceKind::Face && p.data)
+			{
+				const QByteArray bytes(reinterpret_cast<const char *>(p.data->data()), static_cast<qsizetype>(p.data->size()));
+				faces[p.track] = (bytes.startsWith("\xff\xd8") ? QStringLiteral("data:image/jpeg;base64,") : QStringLiteral("data:image/png;base64,")) + QString::fromLatin1(bytes.toBase64());
+			}
+		}
+		for(const QJsonValue &v : QJsonDocument::fromJson(info.toUtf8()).object().value(QStringLiteral("people")).toArray())
+		{
+			QVariantMap player = v.toObject().toVariantMap();
+			const int slot = player.value(QStringLiteral("slot")).toInt();
+			player[QStringLiteral("avatar")] = faces.value(slot);
+			player[QStringLiteral("cam")] = cams.contains(slot);
+			player[QStringLiteral("pad")] = !player.value(QStringLiteral("pad")).toMap().isEmpty();
+			player[QStringLiteral("voice")] = voices.contains(slot);
+			player_list << player;
+		}
 	}
 	emit readyChanged();
 	emit cutChanged();
-	emit lookChanged();
+	CollectArt(true);
 	Show();
+	WantSound();
+}
+
+void ClipEditor::CollectArt(bool anew)
+{
+	if(!clip || !clips)
+		return;
+	const ClipNeeds now = ClipNeeds::Of(*clip, look_json);
+	if(!anew && now == needs)
+		return;
+	needs = now;
+	if(needs == ClipNeeds())
+		return;
+	art = clips->Art(needs);
+	if(!art)
+		return;
+	{
+		QMutexLocker locker(&mutex);
+		wish.art = art;
+		wake.wakeAll();
+	}
+	// Its sounds may be here now
+	sound_wanted.clear();
+	Show();
+	WantSound();
 }
 
 void ClipEditor::Show()
@@ -412,89 +503,53 @@ void ClipEditor::Show()
 		return;
 	QMutexLocker locker(&mutex);
 	wish.ms = clip->start_ms + static_cast<uint32_t>(std::clamp(at, 0, length()));
-	wish.look = look;
-	wish.size = look.choice.format == coplay::ClipFormat::Wide ? QSize(1280, 720) : QSize(720, 1280);
+	wish.from_ms = clip->start_ms + static_cast<uint32_t>(cut_from);
+	wish.look = look_json;
+	wish.size = upright ? QSize(720, 1280) : QSize(1280, 720);
 	wish.due = true;
 	wake.wakeAll();
 }
 
-void ClipEditor::LookChanged(bool sound_too)
+void ClipEditor::WantSound()
 {
-	QVariantMap last;
-	last[QStringLiteral("format")] = format();
-	last[QStringLiteral("layout")] = layout();
-	last[QStringLiteral("cams")] = cams();
-	last[QStringLiteral("names")] = names();
-	last[QStringLiteral("voices")] = voices();
-	last[QStringLiteral("mark")] = mark();
-	settings->SetClipLook(last);
+	const QString key = SoundOf(look_json);
+	if(!clip || key == sound_wanted)
+		return;
+	sound_wanted = key;
+	QMutexLocker locker(&mutex);
+	wish.look = look_json;
+	wish.sound = true;
+	wake.wakeAll();
+}
+
+QString ClipEditor::savedLook() const
+{
+	return settings->GetClipLook();
+}
+
+void ClipEditor::keep(const QString &choices)
+{
+	settings->SetClipLook(choices);
+}
+
+void ClipEditor::setLook(const QString &json)
+{
+	if(json == look_json)
+		return;
+	QJsonObject o = QJsonDocument::fromJson(json.toUtf8()).object();
+	// Only a supporter leaves it out, whatever the window says
+	if(!supporter && o.value(QStringLiteral("mark")).toBool(true) == false)
+	{
+		o[QStringLiteral("mark")] = true;
+		look_json = QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+	}
+	else
+		look_json = json;
+	upright = o.value(QStringLiteral("format")).toInt() == 1;
 	emit lookChanged();
+	CollectArt(false);
 	Show();
-	if(sound_too && runs)
-		StartSound();
-}
-
-void ClipEditor::setFormat(int value)
-{
-	if(value == format() || value < 0 || value > 1)
-		return;
-	look.choice.format = static_cast<coplay::ClipFormat>(value);
-	LookChanged();
-}
-
-void ClipEditor::setLayout(int value)
-{
-	if(value == layout() || value < 0 || value > 2)
-		return;
-	look.choice.layout = static_cast<coplay::ClipLayout>(value);
-	LookChanged();
-}
-
-void ClipEditor::setCams(bool on)
-{
-	if(on == cams())
-		return;
-	look.choice.cams = on;
-	LookChanged();
-}
-
-void ClipEditor::setVoices(bool on)
-{
-	if(on == with_voices)
-		return;
-	with_voices = on;
-	LookChanged(true);
-}
-
-void ClipEditor::setNames(bool on)
-{
-	if(on == names())
-		return;
-	look.choice.names = on;
-	LookChanged();
-}
-
-void ClipEditor::setMark(bool on)
-{
-	if(on == look.mark || (!on && !supporter))
-		return;
-	look.mark = on;
-	LookChanged();
-}
-
-void ClipEditor::setFocus(double value)
-{
-	value = std::clamp(value, 0.0, 1.0);
-	if(value == look.choice.focus)
-		return;
-	look.choice.focus = static_cast<float>(value);
-	emit lookChanged();
-	Show();
-}
-
-bool ClipEditor::focusMatters() const
-{
-	return look.choice.format == coplay::ClipFormat::Upright && look.choice.layout != coplay::ClipLayout::Whole;
+	WantSound();
 }
 
 /** A clip of less than a second is none. */
@@ -575,13 +630,6 @@ void ClipEditor::Tick()
 
 void ClipEditor::StartSound()
 {
-	if(sound.empty() || sound_voices != with_voices)
-	{
-		coplay::ClipSound parts;
-		parts.voices = with_voices;
-		sound = coplay::MixClip(*clip, clip->start_ms, clip->end_ms, parts);
-		sound_voices = with_voices;
-	}
 	if(!speakers)
 	{
 		if(speakers_asked)
@@ -628,7 +676,7 @@ QUrl ClipEditor::suggestedFile() const
 	name.remove(QRegularExpression(QStringLiteral("[\\\\/:*?\"<>|\\x00-\\x1f]")));
 	const QDateTime made_at = QDateTime::fromMSecsSinceEpoch(clip_id.toLongLong());
 	name += made_at.toString(QStringLiteral(" yyyy-MM-dd HH.mm"));
-	if(look.choice.format == coplay::ClipFormat::Upright)
+	if(upright)
 		name += QLatin1Char(' ') + tr("upright");
 	return QUrl::fromLocalFile((folder.isEmpty() ? QDir::homePath() : folder) + QLatin1Char('/') + name.trimmed() + QStringLiteral(".mp4"));
 }
@@ -644,8 +692,8 @@ void ClipEditor::makeVideo(const QUrl &to_file)
 	ClipVideo video;
 	video.from_ms = clip->start_ms + static_cast<uint32_t>(cut_from);
 	video.to_ms = clip->start_ms + static_cast<uint32_t>(cut_to);
-	video.look = look;
-	video.sound.voices = with_voices;
+	video.look = look_json;
+	video.art = art;
 	video.encoder = qEnvironmentVariable("PSRPT_LIVE_ENCODER").toStdString();
 	made = 0;
 	emit progressChanged();

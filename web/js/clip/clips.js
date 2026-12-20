@@ -6,9 +6,10 @@
 
 import { button, el } from '../dom.js';
 import { codecOfConfig } from '../video.js';
-import { Clip, ClipBuffer, FORMAT } from './core.js';
+import { Clip, ClipBuffer, PIECE } from './core.js';
 import { ClipRender } from './draw.js';
 import { cannotMake } from './make.js';
+import { usualLook } from './scene.js';
 
 /** How many are kept: each is up to 60 MB of the browser's memory. */
 export const KEPT = 5;
@@ -39,7 +40,7 @@ export class Clips {
     this.config = null;
     this.codec = 0;
     this.talkKey = -1;
-    this.faces = new Map();
+    this.own = new Map();
     /** Why this browser cannot make videos; '' where it can. Until it is known nothing is kept. */
     this.problem = null;
     (h.cannot || cannotMake)().then((why) => {
@@ -92,7 +93,7 @@ export class Clips {
     this.buffer.setOn(this.on);
     if (!was && this.buffer.on) {
       this.talkKey = -1;
-      this.faces.clear();
+      this.own.clear();
       if (this.config) this.buffer.addConfig(this.codec, this.config, this.now());
     }
     this.h.onChange();
@@ -129,18 +130,44 @@ export class Clips {
 
   /**
    * Who is here, as the page's player list has them.
-   * @param {Array<{slot: number, name: string, you: boolean, noStreams: boolean}>} players
+   * @param {Array<{slot: number, name: string, you: boolean, noStreams: boolean, plate: string}>} players
    * @param {(slot: number) => Uint8Array|null} faceOf a player's own picture
+   * @param {(player: object) => {shape: string, colour: string, own: string, skin: Uint8Array|null}} padOf their
+   *   controller as everybody sees it: shape "" for none; a skin's file only where it was checked
    */
-  players(players, faceOf) {
+  players(players, faceOf, padOf = () => ({ shape: '', colour: '', own: '', skin: null })) {
     if (!this.buffer.on) return;
     this.buffer.addPeople(players.map((p) => ({ slot: p.slot, name: p.name || '', self: !!p.you, leftOut: !p.you && !!p.noStreams })), this.now());
     for (const p of players) {
-      const face = faceOf(p.slot);
-      if (this.faces.get(p.slot) === face) continue;
-      this.faces.set(p.slot, face);
-      this.buffer.addFace(p.slot, face, this.now());
+      const pad = padOf(p);
+      this.has(PIECE.Face, p.slot, faceOf(p.slot));
+      this.has(PIECE.Skin, p.slot, pad.skin);
+      this.has(PIECE.Style, p.slot, JSON.stringify({ shape: pad.shape, colour: pad.colour, own: pad.own, plate: p.plate || '' }));
     }
+  }
+
+  /** What a player has, put in where it is another than before. */
+  has(kind, slot, what) {
+    const key = `${kind}/${slot}`;
+    if (this.own.get(key) === what) return;
+    this.own.set(key, what);
+    this.buffer.addOwn(kind, slot, typeof what === 'string' ? new TextEncoder().encode(what) : what, this.now());
+  }
+
+  /** @param {Array<{slot: number, buttons, l2, r2, lx, ly, rx, ry}>} players what everybody presses now */
+  presses(players) {
+    if (!this.buffer.on) return;
+    for (const p of players) this.buffer.addPad(p.slot, p, this.now());
+  }
+
+  /** Somebody's emote: {slot, pack, index, id}. */
+  emote(e) {
+    this.buffer.addEvent(PIECE.Emote, e.slot, { pack: e.pack, index: e.index, id: e.id }, this.now());
+  }
+
+  /** Somebody comes in: the entrance they arrive in, as the display shows it. */
+  entrance(slot, entrance, name, seed) {
+    this.buffer.addEvent(PIECE.Entrance, slot, { entrance, name, seed }, this.now());
   }
 
   /** @param {Iterable<number>} slots who talks */
@@ -216,7 +243,7 @@ async function thumbOf(clip) {
     c.width = 480;
     c.height = 270;
     await r.draw(c.getContext('2d', { alpha: false }), clip.endMs - Math.min(clip.length, 4000),
-      { format: FORMAT.Wide, layout: 0, cams: true, names: true, focus: 0.5, mark: false }, 480, 270);
+      Object.assign(usualLook(), { mark: false }), 480, 270);
     return c.toDataURL('image/jpeg', 0.82);
   } finally {
     r.close();

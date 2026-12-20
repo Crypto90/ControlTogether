@@ -753,8 +753,9 @@ class Settings : public QObject
 		/** Clips (docs/clips.md): the last 30 seconds are kept in memory while one plays, and what was last in one's videos. */
 		bool GetClipsWanted() const					{ return default_settings.value("clips/wanted", true).toBool(); }
 		void SetClipsWanted(bool on)				{ default_settings.setValue("clips/wanted", on); }
-		QVariantMap GetClipLook() const				{ return default_settings.value("clips/look").toMap(); }
-		void SetClipLook(const QVariantMap &look)	{ default_settings.setValue("clips/look", look); }
+		/** The choices of the last clip (web/js/clip/scene.js keepLook()). */
+		QString GetClipLook() const					{ return default_settings.value("clips/choices").toString(); }
+		void SetClipLook(const QString &look)		{ default_settings.setValue("clips/choices", look); }
 
 		/**
 		 * The tray (tray.h) and starting with the computer (autostart.h), for the whole app as

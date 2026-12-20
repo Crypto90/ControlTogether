@@ -34,6 +34,7 @@
 #include <coplay/video.h>
 
 #include "coplaymeet.h"
+#include "clippieces.h"
 #include "gamenight.h"
 #include "coplayrooms.h"
 #include "coplayupnp.h"
@@ -4858,6 +4859,48 @@ void StreamSession::coplayPressLook(const QVariantMap &states, const QVariantMap
 	coplay->press_sounds->Look(seen, own_slot, on, volume, coplay->speaker_device);
 }
 
+void StreamSession::ClipPresses()
+{
+	coplay::ClipBuffer &pieces = ClipPieces();
+	if(!pieces.On())
+	{
+		clip_presses.stop();
+		return;
+	}
+	if(!coplay)
+		return;
+	coplay::PadState local;
+	coplay::InputsSnapshot inputs;
+	int own_slot = 0;
+	{
+		QMutexLocker locker(&coplay->mutex);
+		local = coplay->local_pad;
+		if(coplay->client && coplay->have_guest_inputs)
+			inputs = coplay->guest_inputs;
+	}
+	if(IsCoPlayActive())
+		own_slot = CoPlayOwnSlot();
+	if(IsCoPlayHosting())
+		inputs = coplay->host->Inputs();
+	const uint64_t now = coplay::NowMs();
+	if(own_slot >= 0)
+		pieces.Pad(static_cast<uint8_t>(own_slot), local, now);
+	for(const coplay::PlayerInput &input : inputs.players)
+	{
+		if(input.slot == own_slot)
+			continue;
+		coplay::PadState pad;
+		pad.buttons = input.buttons;
+		pad.l2 = input.l2;
+		pad.r2 = input.r2;
+		pad.left_x = input.left_x;
+		pad.left_y = input.left_y;
+		pad.right_x = input.right_x;
+		pad.right_y = input.right_y;
+		pieces.Pad(input.slot, pad, now);
+	}
+}
+
 void StreamSession::CoPlayNightTick()
 {
 	if(!coplay || !coplay->voice || !game_night || !game_night->running())
@@ -4972,9 +5015,9 @@ void StreamSession::coplaySetWantInputs(bool wanted)
 {
 	if(!IsCoPlayGuest())
 		return;
-	// The room panel's wish, and the game night's while the evening runs (its moments count everybody's buttons)
+	// The room panel's wish, the game night's while the evening runs (its moments count everybody's buttons), and clips'
 	coplay->hud_wants_inputs = wanted;
-	wanted = wanted || (game_night && game_night->running());
+	wanted = wanted || (game_night && game_night->running()) || ClipPieces().On();
 	uint8_t want = coplay->client->Want();
 	uint8_t updated = static_cast<uint8_t>(wanted ? (want | coplay::kWantInputs) : (want & ~coplay::kWantInputs));
 	if(updated != want)

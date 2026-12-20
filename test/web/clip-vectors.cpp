@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Writes with coplay's own code (coplay/src/clip.cpp) what the page has in JavaScript (web/js/clip/core.js,
-// mp4.js), as JSON: a small clip's file, its sound, an MP4, and where everything goes in each format and layout.
+// mp4.js), as JSON: a small clip's file, its sound, an MP4.
 // test/web/clip.test.mjs expects the same from the page. Made again after a change to either side, with coplay built:
 //
 //   c++ -std=c++17 -Icoplay/include test/web/clip-vectors.cpp build/coplay/libcoplay.a \
@@ -13,7 +13,6 @@
 #include <coplay/clip.h>
 
 #include <cstdio>
-#include <functional>
 #include <string>
 #include <vector>
 
@@ -42,13 +41,6 @@ static std::vector<uint8_t> Picture(bool key, uint8_t mark, size_t size)
 	return out;
 }
 
-static std::string Rect(const ClipRect &r)
-{
-	char buf[120];
-	std::snprintf(buf, sizeof(buf), "[%.3f, %.3f, %.4f, %.4f]", r.x, r.y, r.w, r.h);
-	return buf;
-}
-
 int main()
 {
 	ClipBuffer::Limits limits;
@@ -72,6 +64,16 @@ int main()
 	const std::vector<uint8_t> face = { 1, 2, 3 }, jpeg = { 0xff, 0xd8, 9 }, config = { 0, 0, 0, 1, 0x67, 1, 0, 0, 0, 1, 0x68, 2 };
 	buffer.Face(1, face.data(), face.size(), 1000);
 	said("[\"face\", 1000, 1, \"010203\"]");
+	ClipStyle style;
+	style.shape = "ds4";
+	style.colour = "PS5 (black)";
+	style.own = "PS4 (gold)";
+	style.plate = "galaxy";
+	buffer.Style(1, style, 1000);
+	said("[\"style\", 1000, 1, \"ds4\", \"PS5 (black)\", \"PS4 (gold)\", \"galaxy\"]");
+	const std::vector<uint8_t> skin = { 9, 8, 7, 6 };
+	buffer.Own(ClipPieceKind::Skin, 2, skin.data(), skin.size(), 1000);
+	said("[\"skin\", 1000, 2, \"09080706\"]");
 	buffer.Config(VideoCodec::H264, 0, 0, config.data(), config.size(), 1000);
 	said("[\"config\", 1000, \"" + Hex(config) + "\"]");
 	int n = 0;
@@ -88,6 +90,22 @@ int main()
 			buffer.Cam(static_cast<uint8_t>(1 + n % 20 / 10), cam.data(), cam.size(), ms);
 			buffer.Talk(static_cast<uint32_t>(n % 20 ? 2 : 0), ms);
 			std::snprintf(buf, sizeof(buf), "[\"cam\", %u, %d, \"%s\"],\n    [\"talk\", %u, %d]", ms, 1 + n % 20 / 10, Hex(cam).c_str(), ms, n % 20 ? 2 : 0);
+			said(buf);
+		}
+		// What two of them press: a stick that trembles (told once), a trigger, a button held; a thrown emote, somebody in
+		PadState pad;
+		pad.buttons = n % 8 < 4 ? 1u << (n % 16) : 0;
+		pad.l2 = static_cast<uint8_t>(n * 3);
+		pad.left_x = static_cast<int16_t>(n % 2 ? 100 : -100);
+		pad.right_y = static_cast<int16_t>(-32768 + n * 800);
+		buffer.Pad(1, pad, ms);
+		std::snprintf(buf, sizeof(buf), "[\"pad\", %u, 1, %u, %u, %d, %d]", ms, pad.buttons, pad.l2, pad.left_x, pad.right_y);
+		said(buf);
+		if(n == 2 || n == 50)
+		{
+			buffer.Emote(1, "free", n % 8, static_cast<uint32_t>(n), ms);
+			buffer.Entrance(2, "hello", "Le\"o\\ J\xc3\xb6rg\n", n, ms);
+			std::snprintf(buf, sizeof(buf), "[\"emote\", %u, 1, \"free\", %d, %d],\n    [\"entrance\", %u, 2, \"hello\", \"Le\\\"o\\\\ J\xc3\xb6rg\\n\", %d]", ms, n % 8, n, ms, n);
 			said(buf);
 		}
 		// Sound in steps of 1/32, which a float holds exactly; a gap, and a loud part
@@ -116,16 +134,25 @@ int main()
 	std::printf("  \"clip\": { \"start\": %u, \"end\": %u, \"pieces\": %zu, \"size\": %zu, \"fnv\": %u, \"head\": \"%s\" },\n", clip->start_ms, clip->end_ms,
 		clip->pieces.size(), file.size(), sum, Hex(std::vector<uint8_t>(file.begin(), file.begin() + 200)).c_str());
 	std::printf("  \"sound\": [");
-	for(int which = 0; which < 3; which++)
+	// The volumes; somebody not heard; a sound of an emote that begins before the clip does, and one in it
+	auto extra = std::make_shared<std::vector<int16_t>>();
+	for(int i = 0; i < 9600; i++)
+		extra->push_back(static_cast<int16_t>(i % 2 ? 3000 : -2500));
+	for(int which = 0; which < 5; which++)
 	{
 		ClipSound sound;
-		sound.voices = which != 1;
-		sound.game = which != 2;
+		sound.game = which == 2 ? 0 : which == 3 ? 35 : 100;
+		sound.voice = which == 1 ? 0 : which == 3 ? 150 : 100;
+		if(which == 4)
+		{
+			sound.silent = { 1 };
+			sound.extra = { { clip->start_ms - 40, 55, extra }, { clip->start_ms + 700, 120, extra } };
+		}
 		const auto mix = MixClip(*clip, clip->start_ms, clip->end_ms, sound);
 		uint32_t s = 2166136261u;
 		for(int16_t v : mix)
 			s = (s ^ static_cast<uint16_t>(v)) * 16777619u;
-		std::printf("%s{ \"game\": %s, \"voices\": %s, \"samples\": %zu, \"fnv\": %u, \"some\": [", which ? ", " : "", sound.game ? "true" : "false", sound.voices ? "true" : "false", mix.size(), s);
+		std::printf("%s{ \"game\": %d, \"voice\": %d, \"more\": %s, \"samples\": %zu, \"fnv\": %u, \"some\": [", which ? ", " : "", sound.game, sound.voice, which == 4 ? "true" : "false", mix.size(), s);
 		for(size_t i = 0; i < mix.size(); i += 9601)
 			std::printf("%s%d", i ? ", " : "", mix[i]);
 		std::printf("] }");
@@ -146,41 +173,8 @@ int main()
 		const std::vector<uint8_t> frame(3 + static_cast<size_t>(i % 4), static_cast<uint8_t>(i + 1));
 		writer.AddAudio(frame.data(), frame.size());
 	}
-	std::printf("  \"mp4\": \"%s\",\n", Hex(writer.Finish(2100000)).c_str());
+	std::printf("  \"mp4\": \"%s\"\n", Hex(writer.Finish(2100000)).c_str());
 
-	std::printf("  \"layouts\": [");
-	bool first = true;
-	const std::vector<std::pair<uint32_t, uint32_t>> games = { { 1920, 1080 }, { 1280, 800 }, { 3440, 1440 }, { 1440, 1080 }, { 0, 0 } };
-	for(int n_cams : { 0, 1, 2, 3, 4, 5, 7, 9, 12, 16 })
-	{
-		for(int format = 0; format < 2; format++)
-		{
-			for(int layout = 0; layout < 3; layout++)
-			{
-				const auto game = games[static_cast<size_t>((n_cams + layout) % 5)];
-				ClipChoice choice;
-				choice.format = static_cast<ClipFormat>(format);
-				choice.layout = static_cast<ClipLayout>(layout);
-				choice.cams = n_cams != 9;
-				choice.names = n_cams % 5 != 4;
-				choice.focus = static_cast<float>(n_cams % 5) / 4;
-				std::vector<uint8_t> cams, all;
-				for(int i = 0; i < n_cams; i++)
-					cams.push_back(static_cast<uint8_t>(i));
-				for(int i = 0; i < std::max(n_cams, 2); i++)
-					all.push_back(static_cast<uint8_t>(i));
-				const ClipScene s = LayOutClip(choice, game.first, game.second, cams, all);
-				std::printf("%s\n    { \"choice\": { \"format\": %d, \"layout\": %d, \"cams\": %s, \"names\": %s, \"focus\": %.2f }, \"game\": [%u, %u], \"slots\": %d, \"people\": %zu,\n"
-					"      \"size\": [%u, %u], \"at\": %s, \"part\": %s, \"backdrop\": %s, \"names\": %s, \"mark\": %s, \"tiles\": [",
-					first ? "" : ",", format, layout, choice.cams ? "true" : "false", choice.names ? "true" : "false", choice.focus, game.first, game.second, n_cams, all.size(),
-					s.width, s.height, Rect(s.game).c_str(), Rect(s.game_part).c_str(), s.backdrop ? "true" : "false", Rect(s.names).c_str(), Rect(s.mark).c_str());
-				first = false;
-				for(size_t i = 0; i < s.tiles.size(); i++)
-					std::printf("%s[%d, %s, %.0f, %.0f]", i ? ", " : "", s.tiles[i].slot, Rect(s.tiles[i].at).c_str(), s.tiles[i].radius, s.tiles[i].text);
-				std::printf("] }");
-			}
-		}
-	}
-	std::printf("\n  ]\n}\n");
+	std::printf("}\n");
 	return 0;
 }

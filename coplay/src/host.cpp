@@ -2724,6 +2724,12 @@ PadState Host::GuestInput(uint8_t slot)
 	return mixer.Player(slot, NowMs());
 }
 
+ControllerKind Host::OwnController()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return config.controller;
+}
+
 void Host::SetController(ControllerKind kind)
 {
 	std::lock_guard<std::mutex> lock(mutex);

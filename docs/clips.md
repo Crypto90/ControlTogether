@@ -11,14 +11,28 @@ From 1.4.0, in every app. On by default; **Settings › General › While stream
 1. **Save clip** in the stream menu keeps the last 30 seconds (Ctrl+K, ⌘K; on the page Alt+K, ⌥K, since browsers keep
    Ctrl+K; with a controller, hold Create and press R3). A note on the game picture says so, with **Open**; the game
    goes on. Everybody in the session reads "Nova saved a clip of the last 30 seconds".
-2. **Your clip** shows it, now or later: cut it, choose **Wide** (16:9) or **Upright** (9:16), and what is in it:
-   webcams, voices, names. After a session with clips nobody opened, the start page says once more that they wait.
+2. **Your clip** shows it, now or later: cut it, choose **Wide** (16:9) or **Upright** (9:16), and what is in it
+   ([below](#what-is-in-the-picture)). After a session with clips nobody opened, the start page says once more that they wait.
 3. **Save video** makes the MP4; **Share…** on phones, and wherever a browser can hand videos on, opens the system's
    share sheet. 1080p with 60 pictures a second where the game has them, H.264 and AAC, so that it goes everywhere.
 
 Upright has three layouts, each shown as a small picture of the clip itself: **Friends** (the game above, the webcams
-below), **Whole game** (the whole picture in the middle, webcams above and below) and **Game only**. Where only a part of
-the game fits, dragging the picture moves that part.
+below), **Whole game** (the whole picture in the middle, webcams above and below) and **Game only**.
+
+## What is in the picture
+
+| | |
+| --- | --- |
+| **People** | Each player's webcam, controller and voice, one by one or everybody's; names on their nameplates, plain or none |
+| **Picture** | Zoom into the game and drag it to the part that matters, also with the wheel or two fingers; how high it is in an upright clip. Webcams and controllers: drag them along the top or the bottom, make them bigger or smaller; controllers on their player's webcam or in a row |
+| **Extras** | A line of text, all the time or for the first seconds; the emotes thrown in the game; entrances; emotes of your own, added at any moment, dragged and sized; the mark |
+| **Sound** | How loud the game, the voices and the emotes are |
+
+A controller is drawn with its player's own colour or skin, and its buttons, sticks and triggers move as they did. Whoever
+asked to be left out of streams has none of it. The choices stay for the next clip, but for what belongs to one clip
+alone: the zoom, the text, the added emotes and who is not in it.
+
+Added emotes are the player's own: the free ones and every pack they have.
 
 The small "controltogether.com" in the corner is how others find the app; supporters can leave it out.
 
@@ -43,7 +57,8 @@ as they came, and puts them together only when the video is made. So:
 | Game picture | the encoded frames with their times | 56 MB at 15 Mbit/s |
 | Game sound and each voice | Opus, or samples where only those are at hand | 1 to 12 MB |
 | Webcams | the JPEGs as they come | 5 to 20 MB |
-| Names, who talks, who plays | a line whenever it changes | nothing to speak of |
+| Controllers: what is pressed | 10 bytes whenever it changes | under 1 MB for four |
+| Names, who talks, controllers' skins, nameplates, emotes, entrances | a line (a skin: its signed file) whenever it changes | nothing to speak of |
 
 **Key frames.** A video can only begin at a whole picture (a key frame), so the kept part always begins at one. Where
 none came for a long time, the clip keeps from the last one on, up to a limit (200 MB; 120 MB on phones), and reaches
@@ -54,9 +69,18 @@ came in this session, at most S s apart"). If that turns out to be rare, the hos
 
 ## How it is built
 
-One rule everywhere, `coplay/clip.h`: the buffer, the clip's file (`.ctclip`), the sound's mix, where everything goes in
-the picture, and the MP4 (no build of FFmpeg we ship can write one). The page has the same in JavaScript
-(`web/js/clip/core.js`, `mp4.js`); `test/web/clip.test.mjs` checks both against `clip-vectors.json`, byte for byte.
+One rule everywhere, `coplay/clip.h`: the buffer, the clip's file (`.ctclip`), the sound's mix and the MP4 (no build of
+FFmpeg we ship can write one). The page has the same in JavaScript (`web/js/clip/core.js`, `mp4.js`);
+`test/web/clip.test.mjs` checks both against `clip-vectors.json`, byte for byte.
+
+And one drawing: `web/js/clip/scene.js` says where everything goes and draws all there is over the game, with the page's
+own nameplates, controllers, emotes and entrances (`nameplates.js`, `paddraw.js`, `emotedraw.js`, `entrancedraw.js`). The page
+and the phones' trim page draw into a canvas. The app for computers runs the very same files (`gui/src/clipjs.qrc`) in Qt's
+JavaScript engine, and `clipcanvas.cpp` is the canvas they draw into, so a change there changes every app's clips at once.
+These files therefore use nothing of a browser and no newer JavaScript than Qt knows (`test/web/clipscene.test.mjs` looks).
+
+An emote pack, an entrance, a nameplate or a skin is never in the clip's file but for its name (a skin: its signed file, as
+it came to the session): the window takes them from what the app has, and asks the looks server for the others.
 
 | | Keeps the pieces | Draws and encodes |
 | --- | --- | --- |
@@ -82,7 +106,7 @@ The preview and the video are drawn by the same code, so what one sees is what o
 
 ## Who is in it
 
-- **Leave me out of their streams** counts for clips too: no voice, no webcam, no name.
+- **Leave me out of their streams** counts for clips too: no voice, no webcam, no name, no controller and no emotes.
 - Somebody you muted for yourself is not heard in your clips, and the room's music is never in them.
 - Everybody is told when somebody saves a clip, also browser guests.
 

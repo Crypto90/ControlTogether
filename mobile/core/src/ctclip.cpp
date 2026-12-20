@@ -6,6 +6,7 @@
 #include "ctclip_internal.h"
 #include "ctlive.h"
 
+#include <coplay/skin.h>
 #include <coplay/socket.h>
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -38,6 +40,12 @@ struct Store
 	std::vector<uint8_t> config;
 	std::vector<ClipPerson> people;
 	std::map<uint8_t, BlobData> faces;
+	/** How each player looks (ClipStyle as JSON), and their skin's file once it is here and the project's. */
+	std::map<uint8_t, std::string> styles;
+	std::map<uint8_t, BlobData> skins;
+	/** The look of one who plays alone (ct_clip_alone_look). */
+	ctclip::Who alone;
+	BlobData alone_skin;
 	int own = -1;
 	/** Until when each player counts as talking, and the bits told last. */
 	std::array<uint64_t, 32> talk_until{};
@@ -64,6 +72,13 @@ struct Store
 		{
 			if(f.second)
 				pieces.Face(f.first, f.second->data(), f.second->size(), now);
+		}
+		for(const auto &style : styles)
+			pieces.Own(ClipPieceKind::Style, style.first, reinterpret_cast<const uint8_t *>(style.second.data()), style.second.size(), now);
+		for(const auto &skin : skins)
+		{
+			if(skin.second)
+				pieces.Own(ClipPieceKind::Skin, skin.first, skin.second->data(), skin.second->size(), now);
 		}
 		talking = 0;
 	}
@@ -173,23 +188,63 @@ void Sound(int part, int slot, const int16_t *pcm, size_t frames, int channels, 
 	s.Talk(now);
 }
 
-void People(const std::vector<Who> &people, const std::function<BlobData(const BlobRef &)> &face)
+/** How a player looks in a clip. */
+static std::string StyleOf(const Who &w)
+{
+	ClipStyle style;
+	if(w.controller != ControllerKind::None)
+		style.shape = w.controller == ControllerKind::DualShock4 ? "ds4" : w.controller == ControllerKind::Xbox ? "xb" : "ds";
+	style.colour = w.look.colour;
+	style.own = style.shape == "ds4" ? w.look.colour_ds4 : style.shape == "xb" ? w.look.colour_xb : std::string();
+	style.plate = WornOf(w.wears, "plate");
+	return style.Json();
+}
+
+void People(const std::vector<Who> &people, const std::function<BlobData(const BlobRef &)> &file)
 {
 	// Outside the lock: it asks the session
-	std::map<uint8_t, BlobData> faces;
+	std::map<uint8_t, BlobData> faces, skins;
 	for(const Who &w : people)
 	{
 		if(w.avatar.Valid())
-			faces[w.person.slot] = face(w.avatar);
+			faces[w.person.slot] = file(w.avatar);
+		if(w.look.kind == LookKind::Skin && w.look.skin.Valid())
+			skins[w.person.slot] = file(w.look.skin);
 	}
 	const uint64_t now = NowMs();
 	Store &s = S();
 	std::lock_guard<std::mutex> lock(s.mutex);
+	// Somebody new came in, in their entrance: a clip can show it
+	if(!s.people.empty())
+	{
+		for(const Who &w : people)
+		{
+			if(std::any_of(s.people.begin(), s.people.end(), [&w](const ClipPerson &p) { return p.slot == w.person.slot; }))
+				continue;
+			const std::string entrance = WornOf(w.wears, "entrance");
+			s.pieces.Entrance(w.person.slot, entrance.empty() ? "hello" : entrance, w.person.name, w.person.slot * 7 + static_cast<int>(now % 97), now);
+		}
+	}
 	s.people.clear();
 	s.own = -1;
 	for(const Who &w : people)
 	{
 		s.people.push_back(w.person);
+		const std::string style = StyleOf(w);
+		if(s.styles[w.person.slot] != style)
+		{
+			s.styles[w.person.slot] = style;
+			s.pieces.Own(ClipPieceKind::Style, w.person.slot, reinterpret_cast<const uint8_t *>(style.data()), style.size(), now);
+		}
+		// A skin goes in once it is here and checked: the trim page draws what is in a clip unseen
+		BlobData &kept = s.skins[w.person.slot];
+		const auto skin = skins.find(w.person.slot);
+		const BlobData here = skin == skins.end() ? nullptr : skin->second;
+		if(here != kept && (!here || CheckSkinFile(*here, CTMOBILE_SKIN_PUBKEY) == SkinCheck::Valid))
+		{
+			kept = here;
+			s.pieces.Own(ClipPieceKind::Skin, w.person.slot, here ? here->data() : nullptr, here ? here->size() : 0, now);
+		}
 		if(w.person.self)
 			s.own = w.person.slot;
 		// Their webcam went off: from here on their own picture stands there
@@ -227,6 +282,8 @@ void PeopleGone()
 	std::lock_guard<std::mutex> lock(s.mutex);
 	s.people.clear();
 	s.faces.clear();
+	s.styles.clear();
+	s.skins.clear();
 	s.cams.clear();
 	s.own = -1;
 }
@@ -252,6 +309,48 @@ void OwnCam(const uint8_t *jpeg, size_t size)
 	Cam(own, jpeg, size);
 }
 
+bool On()
+{
+	return S().pieces.On();
+}
+
+void Pads(const InputsSnapshot &inputs)
+{
+	Store &s = S();
+	if(!s.pieces.On())
+		return;
+	const uint64_t now = NowMs();
+	for(const PlayerInput &p : inputs.players)
+	{
+		PadState pad;
+		pad.buttons = p.buttons;
+		pad.l2 = p.l2;
+		pad.r2 = p.r2;
+		pad.left_x = p.left_x;
+		pad.left_y = p.left_y;
+		pad.right_x = p.right_x;
+		pad.right_y = p.right_y;
+		s.pieces.Pad(p.slot, pad, now);
+	}
+}
+
+void OwnPad(const PadState &pad)
+{
+	Store &s = S();
+	int own;
+	{
+		std::lock_guard<std::mutex> lock(s.mutex);
+		own = s.own;
+	}
+	if(own >= 0)
+		s.pieces.Pad(static_cast<uint8_t>(own), pad, NowMs());
+}
+
+void Emote(const coplay::Emote &e)
+{
+	S().pieces.Emote(static_cast<uint8_t>(e.slot), e.pack, e.index, e.id, NowMs());
+}
+
 std::string NewsJson(const ClipNews &news)
 {
 	return "{\"clip\":{\"slot\":" + std::to_string(news.slot) + ",\"seconds\":" + std::to_string(news.seconds) + "}}";
@@ -263,7 +362,12 @@ std::string NewsJson(const ClipNews &news)
 
 struct ct_clip_video
 {
+	Clip clip;
+	uint32_t from_ms = 0, to_ms = 0;
+	ClipSound levels;
+	/** Mixed when the first of it is asked for. */
 	std::vector<int16_t> sound;
+	bool mixed = false;
 	uint32_t width = 0, height = 0;
 	Mp4Writer file;
 };
@@ -294,6 +398,12 @@ void ct_clip_alone(const char *name, const uint8_t *picture, size_t size)
 		return;
 	}
 	ctclip::Who me;
+	BlobData skin;
+	{
+		std::lock_guard<std::mutex> lock(S().mutex);
+		me = S().alone;
+		skin = S().alone_skin;
+	}
 	me.person.name = name;
 	me.person.self = true;
 	BlobData data;
@@ -302,7 +412,30 @@ void ct_clip_alone(const char *name, const uint8_t *picture, size_t size)
 		data = std::make_shared<std::vector<uint8_t>>(picture, picture + size);
 		me.avatar.size = 1; // there is one; its name does not matter here
 	}
-	ctclip::People({me}, [&data](const BlobRef &) { return data; });
+	ctclip::People({me}, [&](const BlobRef &ref) { return ref.size == 2 ? skin : data; });
+}
+
+void ct_clip_alone_look(int controller, const char *colour, const char *colour_ds4, const char *colour_xb, const char *plate, const uint8_t *skin, size_t skin_size)
+{
+	ctclip::Who me;
+	me.controller = ControllerKindFromWire(static_cast<uint8_t>(std::clamp(controller, 0, 255)));
+	const auto text = [](const char *t) { return std::string(t ? t : ""); };
+	me.look.colour = text(colour);
+	me.look.colour_ds4 = text(colour_ds4);
+	me.look.colour_xb = text(colour_xb);
+	if(plate && *plate)
+		me.wears.push_back("plate:" + text(plate));
+	BlobData file;
+	if(skin && skin_size)
+	{
+		file = std::make_shared<std::vector<uint8_t>>(skin, skin + skin_size);
+		me.look.kind = LookKind::Skin;
+		me.look.skin.size = 2; // as the picture's 1 in ct_clip_alone()
+	}
+	Store &s = S();
+	std::lock_guard<std::mutex> lock(s.mutex);
+	s.alone = std::move(me);
+	s.alone_skin = std::move(file);
 }
 
 int ct_clip_save(const char *path, const char *game, int64_t made_ms)
@@ -317,24 +450,47 @@ int ct_clip_save(const char *path, const char *game, int64_t made_ms)
 	return static_cast<int>((clip->Length() + 500) / 1000);
 }
 
-ct_clip_video *ct_clip_video_new(const char *path, uint32_t from_ms, uint32_t to_ms, int voices, int width, int height)
+ct_clip_video *ct_clip_video_new(const char *path, uint32_t from_ms, uint32_t to_ms, int width, int height)
 {
 	std::vector<uint8_t> data;
-	Clip clip;
-	if(width <= 0 || height <= 0 || !ReadFile(path, data) || !Clip::Read(data.data(), data.size(), clip, nullptr))
+	auto v = std::make_unique<ct_clip_video>();
+	if(width <= 0 || height <= 0 || !ReadFile(path, data) || !Clip::Read(data.data(), data.size(), v->clip, nullptr))
 		return nullptr;
-	from_ms = std::max(from_ms, clip.start_ms);
-	to_ms = std::min(to_ms, clip.end_ms);
-	if(to_ms <= from_ms)
+	v->from_ms = std::max(from_ms, v->clip.start_ms);
+	v->to_ms = std::min(to_ms, v->clip.end_ms);
+	if(v->to_ms <= v->from_ms)
 		return nullptr;
-	auto *v = new ct_clip_video;
-	ClipSound sound;
-	sound.voices = voices != 0;
-	v->sound = MixClip(clip, from_ms, to_ms, sound);
 	v->width = static_cast<uint32_t>(width);
 	v->height = static_cast<uint32_t>(height);
 	v->file.SetVideo(v->width, v->height, {}, {});
-	return v;
+	return v.release();
+}
+
+void ct_clip_video_levels(ct_clip_video *v, int game, int voice, uint32_t silent_slots)
+{
+	if(!v)
+		return;
+	v->levels.game = std::clamp(game, 0, 200);
+	v->levels.voice = std::clamp(voice, 0, 200);
+	v->levels.silent.clear();
+	for(uint8_t slot = 0; slot < 32; slot++)
+	{
+		if(silent_slots >> slot & 1)
+			v->levels.silent.push_back(slot);
+	}
+	v->mixed = false;
+}
+
+void ct_clip_video_extra(ct_clip_video *v, uint32_t at_ms, int gain, const int16_t *samples, size_t frames)
+{
+	if(!v || !samples || !frames || v->levels.extra.size() >= 64)
+		return;
+	ClipExtra e;
+	e.ms = at_ms;
+	e.gain = std::clamp(gain, 0, 200);
+	e.samples = std::make_shared<std::vector<int16_t>>(samples, samples + frames * 2);
+	v->levels.extra.push_back(std::move(e));
+	v->mixed = false;
 }
 
 int ct_clip_video_picture(ct_clip_video *v, const uint8_t *annexb, size_t size, int64_t time_us, int key)
@@ -346,6 +502,11 @@ size_t ct_clip_video_sound(ct_clip_video *v, size_t at, int16_t *out, size_t fra
 {
 	if(!v)
 		return 0;
+	if(!v->mixed)
+	{
+		v->sound = MixClip(v->clip, v->from_ms, v->to_ms, v->levels);
+		v->mixed = true;
+	}
 	const size_t all = v->sound.size() / 2;
 	if(!out && !frames)
 		return all;

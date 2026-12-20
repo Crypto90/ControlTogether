@@ -14,7 +14,7 @@ import { SkinPadView } from '../skinpad.js';
 import { readSkinBody } from '../skinrender.js';
 import { EmoteView } from '../emotes.js';
 import { entranceFrame, ENTRANCE_SECONDS } from '../entrancemotion.js';
-import { drawEntrance } from '../entrances.js';
+import { drawEntrance } from '../entrancedraw.js';
 import { entranceArt } from '../entrancefiles.js';
 import { plateFrame, plateName } from '../plateview.js';
 import { onSetPieces, setPieces, wantSetPieces } from '../weekshow.js';

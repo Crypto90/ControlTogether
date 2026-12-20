@@ -56,6 +56,49 @@ bool ReadClipPeople(const uint8_t *data, size_t size, std::vector<ClipPerson> &p
 	return r.ok();
 }
 
+std::vector<uint8_t> WriteClipPad(const PadState &pad)
+{
+	std::vector<uint8_t> out;
+	ByteWriter w(out);
+	w.U32(pad.buttons);
+	w.U8(pad.l2);
+	w.U8(pad.r2);
+	for(const int16_t stick : { pad.left_x, pad.left_y, pad.right_x, pad.right_y })
+		w.U8(static_cast<uint8_t>(static_cast<int8_t>(std::max(-127, std::min(127, stick / 258)))));
+	return out;
+}
+
+static std::string JsonText(const std::string &text)
+{
+	std::string out = "\"";
+	for(const char c : text)
+	{
+		const unsigned char u = static_cast<unsigned char>(c);
+		if(c == '"' || c == '\\')
+		{
+			out += '\\';
+			out += c;
+		}
+		else if(const char *brief = c == '\b' ? "\\b" : c == '\t' ? "\\t" : c == '\n' ? "\\n" : c == '\f' ? "\\f" : c == '\r' ? "\\r" : nullptr)
+			out += brief; // as JavaScript writes them: both sides make the same bytes
+		else if(u < 0x20)
+		{
+			static const char *hex = "0123456789abcdef";
+			out += "\\u00";
+			out += hex[u >> 4];
+			out += hex[u & 15];
+		}
+		else
+			out += c;
+	}
+	return out + "\"";
+}
+
+std::string ClipStyle::Json() const
+{
+	return "{\"shape\":" + JsonText(shape) + ",\"colour\":" + JsonText(colour) + ",\"own\":" + JsonText(own) + ",\"plate\":" + JsonText(plate) + "}";
+}
+
 // ------------------------------------------------------------------ a clip
 
 std::vector<ClipPerson> Clip::People() const
@@ -163,7 +206,7 @@ bool Clip::Read(const uint8_t *data, size_t size, Clip &clip, std::string *error
 			return fail("the clip's file is cut off");
 		p.data = std::make_shared<const std::vector<uint8_t>>(std::move(body));
 		// A kind this version does not know is left out
-		if(kind >= static_cast<uint8_t>(ClipPieceKind::Config) && kind <= static_cast<uint8_t>(ClipPieceKind::Face))
+		if(kind >= static_cast<uint8_t>(ClipPieceKind::Config) && kind <= static_cast<uint8_t>(ClipPieceKind::Entrance))
 			clip.pieces.push_back(std::move(p));
 	}
 	if(!r.ok() || clip.end_ms <= clip.start_ms)
@@ -183,8 +226,10 @@ void ClipBuffer::SetOn(bool value)
 	others.clear();
 	other_bytes = 0;
 	cams.clear();
+	pads.clear();
+	pressed.clear();
 	config = people = talk = ClipPiece();
-	faces.clear();
+	own.clear();
 }
 
 bool ClipBuffer::On() const
@@ -200,6 +245,8 @@ void ClipBuffer::Clear()
 	others.clear();
 	other_bytes = 0;
 	cams.clear();
+	pads.clear();
+	pressed.clear();
 }
 
 void ClipBuffer::Config(VideoCodec codec, uint16_t width, uint16_t height, const uint8_t *data, size_t size, uint64_t now_ms)
@@ -348,22 +395,73 @@ void ClipBuffer::Talk(uint32_t slots, uint64_t now_ms)
 	others.push_back(std::move(p));
 }
 
-void ClipBuffer::Face(uint8_t slot, const uint8_t *picture, size_t size, uint64_t now_ms)
+void ClipBuffer::Own(ClipPieceKind kind, uint8_t slot, const uint8_t *data, size_t size, uint64_t now_ms)
 {
 	ClipPiece p;
-	p.kind = ClipPieceKind::Face;
+	p.kind = kind;
 	p.track = slot;
 	p.ms = now_ms;
 	std::lock_guard<std::mutex> lock(mutex);
 	if(!on)
 		return;
-	if(!picture || !size)
+	if(!data || !size)
 	{
-		faces.erase(slot);
+		own.erase({ kind, slot });
 		return;
 	}
-	p.data = Kept(picture, size);
-	faces[slot] = std::move(p);
+	p.data = Kept(data, size);
+	own[{ kind, slot }] = std::move(p);
+}
+
+void ClipBuffer::Style(uint8_t slot, const ClipStyle &style, uint64_t now_ms)
+{
+	const std::string json = style.Json();
+	Own(ClipPieceKind::Style, slot, reinterpret_cast<const uint8_t *>(json.data()), json.size(), now_ms);
+}
+
+void ClipBuffer::Pad(uint8_t slot, const PadState &pad, uint64_t now_ms)
+{
+	ClipPiece p;
+	p.kind = ClipPieceKind::Pad;
+	p.track = slot;
+	p.ms = now_ms;
+	std::vector<uint8_t> body = WriteClipPad(pad);
+	std::lock_guard<std::mutex> lock(mutex);
+	if(!on)
+		return;
+	const auto last = pressed.find(slot);
+	if(last == pressed.end() ? body == std::vector<uint8_t>(kClipPadSize) : last->second == body)
+		return;
+	pressed[slot] = body;
+	p.data = std::make_shared<const std::vector<uint8_t>>(std::move(body));
+	other_bytes += SizeOf(p);
+	others.push_back(std::move(p));
+	Trim(now_ms);
+}
+
+void ClipBuffer::Event(ClipPieceKind kind, uint8_t slot, const std::string &json, uint64_t now_ms)
+{
+	ClipPiece p;
+	p.kind = kind;
+	p.track = slot;
+	p.ms = now_ms;
+	p.data = Kept(reinterpret_cast<const uint8_t *>(json.data()), json.size());
+	std::lock_guard<std::mutex> lock(mutex);
+	if(!on)
+		return;
+	other_bytes += SizeOf(p);
+	others.push_back(std::move(p));
+	Trim(now_ms);
+}
+
+void ClipBuffer::Emote(uint8_t slot, const std::string &pack, int index, uint32_t id, uint64_t now_ms)
+{
+	Event(ClipPieceKind::Emote, slot, "{\"pack\":" + JsonText(pack) + ",\"index\":" + std::to_string(index) + ",\"id\":" + std::to_string(id) + "}", now_ms);
+}
+
+void ClipBuffer::Entrance(uint8_t slot, const std::string &entrance, const std::string &name, int seed, uint64_t now_ms)
+{
+	Event(ClipPieceKind::Entrance, slot, "{\"entrance\":" + JsonText(entrance) + ",\"name\":" + JsonText(name) + ",\"seed\":" + std::to_string(seed) + "}", now_ms);
 }
 
 void ClipBuffer::Trim(uint64_t now_ms)
@@ -392,6 +490,8 @@ void ClipBuffer::Trim(uint64_t now_ms)
 			talk = std::move(o);
 		else if(o.kind == ClipPieceKind::Cam)
 			cams[o.track] = std::move(o);
+		else if(o.kind == ClipPieceKind::Pad)
+			pads[o.track] = std::move(o);
 		others.pop_front();
 	}
 }
@@ -446,12 +546,14 @@ std::shared_ptr<Clip> ClipBuffer::Take(const std::string &game, uint64_t made_ms
 		copy.ms = ms > zero ? ms - zero : 0;
 		clip->pieces.push_back(std::move(copy));
 	};
-	for(const auto &face : faces)
-		add(face.second, start);
+	for(const auto &p : own)
+		add(p.second, start);
 	add(people, start);
 	add(talk, start);
 	for(const auto &cam : cams)
 		add(cam.second, start);
+	for(const auto &pad : pads)
+		add(pad.second, start);
 	const std::vector<uint8_t> *told = nullptr;
 	for(const Stretch &s : stretches)
 	{
@@ -471,7 +573,7 @@ std::shared_ptr<Clip> ClipBuffer::Take(const std::string &game, uint64_t made_ms
 	{
 		if(p.ms >= start && p.ms <= now_ms)
 			add(p, p.ms);
-		else if(p.ms < start && p.kind != ClipPieceKind::Audio)
+		else if(p.ms < start && p.kind != ClipPieceKind::Audio && p.kind != ClipPieceKind::Emote && p.kind != ClipPieceKind::Entrance)
 			add(p, start);
 	}
 	std::stable_sort(clip->pieces.begin(), clip->pieces.end(), [](const ClipPiece &a, const ClipPiece &b) { return a.ms < b.ms; });
@@ -490,8 +592,9 @@ std::vector<int16_t> MixClip(const Clip &clip, uint32_t from_ms, uint32_t to_ms,
 	if(to_ms <= from_ms)
 		return {};
 	const int64_t frames = static_cast<int64_t>(to_ms - from_ms) * kClipRate / 1000;
-	std::vector<int32_t> sum(static_cast<size_t>(frames) * 2, 0);
-	std::set<uint8_t> left_out;
+	// Hundredths of a sample: the volumes are percent
+	std::vector<int64_t> sum(static_cast<size_t>(frames) * 2, 0);
+	std::set<uint8_t> left_out(sound.silent.begin(), sound.silent.end());
 	for(const ClipPerson &p : clip.People())
 	{
 		if(p.left_out)
@@ -502,7 +605,8 @@ std::vector<int16_t> MixClip(const Clip &clip, uint32_t from_ms, uint32_t to_ms,
 	{
 		if(p.kind != ClipPieceKind::Audio || p.width < 1 || p.width > 2)
 			continue;
-		if(p.track == kClipGame ? !sound.game : (!sound.voices || p.track < kClipVoice || left_out.count(static_cast<uint8_t>(p.track - kClipVoice))))
+		const int gain = p.track == kClipGame ? sound.game : sound.voice;
+		if(gain <= 0 || (p.track != kClipGame && (p.track < kClipVoice || left_out.count(static_cast<uint8_t>(p.track - kClipVoice)))))
 			continue;
 		const int64_t count = static_cast<int64_t>(SizeOf(p) / 2 / p.width);
 		const int64_t came = (static_cast<int64_t>(p.ms) - static_cast<int64_t>(from_ms)) * static_cast<int64_t>(kClipRate) / 1000;
@@ -522,200 +626,33 @@ std::vector<int16_t> MixClip(const Clip &clip, uint32_t from_ms, uint32_t to_ms,
 			for(int c = 0; c < 2; c++)
 			{
 				const size_t in = static_cast<size_t>(i * p.width + (p.width == 2 ? c : 0)) * 2;
-				sum[static_cast<size_t>(out) * 2 + c] += static_cast<int16_t>(bytes[in] | (bytes[in + 1] << 8));
+				sum[static_cast<size_t>(out) * 2 + c] += static_cast<int64_t>(gain) * static_cast<int16_t>(bytes[in] | (bytes[in + 1] << 8));
 			}
 		}
 		pos->second += count;
+	}
+	for(const ClipExtra &e : sound.extra)
+	{
+		if(!e.samples || e.gain <= 0)
+			continue;
+		const int64_t pos = (static_cast<int64_t>(e.ms) - static_cast<int64_t>(from_ms)) * static_cast<int64_t>(kClipRate) / 1000;
+		const int64_t count = static_cast<int64_t>(e.samples->size() / 2);
+		for(int64_t i = std::max<int64_t>(0, -pos); i < count && pos + i < frames; i++)
+		{
+			for(int64_t c = 0; c < 2; c++)
+				sum[static_cast<size_t>((pos + i) * 2 + c)] += static_cast<int64_t>(e.gain) * (*e.samples)[static_cast<size_t>(i * 2 + c)];
+		}
 	}
 	// Loud together is bent rather than cut: straight up to 80 %, then ever flatter
 	std::vector<int16_t> out(sum.size());
 	for(size_t i = 0; i < sum.size(); i++)
 	{
-		const double v = sum[i] / 32768.0;
+		const double v = static_cast<double>(sum[i]) / 3276800.0;
 		const double a = std::fabs(v);
 		const double bent = a <= 0.8 ? a : 0.8 + 0.2 * std::tanh((a - 0.8) / 0.2);
 		out[i] = static_cast<int16_t>(std::lround((v < 0 ? -bent : bent) * 32767.0));
 	}
 	return out;
-}
-
-// ------------------------------------------------------------------ the picture
-
-/** The largest part of the game with the shape of `w` x `h`, `focus` of the way from one side to the other. */
-static ClipRect PartFor(uint32_t game_width, uint32_t game_height, float w, float h, float focus)
-{
-	ClipRect part;
-	part.w = part.h = 1;
-	if(!game_width || !game_height || w <= 0 || h <= 0)
-		return part;
-	const float have = static_cast<float>(game_width) / static_cast<float>(game_height);
-	const float want = w / h;
-	focus = std::min(1.0f, std::max(0.0f, focus));
-	if(want < have)
-	{
-		part.w = want / have;
-		part.x = (1 - part.w) * focus;
-	}
-	else
-	{
-		part.h = have / want;
-		part.y = (1 - part.h) / 2;
-	}
-	return part;
-}
-
-/** Tiles in rows that fill `at`: one wide, two beside each other, three and four as two rows, and so on. */
-static std::vector<ClipTile> Grid(const std::vector<uint8_t> &slots, const ClipRect &at, float gap, float radius, float text, size_t most)
-{
-	std::vector<ClipTile> out;
-	const size_t n = std::min(slots.size(), most);
-	if(!n)
-		return out;
-	const size_t columns = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
-	const size_t rows = (n + columns - 1) / columns;
-	const float h = (at.h - gap * static_cast<float>(rows - 1)) / static_cast<float>(rows);
-	for(size_t i = 0; i < n; i++)
-	{
-		const size_t row = i / columns;
-		// The last row's tiles share its whole width
-		const size_t in_row = row + 1 == rows ? n - row * columns : columns;
-		const float w = (at.w - gap * static_cast<float>(in_row - 1)) / static_cast<float>(in_row);
-		ClipTile t;
-		t.slot = slots[i];
-		t.at.x = at.x + static_cast<float>(i % columns) * (w + gap);
-		t.at.y = at.y + static_cast<float>(row) * (h + gap);
-		t.at.w = w;
-		t.at.h = h;
-		t.radius = radius;
-		t.text = text;
-		out.push_back(t);
-	}
-	return out;
-}
-
-ClipScene LayOutClip(const ClipChoice &choice, uint32_t game_width, uint32_t game_height,
-	const std::vector<uint8_t> &all_cams, const std::vector<uint8_t> &people)
-{
-	ClipScene s;
-	const std::vector<uint8_t> cams = choice.cams ? all_cams : std::vector<uint8_t>();
-	const float have = game_width && game_height ? static_cast<float>(game_width) / static_cast<float>(game_height) : 16.0f / 9.0f;
-	s.game_part.w = s.game_part.h = 1;
-	if(choice.format == ClipFormat::Wide)
-	{
-		s.width = 1920;
-		s.height = 1080;
-		// All of the game, with bars where its shape is another
-		s.game.w = std::min(1920.0f, 1080.0f * have);
-		s.game.h = std::min(1080.0f, 1920.0f / have);
-		s.game.x = (1920 - s.game.w) / 2;
-		s.game.y = (1080 - s.game.h) / 2;
-		// The webcams along the top from the right, at most two rows of six
-		const size_t n = std::min<size_t>(cams.size(), 12);
-		const size_t columns = std::min<size_t>(std::max<size_t>(n <= 6 ? n : (n + 1) / 2, 1), 6);
-		const float w = columns <= 4 ? 307 : columns == 5 ? 260 : 228;
-		const float h = w * 9 / 16;
-		for(size_t i = 0; i < n; i++)
-		{
-			ClipTile t;
-			t.slot = cams[i];
-			const size_t row = i / columns;
-			const size_t in_row = std::min(columns, n - row * columns);
-			t.at.w = w;
-			t.at.h = h;
-			t.at.x = 1920 - 31 - static_cast<float>(in_row - i % columns) * (w + 19) + 19;
-			t.at.y = 28 + static_cast<float>(row) * (h + 19);
-			t.radius = 21;
-			t.text = choice.names ? 26.0f : 0.0f;
-			s.tiles.push_back(t);
-		}
-		if(choice.names && n == 0 && !people.empty())
-		{
-			s.names.x = 35;
-			s.names.y = 32;
-			s.names.w = 1850;
-			s.names.h = 62;
-		}
-		s.mark.x = 35;
-		s.mark.h = 50;
-		s.mark.y = 1080 - 32 - s.mark.h;
-		return s;
-	}
-	s.width = 1080;
-	s.height = 1920;
-	s.mark.x = 43;
-	s.mark.h = 64;
-	ClipLayout layout = choice.layout;
-	// The friends: their webcams; where nobody has one on, their own pictures
-	const std::vector<uint8_t> &friends = cams.empty() && choice.cams ? people : cams;
-	if(layout == ClipLayout::Friends && friends.empty())
-		layout = ClipLayout::Game;
-	if(layout == ClipLayout::Friends)
-	{
-		// One or two below each other share less of the picture than a crowd
-		const float top = friends.size() <= 2 ? 1280.0f : 1110.0f;
-		s.game.w = 1080;
-		s.game.h = top;
-		s.game_part = PartFor(game_width, game_height, 1080, top, choice.focus);
-		ClipRect at;
-		at.y = top + 8;
-		at.w = 1080;
-		at.h = 1920 - at.y;
-		s.tiles = Grid(friends, at, 8, 0, choice.names ? 36.0f : 0.0f, 12);
-		s.mark.y = top - 34 - s.mark.h;
-	}
-	else if(layout == ClipLayout::Whole)
-	{
-		s.backdrop = true;
-		s.game.w = 1080;
-		s.game.h = std::min(1080.0f / have, 1920.0f);
-		s.game.y = (1920 - s.game.h) / 2;
-		// Half of the webcams above it, the others below
-		const size_t n = std::min<size_t>(cams.size(), 8);
-		const std::vector<uint8_t> above(cams.begin(), cams.begin() + static_cast<std::ptrdiff_t>((n + 1) / 2));
-		const std::vector<uint8_t> below(cams.begin() + static_cast<std::ptrdiff_t>((n + 1) / 2), cams.begin() + static_cast<std::ptrdiff_t>(n));
-		const float room = s.game.y - 150 - 34; // between the mark's line and the game
-		const auto band = [&](const std::vector<uint8_t> &slots, bool on_top) {
-			if(slots.empty() || room < 120)
-				return;
-			const float columns = slots.size() == 1 ? 1.0f : 2.0f;
-			const float rows = std::ceil(static_cast<float>(slots.size()) / columns);
-			const float w = std::min(480.0f, (room - 26 * (rows - 1)) / rows * 1.6f);
-			const float h = w / 1.6f;
-			for(size_t i = 0; i < slots.size(); i++)
-			{
-				const float row = std::floor(static_cast<float>(i) / columns);
-				const float in_row = std::min(columns, static_cast<float>(slots.size()) - row * columns);
-				const float left = (1080 - in_row * w - (in_row - 1) * 32) / 2;
-				ClipTile t;
-				t.slot = slots[i];
-				t.at.w = w;
-				t.at.h = h;
-				t.at.x = left + (static_cast<float>(i) - row * columns) * (w + 32);
-				t.at.y = on_top ? s.game.y - 34 - (rows - row) * h - (rows - 1 - row) * 26 : s.game.y + s.game.h + 34 + row * (h + 26);
-				t.radius = 32;
-				t.text = choice.names ? 34.0f : 0.0f;
-				s.tiles.push_back(t);
-			}
-		};
-		band(above, true);
-		band(below, false);
-		s.mark.y = 54;
-	}
-	else
-	{
-		s.game.w = 1080;
-		s.game.h = 1920;
-		s.game_part = PartFor(game_width, game_height, 1080, 1920, choice.focus);
-		if(choice.names && !people.empty())
-		{
-			s.names.x = 43;
-			s.names.y = 54;
-			s.names.w = 994;
-			s.names.h = 86;
-		}
-		s.mark.y = 1920 - 54 - s.mark.h;
-	}
-	return s;
 }
 
 // ------------------------------------------------------------------ the file

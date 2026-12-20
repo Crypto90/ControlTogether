@@ -1156,7 +1156,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The Controller shape chosen in Controller skins, while a controller is held; else the one held.
-    private func shownKind() -> Int32 {
+    func shownKind() -> Int32 {
         let held = pads.kind
         if held == Int32(CT_CONTROLLER_NONE) { return held }
         switch settings.shape {

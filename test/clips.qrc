@@ -1,7 +1,51 @@
 <RCC>
-  <!-- What a clip's picture needs of the app's resources (gui/res/resources.qrc), for the tests of it alone:
-       all of them in every test take a compiler gigabytes of memory -->
+  <!-- What a clip's picture needs of the app's resources (gui/res/resources.qrc, overlay.qrc), for the tests of it
+       alone: all of them in every test take a compiler gigabytes of memory -->
   <qresource prefix="/icons">
     <file alias="ui/app-icon.svg">../gui/res/ui/app-icon.svg</file>
+  </qresource>
+  <qresource prefix="/overlay/cryptopad/static/images">
+    <file alias="PS5/back_start.png">../gui/res/overlay/cryptopad/static/images/PS5/back_start.png</file>
+    <file alias="PS5/base.png">../gui/res/overlay/cryptopad/static/images/PS5/base.png</file>
+    <file alias="PS5/bumper.png">../gui/res/overlay/cryptopad/static/images/PS5/bumper.png</file>
+    <file alias="PS5/button.png">../gui/res/overlay/cryptopad/static/images/PS5/button.png</file>
+    <file alias="PS5/face.png">../gui/res/overlay/cryptopad/static/images/PS5/face.png</file>
+    <file alias="PS5/meta.png">../gui/res/overlay/cryptopad/static/images/PS5/meta.png</file>
+    <file alias="PS5/stick.png">../gui/res/overlay/cryptopad/static/images/PS5/stick.png</file>
+    <file alias="PS5/stick.webp">../gui/res/overlay/cryptopad/static/images/PS5/stick.webp</file>
+    <file alias="PS5/touchpad.png">../gui/res/overlay/cryptopad/static/images/PS5/touchpad.png</file>
+    <file alias="PS5/trigger.png">../gui/res/overlay/cryptopad/static/images/PS5/trigger.png</file>
+    <file alias="PS5 (black)/back_start.png">../gui/res/overlay/cryptopad/static/images/PS5 (black)/back_start.png</file>
+    <file alias="PS5 (black)/base.png">../gui/res/overlay/cryptopad/static/images/PS5 (black)/base.png</file>
+    <file alias="PS5 (black)/bumper.png">../gui/res/overlay/cryptopad/static/images/PS5 (black)/bumper.png</file>
+    <file alias="PS5 (black)/button.png">../gui/res/overlay/cryptopad/static/images/PS5 (black)/button.png</file>
+    <file alias="PS5 (black)/face.png">../gui/res/overlay/cryptopad/static/images/PS5 (black)/face.png</file>
+    <file alias="PS5 (black)/meta.png">../gui/res/overlay/cryptopad/static/images/PS5 (black)/meta.png</file>
+    <file alias="PS5 (black)/stick.png">../gui/res/overlay/cryptopad/static/images/PS5 (black)/stick.png</file>
+    <file alias="PS5 (black)/stick.webp">../gui/res/overlay/cryptopad/static/images/PS5 (black)/stick.webp</file>
+    <file alias="PS5 (black)/touchpad.png">../gui/res/overlay/cryptopad/static/images/PS5 (black)/touchpad.png</file>
+    <file alias="PS5 (black)/trigger.png">../gui/res/overlay/cryptopad/static/images/PS5 (black)/trigger.png</file>
+    <file alias="Xbox (white)/abxy.svg">../gui/res/overlay/cryptopad/static/images/Xbox (white)/abxy.svg</file>
+    <file alias="Xbox (white)/base.svg">../gui/res/overlay/cryptopad/static/images/Xbox (white)/base.svg</file>
+    <file alias="Xbox (white)/bumper.svg">../gui/res/overlay/cryptopad/static/images/Xbox (white)/bumper.svg</file>
+    <file alias="Xbox (white)/disconnected.svg">../gui/res/overlay/cryptopad/static/images/Xbox (white)/disconnected.svg</file>
+    <file alias="Xbox (white)/dpad.svg">../gui/res/overlay/cryptopad/static/images/Xbox (white)/dpad.svg</file>
+    <file alias="Xbox (white)/quadrant.svg">../gui/res/overlay/cryptopad/static/images/Xbox (white)/quadrant.svg</file>
+    <file alias="Xbox (white)/start-select.svg">../gui/res/overlay/cryptopad/static/images/Xbox (white)/start-select.svg</file>
+    <file alias="Xbox (white)/stick.svg">../gui/res/overlay/cryptopad/static/images/Xbox (white)/stick.svg</file>
+    <file alias="Xbox (white)/trigger.svg">../gui/res/overlay/cryptopad/static/images/Xbox (white)/trigger.svg</file>
+  </qresource>
+  <qresource prefix="/">
+    <file alias="emotes/free/clap.svg">../web/img/emotes/free/clap.svg</file>
+    <file alias="emotes/free/fire.svg">../web/img/emotes/free/fire.svg</file>
+    <file alias="emotes/free/gg.svg">../web/img/emotes/free/gg.svg</file>
+    <file alias="emotes/free/heart.svg">../web/img/emotes/free/heart.svg</file>
+    <file alias="emotes/free/laugh.svg">../web/img/emotes/free/laugh.svg</file>
+    <file alias="emotes/free/shock.svg">../web/img/emotes/free/shock.svg</file>
+    <file alias="emotes/free/thumbs.svg">../web/img/emotes/free/thumbs.svg</file>
+    <file alias="emotes/free/wow.svg">../web/img/emotes/free/wow.svg</file>
+    <file alias="entrances/hello/plate.svg">../web/img/entrances/hello/plate.svg</file>
+    <file alias="sounds/emotes/free/fire.mp3">../web/sounds/emotes/free/fire.mp3</file>
+    <file alias="sounds/entrances/hello.mp3">../web/sounds/entrances/hello.mp3</file>
   </qresource>
 </RCC>

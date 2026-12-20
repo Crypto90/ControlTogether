@@ -540,6 +540,7 @@ class Host
 
 		/** The kind of controller the host itself holds. */
 		void SetController(ControllerKind kind);
+		ControllerKind OwnController();
 		/** Charge of the host's own controller: 0..100, kBatteryWired or kBatteryUnknown. */
 		void SetBattery(uint8_t battery);
 		void SetMixMode(MixMode mode);

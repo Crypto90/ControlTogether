@@ -7,6 +7,7 @@
 #include "ctmobile.h"
 #include "ctinternal.h"
 #include "ctconsole_internal.h"
+#include "ctclip_internal.h"
 #include "ctlive_internal.h"
 #include "ctguest_internal.h"
 
@@ -746,6 +747,18 @@ void ct_console_set_pad(ct_console *c, const ct_pad *p)
 		ctguest::Extras(c, s);
 		h->SetLocalInput(s);
 		return;
+	}
+	if(ctclip::On())
+	{
+		PadState own;
+		own.buttons = p->buttons;
+		own.l2 = p->l2;
+		own.r2 = p->r2;
+		own.left_x = p->left_x;
+		own.left_y = p->left_y;
+		own.right_x = p->right_x;
+		own.right_y = p->right_y;
+		ctclip::OwnPad(own);
 	}
 	std::lock_guard<std::mutex> lock(c->pad_mutex);
 	// The same buttons as the console library's (coplay::PadButton follows them)

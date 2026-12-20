@@ -18,7 +18,8 @@ globalThis.Blob = class {
   }
 };
 const { Clips, KEPT } = await import('../../web/js/clip/clips.js');
-const { othersOf, readLook, videoName } = await import('../../web/js/clip/dialog.js');
+const { othersOf, videoName } = await import('../../web/js/clip/dialog.js');
+const { PIECE, readJson, readPad } = await import('../../web/js/clip/core.js');
 const { EmoteCombo } = await import('../../web/js/controllers.js');
 const { clipsLine } = await import('../../web/js/generaldialog.js');
 const P = await import('../../web/js/proto.js');
@@ -56,11 +57,17 @@ test('a clip is the last seconds of a session, with who was there, and everybody
   assert.equal(clips.save(), 0);
   assert.deepEqual(heard.failed, ['There is nothing to keep yet. Try again in a moment.']);
   const face = Uint8Array.of(1, 2, 3);
-  clips.players([{ slot: 0, name: 'Nova', noStreams: true }, { slot: 1, name: 'Leo', you: true, noStreams: true }, { slot: 2, name: 'Mia' }], (slot) => (slot === 2 ? face : null));
+  clips.players([{ slot: 0, name: 'Nova', noStreams: true }, { slot: 1, name: 'Leo', you: true, noStreams: true }, { slot: 2, name: 'Mia', plate: 'sakura' }], (slot) => (slot === 2 ? face : null),
+    (p) => (p.slot === 2 ? { shape: 'ds', colour: 'PS5 (black)', own: '', skin: Uint8Array.of(5, 6) } : { shape: '', colour: '', own: '', skin: null }));
   play(6);
   clips.cam(2, Uint8Array.of(0xff, 0xd8));
   clips.talking(new Set([1, 2]));
   clips.talking(new Set([1, 2]));
+  const held = { slot: 2, buttons: 1, l2: 0, r2: 255, lx: 32767, ly: -32768, rx: 0, ry: 0 };
+  clips.presses([{ slot: 1, buttons: 0, l2: 0, r2: 0, lx: 0, ly: 0, rx: 0, ry: 0 }, held]);
+  clips.presses([held]);
+  clips.emote({ slot: 2, pack: 'free', index: 3, id: 7 });
+  clips.entrance(2, 'hello', 'Mia', 4);
   assert.equal(clips.save(), 6);
   assert.deepEqual(heard.told, [6]);
   assert.equal(heard.saved.length, 1);
@@ -73,6 +80,13 @@ test('a clip is the last seconds of a session, with who was there, and everybody
   assert.equal(othersOf(clip), 'Mia');
   assert.equal(clip.pieces.filter((p) => p.kind === 6).length, 1, 'who talks is told once');
   assert.deepEqual([...clip.pieces.find((p) => p.kind === 7).data], [1, 2, 3]);
+  const of = (kind) => clip.pieces.filter((p) => p.kind === kind);
+  assert.deepEqual(of(PIECE.Pad).map((p) => [p.track, ...readPad(p.data)]), [[2, 1, 0, 255, 127, -127, 0, 0]], 'what is held is told once, a controller at rest not at all');
+  assert.deepEqual(of(PIECE.Emote).map((p) => readJson(p.data)), [{ pack: 'free', index: 3, id: 7 }]);
+  assert.deepEqual(of(PIECE.Entrance).map((p) => [p.track, readJson(p.data).entrance]), [[2, 'hello']]);
+  assert.deepEqual(of(PIECE.Style).map((p) => [p.track, readJson(p.data)]), [[0, { shape: '', colour: '', own: '', plate: '' }], [1, { shape: '', colour: '', own: '', plate: '' }],
+    [2, { shape: 'ds', colour: 'PS5 (black)', own: '', plate: 'sakura' }]]);
+  assert.deepEqual(of(PIECE.Skin).map((p) => [p.track, ...p.data]), [[2, 5, 6]]);
 });
 
 test('pressed twice it is one clip, and a page keeps only a few', async () => {
@@ -163,14 +177,6 @@ test('Create held and the right stick pressed keep one: no emote, no wheel, and 
   assert.equal(press(P.BTN.R3, 200), P.BTN.R3, 'without Create it is the game\'s');
   assert.equal(clips, 1);
   assert.equal(emotes, 0);
-});
-
-test('the look is remembered, and only a supporter leaves the mark out', () => {
-  const saved = JSON.stringify({ format: 1, layout: 2, cams: false, names: true, voices: false, mark: false });
-  assert.deepEqual(readLook(saved, true), { format: 1, layout: 2, cams: false, names: true, voices: false, mark: false, focus: 0.5 });
-  assert.equal(readLook(saved, false).mark, true);
-  assert.deepEqual(readLook('nonsense', false), { format: 0, layout: 0, cams: true, names: true, voices: true, mark: true, focus: 0.5 });
-  assert.deepEqual(readLook(null, true), { format: 0, layout: 0, cams: true, names: true, voices: true, mark: true, focus: 0.5 });
 });
 
 test('a video is named after its game, its day and its format', () => {

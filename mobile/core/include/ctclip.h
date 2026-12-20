@@ -30,6 +30,11 @@ void ct_clip_set_on(int on);
 int ct_clip_on(void);
 /* Playing alone (one's own console without a room): whose name and picture are in a clip. Null: nobody's. */
 void ct_clip_alone(const char *name, const uint8_t *picture, size_t size);
+/*
+ * Before it: how the one who plays alone looks. `controller`: a controller kind (CT_CONTROLLER_*, 0: none), the free
+ * colours as in ct_session_set_look(), the nameplate's id ("" for none), a controller skin's file or null.
+ */
+void ct_clip_alone_look(int controller, const char *colour, const char *colour_ds4, const char *colour_xb, const char *plate, const uint8_t *skin, size_t skin_size);
 
 /*
  * The last seconds as a file (".ctclip", written whole or not at all). `game`: what was played, or "";
@@ -46,7 +51,11 @@ void ct_host_tell_clip(ct_host *host, int seconds);
  * Null when the file is no clip. One thread at a time.
  */
 typedef struct ct_clip_video ct_clip_video;
-ct_clip_video *ct_clip_video_new(const char *clip, uint32_t from_ms, uint32_t to_ms, int voices, int width, int height);
+ct_clip_video *ct_clip_video_new(const char *clip, uint32_t from_ms, uint32_t to_ms, int width, int height);
+/* Before its sound is asked for: the volumes in percent, and who is not heard (one bit a slot). */
+void ct_clip_video_levels(ct_clip_video *video, int game, int voice, uint32_t silent_slots);
+/* And a sound of its own in it, as an emote's: 48 kHz, stereo, interleaved, at a moment of the clip's clock, `gain` in percent. */
+void ct_clip_video_extra(ct_clip_video *video, uint32_t at_ms, int gain, const int16_t *samples, size_t frames);
 /* One encoded picture, H.264 Annex B, in order, without B-frames, `time_us` from the video's beginning. 0 if it is none. */
 int ct_clip_video_picture(ct_clip_video *video, const uint8_t *annexb, size_t size, int64_t time_us, int key);
 /*

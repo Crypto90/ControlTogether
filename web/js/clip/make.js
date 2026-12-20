@@ -117,11 +117,11 @@ async function runUp(config) {
 
 /**
  * @param {import('./core.js').Clip} clip
- * @param {{fromMs: number, toMs: number, look: object, voices: boolean}} what on the clip's own clock
+ * @param {{fromMs: number, toMs: number, look: object}} what on the clip's own clock; look: scene.js usualLook()
  * @param {(part: number) => void} progress
  * @param {{stopped: boolean}} stop
  * @param {string} [logo]
- * @param {{begin: function({fromMs, toMs, voices, width, height}), picture: function(Uint8Array, number, boolean), end: function(number): Promise<any>, stop: function()}} [sink]
+ * @param {{begin: function({fromMs, toMs, sound, width, height}), picture: function(Uint8Array, number, boolean), end: function(number): Promise<any>, stop: function()}} [sink]
  *   the phone apps (clipapp.js): they take the encoded pictures and make the sound and the file themselves
  * @returns {Promise<Blob|any|null>} the video (with a sink: what its end() gave); null when stopped; throws in words for the player
  */
@@ -147,7 +147,7 @@ export async function makeVideo(clip, what, progress, stop, logo, sink = null) {
     if (!config) throw new Error(await cannotMake() || 'The video could not be encoded.');
     const file = sink ? null : new Mp4Writer();
     if (file) file.setVideo(width, height);
-    else sink.begin({ fromMs: from, toMs: to, voices: what.voices, width, height });
+    else sink.begin({ fromMs: from, toMs: to, sound: await render.sound(what.look), width, height });
     let problem = null;
     encoder = new VideoEncoder({
       output: (chunk) => {
@@ -184,7 +184,7 @@ export async function makeVideo(clip, what, progress, stop, logo, sink = null) {
     for (let i = 0; i < count; i++) {
       if (stop.stopped) return null;
       if (problem) throw problem;
-      await render.draw(ctx, from + Math.trunc(i * 1000 / fps), what.look, width, height);
+      await render.draw(ctx, from + Math.trunc(i * 1000 / fps), what.look, width, height, from);
       const frame = new VideoFrame(canvas, { timestamp: Math.trunc(i * 1000000 / fps), duration: Math.trunc(1000000 / fps) });
       encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
       frame.close();
@@ -203,7 +203,7 @@ export async function makeVideo(clip, what, progress, stop, logo, sink = null) {
     }
     const sound = await chooseAudio();
     if (sound) {
-      const samples = mixClip(clip, from, to, { voices: what.voices });
+      const samples = mixClip(clip, from, to, await render.sound(what.look));
       const priming = sound.codec === 'opus' ? 312 : await runUp(sound);
       const frames = [];
       const description = await encodeSound(sound, samples, (data) => frames.push(data));

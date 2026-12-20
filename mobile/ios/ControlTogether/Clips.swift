@@ -221,6 +221,8 @@ final class ClipsWeb: NSObject, WKScriptMessageHandler {
     var onClose: (() -> Void)?
     private let first: String
     private let supporter: Bool
+    /// The emote packs the player has: those can be put into a clip.
+    private let packs: [String]
     private let files = AppPageFiles()
     private let worker = DispatchQueue(label: "clip-video", qos: .userInitiated)
     /// The video being made (the worker's), and where the last one is.
@@ -232,9 +234,10 @@ final class ClipsWeb: NSObject, WKScriptMessageHandler {
     var testing = false
     lazy var view: WKWebView = makeView(self, files: files, page: "clip.html", clear: false)
 
-    init(first: String, supporter: Bool) {
+    init(first: String, supporter: Bool, packs: [String] = ["free"]) {
         self.first = first
         self.supporter = supporter
+        self.packs = packs
     }
 
     func close() {
@@ -269,7 +272,7 @@ final class ClipsWeb: NSObject, WKScriptMessageHandler {
     private func load() {
         let kept = Clips.shared.kept.map { ["id": $0.id, "seconds": $0.seconds,
                                             "thumb": $0.thumb.map { "data:image/jpeg;base64," + $0.base64EncodedString() } ?? ""] as [String: Any] }
-        let o: [String: Any] = ["kept": kept, "id": first, "supporter": supporter, "look": Clips.look, "save": true, "share": true,
+        let o: [String: Any] = ["kept": kept, "id": first, "supporter": supporter, "look": Clips.look, "packs": packs, "save": true, "share": true,
                                 "cannot": "Making a video needs iOS 16.4 or newer."]
         guard let data = try? JSONSerialization.data(withJSONObject: o), let text = String(data: data, encoding: .utf8) else { return }
         js("ctClips.load(\(text))")
@@ -289,11 +292,33 @@ final class ClipsWeb: NSObject, WKScriptMessageHandler {
         case "close": onClose?()
         case "begin":
             let path = Clips.file(m["id"] as? String ?? "").path
-            let voices: Int32 = (m["voices"] as? Bool ?? true) ? 1 : 0
             let (from, to, w, h) = (number("from"), number("to"), number("width"), number("height"))
+            let (game, voice, silent) = (number("game"), number("voice"), number("silent"))
             worker.async { [self] in
                 drop()
-                video = ct_clip_video_new(path, UInt32(clamping: from), UInt32(clamping: to), voices, Int32(clamping: w), Int32(clamping: h))
+                video = ct_clip_video_new(path, UInt32(clamping: from), UInt32(clamping: to), Int32(clamping: w), Int32(clamping: h))
+                if let video { ct_clip_video_levels(video, Int32(clamping: game), Int32(clamping: voice), UInt32(truncatingIfNeeded: silent)) }
+            }
+        case "sound":
+            // An emote's or an entrance's own sound: 48 kHz, stereo, 16 bit
+            guard let text = m["data"] as? String else { return }
+            let (ms, gain) = (number("ms"), number("gain"))
+            worker.async { [self] in
+                guard let video, let data = Data(base64Encoded: text), data.count >= 4 else { return }
+                var samples = [Int16](repeating: 0, count: data.count / 2)
+                _ = samples.withUnsafeMutableBytes { data.copyBytes(to: $0) }
+                ct_clip_video_extra(video, UInt32(clamping: ms), Int32(clamping: gain), samples, samples.count / 2)
+            }
+        // What the players wear and threw, fetched and checked as for the display (HudWeb)
+        case "plates": Plates.wantList { [weak self] text in self?.js("ctClips.plates(\(jsQuote(text)))") }
+        case "plateArtWanted": Plates.wanted(m) { [weak self] data in self?.js("ctClips.plateArt(\(jsQuote(data)))") }
+        case "emotePackWanted":
+            if let pack = m["pack"] as? String {
+                Emotes.wantPack(pack) { [weak self] data in self?.js("ctClips.emotePack(\(jsQuote(data.base64EncodedString())))") }
+            }
+        case "entranceWanted":
+            if let entrance = m["entrance"] as? String {
+                Entrances.want(entrance) { [weak self] data in self?.js("ctClips.entrance(\(jsQuote(data.base64EncodedString())))") }
             }
         case "picture":
             // In order: the messages come on one thread, the worker takes them one after the other
@@ -468,6 +493,12 @@ struct ClipsLayer: View {
     private func told() {
         clips.playing(plays)
         guard alone else { return }
+        let look = model.settings.ownLook()
+        let skin = look.skin ?? Data()
+        skin.withUnsafeBytes {
+            ct_clip_alone_look(model.shownKind(), look.colour, look.colourDs4, look.colourXb, look.plate,
+                               skin.isEmpty ? nil : $0.bindMemory(to: UInt8.self).baseAddress, skin.count)
+        }
         let picture = model.avatar ?? Data()
         picture.withUnsafeBytes { ct_clip_alone(model.nightName, $0.bindMemory(to: UInt8.self).baseAddress, picture.count) }
     }
@@ -522,7 +553,8 @@ extension AppModel {
         session?.setPad(PadState())
         consoleSession?.setPad(PadState())
         Clips.shared.seen()
-        let web = ClipsWeb(first: one.id, supporter: !settings.validSupporterKey.isEmpty)
+        let web = ClipsWeb(first: one.id, supporter: !settings.validSupporterKey.isEmpty,
+                           packs: Emotes.packs(proofs: settings.proofs, seed: settings.installationSeed))
         web.onClose = { [weak self] in self?.closeClips() }
         clipsWeb = web
         syncAway()

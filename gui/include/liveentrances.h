@@ -75,6 +75,8 @@ class LiveEntrances : public QObject
 		/** A drawing (SVG) and the sound (MP3) of an entrance, for the sounds; empty if not here. */
 		QByteArray Picture(const QString &entrance, const QString &piece) const;
 		QByteArray Sound(const QString &entrance) const;
+		/** Every drawing of an entrance that came; empty if it is not here. */
+		QHash<QString, QByteArray> Pictures(const QString &entrance) const { return entrances.value(entrance).art; }
 
 		/** Checks a file (signature, form) and takes its entrance; false with why otherwise. */
 		bool Take(const QByteArray &file, const QString &id, QString *why);

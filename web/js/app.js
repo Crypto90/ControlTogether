@@ -273,6 +273,7 @@ function onEmote(e) {
   if (sent && gameNight.running && nightEmotes.length < 64) {
     nightEmotes.push({ id: e.slot + 1, name: emoteFeeling(e.pack, sent.emote.id) || sent.emote.id });
   }
+  if (sent) clips.emote(e);
   const known = hud.emote(e);
   if (known) emoteSounds.play(e.pack, known.emote.id);
 }
@@ -1719,7 +1720,8 @@ function wantFlags() {
   // A guest only gets the others' inputs when it asks for them
   // Everybody's buttons: for the controllers on the picture, and for the evening's moments while
   // they are being noted (gamenight.js counts each player's presses)
-  if ((hud && hud.wantPads) || gameNight.running) want |= P.WANT_INPUTS;
+  // And for clips, which show everybody's controller (clip/clips.js)
+  if ((hud && hud.wantPads) || gameNight.running || clips.on) want |= P.WANT_INPUTS;
   if (wantsMusic()) want |= P.WANT_MUSIC;
   return want;
 }
@@ -2297,7 +2299,8 @@ const clips = new Clips({
   onChange: () => {
     $('clips-button').hidden = !clips.list.length;
     if (menu) menu.setClips(clips.on, clips.saving);
-    if (clips.running && clips.buffer.on && !clips.buffer.lastPeople && lastState) clips.players(playersNow(), clipFace);
+    applyWant();
+    if (clips.running && clips.buffer.on && !clips.buffer.lastPeople && lastState) clips.players(playersNow(), clipFace, clipPad);
   },
 });
 
@@ -2306,6 +2309,15 @@ function clipFace(slot) {
   const p = lastState && lastState.participants.find((q) => q.slot === slot);
   if (!p) return null;
   return (session && session.blob(p.avatar)) || (slot === lastState.yourSlot && avatar ? avatar.data : null);
+}
+
+/** A player's controller as everybody sees it, for a clip: its shape, its free colour, its skin's file once it was checked. */
+function clipPad(p) {
+  if (!p.controller) return { shape: '', colour: '', own: '', skin: null };
+  const shape = shapeForController(p.controller);
+  const own = shape === 'xb' ? p.lookColourXb || '' : shape === 'ds4' ? p.lookColourDs4 || '' : '';
+  const q = p.look === 'skin' && lastState ? lastState.participants.find((x) => x.slot === p.slot) : null;
+  return { shape, colour: p.lookColour || '', own, skin: (q && session && session.blob({ valid: true, hash: q.look.skin.hash })) || null };
 }
 
 /** One of the kept clips, the newest without an id: to cut it and make its video. */
@@ -2323,6 +2335,7 @@ function showClip(id = '') {
     supporter: !!skins.supporter,
     look: recall('psrpt.clipLook'),
     onLook: (look) => remember('psrpt.clipLook', look),
+    packs: () => ownedPacks(emoteSupporter),
     save: downloadVideo,
     share: shareVideo(),
     audio: () => {
@@ -2848,7 +2861,7 @@ function lookOf(p) {
 function showPlayers() {
   if (!lastState) return;
   const players = playersNow();
-  clips.players(players, clipFace);
+  clips.players(players, clipFace, clipPad);
   // "In control" only says something when not everybody is
   const exclusive = lastState.mixMode === P.MIX_LAST_ACTIVE || lastState.mixMode === P.MIX_HOST_ONLY;
   // What the console gets is drawn as its own controller, as the app does
@@ -3492,6 +3505,7 @@ function onInputs(inputs) {
     nightButtons.set(p.slot, p.buttons >>> 0);
   }
   hud.setPadStates(states);
+  clips.presses(inputs.players);
   pressLook(states);
 }
 
@@ -4128,6 +4142,7 @@ function start() {
 
   // ------------------------------------------------ the display, the menu, the options
   hud = new Hud($('hud'), hudSettings);
+  hud.onArrive = (slot, who) => clips.entrance(slot, who.entrance, who.name, who.seed);
   // Entrances play their sounds with the emotes' (their switch is the picker's)
   hud.setEntranceSounds(emoteSounds.on);
   lobby = new Lobby($('lobby'));

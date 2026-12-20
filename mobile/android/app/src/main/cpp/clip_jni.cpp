@@ -241,6 +241,14 @@ JNIEXPORT void JNICALL FN(alone)(JNIEnv *env, jobject, jbyteArray name, jbyteArr
 	ct_clip_alone(Text(env, name).c_str(), reinterpret_cast<const uint8_t *>(p.data()), p.size());
 }
 
+/** Before alone(): how the player looks (ct_clip_alone_look). */
+JNIEXPORT void JNICALL FN(aloneLook)(JNIEnv *env, jobject, jint controller, jbyteArray colour, jbyteArray ds4, jbyteArray xb, jbyteArray plate, jbyteArray skin)
+{
+	const std::string file = skin ? Text(env, skin) : std::string();
+	ct_clip_alone_look(controller, Text(env, colour).c_str(), Text(env, ds4).c_str(), Text(env, xb).c_str(), Text(env, plate).c_str(),
+		file.empty() ? nullptr : reinterpret_cast<const uint8_t *>(file.data()), file.size());
+}
+
 JNIEXPORT jint JNICALL FN(save)(JNIEnv *env, jobject, jbyteArray path, jbyteArray game, jlong made)
 {
 	return ct_clip_save(Text(env, path).c_str(), Text(env, game).c_str(), made);
@@ -249,10 +257,10 @@ JNIEXPORT jint JNICALL FN(save)(JNIEnv *env, jobject, jbyteArray path, jbyteArra
 JNIEXPORT void JNICALL FN(tellGuest)(JNIEnv *, jobject, jlong h, jint seconds) { ct_session_tell_clip(ctjni::SessionOf(h), seconds); }
 JNIEXPORT void JNICALL FN(tellHost)(JNIEnv *, jobject, jlong h, jint seconds) { ct_host_tell_clip(ctjni::HostOfHandle(h), seconds); }
 
-JNIEXPORT jlong JNICALL FN(videoNew)(JNIEnv *env, jobject, jbyteArray clip, jint from, jint to, jboolean voices, jint width, jint height)
+JNIEXPORT jlong JNICALL FN(videoNew)(JNIEnv *env, jobject, jbyteArray clip, jint from, jint to, jint width, jint height)
 {
 	return reinterpret_cast<jlong>(ct_clip_video_new(Text(env, clip).c_str(), static_cast<uint32_t>(std::max(from, 0)),
-		static_cast<uint32_t>(std::max(to, 0)), voices ? 1 : 0, width, height));
+		static_cast<uint32_t>(std::max(to, 0)), width, height));
 }
 
 JNIEXPORT jboolean JNICALL FN(videoPicture)(JNIEnv *env, jobject, jlong v, jbyteArray data, jlong us, jboolean key)
@@ -261,6 +269,24 @@ JNIEXPORT jboolean JNICALL FN(videoPicture)(JNIEnv *env, jobject, jlong v, jbyte
 		return JNI_FALSE;
 	const std::string d = Text(env, data);
 	return ct_clip_video_picture(VideoOf(v), reinterpret_cast<const uint8_t *>(d.data()), d.size(), us, key ? 1 : 0) ? JNI_TRUE : JNI_FALSE;
+}
+
+/** The volumes in percent, one bit for each slot that is not heard. */
+JNIEXPORT void JNICALL FN(videoLevels)(JNIEnv *, jobject, jlong v, jint game, jint voice, jint silent)
+{
+	if(v)
+		ct_clip_video_levels(VideoOf(v), game, voice, static_cast<uint32_t>(silent));
+}
+
+/** A sound of its own (48 kHz, stereo, 16 bit little endian) at a moment of the clip's clock. */
+JNIEXPORT void JNICALL FN(videoExtra)(JNIEnv *env, jobject, jlong v, jint ms, jint gain, jbyteArray data)
+{
+	if(!v || !data)
+		return;
+	const std::string d = Text(env, data);
+	std::vector<int16_t> samples(d.size() / 2);
+	std::memcpy(samples.data(), d.data(), samples.size() * 2);
+	ct_clip_video_extra(VideoOf(v), static_cast<uint32_t>(std::max(ms, 0)), gain, samples.data(), samples.size() / 2);
 }
 
 /** The sound encoded and the file written; a while, never on the main thread. */

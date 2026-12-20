@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Clips (docs/clips.md) as coplay/include/coplay/clip.h does them: the last 30 seconds of a session kept as
-// the pieces they came in, the file a kept clip is in, its sound, and where everything goes in its picture.
-// The apps for computers and phones have the same in C++; test/web/clip.test.mjs checks both against
-// test/web/clip-vectors.json, so a clip kept by one can be read, drawn and heard alike by the other.
+// the pieces they came in, the file a kept clip is in, and its sound. The apps for computers and phones have the
+// same in C++; test/web/clip.test.mjs checks both against test/web/clip-vectors.json, so a clip kept by one can be
+// read and heard alike by the other. What it looks like is scene.js, one file for all.
 
 /** How much of the session a clip keeps. */
 export const CLIP_SECONDS = 30;
@@ -14,9 +14,12 @@ export const CLIP_GAME = 0;
 export const CLIP_VOICE = 16;
 export const CLIP_KEY = 1;
 
-export const PIECE = { Config: 1, Video: 2, Audio: 3, Cam: 4, People: 5, Talk: 6, Face: 7 };
+/**
+ * Pad: what a player presses (writePad()), Style: how the player looks (JSON, readStyle()), Skin: the file of the
+ * controller's skin, Emote and Entrance: one thrown, one coming in (JSON); the player's slot is the track of each.
+ */
+export const PIECE = { Config: 1, Video: 2, Audio: 3, Cam: 4, People: 5, Talk: 6, Face: 7, Pad: 8, Style: 9, Skin: 10, Emote: 11, Entrance: 12 };
 export const FORMAT = { Wide: 0, Upright: 1 };
-export const LAYOUT = { Friends: 0, Whole: 1, Game: 2 };
 
 const MAGIC = 'CTCLIP1\n';
 const MAX_PIECE = 64 * 1024 * 1024;
@@ -45,6 +48,37 @@ export function readPeople(data) {
     at += 3 + n;
   }
   return data.length ? people : null;
+}
+
+/**
+ * What a player presses in 10 bytes: the buttons, the triggers, the sticks in 127 steps each way (finer is not
+ * seen, and a stick at rest trembles less).
+ */
+export function writePad(p) {
+  const out = new Uint8Array(10);
+  const v = new DataView(out.buffer);
+  v.setUint32(0, (p.buttons || 0) >>> 0);
+  out[4] = p.l2 || 0;
+  out[5] = p.r2 || 0;
+  [p.lx, p.ly, p.rx, p.ry].forEach((s, i) => v.setInt8(6 + i, Math.max(-127, Math.min(127, Math.trunc((s || 0) / 258)))));
+  return out;
+}
+
+/** The numbers of such a piece, in the order scene.js has them. @returns {number[]|null} */
+export function readPad(data) {
+  if (data.length < 10) return null;
+  const v = new DataView(data.buffer, data.byteOffset, 10);
+  return [v.getUint32(0), data[4], data[5], v.getInt8(6), v.getInt8(7), v.getInt8(8), v.getInt8(9)];
+}
+
+/** A piece's JSON, or null. */
+export function readJson(data) {
+  try {
+    const o = JSON.parse(text.decode(data));
+    return o && typeof o === 'object' ? o : null;
+  } catch (e) {
+    return null;
+  }
 }
 
 // ------------------------------------------------------------------ a clip
@@ -136,7 +170,7 @@ export class Clip {
       if (size > MAX_PIECE || at + 15 + size > data.length) throw cut();
       const kind = data[at];
       // A kind this version does not know is left out
-      if (kind >= PIECE.Config && kind <= PIECE.Face) {
+      if (kind >= PIECE.Config && kind <= PIECE.Entrance) {
         clip.pieces.push({ kind, track: data[at + 1], flags: data[at + 2], width: v.getUint16(at + 3), height: v.getUint16(at + 5),
           ms: v.getUint32(at + 7), data: data.subarray(at + 15, at + 15 + size) });
       }
@@ -172,8 +206,11 @@ export class ClipBuffer {
     this.people = null;
     this.lastPeople = null;
     this.talk = null;
-    this.faces = new Map();
+    /** Each player's own picture, look and skin: the last word, "<kind>/<slot>" -> its piece. */
+    this.own = new Map();
     this.cams = new Map();
+    this.pads = new Map();
+    this.pressed = new Map();
   }
 
   /** Off, it keeps nothing and forgets what it had. */
@@ -237,11 +274,26 @@ export class ClipBuffer {
     this.others.push({ kind: PIECE.Talk, track: 0, flags: 0, width: 0, height: 0, ms: now, data });
   }
 
-  /** A player's own picture (PNG or JPEG); null for none. */
-  addFace(slot, picture, now) {
+  /** What a player has in the whole clip, the last word counts: PIECE.Face, Style or Skin; null for none. */
+  addOwn(kind, slot, data, now) {
     if (!this.on) return;
-    if (picture && picture.length) this.faces.set(slot, { kind: PIECE.Face, track: slot, flags: 0, width: 0, height: 0, ms: now, data: picture });
-    else this.faces.delete(slot);
+    if (data && data.length) this.own.set(`${kind}/${slot}`, { kind, track: slot, flags: 0, width: 0, height: 0, ms: now, data });
+    else this.own.delete(`${kind}/${slot}`);
+  }
+
+  /** What a player presses now ({buttons, l2, r2, lx, ly, rx, ry} as the session has it): kept where it changed. */
+  addPad(slot, state, now) {
+    if (!this.on) return;
+    const data = writePad(state);
+    const last = this.pressed.get(slot);
+    if (last ? same(last, data) : data.every((v) => v === 0)) return;
+    this.pressed.set(slot, data);
+    this.addOther({ kind: PIECE.Pad, track: slot, flags: 0, width: 0, height: 0, ms: now, data }, now);
+  }
+
+  /** An emote thrown (PIECE.Emote: {pack, index, id}) or somebody coming in (PIECE.Entrance: {entrance, name, seed}). */
+  addEvent(kind, slot, what, now) {
+    if (this.on) this.addOther({ kind, track: slot, flags: 0, width: 0, height: 0, ms: now, data: utf8.encode(JSON.stringify(what)) }, now);
   }
 
   addOther(p, now) {
@@ -263,6 +315,7 @@ export class ClipBuffer {
       if (o.kind === PIECE.People) this.people = o;
       else if (o.kind === PIECE.Talk) this.talk = o;
       else if (o.kind === PIECE.Cam) this.cams.set(o.track, o);
+      else if (o.kind === PIECE.Pad) this.pads.set(o.track, o);
     }
     if (gone) this.others.splice(0, gone);
   }
@@ -291,10 +344,10 @@ export class ClipBuffer {
     const add = (p, ms) => {
       if (p) clip.pieces.push({ ...p, ms: Math.max(0, Math.round(ms - zero)) });
     };
-    for (const face of this.faces.values()) add(face, start);
+    for (const [, p] of Array.from(this.own).sort((a, b) => a[1].kind - b[1].kind || a[1].track - b[1].track)) add(p, start);
     add(this.people, start);
     add(this.talk, start);
-    for (const cam of this.cams.values()) add(cam, start);
+    for (const held of [this.cams, this.pads]) for (const [, p] of Array.from(held).sort((a, b) => a[0] - b[0])) add(p, start);
     let told = null;
     for (const s of this.stretches) {
       if (s.config && s.config !== told) {
@@ -305,7 +358,7 @@ export class ClipBuffer {
     }
     for (const p of this.others) {
       if (p.ms >= start && p.ms <= now) add(p, p.ms);
-      else if (p.ms < start && p.kind !== PIECE.Audio) add(p, start);
+      else if (p.ms < start && p.kind !== PIECE.Audio && p.kind !== PIECE.Emote && p.kind !== PIECE.Entrance) add(p, start);
     }
     clip.pieces.sort((a, b) => a.ms - b.ms);
     return clip;
@@ -320,17 +373,22 @@ const HEAP = CLIP_RATE * 4 / 10;
 
 /**
  * A clip's sound between two moments of its own clock: 48 kHz, two channels, interleaved, as clip.cpp MixClip().
+ * @param {{game?: number, voice?: number, silent?: number[], extra?: Array<{ms: number, gain: number, samples: Int16Array}>}} [o]
+ *   the volumes in percent, who is not heard (slots), and the emotes' and entrances' own sounds (two channels,
+ *   interleaved, 48 kHz; gain in percent too)
  * @returns {Int16Array}
  */
-export function mixClip(clip, fromMs, toMs, { game = true, voices = true } = {}) {
+export function mixClip(clip, fromMs, toMs, { game = 100, voice = 100, silent = [], extra = [] } = {}) {
   if (toMs <= fromMs) return new Int16Array(0);
   const frames = Math.floor((toMs - fromMs) * CLIP_RATE / 1000);
-  const sum = new Int32Array(frames * 2);
-  const leftOut = new Set(clip.people().filter((p) => p.leftOut).map((p) => p.slot));
+  // Hundredths of a sample: the volumes are percent
+  const sum = new Float64Array(frames * 2);
+  const leftOut = new Set(clip.people().filter((p) => p.leftOut).map((p) => p.slot).concat(silent));
   const at = new Map();
   for (const p of clip.pieces) {
     if (p.kind !== PIECE.Audio || p.width < 1 || p.width > 2) continue;
-    if (p.track === CLIP_GAME ? !game : (!voices || p.track < CLIP_VOICE || leftOut.has(p.track - CLIP_VOICE))) continue;
+    const gain = p.track === CLIP_GAME ? game : voice;
+    if (!gain || (p.track !== CLIP_GAME && (p.track < CLIP_VOICE || leftOut.has(p.track - CLIP_VOICE)))) continue;
     const count = Math.floor(p.data.length / 2 / p.width);
     const came = Math.trunc((p.ms - fromMs) * CLIP_RATE / 1000);
     let pos = at.get(p.track);
@@ -338,124 +396,23 @@ export function mixClip(clip, fromMs, toMs, { game = true, voices = true } = {})
     else if (pos > came + HEAP) continue;
     const v = new DataView(p.data.buffer, p.data.byteOffset, p.data.byteLength);
     for (let i = Math.max(0, -pos); i < count && pos + i < frames; i++) {
-      for (let c = 0; c < 2; c++) sum[(pos + i) * 2 + c] += v.getInt16((i * p.width + (p.width === 2 ? c : 0)) * 2, true);
+      for (let c = 0; c < 2; c++) sum[(pos + i) * 2 + c] += gain * v.getInt16((i * p.width + (p.width === 2 ? c : 0)) * 2, true);
     }
     at.set(p.track, pos + count);
   }
+  for (const e of extra) {
+    const pos = Math.trunc((e.ms - fromMs) * CLIP_RATE / 1000);
+    const count = e.samples.length / 2;
+    for (let i = Math.max(0, -pos); i < count && pos + i < frames; i++) {
+      for (let c = 0; c < 2; c++) sum[(pos + i) * 2 + c] += e.gain * e.samples[i * 2 + c];
+    }
+  }
   const out = new Int16Array(sum.length);
   for (let i = 0; i < sum.length; i++) {
-    const a = Math.abs(sum[i]) / 32768;
+    const a = Math.abs(sum[i]) / 3276800;
     const bent = a <= 0.8 ? a : 0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2);
     // Away from zero at a half, as C's lround
     out[i] = Math.sign(sum[i]) * Math.floor(bent * 32767 + 0.5);
   }
   return out;
-}
-
-// ------------------------------------------------------------------ the picture
-
-const rect = (x, y, w, h) => ({ x, y, w, h });
-
-/** The largest part of the game with the shape of `w` x `h`, `focus` of the way from one side to the other. */
-function partFor(gameW, gameH, w, h, focus) {
-  const part = rect(0, 0, 1, 1);
-  if (!gameW || !gameH) return part;
-  const have = gameW / gameH;
-  const want = w / h;
-  if (want < have) {
-    part.w = want / have;
-    part.x = (1 - part.w) * Math.min(1, Math.max(0, focus));
-  } else {
-    part.h = have / want;
-    part.y = (1 - part.h) / 2;
-  }
-  return part;
-}
-
-/** Tiles in rows that fill `at`. */
-function grid(slots, at, gap, radius, letters, most) {
-  const n = Math.min(slots.length, most);
-  if (!n) return [];
-  const columns = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
-  const rows = Math.ceil(n / columns);
-  const h = (at.h - gap * (rows - 1)) / rows;
-  return slots.slice(0, n).map((slot, i) => {
-    const row = Math.floor(i / columns);
-    const inRow = row + 1 === rows ? n - row * columns : columns;
-    const w = (at.w - gap * (inRow - 1)) / inRow;
-    return { slot, at: rect(at.x + (i % columns) * (w + gap), at.y + row * (h + gap), w, h), radius, text: letters };
-  });
-}
-
-/**
- * Where everything goes in the picture, in its own pixels (1920 x 1080 or 1080 x 1920): clip.cpp LayOutClip().
- * @param {{format: number, layout: number, cams: boolean, names: boolean, focus: number}} choice
- * @param {number[]} allCams the slots with a webcam in this clip @param {number[]} people everybody's
- */
-export function layOutClip(choice, gameW, gameH, allCams, people) {
-  const cams = choice.cams ? allCams : [];
-  const have = gameW && gameH ? gameW / gameH : 16 / 9;
-  const s = { width: 1920, height: 1080, game: rect(0, 0, 0, 0), part: rect(0, 0, 1, 1), backdrop: false, tiles: [], names: rect(0, 0, 0, 0), mark: rect(35, 0, 0, 50) };
-  if (choice.format === FORMAT.Wide) {
-    s.game.w = Math.min(1920, 1080 * have);
-    s.game.h = Math.min(1080, 1920 / have);
-    s.game.x = (1920 - s.game.w) / 2;
-    s.game.y = (1080 - s.game.h) / 2;
-    const n = Math.min(cams.length, 12);
-    const columns = Math.min(Math.max(n <= 6 ? n : Math.floor((n + 1) / 2), 1), 6);
-    const w = columns <= 4 ? 307 : columns === 5 ? 260 : 228;
-    const h = w * 9 / 16;
-    for (let i = 0; i < n; i++) {
-      const row = Math.floor(i / columns);
-      const inRow = Math.min(columns, n - row * columns);
-      s.tiles.push({ slot: cams[i], at: rect(1920 - 31 - (inRow - i % columns) * (w + 19) + 19, 28 + row * (h + 19), w, h), radius: 21, text: choice.names ? 26 : 0 });
-    }
-    if (choice.names && n === 0 && people.length) s.names = rect(35, 32, 1850, 62);
-    s.mark.y = 1080 - 32 - s.mark.h;
-    return s;
-  }
-  s.width = 1080;
-  s.height = 1920;
-  s.mark = rect(43, 0, 0, 64);
-  let layout = choice.layout;
-  const friends = !cams.length && choice.cams ? people : cams;
-  if (layout === LAYOUT.Friends && !friends.length) layout = LAYOUT.Game;
-  if (layout === LAYOUT.Friends) {
-    const top = friends.length <= 2 ? 1280 : 1110;
-    s.game = rect(0, 0, 1080, top);
-    s.part = partFor(gameW, gameH, 1080, top, choice.focus);
-    s.tiles = grid(friends, rect(0, top + 8, 1080, 1920 - top - 8), 8, 0, choice.names ? 36 : 0, 12);
-    s.mark.y = top - 34 - s.mark.h;
-  } else if (layout === LAYOUT.Whole) {
-    s.backdrop = true;
-    s.game.w = 1080;
-    s.game.h = Math.min(1080 / have, 1920);
-    s.game.y = (1920 - s.game.h) / 2;
-    const n = Math.min(cams.length, 8);
-    const half = Math.floor((n + 1) / 2);
-    const room = s.game.y - 150 - 34;
-    const band = (slots, onTop) => {
-      if (!slots.length || room < 120) return;
-      const columns = slots.length === 1 ? 1 : 2;
-      const rows = Math.ceil(slots.length / columns);
-      const w = Math.min(480, (room - 26 * (rows - 1)) / rows * 1.6);
-      const h = w / 1.6;
-      slots.forEach((slot, i) => {
-        const row = Math.floor(i / columns);
-        const inRow = Math.min(columns, slots.length - row * columns);
-        const left = (1080 - inRow * w - (inRow - 1) * 32) / 2;
-        const y = onTop ? s.game.y - 34 - (rows - row) * h - (rows - 1 - row) * 26 : s.game.y + s.game.h + 34 + row * (h + 26);
-        s.tiles.push({ slot, at: rect(left + (i - row * columns) * (w + 32), y, w, h), radius: 32, text: choice.names ? 34 : 0 });
-      });
-    };
-    band(cams.slice(0, half), true);
-    band(cams.slice(half, n), false);
-    s.mark.y = 54;
-  } else {
-    s.game = rect(0, 0, 1080, 1920);
-    s.part = partFor(gameW, gameH, 1080, 1920, choice.focus);
-    if (choice.names && people.length) s.names = rect(43, 54, 994, 86);
-    s.mark.y = 1920 - 54 - s.mark.h;
-  }
-  return s;
 }

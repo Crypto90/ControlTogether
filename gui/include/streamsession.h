@@ -1080,8 +1080,12 @@ class StreamSession : public QObject
 		void ClipCam(int slot, const QByteArray &jpeg);
 		void ClipToldBy(const coplay::ClipNews &news);
 		void ClipLogKeys();
-		/** Each player's own picture as the clip has it (a data: address). */
+		/** Sixty times a second while clips are kept: what everybody presses. */
+		void ClipPresses();
+		QTimer clip_presses;
+		/** Each player's own picture as the clip has it (a data: address), and how they look (ClipStyle, skin). */
 		QHash<int, QString> clip_people;
+		QHash<int, QString> clip_styles;
 		std::atomic<uint64_t> clip_keys{0};
 		uint64_t clip_key_ms = 0;
 		uint64_t clip_key_gap_ms = 0;

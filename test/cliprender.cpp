@@ -6,6 +6,7 @@
 
 #include "cliprender.h"
 #include "h264encoder.h"
+#include "skins.h"
 
 #include <QBuffer>
 #include <QDir>
@@ -193,9 +194,7 @@ static Decoded Decode(const QString &path, const QPointF &game_middle)
 				continue;
 			}
 			d.size = QSize(frame->width, frame->height);
-			coplay::ClipRect all;
-			all.w = all.h = 1;
-			const QImage image = ClipFrameImage(frame, all, d.size);
+			const QImage image = ClipFrameImage(frame, ClipPart(), d.size);
 			const uint32_t ms = static_cast<uint32_t>(std::lround(at * 1000));
 			// Not right at a change of colour
 			if(ms % 100 > 20 && ms % 100 < 80 && !Near(image.pixel(static_cast<int>(game_middle.x() * d.size.width()), static_cast<int>(game_middle.y() * d.size.height())), GameColour(ms + 1000), 22))
@@ -257,6 +256,35 @@ int main(int argc, char **argv)
 		}
 		buffer.Talk(ms / 1000 % 2 ? 2 : 0, 1000 + ms);
 	}
+	// Their controllers: Alex plays with a black one, Nova with a skin, Mia with a white Xbox controller; Nova has a nameplate
+	QFile skin(QStringLiteral(FIXTURES "/skin-test.psrptskin")), key(QStringLiteral(FIXTURES "/skin-test.pub"));
+	CHECK(skin.open(QIODevice::ReadOnly) && key.open(QIODevice::ReadOnly));
+	skins::Store::Instance().SetPublicKey(QString::fromUtf8(key.readAll()).trimmed());
+	const QByteArray skin_file = skin.readAll();
+	buffer.Own(coplay::ClipPieceKind::Skin, 1, reinterpret_cast<const uint8_t *>(skin_file.constData()), static_cast<size_t>(skin_file.size()), 1000);
+	const char *shapes[4] = { "ds", "ds", "ds", "xb" }, *colours[4] = { "PS5 (black)", "", "", "PS5" };
+	for(uint8_t i = 0; i < 4; i++)
+	{
+		coplay::ClipStyle style;
+		style.shape = shapes[i];
+		style.colour = colours[i];
+		style.plate = i == 1 ? "test-plate" : "";
+		buffer.Style(i, style, 1000);
+	}
+	for(uint32_t ms = 0; ms < kLength; ms += 50)
+	{
+		coplay::PadState pad;
+		pad.buttons = 1u << (ms / 500 % 12);
+		pad.r2 = static_cast<uint8_t>(ms / 10);
+		pad.left_x = static_cast<int16_t>(32000 * std::sin(ms / 400.0));
+		pad.left_y = static_cast<int16_t>(32000 * std::cos(ms / 400.0));
+		for(uint8_t i = 0; i < 4; i++)
+			buffer.Pad(i, pad, 1000 + ms);
+	}
+	buffer.Emote(1, "free", 2, 5, 1000 + 2000);
+	buffer.Entrance(3, "hello", "Mia", 4, 1000 + 3000);
+	auto art = std::make_shared<ClipArt>();
+	art->plates = R"j([{"id":"test-plate","name":"Test","ring":["#ff0000","#00ff00","#0000ff"],"glow":"rgba(255, 0, 0, 0.8)","text":["#ff8080","#80ff80"],"accent":["#ffffff"]}])j";
 	// The game is silent for two and a half seconds, then a tone
 	std::vector<int16_t> tone(960 * 2);
 	for(uint32_t ms = 0; ms < kLength; ms += 20)
@@ -278,19 +306,45 @@ int main(int argc, char **argv)
 
 	ClipRender render;
 	QString error;
-	CHECK(render.Open(clip, &error));
+	CHECK(render.Open(clip, &error, art));
 	CHECK(render.GameSize() == QSize(kGameWidth, kGameHeight) && render.Fps() == 60);
+	// CLIP_TEST_SPEED=1: how long a picture takes, part by part (nothing else should run meanwhile)
+	if(qEnvironmentVariableIsSet("CLIP_TEST_SPEED"))
+	{
+		const char *looks[][2] = { { "the game alone", R"({"cams":false,"pads":false,"names":2,"mark":false,"emotes":false,"entrances":false})" },
+			{ "and the webcams", R"({"pads":false,"names":2,"mark":false,"emotes":false,"entrances":false})" },
+			{ "and the controllers", R"({"names":2,"mark":false,"emotes":false,"entrances":false})" },
+			{ "and plain names", R"({"names":1,"mark":false,"emotes":false,"entrances":false})" },
+			{ "and nameplates", R"({"mark":false,"emotes":false,"entrances":false})" }, { "and the mark", R"({"emotes":false,"entrances":false})" },
+			{ "and the emotes", R"({"entrances":false})" }, { "everything", "{}" } };
+		for(const auto &look : looks)
+		{
+			render.Draw(1000, look[1], QSize(1920, 1080));
+			QElapsedTimer clock;
+			clock.start();
+			for(int i = 0; i < 240; i++)
+				render.Draw(1000 + static_cast<uint32_t>(i) * 1000 / 60, look[1], QSize(1920, 1080));
+			std::printf("  %-20s %5.1f ms a picture\n", look[0], clock.elapsed() / 240.0);
+		}
+		return 0;
+	}
 	const QSize sizes[2] = { QSize(960, 540), QSize(540, 960) };
 	for(int format = 0; format < 2; format++)
 	{
 		for(int layout = 0; layout < (format ? 3 : 1); layout++)
 		{
-			ClipLook look;
-			look.choice.format = static_cast<coplay::ClipFormat>(format);
-			look.choice.layout = static_cast<coplay::ClipLayout>(layout);
-			const coplay::ClipScene scene = render.Scene(look);
-			const double scale = static_cast<double>(sizes[format].width()) / scene.width;
-			const QPoint middle(static_cast<int>((scene.game.x + scene.game.w / 2) * scale), static_cast<int>((scene.game.y + scene.game.h / 2) * scale));
+			// Without the sounds and the entrance, which darkens the game: both are looked at below
+			const QString look = QStringLiteral(R"({"format":%1,"layout":%2,"entrances":false,"extra":0})").arg(format).arg(layout);
+			const QVariantMap scene = render.Scene(look);
+			const auto rect = [](const QVariant &v) { const QVariantMap m = v.toMap(); return QRectF(m["x"].toDouble(), m["y"].toDouble(), m["w"].toDouble(), m["h"].toDouble()); };
+			const QRectF game = rect(scene["game"]);
+			const QSize whole(scene["width"].toInt(), scene["height"].toInt());
+			const QVariantList scene_tiles = scene["tiles"].toList();
+			CHECK(whole == (format ? QSize(1080, 1920) : QSize(1920, 1080)));
+			if(whole.isEmpty())
+				return 1;
+			const double scale = static_cast<double>(sizes[format].width()) / whole.width();
+			const QPoint middle((game.center() * scale).toPoint());
 			// On, far on, and back again: always the moment asked for
 			for(uint32_t ms : { 50u, 250u, 2750u, 5950u, 3350u, 150u, 3350u, 3450u, 1u })
 			{
@@ -299,14 +353,17 @@ int main(int argc, char **argv)
 				CHECK(Near(image.pixel(middle), GameColour(ms)));
 			}
 			const bool tiles = !(format && layout == 2);
-			CHECK(scene.tiles.size() == (tiles ? 2u : 0u)); // Nova and Mia; Leo asked to be left out
+			CHECK(scene_tiles.size() == (tiles ? 2 : 0)); // Nova and Mia; Leo asked to be left out
+			CHECK(scene["pads"].toList().size() == (format && layout < 2 ? 1 : 3)); // on their webcams; Alex has none
 			const QImage early = render.Draw(1050, look, sizes[format]), late = render.Draw(5050, look, sizes[format]);
-			for(const coplay::ClipTile &tile : scene.tiles)
+			for(const QVariant &tile : scene_tiles)
 			{
-				const QPoint at(static_cast<int>((tile.at.x + tile.at.w * 0.8) * scale), static_cast<int>((tile.at.y + tile.at.h * 0.3) * scale));
-				CHECK(tile.slot == 1 || tile.slot == 3);
-				CHECK(Near(early.pixel(at), cam_colours[tile.slot], 20));
-				CHECK(Near(late.pixel(at), cam_colours[tile.slot], 20) == (tile.slot == 3));
+				const QRectF box = rect(tile.toMap()["at"]);
+				const int slot = tile.toMap()["slot"].toInt();
+				const QPoint at((QPointF(box.x() + box.width() * 0.8, box.y() + box.height() * 0.3) * scale).toPoint());
+				CHECK(slot == 1 || slot == 3);
+				CHECK(Near(early.pixel(at), cam_colours[slot], 20));
+				CHECK(Near(late.pixel(at), cam_colours[slot], 20) == (slot == 3));
 			}
 			for(int y = 0; y < early.height(); y += 7)
 			{
@@ -327,6 +384,7 @@ int main(int argc, char **argv)
 			video.from_ms = 1000;
 			video.to_ms = 5000;
 			video.look = look;
+			video.art = art;
 			const std::atomic<bool> stop{ false };
 			double last = 0;
 			bool onward = true;
@@ -340,8 +398,8 @@ int main(int argc, char **argv)
 				QFile file(path);
 				CHECK(file.open(QIODevice::WriteOnly) && file.write(reinterpret_cast<const char *>(made.data()), static_cast<qint64>(made.size())) == static_cast<qint64>(made.size()));
 			}
-			const Decoded d = Decode(path, QPointF((scene.game.x + scene.game.w / 2) / scene.width, (scene.game.y + scene.game.h / 2) / scene.height));
-			CHECK(d.size == QSize(static_cast<int>(scene.width), static_cast<int>(scene.height)));
+			const Decoded d = Decode(path, QPointF(game.center().x() / whole.width(), game.center().y() / whole.height()));
+			CHECK(d.size == whole);
 			CHECK(d.pictures == 240 && std::fabs(d.seconds - 3.983) < 0.01);
 			CHECK(d.wrong == 0);
 			CHECK(std::fabs(d.sound_from - 1.5) < 0.03 && std::fabs(d.sound_seconds - 4) < 0.05);
@@ -351,6 +409,49 @@ int main(int argc, char **argv)
 				QFile::remove(path);
 		}
 	}
+	// Everything that is drawn over the game, each on and off: it shows where it is, and nothing else changes
+	const QSize full(1920, 1080);
+	const auto differs = [](const QImage &a, const QImage &b, const QRectF &in) {
+		int n = 0;
+		const QRect box = in.toRect() & a.rect();
+		for(int y = box.top(); y <= box.bottom(); y += 2)
+		{
+			for(int x = box.left(); x <= box.right(); x += 2)
+				n += !Near(a.pixel(x, y), QColor(b.pixel(x, y)), 10);
+		}
+		return n;
+	};
+	const auto shot = [&](uint32_t ms, const QString &look, const QString &name) {
+		const QImage image = render.Draw(ms, look, full);
+		if(!keep.isEmpty())
+			image.save(QStringLiteral("%1/over-%2.png").arg(out, name));
+		return image;
+	};
+	const QRectF all(0, 0, 1920, 1080), pads(34, 700, 840, 380), middle_part(500, 350, 400, 400);
+	const QImage usual = shot(2400, "{}", "usual");
+	const QImage without = shot(2400, R"({"pads":false})", "no-pads"), one = shot(2400, R"({"noPad":[1]})", "no-nova"), plain = shot(2400, R"({"names":1})", "plain");
+	CHECK(differs(usual, without, pads) > 5000 && differs(usual, without, QRectF(1000, 0, 900, 600)) == 0);
+	CHECK(differs(usual, one, pads) > 1000);
+	CHECK(differs(usual, plain, all) > 50 && differs(usual, plain, middle_part) == 0); // Nova's ring and name in colours
+	const QImage still = shot(2400, R"({"emotes":false})", "no-emote");
+	CHECK(differs(usual, still, middle_part) > 300 && differs(usual, still, pads) == 0);
+	const QImage added = shot(2400, R"({"emotes":false,"added":[{"pack":"free","index":0,"ms":900,"x":0.7,"y":0.55,"size":1.4}]})", "added");
+	CHECK(differs(still, added, QRectF(1150, 400, 400, 400)) > 1000 && differs(still, added, middle_part) == 0);
+	CHECK(differs(shot(4600, R"({"entrances":false})", "no-entrance"), shot(4600, "{}", "entrance"), QRectF(600, 200, 800, 300)) > 5000);
+	const QImage text = shot(1500, R"({"text":"Wait for it","textFirst":true,"textAt":1})", "text");
+	CHECK(differs(text, shot(1500, "{}", "no-text"), middle_part.adjusted(0, 0, 600, 0)) > 2000);
+	CHECK(differs(render.Draw(4700, R"({"text":"Wait","textFirst":true,"textAt":1,"entrances":false})", full, 1500), shot(4700, R"({"entrances":false})", "after"), all) == 0);
+	CHECK(differs(shot(2400, R"({"zoom":2,"x":1,"y":0})", "zoom"), usual, middle_part) < 60); // one colour, zoomed or not, but for the emote's edge
+	// The same moment drawn again after another is the same picture
+	CHECK(render.Draw(2400, "{}", full) == usual);
+	// The sounds: the emote's and the entrance's, as loud as chosen; nobody's where it is switched off
+	coplay::ClipSound heard = render.Sound(R"({"voice":40,"noVoice":[1,3],"extra":50})");
+	CHECK(heard.game == 100 && heard.voice == 40 && heard.silent == std::vector<uint8_t>({ 1, 3 }) && heard.extra.size() == 2);
+	if(heard.extra.size() == 2)
+		CHECK(heard.extra[0].ms == 2000 && heard.extra[0].gain == 27 && heard.extra[0].samples->size() > 48000 && heard.extra[1].ms == 3000 && heard.extra[1].gain == 40);
+	heard = render.Sound(R"({"voices":false,"extra":0})");
+	CHECK(heard.voice == 0 && heard.extra.empty());
+
 	// Stopped early, and nothing to make
 	const std::atomic<bool> stopped{ true };
 	ClipVideo video;

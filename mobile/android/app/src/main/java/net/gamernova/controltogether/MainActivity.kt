@@ -957,8 +957,8 @@ class MainActivity : ComponentActivity() {
         val one = Clips.kept.firstOrNull { it.id == id } ?: Clips.kept.firstOrNull() ?: return
         letGoKeyMouse()
         Clips.seen()
-        val supporter = keep.ownLook().supporter
-        if (clipsWeb == null) clipsWeb = ClipsWeb(this, one.id, supporter, testing) { closeClips() }
+        val look = keep.ownLook()
+        if (clipsWeb == null) clipsWeb = ClipsWeb(this, one.id, look.supporter, testing, Emotes.packs(look.proofs, look.seed)) { closeClips() }
         syncAway()
     }
 
@@ -1742,7 +1742,11 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.LaunchedEffect(plays) { Clips.playing(plays) }
                 val alone = consoleSession != null && session == null && hostShare == null
                 androidx.compose.runtime.LaunchedEffect(alone, name, avatar) {
-                    if (alone) ClipNative.alone(name.ifBlank { defaultName() }.toByteArray(), avatar)
+                    if (alone) {
+                        val l = keep.ownLook()
+                        ClipNative.aloneLook(shownKind(), l.colour.toByteArray(), l.colourDs4.toByteArray(), l.colourXb.toByteArray(), l.plate.toByteArray(), l.skin)
+                        ClipNative.alone(name.ifBlank { defaultName() }.toByteArray(), avatar)
+                    }
                 }
                 val clipNote = Clips.note
                 val clipsWait = Clips.waiting

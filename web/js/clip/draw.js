@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// Draws a clip (docs/clips.md) as the app's gui/src/cliprender.cpp does: its pictures decoded again, the
-// webcams, the names. The preview (dialog.js) and the finished video (make.js) are drawn by the same code, so
-// what one sees is what one gets. One draw() at a time.
+// Draws a clip (docs/clips.md) as the app's gui/src/cliprender.cpp does: its pictures decoded again, and over
+// them everything scene.js has. The preview (dialog.js) and the finished video (make.js) are drawn by the same
+// code, so what one sees is what one gets. One draw() at a time.
 
 import { codecStrings } from '../video.js';
-import { CLIP_KEY, FORMAT, PIECE, layOutClip } from './core.js';
-
-const SPEAKING = '#34d399';
-const PLATE = 'rgba(8, 6, 22, 0.72)';
-const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+import { readSkinBody, spriteNames } from '../skinrender.js';
+import { ClipArt } from './art.js';
+import { CLIP_KEY, FORMAT, PIECE, readJson, readPad } from './core.js';
+import { ClipOver } from './scene.js';
 
 /** The last entry at or before `ms` of a list in order, or -1. */
 function lastBefore(list, ms) {
@@ -53,9 +52,10 @@ export class ClipRender {
     this.logo = logo;
     this.pictures = [];
     this.cams = new Map();
-    this.talk = [];
-    this.faces = new Map();
     this.camShown = new Map();
+    this.art = new ClipArt();
+    /** Everything over the game (scene.js), once it is open. */
+    this.over = null;
     this.decoder = null;
     this.next = 0;
     this.shown = null; // {index, frame}
@@ -66,6 +66,10 @@ export class ClipRender {
   /** Reads what is in it and decodes the first picture. Throws in words for the player where that cannot be done. */
   async open() {
     const { clip } = this;
+    const info = { gameWidth: 0, gameHeight: 0, startMs: clip.startMs, cams: clip.cams(), people: [], talk: [], presses: {}, emotes: [], entrances: [] };
+    const styles = new Map();
+    const skins = new Map();
+    const faces = [];
     let config = null;
     for (const p of clip.pieces) {
       if (p.kind === PIECE.Config) config = p;
@@ -73,26 +77,53 @@ export class ClipRender {
       else if (p.kind === PIECE.Cam) {
         if (!this.cams.has(p.track)) this.cams.set(p.track, []);
         this.cams.get(p.track).push(p);
-      } else if (p.kind === PIECE.Talk && p.data.length >= 4) {
-        this.talk.push({ ms: p.ms, slots: new DataView(p.data.buffer, p.data.byteOffset, 4).getUint32(0) });
+      } else if (p.kind === PIECE.Talk && p.data.length >= 4) info.talk.push(p.ms, new DataView(p.data.buffer, p.data.byteOffset, 4).getUint32(0));
+      else if (p.kind === PIECE.Pad) {
+        const state = readPad(p.data);
+        if (state) (info.presses[p.track] || (info.presses[p.track] = [])).push(p.ms, ...state);
+      } else if (p.kind === PIECE.Style) styles.set(p.track, readJson(p.data) || {});
+      else if (p.kind === PIECE.Skin) skins.set(p.track, p.data);
+      else if (p.kind === PIECE.Face) faces.push(p);
+      else if (p.kind === PIECE.Emote) {
+        const e = readJson(p.data);
+        if (e && typeof e.pack === 'string') info.emotes.push({ ms: p.ms, slot: p.track, pack: e.pack, index: e.index | 0, id: e.id | 0 });
+      } else if (p.kind === PIECE.Entrance) {
+        const e = readJson(p.data);
+        if (e && typeof e.entrance === 'string') info.entrances.push({ ms: p.ms, slot: p.track, entrance: e.entrance, name: String(e.name || ''), seed: e.seed | 0 });
       }
     }
     if (!this.pictures.length) throw new Error('There is no picture in this clip.');
-    this.people = clip.people().filter((p) => !p.leftOut);
-    this.slots = this.people.map((p) => p.slot);
-    this.camSlots = clip.cams();
+    for (const p of clip.people()) {
+      if (p.leftOut) continue;
+      const style = styles.get(p.slot) || {};
+      // Whatever is in a kept clip was checked before it went in (clips.js; the phone apps' core)
+      const read = style.shape && skins.has(p.slot) ? await readSkinBody(skins.get(p.slot)) : null;
+      let pad = style.shape ? { kind: 'colour', slot: p.slot, shape: style.shape, colour: style.colour || '', own: style.own || '' } : null;
+      if (read && read.skin) {
+        const shape = read.skin.shapes[style.shape] ? style.shape : 'ds';
+        pad = { kind: 'skin', slot: p.slot, shape, skin: read.skin, names: spriteNames(read.skin, shape), vb: read.skin.shapes[shape].vb, travel: read.skin.shapes[shape].travel };
+      }
+      info.people.push({ slot: p.slot, name: p.name, self: p.self, plate: style.plate || '', pad });
+    }
+    this.people = info.people;
     const inClip = this.pictures.filter((p) => p.ms >= clip.startMs && p.ms <= clip.endMs).length;
     this.fps = clip.length && inClip * 1000 / clip.length > 45 ? 60 : 30;
-    await Promise.all(clip.pieces.filter((p) => p.kind === PIECE.Face).map(async (p) => this.faces.set(p.track, await picture(p.data))));
-    this.icon = await fetch(this.logo).then((r) => r.blob()).then((b) => createImageBitmap(b)).catch(() => null);
+    await Promise.all(faces.map(async (p) => this.art.faces.set(p.track, await picture(p.data))));
+    this.art.iconPicture = await fetch(this.logo).then((r) => r.blob()).then((b) => createImageBitmap(b)).catch(() => null);
     const first = await this.frameAt(0);
     if (!first) throw new Error(this.problem || 'This browser cannot decode the picture of this clip.');
-    this.gameWidth = first.displayWidth;
-    this.gameHeight = first.displayHeight;
+    info.gameWidth = first.displayWidth;
+    info.gameHeight = first.displayHeight;
+    this.over = new ClipOver(info);
+    await this.art.open(info);
   }
 
-  scene(look) {
-    return layOutClip(look, this.gameWidth, this.gameHeight, this.camSlots, this.slots);
+  /** What mixClip() needs for this look: the volumes, who is silent, the sounds of the emotes and entrances. */
+  async sound(look) {
+    return {
+      game: look.game, voice: look.voices ? look.voice : 0, silent: look.noVoice,
+      extra: await this.art.extra(this.over.sounds(look), look.extra),
+    };
   }
 
   async configure(index) {
@@ -198,16 +229,14 @@ export class ClipRender {
 
   /**
    * One moment (of the clip's own clock) into a 2D context, `w` x `h` in the scene's shape.
-   * @param {{format, layout, cams, names, focus, mark}} look
+   * @param {object} look scene.js usualLook() @param {number} [from] where the video begins, for a text of its first seconds
    */
-  async draw(ctx, ms, look, w, h) {
-    const scene = this.scene(look);
+  async draw(ctx, ms, look, w, h, from = this.clip.startMs) {
+    const scene = this.over.layOut(look);
     const scale = w / scene.width;
+    await this.art.ready(scene, look, this.over.info, scale);
     const frame = await this.frameAt(Math.max(0, lastBefore(this.pictures, ms)));
-    const cams = new Map();
-    if (look.cams) {
-      for (const tile of scene.tiles) cams.set(tile.slot, await this.camAt(tile.slot, ms));
-    }
+    for (const tile of scene.tiles) this.art.cams.set(tile.slot, await this.camAt(tile.slot, ms));
     ctx.save();
     ctx.scale(scale, scale);
     ctx.imageSmoothingQuality = 'high';
@@ -232,12 +261,7 @@ export class ClipRender {
         ctx.drawImage(game, g.x, g.y, g.w, g.h);
       } else drawPart(ctx, frame, part, g);
     }
-    const at = lastBefore(this.talk, ms);
-    const talking = at >= 0 ? this.talk[at].slots : 0;
-    const talks = (slot) => slot < 32 && ((talking >>> slot) & 1) === 1;
-    for (const tile of scene.tiles) this.tile(ctx, tile, cams.get(tile.slot) || null, talks(tile.slot));
-    if (scene.names.h) this.names(ctx, scene.names, talks);
-    if (look.mark !== false) this.mark(ctx, scene.mark);
+    this.over.draw(ctx, ms, look, scale, this.art, from);
     ctx.restore();
   }
 
@@ -284,130 +308,12 @@ export class ClipRender {
     ctx.drawImage(this.shadeCanvas, 0, y - 80, scene.width, h + 160);
   }
 
-  person(slot) {
-    return this.people.find((p) => p.slot === slot) || null;
-  }
-
-  tile(ctx, tile, cam, talks) {
-    const { x, y, w, h } = tile.at;
-    const person = this.person(tile.slot);
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, h, tile.radius);
-    ctx.clip();
-    if (cam) {
-      // The whole tile full, the middle of the webcam's picture
-      const want = w / h;
-      const have = cam.width / cam.height;
-      const cw = want < have ? cam.height * want : cam.width;
-      const ch = want < have ? cam.height : cam.width / want;
-      ctx.drawImage(cam, (cam.width - cw) / 2, (cam.height - ch) / 2, cw, ch, x, y, w, h);
-    } else {
-      // No webcam at this moment: the player's own picture, or the name's first letter
-      const ground = ctx.createLinearGradient(x, y, x + w, y + h);
-      ground.addColorStop(0, '#2b215c');
-      ground.addColorStop(1, '#181234');
-      ctx.fillStyle = ground;
-      ctx.fillRect(x, y, w, h);
-      this.face(ctx, tile.slot, person, x + w / 2, y + h / 2, Math.min(w, h) * 0.23);
-    }
-    ctx.restore();
-    if (talks) {
-      const line = Math.max(2, w * 0.012);
-      ctx.strokeStyle = SPEAKING;
-      ctx.lineWidth = line;
-      ctx.beginPath();
-      ctx.roundRect(x + line / 2, y + line / 2, w - line, h - line, tile.radius);
-      ctx.stroke();
-    }
-    if (tile.text && person && person.name) {
-      const t = tile.text;
-      ctx.font = `800 ${t}px ${FONT}`;
-      ctx.textBaseline = 'middle';
-      const name = this.fit(ctx, person.name, w - t * 2.1);
-      const pw = ctx.measureText(name).width + t;
-      const ph = t * 1.45;
-      const px = x + t * 0.55;
-      const py = y + h - t * 0.55 - ph;
-      ctx.fillStyle = PLATE;
-      ctx.beginPath();
-      ctx.roundRect(px, py, pw, ph, t * 0.45);
-      ctx.fill();
-      ctx.fillStyle = talks ? '#7ff0c3' : '#ffffff';
-      ctx.fillText(name, px + t * 0.5, py + ph / 2 + t * 0.04);
-    }
-  }
-
-  face(ctx, slot, person, cx, cy, r) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.clip();
-    const face = this.faces.get(slot);
-    if (face) ctx.drawImage(face, cx - r, cy - r, r * 2, r * 2);
-    else {
-      ctx.fillStyle = '#7a3cf5';
-      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `800 ${r * 0.92}px ${FONT}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(person && person.name ? Array.from(person.name)[0].toUpperCase() : '?', cx, cy + r * 0.05);
-    }
-    ctx.restore();
-  }
-
-  fit(ctx, name, room) {
-    if (ctx.measureText(name).width <= room) return name;
-    const letters = Array.from(name);
-    while (letters.length > 1 && ctx.measureText(letters.join('') + '…').width > room) letters.pop();
-    return letters.join('') + '…';
-  }
-
-  /** Who played, in a row: their small pictures and names. */
-  names(ctx, box, talks) {
-    const { h } = box;
-    let x = box.x;
-    ctx.font = `800 ${h * 0.42}px ${FONT}`;
-    for (const person of this.people) {
-      if (!person.name) continue;
-      ctx.font = `800 ${h * 0.42}px ${FONT}`;
-      ctx.textBaseline = 'middle';
-      const w = h + ctx.measureText(person.name).width + h * 0.42;
-      if (x + w > box.x + box.w) break;
-      ctx.fillStyle = PLATE;
-      ctx.beginPath();
-      ctx.roundRect(x, box.y, w, h, h / 2);
-      ctx.fill();
-      this.face(ctx, person.slot, person, x + h / 2, box.y + h / 2, h * 0.4);
-      const on = talks(person.slot);
-      if (on) {
-        ctx.strokeStyle = SPEAKING;
-        ctx.lineWidth = h * 0.05;
-        ctx.beginPath();
-        ctx.arc(x + h / 2, box.y + h / 2, h * 0.4, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.fillStyle = on ? '#7ff0c3' : '#ffffff';
-      ctx.fillText(person.name, x + h * 0.98, box.y + h / 2 + h * 0.02);
-      x += w + h * 0.22;
-    }
-  }
-
-  mark(ctx, { x, y, h }) {
-    if (this.icon) ctx.drawImage(this.icon, x, y, h, h);
-    ctx.font = `800 ${h * 0.58}px ${FONT}`;
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.51)';
-    ctx.fillText('controltogether.com', x + h * 1.28, y + h / 2 + h * 0.035);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-    ctx.fillText('controltogether.com', x + h * 1.28, y + h / 2);
-  }
-
   close() {
     this.forget();
     if (this.decoder && this.decoder.state !== 'closed') this.decoder.close();
     this.decoder = null;
+    this.art.cams.clear();
+    this.art.close();
     for (const { image } of this.camShown.values()) if (image) image.close();
     this.camShown.clear();
   }

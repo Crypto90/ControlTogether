@@ -779,9 +779,17 @@ Item {
         onOpen: root.showGameNight()
     }
 
-    // Clips (docs/clips.md): the note that one was kept, and the page to cut it and make its video
-    ClipDialog {
-        id: clipDialog
+    // Clips (docs/clips.md): the note that one was kept, and the page to cut it and make its video, which is made
+    // when it first opens (a start need not wait for it)
+    property var clipDialog: null
+    Component {
+        id: clipDialogComponent
+        ClipDialog {
+            onOpened: {
+                clipNote.hide();
+                root.sessionClips = [];
+            }
+        }
     }
 
     ClipNote {
@@ -793,8 +801,11 @@ Item {
     /** One of the kept clips, the newest without an id. */
     function showClip(id) {
         const kept = Chiaki.clips.kept;
-        if (kept.length > 0)
-            clipDialog.show(id || kept[0].id);
+        if (kept.length === 0)
+            return;
+        if (!clipDialog)
+            clipDialog = clipDialogComponent.createObject(root);
+        clipDialog.show(id || kept[0].id);
     }
 
     /** The clips of this session that nobody has opened yet: said once more when it is over. */
@@ -811,14 +822,6 @@ Item {
         // Over the game the note is the stream view's (StreamView.qml)
         function onSaved(clip) {
             root.sessionClips = [clip].concat(root.sessionClips);
-        }
-    }
-
-    Connections {
-        target: clipDialog
-        function onOpened() {
-            clipNote.hide();
-            root.sessionClips = [];
         }
     }
 

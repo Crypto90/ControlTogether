@@ -16259,10 +16259,10 @@ TEST(clip_sound)
 	// Only a part of it, and without the voices or the game
 	CHECK(at(MixClip(clip, 1000, 1400, ClipSound()), 250) == 2000);
 	ClipSound quiet;
-	quiet.voices = false;
+	quiet.voice = 0;
 	CHECK(at(MixClip(clip, 0, 2000, quiet), 1250) == 0);
-	quiet.voices = true;
-	quiet.game = false;
+	quiet.voice = 100;
+	quiet.game = 0;
 	CHECK(at(MixClip(clip, 0, 2000, quiet), 500) == 0);
 	// Whoever asked to be left out is not heard
 	ClipPerson nova;
@@ -16297,62 +16297,54 @@ TEST(clip_sound)
 	}
 }
 
-TEST(clip_layouts)
+TEST(clip_keeps_presses_looks_and_emotes)
 {
-	const auto inside = [](const ClipScene &s) {
-		for(const ClipTile &t : s.tiles)
-		{
-			if(t.at.x < -0.5f || t.at.y < -0.5f || t.at.w < 100 || t.at.h < 60 || t.at.x + t.at.w > s.width + 0.5f || t.at.y + t.at.h > s.height + 0.5f)
-				return false;
-		}
-		for(size_t a = 0; a < s.tiles.size(); a++)
-		{
-			for(size_t b = a + 1; b < s.tiles.size(); b++)
-			{
-				const ClipRect &p = s.tiles[a].at, &q = s.tiles[b].at;
-				if(p.x < q.x + q.w - 1 && q.x < p.x + p.w - 1 && p.y < q.y + q.h - 1 && q.y < p.y + p.h - 1)
-					return false;
-			}
-		}
-		return s.game_part.x >= 0 && s.game_part.y >= 0 && s.game_part.x + s.game_part.w <= 1.001f && s.game_part.y + s.game_part.h <= 1.001f;
-	};
-	for(uint8_t n = 0; n <= 16; n++)
+	ClipBuffer::Limits limits;
+	limits.seconds = 2;
+	ClipBuffer buffer(limits);
+	PadState pad;
+	pad.buttons = 5;
+	pad.left_x = 32767;
+	pad.left_y = -32768;
+	pad.right_x = 200; // less than a step: at rest
+	buffer.Pad(1, pad, 900); // off: nothing
+	buffer.SetOn(true);
+	FeedClip(buffer, 1000, 1020, 1000);
+	ClipStyle style;
+	style.shape = "xb";
+	style.plate = "a\"b";
+	buffer.Style(1, style, 1000);
+	const uint8_t file[] = { 1, 2 };
+	buffer.Own(ClipPieceKind::Skin, 1, file, 2, 1000);
+	buffer.Own(ClipPieceKind::Skin, 1, nullptr, 0, 1000); // another look, without a skin
+	buffer.Pad(2, PadState(), 1000); // never touched: nothing
+	buffer.Pad(1, pad, 1010);
+	buffer.Emote(1, "free", 3, 77, 1010);
+	FeedClip(buffer, 1020, 6000, 1000);
+	pad.right_x = 100;
+	buffer.Pad(1, pad, 5000); // the same steps
+	pad.buttons = 0;
+	buffer.Pad(1, pad, 5500);
+	buffer.Entrance(2, "hello", "Leo", 3, 5600);
+	const auto clip = buffer.Take("", 0, 6000);
+	CHECK(clip != nullptr);
+	if(!clip)
+		return;
+	std::vector<const ClipPiece *> pads, emotes, entrances, styles, skins;
+	for(const ClipPiece &p : clip->pieces)
 	{
-		std::vector<uint8_t> slots;
-		for(uint8_t i = 0; i < n; i++)
-			slots.push_back(i);
-		for(ClipFormat format : { ClipFormat::Wide, ClipFormat::Upright })
-		{
-			for(ClipLayout layout : { ClipLayout::Friends, ClipLayout::Whole, ClipLayout::Game })
-			{
-				for(const auto &size : { std::pair<uint32_t, uint32_t>(1920, 1080), { 1280, 800 }, { 3440, 1440 }, { 1440, 1080 }, { 0, 0 } })
-				{
-					ClipChoice choice;
-					choice.format = format;
-					choice.layout = layout;
-					choice.focus = n / 16.0f;
-					CHECK(inside(LayOutClip(choice, size.first, size.second, slots, slots)));
-				}
-			}
-		}
+		(p.kind == ClipPieceKind::Pad ? pads : p.kind == ClipPieceKind::Emote ? emotes : p.kind == ClipPieceKind::Entrance ? entrances
+			: p.kind == ClipPieceKind::Style ? styles : skins).push_back(&p);
 	}
-	ClipChoice choice;
-	choice.format = ClipFormat::Upright;
-	const std::vector<uint8_t> four = { 0, 1, 2, 3 };
-	ClipScene s = LayOutClip(choice, 1920, 1080, four, four);
-	CHECK(s.width == 1080 && s.height == 1920 && s.tiles.size() == 4 && s.game.h == 1110 && !s.backdrop);
-	// Nobody has a webcam on: their own pictures; without pictures of them, the game alone
-	CHECK(LayOutClip(choice, 1920, 1080, {}, four).tiles.size() == 4);
-	choice.cams = false;
-	s = LayOutClip(choice, 1920, 1080, four, four);
-	CHECK(s.tiles.empty() && s.game.h == 1920 && s.names.h > 0);
-	choice.cams = true;
-	choice.layout = ClipLayout::Whole;
-	s = LayOutClip(choice, 1920, 1080, four, four);
-	CHECK(s.backdrop && s.game.h == 607.5f && s.tiles.size() == 4 && s.tiles[0].at.y < s.game.y && s.tiles[3].at.y > s.game.y);
-	choice.format = ClipFormat::Wide;
-	s = LayOutClip(choice, 1920, 1080, four, four);
-	CHECK(s.width == 1920 && s.game.w == 1920 && s.tiles.size() == 4 && s.tiles[3].at.x + s.tiles[3].at.w < 1920);
+	// Held since before the clip began: there at its beginning; let go in it
+	CHECK(pads.size() == 2 && pads[0]->ms == clip->start_ms && pads[0]->track == 1);
+	if(pads.size() == 2)
+		CHECK(*pads[0]->data == std::vector<uint8_t>({ 0, 0, 0, 5, 0, 0, 127, 0x81, 0, 0 }) && (*pads[1]->data)[3] == 0);
+	CHECK(emotes.empty()); // thrown before it began
+	CHECK(entrances.size() == 1 && entrances[0]->track == 2 && std::string(entrances[0]->data->begin(), entrances[0]->data->end()) == "{\"entrance\":\"hello\",\"name\":\"Leo\",\"seed\":3}");
+	CHECK(styles.size() == 1 && std::string(styles[0]->data->begin(), styles[0]->data->end()) == "{\"shape\":\"xb\",\"colour\":\"\",\"own\":\"\",\"plate\":\"a\\\"b\"}");
+	for(const ClipPiece *p : skins)
+		CHECK(p->kind != ClipPieceKind::Skin);
 }
 
 TEST(clip_mp4_takes_the_pictures_own_parameter_sets)

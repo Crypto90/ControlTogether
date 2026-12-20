@@ -43,8 +43,9 @@ adb shell am start -n $app/.MainActivity -a android.intent.action.VIEW -d "$invi
 for _ in $(seq 1 60); do grep -q "1 guest(s)" build/host-clips.log && break; sleep 1; done
 grep -q "1 guest(s)" build/host-clips.log || fail "the app did not join"
 logged "decoder started" 40 || fail "no picture"
-# What is to be in the clip: it keeps at most 30 seconds, this is enough for a video
-sleep 10
+# What is to be in the clip: it keeps at most 30 seconds, this is enough for a video. (It begins once the app's main
+# thread has seen the session: up to three seconds later in an emulator whose computer is busy)
+sleep 14
 adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_K
 line=$(logged "A clip of the last [0-9]+ seconds was kept" 20) || { shot failed; fail "no clip was kept"; }
 shot note

@@ -352,7 +352,7 @@ struct ct_session
 			want |= kWantMusic;
 		if(cams)
 			want |= kWantCams;
-		if(inputs || night_inputs)
+		if(inputs || night_inputs || clip_inputs)
 			want |= kWantInputs;
 		return static_cast<uint8_t>(want);
 	}
@@ -492,11 +492,18 @@ struct ct_session
 				w.person.left_out = !w.person.self && (p.media & kMediaNoStreams) != 0;
 				w.camera = (p.media & kMediaCamera) != 0;
 				w.avatar = p.avatar;
+				w.controller = p.controller;
+				w.look = p.look;
+				w.wears = p.wears;
 				people.push_back(std::move(w));
 			}
 		}
 		ctclip::People(people, [this](const BlobRef &ref) { return C()->Avatar(ref.hash); });
+		// Clips show what everybody presses: asked for while they are kept
+		if(clip_inputs.exchange(ctclip::On()) != ctclip::On())
+			ApplyWant();
 	}
+	std::atomic<bool> clip_inputs{false};
 
 	void OnState(const SessionState &s)
 	{
@@ -776,6 +783,7 @@ ClientCallbacks ct_session::Callbacks()
 	cb.on_emote = [s](const Emote &e) {
 		// Your game night counts it (coplay/highlights.h: the same feeling from two or more is a moment)
 		s->ears.Emote(e.slot, EmoteNightName(e.pack, e.index));
+		ctclip::Emote(e);
 		if(!s->cb.emote)
 			return;
 		Client *c = s->C();
@@ -795,6 +803,7 @@ ClientCallbacks ct_session::Callbacks()
 		// The buttons each player pressed, for the game night
 		for(const PlayerInput &p : in.players)
 			s->ears.Buttons(p.slot, p.buttons);
+		ctclip::Pads(in);
 		// Asked for by the night only: nothing for the display
 		if(!s->cb.inputs || !s->inputs_to_app)
 			return;

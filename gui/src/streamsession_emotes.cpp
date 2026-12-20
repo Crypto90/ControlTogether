@@ -10,9 +10,11 @@
 #include <settings.h>
 #include <supporterlinks.h>
 #include <keymouse.h>
+#include "clippieces.h"
 
 #include <coplay/ownership.h>
 #include <coplay/protocol.h>
+#include <coplay/socket.h>
 
 #include <QDateTime>
 #include <QKeyEvent>
@@ -107,6 +109,7 @@ void StreamSession::CoPlayOnEmote(const coplay::Emote &e)
 	// Your game night counts it, and two or more of the same feeling make a moment (coplay/highlights.h); a
 	// pack that came as data names its emotes' feelings itself
 	CoPlayNightEmote(e.slot, QString::fromStdString(coplay::EmoteNightName(e.pack, e.index)));
+	ClipPieces().Emote(static_cast<uint8_t>(e.slot), e.pack, e.index, e.id, coplay::NowMs());
 	emit coplayEmote(emote);
 }
 

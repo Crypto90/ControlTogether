@@ -33,6 +33,8 @@ class ClipsWeb(
     private val context: Context, private val first: String, private val supporter: Boolean,
     /** The tests (--es page clip_test): the clip's own pictures into a video at once (ctClips.test). */
     private val testing: Boolean = false,
+    /** The emote packs the player has: those can be put into a clip. */
+    private val packs: List<String> = listOf("free"),
     private val onClose: () -> Unit,
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -100,7 +102,7 @@ class ClipsWeb(
             kept.put(JSONObject().put("id", c.id).put("seconds", c.seconds)
                 .put("thumb", c.thumb?.let { "data:image/jpeg;base64," + Base64.encodeToString(it, Base64.NO_WRAP) } ?: ""))
         val o = JSONObject().put("kept", kept).put("id", first).put("supporter", supporter).put("look", Clips.look)
-            .put("save", true).put("share", true)
+            .put("packs", JSONArray(packs)).put("save", true).put("share", true)
             .put("cannot", "Making a video needs a newer Android System WebView. Update it in the Play Store.")
         js("ctClips.load($o)")
     }
@@ -122,8 +124,19 @@ class ClipsWeb(
                 "begin" -> work {
                     drop()
                     video = ClipNative.videoNew(Clips.file(m.optString("id")).path.toByteArray(), m.optInt("from"), m.optInt("to"),
-                        m.optBoolean("voices", true), m.optInt("width"), m.optInt("height"))
+                        m.optInt("width"), m.optInt("height"))
+                    if (video != 0L) ClipNative.videoLevels(video, m.optInt("game", 100), m.optInt("voice", 100), m.optInt("silent"))
                 }
+                // An emote's or an entrance's own sound
+                "sound" -> {
+                    val data = Base64.decode(m.optString("data"), Base64.DEFAULT)
+                    work { if (video != 0L) ClipNative.videoExtra(video, m.optInt("ms"), m.optInt("gain", 100), data) }
+                }
+                // What the players wear and threw, fetched and checked as for the display (HudWeb)
+                "plates" -> Plates.wantList { text -> js("ctClips.plates(${JSONObject.quote(text)})") }
+                "plateArtWanted" -> Plates.wanted(context, m) { js("ctClips.plateArt(${JSONObject.quote(it)})") }
+                "emotePackWanted" -> Emotes.wantPack(context, m.optString("pack")) { js("ctClips.emotePack(${JSONObject.quote(b64(it))})") }
+                "entranceWanted" -> Entrances.want(context, m.optString("entrance")) { js("ctClips.entrance(${JSONObject.quote(b64(it))})") }
                 "picture" -> {
                     val data = Base64.decode(m.optString("data"), Base64.DEFAULT)
                     val us = m.optLong("us")
@@ -142,6 +155,8 @@ class ClipsWeb(
             }
         }
     }
+
+    private fun b64(data: ByteArray) = Base64.encodeToString(data, Base64.NO_WRAP)
 
     private fun work(what: () -> Unit) {
         runCatching { worker.execute { runCatching(what).onFailure { android.util.Log.w("ControlTogether", "clip page", it) } } }

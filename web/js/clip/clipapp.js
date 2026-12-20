@@ -5,20 +5,30 @@
 // this page draws them and encodes the video's picture, and the app makes the sound and the MP4 of it
 // (ct_clip_video_*), saves it and opens its share sheet.
 //
-//   app -> page  ctClips.load({kept: [{id, thumb, seconds}], id, supporter, look, save, share, cannot})
-//                  the kept clips, the newest first, and the one to open; `look`: what was chosen last; whether
-//                  "Save video" and "Share…" are there; what to say where this system cannot make a video
+//   app -> page  ctClips.load({kept: [{id, thumb, seconds}], id, supporter, look, packs, save, share, cannot})
+//                  the kept clips, the newest first, and the one to open; `look`: what was chosen last; `packs`: the
+//                  emote packs the player has; whether "Save video" and "Share…" are there; what to say where this
+//                  system cannot make a video
+//   app -> page  ctClips.plates(text), plateArt(base64), emotePack(base64), entrance(base64)
+//                  what the page asked for ({type: 'plates'}, 'plateArtWanted', 'emotePackWanted', 'entranceWanted'),
+//                  fetched and checked by the app, as for the display (hudapp.js)
 //   app -> page  ctClips.made(ok)       the file after `end` is there, or could not be made
 //   app -> page  ctClips.done(words)    the video was saved or shared: what to say ("" for nothing)
 //   app -> page  ctClips.failed(words)  it could not be
 //   app -> page  ctClips.back()         the phone's Back: a video under way stops, else {type: 'close'}
 //   app -> page  ctClips.key(name)      a controller's button as a key (iPhone, iPad): ArrowUp…, Enter, Escape
 //   page -> app  {type: 'ready'}, {type: 'look', look}, {type: 'remove', id}, {type: 'close'}
-//                {type: 'begin', id, from, to, voices, width, height}, then for each picture in order
+//                {type: 'begin', id, from, to, width, height, game, voice, silent}: the volumes in percent, one bit for
+//                each slot that is not heard; {type: 'sound', ms, gain, data: base64} an emote's own sound (48 kHz,
+//                stereo, 16 bit) at a moment of the clip's clock; then for each picture in order
 //                {type: 'picture', us, key, data: base64} (Annex B), {type: 'end', us} or {type: 'stop'}
 //                {type: 'save' | 'share', name}  the video just made
 //                {type: 'opened', problem}  a clip is on the page, or why not, or why no video can be made (for the app's log)
 
+import { addEmotePack, readEmotePackBody, setEmotePackSource } from '../emotepacks.js';
+import { addEntrance, readEntranceBody, setEntranceSource } from '../entrancefiles.js';
+import { addPlates } from '../nameplates.js';
+import { addCheckedPlateArt, setPlateArtSource } from '../platesart.js';
 import { CLIP_KEY, Clip, PIECE } from './core.js';
 import { openClipDialog } from './dialog.js';
 
@@ -31,6 +41,19 @@ function post(message) {
     native.post(JSON.stringify(message));
   }
 }
+
+// The app fetches and checks them, for web views that cannot
+setEmotePackSource((pack) => post({ type: 'emotePackWanted', pack }));
+setPlateArtSource((id, part) => post({ type: 'plateArtWanted', id, part }));
+setEntranceSource((entrance) => post({ type: 'entranceWanted', entrance }));
+const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+
+/** The nameplates' list: a clip opens once it is here, or after a moment without it. */
+let platesHere = null;
+const plates = new Promise((resolve) => {
+  platesHere = resolve;
+  setTimeout(resolve, 1500);
+});
 
 export function base64(data) {
   let s = '';
@@ -48,7 +71,13 @@ let shown = null;
 const answer = () => new Promise((resolve, reject) => { waiting = { resolve, reject }; });
 
 const sink = {
-  begin: (o) => post({ type: 'begin', id: now, from: o.fromMs, to: o.toMs, voices: o.voices, width: o.width, height: o.height }),
+  begin: (o) => {
+    const { sound } = o;
+    post({ type: 'begin', id: now, from: o.fromMs, to: o.toMs, width: o.width, height: o.height, game: sound.game, voice: sound.voice,
+      silent: sound.silent.reduce((bits, slot) => bits | 1 << slot, 0) });
+    // The emotes' and entrances' own sounds, as samples: the app mixes them in
+    for (const e of sound.extra) post({ type: 'sound', ms: e.ms, gain: Math.round(e.gain), data: base64(new Uint8Array(e.samples.buffer, e.samples.byteOffset, e.samples.byteLength)) });
+  },
   picture: (data, us, key) => post({ type: 'picture', us, key, data: base64(data) }),
   end: (us) => {
     const done = answer();
@@ -71,7 +100,25 @@ function settle(how, what) {
 }
 
 window.ctClips = {
-  load(o) {
+  plates(text) {
+    try {
+      addPlates(JSON.parse(text).plates);
+    } catch (e) {
+      // none, then
+    }
+    platesHere();
+  },
+  plateArt(data) {
+    if (data) addCheckedPlateArt(data).catch(() => {});
+  },
+  emotePack(data) {
+    if (data) readEmotePackBody(bytes(data)).then((read) => read.pack && addEmotePack(read.pack));
+  },
+  entrance(data) {
+    if (data) readEntranceBody(bytes(data)).then((read) => read.entrance && addEntrance(read.entrance));
+  },
+  async load(o) {
+    await plates;
     kept = o.kept || [];
     if (open) open.element.remove();
     open = openClipDialog({
@@ -91,6 +138,7 @@ window.ctClips = {
       supporter: !!o.supporter,
       look: o.look || '',
       onLook: (look) => post({ type: 'look', look }),
+      packs: () => o.packs || ['free'],
       save: o.save === false ? null : then('save'),
       share: o.share === false ? null : then('share'),
       sink,
@@ -118,7 +166,7 @@ window.ctClips = {
     const pictures = shown.pieces.filter((p) => p.kind === PIECE.Video);
     const from = pictures.findIndex((p) => (p.flags & CLIP_KEY) && p.ms >= shown.startMs);
     const first = pictures[from];
-    sink.begin({ fromMs: first.ms, toMs: shown.endMs, voices: true, width: 1280, height: 720 });
+    sink.begin({ fromMs: first.ms, toMs: shown.endMs, sound: { game: 100, voice: 100, silent: [], extra: [] }, width: 1280, height: 720 });
     for (const p of pictures.slice(from)) {
       const key = (p.flags & CLIP_KEY) !== 0;
       const data = new Uint8Array((key ? config.length : 0) + p.data.length);
@@ -159,4 +207,5 @@ window.addEventListener('focus', () => {
   setTimeout(() => open && open.focus(), 50);
 });
 
+post({ type: 'plates' });
 post({ type: 'ready' });

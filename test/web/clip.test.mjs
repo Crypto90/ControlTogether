@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Clips on the page (web/js/clip/) against the app's own code (coplay/src/clip.cpp): what it wrote into
-// clip-vectors.json the page has to make alike, byte for byte: the kept clip's file, its sound, the MP4, the layouts.
+// clip-vectors.json the page has to make alike, byte for byte: the kept clip's file, its sound, the MP4.
 // Run with: node --test test/web/
 
 import assert from 'node:assert/strict';
@@ -34,7 +34,12 @@ function fed() {
   const tone = (frames, value) => new Float32Array(frames).fill(value / 32768);
   for (const [what, ms, ...more] of vectors.feed) {
     if (what === 'people') b.addPeople(PEOPLE, ms);
-    else if (what === 'face') b.addFace(more[0], unhex(more[1]), ms);
+    else if (what === 'face') b.addOwn(C.PIECE.Face, more[0], unhex(more[1]), ms);
+    else if (what === 'skin') b.addOwn(C.PIECE.Skin, more[0], unhex(more[1]), ms);
+    else if (what === 'style') b.addOwn(C.PIECE.Style, more[0], new TextEncoder().encode(JSON.stringify({ shape: more[1], colour: more[2], own: more[3], plate: more[4] })), ms);
+    else if (what === 'pad') b.addPad(more[0], { buttons: more[1], l2: more[2], r2: 0, lx: more[3], ly: 0, rx: 0, ry: more[4] }, ms);
+    else if (what === 'emote') b.addEvent(C.PIECE.Emote, more[0], { pack: more[1], index: more[2], id: more[3] }, ms);
+    else if (what === 'entrance') b.addEvent(C.PIECE.Entrance, more[0], { entrance: more[1], name: more[2], seed: more[3] }, ms);
     else if (what === 'config') b.addConfig(0, unhex(more[0]), ms);
     else if (what === 'video') b.addVideo(0, more[0], unhex(more[1]), ms);
     else if (what === 'cam') b.addCam(more[0], unhex(more[1]), ms);
@@ -57,13 +62,22 @@ test('a kept clip is the same file as the app\'s, and reads back', () => {
   assert.deepEqual([back.game, back.madeMs, back.startMs, back.endMs], ['Hollow Crown', 1790000000123, v.start, v.end]);
   assert.deepEqual(back.people().map((p) => p.name), ['Jörg', 'Nova', 'Leo']);
   assert.deepEqual(back.cams(), [1], 'Leo asked to be left out');
+  // What was pressed before the clip begins still holds then; an emote from before is over, one in it is there
+  const pads = back.pieces.filter((p) => p.kind === C.PIECE.Pad);
+  assert.equal(pads[0].ms, back.startMs);
+  assert.ok(pads.length > 30 && C.readPad(pads[5].data).length === 7);
+  assert.deepEqual(back.pieces.filter((p) => p.kind === C.PIECE.Emote).map((p) => C.readJson(p.data)), [{ pack: 'free', index: 2, id: 50 }]);
+  assert.deepEqual(back.pieces.filter((p) => p.kind === C.PIECE.Entrance).map((p) => C.readJson(p.data).name), ['Le"o\\ Jörg\n']);
+  assert.deepEqual(C.readJson(back.pieces.find((p) => p.kind === C.PIECE.Style).data), { shape: 'ds4', colour: 'PS5 (black)', own: 'PS4 (gold)', plate: 'galaxy' });
   for (const cut of [0, 5, 20, 40, file.length >> 1, file.length - 1]) assert.throws(() => C.Clip.read(file.subarray(0, cut)));
 });
 
 test('its sound is the app\'s, sample for sample', () => {
   const clip = fed().take('', 0, 5000);
   for (const v of vectors.sound) {
-    const mix = C.mixClip(clip, clip.startMs, clip.endMs, v);
+    const samples = Int16Array.from({ length: 9600 }, (_, i) => (i % 2 ? 3000 : -2500));
+    const more = v.more ? { silent: [1], extra: [{ ms: clip.startMs - 40, gain: 55, samples }, { ms: clip.startMs + 700, gain: 120, samples }] } : {};
+    const mix = C.mixClip(clip, clip.startMs, clip.endMs, { game: v.game, voice: v.voice, ...more });
     assert.equal(mix.length, v.samples);
     assert.deepEqual(v.some.map((_, i) => mix[i * 9601]), v.some);
     assert.equal(fnv(Array.from(mix, (x) => x & 0xffff)), v.fnv);
@@ -89,24 +103,6 @@ test('the MP4 is the app\'s, byte for byte', () => {
   assert.equal(hex(w.finish(2100000)), vectors.mp4);
   assert.deepEqual(nalUnits(Uint8Array.of(0, 0, 1, 5, 6, 0, 0, 0, 1, 7, 0, 0)), [[3, 2], [9, 1]]);
   assert.deepEqual(nalUnits(new Uint8Array(0)), []);
-});
-
-test('every format and layout is laid out as in the app', () => {
-  const close = (a, b, what) => [a.x, a.y, a.w, a.h].forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 0.01, `${what}: ${v} is not ${b[i]}`));
-  const upTo = (n) => Array.from({ length: n }, (_, i) => i);
-  for (const v of vectors.layouts) {
-    const s = C.layOutClip(v.choice, v.game[0], v.game[1], upTo(v.slots), upTo(v.people));
-    const what = JSON.stringify(v.choice) + ' ' + v.slots;
-    assert.deepEqual([s.width, s.height, s.backdrop, s.tiles.length], [...v.size, v.backdrop, v.tiles.length], what);
-    close(s.game, v.at, what + ' game');
-    close(s.part, v.part, what + ' part');
-    close(s.names, v.names, what + ' names');
-    close(s.mark, v.mark, what + ' mark');
-    s.tiles.forEach((t, i) => {
-      assert.deepEqual([t.slot, t.radius, t.text], [v.tiles[i][0], v.tiles[i][2], v.tiles[i][3]], what);
-      close(t.at, v.tiles[i][1], what + ' tile ' + i);
-    });
-  }
 });
 
 test('off it keeps nothing; a long stretch without a key frame grows only to its limit', () => {

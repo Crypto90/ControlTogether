@@ -1,0 +1,14 @@
+<RCC>
+  <!-- The page's own drawing code for clips (web/js/clip/scene.js and what it takes in): the app runs these very
+       files, in its windows (ClipDialog.qml) and for its videos (cliprender.cpp) -->
+  <qresource prefix="/clip/js">
+    <file alias="clip/scene.mjs">../../web/js/clip/scene.js</file>
+    <file alias="emotemotion.js">../../web/js/emotemotion.js</file>
+    <file alias="entrancemotion.js">../../web/js/entrancemotion.js</file>
+    <file alias="nameplates.js">../../web/js/nameplates.js</file>
+    <file alias="emotedraw.js">../../web/js/emotedraw.js</file>
+    <file alias="entrancedraw.js">../../web/js/entrancedraw.js</file>
+    <file alias="paddraw.js">../../web/js/paddraw.js</file>
+    <file alias="padshapes.js">../../web/js/padshapes.js</file>
+  </qresource>
+</RCC>

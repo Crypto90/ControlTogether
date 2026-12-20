@@ -547,6 +547,9 @@ struct ct_host
 		people[0].person.self = true;
 		people[0].camera = (host->LocalMedia() & kMediaCamera) != 0;
 		people[0].avatar = host->OwnAvatar();
+		people[0].controller = host->OwnController();
+		people[0].look = host->OwnLook();
+		people[0].wears = host->OwnWears();
 		for(const GuestInfo &g : guests)
 		{
 			ctclip::Who w;
@@ -555,6 +558,9 @@ struct ct_host
 			w.person.left_out = (g.media & kMediaNoStreams) != 0;
 			w.camera = (g.media & kMediaCamera) != 0;
 			w.avatar = g.avatar;
+			w.controller = g.controller;
+			w.look = g.look;
+			w.wears = g.wears;
 			people.push_back(std::move(w));
 		}
 		ctclip::People(people, [this](const BlobRef &ref) { return host->Avatar(ref.hash); });
@@ -1549,8 +1555,10 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	HostCallbacks hcb;
 	hcb.on_input_changed = [self] {
 		// Each player's buttons, for the game night (each newly pressed one counts once)
-		for(const PlayerInput &p : self->host->Inputs().players)
+		const InputsSnapshot inputs = self->host->Inputs();
+		for(const PlayerInput &p : inputs.players)
 			self->ears.Buttons(p.slot, p.buttons);
+		ctclip::Pads(inputs);
 		self->Mixed();
 	};
 	hcb.on_keyframe_needed = [self] {
@@ -1602,6 +1610,7 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	hcb.on_emote = [self](const Emote &e) {
 		// Your game night counts it (coplay/highlights.h: the same feeling from two or more is a moment)
 		self->ears.Emote(e.slot, EmoteNightName(e.pack, e.index));
+		ctclip::Emote(e);
 		if(!self->cb.emote)
 			return;
 		const std::string j = "{\"slot\":" + std::to_string(e.slot) + ",\"id\":" + std::to_string(e.id) + ",\"pack\":" + Js(e.pack)

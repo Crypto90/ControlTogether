@@ -73,6 +73,9 @@ class LiveEmotes : public QObject
 		/** An emote's picture (SVG) and its sound (MP3), for the overlay and the sounds; empty if not here. */
 		QByteArray Picture(const QString &pack, const QString &emote) const;
 		QByteArray Sound(const QString &pack, const QString &emote) const;
+		/** All of a pack that came: each emote's picture and sound; empty if it is not here. */
+		QHash<QString, QByteArray> Pictures(const QString &pack) const { return packs.value(pack).pictures; }
+		QHash<QString, QByteArray> Sounds(const QString &pack) const { return packs.value(pack).sounds; }
 
 	signals:
 		void changed();

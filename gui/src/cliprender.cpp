@@ -2,16 +2,19 @@
 
 #include "cliprender.h"
 
+#include "clipcanvas.h"
 #include "h264encoder.h"
+#include "skins.h"
+#include "sounddecoder.h"
 
 #include <QCoreApplication>
-#include <QFont>
-#include <QFontMetricsF>
-#include <QGuiApplication>
-#include <QLinearGradient>
+#include <QFile>
+#include <QJSEngine>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLoggingCategory>
 #include <QPainter>
-#include <QPainterPath>
 #include <QSemaphore>
 #include <QSvgRenderer>
 #include <QThread>
@@ -148,7 +151,7 @@ struct Between
 
 } // namespace
 
-QImage ClipFrameImage(const AVFrame *frame, const coplay::ClipRect &part, const QSize &size)
+QImage ClipFrameImage(const AVFrame *frame, const ClipPart &part, const QSize &size)
 {
 	const AVPixelFormat format = static_cast<AVPixelFormat>(frame->format);
 	const bool semi = format == AV_PIX_FMT_NV12 || format == AV_PIX_FMT_P010LE;
@@ -241,6 +244,477 @@ QImage ClipFrameImage(const AVFrame *frame, const coplay::ClipRect &part, const 
 	});
 	return image;
 }
+
+// ------------------------------------------------------------------ what is drawn over the game
+
+/** What scene.js draws with (its `art`): pictures from the clip and from ClipArt, each made once in the size needed. */
+class ClipArtView : public QObject
+{
+	Q_OBJECT
+
+	public:
+		ClipArtView(QJSEngine *engine) : engine(engine) {}
+		~ClipArtView() override { qDeleteAll(pictures); }
+
+		Q_INVOKABLE QJSValue face(int slot) { return Once(QStringLiteral("face/%1").arg(slot), [&] { return faces.value(slot); }); }
+		Q_INVOKABLE QJSValue icon()
+		{
+			return Once(QStringLiteral("icon"), [] { return Svg(Resource(QStringLiteral(":/icons/ui/app-icon.svg")), 128); });
+		}
+		Q_INVOKABLE QJSValue cam(int slot)
+		{
+			const auto it = cams.constFind(slot);
+			if(it == cams.constEnd())
+				return QJSValue::NullValue;
+			const auto after = std::upper_bound(it->begin(), it->end(), now, [](uint32_t v, const coplay::ClipPiece *p) { return v < p->ms; });
+			const coplay::ClipPiece *piece = after == it->begin() ? nullptr : *std::prev(after);
+			if(!piece || !piece->data || piece->data->empty())
+				return QJSValue::NullValue;
+			Cam &cache = cam_cache[slot];
+			if(cache.piece != piece)
+			{
+				cache.piece = piece;
+				const QImage image = QImage::fromData(piece->data->data(), static_cast<int>(piece->data->size()), "JPEG");
+				cache.picture.reset(image.isNull() ? nullptr : new ClipPicture(image));
+			}
+			return cache.picture ? Js(cache.picture.get()) : QJSValue(QJSValue::NullValue);
+		}
+		Q_INVOKABLE QJSValue sprite(const QJSValue &pad, const QString &name, double width)
+		{
+			const int w = Width(width);
+			const QString id = pad.property(QStringLiteral("id")).toString(), shape = pad.property(QStringLiteral("shape")).toString();
+			const double ratio = pad.property(QStringLiteral("ratio")).toNumber();
+			return Once(QStringLiteral("%1/%2/%3/%4").arg(id, shape, name).arg(w),
+				[&] { return skins::Render(skins::Store::Instance().Sprite(id, shape, name), QSize(w, static_cast<int>(std::lround(w * ratio)))); });
+		}
+		Q_INVOKABLE QJSValue padFile(const QJSValue &pad, const QString &folder, const QString &file, double width)
+		{
+			const double k = Width(width) / pad.property(QStringLiteral("natural")).toNumber();
+			const QString key = QStringLiteral("pad/%1/%2/%3").arg(folder, file).arg(k);
+			const auto known = files.constFind(key);
+			if(known != files.constEnd())
+				return *known;
+			const QString path = QStringLiteral(":/overlay/cryptopad/static/images/%1/%2").arg(folder, file);
+			QImage image;
+			if(file.endsWith(QLatin1String(".svg")))
+				image = Svg(Resource(path), 0, k);
+			else
+			{
+				const QImage whole(path);
+				if(!whole.isNull())
+					image = whole.convertToFormat(QImage::Format_ARGB32_Premultiplied).scaled(std::max(1, static_cast<int>(std::lround(whole.width() * k))),
+						std::max(1, static_cast<int>(std::lround(whole.height() * k))), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+			}
+			QJSValue out = QJSValue::NullValue;
+			if(!image.isNull())
+			{
+				out = engine->newObject();
+				out.setProperty(QStringLiteral("img"), Once(key, [&] { return image; }));
+				out.setProperty(QStringLiteral("k"), k);
+			}
+			files.insert(key, out);
+			return out;
+		}
+		Q_INVOKABLE QJSValue plate(const QString &id)
+		{
+			const auto known = plates.constFind(id);
+			if(known != plates.constEnd())
+				return *known;
+			QJSValue out = QJSValue::NullValue;
+			if(art && art->plate_numbers.contains(id))
+			{
+				out = engine->toScriptValue(art->plate_numbers.value(id));
+				for(const QString &part : { QStringLiteral("still"), QStringLiteral("small") })
+				{
+					QJSValue of = out.property(part);
+					of.setProperty(QStringLiteral("img"), Once(QStringLiteral("plate/%1/%2").arg(id, part), [&] { return art->plate_pictures.value(id + QLatin1Char('/') + part); }));
+				}
+			}
+			plates.insert(id, out);
+			return out;
+		}
+		Q_INVOKABLE QJSValue emote(const QString &pack, const QString &id)
+		{
+			return Once(QStringLiteral("emote/%1/%2").arg(pack, id), [&] {
+				const QString key = pack + QLatin1Char('/') + id;
+				return Svg(pack == QLatin1String("free") ? Resource(QStringLiteral(":/emotes/free/%1.svg").arg(id)) : art ? art->emotes.value(key) : QByteArray(), 384);
+			});
+		}
+		Q_INVOKABLE QJSValue entrance(const QString &id, const QString &piece)
+		{
+			return Once(QStringLiteral("entrance/%1/%2").arg(id, piece), [&] {
+				const QString key = id + QLatin1Char('/') + piece;
+				return Svg(id == QLatin1String("hello") ? Resource(QStringLiteral(":/entrances/hello/%1.svg").arg(piece)) : art ? art->pieces.value(key) : QByteArray(), 1024);
+			});
+		}
+		Q_INVOKABLE QString entranceFont(const QString &id) const { return art ? art->fonts.value(id) : QString(); }
+
+		/** Everything of ClipArt is asked for anew. */
+		void SetArt(std::shared_ptr<const ClipArt> to)
+		{
+			art = std::move(to);
+			plates.clear();
+			for(auto it = pictures.begin(); it != pictures.end();)
+			{
+				if(it.key().startsWith(QLatin1String("plate/")) || it.key().startsWith(QLatin1String("emote/")) || it.key().startsWith(QLatin1String("entrance/")))
+				{
+					delete it.value();
+					it = pictures.erase(it);
+				}
+				else
+					++it;
+			}
+		}
+
+		static QByteArray Resource(const QString &path)
+		{
+			QFile file(path);
+			return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+		}
+
+		QHash<int, QImage> faces;
+		QHash<int, std::vector<const coplay::ClipPiece *>> cams;
+		std::shared_ptr<const ClipArt> art;
+		/** The moment that is drawn, and how many pixels the scene's one is. */
+		uint32_t now = 0;
+		double scale = 1;
+
+	private:
+		struct Cam
+		{
+			const coplay::ClipPiece *piece = nullptr;
+			std::shared_ptr<ClipPicture> picture;
+		};
+
+		/** A drawing whose longer side has this many pixels, or `k` times its own size. */
+		static QImage Svg(const QByteArray &svg, int longest, double k = 1)
+		{
+			QSvgRenderer renderer(svg);
+			if(svg.isEmpty() || !renderer.isValid())
+				return QImage();
+			QSizeF size = renderer.defaultSize();
+			if(size.isEmpty())
+				size = QSizeF(100, 100);
+			size *= longest ? longest / std::max(size.width(), size.height()) : k;
+			QImage image(std::max(1, static_cast<int>(std::lround(size.width()))), std::max(1, static_cast<int>(std::lround(size.height()))), QImage::Format_ARGB32_Premultiplied);
+			image.fill(Qt::transparent);
+			QPainter p(&image);
+			p.setRenderHint(QPainter::Antialiasing);
+			renderer.render(&p, QRectF(QPointF(0, 0), size));
+			return image;
+		}
+		/** A few widths only, a little larger than drawn: a size that is tried out makes few pictures. */
+		int Width(double of) const
+		{
+			for(const int w : { 72, 96, 128, 168, 220, 290, 380, 500 })
+			{
+				if(w >= of * scale)
+					return w;
+			}
+			return 660;
+		}
+		QJSValue Js(ClipPicture *picture)
+		{
+			QJSEngine::setObjectOwnership(picture, QJSEngine::CppOwnership);
+			return engine->newQObject(picture);
+		}
+		QJSValue Once(const QString &key, const std::function<QImage()> &make)
+		{
+			auto it = pictures.find(key);
+			if(it == pictures.end())
+			{
+				const QImage image = make();
+				it = pictures.insert(key, image.isNull() ? nullptr : new ClipPicture(image));
+			}
+			return *it ? Js(*it) : QJSValue(QJSValue::NullValue);
+		}
+
+		QJSEngine *engine;
+		QHash<QString, ClipPicture *> pictures;
+		QHash<QString, QJSValue> files;
+		QHash<QString, QJSValue> plates;
+		QHash<int, Cam> cam_cache;
+};
+
+/** The page's scene.js at work for one clip, in an engine of its own. */
+class ClipScript
+{
+	public:
+		ClipScript(const coplay::Clip &clip, const QSize &game, std::shared_ptr<const ClipArt> art);
+
+		void SetArt(std::shared_ptr<const ClipArt> art);
+		const QString &Info() const { return info_text; }
+		/** The look's JSON as scene.js takes it. */
+		QJSValue Look(const QString &json);
+		QJSValue LayOut(const QString &look) { return Call(over, "layOut", { Look(look) }); }
+		void Draw(QImage &on, uint32_t ms, const QString &look, double scale, uint32_t from);
+		coplay::ClipSound Sound(const QString &look);
+
+	private:
+		QJSValue Call(QJSValue on, const char *what, const QJSValueList &arguments);
+		QJSValue Json(const QByteArray &json) { return parse.call({ QString::fromUtf8(json) }); }
+		QJSValue Module(const char *name);
+
+		const coplay::Clip &clip;
+		// In this order: what the engine has handed out goes before it does
+		QJSEngine engine;
+		ClipArtView view { &engine };
+		ClipCanvas probe { &engine };
+		std::unique_ptr<ClipContext> context;
+		std::vector<std::unique_ptr<ClipCanvas>> canvases;
+		QJSValue parse, over, scene, look;
+		QString look_text, info_text;
+		QHash<QString, std::shared_ptr<const std::vector<int16_t>>> sounds;
+
+		friend class ClipCanvasMaker;
+};
+
+/** document.createElement("canvas") for entrancedraw.js. */
+class ClipCanvasMaker : public QObject
+{
+	Q_OBJECT
+
+	public:
+		explicit ClipCanvasMaker(ClipScript *of) : of(of) {}
+		Q_INVOKABLE ClipCanvas *make()
+		{
+			of->canvases.push_back(std::make_unique<ClipCanvas>(&of->engine));
+			QJSEngine::setObjectOwnership(of->canvases.back().get(), QJSEngine::CppOwnership);
+			return of->canvases.back().get();
+		}
+
+	private:
+		ClipScript *of;
+};
+
+QJSValue ClipScript::Module(const char *name)
+{
+	const QJSValue m = engine.importModule(QStringLiteral(":/clip/js/") + QLatin1String(name));
+	if(m.isError())
+		qCWarning(chiakiGui).noquote() << "Clips:" << name << "line" << m.property(QStringLiteral("lineNumber")).toInt() << m.toString();
+	return m;
+}
+
+QJSValue ClipScript::Call(QJSValue on, const char *what, const QJSValueList &arguments)
+{
+	const QJSValue done = on.property(QLatin1String(what)).callWithInstance(on, arguments);
+	if(done.isError())
+		qCWarning(chiakiGui).noquote() << "Clips:" << what << done.property(QStringLiteral("fileName")).toString() << "line"
+			<< done.property(QStringLiteral("lineNumber")).toInt() << done.toString();
+	return done;
+}
+
+ClipScript::ClipScript(const coplay::Clip &clip, const QSize &game, std::shared_ptr<const ClipArt> art) : clip(clip)
+{
+	QJSEngine::setObjectOwnership(&view, QJSEngine::CppOwnership);
+	engine.globalObject().setProperty(QStringLiteral("Path2D"), engine.newQMetaObject(&ClipPath::staticMetaObject));
+	parse = engine.globalObject().property(QStringLiteral("JSON")).property(QStringLiteral("parse"));
+	scene = Module("clip/scene.mjs");
+	ClipCanvasMaker *maker = new ClipCanvasMaker(this);
+	maker->setParent(&view);
+	QJSValue make = engine.evaluate(QStringLiteral("(function(maker) { return function() { return maker.make(); }; })")).call({ engine.newQObject(maker) });
+	Call(Module("entrancedraw.js"), "setCanvasMaker", { make });
+	SetArt(std::move(art));
+
+	// ClipOver's `info`
+	QJSValue info = engine.newObject();
+	info.setProperty(QStringLiteral("gameWidth"), game.width());
+	info.setProperty(QStringLiteral("gameHeight"), game.height());
+	info.setProperty(QStringLiteral("startMs"), static_cast<double>(clip.start_ms));
+	const auto list = [this, &info](const char *name) {
+		QJSValue a = engine.newArray();
+		info.setProperty(QLatin1String(name), a);
+		return a;
+	};
+	const auto push = [](QJSValue &a, const QJSValue &v) { a.setProperty(static_cast<quint32>(a.property(QStringLiteral("length")).toUInt()), v); };
+	QJSValue cams = list("cams"), people = list("people"), talk = list("talk"), emotes = list("emotes"), entrances = list("entrances");
+	QJSValue presses = engine.newObject();
+	info.setProperty(QStringLiteral("presses"), presses);
+	for(const uint8_t slot : clip.Cams())
+		push(cams, slot);
+	QHash<int, QJsonObject> styles;
+	QHash<int, QString> skin_of;
+	QHash<int, QPair<QJSValue, quint32>> pressed;
+	quint32 talks = 0;
+	for(const coplay::ClipPiece &p : clip.pieces)
+	{
+		const bool has = p.data && !p.data->empty();
+		const QByteArray bytes = has ? QByteArray::fromRawData(reinterpret_cast<const char *>(p.data->data()), static_cast<qsizetype>(p.data->size())) : QByteArray();
+		const double ms = static_cast<double>(p.ms);
+		switch(p.kind)
+		{
+			case coplay::ClipPieceKind::Cam:
+				view.cams[p.track].push_back(&p);
+				break;
+			case coplay::ClipPieceKind::Talk:
+				if(has && bytes.size() >= 4)
+				{
+					const uint8_t *b = p.data->data();
+					talk.setProperty(talks++, ms);
+					talk.setProperty(talks++, static_cast<double>(static_cast<uint32_t>(b[0]) << 24 | b[1] << 16 | b[2] << 8 | b[3]));
+				}
+				break;
+			case coplay::ClipPieceKind::Face:
+				if(has)
+					view.faces[p.track] = QImage::fromData(bytes);
+				break;
+			case coplay::ClipPieceKind::Style:
+				styles[p.track] = QJsonDocument::fromJson(bytes).object();
+				break;
+			case coplay::ClipPieceKind::Skin:
+				// Checked again: the kept clip lay on the disk
+				if(has)
+					skin_of[p.track] = skins::Store::Instance().Add(QByteArray(bytes.constData(), bytes.size()));
+				break;
+			case coplay::ClipPieceKind::Pad:
+			{
+				if(bytes.size() < static_cast<qsizetype>(coplay::kClipPadSize))
+					break;
+				const uint8_t *b = p.data->data();
+				auto it = pressed.find(p.track);
+				if(it == pressed.end())
+				{
+					it = pressed.insert(p.track, { engine.newArray(), 0 });
+					presses.setProperty(static_cast<quint32>(p.track), it->first);
+				}
+				it->first.setProperty(it->second++, ms);
+				it->first.setProperty(it->second++, static_cast<double>(static_cast<uint32_t>(b[0]) << 24 | b[1] << 16 | b[2] << 8 | b[3]));
+				it->first.setProperty(it->second++, b[4]);
+				it->first.setProperty(it->second++, b[5]);
+				for(int i = 6; i < 10; i++)
+					it->first.setProperty(it->second++, static_cast<int8_t>(b[i]));
+				break;
+			}
+			case coplay::ClipPieceKind::Emote:
+			case coplay::ClipPieceKind::Entrance:
+			{
+				const bool emote = p.kind == coplay::ClipPieceKind::Emote;
+				QJsonObject o = QJsonDocument::fromJson(bytes).object();
+				if(o.value(emote ? QStringLiteral("pack") : QStringLiteral("entrance")).toString().isEmpty())
+					break;
+				o[QStringLiteral("ms")] = ms;
+				o[QStringLiteral("slot")] = p.track;
+				push(emote ? emotes : entrances, engine.toScriptValue(o));
+				break;
+			}
+			default:
+				break;
+		}
+	}
+	for(const coplay::ClipPerson &person : clip.People())
+	{
+		if(person.left_out)
+			continue;
+		const QJsonObject style = styles.value(person.slot);
+		const QString shape = style.value(QStringLiteral("shape")).toString(), skin = skin_of.value(person.slot);
+		QVariantMap pad;
+		if(!shape.isEmpty() && !skin.isEmpty())
+		{
+			const QVariantMap shapes = skins::Store::Instance().Describe(skin).value(QStringLiteral("shapes")).toMap();
+			const QString as = shapes.value(shape).toMap().value(QStringLiteral("sprites")).toStringList().isEmpty() ? QStringLiteral("ds") : shape;
+			const QVariantMap of = shapes.value(as).toMap();
+			const QVariantList box = of.value(QStringLiteral("vb")).toList();
+			if(box.size() == 4 && box.at(2).toDouble() > 0)
+				pad = { { QStringLiteral("kind"), QStringLiteral("skin") }, { QStringLiteral("id"), skin }, { QStringLiteral("shape"), as },
+					{ QStringLiteral("names"), of.value(QStringLiteral("sprites")) }, { QStringLiteral("vb"), box }, { QStringLiteral("travel"), of.value(QStringLiteral("travel")) },
+					{ QStringLiteral("ratio"), box.at(3).toDouble() / box.at(2).toDouble() } };
+		}
+		if(!shape.isEmpty() && pad.isEmpty())
+			pad = { { QStringLiteral("kind"), QStringLiteral("colour") }, { QStringLiteral("shape"), shape }, { QStringLiteral("colour"), style.value(QStringLiteral("colour")).toString() },
+				{ QStringLiteral("own"), style.value(QStringLiteral("own")).toString() },
+				{ QStringLiteral("natural"), shape == QLatin1String("ds4") ? 806 : shape == QLatin1String("xb") ? 750 : 807 } };
+		QVariantMap who = { { QStringLiteral("slot"), person.slot }, { QStringLiteral("name"), QString::fromStdString(person.name) }, { QStringLiteral("self"), person.self },
+			{ QStringLiteral("plate"), style.value(QStringLiteral("plate")).toString() } };
+		QJSValue js = engine.toScriptValue(who);
+		js.setProperty(QStringLiteral("pad"), pad.isEmpty() ? QJSValue(QJSValue::NullValue) : engine.toScriptValue(pad));
+		push(people, js);
+	}
+	info_text = engine.evaluate(QStringLiteral("(function(i) { return JSON.stringify(Object.assign({}, i, { presses: {}, talk: [], "
+		"people: i.people.map(function(p) { return { slot: p.slot, name: p.name, self: p.self, plate: p.plate, pad: p.pad ? { kind: p.pad.kind } : null }; }) })); })"))
+		.call({ info }).toString();
+	over = scene.property(QStringLiteral("ClipOver")).callAsConstructor({ info });
+	if(over.isError())
+		qCWarning(chiakiGui).noquote() << "Clips: scene.js" << over.toString();
+}
+
+void ClipScript::SetArt(std::shared_ptr<const ClipArt> art)
+{
+	if(art)
+	{
+		Call(Module("nameplates.js"), "addPlates", { Json(art->plates.isEmpty() ? QByteArray("[]") : art->plates) });
+		for(const QByteArray &pack : art->packs)
+			Call(Module("emotemotion.js"), "addPackData", { Json(pack) });
+		for(const QByteArray &entrance : art->entrances)
+			Call(Module("entrancemotion.js"), "addEntranceData", { Json(entrance) });
+	}
+	view.SetArt(std::move(art));
+}
+
+QJSValue ClipScript::Look(const QString &json)
+{
+	if(look.isUndefined() || json != look_text)
+	{
+		look_text = json;
+		look = Call(scene, "wholeLook", { json });
+	}
+	return look;
+}
+
+void ClipScript::Draw(QImage &on, uint32_t ms, const QString &json, double scale, uint32_t from)
+{
+	if(!context)
+	{
+		context = std::make_unique<ClipContext>(&engine, nullptr);
+		QJSEngine::setObjectOwnership(context.get(), QJSEngine::CppOwnership);
+	}
+	view.now = ms;
+	view.scale = scale;
+	context->Begin(&on);
+	context->scale(scale, scale);
+	Call(over, "draw", { engine.newQObject(context.get()), static_cast<double>(ms), Look(json), scale, engine.newQObject(&view), static_cast<double>(from) });
+	context->Begin(nullptr);
+}
+
+coplay::ClipSound ClipScript::Sound(const QString &json)
+{
+	const QJSValue of = Look(json);
+	const auto number = [&of](const char *name) { return of.property(QLatin1String(name)).toInt(); };
+	coplay::ClipSound out;
+	out.game = number("game");
+	out.voice = of.property(QStringLiteral("voices")).toBool() ? number("voice") : 0;
+	const QJSValue silent = of.property(QStringLiteral("noVoice"));
+	for(quint32 i = 0; i < silent.property(QStringLiteral("length")).toUInt(); i++)
+		out.silent.push_back(static_cast<uint8_t>(silent.property(i).toInt()));
+	const int extra = number("extra");
+	const QJSValue list = extra > 0 ? Call(over, "sounds", { of }) : QJSValue();
+	for(quint32 i = 0; i < list.property(QStringLiteral("length")).toUInt(); i++)
+	{
+		const QJSValue e = list.property(i);
+		const QString pack = e.property(QStringLiteral("pack")).toString(), id = e.property(QStringLiteral("id")).toString(), entrance = e.property(QStringLiteral("entrance")).toString();
+		const QString key = entrance.isEmpty() ? pack + QLatin1Char('/') + id : entrance;
+		auto it = sounds.find(key);
+		if(it == sounds.end())
+		{
+			QByteArray mp3 = view.art ? view.art->sounds.value(key) : QByteArray();
+			if(mp3.isEmpty() && pack == QLatin1String("free"))
+				mp3 = ClipArtView::Resource(QStringLiteral(":/sounds/emotes/free/%1.mp3").arg(id));
+			// An entrance that is not here is Pop in (scene.js draws it so too)
+			if(mp3.isEmpty() && !entrance.isEmpty())
+				mp3 = ClipArtView::Resource(QStringLiteral(":/sounds/entrances/hello.mp3"));
+			auto pcm = std::make_shared<sound::Pcm>();
+			QString error;
+			if(!mp3.isEmpty() && !sound::DecodeAll(mp3, pcm.get(), &error))
+				qCWarning(chiakiGui).noquote() << "Clips: the sound of" << key << "could not be decoded:" << error;
+			it = sounds.insert(key, pcm);
+		}
+		// As loud as in the session: the page's EmoteSounds and EntranceLayer, web/js/clip/art.js
+		if(!(*it)->empty())
+			out.extra.push_back({ static_cast<uint32_t>(std::max(0.0, e.property(QStringLiteral("ms")).toNumber())), extra * (entrance.isEmpty() ? 55 : 80) / 100, *it });
+	}
+	return out;
+}
+
+// ------------------------------------------------------------------ the pictures
 
 ClipRender::ClipRender() = default;
 
@@ -407,15 +881,11 @@ const AVFrame *ClipRender::FrameAt(int index)
 	return shown;
 }
 
-bool ClipRender::Open(std::shared_ptr<const coplay::Clip> of, QString *error)
+bool ClipRender::Open(std::shared_ptr<const coplay::Clip> of, QString *error, std::shared_ptr<const ClipArt> art)
 {
+	script.reset();
 	CloseDecoder();
 	pictures.clear();
-	cams.clear();
-	faces.clear();
-	talk.clear();
-	cam_cache.clear();
-	everybody.clear();
 	clip = std::move(of);
 	game_size = QSize();
 	const coplay::ClipPiece *config = nullptr;
@@ -423,42 +893,15 @@ bool ClipRender::Open(std::shared_ptr<const coplay::Clip> of, QString *error)
 	for(const coplay::ClipPiece &p : clip->pieces)
 	{
 		const bool has = p.data && !p.data->empty();
-		switch(p.kind)
+		if(p.kind == coplay::ClipPieceKind::Config)
+			config = has ? &p : nullptr;
+		else if(p.kind == coplay::ClipPieceKind::Video && has && (!pictures.empty() || (p.flags & coplay::kClipKey)))
 		{
-			case coplay::ClipPieceKind::Config:
-				config = has ? &p : nullptr;
-				break;
-			case coplay::ClipPieceKind::Video:
-				if(!has || (pictures.empty() && !(p.flags & coplay::kClipKey)))
-					break;
-				pictures.push_back({ config, &p });
-				if(p.ms >= clip->start_ms && p.ms <= clip->end_ms)
-					in_clip++;
-				break;
-			case coplay::ClipPieceKind::Cam:
-				cams[p.track].push_back({ static_cast<uint32_t>(p.ms), has ? &p : nullptr });
-				break;
-			case coplay::ClipPieceKind::Talk:
-				if(has && p.data->size() >= 4)
-					talk.emplace_back(static_cast<uint32_t>(p.ms), static_cast<uint32_t>((*p.data)[0]) << 24 | (*p.data)[1] << 16 | (*p.data)[2] << 8 | (*p.data)[3]);
-				break;
-			case coplay::ClipPieceKind::Face:
-				if(has)
-					faces[p.track] = QImage::fromData(p.data->data(), static_cast<int>(p.data->size()));
-				break;
-			default:
-				break;
+			pictures.push_back({ config, &p });
+			if(p.ms >= clip->start_ms && p.ms <= clip->end_ms)
+				in_clip++;
 		}
 	}
-	people.clear();
-	for(const coplay::ClipPerson &p : clip->People())
-	{
-		if(p.left_out)
-			continue;
-		people.push_back(p);
-		everybody.push_back(p.slot);
-	}
-	cam_slots = clip->Cams();
 	fps = clip->Length() && in_clip * 1000.0 / clip->Length() > 45 ? 60 : 30;
 	const AVFrame *first = FrameAt(0);
 	if(!first || first->width < 16)
@@ -468,77 +911,92 @@ bool ClipRender::Open(std::shared_ptr<const coplay::Clip> of, QString *error)
 		return false;
 	}
 	game_size = QSize(first->width, first->height);
-	if(icon.isNull())
-	{
-		icon = QImage(128, 128, QImage::Format_ARGB32_Premultiplied);
-		icon.fill(Qt::transparent);
-		QPainter p(&icon);
-		QSvgRenderer svg(QStringLiteral(":/icons/ui/app-icon.svg"));
-		svg.render(&p);
-	}
+	script = std::make_unique<ClipScript>(*clip, game_size, std::move(art));
 	return true;
 }
 
-coplay::ClipScene ClipRender::Scene(const ClipLook &look) const
+void ClipRender::SetArt(std::shared_ptr<const ClipArt> art)
 {
-	return coplay::LayOutClip(look.choice, static_cast<uint32_t>(game_size.width()), static_cast<uint32_t>(game_size.height()), cam_slots, everybody);
+	if(script)
+		script->SetArt(std::move(art));
 }
 
-QImage ClipRender::TilePicture(uint8_t slot, uint32_t ms)
+QVariantMap ClipRender::Scene(const QString &look)
 {
-	const auto it = cams.constFind(slot);
-	if(it == cams.constEnd())
-		return QImage();
-	const auto after = std::upper_bound(it->begin(), it->end(), ms, [](uint32_t v, const Shown &s) { return v < s.ms; });
-	if(after == it->begin())
-		return QImage();
-	const coplay::ClipPiece *piece = std::prev(after)->piece;
-	if(!piece)
-		return QImage();
-	CamCache &cache = cam_cache[slot];
-	if(cache.piece != piece)
+	return script->LayOut(look).toVariant().toMap();
+}
+
+QString ClipRender::Info() const
+{
+	return script ? script->Info() : QString();
+}
+
+ClipNeeds ClipNeeds::Of(const coplay::Clip &clip, const QString &look)
+{
+	ClipNeeds out;
+	const auto add = [](QSet<QString> &to, const QJsonValue &id, const char *free) {
+		if(!id.toString().isEmpty() && id.toString() != QLatin1String(free))
+			to.insert(id.toString());
+	};
+	for(const coplay::ClipPiece &p : clip.pieces)
 	{
-		cache.piece = piece;
-		cache.image = QImage::fromData(piece->data->data(), static_cast<int>(piece->data->size()), "JPEG");
+		if(!p.data || (p.kind != coplay::ClipPieceKind::Style && p.kind != coplay::ClipPieceKind::Emote && p.kind != coplay::ClipPieceKind::Entrance))
+			continue;
+		const QJsonObject o = QJsonDocument::fromJson(QByteArray::fromRawData(reinterpret_cast<const char *>(p.data->data()), static_cast<qsizetype>(p.data->size()))).object();
+		add(out.plates, o.value(QStringLiteral("plate")), "");
+		add(out.packs, o.value(QStringLiteral("pack")), "free");
+		add(out.entrances, o.value(QStringLiteral("entrance")), "hello");
 	}
-	return cache.image;
+	const QJsonArray added = QJsonDocument::fromJson(look.toUtf8()).object().value(QStringLiteral("added")).toArray();
+	for(const QJsonValue &e : added)
+		add(out.packs, e.toObject().value(QStringLiteral("pack")), "free");
+	return out;
 }
 
-QImage ClipRender::Draw(uint32_t ms, const ClipLook &look, const QSize &size)
+coplay::ClipSound ClipRender::Sound(const QString &look)
 {
-	const coplay::ClipScene scene = Scene(look);
+	return script->Sound(look);
+}
+
+QImage ClipRender::Draw(uint32_t ms, const QString &look, const QSize &size, uint32_t from_ms)
+{
+	const QJSValue scene = script->LayOut(look);
+	const int width = scene.property(QStringLiteral("width")).toInt(), height = scene.property(QStringLiteral("height")).toInt();
 	QImage out(size, QImage::Format_RGB32);
 	out.fill(QColor(8, 6, 26));
-	const double scale = static_cast<double>(size.width()) / scene.width;
-	const auto at = [scale](const coplay::ClipRect &r) {
-		const int x0 = static_cast<int>(std::lround(r.x * scale)), y0 = static_cast<int>(std::lround(r.y * scale));
-		return QRect(x0, y0, static_cast<int>(std::lround((r.x + r.w) * scale)) - x0, static_cast<int>(std::lround((r.y + r.h) * scale)) - y0);
+	if(width <= 0)
+		return out;
+	const double scale = static_cast<double>(size.width()) / width;
+	const auto four = [](const QJSValue &r) {
+		return ClipPart { r.property(QStringLiteral("x")).toNumber(), r.property(QStringLiteral("y")).toNumber(), r.property(QStringLiteral("w")).toNumber(), r.property(QStringLiteral("h")).toNumber() };
 	};
 
 	// The last picture at or before this moment
 	const auto after = std::upper_bound(pictures.begin(), pictures.end(), ms, [](uint32_t v, const Picture &p) { return v < p.piece->ms; });
 	const AVFrame *frame = FrameAt(std::max(0, static_cast<int>(after - pictures.begin()) - 1));
-
-	QPainter p(&out);
-	p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform | QPainter::TextAntialiasing);
 	if(frame)
 	{
-		if(scene.backdrop)
+		QPainter p(&out);
+		p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+		const bool backdrop = scene.property(QStringLiteral("backdrop")).toBool();
+		if(backdrop)
 		{
 			// The game once more behind everything: made small and large again it is soft, then darker
-			coplay::ClipRect part;
-			const double shape = static_cast<double>(scene.width) / scene.height * frame->height / frame->width;
-			part.w = static_cast<float>(std::min(1.0, shape));
-			part.h = static_cast<float>(std::min(1.0, 1 / shape));
+			ClipPart part;
+			const double shape = static_cast<double>(width) / height * frame->height / frame->width;
+			part.w = std::min(1.0, shape);
+			part.h = std::min(1.0, 1 / shape);
 			part.x = (1 - part.w) / 2;
 			part.y = (1 - part.h) / 2;
-			const QImage tiny = ClipFrameImage(frame, part, QSize(36, 36 * static_cast<int>(scene.height) / static_cast<int>(scene.width)));
+			const QImage tiny = ClipFrameImage(frame, part, QSize(36, 36 * height / width));
 			const QImage soft = tiny.scaled(tiny.size() * 4, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 			p.drawImage(out.rect(), soft);
 			p.fillRect(out.rect(), QColor(8, 6, 26, 130));
 		}
-		const QRect box = at(scene.game);
-		if(scene.backdrop)
+		const ClipPart game = four(scene.property(QStringLiteral("game")));
+		const int x0 = static_cast<int>(std::lround(game.x * scale)), y0 = static_cast<int>(std::lround(game.y * scale));
+		const QRect box(x0, y0, static_cast<int>(std::lround((game.x + game.w) * scale)) - x0, static_cast<int>(std::lround((game.y + game.h) * scale)) - y0);
+		if(backdrop)
 		{
 			// A soft edge of shadow above and below it
 			const int edge = std::max(2, static_cast<int>(std::lround(26 * scale)));
@@ -549,156 +1007,9 @@ QImage ClipRender::Draw(uint32_t ms, const ClipLook &look, const QSize &size)
 				p.fillRect(QRect(box.left(), box.bottom() + 1 + i, box.width(), 1), dark);
 			}
 		}
-		p.drawImage(box.topLeft(), ClipFrameImage(frame, scene.game_part, box.size()));
+		p.drawImage(box.topLeft(), ClipFrameImage(frame, four(scene.property(QStringLiteral("part"))), box.size()));
 	}
-
-	const auto who = [this](uint8_t slot) -> const coplay::ClipPerson * {
-		for(const coplay::ClipPerson &person : people)
-		{
-			if(person.slot == slot)
-				return &person;
-		}
-		return nullptr;
-	};
-	uint32_t talking = 0;
-	for(const auto &t : talk)
-	{
-		if(t.first <= ms)
-			talking = t.second;
-	}
-	const auto bold = [](double pixels) {
-		QFont font = QGuiApplication::font();
-		font.setPixelSize(std::max(1, static_cast<int>(std::lround(pixels))));
-		font.setWeight(QFont::ExtraBold);
-		return font;
-	};
-	const QColor speaking(52, 211, 153), plate(8, 6, 22, 184);
-
-	for(const coplay::ClipTile &tile : scene.tiles)
-	{
-		const QRect box = at(tile.at);
-		const double radius = tile.radius * scale;
-		QPainterPath shape;
-		shape.addRoundedRect(box, radius, radius);
-		const coplay::ClipPerson *person = who(tile.slot);
-		const bool talks = tile.slot < 32 && (talking >> tile.slot & 1);
-		p.save();
-		p.setClipPath(shape);
-		const QImage cam = look.choice.cams ? TilePicture(tile.slot, ms) : QImage();
-		if(!cam.isNull())
-		{
-			// The whole tile full, the middle of the webcam's picture
-			const double want = static_cast<double>(box.width()) / box.height(), have = static_cast<double>(cam.width()) / cam.height();
-			QRectF from(0, 0, cam.width(), cam.height());
-			if(want < have)
-				from = QRectF((cam.width() - cam.height() * want) / 2, 0, cam.height() * want, cam.height());
-			else
-				from = QRectF(0, (cam.height() - cam.width() / want) / 2, cam.width(), cam.width() / want);
-			p.drawImage(box, cam, from);
-		}
-		else
-		{
-			// No webcam at this moment: the player's own picture, or the name's first letter
-			QLinearGradient ground(box.topLeft(), box.bottomRight());
-			ground.setColorAt(0, QColor(43, 33, 92));
-			ground.setColorAt(1, QColor(24, 18, 52));
-			p.fillRect(box, ground);
-			const int side = static_cast<int>(std::min(box.width(), box.height()) * 0.46);
-			const QRect circle(box.center().x() - side / 2, box.center().y() - side / 2, side, side);
-			const QImage face = faces.value(tile.slot);
-			QPainterPath round;
-			round.addEllipse(circle);
-			p.setClipPath(round, Qt::IntersectClip);
-			if(!face.isNull())
-				p.drawImage(circle, face);
-			else
-			{
-				p.fillRect(circle, QColor(122, 60, 245));
-				p.setPen(Qt::white);
-				p.setFont(bold(side * 0.46));
-				p.drawText(circle, Qt::AlignCenter, person && !person->name.empty() ? QString::fromStdString(person->name).left(1).toUpper() : QStringLiteral("?"));
-			}
-		}
-		p.restore();
-		if(talks)
-		{
-			const double line = std::max(2.0, tile.at.w * scale * 0.012);
-			p.setPen(QPen(speaking, line));
-			p.setBrush(Qt::NoBrush);
-			p.drawRoundedRect(QRectF(box).adjusted(line / 2, line / 2, -line / 2, -line / 2), radius, radius);
-		}
-		if(tile.text > 0 && person && !person->name.empty())
-		{
-			const QFont font = bold(tile.text * scale);
-			const QFontMetricsF metrics(font);
-			const double in = tile.text * scale * 0.5, gap = tile.text * scale * 0.55;
-			const QString name = metrics.elidedText(QString::fromStdString(person->name), Qt::ElideRight, box.width() - 2 * gap - 2 * in);
-			const QRectF under(box.left() + gap, box.bottom() + 1 - gap - metrics.height() - in * 0.5, metrics.horizontalAdvance(name) + 2 * in, metrics.height() + in * 0.5);
-			p.setPen(Qt::NoPen);
-			p.setBrush(plate);
-			p.drawRoundedRect(under, tile.text * scale * 0.45, tile.text * scale * 0.45);
-			p.setPen(talks ? QColor(127, 240, 195) : QColor(Qt::white));
-			p.setFont(font);
-			p.drawText(under, Qt::AlignCenter, name);
-		}
-	}
-
-	if(scene.names.h > 0)
-	{
-		// Who played, in a row: their small pictures and names
-		double x = scene.names.x * scale;
-		const double y = scene.names.y * scale, h = scene.names.h * scale, end = (scene.names.x + scene.names.w) * scale;
-		const QFont font = bold(h * 0.42);
-		const QFontMetricsF metrics(font);
-		for(const coplay::ClipPerson &person : people)
-		{
-			const QString name = QString::fromStdString(person.name);
-			const double w = h + metrics.horizontalAdvance(name) + h * 0.42;
-			if(name.isEmpty())
-				continue;
-			if(x + w > end)
-				break;
-			const bool talks = person.slot < 32 && (talking >> person.slot & 1);
-			p.setPen(Qt::NoPen);
-			p.setBrush(plate);
-			p.drawRoundedRect(QRectF(x, y, w, h), h / 2, h / 2);
-			const QRectF circle(x + h * 0.1, y + h * 0.1, h * 0.8, h * 0.8);
-			const QImage face = faces.value(person.slot);
-			p.save();
-			QPainterPath round;
-			round.addEllipse(circle);
-			p.setClipPath(round);
-			if(!face.isNull())
-				p.drawImage(circle, face);
-			else
-				p.fillRect(circle, QColor(122, 60, 245));
-			p.restore();
-			if(talks)
-			{
-				p.setPen(QPen(speaking, std::max(1.5, h * 0.05)));
-				p.setBrush(Qt::NoBrush);
-				p.drawEllipse(circle);
-			}
-			p.setPen(talks ? QColor(127, 240, 195) : QColor(Qt::white));
-			p.setFont(font);
-			p.drawText(QRectF(x + h * 0.98, y, w - h, h), Qt::AlignVCenter | Qt::AlignLeft, name);
-			x += w + h * 0.22;
-		}
-	}
-
-	if(look.mark && scene.mark.h > 0)
-	{
-		const double h = scene.mark.h * scale, x = scene.mark.x * scale, y = scene.mark.y * scale;
-		p.drawImage(QRectF(x, y, h, h), icon);
-		const QFont font = bold(h * 0.58);
-		const QString words = QStringLiteral("controltogether.com");
-		const QRectF line(x + h * 1.28, y, size.width() - x - h * 1.28, h);
-		p.setFont(font);
-		p.setPen(QColor(0, 0, 0, 130));
-		p.drawText(line.translated(0, std::max(1.0, h * 0.035)), Qt::AlignVCenter | Qt::AlignLeft, words);
-		p.setPen(QColor(255, 255, 255, 240));
-		p.drawText(line, Qt::AlignVCenter | Qt::AlignLeft, words);
-	}
+	script->Draw(out, ms, look, scale, from_ms ? from_ms : clip->start_ms);
 	return out;
 }
 
@@ -767,13 +1078,15 @@ std::vector<uint8_t> MakeClipVideo(std::shared_ptr<const coplay::Clip> clip, con
 	};
 	ClipRender render;
 	QString why;
-	if(!render.Open(clip, &why))
+	if(!render.Open(clip, &why, video.art))
 		return fail(why);
 	const uint32_t from = std::max(video.from_ms, clip->start_ms), to = std::min(video.to_ms, clip->end_ms);
 	if(to < from + 200)
 		return fail(Words("There is nothing left of this clip."));
-	const coplay::ClipScene scene = render.Scene(video.look);
-	const QSize size(static_cast<int>(scene.width), static_cast<int>(scene.height));
+	const QVariantMap scene = render.Scene(video.look);
+	const QSize size(scene.value(QStringLiteral("width")).toInt(), scene.value(QStringLiteral("height")).toInt());
+	if(size.isEmpty())
+		return fail(Words("The video could not be encoded."));
 	const int fps = render.Fps();
 
 	H264Encoder encoder;
@@ -819,7 +1132,7 @@ std::vector<uint8_t> MakeClipVideo(std::shared_ptr<const coplay::Clip> clip, con
 					pps.assign(extra + unit.first, extra + unit.first + unit.second);
 			}
 		}
-		file.SetVideo(scene.width, scene.height, sps, pps);
+		file.SetVideo(static_cast<uint32_t>(size.width()), static_cast<uint32_t>(size.height()), sps, pps);
 	}
 
 	AVPacket *packet = av_packet_alloc();
@@ -836,7 +1149,7 @@ std::vector<uint8_t> MakeClipVideo(std::shared_ptr<const coplay::Clip> clip, con
 	bool broken = false;
 	for(int i = 0; i < count && !stop && !broken; i++)
 	{
-		const QImage image = render.Draw(from + static_cast<uint32_t>(static_cast<int64_t>(i) * 1000 / fps), video.look, size);
+		const QImage image = render.Draw(from + static_cast<uint32_t>(static_cast<int64_t>(i) * 1000 / fps), video.look, size, from);
 		if(av_frame_make_writable(encoder.frame) < 0)
 		{
 			broken = true;
@@ -882,7 +1195,7 @@ std::vector<uint8_t> MakeClipVideo(std::shared_ptr<const coplay::Clip> clip, con
 	}
 	if(sound && sound->extradata_size > 0)
 	{
-		const std::vector<int16_t> samples = coplay::MixClip(*clip, from, to, video.sound);
+		const std::vector<int16_t> samples = coplay::MixClip(*clip, from, to, render.Sound(video.look));
 		file.SetAudio(coplay::kClipRate, 2, std::vector<uint8_t>(sound->extradata, sound->extradata + sound->extradata_size),
 			static_cast<uint32_t>(std::max(0, sound->initial_padding)));
 		AVPacket *out = av_packet_alloc();
@@ -928,3 +1241,5 @@ std::vector<uint8_t> MakeClipVideo(std::shared_ptr<const coplay::Clip> clip, con
 		return fail(Words("The video could not be encoded."));
 	return done;
 }
+
+#include "cliprender.moc"

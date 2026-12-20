@@ -3,12 +3,14 @@
 // Clips (docs/clips.md): the last 30 seconds of a session, kept as the pieces they came in, and put
 // together as a video only when somebody makes one of it. One rule everywhere: the desktop app
 // (gui/src/clips.cpp), Android and iOS (mobile/core) use this; the page for web browsers has it in
-// JavaScript (web/js/clip/; test/web/clip.test.mjs checks that both read the same file, lay it out
-// alike and write the same MP4 from test/web/clip-vectors.json).
+// JavaScript (web/js/clip/; test/web/clip.test.mjs checks that both read the same file, mix it alike
+// and write the same MP4 from test/web/clip-vectors.json). What a clip looks like is one file for all,
+// web/js/clip/scene.js.
 //
 // The pieces: the game's picture as it was encoded, the sounds as 48 kHz samples (the game, and one
-// track for each player's voice), each webcam's JPEGs, and who is there. Nothing is drawn or encoded
-// while one plays, so a clip costs memory only, and the format and what is in it are chosen afterwards.
+// track for each player's voice), each webcam's JPEGs, who is there and how they look, what they press,
+// the emotes and the entrances. Nothing is drawn or encoded while one plays, so a clip costs memory only,
+// and the format and what is in it are chosen afterwards.
 
 #ifndef COPLAY_CLIP_H
 #define COPLAY_CLIP_H
@@ -45,6 +47,11 @@ enum class ClipPieceKind : uint8_t
 	People = 5, // who is there (WriteClipPeople)
 	Talk = 6,   // who talks: one bit for each slot, u32
 	Face = 7,   // a player's own picture (PNG or JPEG): slot in track
+	Pad = 8,    // what a player presses (WriteClipPad): slot in track
+	Style = 9,  // how a player looks, as JSON (ClipStyle): slot in track
+	Skin = 10,  // the file of the player's controller skin: slot in track
+	Emote = 11, // one thrown, {"pack", "index", "id"}: slot in track
+	Entrance = 12, // somebody came in, {"entrance", "name", "seed"}: slot in track
 };
 
 /** ClipPiece::flags of a picture that can be decoded on its own. */
@@ -74,6 +81,25 @@ struct ClipPerson
 
 std::vector<uint8_t> WriteClipPeople(const std::vector<ClipPerson> &people);
 bool ReadClipPeople(const uint8_t *data, size_t size, std::vector<ClipPerson> &people);
+
+/** How many bytes what a player presses takes: the buttons, the triggers, the sticks in 127 steps each way. */
+constexpr size_t kClipPadSize = 10;
+std::vector<uint8_t> WriteClipPad(const PadState &pad);
+
+/**
+ * How a player looks in the clip: the controller's shape ("ds", "ds4", "xb", "" for no controller), its free
+ * colour (as PlayerLook has them) where no skin comes with it (ClipPieceKind::Skin), and the nameplate.
+ */
+struct ClipStyle
+{
+	std::string shape;
+	std::string colour;
+	/** The PS4's or the Xbox controller's own colour, where the player chose one. */
+	std::string own;
+	std::string plate;
+
+	std::string Json() const;
+};
 
 /** The pieces of a kept clip, in the order they came. */
 struct Clip
@@ -127,7 +153,14 @@ class ClipBuffer
 		void Cam(uint8_t slot, const uint8_t *jpeg, size_t size, uint64_t now_ms);
 		void People(const std::vector<ClipPerson> &people, uint64_t now_ms);
 		void Talk(uint32_t slots, uint64_t now_ms);
-		void Face(uint8_t slot, const uint8_t *picture, size_t size, uint64_t now_ms);
+		void Face(uint8_t slot, const uint8_t *picture, size_t size, uint64_t now_ms) { Own(ClipPieceKind::Face, slot, picture, size, now_ms); }
+		/** What a player has in the whole clip, the last word counts: Face, Style or Skin. Without data: none. */
+		void Own(ClipPieceKind kind, uint8_t slot, const uint8_t *data, size_t size, uint64_t now_ms);
+		void Style(uint8_t slot, const ClipStyle &style, uint64_t now_ms);
+		/** What a player presses now; kept where it changed. */
+		void Pad(uint8_t slot, const PadState &pad, uint64_t now_ms);
+		void Emote(uint8_t slot, const std::string &pack, int index, uint32_t id, uint64_t now_ms);
+		void Entrance(uint8_t slot, const std::string &entrance, const std::string &name, int seed, uint64_t now_ms);
 
 		/** How far back the pictures reach now, at most Limits::seconds: 0 until a key frame came. */
 		uint32_t Ready(uint64_t now_ms) const;
@@ -149,6 +182,7 @@ class ClipBuffer
 		};
 
 		void Trim(uint64_t now_ms);
+		void Event(ClipPieceKind kind, uint8_t slot, const std::string &json, uint64_t now_ms);
 
 		mutable std::mutex mutex;
 		Limits limits;
@@ -161,16 +195,31 @@ class ClipBuffer
 		/** The last word about who is there, who talks, and each player's own picture: what still holds when it began. */
 		ClipPiece people;
 		ClipPiece talk;
-		std::map<uint8_t, ClipPiece> faces;
+		std::map<std::pair<ClipPieceKind, uint8_t>, ClipPiece> own;
 		std::map<uint8_t, ClipPiece> cams;
+		std::map<uint8_t, ClipPiece> pads;
+		std::map<uint8_t, std::vector<uint8_t>> pressed;
 };
 
 // ------------------------------------------------------------------ the sound
 
+/** An emote's or an entrance's own sound: 48 kHz, two channels, interleaved. */
+struct ClipExtra
+{
+	/** On the clip's clock. */
+	uint32_t ms = 0;
+	int gain = 100;
+	std::shared_ptr<const std::vector<int16_t>> samples;
+};
+
+/** The volumes, in percent. */
 struct ClipSound
 {
-	bool game = true;
-	bool voices = true;
+	int game = 100;
+	int voice = 100;
+	/** Who is not heard (slots). */
+	std::vector<uint8_t> silent;
+	std::vector<ClipExtra> extra;
 };
 
 /**
@@ -179,61 +228,6 @@ struct ClipSound
  * a stall is not stretched out. Nobody who is left out is heard.
  */
 std::vector<int16_t> MixClip(const Clip &clip, uint32_t from_ms, uint32_t to_ms, const ClipSound &sound);
-
-// ------------------------------------------------------------------ the picture
-
-enum class ClipFormat : uint8_t { Wide = 0, Upright = 1 };
-/** An upright clip's layouts; a wide one has the webcams over the game. */
-enum class ClipLayout : uint8_t { Friends = 0, Whole = 1, Game = 2 };
-
-struct ClipRect
-{
-	float x = 0, y = 0, w = 0, h = 0;
-};
-
-struct ClipTile
-{
-	uint8_t slot = 0;
-	ClipRect at;
-	float radius = 0;
-	/** The height of the name's letters in it, 0: no name. */
-	float text = 0;
-};
-
-/** Where everything is in a clip's picture, in its own pixels (1920 x 1080 or 1080 x 1920). */
-struct ClipScene
-{
-	uint32_t width = 1920;
-	uint32_t height = 1080;
-	/** The game: where it is, and which part of it (of 0 to 1 each way). */
-	ClipRect game;
-	ClipRect game_part;
-	/** The game again behind everything, blurred and darker (Whole). */
-	bool backdrop = false;
-	/** The webcams; without one, the players' own pictures (Friends with no webcam at all). */
-	std::vector<ClipTile> tiles;
-	/** The players' names with their small pictures, in a row from here (Game); none when h is 0. */
-	ClipRect names;
-	/** Where the icon and "controltogether.com" begin: the left and the bottom of it, and its height. */
-	ClipRect mark;
-};
-
-struct ClipChoice
-{
-	ClipFormat format = ClipFormat::Wide;
-	ClipLayout layout = ClipLayout::Friends;
-	bool cams = true;
-	bool names = true;
-	/** Which part of the game an upright clip shows where it cannot show all of it: 0 left, 0.5 the middle, 1 right. */
-	float focus = 0.5f;
-};
-
-/**
- * Where everything goes. `cams`: the slots with a webcam in this clip, `people`: everybody in it
- * (without those left out), both in the order they are shown; the game's size in pixels.
- */
-ClipScene LayOutClip(const ClipChoice &choice, uint32_t game_width, uint32_t game_height,
-	const std::vector<uint8_t> &cams, const std::vector<uint8_t> &people);
 
 // ------------------------------------------------------------------ the file
 

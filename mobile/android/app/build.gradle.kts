@@ -36,7 +36,7 @@ val copyWeb by tasks.registering(Sync::class) {
         include("friends.html", "hud.html", "looks.html", "keys.html", "clip.html", "padpicture.html", "css/**", "js/**", "fonts/**", "img/**", "pad/**")
         // The emotes' sounds (the display plays them, web/js/emotes.js), the app's own small sounds (CtSound) and the
         // controller presses' (web/js/presssounds.js)
-        include("sounds/emotes/**", "sounds/*.flac")
+        include("sounds/emotes/**", "sounds/entrances/**", "sounds/*.flac")
         include("sounds/presses/presses.mp3", "sounds/presses/presses.json")
         // Going live (web/js/live/bridge.js): its five pages
         include("live.html", "livesettings.html", "livescene.html", "livealerts.html", "livetwitch.html", "looknotice.html")

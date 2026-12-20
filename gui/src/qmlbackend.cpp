@@ -550,6 +550,12 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // The premium entrances' drawings and sounds, fetched and kept (docs/entrances.md)
     live_entrances = new LiveEntrances(this);
     startupmarks::Mark("the entrances kept");
+    // Clips show the nameplates, emotes and entrances of their session with them
+    clip_shelf->SetArtSource([this](const ClipNeeds &needs) { return CollectClipArt(needs, live_emotes, live_entrances, live_plate_art, live_skins); });
+    connect(live_emotes, &LiveEmotes::changed, clip_shelf, &Clips::artChanged);
+    connect(live_entrances, &LiveEntrances::changed, clip_shelf, &Clips::artChanged);
+    connect(live_plate_art, &LivePlateArt::changed, clip_shelf, &Clips::artChanged);
+    connect(live_skins, &LiveSkins::changed, clip_shelf, &Clips::artChanged);
     // A look that came out while the app runs (the store list has a new one): the lists of its skin, nameplate,
     // emote pack and entrance at once, not hours later
     connect(live_scenes, &LiveScenes::looksReleased, this, [this]() {

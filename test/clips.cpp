@@ -73,6 +73,12 @@ static bool Feed()
 	const QByteArray jpeg = JpegOf(cam);
 	for(int i = 0; i < 50; i++)
 		pieces.Cam(1, reinterpret_cast<const uint8_t *>(jpeg.constData()), static_cast<size_t>(jpeg.size()), begin + static_cast<uint64_t>(i) * 100);
+	coplay::ClipStyle style;
+	style.shape = "ds";
+	pieces.Style(1, style, begin);
+	coplay::PadState pad;
+	pad.buttons = 1;
+	pieces.Pad(1, pad, begin + 1000);
 	const std::vector<int16_t> tone(960 * 2, 3000);
 	for(int i = 0; i < 250; i++)
 	{
@@ -142,13 +148,23 @@ int main(int argc, char **argv)
 		Clips clips(&settings);
 		CHECK(clips.kept().size() == 1 && clips.kept().value(0).toMap().value("id") == newest);
 		CHECK(!clips.open("../" + newest) && !clips.open("1"));
+		QStringList asked;
+		clips.SetArtSource([&asked](const ClipNeeds &needs) {
+			asked << QStringList(needs.packs.begin(), needs.packs.end());
+			return std::make_shared<const ClipArt>();
+		});
 		ClipEditor *e = clips.open(newest);
 		CHECK(e && Wait([&] { return e->ready(); }));
 		if(!e)
 			return 1;
 		CHECK(e->game() == "Hollow: Crown" && e->people() == "Nova and Leo" && e->problem().isEmpty());
 		CHECK(e->length() >= 4900 && e->length() <= 12500 && e->from() == 0 && e->to() == e->length());
-		CHECK(e->hasCams() && e->hasVoices());
+		// Everybody in it, oneself first, with what there is of them
+		const QVariantList players = e->players();
+		CHECK(players.size() == 3 && players.value(0).toMap().value("self").toBool() && players.value(1).toMap().value("name") == "Nova");
+		CHECK(players.value(1).toMap().value("cam").toBool() && players.value(1).toMap().value("voice").toBool() && players.value(1).toMap().value("pad").toBool());
+		CHECK(!players.value(2).toMap().value("cam").toBool() && !players.value(2).toMap().value("pad").toBool());
+		CHECK(e->info().contains("\"gameWidth\":640") && e->info().contains("Nova"));
 		CHECK(Wait([&] { return !e->Image().isNull() && e->strip().size() == 12 && e->layouts().size() == 3; }));
 		CHECK(e->Image().size() == QSize(1280, 720));
 		// The cut: never less than a second, never out of the clip
@@ -162,18 +178,21 @@ int main(int argc, char **argv)
 		CHECK(e->to() == e->length());
 		e->setFrom(-5);
 		CHECK(e->from() == 0);
-		// Its choices are kept for the next one; the mark is a member's to leave out
-		e->setFormat(1);
-		e->setLayout(2);
-		CHECK(e->focusMatters() && Wait([&] { return e->Image().size() == QSize(720, 1280); }));
-		e->setLayout(1);
-		CHECK(!e->focusMatters());
-		e->setMark(false);
-		CHECK(e->mark() && !e->mayLeaveOutMark());
-		e->setFocus(7);
-		CHECK(e->focus() == 1);
-		e->setFormat(9);
-		CHECK(e->format() == 1);
+		// What it shows: an upright one is drawn upright; the mark is a member's to leave out
+		e->setLook(R"({"format":1,"layout":2})");
+		CHECK(Wait([&] { return e->Image().size() == QSize(720, 1280); }));
+		e->setLook(R"({"format":1,"mark":false})");
+		CHECK(e->look().contains("\"mark\":true") && !e->mayLeaveOutMark());
+		e->keep("{\"format\":1}");
+		CHECK(settings.look == "{\"format\":1}" && e->savedLook() == settings.look);
+		// A pack it needs is asked for once; when more of it came, again
+		CHECK(asked.isEmpty());
+		e->setLook(R"({"format":1,"added":[{"pack":"pirates","index":1,"ms":500,"x":0.5,"y":0.5,"size":1}]})");
+		CHECK(asked == QStringList({ "pirates" }));
+		e->setLook(R"({"format":1,"zoom":2,"added":[{"pack":"pirates","index":1,"ms":500,"x":0.7,"y":0.5,"size":1}]})");
+		CHECK(asked.size() == 1);
+		emit clips.artChanged();
+		CHECK(Wait([&] { return asked.size() == 2; }));
 		// It plays on its own clock and stops where the cut ends, back at its beginning
 		e->setTo(1200);
 		e->play();
@@ -211,9 +230,9 @@ int main(int argc, char **argv)
 		// A member: the mark may go, and last time's choices are there
 		settings.supporter_key = "member";
 		e = clips.open(newest);
-		CHECK(e->format() == 1 && e->layout() == 1 && e->mayLeaveOutMark());
-		e->setMark(false);
-		CHECK(!e->mark());
+		CHECK(e->savedLook() == "{\"format\":1}" && e->mayLeaveOutMark());
+		e->setLook(R"({"mark":false})");
+		CHECK(e->look() == R"({"mark":false})");
 		// Closed at once, while it still reads
 		delete e;
 		// A file that is damaged
