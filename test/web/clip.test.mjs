@@ -135,3 +135,25 @@ test('an MP4 takes the first picture\'s own parameter sets, and no filler', () =
   assert.ok(made.includes(Buffer.from([0x67, 0x64, 0, 0x2a, 0xcc])) && made.includes(Buffer.from([0x68, 0xdd])));
   assert.ok(!made.includes(Buffer.from([0x67, 0x64, 0, 0x2a, 0xaa])) && !made.includes(Buffer.from([0x0c, 0xff, 0xff])));
 });
+
+test('pictures an encoder reordered are shown at their own time, as clip.cpp writes it', () => {
+  const file = new Mp4Writer();
+  file.setVideo(1280, 720);
+  const shown = [0, 3, 1, 2, 6, 4, 5];
+  shown.forEach((at, i) => file.addVideo(Uint8Array.from([...(i ? [] : [0, 0, 0, 1, 0x67, 0x64, 0, 0x2a, 0xaa, 0, 0, 0, 1, 0x68, 0xbb]), 0, 0, 0, 1, i ? 0x41 : 0x65, i, 9]), at * 100000, i * 100000, !i));
+  const made = Buffer.from(file.finish(700000));
+  const runs = (type) => {
+    const at = made.indexOf(type) + 4;
+    const out = [];
+    for (let r = 0; r < made.readUInt32BE(at + 4); r++) for (let n = made.readUInt32BE(at + 8 + r * 8); n; n--) out.push(made.readUInt32BE(at + 12 + r * 8));
+    return out;
+  };
+  const begins = made.readUInt32BE(made.indexOf('elst') + 16);
+  let decoded = 0;
+  const steps = runs('stts');
+  assert.deepEqual(runs('ctts').map((offset, i) => {
+    const at = decoded + offset - begins;
+    decoded += steps[i];
+    return at / 9000;
+  }), shown);
+});

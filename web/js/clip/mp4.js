@@ -139,11 +139,10 @@ export class Mp4Writer {
       data.set(annexb.subarray(begin, begin + length), at + 4);
       at += 4 + length;
     }
-    let pts = Math.trunc(ptsUs * VIDEO_SCALE / 1000000);
+    const pts = Math.trunc(ptsUs * VIDEO_SCALE / 1000000);
     let dts = Math.trunc(dtsUs * VIDEO_SCALE / 1000000);
     const last = this.video[this.video.length - 1];
     if (last && dts <= last.dts) dts = last.dts + 1;
-    if (pts < dts) pts = dts;
     this.video.push({ data, pts, dts, key });
     return true;
   }
@@ -157,9 +156,12 @@ export class Mp4Writer {
     const { video, audio } = this;
     if (!video.length || !this.sps || this.sps.length < 4 || !this.pps || !this.pps.length) return null;
     const s = audio.length && this.sound ? this.sound : null;
+    // Pictures an encoder reordered are decoded that much earlier, as in clip.cpp
+    const late = video.reduce((most, x) => Math.max(most, x.dts - x.pts), 0);
+    for (const x of video) x.dts -= late;
     const first = video[0].dts;
     const end = Math.max(Math.trunc(endUs * VIDEO_SCALE / 1000000), video[video.length - 1].dts + 1);
-    const movieMs = Math.trunc((end - first) * 1000 / VIDEO_SCALE);
+    const movieMs = Math.trunc((end - first - late) * 1000 / VIDEO_SCALE);
 
     // Half a second of pictures, then of sound, in turn
     const order = [];

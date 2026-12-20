@@ -16394,6 +16394,42 @@ TEST(clip_mp4_takes_the_pictures_own_parameter_sets)
 	CHECK(holds(plain.Finish(16667), said_sps));
 }
 
+TEST(clip_mp4_shows_reordered_pictures_at_their_time)
+{
+	// I P B B P B B, decoding counted from zero as AMD's encoder on Windows does: shown 0 3 1 2 6 4 5
+	const int shown[] = { 0, 3, 1, 2, 6, 4, 5 };
+	Mp4Writer writer;
+	writer.SetVideo(1280, 720, {}, {});
+	for(int i = 0; i < 7; i++)
+	{
+		const auto picture = ClipPicture(i == 0, static_cast<uint8_t>(i), 60);
+		CHECK(writer.AddVideo(picture.data(), picture.size(), shown[i] * 100000, i * 100000, i == 0));
+	}
+	const std::vector<uint8_t> file = writer.Finish(700000);
+	const auto u32 = [&file](size_t at) { return static_cast<uint32_t>(file[at] << 24 | file[at + 1] << 16 | file[at + 2] << 8 | file[at + 3]); };
+	const auto box = [&file](const std::string &type) {
+		return static_cast<size_t>(std::search(file.begin(), file.end(), type.begin(), type.end()) - file.begin()) + 4;
+	};
+	// Each picture's time: the decoding steps and its offset, less where the edit list begins
+	const auto runs = [&](const std::string &type) {
+		std::vector<int64_t> out;
+		const size_t at = box(type);
+		for(uint32_t r = 0; r < u32(at + 4); r++)
+			out.insert(out.end(), u32(at + 8 + r * 8), u32(at + 12 + r * 8));
+		return out;
+	};
+	const std::vector<int64_t> steps = runs("stts"), offsets = runs("ctts");
+	CHECK(steps.size() == 7 && offsets.size() == 7);
+	const int64_t begins = u32(box("elst") + 12);
+	CHECK(u32(box("elst") + 8) == 700); // as long as it is shown, in milliseconds
+	int64_t decoded = 0;
+	for(size_t i = 0; i < 7 && steps.size() == 7 && offsets.size() == 7; i++)
+	{
+		CHECK(decoded + offsets[i] - begins == shown[i] * 9000);
+		decoded += steps[i];
+	}
+}
+
 TEST(clip_mp4)
 {
 	Mp4Writer none;

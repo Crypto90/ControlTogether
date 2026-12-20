@@ -806,8 +806,6 @@ bool Mp4Writer::AddVideo(const uint8_t *annexb, size_t size, int64_t pts_us, int
 	// Each is decoded after the one before, whatever the encoder's clock said
 	if(!video.empty() && s.dts <= video.back().dts)
 		s.dts = video.back().dts + 1;
-	if(s.pts < s.dts)
-		s.pts = s.dts;
 	s.key = key;
 	video.push_back(std::move(s));
 	return true;
@@ -863,9 +861,16 @@ std::vector<uint8_t> Mp4Writer::Finish(int64_t end_us)
 	if(video.empty() || sps.size() < 4 || pps.empty())
 		return {};
 	const bool sound = !audio.empty() && rate && !audio_config.empty();
+	// An encoder that reorders its pictures may count decoding from zero too: then it all is decoded that much
+	// earlier, and each picture is shown when it was taken
+	int64_t late = 0;
+	for(const Sample &s : video)
+		late = std::max(late, s.dts - s.pts);
+	for(Sample &s : video)
+		s.dts -= late;
 	const int64_t first = video.front().dts;
 	const int64_t end = std::max(end_us * kMp4VideoScale / 1000000, video.back().dts + 1);
-	const uint32_t movie_ms = static_cast<uint32_t>((end - first) * 1000 / kMp4VideoScale);
+	const uint32_t movie_ms = static_cast<uint32_t>((end - first - late) * 1000 / kMp4VideoScale);
 
 	std::vector<uint8_t> file;
 	ByteWriter w(file);
