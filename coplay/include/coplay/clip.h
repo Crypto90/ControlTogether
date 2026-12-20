@@ -30,8 +30,32 @@
 
 namespace coplay {
 
-/** How much of the session a clip keeps. */
+/** How much of the session a clip keeps, unless the player chose another length. */
 constexpr uint32_t kClipSeconds = 30;
+/** The lengths to choose from (Settings › General › Clip length), in seconds; phones have those up to a minute. */
+constexpr uint32_t kClipLengths[] = { 15, 30, 60, 120 };
+constexpr uint32_t kClipLongestOnPhone = 60;
+
+/** A length as it was kept: one of the choices up to `longest`, or the usual one. */
+constexpr uint32_t ClipLength(int64_t seconds, uint32_t longest = 120)
+{
+	for(uint32_t s : kClipLengths)
+	{
+		if(s <= longest && s == seconds)
+			return s;
+	}
+	return kClipSeconds;
+}
+
+/**
+ * How much memory the last `seconds` may take at most, the same in web/js/clip/core.js clipMemory(). A minute of a
+ * PS5 at its best is about 220 MB, with the sounds and webcams some more; a phone has less to give.
+ */
+constexpr size_t ClipMemory(uint32_t seconds, bool phone = false)
+{
+	const size_t longer = seconds > kClipSeconds ? seconds - kClipSeconds : 0;
+	return (phone ? 120 * 30 + 80 * longer : 200 * 30 + 150 * longer) * 1024 * 1024 / 30;
+}
 /** The sounds' rate, whatever they came in. */
 constexpr uint32_t kClipRate = 48000;
 /** ClipPiece::track of the game's sound; a player's voice is kClipVoice + slot. */
@@ -145,6 +169,8 @@ class ClipBuffer
 		/** Off, it keeps nothing and forgets what it had. */
 		void SetOn(bool on);
 		bool On() const;
+		/** Another length, also while one plays: longer, it goes on from what it has; shorter, the oldest goes. */
+		void SetLimits(const Limits &limits);
 
 		void Config(VideoCodec codec, uint16_t width, uint16_t height, const uint8_t *data, size_t size, uint64_t now_ms);
 		void Video(VideoCodec codec, bool key, const uint8_t *data, size_t size, uint64_t now_ms);

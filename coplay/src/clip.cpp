@@ -238,6 +238,13 @@ bool ClipBuffer::On() const
 	return on;
 }
 
+void ClipBuffer::SetLimits(const Limits &value)
+{
+	// What is too much now goes with the next piece (Trim)
+	std::lock_guard<std::mutex> lock(mutex);
+	limits = value;
+}
+
 void ClipBuffer::Clear()
 {
 	std::lock_guard<std::mutex> lock(mutex);

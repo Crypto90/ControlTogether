@@ -296,12 +296,10 @@ export class StreamMenu {
     this.resumeButton.setAttribute('aria-keyshortcuts', 'Escape');
     this.leaveButton = button('mleave', '', () => h.onLeave());
     this.leaveButton.append(icon('leave', 18), el('span', '', 'Leave'));
-    // Something funny happened: the last 30 seconds as a clip (docs/clips.md), in the app's words
+    // Something funny happened: the last seconds as a clip (docs/clips.md), in the app's words
     this.clipButton = button('mclip', '', () => h.onClip());
     this.clipButton.append(icon('clip', 18), el('span', '', 'Save clip'));
     this.clipButton.setAttribute('aria-label', 'Save clip');
-    this.clipButton.setAttribute('aria-keyshortcuts', 'Alt+K');
-    this.clipButton.title = `Keeps the last 30 seconds. ${/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '') ? '⌥K' : 'Alt+K'}, or hold Create and press R3`;
     this.clipButton.hidden = true;
     exits.append(this.resumeButton, this.leaveButton, this.clipButton);
     this.top.append(this.conn, exits);
@@ -1210,8 +1208,10 @@ export class StreamMenu {
    * @param {object} [state]
    */
   /** "Save clip": there while clips are on, waiting while one is being kept. */
-  setClips(shown, saving) {
+  /** @param {string} words how much a clip has ("30 seconds") @param {string} key the key that saves one, as it is written, or '' */
+  setClips(shown, saving, words, key) {
     this.clipButton.disabled = saving;
+    this.clipButton.title = `Keeps the last ${words}. ${key ? `${key}, or hold` : 'Or hold'} Create and press R3`;
     if (this.clipButton.hidden === !shown) return;
     this.clipButton.hidden = !shown;
     this.layout();

@@ -17,11 +17,12 @@ globalThis.Blob = class {
     return this.data.buffer.slice(this.data.byteOffset, this.data.byteOffset + this.data.length);
   }
 };
-const { Clips, KEPT } = await import('../../web/js/clip/clips.js');
+const { Clips, KEPT, staying } = await import('../../web/js/clip/clips.js');
 const { othersOf, videoName } = await import('../../web/js/clip/dialog.js');
-const { PIECE, readJson, readPad } = await import('../../web/js/clip/core.js');
+const { PIECE, readJson, readPad, clipLength, clipMemory, clipWords } = await import('../../web/js/clip/core.js');
 const { EmoteCombo } = await import('../../web/js/controllers.js');
-const { clipsLine } = await import('../../web/js/generaldialog.js');
+const { clipKeyLine, clipsLine } = await import('../../web/js/generaldialog.js');
+const { isKey, keyOf, keyText, keyUse, readKey } = await import('../../web/js/clip/key.js');
 const P = await import('../../web/js/proto.js');
 
 const CONFIG = Uint8Array.of(0, 0, 0, 1, 0x67, 1, 2, 3, 0, 0, 0, 1, 0x68, 1);
@@ -31,9 +32,9 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 async function page({ wanted = true, cannot = '' } = {}) {
   const heard = { told: [], saved: [], failed: [], changes: 0 };
-  const state = { wanted, now: 1000 };
+  const state = { wanted, now: 1000, seconds: 30 };
   const clips = new Clips({
-    wanted: () => state.wanted, game: () => 'Helldivers 2', tell: (s) => heard.told.push(s), onSaved: (c) => heard.saved.push(c),
+    wanted: () => state.wanted, seconds: () => state.seconds, game: () => 'Helldivers 2', tell: (s) => heard.told.push(s), onSaved: (c) => heard.saved.push(c),
     onFailed: (why) => heard.failed.push(why), onChange: () => { heard.changes++; }, cannot: async () => cannot, thumb: async () => 'data:thumb',
   });
   clips.now = () => state.now;
@@ -186,7 +187,52 @@ test('a video is named after its game, its day and its format', () => {
 });
 
 test('the settings say how, and where a clip stays', () => {
-  assert.match(clipsLine(false), /Alt\+K/);
-  assert.match(clipsLine(true), /⌥K/);
-  assert.match(clipsLine(false), /Nothing leaves this device/);
+  assert.match(clipsLine(), /the key below/);
+  assert.doesNotMatch(clipsLine(false), /key/);
+  assert.match(clipsLine(), /Nothing leaves this device/);
+  assert.match(clipKeyLine(''), /^None/);
+  assert.match(clipKeyLine('F13'), /Stream Deck/);
+});
+
+test('another length counts from then on, also while one plays', async () => {
+  const { clips, heard, state, play } = await page();
+  clips.begin();
+  play(50);
+  assert.equal(clips.save(), 30);
+  state.seconds = 120;
+  clips.sync();
+  play(60);
+  assert.equal(clips.save(), 92, 'longer: it went on from the 32 seconds it had (whole stretches of 2)');
+  play(60);
+  assert.equal(clips.save(), 120);
+  state.seconds = 15;
+  clips.sync();
+  play(3);
+  assert.equal(clips.save(), 15);
+  assert.deepEqual(heard.told, [30, 92, 120, 15]);
+  assert.equal(clipLength('60'), 60);
+  assert.deepEqual([clipLength(null), clipLength('47'), clipLength(120, 60)], [30, 30, 30]);
+  const mb = 1024 * 1024;
+  assert.deepEqual([15, 30, 60, 120].map((s) => clipMemory(s) / mb), [200, 200, 350, 650], 'as ClipMemory() in clip.h');
+  assert.equal(clipMemory(60, true) / mb, 175);
+  assert.deepEqual([clipWords(60), clipWords(120)], ['60 seconds', '2 minutes']);
+  // The kept ones are the page's memory too
+  assert.deepEqual([staying([]), staying(Array(7).fill(100 * mb)), staying(Array(5).fill(300 * mb)), staying([900 * mb, 1])], [0, 5, 2, 1]);
+});
+
+test('the key that saves a clip', () => {
+  const press = (code, key, held = {}) => ({ code, key, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...held });
+  assert.equal(keyOf(press('KeyK', 'k', { altKey: true })), 'Alt+KeyK');
+  assert.equal(keyOf(press('KeyK', '˚', { altKey: true })), 'Alt+KeyK', 'what a Mac writes with ⌥ is not its name');
+  assert.equal(keyOf(press('KeyY', 'z', { ctrlKey: true, shiftKey: true })), 'Ctrl+Shift+KeyY/Z', 'a German keyboard');
+  assert.equal(keyOf(press('F13', 'F13')), 'F13', 'a Stream Deck\'s: no keyboard has it');
+  assert.equal(keyOf(press('F9', 'F9', { ctrlKey: true, altKey: true })), 'Ctrl+Alt+F9');
+  for (const none of [press('KeyK', 'k'), press('KeyK', 'K', { shiftKey: true }), press('F5', 'F5'), press('F11', 'F11'), press('Space', ' ', { ctrlKey: true }), press('ControlLeft', 'Control', { ctrlKey: true })]) assert.equal(keyOf(none), '');
+  assert.ok(isKey(press('KeyK', '˚', { altKey: true }), 'Alt+KeyK'));
+  assert.ok(isKey(press('KeyY', 'Z', { ctrlKey: true, shiftKey: true }), 'Ctrl+Shift+KeyY/Z'));
+  assert.ok(!isKey(press('KeyK', 'k', { altKey: true, ctrlKey: true }), 'Alt+KeyK') && !isKey(press('F13', 'F13'), ''));
+  assert.deepEqual([keyText('Alt+KeyK', true), keyText('Alt+KeyK', false), keyText('Ctrl+Shift+KeyY/Z', false), keyText('Meta+Digit4', true), keyText('F13', false), keyText('')],
+    ['⌥K', 'Alt+K', 'Ctrl+Shift+Z', '⌘4', 'F13', '']);
+  assert.deepEqual([keyUse('Alt+KeyT'), keyUse('Ctrl+KeyO'), keyUse('F13')], ['the chat', 'the stream menu', '']);
+  assert.deepEqual([readKey(null), readKey('<b>'), readKey(''), readKey('Ctrl+Shift+KeyY/Z'), readKey('F25')], ['Alt+KeyK', 'Alt+KeyK', '', 'Ctrl+Shift+KeyY/Z', 'Alt+KeyK']);
 });

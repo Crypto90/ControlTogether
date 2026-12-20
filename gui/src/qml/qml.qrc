@@ -154,6 +154,7 @@
     <file>controls/FocusChain.qml</file>
     <file>controls/Icon.qml</file>
     <file>controls/IconButton.qml</file>
+    <file>controls/KeyButton.qml</file>
     <file>controls/PillButton.qml</file>
     <file>controls/SectionLabel.qml</file>
     <file>controls/Segmented.qml</file>

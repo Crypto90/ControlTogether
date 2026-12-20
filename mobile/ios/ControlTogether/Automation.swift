@@ -275,6 +275,19 @@ struct SessionStatusIntent: AppIntent {
     }
 }
 
+struct SaveClipIntent: AppIntent {
+    static var title: LocalizedStringResource = "Save a clip"
+    static var description = IntentDescription("Keeps the last seconds of what plays in the app, to make a video of them.")
+
+    @MainActor func perform() async throws -> some IntentResult {
+        guard Automation.on else { throw Automation.Failure.off }
+        guard Clips.shared.wanted else { throw Automation.Failure.bad("Clips are switched off (Settings › General)") }
+        guard Clips.shared.on, let model = Automation.shared.model else { throw Automation.Failure.bad("Nothing plays right now") }
+        model.saveClip()
+        return .result()
+    }
+}
+
 struct LockSessionIntent: AppIntent {
     static var title: LocalizedStringResource = "Lock the session"
     static var description = IntentDescription("Nobody new gets in (who was in may come back), or everybody with the invite again.")

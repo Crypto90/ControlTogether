@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Clips (docs/clips.md), as the desktop app has them (gui/src/clips.cpp): while something plays the core keeps the
-// last 30 seconds in memory (ctclip.h), Save clip makes a file of them, and the trim page (web/clip.html, the page's
+// last seconds in memory (ctclip.h), Save clip makes a file of them, and the trim page (web/clip.html, the page's
 // own) makes a video of one: it draws it and encodes its picture; its sound (the system's AAC encoder) and the file
 // are made here. The clips stay on this device, the last few of them.
 
@@ -48,6 +48,19 @@ final class Clips: ObservableObject {
             sync()
         }
     }
+    /// How long a clip may be, in seconds (coplay/clip.h kClipLengths): a phone has less memory than a computer, so no 2 minutes.
+    static let lengths = [15, 30, 60]
+    /// How many seconds a clip has; changed while one plays, it counts from then on.
+    @Published var seconds: Int {
+        didSet {
+            UserDefaults.standard.set(seconds, forKey: "clips_seconds")
+            ct_clip_set_seconds(Int32(seconds))
+        }
+    }
+    /// The key that saves one, 0 for none.
+    @Published var key: Int { didSet { UserDefaults.standard.set(key, forKey: "clips_key") } }
+    /// While Settings waits for that key: each key pressed goes there (AppModel.onKey), with what is held.
+    var choosing: ((Int, Set<Int>) -> Void)?
     /// Saves one (the app's model): the controller (Create held and R3), the stream menu.
     var onSave: (() -> Void)?
     /// Opens one of the kept ones on the trim page, the newest for "".
@@ -81,6 +94,9 @@ final class Clips: ObservableObject {
 
     private init() {
         wanted = UserDefaults.standard.object(forKey: "clips_wanted") as? Bool ?? true
+        let length = UserDefaults.standard.integer(forKey: "clips_seconds")
+        seconds = Clips.lengths.contains(length) ? length : 30
+        key = UserDefaults.standard.object(forKey: "clips_key") as? Int ?? HidShortcut.command | 0x0E // ⌘K
         let names = (try? FileManager.default.contentsOfDirectory(atPath: Clips.folder.path)) ?? []
         kept = names.filter { $0.hasSuffix(".json") }.sorted(by: >).compactMap { name in
             let id = String(name.dropLast(5))
@@ -92,6 +108,7 @@ final class Clips: ObservableObject {
 
     private func sync() {
         on = playing && wanted
+        ct_clip_set_seconds(Int32(seconds))
         ct_clip_set_on(on ? 1 : 0)
     }
 
@@ -415,13 +432,103 @@ struct ClipsView: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
+/// A key of the app's own that the player chooses (the clips'): its modifiers and its HID usage in one number.
+enum HidShortcut {
+    static let control = 0x100, shift = 0x200, option = 0x400, command = 0x800
+
+    /// What was pressed, or 0 where it cannot be one: a letter or a digit needs ⌃, ⌥ or ⌘, F1 to F24 nothing.
+    static func of(_ usage: Int, held: Set<Int>) -> Int {
+        let mods = (held.contains(0xE0) || held.contains(0xE4) ? control : 0) | (held.contains(0xE1) || held.contains(0xE5) ? shift : 0)
+            | (held.contains(0xE2) || held.contains(0xE6) ? option : 0) | (held.contains(0xE3) || held.contains(0xE7) ? command : 0)
+        switch usage {
+        case 0x3A...0x45, 0x68...0x73: return mods | usage
+        case 0x04...0x27: return mods & ~shift != 0 ? mods | usage : 0
+        default: return 0
+        }
+    }
+
+    /// "⌘K", "F13"; "" for none.
+    static func text(_ key: Int) -> String {
+        let u = key & 0xFF
+        let name: String
+        switch u {
+        case 0x04...0x1D: name = String(UnicodeScalar(UInt8(0x41 + u - 0x04)))
+        case 0x1E...0x26: name = String(u - 0x1D)
+        case 0x27: name = "0"
+        case 0x3A...0x45: name = "F\(u - 0x39)"
+        case 0x68...0x73: name = "F\(u - 0x68 + 13)"
+        default: return ""
+        }
+        return (key & control != 0 ? "⌃" : "") + (key & option != 0 ? "⌥" : "") + (key & shift != 0 ? "⇧" : "") + (key & command != 0 ? "⌘" : "") + name
+    }
+
+    /// What the app has this key for already, in words, or "" (AppModel.shortcut).
+    static func use(_ key: Int) -> String {
+        switch key {
+        case command | 0x12: return "the stream menu"
+        case command | 0x17: return "the chat"
+        case command | shift | 0x16: return "the stream statistics"
+        default: return ""
+        }
+    }
+}
+
+/// "Clip key" (the desktop's KeyButton.qml): press it, then the key. Only where a keyboard is there.
+struct ClipKeyRow: View {
+    @ObservedObject private var clips = Clips.shared
+    @State private var waiting = false
+    @State private var hint = ""
+    private let there = GCKeyboardThere.now
+
+    var body: some View {
+        if there {
+            SRow("Clip key", waiting ? hint : clips.key == 0 ? "None: the stream menu, or Create held and R3."
+                     : "While you play, on a keyboard or a macro pad at this device.",
+                 keywords: "clip hotkey shortcut key keyboard stream deck save", enabled: clips.wanted, sub: true) {
+                SButton(waiting ? "Press the key…" : clips.key == 0 ? "None" : HidShortcut.text(clips.key)) {
+                    if waiting { done() } else { wait() }
+                }
+            }
+            .onDisappear { done() }
+        }
+    }
+
+    private func done() {
+        waiting = false
+        clips.choosing = nil
+    }
+
+    private func wait() {
+        waiting = true
+        hint = "Press it now. Escape keeps the one you have, Delete leaves none."
+        clips.choosing = { usage, held in
+            if (0xE0...0xE7).contains(usage) { return } // a modifier alone: the rest comes
+            if usage == 0x29 { return done() }
+            if usage == 0x2A || usage == 0x4C {
+                clips.key = 0
+                return done()
+            }
+            let key = HidShortcut.of(usage, held: held)
+            let use = HidShortcut.use(key)
+            if key == 0 {
+                hint = "That one cannot be it: ⌘, ⌃ or ⌥ with a letter or a digit, or F1 to F24."
+            } else if !use.isEmpty {
+                hint = "\(HidShortcut.text(key)) is for \(use) already. Press another one."
+            } else {
+                clips.key = key
+                done()
+            }
+        }
+    }
+}
+
 /// "Save clip" among the stream menu's ways out, as the desktop's: there while something plays and clips are on.
 struct ClipPill: View {
     @ObservedObject private var clips = Clips.shared
     var close: () -> Void = {}
     var body: some View {
         if clips.on {
-            TopPill(text: "Save clip", icon: "clip", hint: "Keeps the last 30 seconds, to make a video of them", id: "menu.clip") {
+            TopPill(text: "Save clip", icon: "clip", hint: "Keeps the last \(clips.seconds) seconds, to make a video of them", id: "menu.clip") {
                 close()
                 clips.onSave?()
             }
@@ -567,7 +674,7 @@ extension AppModel {
         sendPad()
     }
 
-    /// Save clip (the menu, ⌘K, the controller): of the friend's session, one's own console or what is shared from here.
+    /// Save clip (the menu, its key, the controller): of the friend's session, one's own console or what is shared from here.
     func saveClip() {
         let host = hostShare ?? deviceShare.host
         Clips.shared.save(game: host?.nightGame.game ?? "", still: { [self] done in

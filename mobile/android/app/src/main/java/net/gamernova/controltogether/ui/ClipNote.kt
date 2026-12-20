@@ -40,7 +40,7 @@ import net.gamernova.controltogether.KeptClip
 @Composable
 fun ClipPill(onSave: () -> Unit) {
     if (!Clips.on) return
-    TopPill("Save clip", "clip", hint = "Keeps the last 30 seconds, to make a video of them") { onSave() }
+    TopPill("Save clip", "clip", hint = "Keeps the last ${Clips.seconds} seconds, to make a video of them") { onSave() }
 }
 
 /**

@@ -1182,7 +1182,7 @@ Item {
         function onClipSavedBy(name, seconds) {
             if (hud.broadcast)
                 return;
-            toasts.append({ text: qsTr("%1 saved a clip of the last %2 seconds").arg(name).arg(seconds), joined: true });
+            toasts.append({ text: qsTr("%1 saved a clip of the last %2").arg(name).arg(Chiaki.clips.words(seconds)), joined: true });
         }
     }
 

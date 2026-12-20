@@ -1,18 +1,27 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Clips on the page (docs/clips.md), as gui/src/clips.cpp has them in the app: the running session's pieces,
-// saving one of the last 30 seconds, and the ones kept. A page keeps them until it is closed. The note that a
+// saving one of the last seconds, and the ones kept. A page keeps them until it is closed. The note that a
 // clip was kept is the app's ClipNote.qml.
 
 import { button, el } from '../dom.js';
 import { codecOfConfig } from '../video.js';
-import { Clip, ClipBuffer, PIECE } from './core.js';
+import { CLIP_SECONDS, PIECE, Clip, ClipBuffer, clipMemory, clipWords } from './core.js';
 import { ClipRender } from './draw.js';
 import { cannotMake } from './make.js';
 import { usualLook } from './scene.js';
 
 /** How many are kept: each is up to 60 MB of the browser's memory. */
 export const KEPT = 5;
+/** And no more than this together, they are the page's memory; the newest always stays. */
+export const KEPT_BYTES = 700 * 1024 * 1024;
+
+/** How many of the kept ones stay: their sizes, the newest first. */
+export function staying(sizes) {
+  let all = 0;
+  const gone = sizes.findIndex((size, i) => (all += size, i >= KEPT || (i > 0 && all > KEPT_BYTES)));
+  return gone < 0 ? sizes.length : gone;
+}
 /** Pressed twice in the excitement: one clip. */
 const AGAIN_MS = 2000;
 
@@ -21,6 +30,7 @@ export class Clips {
    * @param {object} h
    * @param {() => boolean} h.wanted the setting
    * @param {() => string} h.game what is played, as far as the page knows it
+   * @param {() => number} [h.seconds] how many a clip has (core.js CLIP_LENGTHS); changed, call sync()
    * @param {(seconds: number) => void} h.tell everybody in the session
    * @param {(clip: {id: string, thumb: string, seconds: number}) => void} h.onSaved
    * @param {(why: string) => void} h.onFailed
@@ -30,7 +40,7 @@ export class Clips {
    */
   constructor(h) {
     this.h = h;
-    this.buffer = new ClipBuffer({ maxBytes: (typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4 ? 100 : 200) * 1024 * 1024 });
+    this.buffer = new ClipBuffer();
     this.list = [];
     this.session = [];
     this.running = false;
@@ -90,6 +100,8 @@ export class Clips {
   /** The setting was changed, or the session began or ended. */
   sync() {
     const was = this.buffer.on;
+    const seconds = this.h.seconds ? this.h.seconds() : CLIP_SECONDS;
+    this.buffer.setLimits(seconds, clipMemory(seconds, typeof navigator !== 'undefined' && navigator.deviceMemory <= 4));
     this.buffer.setOn(this.on);
     if (!was && this.buffer.on) {
       this.talkKey = -1;
@@ -212,7 +224,7 @@ export class Clips {
   async keep(clip, id, seconds) {
     const one = { id, seconds, thumb: '', blob: new Blob(clip.write()) };
     this.list.unshift(one);
-    this.list.length = Math.min(this.list.length, KEPT);
+    this.list.length = staying(this.list.map((c) => c.blob.size));
     if (this.running) this.session.unshift(id);
     this.h.onSaved({ id, seconds, thumb: '' });
     // Its small picture takes a moment beside the game: the note is there at once, and the picture follows
@@ -265,7 +277,7 @@ export function clipNote(clip, { waiting = 0, parent, onOpen }) {
   if (clip.thumb) img.src = clip.thumb;
   const words = el('div', 'clip-note-words');
   words.append(el('b', '', waiting > 1 ? `${waiting} clips of this evening are waiting` : waiting === 1 ? 'Your clip of this evening is waiting'
-    : `The last ${clip.seconds} seconds are saved`),
+    : `The last ${clipWords(clip.seconds)} are saved`),
   el('small', '', waiting ? 'Cut it and make a video of it, wide or upright' : 'Make a video of them now, or after the game'));
   const open = button('clip-note-open', 'Open', () => {
     n.remove();

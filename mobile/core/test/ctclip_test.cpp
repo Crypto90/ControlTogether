@@ -120,6 +120,10 @@ static void TestKeep(const std::string &dir)
 	ctclip::People(who, faces);
 	ct_clip_set_on(1);
 	Check(ct_clip_on() == 1, "on");
+	// The length as Settings has it, also while it is on: nothing is forgotten (how much is kept: coplay-tests)
+	ct_clip_set_seconds(60);
+	ct_clip_set_seconds(120);
+	Check(ct_clip_on() == 1, "still on with another length");
 	Check(ct_clip_save(path.c_str(), "Game", 1) == 0, "nothing played yet: nothing to keep");
 	const uint8_t jpeg[] = {0xff, 0xd8, 0xff, 0xd9};
 	ctclip::Cam(2, jpeg, sizeof(jpeg));

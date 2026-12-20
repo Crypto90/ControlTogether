@@ -26,12 +26,9 @@ namespace {
 /** A voice this loud is talking (web/js/audio.js GATE_RMS), and for this long after it. */
 constexpr double kTalkRms = 0.006 * 32768.0;
 constexpr uint64_t kTalkHoldMs = 350;
-/** A phone has less memory than a computer; 30 seconds of a PS5 at its best are about 110 MB. */
-constexpr size_t kMaxBytes = 120 * 1024 * 1024;
-
 struct Store
 {
-	ClipBuffer pieces{ClipBuffer::Limits{kClipSeconds, kMaxBytes}};
+	ClipBuffer pieces{ClipBuffer::Limits{kClipSeconds, ClipMemory(kClipSeconds, true)}};
 
 	std::mutex mutex;
 	// What holds whether clips are on or not
@@ -388,6 +385,12 @@ void ct_clip_set_on(int on)
 int ct_clip_on(void)
 {
 	return S().pieces.On() ? 1 : 0;
+}
+
+void ct_clip_set_seconds(int seconds)
+{
+	const uint32_t length = ClipLength(seconds, kClipLongestOnPhone);
+	S().pieces.SetLimits({ length, ClipMemory(length, true) });
 }
 
 void ct_clip_alone(const char *name, const uint8_t *picture, size_t size)

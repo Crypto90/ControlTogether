@@ -28,6 +28,7 @@
 #include <QThreadPool>
 
 #include <algorithm>
+#include <iterator>
 
 Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
 
@@ -62,6 +63,7 @@ static QString OthersOf(const coplay::Clip &clip)
 
 Clips::Clips(Settings *settings, QObject *parent) : QObject(parent), settings(settings)
 {
+	SetLength();
 	ReadKept();
 }
 
@@ -73,6 +75,7 @@ Clips::~Clips()
 void Clips::SetSettings(Settings *new_settings)
 {
 	settings = new_settings;
+	SetLength();
 	ClipPieces().SetOn(session && wanted());
 	emit wantedChanged();
 }
@@ -106,6 +109,36 @@ void Clips::setWanted(bool on)
 	if(session && on)
 		session->ClipBegin();
 	emit wantedChanged();
+}
+
+int Clips::seconds() const
+{
+	return static_cast<int>(coplay::ClipLength(settings->GetClipSeconds()));
+}
+
+void Clips::setSeconds(int seconds)
+{
+	if(seconds == this->seconds())
+		return;
+	settings->SetClipSeconds(seconds);
+	SetLength();
+	emit wantedChanged();
+}
+
+QList<int> Clips::lengths() const
+{
+	return QList<int>(std::begin(coplay::kClipLengths), std::end(coplay::kClipLengths));
+}
+
+QString Clips::words(int seconds) const
+{
+	return seconds == 120 ? tr("2 minutes") : tr("%1 seconds").arg(seconds);
+}
+
+void Clips::SetLength()
+{
+	const uint32_t length = static_cast<uint32_t>(seconds());
+	ClipPieces().SetLimits({ length, coplay::ClipMemory(length) });
 }
 
 QString Clips::Folder() const
@@ -210,9 +243,25 @@ int Clips::save()
 	return seconds;
 }
 
+int Clips::Staying(const QList<qint64> &sizes)
+{
+	int n = 0;
+	for(qint64 all = 0; n < sizes.size() && n < kKept; n++)
+	{
+		all += sizes[n];
+		if(n > 0 && all > kKeptBytes)
+			break;
+	}
+	return n;
+}
+
 void Clips::Tidy()
 {
-	while(list.size() > kKept)
+	QList<qint64> sizes;
+	for(const QVariant &clip : std::as_const(list))
+		sizes << QFileInfo(Folder() + QLatin1Char('/') + clip.toMap().value(QStringLiteral("id")).toString() + QStringLiteral(".ctclip")).size();
+	const int staying = Staying(sizes);
+	while(list.size() > staying)
 	{
 		const QString id = list.takeLast().toMap().value(QStringLiteral("id")).toString();
 		QFile::remove(Folder() + QLatin1Char('/') + id + QStringLiteral(".ctclip"));

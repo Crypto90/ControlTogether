@@ -30,15 +30,18 @@ class StreamSession;
 class ClipEditor;
 
 /**
- * Clips in the app: saving one of the last 30 seconds, the ones kept (a few, on this computer only, until
+ * Clips in the app: saving one of the last seconds, the ones kept (a few, on this computer only, until
  * their video is made or they are removed), and opening one to cut it and make its video (ClipEditor,
  * ClipDialog.qml).
  */
 class Clips : public QObject
 {
 	Q_OBJECT
-	/** The setting: keep the last 30 seconds while one plays. */
+	/** The setting: keep the last seconds while one plays. */
 	Q_PROPERTY(bool wanted READ wanted WRITE setWanted NOTIFY wantedChanged)
+	/** How many, and the ones to choose from (coplay/clip.h). Changed while one plays, it counts from then on. */
+	Q_PROPERTY(int seconds READ seconds WRITE setSeconds NOTIFY wantedChanged)
+	Q_PROPERTY(QList<int> lengths READ lengths CONSTANT)
 	/** The ones kept, the newest first: {id, game, made, seconds, people, thumb}. */
 	Q_PROPERTY(QVariantList kept READ kept NOTIFY keptChanged)
 	/** What is played now, as the window knows it (Main.qml): the next clip's game. */
@@ -54,6 +57,10 @@ class Clips : public QObject
 	public:
 		/** As many are kept; the oldest goes when there is another. */
 		static constexpr int kKept = 10;
+		/** And no more than this together: ten long ones would be several gigabytes. The newest always stays. */
+		static constexpr qint64 kKeptBytes = 2ll * 1024 * 1024 * 1024;
+		/** How many of the files stay, the newest first. */
+		static int Staying(const QList<qint64> &sizes);
 
 		explicit Clips(Settings *settings, QObject *parent = nullptr);
 		~Clips();
@@ -64,12 +71,17 @@ class Clips : public QObject
 
 		bool wanted() const;
 		void setWanted(bool on);
+		int seconds() const;
+		void setSeconds(int seconds);
+		QList<int> lengths() const;
+		/** "30 seconds", "2 minutes". */
+		Q_INVOKABLE QString words(int seconds) const;
 		QVariantList kept() const { return list; }
 		bool saving() const { return busy > 0; }
 		QJSValue scene() const;
 
 		/**
-		 * Keeps the last 30 seconds as a clip and tells everybody in the session. Answers at once with the
+		 * Keeps the last seconds as a clip and tells everybody in the session. Answers at once with the
 		 * seconds it has, 0 when there is nothing to keep (saveFailed() says why); saved() comes when it is on disk.
 		 */
 		Q_INVOKABLE int save();
@@ -95,6 +107,8 @@ class Clips : public QObject
 
 	private:
 		QString Folder() const;
+		/** The chosen length, for what is kept from now on. */
+		void SetLength();
 		void ReadKept();
 		void Tidy();
 

@@ -1,12 +1,26 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// Clips (docs/clips.md) as coplay/include/coplay/clip.h does them: the last 30 seconds of a session kept as
+// Clips (docs/clips.md) as coplay/include/coplay/clip.h does them: the last seconds of a session kept as
 // the pieces they came in, the file a kept clip is in, and its sound. The apps for computers and phones have the
 // same in C++; test/web/clip.test.mjs checks both against test/web/clip-vectors.json, so a clip kept by one can be
 // read and heard alike by the other. What it looks like is scene.js, one file for all.
 
 /** How much of the session a clip keeps. */
 export const CLIP_SECONDS = 30;
+/** The lengths to choose from (General, "Clip length"), in seconds; phones have those up to a minute. */
+export const CLIP_LENGTHS = [15, 30, 60, 120];
+export const CLIP_LONGEST_ON_PHONE = 60;
+
+/** A length as it was kept: one of the choices up to `longest`, or the usual one. */
+export const clipLength = (seconds, longest = 120) => (CLIP_LENGTHS.includes(Number(seconds)) && Number(seconds) <= longest ? Number(seconds) : CLIP_SECONDS);
+
+/** How much memory the last `seconds` may take at most (clip.h ClipMemory()); half of it where the device has little. */
+export function clipMemory(seconds, little = false) {
+  return (200 + 5 * Math.max(0, seconds - CLIP_SECONDS)) * 1024 * 1024 / (little ? 2 : 1);
+}
+
+/** "30 seconds", "2 minutes". */
+export const clipWords = (seconds) => (seconds === 120 ? '2 minutes' : `${seconds} seconds`);
 /** The sounds' rate. */
 export const CLIP_RATE = 48000;
 /** A piece's track: the game's sound; a player's voice is CLIP_VOICE + slot. */
@@ -218,6 +232,12 @@ export class ClipBuffer {
     if (this.on === on) return;
     this.on = on;
     this.reset();
+  }
+
+  /** Another length, also while one plays: longer, it goes on from what it has; shorter, the oldest goes. */
+  setLimits(seconds, maxBytes) {
+    this.seconds = seconds;
+    this.maxBytes = maxBytes;
   }
 
   addConfig(codec, data, now) {

@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.json.JSONObject
@@ -23,14 +24,18 @@ class KeptClip(val id: String, val seconds: Int, val game: String, thumb: ByteAr
 
 /**
  * Clips (docs/clips.md), as the desktop app has them (gui/src/clips.cpp): while something plays the core keeps the
- * last 30 seconds in memory (ClipNative), Save clip makes a file of them, and the trim page (ClipsWeb.kt, the page's
+ * last seconds in memory (ClipNative), Save clip makes a file of them, and the trim page (ClipsWeb.kt, the page's
  * own) makes a video of one. The files stay on this device (filesDir/clips), the last few of them.
  */
 @SuppressLint("StaticFieldLeak") // the application's context
 object Clips {
-    /** Each is up to 110 MB: a phone keeps fewer than a computer. */
+    /** Each is up to 200 MB: a phone keeps fewer than a computer. */
     private const val KEPT = 5
     private const val AGAIN_MS = 2000L
+    /** How long a clip may be, in seconds (coplay/clip.h kClipLengths): a phone has less memory than a computer, so no 2 minutes. */
+    val LENGTHS = listOf(15, 30, 60)
+    /** Ctrl+K. */
+    private const val USUAL_KEY = HidKeys.CTRL or 0x0E
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -62,6 +67,9 @@ object Clips {
         if (::app.isInitialized) return
         app = context.applicationContext
         wanted = prefs.getBoolean("wanted", true)
+        seconds = prefs.getInt("seconds", 30).takeIf { it in LENGTHS } ?: 30
+        ClipNative.setSeconds(seconds)
+        key = prefs.getInt("key", USUAL_KEY)
         kept = folder().listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedByDescending { it.name }.mapNotNull { f ->
             val id = f.name.removeSuffix(".json")
             if (!file(id).isFile) return@mapNotNull null
@@ -82,6 +90,28 @@ object Clips {
         prefs.edit().putBoolean("wanted", want).apply()
         sync()
     }
+
+    /** How many seconds a clip has; changed while one plays, it counts from then on. */
+    var seconds by mutableIntStateOf(30)
+        private set
+
+    fun length(s: Int) {
+        seconds = s
+        prefs.edit().putInt("seconds", s).apply()
+        ClipNative.setSeconds(s)
+    }
+
+    /** The key that saves one (HidKeys.shortcut), 0 for none. */
+    var key by mutableIntStateOf(USUAL_KEY)
+        private set
+
+    fun useKey(k: Int) {
+        key = k
+        prefs.edit().putInt("key", k).apply()
+    }
+
+    /** While Settings waits for that key: each key press goes there (MainActivity.dispatchKeyEvent). True: it was taken. */
+    var choosing: ((android.view.KeyEvent) -> Boolean)? = null
 
     /** What was chosen on the trim page last, as the page keeps it. */
     var look: String

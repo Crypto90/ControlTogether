@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Clips in the phone, tablet and TV apps (docs/clips.md), as the desktop app has them (gui/src/clips.cpp):
-// the last 30 seconds of a session kept in memory as the pieces they came in (coplay/clip.h), and one of
+// the last seconds of a session kept in memory as the pieces they came in (coplay/clip.h), and one of
 // them a file once the player asks for it. The sessions of the core (a friend's session, one's own console or
 // game computer, sharing from here) hand over their picture, sounds, webcams and who is there by themselves.
 //
@@ -28,6 +28,8 @@ extern "C" {
  */
 void ct_clip_set_on(int on);
 int ct_clip_on(void);
+/* How many: 15, 30 (the usual) or 60, another number is the usual one; also while one plays, from then on. */
+void ct_clip_set_seconds(int seconds);
 /* Playing alone (one's own console without a room): whose name and picture are in a clip. Null: nobody's. */
 void ct_clip_alone(const char *name, const uint8_t *picture, size_t size);
 /*

@@ -951,7 +951,7 @@ class MainActivity : ComponentActivity() {
         syncAway()
     }
 
-    // ---- Clips (Clips.kt): the last 30 seconds kept, and the page to cut one and make its video
+    // ---- Clips (Clips.kt): the last seconds kept, and the page to cut one and make its video
 
     private fun openClip(id: String, testing: Boolean = false) {
         val one = Clips.kept.firstOrNull { it.id == id } ?: Clips.kept.firstOrNull() ?: return
@@ -968,7 +968,7 @@ class MainActivity : ComponentActivity() {
         syncAway()
     }
 
-    /** Save clip (the menu, Ctrl+K, the controller): of the friend's session, one's own console or what is shared from here. */
+    /** Save clip (the menu, its key, the controller): of the friend's session, one's own console or what is shared from here. */
     private fun saveClip() {
         val s = session
         val c = consoleSession
@@ -1010,17 +1010,21 @@ class MainActivity : ComponentActivity() {
         consoleSession?.setMotion(m, time)
     }
 
-    /** Ctrl+O the menu, Ctrl+T the chat, Ctrl+Shift+S the statistics: true when the key was one of them (never the game's). */
+    /** Ctrl+O the menu, Ctrl+T the chat, Ctrl+Shift+S the statistics, the clips' own key: true when the key was one of them (never the game's). */
     private fun shortcut(e: KeyEvent): Boolean {
-        val code = e.keyCode
+        val code = if (e.keyCode == KeyEvent.KEYCODE_UNKNOWN) -e.scanCode else e.keyCode
         if (e.action == KeyEvent.ACTION_UP) return shortcutKeys.remove(code)
         if (e.action != KeyEvent.ACTION_DOWN) return false
         if (e.repeatCount > 0) return code in shortcutKeys
+        if (Clips.key != 0 && HidKeys.shortcut(e) == Clips.key) {
+            saveClip()
+            shortcutKeys.add(code)
+            return true
+        }
         if (!e.isCtrlPressed) return false
         when {
             code == KeyEvent.KEYCODE_O && !e.isShiftPressed -> playAsks.menuToggle++
             code == KeyEvent.KEYCODE_T && !e.isShiftPressed -> playAsks.chat++
-            code == KeyEvent.KEYCODE_K && !e.isShiftPressed -> saveClip()
             code == KeyEvent.KEYCODE_S && e.isShiftPressed -> playAsks.stats++
             else -> return false
         }
@@ -1984,6 +1988,7 @@ class MainActivity : ComponentActivity() {
     private val automationHooks by lazy {
         Automation.Hooks(
             host = { hostShare },
+            clip = { saveClip() },
             join = { invite -> if (session != null) leave(); join(invite) },
             shareDevice = { if (hostShare == null && consoleSession == null) shareAsk = 2 },
             playConsole = { c -> if (session == null && consoleSession == null) playConsole(c) },
@@ -2404,6 +2409,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Settings waits for the clips' key
+        Clips.choosing?.let { if (it(event)) return true }
         // A remote's or keyboard's Back is the back button everywhere: what is open closes, as the desktop's
         // Esc. Not Compose's own use of it (focus out to the element around the focused one), which on a
         // TV left Settings open while the remote sat on a choice inside a row. A controller's Back goes on
@@ -2468,13 +2475,15 @@ class MainActivity : ComponentActivity() {
         // The shortcuts in a session: Ctrl+O the menu, Ctrl+T the chat, Ctrl+Shift+S the statistics (never the game's)
         if (session != null && !friendsOpen && shortcut(event))
             return true
-        // In one's own console's session: Ctrl+O its menu, Ctrl+K a clip
-        if (consoleSession != null && session == null && event.isCtrlPressed && !event.isShiftPressed &&
-            (event.keyCode == KeyEvent.KEYCODE_O || event.keyCode == KeyEvent.KEYCODE_K)) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                if (event.keyCode == KeyEvent.KEYCODE_O) playAsks.menuToggle++ else saveClip()
+        // In one's own console's session: Ctrl+O its menu, the clips' key a clip
+        if (consoleSession != null && session == null && !friendsOpen) {
+            val menu = event.isCtrlPressed && !event.isShiftPressed && event.keyCode == KeyEvent.KEYCODE_O
+            if (menu || (Clips.key != 0 && HidKeys.shortcut(event) == Clips.key)) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    if (menu) playAsks.menuToggle++ else saveClip()
+                }
+                return true
             }
-            return true
         }
         // A keyboard in a game: the converter's controller (unless Keyboard & mouse switched it off), or keys for the host's computer
         if ((session != null || consoleSession != null) && !friendsOpen && HidKeys.isKeyboard(event.device)) {

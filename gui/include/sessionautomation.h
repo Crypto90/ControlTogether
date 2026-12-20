@@ -7,6 +7,7 @@
 
 #include <QPointer>
 
+class Clips;
 class StreamSession;
 
 /**
@@ -18,12 +19,15 @@ class SessionAutomation : public AutomationTarget
 	public:
 		/** The session that runs now, or null. */
 		void SetSession(StreamSession *session) { this->session = session; }
+		/** Where the action "clip" keeps one. */
+		void SetClips(Clips *clips) { this->clips = clips; }
 		QJsonObject Status() override;
 		QString Act(const QString &action, const QJsonObject &args, QJsonObject &result) override;
 
 	private:
 		QJsonObject Invites() const;
 		QPointer<StreamSession> session;
+		Clips *clips = nullptr;
 };
 
 #endif // CHIAKI_SESSIONAUTOMATION_H

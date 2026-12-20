@@ -58,9 +58,13 @@ struct WhileStreamingSection: View {
             }
             SToggle("Streamer mode", "Hides addresses, invites and console IDs while your screen is on a stream.", on: streamer.on,
                     keywords: "streamer privacy hide invite address obs twitch") { streamer.on = $0 }
-            SToggle("Clips", "Keeps the last 30 seconds in memory while you play. Save clip in the stream menu, Create held and R3, or ⌘K make a "
+            SToggle("Clips", "Keeps the last moments in memory while you play. Save clip in the stream menu, or Create held and R3 make a "
                         + "clip of them. Nothing leaves this device.", on: clips.wanted,
                     keywords: "clip replay record recording video last seconds save highlight") { clips.wanted = $0 }
+            SChoice("Clip length", "How far back a clip reaches. A minute takes about 110 MB of memory while you play; at a PS5’s best quality a clip can come out shorter.",
+                    choices: Clips.lengths.map { $0 < 60 ? "\($0) s" : "\($0 / 60) min" }, chosen: Clips.lengths.firstIndex(of: clips.seconds) ?? 1,
+                    enabled: clips.wanted, keywords: "clip replay seconds minutes duration memory ram", sub: true) { clips.seconds = Clips.lengths[$0] }
+            ClipKeyRow()
             SToggle("Stream menu on the controller", "Hold these buttons together. On the keyboard it is always ⌘O.", on: combo,
                     keywords: "menu combo buttons controller open") {
                 combo = $0

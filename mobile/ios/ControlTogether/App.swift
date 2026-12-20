@@ -137,7 +137,7 @@ final class AppModel: ObservableObject {
     private var mouseFingerId: Int32 = 64
     /// Another mouse button held: it presses the touchpad.
     private var mouseTouchPress = false
-    /// ⌘ and ⇧ held on the keyboard, and the shortcuts' keys while held (none of them reaches the game).
+    /// ⌘, ⌥, ⌃ and ⇧ held on the keyboard, and the shortcuts' keys while held (none of them reaches the game).
     private var modifiers = Set<Int>()
     private var shortcutKeys = Set<Int>()
 
@@ -145,7 +145,12 @@ final class AppModel: ObservableObject {
     private var mouseTouches: Bool { mouseTouch && !aiming && !rawKeyMouse }
 
     func onKey(_ usage: Int, _ down: Bool) {
-        if [0xE1, 0xE3, 0xE5, 0xE7].contains(usage) { if down { modifiers.insert(usage) } else { modifiers.remove(usage) } }
+        if (0xE0...0xE7).contains(usage) { if down { modifiers.insert(usage) } else { modifiers.remove(usage) } }
+        // Settings waits for the clips' key
+        if let choosing = Clips.shared.choosing {
+            if down { choosing(usage, modifiers) }
+            return
+        }
         guard keysTaken, usage > 0, usage < 256 else { return }
         if shortcut(usage, down) { return }
         if rawKeyMouse {
@@ -175,16 +180,20 @@ final class AppModel: ObservableObject {
         if let s = session { s.emote(s.emotePack, index) } else if let h = hostShare { h.emote(settings.emotePack, index) }
     }
 
-    /// ⌘O the menu, ⌘T the chat, ⌘K a clip, ⌘⇧S the statistics: true when the key was one of them.
+    /// ⌘O the menu, ⌘T the chat, ⌘⇧S the statistics, the clips' own key: true when the key was one of them.
     private func shortcut(_ usage: Int, _ down: Bool) -> Bool {
         if !down { return shortcutKeys.remove(usage) != nil }
         if shortcutKeys.contains(usage) { return true }
+        if Clips.shared.key != 0 && HidShortcut.of(usage, held: modifiers) == Clips.shared.key {
+            saveClip()
+            shortcutKeys.insert(usage)
+            return true
+        }
         guard modifiers.contains(0xE3) || modifiers.contains(0xE7) else { return false }
         let shift = modifiers.contains(0xE1) || modifiers.contains(0xE5)
         switch usage {
         case 0x12 where !shift: playAsks.menuToggle += 1 // O
         case 0x17 where !shift && session != nil: playAsks.chat += 1 // T
-        case 0x0E where !shift: saveClip() // K
         case 0x16 where shift && session != nil: playAsks.stats += 1 // S
         default: return false
         }

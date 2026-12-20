@@ -539,6 +539,13 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(automation-test "${CMAKE_SOURCE_DIR}/test/automation.cpp" include/automation.h src/automation.cpp)
 	target_include_directories(automation-test PRIVATE include)
 	target_link_libraries(automation-test Qt::Core Qt::Network)
+	# Keys from the system while another program is in front (test/globalhotkey.cpp)
+	add_executable(globalhotkey-test "${CMAKE_SOURCE_DIR}/test/globalhotkey.cpp" include/globalhotkey.h src/globalhotkey.cpp)
+	target_include_directories(globalhotkey-test PRIVATE include)
+	target_link_libraries(globalhotkey-test Qt::Core Qt::Gui)
+	if(APPLE)
+		target_link_libraries(globalhotkey-test "-framework Carbon")
+	endif()
 	# What a game computer's service keeps: its PIN, its paired apps (test/hoststore.cpp)
 	# The PC source sends at most its frame rate, whatever the capture delivers (issue #4); not part of
 	# ctest (it needs an H.264 encoder): run build/gui/pcsource-rate-test

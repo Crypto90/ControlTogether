@@ -16183,6 +16183,33 @@ TEST(clip_buffer_without_key_frames)
 	CHECK(buffer.Ready(43000) == 1000);
 }
 
+TEST(clip_length_can_change)
+{
+	// What is kept in the settings: one of the choices, or the usual one
+	CHECK(ClipLength(15) == 15 && ClipLength(120) == 120 && ClipLength(47) == 30 && ClipLength(0) == 30 && ClipLength(-1) == 30);
+	CHECK(ClipLength(120, kClipLongestOnPhone) == 30 && ClipLength(60, kClipLongestOnPhone) == 60);
+	constexpr size_t mb = 1024 * 1024;
+	CHECK(ClipMemory(15) == 200 * mb && ClipMemory(30) == 200 * mb && ClipMemory(60) == 350 * mb && ClipMemory(120) == 650 * mb);
+	CHECK(ClipMemory(30, true) == 120 * mb && ClipMemory(60, true) == 200 * mb);
+	// While one plays: longer, it goes on from what it has; shorter, the oldest goes
+	ClipBuffer buffer;
+	buffer.SetOn(true);
+	FeedClip(buffer, 1000, 61000, 1000);
+	CHECK(buffer.Ready(61000) == 30000);
+	buffer.SetLimits({ 120, ClipMemory(120) });
+	CHECK(buffer.On() && buffer.Ready(61000) >= 30000 && buffer.Ready(61000) <= 31000);
+	FeedClip(buffer, 61000, 201000, 1000);
+	CHECK(buffer.Ready(201000) == 120000);
+	const auto clip = buffer.Take("", 0, 201000);
+	CHECK(clip && clip->Length() == 120000);
+	const size_t before = buffer.Bytes();
+	buffer.SetLimits({ 15, ClipMemory(15) });
+	FeedClip(buffer, 201000, 202000, 1000);
+	CHECK(buffer.Ready(202000) == 15000 && buffer.Bytes() < before / 5);
+	const auto shorter = buffer.Take("", 0, 202000);
+	CHECK(shorter && shorter->Length() == 15000);
+}
+
 TEST(clip_file_round)
 {
 	ClipBuffer buffer;

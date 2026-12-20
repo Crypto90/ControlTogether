@@ -1,3 +1,4 @@
+#include "clips.h"
 #include "startupmarks.h"
 #include "qmlmainwindow.h"
 #include "roommusicfiles.h"
@@ -6171,6 +6172,11 @@ renderer_backend_ready:
     stats_hotkey = new GlobalHotkey(this);
     connect(stats_hotkey, &GlobalHotkey::pressed, this, &QmlMainWindow::toggleStreamStats);
     connect(backend->qmlSettings(), &QmlSettings::streamStatsKeyChanged, this, &QmlMainWindow::updateStatsHotkey);
+    // The clips' key, also while another program is in front
+    clip_hotkey = new GlobalHotkey(this);
+    connect(clip_hotkey, &GlobalHotkey::pressed, this, [this]() { QMetaObject::invokeMethod(backend->clipsObject(), "save"); });
+    connect(backend->qmlSettings(), &QmlSettings::clipKeyChanged, this, &QmlMainWindow::updateClipHotkey);
+    connect(static_cast<Clips *>(backend->clipsObject()), &Clips::wantedChanged, this, &QmlMainWindow::updateClipHotkey);
     // The mouse is caught and let go as soon as what decides it changes, not at the next event
     connect(backend->keyMouse(), &KeyMouse::optionsChanged, this, &QmlMainWindow::updateMouseCatch);
     connect(backend->keyMouse(), &KeyMouse::tryingChanged, this, &QmlMainWindow::updateMouseCatch);
@@ -6196,6 +6202,7 @@ renderer_backend_ready:
         }
         updateMouseCatch();
         updateStatsHotkey();
+        updateClipHotkey();
         // Only drain at session end (teardown): prevents frame_mix use-after-free.
         // At session start draining would visibly freeze the connecting UI, so the
         // queue reset below waits only for a render that is drawing queued frames.
@@ -9600,11 +9607,8 @@ void QmlMainWindow::captureLiveFrame(const struct pl_frame *image)
     }
 }
 
-bool QmlMainWindow::isStatsKey(const QKeyEvent *event) const
+bool QmlMainWindow::isShortcut(const QKeyEvent *event, const QString &text) const
 {
-    if (!settings)
-        return false;
-    const QString text = settings->GetStreamStatsKey();
     if (text.isEmpty())
         return false;
     const QKeySequence sequence = QKeySequence::fromString(text, QKeySequence::PortableText);
@@ -9613,7 +9617,36 @@ bool QmlMainWindow::isStatsKey(const QKeyEvent *event) const
     const QKeyCombination wanted = sequence[0];
     const Qt::KeyboardModifiers held = event->modifiers()
         & (Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier | Qt::MetaModifier);
-    return event->key() == wanted.key() && held == wanted.keyboardModifiers();
+    if (event->key() != wanted.key() || held != wanted.keyboardModifiers())
+        return false;
+    const KeyMouse *km = backend ? backend->keyMouse() : nullptr;
+    return !(session && !grab_input && session->KeyboardPlays() && km
+        && (km->Binds(event->key()) || (held.testFlag(Qt::ControlModifier) && km->Binds(Qt::Key_Control))));
+}
+
+bool QmlMainWindow::systemKeys() const
+{
+    return GlobalHotkey::Supported();
+}
+
+void QmlMainWindow::updateClipHotkey()
+{
+    if (!clip_hotkey || !settings)
+        return;
+    // While something plays, a key of the player's own, which another program in front, or a Stream Deck, may press.
+    // The usual Ctrl+K is the window's alone, as other programs have it for themselves; only where this computer is
+    // shared the game is in front instead of this window
+    const QString chosen = settings->GetClipKey();
+    const bool sharing = session && session->IsPcSource() && !session->IsGameComputer();
+    const bool take = session && settings->GetClipsWanted() && (sharing || chosen != QLatin1String("Ctrl+K"));
+    const QString key = take ? chosen : QString();
+    const bool refused = !clip_hotkey->Set(key) && !key.isEmpty() && GlobalHotkey::Supported();
+    if (refused)
+        qCWarning(chiakiGui) << "The clips' key" << key << "could not be taken from the system (another program has it?)";
+    if (refused == clip_key_refused)
+        return;
+    clip_key_refused = refused;
+    emit clipKeyRefusedChanged();
 }
 
 void QmlMainWindow::updateStatsHotkey()
@@ -9650,15 +9683,16 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
     // that they do not reach the game or the menu either.
     const bool repeat = event->isAutoRepeat();
     // The statistics' key (Settings › Sound & Wi-Fi), unless the keyboard plays the game with it
-    if (isStatsKey(event)) {
-        KeyMouse *km = backend ? backend->keyMouse() : nullptr;
-        const bool plays = session && !grab_input && session->KeyboardPlays() && km
-            && (km->Binds(event->key()) || (event->modifiers().testFlag(Qt::ControlModifier) && km->Binds(Qt::Key_Control)));
-        if (!plays) {
-            if (!repeat)
-                toggleStreamStats();
-            return true;
-        }
+    if (settings && isShortcut(event, settings->GetStreamStatsKey())) {
+        if (!repeat)
+            toggleStreamStats();
+        return true;
+    }
+    // The clips' key (Settings › General): the last seconds kept (clips.h)
+    if (settings && session && isShortcut(event, settings->GetClipKey())) {
+        if (!repeat && backend)
+            QMetaObject::invokeMethod(backend->clipsObject(), "save");
+        return true;
     }
     if (event->modifiers() == Qt::NoModifier) {
         switch (event->key()) {
@@ -9700,13 +9734,6 @@ bool QmlMainWindow::handleShortcut(QKeyEvent *event)
     case Qt::Key_O:
         if (!repeat)
             emit menuRequested();
-        return true;
-    case Qt::Key_K:
-        // Keep the last 30 seconds as a clip (clips.h)
-        if (!session)
-            return false;
-        if (!repeat && backend)
-            QMetaObject::invokeMethod(backend->clipsObject(), "save");
         return true;
     case Qt::Key_T:
         if (session && session->IsCoPlayActive() && !repeat)

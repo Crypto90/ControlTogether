@@ -6,10 +6,31 @@ the apps for Android and iOS.
 
 From 1.4.0, in every app. On by default; **Settings › General › While streaming › Clips** switches it off (the page: **General**).
 
+**Clip length**, under it: 15 seconds, 30 (the usual), a minute, or 2 minutes; phones, and the page on a phone, up to a
+minute. Changed while one plays, it counts from then on, and nothing kept so far is lost.
+
+**Clip key**, under that: press the button, then the key. Letters and digits with Ctrl, Alt or ⌘, or F1 to F24; keys the app
+has already are refused with what they do. The usual one is Ctrl+K (⌘K; on the page Alt+K, ⌥K).
+
+### A button of a Stream Deck
+
+1. In the Stream Deck's software put **Hotkey** on a button and give it a key nothing else uses: one of F13 to F24, which no
+   keyboard has, or a combination such as Ctrl+Alt+F9.
+2. In the app click the button beside **Clip key**, then press the button on the Stream Deck.
+
+| | Where the key works |
+| --- | --- |
+| Windows, macOS | everywhere while something plays, also with the game or OBS in front (no other program gets the key then). The usual Ctrl+K stays the window's alone, as other programs have it for themselves |
+| Linux | in the app's window. From outside: the [local automation](automation.md)'s `clip`, from a script or a plugin that sends web requests |
+| The page | while the page is in front |
+| Phones, tablets, TVs | on a keyboard or a macro pad at the device; the choice is only there with one. From other apps: Android's broadcast `CLIP`, the Shortcuts action **Save a clip** ([automation.md](automation.md#on-phones-and-tablets)) |
+
+If another program has the key already, Settings says so, and it works in the app's window only.
+
 ## What a player does
 
-1. **Save clip** in the stream menu keeps the last 30 seconds (Ctrl+K, ⌘K; on the page Alt+K, ⌥K, since browsers keep
-   Ctrl+K; with a controller, hold Create and press R3). A note on the game picture says so, with **Open**; the game
+1. **Save clip** in the stream menu keeps the last seconds (Ctrl+K, ⌘K, or a key of one's own; on the page Alt+K, ⌥K, since
+   browsers keep Ctrl+K; with a controller, hold Create and press R3). A note on the game picture says so, with **Open**; the game
    goes on. Everybody in the session reads "Nova saved a clip of the last 30 seconds".
 2. **Your clip** shows it, now or later: cut it, choose **Wide** (16:9) or **Upright** (9:16), and what is in it
    ([below](#what-is-in-the-picture)). After a session with clips nobody opened, the start page says once more that they wait.
@@ -38,9 +59,9 @@ The small "controltogether.com" in the corner is how others find the app; suppor
 
 | | Where the clips stay | How many |
 | --- | --- | --- |
-| Computers | the app's data folder | the last 10 |
+| Computers | the app's data folder | the last 10, and no more than 2 GB together |
 | Phones, tablets, TVs | the app's own storage, not in the backup | the last 5 |
-| The page | the browser's memory, until the page is closed | the last 5 |
+| The page | the browser's memory, until the page is closed | the last 5, and no more than 700 MB together |
 
 ## How it is made
 
@@ -61,8 +82,9 @@ as they came, and puts them together only when the video is made. So:
 | Names, who talks, controllers' skins, nameplates, emotes, entrances | a line (a skin: its signed file) whenever it changes | nothing to speak of |
 
 **Key frames.** A video can only begin at a whole picture (a key frame), so the kept part always begins at one. Where
-none came for a long time, the clip keeps from the last one on, up to a limit (200 MB; 120 MB on phones), and reaches
-back less far rather than making the picture stutter. A host's own encoder makes one about every 30 seconds. How often a
+none came for a long time, the clip keeps from the last one on, up to a limit, and reaches back less far rather than making
+the picture stutter. The limit: 200 MB for up to 30 seconds, 350 MB for a minute, 650 MB for 2 (phones: 120 and 200 MB; the
+page: half where the device has little memory). A host's own encoder makes one about every 30 seconds. How often a
 PlayStation sends one is not measured yet: the app's log says it at the end of each session ("Clips: N whole pictures
 came in this session, at most S s apart"). If that turns out to be rare, the host could ask for one now and then
 (`StreamSession::RequestIDR`), which skips pictures until it comes.

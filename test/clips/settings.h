@@ -8,12 +8,15 @@ class Settings
 	public:
 		bool GetClipsWanted() const { return wanted; }
 		void SetClipsWanted(bool on) { wanted = on; }
+		int GetClipSeconds() const { return seconds; }
+		void SetClipSeconds(int s) { seconds = s; }
 		QString GetClipLook() const { return look; }
 		void SetClipLook(const QString &l) { look = l; }
 		QString GetSupporterKey() const { return supporter_key; }
 		QString GetAudioOutDevice() const { return QString(); }
 
 		bool wanted = true;
+		int seconds = 30;
 		QString look;
 		QString supporter_key;
 };

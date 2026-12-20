@@ -119,6 +119,14 @@ int main(int argc, char **argv)
 		CHECK(clips.save() == 0 && refused->size() == 2);
 		clips.setWanted(true);
 		CHECK(ClipPieces().On() && session.begun == 2);
+		// How long: one of the choices, kept, and anything else kept is the usual one
+		CHECK(clips.seconds() == 30 && clips.lengths() == QList<int>({ 15, 30, 60, 120 }));
+		clips.setSeconds(120);
+		CHECK(clips.seconds() == 120 && settings.seconds == 120 && ClipPieces().On() && session.begun == 2);
+		settings.seconds = 47;
+		CHECK(clips.seconds() == 30);
+		clips.setSeconds(60);
+		CHECK(clips.words(60) == "60 seconds" && clips.words(120) == "2 minutes");
 		if(!Feed())
 		{
 			std::printf("no H.264 encoder here: skipped\n");
@@ -253,7 +261,11 @@ int main(int argc, char **argv)
 		CHECK(clips.kept().isEmpty() && QDir(folder).entryList(QDir::Files).isEmpty());
 	}
 	{
-		// Ten are kept: the oldest goes when there is another
+		// Ten are kept, and no more than two gigabytes; the newest always
+		const qint64 giga = 1024ll * 1024 * 1024;
+		CHECK(Clips::Staying({}) == 0 && Clips::Staying(QList<qint64>(12, 140ll * 1024 * 1024)) == 10);
+		CHECK(Clips::Staying(QList<qint64>(10, giga / 2)) == 4 && Clips::Staying({ 3 * giga, 1 }) == 1 && Clips::Staying({ giga, giga, 1 }) == 2);
+		// The oldest goes when there is another
 		for(int i = 0; i < 12; i++)
 		{
 			const QString id = QString::number(1790000000000ll + i);

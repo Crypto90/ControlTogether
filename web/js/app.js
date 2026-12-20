@@ -18,7 +18,8 @@ import {
 } from './controllers.js';
 import { DEVICES_KEYS, chosenDevices } from './devices.js';
 import { Clips, clipNote, downloadVideo, hideClipNote, shareVideo } from './clip/clips.js';
-import { CLIP_GAME, CLIP_VOICE } from './clip/core.js';
+import { CLIP_GAME, CLIP_LONGEST_ON_PHONE, CLIP_SECONDS, CLIP_VOICE, clipLength, clipWords } from './clip/core.js';
+import { CLIP_KEY_USUAL, isKey, keyText } from './clip/key.js';
 import { openClipDialog } from './clip/dialog.js';
 import { button, el } from './dom.js';
 import { GeneralDialog } from './generaldialog.js';
@@ -1818,7 +1819,7 @@ function makeSession() {
     // Somebody else saved a clip: everybody knows
     onClip: (c) => {
       const who = lastState && lastState.participants.find((p) => p.slot === c.slot);
-      hud.toast(`${who && who.name ? who.name : 'Somebody'} saved a clip of the last ${c.seconds} seconds`, true);
+      hud.toast(`${who && who.name ? who.name : 'Somebody'} saved a clip of the last ${clipWords(c.seconds)}`, true);
     },
     onAudio: (opus) => sound.pushGame(opus),
     onVoice: (slot, opus) => sound.pushVoice(slot, opus),
@@ -2287,8 +2288,14 @@ function sampleNight() {
 
 // ------------------------------------------------------------------ clips (clip/clips.js)
 
+const LONGEST_CLIP = PHONE ? CLIP_LONGEST_ON_PHONE : Infinity;
+function clipSeconds() {
+  return gprefs ? clipLength(gprefs.clipSeconds, LONGEST_CLIP) : CLIP_SECONDS;
+}
+
 const clips = new Clips({
   wanted: () => !gprefs || gprefs.clips,
+  seconds: clipSeconds,
   game: () => nightGame().game,
   tell: (seconds) => session && session.tellClip(seconds),
   onSaved: (clip) => {
@@ -2298,7 +2305,7 @@ const clips = new Clips({
   onFailed: (why) => notice(why),
   onChange: () => {
     $('clips-button').hidden = !clips.list.length;
-    if (menu) menu.setClips(clips.on, clips.saving);
+    if (menu) menu.setClips(clips.on, clips.saving, clipWords(clipSeconds()), PHONE ? '' : keyText(gprefs ? gprefs.clipKey : CLIP_KEY_USUAL));
     applyWant();
     if (clips.running && clips.buffer.on && !clips.buffer.lastPeople && lastState) clips.players(playersNow(), clipFace, clipPad);
   },
@@ -3867,7 +3874,7 @@ function setGeneralPref(name, value) {
   const entry = generalPrefEntry(name, value);
   if (entry) remember(entry[0], entry[1]);
   gprefs = { ...gprefs, [name]: value };
-  if (name === 'clips') clips.sync();
+  if (name.startsWith('clip')) clips.sync();
   // What the lines that name the stream menu's buttons say
   if (menu) syncController();
   // The stream statistics: their level, corner and line as chosen
@@ -4758,6 +4765,8 @@ function start() {
     notifications: () => friends.notifications(),
     onNotifications: (on) => friends.setNotifications(on),
     clipsProblem: () => clips.problem || '',
+    longestClip: LONGEST_CLIP,
+    keys: !PHONE,
   });
   $('clips-button').addEventListener('click', () => showClip());
   $('controllers-close').addEventListener('click', () => $('controllers').close());
@@ -4799,8 +4808,9 @@ function start() {
       openChat(ui.chat.hidden);
       return;
     }
-    // Save clip: the app has Ctrl+K / ⌘K, which browsers keep for their address bar; here it is Alt+K / ⌥K
-    if (e.code === 'KeyK' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+    // Save clip, with the key chosen under General, unless the keyboard plays with it; nothing is typed with it
+    if (isKey(e, gprefs ? gprefs.clipKey : CLIP_KEY_USUAL)
+        && (e.ctrlKey || e.altKey || e.metaKey || !(pad && pad.keyboardOn && pad.keypad.bound('k:' + e.code)))) {
       e.preventDefault();
       if (!e.repeat) clips.save();
       return;

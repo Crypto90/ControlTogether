@@ -8,6 +8,8 @@
 // with the same names, ranges and defaults (gui/src/settings.cpp). No DOM here: the windows
 // are js/controllersdialog.js and js/generaldialog.js, the reading js/pad.js.
 
+import { clipLength } from './clip/core.js';
+import { readKey } from './clip/key.js';
 import * as P from './proto.js';
 
 // ------------------------------------------------------------------ buttons for a combination
@@ -529,8 +531,10 @@ export function readGeneralPrefs(get) {
     menuButtons: cleanButtons(buttons, DEFAULT_MENU_BUTTONS),
     // Notifications say who wrote, not what, unless the player wants the words (off, as in the app)
     notifyWords: get('psrpt.notifyWords') === '1',
-    // Clips (clip/clips.js): the last 30 seconds are kept while one plays; on, as in the app
+    // Clips (clip/clips.js): the last seconds are kept while one plays; on, as in the app. How many, and the key
     clips: get('psrpt.clips') !== '0',
+    clipSeconds: clipLength(get('psrpt.clipSeconds')),
+    clipKey: readKey(get('psrpt.clipKey')),
     // The stream statistics (js/statsline.js): off, compact, detailed; on before 1.0.0 is detailed
     statsLevel: get('psrpt.statsLevel') !== null && get('psrpt.statsLevel') !== undefined
       ? Math.max(0, Math.min(2, Number(get('psrpt.statsLevel')) || 0)) : (get('psrpt.stats') === '1' ? 2 : 0),
@@ -553,6 +557,8 @@ export function generalPrefEntry(name, value) {
     case 'menuButtons': return ['psrpt.menuButtons', JSON.stringify(value)];
     case 'notifyWords': return ['psrpt.notifyWords', value ? '1' : '0'];
     case 'clips': return ['psrpt.clips', value ? '1' : '0'];
+    case 'clipSeconds': return ['psrpt.clipSeconds', String(clipLength(value))];
+    case 'clipKey': return ['psrpt.clipKey', value ? readKey(value) : ''];
     case 'statsLevel': return ['psrpt.statsLevel', String(value)];
     case 'statsItems': return ['psrpt.statsItems', String(value & 255)];
     case 'statsCorner': return ['psrpt.statsCorner', String(value)];

@@ -90,7 +90,7 @@ Rectangle {
                 Layout.fillWidth: true
                 text: note.waiting > 1 ? qsTr("%1 clips of this evening are waiting").arg(note.waiting)
                     : note.waiting === 1 ? qsTr("Your clip of this evening is waiting")
-                    : note.clip ? qsTr("The last %1 seconds are saved").arg(note.clip.seconds) : ""
+                    : note.clip ? qsTr("The last %1 are saved").arg(Chiaki.clips.words(note.clip.seconds)) : ""
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 font.pixelSize: 14

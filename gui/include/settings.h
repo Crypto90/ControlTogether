@@ -750,9 +750,15 @@ class Settings : public QObject
 		bool GetIntroSound() const					{ return default_settings.value("settings/intro_sound", true).toBool(); }
 		void SetIntroSound(bool on)					{ default_settings.setValue("settings/intro_sound", on); }
 
-		/** Clips (docs/clips.md): the last 30 seconds are kept in memory while one plays, and what was last in one's videos. */
+		/** Clips (docs/clips.md): the last seconds are kept in memory while one plays, how many, and what was last in one's videos. */
 		bool GetClipsWanted() const					{ return default_settings.value("clips/wanted", true).toBool(); }
 		void SetClipsWanted(bool on)				{ default_settings.setValue("clips/wanted", on); }
+		/** The key that saves one, as GetStreamStatsKey(); empty for none. */
+		QString GetClipKey() const					{ return default_settings.value("clips/key", QStringLiteral("Ctrl+K")).toString(); }
+		void SetClipKey(const QString &key)			{ default_settings.setValue("clips/key", key); }
+		/** How far back a clip reaches, in seconds (coplay/clip.h kClipLengths). */
+		int GetClipSeconds() const					{ return default_settings.value("clips/seconds", 30).toInt(); }
+		void SetClipSeconds(int seconds)			{ default_settings.setValue("clips/seconds", seconds); }
 		/** The choices of the last clip (web/js/clip/scene.js keepLook()). */
 		QString GetClipLook() const					{ return default_settings.value("clips/choices").toString(); }
 		void SetClipLook(const QString &look)		{ default_settings.setValue("clips/choices", look); }

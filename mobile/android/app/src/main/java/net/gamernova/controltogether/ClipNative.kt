@@ -7,8 +7,10 @@ object ClipNative {
         Native.version() // the library is loaded with Native
     }
 
-    /** The core keeps the last 30 seconds from now on; off, it forgets them. */
+    /** The core keeps the last seconds from now on; off, it forgets them. */
     external fun setOn(on: Boolean)
+    /** How many (Clips.LENGTHS), also while one plays. */
+    external fun setSeconds(seconds: Int)
     /** Playing alone: whose name and picture are in a clip; null: nobody's. */
     external fun alone(name: ByteArray?, picture: ByteArray?)
     /** Before it: how the player looks: the controller's kind, the free colours, the nameplate, a skin's file. */

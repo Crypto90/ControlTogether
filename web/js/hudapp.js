@@ -59,6 +59,7 @@
 //                   {type: 'entranceWanted', entrance}  a premium entrance's drawings and sound are needed:
 //                                               the app hands it over with ctHud.entrance; nothing if it cannot
 
+import { clipWords } from './clip/core.js';
 import { Hud } from './hud.js';
 import { DEFAULT_VOLUME as PRESS_VOLUME, PressSounds } from './presssounds.js';
 import { EmotePicker, EmoteSounds } from './emotes.js';
@@ -539,7 +540,7 @@ window.ctHud = {
     // Somebody else saved a clip (ct_callbacks.emote too): everybody knows
     if (e.clip) {
       const who = hud.players.find((p) => p.slot === e.clip.slot);
-      hud.toast(`${who && who.name ? who.name : 'Somebody'} saved a clip of the last ${e.clip.seconds} seconds`, true);
+      hud.toast(`${who && who.name ? who.name : 'Somebody'} saved a clip of the last ${clipWords(e.clip.seconds)}`, true);
       return;
     }
     const known = hud.emote(e);

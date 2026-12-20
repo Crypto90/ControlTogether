@@ -230,6 +230,8 @@ extern "C" {
 
 JNIEXPORT void JNICALL FN(setOn)(JNIEnv *, jobject, jboolean on) { ct_clip_set_on(on ? 1 : 0); }
 
+JNIEXPORT void JNICALL FN(setSeconds)(JNIEnv *, jobject, jint seconds) { ct_clip_set_seconds(seconds); }
+
 JNIEXPORT void JNICALL FN(alone)(JNIEnv *env, jobject, jbyteArray name, jbyteArray picture)
 {
 	if(!name)

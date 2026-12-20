@@ -652,6 +652,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     startupmarks::Mark("the shop codes");
     automation->SetAppVersion(QCoreApplication::applicationVersion());
     automation_target = std::make_unique<SessionAutomation>();
+    automation_target->SetClips(clip_shelf);
     automation->SetTarget(automation_target.get());
     connect(this, &QmlBackend::sessionChanged, this, [this](StreamSession *s) {
         automation_target->SetSession(s);
