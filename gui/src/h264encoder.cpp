@@ -30,7 +30,8 @@ const EncoderChoice kEncoders[] = {
 	{ "h264_videotoolbox", AV_PIX_FMT_NV12, AV_HWDEVICE_TYPE_NONE, "realtime=1:allow_sw=1" },
 #elif defined(_WIN32)
 	{ "h264_nvenc", AV_PIX_FMT_NV12, AV_HWDEVICE_TYPE_NONE, "preset=p5:tune=hq:rc=cbr" },
-	{ "h264_amf", AV_PIX_FMT_NV12, AV_HWDEVICE_TYPE_NONE, "usage=transcoding:rc=cbr:quality=balanced:max_b_frames=0" },
+	// "lowlatency": with "transcoding" older cards make three B-pictures in a row, whatever else is asked (R9 M395X)
+	{ "h264_amf", AV_PIX_FMT_NV12, AV_HWDEVICE_TYPE_NONE, "usage=lowlatency:rc=cbr:quality=balanced:max_b_frames=0" },
 	{ "h264_mf", AV_PIX_FMT_NV12, AV_HWDEVICE_TYPE_NONE, "hw_encoding=1:rate_control=cbr:scenario=live_streaming" },
 	// Windows' own encoder in software
 	{ "h264_mf", AV_PIX_FMT_NV12, AV_HWDEVICE_TYPE_NONE, "rate_control=cbr:scenario=live_streaming" },
@@ -62,7 +63,7 @@ bool H264Encoder::Open(int width, int height, int fps, int kbps, int key_every, 
 		ctx->time_base = AVRational{1, fps};
 		ctx->framerate = AVRational{fps, 1};
 		ctx->sample_aspect_ratio = AVRational{1, 1};
-		// No B-frames make it simpler for everybody (AMD's on Windows makes three in a row unless its own option says so)
+		// No B-frames make it simpler for everybody
 		ctx->gop_size = key_every;
 		ctx->max_b_frames = 0;
 		ctx->bit_rate = static_cast<int64_t>(kbps) * 1000;

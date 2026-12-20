@@ -86,7 +86,9 @@ static bool Feed()
 
 int main(int argc, char **argv)
 {
-	qputenv("QT_QPA_PLATFORM", "offscreen");
+	// Windows' Qt has no "offscreen": QT_QPA_PLATFORM=windows there
+	if(qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+		qputenv("QT_QPA_PLATFORM", "offscreen");
 	qputenv("SDL_AUDIODRIVER", "dummy");
 	QGuiApplication app(argc, argv);
 	QCoreApplication::setApplicationName(QStringLiteral("clips-test"));
