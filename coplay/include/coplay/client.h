@@ -148,6 +148,8 @@ struct ClientCallbacks
 	 * of packs this app may not know: it is the app's to show only what it can draw.
 	 */
 	std::function<void(const Emote &)> on_emote;
+	/** Somebody else saved a clip (protocol.h, ClipNews), each once. */
+	std::function<void(const ClipNews &)> on_clip;
 	/** Which picture we get and why (only hosts that offer a choice say so); see Client::Picture(). */
 	std::function<void(const PictureState &)> on_picture;
 	/** Not called after Stop(). */
@@ -275,6 +277,8 @@ class Client
 		 * @return false if it came sooner than kEmoteGapMs after the last one, or we are not in a session
 		 */
 		bool SendEmote(const std::string &pack, uint8_t index, const std::string &proof = std::string());
+		/** We saved a clip of the last `seconds`: everybody is told, through the host. */
+		void TellClip(uint8_t seconds);
 		/** Who read how far, and the reactions, as the host told us. */
 		ChatMarks GetChatMarks();
 		/**
@@ -450,7 +454,10 @@ class Client
 		uint16_t emote_id = 0;
 		bool emote_sent = false;
 		uint64_t emote_ms = 0;
-		std::vector<std::pair<uint64_t, std::vector<uint8_t>>> emote_repeats;
+		std::vector<RepeatedNews> emote_repeats;
+		uint16_t clip_id = 0;
+		/** The last clip heard of from each player: it is told twice. */
+		std::map<uint8_t, uint16_t> clips_seen;
 		struct SeenEmote
 		{
 			uint8_t slot = 0;

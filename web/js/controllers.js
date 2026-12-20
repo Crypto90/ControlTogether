@@ -8,6 +8,8 @@
 // with the same names, ranges and defaults (gui/src/settings.cpp). No DOM here: the windows
 // are js/controllersdialog.js and js/generaldialog.js, the reading js/pad.js.
 
+import { clipLength } from './clip/core.js';
+import { readKey } from './clip/key.js';
 import * as P from './proto.js';
 
 // ------------------------------------------------------------------ buttons for a combination
@@ -529,6 +531,10 @@ export function readGeneralPrefs(get) {
     menuButtons: cleanButtons(buttons, DEFAULT_MENU_BUTTONS),
     // Notifications say who wrote, not what, unless the player wants the words (off, as in the app)
     notifyWords: get('psrpt.notifyWords') === '1',
+    // Clips (clip/clips.js): the last seconds are kept while one plays; on, as in the app. How many, and the key
+    clips: get('psrpt.clips') !== '0',
+    clipSeconds: clipLength(get('psrpt.clipSeconds')),
+    clipKey: readKey(get('psrpt.clipKey')),
     // The stream statistics (js/statsline.js): off, compact, detailed; on before 1.0.0 is detailed
     statsLevel: get('psrpt.statsLevel') !== null && get('psrpt.statsLevel') !== undefined
       ? Math.max(0, Math.min(2, Number(get('psrpt.statsLevel')) || 0)) : (get('psrpt.stats') === '1' ? 2 : 0),
@@ -550,6 +556,9 @@ export function generalPrefEntry(name, value) {
     case 'menuOn': return ['psrpt.menuOn', value ? '1' : '0'];
     case 'menuButtons': return ['psrpt.menuButtons', JSON.stringify(value)];
     case 'notifyWords': return ['psrpt.notifyWords', value ? '1' : '0'];
+    case 'clips': return ['psrpt.clips', value ? '1' : '0'];
+    case 'clipSeconds': return ['psrpt.clipSeconds', String(clipLength(value))];
+    case 'clipKey': return ['psrpt.clipKey', value ? readKey(value) : ''];
     case 'statsLevel': return ['psrpt.statsLevel', String(value)];
     case 'statsItems': return ['psrpt.statsItems', String(value & 255)];
     case 'statsCorner': return ['psrpt.statsCorner', String(value)];
@@ -563,7 +572,7 @@ export function generalPrefEntry(name, value) {
 const EMOTE_DPAD = [P.BTN.DpadUp, P.BTN.DpadRight, P.BTN.DpadDown, P.BTN.DpadLeft];
 /** Triangle, Circle, Cross, Square: the face buttons where the D-pad's directions are (Y, B, A, X). */
 const EMOTE_FACE = [P.BTN.Triangle, P.BTN.Circle, P.BTN.Cross, P.BTN.Square];
-const EMOTE_WHEEL_BUTTONS = EMOTE_DPAD.concat(EMOTE_FACE, [P.BTN.L1, P.BTN.R1]).reduce((a, b) => a | b, 0);
+const EMOTE_WHEEL_BUTTONS = EMOTE_DPAD.concat(EMOTE_FACE, [P.BTN.L1, P.BTN.R1, P.BTN.R3]).reduce((a, b) => a | b, 0);
 /** Held this long, the wheel shows (a quicker emote shows it as it goes). */
 export const EMOTE_WHEEL_AFTER_MS = 220;
 /** Let go without an emote: Create reaches the game as a press this long. */
@@ -586,6 +595,8 @@ export class EmoteCombo {
     this.packNow = () => 'free';
     /** @type {function(string): void} another pack chosen on the wheel */
     this.packChosen = () => {};
+    /** @type {function(): void} the right stick pressed meanwhile: the last seconds are kept (clip/clips.js) */
+    this.clip = () => {};
     this.reset();
   }
 
@@ -635,7 +646,12 @@ export class EmoteCombo {
         this.seen = fresh;
         pad.buttons &= ~fresh;
         if (pressed) {
-          this.pressedOnce = true;
+          // The right stick keeps the last seconds: no emote, and the wheel stays as it was
+          if (pressed & P.BTN.R3) {
+            this.used = true;
+            this.clip();
+          }
+          this.pressedOnce = this.pressedOnce || (pressed & ~P.BTN.R3) !== 0;
           const packs = this.packs();
           if (pressed & (P.BTN.L1 | P.BTN.R1)) {
             const at = Math.max(0, packs.indexOf(this.pack));

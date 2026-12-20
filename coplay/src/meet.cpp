@@ -176,6 +176,18 @@ std::string MeetRequestBody(const std::string &room, uint64_t sender_id, MeetRol
 	return "v=1&room=" + room + "&id=" + id + "&role=" + (role == MeetRole::Host ? "h" : "g") + "&note=" + note_text;
 }
 
+std::string MeetTallyFields(const MeetTally &tally)
+{
+	std::string text = tally.again ? "&again=1" : "&again=0";
+	if(tally.friends_in)
+		text += "&in=" + std::to_string(tally.friends_in);
+	if(tally.friends_in && tally.first_friend)
+		text += "&first=1";
+	if(tally.friends_out)
+		text += "&out=" + std::to_string(tally.friends_out);
+	return text;
+}
+
 bool ParseMeetReply(const std::string &body, MeetReply &reply, std::string *error)
 {
 	auto fail = [error](const std::string &why) {
@@ -336,6 +348,7 @@ MeetWorker::MeetWorker(const MeetConfig &config, const Secret &secret, MeetRole 
 	on_other_notes(std::move(on_other_notes)), room(MeetRoomId(secret))
 {
 	RandomBytes(reinterpret_cast<uint8_t *>(&sender_id), sizeof(sender_id));
+	tally.again = config.continues;
 	thread = std::thread(&MeetWorker::Run, this);
 }
 
@@ -376,6 +389,8 @@ void MeetWorker::SetSecret(const Secret &new_secret)
 	const std::string old_room = room;
 	secret = new_secret;
 	room = MeetRoomId(new_secret);
+	// Another invite for the same evening: not a session more
+	tally.again = tally.again || state == MeetState::Ok;
 	extra_text.clear();
 	extra_there = false;
 	extra_new = false;
@@ -402,6 +417,14 @@ void MeetWorker::SetExtraNote(const std::string &text)
 	changed.notify_all();
 }
 
+void MeetWorker::Tell(uint32_t friends_in, bool first_friend, uint32_t friends_out)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	tally.friends_in += friends_in;
+	tally.first_friend = tally.first_friend || first_friend;
+	tally.friends_out += friends_out;
+}
+
 MeetState MeetWorker::State()
 {
 	std::lock_guard<std::mutex> lock(mutex);
@@ -412,6 +435,12 @@ std::string MeetWorker::Error()
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	return error;
+}
+
+bool MeetWorker::Counted()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return tally.again;
 }
 
 void MeetWorker::Run()
@@ -444,6 +473,9 @@ void MeetWorker::Run()
 		const std::string leave = leave_room;
 		leave_room.clear();
 		request.body = MeetRequestBody(round_room, sender_id, role, note_text);
+		const MeetTally told = tally;
+		if(host)
+			request.body += MeetTallyFields(told);
 		request.cancel = &stop;
 		// The second note goes under an id of its own, as if it were a second host. It is
 		// posted for as long as it is set (a note expires), and once more to take it away.
@@ -511,6 +543,15 @@ void MeetWorker::Run()
 			extra_there = !extra.empty();
 		if(ok)
 		{
+			if(host)
+			{
+				// Told: what came up meanwhile waits for the next round. The room is counted now
+				tally.friends_in -= told.friends_in;
+				tally.friends_out -= told.friends_out;
+				if(told.first_friend)
+					tally.first_friend = false;
+				tally.again = true;
+			}
 			failures = 0;
 			state = MeetState::Ok;
 			error.clear();

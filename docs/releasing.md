@@ -111,8 +111,9 @@ QT=/path/to/Qt/6.9.3/macos   # for example from: aqt install-qt mac desktop 6.9.
 cmake -S scripts/qmlcheck -B build/qmlcheck -G Ninja -DCMAKE_PREFIX_PATH=$QT && cmake --build build/qmlcheck
 $QT/libexec/rcc -binary gui/src/qml/qml.qrc -o build/qmlcheck/qml.rcc
 (cd gui/res && $QT/libexec/rcc -binary resources.qrc -o ../../build/qmlcheck/resources.rcc)
+$QT/libexec/rcc -binary gui/src/clipjs.qrc -o build/qmlcheck/clipjs.rcc
 DYLD_FRAMEWORK_PATH=$QT/lib QT_PLUGIN_PATH=$QT/plugins QML_IMPORT_PATH=$QT/qml \
-  build/qmlcheck/qmlcheck build/qmlcheck/qml.rcc build/qmlcheck/resources.rcc
+  build/qmlcheck/qmlcheck build/qmlcheck/qml.rcc build/qmlcheck/resources.rcc build/qmlcheck/clipjs.rcc
 ```
 
 It compiles and does not run: what a page reads from the app at run time is not checked.
@@ -393,13 +394,52 @@ The results land in `dist/` (the Linux build also makes controltogether-host's o
 silicon Mac, for example); the Windows build is for x64 either way, the
 AppImage is for the machine's own architecture.
 
+## The Windows build's libraries
+
+The Windows build takes its libraries (libplacebo, SDL, Opus, OpenSSL, the Vulkan headers and
+so on) ready made from [MSYS2](https://packages.msys2.org/), which moves on every day. So that
+the same commit always builds with the same ones, `scripts/ci/msys2-lock.json` names the exact
+file and SHA-256 of each, those that come in as dependencies too, and a build takes those and
+nothing else. The compiler, Qt, FFmpeg and the controller driver have their versions in
+`scripts/ci/setup-windows-cross.sh`. An environment that was set up before (a Docker volume)
+takes the packages anew, and builds FFmpeg again, as soon as the lock file is another one.
+
+**Where the files come from.** MSYS2 deletes a file 1.75 years after a newer one took its place
+([its FAQ](https://www.msys2.org/docs/faq/)). The build therefore asks the project's own copy
+first, the pre-release `windows-build-packages` of this repository, and MSYS2 for what the copy
+does not have. `scripts/ci/msys2-keep.sh` fills the copy from the lock file; nothing is ever
+taken out of it, so older versions can be built too. It is never the latest release: no app
+takes it for a new version. Without the copy the build works as long as MSYS2 has the files, and
+says in its log how many came from there. A file that is gone or is not the one the lock file
+names stops the build, with every address it asked and what each of them answered.
+
+**When to renew.** Three or four times a year, in a quiet week right after a release, and when
+OpenSSL or another of them has a security fix that concerns the app. Never on a release day or
+between the last test and the tag: new libraries can break the build (on 19 December 2026 new
+Vulkan headers did, in the middle of the 1.3.9 release) or change how the app behaves.
+
+**How to renew:**
+
+1. On a branch of its own: `scripts/ci/setup-windows-cross.sh --renew-lock`. It needs `python3`
+   and `zstd`, installs nothing, writes the lock file with MSYS2's packages of today and lists
+   what moved. Commit the lock file alone, with that list.
+2. Build Windows on your own machine ("Reproducing a CI build locally" above) and try the app on
+   a Windows computer: a stream on Vulkan, the sound, a controller, a room with a friend.
+3. Open the pull request. Its Windows job builds with the new packages and runs the tests.
+4. Merge it, then run `scripts/ci/msys2-keep.sh` once: it adds the new files to the copy
+   (`--dry-run` only lists them). It needs `gh` signed in to the project's account.
+
+If the new packages do not work, leave the lock file as it was: the old ones stay available. To
+add or drop a library, change `MSYS2_PACKAGES` in `scripts/ci/setup-windows-cross.sh` and renew;
+until then the build stops and says that the lock file was written for another list.
+
 ## The page for web browsers
 
 Friends can join from a web browser ([web-guests.md](web-guests.md)). The page
 they open is the folder `web/`: static files, nothing to build.
 `.github/workflows/pages.yml` publishes it to GitHub Pages at
 `https://crypto90.github.io/ControlTogether/`. Since 0.9.1 the app's
-**Web browser** invites and supporters' room links lead to
+Invite links (**Your link**) and supporters' room links lead to
 `https://play.controltogether.com/` (`PSRPT_PAGE_URL`, `PAGE_URL` in
 `web/js/servers.js`) unless a host enters another address. From 0.7.0 to 0.9.0 they
 led to `https://play.gamernova.net/`, which stays for good as the fallback. The

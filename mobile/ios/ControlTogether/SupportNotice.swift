@@ -300,7 +300,7 @@ extension AppModel {
     /// question or the looks notice; read at each check of SupportNoticeLayer.
     var startPageFree: Bool {
         if session != nil || consoleSession != nil || hostShare != nil || deviceShare.host != nil || deviceShare.asking { return false }
-        if settingsOpen || looks != nil || keysWeb != nil || introOpen || friendsOpen || switchAsk { return false }
+        if settingsOpen || looks != nil || keysWeb != nil || clipsWeb != nil || introOpen || friendsOpen || switchAsk { return false }
         if registering != nil || pairingComputer != nil || sharesFor != nil || ownInfo != nil { return false }
         if LiveStream.shared.settingsPage != nil || LooksNotice.shared.showing || !DialogCenter.shared.items.isEmpty { return false }
         return !SupportNotice.shared.startPageCovered && UIApplication.shared.applicationState == .active

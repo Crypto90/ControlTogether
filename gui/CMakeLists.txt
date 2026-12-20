@@ -45,6 +45,7 @@ set(SOURCE_FILES
 	src/host.cpp
 	res/resources.qrc
 	res/overlay/overlay.qrc
+	src/clipjs.qrc
 	include/overlayserver.h
 	src/overlayserver.cpp
 	include/controllermanager.h
@@ -82,6 +83,11 @@ set(SOURCE_FILES
 	src/liveentrances.cpp
 	include/gamenight.h
 	src/gamenight.cpp
+	include/clips.h
+	src/clips.cpp
+	include/clippieces.h
+	src/clippieces.cpp
+	src/streamsession_clips.cpp
 	include/skinprovider.h
 	src/skinprovider.cpp
 	include/scenepacks.h
@@ -122,6 +128,13 @@ set(SOURCE_FILES
 	src/keymouse.cpp
 	include/introsound.h
 	src/introsound.cpp
+	include/h264encoder.h
+	src/h264encoder.cpp
+	src/clipart.cpp
+	include/clipcanvas.h
+	src/clipcanvas.cpp
+	include/cliprender.h
+	src/cliprender.cpp
 	include/livestream.h
 	src/livestream.cpp
 	include/smallerpicture.h
@@ -526,6 +539,13 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(automation-test "${CMAKE_SOURCE_DIR}/test/automation.cpp" include/automation.h src/automation.cpp)
 	target_include_directories(automation-test PRIVATE include)
 	target_link_libraries(automation-test Qt::Core Qt::Network)
+	# Keys from the system while another program is in front (test/globalhotkey.cpp)
+	add_executable(globalhotkey-test "${CMAKE_SOURCE_DIR}/test/globalhotkey.cpp" include/globalhotkey.h src/globalhotkey.cpp)
+	target_include_directories(globalhotkey-test PRIVATE include)
+	target_link_libraries(globalhotkey-test Qt::Core Qt::Gui)
+	if(APPLE)
+		target_link_libraries(globalhotkey-test "-framework Carbon")
+	endif()
 	# What a game computer's service keeps: its PIN, its paired apps (test/hoststore.cpp)
 	# The PC source sends at most its frame rate, whatever the capture delivers (issue #4); not part of
 	# ctest (it needs an H.264 encoder): run build/gui/pcsource-rate-test
@@ -547,9 +567,9 @@ if(COPLAY_ENABLE_TESTS)
 	# voice chat can go while they open (test/voicechat-devices.cpp); not part of ctest (it needs
 	# SDL's sound): run build/gui/voicechat-devices-test. -DPSRPT_TEST_ASAN=ON builds it with ASan.
 	add_executable(voicechat-devices-test "${CMAKE_SOURCE_DIR}/test/voicechat-devices.cpp"
-		include/audiodevices.h src/audiodevices.cpp include/voicechat.h src/voicechat.cpp)
+		include/audiodevices.h src/audiodevices.cpp include/voicechat.h src/voicechat.cpp include/clippieces.h src/clippieces.cpp)
 	target_include_directories(voicechat-devices-test PRIVATE include ${Opus_INCLUDE_DIRS})
-	target_link_libraries(voicechat-devices-test Qt::Core SDL2::SDL2 chiaki-lib ${Opus_LIBRARIES})
+	target_link_libraries(voicechat-devices-test coplay Qt::Core SDL2::SDL2 chiaki-lib ${Opus_LIBRARIES})
 	option(PSRPT_TEST_ASAN "Build voicechat-devices-test with AddressSanitizer" OFF)
 	if(PSRPT_TEST_ASAN)
 		target_compile_options(voicechat-devices-test PRIVATE -fsanitize=address -fno-omit-frame-pointer)
@@ -616,6 +636,24 @@ if(COPLAY_ENABLE_TESTS)
 		include/sounddecoder.h src/sounddecoder.cpp)
 	target_include_directories(musicfiles-test PRIVATE include)
 	target_link_libraries(musicfiles-test psrpt-pc FFMPEG::avformat Qt::Core Qt::Gui Qt::Quick Qt::Concurrent)
+	# Clips (test/cliprender.cpp): a clip made up here, drawn in each format and layout, made a video of, and that
+	# video decoded again; CLIP_TEST_OUT=<folder> keeps the pictures and the videos to look at
+	set(CLIP_RENDER include/cliprender.h src/cliprender.cpp include/clipcanvas.h src/clipcanvas.cpp src/clipjs.qrc include/skins.h src/skins.cpp
+		include/sounddecoder.h src/sounddecoder.cpp "${CMAKE_SOURCE_DIR}/test/clips.qrc")
+	add_executable(cliprender-test "${CMAKE_SOURCE_DIR}/test/cliprender.cpp" include/h264encoder.h src/h264encoder.cpp
+		${CLIP_RENDER})
+	target_include_directories(cliprender-test PRIVATE include)
+	target_compile_definitions(cliprender-test PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/test/fixtures")
+	target_link_libraries(cliprender-test coplay FFMPEG::avcodec FFMPEG::avformat FFMPEG::avutil Qt::Core Qt::Gui Qt::Qml Qt::Svg)
+	set_target_properties(cliprender-test PROPERTIES AUTORCC ON)
+	# Clips in the app (test/clips.cpp), with stand-ins for the settings and the session (test/clips/): keeping one,
+	# the kept ones, cutting, its choices, its video, in Qt's own test folders
+	add_executable(clips-test "${CMAKE_SOURCE_DIR}/test/clips.cpp" "${CMAKE_SOURCE_DIR}/test/clips/streamsession.h"
+		include/clips.h src/clips.cpp include/clippieces.h src/clippieces.cpp include/h264encoder.h src/h264encoder.cpp
+		include/audiodevices.h src/audiodevices.cpp ${CLIP_RENDER})
+	target_include_directories(clips-test BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/test/clips" "${CMAKE_SOURCE_DIR}/test" include)
+	target_link_libraries(clips-test coplay FFMPEG::avcodec FFMPEG::avformat FFMPEG::avutil SDL2::SDL2 Qt::Core Qt::Gui Qt::Qml Qt::Quick Qt::Svg)
+	set_target_properties(clips-test PROPERTIES AUTORCC ON)
 	# The controller press sounds without an output (test/presssounds.cpp): the real recordings decoded, a friend's
 	# press from their side, our own silent, the level, mashing quieter, the live stream's tap
 	add_executable(presssounds-test "${CMAKE_SOURCE_DIR}/test/presssounds.cpp" "${CMAKE_SOURCE_DIR}/test/presssounds.qrc"

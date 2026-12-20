@@ -79,6 +79,10 @@ export const PT = {
   EmoteUp: 0x37,
   /** host -> guest: somebody's emote, the host's own too (readEmote), sent twice: each (slot, id) once. From 1.3.0. */
   Emote: 0x38,
+  /** This player saved a clip of the last seconds (clipUpFrame), sent twice. Nothing of it goes anywhere. Older hosts ignore it. From 1.4.0. */
+  ClipUp: 0x39,
+  /** host -> guest: somebody saved a clip, the host too (readClipNews), sent twice: each (slot, id) once. From 1.4.0. */
+  Clip: 0x3a,
   Bye: 0x40,
   BlobRequest: 0x41,
   BlobChunk: 0x42,
@@ -1268,6 +1272,22 @@ export function readEmote(payload) {
   const r = new Reader(payload);
   const e = { slot: r.u8(), id: r.u16(), pack: r.str8(), index: r.u8() };
   return r.ok && validEmotePack(e.pack) && e.index < EMOTES_PER_PACK ? e : null;
+}
+
+/** ClipUp: u16 id, u8 how many seconds were kept. */
+export function clipUpFrame(id, seconds) {
+  const w = new Writer(4);
+  w.u8(PT.ClipUp);
+  w.u16(id & 0xffff);
+  w.u8(Math.max(1, Math.min(255, Math.round(seconds))));
+  return w.done();
+}
+
+/** Clip: u8 slot, u16 id, u8 seconds. @returns {{slot: number, id: number, seconds: number}|null} */
+export function readClipNews(payload) {
+  const r = new Reader(payload);
+  const c = { slot: r.u8(), id: r.u16(), seconds: r.u8() };
+  return r.ok ? c : null;
 }
 
 /** What a guest signs for an emote of a pack it owns: the words, its Hello's nonce, the pack (ownership.cpp EmoteChallenge). */

@@ -15,6 +15,7 @@ QtObject {
     property var entrances: null
     property var owned: ({})
     property var gameNight: null
+    property var clips: null
     property var twitch: null
     property var alerts: null
     property var twitchElements: null
@@ -124,6 +125,7 @@ QtObject {
     function controllerMappingButtonQuit() { return undefined; }
     function controllerMappingApply() { return undefined; }
     function autoRegister() { return undefined; }
+    function registerByPsn() { return undefined; }
     function createSteamShortcut() { return undefined; }
     function setWebEngineHints() { return undefined; }
     function clearCookies() { return undefined; }

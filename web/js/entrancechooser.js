@@ -10,7 +10,7 @@ import { el } from './dom.js';
 import { group, row } from './setparts.js';
 import { ENTRANCE_SECONDS, entranceFrame, entranceOf } from './entrancemotion.js';
 import { entranceArt, entranceArtUrl, entranceFont, entranceReady, onEntrances, wantEntrance } from './entrancefiles.js';
-import { drawEntrance } from './entrances.js';
+import { drawEntrance } from './entrancedraw.js';
 import { hearing } from './hearing.js';
 import { watch } from './inview.js';
 

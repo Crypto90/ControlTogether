@@ -140,6 +140,12 @@ void StreamSession::CoPlayPictureGuest(coplay::ClientCallbacks &callbacks)
 	};
 }
 
+coplay::VideoCodec StreamSession::CoPlayGuestCodec() const
+{
+	const int codec = coplay_decoder_codec;
+	return static_cast<coplay::VideoCodec>(codec < 0 ? coplay_original_codec.load() : codec);
+}
+
 void StreamSession::CoPlayGuestCodecFor(const uint8_t *config, size_t size)
 {
 	// On the receiving thread, before the parameter sets reach the decoder

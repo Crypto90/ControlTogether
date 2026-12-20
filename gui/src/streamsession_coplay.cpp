@@ -28,11 +28,13 @@
 #include <coplay/gamecomputer.h>
 #include <coplay/host.h>
 #include <coplay/invite.h>
+#include <coplay/reachhelp.h>
 #include <coplay/relay.h>
 #include <coplay/socket.h>
 #include <coplay/video.h>
 
 #include "coplaymeet.h"
+#include "clippieces.h"
 #include "gamenight.h"
 #include "coplayrooms.h"
 #include "coplayupnp.h"
@@ -170,8 +172,10 @@ struct CoPlayState
 	QString room_link_error;
 	/** The host's own supporter key is valid: the heart next to its name. */
 	bool own_supporter = false;
-	/** A friend found this session at the meeting point and never got in (on_friend_unreached). */
-	bool friend_unreached = false;
+	/** How often a friend found this session at the meeting point and never got in (on_friend_unreached). */
+	int unreached = 0;
+	/** Somebody was in this room, or in the one it goes on from. */
+	bool had_friend = false;
 	/** Taking turns: tells this player half a minute before their turn (GUI thread). */
 	QTimer *turn_notice = nullptr;
 	/** Whose turn it was when this player was last told that theirs is next. */
@@ -723,6 +727,7 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	callbacks.on_emote = [this](const coplay::Emote &e) {
 		QMetaObject::invokeMethod(this, [this, e] { CoPlayOnEmote(e); }, Qt::QueuedConnection);
 	};
+	callbacks.on_clip = [this](const coplay::ClipNews &news) { ClipToldBy(news); };
 	ChiakiLog *session_log = GetChiakiLog();
 	callbacks.on_log = [session_log](const std::string &line) {
 		CHIAKI_LOGI(session_log, "Play Together: %s", line.c_str());
@@ -738,16 +743,13 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 			emit CoPlayChanged();
 		}, Qt::QueuedConnection);
 	};
-	// A friend found the session and could not get in: the two routers could not connect. A relay
-	// gets everybody in; the host is the one who can turn it on (for the next time it shares)
+	// A friend found the session and could not get in: the two routers could not connect. The note over
+	// the game says what helps (FirstFriendCard.qml)
 	callbacks.on_friend_unreached = [this] {
 		QMetaObject::invokeMethod(this, [this] {
 			if(!coplay)
 				return;
-			coplay->friend_unreached = true;
-			emit CoPlayNotice(coplay->own_supporter
-				? tr("A friend found your session but could not get in: your two routers could not connect. The project's relay gets everybody in: turn it on on the Host page and share again.")
-				: tr("A friend found your session but could not get in: your two routers could not connect. A relay gets everybody in: the project's is for supporters (ko-fi.com/crypto90), on the Host page."));
+			coplay->unreached++;
 			emit CoPlayChanged();
 		}, Qt::QueuedConnection);
 	};
@@ -900,7 +902,10 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 	CoPlayApplyControl(connect_info.coplay_control);
 	// The room of the source before (a switch): its players come back as they were, and it stays closed if it was
 	if(connect_info.coplay_memory)
+	{
 		coplay->host->Remember(*connect_info.coplay_memory);
+		coplay->had_friend = connect_info.coplay_memory->had_friend;
+	}
 	if(connect_info.coplay_locked)
 	{
 		coplay->locked = true;
@@ -1833,7 +1838,7 @@ QString StreamSession::GetCoPlayReachText() const
 			if(open)
 				return router;
 			// A friend has already tried and failed: say what gets everybody in
-			if(coplay->friend_unreached)
+			if(coplay->unreached)
 				return both(tr("A friend found your session but could not get in through the two routers. A relay gets everybody in: the project's, for supporters, on the Host page (it counts from the next time you share)."), router);
 			if(reach.mapping == coplay::PortMapping::PerDestination)
 				return both(no_public
@@ -1863,10 +1868,52 @@ bool StreamSession::GetCoPlayReachGood() const
 		return open;
 	if(open && reach.meet != coplay::MeetState::Failed)
 		return true;
-	if(coplay->friend_unreached)
+	if(coplay->unreached)
 		return false;
 	return reach.meet == coplay::MeetState::Ok && reach.mapping != coplay::PortMapping::PerDestination
 		&& !(reach.public_address.empty() && reach.stun_silent);
+}
+
+bool StreamSession::GetCoPlayHadFriend() const
+{
+	return IsCoPlayHosting() && coplay->had_friend;
+}
+
+int StreamSession::GetCoPlayUnreached() const
+{
+	return IsCoPlayHosting() ? coplay->unreached : 0;
+}
+
+QVariantList StreamSession::GetCoPlayHelpSteps() const
+{
+	QVariantList list;
+	if(!IsCoPlayHosting() || !coplay->unreached)
+		return list;
+	coplay::ReachFacts facts;
+	facts.port = coplay->own_port;
+	facts.web_port = coplay->web_port;
+	facts.supporter = coplay->own_supporter;
+	if(coplay->ports)
+	{
+		const CoPlayPortMapping::Status s = coplay->ports->GetStatus();
+		facts.no_public_address = s.problem == CoPlayPortMapping::Problem::NoPublicAddress;
+		facts.router_did_not = s.state == CoPlayPortMapping::State::Done && !facts.no_public_address
+			&& (s.problem == CoPlayPortMapping::Problem::NoRouter || std::any_of(s.ports.begin(), s.ports.end(), [](const CoPlayPortMapping::PortResult &p) {
+				return p.outcome == CoPlayPortMapping::Outcome::Refused || p.outcome == CoPlayPortMapping::Outcome::Taken;
+			}));
+	}
+	for(const coplay::HelpStep &step : coplay::FriendUnreachedSteps(facts))
+		list.append(QVariantMap{ { QStringLiteral("title"), QString::fromStdString(step.title) },
+			{ QStringLiteral("text"), QString::fromStdString(step.text) } });
+	return list;
+}
+
+QString StreamSession::GetCoPlayHelpMessage() const
+{
+	if(!IsCoPlayHosting())
+		return QString();
+	const QString web = GetCoPlayInviteWeb();
+	return QString::fromStdString(coplay::FriendUnreachedMessage((web.isEmpty() ? ShownLink(GetCoPlayInvitePublic()) : web).toStdString()));
 }
 
 /** "UDP port 9410", "UDP ports 9410 and 9411". */
@@ -2911,7 +2958,9 @@ void StreamSession::CoPlayUpdatePlayers()
 		MediaToMap(me, coplay->host->LocalMedia());
 		me["mutedHere"] = false;
 		players.append(me);
-		for(const coplay::GuestInfo &g : coplay->host->Guests())
+		const std::vector<coplay::GuestInfo> here = coplay->host->Guests();
+		coplay->had_friend = coplay->had_friend || !here.empty();
+		for(const coplay::GuestInfo &g : here)
 		{
 			QVariantMap p;
 			p["slot"] = g.slot;
@@ -3188,6 +3237,7 @@ bool StreamSession::CoPlayVideoSampleCb(uint8_t *buf, size_t buf_size, int32_t f
 	auto self = static_cast<StreamSession *>(user);
 	// For noticing a console that stays connected but stopped sending, see CheckVideoStalled()
 	self->last_video_ms = chiaki_time_now_monotonic_ms();
+	self->ClipVideo(self->coplay ? self->coplay->console_stream.codec : coplay::VideoCodec::H264, buf, buf_size);
 	// Before decoding: the guests get the stream exactly as the console sent it
 	if(self->coplay && self->coplay->host)
 	{
@@ -3423,9 +3473,11 @@ void StreamSession::CoPlayStartGuest()
 	callbacks.on_video_config = [this, feed_decoder](const uint8_t *data, size_t size) {
 		// The host may switch us between its pictures, which may differ in codec
 		CoPlayGuestCodecFor(data, size);
+		ClipVideo(CoPlayGuestCodec(), data, size);
 		feed_decoder(data, size, 0, false);
 	};
 	callbacks.on_video_frame = [this, feed_decoder](const coplay::AssembledFrame &frame) {
+		ClipVideo(CoPlayGuestCodec(), frame.data.data(), frame.data.size());
 		feed_decoder(frame.data.data(), frame.data.size(), static_cast<int32_t>(frame.frames_lost), frame.recovered);
 
 		// The numbers shown in the stream overlay; they belong to our own thread
@@ -3787,6 +3839,7 @@ void StreamSession::CoPlayStartGuest()
 	callbacks.on_emote = [this](const coplay::Emote &e) {
 		QMetaObject::invokeMethod(this, [this, e] { CoPlayOnEmote(e); }, Qt::QueuedConnection);
 	};
+	callbacks.on_clip = [this](const coplay::ClipNews &news) { ClipToldBy(news); };
 	callbacks.on_disconnected = [this](coplay::DisconnectReason reason) {
 		// On the receiving thread, which ends as soon as this returns
 		bool lost = reason == coplay::DisconnectReason::Timeout || reason == coplay::DisconnectReason::HostReconnecting;
@@ -4293,6 +4346,7 @@ void StreamSession::CoPlayStartMedia()
 			coplay->cam_jpeg[slot] = jpeg;
 			coplay->cam_serial[slot]++;
 		}
+		ClipCam(slot, jpeg);
 		CoPlayCamProvider::Set(slot, image);
 		coplay->cam_serial_total++;
 		emit CoPlayCamChanged();
@@ -4592,6 +4646,7 @@ void StreamSession::CoPlayOnCamFrame(int slot, const QByteArray &jpeg)
 	// On a network thread; decoding the picture is work for ours
 	if(!coplay->show_cams)
 		return;
+	ClipCam(slot, jpeg);
 	QMetaObject::invokeMethod(this, [this, slot, jpeg] {
 		if(!coplay)
 			return;
@@ -4615,6 +4670,8 @@ void StreamSession::CoPlaySyncPlayers(const QVariantList &players)
 	// and whoever takes over a place must not inherit the old voice
 	if(!coplay)
 		return;
+	ClipPlayers(players);
+	coplay->voice->SetOwnSlot(CoPlayOwnSlot());
 	bool present[VoiceChat::kMaxPlayers] = {};
 	bool camera[VoiceChat::kMaxPlayers] = {};
 	uint32_t not_in_streams = 0;
@@ -4643,6 +4700,7 @@ void StreamSession::CoPlaySyncPlayers(const QVariantList &players)
 			{
 				coplay->cam_serial.remove(slot);
 				CoPlayCamProvider::Clear(slot);
+				ClipCam(slot, QByteArray());
 				cams_changed = true;
 			}
 		}
@@ -4686,6 +4744,7 @@ void StreamSession::CoPlayMediaTick()
 	if(talking != coplay->talking)
 	{
 		coplay->talking = talking;
+		ClipTalking(talking);
 		emit CoPlayTalkingChanged();
 	}
 }
@@ -4798,6 +4857,48 @@ void StreamSession::coplayPressLook(const QVariantMap &states, const QVariantMap
 		seen.push_back(s);
 	}
 	coplay->press_sounds->Look(seen, own_slot, on, volume, coplay->speaker_device);
+}
+
+void StreamSession::ClipPresses()
+{
+	coplay::ClipBuffer &pieces = ClipPieces();
+	if(!pieces.On())
+	{
+		clip_presses.stop();
+		return;
+	}
+	if(!coplay)
+		return;
+	coplay::PadState local;
+	coplay::InputsSnapshot inputs;
+	int own_slot = 0;
+	{
+		QMutexLocker locker(&coplay->mutex);
+		local = coplay->local_pad;
+		if(coplay->client && coplay->have_guest_inputs)
+			inputs = coplay->guest_inputs;
+	}
+	if(IsCoPlayActive())
+		own_slot = CoPlayOwnSlot();
+	if(IsCoPlayHosting())
+		inputs = coplay->host->Inputs();
+	const uint64_t now = coplay::NowMs();
+	if(own_slot >= 0)
+		pieces.Pad(static_cast<uint8_t>(own_slot), local, now);
+	for(const coplay::PlayerInput &input : inputs.players)
+	{
+		if(input.slot == own_slot)
+			continue;
+		coplay::PadState pad;
+		pad.buttons = input.buttons;
+		pad.l2 = input.l2;
+		pad.r2 = input.r2;
+		pad.left_x = input.left_x;
+		pad.left_y = input.left_y;
+		pad.right_x = input.right_x;
+		pad.right_y = input.right_y;
+		pieces.Pad(input.slot, pad, now);
+	}
 }
 
 void StreamSession::CoPlayNightTick()
@@ -4914,9 +5015,9 @@ void StreamSession::coplaySetWantInputs(bool wanted)
 {
 	if(!IsCoPlayGuest())
 		return;
-	// The room panel's wish, and the game night's while the evening runs (its moments count everybody's buttons)
+	// The room panel's wish, the game night's while the evening runs (its moments count everybody's buttons), and clips'
 	coplay->hud_wants_inputs = wanted;
-	wanted = wanted || (game_night && game_night->running());
+	wanted = wanted || (game_night && game_night->running()) || ClipPieces().On();
 	uint8_t want = coplay->client->Want();
 	uint8_t updated = static_cast<uint8_t>(wanted ? (want | coplay::kWantInputs) : (want & ~coplay::kWantInputs));
 	if(updated != want)

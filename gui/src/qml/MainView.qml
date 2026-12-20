@@ -92,22 +92,6 @@ Pane {
                 lastFocusItem.focus = false;
             forceActiveFocus(Qt.TabFocusReason);
         }
-        // On a new installation the intro film comes first (Main.qml); the questions follow it
-        if(!Chiaki.autoConnect && !root.initialAsk && !Chiaki.window.directStream && Chiaki.settings.introState !== "pending")
-        {
-            root.initialAsk = true;
-            if(Chiaki.settings.addSteamShortcutAsk && (typeof Chiaki.createSteamShortcut === "function"))
-                root.showRemindDialog(qsTr("Add it to Steam?"), qsTr("A non-Steam game for ControlTogether with the official artwork and controller layout: a new one, or an existing one updated."),
-                    false, () => root.showSteamShortcutDialog(true),
-                    { kicker: qsTr("Steam"), icon: "gamepad", yes: qsTr("Set it up"), later: qsTr("Later: the Steam button on the start page, or L3 there.") });
-            else if(Chiaki.settings.remotePlayAsk)
-            {
-                if(!Chiaki.settings.psnRefreshToken || !Chiaki.settings.psnAuthToken || !Chiaki.settings.psnAuthTokenExpiry || !Chiaki.settings.psnAccountId)
-                    root.showPsnReminder();
-                else
-                    Chiaki.settings.remotePlayAsk = false;
-            }
-        }
     }
     Keys.onUpPressed: navigate(0, -1)
     Keys.onDownPressed: navigate(0, 1)
@@ -132,7 +116,7 @@ Pane {
             event.accepted = true;
             break;
         case Qt.Key_F1:
-            if (typeof Chiaki.createSteamShortcut === "function") root.showSteamShortcutDialog(false);
+            if (typeof Chiaki.createSteamShortcut === "function") root.showSteamShortcutDialog();
             event.accepted = true;
             break;
         case Qt.Key_F2:
@@ -868,6 +852,13 @@ Pane {
                     onClosed: consolePane.menuClosed(moreButton, byKeys)
 
                     C.MenuEntry {
+                        iconName: "clip"
+                        visible: Chiaki.clips.kept.length > 0
+                        height: visible ? implicitHeight : 0
+                        text: qsTr("Your clips")
+                        onTriggered: root.showClip("")
+                    }
+                    C.MenuEntry {
                         iconName: "refresh"
                         visible: !!Chiaki.settings.psnAuthToken
                         height: visible ? implicitHeight : 0
@@ -879,7 +870,7 @@ Pane {
                         visible: typeof Chiaki.createSteamShortcut === "function"
                         height: visible ? implicitHeight : 0
                         text: consolePane.padConnected ? qsTr("Create Steam shortcut  (L3)") : qsTr("Create Steam shortcut")
-                        onTriggered: root.showSteamShortcutDialog(false)
+                        onTriggered: root.showSteamShortcutDialog()
                     }
                 }
             }
@@ -1851,7 +1842,9 @@ Pane {
                             wrapMode: Text.WordWrap
                             font.pixelSize: 14
                             color: C.Theme.textSoft
-                            text: qsTr("Switch your PS5 or PS4 on (rest mode is fine) and make sure it is on the same network as this computer. It shows up here by itself, and so does a computer with controltogether-host (a game computer). Somewhere else? Add it by its address.")
+                            text: emptyCard.lookedLong
+                                  ? qsTr("Nothing found yet. Is your PS5 or PS4 on or in rest mode, and in the same network as this computer? A guest Wi-Fi or a VPN keeps them apart. Somewhere else? Add it by its address.")
+                                  : qsTr("Switch your PS5 or PS4 on (rest mode is fine) and make sure it is on the same network as this computer. It shows up here by itself, and so does a computer with controltogether-host (a game computer). Somewhere else? Add it by its address.")
                         }
 
                         Flow {

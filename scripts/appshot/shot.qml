@@ -4,6 +4,8 @@ import "../../gui/src/qml" as App
 
 // One picture of the app's own window (gui/src/qml/Main.qml) on one of its pages, with the stand-in
 // data of qml/org/streetpea/chiaking/Chiaki.qml. render.sh sets page=… (start, host, rooms, join,
+// start:new and start:found, host:new and host:found, regist:new, :signed and :known,
+// stream-first and stream-unreached (the card over the game),
 // settings:<page>, friends, stream, stream-menu, stream-turns, stream-chat, stream-friends, stream-music,
 // stream-overlays, stream-arrange, stream-twitch) and FILMSHOT_SETTLE, so that the
 // page has slid in.
@@ -41,6 +43,7 @@ Item {
         const parts = page.split(":");
         switch (parts[0]) {
         case "host": main.showHostDialog(); if (parts[1] === "pc") hostPc.start(); break;
+        case "regist": main.showRegistDialog("192.168.1.20", true); break;
         case "rooms": main.showJoinDialog(1); break;
         case "join": main.showJoinDialog(0); break;
         case "settings": main.showSettingsDialog(parts[1] || "general", parts[2] || ""); break;
@@ -53,6 +56,8 @@ Item {
         case "stream-music":
         case "stream-overlays":
         case "stream-arrange":
+        case "stream-first":
+        case "stream-unreached":
         case "stream-twitch": streamOpen.start(); break;
         }
     }
@@ -92,6 +97,8 @@ Item {
             case "stream-music": stage.liftWindow("StreamMusicWindow", (w) => w.open = true); break;
             case "stream-overlays": stage.liftWindow("StreamSettingsWindow", (w) => w.page = "overlays"); break;
             case "stream-arrange": view.hud.editing = true; break;
+            case "stream-first":
+            case "stream-unreached": stage.placeFirst(); break;
             }
         }
     }
@@ -126,8 +133,19 @@ Item {
         interval: 300
         onTriggered: {
             const d = stage.named("HostDialog");
-            if (d) d.consoleChoice = d.consoles.length;
+            if (d) d.picked = "pc";
         }
+    }
+
+    // The card over the game (FirstFriendCard.qml) is in a window of its own too: put where it stands
+    function placeFirst() {
+        const card = named("FirstFriendCard");
+        const w = card.parent;
+        card.parent = lift;
+        lift.x = stage.width - card.width - 24;
+        lift.y = 24;
+        lift.width = card.width;
+        lift.height = card.height;
     }
 
     // The chat, the friends and the settings are windows of their own over the stream window

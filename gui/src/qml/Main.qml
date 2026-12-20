@@ -10,7 +10,6 @@ import "controls"
 Item {
     id: root
     property list<Item> restoreFocusItems
-    property bool initialAsk: false
     readonly property bool preferSeparateStreamSettingsWindows: Chiaki.window.runtimeRendererBackend === 1 && Chiaki.session
     property bool useSeparateStreamSettingsWindows: false
     // Colours of GamerNova.net
@@ -153,8 +152,22 @@ Item {
         stack.replace(stack.get(0), streamViewComponent, { afterWake: woke });
     }
 
+    /** Where a console registered through PSN is wanted: the Host page's choice, when it began there; else null. */
+    property var hostAfterPsn: null
+
     function showPsnView() {
+        const host = stack.find((item) => item.hostPage === true);
+        hostAfterPsn = host ? { picked: host.picked } : null;
         stack.replace(stack.get(0), psnViewComponent, {}, StackView.Immediate)
+    }
+
+    /** Registered through PSN: back to where that was asked for, the start page or the Host page. */
+    function psnRegistered() {
+        const host = hostAfterPsn;
+        hostAfterPsn = null;
+        showMainView();
+        if (host)
+            showHostDialog(host);
     }
 
     function showManualHostDialog() {
@@ -207,36 +220,6 @@ Item {
         showInfoDialog(qsTr("Drawing with OpenGL"),
                        qsTr("Vulkan isn't available on this computer, so ControlTogether switched to OpenGL. Everything works as before."),
                        { kicker: qsTr("Picture"), icon: "monitor", detail: reason });
-    }
-
-    /**
-     * A question asked at the start (RemindDialog.qml): the answer, Don't ask again, Remind me later.
-     * options: { kicker, icon, yes, brings (what the answer brings, as rows), later (where to find it later) }.
-     */
-    function showRemindDialog(title, text, remotePlay, callback, options = null) {
-        const o = options || {};
-        remindDialog.title = title;
-        remindDialog.text = text;
-        remindDialog.remotePlay = remotePlay;
-        remindDialog.callback = callback;
-        remindDialog.kicker = o.kicker || "";
-        remindDialog.iconName = o.icon || "";
-        remindDialog.primaryText = o.yes || qsTr("Yes");
-        remindDialog.brings = o.brings || [];
-        remindDialog.later = o.later || "";
-        remindDialog.restoreFocusItem = Window.window.activeFocusItem;
-        remindDialog.open();
-    }
-
-    /** Remote Play through PSN, asked at the start until it is set up or not wanted. */
-    function showPsnReminder() {
-        showRemindDialog(qsTr("Connect to PSN?"), "", true, () => root.showPSNTokenDialog(false), {
-            kicker: qsTr("PSN"),
-            icon: "link",
-            yes: qsTr("Connect"),
-            brings: [qsTr("Consoles register by themselves"), qsTr("Play away from home without port forwarding")],
-            later: qsTr("Later: Settings › Away from home (PSN).")
-        });
     }
 
 
@@ -369,8 +352,8 @@ Item {
         gameComputerUpdateDialog.open();
     }
 
-    function showSteamShortcutDialog(fromReminder) {
-        stack.push(steamShortcutDialogComponent, {fromReminder: fromReminder});
+    function showSteamShortcutDialog() {
+        stack.push(steamShortcutDialogComponent);
     }
 
     function showPSNTokenDialog(psnurl, expired) {
@@ -715,10 +698,6 @@ Item {
         id: gameComputerUpdateDialog
     }
 
-    RemindDialog {
-        id: remindDialog
-    }
-
     // This week's look, once per look (Chiaki.scenes.weeklyNotice): on the start page only, never
     // during a session or over another question; until then it waits
     WeeklyLookNotice {
@@ -748,7 +727,7 @@ Item {
         const look = Chiaki.scenes ? Chiaki.scenes.weeklyNotice : null;
         if (!look || !look.id || Chiaki.session || weeklyLookNotice.visible || supportNotice.visible || stack.depth > 1
             || !stack.currentItem || stack.currentItem.objectName !== "mainView" || confirmDialog.visible || infoDialog.visible
-            || sessionOverDialog.visible || remindDialog.visible || friendsPanel.visible)
+            || sessionOverDialog.visible || friendsPanel.visible)
             return;
         weeklyLookNotice.look = look;
         weeklyLookNotice.open();
@@ -798,6 +777,66 @@ Item {
     GameNightNote {
         id: gameNightNote
         onOpen: root.showGameNight()
+    }
+
+    // Clips (docs/clips.md): the note that one was kept, and the page to cut it and make its video, which is made
+    // when it first opens (a start need not wait for it)
+    property var clipDialog: null
+    Component {
+        id: clipDialogComponent
+        ClipDialog {
+            onOpened: {
+                clipNote.hide();
+                root.sessionClips = [];
+            }
+        }
+    }
+
+    ClipNote {
+        id: clipNote
+        above: gameNightNote
+        onOpen: (id) => root.showClip(id)
+    }
+
+    /** One of the kept clips, the newest without an id. */
+    function showClip(id) {
+        const kept = Chiaki.clips.kept;
+        if (kept.length === 0)
+            return;
+        if (!clipDialog)
+            clipDialog = clipDialogComponent.createObject(root);
+        clipDialog.show(id || kept[0].id);
+    }
+
+    /** The clips of this session that nobody has opened yet: said once more when it is over. */
+    property var sessionClips: []
+
+    Binding {
+        target: Chiaki.clips
+        property: "game"
+        value: root.nightGame
+    }
+
+    Connections {
+        target: Chiaki.clips
+        // Over the game the note is the stream view's (StreamView.qml)
+        function onSaved(clip) {
+            root.sessionClips = [clip].concat(root.sessionClips);
+        }
+    }
+
+    Connections {
+        target: Chiaki
+        function onSessionChanged() {
+            if (Chiaki.session || Chiaki.reconnecting)
+                return;
+            const left = root.sessionClips.filter((c) => Chiaki.clips.kept.some((k) => k.id === c.id));
+            root.sessionClips = [];
+            if (left.length > 0)
+                clipNote.show(left[0], left.length);
+            else
+                clipNote.hide();
+        }
     }
 
     /** The evening's pictures to pick from: the note's Open, or the card's way to them. */
@@ -943,7 +982,7 @@ Item {
     function showSupportNotice() {
         if ((!root.supportPending && !root.nightNoteDue) || Chiaki.session || supportNotice.visible || weeklyLookNotice.visible || stack.depth > 1
             || !stack.currentItem || stack.currentItem.objectName !== "mainView" || confirmDialog.visible || infoDialog.visible
-            || sessionOverDialog.visible || remindDialog.visible || friendsPanel.visible || gameNight.visible)
+            || sessionOverDialog.visible || friendsPanel.visible || gameNight.visible)
             return;
         const pending = root.supportPending;
         root.supportPending = null;

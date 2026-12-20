@@ -41,6 +41,16 @@ const CHAT_GIVE_UP_MS = 20000;
 const CONTROL_RESEND_MS = 120;
 
 /** Why joining did not work, in words for the person in front of the screen. */
+/**
+ * Found, and the two routers could not connect: the same steps as in the app
+ * (coplay/src/reachhelp.cpp, GuestUnreachedText), with the port browsers come in on,
+ * one above the sharing port unless the host changed it. A line each.
+ */
+export const UNREACHED_TEXT = 'The host is sharing, but your two routers could not connect. Try these, easiest first:\n'
+  + '1. Use your home Wi-Fi instead of mobile data.\n'
+  + '2. The host opens UDP port 9411 on their router to their computer.\n'
+  + '3. The host shares through a relay: then everybody gets in.';
+
 export class JoinError extends Error {
   constructor(message, kind = 'failed') {
     super(message);
@@ -154,6 +164,8 @@ export class Session {
     this.emoteId = (Math.random() * 0x10000) | 0;
     this.emoteSentMs = -Infinity;
     this.emoteRepeats = [];
+    /** The last clip heard of from each player (slot): it is told twice. */
+    this.clipsSeen = new Map();
     this.emotesSeen = [];
     /** Handing control on: sent a few times, until the state shows it is done. */
     this.controlSeq = 0;
@@ -257,16 +269,7 @@ export class Session {
     while (!opened && !this.closed) {
       const elapsed = nowMs() - started;
       if (failed || (answered && nowMs() - answeredMs > 25000)) {
-        // Said as in the app (coplay/src/client.cpp), with the port browsers come in on. The link
-        // may lead to a relay, which a guest cannot tell: forwarding helps only a host that shares
-        // from their own computer
-        throw new JoinError('The host is sharing, but no connection could be made through your two routers. '
-          + 'That happens when a router gives every connection a new port (mobile networks often do), or blocks this kind of traffic. '
-          + 'What helps: your home Wi-Fi instead of mobile data, or, when the host shares from their own computer, '
-          + 'them forwarding the port for browsers there (one above their sharing port, UDP 9411 unless they changed it; '
-          + 'Settings → Network & invites in the app), or the same VPN for both of you. '
-          + 'Or the host shares through a relay (the project\'s, for supporters, on their Host page): '
-          + 'then everybody gets in, whatever their routers do.', 'routers');
+        throw new JoinError(UNREACHED_TEXT, 'routers');
       }
       if (!answered && elapsed > 20000) {
         if (meetFailures > 3 && !hostSeen) {
@@ -652,6 +655,16 @@ export class Session {
     return true;
   }
 
+  /** This player saved a clip of the last seconds: everybody is told, through the host; nothing of the clip is sent. */
+  tellClip(seconds) {
+    if (!this.connected || this.closed || !this.welcome) return;
+    this.clipId = this.clipId === undefined ? Math.floor(Math.random() * 0x10000) : (this.clipId + 1) & 0xffff;
+    const payload = P.clipUpFrame(this.clipId, seconds);
+    this.clipsSeen.set(this.welcome.slot, this.clipId);
+    this.send(payload);
+    this.emoteRepeats.push({ at: nowMs() + P.EMOTE_REPEAT_MS, payload });
+  }
+
   /** Whether an emote (slot, id) is new here: each comes twice. */
   emoteIsNew(slot, id, now) {
     this.emotesSeen = this.emotesSeen.filter((s) => now - s.at < 10000);
@@ -966,6 +979,14 @@ export class Session {
         const e = P.readEmote(payload);
         if (!e || !this.emoteIsNew(e.slot, e.id, now)) break;
         if (this.h.onEmote) this.h.onEmote({ ...e, mine: !!this.welcome && e.slot === this.welcome.slot });
+        break;
+      }
+      case P.PT.Clip: {
+        // Somebody saved a clip (it comes twice): each once
+        const c = P.readClipNews(payload);
+        if (!c || this.clipsSeen.get(c.slot) === c.id) break;
+        this.clipsSeen.set(c.slot, c.id);
+        if (this.h.onClip) this.h.onClip(c);
         break;
       }
       case P.PT.FriendAsk:

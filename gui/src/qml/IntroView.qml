@@ -15,10 +15,9 @@ Item {
         Chiaki.settings.introState = "seen";
     }
 
-    /** Through a door at the end: straight on to hosting or joining, without the start page's first questions in between. */
+    /** Through a door at the end: straight on to hosting or joining. */
     function onward(open) {
         seen();
-        root.initialAsk = true;
         stack.pop(StackView.Immediate);
         open();
     }

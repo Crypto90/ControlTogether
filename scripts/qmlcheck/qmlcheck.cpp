@@ -10,12 +10,14 @@
 // The .rcc files are the app's resources (gui/src/qml/qml.qrc, and gui/res for what the QML
 // loads), made with the same Qt's rcc. Nothing is created, only compiled: the app's own
 // module is a stand-in, so what the pages read from it is not checked. Exits with 1 if a
-// file does not compile.
+// file does not compile. The drawing code the app shares with the page (clipjs.qrc) is loaded
+// and called once.
 #include <QDirIterator>
 #include <QFile>
 #include <QGuiApplication>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQuickItem>
 #include <QRegularExpression>
 #include <QResource>
 
@@ -31,6 +33,16 @@ class StandIn : public QObject
 class StandInWindow : public StandIn { Q_OBJECT public: using StandIn::StandIn; };
 class StandInSettings : public StandIn { Q_OBJECT public: using StandIn::StandIn; };
 class StandInSession : public StandIn { Q_OBJECT public: using StandIn::StandIn; };
+
+/** The app's own items (QmlBackend registers them), with the properties the pages set. */
+class StandInClipView : public QQuickItem
+{
+	Q_OBJECT
+	Q_PROPERTY(QObject *editor MEMBER editor)
+	public:
+		using QQuickItem::QQuickItem;
+		QObject *editor = nullptr;
+};
 
 int main(int argc, char **argv)
 {
@@ -59,6 +71,7 @@ int main(int argc, char **argv)
 	qmlRegisterUncreatableType<StandInWindow>(uri, 1, 0, "ChiakiWindow", {});
 	qmlRegisterUncreatableType<StandInSettings>(uri, 1, 0, "ChiakiSettings", {});
 	qmlRegisterUncreatableType<StandInSession>(uri, 1, 0, "ChiakiSession", {});
+	qmlRegisterType<StandInClipView>(uri, 1, 0, "ClipView");
 
 	QQmlEngine engine;
 	QStringList files;
@@ -102,6 +115,17 @@ int main(int argc, char **argv)
 			printf("%s\n", qPrintable(e.toString()));
 		if(errors.isEmpty())
 			printf("%s: not ready\n", qPrintable(path));
+	}
+	// The page's drawing code for clips, as the app loads it (Clips::scene(), cliprender.cpp): with everything it takes in
+	const QJSValue scene = engine.importModule(QStringLiteral(":/clip/js/clip/scene.mjs"));
+	const QJSValue look = scene.property(QStringLiteral("usualLook")).call();
+	const QJSValue clip = engine.evaluate(QStringLiteral("({ gameWidth: 1920, gameHeight: 1080, cams: [0], people: [{ slot: 0, name: 'Nova', plate: '', pad: null }] })"));
+	const QJSValue out = scene.property(QStringLiteral("layOut")).call({ look, clip });
+	if(scene.isError() || out.isError() || out.property(QStringLiteral("tiles")).property(QStringLiteral("length")).toInt() != 1)
+	{
+		bad++;
+		const QJSValue &e = scene.isError() ? scene : out;
+		printf("%s:%d: %s\n", qPrintable(e.property(QStringLiteral("fileName")).toString()), e.property(QStringLiteral("lineNumber")).toInt(), qPrintable(e.toString()));
 	}
 	printf("%lld QML files compiled with Qt %s, %d with errors\n", static_cast<long long>(files.size()), qVersion(), bad);
 	return bad ? 1 : 0;

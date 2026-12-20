@@ -28,7 +28,7 @@ import kotlin.concurrent.thread
  *     am broadcast -n net.gamernova.controltogether/.AutomationReceiver \
  *       -a net.gamernova.controltogether.action.LOCK --es key "$KEY" --ez locked true
  *   STATUS, LIST, LOCK (locked), MODE (mode: together, one-at-a-time, only-me), KICK (slot),
- *   ADMIT (id, allow), SAY (text).
+ *   ADMIT (id, allow), SAY (text), CLIP (the last seconds of what plays, also as a guest).
  */
 object Automation {
     private const val P = "net.gamernova.controltogether.action."
@@ -39,6 +39,7 @@ object Automation {
     /** What MainActivity lends: its sharing, and starting what the intents ask for. */
     class Hooks(
         val host: () -> HostShare?,
+        val clip: () -> Unit,
         val join: (String) -> Unit,
         val shareDevice: () -> Unit,
         val playConsole: (MyConsole) -> Unit,
@@ -189,6 +190,13 @@ object Automation {
             ConsoleStore(context).list().forEach { a.put(JSONObject().put("name", it.name).put("host", it.host).put("ps5", it.ps5)) }
             GameComputerStore(context).list().forEach { a.put(JSONObject().put("name", it.name).put("host", it.address).put("gameComputer", true)) }
             return Answer(200, JSONObject().put("ok", true).put("consoles", a))
+        }
+        if (action == "CLIP") {
+            // A clip is the player's own: also as a guest, or without a room
+            if (!Clips.wanted) return error(400, "Clips are switched off (Settings › General)")
+            if (!Clips.on) return error(409, "Nothing plays right now")
+            hooks?.clip?.invoke()
+            return Answer(200, JSONObject().put("ok", true).put("seconds", Clips.seconds))
         }
         val h = hooks?.host?.invoke() ?: return error(409, "No session is shared right now")
         when (action) {

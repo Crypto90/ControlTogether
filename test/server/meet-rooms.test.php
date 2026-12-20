@@ -174,8 +174,44 @@ call($meet, 'POST', $second);
 check('meet count: a host that stopped and shares again opens a new one', ($meet_counts()['sessions'] ?? null) === 3 && ($meet_counts()['peak'] ?? null) === 2, $meet_counts());
 $text = (string) @file_get_contents($work . '/stats/meet-' . $day . '.json');
 check('meet count: numbers only, nothing of a room, an id or a note',
-    array_keys($meet_counts()) === ['v', 'day', 'sessions', 'guests', 'peak'] && strpos($text, $note['room']) === false
+    array_keys($meet_counts()) === ['v', 'day', 'sessions', 'guests', 'peak', 'telling', 'joined', 'friends_in', 'friends_out']
+    && strpos($text, $note['room']) === false
     && strpos($text, $note['id']) === false && strpos($text, hash('sha256', $note['room'])) === false && strpos($text, $guest['id']) === false, $text);
+// What newer apps say: whether the room goes on, and how many friends got in or could not
+$base_counts = $meet_counts();
+$grew = function () use ($meet_counts, &$base_counts): array {
+    $now = $meet_counts();
+    $by = [];
+    foreach ($now as $name => $value) {
+        if ($name !== 'day' && $value !== ($base_counts[$name] ?? 0)) {
+            $by[$name] = $value - ($base_counts[$name] ?? 0);
+        }
+    }
+    $base_counts = $now;
+    return $by;
+};
+$new = ['room' => b64(random_bytes(16)), 'id' => bin2hex(random_bytes(8))] + $note;
+$meet_peak = $meet_counts()['peak'];
+call($meet, 'POST', ['again' => '0'] + $new);
+$by = $grew();
+check('meet count: a new app\'s session is one that tells', ($by['sessions'] ?? 0) === 1 && ($by['telling'] ?? 0) === 1, $by);
+call($meet, 'POST', ['again' => '1'] + $new);
+check('meet count: its next note adds nothing', $grew() === []);
+call($meet, 'POST', ['again' => '1', 'in' => '1', 'first' => '1'] + $new);
+check('meet count: its first friend got in', $grew() === ['joined' => 1, 'friends_in' => 1]);
+call($meet, 'POST', ['again' => '1', 'in' => '2'] + $new);
+check('meet count: two more friends, still one room', $grew() === ['friends_in' => 2]);
+call($meet, 'POST', ['again' => '1', 'out' => '1'] + $new);
+check('meet count: a friend who could not get in', $grew() === ['friends_out' => 1]);
+call($meet, 'POST', ['note' => ''] + $new);
+call($meet, 'POST', ['again' => '1'] + $new);
+check('meet count: a room that goes on after a nap is no session more', $grew() === []);
+call($meet, 'POST', ['again' => '1', 'in' => '99999', 'out' => '-3'] + $new);
+check('meet count: no number is taken that makes no sense', $grew() === []);
+call($meet, 'POST', ['again' => '1', 'in' => '999'] + $new);
+check('meet count: and none is larger than a room', $grew() === ['friends_in' => 16]);
+call($meet, 'POST', ['room' => b64(random_bytes(16)), 'id' => bin2hex(random_bytes(8)), 'again' => '0', 'in' => '1'] + $guest);
+check('meet count: a guest tells nothing', $grew() === []);
 check('meet count: only the count of the day in its folder', array_map('basename', glob($work . '/stats/*') ?: []) === ['meet-' . $day . '.json'], glob($work . '/stats/*'));
 
 // ------------------------------------------------------------------ the room list

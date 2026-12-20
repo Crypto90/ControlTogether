@@ -2,6 +2,7 @@
 
 #include <coplay/client.h>
 #include <coplay/ownership.h>
+#include <coplay/reachhelp.h>
 #include <coplay/skin.h>
 
 #include <algorithm>
@@ -206,23 +207,10 @@ bool Client::Connect(std::string *error)
 			return std::string("No answer from the host. Check the invite, and that the host is sharing and reachable on its port.");
 		if(host_found)
 		{
-			// Said as on the page for browsers (web/js/session.js), with the port of the invite
-			std::string msg = "The host is sharing, but no connection could be made through your two routers. "
-				"That happens when a router gives every connection a new port (mobile networks often do), or blocks this kind of traffic.";
-			if(stun.Mapping() == PortMapping::PerDestination)
-				msg += " Your own router is one of that kind.";
-			// An invite without an address carries no port either
-			const std::string port = !config.invite.host.empty()
-				? "UDP port " + std::to_string(static_cast<unsigned>(config.invite.port))
-				: "the sharing port (UDP " + std::to_string(static_cast<unsigned>(kDefaultPort)) + " unless they changed it)";
-			// The invite may lead to a relay, which a guest cannot tell: the forwarding helps only a host
-			// that shares from their own computer
-			msg += " What helps: your home Wi-Fi instead of mobile data, or, when the host shares from their own computer, "
-				"them forwarding " + port + " there (Settings → Network & invites), or the same VPN for both of you.";
-			// What always helps, and needs nothing of anybody's router: the host's relay
-			msg += " Or the host shares through a relay (the project's, for supporters, on their Host page): "
-				"then everybody gets in, whatever their routers do.";
-			return msg;
+			// The same steps as on the page for browsers (web/js/session.js). An invite without an address
+			// carries no port either
+			return GuestUnreachedText(config.invite.host.empty() ? kDefaultPort : config.invite.port,
+				stun.Mapping() == PortMapping::PerDestination);
 		}
 		std::string msg = targets.empty() && !lookup_error.empty() ? lookup_error + ". " : std::string();
 		if(worker->State() == MeetState::Ok)
@@ -630,7 +618,7 @@ bool Client::SendEmote(const std::string &pack, uint8_t index, const std::string
 			up.proof = proof;
 		ByteWriter w(payload);
 		WriteEmoteUp(w, up);
-		emote_repeats.emplace_back(now_ms + kEmoteRepeatMs, payload);
+		emote_repeats.push_back({ now_ms + kEmoteRepeatMs, PacketType::EmoteUp, payload });
 		while(emote_repeats.size() > 8)
 			emote_repeats.erase(emote_repeats.begin());
 	}
@@ -649,22 +637,43 @@ bool Client::SendEmote(const std::string &pack, uint8_t index, const std::string
 
 void Client::RepeatEmotes(uint64_t now_ms)
 {
-	std::vector<std::vector<uint8_t>> due;
+	std::vector<RepeatedNews> due;
 	{
 		std::lock_guard<std::mutex> lock(emote_mutex);
 		for(auto it = emote_repeats.begin(); it != emote_repeats.end();)
 		{
-			if(now_ms >= it->first)
+			if(now_ms >= it->at_ms)
 			{
-				due.push_back(std::move(it->second));
+				due.push_back(std::move(*it));
 				it = emote_repeats.erase(it);
 			}
 			else
 				++it;
 		}
 	}
-	for(const auto &payload : due)
-		Send(PacketType::EmoteUp, payload);
+	for(const RepeatedNews &news : due)
+		Send(news.type, news.payload);
+}
+
+void Client::TellClip(uint8_t seconds)
+{
+	if(!connected || lost)
+		return;
+	std::vector<uint8_t> payload;
+	{
+		std::lock_guard<std::mutex> lock(emote_mutex);
+		if(!clip_id)
+			RandomBytes(reinterpret_cast<uint8_t *>(&clip_id), sizeof(clip_id));
+		ClipNews news;
+		news.id = ++clip_id;
+		news.seconds = seconds;
+		// The host tells everybody, us too: our own is no news to us
+		clips_seen[welcome.slot] = news.id;
+		ByteWriter w(payload);
+		WriteClipUp(w, news);
+		emote_repeats.push_back({ NowMs() + kEmoteRepeatMs, PacketType::ClipUp, payload });
+	}
+	Send(PacketType::ClipUp, payload);
 }
 
 bool Client::EmoteIsNew(uint8_t slot, uint16_t id, uint64_t now_ms)
@@ -1603,6 +1612,22 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				break;
 			if(callbacks.on_emote)
 				callbacks.on_emote(e);
+			break;
+		}
+		case PacketType::Clip: {
+			// Somebody saved a clip (it comes twice): each once
+			ClipNews news;
+			if(!ReadClipNews(r, news))
+				break;
+			{
+				std::lock_guard<std::mutex> lock(emote_mutex);
+				const auto last = clips_seen.find(news.slot);
+				if(last != clips_seen.end() && last->second == news.id)
+					break;
+				clips_seen[news.slot] = news.id;
+			}
+			if(callbacks.on_clip)
+				callbacks.on_clip(news);
 			break;
 		}
 		case PacketType::FriendAsk: {

@@ -12,6 +12,7 @@
 #include "liveplateart.h"
 #include "liveentrances.h"
 #include "gamenight.h"
+#include "clips.h"
 #include "supporterlinks.h"
 #include "livealerts.h"
 #include "devicecheck.h"
@@ -510,6 +511,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<QmlMainWindow>(uri, 1, 0, "ChiakiWindow", {});
     qmlRegisterUncreatableType<QmlSettings>(uri, 1, 0, "ChiakiSettings", {});
     qmlRegisterUncreatableType<StreamSession>(uri, 1, 0, "ChiakiSession", {});
+    qmlRegisterUncreatableType<ClipEditor>(uri, 1, 0, "ClipEditor", {});
+    qmlRegisterType<ClipView>(uri, 1, 0, "ClipView");
 
     startupmarks::Mark("the backend begun");
     live_controller = new LiveController(settings, this);
@@ -527,6 +530,8 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     live_skins = new LiveSkins(settings, this);
     startupmarks::Mark("the controller skins kept");
     game_night = new GameNight(this);
+    clip_shelf = new Clips(settings, this);
+    connect(this, &QmlBackend::sessionChanged, clip_shelf, &Clips::SetSession);
     connect(settings_qml, &QmlSettings::supporterChanged, live_skins, &LiveSkins::CheckSupporter);
     connect(settings_qml, &QmlSettings::skinsRedeemed, live_skins, &LiveSkins::TakeCode);
     // New ownership proofs: the looks bought count by them too
@@ -545,6 +550,12 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     // The premium entrances' drawings and sounds, fetched and kept (docs/entrances.md)
     live_entrances = new LiveEntrances(this);
     startupmarks::Mark("the entrances kept");
+    // Clips show the nameplates, emotes and entrances of their session with them
+    clip_shelf->SetArtSource([this](const ClipNeeds &needs) { return CollectClipArt(needs, live_emotes, live_entrances, live_plate_art, live_skins); });
+    connect(live_emotes, &LiveEmotes::changed, clip_shelf, &Clips::artChanged);
+    connect(live_entrances, &LiveEntrances::changed, clip_shelf, &Clips::artChanged);
+    connect(live_plate_art, &LivePlateArt::changed, clip_shelf, &Clips::artChanged);
+    connect(live_skins, &LiveSkins::changed, clip_shelf, &Clips::artChanged);
     // A look that came out while the app runs (the store list has a new one): the lists of its skin, nameplate,
     // emote pack and entrance at once, not hours later
     connect(live_scenes, &LiveScenes::looksReleased, this, [this]() {
@@ -641,6 +652,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     startupmarks::Mark("the shop codes");
     automation->SetAppVersion(QCoreApplication::applicationVersion());
     automation_target = std::make_unique<SessionAutomation>();
+    automation_target->SetClips(clip_shelf);
     automation->SetTarget(automation_target.get());
     connect(this, &QmlBackend::sessionChanged, this, [this](StreamSession *s) {
         automation_target->SetSession(s);
@@ -1031,6 +1043,9 @@ void QmlBackend::goToSleep()
 {
     qCInfo(chiakiGui) << "About to sleep";
     if (session && console_reconnecting) {
+        // The room goes on after the nap (a restart took its memory before it stopped, which knows more)
+        if (!session_info.coplay_memory)
+            session->CoPlayRemember(session_info);
         // The console is gone already; getting it back is for after waking up
         const bool waiting = console_reconnect_waiting;
         stopConsoleReconnect();
@@ -1042,9 +1057,13 @@ void QmlBackend::goToSleep()
         return;
     }
     if (session) {
+        // The room goes on after the nap: the same one, as its host left it
+        session->CoPlayRemember(session_info);
         if (this->settings->GetSuspendAction() == SuspendAction::Sleep)
             session->GoToBed();
-        session->Stop();
+        // Just talk and a sleeping console's room end at once, and are gone here
+        if (session)
+            session->Stop();
         if(!session_info.duid.isEmpty())
             psnCancel(true);
         resume_session = true;
@@ -1067,7 +1086,7 @@ void QmlBackend::resumeFromSleep()
         resume_session = false;
         if(session_info.duid.isEmpty())
         {
-            createSession({
+            StreamSessionConnectInfo next(
                 session_info.settings,
                 session_info.target,
                 session_info.host,
@@ -1079,8 +1098,16 @@ void QmlBackend::resumeFromSleep()
                 session_info.auto_regist,
                 session_info.fullscreen,
                 session_info.zoom,
-                session_info.stretch,
-            });
+                session_info.stretch);
+            next.coplay_memory = session_info.coplay_memory;
+            if (next.coplay_memory) {
+                // What was chosen in the room while it was open, as it was left
+                next.coplay_locked = session_info.coplay_locked;
+                next.coplay_max_guests = session_info.coplay_max_guests;
+                next.coplay_join_policy = session_info.coplay_join_policy;
+                next.coplay_mix_mode = session_info.coplay_mix_mode;
+            }
+            createSession(next);
         }
         else
         {
@@ -1104,6 +1131,7 @@ void QmlBackend::profileChanged()
         settings->deleteLater();
     settings_allocd = true;
     settings = settings_copy;
+    clip_shelf->SetSettings(settings);
     emit hostsChanged();
     updateControllerMappings();
     connect(settings, &Settings::RegisteredHostsUpdated, this, &QmlBackend::hostsChanged);
@@ -1585,6 +1613,9 @@ bool QmlBackend::enterAsleepRoom()
 {
     const StreamSessionConnectInfo console = session_info;
     StreamSessionConnectInfo info = console;
+    // The same room: who was let in and who plays, and for the meeting point's totals no new one
+    if (session)
+        session->CoPlayRemember(info);
     info.coplay_asleep = true;
     info.coplay_room_game = QString();
     asleep_console = std::make_unique<StreamSessionConnectInfo>(console);
@@ -1613,13 +1644,14 @@ void QmlBackend::wakeAsleepConsole(const QString &who)
 {
     if (!session || !session->IsAsleepRoom() || !asleep_console)
         return;
-    const StreamSessionConnectInfo console = *asleep_console;
+    StreamSessionConnectInfo console = *asleep_console;
     if (!sendWakeup(console.host, console.regist_key, chiaki_target_is_ps5(console.target))) {
         emit error(tr("Play Together"), tr("The console could not be woken from this computer."));
         return;
     }
     qCInfo(chiakiGui) << "Play Together:" << (who.isEmpty() ? QStringLiteral("the host") : who) << "wakes the console";
     session->SetKeepGuests(true);
+    session->CoPlayRemember(console);
     teardownSession();
     // createSession() waits for the console to come up (wakeup_start), then connects
     wakeup_nickname = console.nickname;
@@ -1871,8 +1903,13 @@ void QmlBackend::createSession(const StreamSessionConnectInfo &connect_info)
         session = new StreamSession(session_info, this);
         // The evening's moments: this session feeds them while it runs (a reconnect goes on with them)
         session->SetGameNight(game_night);
+        // Clips keep its last seconds from the first picture on, which is a whole one
+        clip_shelf->SetSession(session);
         // Friends may control this computer: who is a friend, and the keys that ask them
         session->SetFriends(friends_client);
+        // The room's memory was for this one alone: the next one after it takes the room as it is then
+        session_info.coplay_memory.reset();
+        session_info.coplay_locked = false;
     } catch (const Exception &e) {
         emit error(tr("Couldn’t start the stream"), QString::fromLocal8Bit(e.what()));
         return;
@@ -2368,6 +2405,15 @@ bool QmlBackend::registerHost(const QString &host, const QString &psn_id, const 
         }
     });
     return true;
+}
+
+void QmlBackend::registerByPsn(int index)
+{
+    auto server = displayServerAt(index);
+    if (!server.valid || server.registered || server.duid.isEmpty())
+        return;
+    regist_dialog_server = server;
+    autoRegister();
 }
 
 void QmlBackend::autoRegister()

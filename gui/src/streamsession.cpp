@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <streamsession.h>
+#include "clippieces.h"
+#include <coplay/socket.h>
 #include "audiodevices.h"
 #include "gcdesktop.h"
 #include "voicechat.h"
@@ -985,6 +987,7 @@ StreamSession::~StreamSession()
 	PcStop();
 	// Ends the sharing threads first: they feed the audio output and decoders that go below
 	CoPlayStopThreads();
+	ClipLogKeys();
 	mic_active.storeRelaxed(false);
 	StopAudioOutDrainThread();
 	// Closes on the sound device thread; an open still under way closes what it gets
@@ -2398,6 +2401,7 @@ void StreamSession::PushAudioFrame(int16_t *og_buf, size_t samples_count)
 {
 	// A live stream gets the game sound whatever the volume here
 	live::Engine::Get().PushGameAudio(og_buf, samples_count, static_cast<int>(audio_out_channels), static_cast<int>(audio_out_rate));
+	ClipPieces().Audio(coplay::kClipGame, og_buf, samples_count, audio_out_channels, audio_out_rate, coplay::NowMs());
 	if(!audio_out || !audio_volume)
 		return;
 

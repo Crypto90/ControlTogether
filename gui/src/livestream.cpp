@@ -2,6 +2,8 @@
 
 #include "livestream.h"
 
+#include "h264encoder.h"
+
 #include <QLoggingCategory>
 
 #include <algorithm>
@@ -48,35 +50,6 @@ std::string AvError(int err)
 	av_strerror(err, buf, sizeof(buf));
 	return buf;
 }
-
-struct EncoderChoice
-{
-	const char *name;
-	/** What it gets the picture in. */
-	AVPixelFormat input;
-	/** A hardware device the picture is uploaded to first, or none. */
-	AVHWDeviceType device;
-	/** Extra options: "key=value:key=value". */
-	const char *options;
-};
-
-// Hardware first, then what the system or FFmpeg has in software.
-const EncoderChoice kEncoders[] = {
-#if defined(__APPLE__)
-	{ "h264_videotoolbox", AV_PIX_FMT_NV12, AV_HWDEVICE_TYPE_NONE, "realtime=1:allow_sw=1" },
-#elif defined(_WIN32)
-	{ "h264_nvenc", AV_PIX_FMT_NV12, AV_HWDEVICE_TYPE_NONE, "preset=p5:tune=hq:rc=cbr" },
-	{ "h264_amf", AV_PIX_FMT_NV12, AV_HWDEVICE_TYPE_NONE, "usage=transcoding:rc=cbr:quality=balanced" },
-	{ "h264_mf", AV_PIX_FMT_NV12, AV_HWDEVICE_TYPE_NONE, "hw_encoding=1:rate_control=cbr:scenario=live_streaming" },
-	// Windows' own encoder in software
-	{ "h264_mf", AV_PIX_FMT_NV12, AV_HWDEVICE_TYPE_NONE, "rate_control=cbr:scenario=live_streaming" },
-#else
-	{ "h264_nvenc", AV_PIX_FMT_NV12, AV_HWDEVICE_TYPE_NONE, "preset=p5:tune=hq:rc=cbr" },
-	{ "h264_vaapi", AV_PIX_FMT_NV12, AV_HWDEVICE_TYPE_VAAPI, "rc_mode=CBR" },
-#endif
-	{ "libx264", AV_PIX_FMT_YUV420P, AV_HWDEVICE_TYPE_NONE, "preset=veryfast:x264-params=nal-hrd=cbr" },
-	{ "libopenh264", AV_PIX_FMT_YUV420P, AV_HWDEVICE_TYPE_NONE, "rc_mode=bitrate:allow_skip_frames=0" },
-};
 
 bool IsRtmps(const std::string &url)
 {
@@ -521,108 +494,15 @@ void Engine::Main()
 
 bool Engine::OpenVideoEncoder(std::string *error)
 {
+	// Twitch wants a full picture every two seconds. Once an encoder worked, a new connection goes straight to it
 	const char *forced = getenv("PSRPT_LIVE_ENCODER");
 	std::string tried;
-	for(const EncoderChoice &choice : kEncoders)
+	if(encoder.Open(config.width, config.height, config.fps, config.video_kbps, config.fps * 2,
+		!chosen_encoder.empty() ? chosen_encoder : std::string(forced ? forced : ""), &tried))
 	{
-		if(forced && *forced && strcmp(forced, choice.name) != 0)
-			continue;
-		// Once one worked, a new connection goes straight to it
-		if(!chosen_encoder.empty() && chosen_encoder != choice.name)
-			continue;
-		const AVCodec *codec = avcodec_find_encoder_by_name(choice.name);
-		if(!codec)
-			continue;
-		AVCodecContext *ctx = avcodec_alloc_context3(codec);
-		if(!ctx)
-			continue;
-		ctx->width = config.width;
-		ctx->height = config.height;
-		ctx->time_base = AVRational{1, config.fps};
-		ctx->framerate = AVRational{config.fps, 1};
-		ctx->sample_aspect_ratio = AVRational{1, 1};
-		// Twitch wants a full picture every two seconds and no B-frames make it simpler for everybody
-		ctx->gop_size = config.fps * 2;
-		ctx->max_b_frames = 0;
-		ctx->bit_rate = static_cast<int64_t>(config.video_kbps) * 1000;
-		ctx->rc_max_rate = ctx->bit_rate;
-		ctx->rc_buffer_size = static_cast<int>(ctx->bit_rate);
-		ctx->profile = AV_PROFILE_H264_HIGH;
-		ctx->color_range = AVCOL_RANGE_MPEG;
-		ctx->colorspace = AVCOL_SPC_BT709;
-		ctx->color_primaries = AVCOL_PRI_BT709;
-		ctx->color_trc = AVCOL_TRC_BT709;
-		ctx->pix_fmt = choice.input;
-		ctx->flags |= AV_CODEC_FLAG_GLOBAL_HEADER; // FLV keeps the H.264 setup in its header
-		if(strcmp(choice.name, "libopenh264") == 0)
-			ctx->profile = AV_PROFILE_H264_CONSTRAINED_BASELINE;
-
-		AVBufferRef *device = nullptr;
-		if(choice.device != AV_HWDEVICE_TYPE_NONE)
-		{
-			if(av_hwdevice_ctx_create(&device, choice.device, nullptr, nullptr, 0) < 0)
-			{
-				avcodec_free_context(&ctx);
-				continue;
-			}
-			AVBufferRef *frames = av_hwframe_ctx_alloc(device);
-			if(!frames)
-			{
-				av_buffer_unref(&device);
-				avcodec_free_context(&ctx);
-				continue;
-			}
-			auto fc = reinterpret_cast<AVHWFramesContext *>(frames->data);
-			fc->format = choice.device == AV_HWDEVICE_TYPE_VAAPI ? AV_PIX_FMT_VAAPI : AV_PIX_FMT_NONE;
-			fc->sw_format = choice.input;
-			fc->width = config.width;
-			fc->height = config.height;
-			fc->initial_pool_size = 8;
-			if(fc->format == AV_PIX_FMT_NONE || av_hwframe_ctx_init(frames) < 0)
-			{
-				av_buffer_unref(&frames);
-				av_buffer_unref(&device);
-				avcodec_free_context(&ctx);
-				continue;
-			}
-			ctx->pix_fmt = fc->format;
-			ctx->hw_frames_ctx = frames;
-		}
-
-		AVDictionary *opts = nullptr;
-		av_dict_parse_string(&opts, choice.options, "=", ":", 0);
-		int err = avcodec_open2(ctx, codec, &opts);
-		av_dict_free(&opts);
-		if(err < 0)
-		{
-			tried += std::string(tried.empty() ? "" : ", ") + choice.name + " (" + AvError(err) + ")";
-			av_buffer_unref(&device);
-			avcodec_free_context(&ctx);
-			continue;
-		}
-		vctx = ctx;
-		hw_device = device;
-		hw_upload = device != nullptr;
-		planar_input = choice.input == AV_PIX_FMT_YUV420P;
-		chosen_encoder = choice.name;
-		{
-			std::lock_guard<std::mutex> locker(stats_mutex);
-			stats.encoder = chosen_encoder;
-		}
-
-		vframe = av_frame_alloc();
-		vframe->format = choice.input;
-		vframe->width = config.width;
-		vframe->height = config.height;
-		vframe->color_range = AVCOL_RANGE_MPEG;
-		vframe->colorspace = AVCOL_SPC_BT709;
-		vframe->color_primaries = AVCOL_PRI_BT709;
-		vframe->color_trc = AVCOL_TRC_BT709;
-		if(av_frame_get_buffer(vframe, 0) < 0)
-		{
-			*error = "Out of memory for the picture.";
-			return false;
-		}
+		chosen_encoder = encoder.name;
+		std::lock_guard<std::mutex> locker(stats_mutex);
+		stats.encoder = chosen_encoder;
 		return true;
 	}
 	if(!tried.empty())
@@ -694,9 +574,9 @@ bool Engine::Connect(std::string *error)
 		*error = "Out of memory.";
 		return false;
 	}
-	avcodec_parameters_from_context(vstream->codecpar, vctx);
-	vstream->time_base = vctx->time_base;
-	vstream->avg_frame_rate = vctx->framerate;
+	avcodec_parameters_from_context(vstream->codecpar, encoder.context);
+	vstream->time_base = encoder.context->time_base;
+	vstream->avg_frame_rate = encoder.context->framerate;
 	avcodec_parameters_from_context(astream->codecpar, actx);
 	astream->time_base = actx->time_base;
 	av_dict_set(&out->metadata, "encoder", "ControlTogether", 0);
@@ -823,7 +703,7 @@ void Engine::EncodeVideo(int64_t index)
 		stats.dropped++;
 		return;
 	}
-	if(av_frame_make_writable(vframe) < 0)
+	if(av_frame_make_writable(encoder.frame) < 0)
 		return;
 	{
 		std::lock_guard<std::mutex> locker(video_mutex);
@@ -832,11 +712,11 @@ void Engine::EncodeVideo(int64_t index)
 		if(video_y.size() < static_cast<size_t>(w) * h)
 			FillBlack();
 		for(int row = 0; row < h; row++)
-			memcpy(vframe->data[0] + row * vframe->linesize[0], video_y.data() + static_cast<size_t>(row) * w, w);
-		if(!planar_input)
+			memcpy(encoder.frame->data[0] + row * encoder.frame->linesize[0], video_y.data() + static_cast<size_t>(row) * w, w);
+		if(!encoder.planar)
 		{
 			for(int row = 0; row < h / 2; row++)
-				memcpy(vframe->data[1] + row * vframe->linesize[1], video_uv.data() + static_cast<size_t>(row) * w, w);
+				memcpy(encoder.frame->data[1] + row * encoder.frame->linesize[1], video_uv.data() + static_cast<size_t>(row) * w, w);
 		}
 		else
 		{
@@ -844,8 +724,8 @@ void Engine::EncodeVideo(int64_t index)
 			for(int row = 0; row < h / 2; row++)
 			{
 				const uint8_t *src = video_uv.data() + static_cast<size_t>(row) * w;
-				uint8_t *u = vframe->data[1] + row * vframe->linesize[1];
-				uint8_t *v = vframe->data[2] + row * vframe->linesize[2];
+				uint8_t *u = encoder.frame->data[1] + row * encoder.frame->linesize[1];
+				uint8_t *v = encoder.frame->data[2] + row * encoder.frame->linesize[2];
 				for(int x = 0; x < w / 2; x++)
 				{
 					u[x] = src[x * 2];
@@ -854,32 +734,21 @@ void Engine::EncodeVideo(int64_t index)
 			}
 		}
 	}
-	vframe->pts = index;
-
-	AVFrame *send = vframe;
-	AVFrame *hw = nullptr;
-	if(hw_upload)
+	const int err = encoder.Send(index);
+	if(err == AVERROR(ENOBUFS))
 	{
-		hw = av_frame_alloc();
-		if(av_hwframe_get_buffer(vctx->hw_frames_ctx, hw, 0) < 0 || av_hwframe_transfer_data(hw, vframe, 0) < 0)
-		{
-			av_frame_free(&hw);
-			std::lock_guard<std::mutex> locker(stats_mutex);
-			stats.dropped++;
-			return;
-		}
-		hw->pts = index;
-		send = hw;
+		// No room on the graphics card for this one
+		std::lock_guard<std::mutex> locker(stats_mutex);
+		stats.dropped++;
+		return;
 	}
-	int err = avcodec_send_frame(vctx, send);
-	av_frame_free(&hw);
 	if(err < 0 && err != AVERROR(EAGAIN))
 	{
 		qCWarning(chiakiGui).noquote() << "Live: the encoder failed:" << QString::fromStdString(AvError(err));
 		connection_lost = true;
 		return;
 	}
-	Drain(vctx, vstream);
+	Drain(encoder.context, vstream);
 	std::lock_guard<std::mutex> locker(stats_mutex);
 	stats.frames++;
 }
@@ -992,8 +861,8 @@ void Engine::Disconnect(bool graceful)
 		if(graceful)
 		{
 			// What the encoders still hold, then give the sender a few seconds to get it all out
-			avcodec_send_frame(vctx, nullptr);
-			Drain(vctx, vstream);
+			avcodec_send_frame(encoder.context, nullptr);
+			Drain(encoder.context, vstream);
 			avcodec_send_frame(actx, nullptr);
 			Drain(actx, astream);
 			std::unique_lock<std::mutex> lk(send_mutex);
@@ -1026,12 +895,9 @@ void Engine::Disconnect(bool graceful)
 	}
 	vstream = nullptr;
 	astream = nullptr;
-	avcodec_free_context(&vctx);
+	encoder.Close();
 	avcodec_free_context(&actx);
-	av_frame_free(&vframe);
 	av_frame_free(&aframe);
-	av_buffer_unref(&hw_device);
-	hw_upload = false;
 	live_since_us = 0;
 	std::lock_guard<std::mutex> locker(stats_mutex);
 	stats.kbps = 0;

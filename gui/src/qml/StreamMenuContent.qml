@@ -686,6 +686,29 @@ FocusScope {
                     liveProblemTimer.restart();
                 }
             }
+
+            // Something funny happened: the last seconds as a clip (docs/clips.md)
+            C.PillButton {
+                id: clipButton
+                visible: !!streamMenu.session && Chiaki.clips.wanted
+                iconName: "clip"
+                font.pixelSize: 14
+                firstInFocusChain: true
+                lastInFocusChain: true
+                enabled: !Chiaki.clips.saving
+                text: qsTr("Save clip")
+                Accessible.description: qsTr("Keeps the last %1, to make a video of them").arg(Chiaki.clips.words(Chiaki.clips.seconds))
+                // Back to the game, where the note says it, as in every app
+                onClicked: {
+                    Chiaki.clips.save();
+                    streamMenu.closeRequested();
+                }
+
+                ToolTip.visible: hovered
+                ToolTip.delay: 500
+                ToolTip.text: (Chiaki.settings.clipKeyText ? qsTr("Keeps the last %1. %2, or hold Create and press R3").arg(Chiaki.clips.words(Chiaki.clips.seconds)).arg(Chiaki.settings.clipKeyText)
+                                                           : qsTr("Keeps the last %1. Or hold Create and press R3").arg(Chiaki.clips.words(Chiaki.clips.seconds)))
+            }
         }
     }
 

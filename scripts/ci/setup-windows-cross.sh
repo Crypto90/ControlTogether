@@ -7,12 +7,18 @@
 #   llvm-mingw/   the compiler: clang + lld + mingw-w64 (UCRT), targets x86_64-w64-mingw32
 #   qt/           Qt for Windows (the official llvm-mingw build) and the same Qt
 #                 version for this machine, whose moc/rcc/qml tools the build runs
-#   msys2/        the other libraries, taken prebuilt from MSYS2's CLANG64 repository
+#   msys2/        the other libraries, taken prebuilt from MSYS2's CLANG64 repository:
+#                 the exact files that scripts/ci/msys2-lock.json names
 #   ffmpeg/       FFmpeg built here from source with only the decoders the app uses,
 #                 the encoders, muxer and protocols for going live, and the filters
 #                 that capture a window or a screen of this computer
 #
 # scripts/ci/build-windows.sh then builds and packages the app against it.
+#
+#   scripts/ci/setup-windows-cross.sh --renew-lock
+#
+# installs nothing: it writes scripts/ci/msys2-lock.json anew, with MSYS2's packages of today
+# (docs/releasing.md, "The Windows build's libraries", says when). Needs python3 and zstd.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,6 +51,19 @@ MSYS2_SKIP="clang,llvm,llvm-libs,lld,compiler-rt,crt,headers,winpthreads,python"
 # libc++-runtime: libc++'s DLL, a package of its own since libc++ 23.1.6-2 (libc++ itself is
 # headers and the import library since)
 MSYS2_RUNTIME_ONLY="libc++,libc++-runtime,libunwind,libwinpthread"
+# The exact files of all of these and of what they depend on. After a change to the lists above:
+# --renew-lock (a build stops until the lock file fits them)
+MSYS2_LOCK="$SCRIPT_DIR/msys2-lock.json"
+
+case "${1:-}" in
+	"") ;;
+	--renew-lock)
+		# shellcheck disable=SC2086
+		exec python3 "$SCRIPT_DIR/msys2-fetch.py" lock --lock "$MSYS2_LOCK" \
+			--skip "$MSYS2_SKIP" --runtime-only "$MSYS2_RUNTIME_ONLY" $MSYS2_PACKAGES
+		;;
+	*) echo "usage: $0 [--renew-lock]" >&2; exit 1 ;;
+esac
 
 HOST_ARCH="$(uname -m)"
 echo "== Setting up the Windows cross-build on linux-$HOST_ARCH in $ROOT"
@@ -60,8 +79,17 @@ if command -v apt-get >/dev/null; then
 		libglib2.0-0t64 libdbus-1-3 >/dev/null
 fi
 
-download() { # url dest
-	curl --fail --location --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors -o "$2" "$1"
+download() { # url dest sha256: exactly that file, or the build stops and says why
+	local sum
+	if ! curl --fail --location --silent --show-error --retry 5 --retry-delay 3 --retry-all-errors -o "$2" "$1"; then
+		echo "error: cannot download $1: the line above says whether the file is gone or the server does not answer" >&2
+		exit 1
+	fi
+	sum="$(sha256sum "$2" | cut -d' ' -f1)"
+	if [ "$sum" != "$3" ]; then
+		echo "error: $1 is not the file this build expects: its SHA-256 is $sum, not $3" >&2
+		exit 1
+	fi
 }
 
 ### llvm-mingw ###############################################################
@@ -78,8 +106,8 @@ if [ ! -x "$ROOT/llvm-mingw/bin/x86_64-w64-mingw32-clang" ]; then
 		*) echo "error: no llvm-mingw build for $HOST_ARCH" >&2; exit 1 ;;
 	esac
 	echo "== llvm-mingw $LLVM_MINGW_VERSION"
-	download "https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_VERSION}/${LLVM_MINGW_FILE}" "/tmp/${LLVM_MINGW_FILE}"
-	echo "${LLVM_MINGW_SHA256}  /tmp/${LLVM_MINGW_FILE}" | sha256sum -c -
+	download "https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_VERSION}/${LLVM_MINGW_FILE}" \
+		"/tmp/${LLVM_MINGW_FILE}" "$LLVM_MINGW_SHA256"
 	rm -rf "$ROOT/llvm-mingw" && mkdir -p "$ROOT/llvm-mingw"
 	tar -xJf "/tmp/${LLVM_MINGW_FILE}" -C "$ROOT/llvm-mingw" --strip-components=1
 	rm -f "/tmp/${LLVM_MINGW_FILE}"
@@ -118,15 +146,23 @@ ln -sfn "$QT_VERSION/$QT_HOST_DIR" "$QT_ROOT/host"
 "$QT_ROOT/host/libexec/moc" -v
 
 ### Libraries from MSYS2 #####################################################
-if [ ! -f "$ROOT/msys2/packages.json" ]; then
-	echo "== Libraries from MSYS2"
-	PYTHONUNBUFFERED=1 python3 "$SCRIPT_DIR/msys2-fetch.py" --prefix "$ROOT/msys2" \
+# (an environment with the packages of another lock file takes them anew, and FFmpeg, which is
+# built with their headers, is built again)
+if ! cmp -s "$MSYS2_LOCK" "$ROOT/msys2/lock.json"; then
+	echo "== Libraries from MSYS2 (msys2-lock.json)"
+	rm -rf "$ROOT/msys2" "$ROOT/ffmpeg"
+	# shellcheck disable=SC2086
+	PYTHONUNBUFFERED=1 python3 "$SCRIPT_DIR/msys2-fetch.py" unpack --lock "$MSYS2_LOCK" --prefix "$ROOT/msys2" \
 		--skip "$MSYS2_SKIP" --runtime-only "$MSYS2_RUNTIME_ONLY" $MSYS2_PACKAGES
 	rm -rf "$ROOT/msys2/.cache"
 	# The build looks SDL up as sdl2; sdl2-compat provides exactly that interface on top of SDL3
 	if [ ! -f "$ROOT/msys2/clang64/lib/pkgconfig/sdl2.pc" ]; then
 		cp "$ROOT/msys2/clang64/lib/pkgconfig/sdl2-compat.pc" "$ROOT/msys2/clang64/lib/pkgconfig/sdl2.pc"
 	fi
+	# They carry MSYS2's dates: a build folder kept from before has to see that they are new
+	find "$ROOT/msys2/clang64/include" "$ROOT/msys2/clang64/lib" -type f -exec touch {} +
+	# Last: it says that all of them are there
+	cp "$MSYS2_LOCK" "$ROOT/msys2/lock.json"
 fi
 
 ### FFmpeg ###################################################################
@@ -212,7 +248,8 @@ fi
 if [ ! -f "$ROOT/drivers/$VIGEMBUS_FILE" ]; then
 	echo "== ViGEmBus $VIGEMBUS_VERSION (its setup)"
 	mkdir -p "$ROOT/drivers"
-	download "https://github.com/nefarius/ViGEmBus/releases/download/v${VIGEMBUS_VERSION}/${VIGEMBUS_FILE}" "/tmp/${VIGEMBUS_FILE}"
+	download "https://github.com/nefarius/ViGEmBus/releases/download/v${VIGEMBUS_VERSION}/${VIGEMBUS_FILE}" \
+		"/tmp/${VIGEMBUS_FILE}" "$VIGEMBUS_SHA256"
 	mv "/tmp/${VIGEMBUS_FILE}" "$ROOT/drivers/${VIGEMBUS_FILE}"
 fi
 # Every time, the cached one too: what goes to people is exactly the file of that release

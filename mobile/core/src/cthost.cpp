@@ -10,6 +10,7 @@
 #include "ctinternal.h"
 #include "ctguest_internal.h"
 #include "ctroom_internal.h"
+#include "ctclip_internal.h"
 #include "ctlive_internal.h"
 #include "ctemotes.h"
 #include "ctnight_internal.h"
@@ -22,6 +23,7 @@
 #include <coplay/invite.h>
 #include <coplay/meet.h>
 #include <coplay/ownership.h>
+#include <coplay/reachhelp.h>
 #include <coplay/relay.h>
 #include <coplay/roomcode.h>
 #include <coplay/stun.h>
@@ -537,12 +539,43 @@ struct ct_host
 			opus_decoder_destroy(v.second);
 	}
 
+	/** Who is here, for clips (ctclip_internal.h). */
+	void ClipPeople(const std::vector<GuestInfo> &guests)
+	{
+		std::vector<ctclip::Who> people(1);
+		people[0].person.name = name;
+		people[0].person.self = true;
+		people[0].camera = (host->LocalMedia() & kMediaCamera) != 0;
+		people[0].avatar = host->OwnAvatar();
+		people[0].controller = host->OwnController();
+		people[0].look = host->OwnLook();
+		people[0].wears = host->OwnWears();
+		for(const GuestInfo &g : guests)
+		{
+			ctclip::Who w;
+			w.person.slot = g.slot;
+			w.person.name = g.name;
+			w.person.left_out = (g.media & kMediaNoStreams) != 0;
+			w.camera = (g.media & kMediaCamera) != 0;
+			w.avatar = g.avatar;
+			w.controller = g.controller;
+			w.look = g.look;
+			w.wears = g.wears;
+			people.push_back(std::move(w));
+		}
+		ctclip::People(people, [this](const BlobRef &ref) { return host->Avatar(ref.hash); });
+	}
+
 	/** Who is here, as a guest's state has them (the host first, slot 0), for the app's lists. */
 	void SendState()
 	{
+		if(host)
+			ClipPeople(host->Guests());
 		if(!cb.state || !host)
 			return;
 		const std::vector<GuestInfo> guests = host->Guests();
+		if(!guests.empty())
+			had_friend = true;
 		std::string own_plate, own_entrance;
 		{
 			std::lock_guard<std::mutex> lock(room_mutex);
@@ -578,7 +611,8 @@ struct ct_host
 			first = false;
 		}
 		const HostReach r = host->Reach();
-		j += "],\"meet\":" + std::to_string(static_cast<int>(r.meet)) + ",\"publicAddress\":" + Js(r.public_address);
+		j += "],\"meet\":" + std::to_string(static_cast<int>(r.meet)) + ",\"publicAddress\":" + Js(r.public_address)
+			+ ",\"mapping\":" + std::to_string(static_cast<int>(r.mapping)) + ",\"stunSilent\":" + Bool(r.stun_silent && r.public_address.empty());
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			j += ",\"invite\":" + Js(invite) + ",\"web\":" + Js(web_link);
@@ -594,8 +628,15 @@ struct ct_host
 		j += RoomJson(r);
 		j += ",\"relay\":" + std::to_string(static_cast<int>(r.relay)) + ",\"relayError\":" + Js(r.relay_error);
 		j += ",\"relayFallback\":" + std::string(r.relay_fallback ? "true" : "false");
-		// A friend tried and could not get in through the two routers: the app says what a relay does
-		j += ",\"unreached\":" + std::string(friend_unreached ? "true" : "false") + ExtrasState(this) + "}";
+		// A friend tried and could not get in through the two routers: how often, what helps, and what to send them
+		j += ",\"unreached\":" + std::to_string(friend_unreached.load()) + ",\"hadFriend\":" + Bool(had_friend || !guests.empty());
+		if(friend_unreached)
+		{
+			const std::string link = [this] { std::lock_guard<std::mutex> lock(mutex); return web_link.empty() ? invite : web_link; }();
+			j += ",\"helpSteps\":" + StepsJson(FriendUnreachedSteps(Facts(host->Port(), config.web.enabled ? config.web.port : 0)))
+				+ ",\"helpMessage\":" + Js(FriendUnreachedMessage(link));
+		}
+		j += ExtrasState(this) + "}";
 		cb.state(cb.user, j.c_str());
 	}
 
@@ -1084,8 +1125,13 @@ struct ct_host
 	int web_port_wanted = 0;
 	bool upnp_wanted = false;
 	std::atomic<bool> preview_on{true};
-	/** A friend found this session at the meeting point and never got in (on_friend_unreached): "unreached" in the state. */
-	std::atomic<bool> friend_unreached{false};
+	/** How often a friend found this session at the meeting point and never got in (on_friend_unreached): "unreached" in the state. */
+	std::atomic<int> friend_unreached{0};
+	/** Somebody was in this room: "hadFriend" in the state. */
+	std::atomic<bool> had_friend{false};
+	/** What is known about the way to the internet, for what helps then (coplay/reachhelp.h). */
+	ReachFacts Facts(uint16_t port, uint16_t web_port);
+	static std::string StepsJson(const std::vector<HelpStep> &steps);
 	// Under room_mutex: room codes of an earlier invite, to be taken off the list (alias id, token)
 	std::vector<std::pair<std::string, std::string>> codes_dropped;
 	// A shared game computer's one pointer (mouse and keyboard, remote desktop), under pointer_mutex
@@ -1509,8 +1555,10 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	HostCallbacks hcb;
 	hcb.on_input_changed = [self] {
 		// Each player's buttons, for the game night (each newly pressed one counts once)
-		for(const PlayerInput &p : self->host->Inputs().players)
+		const InputsSnapshot inputs = self->host->Inputs();
+		for(const PlayerInput &p : inputs.players)
 			self->ears.Buttons(p.slot, p.buttons);
+		ctclip::Pads(inputs);
 		self->Mixed();
 	};
 	hcb.on_keyframe_needed = [self] {
@@ -1534,12 +1582,13 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	};
 	hcb.on_reach_changed = [self] { self->OnReach(); };
 	hcb.on_friend_unreached = [self] {
-		self->friend_unreached = true;
+		self->friend_unreached++;
 		self->SendState();
 	};
 	hcb.on_voice = [self](uint8_t slot, const uint8_t *data, size_t size) { self->OnVoice(slot, data, size); };
 	// Friends' webcams, each picture whole
 	hcb.on_cam_frame = [self](uint8_t slot, const std::vector<uint8_t> &jpeg) {
+		ctclip::Cam(slot, jpeg.data(), jpeg.size());
 		if(self->cb.cam && !jpeg.empty())
 			self->cb.cam(self->cb.user, slot, jpeg.data(), jpeg.size());
 	};
@@ -1552,10 +1601,16 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 			+ ",\"text\":" + Js(m.text) + ",\"own\":" + (m.slot == 0 ? "true" : "false") + "}";
 		self->cb.chat(self->cb.user, j.c_str());
 	};
+	// A guest saved a clip: the display says so
+	hcb.on_clip = [self](const ClipNews &c) {
+		if(self->cb.emote)
+			self->cb.emote(self->cb.user, ctclip::NewsJson(c).c_str());
+	};
 	// Everybody's emotes, ours too: to the display
 	hcb.on_emote = [self](const Emote &e) {
 		// Your game night counts it (coplay/highlights.h: the same feeling from two or more is a moment)
 		self->ears.Emote(e.slot, EmoteNightName(e.pack, e.index));
+		ctclip::Emote(e);
 		if(!self->cb.emote)
 			return;
 		const std::string j = "{\"slot\":" + std::to_string(e.slot) + ",\"id\":" + std::to_string(e.id) + ",\"pack\":" + Js(e.pack)
@@ -1810,7 +1865,10 @@ void ct_host_set_camera(ct_host *h, int on)
 void ct_host_cam(ct_host *h, const uint8_t *jpeg, size_t size)
 {
 	if(h && h->host && jpeg && size && (h->host->LocalMedia() & kMediaCamera))
+	{
+		ctclip::OwnCam(jpeg, size);
 		h->host->PushCamFrame(jpeg, size);
+	}
 }
 
 void ct_host_set_desktop(ct_host *h, int slot, int allowed)
@@ -1880,6 +1938,7 @@ void ct_host_free(ct_host *h)
 			g_emote_host = nullptr;
 	}
 	ctlive::SourceGone(h);
+	ctclip::PeopleGone();
 	ExtrasStop(h);
 	{
 		std::lock_guard<std::mutex> lock(h->mutex);
@@ -1935,6 +1994,35 @@ std::string ct_host::PlayerJson(const GuestInfo &g)
 		+ ",\"look\":{\"kind\":" + std::to_string(static_cast<int>(look.kind)) + ",\"colour\":" + Js(look.colour)
 		+ ",\"colourDs4\":" + Js(look.colour_ds4) + ",\"colourXb\":" + Js(look.colour_xb)
 		+ ",\"skin\":\"" + (look.kind == LookKind::Skin ? BlobHex(look.skin) : std::string()) + "\"}";
+}
+
+ReachFacts ct_host::Facts(uint16_t port, uint16_t web_port)
+{
+	ReachFacts facts;
+	facts.device = true;
+	facts.port = port;
+	facts.web_port = web_port;
+	facts.supporter = !config.own_supporter_key.empty();
+#if CTMOBILE_CONSOLE
+	if(ports)
+	{
+		const CoPlayPortMapping::Status s = ports->GetStatus();
+		facts.no_public_address = s.problem == CoPlayPortMapping::Problem::NoPublicAddress;
+		facts.router_did_not = s.state == CoPlayPortMapping::State::Done && !facts.no_public_address
+			&& (s.problem == CoPlayPortMapping::Problem::NoRouter || std::any_of(s.ports.begin(), s.ports.end(), [](const CoPlayPortMapping::PortResult &p) {
+				return p.outcome == CoPlayPortMapping::Outcome::Refused || p.outcome == CoPlayPortMapping::Outcome::Taken;
+			}));
+	}
+#endif
+	return facts;
+}
+
+std::string ct_host::StepsJson(const std::vector<HelpStep> &steps)
+{
+	std::string j = "[";
+	for(size_t i = 0; i < steps.size(); i++)
+		j += std::string(i ? "," : "") + "{\"title\":" + Js(steps[i].title) + ",\"text\":" + Js(steps[i].text) + "}";
+	return j + "]";
 }
 
 size_t ct_host::GuestLimit()
@@ -3258,6 +3346,12 @@ void ct_host_set_emotes(ct_host *h, const char *packs, const char *pack, int whe
 	}
 	std::lock_guard<std::mutex> hold(g_emote_host_mutex);
 	g_emote_host = h;
+}
+
+void ct_host_tell_clip(ct_host *h, int seconds)
+{
+	if(h && h->host)
+		h->host->TellClip(static_cast<uint8_t>(std::clamp(seconds, 1, 255)));
 }
 
 int ct_host_emote(ct_host *h, const char *pack, int index)

@@ -30,6 +30,8 @@ struct Combo
 	uint64_t lit_at = 0;
 	std::string pack;
 	uint64_t tap_until = 0;
+	/** The right stick was pressed meanwhile: a clip, please (taken back by who saves it). */
+	bool keep = false;
 	/** What the wheel last said (JSON), so that only changes are told. */
 	std::string told;
 

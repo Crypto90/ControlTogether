@@ -246,6 +246,8 @@ class PcCapture
 			std::function<void(const uint8_t *data, size_t size)> on_video;
 			/** One Opus frame (480 samples, stereo, 48 kHz). */
 			std::function<void(const uint8_t *data, size_t size)> on_audio;
+			/** The same sound before it is encoded, 16-bit stereo at 48 kHz (for a live stream and for clips). */
+			std::function<void(const int16_t *samples, size_t frames)> on_samples;
 			/** The picture stopped for good (the window closed, the encoder failed). */
 			std::function<void(const std::string &why)> on_error;
 			std::function<void(const std::string &line)> on_log;

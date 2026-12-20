@@ -114,6 +114,8 @@ export class Sound {
     // How loud a player's voice is (the highlights of a game night: levelsNow())
     if (id.startsWith('voice')) this.measure(Number(id.slice(5)), planes[0]);
     audioData.close();
+    // For clips (clip/clips.js), as heard here: nobody muted on this page is in them
+    if (this.onSamples && id !== 'music') this.onSamples(id === 'game' ? -1 : Number(id.slice(5)), planes);
     this.mixer.port.postMessage({ type: 'pcm', id, planes, start, max, gain }, planes.map((p) => p.buffer));
   }
 
@@ -404,6 +406,7 @@ export class Sound {
     // Silence is not sent; the end of a word still is
     if (now - this.lastLoudMs > HANGOVER_MS) return;
     this.selfTalkingMs = now;
+    if (this.onSamples && this.selfSlot >= 0) this.onSamples(this.selfSlot, [frame]);
     this.micTime += 20000;
     const data = new AudioData({
       format: 'f32-planar',

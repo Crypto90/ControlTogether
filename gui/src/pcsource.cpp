@@ -2925,6 +2925,11 @@ struct PcCapture::Private
 			Log("no sound: the Opus encoder could not be opened");
 			return;
 		}
+		const auto hand_on = [this, &packer](const int16_t *samples, size_t frames) {
+			packer.Push(samples, frames);
+			if(callbacks.on_samples)
+				callbacks.on_samples(samples, frames);
+		};
 		if(config.target.kind == QLatin1String("test"))
 		{
 			// A short beep every second, the first frame of each second
@@ -2941,7 +2946,7 @@ struct PcCapture::Private
 					const int16_t v = on ? static_cast<int16_t>(6000 * std::sin(2 * 3.14159265358979 * 660.0 * static_cast<double>(t) / kAudioRate)) : 0;
 					buf[i * 2] = buf[i * 2 + 1] = v;
 				}
-				packer.Push(buf.data(), frames);
+				hand_on(buf.data(), frames);
 				n++;
 				due += std::chrono::milliseconds(10);
 				std::this_thread::sleep_until(due);
@@ -2953,8 +2958,7 @@ struct PcCapture::Private
 			// The device's own sound input; its system thread hands the samples over
 			std::string why;
 			PcSoundInfo info;
-			auto push = [&packer](const int16_t *samples, size_t frames) { packer.Push(samples, frames); };
-			std::unique_ptr<PcSoundSource> device_sound = PcDevice::OpenSound(config, push, &info, &why);
+			std::unique_ptr<PcSoundSource> device_sound = PcDevice::OpenSound(config, hand_on, &info, &why);
 			if(!device_sound)
 			{
 				Log("no sound: " + why);
@@ -2970,7 +2974,7 @@ struct PcCapture::Private
 			device_sound.reset();
 			return;
 		}
-		CaptureProgramSound(sound_config, [&packer](const int16_t *samples, size_t frames) { packer.Push(samples, frames); }, running,
+		CaptureProgramSound(sound_config, hand_on, running,
 			[this](const std::string &line) { Log(line); },
 			[this](const std::string &what) {
 				std::lock_guard<std::mutex> lock(info_mutex);

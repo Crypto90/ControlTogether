@@ -55,6 +55,10 @@ QtObject {
     property var coplayInviteCard: ({})
     property string coplayReachText: ""
     property bool coplayReachGood: false
+    property bool coplayHadFriend: false
+    property int coplayUnreached: 0
+    property var coplayHelpSteps: []
+    property string coplayHelpMessage: ""
     property var coplayPlayers: []
     property int coplayMixMode: 0
     property var coplayControl: ({})
@@ -173,5 +177,7 @@ QtObject {
     signal coplayChatMessage(var a0)
     signal coplayKnock(var a0)
     signal coplayEmote(var a0)
+    signal clipSavedBy(var a0, var a1)
+    signal clipComboPressed()
     signal coplayEmotePackWanted(var a0)
 }

@@ -107,11 +107,12 @@ class MainActivity : ComponentActivity() {
         if (keep.voiceOn) hostTalk(true)
     }
 
-    private fun newHost(setup: HostSetup): HostShare {
-        val h = HostShare(this, keep, name.ifBlank { defaultName() }, avatar, setup)
+    /** `test`: the UI pictures' room, which nothing outside this device hears of (HostShare.startForTest). */
+    private fun newHost(setup: HostSetup, test: Boolean = false): HostShare {
+        val h = HostShare(this, keep, name.ifBlank { defaultName() }, avatar, setup, test)
         h.onCount = { n -> HostingService.update(this, n) }
         // Friends see the session in our status and join from there, as from the desktop app
-        h.onCard = { card -> runOnUiThread { friends?.setHosting(card) } }
+        if (!test) h.onCard = { card -> runOnUiThread { friends?.setHosting(card) } }
         // The card after a good session: from when sharing has started to Stop sharing, and who came (stopSharing)
         supportHost?.end()
         supportHost = SupportTally().also { it.host(lifecycleScope, h) { names, ms -> friends?.played(names, ms) } }
@@ -169,7 +170,7 @@ class MainActivity : ComponentActivity() {
     /** The note now, where it may: no card waiting, the start page free. */
     private fun showNightNote() {
         if (nightPending == null || supportPending != null || supportCard != null || nightSheet != null || !startFree() || looksNoticeUp
-            || keysWeb != null || stopAsk != null || reconnectNote != null || switchAsk || net.gamernova.controltogether.ui.layersOverScreen() > 0)
+            || pageUp || stopAsk != null || reconnectNote != null || switchAsk || net.gamernova.controltogether.ui.layersOverScreen() > 0)
             return
         nightNote = nightPending
         nightPending = null
@@ -186,13 +187,14 @@ class MainActivity : ComponentActivity() {
     private fun startFree(): Boolean =
         session == null && consoleSession == null && hostShare == null && !settingsOpen && looks == null
             && !introOpen && !friendsOpen && pairing == null && registering == null && shareAsk == 0 && !hostAsk
+            && cardTest.isEmpty()
             && LiveStream.settingsPage == null && !LiveLooks.pageOpen()
             // nor over a page of the start page's or a console's (its PIN, what it shares, its details)
             && !net.gamernova.controltogether.ui.HomeTest.sheetOpen && pinFor == null && sharesFor == null && ownInfo == null
 
     /** The card now, where it may: the start page free, this week's look not up, no question or menu over the screen. */
     private fun showSupportNotice() {
-        if (supportPending == null || supportCard != null || !startFree() || looksNoticeUp || keysWeb != null || stopAsk != null
+        if (supportPending == null || supportCard != null || !startFree() || looksNoticeUp || pageUp || stopAsk != null
             || reconnectNote != null || switchAsk || net.gamernova.controltogether.ui.layersOverScreen() > 0)
             return
         val p = supportPending ?: return
@@ -882,6 +884,10 @@ class MainActivity : ComponentActivity() {
     private val playAsks = PlayRequests()
     /** Keyboard & mouse (web/keys.html), over the settings or the session. */
     private var keysWeb by mutableStateOf<KeysWeb?>(null)
+    /** Your clip (web/clip.html, ClipsWeb.kt): one of the kept clips, over the start page or the session. */
+    private var clipsWeb by mutableStateOf<ClipsWeb?>(null)
+    /** A page of its own has the screen and the keys. */
+    private val pageUp get() = keysWeb != null || clipsWeb != null
     /** Teaching a controller its buttons (the Teach page, over Settings); `teachReset`: its Reset… instead. */
     private var teachOpen by mutableStateOf(false)
     private var teachReset by mutableStateOf(false)
@@ -945,6 +951,42 @@ class MainActivity : ComponentActivity() {
         syncAway()
     }
 
+    // ---- Clips (Clips.kt): the last seconds kept, and the page to cut one and make its video
+
+    private fun openClip(id: String, testing: Boolean = false) {
+        val one = Clips.kept.firstOrNull { it.id == id } ?: Clips.kept.firstOrNull() ?: return
+        letGoKeyMouse()
+        Clips.seen()
+        val look = keep.ownLook()
+        if (clipsWeb == null) clipsWeb = ClipsWeb(this, one.id, look.supporter, testing, Emotes.packs(look.proofs, look.seed)) { closeClips() }
+        syncAway()
+    }
+
+    private fun closeClips() {
+        clipsWeb?.destroy()
+        clipsWeb = null
+        syncAway()
+    }
+
+    /** Save clip (the menu, its key, the controller): of the friend's session, one's own console or what is shared from here. */
+    private fun saveClip() {
+        val s = session
+        val c = consoleSession
+        val h = hostShare
+        Clips.save(
+            game = (h?.setup?.game ?: nightGuest?.game).orEmpty(),
+            shot = { done ->
+                when {
+                    s != null -> s.snapshot(done = done)
+                    c != null -> c.snapshot(done)
+                    else -> h?.snapshot?.invoke(done) ?: done(null)
+                }
+            },
+            tell = { seconds -> if (s != null) s.tellClip(seconds) else h?.tellClip(seconds) },
+            failed = { why -> android.widget.Toast.makeText(this, why, android.widget.Toast.LENGTH_LONG).show() },
+        )
+    }
+
     /** The touchpad's fingers (the controller's, and the D-pad's while it swipes) and the motion, to the game. */
     private fun sendExtras() {
         if (session == null && consoleSession == null) return
@@ -968,12 +1010,17 @@ class MainActivity : ComponentActivity() {
         consoleSession?.setMotion(m, time)
     }
 
-    /** Ctrl+O the menu, Ctrl+T the chat, Ctrl+Shift+S the statistics: true when the key was one of them (never the game's). */
+    /** Ctrl+O the menu, Ctrl+T the chat, Ctrl+Shift+S the statistics, the clips' own key: true when the key was one of them (never the game's). */
     private fun shortcut(e: KeyEvent): Boolean {
-        val code = e.keyCode
+        val code = if (e.keyCode == KeyEvent.KEYCODE_UNKNOWN) -e.scanCode else e.keyCode
         if (e.action == KeyEvent.ACTION_UP) return shortcutKeys.remove(code)
         if (e.action != KeyEvent.ACTION_DOWN) return false
         if (e.repeatCount > 0) return code in shortcutKeys
+        if (Clips.key != 0 && HidKeys.shortcut(e) == Clips.key) {
+            saveClip()
+            shortcutKeys.add(code)
+            return true
+        }
         if (!e.isCtrlPressed) return false
         when {
             code == KeyEvent.KEYCODE_O && !e.isShiftPressed -> playAsks.menuToggle++
@@ -1160,7 +1207,7 @@ class MainActivity : ComponentActivity() {
 
     /** The display steps back while something of the app's is in front of the game. */
     private fun syncAway() {
-        hud?.away(front || settingsOpen || friendsOpen || looks != null || keysWeb != null || teachOpen || (secondOn && gameOnSecond))
+        hud?.away(front || settingsOpen || friendsOpen || looks != null || pageUp || teachOpen || (secondOn && gameOnSecond))
     }
 
     /** The Controller shape chosen in Controller skins, while a controller is held; else the one held. */
@@ -1422,6 +1469,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // The log (Settings › Logs), streamer mode and the microphone's cleaning, read from the start
         AppLog.start(this); Options.start(this)
+        // The kept clips, and the ways to save and open one (Clips.kt)
+        Clips.init(this)
+        Clips.onCombo = { runOnUiThread { saveClip() } }
+        Clips.open = { openClip(it) }
+        playAsks.onClip = { saveClip() }
         // The session settings first: the controllers' taught buttons are kept there
         DualSense.attach(this); Hdr.attach(this); PlaySettings.attach(this)
         // The controllers' touchpad and motion, and the controller's extras of the settings
@@ -1512,6 +1564,8 @@ class MainActivity : ComponentActivity() {
                             onArrange = if (hostHudOn) { { hud?.arrange() } } else null,
                             mouseAims = if (keyMouse.keyboardOn && mouseThere()) mouseAims else null,
                             onMouseAims = { changeMouseAims(it) },
+                            // The other screen has the room, and the card for whoever hosts with it (HostPanel)
+                            friendCard = !secondOn,
                         )
                     }
                 } else if (s == null && hostShare?.let { it.device || it.talk } == true) {
@@ -1656,6 +1710,15 @@ class MainActivity : ComponentActivity() {
                         keep = keep, name = name.ifBlank { defaultName() }, avatar = avatar, tv = tv,
                         consoles = myConsoles, found = found, computers = myComputers, foundComputers = foundComputers,
                         wakes = { own.gcWake(it.id).isNotEmpty() }, playing = playingNow, startAt = if (shareAsk == 2) "device" else "",
+                        hidden = hiddenConsoles,
+                        // Over this page, which is still there afterwards, with the console or game computer ready
+                        onSetUp = { source ->
+                            when (source) {
+                                is net.gamernova.controltogether.ui.HostSource.Register -> registering = source.console
+                                is net.gamernova.controltogether.ui.HostSource.Pair -> pairing = source.computer
+                                else -> {}
+                            }
+                        },
                         onStart = { source, setup ->
                             hostAsk = false
                             shareAsk = 0
@@ -1665,6 +1728,8 @@ class MainActivity : ComponentActivity() {
                                 net.gamernova.controltogether.ui.HostSource.Device -> shareDevice(setup)
                                 net.gamernova.controltogether.ui.HostSource.Talk -> startTalk(setup)
                                 net.gamernova.controltogether.ui.HostSource.Playing -> startSharing(setup)
+                                // Set up first (onSetUp), never started
+                                is net.gamernova.controltogether.ui.HostSource.Register, is net.gamernova.controltogether.ui.HostSource.Pair -> {}
                             }
                         },
                         onClose = { hostAsk = false; shareAsk = 0 },
@@ -1675,6 +1740,43 @@ class MainActivity : ComponentActivity() {
                 if (teachOpen && settingsOpen)
                     net.gamernova.controltogether.ui.TeachScreen(pads, onClose = { teachOpen = false; pads.reset(); syncAway() }, reset = teachReset)
                 keysWeb?.let { k -> net.gamernova.controltogether.ui.KeysScreen(k, onClose = { closeKeys() }) }
+                // ---- Clips: whether something plays, the note that one was kept (over the game, or on the start page
+                // afterwards), and the page with one open
+                val plays = session != null || consoleSession != null || hostShare != null
+                androidx.compose.runtime.LaunchedEffect(plays) { Clips.playing(plays) }
+                val alone = consoleSession != null && session == null && hostShare == null
+                androidx.compose.runtime.LaunchedEffect(alone, name, avatar) {
+                    if (alone) {
+                        val l = keep.ownLook()
+                        ClipNative.aloneLook(shownKind(), l.colour.toByteArray(), l.colourDs4.toByteArray(), l.colourXb.toByteArray(), l.plate.toByteArray(), l.skin)
+                        ClipNative.alone(name.ifBlank { defaultName() }.toByteArray(), avatar)
+                    }
+                }
+                val clipNote = Clips.note
+                val clipsWait = Clips.waiting
+                if (clipsWeb == null && (clipNote != null || clipsWait.isNotEmpty())) {
+                    val inGame = clipNote != null && plays
+                    val shown = clipNote ?: clipsWait.first()
+                    // Over the game in a window of its own: the display (names, webcams) is a view over all of Compose's
+                    if (inGame) androidx.compose.ui.window.Popup(
+                        alignment = androidx.compose.ui.Alignment.TopCenter,
+                        offset = with(androidx.compose.ui.platform.LocalDensity.current) { androidx.compose.ui.unit.IntOffset(0, 58.dp.roundToPx()) },
+                    ) {
+                        net.gamernova.controltogether.ui.ClipNote(shown, 0, onOpen = { openClip(shown.id) }, onClose = { Clips.note = null },
+                            modifier = androidx.compose.ui.Modifier.padding(horizontal = 16.dp).widthIn(max = 560.dp))
+                    } else if (clipsWait.isNotEmpty() && nightNote == null && supportCard == null && nightSheet == null && startFree())
+                        androidx.compose.foundation.layout.Box(
+                            androidx.compose.ui.Modifier.fillMaxSize().padding(16.dp), contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
+                        ) {
+                            net.gamernova.controltogether.ui.ClipNote(shown, clipsWait.size, onOpen = { openClip(shown.id) },
+                                onClose = { Clips.waiting = emptyList() }, modifier = androidx.compose.ui.Modifier.widthIn(max = 560.dp))
+                        }
+                    androidx.compose.runtime.LaunchedEffect(shown, inGame) {
+                        kotlinx.coroutines.delay(if (inGame) 8_000 else 60_000)
+                        if (inGame) { if (Clips.note === shown) Clips.note = null } else Clips.waiting = emptyList()
+                    }
+                }
+                clipsWeb?.let { w -> net.gamernova.controltogether.ui.ClipsScreen(w) }
                 if (introOpen) net.gamernova.controltogether.ui.IntroScreen(onDone = { introDone(it) })
                 pairing?.let { p ->
                     net.gamernova.controltogether.ui.PairScreen(p, gcStore.appId, "ControlTogether on ${defaultName()}",
@@ -1686,6 +1788,8 @@ class MainActivity : ComponentActivity() {
                         onDone = { c -> myConsoles = consoleStore.keep(c); registering = null },
                         onClose = { registering = null })
                 }
+                if (cardTest.isNotEmpty())
+                    net.gamernova.controltogether.ui.FriendCardTest(failed = cardTest == "friend-failed", tv = tv, touch = !tv && !cardTestPad, onDone = { cardTest = "" })
                 sharesFor?.let { g ->
                     net.gamernova.controltogether.ui.GcShareScreen(g, gcStore.appId, own, onClose = { sharesFor = null })
                 }
@@ -1697,7 +1801,7 @@ class MainActivity : ComponentActivity() {
                     net.gamernova.controltogether.ui.ConsolePinScreen(c.name.ifBlank { if (c.ps5) "PS5" else "PS4" }, own.consolePin(id),
                         onSave = { own.setConsolePin(id, it); pinFor = null }, onClose = { pinFor = null })
                 }
-                androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond, keysWeb, teachOpen) { syncAway() }
+                androidx.compose.runtime.LaunchedEffect(friendsOpen, settingsOpen, looks, secondOn, gameOnSecond, keysWeb, clipsWeb, teachOpen) { syncAway() }
                 // The controller on the screen: the display on the game picture keeps inside the middle it leaves free
                 val touchInsets = net.gamernova.controltogether.ui.TouchArea.insets
                 androidx.compose.runtime.LaunchedEffect(touchInsets, hud) { hud?.insets(touchInsets) }
@@ -1806,9 +1910,10 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("settings_page")?.let { net.gamernova.controltogether.ui.SettingsNav.at(it); settingsOpen = true }
         intent?.getStringExtra("settings_search")?.let { net.gamernova.controltogether.ui.SettingsNav.searchFor = it; settingsOpen = true }
         if (intent?.getBooleanExtra("remote_test", false) == true) net.gamernova.controltogether.ui.RemoteTest.noKeyboard = true // the tests' way in
-        // The UI pictures: the page of this device shared, its room open without the screen
+        // The UI pictures: the page of this device shared, its room open without the screen. On this device alone (no
+        // meeting point, no list of rooms, no router): its link and room code are made up
         if (intent?.getBooleanExtra("host_test", false) == true && hostShare == null)
-            hostShare = newHost(HostSetup(policy = 2, listed = false, title = "", game = "", lang = "", console = "", gameComputer = false, device = true))
+            hostShare = newHost(HostSetup(policy = 2, listed = false, title = "", game = "", lang = "", console = "", gameComputer = false, device = true), test = true)
                 .also { it.startForTest() }
         // The UI pictures (mobile/android/scripts/ui-pictures.sh): a page over the start page at once
         // The Join page with rooms, with an invite's preview; the Host page with consoles (demo_rooms, join_text, demo_consoles)
@@ -1816,12 +1921,27 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("join_text")?.let { net.gamernova.controltogether.ui.HomeTest.text = it }
         if (intent?.getBooleanExtra("demo_consoles", false) == true) net.gamernova.controltogether.ui.HostTest.demo = true
         if (intent?.getBooleanExtra("demo_public", false) == true) net.gamernova.controltogether.ui.HostTest.publicRoom = true
+        // The Host page with nothing set up yet but a PS5 on the network; the card over the game with a controller in use
+        if (intent?.getBooleanExtra("demo_found", false) == true) net.gamernova.controltogether.ui.HostTest.onlyFound = true
+        cardTestPad = intent?.getBooleanExtra("demo_pad", false) == true
         when (val page = intent?.getStringExtra("page")) {
             null, "" -> {}
             "host" -> hostAsk = true
             "intro" -> introOpen = true
             // The pages over the start page and the start page's questions, with a console or game computer made up for them
-            "register" -> registering = FoundConsole("192.168.1.20", "PS5 Living Room", true, 1000100, "ready", "", "", "")
+            // Register in its steps: as it opens, signed in, the account knows the console, More open for a PS4
+            "register", "register-signed", "register-known", "register-more" -> {
+                net.gamernova.controltogether.ui.RegisterTest.signedIn = page != "register"
+                net.gamernova.controltogether.ui.RegisterTest.known = page == "register-known"
+                net.gamernova.controltogether.ui.RegisterTest.more = page == "register-more"
+                registering = if (page == "register-more") FoundConsole("192.168.1.27", "PS4 Bedroom", false, 1000, "ready", "", "", "")
+                    else FoundConsole("192.168.1.20", "PS5 Living Room", true, 1000100, "ready", "", "", "")
+            }
+            // The card for whoever hosts over a game (sideways, as a game is), with a room made up for it
+            "friend-waiting", "friend-failed" -> {
+                cardTest = page
+                if (!tv) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
             "pin" -> pinFor = MyConsole("", "192.168.1.20", "PS5 Living Room", true, "{}")
             "pair" -> pairing = FoundGameComputer("test", "192.0.2.1", "Steam Deck", "steamdeck", "linux", "", false, false)
             "shares" -> sharesFor = MyGameComputer("test", "192.0.2.1", "Steam Deck", "steamdeck", "")
@@ -1834,6 +1954,10 @@ class MainActivity : ComponentActivity() {
             ))
             // Your game night's sheet, with a made-up evening (its cards drawn by the page as in a real one)
             "gamenight" -> nightSheet = GameNight.demo()
+            // The newest kept clip on its trim page, the start page's note about it (clip_note)
+            "clip" -> openClip("")
+            "clip_test" -> openClip("", testing = true)
+            "clip_note" -> Clips.waiting = Clips.kept.take(1)
             "howto", "forget", "cards" -> net.gamernova.controltogether.ui.GridTest.page = page
             else -> net.gamernova.controltogether.ui.HomeTest.page = page
         }
@@ -1856,10 +1980,15 @@ class MainActivity : ComponentActivity() {
             join(link)
     }
 
+    /** The UI pictures: the card for whoever hosts over a game, "friend-waiting" or "friend-failed" ("" none); with a controller in use. */
+    private var cardTest by mutableStateOf("")
+    private var cardTestPad = false
+
     /** The desktop's command line and automation as intents and the icon's shortcuts (Automation.kt). */
     private val automationHooks by lazy {
         Automation.Hooks(
             host = { hostShare },
+            clip = { saveClip() },
             join = { invite -> if (session != null) leave(); join(invite) },
             shareDevice = { if (hostShare == null && consoleSession == null) shareAsk = 2 },
             playConsole = { c -> if (session == null && consoleSession == null) playConsole(c) },
@@ -2028,6 +2157,10 @@ class MainActivity : ComponentActivity() {
         pads.onMicButton = null
         keysWeb?.destroy()
         keysWeb = null
+        Clips.onCombo = null
+        Clips.open = null
+        clipsWeb?.destroy()
+        clipsWeb = null
         stopSharing()
         consoleSession?.close()
         session?.close()
@@ -2146,6 +2279,7 @@ class MainActivity : ComponentActivity() {
                     asleepRoom = roomAsleep, waking = roomWaking, onWakeRoom = { wakeRoomConsole() },
                     menuAsk = playAsks.menuToggle,
                     onFront = { menuFront = it },
+                    friendCard = false, // beside the game, with the room on the app's own screen
                 )
             }
             cs != null -> net.gamernova.controltogether.ui.OwnCompanionScreen(cs, h, onSwap = { swapScreens() }, onLeave = { askLeaveConsole() },
@@ -2219,7 +2353,7 @@ class MainActivity : ComponentActivity() {
                 dpadFinger = finger
                 sendExtras()
             }
-            if (r[0] and GuestNative.PADFX_MENU != 0 && !settingsOpen && looks == null && keysWeb == null && stopAsk == null)
+            if (r[0] and GuestNative.PADFX_MENU != 0 && !settingsOpen && looks == null && !pageUp && stopAsk == null)
                 playAsks.menuToggle++
             // A swipe goes on by itself
             if (r[0] and GuestNative.PADFX_AGAIN != 0) window.decorView.postDelayed(padAgain, 10)
@@ -2264,6 +2398,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun backKey() {
         val app = { onBackPressedDispatcher.onBackPressed() }
+        clipsWeb?.let { it.back(); return }
         if (hud?.back(app) == true) return
         val keys = keysWeb ?: settingsKeys.takeIf { settingsOpen }
         if (keys != null) { keys.back(app); return }
@@ -2274,6 +2409,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Settings waits for the clips' key
+        Clips.choosing?.let { if (it(event)) return true }
         // A remote's or keyboard's Back is the back button everywhere: what is open closes, as the desktop's
         // Esc. Not Compose's own use of it (focus out to the element around the focused one), which on a
         // TV left Settings open while the remote sat on a choice inside a row. A controller's Back goes on
@@ -2296,8 +2433,16 @@ class MainActivity : ComponentActivity() {
             if (!waiting && moves) return super.dispatchKeyEvent(event)
             return true
         }
+        // Your clip: the page moves with the arrows; A presses, B goes back
+        clipsWeb?.let { w ->
+            if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B) {
+                if (event.action == KeyEvent.ACTION_UP) w.back()
+                return true
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_BUTTON_A) return w.view.dispatchKeyEvent(KeyEvent(event.action, KeyEvent.KEYCODE_ENTER))
+        }
         // Keyboard & mouse: the keys are its page's (it waits for the ones to bind)
-        if (keysWeb != null)
+        if (pageUp)
             return super.dispatchKeyEvent(event)
         // Settings open: the controller's test sees every button, and the buttons still find their way around the page
         if (settingsOpen || looks != null) {
@@ -2330,10 +2475,15 @@ class MainActivity : ComponentActivity() {
         // The shortcuts in a session: Ctrl+O the menu, Ctrl+T the chat, Ctrl+Shift+S the statistics (never the game's)
         if (session != null && !friendsOpen && shortcut(event))
             return true
-        // In one's own console's session: Ctrl+O its menu
-        if (consoleSession != null && session == null && event.isCtrlPressed && event.keyCode == KeyEvent.KEYCODE_O && !event.isShiftPressed) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) playAsks.menuToggle++
-            return true
+        // In one's own console's session: Ctrl+O its menu, the clips' key a clip
+        if (consoleSession != null && session == null && !friendsOpen) {
+            val menu = event.isCtrlPressed && !event.isShiftPressed && event.keyCode == KeyEvent.KEYCODE_O
+            if (menu || (Clips.key != 0 && HidKeys.shortcut(event) == Clips.key)) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    if (menu) playAsks.menuToggle++ else saveClip()
+                }
+                return true
+            }
         }
         // A keyboard in a game: the converter's controller (unless Keyboard & mouse switched it off), or keys for the host's computer
         if ((session != null || consoleSession != null) && !friendsOpen && HidKeys.isKeyboard(event.device)) {
@@ -2381,7 +2531,7 @@ class MainActivity : ComponentActivity() {
             if (!waiting) return super.dispatchGenericMotionEvent(event)
             return true
         }
-        if (keysWeb != null)
+        if (pageUp)
             return super.dispatchGenericMotionEvent(event)
         if (settingsOpen || looks != null) {
             if (pads.onMotion(event)) {
@@ -2404,7 +2554,7 @@ class MainActivity : ComponentActivity() {
     /** Mouse as touchpad (Keyboard & mouse), as the page's: in a game, while the mouse does not aim and keys are not the host's computer's. */
     private fun mouseTouches(): Boolean =
         keyMouse.mouseTouch && (session != null || consoleSession != null) && !captured && !rawKeyMouse() &&
-            !friendsOpen && !settingsOpen && keysWeb == null && looks == null
+            !friendsOpen && !settingsOpen && !pageUp && looks == null
 
     /**
      * The mouse on the picture: dragging with the left button moves a finger on the controller's
@@ -2462,7 +2612,7 @@ class MainActivity : ComponentActivity() {
         // A mouse's click on the game catches the mouse for aiming, as in a game on a computer
         if (event.isFromSource(InputDevice.SOURCE_MOUSE) && event.actionMasked == MotionEvent.ACTION_DOWN && mouseAims &&
             ((consoleSession != null && keyMouse.keyboardOn) || session?.room?.value?.me?.keyMouse == true) &&
-            !friendsOpen && !settingsOpen && keysWeb == null && !captured) {
+            !friendsOpen && !settingsOpen && !pageUp && !captured) {
             setCapture(true)
             return true
         }
@@ -2540,6 +2690,8 @@ class MainActivity : ComponentActivity() {
                         net.gamernova.controltogether.ui.HostSource.Device -> switchToScreen()
                         net.gamernova.controltogether.ui.HostSource.Talk -> switchToTalk()
                         net.gamernova.controltogether.ui.HostSource.Playing -> switchAsk = false
+                        // Not offered while switching
+                        is net.gamernova.controltogether.ui.HostSource.Register, is net.gamernova.controltogether.ui.HostSource.Pair -> {}
                     }
                 },
                 onClose = { switchAsk = false },

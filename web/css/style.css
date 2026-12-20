@@ -166,6 +166,8 @@ h3 {
   color: #ffc2d1;
   font-size: 14px;
   font-weight: 600;
+  /* A text with steps has a line for each */
+  white-space: pre-line;
 }
 
 .problem::before {
@@ -3998,6 +4000,7 @@ input.switch:disabled {
   justify-content: center;
   width: 32px;
   height: 32px;
+  min-height: 0;
   margin: -4px -6px 0 0;
   padding: 0;
   border: 0;

@@ -11,10 +11,10 @@ namespace {
 // The same bits as the console library's (coplay::PadButton)
 constexpr uint32_t kCross = 1u << 0, kCircle = 1u << 1, kSquare = 1u << 2, kTriangle = 1u << 3;
 constexpr uint32_t kLeft = 1u << 4, kRight = 1u << 5, kUp = 1u << 6, kDown = 1u << 7;
-constexpr uint32_t kL1 = 1u << 8, kR1 = 1u << 9, kShare = 1u << 13;
+constexpr uint32_t kL1 = 1u << 8, kR1 = 1u << 9, kR3 = 1u << 11, kShare = 1u << 13;
 /** Up, right, down, left; then Triangle, Circle, Cross, Square where those directions are (Y, B, A, X). */
 constexpr uint32_t kSpots[8] = { kUp, kRight, kDown, kLeft, kTriangle, kCircle, kCross, kSquare };
-constexpr uint32_t kWheel = kUp | kRight | kDown | kLeft | kTriangle | kCircle | kCross | kSquare | kL1 | kR1;
+constexpr uint32_t kWheel = kUp | kRight | kDown | kLeft | kTriangle | kCircle | kCross | kSquare | kL1 | kR1 | kR3;
 
 } // namespace
 
@@ -64,7 +64,13 @@ void Combo::Apply(uint32_t &buttons, uint64_t now_ms, bool active, const std::ve
 			buttons &= ~fresh;
 			if(pressed)
 			{
-				pressed_once = true;
+				// The right stick keeps the last seconds (ctclip.h): no emote, and the wheel stays as it was
+				if(pressed & kR3)
+				{
+					used = true;
+					keep = true;
+				}
+				pressed_once = pressed_once || (pressed & ~kR3) != 0;
 				if((pressed & (kL1 | kR1)) && !packs.empty())
 				{
 					const auto at = std::find(packs.begin(), packs.end(), pack);

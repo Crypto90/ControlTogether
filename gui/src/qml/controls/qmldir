@@ -15,6 +15,7 @@ GradientText 1.0 GradientText.qml
 Icon 1.0 Icon.qml
 IconButton 1.0 IconButton.qml
 InviteRow 1.0 InviteRow.qml
+InviteLinkCard 1.0 InviteLinkCard.qml
 RoomCodeDigits 1.0 RoomCodeDigits.qml
 CoverArt 1.0 CoverArt.qml
 MusicBars 1.0 MusicBars.qml
@@ -31,6 +32,7 @@ Nameplate 1.0 Nameplate.qml
 NameText 1.0 NameText.qml
 PadShape 1.0 PadShape.qml
 StageGround 1.0 StageGround.qml
+KeyButton 1.0 KeyButton.qml
 PillButton 1.0 PillButton.qml
 PopupCard 1.0 PopupCard.qml
 RadioButton 1.0 RadioButton.qml

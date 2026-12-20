@@ -137,6 +137,8 @@ target_sources(ctmobile PRIVATE src/ctfeedback.cpp src/ctvideo.cpp)
 target_sources(ctmobile PRIVATE include/ctguest.h src/ctguest_internal.h src/ctguest.cpp)
 # Your game night (ct_night_*): the evening's best moments, coplay's rule (coplay/highlights.h)
 target_sources(ctmobile PRIVATE src/ctnight_internal.h src/ctnight.cpp)
+# Clips (include/ctclip.h): the last 30 seconds kept, coplay's buffer, file, mix and MP4 (coplay/clip.h)
+target_sources(ctmobile PRIVATE include/ctclip.h src/ctclip_internal.h src/ctclip.cpp)
 target_include_directories(ctmobile PRIVATE "${CTMOBILE_ROOT}/gui/include")
 
 # The room's extras (include/ctroom.h): one's own music to the room, the chat's emoji and link
@@ -253,9 +255,9 @@ target_link_libraries(ctmobile PUBLIC coplay PRIVATE ${CTMOBILE_OPUS})
 if(CTMOBILE_TESTS)
 	add_executable(ctmobile-test test/ctmobile_test.cpp)
 	target_link_libraries(ctmobile-test PRIVATE ctmobile coplay ${CTMOBILE_OPUS} ${CMAKE_DL_LIBS}) # dl: Mesa's EGL for the renderer's test
-	# Going live (an RTMP and RTMPS server in the test), the stream scenes' looks and your game night:
-	# ctlive-test, ctlooks-test, ctnight-test
-	foreach(_t live looks night)
+	# Going live (an RTMP and RTMPS server in the test), the stream scenes' looks, your game night and clips:
+	# ctlive-test, ctlooks-test, ctnight-test, ctclip-test
+	foreach(_t live looks night clip)
 		if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/test/ct${_t}_test.cpp")
 			add_executable(ct${_t}-test test/ct${_t}_test.cpp)
 			target_link_libraries(ct${_t}-test PRIVATE ctmobile coplay ${CTMOBILE_OPUS} OpenSSL::SSL OpenSSL::Crypto)

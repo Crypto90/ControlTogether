@@ -20,6 +20,7 @@ object HidKeys {
         put(KeyEvent.KEYCODE_COMMA, 0x36); put(KeyEvent.KEYCODE_PERIOD, 0x37); put(KeyEvent.KEYCODE_SLASH, 0x38)
         put(KeyEvent.KEYCODE_CAPS_LOCK, 0x39)
         for (i in 0 until 12) put(KeyEvent.KEYCODE_F1 + i, 0x3A + i)
+        for (i in 0 until 12) put(326 + i, 0x68 + i) // F13 to F24: KEYCODE_F13 and on, from Android 16
         put(KeyEvent.KEYCODE_INSERT, 0x49); put(KeyEvent.KEYCODE_MOVE_HOME, 0x4A); put(KeyEvent.KEYCODE_PAGE_UP, 0x4B)
         put(KeyEvent.KEYCODE_FORWARD_DEL, 0x4C); put(KeyEvent.KEYCODE_MOVE_END, 0x4D); put(KeyEvent.KEYCODE_PAGE_DOWN, 0x4E)
         put(KeyEvent.KEYCODE_DPAD_RIGHT, 0x4F); put(KeyEvent.KEYCODE_DPAD_LEFT, 0x50)
@@ -30,6 +31,51 @@ object HidKeys {
     }
 
     fun of(keyCode: Int): Int = map[keyCode] ?: 0
+
+    // ---- A key of the app's own that the player chooses (the clips'): its modifiers and its usage in one number
+
+    const val CTRL = 0x100
+    const val SHIFT = 0x200
+    const val ALT = 0x400
+    const val META = 0x800
+
+    /** What was pressed, or 0 where it cannot be one: a letter or a digit needs Ctrl, Alt or Meta, F1 to F24 nothing. */
+    fun shortcut(e: KeyEvent): Int {
+        // Before Android 16 F13 to F24 have no key code of their own, only the keyboard's (a Stream Deck's, a macro pad's)
+        val usage = if (e.keyCode == KeyEvent.KEYCODE_UNKNOWN && e.scanCode in 183..194) 0x68 + e.scanCode - 183 else of(e.keyCode)
+        val mods = (if (e.isCtrlPressed) CTRL else 0) or (if (e.isShiftPressed) SHIFT else 0) or
+            (if (e.isAltPressed) ALT else 0) or (if (e.isMetaPressed) META else 0)
+        return when (usage) {
+            in 0x3A..0x45, in 0x68..0x73 -> mods or usage
+            in 0x04..0x27 -> if (mods and SHIFT.inv() != 0) mods or usage else 0
+            else -> 0
+        }
+    }
+
+    /** "Ctrl+K", "F13"; "" for none. */
+    fun shortcutText(key: Int): String {
+        val name = when (val u = key and 0xFF) {
+            in 0x04..0x1D -> ('A' + (u - 0x04)).toString()
+            in 0x1E..0x26 -> ('1' + (u - 0x1E)).toString()
+            0x27 -> "0"
+            in 0x3A..0x45 -> "F${u - 0x39}"
+            in 0x68..0x73 -> "F${u - 0x68 + 13}"
+            else -> return ""
+        }
+        return (if (key and CTRL != 0) "Ctrl+" else "") + (if (key and ALT != 0) "Alt+" else "") +
+            (if (key and SHIFT != 0) "Shift+" else "") + (if (key and META != 0) "Meta+" else "") + name
+    }
+
+    /** What the app has this key for already, in words, or "" (MainActivity.shortcut). */
+    fun shortcutUse(key: Int): String = when (key) {
+        CTRL or 0x12 -> "the stream menu"
+        CTRL or 0x17 -> "the chat"
+        CTRL or SHIFT or 0x16 -> "the stream statistics"
+        else -> ""
+    }
+
+    /** A keyboard is there. */
+    fun keyboardThere(): Boolean = android.view.InputDevice.getDeviceIds().any { isKeyboard(android.view.InputDevice.getDevice(it)) }
 
     /** A typed character as the keys that make it: its usage and whether Shift is held (US layout). */
     fun ofChar(c: Char): Pair<Int, Boolean>? = when (c) {

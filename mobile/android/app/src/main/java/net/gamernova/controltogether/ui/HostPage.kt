@@ -65,6 +65,9 @@ import org.json.JSONObject
 sealed class HostSource {
     data class Console(val console: MyConsole, val away: Boolean) : HostSource()
     data class Computer(val computer: MyGameComputer) : HostSource()
+    /** Found on the network only: registered or paired once first, then it is a Console or a Computer. */
+    data class Register(val console: FoundConsole) : HostSource()
+    data class Pair(val computer: FoundGameComputer) : HostSource()
     data object Device : HostSource()
     data object Talk : HostSource()
     /** One's console or game computer plays already (Share with friends from its menu): Start shares it. */
@@ -79,6 +82,8 @@ object HostTest {
     @Volatile var demo = false
     /** A public room, its title and language, as the desktop's picture has them. */
     @Volatile var publicRoom = false
+    /** Nothing set up yet: only a PS5 the network shows. */
+    @Volatile var onlyFound = false
     val consoles = listOf(
         MyConsole("demo-ps5", "192.168.1.20", "PS5 Living Room", true, "{}"),
         MyConsole("demo-ps4", "192.168.1.21", "PS4 Bedroom", false, "{}"),
@@ -87,8 +92,23 @@ object HostTest {
         "192.168.1.20" to FoundConsole("192.168.1.20", "PS5 Living Room", true, 0, "standby", "demo-ps5", "", ""),
         "192.168.1.21" to FoundConsole("192.168.1.21", "PS4 Bedroom", false, 0, "ready", "demo-ps4", "", "Hollow Crown"),
     )
+    val newOne = mapOf("192.168.1.20" to FoundConsole("192.168.1.20", "PS5 Living Room", true, 1000100, "ready", "demo-ps5", "", ""))
     val computers = listOf(MyGameComputer("demo-gc", "192.168.1.30", "Steam Deck", "steamdeck", ""))
     val foundComputers = mapOf("demo-gc" to FoundGameComputer("demo-gc", "192.168.1.30", "Steam Deck", "steamdeck", "SteamOS", "", false, false))
+}
+
+/**
+ * Which card the Host page has chosen, of those there are now: each with its key and whether it can be
+ * started as it is (true), is set up first (false) or is neither (This device, Just talk: null).
+ * `picked` is what was pressed; once it is set up it is a console or game computer of one's own, under
+ * its key without the +. Else what was hosted last, else the first that is ready, else the first that was
+ * found, and This device only where there is none of them.
+ */
+internal fun chosenSource(cards: List<kotlin.Pair<String, Boolean?>>, picked: String?, last: String): String {
+    val keys = cards.map { it.first }
+    return listOfNotNull(picked, picked?.removePrefix("+"), last).firstOrNull { it in keys }
+        ?: (cards.firstOrNull { it.second == true } ?: cards.firstOrNull { it.second == false })?.first
+        ?: keys.firstOrNull { it == "device" } ?: keys.first()
 }
 
 /** The Host page's choices that hold for the next time too (the rest are Keep's and Settings'). */
@@ -115,7 +135,8 @@ private class HostPageKeep(context: Context) {
  * controls), the switches and the relay; at the right from 900 dp your room as the list shows it and
  * the invites; at the bottom what is about to start, Cancel and Start (Wake up & start). Start plays
  * the console or game computer and shares it with these settings, shares this device, or starts a
- * session without a game: no second page.
+ * session without a game: no second page. One that the network shows and that is not set up yet is set up
+ * from here (Set up this PS5, Pair it), and the page goes on with it.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -138,6 +159,10 @@ internal fun HostPage(
      * way; the room, its players and its invites stay as they are, so their parts are not here.
      */
     switching: Boolean = false,
+    /** Consoles hidden from the start page: not offered here either. */
+    hidden: List<net.gamernova.controltogether.OwnSettings.Hidden> = emptyList(),
+    /** Set up this PS5, Pair it: the Register or Pair page over this one, which comes back with it ready. */
+    onSetUp: (HostSource) -> Unit = {},
     onStart: (HostSource, HostSetup) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -145,21 +170,24 @@ internal fun HostPage(
     val screen = LocalCtScreen.current
     val options = remember { Options(context) }
     val pageKeep = remember { HostPageKeep(context) }
-    val demo = HostTest.demo
+    val demo = HostTest.demo || HostTest.onlyFound
     val cards = hostSourceCards(
-        if (demo) HostTest.consoles else consoles, if (demo) HostTest.found else found,
-        if (demo) HostTest.computers else computers, if (demo) HostTest.foundComputers else foundComputers, wakes, tv, playing,
+        if (HostTest.onlyFound) emptyList() else if (demo) HostTest.consoles else consoles,
+        if (HostTest.onlyFound) HostTest.newOne else if (demo) HostTest.found else found,
+        if (HostTest.onlyFound) emptyList() else if (demo) HostTest.computers else computers,
+        if (HostTest.onlyFound) emptyMap() else if (demo) HostTest.foundComputers else foundComputers, wakes, tv, playing,
+        hidden = if (demo) emptyList() else hidden, setUps = !switching,
     )
-    var chosenKey by remember {
-        mutableStateOf(
-            when {
-                playing != null -> "playing"
-                startAt.isNotEmpty() -> startAt
-                cards.any { it.key == pageKeep.source } -> pageKeep.source
-                else -> cards.firstOrNull { it.source is HostSource.Console || it.source is HostSource.Computer }?.key ?: "device"
-            },
-        )
-    }
+    /** The card pressed; until one is, the page goes along with what the network shows (chosenSource). */
+    var picked by remember { mutableStateOf<String?>(if (playing != null) "playing" else startAt.ifEmpty { null }) }
+    val last = remember { pageKeep.source }
+    val chosenKey = chosenSource(cards.map {
+        it.key to when (it.source) {
+            is HostSource.Console, is HostSource.Computer -> true
+            is HostSource.Register, is HostSource.Pair -> false
+            else -> null
+        }
+    }, picked, last)
     val chosen = cards.firstOrNull { it.key == chosenKey } ?: cards.first()
     val talk = chosen.source is HostSource.Talk
     val device = chosen.source is HostSource.Device
@@ -168,7 +196,7 @@ internal fun HostPage(
 
     var publicRoom by remember { mutableStateOf(keep.roomPublic || HostTest.publicRoom) }
     var title by remember { mutableStateOf(if (HostTest.publicRoom) "Late night boss practice" else keep.roomTitle) }
-    var gameName by remember(chosenKey) { mutableStateOf(chosen.running.ifBlank { keep.roomGame }) }
+    var gameName by remember(chosenKey.removePrefix("+")) { mutableStateOf(chosen.running.ifBlank { keep.roomGame }) }
     var lang by remember { mutableStateOf(if (HostTest.publicRoom) "en" else keep.roomLang) }
     var preview by remember { mutableStateOf(keep.roomPreview) }
     /** 0 Join and play, 1 Join as viewers, 2 Ask to join (ct_host_new's policy). */
@@ -199,6 +227,12 @@ internal fun HostPage(
 
     fun start() {
         if (!canStart) return
+        // Only found so far: set up over this page, which then goes on with it
+        if (chosen.setUp.isNotEmpty()) {
+            picked = chosenKey
+            onSetUp(chosen.source)
+            return
+        }
         keep.roomPublic = publicRoom
         keep.roomTitle = title
         if (game) keep.roomGame = gameName
@@ -249,7 +283,8 @@ internal fun HostPage(
             if (switching)
                 HostFooter("The room and everybody in it stay. Your friends see the new picture as soon as it comes.",
                     if (chosen.wakes) "Wake up & share it instead" else "Share it instead", if (chosen.wakes) "power" else "play", canStart, ::start, onClose)
-            else HostFooter(summary, if (chosen.wakes) "Wake up & start" else "Start", if (chosen.wakes) "power" else "play", canStart, ::start, onClose)
+            else HostFooter(summary, chosen.setUp.ifEmpty { if (chosen.wakes) "Wake up & start" else "Start" },
+                if (chosen.setUp.isNotEmpty()) "link" else if (chosen.wakes) "power" else "play", canStart, ::start, onClose)
         },
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -263,11 +298,11 @@ internal fun HostPage(
                     // ---- console
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionLabel("Console")
-                        if (playing == null && cards.none { it.source is HostSource.Console || it.source is HostSource.Computer })
-                            Text("No registered console or paired game computer yet. Add yours on the start page first (“Add console”), or share this device.",
+                        if (playing == null && cards.all { it.source is HostSource.Device || it.source is HostSource.Talk })
+                            Text("No console found yet. Switch your PS5 or PS4 on, in the same network as this device: it shows up here by itself. Or share this device.",
                                 color = Color(0xFFFBD98C), style = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, lineHeight = 19.sp))
                         Grid(cards, columns = ((main.value + 10) / 270).toInt().coerceIn(1, cards.size)) { c, m ->
-                            ChoiceCard(c.title, c.line, chosen = c.key == chosenKey, onClick = { chosenKey = c.key }, modifier = m,
+                            ChoiceCard(c.title, c.line, chosen = c.key == chosenKey, onClick = { picked = c.key }, modifier = m,
                                 subtitleColor = c.lineColor, tick = true, enabled = c.enabled,
                                 focus = if (c === cards.first()) firstCard else null, subtitleLines = if (screen.short) 2 else Int.MAX_VALUE) { c.art() }
                         }
@@ -539,14 +574,15 @@ private fun InvitesCard(publicRoom: Boolean, web: Boolean, meet: Boolean, relay:
             style = TextStyle(fontFamily = Jakarta, fontSize = 13.sp, lineHeight = 18.sp),
         )
         val rows = buildList {
+            // The link everybody can open comes first, then the code to say; the others are for the app only
+            if (web && meet) add(Triple("Your link", Ct.good, "Opens in any browser, on a phone too: nothing to install. Friends with the app can open it there."))
+            if (meet) add(Triple("Room code", Ct.wait, "To say out loud: friends type it at play.controltogether.com or under Join in the app. It works while you host."))
             add(Triple("Internet", Color(0xFFA77BFF), when {
                 relay != 0 -> "For friends anywhere, also at home: they join through the relay."
                 meet -> "For friends anywhere. With most routers they get in by themselves, through the meeting point."
                 else -> "For friends anywhere. The UDP port has to reach this device: forward it in your router."
             }))
             if (relay == 0) add(Triple("Same network", Ct.focus, "For friends in your home network or in the same VPN. Works right away."))
-            if (web && meet) add(Triple("Web browser", Ct.good, "For friends without the app: they open this link in Chrome, Edge, Firefox or Safari, connect a controller and play along."))
-            if (meet) add(Triple("Room code", Ct.wait, "Easier to say than an invite: friends type it under Join, in the app or at play.controltogether.com."))
         }
         rows.forEach { (title, dot, line) ->
             Row(Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.03f))

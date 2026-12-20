@@ -89,6 +89,12 @@ enum StartPageLooks {
 
 /// The tests' way in (--page, mobile.yml): a question of Your consoles, or a console's PIN, open at once.
 enum GridTest {
+    /// The page the command line asks for, "" for none.
+    static let asked: String = {
+        let a = CommandLine.arguments
+        guard let i = a.firstIndex(of: "--page"), i + 1 < a.count else { return "" }
+        return a[i + 1]
+    }()
     static var page = ""
     static func take() -> String { defer { page = "" }; return page }
 }
@@ -693,8 +699,9 @@ private struct DeviceCard: View {
 }
 
 /**
- No console yet, as the desktop's: looking for it, what shows up by itself, Add a console by address, Search this network
- (while the search is off), Play on your Steam Deck or PC, and the line for those without a console.
+ No console yet, as the desktop's: looking for it, what shows up by itself (and after a while of nothing, what may be in
+ the way), Add a console by address, Search this network (while the search is off), Play on your Steam Deck or PC, and the
+ line for those without a console.
  */
 private struct EmptyCard: View {
     let narrow: Bool
@@ -710,7 +717,9 @@ private struct EmptyCard: View {
                 if looking && !lookedLong { ProgressView().tint(Color(hex: 0x8C52FF)) }
                 Text(looking ? "Looking for your PlayStation…" : "No consoles yet").font(Ct.font(narrow ? 18 : 20, .heavy)).foregroundColor(Ct.text)
             }
-            Text("Switch your PS5 or PS4 on (rest mode is fine) and make sure it is on the same network as this device. It shows up here by itself, and so does a computer with controltogether-host (a game computer). Somewhere else? Add it by its address.")
+            Text(looking && lookedLong
+                 ? "Nothing found yet. Is your PS5 or PS4 on or in rest mode, and in the same network as this device? A guest Wi-Fi or a VPN keeps them apart. Somewhere else? Add it by its address."
+                 : "Switch your PS5 or PS4 on (rest mode is fine) and make sure it is on the same network as this device. It shows up here by itself, and so does a computer with controltogether-host (a game computer). Somewhere else? Add it by its address.")
                 .font(Ct.font(14)).foregroundColor(Ct.textSoft).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
             Flow(spacing: 10) {
                 Button(action: add) { IconLabel(text: "Add a console by address", icon: "plus") }
@@ -797,13 +806,13 @@ private struct WhilePlaying: View {
                     }
                     Text("or").font(Ct.font(13)).foregroundColor(Ct.textDim)
                 }
-                Keycap(text: "Tap the game")
+                MenuKeycap(text: "Tap the game")
                 if keyboard {
                     Text("or").font(Ct.font(13)).foregroundColor(Ct.textDim)
-                    Keycap(text: "⌘O")
+                    MenuKeycap(text: "⌘O")
                 }
             }
-            if keyboard { entry("Chat") { Keycap(text: "⌘T") } }
+            if keyboard { entry("Chat") { MenuKeycap(text: "⌘T") } }
         }
         .padding(.horizontal, 18).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -826,13 +835,13 @@ private struct WhilePlaying: View {
         case 3: PadGlyph(name: "box", glyphs: glyphs, size: 22)
         case 4: PadGlyph(name: "pyramid", glyphs: glyphs, size: 22)
         case 9, 10, 11, 12: ShoulderGlyph(name: ["l1", "r1", "l3", "r3"][index - 9], size: 22)
-        default: Keycap(text: index < PadButtons.caps.count ? PadButtons.caps[index] : "?")
+        default: MenuKeycap(text: index < PadButtons.caps.count ? PadButtons.caps[index] : "?")
         }
     }
 }
 
-/// A key as the desktop's Keycap: a dark cap with its edge.
-private struct Keycap: View {
+/// A key as the desktop's Keycap: a dark cap with its edge (a step of a console's menu on the Register page too).
+struct MenuKeycap: View {
     let text: String
     var body: some View {
         Text(text).font(Ct.font(12, .bold)).foregroundColor(Ct.text).lineLimit(1)

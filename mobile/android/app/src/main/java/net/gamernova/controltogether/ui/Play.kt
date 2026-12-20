@@ -87,6 +87,8 @@ class PlayRequests {
     var stats by mutableIntStateOf(0)
     /** Settings closed: what they set for the picture is read again. */
     var settings by mutableIntStateOf(0)
+    /** Save clip (Clips.kt): the activity knows what plays. */
+    var onClip: (() -> Unit)? = null
 }
 
 /** The Just talk lobby's note: how its menu opens. */
@@ -293,7 +295,10 @@ fun PlayScreen(
             }
             is Phase.Failed -> Centre {
                 Text("Couldn't join", style = MaterialTheme.typography.headlineSmall)
-                Text(p.why, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                // What to try has a line each: those start at the left, one line alone stays in the middle
+                val steps = '\n' in p.why
+                Text(withSteps(p.why), style = MaterialTheme.typography.bodyMedium, textAlign = if (steps) TextAlign.Start else TextAlign.Center,
+                    modifier = Modifier.padding(top = if (steps) 10.dp else 6.dp))
                 Spacer(Modifier.size(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CtButton("Try again", onClick = onAgain)
@@ -395,6 +400,7 @@ fun PlayScreen(
             onDisplay = onDisplay?.let { d -> { menu = false; d() } }, onArrange = onArrange?.let { a -> { menu = false; a() } },
             onChat = { menu = false; chatOpen = true }, onPlacebo = { menu = false; placebo = true },
             onReact = { menu = false; Emotes.react(session.emotePacks, session.emotePack, padInUse) },
+            onClip = { menu = false; requests?.onClip?.invoke() },
             onOwnMusic = session.ownMusic?.let { { menu = false; musicOpen = true } },
             mouseAims = mouseAims, onMouseAims = onMouseAims,
         )
@@ -461,6 +467,7 @@ internal fun GuestMenu(
     onChat: () -> Unit, onPlacebo: () -> Unit, onOwnMusic: (() -> Unit)?,
     mouseAims: Boolean?, onMouseAims: ((Boolean) -> Unit)?,
     onReact: () -> Unit = {},
+    onClip: () -> Unit = {},
 ) {
     val room by session.room.collectAsState()
     val stats by session.stats.collectAsState()
@@ -480,7 +487,7 @@ internal fun GuestMenu(
     StreamMenu(
         onClose = onClose, exitText = "Leave", onExit = onLeave, cap = menuCap(tv, padInUse),
         connection = { m -> ConnectionPill(conn, m) { LiveBadge() } },
-        extraExits = { GoLivePill() },
+        extraExits = { GoLivePill(); ClipPill(onClip) },
         below = { LiveProblem() },
         madeBy = madeByLine(),
         panel = { GuestPanel(session, desktop, onDesktop, onTalk, onCamera, onSettings, onFriends, onChat, onOwnMusic, onReact) },

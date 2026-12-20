@@ -10,9 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONObject
-import java.net.HttpURLConnection
 import java.net.Inet4Address
-import java.net.URL
 import kotlin.concurrent.thread
 
 /** Somebody who knocks while friends are let in by hand. */
@@ -36,8 +34,18 @@ data class HostRoom(
     val relay: Int = 0,
     val relayError: String = "",
     val relayFallback: Boolean = false,
-    /** A friend found this session at the meeting point and could not get in through the two routers. */
-    val unreached: Boolean = false,
+    /** The meeting point, through which friends over the internet find this device: 0 off, 1 no answer yet, 2 it answers, 3 it cannot be reached. */
+    val meet: Int = 0,
+    /** How often a friend found this session at the meeting point and could not get in through the two routers. */
+    val unreached: Int = 0,
+    /** This router gives every connection a new port (2), or no STUN server answers: some friends may not get in. */
+    val mapping: Int = 0,
+    val stunSilent: Boolean = false,
+    /** Somebody was in this room already, also one who left since. */
+    val hadFriend: Boolean = false,
+    /** Once one could not get in: what helps, the easiest first, and the message to send them (with the link to try again). */
+    val helpSteps: List<HelpStep> = emptyList(),
+    val helpMessage: String = "",
     /** How often the list of public rooms takes a picture of the game (0: never). */
     val previewMs: Int = 0,
     /** The friends who may touch this device's screen. */
@@ -76,9 +84,14 @@ data class HostRoom(
     val port: Int = 0,
     /** Who gets in now: 0 Join and play, 1 Join as viewers, 2 Ask to join. */
     val policy: Int = 2,
-)
+) {
+    /** The link everybody can open: the page for web browsers, which opens the app for one who has it; "" where browsers cannot join. */
+    val webLink: String get() = invites.web.ifEmpty { web }
+    /** The app's own invite, for a friend anywhere. */
+    val appLink: String get() = invites.internet.ifEmpty { invite }
+}
 
-/** For a friend over the internet, in the same network, over IPv6, without the app (a link for the web browser). */
+/** For the app over the internet, in the same network and over IPv6, and for everybody (the link to the page for web browsers). */
 data class Invites(val internet: String = "", val lan: String = "", val ipv6: String = "", val web: String = "")
 
 /** How sharing starts: what the share sheet chose and what Settings › Hosting says. */
@@ -111,13 +124,35 @@ data class HostSetup(
 }
 
 /**
+ * A host made on this device (Native.hostNew), not started yet, as Settings › Hosting and Network &
+ * invites have it: the meeting point, one's own servers, web browsers, the relay, the supporter key,
+ * the ports and the router (UPnP). Why the relay cannot be used, or null.
+ */
+internal fun setUpHost(context: Context, keep: Keep, h: Long): String? {
+    Native.hostNetwork(h, keep.meet, keep.stun)
+    // One's own meeting point, list of rooms and page (Settings › Network & invites)
+    Options(context).let { o -> SettingsNative.hostSetServers(h, o.meetServer, o.roomsServer, o.pageServer) }
+    Native.hostWeb(h, keep.hostWeb)
+    val relay = keep.relayMode
+    val problem = if (relay == 0) null else Native.hostRelay(h, relay, if (relay == 1) keep.relayKey.ifBlank { keep.supporterKey } else keep.relayLink)
+    if (keep.supporterKey.isNotBlank()) Native.hostSupporter(h, keep.supporterKey)
+    if (!Native.hostPorts(h, keep.hostPort, keep.hostWebPort)) Native.hostPorts(h, 0, 0)
+    Native.hostPublicAddress(h, keep.hostAddress)
+    Native.hostUpnp(h, keep.hostUpnp)
+    return problem
+}
+
+/**
  * Sharing with friends from this device (ct_host_*), the desktop app's Host page in short: one's
  * own console or game computer (its picture and sound to the friends too, everybody's controllers
  * mixed back to it), or this device's own screen and sound (DeviceCapture), which friends watch.
  * The invite, the link for web browsers, the room code, the public room, the relay, the voice chat.
  */
-class HostShare(private val context: Context, private val keep: Keep, private val name: String, avatar: ByteArray?, startSetup: HostSetup) :
-    HostListener, ChatRoom {
+class HostShare(
+    private val context: Context, private val keep: Keep, private val name: String, avatar: ByteArray?, startSetup: HostSetup,
+    /** The UI pictures' room (startForTest): nothing outside this device hears of it, its link and code are made up. */
+    private val test: Boolean = false,
+) : HostListener, ChatRoom {
     /** How sharing started, and what is shared now: another source in the same room changes it (sharing(), switchToTalk()). */
     var setup by mutableStateOf(startSetup)
         private set
@@ -125,6 +160,10 @@ class HostShare(private val context: Context, private val keep: Keep, private va
     private var handle = 0L
     private val _room = MutableStateFlow(HostRoom())
     val room: StateFlow<HostRoom> = _room
+    private val _friendCard = MutableStateFlow(FriendCardState())
+    /** The card while nobody is here yet, or when a friend could not get in (ui/FirstFriendCard.kt): what was closed of it in this room. */
+    val friendCard: StateFlow<FriendCardState> = _friendCard
+    fun closeFriendCard() = _friendCard.update { it.closed(_room.value) }
     private val _chat = MutableStateFlow<List<ChatLine>>(emptyList())
     val chat: StateFlow<List<ChatLine>> = _chat
     private val _problem = MutableStateFlow("")
@@ -177,16 +216,12 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         handle = h
         if (h == 0L) _problem.value = "Sharing could not start here."
         else {
-            Native.hostNetwork(h, keep.meet, keep.stun)
-            // One's own meeting point, list of rooms and page (Settings › Network & invites)
-            Options(context).let { o -> SettingsNative.hostSetServers(h, o.meetServer, o.roomsServer, o.pageServer) }
-            Native.hostWeb(h, keep.hostWeb)
-            if (relay != 0) {
-                val key = if (relay == 1) keep.relayKey.ifBlank { keep.supporterKey } else keep.relayLink
-                Native.hostRelay(h, relay, key)?.let { _problem.value = "The relay: $it Change it in Settings › Hosting." }
-            }
+            if (test) {
+                // No meeting point, so no list of rooms and no room code either; no router asked, no browser's way in
+                Native.hostNetwork(h, false, "off")
+                Native.hostWeb(h, false)
+            } else setUpHost(context, keep, h)?.let { _problem.value = "The relay: $it Change it in Settings › Hosting." }
             Native.hostRoom(h, setup.roomJson())
-            if (keep.supporterKey.isNotBlank()) Native.hostSupporter(h, keep.supporterKey)
             // One's nameplate and entrance, which the app checked one owns: everybody sees them
             Native.hostPlate(h, keep.ownPlate())
             Native.hostEntrance(h, keep.ownEntrance())
@@ -370,7 +405,11 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         call { Native.hostRoom(it, next.roomJson(coverUrl)) }
     }
 
-    /** The UI pictures (ui-pictures.sh): the room opened without anything shared, for the page of this device shared. */
+    /**
+     * The UI pictures (ui-pictures.sh): the room opened without anything shared, for the page of this
+     * device shared. Made with `test`: a room on this device alone (no meeting point, no list, no
+     * router), whose link and room code are made up, so that the whole page shows (onState).
+     */
     fun startForTest() {
         thread(name = "ct-host-start") {
             val h = synchronized(lock) { handle }
@@ -386,7 +425,7 @@ class HostShare(private val context: Context, private val keep: Keep, private va
             _problem.value = answer.substring(1)
             return false
         }
-        _room.value = _room.value.copy(invite = Rooms.shown(answer))
+        _room.value = _room.value.copy(invite = Rooms.shown(answer)).let { if (test) madeUp(it) else it }
         music.attachHost(h, keep.musicGuestsControl, keep.musicGuestsPlay)
         startedExtras(h)
         _started.value = true
@@ -396,13 +435,10 @@ class HostShare(private val context: Context, private val keep: Keep, private va
 
     // ---- room controls: the desktop's player menu, room panel and Network page
 
-    /** Before sharing starts: the Network page's ports, address and UPnP, and the room's choices kept from the last time. */
+    /** Before sharing starts: the room's choices kept from the last time. */
     private fun roomSetup(h: Long) {
         // Emotes: the packs we may send, the one chosen last, the controller's wheel while shared
         HostNative.setEmotes(h, emotePacks.joinToString(",").toByteArray(), keep.emotePack.toByteArray(), keep.emoteWheel)
-        if (!Native.hostPorts(h, keep.hostPort, keep.hostWebPort)) Native.hostPorts(h, 0, 0)
-        Native.hostPublicAddress(h, keep.hostAddress)
-        Native.hostUpnp(h, keep.hostUpnp)
         Native.hostPreview(h, setup.preview)
         if (!setup.device && !setup.talk) {
             Native.hostSystemButtons(h, keep.hostSystemButtons)
@@ -525,8 +561,13 @@ class HostShare(private val context: Context, private val keep: Keep, private va
     }
 
     override fun onEmote(json: ByteArray) {
-        display?.emote(String(json, Charsets.UTF_8))
+        val text = String(json, Charsets.UTF_8)
+        // Create held and the right stick pressed: the player's own Save clip (Clips.kt)
+        if (text == "{\"keep\":true}") Clips.onCombo?.invoke() else display?.emote(text)
     }
+
+    /** We saved a clip of the last `seconds`: everybody in the session reads it. */
+    fun tellClip(seconds: Int) = call { ClipNative.tellHost(it, seconds) }
 
     override fun onEvent(json: ByteArray) {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
@@ -670,7 +711,9 @@ class HostShare(private val context: Context, private val keep: Keep, private va
             mode = o.optString("mode"), locked = o.optBoolean("locked"), players = players, pending = pending,
             invite = invite, web = o.optString("web"), code = o.optString("code"), codeProblem = o.optString("codeProblem"),
             listed = o.optBoolean("listed"), listProblem = o.optString("listProblem"),
-            relay = o.optInt("relay"), relayError = o.optString("relayError"), relayFallback = o.optBoolean("relayFallback"), unreached = o.optBoolean("unreached"),
+            relay = o.optInt("relay"), relayError = o.optString("relayError"), relayFallback = o.optBoolean("relayFallback"),
+            meet = o.optInt("meet"), unreached = o.optInt("unreached"), mapping = o.optInt("mapping"), stunSilent = o.optBoolean("stunSilent"), hadFriend = o.optBoolean("hadFriend"),
+            helpSteps = helpSteps(o.optJSONArray("helpSteps")), helpMessage = o.optString("helpMessage"),
             previewMs = o.optInt("previewMs"),
             touching = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.filter { it.optBoolean("desktop") }.map { it.optInt("slot") }.toSet(),
             silenced = (0 until (pl?.length() ?: 0)).map { pl!!.getJSONObject(it) }.filter { it.optBoolean("silenced") }.map { it.optInt("slot") }.toSet(),
@@ -686,7 +729,8 @@ class HostShare(private val context: Context, private val keep: Keep, private va
                 (0 until a.length()).map { a.getJSONObject(it) }.map { it.optInt("port") to it.optInt("outcome") }
             } ?: emptyList(),
             port = o.optInt("port"), policy = o.optInt("policy", setup.policy),
-        ).let(extras)
+        ).let(extras).let { if (test) madeUp(it) else it }
+        _friendCard.update { it.after(before, _room.value) }
         // After a new invite, the new one to send, as the desktop copies it
         if (copyNext && invite != before.invite) {
             copyNext = false
@@ -701,6 +745,13 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         if (setup.device && pending.isEmpty() && before.pending.isNotEmpty()) HostingService.knocksAnswered(context)
         faces()
         afterState(o, before)
+    }
+
+    /** The UI pictures' room: a link, invites and a room code in the right form, which lead to nobody. */
+    private fun madeUp(r: HostRoom): HostRoom {
+        val invite = r.invite.ifEmpty { "controltogether://192.168.1.20:9410/AbCdEfGhIjKlMnOp" }
+        return r.copy(invite = invite, web = DemoRoom.LINK, code = "2718 2818 2845", codeProblem = "",
+            invites = Invites(internet = invite.replace("192.168.1.20", "203.0.113.7"), lan = invite, web = DemoRoom.LINK))
     }
 
     private fun shownOrEmpty(text: String) = if (text.isEmpty()) "" else Rooms.shown(text)
@@ -784,21 +835,9 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         synchronized(lock) { capture }?.requestKeyframe()
     }
 
-    override fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray? = runCatching {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.requestMethod = "POST"
-        c.connectTimeout = timeoutMs
-        c.readTimeout = timeoutMs
-        c.doOutput = true
-        c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-        c.setRequestProperty("User-Agent", "ControlTogether-Android/${BuildConfig.VERSION_NAME}")
-        c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-        val status = c.responseCode
-        val stream = if (status >= 400) c.errorStream else c.inputStream
-        val text = stream?.use { it.readBytes().take(64 * 1024).toByteArray() } ?: ByteArray(0)
-        c.disconnect()
-        "$status\n".toByteArray() + text
-    }.getOrNull()
+    // The UI pictures' room asks nobody (it has nobody to ask; should the core ever want to, the answer is none)
+    override fun httpPost(url: String, body: String, timeoutMs: Int): ByteArray? =
+        if (test) null else SettingsNative.httpPoster.httpPost(url, body, timeoutMs)
 
     // ---- turns, each their own, chat: as the desktop's Who plays and its host (HostTurns.kt shows them)
 
@@ -825,7 +864,7 @@ class HostShare(private val context: Context, private val keep: Keep, private va
         HostNative.guestsSwitchModes(h, hostKeep.guestsSwitchModes)
         val key = keep.supporterKey
         val link = hostKeep.roomLinkName
-        if (link.isNotEmpty() && key.isNotBlank() && runCatching { JSONObject(Native.supporterCheck(key)).optBoolean("valid") }.getOrDefault(false))
+        if (!test && link.isNotEmpty() && key.isNotBlank() && runCatching { JSONObject(Native.supporterCheck(key)).optBoolean("valid") }.getOrDefault(false))
             HostNative.roomLink(h, HostNative.utf8(link), HostNative.utf8(hostKeep.roomLinkSpelling))
         HostNative.mayPass(h, hostKeep.mayPass)
         HostNative.turnMinutes(h, hostKeep.turnMinutes)

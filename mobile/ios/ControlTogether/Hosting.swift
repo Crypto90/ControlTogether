@@ -73,8 +73,25 @@ final class HostShare: ObservableObject {
     @Published private(set) var relay = 0
     @Published private(set) var relayError = ""
     @Published private(set) var relayFallback = false
-    /// A friend found this session at the meeting point and could not get in through the two routers.
-    @Published private(set) var unreached = false
+    /// The meeting point, through which friends find this device: 0 off, 1 asking, 2 it answers, 3 it cannot be reached.
+    @Published private(set) var meet = 0
+    /// What the router does with each new connection (2: another port every time), and whether no STUN server answers, so that
+    /// there is no address to tell friends: some may not get in then.
+    @Published private(set) var mapping = 0
+    @Published private(set) var stunSilent = false
+    /// How often a friend found this session at the meeting point and could not get in through the two routers; what helps
+    /// then, the easiest first, and the message to send them (the core's words, coplay/reachhelp.h).
+    @Published private(set) var unreached = 0
+    @Published private(set) var helpSteps: [HelpStep] = []
+    @Published private(set) var helpMessage = ""
+    /// Somebody was in this room (they may have left again).
+    @Published private(set) var hadFriend = false
+    /// The card for the first friend (FirstFriend.swift) closed by hand: the link not again in this room; a friend who could
+    /// not get in, until the next one.
+    @Published private var linkClosed = false
+    @Published private var unreachedClosed = 0
+    /// Friends here as the state said last: whoever gets in makes "a friend could not get in" old news.
+    private var friendsHere = 0
     /// What the relay's setting said at the start: shared without the relay then.
     @Published private(set) var relayProblem = ""
     @Published private(set) var problem = ""
@@ -247,6 +264,8 @@ final class HostShare: ObservableObject {
             guard let user, let json else { return }
             let text = String(cString: json)
             let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
+            // Create held and the right stick pressed: the player's own Save clip (Clips.swift)
+            if text == "{\"keep\":true}" { return DispatchQueue.main.async { Clips.shared.onSave?() } }
             DispatchQueue.main.async { h.display?.emote(text) }
         }
         cb.chat = { user, json in
@@ -317,17 +336,8 @@ final class HostShare: ObservableObject {
         }
         handle = made
         guard let h = made else { return }
-        _ = ct_host_set_network(h, settings.meet ? 1 : 0, settings.stun)
-        // One's own meeting point, list of rooms and page (Settings › Network & invites)
-        AppOptions.hostServers(h)
+        relayProblem = HostShare.wayIn(h, settings: settings)
         _ = ct_host_set_web(h, settings.hostWeb ? 1 : 0)
-        if relaySetup.mode != 0 {
-            var why = [CChar](repeating: 0, count: 256)
-            if ct_host_set_relay(h, relaySetup.mode, relaySetup.key, &why, why.count) == 0 {
-                relayProblem = HostShare.plain(String(cString: why))
-                _ = ct_host_set_relay(h, 0, nil, nil, 0)
-            }
-        }
         ct_host_set_room(h, choice.room)
         let key = settings.validSupporterKey
         if !key.isEmpty { ct_host_set_supporter(h, key) }
@@ -386,6 +396,9 @@ final class HostShare: ObservableObject {
         return out
     }
 
+    /// We saved a clip of the last seconds: everybody in the session reads it.
+    func tellClip(_ seconds: Int) { withHandle { ct_host_tell_clip($0, Int32(seconds)) } }
+
     /// A picture of what is shared now, for your game night (as for the list's picture of the room); nil without one.
     func still(_ done: @escaping (CGImage?) -> Void) {
         guard let take = snapshot else { return done(nil) }
@@ -413,6 +426,14 @@ final class HostShare: ObservableObject {
         isPublic = false
         audio = nil
         self.remote = remote
+    }
+
+    /// The tests' room (FirstFriendTestView): what a made-up state says, no host and no network.
+    init(test state: [String: Any]) {
+        device = false
+        isPublic = false
+        audio = nil
+        apply(state)
     }
 
     /// Starts sharing what `session` plays (none: Just talk, no game at all); the invite comes into `invite`.
@@ -587,7 +608,20 @@ final class HostShare: ObservableObject {
         relay = o["relay"] as? Int ?? 0
         relayError = HostShare.plain(o["relayError"] as? String ?? "")
         relayFallback = o["relayFallback"] as? Bool ?? false
-        unreached = o["unreached"] as? Bool ?? false
+        meet = o["meet"] as? Int ?? 0
+        mapping = o["mapping"] as? Int ?? 0
+        stunSilent = o["stunSilent"] as? Bool ?? false
+        unreached = o["unreached"] as? Int ?? 0
+        hadFriend = o["hadFriend"] as? Bool ?? false
+        let steps = HelpStep.list(o["helpSteps"])
+        if steps != helpSteps { helpSteps = steps }
+        helpMessage = HostShare.plain(o["helpMessage"] as? String ?? "")
+        // Somebody got in since: whoever could not before, or another
+        let friends = players.filter { !$0.host }.count
+        if friends != friendsHere {
+            friendsHere = friends
+            if friends > 0 { unreachedClosed = unreached }
+        }
         let ms = o["previewMs"] as? Int ?? 0
         if ms > 0 && previewMs <= 0 { nextPicture = Date().addingTimeInterval(1.5) }
         previewMs = ms
@@ -600,14 +634,34 @@ final class HostShare: ObservableObject {
 
     // ---- room controls: the desktop's player menu, room panel and Network page
 
-    /// Before sharing starts: the Network page's ports, address and UPnP, and the room's choices kept from the last time.
+    /**
+     Before sharing starts: the way friends come in, as the settings say it: the meeting point and the STUN server, one's own
+     servers, the relay, the Network page's ports, address and UPnP. Why the relay is left out, or "".
+     */
+    static func wayIn(_ h: OpaquePointer, settings: AppSettings) -> String {
+        _ = ct_host_set_network(h, settings.meet ? 1 : 0, settings.stun)
+        // One's own meeting point, list of rooms and page (Settings › Network & invites)
+        AppOptions.hostServers(h)
+        var problem = ""
+        let relay = settings.relaySetup
+        if relay.mode != 0 {
+            var why = [CChar](repeating: 0, count: 256)
+            if ct_host_set_relay(h, relay.mode, relay.key, &why, why.count) == 0 {
+                problem = plain(String(cString: why))
+                _ = ct_host_set_relay(h, 0, nil, nil, 0)
+            }
+        }
+        if ct_host_set_ports(h, Int32(settings.hostPort), Int32(settings.hostWebPort)) == 0 { _ = ct_host_set_ports(h, 0, 0) }
+        ct_host_set_public_address(h, settings.hostAddress)
+        ct_host_set_upnp(h, settings.hostUpnp ? 1 : 0)
+        return problem
+    }
+
+    /// Before sharing starts: the room's choices kept from the last time.
     static func roomSetup(_ h: OpaquePointer, settings: AppSettings, preview: Bool, gameComputer: Bool, device: Bool) {
         // Emotes: the packs we may send, the one chosen last, the controller's wheel while shared
         let packs = Emotes.packs(proofs: settings.proofs, seed: settings.installationSeed).joined(separator: ",")
         ct_host_set_emotes(h, packs, settings.emotePack, settings.emoteWheel ? 1 : 0)
-        if ct_host_set_ports(h, Int32(settings.hostPort), Int32(settings.hostWebPort)) == 0 { _ = ct_host_set_ports(h, 0, 0) }
-        ct_host_set_public_address(h, settings.hostAddress)
-        ct_host_set_upnp(h, settings.hostUpnp ? 1 : 0)
         ct_host_set_room_preview(h, preview ? 1 : 0)
         guard !device else { return }
         ct_host_set_system_buttons(h, settings.hostSystemButtons ? 1 : 0)
@@ -765,6 +819,69 @@ final class HostShare: ObservableObject {
         snapshot = { [weak session] done in
             if let session { session.still(done) } else { done(nil) }
         }
+    }
+
+    /// The link everybody can open: the page for web browsers, which opens the app for one who has it; "" without.
+    var webLink: String { invites.web.isEmpty ? web : invites.web }
+    /// The app's own invite for friends anywhere.
+    var appInvite: String { invites.internet.isEmpty ? invite : invites.internet }
+    /// What to send a friend: that link, or the app's invite where there is none.
+    var friendLink: String { webLink.isEmpty ? appInvite : webLink }
+
+    /// What the card for the first friend says now (FirstFriend.swift); nil: nothing, or not yet.
+    var firstFriend: FirstFriendNews? {
+        if friendLink.isEmpty { return nil }
+        if unreached > unreachedClosed { return .failed }
+        return linkClosed || hadFriend ? nil : .waiting
+    }
+
+    /// Its ×.
+    func closeFirstFriend(_ news: FirstFriendNews) {
+        if news == .failed { unreachedClosed = unreached } else { linkClosed = true }
+    }
+
+    /// The router forwards every port to this device: friends get in whatever the routers are like.
+    private var routerOpen: Bool {
+        upnpState == 2 && upnpProblem == 0 && !upnpPorts.isEmpty && upnpPorts.allSatisfy { $0.outcome == 1 || $0.outcome == 2 }
+    }
+
+    /// Whether friends over the internet get in, as far as the app can tell (the desktop's coplayReachGood); nil while nothing is known.
+    var reachGood: Bool? {
+        if relay != 0 && !relayFallback { return relay == 1 ? nil : relay == 2 }
+        if routerOpen && meet != 3 { return true }
+        // Without the meeting point only the router's answer counts
+        if meet == 0 { return upnpState == 2 && !upnpPorts.isEmpty ? false : nil }
+        if unreached > 0 { return false }
+        switch meet {
+        // A router that gives every connection a new port, or no address to tell friends
+        case 2: return mapping != 2 && !stunSilent
+        case 3: return false
+        default: return nil
+        }
+    }
+
+    /// Why some friends over the internet may not get in (reachGood), in the desktop's words; nil while there is nothing to
+    /// say. What the router answered (upnpText) and what helps a friend who could not (helpSteps) are said on their own.
+    var internetText: String? {
+        guard relay == 0 || relayFallback else { return nil }
+        // No address of one's own on the internet: a forwarded port cannot help
+        let noPublic = upnpState == 2 && upnpProblem == 2
+        if meet == 2 && !routerOpen && unreached == 0 {
+            if mapping == 2 {
+                return "Your router gives every connection a new port (symmetric NAT). Friends with an ordinary router may still get in"
+                    + (noPublic ? "." : "; if not, forward UDP port \(port).")
+            }
+            if stunSilent {
+                return "No STUN server answers, so friends cannot be told this device's address on the internet. Over IPv6 it may still work"
+                    + (noPublic ? "." : "; otherwise forward UDP port \(port).")
+            }
+        }
+        guard meet == 3 else { return nil }
+        if routerOpen {
+            return "The meeting point cannot be reached, so friends in a web browser cannot find you. Your router forwards UDP port \(port) to this device, so friends with the app get in with the Internet invite."
+        }
+        if noPublic { return "The meeting point cannot be reached, so friends over the internet cannot find you." }
+        return "The meeting point cannot be reached: friends over the internet need UDP port \(port) forwarded to this device."
     }
 
     /// What the router said about the ports (UPnP), in the desktop's words; nil while there is nothing to say.
@@ -1026,6 +1143,7 @@ struct HostPanel: View {
             Flow(spacing: 8) {
                 if let close { TopPill(text: "Back to the game", icon: "back", id: "share.back", action: close) }
                 GoLivePill()
+                ClipPill()
                 LiveDockMenus()
             }
             LiveProblem()

@@ -172,8 +172,10 @@ struct SmEntry: View {
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 10) {
+                        // A long one (an invite's) goes on in a second line on a narrow iPhone
                         Text(text).font(Ct.font(14, danger || chosen ? .bold : .semibold))
-                            .foregroundColor(danger ? Color(hex: 0xFFB3C4) : Ct.text).lineLimit(1)
+                            .foregroundColor(danger ? Color(hex: 0xFFB3C4) : Ct.text).lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                         if chosen { CtIcon(name: "check", color: Sm.soft).frame(width: 15, height: 15) }
                     }
                     if !detail.isEmpty {

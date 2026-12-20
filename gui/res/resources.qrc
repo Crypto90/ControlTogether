@@ -120,6 +120,7 @@
     <file alias="ui/back.svg">ui/back.svg</file>
     <file alias="ui/block.svg">ui/block.svg</file>
     <file alias="ui/broadcast.svg">ui/broadcast.svg</file>
+    <file alias="ui/clip.svg">ui/clip.svg</file>
     <file alias="ui/browser.svg">ui/browser.svg</file>
     <file alias="ui/camera.svg">ui/camera.svg</file>
     <file alias="ui/chat.svg">ui/chat.svg</file>

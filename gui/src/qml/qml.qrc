@@ -39,7 +39,7 @@
     <file>GameComputerPowerDialog.qml</file>
     <file>GameComputerGamesDialog.qml</file>
     <file>SessionPinDialog.qml</file>
-    <file>RemindDialog.qml</file>
+    <file>FirstFriendCard.qml</file>
     <file>WeeklyLookNotice.qml</file>
     <file>WeekBanner.qml</file>
     <file>LookSetStage.qml</file>
@@ -49,6 +49,8 @@
     <file>LookSetPieces.qml</file>
     <file>SupportNotice.qml</file>
     <file>EmoteWheel.qml</file>
+    <file>ClipDialog.qml</file>
+    <file>ClipNote.qml</file>
     <file>GameNight.qml</file>
     <file>GameNightCard.qml</file>
     <file>GameNightNote.qml</file>
@@ -139,6 +141,7 @@
         <file>controls/SettingsSection.qml</file>
         <file>controls/SettingRow.qml</file>
         <file>controls/InviteRow.qml</file>
+        <file>controls/InviteLinkCard.qml</file>
         <file>controls/RoomCodeDigits.qml</file>
         <file>controls/CoverArt.qml</file>
         <file>controls/MusicBars.qml</file>
@@ -152,6 +155,7 @@
     <file>controls/FocusChain.qml</file>
     <file>controls/Icon.qml</file>
     <file>controls/IconButton.qml</file>
+    <file>controls/KeyButton.qml</file>
     <file>controls/PillButton.qml</file>
     <file>controls/SectionLabel.qml</file>
     <file>controls/Segmented.qml</file>

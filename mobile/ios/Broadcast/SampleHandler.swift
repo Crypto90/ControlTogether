@@ -236,7 +236,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 ct_host_set_pad(h, 1, pad["colour"] as? String ?? "", pad["own"] as? String ?? "", shape, "", nil)
             }
         }
-        // The Network page's ports, address and UPnP, and the live picture in the list (HostShare.roomSetup in the app)
+        // The Network page's ports, address and UPnP, and the live picture in the list (HostShare.wayIn and roomSetup in the app)
         if ct_host_set_ports(h, Int32(setup["port"] as? Int ?? 0), Int32(setup["webPort"] as? Int ?? 0)) == 0 { _ = ct_host_set_ports(h, 0, 0) }
         ct_host_set_public_address(h, setup["address"] as? String ?? "")
         ct_host_set_upnp(h, (setup["upnp"] as? Bool ?? true) ? 1 : 0)

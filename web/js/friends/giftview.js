@@ -18,7 +18,7 @@ import { addPlates, drawFrame, nameplateOf } from '../nameplates.js';
 import { plateArt } from '../platesart.js';
 import { emotePicture, onEmotePacks, wantEmotePack } from '../emotepacks.js';
 import { ENTRANCE_SECONDS, entranceFrame } from '../entrancemotion.js';
-import { drawEntrance } from '../entrances.js';
+import { drawEntrance } from '../entrancedraw.js';
 import { entranceArt, entranceReady, onEntrances, wantEntrance } from '../entrancefiles.js';
 import { plateName } from '../plateview.js';
 import { packOf } from '../emotemotion.js';

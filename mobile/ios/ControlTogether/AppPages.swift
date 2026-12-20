@@ -16,8 +16,11 @@ final class AppPageFiles: NSObject, WKURLSchemeHandler {
             return
         }
         let path = url.path.isEmpty || url.path == "/" ? "/hud.html" : url.path
-        let file = root.appendingPathComponent(String(path.dropFirst())).standardizedFileURL
-        guard file.path.hasPrefix(root.standardizedFileURL.path), let data = try? Data(contentsOf: file) else {
+        var file = root.appendingPathComponent(String(path.dropFirst())).standardizedFileURL
+        // A kept clip's file, for its trim page (Clips.swift)
+        let clip = path.hasPrefix("/clips/") && path.hasSuffix(".ctclip")
+        if clip { file = Clips.file(file.deletingPathExtension().lastPathComponent) }
+        guard clip || file.path.hasPrefix(root.standardizedFileURL.path), let data = try? Data(contentsOf: file, options: .mappedIfSafe) else {
             task.didFailWithError(URLError(.fileDoesNotExist))
             return
         }

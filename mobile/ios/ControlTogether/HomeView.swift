@@ -55,6 +55,8 @@ struct HomeView: View {
                         DeviceSharingPanel(share: model.deviceShare, narrow: narrow)
                         if let h = model.hostShare, h.talk {
                             VStack(spacing: 12) {
+                                // The link to send while nobody is here yet, what helps when a friend could not get in
+                                FirstFriendInline(host: h)
                                 HostCams(host: h).frame(maxWidth: .infinity, alignment: .trailing)
                                 HostPanel(host: h, embedded: true, stop: { model.stopSharing() })
                             }
@@ -157,6 +159,7 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             WeekPill(short: true)
             CtIconButton(icon: "gift", label: "Shop", size: 42) { openShop() }
+            YourClipsButton(size: 42)
             newDot(CtIconButton(icon: "play", label: "How it works", size: 42) { model.introOpen = true })
             profile(small: true)
             CtIconButton(icon: "people", label: "Friends", size: 42, badge: model.friendsNews) { model.openFriends() }
@@ -181,6 +184,7 @@ struct HomeView: View {
                 newDot(Button { model.introOpen = true } label: { IconLabel(text: "How it works", icon: "play") }
                     .buttonStyle(CtButtonStyle(primary: false, h: 18, v: 12)))
                 profile(small: false)
+                YourClipsButton()
                 // Friends and Settings as the desktop's icon buttons
                 CtIconButton(icon: "people", label: "Friends", badge: model.friendsNews) { model.openFriends() }
                 CtIconButton(icon: "sliders", label: "Settings") { model.settingsOpen = true }
@@ -198,6 +202,8 @@ struct HomeView: View {
                 Text("ControlTogether").font(Ct.font(20, .heavy)).foregroundStyle(Ct.nameGradient)
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                // Up here: the row of buttons under it is full on a narrow phone
+                YourClipsButton(size: 42)
                 profile(small: true)
             }
             HStack(spacing: 0) {
@@ -442,6 +448,7 @@ struct HomeView: View {
             case .device: model.shareDevice(choice)
             case .talk: model.startTalk(choice)
             case .playing: model.startSharing(choice)
+            case .setUp, .pair: break // the Host page opens these over itself, and stays
             }
         }, close: { page = nil; deviceSetup = false })
     }

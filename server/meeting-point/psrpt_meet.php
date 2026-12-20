@@ -68,8 +68,9 @@ const PSRPT_MEET_CORS = '';
 const PSRPT_MEET_ORIGINS = '';
 /**
  * Folder for a count of each day, one small file per day (UTC): how many sessions began here, how
- * many guests found their host here, and the most sessions at once. Numbers only: no room, note,
- * id or address. Empty: nothing is counted. Must not be reachable from the web.
+ * many guests found their host here, the most sessions at once, and from apps that say it how many
+ * friends got in and how many could not. Numbers only: no room, note, id or address. Empty: nothing
+ * is counted. Must not be reachable from the web.
  */
 const PSRPT_MEET_STATS_DIR = '';
 
@@ -192,7 +193,8 @@ function psrpt_meet_count(string $stats, array $add, array $most = []): void
     }
     if (flock($handle, LOCK_EX)) {
         $read = json_decode((string) stream_get_contents($handle), true);
-        $counts = ['v' => 1, 'day' => $day, 'sessions' => 0, 'guests' => 0, 'peak' => 0];
+        $counts = ['v' => 1, 'day' => $day, 'sessions' => 0, 'guests' => 0, 'peak' => 0, 'telling' => 0,
+            'joined' => 0, 'friends_in' => 0, 'friends_out' => 0];
         foreach (is_array($read) ? $read : [] as $name => $value) {
             if (isset($counts[$name]) && is_int($value) && $name !== 'v') {
                 $counts[$name] = $value;
@@ -212,6 +214,13 @@ function psrpt_meet_count(string $stats, array $add, array $most = []): void
         flock($handle, LOCK_UN);
     }
     fclose($handle);
+}
+
+/** A small number of a host's tally ("in", "out"): 0 for none or anything else, at most 16 at once. */
+function psrpt_meet_number(string $name): int
+{
+    $value = $_POST[$name] ?? '';
+    return is_string($value) && preg_match('/^\d{1,3}$/', $value) ? min(16, (int) $value) : 0;
 }
 
 /** Sessions here right now: rooms with a host's note that is not too old. */
@@ -389,10 +398,34 @@ if ($entries) {
 flock($handle, LOCK_UN);
 fclose($handle);
 
-// The day's count: a host's first note opens a session, a guest's first note where a host is finds it
+// The day's count: a host's first note opens a session, a guest's first note where a host is finds it.
+// Newer apps tell more: whether the room goes on from before ("again"), and how many friends got in or
+// could not since they last said so. A host's note may come more than once in a round (browsers'
+// answers under an id of their own): those carry no tally.
 $stats = $note !== '' ? psrpt_meet_stats_dir() : null;
-if ($stats !== null && $role === 'h' && !$had_host) {
-    psrpt_meet_count($stats, ['sessions' => 1], ['peak' => psrpt_meet_sessions_now($dir, $ttl)]);
+if ($stats !== null && $role === 'h') {
+    $again = $_POST['again'] ?? '';
+    $in = psrpt_meet_number('in');
+    $out = psrpt_meet_number('out');
+    $add = [];
+    if (!$had_host && $again !== '1') {
+        $add['sessions'] = 1;
+        if ($again === '0') {
+            $add['telling'] = 1;
+        }
+    }
+    if ($in > 0) {
+        $add['friends_in'] = $in;
+        if (($_POST['first'] ?? '') === '1') {
+            $add['joined'] = 1;
+        }
+    }
+    if ($out > 0) {
+        $add['friends_out'] = $out;
+    }
+    if ($add) {
+        psrpt_meet_count($stats, $add, isset($add['sessions']) ? ['peak' => psrpt_meet_sessions_now($dir, $ttl)] : []);
+    }
 } elseif ($stats !== null && $role === 'g' && !$was_here && $had_host) {
     psrpt_meet_count($stats, ['guests' => 1]);
 }

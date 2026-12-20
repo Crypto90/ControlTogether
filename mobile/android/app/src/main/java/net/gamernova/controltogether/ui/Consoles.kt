@@ -60,10 +60,9 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import net.gamernova.controltogether.Clips
 import net.gamernova.controltogether.ConsoleSession
 import net.gamernova.controltogether.Emotes
-import net.gamernova.controltogether.ConsoleStore
-import net.gamernova.controltogether.FoundConsole
 import net.gamernova.controltogether.FoundGameComputer
 import net.gamernova.controltogether.MyGameComputer
 import net.gamernova.controltogether.MyConsole
@@ -132,134 +131,12 @@ internal fun AddConsoleParts(mine: List<MyConsole>, onAddress: (String) -> Unit)
 }
 
 /**
- * Registering this app with a console, once, as the desktop's page (RegistDialog): the number the
- * console shows (Settings › System › Remote Play › Link Device) and the PSN account that plays (signing
- * in, or its id typed). Signed in to PSN and PSN knows it: the desktop's question first, whether it
- * registers by itself.
- */
-@Composable
-fun RegisterScreen(console: FoundConsole, store: ConsoleStore, onDone: (MyConsole) -> Unit, onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var pin by remember { mutableStateOf("") }
-    var account by remember { mutableStateOf(store.accountId) }
-    var signingIn by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
-    if (signingIn) {
-        PsnSignIn(
-            onAccount = { account = it; store.accountId = it; signingIn = false; error = "" },
-            onError = { error = it; signingIn = false },
-            onClose = { signingIn = false },
-        )
-        return
-    }
-    // Signed in to PSN and PSN knows it: it registers by itself, without the number (the desktop's "Register by itself")
-    val away = PsnAway.get(LocalContext.current)
-    val auto = away.registerDuid(console) != null
-    var autoBusy by remember { mutableStateOf(false) }
-    /** The desktop's question answered with "Register by hand": the number's form. */
-    var byHand by remember { mutableStateOf(false) }
-    val name = console.name.ifBlank { if (console.ps5) "PS5" else "PS4" }
-    if (auto && !byHand) {
-        // As the desktop asks it (Main.qml's onRegistDialogRequested); the × only closes
-        CtDialog(DialogSpec(
-            title = if (autoBusy) "Registering $name…" else "Register it by itself?",
-            text = if (console.ps5) "With your PSN account the app registers the console by itself. Or register it by hand, with the number the console shows."
-                else "With your PSN account the app registers the console by itself, if it is the main PS4 of that account. Or register it by hand, with the number the console shows.",
-            kicker = "Your consoles", icon = "console",
-            primary = if (autoBusy) "Registering…" else "Register by itself", primaryEnabled = !autoBusy, onPrimary = {
-                autoBusy = true
-                error = ""
-                scope.launch {
-                    val r = withContext(Dispatchers.IO) { runCatching { away.register(console) } }
-                    autoBusy = false
-                    r.onSuccess { answer ->
-                        val nick = runCatching { JSONObject(answer).optString("nickname") }.getOrDefault("").ifBlank { console.name }
-                        onDone(MyConsole(console.id, console.host, nick, console.ps5, answer))
-                    }.onFailure { error = it.message ?: "Registering through PSN did not work." }
-                }
-            },
-            secondary = "Register by hand", onSecondary = { if (!autoBusy) { byHand = true; error = "" } },
-            cancelIsSecondary = false, onDismiss = { if (!autoBusy) onClose() },
-        )) {
-            if (error.isNotEmpty()) Text(error, color = Ct.bad, fontFamily = Jakarta, fontSize = 14.sp, lineHeight = 19.sp)
-            if (autoBusy) CircularProgressIndicator(color = Ct.focus, strokeWidth = 3.dp, modifier = Modifier.size(24.dp))
-        }
-        return
-    }
-    val ready = !busy && pin.length == 8 && Psn.isAccountId(account)
-    val register: () -> Unit = {
-        if (ready) {
-            busy = true
-            error = ""
-            store.accountId = account
-            scope.launch {
-                val answer = withContext(Dispatchers.IO) { Native.consoleRegister(console.host, console.ps5, console.target, account, pin) }
-                busy = false
-                if (answer.startsWith("!")) {
-                    error = answer.substring(1)
-                } else {
-                    val nick = runCatching { JSONObject(answer).optString("nickname") }.getOrDefault("").ifBlank { console.name }
-                    onDone(MyConsole(console.id, console.host, nick, console.ps5, answer))
-                }
-            }
-        }
-    }
-    CtPage("Register a console", onBack = onClose, layer = "registering", header = name,
-        button = if (busy) "Registering…" else "Register", buttonEnabled = ready, onButton = register) {
-        FormCard(
-            title = "Link this app to your console",
-            text = "Needed once per console. The console shows an 8-digit number that proves you are sitting in front of it; together with your PSN account it lets this app connect from then on.",
-            footnote = if (console.ps5) "Where the number is: on the PS5 open Settings → System → Remote Play → Link Device (switch on Enable Remote Play first). It is valid for a few minutes."
-                else "Where the number is: on the PS4 open Settings → Remote Play Connection Settings → Add Device. It is valid for a few minutes.",
-        ) {
-            FormLabel("Console")
-            Text(listOf(name, if (net.gamernova.controltogether.Streamer.on) "address hidden" else console.host, "on this network").joinToString("  ·  "),
-                color = Ct.text, fontFamily = Jakarta, fontSize = 15.sp, modifier = Modifier.padding(bottom = 4.dp))
-            FormLabel("Number from the console")
-            CtTextField(
-                value = pin, onValueChange = { pin = it.filter(Char::isDigit).take(8) }, singleLine = true,
-                placeholder = { Text("8 digits", color = Ct.textDim) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = androidx.compose.ui.text.input.ImeAction.Next),
-                colors = pageFieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 4.sp, color = Ct.text),
-                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
-            )
-            FormLabel("PSN account ID")
-            Text(
-                if (account.isNotEmpty()) "The console wants to know who plays: this account. Log in again for another one."
-                else "The console wants to know who plays. Log in once with PlayStation, or type the account ID.",
-                color = Ct.textDim, fontFamily = Jakarta, fontSize = 13.sp, lineHeight = 17.sp,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CtTextField(
-                    value = account, onValueChange = { account = it.trim() }, singleLine = true,
-                    placeholder = { Text("Log in or look it up", color = Ct.textDim) },
-                    keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { register() }),
-                    colors = pageFieldColors(), textStyle = TextStyle(fontFamily = Jakarta, fontSize = 14.sp, color = Ct.text),
-                    shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.size(10.dp))
-                CtButton(if (account.isEmpty()) "Log in to PSN" else "Log in again", primary = account.isEmpty(),
-                    onClick = { signingIn = true }, padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp))
-            }
-            if (error.isNotEmpty()) Text(error, color = Ct.bad, fontFamily = Jakarta, fontSize = 14.sp, lineHeight = 19.sp)
-            if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(color = Ct.focus, strokeWidth = 3.dp, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.size(12.dp))
-                Text("Registering the console…", color = Ct.textSoft, fontFamily = Jakarta, fontSize = 14.sp)
-            }
-        }
-    }
-}
-
-/**
  * Sony's own sign-in page; its redirect's code becomes the tokens and the account id (Psn), kept
  * for away from home too (PsnAway).
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun PsnSignIn(onAccount: (String) -> Unit, onError: (String) -> Unit, onClose: () -> Unit) {
+internal fun PsnSignIn(onAccount: (String) -> Unit, onError: (String) -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val away = PsnAway.get(LocalContext.current)
     var working by remember { mutableStateOf(false) }
@@ -353,6 +230,8 @@ fun ConsolePlayScreen(
     /** Mouse aims (keyboard and mouse as a controller); null where there is no mouse to aim with. */
     mouseAims: Boolean? = null,
     onMouseAims: ((Boolean) -> Unit)? = null,
+    /** The card for whoever hosts is here, over the game; not while the other screen has the room with it (the AYN Thor). */
+    friendCard: Boolean = true,
 ) {
     var gamesOpen by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<OwnAsk?>(null) }
@@ -511,6 +390,17 @@ fun ConsolePlayScreen(
         // Friends' webcams over the game while it is shared, as in a session (the display shows them where it runs)
         if (host != null && playing && !menu && onDisplay == null)
             HostCams(host, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp))
+        // Nobody here yet: the link to send; a friend who could not get in: what helps (FirstFriendCard.kt). Not under
+        // anything that is open over the game, nor beside somebody who knocks
+        if (host != null) {
+            val room by host.room.collectAsState()
+            val card by host.friendCard.collectAsState()
+            val knocks by host.knocked.collectAsState()
+            if (friendCard && playing && !menu && !chatOpen && !musicOpen && !gamesOpen && !placebo && !desktop && asking == null && knocks == null)
+                FriendCardOverGame(room, card, touch = touch && !padInUse && !tv, tv = tv, onMenu = { menu = true }, onClose = { host.closeFriendCard() })
+            // On a TV nothing on the card can be pressed: the stream menu has the invites and what helps, so opening it closes the card
+            LaunchedEffect(menu) { if (tv && menu) host.closeFriendCard() }
+        }
         // Somebody knocks: a note on the game picture, as the desktop's, with Let in and No on it; a press on it opens the menu
         if (host != null && !menu) {
             val knock by host.knocked.collectAsState()
@@ -614,7 +504,7 @@ private fun OwnMenu(
     StreamMenu(
         onClose = onClose, exitText = "End session", onExit = onLeave, cap = menuCap(tv, padInUse),
         connection = { m -> ConnectionPill(conn, m) { LiveBadge() } },
-        extraExits = { GoLivePill() },
+        extraExits = { GoLivePill(); ClipPill { onClose(); Clips.onCombo?.invoke() } },
         below = { LiveProblem() },
         madeBy = madeByLine(),
         panel = {

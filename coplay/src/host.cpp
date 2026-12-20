@@ -202,7 +202,9 @@ bool Host::Start(std::string *error)
 			web_on = web != nullptr && !relay_on;
 		}
 		// Before the network thread, which hands it the note; it asks nobody until it has one
-		meet_worker = std::make_unique<MeetWorker>(config.meet, config.secret, MeetRole::Host,
+		MeetConfig meet = config.meet;
+		meet.continues = meet.continues || room_counted;
+		meet_worker = std::make_unique<MeetWorker>(meet, config.secret, MeetRole::Host,
 			[this](const std::vector<MeetNote> &notes) { OnMeetNotes(notes); },
 			[this](const std::vector<std::string> &texts) { OnOtherNotes(texts); });
 	}
@@ -234,6 +236,9 @@ HostMemory Host::Memory()
 		if(entry.second->player_id)
 			m.places[entry.second->player_id] = entry.second->slot;
 	}
+	m.counted = room_counted || (meet_worker && meet_worker->Counted());
+	m.had_friend = had_friend;
+	m.counted_friends = counted_friends;
 	return m;
 }
 
@@ -245,6 +250,9 @@ void Host::Remember(const HostMemory &m)
 	for(const auto &c : m.control)
 		control_choice[c.first] = c.second;
 	remembered_slots = m.places;
+	room_counted = room_counted || m.counted;
+	had_friend = had_friend || m.had_friend;
+	counted_friends.insert(m.counted_friends.begin(), m.counted_friends.end());
 }
 
 void Host::StopWith(ByeReason reason)
@@ -292,10 +300,13 @@ void Host::StopWith(ByeReason reason)
 		gateway.reset(); // its thread has ended when this returns: nothing calls back any more
 	}
 	socket.Close();
-	meet_worker.reset();
 	meet_on = false;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
+		// Its thread has ended already. The room may go on (Memory()): it is the same one then
+		if(meet_worker)
+			room_counted = room_counted || meet_worker->Counted();
+		meet_worker.reset();
 		for(auto &entry : guests)
 			mixer.RemoveSource(entry.second->slot);
 		guests.clear();
@@ -420,6 +431,11 @@ void Host::Fire(Deferred &d)
 	{
 		for(const Emote &e : d.emotes)
 			callbacks.on_emote(e);
+	}
+	if(callbacks.on_clip)
+	{
+		for(const ClipNews &news : d.clips)
+			callbacks.on_clip(news);
 	}
 	if(callbacks.on_key_mouse)
 	{
@@ -873,6 +889,11 @@ void Host::ConfirmGuest(Guest &g, uint64_t now_ms, Deferred &d)
 {
 	g.confirmed = true;
 	g.awaiting_key = true;
+	// For the meeting point's totals: each friend once per room, however often they come back
+	const bool first_friend = !had_friend;
+	had_friend = true;
+	if((!g.player_id || counted_friends.insert(g.player_id).second) && meet_worker)
+		meet_worker->Tell(1, first_friend, 0);
 	mixer.SetSource(g.slot, PadState(), now_ms);
 	mixer.SetMask(g.slot, GuestMask(g));
 	if(std::find(turn_order.begin(), turn_order.end(), g.slot) == turn_order.end())
@@ -1426,6 +1447,24 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			PassEmote(e, now_ms, d);
 			break;
 		}
+		case PacketType::ClipUp: {
+			// A guest saved a clip: everybody is told, each once, and nobody is flooded with it
+			ClipNews news;
+			if(!ReadClipUp(r, news) || !g.confirmed)
+				break;
+			if(g.have_clip && (news.id == g.last_clip_id || now_ms - g.last_clip_ms < 2000))
+				break;
+			g.have_clip = true;
+			g.last_clip_id = news.id;
+			g.last_clip_ms = now_ms;
+			news.slot = g.slot;
+			std::vector<uint8_t> told;
+			ByteWriter w(told);
+			WriteClipNews(w, news);
+			PassNews(PacketType::Clip, told, now_ms);
+			d.clips.push_back(news);
+			break;
+		}
 		case PacketType::StatsUp: {
 			// How the picture arrives and plays there, for the host's statistics of its guests
 			StatsReport report;
@@ -1672,6 +1711,8 @@ void Host::TickUnreached(uint64_t now_ms, Deferred &d)
 		{
 			last_unreached_ms = now_ms;
 			d.friend_unreached = true;
+			if(meet_worker)
+				meet_worker->Tell(0, false, 1);
 			d.logs.push_back("A friend found this host at the meeting point, but nothing of theirs arrived: the two routers could not connect");
 		}
 	}
@@ -2681,6 +2722,12 @@ PadState Host::GuestInput(uint8_t slot)
 	if(!g || !g->confirmed || !g->can_control)
 		return PadState();
 	return mixer.Player(slot, NowMs());
+}
+
+ControllerKind Host::OwnController()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return config.controller;
 }
 
 void Host::SetController(ControllerKind kind)
@@ -4465,14 +4512,31 @@ void Host::PassEmote(const Emote &e, uint64_t now_ms, Deferred &d)
 	std::vector<uint8_t> payload;
 	ByteWriter w(payload);
 	WriteEmote(w, e);
-	SendEmoteToAll(payload);
-	// Once more in a moment, for whoever lost it: they play each (slot, id) once
-	if(emote_repeats.size() < 64)
-		emote_repeats.emplace_back(now_ms + kEmoteRepeatMs, payload);
+	PassNews(PacketType::Emote, payload, now_ms);
 	d.emotes.push_back(e);
 }
 
-void Host::SendEmoteToAll(const std::vector<uint8_t> &payload)
+void Host::TellClip(uint8_t seconds)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	ClipNews news;
+	news.id = ++own_clip_id;
+	news.seconds = seconds;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	WriteClipNews(w, news);
+	PassNews(PacketType::Clip, payload, NowMs());
+}
+
+void Host::PassNews(PacketType type, const std::vector<uint8_t> &payload, uint64_t now_ms)
+{
+	SendNewsToAll(type, payload);
+	// Once more in a moment, for whoever lost it: they act on each (slot, id) once
+	if(emote_repeats.size() < 64)
+		emote_repeats.push_back({ now_ms + kEmoteRepeatMs, type, payload });
+}
+
+void Host::SendNewsToAll(PacketType type, const std::vector<uint8_t> &payload)
 {
 	std::vector<Guest *> to;
 	for(auto &entry : guests)
@@ -4480,16 +4544,16 @@ void Host::SendEmoteToAll(const std::vector<uint8_t> &payload)
 		if(entry.second->confirmed)
 			to.push_back(entry.second.get());
 	}
-	SendToEach(to, PacketType::Emote, payload);
+	SendToEach(to, type, payload);
 }
 
 void Host::RepeatEmotes(uint64_t now_ms)
 {
 	for(auto it = emote_repeats.begin(); it != emote_repeats.end();)
 	{
-		if(now_ms >= it->first)
+		if(now_ms >= it->at_ms)
 		{
-			SendEmoteToAll(it->second);
+			SendNewsToAll(it->type, it->payload);
 			it = emote_repeats.erase(it);
 		}
 		else

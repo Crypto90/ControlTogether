@@ -118,6 +118,26 @@ using HttpPost = std::function<bool(const HttpRequest &, HttpResponse &, std::st
 
 std::string MeetRequestBody(const std::string &room, uint64_t sender_id, MeetRole role, const std::string &note_text);
 
+/**
+ * What a host tells the meeting point for the totals of the day (server/meeting-point/README.md,
+ * "Counting the day's sessions"): numbers, never who. A meeting point that does not know them, or
+ * counts nothing, ignores them.
+ */
+struct MeetTally
+{
+	/** The room was counted before: it goes on (the computer slept, the line was gone). */
+	bool again = false;
+	/** Friends who got in since the last time it was told, each once per room. */
+	uint32_t friends_in = 0;
+	/** The first of them is the room's first friend. */
+	bool first_friend = false;
+	/** How often a friend found the room and could not get in (HostCallbacks::on_friend_unreached). */
+	uint32_t friends_out = 0;
+};
+
+/** The tally as it goes behind a host's request body ("&again=0&in=1&first=1"). */
+std::string MeetTallyFields(const MeetTally &tally);
+
 struct MeetReply
 {
 	/** 0 if the meeting point did not say. */
@@ -191,6 +211,8 @@ struct MeetConfig
 	 * app that the friend could not get through (HostCallbacks::on_friend_unreached).
 	 */
 	uint32_t unreached_ms = 25000;
+	/** The meeting point has counted this room already: the host goes on with it (MeetTally::again). */
+	bool continues = false;
 
 	bool Enabled() const { return !url.empty() && static_cast<bool>(post); }
 };
@@ -242,6 +264,10 @@ class MeetWorker
 		 * The extra note goes (it was sealed with the old key); the caller sets a new one.
 		 */
 		void SetSecret(const Secret &secret);
+		/** For the day's totals, told with the next request: friends who got in, and tries that could not. */
+		void Tell(uint32_t friends_in, bool first_friend, uint32_t friends_out);
+		/** The meeting point has counted this room (also when it does not answer any more, and after Stop()). */
+		bool Counted();
 		void Stop();
 
 		MeetState State();
@@ -279,6 +305,8 @@ class MeetWorker
 		bool extra_new = false;
 		/** The meeting point holds an extra note of ours. */
 		bool extra_there = false;
+		/** What the meeting point has not been told yet. */
+		MeetTally tally;
 		MeetState state = MeetState::Trying;
 		std::string error;
 };

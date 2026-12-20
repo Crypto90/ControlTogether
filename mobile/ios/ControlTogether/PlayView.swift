@@ -202,7 +202,9 @@ struct PlayView: View {
         case .failed(let why):
             centre {
                 Text("Couldn't join").font(Ct.font(22, .bold)).foregroundColor(Ct.text)
-                Text(why).font(Ct.font(14)).foregroundColor(Ct.textSoft).multilineTextAlignment(.center).padding(.top, 6)
+                // What to try comes as steps, a line each: read from the left
+                Text(why).font(Ct.font(14)).foregroundColor(Ct.textSoft).lineSpacing(3)
+                    .multilineTextAlignment(why.contains("\n") ? .leading : .center).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
                 HStack(spacing: 10) {
                     Button("Try again") { model.again() }.buttonStyle(CtButtonStyle())
                     Button("Back") { model.leave() }.buttonStyle(CtButtonStyle(primary: false))
@@ -326,7 +328,10 @@ struct PlayView: View {
             onClose: { menu = false },
             // General › Closing the stream: the stop question where the host lets us decide (App.swift)
             onExit: { model.askLeave() },
-            exits: { GoLivePill() },
+            exits: {
+                GoLivePill()
+                ClipPill { menu = false }
+            },
             below: { LiveProblem() },
             panel: { guestPanel },
             dock: { guestDock })
