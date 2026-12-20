@@ -90,7 +90,8 @@ else
   sleep 1.5
   shot making
 fi
-logged "A clip's video was made" 240 || { shot failed; fail "no video was made"; }
+# A phone takes seconds; GitHub's emulator up to four minutes
+logged "A clip's video was made" 420 || { shot failed; fail "no video was made"; }
 for _ in $(seq 1 20); do adb shell ls /sdcard/Movies/ControlTogether 2> /dev/null | grep -q mp4 && break; sleep 1; done
 sleep 1
 shot saved

@@ -51,6 +51,10 @@ done
 rm -rf "$appdir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications"
 install -m 755 build_appimage/gui/psrpt-host build_appimage/gui/psrpt-pin-overlay "$appdir/usr/bin/"
+# OpenH264's licence, where it is linked in (scripts/build-ffmpeg.sh)
+if [ -f /usr/share/doc/openh264/copyright ]; then
+	install -D -m 644 /usr/share/doc/openh264/copyright "$appdir/usr/share/doc/openh264/copyright"
+fi
 # Where the build had libwayland-dev (scripts/ci/build-linux.sh): without it KDE's desktop asks on its screen
 if [ -x build_appimage/gui/controltogether-capture ]; then
 	install -m 755 build_appimage/gui/controltogether-capture "$appdir/usr/bin/"

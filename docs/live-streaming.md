@@ -75,7 +75,12 @@ works of:
 | --- | --- |
 | macOS | VideoToolbox (hardware, falls back to Apple's software encoder) |
 | Windows | NVIDIA NVENC, AMD AMF, Media Foundation (Intel and others), Media Foundation in software |
-| Linux | NVIDIA NVENC, VAAPI (Intel, AMD), OpenH264 in software where the build has it |
+| Linux | NVIDIA NVENC, VAAPI (Intel, AMD), OpenH264 in software |
+
+Cisco's OpenH264 (BSD 2-clause) is what a Linux computer without a usable graphics card has. The arm64 AppImage takes the
+system's; the x86_64 one's image has none, so `scripts/build-ffmpeg.sh` builds it from its source, pinned by its checksum
+(from 1.4.0; the releases before had no encoder there). The Linux build makes the clips' test videos with it and stops
+without it.
 
 The sound is AAC, 160 kbit/s, 48 kHz stereo. Everything goes out as FLV over RTMP or
 RTMPS. `PSRPT_LIVE_ENCODER=<name>` forces one encoder, for trying them out.

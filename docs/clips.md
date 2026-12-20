@@ -122,7 +122,7 @@ The preview and the video are drawn by the same code, so what one sees is what o
   stream than into its header, and filler behind the pictures; AMD's on Windows may reorder pictures. Both MP4 writers take the
   stream's own parameter sets, leave the filler out and keep each picture's own time. Checked on the cards themselves with
   `cliprender-test` (Windows' Qt has no "offscreen": set `QT_QPA_PLATFORM=windows` there).
-- **What it needs.** The page: a browser with WebCodecs and an H.264 encoder (tried in Chromium and in macOS's WebKit;
+- **What it needs.** A computer: nothing; without a usable graphics card the video is made in software, which takes longer. The page: a browser with WebCodecs and an H.264 encoder (tried in Chromium and in macOS's WebKit;
   Firefox not yet; Safari before 26 has no sound for pages at all, so its clips have none either); where there is none, "Save clip" stays away and the settings say why. iPhones and iPads: iOS 16.4. Android: a current
   System WebView.
 
