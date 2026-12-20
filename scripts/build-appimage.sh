@@ -51,6 +51,12 @@ if [ -x build_appimage/test/qmllists-unit ]; then build_appimage/test/qmllists-u
 
 DESTDIR="${appdir}" ninja -C build_appimage install
 
+# OpenH264 is linked in where scripts/build-ffmpeg.sh built it: its licence goes along, beside those of the libraries
+# linuxdeploy takes in
+if [ -f /usr/share/doc/openh264/copyright ]; then
+    install -D -m 644 /usr/share/doc/openh264/copyright "${appdir}/usr/share/doc/openh264/copyright"
+fi
+
 # linuxdeploy does not reliably pick up libSDL3 when it is only required through
 # the packaged sdl2-compat shim. Stage both SDL runtimes explicitly so the
 # resulting AppImage can load the controller backend without host SDL3.

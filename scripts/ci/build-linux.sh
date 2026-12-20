@@ -35,17 +35,17 @@ fi
 ARCH="$(uname -m)"
 echo "== Building ControlTogether $VERSION for linux-$ARCH"
 
-# Going live without a hardware encoder: Cisco's OpenH264, where the image's distribution
-# has it (scripts/build-ffmpeg.sh uses it when pkg-config finds it)
+# Going live and clips without a hardware encoder: Cisco's OpenH264, where the image's distribution
+# has it; elsewhere scripts/build-ffmpeg.sh builds it
 if command -v apt-get >/dev/null; then
 	DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libopenh264-dev >/dev/null 2>&1 \
 		|| { apt-get update -qq >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libopenh264-dev >/dev/null 2>&1; } \
-		|| echo "note: libopenh264-dev is not available, going live will need a hardware encoder"
+		|| true
 fi
 
 # Sharing a game on this computer: PipeWire's headers (the library itself is the system's,
 # opened when needed, so the AppImage does not bundle it)
-if command -v apt-get >/dev/null; then
+if command -v apt-get >/dev/null && ! pkg-config --exists libpipewire-0.3; then
 	DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libpipewire-0.3-dev >/dev/null 2>&1 \
 		|| { apt-get update -qq >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libpipewire-0.3-dev >/dev/null 2>&1; } \
 		|| echo "note: libpipewire-0.3-dev is not available, sharing a game on this computer will be off"
@@ -123,6 +123,13 @@ echo "== The room's music player"
 QT_QPA_PLATFORM=offscreen build_appimage/gui/musicfiles-test
 echo "== The controller press sounds"
 build_appimage/gui/presssounds-test
+
+echo "== Clips: cut, drawn and made a video without a graphics card"
+# No graphics card in a build container: this is OpenH264's. "skipped" would mean there is no encoder at all
+for t in cliprender-test clips-test; do
+	QT_QPA_PLATFORM=offscreen build_appimage/gui/$t > "build_appimage/$t.log" 2>&1 || { cat "build_appimage/$t.log"; exit 1; }
+	grep -E " with lib|checks, 0 failed" "build_appimage/$t.log" || { cat "build_appimage/$t.log"; echo "error: $t had no encoder" >&2; exit 1; }
+done
 
 echo "== Checking the QML with Qt ${QT_VERSION:-} (docs/releasing.md, \"Checking the QML\")"
 # The Windows build uses this Qt too, and neither build starts the app's window: QML that only a

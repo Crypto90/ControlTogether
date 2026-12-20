@@ -73,17 +73,11 @@ FFMPEG_LIVE_FLAGS+=(
     --enable-demuxer=flac,mp3,ogg,wav,mov,aac
     --enable-parser=flac,mpegaudio,opus,vorbis,aac
 )
-# Cisco's OpenH264 for computers without a hardware encoder, where the system has it
-if pkg-config --exists openh264
-then
-    FFMPEG_LIVE_FLAGS+=(--enable-libopenh264 --enable-encoder=libopenh264)
-else
-    echo "note: openh264 not found, live streaming needs a hardware encoder (VAAPI or NVENC)" >&2
-fi
-
 # FFmpeg's VP8 (the WebP decoder takes it: the nameplates' pictures, gui/src/liveplateart.cpp) needs NASM
 # 2.15 or newer; an older system's (the AppImage image's Ubuntu 20.04 has 2.14) is replaced by 2.16.03
 # built here from its source, its SHA-256 the one Homebrew's formula has for it too
+# (Their servers are away for a moment now and then: tried again for about two minutes)
+AGAIN=(--retry 8 --retry-connrefused --retry-delay 15 --connect-timeout 20)
 NASM_VERSION=2.16.03
 NASM_SHA256=1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148
 nasm_new_enough() {
@@ -93,13 +87,39 @@ if [ "$(uname -m)" = "x86_64" ] && ! nasm_new_enough
 then
     echo "== NASM $NASM_VERSION (the system's is too old for FFmpeg's VP8)"
     (
-        curl -fsSL -o nasm.tar.xz "https://www.nasm.us/pub/nasm/releasebuilds/$NASM_VERSION/nasm-$NASM_VERSION.tar.xz" \
+        curl -fsSL "${AGAIN[@]}" -o nasm.tar.xz "https://www.nasm.us/pub/nasm/releasebuilds/$NASM_VERSION/nasm-$NASM_VERSION.tar.xz" \
             && echo "$NASM_SHA256  nasm.tar.xz" | sha256sum -c - \
             && tar xf nasm.tar.xz && cd "nasm-$NASM_VERSION" \
             && ./configure --prefix="$ROOT/nasm" >/dev/null && make -j"$(nproc)" >/dev/null && make install >/dev/null
     ) || exit 1
     export PATH="$ROOT/nasm/bin:$PATH"
     nasm_new_enough || { echo "error: NASM $NASM_VERSION did not build" >&2; exit 1; }
+fi
+
+# Cisco's OpenH264 (BSD 2-clause), the encoder for computers without a usable graphics card: going live and clips'
+# videos have no other one there. Where the system has none (Ubuntu 20.04, the x86_64 AppImage's image: every release up
+# to 1.3.9 went without), it is built here from its source, its SHA-256 the one Homebrew's formula has for it too.
+# Its x86 code needs the NASM above
+OPENH264_VERSION=2.7.0
+OPENH264_SHA256=5178775c8b440073e70920e97d195efff721c0e56d0a78cc82c919e95d54924d
+if [ "$(uname -s)" = "Linux" ] && ! pkg-config --exists openh264
+then
+    echo "== OpenH264 $OPENH264_VERSION (the system has none)"
+    (
+        curl -fsSL "${AGAIN[@]}" -o openh264.tar.gz "https://github.com/cisco/openh264/archive/refs/tags/v$OPENH264_VERSION.tar.gz" \
+            && echo "$OPENH264_SHA256  openh264.tar.gz" | sha256sum -c - \
+            && tar xf openh264.tar.gz && cd "openh264-$OPENH264_VERSION" \
+            && make -j"$(nproc)" PREFIX=/usr BUILDTYPE=Release install-static >openh264.log 2>&1 \
+            && install -D -m 644 LICENSE /usr/share/doc/openh264/copyright \
+            || { tail -20 openh264.log 2>/dev/null; exit 1; }
+    ) || exit 1
+    pkg-config --exists openh264 || { echo "error: OpenH264 $OPENH264_VERSION did not build" >&2; exit 1; }
+fi
+if pkg-config --exists openh264
+then
+    FFMPEG_LIVE_FLAGS+=(--enable-libopenh264 --enable-encoder=libopenh264)
+else
+    echo "note: openh264 not found, live streaming needs a hardware encoder" >&2
 fi
 
 git clone https://github.com/FFmpeg/FFmpeg.git ffmpeg --depth 1 -b $TAG && cd ffmpeg || exit 1
@@ -116,6 +136,10 @@ for c in HEVC_VAAPI_ENCODER AV1_DECODER
 do
     grep -qE "^#define CONFIG_${c} 1" config_components.h || { echo "error: FFmpeg was configured without ${c}" >&2; exit 1; }
 done
+if [ "$(uname -s)" = "Linux" ]
+then
+    grep -qE "^#define CONFIG_LIBOPENH264_ENCODER 1" config_components.h || { echo "error: FFmpeg was configured without OpenH264" >&2; exit 1; }
+fi
 if [ "${#FFMPEG_NV_CODEC_FLAGS[@]}" -gt 0 ]
 then
     grep -qE "^#define CONFIG_HEVC_NVENC_ENCODER 1" config_components.h || { echo "error: FFmpeg was configured without HEVC_NVENC_ENCODER" >&2; exit 1; }
