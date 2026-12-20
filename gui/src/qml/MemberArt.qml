@@ -17,12 +17,15 @@ Item {
     /** The newest looks' pictures (their preview addresses), newest first. */
     property var pictures: []
     property bool running: false
+    /** Without the card's own light behind it (the shop's stage has one). */
+    property bool bare: false
 
     implicitHeight: 96
     clip: true
 
     // A soft light from the top, as the page's
     Rectangle {
+        visible: !art.bare
         anchors.fill: parent
         radius: 12
         gradient: Gradient {

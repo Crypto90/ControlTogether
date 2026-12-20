@@ -187,3 +187,40 @@ test('memberships for a time, to give or paid once: each tier with its lengths, 
   // Nobody has it already, whatever they own: a supporter can be given more time, and can give it away
   assert.equal(S.mineOf(items, 'member:supporter-3', { owns: () => true, supporter: true }), '');
 });
+
+test('the right side shows every piece of a look and which ones the chosen way holds', () => {
+  const options = S.lookPage(items, 'lighthouse');
+  const of = (what) => S.stagePieces(options, what).map((p) => `${p.key}${p.inside ? '+' : '-'}`).join(' ');
+  // This list has no entrance for it: no tile for one
+  assert.deepEqual(S.stagePieces(options, 'set:lighthouse').map((p) => p.what),
+    ['set:lighthouse', 'look:lighthouse', 'skin:harbour-light', 'plate:lighthouse', 'emotes:lighthouse']);
+  assert.equal(of('set:lighthouse'), 'set+ look+ skin+ plate+ emotes+');
+  assert.equal(of('lookskin:lighthouse'), 'set- look+ skin+ plate- emotes-');
+  assert.equal(of('look:lighthouse'), 'set- look+ skin- plate- emotes-');
+  assert.equal(of('plate:lighthouse'), 'set- look- skin- plate+ emotes-');
+  assert.equal(of('emotes:lighthouse'), 'set- look- skin- plate- emotes+');
+  const entrance = catalogue(list, pieces.concat([{ kind: 'entrance', id: 'lighthouse', name: 'Lighthouse', look: 'lighthouse' }]));
+  const all = S.stagePieces(S.lookPage(entrance, 'lighthouse'), 'entrance:lighthouse');
+  assert.deepEqual(all.filter((p) => p.inside).map((p) => p.what), ['entrance:lighthouse']);
+  // One thing alone has no row of pieces
+  assert.deepEqual(S.stagePieces([{ what: 'look:noir' }], 'look:noir'), []);
+  assert.deepEqual(S.stagePieces([], 'skin:walnut'), []);
+  // The stage starts at what was chosen
+  assert.deepEqual(['set:a', 'lookskin:a', 'look:a', 'plate:a', 'emotes:a', 'entrance:a', 'skin:a', 'four'].map(S.stageStart),
+    ['set', 'look', 'look', 'plate', 'emotes', 'entrance', 'skin', 'four']);
+  // Every way but the whole set holds only pieces that are there, the whole set all of them
+  for (const p of S.PIECES) assert.ok(p.ways.includes('set') && p.name && p.line, p.key);
+});
+
+test('one\'s own shop speaks to oneself, a gift shop of the friend', () => {
+  for (const what of ['skin:walnut', 'four']) {
+    const it = items.find((i) => i.what === what);
+    assert.match(it.line, /their/);
+    assert.doesNotMatch(S.ownWords(it.line), /their/);
+  }
+  const line = (o) => S.shelves(items, o).find((s) => s.key === 'skins').cards.find((c) => c.what === 'skin:walnut').line;
+  assert.equal(line({}), 'A controller skin, yours for good');
+  assert.equal(line({ friend: true }), 'A controller skin, theirs for good');
+  for (const p of S.PIECES) assert.doesNotMatch(S.theirWords(p.line), /\b(you|your)\b/i, p.key);
+  for (const m of S.MEMBERSHIPS) for (const words of m.points) assert.doesNotMatch(S.theirWords(words), /\b(you|your)\b/i, words);
+});

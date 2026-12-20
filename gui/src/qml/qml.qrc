@@ -45,6 +45,7 @@
     <file>LookSetStage.qml</file>
     <file>LookShowcase.qml</file>
     <file>MemberArt.qml</file>
+    <file>ShopStage.qml</file>
     <file>LookSetPieces.qml</file>
     <file>SupportNotice.qml</file>
     <file>EmoteWheel.qml</file>
