@@ -1054,22 +1054,31 @@ C.ModalDialog {
                     rowSpacing: 7
                     verticalItemAlignment: Grid.AlignVCenter
 
-                    Item { width: who.nameWidth - 8; height: 14 }
+                    Item { width: who.nameWidth; height: 14 }
                     Repeater {
                         model: who.things
-                        Text {
+                        Item {
+                            id: column
                             required property var modelData
                             width: 46
-                            horizontalAlignment: Text.AlignHCenter
-                            text: modelData.title
-                            font.pixelSize: 10
-                            font.bold: true
-                            color: C.Theme.textDim
+                            height: 14
+                            Text {
+                                anchors.centerIn: parent
+                                width: 54
+                                horizontalAlignment: Text.AlignHCenter
+                                text: column.modelData.title
+                                font.pixelSize: 10
+                                // A system's wide letters (Linux) must not run into the next column's
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 7
+                                font.bold: true
+                                color: C.Theme.textDim
+                            }
                         }
                     }
                     Text {
                         visible: dialog.players.length > 1
-                        width: who.nameWidth - 8
+                        width: who.nameWidth
                         text: qsTr("Everybody")
                         font.pixelSize: 15
                         font.weight: Font.ExtraBold
