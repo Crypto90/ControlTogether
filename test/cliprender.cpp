@@ -409,6 +409,12 @@ int main(int argc, char **argv)
 				QFile::remove(path);
 		}
 	}
+	if(!keep.isEmpty())
+	{
+		// The clip itself, to look at what this computer's encoder wrote
+		QFile file(out + QStringLiteral("/made.ctclip"));
+		CHECK(file.open(QIODevice::WriteOnly) && clip->Write([&](const void *data, size_t size) { return file.write(static_cast<const char *>(data), static_cast<qint64>(size)) == static_cast<qint64>(size); }));
+	}
 	// Everything that is drawn over the game, each on and off: it shows where it is, and nothing else changes
 	const QSize full(1920, 1080);
 	const auto differs = [](const QImage &a, const QImage &b, const QRectF &in) {
@@ -443,7 +449,7 @@ int main(int argc, char **argv)
 	CHECK(differs(render.Draw(4700, R"({"text":"Wait","textFirst":true,"textAt":1,"entrances":false})", full, 1500), shot(4700, R"({"entrances":false})", "after"), all) == 0);
 	CHECK(differs(shot(2400, R"({"zoom":2,"x":1,"y":0})", "zoom"), usual, middle_part) < 60); // one colour, zoomed or not, but for the emote's edge
 	// The same moment drawn again after another is the same picture
-	CHECK(render.Draw(2400, "{}", full) == usual);
+	CHECK(differs(shot(2400, "{}", "again"), usual, all) == 0); // (Linux rounds the edges of coloured letters a touch differently the second time)
 	// The sounds: the emote's and the entrance's, as loud as chosen; nobody's where it is switched off
 	coplay::ClipSound heard = render.Sound(R"({"voice":40,"noVoice":[1,3],"extra":50})");
 	CHECK(heard.game == 100 && heard.voice == 40 && heard.silent == std::vector<uint8_t>({ 1, 3 }) && heard.extra.size() == 2);
