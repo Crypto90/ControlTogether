@@ -54,6 +54,20 @@ object HostNative {
     external fun roomLinkUrl(name: ByteArray): ByteArray
     external fun roomLinksServer(): ByteArray
 
+    // A streamer's viewer queue (ctroom.h, docs/viewer-queue.md): on only with a relay (the state's queue "allowed")
+    external fun queueOn(host: Long, on: Boolean)
+    /** How it works: any of {"seats","turnMinutes","skipAbsent","open","mic","camera","chat"} (JSON, UTF-8). */
+    external fun queueSet(host: Long, json: ByteArray)
+    external fun queueRoundOver(host: Long)
+    external fun queueKeepRound(host: Long)
+    /** Takes a viewer out of the line, or ends its turn. */
+    external fun queueRemove(host: Long, entry: ByteArray)
+    /** What one viewer may use: which 0 microphone, 1 webcam, 2 chat. */
+    external fun queueOwn(host: Long, entry: ByteArray, which: Int, on: Boolean)
+    /** The player menu, in every room: this guest's webcam / chat passed on, or not. */
+    external fun camBlocked(host: Long, slot: Int, blocked: Boolean)
+    external fun chatBlocked(host: Long, slot: Int, blocked: Boolean)
+
     /** What each guest's line shows until the host chooses: route, round trip, arriving frame rate, loss. */
     const val GUEST_DEFAULT = 1 or 2 or 8 or 128
 
@@ -128,6 +142,28 @@ data class GuestStat(
 class HostKeep(context: Context) {
     private val prefs = context.getSharedPreferences("controltogether", Context.MODE_PRIVATE)
 
+    /**
+     * The viewer queue's settings (ct_host_queue_set), kept for the next time: viewers at once, a turn's length
+     * (0 no limit), skip who isn't there, and what everybody from the queue may use. A phone reads no Twitch chat:
+     * nobody's Twitch name is proven, so "Only with a Twitch name" and "Subscribers first" are off.
+     */
+    fun queueJson(): String = org.json.JSONObject()
+        .put("seats", prefs.getInt("queue_seats", 1)).put("turnMinutes", prefs.getInt("queue_turn_minutes", 0))
+        .put("skipAbsent", prefs.getBoolean("queue_skip_absent", true)).put("twitchOnly", false).put("subscribersFirst", false)
+        .put("mic", prefs.getBoolean("queue_mic", false)).put("camera", prefs.getBoolean("queue_camera", false))
+        .put("chat", prefs.getBoolean("queue_chat", true)).toString()
+
+    fun keepQueue(choices: org.json.JSONObject) {
+        val e = prefs.edit()
+        if (choices.has("seats")) e.putInt("queue_seats", choices.optInt("seats", 1))
+        if (choices.has("turnMinutes")) e.putInt("queue_turn_minutes", choices.optInt("turnMinutes"))
+        if (choices.has("skipAbsent")) e.putBoolean("queue_skip_absent", choices.optBoolean("skipAbsent", true))
+        if (choices.has("mic")) e.putBoolean("queue_mic", choices.optBoolean("mic"))
+        if (choices.has("camera")) e.putBoolean("queue_camera", choices.optBoolean("camera"))
+        if (choices.has("chat")) e.putBoolean("queue_chat", choices.optBoolean("chat", true))
+        e.apply()
+    }
+
     /** Who plays when one plays at a time: 0 Whoever picks up, 1 You decide, 2 Taking turns. */
     var turnPolicy: Int
         get() = prefs.getInt("turn_policy", 0)
@@ -179,7 +215,10 @@ object RoomLinks {
         return runCatching { JSONObject(text) }.getOrDefault(JSONObject())
     }
 
-    /** The invite a room link leads to now; throws with the desktop's words when it leads nowhere. */
+    /**
+     * The invite a room link leads to now, or "#q=<id>" while its streamer's viewer queue is on (docs/viewer-queue.md:
+     * no invite then, one gets in line instead, QueueWait.inLink); throws with the desktop's words when it leads nowhere.
+     */
     fun resolve(name: String): String {
         val o = runCatching {
             val c = URL(HostNative.text(HostNative.roomLinksServer()) + "?v=1&name=" + URLEncoder.encode(name, "UTF-8")).openConnection() as HttpURLConnection
@@ -197,6 +236,9 @@ object RoomLinks {
                 }
             )
         }
+        // The streamer's viewer queue is on: in line first, the room with a ticket when it is one's turn
+        val queue = o.optString("queue")
+        if (Regex("[0-9a-f]{16}").matches(queue)) return "#q=$queue"
         val invite = o.optString("invite")
         if (!o.optBoolean("live") || invite.isEmpty())
             throw IllegalStateException("Nobody hosts on the room link \"$name\" right now. Try again when they have started.")

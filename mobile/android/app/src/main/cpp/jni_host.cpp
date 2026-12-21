@@ -137,4 +137,18 @@ JNIEXPORT jbyteArray JNICALL FN(roomLinksServer)(JNIEnv *env, jobject)
 	return Bytes(env, Sized([&](char *out, size_t size) { return ct_room_links_server(out, size); }));
 }
 
+// ---- a streamer's viewer queue (docs/viewer-queue.md), and the player menu's webcam and chat
+
+JNIEXPORT void JNICALL FN(queueOn)(JNIEnv *, jobject, jlong h, jboolean on) { ct_host_queue_on(H(h), on ? 1 : 0); }
+JNIEXPORT void JNICALL FN(queueSet)(JNIEnv *env, jobject, jlong h, jbyteArray json) { ct_host_queue_set(H(h), Text(env, json).c_str()); }
+JNIEXPORT void JNICALL FN(queueRoundOver)(JNIEnv *, jobject, jlong h) { ct_host_queue_round_over(H(h)); }
+JNIEXPORT void JNICALL FN(queueKeepRound)(JNIEnv *, jobject, jlong h) { ct_host_queue_keep_round(H(h)); }
+JNIEXPORT void JNICALL FN(queueRemove)(JNIEnv *env, jobject, jlong h, jbyteArray entry) { ct_host_queue_remove(H(h), Text(env, entry).c_str()); }
+JNIEXPORT void JNICALL FN(queueOwn)(JNIEnv *env, jobject, jlong h, jbyteArray entry, jint which, jboolean on)
+{
+	ct_host_queue_own(H(h), Text(env, entry).c_str(), which, on ? 1 : 0);
+}
+JNIEXPORT void JNICALL FN(camBlocked)(JNIEnv *, jobject, jlong h, jint slot, jboolean blocked) { ct_host_set_cam_blocked(H(h), slot, blocked ? 1 : 0); }
+JNIEXPORT void JNICALL FN(chatBlocked)(JNIEnv *, jobject, jlong h, jint slot, jboolean blocked) { ct_host_set_chat_blocked(H(h), slot, blocked ? 1 : 0); }
+
 } // extern "C"

@@ -1315,6 +1315,9 @@ JNIEXPORT jboolean JNICALL FN(setPlate)(JNIEnv *env, jobject, jlong h, jstring i
 
 JNIEXPORT jstring JNICALL FN(nameplateIds)(JNIEnv *env, jobject) { return env->NewStringUTF(ct_nameplate_ids()); }
 
+/** The one-time ticket a streamer's viewer queue gave us when it called us (ct_session_set_ticket), before connecting. */
+JNIEXPORT void JNICALL FN(setTicket)(JNIEnv *env, jobject, jlong h, jstring ticket) { ct_session_set_ticket(From(h)->session, Str(env, ticket).c_str()); }
+
 /** Our entrance, with its proof among the kept ones or as a supporter (ct_session_set_entrance). */
 JNIEXPORT jboolean JNICALL FN(setEntrance)(JNIEnv *env, jobject, jlong h, jstring id, jstring proofs, jbyteArray seed)
 {

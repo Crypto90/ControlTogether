@@ -75,7 +75,7 @@ internal fun ChatPanel(
     modifier: Modifier = Modifier.fillMaxHeight().width(380.dp),
 ) {
     val room by session.room.collectAsState()
-    ChatPanel(session, room?.you ?: -1, room?.players ?: emptyList(), onClose, modifier)
+    ChatPanel(session, room?.you ?: -1, room?.players ?: emptyList(), onClose, modifier, closed = room?.rights?.chat == false)
 }
 
 /** The chat of a room we joined or host (`you`: our slot, 0 for the host; `players`: names, pictures, who read it). */
@@ -87,6 +87,8 @@ internal fun ChatPanel(
     players: List<Player>,
     onClose: (() -> Unit)?,
     modifier: Modifier = Modifier.fillMaxHeight().width(380.dp),
+    /** The host has turned the chat off for us: the field is closed (what we wrote would go to nobody). */
+    closed: Boolean = false,
 ) {
     val chat by chatRoom.chatLines.collectAsState()
     val marks by chatRoom.chatMarks.collectAsState()
@@ -202,7 +204,9 @@ internal fun ChatPanel(
             }
             ChatInput(
                 focus = if (overlay) field else null,
-                placeholder = if (players.size > 1 || players.isEmpty()) "Message everybody…" else "Chat works once somebody joins",
+                placeholder = if (closed) "The host has turned the chat off for you"
+                    else if (players.size > 1 || players.isEmpty()) "Message everybody…" else "Chat works once somebody joins",
+                enabled = !closed,
                 names = players.filter { it.slot != you }.map { it.name },
                 onSend = { text -> chatRoom.chatSay(text, replyTo?.seq ?: 0); replyTo = null },
             )

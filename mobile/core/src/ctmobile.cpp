@@ -152,6 +152,9 @@ std::string StateJson(const SessionState &s, const PictureState *picture)
 	j += ",\"gcSwitching\":" + std::to_string(s.stream.gc_switching);
 	j += ",\"gcModeForGuests\":" + std::to_string(s.stream.gc_mode_for_guests);
 	j += ",\"desktop\":" + std::string(Bool(s.desktop));
+	// What the host lets us do (from 1.5.0): the webcam off and the chat closed where not; from a streamer's viewer queue
+	j += ",\"rights\":{\"camera\":" + std::string(Bool(!(s.rights & kRightNoCamera))) + ",\"chat\":" + Bool(!(s.rights & kRightNoChat))
+		+ ",\"queue\":" + Bool(s.rights & kRightFromQueue) + "}";
 	if(s.has_control)
 	{
 		const ControlState &c = s.control;
@@ -872,6 +875,8 @@ void ct_session::OnDisconnected(Client *from, DisconnectReason reason)
 		case DisconnectReason::Kicked: r = CT_END_REMOVED; break;
 		case DisconnectReason::Timeout: r = CT_END_LOST; break;
 		case DisconnectReason::HostReconnecting: r = CT_END_HOST_RECONNECTING; break;
+		// From a streamer's viewer queue: the turn is over, nothing went wrong (never joined again by itself)
+		case DisconnectReason::TurnOver: r = CT_END_TURN_OVER; break;
 	}
 	cb.ended(cb.user, r);
 }
@@ -1324,6 +1329,17 @@ int ct_session_set_network(ct_session *s, int meet, const char *stun)
 		s->config.meet.stun_servers = { server };
 	}
 	return 1;
+}
+
+void ct_session_set_ticket(ct_session *s, const char *ticket)
+{
+	if(!s || s->C())
+		return; // only before joining: it goes in the Hello
+	std::string t = ticket ? ticket : "";
+	if(t.size() > kMaxTicketLength)
+		t.clear(); // none of a queue's: the host would refuse it anyway
+	std::lock_guard<std::mutex> lock(s->choice_mutex);
+	s->config.ticket = t;
 }
 
 void ct_session_set_controller_only(ct_session *s, int on)

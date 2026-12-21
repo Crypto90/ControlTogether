@@ -155,6 +155,8 @@ fun ColumnScope.HostRoomPanel(
     }
     // Each by who knocks: after Let in the remote does not land on the next one's button unseen
     room.pending.forEach { k -> androidx.compose.runtime.key(k.id) { KnockCard(k, host) } }
+    // A streamer's viewers line up and play in turns (ViewerQueue.kt)
+    ViewerQueueRow(host, room.queue)
 
     // Just talk: there is no game to control
     if (!host.talk) HowEverybodyPlays(host, room)
@@ -381,6 +383,13 @@ private fun PlayerEntries(
     SmEntry(if (muted) "Hear $name again" else "Mute $name for me", icon = if (muted) "headphones" else "speaker-off") { close(); host.muteHere(p.slot, !muted) }
     SmEntry(if (silenced) "Let everybody hear them again" else "Mute for everybody", icon = if (silenced) "mic" else "mic-off") {
         close(); host.silence(p.slot, !silenced)
+    }
+    // Their webcam and what they write, passed on or not (the host drops them itself)
+    SmEntry(if (p.camBlocked) "Let everybody see their webcam" else "Webcam off for everybody", icon = "camera") {
+        close(); host.camBlocked(p.slot, !p.camBlocked)
+    }
+    SmEntry(if (p.chatBlocked) "Let them write in the chat" else "Chat off for them", icon = "chat") {
+        close(); host.chatBlocked(p.slot, !p.chatBlocked)
     }
     if (hasStats) SmEntry("Their numbers", icon = "stats") { close(); onStats() }
     SmMenuLine()

@@ -46,6 +46,8 @@ object Native {
      * ("" for Pop in); false if neither proof nor supporter (none is sent: one arrives in Pop in).
      */
     external fun setEntrance(handle: Long, id: String, proofs: String, seed: ByteArray): Boolean
+    /** The one-time ticket a streamer's viewer queue gave us when it called us (ct_session_set_ticket), before connecting. */
+    external fun setTicket(handle: Long, ticket: String)
     /** Bring your friends: [installation key, signature] of "psrpt-vouch1 <r>" (ct_vouch_sign), or null for a malformed code. */
     external fun vouchSign(seed: ByteArray, r: String): Array<String>?
     /** The nameplates' ids, comma-separated, in their order (ct_nameplate_ids). */
@@ -313,6 +315,8 @@ object Native {
     const val END_REMOVED = 1
     const val END_LOST = 2
     const val END_HOST_RECONNECTING = 3
+    /** We came from a streamer's viewer queue and our turn is over (CT_END_TURN_OVER): "Get in line again", never joined again by itself. */
+    const val END_TURN_OVER = 4
 }
 
 /** What the native side tells a session; called from its threads. Texts come as UTF-8 bytes. */

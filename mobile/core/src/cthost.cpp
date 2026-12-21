@@ -14,6 +14,7 @@
 #include "ctlive_internal.h"
 #include "ctemotes.h"
 #include "ctnight_internal.h"
+#include "ctqueue_internal.h"
 
 #include <coplay/desktop.h>
 #include <coplay/friends_crypto.h>
@@ -451,6 +452,8 @@ struct ct_host
 	std::atomic<int> guest_count{0};
 	std::string twitch; // ct_host_set_twitch: ours for the room list, first in it
 	std::shared_ptr<HostExtras> extras = NewHostExtras();
+	/** A streamer's viewer queue (ctqueue.cpp): off until ct_host_queue_on. */
+	std::shared_ptr<ctqueue::Queue> queue = ctqueue::NewQueue(this);
 
 	// What friends get to join, made at the start (and again when the relay falls back)
 	std::string address;
@@ -636,7 +639,9 @@ struct ct_host
 			j += ",\"helpSteps\":" + StepsJson(FriendUnreachedSteps(Facts(host->Port(), config.web.enabled ? config.web.port : 0)))
 				+ ",\"helpMessage\":" + Js(FriendUnreachedMessage(link));
 		}
-		j += ExtrasState(this) + "}";
+		j += ExtrasState(this);
+		// The viewer queue: how it works, who plays, who waits (ctroom.h)
+		j += ctqueue::StateJson(*queue, ctinternal::HostQueueRoom(this)) + "}";
 		cb.state(cb.user, j.c_str());
 	}
 
@@ -1575,6 +1580,8 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 		self->SendBlobs();
 		self->SendState();
 		self->RoomChanged();
+		// Who of the viewer queue came in, or left (its thread looks)
+		ctqueue::GuestsChanged(*self->queue);
 	};
 	hcb.on_pending_changed = [self] {
 		self->SendState();
@@ -1937,6 +1944,8 @@ void ct_host_free(ct_host *h)
 		if(g_emote_host == h)
 			g_emote_host = nullptr;
 	}
+	// Everybody from the viewer queue leaves while the room is still there, and the queue server forgets it
+	ctqueue::Stop(*h->queue);
 	ctlive::SourceGone(h);
 	ctclip::PeopleGone();
 	ExtrasStop(h);
@@ -1991,6 +2000,8 @@ std::string ct_host::PlayerJson(const GuestInfo &g)
 	// once its file is here and checked (it comes as a blob, SendBlobs)
 	const PlayerLook &look = g.look;
 	return std::string(",\"silenced\":") + Bool((g.media & kMediaSilenced) != 0) + ",\"keyMouse\":" + Bool(g.key_mouse)
+		// The player menu's webcam and chat (in every room), and whether it came from the viewer queue
+		+ ",\"camBlocked\":" + Bool(g.cam_blocked) + ",\"chatBlocked\":" + Bool(g.chat_blocked) + ",\"fromQueue\":" + Bool(!g.ticket.empty())
 		+ ",\"look\":{\"kind\":" + std::to_string(static_cast<int>(look.kind)) + ",\"colour\":" + Js(look.colour)
 		+ ",\"colourDs4\":" + Js(look.colour_ds4) + ",\"colourXb\":" + Js(look.colour_xb)
 		+ ",\"skin\":\"" + (look.kind == LookKind::Skin ? BlobHex(look.skin) : std::string()) + "\"}";
@@ -2313,6 +2324,22 @@ void ct_host_set_silenced(ct_host *h, int slot, int silenced)
 	if(!h || !h->host || slot <= 0 || slot > 255)
 		return;
 	h->host->SetGuestSilenced(static_cast<uint8_t>(slot), silenced != 0);
+	h->SendState();
+}
+
+void ct_host_set_cam_blocked(ct_host *h, int slot, int blocked)
+{
+	if(!h || !h->host || slot <= 0 || slot > 255)
+		return;
+	h->host->SetGuestCamBlocked(static_cast<uint8_t>(slot), blocked != 0);
+	h->SendState();
+}
+
+void ct_host_set_chat_blocked(ct_host *h, int slot, int blocked)
+{
+	if(!h || !h->host || slot <= 0 || slot > 255)
+		return;
+	h->host->SetGuestChatBlocked(static_cast<uint8_t>(slot), blocked != 0);
 	h->SendState();
 }
 
@@ -2835,6 +2862,15 @@ std::string LinkUrl(const std::string &name)
 	return page + "r/" + name;
 }
 
+/**
+ * What the room link is sent to lead to, to see when it changed: the invite and the link for web browsers,
+ * or the viewer queue alone (its invite and web empty then: nobody gets into the room without a ticket).
+ */
+std::string LinkKey(const std::string &invite, const std::string &web, const std::string &queue)
+{
+	return queue.empty() ? invite + "\n" + web + "\n" : "\n\n" + queue;
+}
+
 /** One request to the room links, on the link's thread. */
 bool AskLinks(ct_host *h, const std::string &body, std::string &answer)
 {
@@ -2871,6 +2907,13 @@ void LinkLoop(ct_host *h)
 			invite = h->code_invite; // through the meeting point when it is on, else with the address
 			web = h->web_link;
 		}
+		// With the viewer queue on, the link leads to the queue: nobody gets the room's invite without a ticket
+		const std::string queue = ctqueue::Id(*h->queue);
+		if(!queue.empty())
+		{
+			invite.clear();
+			web.clear();
+		}
 		{
 			std::lock_guard<std::mutex> l(h->room_mutex);
 			key = h->supporter_key;
@@ -2889,12 +2932,15 @@ void LinkLoop(ct_host *h)
 			lock.lock();
 			told();
 		}
-		const bool want = !name.empty() && !invite.empty() && !key.empty();
-		if(want && (invite + "\n" + web != x.link_for || SteadyMs() >= next))
+		const bool want = !name.empty() && (!invite.empty() || !queue.empty()) && !key.empty();
+		if(want && (LinkKey(invite, web, queue) != x.link_for || SteadyMs() >= next))
 		{
-			x.link_for = invite + "\n" + web;
-			const std::string form = Form({{"v", "1"}, {"action", "set"}, {"name", name}, {"key", key}, {"invite", invite},
-				{"web", web}, {"spelling", spelling.empty() ? name : spelling}});
+			x.link_for = LinkKey(invite, web, queue);
+			std::vector<std::pair<std::string, std::string>> fields = {{"v", "1"}, {"action", "set"}, {"name", name}, {"key", key},
+				{"invite", invite}, {"web", web}, {"spelling", spelling.empty() ? name : spelling}};
+			if(!queue.empty())
+				fields.push_back({"queue", queue});
+			const std::string form = Form(fields);
 			lock.unlock();
 			std::string answer;
 			const bool got = AskLinks(h, form, answer);
@@ -3044,10 +3090,13 @@ std::string ExtrasState(ct_host *h)
 	j += ",\"paused\":" + Bool(c.flags & kControlPaused) + ",\"mayPass\":" + Bool(c.flags & kControlMayPass);
 	j += ",\"skipAbsent\":" + Bool(c.flags & kControlSkipAbsent) + ",\"noSystemButtons\":" + Bool(c.flags & kControlNoSystemButtons);
 	std::string invite_now;
+	const std::string queue_now = ctqueue::Id(*h->queue);
 	{
 		std::lock_guard<std::mutex> lock(h->mutex);
-		if(!h->code_invite.empty())
-			invite_now = h->code_invite + "\n" + h->web_link;
+		if(!queue_now.empty())
+			invite_now = LinkKey(std::string(), std::string(), queue_now);
+		else if(!h->code_invite.empty())
+			invite_now = LinkKey(h->code_invite, h->web_link, std::string());
 	}
 	std::lock_guard<std::mutex> lock(x.mutex);
 	j += ",\"hostTakesTurns\":" + Bool(x.host_takes_turns) + ",\"order\":[";
@@ -3561,6 +3610,52 @@ namespace ctinternal {
 Host *HostCore(ct_host *h) { return h ? h->host.get() : nullptr; }
 const ct_callbacks &HostAppCallbacks(ct_host *h) { return h->cb; }
 std::string HostName(ct_host *h) { return h ? h->name : std::string(); }
+
+// For the viewer queue (ctqueue_internal.h)
+
+ctqueue::Room HostQueueRoom(ct_host *h)
+{
+	ctqueue::Room r;
+	r.hosting = h->host != nullptr;
+	r.host_name = h->name;
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		r.relay = h->config.relay.Valid() && !h->fell_back;
+		r.twitch = h->twitch;
+		// Called viewers join through the relay: the page's link works in the apps too
+		r.invite = !h->web_link.empty() ? h->web_link : h->code_invite;
+		r.page = h->web_page;
+		r.seats_most = static_cast<int>(h->GuestLimit());
+	}
+	{
+		std::lock_guard<std::mutex> lock(h->room_mutex);
+		r.title = h->room.game.empty() ? h->room.title : h->room.game;
+	}
+	{
+		std::lock_guard<std::mutex> lock(h->extras->mutex);
+		if(h->extras->link_live && !h->extras->link_name.empty())
+			r.room_link = LinkUrl(h->extras->link_name);
+	}
+	return r;
+}
+
+ctqueue::Queue &HostQueue(ct_host *h) { return *h->queue; }
+
+void HostSendState(ct_host *h)
+{
+	if(h)
+		h->SendState();
+}
+
+void HostPokeLink(ct_host *h)
+{
+	HostExtras &x = *h->extras;
+	{
+		std::lock_guard<std::mutex> lock(x.mutex);
+		x.link_poke = true;
+	}
+	x.link_wake.notify_all();
+}
 
 } // namespace ctinternal
 
