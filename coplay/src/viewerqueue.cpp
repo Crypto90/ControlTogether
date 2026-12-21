@@ -489,4 +489,101 @@ void ViewerQueue::Trim()
 	}
 }
 
+std::string QueueJsonString(const std::string &s)
+{
+	std::string out = "\"";
+	for(unsigned char c : s)
+	{
+		switch(c)
+		{
+			case '"': out += "\\\""; break;
+			case '\\': out += "\\\\"; break;
+			case '\n': out += "\\n"; break;
+			case '\r': out += "\\r"; break;
+			case '\t': out += "\\t"; break;
+			default:
+				if(c < 0x20)
+				{
+					static const char hex[] = "0123456789abcdef";
+					out += "\\u00";
+					out += hex[c >> 4];
+					out += hex[c & 15];
+				}
+				else
+					out += static_cast<char>(c);
+		}
+	}
+	return out + "\"";
+}
+
+namespace {
+
+const char *JsonBool(bool b) { return b ? "true" : "false"; }
+
+/** One entry as the streamer's window shows it (the desktop's EntryMap, the phones' EntryJson). */
+std::string SharedEntry(const ViewerQueue &q, const QueueEntry &e, uint64_t now_ms, bool clocks)
+{
+	const TicketRights r = q.RightsOf(e);
+	std::string j = "{\"id\":" + QueueJsonString(e.id) + ",\"name\":" + QueueJsonString(e.Shown()) + ",\"code\":" + QueueJsonString(e.code);
+	j += ",\"kind\":" + QueueJsonString(e.kind) + ",\"ready\":" + JsonBool(e.ready) + ",\"twitch\":" + JsonBool(!e.twitch_id.empty());
+	j += std::string(",\"sub\":") + JsonBool(e.badges & kBadgeSubscriber) + ",\"vip\":" + JsonBool(e.badges & kBadgeVip)
+		+ ",\"mod\":" + JsonBool(e.badges & kBadgeModerator);
+	j += std::string(",\"state\":\"") + QueueStateName(e.state) + "\",\"place\":" + std::to_string(q.PlaceOf(e));
+	j += ",\"slot\":" + std::to_string(e.slot) + ",\"away\":" + JsonBool(e.state == QueueState::Playing && e.slot == 0);
+	j += ",\"since\":" + std::to_string(clocks && e.called_ms && now_ms > e.called_ms ? now_ms - e.called_ms : 0);
+	j += std::string(",\"mic\":") + JsonBool(r.microphone) + ",\"camera\":" + JsonBool(r.camera) + ",\"chat\":" + JsonBool(r.chat);
+	j += std::string(",\"ownMic\":") + JsonBool(e.own.microphone >= 0) + ",\"ownCamera\":" + JsonBool(e.own.camera >= 0)
+		+ ",\"ownChat\":" + JsonBool(e.own.chat >= 0) + "}";
+	return j;
+}
+
+} // namespace
+
+std::string QueueStateJson(const ViewerQueue &q, const QueueSettings &settings, const QueueShared &shared, uint64_t now_ms, bool clocks)
+{
+	const QueueSettings &s = shared.on ? q.Settings() : settings;
+	std::string j = std::string("{\"on\":") + JsonBool(shared.on) + ",\"id\":" + QueueJsonString(shared.on ? shared.id : std::string());
+	j += ",\"link\":" + QueueJsonString(shared.link) + ",\"roomLink\":" + JsonBool(shared.room_link);
+	j += ",\"error\":" + QueueJsonString(shared.on ? shared.error : std::string()) + ",\"reached\":" + JsonBool(shared.on && shared.reached);
+	j += ",\"seats\":" + std::to_string(s.seats) + ",\"turnMinutes\":" + std::to_string(s.turn_ms / 60000u);
+	j += std::string(",\"subscribersFirst\":") + JsonBool(s.subscribers_first) + ",\"skipAbsent\":" + JsonBool(s.skip_absent);
+	j += std::string(",\"twitchOnly\":") + JsonBool(s.twitch_only) + ",\"open\":" + JsonBool(shared.on ? s.open : true);
+	j += std::string(",\"mic\":") + JsonBool(s.everybody.microphone) + ",\"camera\":" + JsonBool(s.everybody.camera)
+		+ ",\"chat\":" + JsonBool(s.everybody.chat);
+	j += ",\"round\":" + std::to_string(shared.on ? q.Round() : 0);
+	const uint64_t started = shared.on ? q.RoundStartedMs() : 0;
+	const uint64_t ends = shared.on ? q.RoundEndsMs() : 0;
+	j += ",\"roundStartedAgo\":" + std::to_string(clocks && started && now_ms > started ? now_ms - started : 0);
+	j += ",\"roundLeft\":" + std::to_string(clocks && ends > now_ms ? ends - now_ms : 0);
+	// Whether the round has a clock at all (roundLeft is 0 without clocks)
+	j += std::string(",\"timed\":") + JsonBool(ends != 0);
+	j += ",\"allowed\":" + std::string(JsonBool(shared.allowed)) + ",\"why\":" + QueueJsonString(shared.why_not);
+	j += ",\"seatsMost\":" + std::to_string(shared.seats_most < 1 ? 1 : shared.seats_most);
+	j += ",\"chatOf\":" + QueueJsonString(shared.chat_of);
+	j += ",\"playing\":[";
+	bool first = true;
+	if(shared.on)
+	{
+		for(const QueueEntry *e : q.Players())
+		{
+			j += (first ? "" : ",") + SharedEntry(q, *e, now_ms, clocks);
+			first = false;
+		}
+	}
+	const std::vector<const QueueEntry *> line = shared.on ? q.Line() : std::vector<const QueueEntry *>();
+	j += "],\"lineCount\":" + std::to_string(line.size()) + ",\"line\":[";
+	// As many of the line as fit (a little room is left for the end)
+	first = true;
+	for(size_t i = 0; i < line.size() && i < kQueueSharedLine; i++)
+	{
+		const std::string e = SharedEntry(q, *line[i], now_ms, clocks);
+		if(j.size() + e.size() + 8 > kQueueStateMax)
+			break;
+		j += (first ? "" : ",") + e;
+		first = false;
+	}
+	return j + "]}";
+}
+
 } // namespace coplay
+

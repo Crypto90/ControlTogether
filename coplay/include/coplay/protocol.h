@@ -247,6 +247,18 @@ enum class PacketType : uint8_t
 	ClipUp = 0x39,
 	/** host -> guest, from 1.4.0: somebody saved a clip, the host itself too (ClipNews), to everybody. Like Emote. */
 	Clip = 0x3a,
+	/**
+	 * host -> the guest that runs the viewer queue (SessionState::queue_manager), from 1.4.2: how the queue
+	 * is now (QueueNow), every second while that guest runs it and at each change. Older guests are never
+	 * made to run it, and ignore it.
+	 */
+	QueueNow = 0x3b,
+	/**
+	 * guest -> host, from 1.4.2: the guest that runs the viewer queue presses something, or proves a viewer's
+	 * "!join CODE" from its own Twitch chat (QueueControl). Sent a few times; the host acts on each `seq`
+	 * once, and only from the guest it lets run the queue. Older hosts ignore it.
+	 */
+	QueueControlUp = 0x3c,
 
 	Bye = 0x40,             // both directions
 	BlobRequest = 0x41,     // both directions
@@ -959,6 +971,12 @@ struct SessionState
 	 * kMediaSilenced in the guest's own participant entry, as before.
 	 */
 	uint8_t rights = 0;
+	/**
+	 * From 1.4.2: the slot of the guest the host lets run its viewer queue (docs/viewer-queue.md, "A guest
+	 * runs the queue"), 0 for none: the host runs it itself. To everybody, after the rights, which are
+	 * then written also when there are none. Older guests never read it.
+	 */
+	uint8_t queue_manager = 0;
 };
 
 /** What the host does not let one guest do (SessionState::rights); the host drops it itself. */
@@ -1587,6 +1605,90 @@ inline uint32_t CamFragmentCount(size_t total_size)
 {
 	return total_size == 0 ? 0 : static_cast<uint32_t>((total_size + kCamFragmentSize - 1) / kCamFragmentSize);
 }
+
+// ------------------------------------------------------------------ a guest runs the viewer queue (1.4.2)
+
+/** The largest queue state that travels to the guest that runs the queue (QueueNow::state), in bytes. */
+constexpr size_t kQueueStateMax = 48 * 1024;
+
+/**
+ * How the viewer queue is now, to the guest the host lets run it (PacketType::QueueNow). The queue itself
+ * (who plays, who waits, how it works) is a blob of JSON (QueueStateJson in viewerqueue.h), fetched like a
+ * picture, and made anew only when something in it changes; what goes on by itself (the round's clock,
+ * how long a called viewer has been called) is counted on from `age_ms`.
+ */
+struct QueueNow
+{
+	/** The queue runs. */
+	bool on = false;
+	/** The host's room can have one: it shares through a relay (else `state` says why not). */
+	bool allowed = false;
+	/** How long ago `state` was made: its roundLeft counts down by this, its roundStartedAgo and since up. */
+	uint32_t age_ms = 0;
+	/** QueueStateJson; also while off, for the settings and why it cannot run. */
+	BlobRef state;
+
+	bool operator==(const QueueNow &o) const
+	{
+		return on == o.on && allowed == o.allowed && age_ms == o.age_ms && state.hash == o.state.hash && state.size == o.state.size;
+	}
+	bool operator!=(const QueueNow &o) const { return !(*this == o); }
+};
+
+void WriteQueueNow(ByteWriter &w, const QueueNow &q);
+bool ReadQueueNow(ByteReader &r, QueueNow &q);
+
+/** What the guest that runs the viewer queue presses (QueueControl::action). */
+enum class QueueAction : uint8_t
+{
+	/** The queue on (`on`) or off. */
+	Switch = 1,
+	/** How it works: every field of the settings below at once. */
+	Settings = 2,
+	/** Everybody from the queue leaves, the next ones come in. */
+	RoundOver = 3,
+	/** The same players go on for another round. */
+	KeepRound = 4,
+	/** `entry` leaves the line (or its turn ends). */
+	Remove = 5,
+	/** `entry`'s own microphone (which 0), webcam (1) or chat (2), `on` or not. */
+	Own = 6,
+	/** A viewer typed "!join `entry`" in this guest's Twitch chat: twitch_id, login, name, badges. */
+	Proven = 7,
+	/** This guest reads its Twitch chat for "!join" (`on`) as `login` (its channel), or no longer. */
+	Chat = 8,
+};
+
+/** One press of the guest that runs the viewer queue (PacketType::QueueControlUp). */
+struct QueueControl
+{
+	/** Counts up with each press; the host acts on each number once. */
+	uint32_t seq = 0;
+	QueueAction action = QueueAction::RoundOver;
+	bool on = false;
+	/** Remove, Own: the entry's id; Proven: the code; Chat: the Twitch login. At most 32 bytes. */
+	std::string entry;
+	/** Own: 0 microphone, 1 webcam, 2 chat. */
+	uint8_t which = 0;
+	/** Settings: viewers at once (1 to kRoomGuests) and the length of a turn in minutes (0: no limit, at most 240). */
+	uint8_t seats = 1;
+	uint16_t turn_minutes = 0;
+	bool subscribers_first = true;
+	bool skip_absent = true;
+	bool twitch_only = false;
+	bool open = true;
+	bool microphone = false;
+	bool camera = false;
+	bool chat = true;
+	/** Proven: the viewer's Twitch account (id, login, display name, at most 25 bytes each) and its kBadge* bits. */
+	std::string twitch_id;
+	std::string login;
+	std::string name;
+	uint8_t badges = 0;
+};
+
+void WriteQueueControl(ByteWriter &w, const QueueControl &c);
+bool ReadQueueControl(ByteReader &r, QueueControl &c);
 
 } // namespace coplay
 

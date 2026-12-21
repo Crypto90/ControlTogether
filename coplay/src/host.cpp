@@ -381,6 +381,11 @@ void Host::Fire(Deferred &d)
 		for(const auto &press : d.music_controls)
 			callbacks.on_music_control(std::get<0>(press), std::get<1>(press), std::get<2>(press));
 	}
+	if(callbacks.on_queue_control)
+	{
+		for(const auto &press : d.queue_controls)
+			callbacks.on_queue_control(std::get<0>(press), std::get<1>(press), std::get<2>(press));
+	}
 	if(d.dj_changed && callbacks.on_dj_changed)
 		callbacks.on_dj_changed(d.dj_slot, d.dj_name);
 	if(d.dj_now_changed && callbacks.on_dj_now)
@@ -567,6 +572,9 @@ void Host::RemoveGuest(uint32_t conn_id, Deferred &d, const std::string &why)
 	// Its music, if it played to the room, stops with it
 	if(slot != 0 && slot == dj_slot)
 		EndDj(d, NowMs());
+	// The viewer queue it ran goes back to the host (everybody hears it with the state below)
+	if(slot != 0 && slot == queue_manager)
+		queue_manager = 0;
 	if(g.web_peer)
 		web_closing.emplace_back(g.web_peer, NowMs() + kWebCloseDelayMs);
 	if(g.relay_peer)
@@ -1075,6 +1083,19 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			g.music_control_any = true;
 			g.music_control_seq = c.seq;
 			d.music_controls.emplace_back(g.slot, g.name, c);
+			break;
+		}
+		case PacketType::QueueControlUp: {
+			// Only from the guest the host lets run the viewer queue, and each press once (it comes a few times)
+			QueueControl c;
+			if(!ReadQueueControl(r, c) || !g.confirmed || g.slot == 0 || g.slot != queue_manager)
+				break;
+			if(std::find(g.queue_seqs.begin(), g.queue_seqs.end(), c.seq) != g.queue_seqs.end())
+				break;
+			g.queue_seqs.push_back(c.seq);
+			if(g.queue_seqs.size() > 32)
+				g.queue_seqs.pop_front();
+			d.queue_controls.emplace_back(g.slot, g.name, std::move(c));
 			break;
 		}
 		case PacketType::WakeUp: {
@@ -1665,6 +1686,9 @@ void Host::Tick(uint64_t now_ms, Deferred &d)
 		&& now_ms - music_now_sent_ms >= 2000)
 		SendMusicNow(now_ms);
 	TickFriendCheck(now_ms);
+	// How the viewer queue is, to the guest that runs it: every second (its clocks go on)
+	if(queue_manager != 0 && now_ms - queue_now_sent_ms >= 1000)
+		SendQueueNow(now_ms);
 
 	// Right after a change the state goes out a few times in quick succession, so that
 	// a lost packet does not leave a controller rumbling for long
@@ -1960,6 +1984,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 	s.desktop = g.desktop_allowed;
 	s.rights = static_cast<uint8_t>((g.cam_blocked ? kRightNoCamera : 0) | (g.chat_blocked ? kRightNoChat : 0)
 		| (!g.ticket.empty() ? kRightFromQueue : 0));
+	s.queue_manager = queue_manager;
 
 	std::vector<uint8_t> payload;
 	ByteWriter w(payload);
@@ -3038,6 +3063,78 @@ void Host::SetGuestKeyMouse(uint8_t slot, bool allowed)
 		d.guests_changed = true;
 	}
 	Fire(d);
+}
+
+void Host::SetQueueManager(uint8_t slot)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		// Only a guest of an app that is here: a web browser cannot run it (nor go live)
+		if(slot != 0)
+		{
+			Guest *g = FindBySlot(slot);
+			if(!g || !g->confirmed || g->web_peer)
+				return;
+		}
+		if(queue_manager == slot)
+			return;
+		queue_manager = slot;
+		if(Guest *g = FindBySlot(slot))
+			g->queue_seqs.clear();
+		state_seq++;
+		const uint64_t now_ms = NowMs();
+		BroadcastState(now_ms);
+		if(slot != 0)
+			SendQueueNow(now_ms);
+		d.guests_changed = true;
+	}
+	Fire(d);
+}
+
+uint8_t Host::QueueManager()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return queue_manager;
+}
+
+void Host::SetQueueState(bool on, bool allowed, const std::string &json, const std::string &key)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	const uint64_t now_ms = NowMs();
+	const bool news = on != queue_on || allowed != queue_allowed || key != queue_key || !queue_state.Valid();
+	queue_on = on;
+	queue_allowed = allowed;
+	if(key != queue_key || !queue_state.Valid())
+	{
+		const BlobRef old = queue_state;
+		queue_state = json.empty() || json.size() > kQueueStateMax
+			? BlobRef() : blobs.Put(std::vector<uint8_t>(json.begin(), json.end()));
+		if(old.Valid() && (!queue_state.Valid() || old.hash != queue_state.hash))
+			blobs.Forget(old.hash);
+		queue_key = key;
+		queue_made_ms = now_ms;
+	}
+	// A change goes to the guest that runs it at once
+	if(news && queue_manager != 0)
+		SendQueueNow(now_ms);
+}
+
+void Host::SendQueueNow(uint64_t now_ms)
+{
+	queue_now_sent_ms = now_ms;
+	Guest *g = FindBySlot(queue_manager);
+	if(!g || !g->confirmed)
+		return;
+	QueueNow q;
+	q.on = queue_on;
+	q.allowed = queue_allowed;
+	q.age_ms = static_cast<uint32_t>(std::min<uint64_t>(now_ms > queue_made_ms ? now_ms - queue_made_ms : 0, UINT32_MAX));
+	q.state = queue_state;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	WriteQueueNow(w, q);
+	SendToGuest(*g, PacketType::QueueNow, payload);
 }
 
 void Host::SetGuestDesktop(uint8_t slot, bool allowed)

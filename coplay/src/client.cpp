@@ -489,6 +489,20 @@ void Client::SendMusicControl(uint8_t action, uint32_t track, uint32_t position_
 		Send(PacketType::MusicControlUp, payload);
 }
 
+void Client::SendQueueControl(const QueueControl &control)
+{
+	if(!connected || lost)
+		return;
+	QueueControl c = control;
+	c.seq = ++queue_control_seq;
+	std::vector<uint8_t> payload;
+	ByteWriter w(payload);
+	WriteQueueControl(w, c);
+	// The host acts on it once, whichever arrives first
+	for(int i = 0; i < 3; i++)
+		Send(PacketType::QueueControlUp, payload);
+}
+
 void Client::SendMusicUp(const uint8_t *data, size_t size)
 {
 	if(!connected || lost || !data || !size || size > kMaxPayload - 4)
@@ -1313,6 +1327,7 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 			bool skin = false;
 			bool cover = false;
 			bool list = false;
+			bool queue = false;
 			BlobRef ref;
 			{
 				std::lock_guard<std::mutex> lock(blob_mutex);
@@ -1320,6 +1335,7 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				skin = skin_hashes.count(chunk.hash) != 0;
 				cover = music_cover_hashes.count(chunk.hash) != 0;
 				list = music_list_wanted.Valid() && chunk.hash == music_list_wanted.hash;
+				queue = queue_state_wanted.Valid() && chunk.hash == queue_state_wanted.hash;
 				complete = (chat_image ? chat_blobs : blobs).OnChunk(chunk, r.cursor(), r.remaining());
 				if(complete)
 				{
@@ -1340,6 +1356,11 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 			{
 				if(callbacks.on_music_list)
 					callbacks.on_music_list(ref);
+			}
+			else if(complete && !chat_image && queue)
+			{
+				if(callbacks.on_queue_state)
+					callbacks.on_queue_state(ref);
 			}
 			else if(complete && !chat_image && callbacks.on_avatar)
 				callbacks.on_avatar(ref);
@@ -1524,6 +1545,32 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 			}
 			if(callbacks.on_music_now)
 				callbacks.on_music_now(m);
+			break;
+		}
+		case PacketType::QueueNow: {
+			QueueNow q;
+			if(!ReadQueueNow(r, q))
+				break;
+			// Its state: fetched once each time it changes (the one before is forgotten)
+			bool have = false;
+			if(q.state.Valid())
+			{
+				std::lock_guard<std::mutex> lock(blob_mutex);
+				if(!(q.state.hash == queue_state_wanted.hash && q.state.size == queue_state_wanted.size))
+				{
+					if(queue_state_wanted.Valid())
+						blobs.Forget(queue_state_wanted.hash);
+					queue_state_wanted = q.state;
+					if(!blobs.Has(q.state))
+						blobs.Want(q.state);
+					else
+						have = true;
+				}
+			}
+			if(callbacks.on_queue_now)
+				callbacks.on_queue_now(q);
+			if(have && callbacks.on_queue_state)
+				callbacks.on_queue_state(q.state);
 			break;
 		}
 		case PacketType::Music: {

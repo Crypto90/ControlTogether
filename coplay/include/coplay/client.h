@@ -140,6 +140,13 @@ struct ClientCallbacks
 	std::function<void(const BlobRef &)> on_music_cover;
 	/** The host's list (MusicNow::list) has arrived; fetch it with Client::Avatar(), read it with ReadMusicList(). */
 	std::function<void(const BlobRef &)> on_music_list;
+	/**
+	 * How the host's viewer queue is, while the host lets us run it (SessionState::queue_manager, from 1.4.2 hosts):
+	 * every second and at each change. Its state (QueueNow::state) may still be on its way: on_queue_state.
+	 */
+	std::function<void(const QueueNow &)> on_queue_now;
+	/** The viewer queue's state (QueueNow::state, QueueStateJson) has arrived; fetch it with Client::Avatar(). */
+	std::function<void(const BlobRef &)> on_queue_state;
 	/** One Opus frame of another player's microphone. Needs kWantVoice. */
 	std::function<void(uint8_t slot, const uint8_t *, size_t)> on_voice;
 	/** A complete picture of another player's webcam. Needs kWantCams. */
@@ -232,6 +239,11 @@ class Client
 		 * (MusicNow::guests_control); `track` is MusicNow::track of what plays, `position_ms` where to (kMusicSeek).
 		 */
 		void SendMusicControl(uint8_t action, uint32_t track, uint32_t position_ms = 0);
+		/**
+		 * Presses something of the host's viewer queue, while the host lets us run it (SessionState::queue_manager):
+		 * QueueControl without its seq, which this numbers. Sent a few times; the host acts on it once.
+		 */
+		void SendQueueControl(const QueueControl &control);
 		/**
 		 * Our own music to the room, where the host lets guests (MusicNow::guests_play): one Opus
 		 * frame (stereo, 48 kHz), and what it is (MusicNow, kMusicNone when it stops; send it again
@@ -446,7 +458,10 @@ class Client
 		std::set<BlobHash> music_cover_hashes;
 		/** The host's list asked for (with blob_mutex): its arrival goes to on_music_list. */
 		BlobRef music_list_wanted;
+		/** The viewer queue's state asked for (with blob_mutex): its arrival goes to on_queue_state. */
+		BlobRef queue_state_wanted;
 		std::atomic<uint32_t> music_control_seq{0};
+		std::atomic<uint32_t> queue_control_seq{0};
 		std::atomic<uint32_t> music_up_seq{0};
 		BlobStore chat_blobs; // with blob_mutex
 		std::deque<BlobHash> chat_blob_order; // with blob_mutex

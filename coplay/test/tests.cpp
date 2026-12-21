@@ -1686,6 +1686,7 @@ struct TestHost
 	std::atomic<int> wake_requests{0};
 	std::atomic<int> mode_switches{0};
 	std::vector<std::pair<std::string, MusicControl>> music_controls;
+	std::vector<std::pair<uint8_t, QueueControl>> queue_controls;
 	std::atomic<int> dj_slot{0};
 	std::atomic<int> dj_changes{0};
 	std::atomic<int> dj_frames{0};
@@ -1751,6 +1752,10 @@ struct TestHost
 		cb.on_music_control = [this](uint8_t, const std::string &name, const MusicControl &c) {
 			std::lock_guard<std::mutex> lock(mutex);
 			music_controls.emplace_back(name, c);
+		};
+		cb.on_queue_control = [this](uint8_t slot, const std::string &, const QueueControl &c) {
+			std::lock_guard<std::mutex> lock(mutex);
+			queue_controls.emplace_back(slot, c);
 		};
 		cb.on_dj_changed = [this](uint8_t slot, const std::string &) { dj_slot = slot; dj_changes++; };
 		cb.on_dj_music = [this](const uint8_t *, size_t) { dj_frames++; };
@@ -1832,6 +1837,8 @@ struct TestGuest
 	std::vector<MusicNow> music_now;
 	std::vector<BlobRef> music_covers;
 	std::vector<BlobRef> music_lists;
+	std::vector<QueueNow> queue_nows;
+	std::vector<BlobRef> queue_states;
 	std::vector<std::vector<uint8_t>> haptics;
 	std::atomic<int> disconnects{0};
 	DisconnectReason reason = DisconnectReason::Timeout;
@@ -1910,6 +1917,14 @@ struct TestGuest
 			cb.on_music_list = [this](const BlobRef &ref) {
 				std::lock_guard<std::mutex> lock(mutex);
 				music_lists.push_back(ref);
+			};
+			cb.on_queue_now = [this](const QueueNow &q) {
+				std::lock_guard<std::mutex> lock(mutex);
+				queue_nows.push_back(q);
+			};
+			cb.on_queue_state = [this](const BlobRef &ref) {
+				std::lock_guard<std::mutex> lock(mutex);
+				queue_states.push_back(ref);
 			};
 			cb.on_haptics = [this](const uint8_t *d, size_t n) {
 				std::lock_guard<std::mutex> lock(mutex);
@@ -6153,6 +6168,310 @@ TEST(session_state_carries_the_guests_own_rights_after_the_wears)
 	ByteReader r3(body.data(), body.size());
 	CHECK(ReadSessionState(r3, got3));
 	CHECK(got3.rights == 0);
+}
+
+TEST(session_state_says_who_runs_the_viewer_queue_last)
+{
+	SessionState s;
+	s.your_slot = 2;
+	Participant host;
+	host.slot = 0;
+	host.name = "Home";
+	Participant mika;
+	mika.slot = 2;
+	mika.name = "Mika";
+	s.participants = { host, mika };
+	s.has_control = true;
+	s.queue_manager = 2;
+	std::vector<uint8_t> body;
+	ByteWriter w(body);
+	WriteSessionState(w, s);
+	SessionState got;
+	ByteReader r(body.data(), body.size());
+	CHECK(ReadSessionState(r, got));
+	CHECK(got.queue_manager == 2 && got.rights == 0);
+
+	// With rights before it
+	s.rights = kRightNoChat;
+	body.clear();
+	ByteWriter w2(body);
+	WriteSessionState(w2, s);
+	SessionState got2;
+	ByteReader r2(body.data(), body.size());
+	CHECK(ReadSessionState(r2, got2));
+	CHECK(got2.queue_manager == 2 && got2.rights == kRightNoChat);
+
+	// A reader of 1.4.1 stops after the rights: the byte after them is all that is new
+	s.queue_manager = 0;
+	std::vector<uint8_t> without;
+	ByteWriter w3(without);
+	WriteSessionState(w3, s);
+	CHECK(body.size() == without.size() + 1);
+	CHECK(std::equal(without.begin(), without.end(), body.begin()));
+
+	// Nobody runs it and no rights: as before
+	s.rights = 0;
+	without.clear();
+	ByteWriter w4(without);
+	WriteSessionState(w4, s);
+	SessionState got4;
+	ByteReader r4(without.data(), without.size());
+	CHECK(ReadSessionState(r4, got4));
+	CHECK(got4.queue_manager == 0 && got4.rights == 0);
+}
+
+TEST(queue_now_and_queue_control_round_trip)
+{
+	QueueNow q;
+	q.on = true;
+	q.allowed = true;
+	q.age_ms = 1234;
+	q.state.hash = BlobHash{ 1, 2, 3, 4, 5, 6, 7, 8 };
+	q.state.size = 4000;
+	std::vector<uint8_t> body;
+	ByteWriter w(body);
+	WriteQueueNow(w, q);
+	QueueNow got;
+	ByteReader r(body.data(), body.size());
+	CHECK(ReadQueueNow(r, got));
+	CHECK(got == q);
+
+	auto trip = [](const QueueControl &c, QueueControl &out) {
+		std::vector<uint8_t> b;
+		ByteWriter wr(b);
+		WriteQueueControl(wr, c);
+		ByteReader rd(b.data(), b.size());
+		return ReadQueueControl(rd, out);
+	};
+	QueueControl c;
+	c.seq = 7;
+	c.action = QueueAction::Settings;
+	c.seats = 3;
+	c.turn_minutes = 15;
+	c.subscribers_first = false;
+	c.skip_absent = true;
+	c.twitch_only = true;
+	c.open = false;
+	c.microphone = true;
+	c.camera = false;
+	c.chat = true;
+	QueueControl out;
+	CHECK(trip(c, out));
+	CHECK(out.seq == 7 && out.action == QueueAction::Settings && out.seats == 3 && out.turn_minutes == 15);
+	CHECK(!out.subscribers_first && out.skip_absent && out.twitch_only && !out.open && out.microphone && !out.camera && out.chat);
+
+	QueueControl p;
+	p.seq = 8;
+	p.action = QueueAction::Proven;
+	p.entry = "K7P2";
+	p.twitch_id = "12345";
+	p.login = "luna_plays";
+	p.name = "Luna_Plays";
+	p.badges = kBadgeSubscriber | kBadgeVip;
+	CHECK(trip(p, out));
+	CHECK(out.action == QueueAction::Proven && out.entry == "K7P2" && out.twitch_id == "12345" && out.login == "luna_plays"
+		&& out.name == "Luna_Plays" && out.badges == (kBadgeSubscriber | kBadgeVip));
+
+	QueueControl own;
+	own.action = QueueAction::Own;
+	own.entry = "0123456789abcdef";
+	own.which = 1;
+	own.on = true;
+	CHECK(trip(own, out));
+	CHECK(out.action == QueueAction::Own && out.entry == own.entry && out.which == 1 && out.on);
+
+	QueueControl chat;
+	chat.action = QueueAction::Chat;
+	chat.on = true;
+	chat.entry = "mika_tv";
+	CHECK(trip(chat, out));
+	CHECK(out.action == QueueAction::Chat && out.on && out.entry == "mika_tv");
+
+	// What makes no sense is refused
+	QueueControl bad = c;
+	bad.seats = 0;
+	CHECK(!trip(bad, out));
+	bad = c;
+	bad.turn_minutes = 241;
+	CHECK(!trip(bad, out));
+	bad = own;
+	bad.which = 3;
+	CHECK(!trip(bad, out));
+	bad = p;
+	bad.twitch_id.clear();
+	CHECK(!trip(bad, out));
+	std::vector<uint8_t> unknown = { 0, 0, 0, 1, 99 };
+	ByteReader ru(unknown.data(), unknown.size());
+	CHECK(!ReadQueueControl(ru, out));
+}
+
+TEST(viewer_queue_state_for_the_guest_that_runs_it)
+{
+	int made = 0;
+	ViewerQueue q([&made] { return "t" + std::to_string(++made); });
+	uint64_t now = 1000000;
+	QueueActions a;
+	QueueSettings settings;
+	settings.seats = 1;
+	q.SetSettings(settings, now, a);
+	std::vector<QueueSeen> line;
+	for(int i = 0; i < 3; i++)
+	{
+		QueueSeen e;
+		e.id = "id" + std::to_string(i);
+		e.code = "C" + std::to_string(i);
+		e.name = i == 2 ? "say \"hi\"" : "viewer" + std::to_string(i);
+		e.kind = "browser";
+		line.push_back(e);
+	}
+	q.Seen(line, now, a);
+	QueueShared shared;
+	shared.on = true;
+	shared.id = "00112233445566ff";
+	shared.link = "https://play.controltogether.com/r/home";
+	shared.room_link = true;
+	shared.allowed = true;
+	shared.seats_most = 15;
+	shared.chat_of = "mika_tv";
+	now += 5000;
+	const std::string with = QueueStateJson(q, settings, shared, now, true);
+	const std::string without = QueueStateJson(q, settings, shared, now, false);
+	CHECK(with.find("\"on\":true") != std::string::npos);
+	CHECK(with.find("\"link\":\"https://play.controltogether.com/r/home\"") != std::string::npos);
+	CHECK(with.find("\"chatOf\":\"mika_tv\"") != std::string::npos);
+	CHECK(with.find("\"lineCount\":2") != std::string::npos);
+	CHECK(with.find("\"since\":5000") != std::string::npos); // the first one is called
+	CHECK(without.find("\"since\":5000") == std::string::npos);
+	CHECK(with.find("say \\\"hi\\\"") != std::string::npos);
+	// Only time went on: the same without clocks, other with
+	const std::string later = QueueStateJson(q, settings, shared, now + 3000, false);
+	CHECK(later == without);
+	CHECK(QueueStateJson(q, settings, shared, now + 3000, true) != with);
+	// Nobody's ticket or invite is in it
+	CHECK(with.find("\"t1\"") == std::string::npos);
+
+	// Off: the settings, nobody
+	QueueShared off;
+	off.allowed = false;
+	off.why_not = "The queue needs a relay.";
+	const std::string idle = QueueStateJson(q, settings, off, now, true);
+	CHECK(idle.find("\"on\":false") != std::string::npos && idle.find("\"playing\":[]") != std::string::npos);
+	CHECK(idle.find("\"why\":\"The queue needs a relay.\"") != std::string::npos);
+
+	// A long line is cut, never longer than a queue state may be
+	std::vector<QueueSeen> many;
+	for(int i = 0; i < 250; i++)
+	{
+		QueueSeen e;
+		e.id = "m" + std::to_string(i);
+		e.code = "M" + std::to_string(i);
+		e.name = std::string(30, 'x');
+		e.kind = "browser";
+		many.push_back(e);
+	}
+	q.Seen(many, now, a);
+	const std::string big = QueueStateJson(q, settings, shared, now, true);
+	CHECK(big.size() <= kQueueStateMax);
+	CHECK(big.find("\"lineCount\":249") != std::string::npos);
+}
+
+TEST(net_a_guest_runs_the_viewer_queue)
+{
+	TestHost h;
+	TestGuest mika(h.MakeInvite(), "Mika", kWantAll);
+	TestGuest luna(h.MakeInvite(), "Luna", kWantAll);
+	CHECK(mika.Connect());
+	CHECK(luna.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	const uint8_t slot_mika = mika.client->Welcome().slot;
+
+	// Before the host lets it, nothing Mika presses counts
+	QueueControl press;
+	press.action = QueueAction::RoundOver;
+	mika.client->SendQueueControl(press);
+	SleepMs(200);
+	{
+		std::lock_guard<std::mutex> lock(h.mutex);
+		CHECK(h.queue_controls.empty());
+	}
+
+	const std::string json = "{\"on\":true,\"playing\":[],\"line\":[]}";
+	h.host->SetQueueState(true, true, json, json);
+	h.host->SetQueueManager(slot_mika);
+	CHECK(h.host->QueueManager() == slot_mika);
+	// Everybody hears who runs it; Mika gets how it is, and its state
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(luna.mutex);
+		return !luna.states.empty() && luna.states.back().queue_manager == slot_mika;
+	}, 2000));
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(mika.mutex);
+		return !mika.queue_nows.empty() && mika.queue_nows.back().on && mika.queue_nows.back().allowed && !mika.queue_states.empty();
+	}, 3000));
+	{
+		std::lock_guard<std::mutex> lock(mika.mutex);
+		const BlobData got = mika.client->Avatar(mika.queue_states.back().hash);
+		CHECK(got && std::string(got->begin(), got->end()) == json);
+	}
+	// Luna never gets it
+	{
+		std::lock_guard<std::mutex> lock(luna.mutex);
+		CHECK(luna.queue_nows.empty());
+	}
+
+	// Mika's presses count, each once
+	mika.client->SendQueueControl(press);
+	QueueControl proven;
+	proven.action = QueueAction::Proven;
+	proven.entry = "K7P2";
+	proven.twitch_id = "42";
+	proven.login = "viewer_one";
+	proven.name = "Viewer_One";
+	mika.client->SendQueueControl(proven);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(h.mutex);
+		return h.queue_controls.size() >= 2;
+	}, 2000));
+	SleepMs(200);
+	{
+		std::lock_guard<std::mutex> lock(h.mutex);
+		CHECK(h.queue_controls.size() == 2);
+		CHECK(h.queue_controls[0].first == slot_mika && h.queue_controls[0].second.action == QueueAction::RoundOver);
+		CHECK(h.queue_controls[1].second.action == QueueAction::Proven && h.queue_controls[1].second.entry == "K7P2");
+	}
+	// Luna's do not
+	luna.client->SendQueueControl(press);
+	SleepMs(200);
+	{
+		std::lock_guard<std::mutex> lock(h.mutex);
+		CHECK(h.queue_controls.size() == 2);
+	}
+
+	// A new state reaches Mika; the same one again (only time went on) is no new blob
+	const std::string json2 = "{\"on\":true,\"playing\":[{\"id\":\"a\"}],\"line\":[]}";
+	h.host->SetQueueState(true, true, json2, json2);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(mika.mutex);
+		if(mika.queue_states.empty())
+			return false;
+		const BlobData got = mika.client->Avatar(mika.queue_states.back().hash);
+		return got && std::string(got->begin(), got->end()) == json2;
+	}, 3000));
+
+	// Mika leaves: the host runs it again, everybody hears it
+	mika.client->Stop();
+	CHECK(WaitFor([&] { return h.host->QueueManager() == 0; }, 5000));
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(luna.mutex);
+		return !luna.states.empty() && luna.states.back().queue_manager == 0;
+	}, 2000));
+}
+
+TEST(net_a_web_browser_guest_cannot_run_the_viewer_queue_nor_a_stranger)
+{
+	TestHost h;
+	h.host->SetQueueManager(5);
+	CHECK(h.host->QueueManager() == 0);
 }
 
 TEST(net_a_ticket_lets_its_viewer_in_past_the_knock_with_its_rights)
