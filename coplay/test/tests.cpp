@@ -9382,6 +9382,40 @@ TEST(net_browser_guests_version_places_and_goodbye)
 		CHECK(byes[0][1] == static_cast<uint8_t>(ByeReason::HostEnded));
 }
 
+TEST(net_browser_with_a_queue_ticket_gets_in_at_once)
+{
+	// The page joins as a streamer's viewer queue called it (docs/viewer-queue.md): with its ticket
+	WebTestHost t(4, JoinPolicy::Ask);
+	Host &host = *t.h->host;
+	TicketRights rights;
+	rights.camera = false;
+	rights.chat = false;
+	host.AddTicket("ticket-web", rights, 5000);
+	host.SetQueueDoor(true);
+	{
+		std::lock_guard<std::mutex> lock(t.web->mutex);
+		t.web->connected.push_back(30);
+		t.web->connected.push_back(31);
+	}
+	HelloPayload hello;
+	hello.name = "luna_plays";
+	hello.want = kWantVideo | kWantAudio;
+	hello.controller = ControllerKind::DualSense;
+	hello.player_id = 0x3030;
+	hello.ticket = "ticket-web";
+	std::vector<uint8_t> frame = { static_cast<uint8_t>(PacketType::Hello), kProtocolVersion };
+	ByteWriter w(frame);
+	WriteHello(w, hello);
+	t.FromBrowser(30, frame);
+	CHECK(WaitFor([&] { return t.Count(30, PacketType::Welcome) == 1; }, 2000));
+	CHECK(host.Pending().empty());
+	// Without a ticket another browser knocks
+	t.FromBrowser(31, t.HelloFrame("Stranger", kProtocolVersion, 0x3131));
+	CHECK(WaitFor([&] { return host.Pending().size() == 1; }, 2000));
+	CHECK(t.Count(31, PacketType::Welcome) == 0);
+	host.Admit(host.Pending()[0].id, false);
+}
+
 TEST(net_browser_guest_waits_to_be_let_in)
 {
 	WebTestHost t(4, JoinPolicy::Ask);
