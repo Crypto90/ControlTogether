@@ -11,7 +11,7 @@ The section of a version becomes the "What's new" part of its release notes
 - **Every stream scene stands upright too, in every look.** Starting soon, the lobby, Be right back, Play with us, Technical difficulties and Thanks for watching are laid out for phones with the look you wear, and one press changes both pictures at the same moment.
 - **You choose which alert shows where.** Each kind of alert can show on the wide picture, the upright one or both, and is heard only there. Twitch's alerts start on the wide picture, so nobody on TikTok wonders what a raid is.
 - **See what your viewers get.** *Preview* in the stream menu's Go live opens a window with the wide or the upright picture, to put on another monitor, also before you go live.
-- **Fixed:** with the stream menu in a window of its own, its music and viewer queue buttons did nothing. In a live stream from a phone, friends' emotes, entrances and nameplates were missing. In the phones' live settings, the stream key's field was a plain grey box.
+- **Fixed:** with the stream menu in a window of its own, its music and viewer queue buttons did nothing. In a live stream from a phone, friends' emotes, entrances and nameplates were missing. In the phones' live settings, the stream key's field was a plain grey box. In the stream menu, the name of the picture quality was dark on dark.
 
 ## 1.4.2
 

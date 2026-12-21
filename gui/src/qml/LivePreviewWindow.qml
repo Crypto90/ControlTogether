@@ -57,15 +57,26 @@ Window {
             height = kept[3];
         } else {
             const s = other || own || screens[0];
-            const h = Math.round(Math.min(s.height * (upright ? 0.8 : 0.5), (s.width * 0.8) / shape));
+            // Beside the game it has room. In front of it both lie small on the left, the wide one above the upright
+            // one: right of them is the stream menu, with the buttons that opened them
+            const most = inFront ? Math.max(minimumWidth, s.width - 960) : s.width * 0.8;
+            const h = Math.round(Math.min(s.height * (inFront ? 0.4 : upright ? 0.8 : 0.5), most / shape));
             height = h;
             width = Math.round(h * shape);
-            x = s.virtualX + (upright ? s.width - width - 40 : 40);
-            y = s.virtualY + 60;
+            x = s.virtualX + (upright && !inFront ? s.width - width - 40 : 40);
+            y = s.virtualY + (inFront ? (upright ? Math.round(s.height * 0.4) + 110 : 80) : 60);
         }
         visible = true;
-        // The keys stay with the game
-        Qt.callLater(() => { if (view.streamWindow) view.streamWindow.requestActivate(); });
+        // The keys stay with the game, or with the stream menu where that is a window of its own: it covers the game,
+        // so the picture has to go in front of it first
+        Qt.callLater(() => {
+            win.raise();
+            const keys = view.menuWindow || view.streamWindow;
+            if (keys)
+                keys.requestActivate();
+            if (inFront)
+                win.raise();
+        });
     }
 
     onXChanged: keepTimer.restart()

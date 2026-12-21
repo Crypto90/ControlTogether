@@ -18,6 +18,12 @@ import "picturewords.js" as PictureWords
 FocusScope {
     id: streamMenu
 
+    // As the pages have it: the menu lies in a popup or in a window of its own, where nothing hands it down
+    Material.theme: Material.Dark
+    Material.accent: "#8c52ff"
+    Material.primary: "#161230"
+    Material.background: "#0d0b1f"
+
     /** Gets the focus when the menu opens. */
     readonly property Item initialFocusItem: resumeButton
     /** Bind to whether the menu is open: it slides in and out by itself. */

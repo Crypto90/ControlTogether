@@ -3,6 +3,8 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 
 Slider {
+    // Its own: in a popup or a window of its own nothing hands the page's dark theme down (dark text on dark)
+    Material.theme: Material.Dark
     property bool firstInFocusChain: false
     property bool lastInFocusChain: false
     property bool sendOutput: false

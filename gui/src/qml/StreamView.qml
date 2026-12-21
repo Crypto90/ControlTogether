@@ -22,6 +22,8 @@ Item {
     // one, the menu did not show over the game on Windows, and the question when ending the
     // session (which holds every key and click until it is answered) stayed out of sight.
     readonly property var streamWindow: Qt.platform.os === "osx" ? hostWindow : Chiaki.window
+    /** The stream menu, while it is open in a window of its own (some renderers); else null. */
+    readonly property var menuWindow: separateMenuWindow.visible ? separateMenuWindow : null
     property bool sessionError: false
     property bool sessionLoading: true
     /** The console was woken first (AutoConnectView): the connecting screen keeps its "Waking it" step. */
