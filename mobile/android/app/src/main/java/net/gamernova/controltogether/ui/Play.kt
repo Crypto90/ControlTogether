@@ -610,6 +610,8 @@ private fun ColumnScope.GuestPanel(
         PanelSwitch("Control the computer", if (desktop) "Your pointer and keys go to the host's computer. Its button at the top brings the menu."
             else "The host lets you use their computer: your pointer and keys go there", desktop) { onDesktop(it) }
     GuestWhoPlays(r, session)
+    // The host lets us run its viewer queue for our stream (ViewerQueue.kt): Open shows the same screen as the host's
+    if (r.runsQueue) ViewerQueueRow(r.queue)
 
     // The players, each a tile; one with a voice can be muted for us
     PanelLabel(if (players.size > 1) "Players · choose one for more" else "Players", Modifier.padding(top = 4.dp))

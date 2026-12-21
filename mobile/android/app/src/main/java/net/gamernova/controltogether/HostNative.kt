@@ -64,6 +64,8 @@ object HostNative {
     external fun queueRemove(host: Long, entry: ByteArray)
     /** What one viewer may use: which 0 microphone, 1 webcam, 2 chat. */
     external fun queueOwn(host: Long, entry: ByteArray, which: Int, on: Boolean)
+    /** A guest runs the viewer queue for their stream (ct_host_queue_manager): its slot, 0 takes it back. */
+    external fun queueManager(host: Long, slot: Int)
     /** The player menu, in every room: this guest's webcam / chat passed on, or not. */
     external fun camBlocked(host: Long, slot: Int, blocked: Boolean)
     external fun chatBlocked(host: Long, slot: Int, blocked: Boolean)
@@ -152,6 +154,14 @@ class HostKeep(context: Context) {
         .put("skipAbsent", prefs.getBoolean("queue_skip_absent", true)).put("twitchOnly", false).put("subscribersFirst", false)
         .put("mic", prefs.getBoolean("queue_mic", false)).put("camera", prefs.getBoolean("queue_camera", false))
         .put("chat", prefs.getBoolean("queue_chat", true)).toString()
+
+    /** What a guest who runs the queue chose (the state's queue), kept as one's own where it differs. */
+    fun keepQueueOf(q: HostQueue) {
+        val kept = org.json.JSONObject(queueJson())
+        val now = org.json.JSONObject().put("seats", q.seats).put("turnMinutes", q.turnMinutes).put("skipAbsent", q.skipAbsent)
+            .put("mic", q.mic).put("camera", q.camera).put("chat", q.chat)
+        if (now.keys().asSequence().any { kept.opt(it) != now.opt(it) }) keepQueue(now)
+    }
 
     fun keepQueue(choices: org.json.JSONObject) {
         val e = prefs.edit()

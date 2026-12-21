@@ -51,16 +51,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import net.gamernova.controltogether.HostQueue
-import net.gamernova.controltogether.HostShare
 import net.gamernova.controltogether.QueueEntry
+import net.gamernova.controltogether.QueueRunner
+import net.gamernova.controltogether.QueueTexts
 import net.gamernova.controltogether.QueueView
 import org.json.JSONObject
 
 /*
  * A streamer's viewer queue (docs/viewer-queue.md) in the app: the viewer's card while waiting in line, as
  * the page's (web/js/app.js renderQueue) and the desktop's (JoinDialog.qml queueCard) say it; and the
- * streamer's screen while hosting, as the desktop's ViewerQueueWindow.qml. A phone reads no Twitch chat,
- * so there is no "Only with a Twitch name", "Subscribers first" or Round over key here.
+ * streamer's screen while hosting, as the desktop's ViewerQueueWindow.qml, also for a guest the host lets run
+ * its queue for their stream ("A guest runs the queue"). A phone reads no Twitch chat, so there is no "Only
+ * with a Twitch name", "Subscribers first" or Round over key here.
  */
 
 /** The queue's tint: the desktop's purple card. */
@@ -157,23 +159,18 @@ fun QueueWaitScreen(q: QueueView, viewerName: String, problem: String, onLeave: 
     }
 }
 
-/** Opens the streamer's screen of the viewer queue over everything (MainActivity draws it while hosting). */
+/**
+ * Opens the streamer's screen of the viewer queue over everything (MainActivity draws it while hosting, and for a
+ * guest the host lets run its queue).
+ */
 object ViewerQueueNav {
     var open by mutableStateOf(false)
 }
 
-/** The room panel's row: the viewer queue, on or off, and Open. */
+/** The room panel's row: the viewer queue, on or off, who runs it, and Open (for the host, and for a guest who runs the host's). */
 @Composable
-fun ColumnScope.ViewerQueueRow(host: HostShare, queue: HostQueue) {
-    PanelRow(
-        "Viewer queue",
-        when {
-            queue.on -> listOf(if (queue.playing.size == 1) "1 plays" else "${queue.playing.size} play", "${queue.line.size} in line").joinToString(" · ")
-            queue.allowed -> "Your viewers line up and play with you, in turns."
-            else -> "Your viewers line up and play with you, in turns. It needs a relay."
-        },
-        textColor = if (queue.on) Ct.good else Ct.textSoft,
-    ) {
+fun ColumnScope.ViewerQueueRow(queue: HostQueue) {
+    PanelRow("Viewer queue", QueueTexts.row(queue), textColor = if (queue.on) Ct.good else Ct.textSoft) {
         PanelPill("Open", "people") { ViewerQueueNav.open = true }
     }
 }
@@ -186,16 +183,6 @@ private fun about(e: QueueEntry): String {
         "playing" -> if (e.away) "Connection lost, may come back" else "Plays · $how"
         else -> (if (e.ready) "Controller ready" else "No controller yet") + " · " + how
     }
-}
-
-private fun minutes(ms: Long): String {
-    val m = (maxOf(0L, ms) / 60000L).toInt()
-    return if (m < 1) "less than a minute" else if (m == 1) "1 min" else "$m min"
-}
-
-private fun clock(ms: Long): String {
-    val s = maxOf(0L, (ms + 999) / 1000)
-    return "${s / 60}:${if (s % 60 < 10) "0" else ""}${s % 60}"
 }
 
 /** One right of one viewer: lit when allowed, struck through when not, an amber dot when changed for this one. */
@@ -218,7 +205,7 @@ private fun RightButton(icon: String, allowed: Boolean, own: Boolean, label: Str
 
 /** One viewer: its place, its letter, its name, what it is doing, its three rights, and out. */
 @Composable
-private fun ViewerRow(host: HostShare, e: QueueEntry, numbered: Boolean) {
+private fun ViewerRow(host: QueueRunner, e: QueueEntry, numbered: Boolean) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (numbered) Text(if (e.place > 0) "${e.place}" else "", color = Ct.textDim, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.width(22.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -252,13 +239,14 @@ private fun QueueBox(tint: Boolean, content: @Composable ColumnScope.() -> Unit)
 /**
  * The streamer's viewer queue while hosting, as the desktop's ViewerQueueWindow: through a relay or why not, On,
  * the link with Copy, what everybody from the queue may use, who plays now with Round over and Keep them a round,
- * who waits with each one's rights and a cross, and how the turns work.
+ * who waits with each one's rights and a cross, and how the turns work. The same for a guest the host lets run
+ * its queue for their stream (`host` is that guest's session then: its presses go to the host); the host sees
+ * who runs it, with Take it back.
  */
 @Composable
-fun ViewerQueueScreen(host: HostShare, onClose: () -> Unit) {
+fun ViewerQueueScreen(host: QueueRunner, onClose: () -> Unit) {
     val context = LocalContext.current
-    val room by host.room.collectAsState()
-    val q = room.queue
+    val q by host.queueNow.collectAsState()
     var copied by remember { mutableStateOf(false) }
     LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
     // The round's clock goes on between states
@@ -283,7 +271,7 @@ fun ViewerQueueScreen(host: HostShare, onClose: () -> Unit) {
                     SmSwitchLook(q.on)
                 }
             }
-            Text("Your viewers line up and play with you, in turns.", color = Ct.textSoft, fontSize = 12.sp, modifier = Modifier.padding(start = 60.dp))
+            Text(QueueTexts.subtitle(q), color = Ct.textSoft, fontSize = 12.sp, modifier = Modifier.padding(start = 60.dp))
         },
     ) {
         Column(
@@ -294,13 +282,21 @@ fun ViewerQueueScreen(host: HostShare, onClose: () -> Unit) {
             // Through a relay, or why not
             val good = q.allowed && q.error.isEmpty()
             Text(
-                q.error.ifEmpty { if (q.allowed) "Through your relay: nobody in the queue learns your address." else q.why },
+                QueueTexts.relay(q),
                 color = if (good) Color(0xFFBFF3DD) else Color(0xFFF6D28D), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                     .background(if (good) Color(52, 211, 153, 18) else Color(245, 185, 66, 20))
                     .border(1.dp, if (good) Color(52, 211, 153, 71) else Color(245, 185, 66, 77), RoundedCornerShape(12.dp))
                     .padding(horizontal = 12.dp, vertical = 9.dp),
             )
+
+            // A guest runs it for their stream: the host still may press everything, and take it back
+            QueueTexts.banner(q)?.let { banner ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(banner, color = Color(0xFFD9CBFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    PanelPill("Take it back", "people", height = 38.dp) { host.queueTakeBack() }
+                }
+            }
 
             // The way in
             PanelLabel("Your link")
@@ -343,16 +339,15 @@ fun ViewerQueueScreen(host: HostShare, onClose: () -> Unit) {
             if (q.on) {
                 // Who plays
                 QueueBox(tint = true) {
-                    val left = maxOf(0L, q.roundLeft - since)
-                    Text("Playing now" + if (q.round > 0) "  ·  " + (if (q.roundLeft > 0) "Round ${q.round}, ${clock(left)} left"
-                        else "Round ${q.round}, for ${minutes(q.roundStartedAgo + since)}") else "",
+                    val round = QueueTexts.round(q, since)
+                    Text("Playing now" + if (round.isNotEmpty()) "  ·  $round" else "",
                         color = Ct.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                    if (q.playing.isEmpty()) Text(if (q.line.isEmpty()) "Nobody yet. As soon as somebody is in line, they are called." else "Calling the first ones…",
+                    if (q.playing.isEmpty()) Text(if (q.waiting == 0) "Nobody yet. As soon as somebody is in line, they are called." else "Calling the first ones…",
                         color = Ct.textDim, fontSize = 12.5.sp)
                     q.playing.forEach { e -> androidx.compose.runtime.key(e.id) { ViewerRow(host, e, numbered = false) } }
                     ButtonRow(Modifier.padding(top = 4.dp), spacing = 10.dp) {
-                        CtButton(if (q.line.isNotEmpty()) "Round over: next ${minOf(q.seats, q.line.size)}" else "Round over", icon = "skip",
-                            enabled = q.line.isNotEmpty() || q.playing.isNotEmpty(), onClick = { host.queueRoundOver() },
+                        CtButton(if (q.waiting > 0) "Round over: next ${minOf(q.seats, q.waiting)}" else "Round over", icon = "skip",
+                            enabled = q.waiting > 0 || q.playing.isNotEmpty(), onClick = { host.queueRoundOver() },
                             padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp))
                         CtButton("Keep them a round", primary = false, icon = "clock", enabled = q.playing.isNotEmpty(), onClick = { host.queueKeepRound() },
                             padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp))
@@ -360,8 +355,8 @@ fun ViewerQueueScreen(host: HostShare, onClose: () -> Unit) {
                 }
                 // Who waits
                 QueueBox(tint = false) {
-                    Text("In line  ·  ${q.line.size}", color = Ct.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                    if (q.line.isEmpty()) Text("Nobody waits. Put the link on your stream.", color = Ct.textDim, fontSize = 12.5.sp)
+                    Text("In line  ·  ${q.waiting}", color = Ct.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                    if (q.waiting == 0) Text("Nobody waits. Put the link on your stream.", color = Ct.textDim, fontSize = 12.5.sp)
                     q.line.forEach { e -> androidx.compose.runtime.key(e.id) { ViewerRow(host, e, numbered = true) } }
                 }
             }
