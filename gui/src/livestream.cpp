@@ -776,6 +776,7 @@ bool Engine::Start(const Config &new_config)
 	running = true;
 	{
 		std::lock_guard<std::mutex> locker(outlets_mutex);
+		leaving.clear();
 		for(const Place &place : config.places)
 		{
 			outlets.push_back(std::make_shared<Outlet>(this, place));
@@ -859,11 +860,14 @@ Stats Engine::GetStats() const
 	// The best any place has: live, else being made again, else on its way
 	auto rank = [](State state) { return state == State::Live ? 3 : state == State::Reconnecting ? 2 : state == State::Connecting ? 1 : 0; };
 	std::lock_guard<std::mutex> locker(outlets_mutex);
+	std::vector<PlaceStats> now = leaving;
 	for(const auto &o : outlets)
 	{
-		if(o->Done())
-			continue;
-		PlaceStats p = o->GetStats();
+		if(!o->Done())
+			now.push_back(o->GetStats());
+	}
+	for(PlaceStats &p : now)
+	{
 		if(rank(p.state) > rank(s.state))
 			s.state = p.state;
 		s.kbps += p.kbps;
@@ -873,9 +877,9 @@ Stats Engine::GetStats() const
 			s.error = p.error;
 		s.places.push_back(std::move(p));
 	}
-	if(s.places.empty())
-		s.state = State::Connecting;
 	const int64_t since = live_since_us;
+	if(s.places.empty())
+		s.state = since ? State::Live : State::Connecting;
 	if(since)
 		s.live_seconds = (NowUs() - since) / 1000000;
 	return s;
@@ -990,6 +994,7 @@ void Engine::Main()
 			o->End(true);
 		}
 		last.swap(outlets);
+		leaving = how;
 	}
 	const bool any_left = !how.empty();
 	last.clear(); // waits for each, a few seconds at most

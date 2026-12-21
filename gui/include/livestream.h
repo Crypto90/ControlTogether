@@ -292,6 +292,8 @@ class Engine
 		// the places
 		mutable std::mutex outlets_mutex;
 		std::vector<std::shared_ptr<Outlet>> outlets;
+		/** Once stopped, how the places were: some still say goodbye, for a few seconds at most. */
+		std::vector<PlaceStats> leaving;
 
 		// numbers for the player
 		std::atomic<uint64_t> frames{0};

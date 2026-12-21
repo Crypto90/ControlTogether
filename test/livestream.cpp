@@ -406,6 +406,18 @@ int main(int argc, char **argv)
 		drawing = false;
 		draw.join();
 		const int64_t t = Now();
+		e.RequestStop();
+		// Until the last goodbye it says how the places were, never that it connects
+		bool stays = true;
+		while(e.Running())
+		{
+			const Stats s = e.GetStats();
+			// (over by now: nothing to say)
+			if(e.Running() && (s.state != State::Live || s.places.size() != 2))
+				stays = false;
+			Sleep(20);
+		}
+		CHECK(stays);
 		e.Stop();
 		CHECK(Now() - t < 8000000); // it does not wait for the stuck one for long
 	}
