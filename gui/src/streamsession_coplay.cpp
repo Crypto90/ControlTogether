@@ -3223,11 +3223,13 @@ void StreamSession::CoPlayQueueRoom()
 QVariantMap StreamSession::GetCoPlayQueue() const
 {
 	QVariantMap m;
+	if(!app_settings)
+		return m;
 	if(coplay && coplay->queue)
 		m = coplay->queue->State();
 	else
 	{
-		ViewerQueueHost saved(settings);
+		ViewerQueueHost saved(app_settings);
 		m = saved.State();
 	}
 	const bool hosting = coplay && coplay->host && IsCoPlayHosting();
@@ -3242,13 +3244,13 @@ QVariantMap StreamSession::GetCoPlayQueue() const
 
 void StreamSession::coplayQueueOn(bool on)
 {
-	if(!coplay || !coplay->host || !IsCoPlayHosting())
+	if(!app_settings || !coplay || !coplay->host || !IsCoPlayHosting())
 		return;
 	if(on && coplay->relay_host.isEmpty())
 		return;
 	if(!coplay->queue)
 	{
-		coplay->queue = new ViewerQueueHost(settings, this);
+		coplay->queue = new ViewerQueueHost(app_settings, this);
 		connect(coplay->queue, &ViewerQueueHost::Changed, this, &StreamSession::CoPlayQueueChanged);
 		connect(coplay->queue, &ViewerQueueHost::Notice, this, &StreamSession::CoPlayNotice);
 	}
@@ -3268,11 +3270,13 @@ void StreamSession::coplayQueueOn(bool on)
 
 void StreamSession::coplayQueueSet(const QVariantMap &choices)
 {
+	if(!app_settings)
+		return;
 	if(coplay && coplay->queue)
 		coplay->queue->Set(choices);
 	else
 	{
-		ViewerQueueHost saved(settings);
+		ViewerQueueHost saved(app_settings);
 		saved.Set(choices);
 	}
 	emit CoPlayQueueChanged();
