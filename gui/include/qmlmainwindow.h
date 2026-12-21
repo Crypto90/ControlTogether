@@ -1,5 +1,6 @@
 #pragma once
 
+#include "uprightpicture.h"
 #include "streamsession.h"
 #include "settings.h"
 
@@ -9,6 +10,7 @@
 #include <QAtomicInteger>
 #include <QWindow>
 #include <QQuickWindow>
+#include <QPointF>
 #include <QPointer>
 #include <QSGTextureProvider>
 #include <QLoggingCategory>
@@ -186,9 +188,15 @@ public:
      * Going live: the item (a ShaderEffectSource of the display drawn at stream size)
      * whose picture is laid over the game picture of the stream; null for none.
      */
-    Q_INVOKABLE void setLiveOverlay(QQuickItem *item);
+    Q_INVOKABLE void setLiveOverlay(QQuickItem *item, bool upright = false);
     /** A stream scene covers the stream's picture: the game is left out of it. */
-    Q_INVOKABLE void setLiveScene(bool active) { live_scene_active.storeRelease(active ? 1 : 0); }
+    Q_INVOKABLE void setLiveScene(bool active, bool upright = false) { live_captures[upright ? 1 : 0].scene_active.storeRelease(active ? 1 : 0); }
+    /**
+     * Where the game goes in the upright picture (parts of its width and height), and how it is cut there:
+     * `whole` shows all of it, else it fills the place, `zoom` times closer, around `focus` (parts of the
+     * game picture). Around it: a blurred copy of the game with `blurred`, else black.
+     */
+    Q_INVOKABLE void setUprightGame(const QRectF &place, bool whole, const QPointF &focus, double zoom, bool blurred);
     void armVerbosePlaceboQuietWindow();
     bool startupWarmupFrameActive() const { return startup_warmup_frame_active; }
 
@@ -562,19 +570,48 @@ private:
     quint64 missed_semaphore_wakeups = 0;
     VkImage quick_vk_image = VK_NULL_HANDLE;
 
-    // Going live (livestream.h): the picture drawn a second time at stream size, as NV12,
-    // and read back without waiting for it. Render thread only, apart from live_overlay_item.
-    void captureLiveFrame(const struct pl_frame *image);
-    void collectLiveReadbacks(bool wait);
-    bool acquireLiveOverlay(struct pl_overlay *overlay, struct pl_overlay_part *part, int width, int height);
-    void releaseLiveOverlay();
-    void destroyLiveOverlay();
-    void releaseLiveCapture();
+    // Going live (livestream.h): the picture drawn once more for each shape a place takes, at the stream's
+    // size as NV12, and read back without waiting for it. Render thread only, apart from overlay_item.
     struct LiveReadback {
         pl_buf y = nullptr;
         pl_buf uv = nullptr;
         bool pending = false;
     };
+    struct LiveCapture {
+        pl_renderer renderer = {};
+        pl_tex y = {};
+        pl_tex uv = {};
+        /** For the upright one (uprightpicture.h). */
+        pl_tex tiny = {};
+        int width = 0;
+        int height = 0;
+        LiveReadback readback[3];
+        int readback_next = 0;
+        std::vector<uint8_t> sync_y;
+        std::vector<uint8_t> sync_uv;
+        /** What Qt draws for this picture (StreamView's live overlays). */
+        QPointer<QQuickItem> overlay_item;
+        QPointer<QSGTextureProvider> overlay_provider;
+        pl_tex overlay_tex = {};
+        VkImage overlay_image = VK_NULL_HANDLE;
+        VkImageLayout overlay_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        QSize overlay_size;
+        VkSemaphore overlay_sem = VK_NULL_HANDLE;
+        uint64_t overlay_sem_value = 0;
+        bool overlay_wait = false;
+        QAtomicInteger<int> scene_active = 0;
+    };
+    /** By live::Shape. */
+    LiveCapture live_captures[2];
+    QMutex upright_game_mutex;
+    UprightGame upright_game;
+    void captureLiveFrames(const struct pl_frame *image);
+    void captureLiveFrame(int shape, const struct pl_frame *image);
+    void collectLiveReadbacks(int shape, bool wait);
+    bool acquireLiveOverlay(LiveCapture &capture, struct pl_overlay *overlay, struct pl_overlay_part *part, int width, int height);
+    void releaseLiveOverlay(LiveCapture &capture);
+    void destroyLiveOverlay(LiveCapture &capture);
+    void releaseLiveCapture(LiveCapture &capture);
     // Smoother motion by pictures in between (framegen.h, docs/frame-generation.md): the queue's pictures
     // around each refresh in RGB at the stream's size, drawn once, and the one in between, which then goes
     // onto the screen as any picture of the stream. Render thread only.
@@ -617,23 +654,6 @@ private:
     void syncFrameDelivery();
     void resetQueueForDeliveryLocked();
     void mapDirectFrame(AVFrame *incoming);
-    pl_renderer live_renderer = {};
-    pl_tex live_y = {};
-    pl_tex live_uv = {};
-    int live_width = 0;
-    int live_height = 0;
-    LiveReadback live_readback[3];
-    int live_readback_next = 0;
-    std::vector<uint8_t> live_sync_y;
-    std::vector<uint8_t> live_sync_uv;
-    QPointer<QQuickItem> live_overlay_item;
-    QPointer<QSGTextureProvider> live_overlay_provider;
-    pl_tex live_overlay_tex = {};
-    VkImage live_overlay_image = VK_NULL_HANDLE;
-    VkImageLayout live_overlay_layout = VK_IMAGE_LAYOUT_UNDEFINED;
-    QSize live_overlay_size;
-    VkSemaphore live_overlay_sem = VK_NULL_HANDLE;
-    uint64_t live_overlay_sem_value = 0;
 
     // The smaller picture for guests (smallerpicture.h): the game picture alone, never a scene or
     // the display, drawn once more at its size as NV12 and read back without waiting for it.
@@ -650,8 +670,6 @@ private:
     int smaller_readback_next = 0;
     std::vector<uint8_t> smaller_sync_y;
     std::vector<uint8_t> smaller_sync_uv;
-    bool live_overlay_wait = false;
-    QAtomicInteger<int> live_scene_active = 0;
     bool quick_frame = false;
     QAtomicInteger<int> quick_need_sync = 0;
     QAtomicInteger<int> quick_need_render = 0;

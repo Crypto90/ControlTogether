@@ -139,6 +139,8 @@ set(SOURCE_FILES
 	src/cliprender.cpp
 	include/livestream.h
 	src/livestream.cpp
+	include/uprightpicture.h
+	src/uprightpicture.cpp
 	include/smallerpicture.h
 	src/smallerpicture.cpp
 	src/qmlmainwindow_smaller.cpp

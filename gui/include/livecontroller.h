@@ -27,8 +27,18 @@ class LiveController : public QObject
 {
 	Q_OBJECT
 	Q_PROPERTY(QObject *values READ valuesObject CONSTANT)
-	/** A stream key is saved for the chosen service. */
-	Q_PROPERTY(bool keySaved READ keySaved NOTIFY keyChanged)
+	/**
+	 * Where the stream goes, in the player's order: { id, service ("twitch", "youtube", "tiktok", "other"), name,
+	 * on, shape ("wide", "upright"), server, keySaved, keyAt (when, ms), missing (what it still needs, in words) }.
+	 */
+	Q_PROPERTY(QVariantList places READ places NOTIFY placesChanged)
+	/** Of each place by its id while live: { state, error, kbps, seconds, dropped, reconnects }. */
+	Q_PROPERTY(QVariantMap placeStates READ placeStates NOTIFY statsChanged)
+	/** A picture a place that is switched on takes: "wide" and "upright". */
+	Q_PROPERTY(bool wide READ wide NOTIFY placesChanged)
+	Q_PROPERTY(bool upright READ upright NOTIFY placesChanged)
+	/** What all places switched on take together, kbit/s with the sound. */
+	Q_PROPERTY(int upload READ upload NOTIFY placesChanged)
 	/** Where the key is kept ("the macOS keychain"); empty: in memory until the app quits. */
 	Q_PROPERTY(QString keyStore READ keyStore CONSTANT)
 	/** "off", "connecting", "live", "reconnecting" or "failed". */
@@ -37,32 +47,54 @@ class LiveController : public QObject
 	Q_PROPERTY(bool live READ live NOTIFY statsChanged)
 	/** kbps, frames, dropped, seconds, reconnects, encoder, error. */
 	Q_PROPERTY(QVariantMap stats READ stats NOTIFY statsChanged)
-	/** The server the stream goes to, without the key. */
-	Q_PROPERTY(QString server READ server NOTIFY valuesChanged)
-	/** Size of the stream's picture for the chosen quality. */
+	/** The places switched on, in words: "Twitch and TikTok". */
+	Q_PROPERTY(QString where READ where NOTIFY placesChanged)
+	/** Size of the wide picture for the chosen quality, and of the upright one. */
 	Q_PROPERTY(QSize streamSize READ streamSize NOTIFY valuesChanged)
+	Q_PROPERTY(QSize uprightSize READ uprightSize NOTIFY valuesChanged)
 	/** The bitrate the chosen quality calls for, kbit/s (values.video_kbps 0 means this). */
 	Q_PROPERTY(int defaultKbps READ defaultKbps NOTIFY valuesChanged)
+	Q_PROPERTY(int uprightDefaultKbps READ uprightDefaultKbps NOTIFY valuesChanged)
 
 	public:
 		LiveController(Settings *settings, QObject *parent = nullptr);
 		~LiveController() override;
 
 		QObject *valuesObject() { return &map; }
-		bool keySaved() const;
+		QVariantList places() const;
+		QVariantMap placeStates() const { return place_states; }
+		bool wide() const { return HasShape(QStringLiteral("wide")); }
+		bool upright() const { return HasShape(QStringLiteral("upright")); }
+		int upload() const;
 		QString keyStore() const;
 		QString state() const { return current_state; }
 		bool live() const;
 		QVariantMap stats() const { return current_stats; }
-		QString server() const;
+		QString where() const;
 		QSize streamSize() const;
+		QSize uprightSize() const;
 		int defaultKbps() const;
+		int uprightDefaultKbps() const;
 
 		Q_INVOKABLE void set(const QString &key, const QVariant &value);
-		/** Saves the stream key of the chosen service; returns a note for the player, empty if all went well. */
-		Q_INVOKABLE QString saveKey(const QString &key);
-		Q_INVOKABLE void clearKey();
-		/** Goes live; returns what is missing, empty if it started. */
+		/** Another place of this service, switched off until it has what it needs; returns its id. */
+		Q_INVOKABLE QString addPlace(const QString &service);
+		/**
+		 * Changes "name", "on", "shape" or "server" of a place. While live it takes effect at once, for this
+		 * place alone: switched on it joins, switched off it ends.
+		 */
+		Q_INVOKABLE void setPlace(const QString &id, const QString &key, const QVariant &value);
+		/** Forgets it and its stream key. */
+		Q_INVOKABLE void removePlace(const QString &id);
+		/** Saves its stream key (while live it connects with it at once); returns a note, empty if all went well. */
+		Q_INVOKABLE QString saveKey(const QString &id, const QString &key);
+		Q_INVOKABLE void clearKey(const QString &id);
+		/** One that gave up tries again. */
+		Q_INVOKABLE void retry(const QString &id);
+		/**
+		 * Goes live in every place that is switched on and has what it needs; returns what is missing where
+		 * none has, empty if it started.
+		 */
 		Q_INVOKABLE QString start();
 		Q_INVOKABLE void stop();
 
@@ -72,8 +104,8 @@ class LiveController : public QObject
 		void Shutdown();
 
 	signals:
+		void placesChanged();
 		void valuesChanged();
-		void keyChanged();
 		void statsChanged();
 
 	private:
@@ -82,7 +114,29 @@ class LiveController : public QObject
 		void Poll();
 		/** Tells the session we are not live any more, if we had told it we were. */
 		void ForgetSession();
-		QString KeyName() const;
+		struct Target
+		{
+			QString id;
+			QString service;
+			QString name;
+			QString shape;
+			QString server;
+			bool on = false;
+		};
+		void LoadTargets();
+		void SaveTargets();
+		Target *Find(const QString &id);
+		const Target *Find(const QString &id) const { return const_cast<LiveController *>(this)->Find(id); }
+		bool HasShape(const QString &shape) const;
+		static QString KeyName(const QString &id);
+		bool KeySaved(const QString &id) const;
+		QString Server(const Target &t) const;
+		/** What it still needs before it can go live, in words; empty: nothing. */
+		QString Missing(const Target &t) const;
+		/** With its key from the store, which may ask the player; false if the key is not there after all. */
+		bool ToPlace(const Target &t, live::Place *place) const;
+		/** While live: it joins, or connects anew with what changed. */
+		void Join(const Target &t);
 		static QString CaFile();
 
 		Settings *settings;
@@ -91,6 +145,8 @@ class LiveController : public QObject
 		QTimer poll_timer;
 		QString current_state = QStringLiteral("off");
 		QVariantMap current_stats;
+		QVariantMap place_states;
+		QList<Target> targets;
 		bool told_session = false;
 		bool told_live = false;
 		/** Keys the system's store would not take: kept until the app quits. */
