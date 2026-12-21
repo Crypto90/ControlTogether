@@ -102,7 +102,10 @@ class LivePreviewView : public QQuickItem
 
 	private:
 		void Watch();
+		void Unwatch();
 		int shape = 0;
+		/** This view asks for its picture. Until then it takes nothing back either: it may be another window's. */
+		bool watching = false;
 		QSize stream_size;
 		bool has_picture = false;
 		bool fresh = false;

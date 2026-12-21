@@ -1077,6 +1077,14 @@ Item {
         view: view
     }
 
+    /** On the game's own monitor the previews stay in front, of the stream menu's window too. */
+    function previewsForward() {
+        for (const it of [widePreview.item, uprightPreview.item]) {
+            if (it && it.inFront && it.visible)
+                it.raise();
+        }
+    }
+
     // What goes out live, wide and upright, each in a window for another monitor (the stream menu's Go live)
     Loader {
         id: widePreview
@@ -1386,6 +1394,7 @@ Item {
         height: separateMenuHeight > 0 ? separateMenuHeight : view.height
         open: useSeparateMenuWindow && menuController.open
         closing: useSeparateMenuWindow && menuController.closing
+        onCameForward: view.previewsForward()
         onCloseRequested: menuController.close()
         onDisplaySettingsRequested: {
             menuController.close();

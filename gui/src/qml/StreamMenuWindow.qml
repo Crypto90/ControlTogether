@@ -32,6 +32,8 @@ Window {
     signal queueRequested()
     signal arrangeRequested()
     signal closeAnimationFinished()
+    /** It lies in front of the stream's other windows now: it was opened, or clicked. */
+    signal cameForward()
 
     visible: open || closing
     flags: Qt.Tool | Qt.FramelessWindowHint
@@ -86,8 +88,24 @@ Window {
         interval: 0
         repeat: false
         onTriggered: {
-            if (streamMenuWindow.visible)
+            if (streamMenuWindow.visible) {
                 streamMenuWindow.focusInitialItem();
+                streamMenuWindow.cameForward();
+            }
+        }
+    }
+
+    // Sees every press and takes none
+    Item {
+        anchors.fill: parent
+        z: 1
+
+        PointHandler {
+            acceptedButtons: Qt.AllButtons
+            onActiveChanged: {
+                if (active)
+                    streamMenuWindow.cameForward();
+            }
         }
     }
 

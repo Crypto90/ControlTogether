@@ -126,6 +126,28 @@ int main(int argc, char **argv)
 	preview.Unwatch(1);
 	Check(!preview.Wanted(1) && preview.Image(1).isNull(), "the window closes: no picture is kept or drawn");
 
+	// As StreamView.qml makes them: the wide window is open, then the upright one opens and closes beside it
+	{
+		LivePreviewView wide;
+		static_cast<QQmlParserStatus &>(wide).componentComplete();
+		wide.setStreamSize(QSize(w, h));
+		Check(preview.Wanted(0) && !preview.Wanted(1), "the wide window asks for the wide one");
+		{
+			LivePreviewView upright;
+			Check(preview.Wanted(0), "another view is made: the wide one goes on");
+			upright.setUpright(true);
+			Check(preview.Wanted(0) && !preview.Wanted(1), "it turns upright: the wide one goes on");
+			upright.setStreamSize(QSize(h, w));
+			static_cast<QQmlParserStatus &>(upright).componentComplete();
+			Check(preview.Wanted(0) && preview.Wanted(1), "both are asked for");
+			came = false;
+			preview.Push(0, 20000000, y.data(), stride, uv.data(), stride, w, h);
+			Check(WaitFor(came, 2000) && which == 0, "the wide one still comes");
+		}
+		Check(preview.Wanted(0) && !preview.Wanted(1), "the upright window closes, the wide one goes on");
+	}
+	Check(!preview.Wanted(0), "and is over with its own window");
+
 	printf("%d checks, %d failed\n", checks, failed);
 
 	if(argc > 1)

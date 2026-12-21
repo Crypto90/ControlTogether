@@ -155,14 +155,23 @@ LivePreviewView::LivePreviewView(QQuickItem *parent) : QQuickItem(parent)
 
 LivePreviewView::~LivePreviewView()
 {
-	LivePreview::Get().Unwatch(shape);
+	Unwatch();
+}
+
+void LivePreviewView::Unwatch()
+{
+	// A view begins as the wide one and is told that it is upright before it is ready: the wide picture that
+	// another window shows must not stop for that
+	if(watching)
+		LivePreview::Get().Unwatch(shape);
+	watching = false;
 }
 
 void LivePreviewView::setUpright(bool on)
 {
 	if(on == upright())
 		return;
-	LivePreview::Get().Unwatch(shape);
+	Unwatch();
 	shape = on ? 1 : 0;
 	emit uprightChanged();
 	Watch();
@@ -195,6 +204,7 @@ void LivePreviewView::Watch()
 	if(!isComponentComplete())
 		return;
 	const qreal ratio = window() ? window()->effectiveDevicePixelRatio() : 1.0;
+	watching = true;
 	LivePreview::Get().Watch(shape, stream_size, (size() * ratio).toSize());
 }
 
