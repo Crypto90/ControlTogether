@@ -299,7 +299,7 @@ extension AppModel {
     /// The start page with nothing over it and the app in front: no session (nor its end screen), shared room, page,
     /// question or the looks notice; read at each check of SupportNoticeLayer.
     var startPageFree: Bool {
-        if session != nil || consoleSession != nil || hostShare != nil || deviceShare.host != nil || deviceShare.asking { return false }
+        if session != nil || consoleSession != nil || hostShare != nil || deviceShare.host != nil || deviceShare.asking || queueWait != nil { return false }
         if settingsOpen || looks != nil || keysWeb != nil || clipsWeb != nil || introOpen || friendsOpen || switchAsk { return false }
         if registering != nil || pairingComputer != nil || sharesFor != nil || ownInfo != nil { return false }
         if LiveStream.shared.settingsPage != nil || LooksNotice.shared.showing || !DialogCenter.shared.items.isEmpty { return false }

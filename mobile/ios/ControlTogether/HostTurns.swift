@@ -158,8 +158,19 @@ enum RoomLinks {
     static func url(_ name: String) -> String { sized { ct_room_link_url(name, $0, $1) } }
     static var server: String { sized { ct_room_links_server($0, $1) } }
 
-    /// The invite a room link leads to now; throws with the desktop's words when it leads nowhere.
-    static func resolve(name: String) async throws -> String {
+    /// Where a room link leads now: a session's invite, or its streamer's viewer queue (docs/viewer-queue.md).
+    enum Target: Equatable {
+        case invite(String)
+        /// The queue's id (16 hex): in line first, the room with a ticket when it is our turn.
+        case queue(String)
+    }
+
+    /**
+     Where a room link leads now: while its streamer's viewer queue is on, the links server answers with the queue and
+     without the room's invite (as the page's resolveRoomLink and the desktop's). Throws with the desktop's words when it
+     leads nowhere.
+     */
+    static func lookup(name: String) async throws -> Target {
         var parts = URLComponents(string: server)
         parts?.queryItems = [URLQueryItem(name: "v", value: "1"), URLQueryItem(name: "name", value: name)]
         guard let address = parts?.url else { throw Rooms.Failure("The room link could not be looked up.") }
@@ -179,10 +190,11 @@ enum RoomLinks {
             default: throw Rooms.Failure("The room link could not be looked up.")
             }
         }
+        if let queue = o["queue"] as? String, ViewerQueues.isId(queue) { return .queue(queue) }
         guard o["live"] as? Bool == true, let invite = o["invite"] as? String, !invite.isEmpty else {
             throw Rooms.Failure("Nobody hosts on the room link \"\(name)\" right now. Try again when they have started.")
         }
-        return invite
+        return .invite(invite)
     }
 
     /// Whether the name is free for this supporter key or already its own: "free", "yours", "taken", or why not.
@@ -221,6 +233,12 @@ protocol ChatSource: ObservableObject {
     func chatReact(_ seq: Int, _ emoji: String, _ on: Bool)
     func chatDelete(_ seq: Int)
     func chatRead(_ seq: Int)
+    /// Why we may not write in the chat now (the field closed, saying it), "" while we may.
+    var chatClosed: String { get }
+}
+
+extension ChatSource {
+    var chatClosed: String { "" }
 }
 
 extension Session: ChatSource {
@@ -230,6 +248,8 @@ extension Session: ChatSource {
     var chatPending: [PendingChat] { pending }
     var chatYou: Int { room?.you ?? -1 }
     var chatPlayers: [Player] { room?.players ?? [] }
+    /// The host does not let us write (a streamer's viewer queue, or its player menu's Chat off for them).
+    var chatClosed: String { room?.rights.chat == false ? "The host has turned the chat off for you" : "" }
     func chatSay(_ text: String, reply: Int, previews: Bool) { say(text, reply: reply, previews: previews) }
     func chatReact(_ seq: Int, _ emoji: String, _ on: Bool) { react(seq, emoji, on) }
     func chatDelete(_ seq: Int) { deleteMessage(seq) }

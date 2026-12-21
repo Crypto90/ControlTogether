@@ -58,6 +58,8 @@ final class LiveStream: ObservableObject {
     private weak var host: HostShare?
     private var watches: [AnyCancellable] = []
     private var hostWatch: AnyCancellable?
+    /// The host's viewer queue as the scenes show it (on, its link, who plays and who waits): told again when it changes.
+    private var queueWatch: AnyCancellable?
     private var startedAt = Date()
     private var lastStateJson = ""
     private var hostStateJson = ""
@@ -143,6 +145,9 @@ final class LiveStream: ObservableObject {
         host = h
         hostStateJson = ""
         hostWatch = h?.$players.sink { [weak self] _ in DispatchQueue.main.async { self?.applyMix(); self?.sendSession() } }
+        queueWatch = h?.$queue.map(\.forScenes).removeDuplicates().dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.sendSession() }
+        }
         sourceChanged()
     }
 
@@ -529,8 +534,9 @@ final class LiveStream: ObservableObject {
             if c.state == .connecting { o["reconnecting"] = true }
             if let h = host {
                 let max = (model?.settings.relaySetup.mode ?? 0) != 0 ? 16 : 8
+                // The viewer queue as the host's state has it (web/js/live/scenes.js reads room.queue)
                 o["room"] = ["title": "", "public": h.isPublic, "browsers": !h.web.isEmpty, "freePlaces": Swift.max(0, max - h.players.count),
-                             "maxPlayers": max, "link": "", "webPage": h.web] as [String: Any]
+                             "maxPlayers": max, "link": "", "webPage": h.web, "queue": h.queueState] as [String: Any]
             } else {
                 o["room"] = [String: Any]()
             }
