@@ -101,6 +101,15 @@ export const BYE_HOST_ENDED = 2;
 export const BYE_RECONNECTING = 3;
 /** A guest left and asks the host to put the console to sleep; only where PARTICIPANT_MAY_SLEEP says it may. */
 export const BYE_SLEEP = 4;
+/** From 1.5.0: a guest from a streamer's viewer queue whose turn is over (docs/viewer-queue.md). */
+export const BYE_TURN_OVER = 5;
+
+/** What the host does not let this guest do (coplay protocol.h GuestRights, SessionState::rights). */
+export const RIGHT_NO_CAMERA = 1 << 0;
+export const RIGHT_NO_CHAT = 1 << 1;
+export const RIGHT_FROM_QUEUE = 1 << 2;
+/** The longest ticket of a viewer queue (coplay kMaxTicketLength). */
+export const MAX_TICKET = 64;
 
 export const WANT_VIDEO = 1 << 0;
 export const WANT_AUDIO = 1 << 1;
@@ -598,8 +607,9 @@ export function readLook(r) {
  * `wears`: what we wear that everybody sees ("entrance:<id>", coplay protocol.h Wear): the page has no
  * ownership proofs, so only a supporter's, which their proof covers, and never one that is not sold
  * (Kindred); written after the supporter's proof, without a proof of their own.
+ * `ticket`: the one-time ticket a streamer's viewer queue gave us (docs/viewer-queue.md), after the wears.
  */
-export function helloFrame({ nonce, want, controller, name, avatar, media, battery, playerId, look, supporterProof, supporterSig, wears }) {
+export function helloFrame({ nonce, want, controller, name, avatar, media, battery, playerId, look, supporterProof, supporterSig, wears, ticket }) {
   const w = new Writer(96);
   w.u8(PT.Hello);
   w.u8(PROTOCOL_VERSION);
@@ -618,26 +628,30 @@ export function helloFrame({ nonce, want, controller, name, avatar, media, batte
   const looks = !!(look && look.kind !== LOOK_NONE);
   const proof = typeof supporterProof === 'string' && supporterProof.length > 0 && supporterProof.length <= 1024
     && supporterSig instanceof Uint8Array && supporterSig.length === 64 ? supporterProof : '';
-  if (looks || proof) w.str8('', 255);
+  // A viewer queue's ticket comes last: everything before it is written, empty if need be
+  const ticketed = typeof ticket === 'string' && ticket.length > 0 && ticket.length <= MAX_TICKET && /^[!-~]+$/.test(ticket);
+  if (looks || proof || ticketed) w.str8('', 255);
   if (looks) writeLook(w, look);
-  else if (proof) {
+  else if (proof || ticketed) {
     w.u8(LOOK_NONE);
     w.u8(0);
   }
-  if (proof) {
+  if (proof || ticketed) {
     w.str16('');
     w.bytes(new Uint8Array(64));
     w.str16(proof);
-    w.bytes(supporterSig);
+    w.bytes(proof ? supporterSig : new Uint8Array(64));
     // What we wear, a supporter's: hosts before 1.3.0 stop reading at the supporter's proof
-    const items = (Array.isArray(wears) ? wears : []).filter((item) => validWearItem(item) && !wearNeedsProof(item)).slice(0, MAX_WEARS);
-    if (items.length) {
+    const items = proof ? (Array.isArray(wears) ? wears : []).filter((item) => validWearItem(item) && !wearNeedsProof(item)).slice(0, MAX_WEARS) : [];
+    if (items.length || ticketed) {
       w.u8(items.length);
       for (const item of items) {
         w.str8(item, MAX_WEAR_ITEM);
         w.str16(''); // no proof of its own: no signature either
       }
     }
+    // The ticket: hosts before 1.5.0 stop reading at the wears
+    if (ticketed) w.str8(ticket, MAX_TICKET);
   }
   return w.done();
 }
@@ -718,6 +732,9 @@ export function readState(payload) {
       if (!r.ok) s.desktop = false;
       // What players wear that everybody sees (from 1.3.0): something broken costs only that
       if (r.ok && r.remaining > 0) readWears(r, s.participants);
+      // What the host does not let us do (from 1.5.0): webcam, chat, and whether we came from its queue
+      if (r.ok && r.remaining > 0) s.rights = r.u8();
+      if (!r.ok) s.rights = 0;
       return finishState(s);
     }
   }
@@ -731,6 +748,7 @@ export function readState(payload) {
  */
 function finishState(s) {
   s.desktop = !!s.desktop;
+  s.rights = s.rights | 0;
   for (const p of s.participants) {
     if (!Array.isArray(p.wears)) p.wears = [];
     p.plate = wornOf(p.wears, 'plate');

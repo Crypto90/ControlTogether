@@ -4,6 +4,8 @@
 
 #include "settings.h"
 
+#include <algorithm>
+
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QJsonArray>
@@ -112,7 +114,7 @@ uint64_t ViewerQueueHost::Now() const
 	return static_cast<uint64_t>(QDateTime::currentMSecsSinceEpoch());
 }
 
-coplay::QueueSettings ViewerQueueHost::Saved() const
+coplay::QueueSettings ViewerQueueHost::Saved(Settings *settings)
 {
 	coplay::QueueSettings s;
 	s.seats = settings->GetValue(QStringLiteral("coplay/queue/seats"), 1).toInt();
@@ -127,7 +129,7 @@ coplay::QueueSettings ViewerQueueHost::Saved() const
 	return s;
 }
 
-void ViewerQueueHost::Save(const coplay::QueueSettings &s)
+void ViewerQueueHost::Save(Settings *settings, const coplay::QueueSettings &s)
 {
 	settings->SetValue(QStringLiteral("coplay/queue/seats"), s.seats);
 	settings->SetValue(QStringLiteral("coplay/queue/turn_minutes"), static_cast<int>(s.turn_ms / 60000u));
@@ -150,7 +152,7 @@ void ViewerQueueHost::Start(coplay::Host *h)
 	error.clear();
 	server_reached = false;
 	coplay::QueueActions a;
-	queue.SetSettings(Saved(), Now(), a);
+	queue.SetSettings(Saved(settings), Now(), a);
 	host->SetQueueDoor(true);
 	tick_timer->start();
 	Sync();
@@ -375,11 +377,8 @@ void ViewerQueueHost::GuestsChanged()
 	Apply(a);
 }
 
-void ViewerQueueHost::Set(const QVariantMap &c)
+coplay::QueueSettings ViewerQueueHost::Chosen(coplay::QueueSettings s, const QVariantMap &c)
 {
-	coplay::QueueSettings s = queue.Settings();
-	if(!host)
-		s = Saved();
 	if(c.contains(QStringLiteral("seats")))
 		s.seats = qBound(1, c.value(QStringLiteral("seats")).toInt(), static_cast<int>(coplay::kRoomGuests));
 	if(c.contains(QStringLiteral("turnMinutes")))
@@ -398,7 +397,18 @@ void ViewerQueueHost::Set(const QVariantMap &c)
 		s.everybody.camera = c.value(QStringLiteral("camera")).toBool();
 	if(c.contains(QStringLiteral("chat")))
 		s.everybody.chat = c.value(QStringLiteral("chat")).toBool();
-	Save(s);
+	return s;
+}
+
+void ViewerQueueHost::SaveChoices(Settings *settings, const QVariantMap &choices)
+{
+	Save(settings, Chosen(Saved(settings), choices));
+}
+
+void ViewerQueueHost::Set(const QVariantMap &c)
+{
+	const coplay::QueueSettings s = Chosen(host ? queue.Settings() : Saved(settings), c);
+	Save(settings, s);
 	if(!host)
 	{
 		emit Changed();
@@ -472,17 +482,8 @@ void ViewerQueueHost::TwitchEvent(const QString &type, const QJsonObject &e)
 		Apply(a);
 }
 
-QVariantMap ViewerQueueHost::State() const
+void ViewerQueueHost::PutSettings(QVariantMap &m, const coplay::QueueSettings &s)
 {
-	const uint64_t now_ms = Now();
-	const coplay::QueueSettings s = host ? queue.Settings() : Saved();
-	QVariantMap m;
-	m[QStringLiteral("on")] = host != nullptr;
-	m[QStringLiteral("id")] = Id();
-	m[QStringLiteral("link")] = !room.room_link.isEmpty() ? room.room_link : (host ? QueueLink(id) : QString());
-	m[QStringLiteral("roomLink")] = !room.room_link.isEmpty();
-	m[QStringLiteral("error")] = error;
-	m[QStringLiteral("reached")] = server_reached;
 	m[QStringLiteral("seats")] = s.seats;
 	m[QStringLiteral("turnMinutes")] = static_cast<int>(s.turn_ms / 60000u);
 	m[QStringLiteral("subscribersFirst")] = s.subscribers_first;
@@ -492,6 +493,29 @@ QVariantMap ViewerQueueHost::State() const
 	m[QStringLiteral("mic")] = s.everybody.microphone;
 	m[QStringLiteral("camera")] = s.everybody.camera;
 	m[QStringLiteral("chat")] = s.everybody.chat;
+}
+
+QVariantMap ViewerQueueHost::SavedState(Settings *settings)
+{
+	QVariantMap m;
+	m[QStringLiteral("on")] = false;
+	PutSettings(m, Saved(settings));
+	m[QStringLiteral("playing")] = QVariantList();
+	m[QStringLiteral("line")] = QVariantList();
+	return m;
+}
+
+QVariantMap ViewerQueueHost::State() const
+{
+	const uint64_t now_ms = Now();
+	QVariantMap m;
+	m[QStringLiteral("on")] = host != nullptr;
+	m[QStringLiteral("id")] = Id();
+	m[QStringLiteral("link")] = !room.room_link.isEmpty() ? room.room_link : (host ? QueueLink(id) : QString());
+	m[QStringLiteral("roomLink")] = !room.room_link.isEmpty();
+	m[QStringLiteral("error")] = error;
+	m[QStringLiteral("reached")] = server_reached;
+	PutSettings(m, host ? queue.Settings() : Saved(settings));
 	m[QStringLiteral("round")] = queue.Round();
 	m[QStringLiteral("roundStartedAgo")] = static_cast<qint64>(host && queue.RoundStartedMs() ? now_ms - queue.RoundStartedMs() : 0);
 	m[QStringLiteral("roundLeft")] = static_cast<qint64>(queue.RoundEndsMs() > now_ms ? queue.RoundEndsMs() - now_ms : 0);

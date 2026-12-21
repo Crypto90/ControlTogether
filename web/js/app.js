@@ -74,6 +74,7 @@ import { Upscaler } from './upscale.js';
 import { OwnMusic } from './ownmusic.js';
 import { appDownload, appLink, onPhoneOrTablet } from './applink.js';
 import { nameplateOf } from './nameplates.js';
+import { QueueWait, queueInHash, OVER as QUEUE_OVER } from './queuewait.js';
 
 const $ = (id) => document.getElementById(id);
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -89,6 +90,7 @@ const LOCAL_MEET = LOCAL ? PARAMS.get('meet') || '' : '';
 const LOCAL_FRIENDS = LOCAL ? PARAMS.get('friends') || '' : '';
 // Room links of one's own, for trying things out on this machine
 const LOCAL_LINKS = LOCAL ? PARAMS.get('links') || '' : '';
+const LOCAL_QUEUE = LOCAL ? PARAMS.get('queue') || '' : '';
 // A looks server of one's own (players' skins in the room list and on the card), for trying things out on this machine
 const LOCAL_LOOKS = LOCAL ? PARAMS.get('looks') || '' : '';
 /** What opens the stream menu, as the app names it. */
@@ -109,6 +111,7 @@ const ui = {
   youCard: $('you-card'),
   dock: $('join-dock'),
   message: $('card-message'),
+  queue: $('card-queue'),
   stage: $('stage'),
   screen: $('screen'),
   // HQ + spatial's canvas, over the picture's (upscale.js)
@@ -392,7 +395,7 @@ const prefs = { volume: 100, voiceVolume: 100, camSize: 1, camOn: false, mode: '
 function show(card) {
   // Another card: from its top, not from where the list of rooms was scrolled to
   if (card.hidden) window.scrollTo(0, 0);
-  for (const c of [ui.landing, ui.join, ui.message]) c.hidden = c !== card;
+  for (const c of [ui.landing, ui.join, ui.message, ui.queue]) c.hidden = c !== card;
   ui.front.hidden = false;
   ui.stage.hidden = true;
   connectFailure = null;
@@ -420,9 +423,9 @@ function show(card) {
  * has ended (view-message). Join comes with it under an invite, at the foot of a phone's screen.
  */
 function placeYou() {
-  const view = !ui.message.hidden ? 'message' : ui.join.hidden ? 'landing' : headRoom() ? 'room' : 'invite';
-  for (const v of ['landing', 'invite', 'room', 'message']) ui.front.classList.toggle('view-' + v, v === view);
-  const slot = view === 'invite' ? $('you-in-invite') : $('you-in-card');
+  const view = !ui.message.hidden ? 'message' : !ui.queue.hidden ? 'queue' : ui.join.hidden ? 'landing' : headRoom() ? 'room' : 'invite';
+  for (const v of ['landing', 'invite', 'room', 'message', 'queue']) ui.front.classList.toggle('view-' + v, v === view);
+  const slot = view === 'invite' ? $('you-in-invite') : view === 'queue' ? $('you-in-queue') : $('you-in-card');
   if (ui.you.parentElement !== slot) {
     const hadFocus = ui.you.contains(document.activeElement) ? document.activeElement : null;
     slot.append(ui.you);
@@ -430,6 +433,8 @@ function placeYou() {
   }
   ui.youCard.hidden = view !== 'landing' && view !== 'room';
   ui.dock.hidden = view !== 'invite' && view !== 'room';
+  // In a streamer's queue: who joins and the controller, never a Join of its own (the queue joins)
+  ui.you.classList.toggle('in-queue', view === 'queue');
   syncAppLink();
   syncDocked();
 }
@@ -1332,6 +1337,9 @@ function readInvite() {
     }
   }
   if (!text) return null;
+  // A streamer's viewer queue without a room link (docs/viewer-queue.md)
+  const queue = queueInHash(text);
+  if (queue) return { queue };
   // A supporter's room link: looked up first (openRoomLink())
   const room = roomLinkName(text);
   if (room) return { roomLinkName: room };
@@ -1341,6 +1349,170 @@ function readInvite() {
   // Something else behind the "#": a link cut short, say. Said at the field for a link
   else return { broken: text };
   return parsed;
+}
+
+// ------------------------------------------------------------------ a streamer's viewer queue
+
+/** The queue we wait in (docs/viewer-queue.md, js/queuewait.js), its id, its room link's name, the ticket to join with. */
+let queueWait = null;
+let queueId = '';
+let queueLinkName = '';
+let queueTicket = '';
+/** After a turn of the queue: "Get in line again" on the card that says so. */
+let afterTurn = '';
+/** What the host does not let us do right now (P.RIGHT_*): the webcam stays off, the chat closed. */
+let rightsNow = 0;
+
+const TURN_SOON = new URL('../sounds/turn-soon.flac', import.meta.url);
+const TURN_NOW = new URL('../sounds/turn-now.flac', import.meta.url);
+const PAGE_TITLE = document.title;
+
+/** Gets in line in a streamer's queue and shows the card that waits. */
+function openQueue(id, linkName) {
+  if (queueWait) queueWait.leave();
+  queueId = id;
+  queueLinkName = linkName || '';
+  afterTurn = '';
+  try {
+    sessionStorage.setItem('psrpt.invite', linkName ? '#r=' + linkName : '#q=' + id);
+  } catch (e) {
+    // only for this visit, then
+  }
+  const name = ($('join-name').value || recall('psrpt.name') || '').trim();
+  queueWait = new QueueWait({ queue: id, name, kind: onPhoneOrTablet() ? 'phone' : 'browser',
+    url: LOCAL_QUEUE || undefined, storage: window.sessionStorage }, {
+    onChange: () => renderQueue(),
+    onSound: (which) => {
+      // A page may play sound only after a click; the title says it anyway
+      new Audio(which === 'now' ? TURN_NOW : TURN_SOON).play().catch(() => {});
+    },
+    onCalled: (link, ticket) => queueCalled(link, ticket),
+  });
+  pad.read();
+  queueWait.start(!!pad.kind);
+  show(ui.queue);
+  renderQueue();
+}
+
+/** Our turn: into the room with the invite and the ticket, at once. */
+function queueCalled(link, ticket) {
+  let text = link;
+  if (LOCAL_MEET && !text.includes('?meet=')) text += '?meet=' + LOCAL_MEET;
+  const parsed = parseInvite(text, LOCAL);
+  if (!parsed) {
+    renderQueue('The queue sent an invite this page does not know. The app may be newer than this page.');
+    return;
+  }
+  invite = parsed;
+  invite.text = queueLinkName ? `#r=${queueLinkName}` : `#q=${queueId}`;
+  queueTicket = ticket;
+  join();
+}
+
+function leaveQueue() {
+  if (queueWait) queueWait.leave();
+  queueWait = null;
+  queueId = '';
+  document.title = PAGE_TITLE;
+  try {
+    sessionStorage.removeItem('psrpt.invite');
+  } catch (e) {
+    // nothing kept
+  }
+  show(ui.landing);
+}
+
+/** The card while we wait: the code to type in the streamer's chat, our place, who plays and who is next. */
+function renderQueue(problem = '') {
+  if (!queueWait) return;
+  const q = queueWait.state;
+  const host = q.host || 'the streamer';
+  const over = QUEUE_OVER.includes(q.state);
+  queueWait.setReady(!!pad.kind);
+  const card = ui.queue;
+  card.textContent = '';
+  const who = el('div', 'invite-who');
+  const face = el('div', 'invite-face door');
+  face.append(DOOR_ICON.cloneNode(true));
+  const head = el('div', 'head-text');
+  const kicker = el('p', 'invite-kicker', q.channel ? `${host} · live on Twitch` : host);
+  const title = q.state === 'called' ? 'Your turn: joining…'
+    : q.state === 'next' ? "You're next"
+    : q.state === 'playing' ? "You're playing"
+    : q.state === 'missed' ? 'You missed your turn'
+    : q.state === 'done' ? 'Your turn is over. Thanks for playing!'
+    : q.state === 'removed' ? "You're no longer in line"
+    : q.state === 'closed' ? 'Nobody new gets in line right now'
+    : q.state === 'gone' ? 'This queue has ended'
+    : q.state === 'full' ? 'The line is full'
+    : q.place > 0 ? `You're number ${q.place} in ${host}'s line` : 'Getting in line…';
+  head.append(kicker, el('h2', '', title));
+  if (!over && q.seats) {
+    head.append(el('p', 'head-sub', [q.title, `${q.seats === 1 ? '1 viewer plays' : `${q.seats} viewers play`} in each round`,
+      `${q.count || 0} in line`].filter(Boolean).join(' · ')));
+  }
+  who.append(face, head);
+  card.append(who);
+  document.title = q.state === 'called' ? 'Your turn! · ControlTogether' : q.state === 'next' ? "You're next · ControlTogether" : PAGE_TITLE;
+
+  if (!over) {
+    // The code proves the Twitch name: shown until the streamer's app heard it
+    if (!q.twitch && q.code) {
+      const step = el('div', 'queue-step');
+      step.append(el('p', 'queue-step-title', `Type this in ${host}'s Twitch chat`));
+      const row = el('div', 'queue-code');
+      const code = el('code', '', `!join ${q.code}`);
+      const copy = el('button', 'primary', 'Copy');
+      copy.type = 'button';
+      copy.addEventListener('click', () => {
+        navigator.clipboard.writeText(`!join ${q.code}`).then(() => {
+          copy.textContent = 'Copied';
+          setTimeout(() => (copy.textContent = 'Copy'), 1500);
+        }).catch(() => {});
+      });
+      row.append(code, copy);
+      step.append(row, el('p', 'queue-note', q.onlyTwitch
+        ? 'Only viewers with a Twitch name get a turn here. The code shows the queue which name is yours, so nobody can take your place.'
+        : `The code shows the queue which Twitch name is yours, so nobody can take your place. Without it you wait as "${q.name || 'Viewer'}".`));
+      card.append(step);
+    } else if (q.twitch) {
+      card.append(el('p', 'queue-note', `In line as ${q.name}, proven by Twitch chat.`));
+    }
+    if ((q.playing || []).length || (q.next || []).length) {
+      card.append(el('p', 'queue-line', `Playing: ${(q.playing || []).join(', ') || '–'}   ·   Next: ${(q.next || []).join(', ') || '–'}`));
+    }
+    const r = q.rights || {};
+    card.append(el('p', 'queue-note', `While you play: microphone ${r.microphone ? 'on' : 'off'}, webcam ${r.camera ? 'on' : 'off'}, chat ${r.chat ? 'on' : 'off'}.`
+      + ' Keep this page open: you hear a sound when you are next, and it joins by itself when it is your turn.'));
+  }
+  if (problem || q.error) card.append(el('p', 'problem', problem || q.error));
+  const slot = el('div', 'you-slot');
+  slot.id = 'you-in-queue';
+  card.append(slot);
+  const foot = el('div', 'queue-foot');
+  const leave = el('button', over ? '' : 'leave', over ? 'OK' : 'Leave the line');
+  leave.type = 'button';
+  leave.addEventListener('click', leaveQueue);
+  foot.append(leave);
+  card.append(foot);
+  placeYou();
+}
+
+/** What the host lets us do changed: the webcam off if it may not be seen, the chat closed if it may not be read. */
+function applyRights(rights) {
+  if (rights === rightsNow) return;
+  const before = rightsNow;
+  rightsNow = rights;
+  if ((rights & P.RIGHT_NO_CAMERA) && camera.on) {
+    stopCamera();
+    notice('The host has turned your webcam off.');
+  }
+  const noChat = (rights & P.RIGHT_NO_CHAT) !== 0;
+  if (noChat !== ((before & P.RIGHT_NO_CHAT) !== 0)) {
+    roomInput.setEnabled(!noChat, noChat ? 'The host has turned the chat off for you' : 'Message everybody…');
+    if (session) notice(noChat ? 'The host has turned the chat off for you.' : 'You can write in the chat again.');
+  }
+  syncVoice();
 }
 
 /**
@@ -1367,6 +1539,11 @@ async function openRoomLink(name, now = false) {
   if (seq !== joinSeq) return; // cancelled meanwhile
   joining = null;
   showJoining();
+  // Its streamer's viewer queue is on: in line first, the room with a ticket when it is our turn
+  if (r.ok && r.queue) {
+    openQueue(r.queue, name);
+    return;
+  }
   if (!r.ok || !r.live) {
     frontError(r.error);
     // The way on: the same link in the field, so that Join tries again; or a room of the list
@@ -1774,7 +1951,11 @@ function shownController(s) {
 function makeSession() {
   // Controller shape (Controller skins…): for this session, as the look is
   sessionShape = skins.shape;
+  // Called by a streamer's viewer queue: its ticket, for this join only
+  const ticket = queueTicket;
+  queueTicket = '';
   const s = new Session({
+    ticket,
     secret: invite.secret,
     meetUrl: invite.meetUrl,
     stun: invite.stun,
@@ -2494,6 +2675,14 @@ function onClosed(reason) {
   if (leaving) return;
   session = null;
   syncControllerOff();
+  applyRights(0);
+  // From a streamer's viewer queue: the turn is over, nothing went wrong
+  if (reason === 'turnover') {
+    leaveStage();
+    afterTurn = queueId;
+    message('Your turn is over', 'Thanks for playing! You can get in line again for another turn.', 'Get in line again', false);
+    return;
+  }
   if (reason === 'kicked' || reason === 'ended') {
     leaveStage();
     message(reason === 'kicked' ? 'You were removed' : 'The session is over',
@@ -3098,6 +3287,7 @@ function stopDesktop() {
 function onState(s) {
   const before = lastState;
   lastState = s;
+  applyRights(s.rights | 0);
   if (!before) showEmotePicker();
   // A look's own nameplate this page does not know yet: the looks server's list once, then drawn
   if (!platesAsked && s.participants.some((p) => p.plate && !nameplateOf(p.plate))) {
@@ -3478,6 +3668,11 @@ function forgetCams() {
 }
 
 async function startCamera(source) {
+  if (rightsNow & P.RIGHT_NO_CAMERA) {
+    notice('The host has turned your webcam off.');
+    syncVoice();
+    return;
+  }
   const problem = await camera.start(prefs.camSize, source);
   if (problem) notice(`Webcam: ${problem}`);
   syncVoice();
@@ -4203,6 +4398,10 @@ function start() {
     onSend: (text) => {
       const clean = withEmoji(text.trim());
       if (!clean || !session) return false;
+      if (rightsNow & P.RIGHT_NO_CHAT) {
+        notice('The host has turned the chat off for you.');
+        return false;
+      }
       const id = session.sendChat(clean);
       if (id) {
         mySent.add(id);
@@ -4476,6 +4675,13 @@ function start() {
       $('landing-invite').value = '';
       return;
     }
+    // A streamer's viewer queue: in line at once
+    const queue = queueInHash($('landing-invite').value.replace(/^[^#]*/, ''));
+    if (queue) {
+      $('landing-invite').value = '';
+      openQueue(queue, '');
+      return;
+    }
     // A supporter's room link: looked up, then joined at once, as the app's Join does
     const room = roomLinkName($('landing-invite').value);
     if (room) {
@@ -4532,6 +4738,10 @@ function start() {
     if (session || joining || !ui.stage.hidden) return;
     const next = readInvite();
     if (!next) return;
+    if (next.queue) {
+      openQueue(next.queue, '');
+      return;
+    }
     if (next.roomLinkName) {
       openRoomLink(next.roomLinkName);
       return;
@@ -4587,7 +4797,17 @@ function start() {
   });
 
   // A session that has ended: Join again joins the same invite at once, OK goes back to it, as the app's card
-  $('message-retry').addEventListener('click', () => (invite ? join() : show(ui.landing)));
+  $('message-retry').addEventListener('click', () => {
+    // After a turn of a streamer's queue: in line again
+    if (afterTurn) {
+      const again = afterTurn;
+      afterTurn = '';
+      openQueue(again, queueLinkName);
+      return;
+    }
+    if (invite) join();
+    else show(ui.landing);
+  });
   $('message-ok').addEventListener('click', () => (invite ? showJoin() : show(ui.landing)));
 
   // The controller outside the game, before joining (in a session the controller's own tick sees to it)
@@ -4604,8 +4824,9 @@ function start() {
     // The Menu button on the picture names the controller's buttons once one is seen, as the app's hints do
     if (!ui.stage.hidden && $('menu-handle-key').textContent !== menuKeys()) $('menu-handle-key').textContent = menuKeys();
     if (menu.open) syncController();
-    if (ui.rooms.hidden) return;
+    if (ui.rooms.hidden && ui.queue.hidden) return;
     pad.read();
+    if (queueWait) queueWait.setReady(!!pad.kind);
     const line = $('pad-status');
     line.classList.toggle('ok', !!pad.kind);
     const title = pad.kind ? `${controllerName(pad.kind)} ready` : 'No controller yet';
@@ -4942,7 +5163,11 @@ function start() {
   // A friend link in the address is for the friends panel, not an invite
   const forFriends = friendsAddress();
   invite = readInvite();
-  if (invite && invite.roomLinkName) {
+  if (invite && invite.queue) {
+    const queue = invite.queue;
+    invite = null;
+    openQueue(queue, '');
+  } else if (invite && invite.roomLinkName) {
     const room = invite.roomLinkName;
     invite = null;
     openRoomLink(room);

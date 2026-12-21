@@ -3225,13 +3225,7 @@ QVariantMap StreamSession::GetCoPlayQueue() const
 	QVariantMap m;
 	if(!app_settings)
 		return m;
-	if(coplay && coplay->queue)
-		m = coplay->queue->State();
-	else
-	{
-		ViewerQueueHost saved(app_settings);
-		m = saved.State();
-	}
+	m = coplay && coplay->queue ? coplay->queue->State() : ViewerQueueHost::SavedState(app_settings);
 	const bool hosting = coplay && coplay->host && IsCoPlayHosting();
 	const bool relay = hosting && !coplay->relay_host.isEmpty();
 	m[QStringLiteral("allowed")] = relay;
@@ -3275,10 +3269,7 @@ void StreamSession::coplayQueueSet(const QVariantMap &choices)
 	if(coplay && coplay->queue)
 		coplay->queue->Set(choices);
 	else
-	{
-		ViewerQueueHost saved(app_settings);
-		saved.Set(choices);
-	}
+		ViewerQueueHost::SaveChoices(app_settings, choices);
 	emit CoPlayQueueChanged();
 }
 

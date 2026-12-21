@@ -365,6 +365,8 @@ export class Session {
       supporterSig: supporter ? supporter.sig : null,
       // What we wear that everybody sees (the entrance we arrive in): a supporter's, with the proof above
       wears: supporter && typeof this.options.wears === 'function' ? this.options.wears() : [],
+      // A streamer's viewer queue called us (docs/viewer-queue.md): its one-time ticket lets us in
+      ticket: typeof this.options.ticket === 'string' ? this.options.ticket : '',
     });
     let resolve;
     let reject;
@@ -994,7 +996,8 @@ export class Session {
         break;
       case P.PT.Bye: {
         const reason = payload.length ? payload[0] : P.BYE_HOST_ENDED;
-        this.lost(reason === P.BYE_KICKED ? 'kicked' : reason === P.BYE_RECONNECTING ? 'reconnecting' : 'ended');
+        this.lost(reason === P.BYE_KICKED ? 'kicked' : reason === P.BYE_RECONNECTING ? 'reconnecting'
+          : reason === P.BYE_TURN_OVER ? 'turnover' : 'ended');
         break;
       }
       default:

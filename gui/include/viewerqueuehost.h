@@ -57,6 +57,10 @@ class ViewerQueueHost : public QObject
 
 		/** What the queue window shows (docs/viewer-queue.md). */
 		QVariantMap State() const;
+		/** The same while there is no queue: how it would work, from the settings. */
+		static QVariantMap SavedState(Settings *settings);
+		/** Changes the saved settings while there is no queue (the keys of Set()). */
+		static void SaveChoices(Settings *settings, const QVariantMap &choices);
 		/** Changes how it works: seats, turnMinutes, subscribersFirst, skipAbsent, twitchOnly, open, mic, camera, chat. */
 		void Set(const QVariantMap &choices);
 		void RoundOver();
@@ -79,8 +83,10 @@ class ViewerQueueHost : public QObject
 		void Apply(const coplay::QueueActions &a);
 		void SyncSoon();
 		QByteArray Word() const;
-		coplay::QueueSettings Saved() const;
-		void Save(const coplay::QueueSettings &s);
+		static coplay::QueueSettings Saved(Settings *settings);
+		static void Save(Settings *settings, const coplay::QueueSettings &s);
+		static coplay::QueueSettings Chosen(coplay::QueueSettings s, const QVariantMap &choices);
+		static void PutSettings(QVariantMap &m, const coplay::QueueSettings &s);
 		uint64_t Now() const;
 
 		Settings *settings;
