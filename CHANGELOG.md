@@ -4,6 +4,14 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.5.0
+
+- **Your viewers can play: the viewer queue.** Streamers turn on *Viewer queue* in the stream menu's room panel, and viewers open the stream's link on a computer, or scan its QR code with a phone, to get in line. They wait outside the room, see their place and who plays, hear a sound when they are next, and join by themselves when it is their turn. In the apps for computers, phones, tablets and TVs, and on the page for web browsers. [How it works](docs/viewer-queue.md)
+- **Rounds the way your game plays them.** One viewer at a time or up to fifteen with you, and a turn of 5, 15 or 30 minutes, or no limit: then *Round over* ends it when the game round is over, with its own key or a Stream Deck button (also the [local automation](docs/automation.md)'s `round-over`). *Keep them a round* lets the same players go on.
+- **Proven Twitch names with !join.** The viewer's page shows a short code; typing `!join` and the code in your Twitch chat ties their place to their Twitch account, so nobody can take another's name or place. Subscribers, VIPs and moderators can go first, and *Only with a Twitch name* calls nobody else. Who has no Twitch account can still wait with a name, unless you say no.
+- **Microphone, webcam and chat, for everybody or for one.** Three switches decide what everybody from the queue may use, and each one's own three in the lists change it for that person. Your app itself holds back what is switched off, so a changed app cannot get round it. The player menu has the webcam and the chat for every room now too: *Webcam off for everybody*, *Chat off for them*.
+- **Your address stays yours.** The queue needs a relay: the project's relay with a membership, or one of your own. Viewers in line talk only to the queue server and get no picture; who plays joins through the relay with a ticket for one turn, and comes back later only by knocking.
+
 ## 1.4.0
 
 - **Save the last 30 seconds as a clip.** Something funny happened? Press **Save clip** in the stream menu (or Ctrl+K, ⌘K, or hold Create and press R3) and the last 30 seconds are kept, while the game goes on. Afterwards, or right away, cut it and make a video of it: **wide** for YouTube and TV, or **upright** for Shorts, Reels and TikTok, with your friends in it. Upright has three layouts: your friends under the game, the whole game in the middle, or the game alone. While you play it costs some memory and nothing else, everything stays on your device, everybody in the session sees that somebody saved a clip, and whoever asked to be left out of streams is not in it. In the apps for computers, phones, tablets and TVs, and on the page for web browsers. [How it works](docs/clips.md)

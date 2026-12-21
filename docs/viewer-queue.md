@@ -1,11 +1,44 @@
-# Viewer queue (design)
+# The viewer queue
+
+While you stream, your viewers can play with you, in turns. They get in line on the page for web browsers
+or in the app, wait outside your room, and come in by themselves when it is their turn.
+
+## For streamers
+
+1. Share your game with a relay: the project's relay (a membership) or one of your own (Host page, *Relay*).
+   The queue needs one, so that nobody in line, and nobody who plays, learns your address.
+2. In the stream menu, open the room panel and press *Open* next to *Viewer queue*. Switch it on.
+3. Put the link on your stream: the *Play* scene shows it with a QR code for phones while the queue is on, and
+   *Copy* gives it to your chat bot or your Twitch panel. With a room link of your own (a membership) the link is
+   `play.controltogether.com/r/<name>`; without one it is a longer one.
+4. Viewers type `!join` and the code their page shows in your Twitch chat: that ties their place to their Twitch
+   account (the app reads your chat while you are logged in to Twitch in Settings). Subscribers, VIPs and moderators can
+   go first; with *Only with a Twitch name* nobody else is called.
+5. The first ones are called at once. With a time limit (5, 15 or 30 minutes) a round ends by itself; with *No limit*
+   it ends when you press *Round over* (the window's button, the key you choose there, a Stream Deck button or the
+   [local automation](automation.md)'s `round-over`). Everybody from the queue leaves and the next ones come in.
+   *Keep them a round* lets the same players go on.
+6. *For everybody from the queue*: microphone, webcam and chat for each newcomer. Each one's own three switches in
+   the lists change it for that one (an amber dot says so); a change for everybody replaces them. The player menu
+   has the webcam and the chat in every room too.
+
+Who is called and does not come in within a minute loses the turn (*Skip who isn't there*). *Newcomers may get in
+line* off stops new places; switching the queue off ends every turn. On phones and tablets the queue works the same,
+without `!join` (the apps there do not read Twitch chat).
+
+## For viewers
+
+Open the streamer's link on a computer, or scan the QR code with a phone. The page shows a code: type `!join` and the
+code in the streamer's Twitch chat. Keep the page open: it shows your place and who plays, you hear a sound when you
+are next, and it joins by itself when it is your turn. Connect your controller meanwhile. When the turn is over,
+*Get in line again* puts you back in line.
+
+## How it is made
 
 A streamer's viewers line up and play with the streamer, in turns. The viewers wait **outside** the room:
 their page or app only talks to the queue server, never to the streamer, and gets no picture. Only who
 plays joins the room, through the streamer's relay, so nobody in the queue learns the streamer's address.
 That is why the queue needs a relay: the project's relay (a membership) or a relay of the streamer's own.
-
-Mockup and the user's choices: build/mockups/viewer-queue (outside git), decided 2026-12-21.
 
 ## Who does what
 
