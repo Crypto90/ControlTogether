@@ -205,16 +205,23 @@ console or game computer, and while hosting, with the desktop's settings, words 
   drawn by the desktop's own OBS pages (`gui/res/overlay`, copied into the apps when they are built).
   The scenes', alerts', Twitch's and viewer actions' logic is ported to `web/js/live/`; what the
   pages and the apps say to each other is in `web/js/live/bridge.js`.
+- **Several places at once** (as "Several places at once" and "The upright picture" above): each
+  place has its shape, its key and its own connection, and one can join, stop or get another key
+  while the others go on. **Go live** in the stream menu opens the panel with all of them, their
+  previews (Wide, Upright; inside the panel, while live) and Stop all.
 - **The core** (`mobile/core/include/ctlive.h`, `src/ctlive.cpp`, `src/ctlive_rtmp.cpp`): the
   stream's sound mix on a steady clock and the sender (FLV over RTMP or RTMPS with OpenSSL, the
   desktop's reconnects and its way of leaving pictures out). The sessions hand it their picture and
   sound themselves. `ctlive-test` streams to an RTMP and RTMPS server of its own; CI also streams a
   real picture and sound to FFmpeg's RTMP server and decodes the result.
-- **Android:** a private virtual display of the stream's size feeds the H.264 encoder (MediaCodec):
-  the game picture decoded a second time, the live page over it; AAC with MediaCodec; the keys in
-  the Android Keystore.
-- **iOS:** the game picture decoded a second time (VideoToolbox), the live page drawn over it at the
-  stream's frame rate, H.264 with VideoToolbox, AAC with AudioToolbox; the keys in the keychain.
+- **Android:** for each shape in use a private virtual display of the stream's size feeds an H.264
+  encoder (MediaCodec): the game picture, decoded a second time once for both, the shape's live page
+  over it; AAC with MediaCodec; the keys in the Android Keystore. `mobile/android/scripts/live-check.sh`
+  streams both pictures from the emulator to FFmpeg and checks and decodes what arrived (CI runs it).
+- **iOS:** the game picture decoded a second time (VideoToolbox) once for both shapes, each shape's
+  live page drawn over it at the stream's frame rate, H.264 with VideoToolbox, AAC with AudioToolbox;
+  the keys in the keychain. `mobile/ios/scripts/live-check.sh` tries the places' rules and both
+  pictures on any Mac (CI runs it).
   Going live while sharing this device's own screen is not possible there (that host runs in the
   broadcast extension).
 

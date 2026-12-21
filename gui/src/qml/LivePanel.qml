@@ -173,7 +173,7 @@ Rectangle {
                                 : row.state === "live" ? qsTr("Live · %1 kbit/s").arg(row.now.kbps || 0) + (row.now.dropped > 0 ? " · " + qsTr("%1 left out").arg(row.now.dropped) : "")
                                 : row.state === "connecting" ? qsTr("Connecting…")
                                 : row.state === "reconnecting" ? qsTr("Connecting again…")
-                                : row.dead ? (row.now.error || qsTr("Did not work")) + (panel.onAir > 0 ? " " + qsTr("The others stay live.") : "")
+                                : row.dead ? (panel.onAir > 0 ? (row.now.error || qsTr("Did not work")).replace(/\.$/, "") + ". " + qsTr("The others stay live.") : row.now.error || qsTr("Did not work"))
                                 : row.place.on && row.place.missing.length > 0 ? row.place.missing
                                 : row.oldKey ? qsTr("Its key is from another day. TikTok may want a new one for every stream.")
                                 : row.place.on ? (row.place.shape === "upright" ? qsTr("Upright · ready") : qsTr("Wide · ready"))
