@@ -3765,7 +3765,7 @@ ctqueue::Room HostQueueRoom(ct_host *h)
 			for(const GuestInfo &g : host->Guests())
 			{
 				if(g.slot == r.manager)
-					r.manager_name = g.name;
+					r.manager_name = g.name.empty() ? "A guest" : g.name;
 			}
 		}
 	}

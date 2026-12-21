@@ -95,6 +95,12 @@ std::string SettingsJson(const coplay::QueueControl &c);
 std::string RemoteJson(const std::string &state, bool on, bool allowed, uint64_t age_ms, const std::string &host_name);
 /** The guest's press of Settings: every setting as `state` (RemoteJson's) says it, changed by `choices` (JSON). */
 coplay::QueueControl SettingsControl(const std::string &state, const std::string &choices);
+/**
+ * The host's state (QueueStateJson) with the settings of a press of Settings written in: shown at once, and what the
+ * next press starts from, until the host's answer replaces it (a second press before it would send the first's old
+ * value back otherwise). An object also from none.
+ */
+std::string WithSettings(const std::string &state, const coplay::QueueControl &c);
 
 } // namespace ctqueue
 

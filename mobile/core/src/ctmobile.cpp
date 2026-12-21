@@ -1469,7 +1469,22 @@ void ct_session_queue_set(ct_session *s, const char *json)
 		std::lock_guard<std::mutex> lock(s->mutex);
 		now = s->queue_state;
 	}
-	s->QueuePress(ctqueue::SettingsControl(now, json));
+	const QueueControl c = ctqueue::SettingsControl(now, json);
+	if(!s->QueuePress(c))
+		return;
+	// Shown at once, and what the next press starts from: the host's answer takes a moment (its state replaces this),
+	// and a second switch pressed meanwhile would send the first one's old value back
+	std::string state;
+	{
+		std::lock_guard<std::mutex> lock(s->mutex);
+		if(!s->queue_managing)
+			return;
+		s->queue_state = ctqueue::WithSettings(s->queue_state, c);
+		if(s->has_state)
+			state = s->StateNowLocked();
+	}
+	if(!state.empty() && s->cb.state)
+		s->cb.state(s->cb.user, state.c_str());
 }
 
 void ct_session_queue_round_over(ct_session *s)

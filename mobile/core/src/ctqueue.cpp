@@ -982,8 +982,9 @@ std::string StateJson(Queue &q, const Room &room)
 		: !allowed ? "The queue needs a relay, so that nobody in it learns your address: the project's relay with a membership, or one of your own (Host page, Relay)."
 		: "");
 	j += ",\"seatsMost\":" + std::to_string(std::max(1, room.seats_most));
-	// Who runs it, when a guest does (ct_host_queue_manager)
-	j += ",\"managerSlot\":" + std::to_string(room.manager) + ",\"managerName\":" + Js(room.manager != 0 ? room.manager_name : std::string()) + "}";
+	// Who runs it, when a guest does (ct_host_queue_manager), and whose Twitch chat that guest reads for "!join"
+	j += ",\"managerSlot\":" + std::to_string(room.manager) + ",\"managerName\":" + Js(room.manager != 0 ? room.manager_name : std::string());
+	j += ",\"chatOf\":" + Js(room.manager != 0 ? room.manager_twitch : std::string()) + "}";
 	return j;
 }
 
@@ -1125,6 +1126,30 @@ std::string RemoteJson(const std::string &state, bool on, bool allowed, uint64_t
 	if(rest.size() > 2)
 		j += "," + rest.substr(1, rest.size() - 2);
 	return j + ",\"remote\":true,\"hostName\":" + Js(host_name) + "}";
+}
+
+std::string WithSettings(const std::string &state, const QueueControl &c)
+{
+	const std::vector<std::pair<std::string, std::string>> set = { { "seats", std::to_string(c.seats) },
+		{ "turnMinutes", std::to_string(c.turn_minutes) }, { "subscribersFirst", Bool(c.subscribers_first) },
+		{ "skipAbsent", Bool(c.skip_absent) }, { "twitchOnly", Bool(c.twitch_only) }, { "open", Bool(c.open) },
+		{ "mic", Bool(c.microphone) }, { "camera", Bool(c.camera) }, { "chat", Bool(c.chat) } };
+	auto m = Object(state);
+	for(const auto &s : set)
+	{
+		bool there = false;
+		for(auto &e : m)
+		{
+			if(e.first == s.first)
+			{
+				e.second = s.second;
+				there = true;
+			}
+		}
+		if(!there)
+			m.push_back(s);
+	}
+	return Again(m, [](const std::string &, const std::string &raw) { return raw; });
 }
 
 QueueControl SettingsControl(const std::string &state, const std::string &choices)
