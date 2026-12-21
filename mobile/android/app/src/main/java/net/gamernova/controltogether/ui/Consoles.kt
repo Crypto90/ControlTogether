@@ -501,11 +501,12 @@ private fun OwnMenu(
         dropped = s?.dropped?.takeIf { it > 0 } ?: 0,
     )
     var volume by remember { mutableStateOf(keep.gameVolume) }
+    val livePanel = rememberLivePanel()
     StreamMenu(
         onClose = onClose, exitText = "End session", onExit = onLeave, cap = menuCap(tv, padInUse),
         connection = { m -> ConnectionPill(conn, m) { LiveBadge() } },
-        extraExits = { GoLivePill(); ClipPill { onClose(); Clips.onCombo?.invoke() } },
-        below = { LiveProblem() },
+        extraExits = { GoLivePill(livePanel); ClipPill { onClose(); Clips.onCombo?.invoke() } },
+        below = { LivePanel(livePanel) },
         madeBy = madeByLine(),
         panel = {
             if (host != null) HostRoomPanel(host, onTalk = onHostTalk, onCamera = onHostCamera, onVoiceSettings = { SettingsNav.at("voice"); onSettings() }, onFriends = onFriends,

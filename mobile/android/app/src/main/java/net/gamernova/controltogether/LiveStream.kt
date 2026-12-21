@@ -37,16 +37,18 @@ private fun <T> liveState(value: T): MutableState<T> =
 
 /**
  * Going live, as the desktop's LiveController does it (gui/src/livecontroller.cpp,
- * docs/live-streaming.md): the settings and the key, Go live and Stop live, the numbers every half a
- * second, and telling the session: the others see LIVE next to this player's name once the stream
+ * docs/live-streaming.md): the places the stream goes to, one or several at once, Go live and Stop
+ * live for all and for each, the numbers every half a second, and telling the session: the others see LIVE next to this player's name once the stream
  * is on air, and whether this player asks to be left out of their streams. One stream for the whole
  * app; it follows whatever plays (a friend's session, one's own console or game computer, hosting it,
  * this device's own screen shared) and goes on with a session that takes a lost one's place, as the
  * desktop's does.
  *
- * The core mixes the sound and sends (ctlive.h; the AAC encoder and the game picture's second decoder
- * are in cpp/live_jni.cpp); LivePicture draws and encodes the picture; the stream's page (live.html,
- * LiveWeb.kt) draws the display, the scenes, the alerts and the Twitch elements; LiveSound plays the
+ * The core mixes the sound and sends (ctlive.h; the AAC encoders and the game picture's second decoder
+ * are in cpp/live_jni.cpp); LiveGame draws the game into the stream's pictures, the wide one and,
+ * where a place takes it, the upright one; a LivePicture is one of them with its encoder; its page
+ * (live.html, LiveWeb.kt) draws the display, the scenes, the alerts and the Twitch elements. With
+ * both, one page leads and the other draws what it says (web/js/live/bridge.js). LiveSound plays the
  * alerts' sounds and the scenes' music into the mix. Everything here runs on the main thread, except
  * the display's feed (the session's threads) and the host's state (hostState), which only hand on.
  */
@@ -71,8 +73,16 @@ object LiveStream {
     /** The live settings page, while it is open. */
     var settingsPage by liveState<LivePage?>(null)
         private set
-    /** The stream's page, while live. */
+    /** The stream's page, while live: the leading one, which makes things happen. */
     var stage by liveState<LivePage?>(null)
+        private set
+    /** The places the stream goes to (Settings › Live streaming), and those that have their key: since when (ms since 1970). */
+    var places by liveState(emptyList<LivePlace>())
+        private set
+    var keys by liveState(emptyMap<String, Long>())
+        private set
+    /** While live: what each place that is on does, by its id. */
+    var placesNow by liveState(emptyMap<String, LivePlaceNow>())
         private set
     /** A Just talk session (no game shared): "The game" is the plain view. */
     var talkOnly by liveState(false)
@@ -86,13 +96,6 @@ object LiveStream {
         "play" to "Play with us", "difficulties" to "Technical difficulties", "ending" to "Thanks for watching",
     )
 
-    /** Twitch's own choice of the nearest ingest server, over TLS (as the desktop's kTwitchServer). */
-    private const val TWITCH_SERVER = "rtmps://ingest.global-contribute.live-video.net/app"
-    private class Quality(val w: Int, val h: Int, val fps: Int, val kbps: Int)
-    private val qualities = mapOf(
-        "720p30" to Quality(1280, 720, 30, 3000), "720p60" to Quality(1280, 720, 60, 4500),
-        "1080p30" to Quality(1920, 1080, 30, 4500), "1080p60" to Quality(1920, 1080, 60, 6000),
-    )
     // MediaFlags (coplay/include/coplay/protocol.h): asks to be left out of streams; the host lets its music in
     private const val MEDIA_NO_STREAMS = 1 shl 5
     private const val MEDIA_MUSIC_IN_STREAMS = 1 shl 7
@@ -106,6 +109,7 @@ object LiveStream {
         app = context.applicationContext
         LiveSound.init(app)
         LiveSettings.watch { settingsChanged() }
+        main.post { loadPlaces() }
         // Leave me out of their streams (Voice & webcam, Keep.noStreams): the host says it too
         app.getSharedPreferences("controltogether", Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(noStreamsWatch)
         thread(name = "ct-live-certs") { caFile() }
@@ -139,15 +143,27 @@ object LiveStream {
     private val endTimer = Runnable { if (!hasSource) stop() }
 
     // ---- the stream
-    private var picture: LivePicture? = null
-    /** The stream's page for the session's threads. */
-    @Volatile private var stageNow: LivePage? = null
+    /** One of its pictures with its page. */
+    private class Part(val picture: LivePicture) {
+        var page: LivePage? = null
+        /** The page wants everybody's inputs. */
+        var wants = false
+        /** When its encoder last died. */
+        var died = 0L
+    }
+    private val parts = arrayOfNulls<Part>(LiveNative.SHAPES)
+    /** Whose page leads: the wide one's where a wide place was there at the start. */
+    private var lead = LiveNative.WIDE
+    private var gamePicture: LiveGame? = null
+    /** The scene up covers the game, in both pictures. */
+    private var covers = false
+    /** The stream's pages for the session's threads, the leading one first; empty while not live. */
+    @Volatile private var stages: List<LivePage> = emptyList()
     private var toldLive = false
     /** Stop was asked for: the engine may say "live" a moment longer, which is not told any more. */
     private var stopping = false
     private var twitchLogin = ""
     private var hudWants = false
-    private var stageWants = false
     private var hud: WeakReference<HudWeb>? = null
     private var viewW = 1280.0
     private var viewH = 720.0
@@ -173,7 +189,7 @@ object LiveStream {
                         sendSession()
                     }
                 },
-                scope.launch { s.speaking.collect { slots -> stage?.call("talking", JSONArray(slots.toList()).toString()) } },
+                scope.launch { s.speaking.collect { talking(it) } },
                 scope.launch { s.chat.collect { newChat(it) } },
                 scope.launch { s.mutedForMe.collect { applyMix() } },
                 scope.launch { s.room.collect { applyMix(); sendSession() } },
@@ -201,10 +217,13 @@ object LiveStream {
                 scope.launch { h.room.collect { applyMix(); sendSession() } },
                 // The room's chat: its sound in the stream, as for a guest
                 scope.launch { h.chat.collect { if (guest == null) newChat(it) } },
+                scope.launch { h.speaking.collect { if (guest == null) talking(it) } },
             )
         }
         sourceChanged()
     }
+
+    private fun talking(slots: Set<Int>) = stages.forEach { it.call("talking", JSONArray(slots.toList()).toString()) }
 
     /** The host's state (HostShare.onState, any thread), for the stream's display: the same players a guest sees. */
     fun hostState(h: HostShare, o: JSONObject) {
@@ -223,9 +242,12 @@ object LiveStream {
         main.post {
             if (h !== host && host != null) return@post
             hostStateJson = json
-            if (guest == null) stage?.call("state", JSONObject.quote(json))
+            if (guest == null) stages.forEach { it.call("state", JSONObject.quote(json)) }
         }
     }
+
+    /** What a host gets of its guests, for the stream's pages too while live: pictures, skins, webcams, emotes (its threads). */
+    fun hostFeed(h: HostShare): DisplayFeed? = if (stages.isNotEmpty() && h === host && guest == null) toStages else null
 
     /** A friend's session, one's own console or game computer, or this device's own screen shared. */
     private val hasSource: Boolean get() = guest != null || console != null || host?.device == true
@@ -249,8 +271,15 @@ object LiveStream {
         main.post { if (s === guest) s.attach(s.shownFeed) }
     }
 
+    /** A page of the stream just started: what it missed. A guest's comes with the display's (attachFeed). */
+    private fun catchUp(page: LivePage) {
+        if (guest != null) return attachFeed()
+        if (host == null || hostStateJson.isEmpty()) page.call("state", JSONObject.quote(ownState()))
+        host?.catchUp(PageFeed { listOf(page) })
+    }
+
     /** What a session hands its display: the display on screen, and the stream's page too while live. */
-    fun feedFor(s: GuestSession, feed: DisplayFeed?): DisplayFeed? = if (stageNow != null && s === guest) LiveFan(feed) else feed
+    fun feedFor(s: GuestSession, feed: DisplayFeed?): DisplayFeed? = if (stages.isNotEmpty() && s === guest) LiveFan(feed) else feed
 
     /** The display on the game picture is there (HudWeb): it shows LIVE as everybody sees it. */
     fun hudMade(h: HudWeb) {
@@ -261,11 +290,13 @@ object LiveStream {
     /** The display on screen wants everybody's inputs, or not: whether the session should send them. */
     fun hudWant(on: Boolean): Boolean {
         hudWants = on
-        return on || (stageNow != null && stageWants)
+        return on || stageWants
     }
 
+    private val stageWants: Boolean get() = parts.any { it?.wants == true }
+
     private fun applyWants() {
-        guest?.wantInputs(hudWants || (stageNow != null && stageWants))
+        guest?.wantInputs(hudWants || stageWants)
     }
 
     // ------------------------------------------------------------------ what the others see, what goes in
@@ -308,6 +339,71 @@ object LiveStream {
     private fun settingsChanged() {
         applyMix()
         applyFlags()
+        loadPlaces()
+    }
+
+    // ------------------------------------------------------------------ the places it goes to
+
+    /** The list as the settings have it now; while live, what changed in it happens at once, the others go on. */
+    private fun loadPlaces() {
+        val before = places
+        val now = LiveSettings.places(app)
+        val saved = now.filter { LiveSettings.keySaved(app, it) }.associate { it.id to LiveSettings.keyAt(app, it) }
+        if (saved != keys) keys = saved
+        if (now == before) return
+        places = now
+        if (!live || testPlaces != null) return
+        val (gone, join) = LivePlaces.changes(before, now)
+        gone.forEach { LiveNative.removePlace(it) }
+        join.forEach { join(it) }
+        poll()
+    }
+
+    private fun needs(p: LivePlace) = LivePlaces.missing(p, p.id in keys)
+
+    /** The address with the key at its end; null where the key cannot be read. */
+    private fun addressOf(p: LivePlace): String? {
+        val key = if (testPlaces == null && p.id in keys) LiveSettings.secret(app, p.keyName) else ""
+        return if (key.isEmpty() && p.service != "other") null else LivePlaces.address(p, key)
+    }
+
+    /** While live: this place connects (anew). */
+    private fun join(p: LivePlace) {
+        if (needs(p).isEmpty()) addressOf(p)?.let { LiveNative.setPlace(p.id, it, p.shape) }
+    }
+
+    /** A place of the running stream has another key (LiveSettings.saveSecret): it connects with it, the others stay. */
+    fun keyChanged(name: String) {
+        loadPlaces()
+        if (live && testPlaces == null) places.firstOrNull { it.on && it.keyName == name }?.let {
+            join(it)
+            poll()
+        }
+    }
+
+    /** A place on or off; while live it joins or leaves, the others go on. */
+    fun setPlaceOn(id: String, on: Boolean) = LiveSettings.setPlaces(app, places.map { if (it.id == id) it.copy(on = on) else it })
+
+    /** A place that failed, once more. */
+    fun retry(id: String) {
+        if (live) places.firstOrNull { it.on && it.id == id }?.let(::join)
+        poll()
+    }
+
+    /**
+     * What was copied becomes this place's stream key (`kind` "key"), its stream URL ("url"), or whichever of the two it
+     * is, both at once too ("any": TikTok gives both). What is wrong with it, "" for nothing.
+     */
+    fun paste(id: String, kind: String): String {
+        val board = app.getSystemService(android.content.ClipboardManager::class.java)
+        val got = runCatching { board.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(app)?.toString() }.getOrNull()?.trim() ?: ""
+        val place = places.firstOrNull { it.id == id } ?: return ""
+        val note = when (kind) { "url" -> LivePlaces.urlNote(got); "any" -> LivePlaces.eitherNote(got); else -> LivePlaces.keyNote(got) }
+        if (note.isNotEmpty()) return note
+        val (url, key) = LivePlaces.copied(got)
+        if (kind != "key" && url.isNotEmpty()) LiveSettings.setPlaces(app, places.map { if (it.id == id) it.copy(server = url) else it })
+        if (kind == "url" || key.isEmpty()) return ""
+        return if (LiveSettings.saveSecret(app, place.keyName, key)) "" else "The key could not be saved, so it is kept only until the app quits."
     }
 
     // ------------------------------------------------------------------ going live
@@ -320,13 +416,15 @@ object LiveStream {
         return why
     }
 
-    // ---- The tests' way in, as the desktop's PSRPT_LIVE_START: live to `url` (rtmp:// with the key in
-    // it) four seconds into the session, for `seconds`. The address is never kept or shown.
-    @Volatile private var testUrl: String? = null
+    // ---- The tests' way in, as the desktop's PSRPT_LIVE_START: live to these addresses (rtmp:// with the key in
+    // them; `upright` takes the upright picture) four seconds into the session, for `seconds`. They are never kept
+    // or shown.
+    private var testPlaces: List<LivePlace>? = null
 
-    fun test(url: String, seconds: Int) {
-        if (!url.startsWith("rtmp://") && !url.startsWith("rtmps://")) return
-        testUrl = url
+    fun test(wide: String?, upright: String?, seconds: Int) {
+        val list = listOfNotNull(wide?.let { LivePlace("test", "other", "Test", true, false, it) }, upright?.let { LivePlace("test-upright", "other", "Test upright", true, true, it) })
+        if (list.isEmpty() || list.any { LivePlaces.missing(it, false).isNotEmpty() }) return
+        testPlaces = list
         android.util.Log.i("ControlTogether", "live: the test goes live four seconds into the session")
         val waitForSession = object : Runnable {
             var waited = 0
@@ -350,59 +448,148 @@ object LiveStream {
 
     private fun begin(): String {
         if (!hasSource) return "Going live works while you play."
-        // The tests' way in (test()): its address as it is, never kept
-        val test = testUrl
-        val custom = test != null || LiveSettings.string(app, "live/service") == "custom"
-        var base = test ?: if (custom) LiveSettings.string(app, "live/server").trim() else TWITCH_SERVER
-        base = base.trimEnd('/')
-        if (custom && !base.startsWith("rtmp://") && !base.startsWith("rtmps://"))
-            return "Add the address of your streaming service (rtmp:// or rtmps://) under Settings → Live streaming."
-        val key = if (test != null) "" else LiveSettings.secret(app, if (custom) "stream-key-custom" else "stream-key-twitch")
-        if (!custom && key.isEmpty()) return "Add your Twitch stream key under Settings → Live streaming."
-        val q = qualities[LiveSettings.string(app, "live/quality")] ?: qualities.getValue("720p30")
-        val chosen = LiveSettings.int(app, "live/video_kbps")
-        val kbps = if (chosen > 0) chosen.coerceIn(500, 20000) else q.kbps
+        val going = ArrayList<Pair<LivePlace, String>>()
+        var missing = ""
+        for (p in testPlaces ?: places) {
+            if (!p.on) continue
+            val needs = needs(p)
+            val address = if (needs.isEmpty()) addressOf(p) else null
+            if (address != null) going.add(p to address) else if (missing.isEmpty()) missing = LivePlaces.cannot(p, needs)
+        }
+        if (going.isEmpty()) return missing.ifEmpty { LivePlaces.NONE_ON }
         applyMix()
-        val url = if (key.isEmpty()) base else "$base/$key"
-        LiveNative.start(url, caFile(), q.w, q.h, q.fps, kbps, 160)?.let { reason ->
+        val pictures = (0 until LiveNative.SHAPES).flatMap { quality(it).run { listOf(width, height, fps, kbps) } }
+        LiveNative.start(going.map { it.first.id }.toTypedArray(), going.map { it.second }.toTypedArray(), going.map { it.first.shape }.toIntArray(),
+            caFile(), pictures.toIntArray(), LivePlaces.AUDIO_KBPS)?.let { reason ->
             return reason.ifEmpty { "The last stream is still ending. Try again in a moment." }
         }
         stopping = false
-        val p = LivePicture(app, q.w, q.h, q.fps, kbps)
-        p.start()?.let { reason ->
+        val why = makePictures()
+        if (stage == null) {
             LiveNative.stop()
-            return reason
+            teardown()
+            return why
         }
-        picture = p
-        val page = newStage(p)
-        stage = page
-        stageNow = page
         attachFeed()
         toldLive = false
         state = "connecting"
         stats = JSONObject()
-        sendStatus()
+        placesNow = emptyMap()
+        poll()
         main.removeCallbacks(pollTick)
         main.postDelayed(pollTick, 500)
         return ""
     }
 
-    private fun newStage(p: LivePicture): LivePage {
-        val page = LivePage(p.context, stage = true)
-        page.onMessage = { stageMessage(it) }
+    private fun quality(shape: Int): LiveQuality =
+        if (shape == LiveNative.UPRIGHT) LivePlaces.quality(shape, LiveSettings.string(app, "live/upright_quality"), LiveSettings.int(app, "live/upright_kbps"))
+        else LivePlaces.quality(shape, LiveSettings.string(app, "live/quality"), LiveSettings.int(app, "live/video_kbps"))
+
+    // ---- its pictures: each made when the first place that takes it joins, ended when the last one leaves
+
+    /** The game's drawing and the pictures the places take; what went wrong with the first one if none could be made. */
+    private fun makePictures(): String {
+        val g = LiveGame()
+        gamePicture = g
+        if (!g.start()) return "This device could not draw the stream's picture."
+        covers = false
+        var why = ""
+        for (shape in listOf(LiveNative.WIDE, LiveNative.UPRIGHT)) {
+            if (!LiveNative.uses(shape)) continue
+            if (stage == null) lead = shape
+            val reason = makePart(shape)
+            if (why.isEmpty()) why = reason
+        }
+        return why
+    }
+
+    /** One picture with its page; "" or why this device cannot make it, which its places say then. */
+    private fun makePart(shape: Int): String {
+        val g = gamePicture ?: return ""
+        val p = LivePicture(app, shape, quality(shape), g) { died(it) }
+        p.start()?.let { reason -> return refuse(shape, reason) }
+        val part = Part(p)
+        parts[shape] = part
+        p.covered = covers
+        newPage(part)
+        return ""
+    }
+
+    /** This device cannot make this picture: its places say why, the other picture's go on. */
+    private fun refuse(shape: Int, reason: String): String {
+        val second = parts[1 - shape]?.picture?.awake == true
+        val why = if (second) "This device's video encoder cannot make a second picture." else reason
+        android.util.Log.w("ControlTogether", "live: no ${if (shape == LiveNative.UPRIGHT) "upright" else "wide"} picture: $why")
+        LiveNative.noPicture(shape, why)
+        return why
+    }
+
+    /** An encoder stopped by itself: once more, and if that does not hold, its places say so. */
+    private fun died(p: LivePicture) {
+        val part = parts[p.shape]?.takeIf { it.picture === p } ?: return
+        p.rest()
+        val now = android.os.SystemClock.elapsedRealtime()
+        val again = part.died == 0L || now - part.died > 30_000
+        part.died = now
+        val why = if (again) p.wake() else "This device's video encoder (H.264) could not start."
+        if (why != null) refuse(p.shape, why)
+    }
+
+    /**
+     * The pictures the places take now (places join, leave and give up at any time). The leading page stays while the
+     * other picture goes on, its encoder at rest: it makes the scenes, the alerts and their sounds for both.
+     */
+    private fun syncPictures() {
+        if (gamePicture == null) return
+        for (shape in listOf(lead, 1 - lead)) {
+            val part = parts[shape]
+            val used = LiveNative.uses(shape)
+            when {
+                used && part == null -> if (makePart(shape).isEmpty()) attachFeed()
+                used && part != null -> if (!part.picture.awake) part.picture.wake()?.let { refuse(shape, it) }
+                !used && part != null && shape != lead -> endPart(shape)
+                !used && part != null && LiveNative.uses(1 - shape) -> part.picture.rest()
+            }
+        }
+    }
+
+    private fun newPage(part: Part) {
+        val upright = part.picture.shape == LiveNative.UPRIGHT
+        val leads = part.picture.shape == lead
+        val page = LivePage(part.picture.context, stage = true, upright = upright, follows = !leads)
+        page.onMessage = { stageMessage(part, it) }
         // Its drawing process gave up: a new page, while the stream goes on
         page.onGone = {
-            if (stage === page && picture === p) {
+            if (part.page === page && parts[part.picture.shape] === part) {
                 page.close()
-                val again = newStage(p)
-                stage = again
-                stageNow = again
+                newPage(part)
                 attachFeed()
             }
         }
-        p.setStage(page.view)
-        return page
+        part.page = page
+        part.picture.setStage(page.view)
+        if (leads) stage = page
+        listStages()
     }
+
+    private fun listStages() {
+        stages = listOfNotNull(parts[lead]?.page, parts[1 - lead]?.page)
+    }
+
+    private fun endPart(shape: Int) {
+        val part = parts[shape] ?: return
+        parts[shape] = null
+        listStages()
+        part.picture.stop()
+        part.page?.close()
+        // Nothing follows any more
+        if (shape != lead) parts[lead]?.page?.call("mirrorWanted", "false")
+        applyWants()
+    }
+
+    /** What viewers get of this shape now, for the preview in the stream menu (LivePicture.preview). */
+    fun preview(shape: Int, across: Int, done: (android.graphics.Bitmap?) -> Unit) =
+        parts[shape]?.picture?.preview(across, done) ?: done(null)
 
     fun stop() {
         stopping = true
@@ -414,15 +601,18 @@ object LiveStream {
     /** Ends what this side runs for the stream (the picture, its page, the sounds) and tells the session. */
     private fun teardown() {
         main.removeCallbacks(stillTick)
-        val p = picture
-        picture = null
-        p?.stop()
+        stages = emptyList()
+        for (shape in parts.indices) {
+            val part = parts[shape] ?: continue
+            parts[shape] = null
+            part.picture.stop()
+            part.page?.close()
+        }
+        gamePicture?.stop()
+        gamePicture = null
+        stage = null
         LiveNative.stopSound()
         LiveSound.stop()
-        stage?.close()
-        stage = null
-        stageNow = null
-        stageWants = false
         applyWants()
         sceneShown = "game"
         sceneChosen = "game"
@@ -445,6 +635,7 @@ object LiveStream {
         val now = o.optString("state", "off")
         stats = o
         if (now != state) state = now
+        placesNow = placesOf(o, now == "off" || now == "failed")
         var going = true
         if (now == "off" || now == "failed") {
             going = false
@@ -457,8 +648,21 @@ object LiveStream {
             toldLive = true
             applyFlags()
         }
+        if (going && !stopping) syncPictures()
         sendStatus()
         return going
+    }
+
+    private fun placesOf(o: JSONObject, over: Boolean): Map<String, LivePlaceNow> {
+        val out = LinkedHashMap<String, LivePlaceNow>()
+        val each = o.optJSONObject("places")
+        each?.keys()?.forEach { id ->
+            val p = each.optJSONObject(id) ?: return@forEach
+            out[id] = LivePlaceNow(p.optString("state"), p.optString("error"), p.optInt("kbps"), p.optInt("seconds"), p.optInt("dropped"), p.optInt("reconnects"))
+        }
+        // Switched on, but it cannot join yet: it says what it needs
+        if (!over && testPlaces == null) for (p in places) if (p.on && p.id !in out) out[p.id] = LivePlaceNow("missing", needs(p))
+        return out
     }
 
     private val problemEnd = Runnable {
@@ -497,28 +701,46 @@ object LiveStream {
 
     // ------------------------------------------------------------------ the stream's page
 
-    private fun stageMessage(m: JSONObject) {
-        when (m.optString("type")) {
+    private fun stageMessage(part: Part, m: JSONObject) {
+        val type = m.optString("type")
+        when (type) {
             "ready" -> {
                 sendStatus()
                 sendSession()
                 sendView()
-                if (guest == null)
-                    stage?.call("state", JSONObject.quote(if (host != null && hostStateJson.isNotEmpty()) hostStateJson else ownState()))
-                attachFeed()
+                part.page?.let(::catchUp)
+                // The leading page says what the following one draws, as long as there is one
+                if (parts[1 - lead]?.page?.ready == true) parts[lead]?.page?.call("mirrorWanted", "true")
             }
             "want" -> {
-                stageWants = m.optBoolean("inputs")
+                part.wants = m.optBoolean("inputs")
                 applyWants()
             }
+            // Where the game goes in the upright picture
+            "upright-game" -> if (part.picture.shape == LiveNative.UPRIGHT) {
+                fun part(name: String, or: Double) = m.optDouble(name, or).toFloat()
+                gamePicture?.place(LiveNative.UPRIGHT, floatArrayOf(part("x", 0.0), part("y", 0.0), part("w", 1.0), part("h", 1.0),
+                    if (m.optBoolean("whole")) 1f else 0f, if (m.optBoolean("blurred")) 1f else 0f, part("zoom", 1.0), part("fx", 0.5), part("fy", 0.5)))
+            }
+            else -> if (part.picture.shape == lead) leaderMessage(type, m)
+        }
+    }
+
+    /** What only the leading page says: it makes things happen, in both pictures. */
+    private fun leaderMessage(type: String, m: JSONObject) {
+        when (type) {
+            // For the page that follows, as it is
+            "mirror" -> parts[1 - lead]?.page?.call("mirror", JSONObject.quote(m.optString("kind")), scriptOf(m.opt("data")))
             "scene" -> {
                 sceneShown = m.optString("id", "game").ifEmpty { "game" }
                 sceneChosen = if (m.has("chosen")) m.optString("chosen") else sceneShown
-                picture?.covered = m.optBoolean("covers")
+                covers = m.optBoolean("covers")
+                parts.forEach { it?.picture?.covered = covers }
                 wantStills(m.optBoolean("wantsGamePicture"))
             }
             "alerts" -> alerts = m
-            "sound" -> LiveSound.play(m.optString("src"), m.optDouble("volume", 100.0), m.optBoolean("stream", true), m.optBoolean("here", false))
+            "sound" -> LiveSound.play(m.optString("src"), m.optDouble("volume", 100.0), m.optBoolean("stream", true), m.optBoolean("here", false),
+                when (m.optString("on")) { "wide" -> 1 shl LiveNative.WIDE; "upright" -> 1 shl LiveNative.UPRIGHT; else -> 3 })
             "music" -> music(m)
             "viewer" -> press(m)
             "twitch-live" -> {
@@ -528,6 +750,13 @@ object LiveStream {
                 applyFlags()
             }
         }
+    }
+
+    /** A value of a message, as JavaScript again. */
+    private fun scriptOf(v: Any?): String = when (v) {
+        null, JSONObject.NULL -> "null"
+        is String -> JSONObject.quote(v)
+        else -> v.toString()
     }
 
     private fun music(m: JSONObject) {
@@ -540,6 +769,13 @@ object LiveStream {
     /** From the settings page: the messages that are not its own. */
     private fun settingsMessage(m: JSONObject) {
         when (m.optString("type")) {
+            "place-retry" -> retry(m.optString("id"))
+            "paste" -> {
+                val id = m.optString("id")
+                val kind = m.optString("kind")
+                val note = paste(id, kind)
+                settingsPage?.call("pasted", JSONObject.quote(id), JSONObject.quote(kind), JSONObject.quote(note))
+            }
             "ready" -> sendStatus()
             "golive" -> start()
             "stoplive" -> stop()
@@ -602,8 +838,17 @@ object LiveStream {
         s.put("keyStore", LiveSettings.keyStore)
         // What is missing for going live (Go live on the settings page), for a moment
         s.put("problem", problem)
+        s.put("where", LivePlaces.where(places))
+        s.put("places", JSONObject().also { o ->
+            if (live) placesNow.forEach { (id, p) ->
+                o.put(id, JSONObject().put("state", p.state).put("error", p.error).put("kbps", p.kbps).put("seconds", p.seconds)
+                    .put("dropped", p.dropped).put("reconnects", p.reconnects))
+            }
+        })
+        // Stream URLs are hidden on the settings page while they are not being typed
+        s.put("streamerMode", Streamer.on)
         val json = s.toString()
-        stage?.call("status", json, queue = false)
+        stages.forEach { it.call("status", json, queue = false) }
         settingsPage?.call("status", json, queue = false)
     }
 
@@ -616,12 +861,13 @@ object LiveStream {
     }
 
     private fun sendView() {
-        stage?.call("view", JSONObject().put("width", viewW).put("height", viewH).toString())
+        val json = JSONObject().put("width", viewW).put("height", viewH).toString()
+        stages.forEach { it.call("view", json) }
     }
 
     /** What the scenes say about the session. */
     private fun sendSession() {
-        val stage = stage ?: return
+        if (stages.isEmpty()) return
         val me = ownName.ifBlank { "Player" }
         val o = JSONObject().put("startedAt", startedAt.toDouble()).put("ownName", me).put("reconnecting", false)
         val s = guest
@@ -656,7 +902,8 @@ object LiveStream {
         } else {
             return
         }
-        stage.call("session", o.toString())
+        val json = o.toString()
+        stages.forEach { it.call("session", json) }
     }
 
     /** One's own console or game computer: only this player, for the display and the scenes. */
@@ -683,8 +930,9 @@ object LiveStream {
     /** A still of the game every few seconds while a scene shows it (Be right back, Play with us, the lobby). */
     private val stillTick = object : Runnable {
         override fun run() {
-            picture?.still { jpeg ->
-                if (jpeg != null) stageNow?.call("gamePicture", JSONObject.quote(Base64.encodeToString(jpeg, Base64.NO_WRAP)))
+            gamePicture?.still { jpeg ->
+                val picture = JSONObject.quote(Base64.encodeToString(jpeg ?: return@still, Base64.NO_WRAP))
+                stages.forEach { it.call("gamePicture", picture) }
             }
             main.postDelayed(this, 5000)
         }
@@ -744,7 +992,10 @@ object LiveStream {
         resendPad?.invoke()
     }
 
-    // ------------------------------------------------------------------ the display's feed for the stream's page (the session's threads)
+    // ------------------------------------------------------------------ the display's feed for the stream's pages (the session's threads)
+
+    /** What the stream's pages get of a session. */
+    internal val toStages: DisplayFeed = PageFeed { stages }
 
     internal fun feedState(json: String) {
         val talk = runCatching { JSONObject(json).optBoolean("talkOnly") }.getOrDefault(false)
@@ -752,22 +1003,28 @@ object LiveStream {
             talkOnly = talk
             sendSession()
         }
-        stageNow?.call("state", JSONObject.quote(json))
-    }
-    internal fun feedInputs(json: String) { stageNow?.call("inputs", json, queue = false) }
-    internal fun feedBlob(hash: String, data: ByteArray, skin: Boolean) {
-        stageNow?.call("blob", JSONObject.quote(hash), JSONObject.quote(Base64.encodeToString(data, Base64.NO_WRAP)), skin.toString())
-    }
-    internal fun feedCam(slot: Int, jpeg: ByteArray) {
-        stageNow?.call("cam", slot.toString(), JSONObject.quote(Base64.encodeToString(jpeg, Base64.NO_WRAP)), queue = false)
+        toStages.state(json)
     }
 }
 
-/** The session's display feed to the display on screen and the stream's page alike. */
+/** A session's display feed as calls into the stream's pages (web/js/live/bridge.js). */
+private class PageFeed(private val pages: () -> List<LivePage>) : DisplayFeed {
+    override fun state(json: String) = each("state", JSONObject.quote(json))
+    override fun inputs(json: String) = each("inputs", json, queue = false)
+    override fun blob(hash: String, data: ByteArray, skin: Boolean) = each("blob", JSONObject.quote(hash), text(data), skin.toString())
+    override fun cam(slot: Int, jpeg: ByteArray) = each("cam", slot.toString(), text(jpeg), queue = false)
+    // Everybody's emotes fly in the stream; a controller's wheel and the pack chosen are this screen's alone
+    override fun emote(json: String) { if (!json.contains("\"wheel\"") && !json.contains("\"chosen\"")) each("emote", json, queue = false) }
+
+    private fun text(data: ByteArray) = JSONObject.quote(Base64.encodeToString(data, Base64.NO_WRAP))
+    private fun each(name: String, vararg args: String, queue: Boolean = true) = pages().forEach { it.call(name, *args, queue = queue) }
+}
+
+/** The session's display feed to the display on screen and the stream's pages alike. */
 private class LiveFan(private val hud: DisplayFeed?) : DisplayFeed {
     override fun state(json: String) { hud?.state(json); LiveStream.feedState(json) }
-    override fun inputs(json: String) { hud?.inputs(json); LiveStream.feedInputs(json) }
-    override fun blob(hash: String, data: ByteArray, skin: Boolean) { hud?.blob(hash, data, skin); LiveStream.feedBlob(hash, data, skin) }
-    override fun cam(slot: Int, jpeg: ByteArray) { hud?.cam(slot, jpeg); LiveStream.feedCam(slot, jpeg) }
-    override fun emote(json: String) { hud?.emote(json) }
+    override fun inputs(json: String) { hud?.inputs(json); LiveStream.toStages.inputs(json) }
+    override fun blob(hash: String, data: ByteArray, skin: Boolean) { hud?.blob(hash, data, skin); LiveStream.toStages.blob(hash, data, skin) }
+    override fun cam(slot: Int, jpeg: ByteArray) { hud?.cam(slot, jpeg); LiveStream.toStages.cam(slot, jpeg) }
+    override fun emote(json: String) { hud?.emote(json); LiveStream.toStages.emote(json) }
 }

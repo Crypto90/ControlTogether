@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Going live in the Android app (net.gamernova.controltogether.LiveNative), over the core's
-// ctlive.h: the stream's sound encoded as AAC-LC by the system's encoder as the core hands it out,
-// the game picture decoded a second time onto the surface of the stream's own screen (a private
-// virtual display, LivePicture.kt), and the pictures the app's H.264 encoder makes handed to the
-// core, which sends them. Everything the core calls back is handled here, without Kotlin: the
-// encoder's thread only asks whether a key frame is wanted.
+// ctlive.h: the stream's sound encoded as AAC-LC by the system's encoder as the core hands it out
+// (for the wide and the upright picture each its own), the game picture decoded once more for the
+// stream onto a texture, that texture drawn into the stream's pictures (LiveGame.kt), and what the
+// app's H.264 encoders make of them handed to the core, which sends it. Everything the core calls
+// back is handled here, without Kotlin: an encoder's thread only asks whether a key frame is wanted.
 
 #include <jni.h>
 
+#include <EGL/egl.h>
 #include <android/log.h>
 #include <android/native_window_jni.h>
 #include <media/NdkMediaCodec.h>
+#include <dlfcn.h>
 #include <media/NdkMediaFormat.h>
 
 #include <algorithm>
@@ -56,18 +58,57 @@ jbyteArray Bytes(JNIEnv *env, const char *data, size_t size)
 
 // ------------------------------------------------------------------ the stream's sound: AAC-LC
 
-/** The system's AAC encoder, fed by the core's mix (48 kHz stereo, 1024 frames at a time). */
+constexpr const char *kNoAac = "This device's sound encoder (AAC) could not start.";
+
+/** The system's AAC encoder, fed by the core's mix for one shape (48 kHz stereo, 1024 frames at a time). */
 class Aac
 {
 	public:
-		bool Start(int kbps)
+		explicit Aac(int for_shape) : shape(for_shape) {}
+
+		/** At once, or, for a picture that joins later, with its first sound (Encode). */
+		bool Start(int with_kbps, bool now)
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			StopLocked();
+			kbps = with_kbps;
+			return !now || StartLocked();
+		}
+
+		void Stop()
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			StopLocked();
+			kbps = 0;
+		}
+
+		/** One block of the mix: encoded, and whatever came out of the encoder handed to the core. */
+		void Encode(const int16_t *pcm, size_t frames, int64_t time_ms)
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(!codec && (kbps <= 0 || !StartLocked()))
+				return;
+			const ssize_t in = AMediaCodec_dequeueInputBuffer(codec, 20000);
+			if(in >= 0)
+			{
+				size_t capacity = 0;
+				uint8_t *buf = AMediaCodec_getInputBuffer(codec, static_cast<size_t>(in), &capacity);
+				const size_t bytes = std::min(capacity, frames * 2 * sizeof(int16_t));
+				if(buf)
+					std::memcpy(buf, pcm, bytes);
+				AMediaCodec_queueInputBuffer(codec, static_cast<size_t>(in), 0, buf ? bytes : 0, time_ms * 1000, 0);
+			}
+			Drain();
+		}
+
+	private:
+		bool StartLocked()
+		{
 			codec = AMediaCodec_createEncoderByType("audio/mp4a-latm");
 			if(!codec)
 			{
 				LIVELOG("live: no AAC encoder");
+				Refused();
 				return false;
 			}
 			AMediaFormat *f = AMediaFormat_new();
@@ -86,37 +127,19 @@ class Aac
 				LIVELOG("live: the AAC encoder refused (%d)", st);
 				AMediaCodec_delete(codec);
 				codec = nullptr;
+				Refused();
 				return false;
 			}
 			return true;
 		}
 
-		void Stop()
+		/** Not asked again for this stream, and its places say why. */
+		void Refused()
 		{
-			std::lock_guard<std::mutex> lock(mutex);
-			StopLocked();
+			kbps = 0;
+			ct_live_no_picture(shape, kNoAac);
 		}
 
-		/** One block of the mix: encoded, and whatever came out of the encoder handed to the core. */
-		void Encode(const int16_t *pcm, size_t frames, int64_t time_ms)
-		{
-			std::lock_guard<std::mutex> lock(mutex);
-			if(!codec)
-				return;
-			const ssize_t in = AMediaCodec_dequeueInputBuffer(codec, 20000);
-			if(in >= 0)
-			{
-				size_t capacity = 0;
-				uint8_t *buf = AMediaCodec_getInputBuffer(codec, static_cast<size_t>(in), &capacity);
-				const size_t bytes = std::min(capacity, frames * 2 * sizeof(int16_t));
-				if(buf)
-					std::memcpy(buf, pcm, bytes);
-				AMediaCodec_queueInputBuffer(codec, static_cast<size_t>(in), 0, buf ? bytes : 0, time_ms * 1000, 0);
-			}
-			Drain();
-		}
-
-	private:
 		void Drain()
 		{
 			for(;;)
@@ -133,7 +156,7 @@ class Aac
 				uint8_t *buf = AMediaCodec_getOutputBuffer(codec, static_cast<size_t>(out), &capacity);
 				// The codec's own config (AudioSpecificConfig) is the core's to make: only the frames go on
 				if(buf && info.size > 0 && !(info.flags & 2 /* BUFFER_FLAG_CODEC_CONFIG */))
-					ct_live_audio(buf + info.offset, static_cast<size_t>(info.size), info.presentationTimeUs / 1000);
+					ct_live_audio(shape, buf + info.offset, static_cast<size_t>(info.size), info.presentationTimeUs / 1000);
 				AMediaCodec_releaseOutputBuffer(codec, static_cast<size_t>(out), false);
 			}
 		}
@@ -147,16 +170,18 @@ class Aac
 			codec = nullptr;
 		}
 
+		const int shape;
 		std::mutex mutex;
+		int kbps = 0;
 		AMediaCodec *codec = nullptr;
 };
 
 // ------------------------------------------------------------------ the game picture, for the stream
 
 /**
- * The game picture decoded a second time, onto the SurfaceView of the stream's own screen, as the
- * session's picture comes (ct_live_callbacks video_config / video_frame). Starts at a key frame, and
- * asks the session for one whenever it needs one.
+ * The game picture decoded once more for the stream, onto the texture its pictures are drawn from
+ * (LiveGame.kt), however many they are, as the session's picture comes (ct_live_callbacks
+ * video_config / video_frame). Starts at a key frame, and asks the session for one whenever it needs one.
  */
 class Game
 {
@@ -185,6 +210,10 @@ class Game
 			height = h > 0 ? h : 1080;
 			config.assign(data, data + size);
 			need_key = true;
+			ct_video_color c{};
+			shown_transfer = ct_video_color_read(codec_type, data, size, &c) ? c.transfer : 1;
+			shown_width = size ? width : 0;
+			shown_height = size ? height : 0;
 		}
 
 		void Frame(const uint8_t *data, size_t size, bool key)
@@ -232,12 +261,12 @@ class Game
 			AMediaCodec_queueInputBuffer(codec, static_cast<size_t>(index), 0, n, pts_us, 0);
 		}
 
-		/** The size of the game picture, for laying it out in the stream (0 x 0 before the first). */
-		void Size(int &w, int &h)
+		/** The size of the game picture and its transfer curve, for drawing it into the stream (0 x 0 before the first). */
+		void Shown(int &w, int &h, int &transfer) const
 		{
-			std::lock_guard<std::mutex> lock(mutex);
-			w = config.empty() ? 0 : width;
-			h = config.empty() ? 0 : height;
+			w = shown_width;
+			h = shown_height;
+			transfer = shown_transfer;
 		}
 
 	private:
@@ -301,7 +330,7 @@ class Game
 			codec = nullptr;
 		}
 
-		/** Every decoded picture onto the stream's screen at once. */
+		/** Every decoded picture onto the texture at once. */
 		void Drain()
 		{
 			while(running)
@@ -321,26 +350,57 @@ class Game
 		int codec_type = -1;
 		int width = 0, height = 0;
 		std::vector<uint8_t> config;
+		std::atomic<int> shown_width{0}, shown_height{0}, shown_transfer{1};
 		bool need_key = true;
 		int64_t pts_us = 0;
 		std::chrono::steady_clock::time_point last_ask{};
 };
 
-Aac aac;
+Aac aac[CT_LIVE_SHAPES] = { Aac(CT_LIVE_WIDE), Aac(CT_LIVE_UPRIGHT) };
 Game game;
-std::atomic<bool> keyframe_wanted{false};
+std::atomic<bool> keyframe_wanted[CT_LIVE_SHAPES];
 std::once_flag callbacks_once;
 
 void InstallCallbacks()
 {
 	std::call_once(callbacks_once, [] {
 		ct_live_callbacks cb{};
-		cb.audio = [](void *, const int16_t *pcm, size_t frames, int64_t time_ms) { aac.Encode(pcm, frames, time_ms); };
-		cb.keyframe = [](void *) { keyframe_wanted = true; };
+		cb.audio = [](void *, int shape, const int16_t *pcm, size_t frames, int64_t time_ms) { aac[shape].Encode(pcm, frames, time_ms); };
+		cb.keyframe = [](void *, int shape) { keyframe_wanted[shape] = true; };
 		cb.video_config = [](void *, int codec, int w, int h, const uint8_t *data, size_t size) { game.Config(codec, w, h, data, size); };
 		cb.video_frame = [](void *, const uint8_t *data, size_t size, int key) { game.Frame(data, size, key != 0); };
 		ct_live_set_callbacks(&cb);
 	});
+}
+
+/** OpenGL ES's functions for the core's drawing, as picture.cpp finds them. */
+void *GlProc(const char *name)
+{
+	static void *lib = [] {
+		void *l = dlopen("libGLESv3.so", RTLD_NOW);
+		return l ? l : dlopen("libGLESv2.so", RTLD_NOW);
+	}();
+	void *p = lib ? dlsym(lib, name) : nullptr;
+	return p ? p : reinterpret_cast<void *>(eglGetProcAddress(name));
+}
+
+/** x, y, w, h, whole, blurred, zoom, fx, fy (LiveGame.kt). */
+constexpr jsize kPlaceFloats = 9;
+
+jfloatArray PlaceOut(JNIEnv *env, const ct_live_game &g)
+{
+	const jfloat v[kPlaceFloats] = { g.x, g.y, g.w, g.h, g.whole ? 1.0f : 0.0f, g.blurred ? 1.0f : 0.0f, g.zoom, g.fx, g.fy };
+	jfloatArray a = env->NewFloatArray(kPlaceFloats);
+	env->SetFloatArrayRegion(a, 0, kPlaceFloats, v);
+	return a;
+}
+
+bool Matrix(JNIEnv *env, jfloatArray a, float out[16])
+{
+	if(!a || env->GetArrayLength(a) < 16)
+		return false;
+	env->GetFloatArrayRegion(a, 0, 16, out);
+	return true;
 }
 
 } // namespace
@@ -349,33 +409,94 @@ extern "C" {
 
 #define LFN(name) Java_net_gamernova_controltogether_LiveNative_##name
 
-/** Goes live: null if it started, else why not. */
-JNIEXPORT jstring JNICALL LFN(start)(JNIEnv *env, jobject, jstring url, jstring ca_file, jint width, jint height, jint fps,
-	jint video_kbps, jint audio_kbps)
+/**
+ * Goes live to the places `ids`, each its address (the key at its end) and shape. `pictures`: width, height,
+ * frames a second and kbit/s of the wide one, then of the upright one. Null if it started, else why not.
+ */
+JNIEXPORT jstring JNICALL LFN(start)(JNIEnv *env, jobject, jobjectArray ids, jobjectArray urls, jintArray shapes, jstring ca_file,
+	jintArray pictures, jint audio_kbps)
 {
 	InstallCallbacks();
-	keyframe_wanted = false;
-	if(!aac.Start(audio_kbps))
-		return env->NewStringUTF("This device's sound encoder (AAC) could not start.");
-	char error[256] = {};
-	const std::string address = Str(env, url);
-	const std::string ca = Str(env, ca_file);
-	if(!ct_live_start(address.c_str(), ca.empty() ? nullptr : ca.c_str(), width, height, fps, video_kbps, audio_kbps, error, sizeof(error)))
+	const jsize count = std::min(env->GetArrayLength(ids), std::min(env->GetArrayLength(urls), env->GetArrayLength(shapes)));
+	jint p[CT_LIVE_SHAPES * 4] = {};
+	if(count <= 0 || env->GetArrayLength(pictures) < CT_LIVE_SHAPES * 4)
+		return env->NewStringUTF("");
+	env->GetIntArrayRegion(pictures, 0, CT_LIVE_SHAPES * 4, p);
+	std::vector<jint> shape(static_cast<size_t>(count));
+	env->GetIntArrayRegion(shapes, 0, count, shape.data());
+	std::vector<std::string> id, url;
+	bool used[CT_LIVE_SHAPES] = {};
+	for(jsize i = 0; i < count; i++)
 	{
-		aac.Stop();
-		return env->NewStringUTF(error[0] ? error : "The last stream is still ending. Try again in a moment.");
+		auto a = static_cast<jstring>(env->GetObjectArrayElement(ids, i));
+		auto b = static_cast<jstring>(env->GetObjectArrayElement(urls, i));
+		id.push_back(Str(env, a));
+		url.push_back(Str(env, b));
+		env->DeleteLocalRef(a);
+		env->DeleteLocalRef(b);
+		used[shape[static_cast<size_t>(i)] == CT_LIVE_UPRIGHT ? CT_LIVE_UPRIGHT : CT_LIVE_WIDE] = true;
+	}
+	bool sound[CT_LIVE_SHAPES] = {};
+	for(int i = 0; i < CT_LIVE_SHAPES; i++)
+	{
+		keyframe_wanted[i] = false;
+		sound[i] = aac[i].Start(audio_kbps, used[i]);
+	}
+	if(!((used[CT_LIVE_WIDE] && sound[CT_LIVE_WIDE]) || (used[CT_LIVE_UPRIGHT] && sound[CT_LIVE_UPRIGHT])))
+	{
+		for(Aac &a : aac)
+			a.Stop();
+		return env->NewStringUTF(kNoAac);
+	}
+	std::vector<ct_live_place> places;
+	for(size_t i = 0; i < id.size(); i++)
+		places.push_back({ id[i].c_str(), url[i].c_str(), shape[i] });
+	ct_live_picture picture[CT_LIVE_SHAPES];
+	for(int i = 0; i < CT_LIVE_SHAPES; i++)
+		picture[i] = { p[i * 4], p[i * 4 + 1], p[i * 4 + 2], p[i * 4 + 3] };
+	const std::string ca = Str(env, ca_file);
+	char error[256] = {};
+	if(!ct_live_start(picture, audio_kbps, ca.empty() ? nullptr : ca.c_str(), places.data(), places.size(), error, sizeof(error)))
+	{
+		for(Aac &a : aac)
+			a.Stop();
+		return env->NewStringUTF(error);
+	}
+	for(int i = 0; i < CT_LIVE_SHAPES; i++)
+	{
+		if(used[i] && !sound[i])
+			ct_live_no_picture(i, kNoAac);
 	}
 	return nullptr;
 }
 
+/** While live: another place, or this one anew (another key, address or shape, or it had given up). */
+JNIEXPORT jboolean JNICALL LFN(setPlace)(JNIEnv *env, jobject, jstring id, jstring url, jint shape)
+{
+	return ct_live_set_place(Str(env, id).c_str(), Str(env, url).c_str(), shape) ? JNI_TRUE : JNI_FALSE;
+}
+
+/** While live: this place ends, the others go on. */
+JNIEXPORT void JNICALL LFN(removePlace)(JNIEnv *env, jobject, jstring id) { ct_live_remove_place(Str(env, id).c_str()); }
+
+JNIEXPORT jboolean JNICALL LFN(uses)(JNIEnv *, jobject, jint shape) { return ct_live_uses(shape) ? JNI_TRUE : JNI_FALSE; }
+
+/** This device cannot make this picture: its places say `why`, the others go on. */
+JNIEXPORT void JNICALL LFN(noPicture)(JNIEnv *env, jobject, jint shape, jstring why) { ct_live_no_picture(shape, Str(env, why).c_str()); }
+
 JNIEXPORT void JNICALL LFN(stop)(JNIEnv *, jobject)
 {
 	ct_live_stop();
-	aac.Stop();
+	for(Aac &a : aac)
+		a.Stop();
 }
 
-/** The stream's sound encoder goes once the stream has ended by itself (it gave up). */
-JNIEXPORT void JNICALL LFN(stopSound)(JNIEnv *, jobject) { aac.Stop(); }
+/** The stream's sound encoders go once the stream has ended by itself (it gave up). */
+JNIEXPORT void JNICALL LFN(stopSound)(JNIEnv *, jobject)
+{
+	for(Aac &a : aac)
+		a.Stop();
+}
 
 JNIEXPORT jint JNICALL LFN(state)(JNIEnv *, jobject) { return ct_live_state(); }
 JNIEXPORT jboolean JNICALL LFN(running)(JNIEnv *, jobject) { return ct_live_running() ? JNI_TRUE : JNI_FALSE; }
@@ -383,41 +504,79 @@ JNIEXPORT jlong JNICALL LFN(clockMs)(JNIEnv *, jobject) { return static_cast<jlo
 
 JNIEXPORT jbyteArray JNICALL LFN(stats)(JNIEnv *env, jobject)
 {
-	char buf[2048] = {};
-	const size_t n = ct_live_stats_json(buf, sizeof(buf));
-	return Bytes(env, buf, std::min(n, sizeof(buf) - 1));
+	// Longer with every place; a little more room for what changes between the two calls
+	std::vector<char> buf(ct_live_stats_json(nullptr, 0) + 512);
+	const size_t n = ct_live_stats_json(buf.data(), buf.size());
+	return Bytes(env, buf.data(), std::min(n, buf.size() - 1));
 }
 
-/** One picture of the app's H.264 encoder (a MediaCodec output buffer, direct), or its codec config. */
-JNIEXPORT void JNICALL LFN(video)(JNIEnv *env, jobject, jobject buffer, jint offset, jint size, jlong time_ms, jboolean key)
+/** One picture of this shape's H.264 encoder (a MediaCodec output buffer, direct), or its codec config. */
+JNIEXPORT void JNICALL LFN(video)(JNIEnv *env, jobject, jint shape, jobject buffer, jint offset, jint size, jlong time_ms, jboolean key)
 {
 	auto *data = static_cast<uint8_t *>(env->GetDirectBufferAddress(buffer));
 	const jlong capacity = env->GetDirectBufferCapacity(buffer);
 	if(!data || offset < 0 || size <= 0 || offset + size > capacity)
 		return;
-	ct_live_video(data + offset, static_cast<size_t>(size), static_cast<int64_t>(time_ms), key ? 1 : 0);
+	ct_live_video(shape, data + offset, static_cast<size_t>(size), static_cast<int64_t>(time_ms), key ? 1 : 0);
 }
 
 JNIEXPORT void JNICALL LFN(setEncoder)(JNIEnv *env, jobject, jstring name) { ct_live_set_encoder(Str(env, name).c_str()); }
 
-/** Whether the core asked for a key frame since the last time (the encoder's thread asks often). */
-JNIEXPORT jboolean JNICALL LFN(takeKeyframe)(JNIEnv *, jobject) { return keyframe_wanted.exchange(false) ? JNI_TRUE : JNI_FALSE; }
+/** Whether the core asked for a key frame of this shape since the last time (its encoder's thread asks often). */
+JNIEXPORT jboolean JNICALL LFN(takeKeyframe)(JNIEnv *, jobject, jint shape)
+{
+	return shape >= 0 && shape < CT_LIVE_SHAPES && keyframe_wanted[shape].exchange(false) ? JNI_TRUE : JNI_FALSE;
+}
 
-/** The surface the game picture is decoded onto (the stream's screen), or none. */
+/** The surface the game picture is decoded onto (LiveGame.kt's texture), or none. */
 JNIEXPORT void JNICALL LFN(gameSurface)(JNIEnv *env, jobject, jobject surface)
 {
 	InstallCallbacks();
 	game.SetWindow(surface ? ANativeWindow_fromSurface(env, surface) : nullptr);
 }
 
-/** The game picture's size: [width, height], 0 x 0 before it came. */
-JNIEXPORT jintArray JNICALL LFN(gameSize)(JNIEnv *env, jobject)
+// ---- the game drawn into the stream's pictures (on LiveGame.kt's thread, its context current)
+
+JNIEXPORT jlong JNICALL LFN(glNew)(JNIEnv *, jobject) { return reinterpret_cast<jlong>(ct_live_gl_new(GlProc)); }
+JNIEXPORT void JNICALL LFN(glFree)(JNIEnv *, jobject, jlong gl) { ct_live_gl_free(reinterpret_cast<ct_live_gl *>(gl)); }
+
+/** The game into the framebuffer bound now, at its `place`; false before a picture of it came. */
+JNIEXPORT jboolean JNICALL LFN(glDraw)(JNIEnv *env, jobject, jlong gl, jint texture, jfloatArray matrix, jfloatArray place, jint width, jint height)
 {
-	int wh[2] = {0, 0};
-	game.Size(wh[0], wh[1]);
-	jintArray a = env->NewIntArray(2);
-	env->SetIntArrayRegion(a, 0, 2, wh);
-	return a;
+	float m[16];
+	jfloat p[kPlaceFloats];
+	int w = 0, h = 0, transfer = 1;
+	game.Shown(w, h, transfer);
+	if(!gl || w <= 0 || h <= 0 || !Matrix(env, matrix, m) || !place || env->GetArrayLength(place) < kPlaceFloats)
+		return JNI_FALSE;
+	env->GetFloatArrayRegion(place, 0, kPlaceFloats, p);
+	const ct_live_game g = { p[0], p[1], p[2], p[3], p[4] != 0.0f, p[5] != 0.0f, p[6], p[7], p[8] };
+	return ct_live_gl_draw(reinterpret_cast<ct_live_gl *>(gl), static_cast<unsigned>(texture), m, w, h, transfer, &g, width, height) ? JNI_TRUE : JNI_FALSE;
+}
+
+/** All of the game as RGBA, the top row first; null before a picture of it came. */
+JNIEXPORT jbyteArray JNICALL LFN(glStill)(JNIEnv *env, jobject, jlong gl, jint texture, jfloatArray matrix, jint width, jint height)
+{
+	float m[16];
+	int w = 0, h = 0, transfer = 1;
+	game.Shown(w, h, transfer);
+	if(!gl || w <= 0 || h <= 0 || width <= 0 || height <= 0 || !Matrix(env, matrix, m))
+		return nullptr;
+	std::vector<uint8_t> rgba(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
+	if(!ct_live_gl_still(reinterpret_cast<ct_live_gl *>(gl), static_cast<unsigned>(texture), m, w, h, transfer, rgba.data(), width, height))
+		return nullptr;
+	return Bytes(env, reinterpret_cast<const char *>(rgba.data()), rgba.size());
+}
+
+/** Where the game goes in the wide picture, and in an upright one whose page has not said yet. */
+JNIEXPORT jfloatArray JNICALL LFN(gamePlace)(JNIEnv *env, jobject, jint shape)
+{
+	ct_live_game g{};
+	if(shape == CT_LIVE_UPRIGHT)
+		ct_live_game_behind(&g);
+	else
+		ct_live_game_wide(&g);
+	return PlaceOut(env, g);
 }
 
 JNIEXPORT void JNICALL LFN(wantGameKeyframe)(JNIEnv *, jobject) { ct_live_want_game_keyframe(); }

@@ -2032,7 +2032,8 @@ class MainActivity : ComponentActivity() {
     private fun readLink(intent: Intent?) {
         if (Automation.read(this, intent, automationHooks)) return // join, share this device, play one's own
         if (intent?.getBooleanExtra("friends_check", false) == true) FriendsNotify.testCheck(this) // the tests' way in
-        intent?.getStringExtra("live_test")?.let { LiveStream.test(it, intent.getIntExtra("live_seconds", 12)) } // the tests' way in
+        // The tests' way in: live to this address, and to this one with the upright picture
+        if (intent != null) LiveStream.test(intent.getStringExtra("live_test"), intent.getStringExtra("live_test_upright"), intent.getIntExtra("live_seconds", 12))
         // A friends' notification (FriendsNotify): Friends open at its chat, once
         intent?.getStringExtra(FriendsNotify.EXTRA_CHAT)?.let { chat ->
             intent.removeExtra(FriendsNotify.EXTRA_CHAT)
