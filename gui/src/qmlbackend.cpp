@@ -589,11 +589,17 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     viewer_actions = new ViewerActions(settings, twitch, this);
     connect(twitch, &TwitchClient::Event, viewer_actions, &ViewerActions::OnTwitchEvent);
     connect(this, &QmlBackend::sessionChanged, viewer_actions, &ViewerActions::SetSession);
-    // The viewer queue reads "!join CODE" in the streamer's chat (docs/viewer-queue.md)
+    // The viewer queue reads "!join CODE" in the streamer's chat (docs/viewer-queue.md), while logged in to Twitch
     connect(twitch, &TwitchClient::Event, this, [this](const QString &type, const QJsonObject &event) {
         if (session)
             session->CoPlayQueueTwitch(type, event);
     });
+    auto queue_channel = [this]() {
+        if (session)
+            session->SetCoPlayQueueChannel(twitch->state() == QLatin1String("logged_in") ? twitch->login() : QString());
+    };
+    connect(twitch, &TwitchClient::changed, this, queue_channel);
+    connect(this, &QmlBackend::sessionChanged, this, queue_channel);
     device_check = new DeviceCheck(settings, this);
     this_computer = new GameComputerSetup(this);
     permissions = new MacPermissions(&discovery_manager, this);

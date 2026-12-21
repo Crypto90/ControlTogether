@@ -1095,6 +1095,8 @@ class StreamSession : public QObject
 		void CoPlayNightTick();
 		/** The Twitch channel for the public room list, kept for a room that starts later. */
 		QString coplay_room_twitch;
+		/** Logged in to Twitch: the login whose chat the viewer queue reads (CoPlayQueueChannel). */
+		QString coplay_queue_twitch;
 		void CoPlayUpdatePending();
 		void CoPlayGuestLost(coplay::DisconnectReason reason);
 		void CoPlayGuestQuit();
@@ -1684,6 +1686,9 @@ class StreamSession : public QObject
 		Q_INVOKABLE void coplayQueueOwn(const QString &entry, int which, bool on);
 		/** Twitch EventSub events reach the queue ("!join CODE" in chat). */
 		void CoPlayQueueTwitch(const QString &type, const QJsonObject &event);
+		/** The streamer's Twitch login the queue reads "!join" for; empty: not logged in to Twitch. */
+		QString CoPlayQueueChannel() const { return coplay_queue_twitch; }
+		void SetCoPlayQueueChannel(const QString &login);
 		/** A player's latest webcam picture (JPEG) and a number that changes with each one. */
 		QByteArray CoPlayCamJpeg(int slot, quint64 *serial = nullptr);
 		/** The conversation for the stream overlay; see VoiceChat::SetTap(). */

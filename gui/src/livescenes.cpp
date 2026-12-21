@@ -919,14 +919,18 @@ void LiveScenes::Refresh()
 		queue_shown[QStringLiteral("playing")] = playing;
 		queue_shown[QStringLiteral("next")] = next;
 		queue_shown[QStringLiteral("more")] = std::max(0, static_cast<int>(line.size()) - static_cast<int>(next.size()));
-		queue_shown[QStringLiteral("then")] = tr("Then type !join and the code from the page in chat");
+		// "!join CODE" only where the app reads the chat: logged in to Twitch
+		const bool reads_chat = !session->CoPlayQueueChannel().isEmpty();
+		queue_shown[QStringLiteral("then")] = reads_chat ? tr("Then type !join and the code from the page in chat")
+			: tr("Keep the page open: it joins by itself when it is your turn");
+		queue_shown[QStringLiteral("chat")] = reads_chat;
 	}
 	d["queue"] = queue_shown;
 	if(!queue_shown.isEmpty())
 	{
 		join_url = queue.value(QStringLiteral("link")).toString();
 		steps << tr("Open the link below on a computer, or scan the code with a phone.")
-		      << tr("Type !join and the code from the page in chat.")
+		      << (queue_shown.value(QStringLiteral("chat")).toBool() ? tr("Type !join and the code from the page in chat.") : tr("Get in line with your name."))
 		      << tr("Wait for your turn: you hear a sound when it comes.");
 		d["joinMode"] = QStringLiteral("queue");
 	}

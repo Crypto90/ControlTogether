@@ -303,7 +303,28 @@ export class LiveScenes {
         : `Connect a controller and knock – ${hostForSteps} lets you in.`;
     const roomLink = hosting ? room.link || '' : '';
     d.joinLink = !!roomLink;
-    if (roomLink) {
+    // The viewer queue (docs/viewer-queue.md, the host state's "queue" as room.queue): its link, how to get in line,
+    // who plays and who is next. The phones do not read Twitch chat: no !join here
+    const queue = hosting && room.queue && room.queue.on && room.queue.link ? room.queue : null;
+    d.queue = {};
+    if (queue) {
+      const line = Array.isArray(queue.line) ? queue.line : [];
+      const next = line.slice(0, 3).map((e) => String(e.name || ''));
+      d.queue = {
+        title: `Play with ${hostForSteps}`,
+        seats: Number(queue.seats) | 0,
+        playing: (Array.isArray(queue.playing) ? queue.playing : []).map((e) => String(e.name || '')),
+        next,
+        more: Math.max(0, line.length - next.length),
+        then: 'Keep the page open: it joins by itself when it is your turn',
+      };
+    }
+    if (queue) {
+      joinUrl = queue.link;
+      steps = ['Open the link below on a computer, or scan the code with a phone.', 'Get in line with your name.',
+        'Wait for your turn: you hear a sound when it comes.'];
+      d.joinMode = 'queue';
+    } else if (roomLink) {
       joinUrl = roomLink;
       if (web) {
         steps = ['Open the link below in Chrome, Edge, Firefox or Safari.', 'It leads straight to this session, no download.', lastStep];

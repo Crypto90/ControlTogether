@@ -3207,7 +3207,7 @@ void StreamSession::CoPlayQueueRoom()
 		return;
 	ViewerQueueHost::Room r;
 	r.host_name = coplay->own_name.isEmpty() ? coplay->host_name : coplay->own_name;
-	r.twitch = coplay_room_twitch;
+	r.twitch = coplay_queue_twitch;
 	r.title = coplay->room_info.game.isEmpty() ? coplay->room_info.title : coplay->room_info.game;
 	r.room_link = GetCoPlayRoomLink();
 	// Called viewers join through the relay: the page's link works in the apps too
@@ -3295,6 +3295,14 @@ void StreamSession::coplayQueueOwn(const QString &entry, int which, bool on)
 {
 	if(coplay && coplay->queue)
 		coplay->queue->SetOwn(entry, which, on);
+}
+
+void StreamSession::SetCoPlayQueueChannel(const QString &login)
+{
+	if(login == coplay_queue_twitch)
+		return;
+	coplay_queue_twitch = login;
+	CoPlayQueueRoom();
 }
 
 void StreamSession::CoPlayQueueTwitch(const QString &type, const QJsonObject &event)
