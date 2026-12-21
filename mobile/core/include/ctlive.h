@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Going live from the phone, tablet and TV apps, as the desktop app does it (gui/src/livestream.cpp,
-// docs/live-streaming.md): what this player sees and hears goes to Twitch, or any RTMP or RTMPS
-// server, straight from this device. Nothing passes through a server of the project's.
+// docs/live-streaming.md): what this player sees and hears goes to Twitch, YouTube, TikTok or any
+// RTMP or RTMPS server, one or several at the same time, straight from this device. Nothing passes
+// through a server of the project's.
 //
 // The core does what both apps share: the stream's sound mix (the game, the others' voices as heard
 // here, one's own microphone, alerts, a scene's music, the room's music where the host lets it in)
-// on a steady clock, and the sending: FLV over RTMP or RTMPS (OpenSSL), with the desktop's
-// reconnects and its way of leaving pictures out when the upload cannot keep up. The app draws the
-// picture (the game, the display on it, a scene) and encodes it with the system's H.264 encoder, and
-// encodes the core's mix as AAC-LC (48 kHz, stereo) with the system's encoder.
+// on a steady clock, and the sending: FLV over RTMP or RTMPS (OpenSSL). Each place the stream goes to
+// has a connection of its own, with the desktop's reconnects and its way of leaving pictures out when
+// the upload cannot keep up: one that is slow, lost or refused does not touch the others. The app
+// draws the picture (the game, the display on it, a scene), wide and, where a place takes it, a second
+// one upright, laid out for phones, and encodes each once with the system's H.264 encoder, however
+// many places take it; and it encodes the core's mix as AAC-LC (48 kHz, stereo) with the system's encoder.
 //
 // There is one stream for the whole app, as on the desktop (live::Engine::Get()): these functions
 // take no handle and may be called from any thread at any time; what comes while it does not run is
@@ -40,6 +43,37 @@ enum
 	/* Gave up; ct_live_stats_json()'s "error" says why. */
 	CT_LIVE_FAILED = 4
 };
+
+/*
+ * The two pictures a stream can have (`shape`): the wide one as on screen, the upright one laid out for
+ * phones (TikTok, YouTube Shorts). Each is drawn and encoded once, however many places it goes to.
+ */
+enum
+{
+	CT_LIVE_WIDE = 0,
+	CT_LIVE_UPRIGHT = 1,
+	CT_LIVE_SHAPES = 2
+};
+
+/* A picture the app sends (for the servers' metadata and for knowing when an upload falls behind). */
+typedef struct ct_live_picture
+{
+	int width;
+	int height;
+	int fps;
+	int video_kbps;
+} ct_live_picture;
+
+/* One place the stream goes to: Twitch, TikTok, ... */
+typedef struct ct_live_place
+{
+	/* The settings' name for it: ct_live_set_place() and ct_live_remove_place() find it by this. */
+	const char *id;
+	/* The server with the stream key at its end (rtmp://host[:port]/app/key or rtmps://...): never logged or shown. */
+	const char *url;
+	/* CT_LIVE_WIDE or CT_LIVE_UPRIGHT. */
+	int shape;
+} ct_live_place;
 
 /* Parts of the stream's sound (ct_live_pcm()). */
 enum
@@ -73,8 +107,8 @@ typedef struct ct_live_callbacks
 	 * with the same time. Called on the core's own thread.
 	 */
 	void (*audio)(void *user, const int16_t *pcm, size_t frames, int64_t time_ms);
-	/* The next picture should be a key frame (a new connection starts with one). Any thread. */
-	void (*keyframe)(void *user);
+	/* The next picture of this shape should be a key frame (a new connection starts with one). Any thread. */
+	void (*keyframe)(void *user, int shape);
 	/*
 	 * The game picture as this player gets it, for the app to draw into the stream: the same as the
 	 * session's ct_callbacks.video_config / video_frame (Annex B), whichever session plays (a
@@ -90,20 +124,33 @@ typedef struct ct_live_callbacks
 void ct_live_set_callbacks(const ct_live_callbacks *callbacks);
 
 /*
- * Goes live: `url` is the server with the stream key at its end (rtmp://host[:port]/app/key or
- * rtmps://...), never logged or shown. `ca_file`: the certificates (PEM) to check an RTMPS server
- * with; null or empty: OpenSSL's default places. `width`, `height`, `fps`, `video_kbps` describe the
- * picture the app sends (for the server's metadata and for knowing when the upload falls behind),
- * `audio_kbps` the AAC. Returns 1 if it started; 0 with a reason if it is still ending the last
- * stream or the address is not one it can use.
+ * Goes live to `count` places at once. `pictures`: CT_LIVE_SHAPES of them, by shape (one no place takes is
+ * never asked for). `audio_kbps`: the AAC. `ca_file`: the certificates (PEM) to check an RTMPS server with; null
+ * or empty: OpenSSL's default places. Returns 1 if it started (a place whose address cannot be used has failed
+ * then and says why); 0 with a reason if it is still ending the last stream or none of the addresses is one it
+ * can use.
  */
-int ct_live_start(const char *url, const char *ca_file, int width, int height, int fps, int video_kbps, int audio_kbps,
+int ct_live_start(const ct_live_picture *pictures, int audio_kbps, const char *ca_file, const ct_live_place *places, size_t count,
 	char *error, size_t error_size);
-/* Ends the stream; says goodbye to the server in the background. Safe at any time. */
+/*
+ * While live: another place, or this one with another address, key or shape. It connects (anew), also when it
+ * had given up; the others go on. 0 when nothing runs.
+ */
+int ct_live_set_place(const char *id, const char *url, int shape);
+/* While live: this place ends (it hears a goodbye), the others go on. The last one ends the stream. */
+void ct_live_remove_place(const char *id);
+/*
+ * Whether a place takes this picture (one that gave up does not): the app draws and encodes only those. It can
+ * change at any time while live.
+ */
+int ct_live_uses(int shape);
+/* This device cannot make this picture: the places that take it give up with `why`, the others go on. */
+void ct_live_no_picture(int shape, const char *why);
+/* Ends the stream everywhere; says goodbye to the servers in the background. Safe at any time. */
 void ct_live_stop(void);
 /* Ends the stream and waits for it (a few seconds at most), for quitting. */
 void ct_live_shutdown(void);
-/* A CT_LIVE_*. */
+/* A CT_LIVE_*, the best any place has: live as soon as one is, failed when every one gave up. */
 int ct_live_state(void);
 /* On air or on its way there (connecting, reconnecting). */
 int ct_live_running(void);
@@ -111,13 +158,13 @@ int ct_live_running(void);
 int64_t ct_live_clock_ms(void);
 
 /*
- * One picture, H.264 Annex B (start codes), in the order the encoder made them, without B-frames.
- * Parameter sets (SPS, PPS) may come alone (an encoder's codec config) or in front of a key frame;
- * the core keeps the newest. `key`: an IDR picture. Pictures that come while not connected, or while
- * the upload falls behind (until the next key frame), are left out; so are pictures and sound taken before
- * the connection was made, which an encoder far behind hands over after it.
+ * One picture of this shape, H.264 Annex B (start codes), in the order its encoder made them, without B-frames.
+ * Parameter sets (SPS, PPS) may come alone (an encoder's codec config) or in front of a key frame; the core
+ * keeps each shape's newest. `key`: an IDR picture. It goes to every place of this shape; for each alone, what
+ * comes while it is not connected, or while its upload falls behind (until the next key frame), is left out; so
+ * are pictures and sound taken before its connection was made, which an encoder far behind hands over after it.
  */
-void ct_live_video(const uint8_t *annexb, size_t size, int64_t time_ms, int key);
+void ct_live_video(int shape, const uint8_t *annexb, size_t size, int64_t time_ms, int key);
 /* One AAC-LC frame (raw, no ADTS header) of the sound the core handed out at `time_ms`. */
 void ct_live_audio(const uint8_t *aac, size_t size, int64_t time_ms);
 /* The encoder in use, shown with the numbers ("MediaCodec c2.qti.avc.encoder", "VideoToolbox"). */
@@ -139,9 +186,13 @@ void ct_live_set_left_out(uint64_t slots);
 void ct_live_set_room_music(int allowed);
 
 /*
- * The numbers, as JSON: {"state":"off|connecting|live|reconnecting|failed","kbps","frames","dropped",
- * "seconds","reconnects","encoder","error","server"}; "server" is scheme://host[:port], never the key.
- * Returns the length written (without the terminating zero).
+ * The numbers, as JSON, for all places together: {"state":"off|connecting|live|reconnecting|failed","kbps",
+ * "frames" (pictures of both shapes, each once), "dropped", "seconds" (since the first place was live),
+ * "reconnects","encoder","error" (the last problem of a place that is not live),"server","places"}; "server" is
+ * the first place's scheme://host[:port], never the key. "places" is each one by its id: {"shape":"wide|upright",
+ * "state","error","kbps","seconds" (of its current connection),"dropped","reconnects"}. After every place gave up
+ * they stay as they were until the next start. Returns the length written (without the terminating zero), or, with
+ * `out` null, the length it needs now.
  */
 size_t ct_live_stats_json(char *out, size_t size);
 
