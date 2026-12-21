@@ -32,9 +32,10 @@ TikTok may give a new key for every stream, so the stream menu's *Go live* says 
 one kept is from another day and has the page's link and *Paste* too.
 
 TikTok decides which accounts may stream from other programs; the others find no key on that
-page, and no app can change that. They can use TikTok's own program, TikTok LIVE Studio,
-with the app's upright picture: *Go live → Preview → Upright* in the stream menu, and that
-window as a source there.
+page. Two more ways are named there: TikNova (<https://github.com/Crypto90/TikNova>, a free
+program of its own, also from GamerNova.net), which has a stream key generator through
+Streamlabs, and TikTok's own program, TikTok LIVE Studio, which needs no key: *Go live →
+Preview → Upright* in the stream menu, and that window as a source there.
 
 ## The upright picture
 

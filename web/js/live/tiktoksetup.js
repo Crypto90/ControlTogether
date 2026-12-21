@@ -43,14 +43,14 @@ export function tiktokSetup(o) {
   got.append(url, key);
   const note = el('p', 'live-place-note');
 
-  const none = el('div', 'tiktok-more');
-  none.append(el('b', '', 'None there?'),
-    el('p', '', 'Not every account has them; TikTok decides that, and no app can change it. A phone may also show less of that page: look at livecenter.tiktok.com/producer on a computer. ControlTogether there can hand its upright picture to TikTok LIVE Studio too, which needs no key.'));
-  const more = el('div', 'tiktok-more');
-  more.append(el('b', '', 'More for your TikTok LIVE: TikNova'),
-    el('p', '', 'Alerts, games your chat plays, text-to-speech and many overlays, free. A program for your computer, also from GamerNova.net.'),
+  const nova = el('div', 'tiktok-more');
+  nova.append(el('b', '', 'No key there? Try TikNova'),
+    el('p', '', 'Our free program for your computer can get you a server URL and a stream key too, through Streamlabs. It also brings alerts, games your chat plays and many overlays.'),
     pill('ghost', 'Get TikNova', '', () => o.post({ type: 'open', url: TIKNOVA })));
-  box.append(title, again, first, second, got, note, none, more);
+  const none = el('div', 'tiktok-more');
+  none.append(el('b', '', 'Without a key: TikTok LIVE Studio'),
+    el('p', '', "TikTok's own program for computers. ControlTogether there can hand it the upright picture: stream menu → Go live → Preview → Upright."));
+  box.append(title, again, first, second, got, note, nova, none);
 
   box.update = (now) => {
     const ready = now.url && now.key;
