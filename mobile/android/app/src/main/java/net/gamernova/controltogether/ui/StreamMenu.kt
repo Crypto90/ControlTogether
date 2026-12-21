@@ -86,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import net.gamernova.controltogether.Player
 import kotlin.math.PI
 import kotlin.math.floor
@@ -298,7 +299,8 @@ fun StreamMenu(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) { panel() }
             }
-            Column(Modifier.align(Alignment.TopStart).width(w - m * 2 - side)) {
+            // Over the dock: Go live's panel hangs from here
+            Column(Modifier.align(Alignment.TopStart).width(w - m * 2 - side).zIndex(1f)) {
                 TopBar(connection = { connection(Modifier) }, exits = exits)
                 below()
             }

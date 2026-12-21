@@ -1401,6 +1401,7 @@ final class AppModel: ObservableObject {
                 case "shares": self?.sharesFor = MyGameComputer(id: "test", address: "192.0.2.1", name: "Steam Deck", kind: "steamdeck", pairing: "")
                 case "intro": self?.introOpen = true
                 case "support": SupportNotice.shared.showTest() // the card after a good session, once the start page is free
+                case "golive": LiveStream.shared.showTest() // going live's panel (LivePanel.swift), with places made up for it
                 case "gamenight": GameNight.shared.showTest() // your game night's sheet, with a made-up evening
                 case "clip": self?.openClip("") // the newest kept clip on its trim page
                 case "clip-save": // the same, its video made at once and left in the temporary folder (scripts/clips-check.sh)

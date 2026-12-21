@@ -353,8 +353,8 @@ struct BackToGame: View {
 
 /**
  The stream menu over the game: wide, the desktop's three pieces framing it; narrow, one panel at the
- side. `connection`, `exits` (Go live, before Back to game and the way out), `below` (what is
- missing for going live), `panel` (the room) and `dock` (sound, picture, controller…) are each
+ side. `connection`, `exits` (Go live, before Back to game and the way out), `below` (Go live's
+ panel, LivePanel), `panel` (the room) and `dock` (sound, picture, controller…) are each
  session's own. Opened with the controller or the keyboard, Back to game is lit first (the caller).
  */
 struct StreamMenu<Exits: View, Below: View, Panel: View, DockContent: View>: View {
@@ -413,6 +413,8 @@ struct StreamMenu<Exits: View, Below: View, Panel: View, DockContent: View>: Vie
                 }
                 .frame(width: room, alignment: .leading)
                 .padding(16)
+                // Over the dock: Go live's panel hangs from here
+                .zIndex(1)
                 // The room at the right, the whole height
                 PadFocusScroll {
                     VStack(alignment: .leading, spacing: 10) { panel() }.padding(16)

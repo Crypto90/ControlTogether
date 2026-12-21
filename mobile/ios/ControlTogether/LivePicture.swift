@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// The stream's picture and sound, made on this device as the desktop's live::Engine makes them
-// (gui/src/livestream.cpp): the game picture as this player gets it, drawn a second time at the
-// stream's size, with the stream's page on top (live.html: the display, the Twitch elements, the
-// scene up, the alerts), encoded as H.264 by the hardware; the core's mix encoded as AAC-LC. The
-// core sends both (FLV over RTMP or RTMPS, mobile/core ctlive.h).
+// The stream's pictures and sound, made on this device as the desktop's live::Engine makes them
+// (gui/src/livestream.cpp, uprightpicture.cpp): the game picture as this player gets it, drawn a second
+// time at the stream's size, with the stream's page on top (live.html: the display, the Twitch elements,
+// the scene up, the alerts), encoded as H.264 by the hardware; the core's mix encoded as AAC-LC. The
+// core sends both (FLV over RTMP or RTMPS, mobile/core ctlive.h). There is one LivePicture for each
+// shape a place takes, the wide one and the upright one for phones, each with its own page and encoder;
+// the game is decoded once for both (LiveGame.swift).
 //
-// The game picture comes from the core (ct_live_callbacks.video_*) and is decoded apart from the
-// screen's (VTDecompressionSession, BGRA). On a steady clock of the stream's frame rate the newest
-// one is fitted into a buffer of the stream's size (VTPixelTransferSession, black bars where the
-// shapes differ; all black while a scene covers it or there is none yet), the page drawn over it
-// (drawHierarchy: the page's web view lies behind the game on screen, where WebKit keeps drawing it),
-// and the buffer encoded (VTCompressionSession: real time, no reordered frames, a key frame every
-// two seconds and whenever the core asks). In the background iOS lets no encoder work: then the
-// last key frame goes out again once a second, so that the stream keeps a picture while the sound
+// On a steady clock of the stream's frame rate the newest game picture is drawn into a buffer of the
+// stream's size (black where it is not; all black while a scene covers it or there is none yet), the
+// page drawn over it (drawHierarchy: the page's web view lies behind the game on screen, where WebKit
+// keeps drawing it), and the buffer encoded (VTCompressionSession: real time, no reordered frames, a key
+// frame every two seconds and whenever the core asks). In the background iOS lets no encoder work: then
+// the last key frame goes out again once a second, so that the stream keeps a picture while the sound
 // goes on.
 
 import AudioToolbox
@@ -23,65 +23,64 @@ import CTCore
 import UIKit
 import VideoToolbox
 
+/// One picture of the stream (main thread, unless said).
 final class LivePicture {
+    let shape: LiveShape
     let width: Int
     let height: Int
     let fps: Int
     let kbps: Int
     /// The scene up covers the game: it is left out (the scene is opaque).
     var covered = false
-    /// The page drawn over the game, behind the game on screen (main thread).
+    /// Where the game goes in it, as an upright page says (web/js/live/bridge.js 'upright-game').
+    var place = ct_live_game()
+    /// The page drawn over the game, behind the game on screen.
     weak var stage: UIView?
+    /// Pictures of it go out: its encoder is not at rest (rest()).
+    private(set) var awake = false
 
-    private let decodeQueue = DispatchQueue(label: "ct.live.decode")
-    private let encodeLock = NSLock()
-    // On decodeQueue
-    private var format: CMVideoFormatDescription?
-    private var formatKey = Data()
-    private var decoder: VTDecompressionSession?
-    private var hevc = false
-    private var needKey = true
-    // The newest decoded game picture (with gameLock)
-    private let gameLock = NSLock()
-    private var game: CVPixelBuffer?
-    // On the main thread
+    private let game: LiveGame
+    private let onDead: (LivePicture) -> Void
+    private var drawing: LiveGameDrawing?
     private var link: CADisplayLink?
-    private var scaler: VTPixelTransferSession?
     private var session: VTCompressionSession?
     private var forceKey = true
     private var lastTime: Int64 = -1
     private var background = false
     private var observers: [NSObjectProtocol] = []
     private var repeatTimer: Timer?
+    /// Pictures in a row the encoder did not take.
+    private var refused = 0
+    /// The newest picture as it went to the encoder, for the preview.
+    private var shown: CVPixelBuffer?
     // The last key frame as sent (Annex B with its parameter sets), for the background (with emitLock)
     private let emitLock = NSLock()
     private var lastKey = Data()
     private var raw = [UInt8]()
     private var out = Data()
-    private let stillLock = NSLock()
-    private var wantStill: ((Data?) -> Void)?
 
-    init(width: Int, height: Int, fps: Int, kbps: Int) {
-        self.width = width
-        self.height = height
-        self.fps = max(1, fps)
-        self.kbps = kbps
+    /// `onDead`: its encoder stopped by itself and does not start again.
+    init(_ shape: LiveShape, _ quality: LiveQuality, game: LiveGame, onDead: @escaping (LivePicture) -> Void) {
+        self.shape = shape
+        width = quality.width
+        height = quality.height
+        fps = max(1, quality.fps)
+        kbps = quality.kbps
+        self.game = game
+        self.onDead = onDead
+        ct_live_game_wide(&place)
     }
 
     // ---- running
 
-    /// Starts the clock (main thread).
-    func start() {
-        var t: VTPixelTransferSession?
-        if VTPixelTransferSessionCreate(allocator: nil, pixelTransferSessionOut: &t) == noErr, let t {
-            VTSessionSetProperty(t, key: kVTPixelTransferPropertyKey_ScalingMode, value: kVTScalingMode_Letterbox)
-            VTSessionSetProperty(t, key: kVTPixelTransferPropertyKey_RealTime, value: kCFBooleanTrue)
-            // The stream is ordinary SDR (BT.709), as the desktop maps an HDR game to it
-            VTSessionSetProperty(t, key: kVTPixelTransferPropertyKey_DestinationColorPrimaries, value: kCVImageBufferColorPrimaries_ITU_R_709_2)
-            VTSessionSetProperty(t, key: kVTPixelTransferPropertyKey_DestinationTransferFunction, value: kCVImageBufferTransferFunction_ITU_R_709_2)
-            scaler = t
-        }
-        makeEncoder()
+    static let noEncoder = "This device's video encoder (H.264) could not start."
+
+    /// Starts the clock: nil, or what went wrong, in the desktop's words.
+    func start() -> String? {
+        background = UIApplication.shared.applicationState == .background
+        guard background || makeEncoder() else { return LivePicture.noEncoder }
+        awake = true
+        drawing = LiveGameDrawing()
         let l = CADisplayLink(target: self, selector: #selector(tick))
         l.preferredFrameRateRange = CAFrameRateRange(minimum: Float(fps), maximum: Float(fps), preferred: Float(fps))
         l.add(to: .main, forMode: .common)
@@ -93,59 +92,69 @@ final class LivePicture {
         observers.append(center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.toBackground(false)
         })
-        ct_live_want_game_keyframe()
+        return nil
     }
 
-    /// Ends it (main thread).
+    /// Ends it.
     func stop() {
+        rest()
         link?.invalidate()
         link = nil
-        repeatTimer?.invalidate()
-        repeatTimer = nil
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers.removeAll()
-        if let s = session { VTCompressionSessionInvalidate(s) }
-        session = nil
-        if let t = scaler { VTPixelTransferSessionInvalidate(t) }
-        scaler = nil
-        decodeQueue.sync {
-            if let d = decoder { VTDecompressionSessionInvalidate(d) }
-            decoder = nil
-            format = nil
-        }
-        gameLock.lock()
-        game = nil
-        gameLock.unlock()
-        stillLock.lock()
-        wantStill?(nil)
-        wantStill = nil
-        stillLock.unlock()
+        drawing?.stop()
+        drawing = nil
     }
 
-    /// The core wants a key frame (a new connection).
+    /// Nobody takes this picture any more, but its page leads the other one's: the page goes on, the encoder ends.
+    func rest() {
+        awake = false
+        link?.isPaused = true
+        repeatTimer?.invalidate()
+        repeatTimer = nil
+        endEncoder()
+        shown = nil
+        emitLock.lock()
+        lastKey = Data()
+        emitLock.unlock()
+    }
+
+    /// A place takes it again: as start().
+    func wake() -> String? {
+        if awake { return nil }
+        guard background || makeEncoder() else { return LivePicture.noEncoder }
+        awake = true
+        link?.isPaused = false
+        if background { toBackground(true) }
+        return nil
+    }
+
+    /// The core wants a key frame (a new connection; any thread).
     func keyframe() {
         DispatchQueue.main.async { [weak self] in self?.forceKey = true }
     }
 
-    /// A still of the game for the scenes (JPEG, 640 x 360): the next picture decoded.
-    func still(_ done: @escaping (Data?) -> Void) {
-        stillLock.lock()
-        wantStill?(nil)
-        wantStill = done
-        stillLock.unlock()
+    /// What viewers get now, for the preview in the stream menu; nil before the first picture and at rest.
+    func preview(_ done: @escaping (CGImage?) -> Void) {
+        guard let shown else { return done(nil) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            var image: CGImage?
+            VTCreateCGImageFromCVPixelBuffer(shown, options: nil, imageOut: &image)
+            DispatchQueue.main.async { done(image) }
+        }
     }
 
     private func toBackground(_ on: Bool) {
         background = on
         repeatTimer?.invalidate()
         repeatTimer = nil
+        guard awake else { return }
         if on {
             // No encoder works in the background: the last key frame again, once a second
             repeatTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.repeatKey() }
         } else {
-            if let s = session { VTCompressionSessionInvalidate(s) }
-            session = nil
-            makeEncoder()
+            endEncoder()
+            _ = makeEncoder()
             ct_live_want_game_keyframe()
         }
     }
@@ -156,7 +165,7 @@ final class LivePicture {
         emitLock.unlock()
         guard !key.isEmpty else { return }
         let time = nextTime()
-        key.withUnsafeBytes { ct_live_video($0.bindMemory(to: UInt8.self).baseAddress, key.count, time, 1) }
+        key.withUnsafeBytes { ct_live_video(Int32(shape.rawValue), $0.bindMemory(to: UInt8.self).baseAddress, key.count, time, 1) }
     }
 
     private func nextTime() -> Int64 {
@@ -165,112 +174,38 @@ final class LivePicture {
         return lastTime
     }
 
-    // ---- the game picture, from the core (its threads)
-
-    func gameConfig(codec: Int32, data: Data) {
-        decodeQueue.async { [self] in
-            hevc = codec != Int32(CT_CODEC_H264)
-            makeFormat(data)
-            needKey = true
-        }
-    }
-
-    func gameFrame(_ data: Data, key: Bool) {
-        decodeQueue.async { [self] in
-            if key { makeFormat(data) }
-            guard let format else { return }
-            if needKey && !key { return }
-            if decoder == nil && !makeDecoder(format) { return }
-            guard let decoder, let sample = sampleBuffer(lengthPrefixed(data), format: format) else { return }
-            needKey = false
-            let status = VTDecompressionSessionDecodeFrame(decoder, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { [weak self] status, _, buffer, _, _ in
-                guard let self else { return }
-                if status == noErr, let buffer {
-                    self.gameLock.lock()
-                    self.game = buffer
-                    self.gameLock.unlock()
-                    self.takeStill(buffer)
-                }
-            }
-            if status != noErr {
-                // The decoder went away (the background) or the picture was not one it could read
-                VTDecompressionSessionInvalidate(decoder)
-                self.decoder = nil
-                needKey = true
-                ct_live_want_game_keyframe()
-            }
-        }
-    }
-
-    private func takeStill(_ buffer: CVPixelBuffer) {
-        stillLock.lock()
-        let done = wantStill
-        wantStill = nil
-        stillLock.unlock()
-        guard let done else { return }
-        DispatchQueue.global().async {
-            var image: CGImage?
-            VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image)
-            guard let image else { return done(nil) }
-            let size = CGSize(width: 640, height: 360)
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            let jpeg = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { ctx in
-                UIColor.black.setFill()
-                ctx.fill(CGRect(origin: .zero, size: size))
-                let w = CGFloat(image.width), h = CGFloat(image.height)
-                let s = min(size.width / w, size.height / h)
-                let r = CGRect(x: (size.width - w * s) / 2, y: (size.height - h * s) / 2, width: w * s, height: h * s)
-                UIImage(cgImage: image).draw(in: r)
-            }
-            done(jpeg)
-        }
-    }
-
-    private func makeDecoder(_ format: CMVideoFormatDescription) -> Bool {
-        let attributes: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: NSNumber(value: kCVPixelFormatType_32BGRA),
-            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
-        ]
-        var made: VTDecompressionSession?
-        guard VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil,
-                                           imageBufferAttributes: attributes as CFDictionary, outputCallback: nil,
-                                           decompressionSessionOut: &made) == noErr, let made else { return false }
-        VTSessionSetProperty(made, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue)
-        decoder = made
-        return true
-    }
-
-    // ---- the clock (main thread)
+    // ---- the clock
 
     @objc private func tick() {
-        guard !background, let session, let pool = VTCompressionSessionGetPixelBufferPool(session) else {
-            if session == nil && !background { makeEncoder() }
-            return
-        }
+        guard awake, !background else { return }
+        guard let session = session ?? remade(), let pool = VTCompressionSessionGetPixelBufferPool(session) else { return }
         var made: CVPixelBuffer?
         guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made) == kCVReturnSuccess, let frame = made else { return }
-        gameLock.lock()
-        let picture = covered ? nil : game
-        gameLock.unlock()
-        // Black first (a buffer of the pool may hold an older picture where the bars are), then the game
-        withContext(frame) { ctx in
-            ctx.setFillColor(UIColor.black.cgColor)
-            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
-        }
-        if let picture, let scaler {
-            _ = VTPixelTransferSessionTransferImage(scaler, from: picture, to: frame)
+        let picture = covered ? nil : game.picture
+        if let picture, shape == .upright {
+            drawing?.placed(picture, place, into: frame)
+        } else {
+            // Black first (a buffer of the pool may hold an older picture where the bars are), then the game
+            withContext(frame) { ctx in
+                ctx.setFillColor(UIColor.black.cgColor)
+                ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            }
+            if let picture { drawing?.wide(picture, into: frame) }
         }
         withContext(frame) { ctx in
             if let stage, stage.window != nil {
                 // UIKit draws with its origin at the top
                 ctx.translateBy(x: 0, y: CGFloat(height))
                 ctx.scaleBy(x: 1, y: -1)
+                // As large as the picture (LiveLayer sees to it): each pixel as it is. Fitting it would take three times as long
+                let scale = stage.traitCollection.displayScale
+                if abs(stage.bounds.width * scale - CGFloat(width)) < 1, abs(stage.bounds.height * scale - CGFloat(height)) < 1 { ctx.interpolationQuality = .none }
                 UIGraphicsPushContext(ctx)
                 stage.drawHierarchy(in: CGRect(x: 0, y: 0, width: width, height: height), afterScreenUpdates: false)
                 UIGraphicsPopContext()
             }
         }
+        shown = frame
         encode(frame, session)
     }
 
@@ -286,8 +221,26 @@ final class LivePicture {
         body(ctx)
     }
 
-    private func makeEncoder() {
-        guard !background else { return }
+    /// The encoder went away: another one; not for a second, and the picture has none any more.
+    private func remade() -> VTCompressionSession? {
+        if !makeEncoder() { countRefused() }
+        return session
+    }
+
+    private func countRefused() {
+        refused += 1
+        guard refused > fps, awake, !background else { return }
+        refused = 0
+        rest()
+        onDead(self)
+    }
+
+    private func endEncoder() {
+        if let s = session { VTCompressionSessionInvalidate(s) }
+        session = nil
+    }
+
+    private func makeEncoder() -> Bool {
         var made: VTCompressionSession?
         let attributes: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: NSNumber(value: kCVPixelFormatType_32BGRA),
@@ -299,7 +252,7 @@ final class LivePicture {
         guard VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height), codecType: kCMVideoCodecType_H264,
                                          encoderSpecification: nil, imageBufferAttributes: attributes as CFDictionary,
                                          compressedDataAllocator: nil, outputCallback: nil, refcon: nil,
-                                         compressionSessionOut: &made) == noErr, let s = made else { return }
+                                         compressionSessionOut: &made) == noErr, let s = made else { return false }
         let bitRate = kbps * 1000
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_High_AutoLevel)
@@ -317,6 +270,7 @@ final class LivePicture {
         VTCompressionSessionPrepareToEncodeFrames(s)
         session = s
         forceKey = true
+        return true
     }
 
     private func encode(_ image: CVPixelBuffer, _ session: VTCompressionSession) {
@@ -326,15 +280,24 @@ final class LivePicture {
         let status = VTCompressionSessionEncodeFrame(session, imageBuffer: image, presentationTimeStamp: CMTime(value: time, timescale: 1000),
                                                      duration: CMTime(value: 1, timescale: Int32(fps)),
                                                      frameProperties: options, infoFlagsOut: nil) { [weak self] status, _, sample in
-            guard status == noErr, let sample, let self else { return }
+            guard let self else { return }
+            guard status == noErr, let sample else {
+                // One it left out has no error; one it could not make has
+                if status != noErr { DispatchQueue.main.async { self.encodeFailed(session) } }
+                return
+            }
             self.emit(sample, time: time)
+            DispatchQueue.main.async { self.refused = 0 }
         }
-        if status == noErr {
-            forceKey = false
-        } else if status == kVTInvalidSessionErr {
-            VTCompressionSessionInvalidate(session)
-            self.session = nil
-        }
+        if status == noErr { forceKey = false } else { encodeFailed(session, gone: status == kVTInvalidSessionErr) }
+    }
+
+    /// The encoder did not take a picture, or could not make one of it.
+    private func encodeFailed(_ of: VTCompressionSession, gone: Bool = false) {
+        guard session === of else { return }
+        forceKey = true
+        if gone { endEncoder() }
+        countRefused()
     }
 
     /// One encoded picture as Annex B to the core; key frames with their parameter sets in front.
@@ -384,110 +347,13 @@ final class LivePicture {
         }
         guard !out.isEmpty else { return }
         if key { lastKey = out }
-        out.withUnsafeBytes { ct_live_video($0.bindMemory(to: UInt8.self).baseAddress, out.count, time, key ? 1 : 0) }
-    }
-
-    // ---- Annex B of the game picture, for the decoder (decodeQueue)
-
-    private func nalUnits(_ data: Data) -> [Data] {
-        var units: [Data] = []
-        let b = [UInt8](data)
-        var i = 0
-        var start = -1
-        while i + 2 < b.count {
-            if b[i] == 0 && b[i + 1] == 0 && (b[i + 2] == 1 || (i + 3 < b.count && b[i + 2] == 0 && b[i + 3] == 1)) {
-                let codeLength = b[i + 2] == 1 ? 3 : 4
-                if start >= 0 { units.append(Data(b[start..<i])) }
-                i += codeLength
-                start = i
-            } else {
-                i += 1
-            }
-        }
-        if start >= 0 && start < b.count { units.append(Data(b[start...])) }
-        return units.filter { !$0.isEmpty }
-    }
-
-    private func type(of unit: Data) -> Int {
-        guard let first = unit.first else { return -1 }
-        return hevc ? Int((first >> 1) & 0x3f) : Int(first & 0x1f)
-    }
-
-    private func isParameterSet(_ t: Int) -> Bool { hevc ? (t == 32 || t == 33 || t == 34) : (t == 7 || t == 8) }
-
-    private func makeFormat(_ data: Data) {
-        let units = nalUnits(data)
-        func first(_ t: Int) -> Data? { units.first { type(of: $0) == t } }
-        let sets: [Data]
-        if hevc {
-            guard let vps = first(32), let sps = first(33), let pps = first(34) else { return }
-            sets = [vps, sps, pps]
-        } else {
-            guard let sps = first(7), let pps = first(8) else { return }
-            sets = [sps, pps]
-        }
-        let key = sets.reduce(Data(), +)
-        if key == formatKey && format != nil { return }
-        var made: CMVideoFormatDescription?
-        let copies = sets.map { d -> UnsafeMutablePointer<UInt8> in
-            let p = UnsafeMutablePointer<UInt8>.allocate(capacity: d.count)
-            d.copyBytes(to: p, count: d.count)
-            return p
-        }
-        defer { copies.forEach { $0.deallocate() } }
-        let pointers = copies.map { UnsafePointer($0) }
-        let sizes = sets.map { $0.count }
-        pointers.withUnsafeBufferPointer { pp in
-            sizes.withUnsafeBufferPointer { sp in
-                if hevc {
-                    _ = CMVideoFormatDescriptionCreateFromHEVCParameterSets(allocator: nil, parameterSetCount: sets.count,
-                        parameterSetPointers: pp.baseAddress!, parameterSetSizes: sp.baseAddress!, nalUnitHeaderLength: 4,
-                        extensions: nil, formatDescriptionOut: &made)
-                } else {
-                    _ = CMVideoFormatDescriptionCreateFromH264ParameterSets(allocator: nil, parameterSetCount: sets.count,
-                        parameterSetPointers: pp.baseAddress!, parameterSetSizes: sp.baseAddress!, nalUnitHeaderLength: 4,
-                        formatDescriptionOut: &made)
-                }
-            }
-        }
-        guard let made else { return }
-        format = made
-        formatKey = key
-        // Another picture size or codec: a decoder of its own
-        if let d = decoder { VTDecompressionSessionInvalidate(d) }
-        decoder = nil
-    }
-
-    private func lengthPrefixed(_ data: Data) -> Data {
-        var out = Data(capacity: data.count + 16)
-        for unit in nalUnits(data) where !isParameterSet(type(of: unit)) {
-            var n = UInt32(unit.count).bigEndian
-            out.append(Data(bytes: &n, count: 4))
-            out.append(unit)
-        }
-        return out
-    }
-
-    private func sampleBuffer(_ data: Data, format: CMVideoFormatDescription) -> CMSampleBuffer? {
-        guard !data.isEmpty else { return nil }
-        var block: CMBlockBuffer?
-        guard CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault, memoryBlock: nil, blockLength: data.count,
-            blockAllocator: kCFAllocatorDefault, customBlockSource: nil, offsetToData: 0, dataLength: data.count,
-            flags: 0, blockBufferOut: &block) == kCMBlockBufferNoErr, let block else { return nil }
-        data.withUnsafeBytes { raw in
-            _ = CMBlockBufferReplaceDataBytes(with: raw.baseAddress!, blockBuffer: block, offsetIntoDestination: 0, dataLength: data.count)
-        }
-        var sample: CMSampleBuffer?
-        var size = data.count
-        guard CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: block, formatDescription: format,
-            sampleCount: 1, sampleTimingEntryCount: 0, sampleTimingArray: nil, sampleSizeEntryCount: 1,
-            sampleSizeArray: &size, sampleBufferOut: &sample) == noErr else { return nil }
-        return sample
+        out.withUnsafeBytes { ct_live_video(Int32(shape.rawValue), $0.bindMemory(to: UInt8.self).baseAddress, out.count, time, key ? 1 : 0) }
     }
 }
 
-/// The core's mix as AAC-LC, 48 kHz stereo, 160 kbit/s (AudioConverter), back to the core with its time.
+/// The core's mix for one shape as AAC-LC, 48 kHz stereo, 160 kbit/s (AudioConverter), back to the core with its time.
 final class LiveAac {
+    private let shape: Int32
     private var converter: AudioConverterRef?
     private var times: [Int64] = []
     private let input = UnsafeMutablePointer<Int16>.allocate(capacity: 2048)
@@ -496,7 +362,8 @@ final class LiveAac {
     private var output = [UInt8](repeating: 0, count: 4096)
     private let lock = NSLock()
 
-    init?() {
+    init?(shape: Int32) {
+        self.shape = shape
         var inFormat = AudioStreamBasicDescription(mSampleRate: 48000, mFormatID: kAudioFormatLinearPCM,
                                                    mFormatFlags: kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
                                                    mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4,
@@ -507,7 +374,7 @@ final class LiveAac {
                                                     mChannelsPerFrame: 2, mBitsPerChannel: 0, mReserved: 0)
         var made: AudioConverterRef?
         guard AudioConverterNew(&inFormat, &outFormat, &made) == noErr, let made else { return nil }
-        var rate: UInt32 = 160_000
+        var rate = UInt32(LivePlaces.audioKbps * 1000)
         AudioConverterSetProperty(made, kAudioConverterEncodeBitRate, UInt32(MemoryLayout<UInt32>.size), &rate)
         converter = made
     }
@@ -551,7 +418,7 @@ final class LiveAac {
                     let size = Int(description.mDataByteSize > 0 ? description.mDataByteSize : list.mBuffers.mDataByteSize)
                     if size > 0, !times.isEmpty {
                         let t = times.removeFirst()
-                        ct_live_audio(raw.baseAddress!.assumingMemoryBound(to: UInt8.self), size, t)
+                        ct_live_audio(shape, raw.baseAddress!.assumingMemoryBound(to: UInt8.self), size, t)
                     }
                 }
                 return s

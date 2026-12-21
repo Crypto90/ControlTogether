@@ -96,6 +96,12 @@ func liveJson(_ o: Any) -> String {
     return String(data: data, encoding: .utf8) ?? "null"
 }
 
+/// A value of a page's message as JavaScript again, a word or a number too.
+func liveScript(_ v: Any?) -> String {
+    guard let v, !(v is NSNull), JSONSerialization.isValidJSONObject([v]), let data = try? JSONSerialization.data(withJSONObject: v, options: .fragmentsAllowed) else { return "null" }
+    return String(data: data, encoding: .utf8) ?? "null"
+}
+
 /// One live page in its web view.
 final class LivePage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UIDocumentPickerDelegate {
     enum Kind { case stage, settings }
@@ -114,7 +120,8 @@ final class LivePage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UI
         config.websiteDataStore = .default()
         config.mediaTypesRequiringUserActionForPlayback = []
         config.allowsInlineMediaPlayback = true
-        let v = WKWebView(frame: CGRect(x: 0, y: 0, width: 640, height: 360), configuration: config)
+        let upright = shape == .upright
+        let v = WKWebView(frame: CGRect(x: 0, y: 0, width: upright ? 360 : 640, height: upright ? 640 : 360), configuration: config)
         let clear = kind == .stage
         v.isOpaque = false
         v.backgroundColor = clear ? .clear : UIColor(red: 0x0C / 255, green: 0x0A / 255, blue: 0x1D / 255, alpha: 1)
@@ -126,7 +133,8 @@ final class LivePage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UI
         }
         v.navigationDelegate = self
         // A page of the app's Settings (SettingsWeb.swift): its own title, Done and tabs give way to Settings'
-        let query = inSettings ? "?in=settings" : ""
+        let asks = (inSettings ? ["in=settings"] : []) + (kind == .stage && upright ? ["shape=upright"] : []) + (kind == .stage && follows ? ["follow=1"] : [])
+        let query = asks.isEmpty ? "" : "?" + asks.joined(separator: "&")
         let at = openAt.isEmpty ? "" : "#" + openAt
         v.load(URLRequest(url: URL(string: "ctapp://app/\(kind == .stage ? "live.html" : "livesettings.html")\(query)\(at)")!))
         return v
@@ -135,8 +143,16 @@ final class LivePage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UI
     /// The part it opens at (#streaming, #alerts, …).
     private let openAt: String
 
-    init(_ kind: Kind, inSettings: Bool = false, hash: String = "") {
+    /// A stage: the upright picture's page; the second of a stream that has both, which draws what the other says.
+    let shape: LiveShape
+    /// Its picture's size in pixels (LiveLayer shows the page as large).
+    var pixels = CGSize(width: 1280, height: 720)
+    private let follows: Bool
+
+    init(_ kind: Kind, shape: LiveShape = .wide, follows: Bool = false, inSettings: Bool = false, hash: String = "") {
         self.kind = kind
+        self.shape = shape
+        self.follows = follows
         self.inSettings = inSettings
         self.openAt = hash
         super.init()
@@ -237,10 +253,11 @@ final class LivePage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UI
         }.resume()
     }
 
-    /// Twitch's pages (logging in at twitch.tv/activate, the dashboard) and Ko-fi, in the browser.
+    /// Twitch's pages (logging in at twitch.tv/activate, the dashboard), YouTube Studio, TikTok's LIVE page, TikNova and Ko-fi, in the browser.
     private func open(_ address: String) {
         guard let url = URL(string: address), url.scheme == "https", let host = url.host?.lowercased() else { return }
         let allowed = host == "twitch.tv" || host.hasSuffix(".twitch.tv") || host == "ko-fi.com" || host.hasSuffix(".ko-fi.com")
+            || host == "studio.youtube.com" || address == LivePlaces.tiktokPage || address == LivePlaces.tiknova
         guard allowed else { return }
         DispatchQueue.main.async { UIApplication.shared.open(url) }
     }

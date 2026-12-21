@@ -7,6 +7,7 @@ import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.security.KeyStore
@@ -37,8 +38,20 @@ object LiveSettings {
     val defaults: Map<String, Any> = mapOf(
         "live/service" to "twitch",
         "live/server" to "",
+        // The places the stream goes to, as JSON text; "" before the first time (places())
+        "live/places" to "",
         "live/quality" to "720p30",
         "live/video_kbps" to 0,
+        "live/upright_quality" to "1080p30",
+        "live/upright_kbps" to 0,
+        "live/upright_layout" to "friends",
+        "live/upright_webcams" to true,
+        "live/upright_controllers" to true,
+        "live/upright_queue" to true,
+        "live/upright_clear" to true,
+        "live/upright_x" to 50,
+        "live/upright_y" to 50,
+        "live/upright_zoom" to 100,
         "live/overlays" to true,
         "live/voices" to true,
         "live/own_mic" to true,
@@ -109,6 +122,25 @@ object LiveSettings {
         changed(context)
     }
 
+    // ---- the places the stream goes to
+
+    /** Settings › Live streaming's list; the first time made from the one place of 1.4.2 and earlier, and kept. */
+    fun places(context: Context): List<LivePlace> {
+        val kept = string(context, "live/places")
+        if (kept.isEmpty()) return LivePlaces.first(string(context, "live/service"), string(context, "live/server")).also { setPlaces(context, it) }
+        val list = runCatching { JSONArray(kept) }.getOrNull() ?: return emptyList()
+        return LivePlaces.read((0 until list.length()).mapNotNull { list.optJSONObject(it) }.map { o -> o.keys().asSequence().associateWith { o.opt(it) } })
+    }
+
+    fun setPlaces(context: Context, places: List<LivePlace>) =
+        set(context, "live/places", JSONArray(LivePlaces.write(places).map { JSONObject(it) }).toString())
+
+    /** Only the note that there is one: the store itself is asked when the stream starts. */
+    fun keySaved(context: Context, place: LivePlace): Boolean = bool(context, "live/${place.keyName}_saved")
+
+    /** When it was pasted or typed (ms since 1970); 0: not known. */
+    fun keyAt(context: Context, place: LivePlace): Long = (get(context, "live/${place.keyName}_at") as? Number)?.toLong() ?: 0L
+
     /** Every live page gets the settings anew, and the app's parts hear of it. */
     fun changed(context: Context) {
         val app = context.applicationContext
@@ -148,12 +180,16 @@ object LiveSettings {
     // ---- the secrets: AES-GCM with a key in the Android Keystore
 
     /** The store's name for a secret of the pages ("stream-key-twitch" -> "live-stream-key-twitch"). */
-    private fun account(name: String): String? = when (name) {
-        "stream-key-twitch" -> "live-stream-key-twitch"
-        "stream-key-custom" -> "live-stream-key-custom"
-        "twitch" -> "twitch-login"
+    private fun account(name: String): String? = when {
+        streamKey.matches(name) -> "live-$name"
+        name == "twitch" -> "twitch-login"
         else -> null
     }
+
+    private val streamKey = Regex("stream-key-[A-Za-z0-9_-]{1,40}")
+
+    /** Stream keys the store refused: kept until the app quits, as the desktop does. */
+    private val inMemory = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     private const val KEY_ALIAS = "controltogether-live"
 
@@ -171,9 +207,13 @@ object LiveSettings {
         return gen.generateKey()
     }
 
-    /** Keeps a secret ("" removes it) and notes whether one is saved. False if the store refused it. */
+    /**
+     * Keeps a secret ("" removes it) and notes whether one is saved, and when. False if the store refused it: a stream
+     * key is kept until the app quits then. A place of the running stream connects with its new key (LiveStream).
+     */
     fun saveSecret(context: Context, name: String, value: String): Boolean {
         val account = account(name) ?: return false
+        val key = streamKey.matches(name)
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val trimmed = value.trim()
         var ok = true
@@ -188,12 +228,16 @@ object LiveSettings {
                 prefs.edit().putString("secret_$account", text).apply()
             }.isSuccess
         }
-        set(context, "live/${name}_saved", trimmed.isNotEmpty() && ok)
+        if (key && trimmed.isNotEmpty() && !ok) inMemory[account] = trimmed else inMemory.remove(account)
+        if (key && trimmed.isNotEmpty()) set(context, "live/${name}_at", System.currentTimeMillis())
+        set(context, "live/${name}_saved", trimmed.isNotEmpty() && (ok || key))
+        if (key && trimmed.isNotEmpty()) main.post { LiveStream.keyChanged(name) }
         return ok
     }
 
     fun secret(context: Context, name: String): String {
         val account = account(name) ?: return ""
+        inMemory[account]?.let { return it }
         val text = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("secret_$account", null) ?: return ""
         return runCatching {
             val (iv, sealed) = text.split(":", limit = 2).map { Base64.decode(it, Base64.NO_WRAP) }

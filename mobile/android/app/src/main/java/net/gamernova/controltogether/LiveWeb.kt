@@ -25,7 +25,7 @@ import kotlin.concurrent.thread
 /**
  * The two live pages in web views (web/js/live/bridge.js says how they and the app talk):
  * live.html, the stream's picture over the game, while the player is live (on the stream's own
- * screen, LivePicture); livesettings.html, the settings of the desktop's six pages. Both come from
+ * screen, LivePicture), one for the wide picture and one for the upright one; livesettings.html, the settings of the desktop's six pages. Both come from
  * the APK's assets at https://appassets.androidplatform.net, the same address as the display on the
  * game picture (hud.html), so that the stream's display is laid out as the one on screen. Requests
  * to Twitch go through here without a page's Origin, only to Twitch's own servers; secrets go to
@@ -79,6 +79,9 @@ class LivePage(
     inSettings: Boolean = false,
     /** The page it opens at (#streaming, #alerts, …). */
     hash: String = "",
+    /** The upright picture's page; `follows`: the second picture of a stream, drawn as the first one's page says. */
+    val upright: Boolean = false,
+    follows: Boolean = false,
 ) {
     /** A message the app itself handles (LiveStream), after the bridge's own ones. */
     var onMessage: ((JSONObject) -> Unit)? = null
@@ -93,6 +96,8 @@ class LivePage(
         .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(app))
         .build()
     @Volatile private var closed = false
+    private val query = listOfNotNull("shape=upright".takeIf { upright }, "follow=1".takeIf { follows }, "in=settings".takeIf { inSettings })
+        .joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
 
     val view: WebView = WebView(context).apply {
         settings.javaScriptEnabled = true
@@ -129,7 +134,7 @@ class LivePage(
             }
         }
         addJavascriptInterface(Bridge(), "CtNative")
-        loadUrl("https://appassets.androidplatform.net/assets/web/${if (stage) "live.html" else "livesettings.html"}${if (inSettings) "?in=settings" else ""}${if (hash.isNotEmpty()) "#$hash" else ""}")
+        loadUrl("https://appassets.androidplatform.net/assets/web/${if (stage) "live.html" else "livesettings.html"}$query${if (hash.isNotEmpty()) "#$hash" else ""}")
     }
 
     init {
@@ -259,14 +264,16 @@ class LivePage(
         }
     }
 
-    /** Twitch's pages (logging in at twitch.tv/activate, the dashboard) and Ko-fi, in the browser. */
+    /** Twitch's pages (logging in at twitch.tv/activate, the dashboard), YouTube Studio, TikTok's LIVE page, TikNova and Ko-fi, in the browser. */
     private fun open(address: String) {
         val uri = runCatching { Uri.parse(address) }.getOrNull() ?: return
         val host = uri.host?.lowercase() ?: return
         if (uri.scheme != "https") return
-        val allowed = host == "twitch.tv" || host.endsWith(".twitch.tv") || host == "ko-fi.com" || host.endsWith(".ko-fi.com")
+        val allowed = host == "twitch.tv" || host.endsWith(".twitch.tv") || host == "ko-fi.com" || host.endsWith(".ko-fi.com") ||
+            host == "studio.youtube.com" || address == LivePlaces.TIKTOK_PAGE || address == LivePlaces.TIKNOVA
         if (!allowed) return
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        if (runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isFailure)
+            net.gamernova.controltogether.ui.noApp(context, "This device has no browser to open it in: ${net.gamernova.controltogether.ui.shownAddress(address)}")
     }
 
     /** The system's picker chose a file (or none): it is copied into the app's own storage. */

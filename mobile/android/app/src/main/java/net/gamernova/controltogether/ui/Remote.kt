@@ -172,9 +172,13 @@ fun Modifier.remoteLayer(name: String, active: Boolean = true): Modifier {
         withFrameNanos { } // laid out first
         if (layer.hasFocus) return@LaunchedEffect
         note("$name on top, the remote comes in")
-        // Back on the button that opened the layer that closed, else where it was, else at the top
-        if (opener != null) runCatching { opener.requestFocus() }
-        val back = !layer.hasFocus && layer.restore()
+        // Back on the button that opened the layer that closed, else where it was, else at the top (through the layers
+        // around this one, which would send it to its top: the stream menu is inside the screen)
+        RemoteLayers.redirecting = true
+        val back = try {
+            if (opener != null) runCatching { opener.requestFocus() }
+            !layer.hasFocus && layer.restore()
+        } finally { RemoteLayers.redirecting = false }
         withFrameNanos { }
         if (!layer.hasFocus) layer.enter()
         if (layer.hasFocus) note(if (opener != null || back) "back in $name" else "into $name")

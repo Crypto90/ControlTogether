@@ -599,12 +599,16 @@ class HostShare(
     @Volatile var display: DisplayFeed? = null
         set(value) {
             field = value
-            value ?: return
-            _pictures.value.forEach { (hash, data) -> value.blob(hash, data, false) }
-            skinFiles.forEach { (hash, data) -> value.blob(hash, data, true) }
-            if (lastDisplayState.isNotEmpty()) value.state(lastDisplayState)
-            _cams.value.forEach { (slot, jpeg) -> value.cam(slot, jpeg) }
+            catchUp(value ?: return)
         }
+
+    /** What came before a display was there: the players' pictures and skins, the state, the webcams. */
+    fun catchUp(feed: DisplayFeed) {
+        _pictures.value.forEach { (hash, data) -> feed.blob(hash, data, false) }
+        skinFiles.forEach { (hash, data) -> feed.blob(hash, data, true) }
+        if (lastDisplayState.isNotEmpty()) feed.state(lastDisplayState)
+        _cams.value.forEach { (slot, jpeg) -> feed.cam(slot, jpeg) }
+    }
     @Volatile private var lastDisplayState = ""
 
     private fun noteVoice(slot: Int, pcm: ShortArray, count: Int) {
@@ -675,7 +679,12 @@ class HostShare(
     override fun onEmote(json: ByteArray) {
         val text = String(json, Charsets.UTF_8)
         // Create held and the right stick pressed: the player's own Save clip (Clips.kt)
-        if (text == "{\"keep\":true}") Clips.onCombo?.invoke() else display?.emote(text)
+        if (text == "{\"keep\":true}") {
+            Clips.onCombo?.invoke()
+            return
+        }
+        display?.emote(text)
+        LiveStream.hostFeed(this)?.emote(text)
     }
 
     /** We saved a clip of the last `seconds`: everybody in the session reads it. */
@@ -760,6 +769,7 @@ class HostShare(
     override fun onCam(slot: Int, jpeg: ByteArray) {
         _cams.value = _cams.value + (slot to jpeg)
         display?.cam(slot, jpeg)
+        LiveStream.hostFeed(this)?.cam(slot, jpeg)
     }
 
     fun mute(on: Boolean) {
@@ -909,11 +919,13 @@ class HostShare(
             if (Native.skinCheck(data)) {
                 skinFiles[hash] = data
                 display?.blob(hash, data, true)
+                LiveStream.hostFeed(this)?.blob(hash, data, true)
             }
             return
         }
         _pictures.value = _pictures.value + (hash to data)
         display?.blob(hash, data, false)
+        LiveStream.hostFeed(this)?.blob(hash, data, false)
         faces()
     }
 

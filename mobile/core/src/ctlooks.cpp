@@ -756,6 +756,8 @@ struct Pack
 	Json colors; // object, the roles set
 	const Json *alerts = nullptr;
 	const Json *typeface = nullptr;
+	/** Which part of its picture stands in a live stream's upright one (the desktop's UprightSpot()); empty: not said. */
+	Json upright;
 	std::vector<File> files;
 };
 
@@ -827,6 +829,22 @@ bool Read(const uint8_t *bytes, size_t size, Json &doc, Pack &p, std::string &er
 		p.alerts = a;
 	if(const Json *t = doc.Get("typeface"); t && t->type == Json::Object)
 		p.typeface = t;
+	if(const Json *u = doc.Get("upright"); u && u->type == Json::Object)
+	{
+		const Json *x = u->Get("x");
+		const Json *top = u->Get("top");
+		if(x && x->type == Json::Number)
+		{
+			Json at, hangs;
+			at.type = Json::Number;
+			at.n = std::min(1.0, std::max(0.0, x->n));
+			hangs.type = Json::Bool;
+			hangs.b = top && top->type == Json::Bool && top->b;
+			p.upright.type = Json::Object;
+			p.upright.o.emplace_back("x", at);
+			p.upright.o.emplace_back("top", hangs);
+		}
+	}
 	p.licensee = Licensee(doc.Get("licensee"));
 	p.licence = Licence(doc.Get("licence"));
 
@@ -924,6 +942,11 @@ std::string Meta(const Pack &p)
 	{
 		m += ",\"typeface\":";
 		Write(m, *p.typeface);
+	}
+	if(p.upright.type == Json::Object)
+	{
+		m += ",\"upright\":";
+		Write(m, p.upright);
 	}
 	if(!p.licensee.empty())
 	{

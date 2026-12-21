@@ -128,6 +128,7 @@ fun HostPanel(
     }
     val room by host.room.collectAsState()
     val screen = LocalCtScreen.current
+    val livePanel = rememberLivePanel()
     // A short screen (a phone sideways, the Thor): the whole page scrolls, the top with it; else the room scrolls under the top
     val whole = screen.short
     Column(
@@ -143,12 +144,12 @@ fun HostPanel(
             ConnectionPill(Connection(if (room.invite.isEmpty()) "Getting ready…" else if (host.talk) "Just talking" else "Sharing this device",
                 waiting = room.invite.isEmpty())) { LiveBadge() }
             TopPill(closeLabel, "back", onClick = onClose)
-            GoLivePill()
+            GoLivePill(livePanel)
             ClipPill { Clips.onCombo?.invoke() }
             if (onOtherScreen != null) TopPill("Move to the other screen", "monitor", onClick = onOtherScreen)
             LiveDockMenus()
         }
-        LiveProblem()
+        LivePanel(livePanel)
         Column(
             Modifier.fillMaxWidth().then(if (whole) Modifier else Modifier.weight(1f)).clip(RoundedCornerShape(22.dp)).background(Sm.panel)
                 .border(1.dp, Sm.edge, RoundedCornerShape(22.dp))

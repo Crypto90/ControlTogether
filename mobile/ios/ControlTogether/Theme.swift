@@ -13,6 +13,7 @@ enum Ct {
     static let popup = Color(hex: 0x1B1735)
     static let line = Color.white.opacity(0.08)
     static let lineStrong = Color.white.opacity(0.14)
+    static let brandFrom = Color(hex: 0x8C52FF)
     static let brandTo = Color(hex: 0xF0469B)
     static let nameFrom = Color(hex: 0xA77BFF)
     static let nameTo = Color(hex: 0x00F2FF)

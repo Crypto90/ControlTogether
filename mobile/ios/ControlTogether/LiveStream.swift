@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Going live, as the desktop's LiveController does it (gui/src/livecontroller.cpp,
-// docs/live-streaming.md): the settings and the key, Go live and Stop live, the numbers every half a
-// second, and telling the session: the others see LIVE next to this player's name once the stream
-// is on air, and whether this player asks to be left out of their streams. One stream for the whole
-// app; it follows whatever plays (a friend's session, one's own console or game computer, hosting it)
-// and goes on with a session that takes a lost one's place, as the desktop's does.
+// docs/live-streaming.md): the places the stream goes to, one or several at once, Go live and Stop live
+// for all and for each, the numbers every half a second, and telling the session: the others see LIVE
+// next to this player's name once the stream is on air, and whether this player asks to be left out of
+// their streams. One stream for the whole app; it follows whatever plays (a friend's session, one's own
+// console or game computer, hosting it) and goes on with a session that takes a lost one's place, as the
+// desktop's does.
 //
-// The core mixes the sound and sends (ctlive.h); LivePicture draws and encodes the picture; the
-// stream's page (live.html, LiveWeb.swift) draws the display, the scenes, the alerts and the Twitch
-// elements; LiveSound plays the alerts' sounds and the scenes' music into the mix.
+// The core mixes the sound and sends (ctlive.h). LiveGame decodes the game once more for the stream; a
+// LivePicture is one of the stream's pictures, the wide one and, where a place takes it, the upright
+// one, with its encoder; its page (live.html, LiveWeb.swift) draws the display, the scenes, the alerts
+// and the Twitch elements. With both, one page leads and the other draws what it says
+// (web/js/live/bridge.js). LiveSound plays the alerts' sounds and the scenes' music into the mix.
 
 import Combine
 import CTCore
@@ -31,8 +34,17 @@ final class LiveStream: ObservableObject {
     @Published private(set) var alerts: [String: Any] = [:]
     /// The live settings page is open.
     @Published private(set) var settingsPage: LivePage?
-    /// The stream's page, while live.
+    /// The stream's page, while live: the leading one, which makes things happen.
     @Published private(set) var stage: LivePage?
+    /// All of them, that one first: one for each picture (they lie behind the game, LiveUI.swift).
+    @Published private(set) var stages: [LivePage] = [] {
+        didSet { toStages.show(stages) }
+    }
+    /// The places the stream goes to (Settings › Live streaming), and those that have their key: since when (ms since 1970, 0: not known).
+    @Published private(set) var places: [LivePlace] = []
+    @Published private(set) var keys: [String: Double] = [:]
+    /// While live: what each place that is on does, by its id.
+    @Published private(set) var placesNow: [String: LivePlaceNow] = [:]
     /// A Just talk session (no game shared): "The game" is the plain view.
     @Published private(set) var talkOnly = false
 
@@ -42,13 +54,6 @@ final class LiveStream: ObservableObject {
     static let scenes: [(id: String, name: String)] = [
         ("game", "The game"), ("starting", "Starting soon"), ("lobby", "Lobby"), ("brb", "Be right back"),
         ("play", "Play with us"), ("difficulties", "Technical difficulties"), ("ending", "Thanks for watching"),
-    ]
-
-    /// Twitch's own choice of the nearest ingest server, over TLS (as the desktop's kTwitchServer).
-    private static let twitchServer = "rtmps://ingest.global-contribute.live-video.net/app"
-    private static let qualities: [String: (w: Int, h: Int, fps: Int, kbps: Int)] = [
-        "720p30": (1280, 720, 30, 3000), "720p60": (1280, 720, 60, 4500),
-        "1080p30": (1920, 1080, 30, 4500), "1080p60": (1920, 1080, 60, 6000),
     ]
 
     // ---- what plays (main thread)
@@ -65,10 +70,30 @@ final class LiveStream: ObservableObject {
     private var hostStateJson = ""
     private var endTimer: Timer?
 
-    // ---- the stream (main thread; the core's threads read `media` under its lock)
+    // ---- the stream (main thread; the core's threads read these four under the lock)
     private let mediaLock = NSLock()
-    private var picture: LivePicture?
-    private var aac: LiveAac?
+    private var game: LiveGame?
+    private var parts: [LiveShape: Part] = [:]
+    private var aacs: [LiveShape: LiveAac] = [:]
+    private var noAac = false
+
+    /// One of its pictures with its page.
+    private final class Part {
+        let picture: LivePicture
+        let page: LivePage
+        /// The page wants everybody's inputs.
+        var wants = false
+        /// When its encoder last died.
+        var died: Date?
+        init(picture: LivePicture, page: LivePage) {
+            self.picture = picture
+            self.page = page
+        }
+    }
+    /// Whose page leads: the wide one's where a wide place was there at the start.
+    private var lead = LiveShape.wide
+    /// The scene up covers the game, in both pictures.
+    private var covers = false
     private var pollTimer: Timer?
     private var stillTimer: Timer?
     private var problemTimer: Timer?
@@ -78,7 +103,6 @@ final class LiveStream: ObservableObject {
     private var callbacksSet = false
     private var twitchLogin = ""
     private var hudWants = false
-    private var stageWants = false
     /// The size of the display on the device's screen (points), for the stream's display.
     var viewSize = CGSize(width: 1280, height: 720) {
         didSet { if oldValue != viewSize { sendView() } }
@@ -89,6 +113,8 @@ final class LiveStream: ObservableObject {
     private var viewerGen = 0
 
     private let fan = LiveFan()
+    /// What the stream's pages get of a session (its threads).
+    fileprivate let toStages = PageFeed()
     private var noStreamsTold = UserDefaults.standard.bool(forKey: "no_streams")
 
     private init() {
@@ -104,6 +130,8 @@ final class LiveStream: ObservableObject {
                 self.applyFlags()
             }
         }
+        // Not in here: the settings tell this object when they make the list the first time
+        DispatchQueue.main.async { [weak self] in self?.loadPlaces() }
     }
 
     // ------------------------------------------------------------------ what plays
@@ -123,7 +151,7 @@ final class LiveStream: ObservableObject {
                     }
                 },
                 s.$speaking.sink { [weak self] slots in
-                    self?.stage?.call("talking", "[\(slots.map(String.init).joined(separator: ","))]")
+                    self?.stages.forEach { $0.call("talking", "[\(slots.map(String.init).joined(separator: ","))]") }
                 },
                 s.$chat.sink { [weak self] list in self?.newChat(list) },
                 s.$mutedForMe.sink { [weak self] _ in DispatchQueue.main.async { self?.applyMix() } },
@@ -159,7 +187,7 @@ final class LiveStream: ObservableObject {
             state["you"] = me["slot"] ?? 0
         }
         hostStateJson = liveJson(state)
-        if guest == nil { stage?.call("state", liveQuote(hostStateJson)) }
+        if guest == nil { toStages.state(hostStateJson) }
     }
 
     private var hasSource: Bool { guest != nil || console != nil }
@@ -195,9 +223,9 @@ final class LiveStream: ObservableObject {
         // After the app's own attach (AppModel.join attaches the display right after it publishes the session)
         DispatchQueue.main.async { [weak self, weak s] in
             guard let self, let s, s === self.guest else { return }
-            if self.stage != nil {
+            if !self.stages.isEmpty {
                 self.fan.hud = self.model?.hud
-                self.fan.stage = self
+                self.fan.stream = self
                 s.attach(self.fan)
             } else {
                 s.attach(self.model?.hud)
@@ -207,8 +235,19 @@ final class LiveStream: ObservableObject {
 
     func hudChanged() { attachFeed() }
 
+    /// A page of the stream just started: what it missed. A guest's comes with the display's (attachFeed).
+    private func catchUp(_ page: LivePage) {
+        if guest != nil { return attachFeed() }
+        let feed = PageFeed([page])
+        feed.state(host != nil && !hostStateJson.isEmpty ? hostStateJson : ownState())
+        host?.catchUp(feed)
+    }
+
+    /// What a host gets of its guests, for the stream's pages too while live: pictures, skins, webcams, emotes.
+    func hostFeed(_ h: HostShare) -> DisplayFeed? { !stages.isEmpty && h === host && guest == nil ? toStages : nil }
+
     private func applyWants() {
-        guest?.wantInputs(hudWants || (stage != nil && stageWants))
+        guest?.wantInputs(hudWants || parts.values.contains { $0.wants })
     }
 
     // ------------------------------------------------------------------ what the others see, what goes in
@@ -246,6 +285,75 @@ final class LiveStream: ObservableObject {
     private func settingsChanged() {
         applyMix()
         applyFlags()
+        loadPlaces()
+    }
+
+    // ------------------------------------------------------------------ the places it goes to
+
+    /// The list as the settings have it now; while live, what changed in it happens at once, the others go on.
+    private func loadPlaces() {
+        guard !testing else { return }
+        let before = places, now = LiveSettings.places()
+        let saved = Dictionary(uniqueKeysWithValues: now.filter(LiveSettings.keySaved).map { ($0.id, LiveSettings.keyAt($0)) })
+        if saved != keys { keys = saved }
+        guard now != before else { return }
+        places = now
+        guard live else { return }
+        let changed = LivePlaces.changes(before, now)
+        changed.gone.forEach { ct_live_remove_place($0) }
+        changed.join.forEach(join)
+        poll()
+    }
+
+    private func needs(_ p: LivePlace) -> String { LivePlaces.missing(p, keySaved: keys[p.id] != nil) }
+
+    /// The address with the key at its end; nil where the key cannot be read.
+    private func addressOf(_ p: LivePlace) -> String? {
+        let key = keys[p.id] != nil ? LiveSettings.secret(p.keyName) : ""
+        return key.isEmpty && p.service != "other" ? nil : LivePlaces.address(p, key: key)
+    }
+
+    /// While live: this place connects (anew).
+    private func join(_ p: LivePlace) {
+        if needs(p).isEmpty, let address = addressOf(p) { ct_live_set_place(p.id, address, Int32(p.shape.rawValue)) }
+    }
+
+    /// A place of the running stream has another key (LiveSettings.saveSecret): it connects with it, the others stay.
+    func keyChanged(_ name: String) {
+        loadPlaces()
+        guard live, let p = places.first(where: { $0.on && $0.keyName == name }) else { return }
+        join(p)
+        poll()
+    }
+
+    private func change(_ id: String, _ what: (inout LivePlace) -> Void) {
+        var list = places
+        guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+        what(&list[i])
+        LiveSettings.setPlaces(list)
+        loadPlaces()
+    }
+
+    /// A place on or off; while live it joins or leaves, the others go on.
+    func setPlaceOn(_ id: String, _ on: Bool) { change(id) { $0.on = on } }
+
+    /// A place that failed, once more.
+    func retry(_ id: String) {
+        if live, let p = places.first(where: { $0.on && $0.id == id }) { join(p) }
+        poll()
+    }
+
+    /// What was copied becomes this place's stream key (`kind` "key"), its stream URL ("url"), or whichever of the two it
+    /// is, both at once too ("any": TikTok gives both). What is wrong with it, "" for nothing.
+    func paste(_ id: String, _ kind: String) -> String {
+        guard let place = places.first(where: { $0.id == id }) else { return "" }
+        let got = UIPasteboard.general.string ?? ""
+        let note = kind == "url" ? LivePlaces.urlNote(got) : kind == "any" ? LivePlaces.eitherNote(got) : LivePlaces.keyNote(got)
+        guard note.isEmpty else { return note }
+        let found = LivePlaces.copied(got)
+        if kind != "key" && !found.url.isEmpty { change(id) { $0.server = found.url } }
+        if kind == "url" || found.key.isEmpty { return "" }
+        return LiveSettings.saveSecret(place.keyName, found.key) ? "" : "The key could not be saved, so it is kept only until the app quits."
     }
 
     // ------------------------------------------------------------------ going live
@@ -259,48 +367,168 @@ final class LiveStream: ObservableObject {
         return why
     }
 
+    /// The tests' way in (App.swift, --page golive): the panel's lines with places made up for them, nothing runs.
+    func showTest() {
+        places = [LivePlace(id: "a", service: "twitch", name: "Twitch", on: true, shape: .wide, server: ""),
+                  LivePlace(id: "b", service: "youtube", name: "YouTube", on: true, shape: .upright, server: ""),
+                  LivePlace(id: "c", service: "tiktok", name: "TikTok", on: true, shape: .upright, server: "rtmp://live.example/x"),
+                  LivePlace(id: "d", service: "other", name: "live.example.org", on: false, shape: .wide, server: "rtmp://live.example.org/app")]
+        keys = ["a": 0, "b": 0, "c": 0]
+        placesNow = ["a": LivePlaceNow(state: "live", kbps: 3120, seconds: 754), "b": LivePlaceNow(state: "reconnecting"),
+                     "c": LivePlaceNow(state: "failed", error: "The server refused the stream key.")]
+        stats = ["seconds": 754, "kbps": 7240]
+        state = "live"
+        testing = true
+    }
+    @Published private(set) var testing = false
+
     private func begin() -> String {
         guard hasSource else { return "Going live works while you play." }
-        let custom = LiveSettings.string("live/service") == "custom"
-        var base = custom ? LiveSettings.string("live/server").trimmingCharacters(in: .whitespacesAndNewlines) : LiveStream.twitchServer
-        while base.hasSuffix("/") { base.removeLast() }
-        if custom && !base.hasPrefix("rtmp://") && !base.hasPrefix("rtmps://") {
-            return "Add the address of your streaming service (rtmp:// or rtmps://) under Settings → Live streaming."
+        var going: [(place: LivePlace, address: String)] = []
+        var missing = ""
+        for p in places where p.on {
+            let needs = needs(p)
+            if needs.isEmpty, let address = addressOf(p) {
+                going.append((p, address))
+            } else if missing.isEmpty {
+                missing = LivePlaces.cannot(p, needs: needs)
+            }
         }
-        let key = LiveSettings.secret(custom ? "stream-key-custom" : "stream-key-twitch")
-        if !custom && key.isEmpty { return "Add your Twitch stream key under Settings → Live streaming." }
-        let q = LiveStream.qualities[LiveSettings.string("live/quality")] ?? LiveStream.qualities["720p30"]!
-        let chosen = LiveSettings.int("live/video_kbps")
-        let kbps = chosen > 0 ? min(max(chosen, 500), 20000) : q.kbps
+        if going.isEmpty { return missing.isEmpty ? LivePlaces.noneOn : missing }
         installCallbacks()
         applyMix()
-        let url = key.isEmpty ? base : base + "/" + key
         let ca = Bundle.main.path(forResource: "psn-certificates", ofType: "pem")
         var error = [CChar](repeating: 0, count: 256)
-        guard ct_live_start(url, ca, Int32(q.w), Int32(q.h), Int32(q.fps), Int32(kbps), 160, &error, error.count) != 0 else {
+        let pictures = LiveShape.allCases.map { quality($0) }.map {
+            ct_live_picture(width: Int32($0.width), height: Int32($0.height), fps: Int32($0.fps), video_kbps: Int32($0.kbps))
+        }
+        // The core copies what it is told
+        let words = going.map { (id: strdup($0.place.id), url: strdup($0.address)) }
+        defer { words.forEach { free($0.id); free($0.url) } }
+        let list = zip(going, words).map { ct_live_place(id: $1.id, url: $1.url, shape: Int32($0.place.shape.rawValue)) }
+        guard ct_live_start(pictures, Int32(LivePlaces.audioKbps), ca, list, list.count, &error, error.count) != 0 else {
             let reason = String(cString: error)
             return reason.isEmpty ? "The last stream is still ending. Try again in a moment." : reason
         }
         stopping = false
         ct_live_set_encoder("VideoToolbox")
-        let p = LivePicture(width: q.w, height: q.h, fps: q.fps, kbps: kbps)
-        let page = LivePage(.stage)
-        page.onMessage = { [weak self] m in self?.stageMessage(m) }
-        p.stage = page.view
-        mediaLock.lock()
-        picture = p
-        aac = LiveAac()
-        mediaLock.unlock()
-        stage = page
-        p.start()
+        let why = makePictures()
+        if stage == nil {
+            ct_live_stop()
+            teardown()
+            return why
+        }
         attachFeed()
         toldLive = false
         state = "connecting"
         stats = [:]
-        sendStatus()
+        placesNow = [:]
+        poll()
         pollTimer?.invalidate()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.poll() }
         return ""
+    }
+
+    private func quality(_ shape: LiveShape) -> LiveQuality {
+        shape == .upright ? LivePlaces.quality(shape, LiveSettings.string("live/upright_quality"), kbps: LiveSettings.int("live/upright_kbps"))
+            : LivePlaces.quality(shape, LiveSettings.string("live/quality"), kbps: LiveSettings.int("live/video_kbps"))
+    }
+
+    // ---- its pictures: each made when the first place that takes it joins, ended when the last one leaves
+
+    /// The game's decoder and the pictures the places take; what went wrong with the first one if none could be made.
+    private func makePictures() -> String {
+        mediaLock.lock()
+        game = LiveGame()
+        noAac = false
+        mediaLock.unlock()
+        covers = false
+        var why = ""
+        for shape in LiveShape.allCases where ct_live_uses(Int32(shape.rawValue)) != 0 {
+            if stage == nil { lead = shape }
+            let reason = makePart(shape)
+            if why.isEmpty { why = reason }
+        }
+        ct_live_want_game_keyframe()
+        return why
+    }
+
+    /// One picture with its page; "" or why this device cannot make it, which its places say then.
+    private func makePart(_ shape: LiveShape) -> String {
+        guard let game else { return "" }
+        let picture = LivePicture(shape, quality(shape), game: game) { [weak self] in self?.died($0) }
+        if let reason = picture.start() { return refuse(shape, reason) }
+        let leads = shape == lead
+        let page = LivePage(.stage, shape: shape, follows: !leads)
+        let part = Part(picture: picture, page: page)
+        page.onMessage = { [weak self, weak part] m in if let part { self?.stageMessage(part, m) } }
+        page.pixels = CGSize(width: picture.width, height: picture.height)
+        picture.stage = page.view
+        picture.covered = covers
+        mediaLock.lock()
+        parts[shape] = part
+        mediaLock.unlock()
+        if leads { stage = page }
+        listStages()
+        return ""
+    }
+
+    /// This device cannot make this picture: its places say why, the other picture's go on.
+    @discardableResult
+    private func refuse(_ shape: LiveShape, _ reason: String) -> String {
+        let why = parts[shape.other]?.picture.awake == true ? "This device's video encoder cannot make a second picture." : reason
+        NSLog("live: no \(shape == .upright ? "upright" : "wide") picture: \(why)")
+        ct_live_no_picture(Int32(shape.rawValue), why)
+        return why
+    }
+
+    /// An encoder stopped by itself: once more, and if that does not hold, its places say so.
+    private func died(_ picture: LivePicture) {
+        guard let part = parts[picture.shape], part.picture === picture else { return }
+        let again = part.died.map { Date().timeIntervalSince($0) > 30 } ?? true
+        part.died = Date()
+        if let why = again ? picture.wake() : LivePicture.noEncoder { refuse(picture.shape, why) }
+    }
+
+    /// The pictures the places take now (places join, leave and give up at any time). The leading page stays while the
+    /// other picture goes on, its encoder at rest: it makes the scenes, the alerts and their sounds for both.
+    private func syncPictures() {
+        guard game != nil else { return }
+        for shape in [lead, lead.other] {
+            let used = ct_live_uses(Int32(shape.rawValue)) != 0
+            if let part = parts[shape] {
+                if used {
+                    if !part.picture.awake, let why = part.picture.wake() { refuse(shape, why) }
+                } else if shape != lead {
+                    endPart(shape)
+                } else if ct_live_uses(Int32(shape.other.rawValue)) != 0 {
+                    part.picture.rest()
+                }
+            } else if used, makePart(shape).isEmpty {
+                attachFeed()
+            }
+        }
+    }
+
+    private func listStages() { stages = [lead, lead.other].compactMap { parts[$0]?.page } }
+
+    private func endPart(_ shape: LiveShape) {
+        mediaLock.lock()
+        let part = parts.removeValue(forKey: shape)
+        aacs[shape] = nil
+        mediaLock.unlock()
+        guard let part else { return }
+        listStages()
+        part.picture.stop()
+        part.page.close()
+        // Nothing follows any more
+        if shape != lead { parts[lead]?.page.call("mirrorWanted", "false") }
+        applyWants()
+    }
+
+    /// What viewers get of this shape now, for the preview in the stream menu.
+    func preview(_ shape: LiveShape, _ done: @escaping (CGImage?) -> Void) {
+        if let picture = parts[shape]?.picture { picture.preview(done) } else { done(nil) }
     }
 
     func stop() {
@@ -310,41 +538,47 @@ final class LiveStream: ObservableObject {
         poll()
     }
 
-    /// Ends what this side runs for the stream (the picture, its page, the sounds) and tells the session.
+    /// Ends what this side runs for the stream (the pictures, their pages, the sounds) and tells the session.
     private func teardown() {
         stillTimer?.invalidate()
         stillTimer = nil
         mediaLock.lock()
-        let p = picture
-        picture = nil
-        aac = nil
+        let ending = parts.values, decoder = game
+        parts = [:]
+        aacs = [:]
+        game = nil
         mediaLock.unlock()
-        p?.stop()
+        stages = []
+        ending.forEach {
+            $0.picture.stop()
+            $0.page.close()
+        }
+        decoder?.stop()
         LiveSound.shared.stop()
-        stage?.close()
         stage = nil
-        stageWants = false
         applyWants()
         sceneShown = "game"
         sceneChosen = "game"
         alerts = [:]
         clearViewer()
         attachFeed()
-        if toldLive {
-            toldLive = false
-        }
+        toldLive = false
         applyFlags()
     }
 
+    /// The numbers.
     private func poll() {
-        var buf = [CChar](repeating: 0, count: 2048)
+        let size = ct_live_stats_json(nil, 0)
+        var buf = [CChar](repeating: 0, count: Int(size) + 256)
         ct_live_stats_json(&buf, buf.count)
         guard let data = String(cString: buf).data(using: .utf8),
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         let now = o["state"] as? String ?? "off"
+        let over = now == "off" || now == "failed"
         stats = o
         if now != state { state = now }
-        if now == "off" || now == "failed" {
+        placesNow = placesOf(o, over: over)
+        if over {
             pollTimer?.invalidate()
             pollTimer = nil
             stopping = false
@@ -355,7 +589,23 @@ final class LiveStream: ObservableObject {
             toldLive = true
             applyFlags()
         }
+        if !over && !stopping { syncPictures() }
         sendStatus()
+    }
+
+    private func placesOf(_ o: [String: Any], over: Bool) -> [String: LivePlaceNow] {
+        var out: [String: LivePlaceNow] = [:]
+        for (id, value) in o["places"] as? [String: Any] ?? [:] {
+            guard let p = value as? [String: Any] else { continue }
+            func n(_ k: String) -> Int { (p[k] as? NSNumber)?.intValue ?? 0 }
+            out[id] = LivePlaceNow(state: p["state"] as? String ?? "", error: p["error"] as? String ?? "", kbps: n("kbps"), seconds: n("seconds"),
+                                   dropped: n("dropped"), reconnects: n("reconnects"))
+        }
+        // Switched on, but it cannot join yet: it says what it needs
+        if !over {
+            for p in places where p.on && out[p.id] == nil { out[p.id] = LivePlaceNow(state: "missing", error: needs(p)) }
+        }
+        return out
     }
 
     private func showProblem(_ text: String) {
@@ -375,61 +625,92 @@ final class LiveStream: ObservableObject {
         guard !callbacksSet else { return }
         callbacksSet = true
         var cb = ct_live_callbacks()
-        cb.audio = { _, pcm, frames, time in
-            guard let pcm else { return }
-            LiveStream.shared.withMedia { _, aac in aac?.encode(pcm, frames: Int(frames), time: time) }
+        cb.audio = { _, shape, pcm, frames, time in
+            guard let pcm, let shape = LiveShape(rawValue: Int(shape)) else { return }
+            LiveStream.shared.aac(shape)?.encode(pcm, frames: Int(frames), time: time)
         }
-        cb.keyframe = { _ in
-            LiveStream.shared.withMedia { p, _ in p?.keyframe() }
+        cb.keyframe = { _, shape in
+            guard let shape = LiveShape(rawValue: Int(shape)) else { return }
+            LiveStream.shared.withMedia { $1[shape]?.picture.keyframe() }
         }
         cb.video_config = { _, codec, _, _, data, size in
             guard let data, size > 0 else { return }
             let copy = Data(bytes: data, count: size)
-            LiveStream.shared.withMedia { p, _ in p?.gameConfig(codec: codec, data: copy) }
+            LiveStream.shared.withMedia { game, _ in game?.config(codec: codec, data: copy) }
         }
         cb.video_frame = { _, data, size, key in
             guard let data, size > 0 else { return }
             let copy = Data(bytes: data, count: size)
-            LiveStream.shared.withMedia { p, _ in p?.gameFrame(copy, key: key != 0) }
+            LiveStream.shared.withMedia { game, _ in game?.frame(copy, key: key != 0) }
         }
         ct_live_set_callbacks(&cb)
     }
 
-    private func withMedia(_ body: (LivePicture?, LiveAac?) -> Void) {
+    private func withMedia(_ body: (LiveGame?, [LiveShape: Part]) -> Void) {
         mediaLock.lock()
-        let p = picture, a = aac
+        let g = game, p = parts
         mediaLock.unlock()
-        body(p, a)
+        body(g, p)
     }
 
-    // ------------------------------------------------------------------ the stream's page
+    /// The sound's encoder of a shape: made with its first sound (the core's own thread, one at a time).
+    private func aac(_ shape: LiveShape) -> LiveAac? {
+        mediaLock.lock()
+        let there = aacs[shape], wanted = parts[shape] != nil && !noAac
+        mediaLock.unlock()
+        guard there == nil, wanted else { return there }
+        let made = LiveAac(shape: Int32(shape.rawValue))
+        mediaLock.lock()
+        if made == nil { noAac = true } else if parts[shape] != nil { aacs[shape] = made }
+        mediaLock.unlock()
+        if made == nil { ct_live_no_picture(Int32(shape.rawValue), "This device's sound encoder (AAC) could not start.") }
+        return made
+    }
 
-    private func stageMessage(_ m: [String: Any]) {
-        guard let type = m["type"] as? String else { return }
+    // ------------------------------------------------------------------ the stream's pages
+
+    private func stageMessage(_ part: Part, _ m: [String: Any]) {
+        guard let type = m["type"] as? String, parts[part.picture.shape] === part else { return }
         switch type {
         case "ready":
             sendStatus()
             sendSession()
             sendView()
-            if guest == nil {
-                stage?.call("state", liveQuote(host != nil && !hostStateJson.isEmpty ? hostStateJson : ownState()))
-            }
-            attachFeed()
+            catchUp(part.page)
+            // The leading page says what the following one draws, as long as there is one
+            if parts[lead.other]?.page.ready == true { parts[lead]?.page.call("mirrorWanted", "true") }
         case "want":
-            stageWants = m["inputs"] as? Bool ?? false
+            part.wants = m["inputs"] as? Bool ?? false
             applyWants()
+        case "upright-game":
+            // Where the game goes in the upright picture
+            guard part.picture.shape == .upright else { return }
+            func n(_ k: String, _ or: Double) -> Float { Float((m[k] as? NSNumber)?.doubleValue ?? or) }
+            part.picture.place = ct_live_game(x: n("x", 0), y: n("y", 0), w: n("w", 1), h: n("h", 1), whole: m["whole"] as? Bool == true ? 1 : 0,
+                                              blurred: m["blurred"] as? Bool == true ? 1 : 0, zoom: n("zoom", 1), fx: n("fx", 0.5), fy: n("fy", 0.5))
+        default:
+            if part.picture.shape == lead { leaderMessage(type, m) }
+        }
+    }
+
+    /// What only the leading page says: it makes things happen, in both pictures.
+    private func leaderMessage(_ type: String, _ m: [String: Any]) {
+        switch type {
+        case "mirror":
+            // For the page that follows, as it is
+            parts[lead.other]?.page.call("mirror", liveQuote(m["kind"] as? String ?? ""), liveScript(m["data"]))
         case "scene":
             sceneShown = m["id"] as? String ?? "game"
             sceneChosen = m["chosen"] as? String ?? sceneShown
-            mediaLock.lock()
-            picture?.covered = m["covers"] as? Bool ?? false
-            mediaLock.unlock()
+            covers = m["covers"] as? Bool ?? false
+            parts.values.forEach { $0.picture.covered = covers }
             wantStills(m["wantsGamePicture"] as? Bool ?? false)
         case "alerts":
             alerts = m
         case "sound":
+            let on = m["on"] as? String
             LiveSound.shared.play(src: m["src"] as? String ?? "", volume: (m["volume"] as? NSNumber)?.doubleValue ?? 100,
-                                  stream: m["stream"] as? Bool ?? true, here: m["here"] as? Bool ?? false)
+                                  stream: m["stream"] as? Bool ?? true, here: m["here"] as? Bool ?? false, on: on == "wide" ? 1 : on == "upright" ? 2 : 3)
         case "music":
             LiveSound.shared.music(src: m["src"] as? [String] ?? [], fallback: m["fallback"] as? String,
                                    shuffle: m["shuffle"] as? Bool ?? false, volume: (m["volume"] as? NSNumber)?.doubleValue ?? 100)
@@ -449,6 +730,10 @@ final class LiveStream: ObservableObject {
     private func settingsMessage(_ m: [String: Any]) {
         switch m["type"] as? String ?? "" {
         case "ready": sendStatus()
+        case "place-retry": retry(m["id"] as? String ?? "")
+        case "paste":
+            let id = m["id"] as? String ?? "", kind = m["kind"] as? String ?? ""
+            settingsPage?.call("pasted", liveQuote(id), liveQuote(kind), liveQuote(paste(id, kind)))
         case "golive": start()
         case "stoplive": stop()
         case "close": closeSettings()
@@ -504,18 +789,24 @@ final class LiveStream: ObservableObject {
         s["keyStore"] = LiveSettings.keyStore
         // What is missing for going live (Go live on the settings page), for a moment
         s["problem"] = problem
+        s["where"] = LivePlaces.whereTo(places)
+        s["places"] = live ? placesNow.mapValues { ["state": $0.state, "error": $0.error, "kbps": $0.kbps, "seconds": $0.seconds, "dropped": $0.dropped,
+                                                    "reconnects": $0.reconnects] as [String: Any] } : [:]
+        // Stream URLs are hidden on the settings page while they are not being typed
+        s["streamerMode"] = Streamer.shared.on
         let json = liveJson(s)
-        stage?.call("status", json, queue: false)
+        stages.forEach { $0.call("status", json, queue: false) }
         settingsPage?.call("status", json, queue: false)
     }
 
     private func sendView() {
-        stage?.call("view", liveJson(["width": Double(viewSize.width), "height": Double(viewSize.height)]))
+        let json = liveJson(["width": Double(viewSize.width), "height": Double(viewSize.height)])
+        stages.forEach { $0.call("view", json) }
     }
 
     /// What the scenes say about the session.
     private func sendSession() {
-        guard let stage else { return }
+        guard !stages.isEmpty else { return }
         let me = model?.name.isEmpty == false ? model!.name : "Player"
         var o: [String: Any] = ["startedAt": startedAt.timeIntervalSince1970 * 1000, "ownName": me, "reconnecting": false]
         if let s = guest {
@@ -544,7 +835,8 @@ final class LiveStream: ObservableObject {
         } else {
             return
         }
-        stage.call("session", liveJson(o))
+        let json = liveJson(o)
+        stages.forEach { $0.call("session", json) }
     }
 
     /// One's own console or game computer: only this player, for the display and the scenes.
@@ -570,11 +862,10 @@ final class LiveStream: ObservableObject {
         stillTimer = nil
         guard on else { return }
         let take = { [weak self] in
-            self?.withMedia { p, _ in
-                p?.still { jpeg in
-                    guard let jpeg else { return }
-                    LiveStream.shared.stage?.call("gamePicture", liveQuote(jpeg.base64EncodedString()))
-                }
+            self?.game?.still { jpeg in
+                guard let jpeg else { return }
+                let picture = liveQuote(jpeg.base64EncodedString())
+                DispatchQueue.main.async { self?.stages.forEach { $0.call("gamePicture", picture) } }
             }
         }
         take()
@@ -612,30 +903,53 @@ final class LiveStream: ObservableObject {
         model?.sendPad()
     }
 
-    // ------------------------------------------------------------------ the display's feed for the stream's page
+    // ------------------------------------------------------------------ the display's feed for the stream's pages
 
     fileprivate func feedState(_ json: String) {
         if let data = json.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
             let talk = o["talkOnly"] as? Bool ?? false
             if talk != talkOnly { DispatchQueue.main.async { self.talkOnly = talk; self.sendSession() } }
         }
-        stage?.call("state", liveQuote(json))
-    }
-    fileprivate func feedInputs(_ json: String) { stage?.call("inputs", json, queue: false) }
-    fileprivate func feedBlob(_ hash: String, _ data: Data, skin: Bool) {
-        stage?.call("blob", liveQuote(hash), liveQuote(data.base64EncodedString()), skin ? "true" : "false")
-    }
-    fileprivate func feedCam(_ slot: Int, _ jpeg: Data) {
-        stage?.call("cam", String(slot), liveQuote(jpeg.base64EncodedString()), queue: false)
+        toStages.state(json)
     }
 }
 
-/// The session's display feed to the display on screen and the stream's page alike.
+/// A session's display feed as calls into the stream's pages (web/js/live/bridge.js).
+private final class PageFeed: DisplayFeed {
+    private let lock = NSLock()
+    private var pages: [LivePage]
+    init(_ pages: [LivePage] = []) { self.pages = pages }
+
+    func show(_ pages: [LivePage]) {
+        lock.lock()
+        self.pages = pages
+        lock.unlock()
+    }
+
+    func state(_ json: String) { each("state", liveQuote(json)) }
+    func inputs(_ json: String) { each("inputs", json, queue: false) }
+    func blob(_ hash: String, _ data: Data, skin: Bool) { each("blob", liveQuote(hash), liveQuote(data.base64EncodedString()), skin ? "true" : "false") }
+    func cam(_ slot: Int, _ jpeg: Data) { each("cam", String(slot), liveQuote(jpeg.base64EncodedString()), queue: false) }
+    // Everybody's emotes fly in the stream; a controller's wheel and the pack chosen are this screen's alone
+    func emote(_ json: String) { if !json.contains("\"wheel\"") && !json.contains("\"chosen\"") { each("emote", json, queue: false) } }
+
+    private func each(_ name: String, _ args: String..., queue: Bool = true) {
+        lock.lock()
+        let pages = self.pages
+        lock.unlock()
+        guard !pages.isEmpty else { return }
+        let code = "ctLive.\(name)(\(args.joined(separator: ",")))"
+        pages.forEach { $0.js(code, queue: queue) }
+    }
+}
+
+/// The session's display feed to the display on screen and the stream's pages alike.
 private final class LiveFan: DisplayFeed {
     weak var hud: HudWeb?
-    weak var stage: LiveStream?
-    func state(_ json: String) { hud?.state(json); stage?.feedState(json) }
-    func inputs(_ json: String) { hud?.inputs(json); stage?.feedInputs(json) }
-    func blob(_ hash: String, _ data: Data, skin: Bool) { hud?.blob(hash, data, skin: skin); stage?.feedBlob(hash, data, skin: skin) }
-    func cam(_ slot: Int, _ jpeg: Data) { hud?.cam(slot, jpeg); stage?.feedCam(slot, jpeg) }
+    weak var stream: LiveStream?
+    func state(_ json: String) { hud?.state(json); stream?.feedState(json) }
+    func inputs(_ json: String) { hud?.inputs(json); stream?.toStages.inputs(json) }
+    func blob(_ hash: String, _ data: Data, skin: Bool) { hud?.blob(hash, data, skin: skin); stream?.toStages.blob(hash, data, skin: skin) }
+    func cam(_ slot: Int, _ jpeg: Data) { hud?.cam(slot, jpeg); stream?.toStages.cam(slot, jpeg) }
+    func emote(_ json: String) { hud?.emote(json); stream?.toStages.emote(json) }
 }

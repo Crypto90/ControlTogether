@@ -2032,7 +2032,8 @@ class MainActivity : ComponentActivity() {
     private fun readLink(intent: Intent?) {
         if (Automation.read(this, intent, automationHooks)) return // join, share this device, play one's own
         if (intent?.getBooleanExtra("friends_check", false) == true) FriendsNotify.testCheck(this) // the tests' way in
-        intent?.getStringExtra("live_test")?.let { LiveStream.test(it, intent.getIntExtra("live_seconds", 12)) } // the tests' way in
+        // The tests' way in: live to this address, and to this one with the upright picture
+        if (intent != null) LiveStream.test(intent.getStringExtra("live_test"), intent.getStringExtra("live_test_upright"), intent.getIntExtra("live_seconds", 12))
         // A friends' notification (FriendsNotify): Friends open at its chat, once
         intent?.getStringExtra(FriendsNotify.EXTRA_CHAT)?.let { chat ->
             intent.removeExtra(FriendsNotify.EXTRA_CHAT)
@@ -2585,10 +2586,15 @@ class MainActivity : ComponentActivity() {
         // A keyboard in a game: the converter's controller (unless Keyboard & mouse switched it off), or keys for the host's computer
         if ((session != null || consoleSession != null) && !friendsOpen && HidKeys.isKeyboard(event.device)) {
             val raw = rawKeyMouse()
-            if ((raw || keyMouse.keyboardOn) && keyMouse.key(event, raw)) {
+            // The menu or the stop question in front: the keys are its (the arrows move around it, a field is typed
+            // into), as a controller's d-pad; one let go there is let go for the game too
+            val menu = menuFront || stopAsk != null
+            if ((raw || keyMouse.keyboardOn) && (!menu || event.action == KeyEvent.ACTION_UP) && keyMouse.key(event, raw)) {
                 if (raw) sendRawKeyMouse() else refreshKeyPad()
-                setCapture(keyMouse.aiming)
-                return true
+                if (!menu) {
+                    setCapture(keyMouse.aiming)
+                    return true
+                }
             }
         }
         // 1 to 8 in a session, a key the keyboard does not play with (that was the game's, above): an emote of

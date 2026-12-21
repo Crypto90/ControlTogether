@@ -74,7 +74,8 @@ object LiveSound {
 
     private val players = ArrayList<MediaPlayer>()
 
-    fun play(src: String, volume: Double, stream: Boolean, here: Boolean) {
+    /** `on`: the pictures whose viewers hear it, 1 the wide one's, 2 the upright one's, 3 both. */
+    fun play(src: String, volume: Double, stream: Boolean, here: Boolean, on: Int = 3) {
         if (!::app.isInitialized) return
         val g = gain(volume)
         handler.post {
@@ -92,7 +93,7 @@ object LiveSound {
             } finally {
                 reader.release()
             }
-            if (out.size > 0) LiveNative.pcm(LiveNative.PART_EFFECT, 0, out.array(), out.size / 2, 2, RATE)
+            if (out.size > 0) LiveNative.pcm(LiveNative.PART_EFFECT, on, out.array(), out.size / 2, 2, RATE)
         }
     }
 

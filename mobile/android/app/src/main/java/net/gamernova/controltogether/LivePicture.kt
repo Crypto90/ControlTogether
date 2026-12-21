@@ -6,50 +6,61 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageFormat
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.Choreographer
 import android.view.Gravity
+import android.view.PixelCopy
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
-import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import kotlin.concurrent.thread
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
- * The stream's picture, made on this device as the desktop's live::Engine makes it
- * (gui/src/livestream.cpp): the game picture as this player gets it, drawn a second time at the
- * stream's size, with the stream's page on top (live.html: the display, the Twitch elements, the
- * scene up, the alerts), encoded as H.264 by the device's own encoder. The core sends it (FLV over
- * RTMP or RTMPS, mobile/core ctlive.h); the sound is encoded natively (cpp/live_jni.cpp).
+ * One of the stream's pictures, the wide one or the upright one, made on this device as the desktop's
+ * live::Engine makes them (gui/src/livestream.cpp): the game picture as this player gets it, drawn at
+ * the stream's size (LiveGame), with the stream's page on top (live.html: the display, the Twitch
+ * elements, the scene up, the alerts), encoded as H.264 by the device's own encoder. The core sends it
+ * (FLV over RTMP or RTMPS, mobile/core ctlive.h); the sound is encoded natively (cpp/live_jni.cpp).
  *
  * All of it is drawn on a screen of its own that nobody sees: a private virtual display (no screen
  * recording, no permission) of the stream's size, whose pictures go straight into the encoder's
- * input surface. On it, a presentation holds the game (decoded a second time from the core's
- * ct_live_callbacks.video_* onto a TextureView: black bars where the shapes differ), a black cover
- * while a scene covers the game, and the stream's page over both (transparent). A tick of the
- * stream's frame rate keeps pictures coming while nothing moves; the encoder repeats the last one
- * where the system draws nothing (in the background). A key frame every two seconds and whenever
+ * input surface. On it, a presentation holds the game (a TextureView that LiveGame draws into), a
+ * black cover while a scene covers the game, and the stream's page over both (transparent). A tick
+ * of the stream's frame rate keeps pictures coming while nothing moves; the encoder repeats the last
+ * one where the system draws nothing (in the background). A key frame every two seconds and whenever
  * the core asks; no B-frames.
  */
-class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, val kbps: Int) {
-    val fps = max(1, fps)
+class LivePicture internal constructor(
+    context: Context,
+    val shape: Int,
+    val quality: LiveQuality,
+    private val source: LiveGame,
+    /** Its encoder stopped by itself (main thread). */
+    private val onDead: (LivePicture) -> Unit,
+) {
+    val width = quality.width
+    val height = quality.height
+    val fps = max(1, quality.fps)
+    private val kbps = quality.kbps
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
 
@@ -58,53 +69,45 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
     private var display: VirtualDisplay? = null
     private var presentation: Presentation? = null
     private var root: FrameLayout? = null
-    private var game: TextureView? = null
     private var gameSurface: Surface? = null
     private var cover: View? = null
     private var ticker: View? = null
     private var stageView: View? = null
     @Volatile private var running = false
     private var drain: Thread? = null
-    private var gameW = 0
-    private var gameH = 0
+    /** Takes the screen's pictures while nobody streams them (rest()). */
+    private var sink: ImageReader? = null
 
     /** The context of the stream's own screen: the stage page's web view is made with it (main thread). */
     val context: Context get() = presentation?.context ?: app
+
+    /** Pictures of it go out (not at rest). */
+    val awake: Boolean get() = running
 
     /** The scene up covers the game: it is left out (the scene is opaque). Main thread. */
     var covered = false
         set(v) {
             field = v
             cover?.visibility = if (v) View.VISIBLE else View.GONE
+            source.cover(shape, v)
         }
 
     /** Starts it (main thread): null, or what went wrong, in the desktop's words. */
     fun start(): String? {
-        val made = makeEncoder() ?: return "This device's video encoder (H.264) could not start."
-        encoder = made
-        input = made.createInputSurface()
-        made.start()
-        LiveNative.setEncoder("MediaCodec " + made.name)
-        running = true
-        drain = thread(name = "ct-live-video") { drain(made) }
+        if (!encode()) return "This device's video encoder (H.264) could not start."
         val why = runCatching { makeScreen() }.exceptionOrNull()
         if (why != null) {
             Log.w("ControlTogether", "live: the stream's screen could not be made: $why")
             stop()
             return "This device could not draw the stream's picture."
         }
-        main.post(fit)
-        Choreographer.getInstance().postFrameCallback(tick)
-        LiveNative.wantGameKeyframe()
         return null
     }
 
     /** Ends it (main thread). */
     fun stop() {
-        running = false
-        main.removeCallbacks(fit)
-        Choreographer.getInstance().removeFrameCallback(tick)
-        LiveNative.gameSurface(null)
+        endEncode()
+        source.remove(shape)
         stageView?.let { (it.parent as? ViewGroup)?.removeView(it) }
         stageView = null
         runCatching { presentation?.dismiss() }
@@ -113,17 +116,60 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
         display = null
         gameSurface?.release()
         gameSurface = null
+        input?.release()
+        input = null
+        sink?.close()
+        sink = null
+        root = null
+        cover = null
+        ticker = null
+    }
+
+    /**
+     * Nobody takes this picture any more, but its page leads the other one's: the screen stays, so that the page goes on,
+     * the encoder ends (main thread).
+     */
+    fun rest() {
+        if (!running) return
+        endEncode()
+        val reader = sink ?: ImageReader.newInstance(width, height, ImageFormat.PRIVATE, 2).apply {
+            setOnImageAvailableListener({ r -> runCatching { r.acquireLatestImage()?.close() } }, main)
+        }
+        sink = reader
+        display?.surface = reader.surface
+        input?.release()
+        input = null
+    }
+
+    /** A place takes it again: as start(), on the screen that is there. */
+    fun wake(): String? {
+        if (running) return null
+        if (!encode()) return "This device's video encoder (H.264) could not start."
+        display?.surface = input
+        sink?.close()
+        sink = null
+        return null
+    }
+
+    /** The encoder with its input surface, and the ticking. */
+    private fun encode(): Boolean {
+        val made = makeEncoder() ?: return false
+        encoder = made
+        LiveNative.setEncoder("MediaCodec " + made.name)
+        running = true
+        drain = thread(name = "ct-live-video-$shape") { drain(made) }
+        Choreographer.getInstance().postFrameCallback(tick)
+        return true
+    }
+
+    private fun endEncode() {
+        running = false
+        Choreographer.getInstance().removeFrameCallback(tick)
         drain?.join(1000)
         drain = null
         runCatching { encoder?.stop() }
         runCatching { encoder?.release() }
         encoder = null
-        input?.release()
-        input = null
-        root = null
-        game = null
-        cover = null
-        ticker = null
     }
 
     /** The stream's page over the game (its web view, made with `context`). */
@@ -137,12 +183,25 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
         }
     }
 
+    /**
+     * What viewers get now, `across` pixels wide, for the preview in the stream menu: null before the first picture, and
+     * on Android 7, which cannot read a window's picture back (main thread).
+     */
+    fun preview(across: Int, done: (Bitmap?) -> Unit) {
+        val window = presentation?.window
+        if (Build.VERSION.SDK_INT < 26 || window == null || !running) return done(null)
+        val out = Bitmap.createBitmap(across, across * height / width, Bitmap.Config.ARGB_8888)
+        runCatching {
+            PixelCopy.request(window, out, { result -> done(if (result == PixelCopy.SUCCESS) out else null) }, main)
+        }.onFailure { done(null) }
+    }
+
     // ---- the stream's own screen
 
     private fun makeScreen() {
         val dm = app.getSystemService(DisplayManager::class.java)
         // Flags 0: a private display, only this app's, drawn into the encoder (density 1: the page's CSS px are the stream's)
-        val vd = dm.createVirtualDisplay("ControlTogether live", width, height, 160, input, 0)
+        val vd = dm.createVirtualDisplay(if (shape == LiveNative.UPRIGHT) "ControlTogether live upright" else "ControlTogether live", width, height, 160, input, 0)
             ?: error("no virtual display")
         display = vd
         val p = Presentation(app, vd.display)
@@ -165,11 +224,13 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
                 override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
                     val s = Surface(st)
                     gameSurface = s
-                    LiveNative.gameSurface(s)
+                    source.add(shape, s, w, h, fps)
                 }
-                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
+                    gameSurface?.let { source.add(shape, it, w, h, fps) }
+                }
                 override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                    LiveNative.gameSurface(null)
+                    source.remove(shape)
                     gameSurface?.release()
                     gameSurface = null
                     return true
@@ -177,7 +238,7 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
                 override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
             }
         }
-        r.addView(tv, FrameLayout.LayoutParams(width, height, Gravity.CENTER))
+        r.addView(tv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val black = View(c).apply {
             setBackgroundColor(Color.BLACK)
             visibility = if (covered) View.VISIBLE else View.GONE
@@ -196,27 +257,9 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
         p.show()
         presentation = p
         root = r
-        game = tv
         cover = black
         ticker = tickView
         stageView?.let { setStage(it) }
-    }
-
-    /** The game picture's place: as large as it fits, black bars where the shapes differ. */
-    private val fit = object : Runnable {
-        override fun run() {
-            if (!running) return
-            val size = LiveNative.gameSize()
-            val w = size.getOrElse(0) { 0 }
-            val h = size.getOrElse(1) { 0 }
-            if (w > 0 && h > 0 && (w != gameW || h != gameH)) {
-                gameW = w
-                gameH = h
-                val s = min(width.toFloat() / w, height.toFloat() / h)
-                game?.layoutParams = FrameLayout.LayoutParams(max(1, (w * s).roundToInt()), max(1, (h * s).roundToInt()), Gravity.CENTER)
-            }
-            main.postDelayed(this, 500)
-        }
     }
 
     private var lastTick = 0L
@@ -233,6 +276,7 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
 
     // ---- the encoder
 
+    /** Started, with its input surface; null where the device has none left (`input` stays as it was then). */
     private fun makeEncoder(): MediaCodec? {
         val mime = MediaFormat.MIMETYPE_VIDEO_AVC
         for (tuned in listOf(true, false)) {
@@ -241,7 +285,7 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
             f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             f.setInteger(MediaFormat.KEY_BIT_RATE, kbps * 1000)
             f.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            // A full picture every two seconds, as Twitch wants it
+            // A full picture every two seconds, as Twitch and TikTok want it
             f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             // The last picture again where none came (nothing moved, or the system draws nothing in the background)
             f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 1_000_000L / fps)
@@ -262,8 +306,18 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
                 f.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
                 f.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
             }
-            val ok = runCatching { codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE) }.isSuccess
-            if (ok) return codec
+            var surface: Surface? = null
+            val ok = runCatching {
+                codec.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                surface = codec.createInputSurface()
+                codec.start()
+            }.onFailure { Log.w("ControlTogether", "live: the encoder for $width x $height, $fps a second, refused: $it") }.isSuccess
+            if (ok) {
+                input?.release()
+                input = surface
+                return codec
+            }
+            surface?.release()
             codec.release()
         }
         return null
@@ -287,7 +341,7 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
         var lastSlot = Long.MIN_VALUE
         try {
             while (running) {
-                if (LiveNative.takeKeyframe()) requestKey(codec)
+                if (LiveNative.takeKeyframe(shape)) requestKey(codec)
                 val i = codec.dequeueOutputBuffer(info, 20_000)
                 if (i < 0) continue
                 val buf = codec.getOutputBuffer(i)
@@ -322,9 +376,9 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
                             buf.position(info.offset)
                             buf.limit(info.offset + info.size)
                             joined.put(buf)
-                            LiveNative.video(joined, 0, need, time, true)
+                            LiveNative.video(shape, joined, 0, need, time, true)
                         } else {
-                            LiveNative.video(buf, info.offset, info.size, time, key)
+                            LiveNative.video(shape, buf, info.offset, info.size, time, key)
                         }
                     }
                 }
@@ -332,7 +386,10 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
             }
         } catch (e: Exception) {
-            if (running) Log.w("ControlTogether", "live: the video encoder stopped: $e")
+            if (running) {
+                Log.w("ControlTogether", "live: the video encoder stopped: $e")
+                main.post { if (encoder === codec) onDead(this) }
+            }
         }
     }
 
@@ -342,31 +399,5 @@ class LivePicture(context: Context, val width: Int, val height: Int, fps: Int, v
         val end = offset + min(size, 8)
         while (i < end && b.get(i).toInt() == 0) i++
         return i < end - 1 && b.get(i).toInt() == 1 && (b.get(i + 1).toInt() and 0x1f) == 7
-    }
-
-    // ---- a still of the game for the scenes
-
-    /** JPEG, 640 x 360, black bars where the shapes differ; null when there is no game picture (main thread). */
-    fun still(done: (ByteArray?) -> Unit) {
-        val tv = game
-        val size = LiveNative.gameSize()
-        val w = size.getOrElse(0) { 0 }
-        val h = size.getOrElse(1) { 0 }
-        if (tv == null || !tv.isAvailable || w <= 0 || h <= 0) return done(null)
-        val s = min(640f / w, 360f / h)
-        val sw = max(1, (w * s).roundToInt())
-        val sh = max(1, (h * s).roundToInt())
-        val picture = runCatching { tv.getBitmap(sw, sh) }.getOrNull() ?: return done(null)
-        thread(name = "ct-live-still") {
-            val out = Bitmap.createBitmap(640, 360, Bitmap.Config.ARGB_8888)
-            Canvas(out).apply {
-                drawColor(Color.BLACK)
-                drawBitmap(picture, (640 - sw) / 2f, (360 - sh) / 2f, null)
-            }
-            picture.recycle()
-            val jpeg = ByteArrayOutputStream().also { out.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
-            out.recycle()
-            done(jpeg)
-        }
     }
 }

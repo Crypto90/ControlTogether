@@ -170,6 +170,31 @@ int main()
 		struct stat st;
 		CHECK(stat((folder + "/test-look/skin-font.ttf").c_str(), &st) != 0);
 	}
+	// Which part of its picture stands upright: kept, put back into its range, or no word on it; never a reason to refuse
+	{
+		auto upright = [&](const char *said) {
+			Builder b = Good();
+			b.head += std::string(",\"upright\":") + said;
+			const std::string t = b.Text();
+			std::vector<char> meta(64 * 1024);
+			char why[256] = "";
+			CHECK(ct_look_install(reinterpret_cast<const uint8_t *>(t.data()), t.size(), folder.c_str(), nullptr, meta.data(), meta.size(), why, sizeof(why)) == 1);
+			std::vector<char> all(64 * 1024);
+			ct_looks_installed(folder.c_str(), all.data(), all.size());
+			const std::string m = all.data();
+			CHECK(m.find(meta.data()) != std::string::npos);
+			const size_t at = m.find("\"upright\":");
+			return at == std::string::npos ? std::string() : m.substr(at + 10, m.find('}', at) - at - 9);
+		};
+		CHECK(upright("{\"x\":0.625,\"top\":true,\"more\":1}") == "{\"x\":0.625,\"top\":true}");
+		CHECK(upright("{\"x\":0.25}") == "{\"x\":0.25,\"top\":false}");
+		CHECK(upright("{\"x\":7,\"top\":1}") == "{\"x\":1,\"top\":false}");
+		CHECK(upright("{\"x\":-2}") == "{\"x\":0,\"top\":false}");
+		CHECK(upright("{\"x\":\"0.5\",\"top\":true}").empty());
+		CHECK(upright("{\"top\":true}").empty());
+		CHECK(upright("[0.5]").empty());
+		CHECK(upright("null").empty());
+	}
 	// The look asked for, or nothing: another id is refused before anything is written
 	{
 		const std::string t = Good().Text();

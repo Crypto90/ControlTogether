@@ -61,6 +61,11 @@ val copyWeb by tasks.registering(Sync::class) {
         exclude("intro.flac")
         into("live/sounds")
     }
+    // ... and the pictures of its settings' previews
+    from(rootProject.file("../../gui/src/qml/scenes/preview")) {
+        include("*.jpg")
+        into("live/preview")
+    }
     into(webAssets.map { it.dir("web") })
 }
 tasks.named("preBuild") { dependsOn(copyWeb) }
