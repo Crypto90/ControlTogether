@@ -364,6 +364,9 @@ BackendBase {
     readonly property bool onAir: page === "stream-twitch" || page === "stream-live"
     /** stream-live: YouTube is on as well, and TikTok's key of last time does not work any more. */
     readonly property bool deadKey: page === "stream-live"
+    /** TikTok before its two steps (tiktok=new), and with a key from another day (tiktok=old). */
+    readonly property bool newTikTok: Qt.application.arguments.includes("tiktok=new")
+    readonly property bool oldKey: Qt.application.arguments.includes("tiktok=old")
     readonly property bool turns: page === "stream-turns"
     // the stream-gc pictures: Alex plays their Steam Machine from afar (in Game Mode) with Nova, Leo and Mia,
     // with Control the game computer and Friends may control the game computer on
@@ -375,7 +378,7 @@ BackendBase {
         // where Alex streams: Twitch, wide, and TikTok, upright; a YouTube switched off
         readonly property var all: [
             { id: "twitch", service: "twitch", name: "Twitch", on: true, shape: "wide", server: "", keySaved: true, keyAt: 1766000000000, missing: "" },
-            { id: "tiktok", service: "tiktok", name: "TikTok", on: true, shape: "upright", server: "rtmps://push.example.com/live", keySaved: true, keyAt: Date.now() - 2 * 3600 * 1000, missing: "" },
+            { id: "tiktok", service: "tiktok", name: "TikTok", on: true, shape: "upright", server: chiaki.newTikTok ? "" : "rtmps://push.example.com/live", keySaved: !chiaki.newTikTok, keyAt: Date.now() - (chiaki.oldKey ? 50 : 2) * 3600 * 1000, missing: chiaki.newTikTok ? "Needs its stream URL" : "" },
             { id: "youtube", service: "youtube", name: "YouTube", on: chiaki.deadKey, shape: "wide", server: "rtmps://a.rtmps.youtube.com/live2", keySaved: chiaki.deadKey, keyAt: 0, missing: chiaki.deadKey ? "" : "Needs its stream key" }
         ]
         places: all

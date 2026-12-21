@@ -2,7 +2,7 @@ import QtQuick
 import org.streetpea.chiaking
 
 // One settings page in all its length, without the window around it: page=<file in gui/src/qml/settings>, and
-// open=<place id> for the live streaming page's places.
+// open=<place id> for the live streaming page's places, tiktok=new or tiktok=old for what TikTok still needs.
 Rectangle {
     id: stage
     property real t: 0

@@ -1,17 +1,73 @@
 # Going live from the app
 
 Every player of a session, host or guest, can stream what they see and hear to
-Twitch (or any other RTMP or RTMPS service) on their own, without OBS. The stream
-goes straight from the player's computer to the service: no server of the project
-carries any of it.
+Twitch, YouTube, TikTok or any other RTMP or RTMPS service on their own, without OBS,
+to several of them at the same time (since 1.4.3): wide as on screen, and upright for
+phones. The stream goes straight from the player's computer to the services: no server
+of the project carries any of it.
 
-Set up under **Settings → Live streaming**; **Go live** and **Stop live** are in the
-stream menu. While somebody is live, everybody in the session sees a red **LIVE**
+Set up under **Settings → Live streaming**; **Go live** in the stream menu opens a panel
+with every place, its state and **Go live**, **Stop** and **Stop all**. While somebody is live, everybody in the session sees a red **LIVE**
 tag next to their name, in the app and in the browser.
+
+## Several places at once
+
+Under **Where to** each place has a name, a picture (wide or upright), its stream URL and
+its stream key, both as the service shows them; for Twitch and YouTube the URL is known.
+*Go live* streams to every place that is on. A place can join, leave and come back while
+the others are live; one that is refused or loses its connection does not touch the rest,
+and a new key pasted in the panel is tried at once. The same service can be there twice
+(YouTube wide and YouTube upright, each with a key of its own).
+
+Each picture is drawn and encoded once, however many places take it; each place has a
+connection of its own, so the upload is the sum of them (the settings say how much). The
+key comes from the service's own page: the app signs in nowhere for it.
+
+### TikTok
+
+*Add a place → TikTok* leads there in two steps: open TikTok's LIVE page
+(<https://livecenter.tiktok.com/producer>), then copy the server URL and the stream key it
+shows, one after the other or both together, and press **Paste**; the app tells them apart.
+TikTok may give a new key for every stream, so the stream menu's *Go live* says when the
+one kept is from another day and has the page's link and *Paste* too.
+
+TikTok decides which accounts may stream from other programs; the others find no key on that
+page, and no app can change that. They can use TikTok's own program, TikTok LIVE Studio,
+with the app's upright picture: *Go live → Preview → Upright* in the stream menu, and that
+window as a source there.
+
+## The upright picture
+
+1080 × 1920 (or 720 × 1280), at 30 or 60 frames a second, laid out for phones and drawn
+beside the wide one, not cut out of it. Three layouts: **Friends** (everybody's webcams
+and controllers above, the game below, cut to the part that is chosen), **Whole game**
+(all of the game, everybody above) and **Game only**. Webcams, controllers and the viewer
+queue's card have a switch each. With *Keep clear of the apps' buttons* faces, alerts and
+the queue stay out of where TikTok and YouTube lay their own name, chat and buttons (the
+top 150 pixels, the chat from 1180 down in the left 860, and the last 180).
+
+The places of everything are worked out in one file for every app,
+`gui/src/qml/scenes/UprightLayout.js` and `web/js/live/uprightlayout.js`, held together by
+a test. The stream scenes have an upright form of their own in every look (`docs/stream-scenes.md`,
+"Upright"), and a scene changes on both pictures at the same moment. Emotes, entrances and
+nameplates show in both.
+
+**Preview** in the Go live panel opens a window for the wide or the upright picture, for
+another monitor: the picture as it goes to the encoder, so what a service's own
+compression does to it is not in it. It works before going live too.
+
+## Which alert shows where
+
+Under **Settings → Alerts** each kind of alert has its picture once a place takes the
+upright one: *Wide*, *Upright* or *Both*. All start on the wide picture, since TikTok's
+viewers know nothing of a Twitch raid. An alert is heard where it shows: the alerts'
+sounds are mixed for each picture (`alerts/<kind>_where`; `gui/include/alertlanes.h` and
+`startNow()` in `web/js/live/alerts.js` say which comes next). One for both comes on both
+at the same moment; one picture's alerts never hold up the other's.
 
 ## What goes into the stream
 
-- **The picture:** the game picture as this player gets it, drawn a second time at
+- **The wide picture:** the game picture as this player gets it, drawn a second time at
   the stream's size (720p or 1080p, 30 or 60 frames a second), with the display on
   top of it: players, webcams and controllers as arranged under **Overlays & OBS**.
   The display is laid out like the one on screen, in 16:9. The stream never shows
@@ -50,8 +106,8 @@ The key is kept in the system's password store, never in the settings file:
 
 | System | Where |
 | --- | --- |
-| macOS | the login keychain, item "ControlTogether" / `live-stream-key-twitch` (or `-custom`) |
-| Windows | the Credential Manager, `ControlTogether/live-stream-key-twitch` |
+| macOS | the login keychain, item "ControlTogether" / `live-stream-key-<place>` (`twitch`, …) |
+| Windows | the Credential Manager, `ControlTogether/live-stream-key-<place>` |
 | Linux | the Secret Service (GNOME Keyring, KWallet) through libsecret, opened when needed |
 
 Where there is no such store (Linux without libsecret, for example), the key is kept
@@ -99,10 +155,13 @@ all is given up after three tries, with the reason in the stream menu.
 
 ## How it works
 
-- `gui/src/livestream.cpp` (`live::Engine`): the encoder thread on a steady clock,
-  the sender thread, reconnecting, the numbers.
+- `gui/src/livestream.cpp` (`live::Engine`): one clock; a thread with a video encoder and
+  an AAC stream for each picture that is taken; for each place a sender with its own
+  connection, reconnecting and numbers. `test/livestream.cpp` runs it against RTMP servers
+  of its own.
 - `gui/src/livecontroller.cpp` (`Chiaki.live`): the settings, the key, Go live and
-  Stop, telling the others through the session's media flags.
+  Stop, the list of places (`live/places`), telling the others through the session's media
+  flags.
 - `gui/src/keystore.cpp`: the system password stores.
 - `gui/src/qmlmainwindow.cpp` (`captureLiveFrame`): after the screen got its picture,
   libplacebo draws the same game frame once more into NV12 textures of the stream's
@@ -111,6 +170,9 @@ all is given up after three tries, with the reason in the stream menu.
   `broadcast: true`, drawn by Qt into a texture of the stream's size and never shown
   on screen. This needs the Vulkan renderer; with OpenGL the stream shows the game
   alone.
+- `gui/src/uprightpicture.cpp`: the upright picture's game, cut or whole over a blurred copy
+  of itself, drawn on the graphics card; `gui/src/qml/scenes/UprightStage.qml` is what lies
+  over it. `gui/src/livepreview.cpp`: the preview windows.
 - `gui/src/voicechat.cpp`: the voices as heard, without whoever asked to be left out,
   and the own microphone, handed to the engine.
 
@@ -122,7 +184,7 @@ A local RTMP server is enough:
 ffmpeg -listen 1 -i rtmp://127.0.0.1:1935/app/test -c copy test.flv
 ```
 
-Choose **Other service** with the address `rtmp://127.0.0.1:1935/app/test` and no
+Add **Another service** with the address `rtmp://127.0.0.1:1935/app/test` and no
 key, join a session (`coplay-sim host` works) and press **Go live**. For testing
 without clicking, `PSRPT_LIVE_START=N` goes live four seconds into a session and stops
 after N seconds (0: stays live). `coplay-sim host … --no-streams` is a host that asks to be
@@ -137,7 +199,8 @@ console or game computer, and while hosting, with the desktop's settings, words 
 
 - **The pages:** `web/livesettings.html` holds all six settings pages (Live streaming, Twitch, Stream
   scenes, Alerts, Twitch elements, Viewer actions); `web/live.html` is the stream's picture over the
-  game: the display as broadcast (`web/js/hud.js`), the Twitch elements, the scene and the alerts,
+  game: the display as broadcast (`web/js/hud.js`), or for the upright picture
+  `web/js/live/uprighthud.js` (`live.html?shape=upright`), the Twitch elements, the scene and the alerts,
   drawn by the desktop's own OBS pages (`gui/res/overlay`, copied into the apps when they are built).
   The scenes', alerts', Twitch's and viewer actions' logic is ported to `web/js/live/`; what the
   pages and the apps say to each other is in `web/js/live/bridge.js`.
@@ -158,5 +221,5 @@ console or game computer, and while hosting, with the desktop's settings, words 
 
 - Logging in to Twitch (title, category) and Twitch chat in the app.
 - Tuning for 1080p at 60 frames a second on slower computers.
-- Presets for YouTube and other services (the address works already).
+- An upright picture for OBS, and web pages as sources (`docs/later.md`).
 - Browser guests cannot go live from the page.

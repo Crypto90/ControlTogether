@@ -52,8 +52,10 @@
 //   {type:'http', id, method, url, headers: {}, body}  a request the app makes for the page (no
 //                                       Origin, so Twitch's servers answer): only https://id.twitch.tv/
 //                                       and https://api.twitch.tv/ -> ctLive.http(id, ...)
-//   {type:'open', url}                  opens https://www.twitch.tv/... or https://dashboard.twitch.tv/...
-//                                       in the browser (twitch.tv/activate for logging in)
+//   {type:'open', url}                  opens https://www.twitch.tv/..., https://dashboard.twitch.tv/... or (since
+//                                       1.4.3, for a stream key) https://studio.youtube.com/,
+//                                       https://livecenter.tiktok.com/producer and
+//                                       https://github.com/Crypto90/TikNova/releases/latest in the browser
 //   {type:'golive'} / {type:'stoplive'} from the settings page; the app answers with status()
 //   {type:'qr', id, text}               -> ctLive.qr(id, svg)
 //   {type:'pick', id, kind: 'sound'|'music'|'look'}  the system's file picker; the app copies the
@@ -186,12 +188,18 @@
 //   livesettings.html
 //     {type:'secret', name: 'stream-key-<id>', value}  a place's key; the app notes "live/stream-key-<id>_saved" (bool)
 //                               and "live/stream-key-<id>_at" (ms since 1970)
-//     {type:'paste', id, kind: 'key'|'url'}  Paste beside a field: the app reads the clipboard at that press ->
+//     {type:'paste', id, kind: 'key'|'url'|'any'}  Paste beside a field: the app reads the clipboard at that press ->
 //                               ctLive.pasted(id, kind, note): a key was kept (it never comes to the page), or, for
-//                               'url', set as the place's server; note: what was wrong with it, "" for nothing
+//                               'url', set as the place's server; note: what was wrong with it, "" for nothing. 'any'
+//                               (TikTok's setup): whichever of the two was copied, or both at once, as copied() in
+//                               js/live/places.js tells them apart; neither: "What you copied is neither the server
+//                               URL nor the stream key."
 //     {type:'place-retry', id}  a place that failed or is off while the others are live: try it (again)
 //   status(object)              has more: where ("Twitch and TikTok"), places: {id: {state ("off"|"missing"|
-//                               "connecting"|"live"|"reconnecting"|"failed"), error, kbps, seconds, dropped, reconnects}}
+//                               "connecting"|"live"|"reconnecting"|"failed"), error, kbps, seconds, dropped, reconnects}},
+//                               streamerMode (bool): the stream URLs are hidden unless somebody types in them
+//   served: /live/preview/{game,nova,mika,leo,ava}.jpg, what the settings' preview shows
+//                               (gui/src/qml/scenes/preview, copied at build time)
 //   settings the app reads as well
 //     live/places               the places as JSON text: [{id, service: "twitch"|"youtube"|"tiktok"|"other", name, on,
 //                               shape: "wide"|"upright", server}]; "" : the app makes it once from live/service,
