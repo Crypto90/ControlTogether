@@ -327,6 +327,43 @@ bool Int(const std::string *raw, int &out)
 	return true;
 }
 
+/** A number of milliseconds as written (0 for none or below). */
+uint64_t Ms(const std::string &raw)
+{
+	if(raw.empty() || raw.front() < '0' || raw.front() > '9')
+		return 0;
+	return static_cast<uint64_t>(std::strtoull(raw.c_str(), nullptr, 10));
+}
+
+/** The elements of the array that is the whole text, each as written; false when it is none. */
+bool Elements(const std::string &s, std::vector<std::string> &out)
+{
+	size_t p = 0;
+	Space(s, p);
+	if(p >= s.size() || s[p] != '[')
+		return false;
+	p++;
+	Space(s, p);
+	if(p < s.size() && s[p] == ']')
+		return true;
+	while(p < s.size())
+	{
+		Space(s, p);
+		const size_t from = p;
+		if(!SkipValue(s, p))
+			return false;
+		out.push_back(s.substr(from, p - from));
+		Space(s, p);
+		if(p < s.size() && s[p] == ',')
+		{
+			p++;
+			continue;
+		}
+		return p < s.size() && s[p] == ']';
+	}
+	return false;
+}
+
 /** At most n characters of UTF-8 (whole ones), as the desktop's left(n). */
 std::string Left(const std::string &s, size_t n)
 {
@@ -443,6 +480,11 @@ struct Queue
 	Room room;
 	/** Queues turned off that the server has to forget (id, token). */
 	std::vector<std::pair<std::string, std::string>> closing;
+	/** A guest runs the queue (ManagerChanged): its state is shared every second, also while off (then). */
+	bool managed = false;
+	uint64_t next_share = 0;
+	/** One sharing at a time, made and handed to the host in turn (so that an older one never comes after a newer one). */
+	std::mutex share_mutex;
 };
 
 std::shared_ptr<Queue> NewQueue(ct_host *h)
@@ -525,12 +567,16 @@ std::string Word(Queue &q, uint64_t now_ms)
 {
 	const ViewerQueue &queue = q.queue;
 	const QueueSettings &s = queue.Settings();
-	std::string w = "{\"title\":" + Js(q.room.title) + ",\"host\":" + Js(q.room.host_name) + ",\"twitch\":" + Js(q.room.twitch);
+	// A guest runs it for its stream: the pages name that streamer, and "!join" is typed in that streamer's chat
+	const bool managed = q.room.manager != 0;
+	std::string w = "{\"title\":" + Js(q.room.title) + ",\"host\":" + Js(managed ? q.room.manager_name : q.room.host_name)
+		+ ",\"twitch\":" + Js(managed ? q.room.manager_twitch : q.room.twitch);
 	w += ",\"seats\":" + std::to_string(s.seats) + ",\"round\":" + std::to_string(queue.Round());
 	w += ",\"ends\":" + std::to_string(queue.RoundEndsMs() > now_ms ? queue.RoundEndsMs() - now_ms : 0);
 	w += ",\"open\":" + std::string(Bool(s.open)) + ",\"only_twitch\":" + Bool(s.twitch_only);
-	// "!join CODE" is read where the streamer is logged in to Twitch: phones do not read the chat, so the pages show no code
-	w += ",\"chat\":false";
+	// "!join CODE" is read where the streamer is logged in to Twitch: phones do not read the chat, so the pages show no
+	// code; a guest's desktop app that runs the queue reads its own chat
+	w += ",\"chat\":" + std::string(Bool(managed && !q.room.manager_twitch.empty()));
 	w += ",\"playing\":[";
 	bool first = true;
 	for(const QueueEntry *e : queue.Players())
@@ -789,7 +835,23 @@ void Loop(Queue *qp)
 			break;
 		if(!q.on)
 		{
-			q.wake.wait(lock, [&q] { return q.stop || !q.todo.empty() || !q.closing.empty(); });
+			if(!q.managed)
+			{
+				q.wake.wait(lock, [&q] { return q.stop || q.managed || !q.todo.empty() || !q.closing.empty(); });
+				continue;
+			}
+			// Off while a guest runs it: its settings and why it cannot be on go to that guest, every second
+			const uint64_t at = SteadyMs();
+			if(at >= q.next_share)
+			{
+				q.next_share = at + 1000;
+				lock.unlock();
+				Share(q, ctinternal::HostQueueRoom(q.h));
+				lock.lock();
+				continue;
+			}
+			q.wake.wait_for(lock, std::chrono::milliseconds(q.next_share - at),
+				[&q] { return q.stop || q.on || !q.managed || !q.todo.empty() || !q.closing.empty(); });
 			continue;
 		}
 		const std::string id = q.id;
@@ -810,8 +872,12 @@ void Loop(Queue *qp)
 		{
 			q.next_tick = now + 1000;
 			q.guests = false;
+			const bool share = q.managed;
 			lock.unlock();
 			TickStep(q);
+			// A guest runs it: how it is goes to that guest every second (the host counts its clocks on in between)
+			if(share)
+				Share(q, room);
 			lock.lock();
 			continue;
 		}
@@ -915,7 +981,9 @@ std::string StateJson(Queue &q, const Room &room)
 	j += ",\"why\":" + Js(!room.hosting ? "Share your game first."
 		: !allowed ? "The queue needs a relay, so that nobody in it learns your address: the project's relay with a membership, or one of your own (Host page, Relay)."
 		: "");
-	j += ",\"seatsMost\":" + std::to_string(std::max(1, room.seats_most)) + "}";
+	j += ",\"seatsMost\":" + std::to_string(std::max(1, room.seats_most));
+	// Who runs it, when a guest does (ct_host_queue_manager)
+	j += ",\"managerSlot\":" + std::to_string(room.manager) + ",\"managerName\":" + Js(room.manager != 0 ? room.manager_name : std::string()) + "}";
 	return j;
 }
 
@@ -929,6 +997,160 @@ void Stop(Queue &q)
 	// Its thread turns the queue off first (everybody from it leaves, the server forgets it), then ends
 	if(q.thread.joinable())
 		q.thread.join();
+}
+
+// ------------------------------------------------------------------ a guest runs the queue (ctroom.h ct_host_queue_manager)
+
+void ManagerChanged(Queue &q, bool managed)
+{
+	{
+		std::lock_guard<std::mutex> lock(q.mutex);
+		if(q.stop || q.managed == managed)
+			return;
+		q.managed = managed;
+		q.next_share = 0;
+		// Shared every second meanwhile, by the queue's thread (started now if it never was)
+		if(managed && !q.thread.joinable())
+			q.thread = std::thread(Loop, &q);
+	}
+	q.wake.notify_all();
+}
+
+void Share(Queue &q, const Room &room)
+{
+	Host *host = ctinternal::HostCore(q.h);
+	if(!host || room.manager == 0)
+		return;
+	std::lock_guard<std::mutex> sharing(q.share_mutex);
+	QueueShared shared;
+	shared.seats_most = std::max(1, room.seats_most);
+	shared.chat_of = room.manager_twitch;
+	std::string json, key;
+	{
+		std::lock_guard<std::mutex> lock(q.mutex);
+		// The guest's window as the host's own: its relay, or why not (in the host's words for that guest)
+		shared.allowed = room.hosting && (room.relay || q.any_relay);
+		if(!shared.allowed)
+			shared.why_not = "The queue needs a relay in " + room.host_name
+				+ "'s room, so that nobody in it learns their address: the project's relay with a membership, or one of their own.";
+		shared.on = q.on;
+		shared.id = q.on ? q.id : std::string();
+		shared.link = LinkOf(q, room);
+		shared.room_link = !room.room_link.empty();
+		shared.error = q.on ? q.error : std::string();
+		shared.reached = q.on && q.reached;
+		const uint64_t now = SteadyMs();
+		json = QueueStateJson(q.queue, q.saved, shared, now, true);
+		key = QueueStateJson(q.queue, q.saved, shared, now, false);
+	}
+	host->SetQueueState(shared.on, shared.allowed, json, key);
+}
+
+void Proven(Queue &q, const std::string &code, const std::string &id, const std::string &login, const std::string &name, uint8_t badges)
+{
+	if(code.empty() || id.empty())
+		return;
+	AskStep(q, [=](ViewerQueue &queue, QueueActions &a, uint64_t now) {
+		queue.Proven(code, Left(id, 25), Left(login, 25), Left(name, 25), badges, now, a);
+	});
+}
+
+std::string SettingsJson(const QueueControl &c)
+{
+	return "{\"seats\":" + std::to_string(std::max(1, std::min(static_cast<int>(c.seats), static_cast<int>(kRoomGuests))))
+		+ ",\"turnMinutes\":" + std::to_string(std::min(static_cast<int>(c.turn_minutes), 240))
+		+ ",\"subscribersFirst\":" + Bool(c.subscribers_first) + ",\"skipAbsent\":" + Bool(c.skip_absent)
+		+ ",\"twitchOnly\":" + Bool(c.twitch_only) + ",\"open\":" + Bool(c.open)
+		+ ",\"mic\":" + Bool(c.microphone) + ",\"camera\":" + Bool(c.camera) + ",\"chat\":" + Bool(c.chat) + "}";
+}
+
+namespace {
+
+/** An object's members written again (keys as they were, values as `value` says); "{}" for none. */
+std::string Again(const std::vector<std::pair<std::string, std::string>> &m,
+	const std::function<std::string(const std::string &, const std::string &)> &value)
+{
+	std::string j = "{";
+	for(const auto &e : m)
+	{
+		const std::string v = value(e.first, e.second);
+		if(v.empty())
+			continue;
+		j += (j.size() > 1 ? "," : "") + Js(e.first) + ":" + v;
+	}
+	return j + "}";
+}
+
+} // namespace
+
+std::string RemoteJson(const std::string &state, bool on, bool allowed, uint64_t age_ms, const std::string &host_name)
+{
+	// What goes on by itself counts on from when the host made the state, where it runs: the round's clock once a
+	// round began (also one that began the moment the state was made, its 0), its time left in a round that has a
+	// clock, and how long ago a viewer who is called or plays was called
+	const auto m = Object(state);
+	int round = 0;
+	Int(Member(m, "round"), round);
+	const bool timed = True(Member(m, "timed"));
+	std::string j = "{\"on\":" + std::string(Bool(on)) + ",\"allowed\":" + Bool(allowed);
+	const std::string rest = Again(m, [&](const std::string &key, const std::string &raw) -> std::string {
+		if(key == "on" || key == "allowed" || key == "remote" || key == "hostName")
+			return std::string(); // as QueueNow says, and ours
+		if(key == "roundStartedAgo")
+			return on && round > 0 ? std::to_string(Ms(raw) + age_ms) : raw;
+		if(key == "roundLeft")
+		{
+			const uint64_t n = Ms(raw);
+			return on && timed ? std::to_string(n > age_ms ? n - age_ms : 0) : raw;
+		}
+		if(key == "playing" || key == "line")
+		{
+			std::vector<std::string> list;
+			if(!Elements(raw, list))
+				return "[]";
+			std::string a = "[";
+			for(const std::string &e : list)
+			{
+				const auto entry = Object(e);
+				const std::string was = Text(Member(entry, "state"));
+				const bool called = on && (was == "called" || was == "playing");
+				a += (a.size() > 1 ? "," : "") + Again(entry, [&](const std::string &k, const std::string &v) {
+					return k == "since" && called ? std::to_string(Ms(v) + age_ms) : v;
+				});
+			}
+			return a + "]";
+		}
+		return raw;
+	});
+	if(rest.size() > 2)
+		j += "," + rest.substr(1, rest.size() - 2);
+	return j + ",\"remote\":true,\"hostName\":" + Js(host_name) + "}";
+}
+
+QueueControl SettingsControl(const std::string &state, const std::string &choices)
+{
+	const auto now = Object(state);
+	const auto chosen = Object(choices);
+	// Each as chosen, else as the window shows it now, else as a new queue has it
+	auto pick = [&](const char *key) -> const std::string * {
+		const std::string *v = Member(chosen, key);
+		return v ? v : Member(now, key);
+	};
+	auto flag = [&](const char *key, bool otherwise) { const std::string *v = pick(key); return v && (*v == "true" || *v == "false") ? *v == "true" : otherwise; };
+	const QueueSettings d;
+	QueueControl c;
+	c.action = QueueAction::Settings;
+	int n = 0;
+	c.seats = static_cast<uint8_t>(Int(pick("seats"), n) ? std::max(1, std::min(n, static_cast<int>(kRoomGuests))) : d.seats);
+	c.turn_minutes = static_cast<uint16_t>(Int(pick("turnMinutes"), n) ? std::max(0, std::min(n, 240)) : 0);
+	c.subscribers_first = flag("subscribersFirst", d.subscribers_first);
+	c.skip_absent = flag("skipAbsent", d.skip_absent);
+	c.twitch_only = flag("twitchOnly", d.twitch_only);
+	c.open = flag("open", true);
+	c.microphone = flag("mic", d.everybody.microphone);
+	c.camera = flag("camera", d.everybody.camera);
+	c.chat = flag("chat", d.everybody.chat);
+	return c;
 }
 
 } // namespace ctqueue

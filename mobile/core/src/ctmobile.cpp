@@ -8,6 +8,7 @@
 #include "ctguest_internal.h"
 #include "ctemotes.h"
 #include "ctnight_internal.h"
+#include "ctqueue_internal.h"
 
 #include <coplay/client.h>
 #include <coplay/invite.h>
@@ -155,6 +156,8 @@ std::string StateJson(const SessionState &s, const PictureState *picture)
 	// What the host lets us do (from 1.4.1): the webcam off and the chat closed where not; from a streamer's viewer queue
 	j += ",\"rights\":{\"camera\":" + std::string(Bool(!(s.rights & kRightNoCamera))) + ",\"chat\":" + Bool(!(s.rights & kRightNoChat))
 		+ ",\"queue\":" + Bool(s.rights & kRightFromQueue) + "}";
+	// Who runs the host's viewer queue for their stream (from 1.4.2 hosts), 0 the host itself (ctroom.h)
+	j += ",\"queueManager\":" + std::to_string(s.queue_manager);
 	if(s.has_control)
 	{
 		const ControlState &c = s.control;
@@ -211,6 +214,8 @@ std::string StateJson(const SessionState &s, const PictureState *picture)
 		// Their nameplate, as the host checked it ("" for none), and the entrance they arrive in ("" for Pop in)
 		j += ",\"plate\":" + Quote(WornOf(p.wears, "plate"));
 		j += ",\"entrance\":" + Quote(WornOf(p.wears, "entrance"));
+		// Runs the host's viewer queue for their stream
+		j += ",\"runsQueue\":" + std::string(Bool(p.slot != 0 && p.slot == s.queue_manager));
 		j += "}";
 	}
 	j += "]}";
@@ -514,10 +519,29 @@ struct ct_session
 		int left = -1, right = -1;
 		bool reset_motion = false;
 		std::vector<std::string> effects;
+		std::string notice;
 		{
 			std::lock_guard<std::mutex> lock(mutex);
 			state = s;
 			has_state = true;
+			// The host lets us run its viewer queue for our stream (from 1.4.2 hosts), or no longer: said once, as the desktop's
+			const bool managing = s.queue_manager != 0 && s.queue_manager == s.your_slot;
+			if(managing != queue_managing)
+			{
+				queue_managing = managing;
+				queue_host.clear();
+				for(const Participant &p : s.participants)
+				{
+					if(p.flags & kParticipantHost)
+						queue_host = p.name;
+				}
+				const std::string host = queue_host.empty() ? "The host" : queue_host;
+				notice = managing ? host + " lets you run the viewer queue: open it in the room panel. Your stream gets its card."
+					: host + " runs the viewer queue again.";
+				queue_now = QueueNow();
+				queue_now_at = 0;
+				queue_state.clear();
+			}
 			effects = ctinternal::FeedbackEvents(s.feedback, feedback_applied);
 			if(!rumble_seen || s.feedback.rumble_seq != rumble_seq)
 			{
@@ -535,7 +559,7 @@ struct ct_session
 				reset_motion = motion_reset_seq != 0;
 				motion_reset_seq = s.feedback.motion_reset_seq;
 			}
-			json = StateJson(s, has_picture ? &picture : nullptr);
+			json = StateNowLocked();
 		}
 		ClipPeople();
 		if(reset_motion)
@@ -553,6 +577,8 @@ struct ct_session
 		for(const std::string &e : effects)
 			if(cb.console)
 				cb.console(cb.user, e.c_str());
+		if(!notice.empty())
+			Event("{\"event\":\"notice\",\"text\":" + Quote(notice) + "}");
 	}
 
 	void OnAudio(const uint8_t *data, size_t size)
@@ -710,6 +736,83 @@ struct ct_session
 		SendMusic();
 	}
 
+	// The host lets us run its viewer queue (ctroom.h ct_session_queue_*), with mutex: whether it does, the host's
+	// name, how the queue is (QueueNow) and when that came, and its state as the host made it (QueueStateJson)
+	bool queue_managing = false;
+	std::string queue_host;
+	QueueNow queue_now;
+	uint64_t queue_now_at = 0;
+	std::string queue_state;
+
+	/** The state as the app gets it, now: with the host's queue while we run it, its clocks counted on to now (with mutex). */
+	std::string StateNowLocked() const
+	{
+		std::string j = StateJson(state, has_picture ? &picture : nullptr);
+		if(queue_managing)
+		{
+			const uint64_t now = SteadyMs();
+			const uint64_t age = queue_now.age_ms + (queue_now_at && now > queue_now_at ? now - queue_now_at : 0);
+			j.insert(j.size() - 1, ",\"queue\":" + ctqueue::RemoteJson(queue_state, queue_now.on, queue_now.allowed, age, queue_host));
+		}
+		return j;
+	}
+
+	/** A press of the host's queue, while it lets us run it (nothing otherwise); true when sent. */
+	bool QueuePress(const QueueControl &c)
+	{
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(!queue_managing)
+				return false;
+		}
+		Client *client = C();
+		if(!client)
+			return false;
+		client->SendQueueControl(c);
+		return true;
+	}
+
+	/** How the host's queue is (every second): the state again when more than its clocks changed (the app counts those on). */
+	void OnQueueNow(const QueueNow &q)
+	{
+		std::string json;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(!queue_managing)
+				return;
+			const bool news = q.on != queue_now.on || q.allowed != queue_now.allowed || q.state.hash != queue_now.state.hash
+				|| q.state.size != queue_now.state.size || !queue_now_at;
+			queue_now = q;
+			queue_now_at = SteadyMs();
+			if(!news || !has_state)
+				return;
+			json = StateNowLocked();
+		}
+		if(cb.state)
+			cb.state(cb.user, json.c_str());
+	}
+
+	/** The host's queue's state arrived (QueueNow::state, QueueStateJson): the state again, with it. */
+	void OnQueueState(const BlobRef &ref)
+	{
+		Client *c = C();
+		const BlobData data = c ? c->Avatar(ref.hash) : BlobData();
+		if(!data)
+			return;
+		std::string json;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(!queue_managing)
+				return;
+			queue_state.assign(data->begin(), data->end());
+			if(!has_state)
+				return;
+			json = StateNowLocked();
+		}
+		if(cb.state)
+			cb.state(cb.user, json.c_str());
+	}
+
 	void OnPicture(const PictureState &p)
 	{
 		std::string json;
@@ -719,7 +822,7 @@ struct ct_session
 			has_picture = true;
 			if(!has_state)
 				return;
-			json = StateJson(state, &picture);
+			json = StateNowLocked();
 		}
 		if(cb.state)
 			cb.state(cb.user, json.c_str());
@@ -837,6 +940,9 @@ ClientCallbacks ct_session::Callbacks()
 	};
 	cb.on_music_cover = [s](const BlobRef &b) { s->OnBlob(b, false); };
 	cb.on_music_list = [s](const BlobRef &b) { s->OnMusicList(b); };
+	// The host's viewer queue, while it lets us run it
+	cb.on_queue_now = [s](const QueueNow &q) { s->OnQueueNow(q); };
+	cb.on_queue_state = [s](const BlobRef &b) { s->OnQueueState(b); };
 	cb.on_music = [s](const uint8_t *d, size_t n) { s->Decode(s->music, 2, CT_STREAM_MUSIC, d, n); };
 	cb.on_voice = [s](uint8_t slot, const uint8_t *d, size_t n) { s->OnVoice(slot, d, n); };
 	// Which connection it was: one that was replaced already says nothing more
@@ -1342,6 +1448,70 @@ void ct_session_set_ticket(ct_session *s, const char *ticket)
 	s->config.ticket = t;
 }
 
+// ------------------------------------------------------------------ the host lets us run its viewer queue (ctroom.h)
+
+void ct_session_queue_on(ct_session *s, int on)
+{
+	QueueControl c;
+	c.action = QueueAction::Switch;
+	c.on = on != 0;
+	if(s)
+		s->QueuePress(c);
+}
+
+void ct_session_queue_set(ct_session *s, const char *json)
+{
+	if(!s || !json)
+		return;
+	// Every setting at once: what the window shows, changed by these choices (as the desktop's coplayQueueSet)
+	std::string now;
+	{
+		std::lock_guard<std::mutex> lock(s->mutex);
+		now = s->queue_state;
+	}
+	s->QueuePress(ctqueue::SettingsControl(now, json));
+}
+
+void ct_session_queue_round_over(ct_session *s)
+{
+	QueueControl c;
+	c.action = QueueAction::RoundOver;
+	if(s)
+		s->QueuePress(c);
+}
+
+void ct_session_queue_keep_round(ct_session *s)
+{
+	QueueControl c;
+	c.action = QueueAction::KeepRound;
+	if(s)
+		s->QueuePress(c);
+}
+
+void ct_session_queue_remove(ct_session *s, const char *entry)
+{
+	if(!entry)
+		return;
+	QueueControl c;
+	c.action = QueueAction::Remove;
+	c.entry = std::string(entry).substr(0, 32);
+	if(s)
+		s->QueuePress(c);
+}
+
+void ct_session_queue_own(ct_session *s, const char *entry, int which, int on)
+{
+	if(!entry || which < 0 || which > 2)
+		return;
+	QueueControl c;
+	c.action = QueueAction::Own;
+	c.entry = std::string(entry).substr(0, 32);
+	c.which = static_cast<uint8_t>(which);
+	c.on = on != 0;
+	if(s)
+		s->QueuePress(c);
+}
+
 void ct_session_set_controller_only(ct_session *s, int on)
 {
 	// As the desktop's "With my controller only" (qmlbackend_coplay.cpp): no picture, sound or music;
@@ -1469,7 +1639,7 @@ size_t ct_session_state_json(ct_session *s, char *out, size_t size)
 	if(!s)
 		return CopyOut("{}", out, size);
 	std::lock_guard<std::mutex> lock(s->mutex);
-	return CopyOut(s->has_state ? StateJson(s->state, s->has_picture ? &s->picture : nullptr) : std::string("{}"), out, size);
+	return CopyOut(s->has_state ? s->StateNowLocked() : std::string("{}"), out, size);
 }
 
 size_t ct_session_stats_json(ct_session *s, char *out, size_t size)

@@ -372,6 +372,47 @@ void ct_host_queue_own(ct_host *host, const char *entry, int which, int on);
  */
 void ct_host_set_cam_blocked(ct_host *host, int slot, int blocked);
 void ct_host_set_chat_blocked(ct_host *host, int slot, int blocked);
+
+/*
+ * A guest runs the queue (docs/viewer-queue.md, "A guest runs the queue", from 1.4.2): a friend in the room
+ * who streams the game on their own channel runs this host's viewer queue for their stream. The host lets
+ * the guest in `slot` run it (the player menu's "Let <name> run the viewer queue"), 0 takes it back ("Take
+ * the viewer queue back", the queue's "Take it back"). Only a guest of an app (not of a web browser: it
+ * cannot go live) and not a viewer who came from the queue itself; anything else is refused. That guest's
+ * app shows the queue's window and puts its card on its stream; its presses come back here and act as the
+ * host's own (on and off, how it works, Round over, Keep them a round, out, each one's rights; a desktop
+ * app also proves "!join CODE" from its Twitch chat). This host keeps everything that must stay here: the
+ * queue server, the tickets, letting viewers in through the relay, the rights. While a guest runs it, the
+ * queue's word names that guest (and its Twitch login, whose chat it reads), and the state goes to that
+ * guest at every change and every second. It ends by itself when that guest leaves: everybody in line keeps
+ * their place. The host may still press everything itself.
+ *
+ * The host's state then has each player's "runsQueue", and the queue's "managerSlot" (0 none) and
+ * "managerName"; its "notice" says when it was handed over, taken back, or the guest left.
+ */
+void ct_host_queue_manager(ct_host *host, int slot);
+
+/*
+ * The guest the host lets run its queue: the session's state has "queueManager" (the slot of the guest
+ * that runs the host's queue, 0 the host itself) and each player's "runsQueue"; while that is us, also
+ * "queue": the host's queue as its window shows it, the keys of the host's own state's "queue" (ct_host_queue_on)
+ * with "lineCount" (the line is cut to 100), "timed" (the round has a clock), "chatOf" (whose Twitch chat is
+ * read for "!join", "" none), "remote": true and "hostName"; its clocks ("roundStartedAgo", "roundLeft", each
+ * entry's "since") counted on to when the state was made (the app counts on from there, as with the host's).
+ * The console callback says {"event":"notice","text":…} when the host lets us run it, and when it no longer does.
+ *
+ * These press the host's queue's keys, as ct_host_queue_* the host's own: they go to the host, which does
+ * them a moment later (the state says it). Nothing happens while we do not run it. A phone reads no Twitch
+ * chat, so a phone that runs a queue never proves a "!join".
+ */
+void ct_session_queue_on(ct_session *session, int on);
+/* Any of the settings of ct_host_queue_set (JSON); the others stay as the state says them. */
+void ct_session_queue_set(ct_session *session, const char *json);
+void ct_session_queue_round_over(ct_session *session);
+void ct_session_queue_keep_round(ct_session *session);
+void ct_session_queue_remove(ct_session *session, const char *entry);
+/* What one viewer may use: which 0 microphone, 1 webcam, 2 chat. */
+void ct_session_queue_own(ct_session *session, const char *entry, int which, int on);
 /* ------------------------------------------------------------------ the settings' servers, recent sessions, the TV, the Jam */
 
 /* The servers the settings name, as the desktop's Network & invites › Servers. */
