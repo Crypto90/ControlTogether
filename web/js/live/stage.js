@@ -106,6 +106,7 @@ function pushTwitch() {
 
 /** Where what the frames show comes from: made here, or as the first picture's page says. */
 const source = (follows ? following : leading)({
+  shape: upright ? 'upright' : 'wide',
   settings,
   hudStyle: () => hudSettings.values.style || 'transparent',
   emit: (kind, type, data) => hub.emit(kind, type, data),
@@ -152,7 +153,6 @@ function layers() {
   show(frames.twitch, !upright && !sceneUp && !!values('live/overlays'));
   show(frames.scene, sceneUp);
   if (!upright) return;
-  show(alertsPlace, uprightChoices(values).alerts);
   if (uhud) uhud.setPlaying(!sceneUp);
   placeAlert();
 }

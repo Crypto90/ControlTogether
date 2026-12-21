@@ -28,6 +28,7 @@
 #include <QMediaDevices>
 #endif
 
+#include "alertlanes.h"
 #include "sounddecoder.h"
 
 #include <QFileInfo>
@@ -228,6 +229,8 @@ LiveAlerts::LiveAlerts(Settings *settings, LiveScenes *scenes, QObject *parent)
 		load(id + QStringLiteral("_sound"), QStringLiteral("app"));
 		load(id + QStringLiteral("_volume"), 80);
 		load(id + QStringLiteral("_seconds"), k.seconds);
+		// "wide", "upright" or "both". Twitch's on the wide picture: TikTok's viewers do not know them
+		load(id + QStringLiteral("_where"), QStringLiteral("wide"));
 		if(k.min_key)
 			load(QString::fromLatin1(k.min_key), k.min_default);
 	}
@@ -681,12 +684,21 @@ void LiveAlerts::Push(const QString &kind, QVariantMap d)
 	// Never more than this many waiting: a raid of bots must not keep the stream busy for an hour
 	if(queue.size() >= 50)
 		queue.pop_front();
-	queue.push_back({ d, kind });
-	if(shown.isEmpty())
-		Next();
-	else
-		emit currentChanged();
-	UpdatePage();
+	queue.push_back({ d, kind, Where(kind) });
+	Next();
+}
+
+int LiveAlerts::Where(const QString &kind) const
+{
+	const QString where = map.value(kind + QStringLiteral("_where")).toString();
+	if(!has_upright || where == QLatin1String("wide"))
+		return alertlanes::kWide;
+	return where == QLatin1String("upright") ? alertlanes::kUpright : alertlanes::kBoth;
+}
+
+void LiveAlerts::SetUpright(bool there)
+{
+	has_upright = there;
 }
 
 bool LiveAlerts::Held() const
@@ -701,17 +713,28 @@ bool LiveAlerts::Held() const
 
 void LiveAlerts::Next()
 {
-	shown.clear();
 	if(!queue.empty() && !Held())
 	{
-		Alert a = queue.front();
-		queue.pop_front();
-		shown = a.data;
-		shown_since_ms = NowMs();
-		shown_ms = shown.value("seconds").toInt() * 1000LL;
-		PlaySound(a.kind, map.value("on_screen").toBool() || shown.value("test").toBool(), true);
+		std::vector<int> waiting;
+		for(const Alert &a : queue)
+			waiting.push_back(a.where);
+		const std::vector<size_t> start = alertlanes::StartNow(waiting,
+			(lanes[0].shown.isEmpty() ? 0 : alertlanes::kWide) | (lanes[1].shown.isEmpty() ? 0 : alertlanes::kUpright));
+		const qint64 now = NowMs();
+		for(const size_t i : start)
+		{
+			const Alert &a = queue[i];
+			for(int lane = 0; lane < 2; lane++)
+			{
+				if(a.where & (1 << lane))
+					lanes[lane] = { a.data, now, a.data.value("seconds").toInt() * 1000LL };
+			}
+			PlaySound(a.kind, map.value("on_screen").toBool() || a.data.value("test").toBool(), a.where);
+		}
+		for(auto it = start.rbegin(); it != start.rend(); ++it)
+			queue.erase(queue.begin() + static_cast<std::ptrdiff_t>(*it));
 	}
-	if(!shown.isEmpty() || !queue.empty())
+	if(showing() || !queue.empty())
 		timer.start();
 	else
 		timer.stop();
@@ -722,55 +745,77 @@ void LiveAlerts::Next()
 
 void LiveAlerts::Tick()
 {
-	if(shown.isEmpty())
+	const qint64 now = NowMs();
+	bool over = false;
+	for(Lane &lane : lanes)
 	{
-		// Waiting for a scene to go, or for the pause to end
-		if(!queue.empty() && !Held())
-			Next();
-		return;
+		if(lane.shown.isEmpty() || now - lane.since_ms < lane.for_ms)
+			continue;
+		lane.shown.clear();
+		over = true;
 	}
-	if(NowMs() - shown_since_ms >= shown_ms)
+	// Or waiting for a scene to go, or for the pause to end
+	if(over || (!showing() && !queue.empty() && !Held()))
 		Next();
-	else
+	else if(showing())
 		emit leftChanged();
 }
 
-QVariantList LiveAlerts::next() const
+int LiveAlerts::Waiting(int lane) const
+{
+	return static_cast<int>(std::count_if(queue.begin(), queue.end(), [lane](const Alert &a) { return a.where & (1 << lane); }));
+}
+
+int LiveAlerts::pending() const
+{
+	const bool both = showing() && lanes[0].shown.value("id") == lanes[1].shown.value("id");
+	return static_cast<int>(queue.size()) + (lanes[0].shown.isEmpty() ? 0 : 1) + (lanes[1].shown.isEmpty() || both ? 0 : 1);
+}
+
+QVariantList LiveAlerts::Coming(int lane) const
 {
 	QVariantList list;
-	for(size_t i = 0; i < queue.size() && i < 3; i++)
+	for(const Alert &a : queue)
 	{
-		const QVariantMap &d = queue[i].data;
-		list.append(QVariantMap { { "initial", d.value("initial") }, { "color", d.value("color") }, { "icon", d.value("icon") },
-			{ "face", d.value("face") } });
+		if(!(a.where & (1 << lane)))
+			continue;
+		list.append(QVariantMap { { "initial", a.data.value("initial") }, { "color", a.data.value("color") }, { "icon", a.data.value("icon") },
+			{ "face", a.data.value("face") } });
+		if(list.size() == 3)
+			break;
 	}
 	return list;
 }
 
-qreal LiveAlerts::left() const
+qreal LiveAlerts::Left(int lane) const
 {
-	if(shown.isEmpty() || shown_ms <= 0)
+	const Lane &l = lanes[lane];
+	if(l.shown.isEmpty() || l.for_ms <= 0)
 		return 0.0;
-	return std::clamp(1.0 - static_cast<double>(NowMs() - shown_since_ms) / shown_ms, 0.0, 1.0);
+	return std::clamp(1.0 - static_cast<double>(NowMs() - l.since_ms) / l.for_ms, 0.0, 1.0);
 }
 
 void LiveAlerts::skip()
 {
+	for(Lane &lane : lanes)
+		lane.shown.clear();
 	Next();
 }
 
 void LiveAlerts::clear()
 {
 	queue.clear();
-	Next();
+	skip();
 }
 
 void LiveAlerts::UpdatePage()
 {
 	QJsonObject o;
+	// What the wide picture has: OBS makes one
+	const QVariantMap &shown = lanes[0].shown;
 	o["current"] = QJsonObject::fromVariantMap(shown);
-	o["shownMs"] = shown.isEmpty() ? 0 : static_cast<qint64>(NowMs() - shown_since_ms);
-	o["waiting"] = static_cast<int>(queue.size());
+	o["shownMs"] = shown.isEmpty() ? 0 : static_cast<qint64>(NowMs() - lanes[0].since_ms);
+	o["waiting"] = waiting();
 	o["next"] = QJsonArray::fromVariantList(next());
 	const QString kind = shown.value("kind").toString();
 	// The level of its sound (with the master level and mute), for the page to play it at
@@ -828,7 +873,8 @@ void LiveAlerts::LoadLook()
 
 	// Its sounds are heard from the next alert on; the one up and those waiting take its colours
 	sound_cache.clear();
-	Dress(shown);
+	for(Lane &lane : lanes)
+		Dress(lane.shown);
 	for(Alert &a : queue)
 		Dress(a.data);
 	emit styleChanged();
@@ -984,7 +1030,7 @@ int LiveAlerts::Level(const QString &kind) const
 	return std::clamp(own, 0, 100) * std::clamp(map.value("sound_volume").toInt(), 0, 100) / 100;
 }
 
-void LiveAlerts::PlaySound(const QString &kind, bool here, bool stream)
+void LiveAlerts::PlaySound(const QString &kind, bool here, int stream)
 {
 	const int volume = Level(kind);
 	if(volume <= 0)
@@ -1012,7 +1058,8 @@ void LiveAlerts::PlaySound(const QString &kind, bool here, bool stream)
 		std::vector<int16_t> scaled(*pcm);
 		for(int16_t &v : scaled)
 			v = static_cast<int16_t>(v * gain);
-		live::Engine::Get().PushEffects(scaled.data(), scaled.size() / 2, 2, sound::kRate);
+		static_assert(alertlanes::kWide == 1 << static_cast<int>(live::Shape::Wide) && alertlanes::kUpright == 1 << static_cast<int>(live::Shape::Upright));
+		live::Engine::Get().PushEffects(scaled.data(), scaled.size() / 2, 2, sound::kRate, static_cast<unsigned>(stream));
 	}
 
 	// And on this computer
@@ -1026,7 +1073,7 @@ void LiveAlerts::PlaySound(const QString &kind, bool here, bool stream)
 
 void LiveAlerts::preview(const QString &kind)
 {
-	PlaySound(kind, true, false);
+	PlaySound(kind, true, 0);
 }
 
 void LiveAlerts::PlayHere(const QString &resource, int volume)
@@ -1193,7 +1240,7 @@ void LiveAlerts::OnChatMessage()
 		return;
 	chat_sound_ms = now;
 	const bool stream = map.value("chat_stream").toBool();
-	PlaySound(QStringLiteral("chat"), true, stream);
+	PlaySound(QStringLiteral("chat"), true, stream ? alertlanes::kBoth : 0);
 	if(stream)
 	{
 		chat_count++;

@@ -85,7 +85,6 @@ const Key kKeys[] = {
 	{ "upright_layout", QStringLiteral("friends") },
 	{ "upright_webcams", true },
 	{ "upright_controllers", true },
-	{ "upright_alerts", true },
 	{ "upright_queue", true },
 	{ "upright_clear", true },
 	// which part of the game shows where it is cut: its middle, percent, and how much closer
@@ -264,6 +263,11 @@ QVariantList LiveController::places() const
 bool LiveController::HasShape(const QString &shape) const
 {
 	return std::any_of(targets.begin(), targets.end(), [&](const Target &t) { return t.on && t.shape == shape; });
+}
+
+bool LiveController::knowsUpright() const
+{
+	return std::any_of(targets.begin(), targets.end(), [](const Target &t) { return t.shape == QLatin1String("upright"); });
 }
 
 int LiveController::upload() const

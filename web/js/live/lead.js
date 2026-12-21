@@ -12,13 +12,14 @@ import { TwitchElements } from './elements.js';
 import { TwitchClient } from './twitch.js';
 import { ViewerActions } from './actions.js';
 import { roomLogin } from './text.js';
+import { readPlaces } from './places.js';
 import { chosenLook } from './lookpacks.js';
 import { localRedeemed, lookCall } from './lookstore.js';
 
 /**
- * @param {{settings: import('./store.js').LiveSettings, hudStyle: function(): string, emit: function(string, string, string): void,
+ * @param {{shape: string, settings: import('./store.js').LiveSettings, hudStyle: function(): string, emit: function(string, string, string): void,
  *   pushTwitch: function(): void, onScene: function(): void, avatarUrl: function(string): string, camUrl: function(number): string}} o
- *   emit: something new for a frame (kind, event, data); pushTwitch: the Twitch elements changed; onScene: the scene's
+ *   shape: "wide" or "upright", this page's own picture; emit: something new for a frame (kind, event, data); pushTwitch: the Twitch elements changed; onScene: the scene's
  *   data changed
  */
 export function leading(o) {
@@ -47,12 +48,13 @@ export function leading(o) {
     return l ? { id: l.id, name: l.name, style: l.alertStyle, sounds: l.alertSounds || {}, font: l.font || '' } : null;
   }
 
-  // ---- the page that follows
+  // ---- the page that follows, with the stream's other picture
+  const otherShape = o.shape === 'upright' ? 'wide' : 'upright';
   let mirrors = false;
   const mirrored = new Map();
   function mirror(kind) {
     if (!mirrors) return;
-    const data = page(kind);
+    const data = page(kind, otherShape);
     if (mirrored.get(kind) === data) return;
     mirrored.set(kind, data);
     post({ type: 'mirror', kind, data });
@@ -71,11 +73,12 @@ export function leading(o) {
   const alerts = new LiveAlerts({
     values,
     sceneShown: () => scenes.shown(),
-    onPage: (json) => {
-      o.emit('alerts', 'alert', json);
+    knowsUpright: () => readPlaces(values).some((p) => p.shape === 'upright'),
+    onPage: () => {
+      o.emit('alerts', 'alert', page('alerts'));
       mirror('alerts');
     },
-    onSound: (s) => post({ type: 'sound', src: s.src, volume: s.volume, here: s.here, stream: s.stream }),
+    onSound: (s) => post({ type: 'sound', src: s.src, volume: s.volume, here: s.here, stream: s.stream, on: s.on }),
     onChange: () => alertsChanged(),
   });
 
@@ -119,10 +122,10 @@ export function leading(o) {
     onChange: () => alertsChanged(),
   });
 
-  /** What a frame asks for (obsshim.js), as text. */
-  function page(kind) {
+  /** What a frame asks for (obsshim.js), as text. The alerts are each picture's own. */
+  function page(kind, shape = o.shape) {
     if (kind === 'scene') return scenes.page();
-    if (kind === 'alerts') return JSON.stringify(alerts.page());
+    if (kind === 'alerts') return JSON.stringify(alerts.page(shape));
     if (kind === 'twitch') return JSON.stringify(elements.page());
     return null;
   }
@@ -153,11 +156,11 @@ export function leading(o) {
   // ---- what the app is told
   let alertsSent = '';
   function alertsChanged() {
-    const a = alerts.shown;
+    const a = alerts.anyShown;
     const report = {
       type: 'alerts',
       current: a ? { kind: a.kind, label: a.label, name: a.name || a.title || '' } : null,
-      waiting: alerts.queue.length,
+      waiting: alerts.pending() - (a ? 1 : 0),
       paused: alerts.paused,
       next: alerts.nextList(),
       actions: { enabled: actions.enabled, last: actions.lastText, status: actions.status },
@@ -209,7 +212,7 @@ export function leading(o) {
   setInterval(() => scenes.refresh(), 250);
 
   return {
-    page,
+    page: (kind) => page(kind),
     shown: () => scenes.shown(),
     data: () => scenes.data,
     refresh: () => scenes.refresh(),

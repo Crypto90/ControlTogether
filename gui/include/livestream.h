@@ -62,6 +62,8 @@ enum class Shape
 	Upright = 1
 };
 constexpr int kShapes = 2;
+/** Every shape, as a bit for each (1 << Shape). */
+constexpr unsigned kEveryShape = (1u << kShapes) - 1;
 
 struct Picture
 {
@@ -166,8 +168,11 @@ class Engine
 		void PushVoices(const int16_t *mono, size_t samples);
 		/** Our own microphone while it is sending: 48 kHz mono. Any thread. */
 		void PushOwnVoice(const int16_t *mono, size_t samples);
-		/** A sound of our own (an alert): played out whole, after anything still playing. Any thread. */
-		void PushEffects(const int16_t *pcm, size_t frames, int channels, int rate);
+		/**
+		 * A sound of our own (an alert): played out whole, after anything still playing. `shapes`: the pictures
+		 * whose places hear it, a bit for each. Any thread.
+		 */
+		void PushEffects(const int16_t *pcm, size_t frames, int channels, int rate, unsigned shapes = kEveryShape);
 		/**
 		 * Background music (a scene's loop): 48 kHz stereo, already at its level and faded.
 		 * The player keeps a little ahead, MusicQueued() says how much is waiting. Any thread.
@@ -245,7 +250,7 @@ class Engine
 		void EncodeVideo(int shape, int64_t index);
 		void EncodeAudio(int64_t first_sample);
 		void DrainVideo(int shape);
-		void DrainAudio();
+		void DrainAudio(int shape);
 		void FillBlack(Video &v);
 		/** Starts the encoder of each shape a place wants, once. */
 		void StartWanted();
@@ -268,7 +273,8 @@ class Engine
 		Fifo game;
 		Fifo voices;
 		Fifo own;
-		Fifo effects;
+		/** The alerts' sounds, one for each shape: an alert may show on one picture alone. */
+		Fifo effects[kShapes];
 		Fifo music;
 		Fifo room_music;
 		Fifo presses;
@@ -276,7 +282,9 @@ class Engine
 		std::atomic<int> voices_level{100};
 		std::atomic<int> mic_level{100};
 		std::vector<float> mix_buf;
-		AVCodecContext *actx = nullptr;
+		std::vector<float> shape_buf;
+		/** One a shape, the same but for the alerts' sounds. */
+		AVCodecContext *actx[kShapes] = {};
 		AVFrame *aframe = nullptr;
 		AVCodecParameters *apar = nullptr;
 		std::mutex par_mutex;

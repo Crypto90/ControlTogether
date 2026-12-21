@@ -100,6 +100,8 @@ class Engine::Outlet
 			cv.notify_all();
 		}
 		bool Done() const { return done; }
+		/** Says goodbye or did: it does not come back, whoever wants its place again needs a new one. */
+		bool Ending() const { return ending; }
 
 		std::string Id() const { std::lock_guard<std::mutex> lock(mutex); return place.id; }
 		Shape GetShape() const { return shape; }
@@ -604,32 +606,39 @@ void Engine::PushOwnVoice(const int16_t *mono, size_t samples)
 	}
 }
 
-void Engine::PushEffects(const int16_t *pcm, size_t frames, int channels, int rate)
+void Engine::PushEffects(const int16_t *pcm, size_t frames, int channels, int rate, unsigned shapes)
 {
 	if(!running || !pcm || channels < 1 || rate < 8000)
 		return;
 	std::lock_guard<std::mutex> locker(audio_mutex);
 	const double step = static_cast<double>(rate) / kRate;
-	effects.phase = 0.0;
-	effects.last[0] = effects.last[1] = 0.0f;
-	for(size_t i = 0; i < frames; i++)
+	for(int shape = 0; shape < kShapes; shape++)
 	{
-		const float l = pcm[i * channels] / 32768.0f;
-		const float r = channels > 1 ? pcm[i * channels + 1] / 32768.0f : l;
-		if(rate == kRate)
-		{
-			effects.WriteSample(l, r);
+		// A picture nobody takes has no sound either
+		if(!(shapes & (1u << shape)) || !video[shape].wanted)
 			continue;
-		}
-		while(effects.phase < 1.0)
+		Fifo &to = effects[shape];
+		to.phase = 0.0;
+		to.last[0] = to.last[1] = 0.0f;
+		for(size_t i = 0; i < frames; i++)
 		{
-			const float t = static_cast<float>(effects.phase);
-			effects.WriteSample(effects.last[0] + (l - effects.last[0]) * t, effects.last[1] + (r - effects.last[1]) * t);
-			effects.phase += step;
+			const float l = pcm[i * channels] / 32768.0f;
+			const float r = channels > 1 ? pcm[i * channels + 1] / 32768.0f : l;
+			if(rate == kRate)
+			{
+				to.WriteSample(l, r);
+				continue;
+			}
+			while(to.phase < 1.0)
+			{
+				const float t = static_cast<float>(to.phase);
+				to.WriteSample(to.last[0] + (l - to.last[0]) * t, to.last[1] + (r - to.last[1]) * t);
+				to.phase += step;
+			}
+			to.phase -= 1.0;
+			to.last[0] = l;
+			to.last[1] = r;
 		}
-		effects.phase -= 1.0;
-		effects.last[0] = l;
-		effects.last[1] = r;
 	}
 }
 
@@ -740,8 +749,11 @@ bool Engine::Start(const Config &new_config)
 		voices.Reset(kFifoSamples);
 		own.Reset(kFifoSamples);
 		// Up to 20 seconds of alert sounds may wait
-		effects.Reset(kRate * 20);
-		effects.whole = true;
+		for(Fifo &f : effects)
+		{
+			f.Reset(kRate * 20);
+			f.whole = true;
+		}
 		// The music player keeps a fraction of a second ahead
 		music.Reset(kRate * 2);
 		music.whole = true;
@@ -783,7 +795,7 @@ bool Engine::SetPlace(const Place &place)
 		return false;
 	for(const auto &o : outlets)
 	{
-		if(o->Id() == place.id && o->GetShape() == place.shape && !o->Done())
+		if(o->Id() == place.id && o->GetShape() == place.shape && !o->Ending() && !o->Done())
 		{
 			o->SetPlace(place);
 			return true;
@@ -961,10 +973,12 @@ void Engine::Main()
 			v.thread.join();
 		v.wanted = false;
 	}
-	if(actx)
+	for(int i = 0; i < kShapes; i++)
 	{
-		avcodec_send_frame(actx, nullptr);
-		DrainAudio();
+		if(!actx[i])
+			continue;
+		avcodec_send_frame(actx[i], nullptr);
+		DrainAudio(i);
 	}
 	std::vector<std::shared_ptr<Outlet>> last;
 	std::vector<PlaceStats> how;
@@ -979,7 +993,8 @@ void Engine::Main()
 	}
 	const bool any_left = !how.empty();
 	last.clear(); // waits for each, a few seconds at most
-	avcodec_free_context(&actx);
+	for(AVCodecContext *&c : actx)
+		avcodec_free_context(&c);
 	av_frame_free(&aframe);
 	{
 		std::lock_guard<std::mutex> locker(par_mutex);
@@ -1014,24 +1029,27 @@ bool Engine::OpenAudioEncoder(std::string *error)
 		*error = "This build has no AAC encoder.";
 		return false;
 	}
-	actx = avcodec_alloc_context3(codec);
-	actx->sample_fmt = AV_SAMPLE_FMT_FLTP;
-	actx->sample_rate = kRate;
-	actx->time_base = AVRational{1, kRate};
 	AVChannelLayout stereo = AV_CHANNEL_LAYOUT_STEREO;
-	av_channel_layout_copy(&actx->ch_layout, &stereo);
-	actx->bit_rate = static_cast<int64_t>(config.audio_kbps) * 1000;
-	actx->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
-	int err = avcodec_open2(actx, codec, nullptr);
-	if(err < 0)
+	for(AVCodecContext *&c : actx)
 	{
-		*error = "The AAC encoder would not open: " + AvError(err);
-		return false;
+		c = avcodec_alloc_context3(codec);
+		c->sample_fmt = AV_SAMPLE_FMT_FLTP;
+		c->sample_rate = kRate;
+		c->time_base = AVRational{1, kRate};
+		av_channel_layout_copy(&c->ch_layout, &stereo);
+		c->bit_rate = static_cast<int64_t>(config.audio_kbps) * 1000;
+		c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+		const int err = avcodec_open2(c, codec, nullptr);
+		if(err < 0)
+		{
+			*error = "The AAC encoder would not open: " + AvError(err);
+			return false;
+		}
 	}
 	aframe = av_frame_alloc();
 	aframe->format = AV_SAMPLE_FMT_FLTP;
 	aframe->sample_rate = kRate;
-	aframe->nb_samples = actx->frame_size > 0 ? actx->frame_size : 1024;
+	aframe->nb_samples = actx[0]->frame_size > 0 ? actx[0]->frame_size : 1024;
 	av_channel_layout_copy(&aframe->ch_layout, &stereo);
 	if(av_frame_get_buffer(aframe, 0) < 0)
 	{
@@ -1040,7 +1058,8 @@ bool Engine::OpenAudioEncoder(std::string *error)
 	}
 	std::lock_guard<std::mutex> locker(par_mutex);
 	apar = avcodec_parameters_alloc();
-	avcodec_parameters_from_context(apar, actx);
+	// The same for both
+	avcodec_parameters_from_context(apar, actx[0]);
 	return true;
 }
 
@@ -1053,35 +1072,54 @@ void Engine::EncodeAudio(int64_t first_sample)
 		game.MixInto(mix_buf.data(), count, game_level / 100.0f);
 		voices.MixInto(mix_buf.data(), count, voices_level / 100.0f);
 		own.MixInto(mix_buf.data(), count, mic_level / 100.0f);
-		effects.MixInto(mix_buf.data(), count, 1.0f);
 		music.MixInto(mix_buf.data(), count, 1.0f);
 		room_music.MixInto(mix_buf.data(), count, game_level / 100.0f);
 		presses.MixInto(mix_buf.data(), count, 1.0f);
 	}
-	if(av_frame_make_writable(aframe) < 0)
-		return;
-	float *l = reinterpret_cast<float *>(aframe->data[0]);
-	float *r = reinterpret_cast<float *>(aframe->data[1]);
-	for(size_t i = 0; i < count; i++)
+	for(int shape = 0; shape < kShapes; shape++)
 	{
-		l[i] = std::clamp(mix_buf[i * 2], -1.0f, 1.0f);
-		r[i] = std::clamp(mix_buf[i * 2 + 1], -1.0f, 1.0f);
+		if(!video[shape].wanted)
+		{
+			// Nothing of now is heard when somebody takes it again
+			std::lock_guard<std::mutex> locker(audio_mutex);
+			effects[shape].fill = 0;
+			continue;
+		}
+		// All of it is the same on both pictures, except for an alert that shows on one of them
+		std::vector<float> &all = shape_buf;
+		all = mix_buf;
+		{
+			std::lock_guard<std::mutex> locker(audio_mutex);
+			effects[shape].MixInto(all.data(), count, 1.0f);
+		}
+		if(av_frame_make_writable(aframe) < 0)
+			return;
+		float *l = reinterpret_cast<float *>(aframe->data[0]);
+		float *r = reinterpret_cast<float *>(aframe->data[1]);
+		for(size_t i = 0; i < count; i++)
+		{
+			l[i] = std::clamp(all[i * 2], -1.0f, 1.0f);
+			r[i] = std::clamp(all[i * 2 + 1], -1.0f, 1.0f);
+		}
+		aframe->pts = first_sample;
+		const int err = avcodec_send_frame(actx[shape], aframe);
+		if(err < 0 && err != AVERROR(EAGAIN))
+			qCWarning(chiakiGui).noquote() << "Live: the sound encoder failed:" << QString::fromStdString(AvError(err));
+		DrainAudio(shape);
 	}
-	aframe->pts = first_sample;
-	const int err = avcodec_send_frame(actx, aframe);
-	if(err < 0 && err != AVERROR(EAGAIN))
-		qCWarning(chiakiGui).noquote() << "Live: the sound encoder failed:" << QString::fromStdString(AvError(err));
-	DrainAudio();
 }
 
-void Engine::DrainAudio()
+void Engine::DrainAudio(int shape)
 {
 	AVPacket *pkt = av_packet_alloc();
-	while(pkt && avcodec_receive_packet(actx, pkt) >= 0)
+	while(pkt && avcodec_receive_packet(actx[shape], pkt) >= 0)
 	{
 		std::lock_guard<std::mutex> locker(outlets_mutex);
 		for(const auto &o : outlets)
-			o->Offer(pkt, false, actx->time_base);
+		{
+			if(static_cast<int>(o->GetShape()) == shape)
+				o->Offer(pkt, false, actx[shape]->time_base);
+		}
 		av_packet_unref(pkt);
 	}
 	av_packet_free(&pkt);

@@ -7,6 +7,7 @@ QtObject {
     property var placeStates: ({})
     property bool wide: false
     property bool upright: false
+    property bool knowsUpright: false
     property int upload: 0
     property string keyStore: ""
     property string state: ""

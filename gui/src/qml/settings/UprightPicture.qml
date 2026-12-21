@@ -20,6 +20,26 @@ GridLayout {
         Chiaki.live.set(key, value);
     }
 
+    /** The alerts that show on this picture, by name: chosen on the Alerts page, for each kind. */
+    readonly property var alertNames: {
+        const names = [];
+        const values = Chiaki.alerts ? Chiaki.alerts.values : ({});
+        for (const k of Chiaki.alerts ? Chiaki.alerts.kinds : []) {
+            const where = values[k.id + "_where"];
+            if (values[k.id + "_on"] && (where === "upright" || where === "both"))
+                names.push(k.name);
+        }
+        return names;
+    }
+    function openPage(key) {
+        for (let p = up.parent; p; p = p.parent) {
+            if (typeof p.openPage === "function") {
+                p.openPage(key, "", false);
+                return;
+            }
+        }
+    }
+
     columns: beside ? 2 : 1
     columnSpacing: 20
     rowSpacing: 16
@@ -183,7 +203,6 @@ GridLayout {
             Repeater {
                 model: [{ key: "upright_webcams", people: true, title: qsTr("Webcams"), line: qsTr("Everybody's, without who asked to be left out of streams. A picture for who has none.") },
                         { key: "upright_controllers", people: true, title: qsTr("Controllers"), line: qsTr("With every press.") },
-                        { key: "upright_alerts", people: false, title: qsTr("Twitch alerts"), line: qsTr("As on the wide picture, at the top of the game.") },
                         { key: "upright_queue", people: false, title: qsTr("Viewer queue"), line: qsTr("How to get in line, while your queue is on.") },
                         { key: "upright_clear", people: false, title: qsTr("Keep clear of the apps' buttons"), line: qsTr("Faces, alerts and the queue stay out of the shaded parts.") }]
 
@@ -203,6 +222,21 @@ GridLayout {
                         checked: up.values[line.modelData.key] !== false
                         onToggled: up.set(line.modelData.key, checked)
                     }
+                }
+            }
+
+            C.SettingsRow {
+                title: qsTr("Alerts")
+                subtitle: up.alertNames.length === 0 ? qsTr("None shows here, they are on the wide picture. Each kind has its choice under Alerts.")
+                          : up.alertNames.length > 3 ? qsTr("%1 and %2 more show here, at the top of the game.").arg(up.alertNames.slice(0, 2).join(", ")).arg(up.alertNames.length - 2)
+                          : qsTr("%1: shown here, at the top of the game.").arg(up.alertNames.join(", "))
+                keywords: qsTr("upright vertical picture alerts twitch tiktok")
+                textMinimum: 150
+
+                C.PillButton {
+                    small: true
+                    text: qsTr("Alerts")
+                    onClicked: up.openPage("alerts")
                 }
             }
         }

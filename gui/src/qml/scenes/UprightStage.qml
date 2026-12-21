@@ -50,12 +50,13 @@ Item {
         width: parent.width
         height: parent.height - from
         clip: true
-        visible: !stage.preview && Chiaki.live.values.upright_alerts !== false
+        visible: !stage.preview
 
         Loader {
             active: alertPlace.visible
             sourceComponent: StreamAlert {
                 id: alert
+                upright: true
                 readonly property real room: Layout.UPRIGHT_CHAT - alertPlace.at.y
                 readonly property real fit: Math.max(0.6, Math.min(1.35, alertPlace.at.w / Math.max(1, cardWidth), room / Math.max(1, cardHeight)))
                 x: alertPlace.at.x - 960 * fit

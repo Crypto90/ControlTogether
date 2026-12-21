@@ -929,6 +929,7 @@ Item {
         sourceComponent: Component {
             Item {
                 StreamAlert {
+                    anywhere: true
                     // As wide as 16:9 makes it, in the middle
                     readonly property real fit: Math.min(parent.width / 1920, parent.height / 1080)
                     x: (parent.width - 1920 * fit) / 2

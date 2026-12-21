@@ -2,17 +2,22 @@
 
 // Going live to several places at once (gui/src/livestream.cpp), against RTMP servers of our own in this process
 // (FFmpeg's listening RTMP): two shapes, a place refused while the others go on, a new address while live, one
-// taken away, one whose server stops reading, one whose server goes away and comes back. Needs an H.264 encoder.
+// taken away, one whose server stops reading, one whose server goes away and comes back, and an alert heard on one
+// picture alone (which alerts come when: alertlanes.h). Needs an H.264 encoder.
 
+#include "alertlanes.h"
 #include "livestream.h"
 
 #include <QCoreApplication>
 #include <QLoggingCategory>
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <map>
+#include <vector>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -40,6 +45,87 @@ static bool WaitFor(const std::function<bool()> &ok, int ms)
 	return ok();
 }
 
+/**
+ * Reads what a place got (FLV): the FFmpeg the app ships with can only write it. Pictures as H.264 with their
+ * parameter sets at hand, sound as AAC.
+ */
+struct FlvReader
+{
+	enum class Kind { Picture, Sound, Other };
+	AVIOContext *io = nullptr;
+	std::vector<uint8_t> data, video_header, audio_header;
+	int64_t ms = 0;
+	bool key = false;
+
+	bool Open(const std::string &url, const AVIOInterruptCB &interrupt)
+	{
+		AVDictionary *opts = nullptr;
+		av_dict_set(&opts, "listen", "1", 0);
+		const int err = avio_open2(&io, url.c_str(), AVIO_FLAG_READ, &interrupt, &opts);
+		av_dict_free(&opts);
+		uint8_t head[13];
+		return err >= 0 && avio_read(io, head, 13) == 13 && !memcmp(head, "FLV", 3);
+	}
+	~FlvReader() { avio_closep(&io); }
+
+	/** False once the stream has ended. */
+	bool Next(Kind *kind)
+	{
+		uint8_t head[11], size_again[4];
+		if(avio_read(io, head, 11) != 11)
+			return false;
+		data.resize(head[1] << 16 | head[2] << 8 | head[3]);
+		if(!data.empty() && avio_read(io, data.data(), static_cast<int>(data.size())) != static_cast<int>(data.size()))
+			return false;
+		if(avio_read(io, size_again, 4) != 4)
+			return false;
+		ms = head[4] << 16 | head[5] << 8 | head[6] | head[7] << 24;
+		*kind = Kind::Other;
+		if(head[0] == 9 && data.size() > 5)
+		{
+			key = data[0] >> 4 == 1;
+			ms += (data[2] << 16 | data[3] << 8 | data[4]) << 8 >> 8; // signed 24 bit
+			const uint8_t type = data[1];
+			data.erase(data.begin(), data.begin() + 5);
+			if(type == 0)
+				video_header = data;
+			else if(type == 1)
+				*kind = Kind::Picture;
+		}
+		else if(head[0] == 8 && data.size() > 2)
+		{
+			const uint8_t type = data[1];
+			data.erase(data.begin(), data.begin() + 2);
+			if(type == 0)
+				audio_header = data;
+			else
+				*kind = Kind::Sound;
+		}
+		return true;
+	}
+
+	AVCodecContext *Decoder(AVCodecID id, const std::vector<uint8_t> &header) const
+	{
+		const AVCodec *codec = avcodec_find_decoder(id);
+		AVCodecContext *dec = avcodec_alloc_context3(codec);
+		dec->extradata = static_cast<uint8_t *>(av_mallocz(header.size() + AV_INPUT_BUFFER_PADDING_SIZE));
+		memcpy(dec->extradata, header.data(), header.size());
+		dec->extradata_size = static_cast<int>(header.size());
+		if(avcodec_open2(dec, codec, nullptr) < 0)
+			avcodec_free_context(&dec);
+		return dec;
+	}
+	bool Give(AVCodecContext *dec) const
+	{
+		AVPacket *pkt = av_packet_alloc();
+		av_new_packet(pkt, static_cast<int>(data.size()));
+		memcpy(pkt->data, data.data(), data.size());
+		const bool ok = avcodec_send_packet(dec, pkt) >= 0;
+		av_packet_free(&pkt);
+		return ok;
+	}
+};
+
 /** A streaming service: takes one stream after the other at its address. */
 struct Server
 {
@@ -52,6 +138,8 @@ struct Server
 	std::atomic<int> streams{ 0 }, pictures{ 0 }, sounds{ 0 }, width{ 0 }, height{ 0 }, ended{ 0 };
 	std::atomic<bool> first_is_key{ true }, in_order{ true }, starts_at_zero{ true };
 	std::atomic<int> longest_gap_ms{ 0 };
+	/** How loud the sound got, percent. */
+	std::atomic<int> loudest{ 0 };
 	std::thread thread;
 
 	explicit Server(int port) : port(port) { thread = std::thread([this] { Main(); }); Sleep(150); }
@@ -63,14 +151,8 @@ struct Server
 	{
 		while(!stop)
 		{
-			AVFormatContext *in = avformat_alloc_context();
-			in->interrupt_callback.callback = &Server::Interrupt;
-			in->interrupt_callback.opaque = this;
-			AVDictionary *opts = nullptr;
-			av_dict_set(&opts, "listen", "1", 0);
-			const int err = avformat_open_input(&in, Url().c_str(), av_find_input_format("flv"), &opts);
-			av_dict_free(&opts);
-			if(err < 0)
+			FlvReader in;
+			if(!in.Open(Url(), AVIOInterruptCB{ &Server::Interrupt, this }))
 			{
 				Sleep(50);
 				continue;
@@ -78,7 +160,8 @@ struct Server
 			streams++;
 			bool any_picture = false;
 			int64_t last_ms = -1, last_picture_ms = -1;
-			AVPacket *pkt = av_packet_alloc();
+			AVCodecContext *hears = nullptr;
+			AVFrame *frame = av_frame_alloc();
 			while(!stop && !hang_up)
 			{
 				if(stuck)
@@ -86,54 +169,63 @@ struct Server
 					Sleep(20);
 					continue;
 				}
-				if(av_read_frame(in, pkt) < 0)
+				FlvReader::Kind kind;
+				if(!in.Next(&kind))
 				{
 					ended++;
 					break;
 				}
-				const AVCodecParameters *par = in->streams[pkt->stream_index]->codecpar;
-				const int64_t ms = av_rescale_q(pkt->pts, in->streams[pkt->stream_index]->time_base, AVRational{ 1, 1000 });
-				if(par->codec_type == AVMEDIA_TYPE_VIDEO)
+				if(kind == FlvReader::Kind::Other)
+					continue;
+				if(kind == FlvReader::Kind::Picture)
 				{
 					if(!any_picture)
 					{
-						if(!(pkt->flags & AV_PKT_FLAG_KEY))
+						if(!in.key)
 							first_is_key = false;
-						if(ms > 200)
+						if(in.ms > 200)
 							starts_at_zero = false;
 						// The size is in the header (its parameter sets)
-						const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
-						AVCodecContext *dec = avcodec_alloc_context3(codec);
-						avcodec_parameters_to_context(dec, par);
-						if(avcodec_open2(dec, codec, nullptr) >= 0 && avcodec_send_packet(dec, pkt) >= 0)
+						AVCodecContext *dec = in.Decoder(AV_CODEC_ID_H264, in.video_header);
+						if(dec && in.Give(dec))
 						{
 							avcodec_send_packet(dec, nullptr);
-							AVFrame *f = av_frame_alloc();
-							if(avcodec_receive_frame(dec, f) >= 0)
+							if(avcodec_receive_frame(dec, frame) >= 0)
 							{
-								width = f->width;
-								height = f->height;
+								width = frame->width;
+								height = frame->height;
 							}
-							av_frame_free(&f);
 						}
 						avcodec_free_context(&dec);
 					}
-					else if(last_picture_ms >= 0 && ms - last_picture_ms > longest_gap_ms)
-						longest_gap_ms = static_cast<int>(ms - last_picture_ms);
+					else if(last_picture_ms >= 0 && in.ms - last_picture_ms > longest_gap_ms)
+						longest_gap_ms = static_cast<int>(in.ms - last_picture_ms);
 					any_picture = true;
-					last_picture_ms = ms;
+					last_picture_ms = in.ms;
 					pictures++;
 				}
 				else
+				{
+					if(!hears)
+						hears = in.Decoder(AV_CODEC_ID_AAC, in.audio_header);
+					if(hears && in.Give(hears))
+					{
+						while(avcodec_receive_frame(hears, frame) >= 0)
+						{
+							const float *l = reinterpret_cast<const float *>(frame->extended_data[0]);
+							for(int i = 0; i < frame->nb_samples; i++)
+								loudest = std::max(loudest.load(), static_cast<int>(std::abs(l[i]) * 100.0f));
+						}
+					}
 					sounds++;
-				if(ms < last_ms - 60)
+				}
+				if(in.ms < last_ms - 60)
 					in_order = false;
-				last_ms = std::max(last_ms, ms);
-				av_packet_unref(pkt);
+				last_ms = std::max(last_ms, in.ms);
 			}
 			hang_up = false;
-			av_packet_free(&pkt);
-			avformat_close_input(&in);
+			av_frame_free(&frame);
+			avcodec_free_context(&hears);
 		}
 	}
 };
@@ -171,6 +263,22 @@ int main(int argc, char **argv)
 	QCoreApplication app(argc, argv);
 	Engine &e = Engine::Get();
 
+	std::printf("which alerts come next\n");
+	{
+		using namespace alertlanes;
+		using V = std::vector<std::size_t>;
+		CHECK((StartNow({}, 0) == V{}));
+		CHECK((StartNow({ kWide, kWide }, 0) == V{ 0 }));
+		// One picture's do not hold up the other's
+		CHECK((StartNow({ kWide, kWide, kUpright }, 0) == V{ 0, 2 }));
+		CHECK((StartNow({ kWide, kUpright }, kWide) == V{ 1 }));
+		CHECK((StartNow({ kUpright, kWide }, kBoth) == V{}));
+		// Both at the same moment, once both are free; nobody passes it
+		CHECK((StartNow({ kBoth, kWide }, 0) == V{ 0 }));
+		CHECK((StartNow({ kBoth, kWide, kUpright }, kWide) == V{}));
+		CHECK((StartNow({ kUpright, kBoth, kWide }, 0) == V{ 0 }));
+	}
+
 	std::printf("two places and an upright one, each picture made once\n");
 	{
 		Server twitch(19471), youtube(19472), tiktok(19473);
@@ -189,6 +297,23 @@ int main(int argc, char **argv)
 		CHECK(s.frames < static_cast<uint64_t>(twitch.pictures + tiktok.pictures) + 60);
 		CHECK(s.kbps > 0 && !s.encoder.empty());
 
+		std::printf("an alert that shows on one picture is heard there alone\n");
+		std::vector<int16_t> tone(48000);
+		for(size_t i = 0; i < tone.size(); i++)
+			tone[i] = static_cast<int16_t>(16000.0 * std::sin(2.0 * M_PI * 440.0 * static_cast<double>(i) / 48000.0));
+		e.PushEffects(tone.data(), tone.size(), 1, 48000, 1u << static_cast<int>(Shape::Upright));
+		CHECK(WaitFor([&] { return tiktok.loudest > 30; }, 5000));
+		Sleep(1500);
+		CHECK(twitch.loudest < 3 && youtube.loudest < 3);
+		tiktok.loudest = 0;
+		e.PushEffects(tone.data(), tone.size(), 1, 48000, 1u << static_cast<int>(Shape::Wide));
+		CHECK(WaitFor([&] { return twitch.loudest > 30 && youtube.loudest > 30; }, 5000));
+		Sleep(1500);
+		CHECK(tiktok.loudest < 3);
+		twitch.loudest = 0;
+		e.PushEffects(tone.data(), tone.size(), 1, 44100);
+		CHECK(WaitFor([&] { return twitch.loudest > 30 && tiktok.loudest > 30; }, 5000));
+
 		std::printf("the upright one is taken away, the others go on\n");
 		e.RemovePlace("tiktok");
 		CHECK(WaitFor([&] { return Of("tiktok") == State::Off && tiktok.ended >= 1; }, 7000));
@@ -200,6 +325,12 @@ int main(int argc, char **argv)
 		std::printf("and comes back while live\n");
 		CHECK(e.SetPlace(At("tiktok", tiktok.Url(), Shape::Upright)));
 		CHECK(WaitFor([&] { return Of("tiktok") == State::Live && tiktok.streams == 2; }, 10000));
+
+		std::printf("switched off and on again at once, while it still says goodbye\n");
+		e.RemovePlace("tiktok");
+		CHECK(e.SetPlace(At("tiktok", tiktok.Url(), Shape::Upright)));
+		CHECK(WaitFor([&] { return tiktok.streams == 3 && Of("tiktok") == State::Live; }, 20000));
+		CHECK(twitch.streams == 1 && youtube.streams == 1);
 
 		const int64_t t = Now();
 		e.Stop();
