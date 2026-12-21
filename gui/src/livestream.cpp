@@ -31,6 +31,8 @@ constexpr int kRate = 48000;
 constexpr size_t kFifoSamples = kRate;           // one second of sound waits at most
 constexpr size_t kPrimeSamples = kRate * 60 / 1000; // start a part once 60 ms are there
 constexpr size_t kMaxSamples = kRate * 400 / 1000;  // more than this waiting: catch up
+constexpr size_t kMaxPages = 32;                    // sounds of web pages at once: a page that makes ever new ones stops here
+constexpr int64_t kPageQuietUs = 10000000;          // a page's sound that has not come for so long is over
 /** More than this waits to be sent: leave pictures out until the connection catches up. */
 constexpr int64_t kMaxBacklogMs = 2500;
 /** Tries before giving up when the server was never reached in the first place. */
@@ -642,6 +644,53 @@ void Engine::PushEffects(const int16_t *pcm, size_t frames, int channels, int ra
 	}
 }
 
+void Engine::PushPage(const std::string &tap, const int16_t *pcm, size_t frames, int rate, float gain, unsigned shapes)
+{
+	if(!running || !pcm || rate < 8000 || rate > 384000 || !(shapes & kEveryShape))
+		return;
+	const int64_t now = NowUs();
+	std::lock_guard<std::mutex> locker(audio_mutex);
+	for(auto it = pages.begin(); it != pages.end();)
+		it = now - it->second.at_us > kPageQuietUs ? pages.erase(it) : std::next(it);
+	auto it = pages.find(tap);
+	if(it == pages.end())
+	{
+		if(pages.size() >= kMaxPages)
+			return;
+		it = pages.emplace(tap, Page()).first;
+		for(Fifo &f : it->second.fifo)
+			f.Reset(kFifoSamples);
+	}
+	Page &page = it->second;
+	page.at_us = now;
+	const double step = static_cast<double>(rate) / kRate;
+	for(int shape = 0; shape < kShapes; shape++)
+	{
+		if(!(shapes & (1u << shape)) || !video[shape].wanted)
+			continue;
+		Fifo &to = page.fifo[shape];
+		for(size_t i = 0; i < frames; i++)
+		{
+			const float l = pcm[i * 2] / 32768.0f * gain;
+			const float r = pcm[i * 2 + 1] / 32768.0f * gain;
+			if(rate == kRate)
+			{
+				to.WriteSample(l, r);
+				continue;
+			}
+			while(to.phase < 1.0)
+			{
+				const float t = static_cast<float>(to.phase);
+				to.WriteSample(to.last[0] + (l - to.last[0]) * t, to.last[1] + (r - to.last[1]) * t);
+				to.phase += step;
+			}
+			to.phase -= 1.0;
+			to.last[0] = l;
+			to.last[1] = r;
+		}
+	}
+}
+
 void Engine::PushMusic(const int16_t *pcm, size_t frames)
 {
 	if(!running || !pcm)
@@ -761,6 +810,7 @@ bool Engine::Start(const Config &new_config)
 		room_music.Reset(kFifoSamples);
 		// The controller presses come at their output's pace, as the room's music does
 		presses.Reset(kFifoSamples);
+		pages.clear();
 	}
 	frames = 0;
 	held_up = 0;
@@ -1088,14 +1138,18 @@ void Engine::EncodeAudio(int64_t first_sample)
 			// Nothing of now is heard when somebody takes it again
 			std::lock_guard<std::mutex> locker(audio_mutex);
 			effects[shape].fill = 0;
+			for(auto &p : pages)
+				p.second.fifo[shape].fill = 0;
 			continue;
 		}
-		// All of it is the same on both pictures, except for an alert that shows on one of them
+		// All of it is the same on both pictures, except for an alert or a web page that shows on one of them
 		std::vector<float> &all = shape_buf;
 		all = mix_buf;
 		{
 			std::lock_guard<std::mutex> locker(audio_mutex);
 			effects[shape].MixInto(all.data(), count, 1.0f);
+			for(auto &p : pages)
+				p.second.fifo[shape].MixInto(all.data(), count, 1.0f);
 		}
 		if(av_frame_make_writable(aframe) < 0)
 			return;

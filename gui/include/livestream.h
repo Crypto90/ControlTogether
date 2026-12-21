@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -189,6 +190,12 @@ class Engine
 		 * output plays it. Any thread.
 		 */
 		void PushPresses(const int16_t *pcm, size_t frames);
+		/**
+		 * The sound of a web page in the stream (websources.h) as it comes, in pieces of about 40 ms: 16 bit stereo at
+		 * its level. `tap`: which of the page's sounds, as several can play at once; each keeps its own pace.
+		 * `shapes`: the pictures the page shows on, whose places hear it. Any thread.
+		 */
+		void PushPage(const std::string &tap, const int16_t *pcm, size_t frames, int rate, float gain, unsigned shapes);
 		/** Loudness of each part in the stream, percent (0..200). */
 		void SetLevels(int game_percent, int voices_percent, int mic_percent);
 
@@ -278,6 +285,14 @@ class Engine
 		Fifo music;
 		Fifo room_music;
 		Fifo presses;
+		/** One sound of a web page: heard by the places of each picture it shows on. */
+		struct Page
+		{
+			Fifo fifo[kShapes];
+			/** When it last came, on our own clock: forgotten once it has been quiet for a while. */
+			int64_t at_us = 0;
+		};
+		std::map<std::string, Page> pages;
 		std::atomic<int> game_level{100};
 		std::atomic<int> voices_level{100};
 		std::atomic<int> mic_level{100};
