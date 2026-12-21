@@ -462,6 +462,7 @@ final class LiveStream: ObservableObject {
         let page = LivePage(.stage, shape: shape, follows: !leads)
         let part = Part(picture: picture, page: page)
         page.onMessage = { [weak self, weak part] m in if let part { self?.stageMessage(part, m) } }
+        page.pixels = CGSize(width: picture.width, height: picture.height)
         picture.stage = page.view
         picture.covered = covers
         mediaLock.lock()

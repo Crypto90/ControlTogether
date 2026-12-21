@@ -222,7 +222,9 @@ enum LivePlaces {
             case "live": return "Live · \(now.kbps) kbit/s" + (now.dropped > 0 ? " · \(now.dropped) left out" : "")
             case "connecting": return "Connecting…"
             case "reconnecting": return "Connecting again…"
-            case "failed", "missing": return (now.error.isEmpty ? "Did not work" : now.error) + (onAir > 0 ? " The others stay live." : "")
+            case "failed", "missing":
+                let why = now.error.isEmpty ? "Did not work" : now.error
+                return onAir > 0 ? (why.hasSuffix(".") ? why : why + ".") + " The others stay live." : why
             default: break
             }
         }

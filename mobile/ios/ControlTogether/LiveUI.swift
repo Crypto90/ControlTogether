@@ -16,15 +16,12 @@ struct LiveLayer: View {
 
     var body: some View {
         GeometryReader { geo in
-            let w = min(geo.size.width, geo.size.height * 16 / 9)
             ZStack {
                 ForEach(live.stages, id: \.self) { page in
-                    // The upright one as large as its picture, 1080 x 1920 of the screen's pixels, though it does not fit
-                    // on a phone held across: it would be drawn too coarsely there, and nobody sees it here
-                    let size = page.shape == .upright ? CGSize(width: 1080 / displayScale, height: 1920 / displayScale)
-                        : CGSize(width: max(160, w), height: max(90, w * 9 / 16))
+                    // As large as its picture in the screen's own pixels, though an upright one does not fit on a phone held
+                    // across: LivePicture draws it pixel by pixel then, and nobody sees it here
                     LivePageView(page: page)
-                        .frame(width: size.width, height: size.height)
+                        .frame(width: page.pixels.width / displayScale, height: page.pixels.height / displayScale)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }

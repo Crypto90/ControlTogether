@@ -130,6 +130,7 @@ private func checkPlaces() {
     same("Connecting…", line(LivePlaceNow(state: "connecting")))
     same("Connecting again…", line(LivePlaceNow(state: "reconnecting")))
     same("The server refused the stream key. The others stay live.", line(LivePlaceNow(state: "failed", error: "The server refused the stream key."), onAir: 1))
+    same("Needs its stream key. The others stay live.", line(LivePlaceNow(state: "missing", error: "Needs its stream key"), onAir: 1))
     same("Did not work", line(LivePlaceNow(state: "failed")))
     same("Needs its stream key", line(nil, needs: "Needs its stream key"))
     same("Upright · ready", line(nil))

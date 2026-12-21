@@ -197,6 +197,9 @@ final class LivePicture {
                 // UIKit draws with its origin at the top
                 ctx.translateBy(x: 0, y: CGFloat(height))
                 ctx.scaleBy(x: 1, y: -1)
+                // As large as the picture (LiveLayer sees to it): each pixel as it is. Fitting it would take three times as long
+                let scale = stage.traitCollection.displayScale
+                if abs(stage.bounds.width * scale - CGFloat(width)) < 1, abs(stage.bounds.height * scale - CGFloat(height)) < 1 { ctx.interpolationQuality = .none }
                 UIGraphicsPushContext(ctx)
                 stage.drawHierarchy(in: CGRect(x: 0, y: 0, width: width, height: height), afterScreenUpdates: false)
                 UIGraphicsPopContext()

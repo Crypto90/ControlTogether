@@ -145,6 +145,8 @@ final class LivePage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UI
 
     /// A stage: the upright picture's page; the second of a stream that has both, which draws what the other says.
     let shape: LiveShape
+    /// Its picture's size in pixels (LiveLayer shows the page as large).
+    var pixels = CGSize(width: 1280, height: 720)
     private let follows: Bool
 
     init(_ kind: Kind, shape: LiveShape = .wide, follows: Bool = false, inSettings: Bool = false, hash: String = "") {
