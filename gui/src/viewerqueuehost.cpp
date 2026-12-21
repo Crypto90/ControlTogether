@@ -240,6 +240,8 @@ QByteArray ViewerQueueHost::Word() const
 	w[QStringLiteral("ends")] = static_cast<qint64>(queue.RoundEndsMs() > now_ms ? queue.RoundEndsMs() - now_ms : 0);
 	w[QStringLiteral("open")] = s.open;
 	w[QStringLiteral("only_twitch")] = s.twitch_only;
+	// "!join CODE" is read where the streamer is logged in to Twitch: without it the pages show no code
+	w[QStringLiteral("chat")] = !room.twitch.isEmpty();
 	QJsonArray playing;
 	for(const coplay::QueueEntry *e : queue.Players())
 		playing.append(QString::fromStdString(e->Shown()));
@@ -664,6 +666,7 @@ void ViewerQueueGuest::Post(const QString &action, bool first)
 		state[QStringLiteral("endsMs")] = about.value(QStringLiteral("ends")).toInt();
 		state[QStringLiteral("count")] = about.value(QStringLiteral("count")).toInt();
 		state[QStringLiteral("onlyTwitch")] = about.value(QStringLiteral("only_twitch")).toBool();
+		state[QStringLiteral("chat")] = about.value(QStringLiteral("chat")).toBool(true);
 		state[QStringLiteral("playing")] = line.value(QStringLiteral("playing")).toVariant();
 		state[QStringLiteral("next")] = line.value(QStringLiteral("next")).toVariant();
 		emit Changed();

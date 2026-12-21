@@ -855,7 +855,7 @@ FocusScope {
 
                     // The code, until the Twitch name is proven
                     RowLayout {
-                        visible: !queueCard.over && !queueCard.q.twitch && !!queueCard.q.code
+                        visible: !queueCard.over && !queueCard.q.twitch && !!queueCard.q.code && queueCard.q.chat !== false
                         Layout.fillWidth: true
                         spacing: 10
                         Label {

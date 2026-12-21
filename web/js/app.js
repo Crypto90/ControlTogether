@@ -1457,7 +1457,7 @@ function renderQueue(problem = '') {
 
   if (!over) {
     // The code proves the Twitch name: shown until the streamer's app heard it
-    if (!q.twitch && q.code) {
+    if (!q.twitch && q.code && q.chat !== false) {
       const step = el('div', 'queue-step');
       step.append(el('p', 'queue-step-title', `Type this in ${host}'s Twitch chat`));
       const row = el('div', 'queue-code');

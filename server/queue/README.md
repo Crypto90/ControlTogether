@@ -60,7 +60,8 @@ and `"ok":false` with a `code` (`gone`: no such queue any more, `closed`: nobody
 
 The first `open` or `sync` with a token makes the queue that token's; nobody else speaks for it until it
 has been quiet for a minute. The streamer's `state` holds `title`, `host`, `twitch`, `seats`, `round`,
-`ends` (milliseconds left in the round, 0 without a limit), `open`, `only_twitch`, `count`, `playing`
+`ends` (milliseconds left in the round, 0 without a limit), `open`, `only_twitch`, `chat` (the streamer's app reads
+`!join CODE` in its Twitch chat; without it the pages show no code), `count`, `playing`
 and `next` (names), and `entries`: for each viewer its place `p`, state `s` (`wait`, `next`, `called`,
 `playing`, `missed`, `done`, `removed`), name `n`, `tw` (proven by Twitch chat), rights `r` (`m`, `c`,
 `h` for microphone, webcam, chat, `-` for not), and for a called one its ticket `t` and invite `i`.

@@ -179,6 +179,8 @@ export class QueueWait {
       endsMs: Number.isInteger(about.ends) ? about.ends : 0,
       count: Number.isInteger(about.count) ? about.count : 0,
       onlyTwitch: !!about.only_twitch,
+      // The streamer's app reads "!join CODE" in its chat (older ones did not say: they do)
+      chat: about.chat !== false,
       playing: Array.isArray(line.playing) ? line.playing.filter((n) => typeof n === 'string') : [],
       next: Array.isArray(line.next) ? line.next.filter((n) => typeof n === 'string') : [],
       error: '',

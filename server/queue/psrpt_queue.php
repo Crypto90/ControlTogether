@@ -490,7 +490,7 @@ if ($you['state'] === 'called' && is_string($word['t'] ?? null) && is_string($wo
 }
 $about = [];
 foreach (['title' => 'string', 'host' => 'string', 'twitch' => 'string', 'seats' => 'integer', 'round' => 'integer',
-    'ends' => 'integer', 'open' => 'boolean', 'only_twitch' => 'boolean', 'count' => 'integer'] as $key => $type) {
+    'ends' => 'integer', 'open' => 'boolean', 'only_twitch' => 'boolean', 'chat' => 'boolean', 'count' => 'integer'] as $key => $type) {
     if (isset($state[$key]) && gettype($state[$key]) === $type) {
         $about[$key] = $state[$key];
     }
