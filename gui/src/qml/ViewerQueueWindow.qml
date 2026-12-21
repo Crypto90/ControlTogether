@@ -27,6 +27,8 @@ Window {
     readonly property string hostName: q.hostName || qsTr("the host")
     readonly property var playing: q.playing || []
     readonly property var line: q.line || []
+    /** How many wait: who runs the host's queue gets at most the first 100 of the line. */
+    readonly property int waiting: Math.max(line.length, q.lineCount || 0)
 
     // Copies any text: a text item is the one thing in QML that reaches the clipboard
     TextEdit {
@@ -489,7 +491,7 @@ Window {
                                 wrapMode: Text.WordWrap
                                 font.pixelSize: 13
                                 color: C.Theme.textDim
-                                text: win.line.length === 0 ? qsTr("Nobody yet. As soon as somebody is in line, they are called.")
+                                text: win.waiting === 0 ? qsTr("Nobody yet. As soon as somebody is in line, they are called.")
                                                             : qsTr("Calling the first ones…")
                             }
                             Repeater {
@@ -506,8 +508,8 @@ Window {
                                 C.PillButton {
                                     kind: "brand"
                                     iconName: "skip"
-                                    enabled: win.line.length > 0 || win.playing.length > 0
-                                    text: win.line.length > 0 ? qsTr("Round over: next %1").arg(Math.min(win.q.seats || 1, win.line.length))
+                                    enabled: win.waiting > 0 || win.playing.length > 0
+                                    text: win.waiting > 0 ? qsTr("Round over: next %1").arg(Math.min(win.q.seats || 1, win.waiting))
                                                               : qsTr("Round over")
                                     onClicked: win.session.coplayQueueRoundOver()
                                 }
@@ -549,10 +551,10 @@ Window {
                                 font.pixelSize: 14
                                 font.weight: Font.ExtraBold
                                 color: C.Theme.text
-                                text: qsTr("In line") + "  ·  " + win.line.length + (win.q.subscribersFirst ? " · " + qsTr("subscribers and VIPs first") : "")
+                                text: qsTr("In line") + "  ·  " + win.waiting + (win.q.subscribersFirst ? " · " + qsTr("subscribers and VIPs first") : "")
                             }
                             Text {
-                                visible: win.line.length === 0
+                                visible: win.waiting === 0
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
                                 font.pixelSize: 13

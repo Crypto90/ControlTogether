@@ -304,18 +304,22 @@ export class LiveScenes {
     const roomLink = hosting ? room.link || '' : '';
     d.joinLink = !!roomLink;
     // The viewer queue (docs/viewer-queue.md, the host state's "queue" as room.queue): its link, how to get in line,
-    // who plays and who is next. The phones do not read Twitch chat: no !join here
-    const queue = hosting && room.queue && room.queue.on && room.queue.link ? room.queue : null;
+    // who plays and who is next. The phones do not read Twitch chat: no !join here. Also on the stream of a guest the
+    // host lets run its queue (the guest state's "queue", "remote"): "Play with" that guest, whose viewers they are,
+    // on the host's own stream too ("managerName")
+    const queue = (hosting || (room.queue && room.queue.remote)) && room.queue && room.queue.on && room.queue.link ? room.queue : null;
     d.queue = {};
     if (queue) {
       const line = Array.isArray(queue.line) ? queue.line : [];
       const next = line.slice(0, 3).map((e) => String(e.name || ''));
+      const waiting = Math.max(line.length, Number(queue.lineCount) | 0);
+      const runner = queue.remote ? ownName : queue.managerName;
       d.queue = {
-        title: `Play with ${hostForSteps}`,
+        title: `Play with ${runner || hostForSteps}`,
         seats: Number(queue.seats) | 0,
         playing: (Array.isArray(queue.playing) ? queue.playing : []).map((e) => String(e.name || '')),
         next,
-        more: Math.max(0, line.length - next.length),
+        more: Math.max(0, waiting - next.length),
         then: 'Keep the page open: it joins by itself when it is your turn',
       };
     }
