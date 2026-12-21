@@ -1258,7 +1258,7 @@ FocusScope {
                 // Twitch alerts: what is up now and waiting, and a pause
                 DockButton {
                     id: alertsButton
-                    readonly property int waiting: Chiaki.alerts ? Chiaki.alerts.waiting + (Chiaki.alerts.current.kind ? 1 : 0) : 0
+                    readonly property int waiting: Chiaki.alerts ? Chiaki.alerts.pending : 0
                     visible: !!Chiaki.twitch && Chiaki.twitch.state === "logged_in"
                     iconName: "heart"
                     text: waiting > 0 ? qsTr("Alerts · %1").arg(waiting) : qsTr("Alerts")
@@ -1275,7 +1275,7 @@ FocusScope {
                         background: PlayTogetherBar.MenuGround {}
 
                         PlayTogetherBar.MenuEntry {
-                            enabled: !!Chiaki.alerts && !!Chiaki.alerts.current.kind
+                            enabled: !!Chiaki.alerts && Chiaki.alerts.showing
                             iconName: "forward"
                             text: qsTr("Skip this alert")
                             onTriggered: Chiaki.alerts.skip()

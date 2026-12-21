@@ -41,6 +41,8 @@ class LiveController : public QObject
 	/** A picture a place that is switched on takes: "wide" and "upright". */
 	Q_PROPERTY(bool wide READ wide NOTIFY placesChanged)
 	Q_PROPERTY(bool upright READ upright NOTIFY placesChanged)
+	/** Whether one of the places takes the upright picture, on or off now: only then alerts ask where to show. */
+	Q_PROPERTY(bool knowsUpright READ knowsUpright NOTIFY placesChanged)
 	/** What all places switched on take together, kbit/s with the sound. */
 	Q_PROPERTY(int upload READ upload NOTIFY placesChanged)
 	/** Where the key is kept ("the macOS keychain"); empty: in memory until the app quits. */
@@ -72,6 +74,7 @@ class LiveController : public QObject
 		QVariantMap placeStates() const { return place_states; }
 		bool wide() const { return HasShape(QStringLiteral("wide")); }
 		bool upright() const { return HasShape(QStringLiteral("upright")); }
+		bool knowsUpright() const;
 		int upload() const;
 		QString keyStore() const;
 		QString state() const { return current_state; }

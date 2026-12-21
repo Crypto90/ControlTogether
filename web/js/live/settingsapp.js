@@ -12,6 +12,7 @@
 import { http, on, pick, post } from './bridge.js';
 import { LiveSettings } from './store.js';
 import { KIND_NAMES, LiveAlerts } from './alerts.js';
+import { readPlaces } from './places.js';
 import { ELEMENTS, TwitchElements } from './elements.js';
 import { EVENT_NAMES, TwitchClient } from './twitch.js';
 import { INPUTS, TRIGGERS, ViewerActions } from './actions.js';
@@ -147,7 +148,7 @@ const previews = { alerts: null, twitch: null };
 const hubListeners = { alerts: new Set() };
 const alerts = new LiveAlerts({
   values,
-  onPage: (json) => { for (const fn of hubListeners.alerts) fn('alert', json); },
+  onPage: () => { for (const fn of hubListeners.alerts) fn('alert', JSON.stringify(alerts.page())); },
   onSound: (s) => post({ type: 'sound', src: s.src, volume: s.volume, here: true, stream: false }),
 });
 const elements = new TwitchElements({ values, set, look: () => hudStyle() });
@@ -501,9 +502,28 @@ function alertsPage() {
     dressed.setSubtitle(st.skin && st.skin.on ? 'The look of your stream scenes gives the alerts its card, type, icons and how they come and go, here and in OBS.'
       : 'The look of your stream scenes gives the alerts its colours, here and in OBS.');
   });
+  // Which picture of the stream an alert shows on: asked once a place takes the upright one (AlertsPage.qml)
+  const PICTURES = [['wide', 'Wide'], ['upright', 'Upright'], ['both', 'Both']];
+  const pictureNames = PICTURES.map((p) => p[1]);
+  const twoPictures = () => readPlaces(values).some((p) => p.shape === 'upright');
+  const pictureOf = (id) => Math.max(0, PICTURES.findIndex((p) => p[0] === values(`alerts/${id}_where`)));
+  const allPictures = segmented('Which picture alerts show on', pictureNames, 0, (i) => {
+    for (const k of KIND_NAMES) set(`alerts/${k.id}_where`, PICTURES[i][0]);
+  });
+  const allPicturesRow = row({ title: 'Which picture', controls: [allPictures] });
+  bind(() => {
+    const first = pictureOf(KIND_NAMES[0].id);
+    const shared = KIND_NAMES.every((k) => pictureOf(k.id) === first);
+    allPicturesRow.hidden = !twoPictures();
+    allPictures.set(shared ? first : -1);
+    allPicturesRow.setSubtitle(shared
+      ? 'Wide goes to Twitch and YouTube, upright to phones, as on TikTok. An alert is seen and heard only there. Each kind can have its own choice below.'
+      : 'Each kind has its own choice below. One here sets them all.');
+  });
   const showing = group('Showing them', [
     notConnected('Alerts come from your channel once you log in. Test works without it.'),
     dressed,
+    allPicturesRow,
     row({ title: 'On my screen too', subtitle: 'Besides your stream, the alerts show over the game here, with their sound.',
       switch: switchOf('alerts/on_screen', 'On my screen too') }),
     row({ title: 'Wait during Be right back', subtitle: 'While Be right back or Technical difficulties is on your stream, alerts wait and come after.',
@@ -511,7 +531,7 @@ function alertsPage() {
     row({ title: 'Hidden words', subtitle: 'Hidden in viewers\' names and messages, separated by commas.', controls: [blocked] }),
   ]);
   const chatRow = row({ title: 'Chat sound', controls: [
-    sliderOf('alerts/chat_volume', 'Volume of the chat sound', { min: 0, max: 100, step: 5, format: percent }, () => alerts.playSound('chat', true, false)),
+    sliderOf('alerts/chat_volume', 'Volume of the chat sound', { min: 0, max: 100, step: 5, format: percent }, () => alerts.playSound('chat', true, '')),
     switchOf('alerts/chat_sound', 'Chat sound')] });
   bind(() => {
     const look = (alerts.style && alerts.style.lookSounds) || [];
@@ -531,6 +551,12 @@ function alertsPage() {
   for (const k of KIND_NAMES) {
     const on = switchOf(`alerts/${k.id}_on`, k.name);
     kinds.push(row({ title: k.name, subtitle: k.what, controls: [pill('ghost', 'Test', '', () => testAlert(k.id)), on] }));
+    const picture = segmented(`Which picture ${k.name} shows on`, pictureNames, pictureOf(k.id), (i) => set(`alerts/${k.id}_where`, PICTURES[i][0]));
+    const pictureRow = row({ sub: true, title: 'Shows on', controls: [picture] });
+    bind(() => {
+      pictureRow.hidden = !twoPictures();
+      picture.set(pictureOf(k.id));
+    });
     const lookSound = () => ((alerts.style && alerts.style.lookSounds) || []).includes(k.id);
     const soundValue = () => {
       const v = String(values(`alerts/${k.id}_sound`) || 'app');
@@ -544,14 +570,14 @@ function alertsPage() {
       } else {
         set(`alerts/${k.id}_sound`, v);
       }
-      alerts.playSound(k.id, true, false);
+      alerts.playSound(k.id, true, '');
     });
     const volume = sliderOf(`alerts/${k.id}_volume`, `Volume of ${k.name}`, { min: 0, max: 100, step: 5, format: percent },
-      () => alerts.playSound(k.id, true, false));
+      () => alerts.playSound(k.id, true, ''));
     const soundRow = row({ sub: true, title: 'Sound', controls: [sound, volume] });
     const secondsRow = row({ sub: true, title: 'On screen for', controls: [sliderOf(`alerts/${k.id}_seconds`, `Time on screen of ${k.name}`,
       { min: 2, max: 20, step: 1, format: (v) => `${v} s` })] });
-    const parts = [soundRow, secondsRow];
+    const parts = [pictureRow, soundRow, secondsRow];
     let minRow = null;
     if (k.hasMin) {
       const f = numberField(k.minName, values(`alerts/${k.minKey}`), (n) => set(`alerts/${k.minKey}`, n));

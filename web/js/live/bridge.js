@@ -94,6 +94,8 @@
 //   page -> app
 //   {type:'sound', ..., stream: bool}   stream false: only here (the chat sound when "Also on stream" is
 //                                       off, a Test or a slider in the settings); default true
+//   {type:'sound', ..., on: 'wide'|'upright'|'both'}  since 1.4.3: which picture's places hear it (an alert is
+//                                       heard where it shows); left out or "both": all of them
 //   {type:'music', src, fallback, shuffle, volume}  fallback: the scene's own track (builtin:music-<scene>
 //                                       or the look's) when none of the player's files can be played
 //   {type:'viewer', buttons, l2, r2, lx, ly, rx, ry, ms}  the whole controller state of the action (the
@@ -177,7 +179,8 @@
 //   an upright page -> app
 //     {type:'upright-game', x, y, w, h, whole, blurred, zoom, fx, fy}  where the app draws the game, 0..1 of the
 //                               picture, at start and at each change. Not whole: cut to the place's shape, zoom 1..2,
-//                               fx, fy: which part (0 left/top .. 1 right/bottom). blurred: the same picture under
+//                               fx, fy: the middle of the part that shows, held inside the game (Cut() in
+//                               gui/src/uprightpicture.cpp, uprightCut() in js/live/uprighthud.js). blurred: the same picture under
 //                               all of it, cut to fill, blurred and at 42 % of its light. The game stays under the
 //                               page; a scene (covers) leaves it out as in the wide picture
 //   livesettings.html
@@ -194,8 +197,9 @@
 //                               shape: "wide"|"upright", server}]; "" : the app makes it once from live/service,
 //                               live/server and the kept key, and writes it back
 //     live/upright_quality "1080p30" ("720p30", "1080p60"); live/upright_kbps 0 (0: 2500, 4000, 6000)
-//     the pages' own: live/upright_layout "friends" ("whole", "game"), live/upright_webcams, _controllers, _alerts,
-//     _queue, _clear (true), live/upright_x, _y 50, live/upright_zoom 100; looks/upright {look id: {x, top}}
+//     the pages' own: live/upright_layout "friends" ("whole", "game"), live/upright_webcams, _controllers, _queue,
+//     _clear (true), live/upright_x, _y 50, live/upright_zoom 100; looks/upright {look id: {x, top}},
+//     alerts/<kind>_where "wide" ("upright", "both"): the picture an alert shows on, once live/places has an upright one
 //
 // ---- frames: live.html and livesettings.html hold livescene.html, livealerts.html and livetwitch.html,
 //   the desktop's OBS pages copied at build time into web/live/obs/: gui/res/overlay/{scene,alerts,

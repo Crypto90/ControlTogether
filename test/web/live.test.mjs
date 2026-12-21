@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 
 import { clean, money, timeMs, tier, roomLogin } from '../../web/js/live/text.js';
-import { KINDS, LiveAlerts, alertDefaults, soundLevel } from '../../web/js/live/alerts.js';
+import { KINDS, LiveAlerts, alertDefaults, soundLevel, startNow } from '../../web/js/live/alerts.js';
 import { ELEMENTS, TwitchElements, elementDefaults } from '../../web/js/live/elements.js';
 import { LiveScenes, sceneDefaults, Speaker } from '../../web/js/live/scenes.js';
 import { SUBSCRIPTIONS, TwitchClient, form } from '../../web/js/live/twitch.js';
@@ -47,13 +47,13 @@ test("viewers' text: one line, no control characters, hidden words, cut with an 
   assert.equal(roomLogin('no way'), '');
 });
 
-function makeAlerts(extra = {}, scene = 'game') {
+function makeAlerts(extra = {}, scene = 'game', knows = false) {
   const v = values(extra);
   const sounds = [];
   const pages = [];
   let now = 1000;
-  const a = new LiveAlerts({ values: v.get, now: () => now, onSound: (s) => sounds.push(s), onPage: (j) => pages.push(JSON.parse(j)),
-    sceneShown: () => scene });
+  const a = new LiveAlerts({ values: v.get, now: () => now, onSound: (s) => sounds.push(s), onPage: () => pages.push(JSON.parse(JSON.stringify(a.page()))),
+    sceneShown: () => scene, knowsUpright: () => knows });
   return { a, sounds, pages, v, tick: (ms) => { now += ms; a.tick(); }, setScene: (s) => { scene = s; } };
 }
 
@@ -67,7 +67,7 @@ test('alerts come one after the other, with the desktop words, sounds and times'
   assert.equal(a.shown.initial, 'L');
   assert.equal(a.shown.seconds, 6);
   assert.equal(a.queue.length, 1);
-  assert.deepEqual(sounds[0], { src: 'builtin:follow', volume: 64, here: false, stream: true });
+  assert.deepEqual(sounds[0], { src: 'builtin:follow', volume: 64, here: false, stream: true, on: 'wide' });
   const p = pages[pages.length - 1];
   assert.equal(p.waiting, 1);
   assert.equal(p.next[0].icon, 'gem');
@@ -111,12 +111,60 @@ test('alerts: a Test shows a kind that is off and is heard here; sounds follow t
   assert.equal(a.shown.kind, 'poll');
   assert.equal(a.shown.test, true);
   assert.equal(a.shown.detail, 'Warden · Hydra · Mimic');
-  assert.deepEqual(sounds[0], { src: 'own:mine.ogg', volume: 40, here: true, stream: true });
+  assert.deepEqual(sounds[0], { src: 'own:mine.ogg', volume: 40, here: true, stream: true, on: 'wide' });
   assert.equal(a.values('alerts/poll_on'), false, 'the setting stays as it was');
   v.set('alerts/follow_sound', 'none');
   assert.equal(soundLevel(v.get, 'follow'), 0);
   assert.equal(a.soundSrc('follow'), '');
   assert.equal(a.soundSrc('chat'), 'builtin:chat');
+  a.runTimer(false);
+});
+
+test('alerts: which picture each kind shows on, one after the other on each, both at the same moment', () => {
+  // The same cases as alertlanes.h's in test/livestream.cpp
+  assert.deepEqual(startNow([], 0), []);
+  assert.deepEqual(startNow([1, 1], 0), [0]);
+  assert.deepEqual(startNow([1, 1, 2], 0), [0, 2]);
+  assert.deepEqual(startNow([1, 2], 1), [1]);
+  assert.deepEqual(startNow([2, 1], 3), []);
+  assert.deepEqual(startNow([3, 1], 0), [0]);
+  assert.deepEqual(startNow([3, 1, 2], 1), []);
+  assert.deepEqual(startNow([2, 3, 1], 0), [0]);
+
+  const { a, sounds, tick } = makeAlerts({ 'alerts/raid_where': 'upright', 'alerts/bits_where': 'both' }, 'game', true);
+  const name = (shape) => a.page(shape).current.name || '';
+  a.onTwitchEvent('channel.follow', { user_name: 'one' });
+  a.onTwitchEvent('channel.raid', { from_broadcaster_user_name: 'two', viewers: 9 });
+  assert.equal(name('wide'), 'one', "Twitch's on the wide picture");
+  assert.equal(name('upright'), 'two', 'a raid where it was sent');
+  assert.deepEqual(sounds.map((s) => s.on), ['wide', 'upright']);
+  a.onTwitchEvent('channel.cheer', { user_name: 'three', bits: 500 });
+  a.onTwitchEvent('channel.follow', { user_name: 'four' });
+  assert.equal(a.page('wide').waiting, 2);
+  assert.equal(a.page('upright').waiting, 1);
+  assert.equal(a.pending(), 4);
+  tick(6000);
+  assert.equal(name('wide'), '', 'free, but the one for both waits for the upright picture and is not passed');
+  assert.equal(name('upright'), 'two');
+  tick(a.lanes[1].ms);
+  assert.equal(name('wide'), 'three');
+  assert.equal(name('upright'), 'three');
+  assert.equal(a.pending(), 2);
+  assert.equal(sounds.length, 3, 'one sound for both');
+  assert.equal(sounds[2].on, 'both');
+  a.skip();
+  assert.equal(name('wide'), 'four');
+  assert.equal(name('upright'), '');
+  a.clear();
+  assert.equal(a.pending(), 0);
+  a.runTimer(false);
+});
+
+test('alerts: without an upright picture in the stream all of them show on the wide one', () => {
+  const { a } = makeAlerts({ 'alerts/follow_where': 'upright' });
+  a.onTwitchEvent('channel.follow', { user_name: 'one' });
+  assert.equal(a.page('wide').current.name, 'one');
+  a.clear();
   a.runTimer(false);
 });
 
@@ -127,7 +175,7 @@ test('alerts: the chat sound at most every 1.5 s, on stream only when wanted', (
   a.onChatMessage();
   a.onChatMessage();
   assert.equal(sounds.length, 1);
-  assert.deepEqual(sounds[0], { src: 'builtin:chat', volume: 48, here: true, stream: true });
+  assert.deepEqual(sounds[0], { src: 'builtin:chat', volume: 48, here: true, stream: true, on: 'both' });
   assert.equal(a.chatCount, 1);
   tick(1500);
   a.onChatMessage();

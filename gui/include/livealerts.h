@@ -28,7 +28,8 @@ class QObject;
  * "N more coming up". Each kind (follow, sub, resub, gift subs, bits, raid, channel
  * points, hype train, poll, prediction, goal, charity, shoutout, ad break) can be
  * switched off, has its own sound, volume, time on screen and a minimum (bits from 100,
- * say), and a Test.
+ * say), and a Test. With an upright picture for phones in the stream (livecontroller.h) each kind
+ * says which picture it shows on, and is heard there: Twitch's need not come up on TikTok.
  *
  * Shown in the app's own live stream (StreamView's live overlay), on the streamer's own
  * screen if wanted, and for OBS as /alerts of the overlay server; the sound goes into
@@ -41,13 +42,21 @@ class LiveAlerts : public QObject
 	Q_PROPERTY(QObject *values READ valuesObject CONSTANT)
 	/** Each kind: {id, name, what, hasMin, minName}. */
 	Q_PROPERTY(QVariantList kinds READ kinds CONSTANT)
-	/** The alert on screen now, empty when there is none; see Make(). */
+	/** The alert on the wide picture now, empty when there is none; see Make(). */
 	Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
 	/** 0..1: how much of its time the current alert has left. */
 	Q_PROPERTY(qreal left READ left NOTIFY leftChanged)
 	Q_PROPERTY(int waiting READ waiting NOTIFY currentChanged)
 	/** The next few waiting: {initial, color, icon, face}. */
 	Q_PROPERTY(QVariantList next READ next NOTIFY currentChanged)
+	/** The same for the upright picture. */
+	Q_PROPERTY(QVariantMap currentUpright READ currentUpright NOTIFY currentChanged)
+	Q_PROPERTY(qreal leftUpright READ leftUpright NOTIFY leftChanged)
+	Q_PROPERTY(int waitingUpright READ waitingUpright NOTIFY currentChanged)
+	Q_PROPERTY(QVariantList nextUpright READ nextUpright NOTIFY currentChanged)
+	/** Whether one is up on any picture, and how many are up or waiting (the stream menu). */
+	Q_PROPERTY(bool showing READ showing NOTIFY currentChanged)
+	Q_PROPERTY(int pending READ pending NOTIFY currentChanged)
 	Q_PROPERTY(bool paused READ paused WRITE setPaused NOTIFY currentChanged)
 	/**
 	 * How the cards look and move, the active look's (docs/stream-scenes.md, "Alerts in a look")
@@ -66,10 +75,18 @@ class LiveAlerts : public QObject
 
 		QObject *valuesObject() { return &map; }
 		QVariantList kinds() const;
-		QVariantMap current() const { return shown; }
-		qreal left() const;
-		int waiting() const { return static_cast<int>(queue.size()); }
-		QVariantList next() const;
+		QVariantMap current() const { return lanes[0].shown; }
+		qreal left() const { return Left(0); }
+		int waiting() const { return Waiting(0); }
+		QVariantList next() const { return Coming(0); }
+		QVariantMap currentUpright() const { return lanes[1].shown; }
+		qreal leftUpright() const { return Left(1); }
+		int waitingUpright() const { return Waiting(1); }
+		QVariantList nextUpright() const { return Coming(1); }
+		bool showing() const { return !lanes[0].shown.isEmpty() || !lanes[1].shown.isEmpty(); }
+		int pending() const;
+		/** Whether the stream has an upright picture at all (a place that takes it): without one, all show on the wide one. */
+		void SetUpright(bool there);
 		bool paused() const { return is_paused; }
 		QVariantMap style() const { return look_style; }
 		void setPaused(bool paused);
@@ -153,15 +170,29 @@ class LiveAlerts : public QObject
 		{
 			QVariantMap data;
 			QString kind;
+			/** The pictures it shows on (alertlanes.h). */
+			int where = 1;
+		};
+		/** What one picture shows now: 0 the wide one, 1 the upright one. */
+		struct Lane
+		{
+			QVariantMap shown;
+			qint64 since_ms = 0;
+			qint64 for_ms = 0;
 		};
 
 		void Store(const QString &key, const QVariant &value);
 		void Push(const QString &kind, QVariantMap data);
+		/** Starts what may start now: the first waiting for each picture that shows none. */
 		void Next();
 		void Tick();
+		int Where(const QString &kind) const;
+		qreal Left(int lane) const;
+		int Waiting(int lane) const;
+		QVariantList Coming(int lane) const;
 		void UpdatePage();
-		/** here: also on this computer; stream: into the stream (and the OBS page). */
-		void PlaySound(const QString &kind, bool here, bool stream);
+		/** here: also on this computer; stream: into the stream, for the places that take these pictures (alertlanes.h; 0: no). */
+		void PlaySound(const QString &kind, bool here, int stream);
 		/** The kind's level now, 0..100, with the master level and mute. */
 		int Level(const QString &kind) const;
 		bool Held() const;
@@ -176,9 +207,8 @@ class LiveAlerts : public QObject
 		QPointer<LiveScenes> scenes;
 		QQmlPropertyMap map;
 		std::deque<Alert> queue;
-		QVariantMap shown;
-		qint64 shown_since_ms = 0;
-		qint64 shown_ms = 0;
+		Lane lanes[2];
+		bool has_upright = false;
 		bool is_paused = false;
 		QTimer timer;
 		quint64 serial = 0;

@@ -371,6 +371,7 @@ BackendBase {
     live: LiveBase {
         state: chiaki.onAir ? "live" : "off"
         live: chiaki.onAir
+        knowsUpright: true
         // where Alex streams: Twitch, wide, and TikTok, upright; a YouTube switched off
         readonly property var all: [
             { id: "twitch", service: "twitch", name: "Twitch", on: true, shape: "wide", server: "", keySaved: true, keyAt: 1766000000000, missing: "" },
@@ -395,7 +396,7 @@ BackendBase {
         // livecontroller.cpp's values, at 1080p and 60 frames a second
         readonly property string layout: chiaki.page.startsWith("upright:") ? (chiaki.page.split(":")[3] || "friends") : "friends"
         values: ({ quality: "1080p60", video_kbps: 0, voices: true, upright_quality: "1080p30", upright_kbps: 0,
-                   upright_layout: layout, upright_webcams: true, upright_controllers: true, upright_alerts: true, upright_queue: true,
+                   upright_layout: layout, upright_webcams: true, upright_controllers: true, upright_queue: true,
                    upright_clear: true, upright_x: 50, upright_y: 50, upright_zoom: 100,
                    // on the Twitch picture the display stays off the stream, whose own copy would stand in front
                    overlays: !chiaki.onAir,
@@ -450,7 +451,14 @@ BackendBase {
         login: chiaki.onAir ? "alex_plays" : ""
         channelLive: chiaki.onAir
     }
-    alerts: AlertsBase {}
+    alerts: AlertsBase {
+        kinds: [{ id: "follow", name: qsTr("Follows"), what: qsTr("Somebody follows your channel.") },
+                { id: "sub", name: qsTr("Subscriptions"), what: qsTr("A new subscriber, or a gifted sub arrives.") },
+                { id: "raid", name: qsTr("Raids"), what: qsTr("Another channel raids yours."), hasMin: true, minKey: "raid_min", minName: qsTr("From this many viewers") }]
+        values: ({ on_screen: false, sound_on: true, sound_volume: 80, chat_sound: true, chat_volume: 60, hold_scenes: true, blocked: "", raid_min: 5,
+                   follow_on: true, follow_volume: 80, follow_seconds: 6, follow_where: "wide", sub_on: true, sub_volume: 80, sub_seconds: 8,
+                   sub_where: "both", raid_on: true, raid_volume: 80, raid_seconds: 8, raid_where: "wide" })
+    }
     twitchElements: TwitchElementsBase {
         active: chiaki.onAir
         // only on the Twitch picture: the others show the display alone, also while arranging

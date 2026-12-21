@@ -26,7 +26,6 @@ export function uprightChoices(values) {
     layout: ['friends', 'whole', 'game'].includes(v('layout')) ? v('layout') : 'friends',
     webcams: v('webcams') !== false,
     controllers: v('controllers') !== false,
-    alerts: v('alerts') !== false,
     queue: v('queue') !== false,
     clear: v('clear') !== false,
     x: Math.min(100, Math.max(0, at(v('x'), 50))),
@@ -42,6 +41,17 @@ export function uprightGame(lay, choices) {
     x: g.x / UPRIGHT_W, y: g.y / UPRIGHT_H, w: g.w / UPRIGHT_W, h: g.h / UPRIGHT_H, whole: lay.whole, blurred: lay.blurred,
     zoom: choices.zoom / 100, fx: choices.x / 100, fy: choices.y / 100,
   };
+}
+
+/**
+ * What of a 16 x 9 game shows in a place of the shape w x h: {x, y, w, h} in its units, as the app cuts it
+ * (Cut() in uprightpicture.cpp). fx, fy: the middle of the part, 0..1, held inside the game.
+ */
+export function uprightCut(w, h, zoom, fx, fy) {
+  const shape = w / Math.max(1, h);
+  const cw = Math.min(16, 9 * shape) / Math.max(1, zoom);
+  const ch = cw / shape;
+  return { x: Math.max(0, Math.min(16 - cw, fx * 16 - cw / 2)), y: Math.max(0, Math.min(9 - ch, fy * 9 - ch / 2)), w: cw, h: ch };
 }
 
 /** How wide a controller is drawn on a tile: a third of a webcam, never tiny, never huge; alone, as the tile lets it. */

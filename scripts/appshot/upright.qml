@@ -13,9 +13,9 @@ Item {
     /** A look for the scenes: its theme as JSON (LiveScenes::theme). */
     property string theme: ""
     onThemeChanged: Chiaki.scenes.theme = JSON.parse(theme)
-    /** An alert that is up: its data as JSON (LiveAlerts::current). */
+    /** An alert that is up: its data as JSON (LiveAlerts::currentUpright). */
     property string alert: ""
-    onAlertChanged: Chiaki.alerts.current = JSON.parse(alert)
+    onAlertChanged: Chiaki.alerts.currentUpright = JSON.parse(alert)
     readonly property string what: parts[1] || "game"
 
     Item {
