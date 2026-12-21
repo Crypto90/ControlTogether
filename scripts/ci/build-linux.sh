@@ -134,6 +134,8 @@ done
 echo "== Going live to several places at once"
 build_appimage/gui/livestream-test > build_appimage/livestream-test.log 2>&1 || { cat build_appimage/livestream-test.log; exit 1; }
 grep -E "checks, 0 failed" build_appimage/livestream-test.log
+echo "== The upright picture of a live stream (skipped without a graphics card, as in a container)"
+build_appimage/gui/uprightpicture-test
 
 echo "== Checking the QML with Qt ${QT_VERSION:-} (docs/releasing.md, \"Checking the QML\")"
 # The Windows build uses this Qt too, and neither build starts the app's window: QML that only a

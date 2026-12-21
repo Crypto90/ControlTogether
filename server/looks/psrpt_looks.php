@@ -525,9 +525,9 @@ function psrpt_looks_worn_id($value, string $list): ?string
  * lets it through, or "", and "accent" its accent colour (#rrggbb, for the app's card of a look not
  * installed yet), or "", and "skin" the skin of skins.json the look was made for, where that skin is not the
  * look's own (a skin of its own, out before the look, or one of a matching set: it keeps its family, item and
- * set), or "".
+ * set), or "", and "upright" which part of its picture stands in a live stream's upright picture, or null.
  *
- * @return array<string, array{id: string, name: string, version: int, from: string, kofi: string, hint: string, accent: string, earned: bool, skin: string}>
+ * @return array<string, array{id: string, name: string, version: int, from: string, kofi: string, hint: string, accent: string, earned: bool, skin: string, upright: ?array{x: float, top: bool}}>
  */
 function psrpt_looks_list(string $dir): array
 {
@@ -558,12 +558,28 @@ function psrpt_looks_list(string $dir): array
             // Earned, never sold (Kindred, of Bring your friends' set): no Ko-fi item, never a supporter key's
             'earned' => ($look['earned'] ?? false) === true,
             'skin' => is_string($look['skin'] ?? null) && preg_match('/^[a-z0-9][a-z0-9-]{0,39}$/', $look['skin']) ? $look['skin'] : '',
+            'upright' => psrpt_looks_upright($look['upright'] ?? null),
         ];
         if ($looks[$id]['earned']) {
             $looks[$id]['kofi'] = '';
         }
     }
     return $looks;
+}
+
+/**
+ * Which part of a look's wide picture stands in the upright picture of a live stream: "x", the part of its width in
+ * the middle (0 to 1), and "top", whether its art hangs from the upper edge; null when looks.json says nothing.
+ *
+ * @return array{x: float, top: bool}|null
+ */
+function psrpt_looks_upright($upright): ?array
+{
+    $x = is_array($upright) ? ($upright['x'] ?? null) : null;
+    if (!is_int($x) && !is_float($x)) {
+        return null;
+    }
+    return ['x' => round(max(0.0, min(1.0, (float) $x)), 3), 'top' => ($upright['top'] ?? false) === true];
 }
 
 /** Lower case words of letters and digits, one space between them and one on each end. */
@@ -710,7 +726,7 @@ function psrpt_looks_show_file(string $dir, string $id, string $show): string
 /**
  * The looks released by now, from looks.json, each with its pack in the folder.
  *
- * @return array<string, array{id: string, name: string, version: int, from: string, size: int, preview: bool, kofi?: string, shows?: list<string>, skin?: string}>
+ * @return array<string, array{id: string, name: string, version: int, from: string, size: int, preview: bool, kofi?: string, shows?: list<string>, skin?: string, upright?: array{x: float, top: bool}}>
  */
 function psrpt_looks_released(string $dir): array
 {
@@ -735,7 +751,8 @@ function psrpt_looks_released(string $dir): array
             + ($look['accent'] !== '' ? ['colors' => ['accent' => $look['accent']]] : [])
             + ($look['earned'] ? ['earned' => true] : [])
             // The skin it was made for, when that skin is not its own (its look's item sells them together)
-            + ($look['skin'] !== '' ? ['skin' => $look['skin']] : []);
+            + ($look['skin'] !== '' ? ['skin' => $look['skin']] : [])
+            + ($look['upright'] !== null ? ['upright' => $look['upright']] : []);
     }
     return $released;
 }

@@ -243,12 +243,12 @@ $hint = 'Paper, string and a windy hill.';
 $set_next = function (array $changes = []) use ($work, $day, $hint): void {
     $looks = [
         ['id' => 'neon-night', 'name' => 'Neon Night', 'version' => 2, 'from' => '2020-01-01', 'kofi' => '70827d3b8c', 'hint' => 'Released long ago.'],
-        ['id' => 'ember', 'name' => 'Ember', 'kofi' => '05630451B1', 'accent' => '#FF7A1A'],
+        ['id' => 'ember', 'name' => 'Ember', 'kofi' => '05630451B1', 'accent' => '#FF7A1A', 'upright' => ['x' => 0.61, 'top' => true, 'more' => 'no']],
         ['id' => 'later', 'name' => 'Later', 'from' => $day(40), 'hint' => 'Further off still.'],
         ['id' => 'no-pack-yet', 'name' => 'No Pack Yet', 'from' => $day(1), 'hint' => 'Its pack is not there.'],
         ['id' => 'no-hint', 'name' => 'No Hint', 'from' => $day(2)],
-        ['id' => 'sky-balloons', 'name' => 'Sky Balloons', 'version' => 7, 'from' => $day(6), 'kofi' => 'f00dcafe42', 'hint' => $hint, 'accent' => '#ab12cd'],
-        ['id' => 'today-look', 'name' => 'Today Look', 'from' => gmdate('Y-m-d'), 'hint' => 'Out today.', 'accent' => 'orange'],
+        ['id' => 'sky-balloons', 'name' => 'Sky Balloons', 'version' => 7, 'from' => $day(6), 'kofi' => 'f00dcafe42', 'hint' => $hint, 'accent' => '#ab12cd', 'upright' => ['x' => 0.123]],
+        ['id' => 'today-look', 'name' => 'Today Look', 'from' => gmdate('Y-m-d'), 'hint' => 'Out today.', 'accent' => 'orange', 'upright' => ['x' => '0.5']],
         ['id' => 'past-look', 'name' => 'Past Look', 'from' => $day(-3), 'hint' => 'Out three days ago.'],
     ];
     foreach ($looks as &$look) {
@@ -292,6 +292,8 @@ check('no version, size, name, id or Ko-fi field in "next"', !array_intersect(ar
 check('the tease goes without the text written into the file', is_string($tease) && strpos($tease, 'tEXt') === false && strlen($tease) < filesize($work . '/looks/sky-balloons-tease.png'), strlen((string) $tease));
 $by_id = array_column($b['looks'] ?? [], null, 'id');
 check('a released look carries its accent colour, in lower case, for its card in the app', (($by_id['ember']['colors'] ?? [])['accent'] ?? '') === '#ff7a1a', $by_id['ember'] ?? null);
+check('a released look says which part of its picture stands upright', ($by_id['ember']['upright'] ?? null) === ['x' => 0.61, 'top' => true], $by_id['ember'] ?? null);
+check('an upright part that is no number is left out, and the next look\'s goes nowhere before its day', !isset($by_id['today-look']['upright']) && strpos($raw, '0.123') === false, $by_id['today-look'] ?? null);
 check('an accent that is not #rrggbb is left out', !isset($by_id['today-look']['colors']), $by_id['today-look'] ?? null);
 check('the next look\'s accent goes nowhere before its day', stripos($raw, 'ab12cd') === false && !isset(((array) $next)['colors']), $next);
 $ids = array_column($b['looks'] ?? [], 'id');

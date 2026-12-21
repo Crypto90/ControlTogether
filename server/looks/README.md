@@ -93,6 +93,10 @@ only there, never to a server of somebody else's.
 - **`accent`** is the look's accent colour, `#rrggbb`: the list hands it to the app as
   `"colors":{"accent":…}` of a released look, so the card of a look not installed yet wears its
   ribbon and glow in its own colour. A look's accent is never sent before its day.
+- **`upright`**, `{"x":0.6,"top":true}`, says which part of the look's wide picture stands in the upright
+  picture of a live stream (docs/live-streaming.md): `x` the part of its width in the middle (0 to 1), `top` that
+  its art hangs from the upper edge. Without it the art stands on the right. Sent for released looks only; a pack
+  may say the same itself (`"upright"` in the `.psrptpack`), which goes before the list.
 - **`<id>-tease.png`** is made by the looks' build with the pack: the look's picture shrunk to at
   most 12 × 7 pixels, a blur of its colours and nothing more. One over 2 KB
   (`PSRPT_LOOKS_TEASE_BYTES`), larger than 12 × 7, or not a PNG is left out.

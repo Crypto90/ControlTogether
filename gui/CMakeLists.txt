@@ -655,6 +655,10 @@ if(COPLAY_ENABLE_TESTS)
 		include/h264encoder.h src/h264encoder.cpp)
 	target_include_directories(livestream-test PRIVATE include)
 	target_link_libraries(livestream-test FFMPEG::avcodec FFMPEG::avformat FFMPEG::avutil Qt::Core)
+	# The game in the stream's upright picture (test/uprightpicture.cpp), drawn on a graphics card; skipped without one
+	add_executable(uprightpicture-test "${CMAKE_SOURCE_DIR}/test/uprightpicture.cpp" include/uprightpicture.h src/uprightpicture.cpp)
+	target_include_directories(uprightpicture-test PRIVATE include)
+	target_link_libraries(uprightpicture-test PkgConfig::LIBPLACEBO)
 	# Clips in the app (test/clips.cpp), with stand-ins for the settings and the session (test/clips/): keeping one,
 	# the kept ones, cutting, its choices, its video, in Qt's own test folders
 	add_executable(clips-test "${CMAKE_SOURCE_DIR}/test/clips.cpp" "${CMAKE_SOURCE_DIR}/test/clips/streamsession.h"

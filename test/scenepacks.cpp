@@ -621,6 +621,14 @@ int main(int argc, char **argv)
 			Check("... installs, and the look has it with its font", scenepacks::Install(folder, pack, &error)
 				&& scenepacks::Look(folder, "brass").value("typeface").toMap().value("scenes").toBool()
 				&& !scenepacks::Look(folder, "brass").value("skinFiles").toMap().value("font").toString().isEmpty(), error);
+			f["upright"] = QJsonObject { { "x", 0.61 }, { "top", true }, { "more", 1 } };
+			Check("a pack says which part of its picture stands upright", Read(f, &pack).isEmpty() && pack.upright.size() == 2
+				&& qAbs(pack.upright.value("x").toDouble() - 0.61) < 1e-9 && pack.upright.value("top").toBool());
+			Check("... and the installed look keeps it", scenepacks::Install(folder, pack, &error)
+				&& scenepacks::Look(folder, "brass").value("upright").toMap().value("top").toBool(), error);
+			Check("... a number out of range is taken back into it, and none at all is no word on it",
+				scenepacks::UprightSpot(QJsonObject { { "x", 7 } }).value("x").toDouble() == 1.0
+				&& scenepacks::UprightSpot(QJsonObject { { "x", "0.5" }, { "top", true } }).isEmpty() && scenepacks::UprightSpot(QJsonValue()).isEmpty());
 			f["typeface"] = QJsonObject { { "scenes", "yes" }, { "case", "smallcaps" }, { "tracking", 40 }, { "size", 3 }, { "weight", 20 } };
 			Read(f, &pack);
 			Check("... out of range or not known falls back", !pack.typeface.value("scenes").toBool() && pack.typeface.value("case") == "none"
@@ -840,7 +848,8 @@ int main(int argc, char **argv)
 			o["ok"] = true;
 			o["looks"] = QJsonArray{
 				QJsonObject{ { "id", "royal-velvet" }, { "name", "Royal Velvet" }, { "from", "2026-11-25" }, { "kofi", "05630451b1" } },
-				QJsonObject{ { "id", "sky-balloons" }, { "name", "Sky Balloons" }, { "from", "2026-12-07" }, { "colors", QJsonObject{ { "accent", "#FF9A55" } } } },
+				QJsonObject{ { "id", "sky-balloons" }, { "name", "Sky Balloons" }, { "from", "2026-12-07" }, { "colors", QJsonObject{ { "accent", "#FF9A55" } } },
+					{ "upright", QJsonObject{ { "x", 0.6 }, { "top", true } } } },
 				QJsonObject{ { "id", "../escape" }, { "name", "Escape" } },
 				QJsonObject{ { "id", "lighthouse" }, { "name", "Lighthouse" }, { "from", "2026-11-30" }, { "kofi", "Not A Code!" }, { "colors", QJsonObject{ { "accent", "red" } } } },
 			};
@@ -851,6 +860,8 @@ int main(int argc, char **argv)
 		const QString tease = QString::fromLatin1(png(12, 7).toBase64());
 		weeklylook::Answer a = answer(QJsonObject{ { "from", "2026-12-14" }, { "hint", "Paper, string and a windy hill." }, { "tease", tease } });
 		Check("the list: well-formed looks, newest first", ids(a.looks) == "sky-balloons lighthouse royal-velvet", ids(a.looks));
+		Check("... with the part of their picture that stands upright, where the list says it",
+			a.looks.value(0).toMap().value("upright").toMap().value("top").toBool() && a.looks.value(1).toMap().value("upright").toMap().isEmpty());
 		Check("... with their day, Ko-fi item and accent where they are right", a.looks.value(0).toMap().value("accent") == "#ff9a55"
 			&& a.looks.value(1).toMap().value("accent").toString().isEmpty() && a.looks.value(1).toMap().value("kofi").toString().isEmpty()
 			&& a.looks.value(2).toMap().value("kofi") == "05630451b1" && a.looks.value(2).toMap().value("from") == "2026-11-25");

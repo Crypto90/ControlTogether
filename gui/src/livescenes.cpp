@@ -1243,6 +1243,15 @@ QVariantMap LiveScenes::theme() const
 	face[QStringLiteral("on")] = !face_family.isEmpty();
 	face[QStringLiteral("family")] = face_family;
 	t[QStringLiteral("typeface")] = face;
+	// Which part of its picture stands in the upright one of a live stream: the pack's own word, or, for one from
+	// before packs said it, the project's list
+	QVariantMap upright = look_map.value(QStringLiteral("upright")).toMap();
+	for(const QVariant &v : store_list)
+	{
+		if(upright.isEmpty() && !look_map.isEmpty() && v.toMap().value(QStringLiteral("id")).toString() == look())
+			upright = v.toMap().value(QStringLiteral("upright")).toMap();
+	}
+	t[QStringLiteral("upright")] = upright;
 	return t;
 }
 
@@ -1512,7 +1521,11 @@ void LiveScenes::refreshStore()
 		bool released = false;
 		for(const QVariant &v : answer.looks)
 			released = released || (!before.isEmpty() && !before.contains(v.toMap().value(QStringLiteral("id")).toString()));
+		const QVariant stood = theme().value(QStringLiteral("upright"));
 		store_list = answer.looks;
+		// The scenes of the look on now stand upright as the list says from here on
+		if(theme().value(QStringLiteral("upright")) != stood)
+			emit lookChanged();
 		store_next.clear();
 		if(!answer.next.isEmpty())
 		{
