@@ -197,7 +197,7 @@ BackendBase {
     // the display lies in the stream window's own scene, as with the Vulkan renderer
     hudInline: true
     // upright:<what>:<people>: as many as asked for, the four of them over again
-    readonly property int crowd: page.startsWith("upright:") ? Number(page.split(":")[2]) || 4 : 4
+    property int crowd: page.startsWith("upright:") ? Number(page.split(":")[2]) || 4 : 4
     readonly property var uprightPlayers: Array.from({ length: crowd }, (_, i) => Object.assign({}, players[i % 4],
         { slot: i, name: i < 4 ? players[i].name : ["Sam", "Ravi", "Lena", "Jo", "Kim", "Toni", "Robin", "Alexandra", "Noa", "Luca", "Charlie", "Max", "Finn"][i - 4],
           you: i === 0, host: i === 0 }))

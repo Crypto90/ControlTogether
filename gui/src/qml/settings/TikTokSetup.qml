@@ -6,8 +6,8 @@ import org.streetpea.chiaking
 import "../controls" as C
 
 // The way to a TikTok stream for somebody who never saw a stream key (LivePlace.qml): open TikTok's own page, copy what
-// it shows, press Paste. The app asks TikTok for nothing and signs in nowhere; who gets a key is TikTok's to say, so
-// there is a way without one too: TikTok's own program with the upright preview's window.
+// it shows, press Paste. The app asks TikTok for nothing and signs in nowhere; who gets a key is TikTok's to say. For
+// the others: TikNova, and TikTok's own program with the upright preview's window.
 Rectangle {
     id: setup
 
@@ -225,21 +225,21 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: qsTr("None there? It works without a key too")
+                    text: qsTr("No key there? Try TikNova")
                     color: C.Theme.textSoft
                     font.pixelSize: 13
                     font.weight: Font.ExtraBold
                 }
 
                 Words {
-                    text: qsTr("Not every account has them; TikTok decides that, and no app can change it. Then use TikTok's own program, TikTok LIVE Studio: in a session, open the stream menu → Go live → Preview → Upright, and add that window as a source in LIVE Studio.")
+                    text: qsTr("Our free program for your TikTok LIVE can get you a server URL and a stream key too, through Streamlabs. It also brings alerts, games your chat plays and many overlays.")
                 }
             }
 
             C.TextLink {
-                text: qsTr("LIVE Studio")
+                text: qsTr("Get TikNova")
                 iconName: "external"
-                onClicked: Qt.openUrlExternally("https://www.tiktok.com/live/studio/download")
+                onClicked: Qt.openUrlExternally("https://github.com/Crypto90/TikNova/releases/latest")
             }
         }
 
@@ -254,21 +254,21 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: qsTr("More for your TikTok LIVE: TikNova")
+                    text: qsTr("Without a key: TikTok LIVE Studio")
                     color: C.Theme.textSoft
                     font.pixelSize: 13
                     font.weight: Font.ExtraBold
                 }
 
                 Words {
-                    text: qsTr("Alerts, games your chat plays, text-to-speech and many overlays, free. A program of its own, also from GamerNova.net.")
+                    text: qsTr("TikTok's own program. In a session, open the stream menu → Go live → Preview → Upright, and add that window there as a source.")
                 }
             }
 
             C.TextLink {
-                text: qsTr("Get TikNova")
+                text: qsTr("LIVE Studio")
                 iconName: "external"
-                onClicked: Qt.openUrlExternally("https://github.com/Crypto90/TikNova/releases/latest")
+                onClicked: Qt.openUrlExternally("https://www.tiktok.com/live/studio/download")
             }
         }
     }

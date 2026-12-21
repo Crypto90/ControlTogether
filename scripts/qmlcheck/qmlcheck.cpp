@@ -44,6 +44,21 @@ class StandInClipView : public QQuickItem
 		QObject *editor = nullptr;
 };
 
+class StandInLivePreviewView : public QQuickItem
+{
+	Q_OBJECT
+	Q_PROPERTY(bool upright MEMBER upright NOTIFY changed)
+	Q_PROPERTY(QSize streamSize MEMBER stream_size NOTIFY changed)
+	Q_PROPERTY(bool showing MEMBER showing NOTIFY changed)
+	public:
+		using QQuickItem::QQuickItem;
+		bool upright = false;
+		QSize stream_size;
+		bool showing = false;
+	signals:
+		void changed();
+};
+
 int main(int argc, char **argv)
 {
 	qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -72,6 +87,7 @@ int main(int argc, char **argv)
 	qmlRegisterUncreatableType<StandInSettings>(uri, 1, 0, "ChiakiSettings", {});
 	qmlRegisterUncreatableType<StandInSession>(uri, 1, 0, "ChiakiSession", {});
 	qmlRegisterType<StandInClipView>(uri, 1, 0, "ClipView");
+	qmlRegisterType<StandInLivePreviewView>(uri, 1, 0, "LivePreviewView");
 
 	QQmlEngine engine;
 	QStringList files;
