@@ -159,6 +159,44 @@
 //   looks/arrived, looks/by_themselves ([ids], the last 200), looks/tell_me (false), looks/auto_install
 //   (true); looks/proven, looks/proofs_needed and scenes/installed_looks are the app's.
 //
+// ---- several places at once, and the upright picture for phones (since 1.4.3)
+//   live.html                   the wide picture, 1920 x 1080: makes things happen ("leads"): scenes, alerts, Twitch,
+//                               viewer actions, music (js/live/lead.js)
+//   live.html?shape=upright     the upright one, 1080 x 1920, alone in a stream without a wide place: leads as well
+//   live.html?shape=upright&follow=1 (or ?follow=1)  the second picture of a stream that has both: draws what the
+//                               leading page says (js/live/follow.js) and posts only ready, want, upright-game and
+//                               the look-* asks. The app opens one page per picture that is wanted.
+//   app -> the leading page     mirrorWanted(bool): a following page is there (say it again when it was loaded anew)
+//                               and, as before, chat, scene, restartCountdown, lobby, alerts, alertTest, twitchToken:
+//                               to the leading page alone
+//   app -> both pages           settings, status, state, inputs, blob, cam, talking, session, gamePicture, view, and
+//     emote(json)               somebody's emote {slot, id, pack, index}, as for hud.html
+//   the leading page -> app -> the following page
+//     {type:'mirror', kind: 'scene'|'alerts'|'twitch', data}  what its frames show (text): the app calls
+//                               ctLive.mirror(kind, data) in the other page, unread
+//   an upright page -> app
+//     {type:'upright-game', x, y, w, h, whole, blurred, zoom, fx, fy}  where the app draws the game, 0..1 of the
+//                               picture, at start and at each change. Not whole: cut to the place's shape, zoom 1..2,
+//                               fx, fy: which part (0 left/top .. 1 right/bottom). blurred: the same picture under
+//                               all of it, cut to fill, blurred and at 42 % of its light. The game stays under the
+//                               page; a scene (covers) leaves it out as in the wide picture
+//   livesettings.html
+//     {type:'secret', name: 'stream-key-<id>', value}  a place's key; the app notes "live/stream-key-<id>_saved" (bool)
+//                               and "live/stream-key-<id>_at" (ms since 1970)
+//     {type:'paste', id, kind: 'key'|'url'}  Paste beside a field: the app reads the clipboard at that press ->
+//                               ctLive.pasted(id, kind, note): a key was kept (it never comes to the page), or, for
+//                               'url', set as the place's server; note: what was wrong with it, "" for nothing
+//     {type:'place-retry', id}  a place that failed or is off while the others are live: try it (again)
+//   status(object)              has more: where ("Twitch and TikTok"), places: {id: {state ("off"|"missing"|
+//                               "connecting"|"live"|"reconnecting"|"failed"), error, kbps, seconds, dropped, reconnects}}
+//   settings the app reads as well
+//     live/places               the places as JSON text: [{id, service: "twitch"|"youtube"|"tiktok"|"other", name, on,
+//                               shape: "wide"|"upright", server}]; "" : the app makes it once from live/service,
+//                               live/server and the kept key, and writes it back
+//     live/upright_quality "1080p30" ("720p30", "1080p60"); live/upright_kbps 0 (0: 2500, 4000, 6000)
+//     the pages' own: live/upright_layout "friends" ("whole", "game"), live/upright_webcams, _controllers, _alerts,
+//     _queue, _clear (true), live/upright_x, _y 50, live/upright_zoom 100; looks/upright {look id: {x, top}}
+//
 // ---- frames: live.html and livesettings.html hold livescene.html, livealerts.html and livetwitch.html,
 //   the desktop's OBS pages copied at build time into web/live/obs/: gui/res/overlay/{scene,alerts,
 //   twitch}.{js,css}, gui/src/qml/scenes/AlertMotion.js as alertmotion.js, gui/res/twitch/*.svg into

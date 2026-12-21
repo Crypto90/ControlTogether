@@ -81,6 +81,14 @@ export function wantSetFiles(fn) {
   return () => listeners.delete(fn);
 }
 
+/** Asks once for the looks server's list: a look's own nameplate somebody wears that the page does not know. */
+export function wantPlates(fn) {
+  if (platesAsked) return;
+  platesAsked = true;
+  if (fn) listeners.add((what) => { if (what === 'plates') fn(); });
+  post({ type: 'look-plates' });
+}
+
 /** Your name and picture as the app said them last, or null before. */
 export function setMe() {
   return me;

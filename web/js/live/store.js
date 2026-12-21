@@ -14,6 +14,10 @@ export function liveDefaults() {
     'live/service': 'twitch', 'live/server': '', 'live/quality': '720p30', 'live/video_kbps': 0, 'live/overlays': true,
     'live/voices': true, 'live/own_mic': true, 'live/game_level': 100, 'live/voices_level': 100, 'live/mic_level': 100,
     'live/leave_me_out': false,
+    // The places of the stream ("" until the app has made it from live/service) and the upright picture
+    'live/places': '', 'live/upright_quality': '1080p30', 'live/upright_kbps': 0, 'live/upright_layout': 'friends',
+    'live/upright_webcams': true, 'live/upright_controllers': true, 'live/upright_alerts': true, 'live/upright_queue': true,
+    'live/upright_clear': true, 'live/upright_x': 50, 'live/upright_y': 50, 'live/upright_zoom': 100,
     // Twitch (TwitchClient)
     'twitch/login': '', 'twitch/user_id': '', 'twitch/show_in_rooms': false,
     // Viewer actions (ViewerActions)

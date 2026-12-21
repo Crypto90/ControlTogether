@@ -9,16 +9,22 @@ const wanted = (location.pathname.split('/')[2] || 'current').toLowerCase();
 // ?demo=1: made-up players and a public room, to set a scene up in OBS without a session
 const demo = new URLSearchParams(location.search).get('demo') === '1';
 const demoStart = Date.now();
+// ?upright=1: the scenes standing upright, 1080 x 1920, for the upright picture of a live stream on a phone
+// (docs/live-streaming.md), as qml/scenes/StreamScene.qml has them
+const upright = new URLSearchParams(location.search).get('upright') === '1';
+const STAGE_W = upright ? 1080 : 1920;
+const STAGE_H = upright ? 1920 : 1080;
+document.documentElement.classList.toggle('upright', upright);
 let data = null;
 let builtKey = '';
 
 // ------------------------------------------------------------------ the stage
 
 function fit() {
-  const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+  const scale = Math.min(window.innerWidth / STAGE_W, window.innerHeight / STAGE_H);
   stage.style.transform = `scale(${scale})`;
-  stage.style.left = `${(window.innerWidth - 1920 * scale) / 2}px`;
-  stage.style.top = `${(window.innerHeight - 1080 * scale) / 2}px`;
+  stage.style.left = `${(window.innerWidth - STAGE_W * scale) / 2}px`;
+  stage.style.top = `${(window.innerHeight - STAGE_H * scale) / 2}px`;
 }
 window.addEventListener('resize', fit);
 fit();
@@ -362,7 +368,7 @@ function updateLobby(d) {
   const have = new Map([...box.children].map((t) => [t.dataset.slot, t]));
   const mode = d.lobbyLayout || 'grid';
   const big = mode === 'one' ? d.lobbyFocus : (mode === 'talker' ? d.speaker : -1);
-  const gap = players.length > 9 ? 18 : 28;
+  const gap = players.length > 9 ? 18 : upright ? 20 : 28;
   const places = lobbyPlaces(players.map((p) => p.slot), box.clientWidth, box.clientHeight, mode, big, gap);
   for (const p of players) {
     let t = have.get(String(p.slot));
@@ -577,7 +583,196 @@ function ending(d) {
   return s;
 }
 
-const SCENES = { starting, lobby, brb, play, difficulties, ending };
+// ------------------------------------------------------------------ the scenes standing upright
+
+// Where the words and the look's picture go: uprightScene() of qml/scenes/UprightLayout.js (and the phones'
+// web/js/live/uprightlayout.js), the same text (test/web/uprightlayout.test.mjs)
+const UPRIGHT_W = 1080;
+const UPRIGHT_H = 1920;
+const UPRIGHT_TOP = 150;
+const UPRIGHT_CHAT = 1180;
+
+// ---- upright scene (shared) begin
+/**
+ * A scene (Starting soon, Just talk, ...) standing upright: `box`, where its words and people go, in the part the apps
+ * leave free; and where the look's wide picture goes, `picture`, cut at the picture's sides. `spot` is the look's own
+ * say, {x, top}: x, which part of the picture's width stands in the middle (0 to 1); top, whether its art hangs from
+ * the upper edge, with the words below it, instead of standing on the right with the words above it.
+ */
+function uprightScene(spot) {
+  const s = spot || {};
+  const at = typeof s.x === 'number' ? Math.min(1, Math.max(0, s.x)) : 0.73;
+  const y = s.top ? 0 : 780;
+  const h = s.top ? 1500 : UPRIGHT_H - y;
+  const w = Math.round(h * 16 / 9);
+  const from = s.top ? 400 : UPRIGHT_TOP + 20;
+  return {
+    top: !!s.top,
+    box: { x: 48, y: from, w: UPRIGHT_W - 96, h: UPRIGHT_CHAT - 40 - from },
+    picture: { x: Math.round(Math.max(UPRIGHT_W - w, Math.min(0, UPRIGHT_W / 2 - at * w))), y: y, w: w, h: h }
+  };
+}
+// ---- upright scene (shared) end
+
+/** The look's own picture of the data, or '' (only what the app serves as one). */
+function lookPicture(d) {
+  const background = (d.theme && d.theme.background) || '';
+  return background.startsWith('/scene/look/background') ? background : '';
+}
+
+/** A scene standing upright: its ground, the look's picture where its spot says, and a body for the words. */
+function standing(d, id) {
+  const at = uprightScene((d.theme && d.theme.upright) || {});
+  const s = el('div', `scene up up-${id}`);
+  const picture = lookPicture(d);
+  if (picture) {
+    const pic = el('div', 'up-pic');
+    pic.style.cssText = `left:${at.picture.x}px;top:${at.picture.y}px;width:${at.picture.w}px;height:${at.picture.h}px`;
+    pic.style.backgroundImage = `url("${picture}")`;
+    // It comes out of the ground where it begins, and goes into it where it ends before the frame does
+    const fade = el('div', at.top ? 'up-fade out' : 'up-fade in');
+    if (at.top) fade.style.top = `${at.picture.h - 520}px`;
+    else fade.style.top = `${at.picture.y}px`;
+    s.append(pic, fade);
+  } else {
+    s.classList.add('glows');
+  }
+  const box = el('div', 'up-box');
+  // A little above the middle: the picture has its own room below
+  const h = at.box.h - (at.top || id === 'lobby' ? 0 : 90);
+  box.style.cssText = `left:${at.box.x}px;top:${at.box.y}px;width:${at.box.w}px;height:${h}px`;
+  const body = el('div', 'up-body');
+  box.append(body);
+  s.append(box);
+  return [s, body];
+}
+
+/** The scene's heading: smaller for a long one of the streamer's own, two lines of about the same length for a middling one. */
+function upTitle(text, cls) {
+  const t = String(text || '');
+  const h = el('h1', cls === undefined ? 'grad' : cls, t);
+  h.style.setProperty('--size', `${t.length > 30 ? 84 : t.length > 18 ? 108 : 128}px`);
+  if (t.length > 16 && t.length <= 30) h.classList.add('narrow');
+  return h;
+}
+
+function upFaces(d, size) {
+  const s = stack(d.players || [], 6);
+  s.classList.add('up-faces');
+  s.style.setProperty('--face', `${size}px`);
+  return s;
+}
+
+function startingUpright(d) {
+  const [s, b] = standing(d, 'starting');
+  b.append(el('div', 'up-label', 'Live in'));
+  const count = el('div', 'up-count', d.countdown);
+  count.dataset.bind = 'countdown';
+  b.append(count, upTitle(d.texts.starting_title));
+  const line = textIf('up-line', d.texts.starting_line);
+  if (line) b.append(line);
+  if (d.players.length) b.append(upFaces(d, 124), el('div', 'up-soft', `${d.players.length} in the room`));
+  return s;
+}
+
+/** The lobby as everywhere, in the free part: its head in large words, its people placed by updateLobby(). */
+function lobbyUpright(d) {
+  const [s, b] = standing(d, 'lobby');
+  const head = el('div', 'up-head');
+  head.append(el('div', 't', d.texts.lobby_title));
+  if (d.texts.lobby_line) head.append(el('div', 's', d.texts.lobby_line));
+  const tiles = el('div', 'tiles');
+  tiles.dataset.lobby = '';
+  b.append(head, tiles);
+  return s;
+}
+
+function brbUpright(d) {
+  const [s, b] = standing(d, 'brb');
+  const pill = el('div', 'pill wait up-pill');
+  const clock = svg(ICON_CLOCK, 35);
+  clock.setAttribute('stroke', '#f5b942');
+  pill.append(clock, document.createTextNode(`Back in about ${d.breakMinutes} min`));
+  b.append(pill, upTitle(d.texts.brb_title));
+  const line = textIf('up-line', d.texts.brb_line);
+  if (line) b.append(line);
+  if (d.players.length) b.append(upFaces(d, 132), el('div', 'up-soft', names(d.players.map((p) => p.name))));
+  return s;
+}
+
+function playUpright(d) {
+  const [s, b] = standing(d, 'play');
+  const queue = d.queue && d.queue.title ? d.queue : null;
+  const address = !!d.joinShown && d.joinMode !== 'invite';
+  b.append(upTitle(queue ? queue.title : d.texts.play_title));
+  // Who watches on a phone cannot scan what the phone shows: the address comes first
+  const card = el('div', 'card brand-card up-address');
+  card.append(el('div', 'k', !address ? 'Want in?' : d.joinMode === 'app' ? 'Get the app' : 'Open in your browser'));
+  const shown = address ? d.joinShown : 'Ask in the chat for an invite';
+  const u = el('div', 'u', shown);
+  // On one line, at most 60 px, however long it is (0.56 em a letter is about the font's width)
+  u.style.fontSize = `${Math.max(30, Math.min(60, Math.floor(912 / (Math.max(1, shown.length) * 0.56))))}px`;
+  card.append(u);
+  const how = queue ? 'Get in line with your name' : address && d.roomTitle ? `Public rooms → “${d.roomTitle}”` : '';
+  if (how) card.append(el('div', 'h', how));
+  b.append(card);
+  if (d.qr) {
+    const row = el('div', 'up-qr');
+    const qr = el('img');
+    qr.src = d.qr;
+    qr.alt = 'QR code to the room';
+    const t = el('div');
+    t.append(el('div', 'a', 'Or scan it'), el('div', 'b', 'from another screen'));
+    row.append(qr, t);
+    b.append(row);
+  }
+  const playing = queue ? queue.playing || [] : [];
+  const next = queue ? queue.next || [] : [];
+  if (playing.length) b.append(el('div', 'up-line small one', `Playing: ${playing.join(', ')}`));
+  else if (d.texts.play_line) b.append(el('div', 'up-line small soft two', d.texts.play_line));
+  if (next.length) b.append(el('div', 'up-line small soft one', `Next: ${next.join(', ')}${queue.more ? ` +${queue.more}` : ''}`));
+  return s;
+}
+
+function difficultiesUpright(d) {
+  const [s, b] = standing(d, 'difficulties');
+  const wifi = svg(ICON_WIFI, 132);
+  wifi.setAttribute('stroke', '#f5b942');
+  b.append(wifi, upTitle(d.texts.difficulties_title));
+  const line = textIf('up-line', d.texts.difficulties_line);
+  if (line) b.append(line);
+  const rows = el('div', 'card up-rows');
+  for (const r of d.connection || []) {
+    const row = el('div', 'state-row');
+    row.append(el('span', `dot ${r.tone}`), el('div', 'w', r.what), el('div', `s ${r.tone}`, r.state));
+    rows.append(row);
+  }
+  b.append(rows);
+  const foot = textIf('up-line small soft', d.texts.difficulties_footer);
+  if (foot) b.append(foot);
+  return s;
+}
+
+function endingUpright(d) {
+  const [s, b] = standing(d, 'ending');
+  b.append(upTitle(d.texts.ending_title));
+  if (d.game) b.append(el('div', 'up-line', `We played ${d.game}`));
+  const stats = el('div', 'up-stats');
+  for (const [l, v] of [['Together for', d.togetherText], ['Players', d.seenCount]]) {
+    const c = el('div', 'card');
+    c.append(el('div', 'l', l), el('div', 'v', v));
+    stats.append(c);
+  }
+  b.append(stats);
+  if (d.players.length) b.append(upFaces(d, 132));
+  if (d.seenNames && d.seenNames.length) b.append(el('div', 'up-line small two', `Played by ${names(d.seenNames)}`));
+  if (d.nextLine) b.append(el('div', 'up-line next', d.nextLine));
+  return s;
+}
+
+const SCENES = upright
+  ? { starting: startingUpright, lobby: lobbyUpright, brb: brbUpright, play: playUpright, difficulties: difficultiesUpright, ending: endingUpright }
+  : { starting, lobby, brb, play, difficulties, ending };
 
 // ------------------------------------------------------------------ keeping it up to date
 
@@ -608,12 +803,12 @@ function render() {
     return;
   }
   const background = (data.theme && data.theme.background) || '';
-  const key = layoutKey(data, id) + background;
+  const key = layoutKey(data, id) + background + (upright ? JSON.stringify((data.theme && data.theme.upright) || {}) : '');
   if (key !== builtKey) {
     showBrand = data.showBrand !== false;
     const scene = make(data);
     // A look's own picture, under everything the scene draws
-    if (background.startsWith('/scene/look/background')) {
+    if (!upright && lookPicture(data)) {
       const bg = el('div', 'look-bg');
       bg.style.backgroundImage = `url("${background}")`;
       scene.prepend(bg);
