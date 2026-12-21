@@ -555,8 +555,9 @@ std::string QueueStateJson(const ViewerQueue &q, const QueueSettings &settings, 
 	const uint64_t ends = shared.on ? q.RoundEndsMs() : 0;
 	j += ",\"roundStartedAgo\":" + std::to_string(clocks && started && now_ms > started ? now_ms - started : 0);
 	j += ",\"roundLeft\":" + std::to_string(clocks && ends > now_ms ? ends - now_ms : 0);
-	// Whether the round has a clock at all (roundLeft is 0 without clocks)
-	j += std::string(",\"timed\":") + JsonBool(ends != 0);
+	// Whether the round has a clock at all (roundLeft is 0 without clocks), and which start of it this is: "Keep them
+	// a round" starts it again with nothing else changed
+	j += std::string(",\"timed\":") + JsonBool(ends != 0) + ",\"roundMark\":" + std::to_string(started);
 	j += ",\"allowed\":" + std::string(JsonBool(shared.allowed)) + ",\"why\":" + QueueJsonString(shared.why_not);
 	j += ",\"seatsMost\":" + std::to_string(shared.seats_most < 1 ? 1 : shared.seats_most);
 	j += ",\"chatOf\":" + QueueJsonString(shared.chat_of);

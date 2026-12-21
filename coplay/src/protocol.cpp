@@ -1437,7 +1437,7 @@ bool ReadQueueControl(ByteReader &r, QueueControl &c)
 			c.login = r.Str8();
 			c.name = r.Str8();
 			c.badges = r.U8();
-			if(c.twitch_id.empty() || c.twitch_id.size() > 25 || c.login.size() > 25 || c.name.size() > 25)
+			if(c.twitch_id.empty() || c.twitch_id.size() > 25 || c.login.size() > 25 || c.name.size() > kQueueNameMax)
 				return false;
 			break;
 		case QueueAction::Chat:

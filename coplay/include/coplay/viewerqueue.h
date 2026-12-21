@@ -266,7 +266,8 @@ struct QueueShared
 /**
  * The queue as JSON for the guest that runs it (QueueNow::state): the keys of the streamer's own queue window
  * (on, id, link, roomLink, error, reached, the settings, round, roundStartedAgo, roundLeft, playing, line, allowed,
- * why, seatsMost) and lineCount, chatOf. `settings` while the queue is off. With clocks, roundStartedAgo,
+ * why, seatsMost) and lineCount, chatOf, timed (the round has a time limit), roundMark (another number each time the
+ * round's clock starts, also for the same players again). `settings` while the queue is off. With clocks, roundStartedAgo,
  * roundLeft and each entry's since are as at now_ms; without, they are 0: two without clocks are equal when nothing
  * but time changed. At most kQueueSharedLine of the line, and never longer than kQueueStateMax.
  */

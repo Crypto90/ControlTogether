@@ -3270,8 +3270,9 @@ QVariantMap StreamSession::GetCoPlayQueue() const
 		for(const coplay::GuestInfo &g : coplay->host->Guests())
 		{
 			if(g.slot == manager)
-				m[QStringLiteral("managerName")] = QString::fromStdString(g.name);
+				m[QStringLiteral("managerName")] = g.name.empty() ? tr("A guest") : QString::fromStdString(g.name);
 		}
+		m[QStringLiteral("chatOf")] = coplay->queue_manager_twitch;
 	}
 	const bool relay = hosting && !coplay->relay_host.isEmpty();
 	m[QStringLiteral("allowed")] = relay;
@@ -3338,6 +3339,18 @@ void StreamSession::coplayQueueSet(const QVariantMap &choices)
 		c.camera = pick("camera").toBool();
 		c.chat = pick("chat").toBool();
 		CoPlayQueueSend(c);
+		// Shown at once, and what the next press starts from: the host's answer takes a moment, and a second
+		// switch pressed meanwhile would send the first one's old value back
+		coplay->queue_remote[QStringLiteral("seats")] = static_cast<int>(c.seats);
+		coplay->queue_remote[QStringLiteral("turnMinutes")] = static_cast<int>(c.turn_minutes);
+		coplay->queue_remote[QStringLiteral("subscribersFirst")] = c.subscribers_first;
+		coplay->queue_remote[QStringLiteral("skipAbsent")] = c.skip_absent;
+		coplay->queue_remote[QStringLiteral("twitchOnly")] = c.twitch_only;
+		coplay->queue_remote[QStringLiteral("open")] = c.open;
+		coplay->queue_remote[QStringLiteral("mic")] = c.microphone;
+		coplay->queue_remote[QStringLiteral("camera")] = c.camera;
+		coplay->queue_remote[QStringLiteral("chat")] = c.chat;
+		emit CoPlayQueueChanged();
 		return;
 	}
 	if(coplay && coplay->queue)
@@ -3458,15 +3471,19 @@ QVariantMap StreamSession::CoPlayRemoteQueue() const
 	QVariantMap m = coplay ? coplay->queue_remote : QVariantMap();
 	if(!coplay)
 		return m;
-	// What goes on by itself counts on from when the host made the state, and since we heard of it
+	// What goes on by itself counts on from when the host made the state, and since we heard of it. It is made
+	// the moment a round starts or a viewer is called, so it says 0 then: what runs is told by the round and the
+	// viewer's state, not by the number
 	const qint64 age = static_cast<qint64>(coplay->queue_now.age_ms)
 		+ (coplay->queue_now_at ? std::max<qint64>(0, QDateTime::currentMSecsSinceEpoch() - coplay->queue_now_at) : 0);
-	auto on = [age](const QVariantList &list) {
+	const bool runs = coplay->queue_now.on;
+	auto on = [age, runs](const QVariantList &list) {
 		QVariantList out;
 		for(const QVariant &v : list)
 		{
 			QVariantMap e = v.toMap();
-			if(e.value(QStringLiteral("since")).toLongLong() > 0)
+			const QString state = e.value(QStringLiteral("state")).toString();
+			if(runs && (state == QLatin1String("called") || state == QLatin1String("playing")))
 				e[QStringLiteral("since")] = e.value(QStringLiteral("since")).toLongLong() + age;
 			out.append(e);
 		}
@@ -3474,13 +3491,11 @@ QVariantMap StreamSession::CoPlayRemoteQueue() const
 	};
 	m[QStringLiteral("playing")] = on(m.value(QStringLiteral("playing")).toList());
 	m[QStringLiteral("line")] = on(m.value(QStringLiteral("line")).toList());
-	const qint64 started = m.value(QStringLiteral("roundStartedAgo")).toLongLong();
-	if(started > 0)
-		m[QStringLiteral("roundStartedAgo")] = started + age;
-	const qint64 left = m.value(QStringLiteral("roundLeft")).toLongLong();
-	if(left > 0)
-		m[QStringLiteral("roundLeft")] = std::max<qint64>(0, left - age);
-	m[QStringLiteral("on")] = coplay->queue_now.on;
+	if(runs && m.value(QStringLiteral("round")).toInt() > 0)
+		m[QStringLiteral("roundStartedAgo")] = m.value(QStringLiteral("roundStartedAgo")).toLongLong() + age;
+	if(runs && m.value(QStringLiteral("timed")).toBool())
+		m[QStringLiteral("roundLeft")] = std::max<qint64>(0, m.value(QStringLiteral("roundLeft")).toLongLong() - age);
+	m[QStringLiteral("on")] = runs;
 	m[QStringLiteral("allowed")] = coplay->queue_now.allowed;
 	// Ours to run, the room the host's
 	m[QStringLiteral("remote")] = true;
@@ -3520,8 +3535,9 @@ void StreamSession::coplayQueueManager(int slot)
 	QString name;
 	for(const coplay::GuestInfo &g : coplay->host->Guests())
 	{
-		if(g.slot == slot)
-			name = QString::fromStdString(g.name);
+		// A guest of an app (a web browser cannot go live), and not a viewer who came from the queue itself
+		if(g.slot == slot && !g.web && g.ticket.empty())
+			name = g.name.empty() ? tr("A guest") : QString::fromStdString(g.name);
 	}
 	if(slot != 0 && name.isEmpty())
 		return;

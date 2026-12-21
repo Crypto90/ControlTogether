@@ -1610,6 +1610,8 @@ inline uint32_t CamFragmentCount(size_t total_size)
 
 /** The largest queue state that travels to the guest that runs the queue (QueueNow::state), in bytes. */
 constexpr size_t kQueueStateMax = 48 * 1024;
+/** A Twitch display name in QueueControl, in bytes: 25 characters, of three or four bytes each in some scripts. */
+constexpr size_t kQueueNameMax = 100;
 
 /**
  * How the viewer queue is now, to the guest the host lets run it (PacketType::QueueNow). The queue itself
@@ -1680,7 +1682,7 @@ struct QueueControl
 	bool microphone = false;
 	bool camera = false;
 	bool chat = true;
-	/** Proven: the viewer's Twitch account (id, login, display name, at most 25 bytes each) and its kBadge* bits. */
+	/** Proven: the viewer's Twitch account (id and login, at most 25 bytes each, the name kQueueNameMax) and its kBadge* bits. */
 	std::string twitch_id;
 	std::string login;
 	std::string name;

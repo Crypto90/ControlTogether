@@ -6271,6 +6271,15 @@ TEST(queue_now_and_queue_control_round_trip)
 	CHECK(trip(p, out));
 	CHECK(out.action == QueueAction::Proven && out.entry == "K7P2" && out.twitch_id == "12345" && out.login == "luna_plays"
 		&& out.name == "Luna_Plays" && out.badges == (kBadgeSubscriber | kBadgeVip));
+	// A display name in another script: 25 characters are up to 75 bytes, and still a name
+	p.name.clear();
+	for(int i = 0; i < 25; i++)
+		p.name += "\xe6\x9c\x88";
+	CHECK(trip(p, out));
+	CHECK(out.name == p.name);
+	p.name = std::string(kQueueNameMax + 1, 'x');
+	CHECK(!trip(p, out));
+	p.name = "Luna_Plays";
 
 	QueueControl own;
 	own.action = QueueAction::Own;
@@ -6352,6 +6361,9 @@ TEST(viewer_queue_state_for_the_guest_that_runs_it)
 	CHECK(QueueStateJson(q, settings, shared, now + 3000, true) != with);
 	// Nobody's ticket or invite is in it
 	CHECK(with.find("\"t1\"") == std::string::npos);
+	// "Keep them a round": the same players, the same round, but its clock starts again, so it is news
+	q.KeepRound(now + 3000, a);
+	CHECK(QueueStateJson(q, settings, shared, now + 3000, false) != without);
 
 	// Off: the settings, nobody
 	QueueShared off;
