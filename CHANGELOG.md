@@ -4,7 +4,7 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
-## 1.5.0
+## 1.4.1
 
 - **Your viewers can play: the viewer queue.** Streamers turn on *Viewer queue* in the stream menu's room panel, and viewers open the stream's link on a computer, or scan its QR code with a phone, to get in line. They wait outside the room, see their place and who plays, hear a sound when they are next, and join by themselves when it is their turn. In the apps for computers, phones, tablets and TVs, and on the page for web browsers. [How it works](docs/viewer-queue.md)
 - **Rounds the way your game plays them.** One viewer at a time or up to fifteen with you, and a turn of 5, 15 or 30 minutes, or no limit: then *Round over* ends it when the game round is over, with its own key or a Stream Deck button (also the [local automation](docs/automation.md)'s `round-over`). *Keep them a round* lets the same players go on.

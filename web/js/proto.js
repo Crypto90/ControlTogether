@@ -101,7 +101,7 @@ export const BYE_HOST_ENDED = 2;
 export const BYE_RECONNECTING = 3;
 /** A guest left and asks the host to put the console to sleep; only where PARTICIPANT_MAY_SLEEP says it may. */
 export const BYE_SLEEP = 4;
-/** From 1.5.0: a guest from a streamer's viewer queue whose turn is over (docs/viewer-queue.md). */
+/** From 1.4.1: a guest from a streamer's viewer queue whose turn is over (docs/viewer-queue.md). */
 export const BYE_TURN_OVER = 5;
 
 /** What the host does not let this guest do (coplay protocol.h GuestRights, SessionState::rights). */
@@ -650,7 +650,7 @@ export function helloFrame({ nonce, want, controller, name, avatar, media, batte
         w.str16(''); // no proof of its own: no signature either
       }
     }
-    // The ticket: hosts before 1.5.0 stop reading at the wears
+    // The ticket: hosts before 1.4.1 stop reading at the wears
     if (ticketed) w.str8(ticket, MAX_TICKET);
   }
   return w.done();
@@ -732,7 +732,7 @@ export function readState(payload) {
       if (!r.ok) s.desktop = false;
       // What players wear that everybody sees (from 1.3.0): something broken costs only that
       if (r.ok && r.remaining > 0) readWears(r, s.participants);
-      // What the host does not let us do (from 1.5.0): webcam, chat, and whether we came from its queue
+      // What the host does not let us do (from 1.4.1): webcam, chat, and whether we came from its queue
       if (r.ok && r.remaining > 0) s.rights = r.u8();
       if (!r.ok) s.rights = 0;
       return finishState(s);

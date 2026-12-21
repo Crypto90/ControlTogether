@@ -640,7 +640,7 @@ void WriteSessionState(ByteWriter &w, const SessionState &s)
 				}
 			}
 		}
-		// Then what the host does not let this guest do (from 1.5.0)
+		// Then what the host does not let this guest do (from 1.4.1)
 		if(s.rights != 0)
 			w.U8(s.rights);
 	}
@@ -735,7 +735,7 @@ bool ReadSessionState(ByteReader &r, SessionState &s)
 				// What players wear, from hosts of 1.3.0 on; something broken here costs only that
 				if(r.ok() && r.remaining() > 0)
 					ReadWears(r, s.participants);
-				// What the host does not let us do, from hosts of 1.5.0 on
+				// What the host does not let us do, from hosts of 1.4.1 on
 				if(r.ok() && r.remaining() > 0)
 					s.rights = r.U8();
 			}
@@ -866,7 +866,7 @@ void WriteHello(ByteWriter &w, const HelloPayload &h)
 				w.Bytes(wear->sig.data(), wear->sig.size());
 		}
 	}
-	// Then the viewer queue's ticket: hosts before 1.5.0 stop reading at the wears
+	// Then the viewer queue's ticket: hosts before 1.4.1 stop reading at the wears
 	if(ticketed)
 		w.Str8(h.ticket);
 }

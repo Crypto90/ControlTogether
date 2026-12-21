@@ -152,7 +152,7 @@ std::string StateJson(const SessionState &s, const PictureState *picture)
 	j += ",\"gcSwitching\":" + std::to_string(s.stream.gc_switching);
 	j += ",\"gcModeForGuests\":" + std::to_string(s.stream.gc_mode_for_guests);
 	j += ",\"desktop\":" + std::string(Bool(s.desktop));
-	// What the host lets us do (from 1.5.0): the webcam off and the chat closed where not; from a streamer's viewer queue
+	// What the host lets us do (from 1.4.1): the webcam off and the chat closed where not; from a streamer's viewer queue
 	j += ",\"rights\":{\"camera\":" + std::string(Bool(!(s.rights & kRightNoCamera))) + ",\"chat\":" + Bool(!(s.rights & kRightNoChat))
 		+ ",\"queue\":" + Bool(s.rights & kRightFromQueue) + "}";
 	if(s.has_control)
