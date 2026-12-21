@@ -4,7 +4,7 @@ import "../../gui/src/qml/scenes" as Scenes
 
 // The upright picture of the live stream (docs/live-streaming.md), 1080 x 1920, as TikTok gets it: the game cut
 // as the app cuts it (uprightpicture.cpp), UprightHud.qml over it, or a scene standing upright.
-// page=upright:<what>[:<people>[:<layout>[:zones]]], <what> "game" or a scene; e.g. upright:game:4:friends:zones
+// page=upright:<what>[:<people>[:<layout>[:zones][:lively]]], <what> "game" or a scene; e.g. upright:game:4:friends:zones
 Item {
     id: stage
     property real t: 0
@@ -17,6 +17,17 @@ Item {
     property string alert: ""
     onAlertChanged: Chiaki.alerts.currentUpright = JSON.parse(alert)
     readonly property string what: parts[1] || "game"
+
+    // lively: Nova's fire and Leo's GG rise while somebody comes in
+    Timer {
+        running: stage.parts.indexOf("lively") > 0
+        interval: 400
+        onTriggered: {
+            Chiaki.crowd += 1;
+            Chiaki.session.coplayEmote({ slot: 1, id: 7, pack: "free", emote: "fire", index: 2, mine: false });
+            Chiaki.session.coplayEmote({ slot: 2, id: 3, pack: "free", emote: "gg", index: 0, mine: false });
+        }
+    }
 
     Item {
         width: 1080
