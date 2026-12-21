@@ -425,7 +425,7 @@ function show(card) {
 function placeYou() {
   const view = !ui.message.hidden ? 'message' : !ui.queue.hidden ? 'queue' : ui.join.hidden ? 'landing' : headRoom() ? 'room' : 'invite';
   for (const v of ['landing', 'invite', 'room', 'message', 'queue']) ui.front.classList.toggle('view-' + v, v === view);
-  const slot = view === 'invite' ? $('you-in-invite') : view === 'queue' ? $('you-in-queue') : $('you-in-card');
+  const slot = view === 'invite' ? $('you-in-invite') : (view === 'queue' && $('you-in-queue')) || $('you-in-card');
   if (ui.you.parentElement !== slot) {
     const hadFocus = ui.you.contains(document.activeElement) ? document.activeElement : null;
     slot.append(ui.you);
@@ -1390,8 +1390,8 @@ function openQueue(id, linkName) {
   });
   pad.read();
   queueWait.start(!!pad.kind);
-  show(ui.queue);
   renderQueue();
+  show(ui.queue);
 }
 
 /** Our turn: into the room with the invite and the ticket, at once. */
