@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // Going live (include/ctlive.h), as the desktop's live::Engine (gui/src/livestream.cpp): one engine for
-// the app. A mixer thread makes the stream's sound on a steady clock and hands it to the app to encode;
-// the app hands back AAC and H.264, the wide and the upright picture each once. Every place the stream
-// goes to has a thread, a queue and a connection of its own (Outlet; ctlive_rtmp.cpp): it takes the
-// pictures of its shape and all the sound, and makes its connection again when it is lost: after 2, 4, 8
+// the app. A mixer thread makes the stream's sound on a steady clock and hands it to the app to encode, for
+// the wide and the upright picture each once (an alert is heard where it shows); the app hands back AAC and
+// H.264. Every place the stream goes to has a thread, a queue and a connection of its own (Outlet;
+// ctlive_rtmp.cpp): it takes its shape's pictures and sound, and makes its connection again when it is lost: after 2, 4, 8
 // and then every 15 seconds, up to 20 times; a server that could never be reached is given up after three
 // tries, until it gets another address or key. When more than 2.5 seconds wait to be sent there, pictures
 // are left out for it alone until the next key frame; the sound goes on.
@@ -407,7 +407,9 @@ class Engine
 
 		// ---- the sound
 		std::mutex audio_mutex;
-		Fifo game, own, effects, music, room_music, presses;
+		Fifo game, own, music, room_music, presses;
+		/** The alerts' sounds, for the places of each shape. */
+		Fifo effects[CT_LIVE_SHAPES];
 		std::map<int, Fifo> voices;
 		std::atomic<int> game_level{100}, voices_level{100}, mic_level{100};
 		std::atomic<bool> voices_on{true}, mic_on{true}, room_allowed{false};
@@ -539,7 +541,7 @@ class Engine
 		{
 			const int64_t t0 = t0_us.load();
 			int64_t block = 0;
-			std::vector<float> mix(kBlock * 2);
+			std::vector<float> all(kBlock * 2), mix[CT_LIVE_SHAPES];
 			std::vector<int16_t> pcm(kBlock * 2);
 			while(!stop && Tidy())
 			{
@@ -557,26 +559,42 @@ class Engine
 					block = (now - t0) * kRate / 1000000 / static_cast<int64_t>(kBlock);
 					continue;
 				}
-				std::fill(mix.begin(), mix.end(), 0.0f);
+				std::fill(all.begin(), all.end(), 0.0f);
+				bool wanted[CT_LIVE_SHAPES];
+				for(int i = 0; i < CT_LIVE_SHAPES; i++)
+					wanted[i] = Uses(i);
 				{
 					std::lock_guard<std::mutex> lock(audio_mutex);
-					game.MixInto(mix.data(), kBlock, game_level / 100.0f);
+					game.MixInto(all.data(), kBlock, game_level / 100.0f);
 					const float v = voices_on ? voices_level / 100.0f : 0.0f;
 					for(auto &f : voices)
-						f.second.MixInto(mix.data(), kBlock, v);
-					own.MixInto(mix.data(), kBlock, mic_on ? mic_level / 100.0f : 0.0f);
-					effects.MixInto(mix.data(), kBlock, 1.0f);
-					music.MixInto(mix.data(), kBlock, 1.0f);
-					room_music.MixInto(mix.data(), kBlock, room_allowed ? game_level / 100.0f : 0.0f);
-					presses.MixInto(mix.data(), kBlock, 1.0f);
+						f.second.MixInto(all.data(), kBlock, v);
+					own.MixInto(all.data(), kBlock, mic_on ? mic_level / 100.0f : 0.0f);
+					music.MixInto(all.data(), kBlock, 1.0f);
+					room_music.MixInto(all.data(), kBlock, room_allowed ? game_level / 100.0f : 0.0f);
+					presses.MixInto(all.data(), kBlock, 1.0f);
+					for(int i = 0; i < CT_LIVE_SHAPES; i++)
+					{
+						if(!wanted[i])
+						{
+							effects[i].Clear(); // nobody hears it: not later either
+							continue;
+						}
+						mix[i] = all;
+						effects[i].MixInto(mix[i].data(), kBlock, 1.0f);
+					}
 				}
-				for(size_t i = 0; i < kBlock * 2; i++)
-					pcm[i] = static_cast<int16_t>(std::clamp(mix[i], -1.0f, 1.0f) * 32767.0f);
 				const int64_t time_ms = block * static_cast<int64_t>(kBlock) * 1000 / kRate;
 				block++;
 				const ct_live_callbacks c = Callbacks();
-				if(c.audio)
-					c.audio(c.user, pcm.data(), kBlock, time_ms);
+				for(int i = 0; i < CT_LIVE_SHAPES && c.audio; i++)
+				{
+					if(!wanted[i])
+						continue;
+					for(size_t k = 0; k < kBlock * 2; k++)
+						pcm[k] = static_cast<int16_t>(std::clamp(mix[i][k], -1.0f, 1.0f) * 32767.0f);
+					c.audio(c.user, i, pcm.data(), kBlock, time_ms);
+				}
 			}
 		}
 
@@ -775,9 +793,9 @@ class Engine
 			AskKeyframe(shape);
 		}
 
-		void Audio(const uint8_t *data, size_t size, int64_t time_ms)
+		void Audio(int shape, const uint8_t *data, size_t size, int64_t time_ms)
 		{
-			if(!running || !data || !size)
+			if(!running || !data || !size || shape < 0 || shape >= CT_LIVE_SHAPES)
 				return;
 			auto body = std::make_shared<std::vector<uint8_t>>();
 			body->reserve(size + 2);
@@ -786,7 +804,10 @@ class Engine
 			const Body sound = std::move(body);
 			std::lock_guard<std::mutex> lock(out_mutex);
 			for(const auto &o : outlets)
-				o->Sound(sound, time_ms);
+			{
+				if(o->Shape() == shape)
+					o->Sound(sound, time_ms);
+			}
 		}
 
 		void Pcm(int part, int slot, const int16_t *pcm, size_t frames, int channels, int rate)
@@ -813,9 +834,14 @@ class Engine
 						own.Write(pcm, frames, channels, rate);
 					break;
 				case CT_LIVE_EFFECT:
-					effects.phase = 0.0;
-					effects.last[0] = effects.last[1] = 0.0f;
-					effects.Write(pcm, frames, channels, rate);
+					for(int i = 0; i < CT_LIVE_SHAPES; i++)
+					{
+						if(slot != 0 && !(slot & (1 << i)))
+							continue;
+						effects[i].phase = 0.0;
+						effects[i].last[0] = effects[i].last[1] = 0.0f;
+						effects[i].Write(pcm, frames, channels, rate);
+					}
 					break;
 				case CT_LIVE_MUSIC:
 					music.Write(pcm, frames, channels, rate);
@@ -870,8 +896,11 @@ class Engine
 				own.Reset(kFifoSamples);
 				voices.clear();
 				// Up to 20 seconds of alert sounds may wait
-				effects.Reset(kRate * 20);
-				effects.whole = true;
+				for(Fifo &f : effects)
+				{
+					f.Reset(kRate * 20);
+					f.whole = true;
+				}
 				// The music player keeps a fraction of a second ahead
 				music.Reset(kRate * 2);
 				music.whole = true;
@@ -1543,9 +1572,9 @@ void ct_live_video(int shape, const uint8_t *annexb, size_t size, int64_t time_m
 	E().Video(shape, annexb, size, time_ms, key != 0);
 }
 
-void ct_live_audio(const uint8_t *aac, size_t size, int64_t time_ms)
+void ct_live_audio(int shape, const uint8_t *aac, size_t size, int64_t time_ms)
 {
-	E().Audio(aac, size, time_ms);
+	E().Audio(shape, aac, size, time_ms);
 }
 
 void ct_live_set_encoder(const char *name)

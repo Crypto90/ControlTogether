@@ -870,7 +870,12 @@ struct App
 		int64_t time_ms;
 		std::vector<int16_t> pcm;
 	};
+	/** The wide picture's sound. */
 	std::deque<Block> blocks;
+	/** The upright one's newest block, and how often it came. */
+	std::vector<int16_t> upright;
+	int64_t upright_time = -1;
+	int upright_blocks = 0;
 	uint64_t block_count = 0;
 	bool block_size_ok = true;
 	bool block_times_ok = true;
@@ -888,8 +893,6 @@ static App app;
 struct Feeder
 {
 	int shape = CT_LIVE_WIDE;
-	/** The stream's sound comes from one of them only. */
-	bool sound = true;
 	std::atomic<bool> quit{false};
 	std::atomic<bool> allow_key{true};
 	std::atomic<bool> want_key{true};
@@ -915,7 +918,7 @@ struct Feeder
 	{
 		auto next_video = Clock::now();
 		auto next_audio = Clock::now();
-		uint32_t audio_id = 0;
+		uint32_t audio_id = shape == CT_LIVE_UPRIGHT ? 0x8000 : 0; // told apart in Whole()
 		const std::vector<uint8_t> &sps = shape == CT_LIVE_UPRIGHT ? kSps2 : kSps1;
 		while(!quit)
 		{
@@ -923,8 +926,7 @@ struct Feeder
 			if(now >= next_audio)
 			{
 				const std::vector<uint8_t> a = Aac(audio_id++);
-				if(sound)
-					ct_live_audio(a.data(), a.size(), ct_live_clock_ms());
+				ct_live_audio(shape, a.data(), a.size(), ct_live_clock_ms());
 				next_audio += std::chrono::milliseconds(21);
 			}
 			if(now >= next_video)
@@ -943,11 +945,18 @@ struct Feeder
 };
 static Feeder feeder, upright_feeder;
 
-static void OnAudio(void *, const int16_t *pcm, size_t frames, int64_t time_ms)
+static void OnAudio(void *, int shape, const int16_t *pcm, size_t frames, int64_t time_ms)
 {
 	std::lock_guard<std::mutex> lock(app.mutex);
 	if(frames != 1024)
 		app.block_size_ok = false;
+	if(shape == CT_LIVE_UPRIGHT)
+	{
+		app.upright.assign(pcm, pcm + frames * 2);
+		app.upright_time = time_ms;
+		app.upright_blocks++;
+		return;
+	}
 	if(app.first_block_time < 0)
 		app.first_block_time = time_ms;
 	if(app.last_block_time >= 0)
@@ -1232,7 +1241,7 @@ static void TestPlain()
 		for(; base + a * 21 < t; a++)
 		{
 			const std::vector<uint8_t> s = Aac(static_cast<uint32_t>(a));
-			ct_live_audio(s.data(), s.size(), base + a * 21);
+			ct_live_audio(CT_LIVE_WIDE, s.data(), s.size(), base + a * 21);
 		}
 		const bool key = i % 30 == 0;
 		const std::vector<uint8_t> f = i == 60 ? Cat({kAud, kSps2, kPps, Slice(true, static_cast<uint32_t>(i), 300)})
@@ -1555,7 +1564,7 @@ static void TestLateEncoder()
 	CHECK(WaitFor([] { return ct_live_state() == CT_LIVE_LIVE; }, 5000));
 	const int64_t now = ct_live_clock_ms();
 	const int asks_before = app.keyframe_asks;
-	const auto sound = [&](uint32_t id, int64_t at) { const std::vector<uint8_t> s = Aac(id); ct_live_audio(s.data(), s.size(), now + at); };
+	const auto sound = [&](uint32_t id, int64_t at) { const std::vector<uint8_t> s = Aac(id); ct_live_audio(CT_LIVE_WIDE, s.data(), s.size(), now + at); };
 	const auto picture = [&](uint32_t id, int64_t at, bool key) {
 		const std::vector<uint8_t> f = key ? Cat({kAud, kSps1, kPps, Slice(true, id, 300)}) : Cat({kAud, Slice(false, id, 300)});
 		ct_live_video(CT_LIVE_WIDE, f.data(), f.size(), now + at, key ? 1 : 0);
@@ -1837,7 +1846,7 @@ static void TestGameCut()
 
 // ---- several places at once
 
-/** Every picture of this connection follows the one before it, the first is a key frame; only this shape's (`upright`: from 100000). */
+/** Every picture of this connection follows the one before it, the first is a key frame; pictures and sounds are this shape's (`upright`: from 100000 and 0x8000). */
 static bool Whole(const ConnLog &log, bool upright)
 {
 	const auto pics = Pictures(log);
@@ -1846,6 +1855,11 @@ static bool Whole(const ConnLog &log, bool upright)
 	for(size_t i = 0; i < pics.size(); i++)
 	{
 		if((pics[i].first >= 100000) != upright || (i && pics[i].first != pics[i - 1].first + 1))
+			return false;
+	}
+	for(const Msg &m : log.media)
+	{
+		if(m.type == 8 && m.body.size() > 5 && m.body[1] == 1 && ((m.body[4] & 0x80) != 0) != upright)
 			return false;
 	}
 	return TimesInOrder(log) && log.media.size() > 2 && log.media[2].ts < 1000;
@@ -1872,7 +1886,6 @@ static void Feed(bool on, size_t size = 400)
 	feeder.next_id = 0;
 	feeder.allow_key = feeder.want_key = true;
 	upright_feeder.shape = CT_LIVE_UPRIGHT;
-	upright_feeder.sound = false;
 	upright_feeder.next_id = 100000;
 	upright_feeder.want_key = true;
 	feeder.Start(size);
@@ -1912,12 +1925,47 @@ static void TestPlaces()
 		CHECK(mk["width"] == "1080" && mk["height"] == "1920" && mk["framerate"] == "60" && mk["videodatarate"] == "4000" && mk["audiodatarate"] == "160");
 	}
 
+	// An alert that shows on one picture is heard there alone; the rest of the sound is in both
+	{
+		SoundFeed feed;
+		feed.game_l = feed.game_r = 4000;
+		feed.Start();
+		auto upright_is = [](int value, int ms = 2500) {
+			return WaitFor([&] {
+				std::lock_guard<std::mutex> lock(app.mutex);
+				return !app.upright.empty() && std::all_of(app.upright.begin(), app.upright.end(), [&](int16_t v) { return std::abs(v - value) <= 16; });
+			}, ms);
+		};
+		CHECK(MixIs(4000, 4000) && upright_is(4000));
+		std::vector<int16_t> alert(14400 * 2, 2000);
+		ct_live_pcm(CT_LIVE_EFFECT, 1 << CT_LIVE_UPRIGHT, alert.data(), 14400, 2, 48000);
+		CHECK(upright_is(6000));
+		CHECK(!MixIs(6000, 6000, 1, 500) && upright_is(4000));
+		ct_live_pcm(CT_LIVE_EFFECT, 1 << CT_LIVE_WIDE, alert.data(), 14400, 2, 48000);
+		CHECK(MixIs(6000, 6000));
+		CHECK(!upright_is(6000, 500) && MixIs(4000, 4000));
+		ct_live_pcm(CT_LIVE_EFFECT, 3, alert.data(), 14400, 2, 48000);
+		CHECK(upright_is(6000) && MixIs(6000, 6000, 1));
+		CHECK(MixIs(4000, 4000));
+		feed.Stop();
+	}
+
 	// The upright one is taken away: it hears a goodbye, the others do not notice
 	ct_live_remove_place("tiktok");
 	CHECK(!ct_live_uses(CT_LIVE_UPRIGHT) && ct_live_uses(CT_LIVE_WIDE)); // no more upright pictures are drawn for it
 	CHECK(WaitFor([&] { const ConnLog l = tiktok.Snapshot(0); return l.closed && l.HasCommand("FCUnpublish") && l.HasCommand("deleteStream"); }, 5000));
 	CHECK(!tiktok.Snapshot(0).broken);
 	CHECK(WaitFor([] { return Of("tiktok") == "?"; }, 3000));
+	{
+		int before;
+		{
+			std::lock_guard<std::mutex> lock(app.mutex);
+			before = app.upright_blocks;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(200));
+		std::lock_guard<std::mutex> lock(app.mutex);
+		CHECK(app.upright_blocks == before); // no sound is made for it either
+	}
 	const size_t then = pictures(twitch, 0);
 	CHECK(WaitFor([&] { return pictures(twitch, 0) > then + 30; }, 4000));
 
@@ -2201,7 +2249,7 @@ static int StreamTo(const char *url, const char *h264_path, const char *aac_path
 		}
 		else
 		{
-			ct_live_audio(sounds[a].data(), sounds[a].size(), t0 + audio_at);
+			ct_live_audio(CT_LIVE_WIDE, sounds[a].data(), sounds[a].size(), t0 + audio_at);
 			a++;
 		}
 	}

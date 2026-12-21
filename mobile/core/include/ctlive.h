@@ -84,7 +84,10 @@ enum
 	CT_LIVE_VOICE = 1,
 	/* One's own microphone while it sends (not muted), 48 kHz mono. */
 	CT_LIVE_MIC = 2,
-	/* A sound of one's own, played out whole after anything still playing (an alert). */
+	/*
+	 * A sound of one's own, played out whole after anything still playing (an alert). `slot`: the pictures whose
+	 * places hear it, 1 the wide one's, 2 the upright one's, 3 (or 0) both.
+	 */
 	CT_LIVE_EFFECT = 3,
 	/* Background music (a scene's loop), already at its level and faded; see ct_live_music_queued(). 48 kHz stereo. */
 	CT_LIVE_MUSIC = 4,
@@ -102,11 +105,12 @@ typedef struct ct_live_callbacks
 	void *user;
 	/*
 	 * The stream's sound, 1024 frames at 48 kHz, stereo, interleaved 16-bit, every 21.3 ms while it
-	 * runs, with its time on the stream's clock (ct_live_clock_ms()). The app encodes it as AAC-LC
+	 * runs, with its time on the stream's clock (ct_live_clock_ms()), for each shape that a place takes:
+	 * an alert is heard where it shows, everything else in both. The app encodes each shape's as AAC-LC
 	 * (48 kHz, stereo, the bit rate of ct_live_start()) and hands each AAC frame to ct_live_audio()
-	 * with the same time. Called on the core's own thread.
+	 * with the same shape and time. Called on the core's own thread.
 	 */
-	void (*audio)(void *user, const int16_t *pcm, size_t frames, int64_t time_ms);
+	void (*audio)(void *user, int shape, const int16_t *pcm, size_t frames, int64_t time_ms);
 	/* The next picture of this shape should be a key frame (a new connection starts with one). Any thread. */
 	void (*keyframe)(void *user, int shape);
 	/*
@@ -165,8 +169,8 @@ int64_t ct_live_clock_ms(void);
  * are pictures and sound taken before its connection was made, which an encoder far behind hands over after it.
  */
 void ct_live_video(int shape, const uint8_t *annexb, size_t size, int64_t time_ms, int key);
-/* One AAC-LC frame (raw, no ADTS header) of the sound the core handed out at `time_ms`. */
-void ct_live_audio(const uint8_t *aac, size_t size, int64_t time_ms);
+/* One AAC-LC frame (raw, no ADTS header) of the sound the core handed out for this shape at `time_ms`. */
+void ct_live_audio(int shape, const uint8_t *aac, size_t size, int64_t time_ms);
 /* The encoder in use, shown with the numbers ("MediaCodec c2.qti.avc.encoder", "VideoToolbox"). */
 void ct_live_set_encoder(const char *name);
 /* The app's decoder of the game picture (video_frame) needs a key frame: asks the session that plays for one. */
@@ -212,7 +216,7 @@ int ct_live_gl_draw(ct_live_gl *gl, unsigned texture, const float matrix[16], in
 int ct_live_gl_still(ct_live_gl *gl, unsigned texture, const float matrix[16], int game_width, int game_height, int transfer,
 	uint8_t *rgba, int width, int height);
 
-/* Sound for the mix: interleaved 16-bit, any rate from 8 kHz (resampled to 48 kHz). `slot` only for CT_LIVE_VOICE. */
+/* Sound for the mix: interleaved 16-bit, any rate from 8 kHz (resampled to 48 kHz). `slot` only for CT_LIVE_VOICE and CT_LIVE_EFFECT. */
 void ct_live_pcm(int part, int slot, const int16_t *pcm, size_t frames, int channels, int rate);
 /* Frames of CT_LIVE_MUSIC waiting to be mixed; a player keeps about a quarter of a second ahead. */
 size_t ct_live_music_queued(void);
