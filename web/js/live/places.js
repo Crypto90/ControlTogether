@@ -94,3 +94,22 @@ export function ago(ms, now = Date.now()) {
   if (hours < 48) return hours === 1 ? 'Pasted an hour ago.' : `Pasted ${hours} hours ago.`;
   return `Pasted ${Math.floor(hours / 24)} days ago.`;
 }
+
+/** What is wrong with a copied or typed stream key, '' for nothing (LiveKeyPaste.qml). */
+export function keyProblem(text) {
+  const got = String(text || '').trim();
+  if (!got) return 'Nothing is copied yet.';
+  if (/^rtmps?:\/\//i.test(got)) return 'That is a stream URL. The key is the other one.';
+  // One word: anything else is no key
+  return /\s/.test(got) || got.length > 300 ? 'What you copied does not look like a stream key.' : '';
+}
+
+/** A place with one thing changed, held to what a place may be (LiveController::setPlace). */
+export function changedPlace(place, key, value) {
+  const p = { ...place };
+  if (key === 'name') p.name = word(value).trim().slice(0, 40) || place.name;
+  else if (key === 'server') p.server = word(value).trim();
+  else if (key === 'shape') p.shape = value === 'upright' ? 'upright' : 'wide';
+  else if (key === 'on') p.on = !!value;
+  return p;
+}
