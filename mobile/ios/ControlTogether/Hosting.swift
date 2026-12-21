@@ -170,6 +170,19 @@ final class HostShare: ObservableObject {
             for (slot, jpeg) in cams { d.cam(slot, jpeg) }
         }
     }
+
+    /// To the display on screen and, while live, the stream's pages.
+    private func shown(_ what: (DisplayFeed) -> Void) {
+        if let d = display { what(d) }
+        if let d = LiveStream.shared.hostFeed(self) { what(d) }
+    }
+
+    /// A page of the stream just started (LiveStream): the pictures, skins and webcams there are.
+    func catchUp(_ d: DisplayFeed) {
+        for (hash, data) in pictures { d.blob(hash, data, skin: false) }
+        for (hash, data) in skinFiles { d.blob(hash, data, skin: true) }
+        for (slot, jpeg) in cams { d.cam(slot, jpeg) }
+    }
     private var displayState = ""
 
     /// The room's title and game as Share with friends chose them, for the panel's heading.
@@ -274,7 +287,7 @@ final class HostShare: ObservableObject {
             let h = Unmanaged<HostShare>.fromOpaque(user).takeUnretainedValue()
             // Create held and the right stick pressed: the player's own Save clip (Clips.swift)
             if text == "{\"keep\":true}" { return DispatchQueue.main.async { Clips.shared.onSave?() } }
-            DispatchQueue.main.async { h.display?.emote(text) }
+            DispatchQueue.main.async { h.shown { $0.emote(text) } }
         }
         cb.chat = { user, json in
             guard let user, let json, let data = String(cString: json).data(using: .utf8),
@@ -300,7 +313,7 @@ final class HostShare: ObservableObject {
             let data = Data(bytes: jpeg, count: size)
             DispatchQueue.main.async {
                 h.cams[Int(slot)] = data
-                h.display?.cam(Int(slot), data)
+                h.shown { $0.cam(Int(slot), data) }
             }
         }
         // Players' pictures, for the list of public rooms; the chat's link previews' pictures
@@ -314,14 +327,14 @@ final class HostShare: ObservableObject {
                 guard ct_skin_check(data, size) != 0 else { return }
                 DispatchQueue.main.async {
                     h.skinFiles[key] = bytes
-                    h.display?.blob(key, bytes, skin: true)
+                    h.shown { $0.blob(key, bytes, skin: true) }
                 }
                 return
             }
             h.faces.blob(key, bytes)
             DispatchQueue.main.async {
                 h.pictures[key] = bytes
-                h.display?.blob(key, bytes, skin: false)
+                h.shown { $0.blob(key, bytes, skin: false) }
                 if h.isPublic, let f = h.faces.again() { h.withAnyHandle { RoomPictures.sendFaces($0, f) } }
             }
         }
@@ -1158,7 +1171,7 @@ struct HostPanel: View {
                 ClipPill()
                 LiveDockMenus()
             }
-            LiveProblem()
+            LivePanel()
             HostRoomPanel(host: host, openChat: { chatOpen = true }, stop: stop)
         }
         .padding(16)

@@ -344,7 +344,7 @@ let settingsPages: [SettingsPageDef] = [
           text: "Friends see whether you are online and what you play, and chat with you outside of sessions. End-to-end encrypted, without an account."),
     .init(key: "overlays", group: "Play Together", title: "Overlays", icon: "layers", text: "What sits on top of the game for you: the players, their webcams and controllers."),
     .init(key: "live", group: "Play Together", title: "Live streaming", icon: "broadcast",
-          text: "Stream what you see and hear to Twitch, straight from this device, without OBS. Host and guests each go live on their own; everybody in the session sees who is live."),
+          text: "Stream what you see and hear, straight from this device and without OBS, to one place or several at once. Host and guests each go live on their own; everybody in the session sees who is live."),
     .init(key: "scenes", group: "Play Together", title: "Stream scenes", icon: "monitor",
           text: "Pictures for your stream that are not the game: starting soon, a lobby with everybody's webcams, be right back, play with us, technical difficulties and thanks for watching. Pick one in the stream menu under Scenes; the app fills in the players, the game and the room."),
     .init(key: "skins", group: "Play Together", title: "Controller skins", icon: "gamepad",
