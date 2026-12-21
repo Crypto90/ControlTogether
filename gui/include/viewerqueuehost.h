@@ -70,6 +70,27 @@ class ViewerQueueHost : public QObject
 		void SetOwn(const QString &entry, int which, bool on);
 		/** A Twitch EventSub event (TwitchClient::Event): "channel.chat.message" may be "!join CODE". */
 		void TwitchEvent(const QString &type, const QJsonObject &event);
+
+		/** "!join CODE" read from a Twitch chat message, by whom (ReadJoin). */
+		struct JoinProof
+		{
+			std::string code;
+			std::string twitch_id;
+			std::string login;
+			std::string name;
+			uint8_t badges = 0;
+		};
+		/** A Twitch EventSub event that is "!join CODE" in a chat: who wrote it, with which badges. */
+		static bool ReadJoin(const QString &type, const QJsonObject &event, JoinProof &out);
+		/** A viewer proved its code in a chat read elsewhere: by the guest that runs the queue (QueueAction::Proven). */
+		void Proven(const JoinProof &proof);
+
+		/**
+		 * The queue for the guest that runs it (coplay::QueueStateJson): `shared` gets the queue's own part (on,
+		 * id, link, error, reached), the caller the room's (allowed, why_not, seats_most, chat_of). Also while
+		 * there is no queue, from the settings (`settings` may then be null for the defaults).
+		 */
+		static std::string ShareJson(const ViewerQueueHost *queue, Settings *settings, coplay::QueueShared shared, bool clocks);
 		/** Who is in the room changed (Host::Guests). */
 		void GuestsChanged();
 

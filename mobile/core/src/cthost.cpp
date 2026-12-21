@@ -428,6 +428,11 @@ bool ExtrasPads(ct_host *h);
 void ExtrasHook(ct_host *h, coplay::HostCallbacks &hcb);
 void ExtrasGc(ct_host *h);
 void ExtrasStop(ct_host *h);
+/** What the host's app is told once (the state's "notice"). */
+void ExtrasNotice(ct_host *h, const std::string &text);
+// A guest runs the viewer queue (ct_host_queue_manager): that guest left, and its presses
+void QueueManagerCheck(ct_host *h);
+void QueueControlled(ct_host *h, uint8_t slot, const coplay::QueueControl &c);
 
 struct ct_host
 {
@@ -454,6 +459,12 @@ struct ct_host
 	std::shared_ptr<HostExtras> extras = NewHostExtras();
 	/** A streamer's viewer queue (ctqueue.cpp): off until ct_host_queue_on. */
 	std::shared_ptr<ctqueue::Queue> queue = ctqueue::NewQueue(this);
+	/**
+	 * A guest runs it (ct_host_queue_manager), with mutex: the slot as last seen (to notice that guest leaving),
+	 * and the Twitch login whose chat that guest reads for "!join" ("" none; QueueAction::Chat).
+	 */
+	uint8_t queue_manager_seen = 0;
+	std::string queue_manager_twitch;
 
 	// What friends get to join, made at the start (and again when the relay falls back)
 	std::string address;
@@ -572,9 +583,13 @@ struct ct_host
 	/** Who is here, as a guest's state has them (the host first, slot 0), for the app's lists. */
 	void SendState()
 	{
-		if(host)
-			ClipPeople(host->Guests());
-		if(!cb.state || !host)
+		if(!host)
+			return;
+		ClipPeople(host->Guests());
+		// The viewer queue as it is now; to the guest that runs it, when one does
+		const ctqueue::Room queue_room = ctinternal::HostQueueRoom(this);
+		ctqueue::Share(*queue, queue_room);
+		if(!cb.state)
 			return;
 		const std::vector<GuestInfo> guests = host->Guests();
 		if(!guests.empty())
@@ -600,6 +615,8 @@ struct ct_host
 			j += ",\"rtt\":" + std::to_string(g.rtt_ms) + ",\"web\":" + std::string(g.web ? "true" : "false");
 			j += ",\"supporter\":" + std::string(g.supporter ? "true" : "false");
 			j += ",\"desktop\":" + std::string(g.desktop ? "true" : "false") + PlayerJson(g);
+			// Runs the viewer queue for their stream (ct_host_queue_manager)
+			j += ",\"runsQueue\":" + std::string(g.slot != 0 && g.slot == queue_room.manager ? "true" : "false");
 			j += ",\"plate\":" + Js(WornOf(g.wears, "plate"));
 			// The entrance they arrive in, as the host checked it ("" for Pop in)
 			j += ",\"entrance\":" + Js(WornOf(g.wears, "entrance"));
@@ -640,8 +657,8 @@ struct ct_host
 				+ ",\"helpMessage\":" + Js(FriendUnreachedMessage(link));
 		}
 		j += ExtrasState(this);
-		// The viewer queue: how it works, who plays, who waits (ctroom.h)
-		j += ctqueue::StateJson(*queue, ctinternal::HostQueueRoom(this)) + "}";
+		// The viewer queue: how it works, who plays, who waits, who runs it (ctroom.h)
+		j += ctqueue::StateJson(*queue, queue_room) + "}";
 		cb.state(cb.user, j.c_str());
 	}
 
@@ -1577,6 +1594,8 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 	hcb.on_guests_changed = [self] {
 		if(self->host)
 			self->guest_count = static_cast<int>(self->host->Guests().size());
+		// The guest that ran the viewer queue may have left: the host runs it again
+		QueueManagerCheck(self);
 		self->SendBlobs();
 		self->SendState();
 		self->RoomChanged();
@@ -1624,6 +1643,8 @@ int ct_host_start(ct_host *h, const char *address, char *invite, size_t invite_s
 			+ ",\"index\":" + std::to_string(e.index) + ",\"mine\":" + (e.slot == 0 ? "true" : "false") + "}";
 		self->cb.emote(self->cb.user, j.c_str());
 	};
+	// The guest that runs the viewer queue pressed something (only that guest's presses come, each once)
+	hcb.on_queue_control = [self](uint8_t slot, const std::string &, const QueueControl &control) { QueueControlled(self, slot, control); };
 	// The room's extras: friends' presses of our music, a friend's music, the chat with its previews
 	ctinternal::HostRoomHooks(self, hcb);
 	h->RoomHooks(hcb, c);
@@ -3262,6 +3283,123 @@ void ExtrasStop(ct_host *h)
 		x.link_thread.join();
 }
 
+void ExtrasNotice(ct_host *h, const std::string &text)
+{
+	HostExtras &x = *h->extras;
+	std::lock_guard<std::mutex> lock(x.mutex);
+	x.notice = text;
+	x.notice_seq++;
+}
+
+// ------------------------------------------------------------------ a guest runs the viewer queue (ctroom.h ct_host_queue_manager)
+
+void QueueManagerCheck(ct_host *h)
+{
+	Host *host = h->host.get();
+	if(!host)
+		return;
+	const uint8_t now = host->QueueManager();
+	bool left = false;
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		if(now == h->queue_manager_seen)
+			return;
+		left = h->queue_manager_seen != 0 && now == 0;
+		h->queue_manager_seen = now;
+		h->queue_manager_twitch.clear();
+	}
+	ctqueue::ManagerChanged(*h->queue, now != 0);
+	if(left)
+		ExtrasNotice(h, "The guest who ran the viewer queue left: you run it again. Everybody in line keeps their place.");
+}
+
+void QueueControlled(ct_host *h, uint8_t slot, const QueueControl &c)
+{
+	// As the desktop's CoPlayOnQueueControl: as if the host had pressed it, on the queue's thread as its own presses
+	Host *host = h->host.get();
+	if(!host || slot == 0 || host->QueueManager() != slot)
+		return;
+	switch(c.action)
+	{
+		case QueueAction::Switch:
+			ct_host_queue_on(h, c.on ? 1 : 0);
+			break;
+		case QueueAction::Settings:
+			ct_host_queue_set(h, ctqueue::SettingsJson(c).c_str());
+			break;
+		case QueueAction::RoundOver:
+			ct_host_queue_round_over(h);
+			break;
+		case QueueAction::KeepRound:
+			ct_host_queue_keep_round(h);
+			break;
+		case QueueAction::Remove:
+			ct_host_queue_remove(h, c.entry.c_str());
+			break;
+		case QueueAction::Own:
+			ct_host_queue_own(h, c.entry.c_str(), c.which, c.on ? 1 : 0);
+			break;
+		case QueueAction::Proven:
+			// A viewer typed "!join CODE" in that guest's Twitch chat (only a desktop app reads it)
+			ctqueue::Proven(*h->queue, c.entry, c.twitch_id, c.login, c.name, c.badges);
+			break;
+		case QueueAction::Chat: {
+			// Whose chat is read for "!join": the word names that login (the queue's thread sends it at once)
+			{
+				std::lock_guard<std::mutex> lock(h->mutex);
+				h->queue_manager_twitch = c.on ? c.entry.substr(0, 25) : std::string();
+			}
+			h->SendState();
+			break;
+		}
+	}
+}
+
+extern "C" {
+
+void ct_host_queue_manager(ct_host *h, int slot)
+{
+	if(!h || !h->host || slot < 0 || slot > 255)
+		return;
+	std::string name;
+	if(slot != 0)
+	{
+		// Only a guest of an app that is here, and not a viewer who came from the queue itself
+		for(const GuestInfo &g : h->host->Guests())
+		{
+			if(g.slot == slot && !g.web && g.ticket.empty())
+				name = g.name.empty() ? "A guest" : g.name;
+		}
+		if(name.empty())
+			return;
+	}
+	uint8_t before;
+	{
+		std::lock_guard<std::mutex> lock(h->mutex);
+		before = h->queue_manager_seen;
+		h->queue_manager_twitch.clear();
+		// Seen before the room hears it: handing over and taking back are not "the guest left"
+		h->queue_manager_seen = static_cast<uint8_t>(slot);
+	}
+	h->host->SetQueueManager(static_cast<uint8_t>(slot));
+	const uint8_t now = h->host->QueueManager();
+	if(now != slot)
+	{
+		// Refused (no longer here, a web browser): as it was
+		std::lock_guard<std::mutex> lock(h->mutex);
+		h->queue_manager_seen = now;
+		return;
+	}
+	if(before != now)
+		ctqueue::ManagerChanged(*h->queue, now != 0);
+	ExtrasNotice(h, slot ? name + " runs the viewer queue now: their app shows it and their stream gets its card. Viewers still come in through your relay."
+		: std::string("You run the viewer queue again."));
+	// The room hears who runs it, the word names that streamer (the queue's thread), that guest gets how it is
+	h->SendState();
+}
+
+} // extern "C"
+
 extern "C" {
 
 void ct_host_set_turn_policy(ct_host *h, int policy)
@@ -3618,8 +3756,23 @@ ctqueue::Room HostQueueRoom(ct_host *h)
 	ctqueue::Room r;
 	r.hosting = h->host != nullptr;
 	r.host_name = h->name;
+	// A guest runs it for its stream (ct_host_queue_manager): its name, and whose chat it reads
+	if(Host *host = h->host.get())
+	{
+		r.manager = host->QueueManager();
+		if(r.manager != 0)
+		{
+			for(const GuestInfo &g : host->Guests())
+			{
+				if(g.slot == r.manager)
+					r.manager_name = g.name.empty() ? "A guest" : g.name;
+			}
+		}
+	}
 	{
 		std::lock_guard<std::mutex> lock(h->mutex);
+		if(r.manager != 0)
+			r.manager_twitch = h->queue_manager_twitch;
 		r.relay = h->config.relay.Valid() && !h->fell_back;
 		r.twitch = h->twitch;
 		// Called viewers join through the relay: the page's link works in the apps too

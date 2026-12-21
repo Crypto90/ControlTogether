@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "ctmobile.h"
@@ -25,6 +26,18 @@ namespace {
 ct_session *S(jlong h) { return ctjni::SessionOf(h); }
 
 ct_keypad *K(jlong k) { return reinterpret_cast<ct_keypad *>(k); }
+
+/** UTF-8 bytes as a string (null: empty). */
+std::string Text(JNIEnv *env, jbyteArray a)
+{
+	if(!a)
+		return std::string();
+	const jsize n = env->GetArrayLength(a);
+	std::string out(static_cast<size_t>(n), '\0');
+	if(n)
+		env->GetByteArrayRegion(a, 0, n, reinterpret_cast<jbyte *>(&out[0]));
+	return out;
+}
 
 ct_padfx *Fx(jlong fx) { return reinterpret_cast<ct_padfx *>(fx); }
 
@@ -284,6 +297,44 @@ JNIEXPORT void JNICALL FN(keypadUnbindAll)(JNIEnv *, jobject, jlong k)
 {
 	if(k)
 		ct_keypad_unbind_all(K(k));
+}
+
+// ---- the host lets us run its viewer queue for our stream (ctroom.h ct_session_queue_*)
+
+JNIEXPORT void JNICALL FN(queueOn)(JNIEnv *, jobject, jlong h, jboolean on)
+{
+	if(ct_session *s = S(h))
+		ct_session_queue_on(s, on ? 1 : 0);
+}
+
+JNIEXPORT void JNICALL FN(queueSet)(JNIEnv *env, jobject, jlong h, jbyteArray json)
+{
+	if(ct_session *s = S(h))
+		ct_session_queue_set(s, Text(env, json).c_str());
+}
+
+JNIEXPORT void JNICALL FN(queueRoundOver)(JNIEnv *, jobject, jlong h)
+{
+	if(ct_session *s = S(h))
+		ct_session_queue_round_over(s);
+}
+
+JNIEXPORT void JNICALL FN(queueKeepRound)(JNIEnv *, jobject, jlong h)
+{
+	if(ct_session *s = S(h))
+		ct_session_queue_keep_round(s);
+}
+
+JNIEXPORT void JNICALL FN(queueRemove)(JNIEnv *env, jobject, jlong h, jbyteArray entry)
+{
+	if(ct_session *s = S(h))
+		ct_session_queue_remove(s, Text(env, entry).c_str());
+}
+
+JNIEXPORT void JNICALL FN(queueOwn)(JNIEnv *env, jobject, jlong h, jbyteArray entry, jint which, jboolean on)
+{
+	if(ct_session *s = S(h))
+		ct_session_queue_own(s, Text(env, entry).c_str(), which, on ? 1 : 0);
 }
 
 JNIEXPORT void JNICALL FN(keypadBind)(JNIEnv *, jobject, jlong k, jint function, jint input)

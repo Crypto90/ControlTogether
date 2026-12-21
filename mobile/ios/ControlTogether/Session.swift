@@ -39,6 +39,8 @@ struct Player: Identifiable, Equatable {
     var skinHash = ""
     /// Their nameplate as the host checked it (docs/controller-skins.md "Nameplates"), "" for none.
     var plate = ""
+    /// They run the host's viewer queue for their stream (docs/viewer-queue.md, "A guest runs the queue"): the QUEUE tag.
+    var runsQueue = false
 }
 
 /// One at a time: who plays, who is next, how long is left.
@@ -90,13 +92,23 @@ struct RoomState: Equatable {
     var receivedAt: TimeInterval = 0
     /// What the host lets us use: the webcam off and the chat closed where it does not.
     var rights = GuestRights()
+    /// The slot of the guest the host lets run its viewer queue for their stream (from 1.4.2 hosts), 0 the host itself.
+    var queueManager = 0
+    /// While that is us: the host's queue as its screen shows it (ctroom.h ct_session_queue_*), with "remote" and "hostName".
+    var queue = HostQueue()
 
     var me: Player? { players.first { $0.slot == you } }
     var hostName: String { players.first { $0.host }?.name ?? "" }
+    /// The host lets us run its viewer queue: its screen, its card on our stream (docs/viewer-queue.md, "A guest runs the queue").
+    var runsQueue: Bool { queueManager != 0 && queueManager == you }
 
     static func parse(_ json: String) -> RoomState? {
         guard let data = json.data(using: .utf8),
               let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return parse(o)
+    }
+
+    static func parse(_ o: [String: Any]) -> RoomState {
         let list = o["players"] as? [[String: Any]] ?? []
         return RoomState(
             you: o["you"] as? Int ?? 0,
@@ -130,13 +142,15 @@ struct RoomState: Equatable {
                     silenced: p["silenced"] as? Bool ?? false, noStreams: p["noStreams"] as? Bool ?? false,
                     pad: PadLook.ofPlayer(p["look"], controller: p["controller"] as? Int ?? 0),
                     skinHash: (p["look"] as? [String: Any])?["skin"] as? String ?? "",
-                    plate: p["plate"] as? String ?? "")
+                    plate: p["plate"] as? String ?? "", runsQueue: p["runsQueue"] as? Bool ?? false)
             },
             talkOnly: o["talkOnly"] as? Bool ?? false,
             receivedAt: ProcessInfo.processInfo.systemUptime,
             rights: (o["rights"] as? [String: Any]).map { r in
                 GuestRights(camera: r["camera"] as? Bool ?? true, chat: r["chat"] as? Bool ?? true, queue: r["queue"] as? Bool ?? false)
-            } ?? GuestRights())
+            } ?? GuestRights(),
+            queueManager: o["queueManager"] as? Int ?? 0,
+            queue: (o["queue"] as? [String: Any]).map { HostQueue($0) } ?? HostQueue())
     }
 }
 
@@ -347,6 +361,8 @@ final class Session: ObservableObject {
     var onRumble: ((Int, Int) -> Void)?
     /// The host's console's light bar, player lights, adaptive triggers and strengths (JSON events), on the main thread.
     var onEffect: (([String: Any]) -> Void)?
+    /// What the core tells us once (the host lets us run its viewer queue, or no longer), on the main thread.
+    var onNotice: ((String) -> Void)?
     private let audio = AudioOut()
     private let invite: String
     private let name: String
@@ -381,6 +397,14 @@ final class Session: ObservableObject {
         return skinFiles[hash]
     }
     private var lastStateJson = ""
+    /// The state's "queue" object as it came, while we run the host's viewer queue (with lock): for the stream's scenes.
+    private var queueObject: [String: Any] = [:]
+    /// The host's queue as the stream's scenes read it (web/js/live/scenes.js room.queue), while we run it; empty otherwise.
+    var queueState: [String: Any] {
+        lock.lock()
+        defer { lock.unlock() }
+        return queueObject
+    }
 
     /// Hands the display what came before it: the state, the pictures and skins.
     func attach(_ feed: DisplayFeed?) {
@@ -495,11 +519,15 @@ final class Session: ObservableObject {
                 guard let json else { return }
                 let text = String(cString: json)
                 let s = Session.of(user)
+                let o = text.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
                 s.lock.lock()
                 s.lastStateJson = text
+                // The host's queue while we run it (the stream's card reads it as it is)
+                s.queueObject = o?["queue"] as? [String: Any] ?? [:]
                 s.lock.unlock()
                 s.display?.state(text)
-                guard let state = RoomState.parse(text) else { return }
+                guard let o else { return }
+                let state = RoomState.parse(o)
                 s.publish { $0.room = state }
             }
             cb.inputs = { user, json in
@@ -605,6 +633,12 @@ final class Session: ObservableObject {
                     case "codec": s.publish { $0.rejoin = ""; $0.codecChanged = true }
                     default: break
                     }
+                    return
+                }
+                // The host lets us run its viewer queue, or no longer (the desktop's words, from the core)
+                if o["event"] as? String == "notice" {
+                    let text = o["text"] as? String ?? ""
+                    if !text.isEmpty { s.publish { $0.onNotice?(text) } }
                     return
                 }
                 s.publish { $0.onEffect?(o) }
@@ -1001,4 +1035,27 @@ final class Session: ObservableObject {
             audio.stop()
         }
     }
+}
+
+// MARK: - the host lets us run its viewer queue (docs/viewer-queue.md, "A guest runs the queue")
+
+extension Session: QueueRunner {
+    /// The host's queue as the state says it (its screen, ViewerQueue.swift), while we run it.
+    var queue: HostQueue { room?.queue ?? HostQueue() }
+    var runsQueueRemotely: Bool { true }
+    /// The host lets us run it now.
+    var runsQueue: Bool { room?.runsQueue ?? false }
+
+    // Each goes to the host, which does it with its own queue (the state says it a moment later); nothing while we do not run it
+    func queueOn(_ on: Bool) { withHandle { ct_session_queue_on($0, on ? 1 : 0) } }
+    func queueSet(_ change: [String: Any]) {
+        let json = ViewerQueues.json(change)
+        withHandle { ct_session_queue_set($0, json) }
+    }
+    func queueRoundOver() { withHandle { ct_session_queue_round_over($0) } }
+    func queueKeepRound() { withHandle { ct_session_queue_keep_round($0) } }
+    func queueRemove(_ entry: String) { withHandle { ct_session_queue_remove($0, entry) } }
+    func queueOwn(_ entry: String, _ which: Int, _ on: Bool) { withHandle { ct_session_queue_own($0, entry, Int32(which), on ? 1 : 0) } }
+    /// Only the host takes it back.
+    func queueTakeBack() {}
 }

@@ -37,10 +37,18 @@ struct Room
 	std::string page;
 	/** Viewers at once at most: the room's size (7, 15 with a relay). */
 	int seats_most = 1;
+	/**
+	 * A guest runs the queue for its stream (ct_host_queue_manager): its slot (0: nobody, the host itself), its
+	 * name, and the Twitch login whose chat it reads for "!join" ("" none: only a desktop app reads chat).
+	 */
+	uint8_t manager = 0;
+	std::string manager_name;
+	std::string manager_twitch;
 
 	bool SameWord(const Room &o) const
 	{
-		return host_name == o.host_name && twitch == o.twitch && title == o.title && room_link == o.room_link && invite == o.invite;
+		return host_name == o.host_name && twitch == o.twitch && title == o.title && room_link == o.room_link && invite == o.invite
+			&& manager == o.manager && manager_name == o.manager_name && manager_twitch == o.manager_twitch;
 	}
 };
 
@@ -64,6 +72,35 @@ std::vector<coplay::QueueSeen> ScanEntries(const std::string &answer);
 std::string ServerUrl();
 /** For the core's test, which has no relay: the queue may be on without one. */
 void AllowWithoutRelay(Queue &q);
+
+// ------------------------------------------------------------------ a guest runs the queue (ctroom.h ct_host_queue_manager)
+
+/** A guest runs the queue now, or nobody any more: meanwhile the queue's thread shares its state every second. */
+void ManagerChanged(Queue &q, bool managed);
+/**
+ * How the queue is, for the guest that runs it (Host::SetQueueState, coplay's QueueStateJson): after every
+ * change and every second while one does; nothing without one. Takes the queue's locks, then the host's.
+ */
+void Share(Queue &q, const Room &room);
+/** "!join CODE" in the Twitch chat of the guest that runs it (QueueAction::Proven): that place is that account's. */
+void Proven(Queue &q, const std::string &code, const std::string &id, const std::string &login, const std::string &name, uint8_t badges);
+/** A press of Settings as the host's queue takes it (ct_host_queue_set's JSON). */
+std::string SettingsJson(const coplay::QueueControl &c);
+
+/**
+ * The guest's side: the host's queue as the window shows it, from QueueNow's state (QueueStateJson): "on" and
+ * "allowed" as QueueNow says, its clocks counted on by `age_ms` (roundStartedAgo and each entry's since up,
+ * roundLeft down, each only where it runs), "remote": true and "hostName" added. An object also without a state.
+ */
+std::string RemoteJson(const std::string &state, bool on, bool allowed, uint64_t age_ms, const std::string &host_name);
+/** The guest's press of Settings: every setting as `state` (RemoteJson's) says it, changed by `choices` (JSON). */
+coplay::QueueControl SettingsControl(const std::string &state, const std::string &choices);
+/**
+ * The host's state (QueueStateJson) with the settings of a press of Settings written in: shown at once, and what the
+ * next press starts from, until the host's answer replaces it (a second press before it would send the first's old
+ * value back otherwise). An object also from none.
+ */
+std::string WithSettings(const std::string &state, const coplay::QueueControl &c);
 
 } // namespace ctqueue
 

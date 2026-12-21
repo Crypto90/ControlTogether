@@ -368,6 +368,8 @@ struct HostCallbacks
 	std::function<void(uint8_t slot, const std::string &name, uint8_t mode)> on_mode_switch_requested;
 	/** A guest presses a control of the room's music, where MusicNow::guests_control lets guests; once per press. */
 	std::function<void(uint8_t slot, const std::string &name, const MusicControl &control)> on_music_control;
+	/** The guest that runs the viewer queue (Host::SetQueueManager) pressed something; once per press. */
+	std::function<void(uint8_t slot, const std::string &name, const QueueControl &control)> on_queue_control;
 	/**
 	 * Whose music the room hears changed: a guest started its own (SetGuestsPlayMusic), slot and
 	 * name, or nobody's any more (slot 0). The host's own music stops when a guest's starts.
@@ -515,6 +517,20 @@ class Host
 		void SetQueueDoor(bool on);
 		/** The tickets nobody has used yet. */
 		std::vector<std::string> OpenTickets();
+		/**
+		 * A guest runs the viewer queue (docs/viewer-queue.md, "A guest runs the queue"): the guest in `slot`
+		 * (0: nobody, the host runs it itself) gets how the queue is (SetQueueState, PacketType::QueueNow) and
+		 * its presses come back (on_queue_control); everybody hears who it is (SessionState::queue_manager).
+		 * Only a guest of an app, not of a web browser. It ends by itself when that guest leaves. Any thread.
+		 */
+		void SetQueueManager(uint8_t slot);
+		uint8_t QueueManager();
+		/**
+		 * How the queue is, for the guest that runs it: on, allowed (a relay), `json` (QueueStateJson with its
+		 * clocks) and `key` (the same without them): a new blob only when the key changed, else what goes on by
+		 * itself is counted on from when the last one was made (QueueNow::age_ms). Any thread.
+		 */
+		void SetQueueState(bool on, bool allowed, const std::string &json, const std::string &key);
 		/**
 		 * A guest from the viewer queue whose turn is over leaves (Bye TurnOver): its ticket is
 		 * dropped and it is forgotten, so that coming back without a new ticket is a knock.
@@ -730,6 +746,8 @@ class Host
 			/** The last of its presses of the room's music's controls acted on (MusicControl::seq). */
 			uint32_t music_control_seq = 0;
 			bool music_control_any = false;
+			/** Its last presses of the viewer queue acted on (QueueControl::seq): each comes a few times. */
+			std::deque<uint32_t> queue_seqs;
 			Address addr;
 			std::string name;
 			HandshakeNonce guest_nonce{};
@@ -896,6 +914,8 @@ class Host
 			uint8_t mode_switch = 0; // a guest's ModeSwitchUp: the GcMode asked for
 			// Guests' presses of the room's music's controls: slot, name, what
 			std::vector<std::tuple<uint8_t, std::string, MusicControl>> music_controls;
+			// Presses of the guest that runs the viewer queue: slot, name, what
+			std::vector<std::tuple<uint8_t, std::string, QueueControl>> queue_controls;
 			// Whose music plays changed (a guest's): slot, name; and what it is now, and its frames
 			bool dj_changed = false;
 			uint8_t dj_slot = 0;
@@ -1193,6 +1213,15 @@ class Host
 		uint64_t music_now_quiet_until_ms = 0;
 		void SendMusicNow(uint64_t now_ms);
 		bool guests_play_music = false;
+		/** The guest that runs the viewer queue (0: the host itself), how the queue is for it, and when that was sent. */
+		uint8_t queue_manager = 0;
+		bool queue_on = false;
+		bool queue_allowed = false;
+		BlobRef queue_state;
+		std::string queue_key;
+		uint64_t queue_made_ms = 0;
+		uint64_t queue_now_sent_ms = 0;
+		void SendQueueNow(uint64_t now_ms);
 		BlobRef music_list;
 		std::string music_jam;
 		/** Whose music plays: a guest's slot, 0 none or the host's own. */

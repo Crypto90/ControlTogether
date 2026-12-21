@@ -1595,6 +1595,8 @@ final class AppModel: ObservableObject {
         }
         s.onRumble = { [weak self] l, r in self?.rumble(l, r) }
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
+        // What the core tells us once: the host lets us run its viewer queue, or no longer
+        s.onNotice = { [weak self] line in self?.say(line) }
         s.begin()
         friends.setPlaying("")
         // In: the session goes into Recent sessions with its host's name (a turn from a viewer queue: its room link, if any)

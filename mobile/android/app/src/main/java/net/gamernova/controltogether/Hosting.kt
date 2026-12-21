@@ -148,7 +148,22 @@ data class HostQueue(
     val seatsMost: Int = 1,
     /** When it came (SystemClock.uptimeMillis): the round's clock counts on from here. */
     val receivedMs: Long = 0,
+    /** How many wait: a guest's copy of the host's queue has the line cut to 100; -1 the line's own size. */
+    val lineCount: Int = -1,
+    /** The round has a clock (roundLeft counts down). */
+    val timed: Boolean = false,
+    /** The host's own: a guest runs it for their stream (ctroom.h ct_host_queue_manager), that guest's slot (0 none) and name. */
+    val managerSlot: Int = 0,
+    val managerName: String = "",
+    /** A guest's copy: the host lets us run it for our stream (docs/viewer-queue.md, "A guest runs the queue"), and the host's name. */
+    val remote: Boolean = false,
+    val hostName: String = "",
+    /** Whose Twitch chat is read for "!join" ("" none: only the desktop app reads chat). */
+    val chatOf: String = "",
 ) {
+    /** How many wait in line. */
+    val waiting: Int get() = if (lineCount >= 0) lineCount else line.size
+
     companion object {
         fun parse(o: JSONObject?): HostQueue {
             if (o == null) return HostQueue()
@@ -160,9 +175,32 @@ data class HostQueue(
                 round = o.optInt("round"), roundStartedAgo = o.optLong("roundStartedAgo"), roundLeft = o.optLong("roundLeft"),
                 playing = list("playing"), line = list("line"), allowed = o.optBoolean("allowed"), why = o.optString("why"),
                 seatsMost = o.optInt("seatsMost", 1), receivedMs = android.os.SystemClock.uptimeMillis(),
+                lineCount = o.optInt("lineCount", -1), timed = o.optBoolean("timed", o.optLong("roundLeft") > 0),
+                managerSlot = o.optInt("managerSlot"), managerName = o.optString("managerName"),
+                remote = o.optBoolean("remote"), hostName = o.optString("hostName"), chatOf = o.optString("chatOf"),
             )
         }
     }
+}
+
+/**
+ * Who presses a viewer queue's keys (ui/ViewerQueue.kt): the host itself (HostShare), or a guest the host lets run
+ * it for their stream (GuestSession; docs/viewer-queue.md, "A guest runs the queue"). The same screen for both.
+ */
+interface QueueRunner {
+    /** The queue as the state said it last. */
+    val queueNow: StateFlow<HostQueue>
+    fun queueOn(on: Boolean)
+    /** How it works ({"seats", "turnMinutes", "skipAbsent", "open", "mic", "camera", "chat"}). */
+    fun queueSet(choices: JSONObject)
+    fun queueRoundOver()
+    fun queueKeepRound()
+    /** Takes a viewer out of the line, or ends its turn. */
+    fun queueRemove(entry: String)
+    /** What one viewer may use: which 0 microphone, 1 webcam, 2 chat. */
+    fun queueOwn(entry: String, which: Int, on: Boolean)
+    /** The host takes it back from the guest who runs it (a guest has nothing to take back). */
+    fun queueTakeBack() {}
 }
 
 /** For the app over the internet, in the same network and over IPv6, and for everybody (the link to the page for web browsers). */
@@ -226,7 +264,7 @@ class HostShare(
     private val context: Context, private val keep: Keep, private val name: String, avatar: ByteArray?, startSetup: HostSetup,
     /** The UI pictures' room (startForTest): nothing outside this device hears of it, its link and code are made up. */
     private val test: Boolean = false,
-) : HostListener, ChatRoom {
+) : HostListener, ChatRoom, QueueRunner {
     /** How sharing started, and what is shared now: another source in the same room changes it (sharing(), switchToTalk()). */
     var setup by mutableStateOf(startSetup)
         private set
@@ -768,6 +806,8 @@ class HostShare(
     /** The viewer queue as the host's state has it last (ctroom.h "queue"), for the stream's scenes (LiveStream). */
     @Volatile var queueJson: JSONObject = JSONObject()
         private set
+    private val _queueNow = MutableStateFlow(HostQueue())
+    override val queueNow: StateFlow<HostQueue> = _queueNow
 
     override fun onState(json: ByteArray) {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
@@ -780,7 +820,7 @@ class HostShare(
                 it.optInt("controller"), it.optBoolean("web"), it.optBoolean("supporter"), false, it.optInt("battery", 255), it.optInt("media"), it.optString("avatar"),
                 pad = PadLook.ofPlayer(it.optJSONObject("look"), it.optInt("controller")), skinHash = it.optJSONObject("look")?.optString("skin").orEmpty(),
                 plate = it.optString("plate"), camBlocked = it.optBoolean("camBlocked"), chatBlocked = it.optBoolean("chatBlocked"),
-                fromQueue = it.optBoolean("fromQueue"))
+                fromQueue = it.optBoolean("fromQueue"), runsQueue = it.optBoolean("runsQueue"))
         }
         val pe = o.optJSONArray("pending")
         val pending = (0 until (pe?.length() ?: 0)).map { pe!!.getJSONObject(it) }.map { Knock(it.optString("id"), it.optString("name"), it.optBoolean("web")) }
@@ -812,6 +852,9 @@ class HostShare(
             queue = HostQueue.parse(o.optJSONObject("queue")),
         ).let(extras).let { if (test) madeUp(it) else it }
         _friendCard.update { it.after(before, _room.value) }
+        _queueNow.value = _room.value.queue
+        // A guest runs the queue and changed how it works: kept for the next time, as one's own choices (as the desktop's)
+        _room.value.queue.let { q -> if (q.managerSlot != 0 && !test) hostKeep.keepQueueOf(q) }
         // After a new invite, the new one to send, as the desktop copies it
         if (copyNext && invite != before.invite) {
             copyNext = false
@@ -998,21 +1041,27 @@ class HostShare(
     // ---- a streamer's viewer queue (docs/viewer-queue.md; ui/ViewerQueue.kt shows it), and the player menu's webcam and chat
 
     /** The viewer queue on (only through a relay: the state's queue "allowed") or off; how it works as kept goes first. */
-    fun queueOn(on: Boolean) = call {
+    override fun queueOn(on: Boolean) = call {
         if (on) HostNative.queueSet(it, HostNative.utf8(hostKeep.queueJson()))
         HostNative.queueOn(it, on)
     }
     /** How it works ({"seats", "turnMinutes", "skipAbsent", "open", "mic", "camera", "chat"}), kept for the next time ("open" not). */
-    fun queueSet(choices: JSONObject) {
+    override fun queueSet(choices: JSONObject) {
         hostKeep.keepQueue(choices)
         call { HostNative.queueSet(it, HostNative.utf8(choices.toString())) }
     }
-    fun queueRoundOver() = call { HostNative.queueRoundOver(it) }
-    fun queueKeepRound() = call { HostNative.queueKeepRound(it) }
+    override fun queueRoundOver() = call { HostNative.queueRoundOver(it) }
+    override fun queueKeepRound() = call { HostNative.queueKeepRound(it) }
     /** Takes a viewer out of the line, or ends its turn. */
-    fun queueRemove(entry: String) = call { HostNative.queueRemove(it, HostNative.utf8(entry)) }
+    override fun queueRemove(entry: String) = call { HostNative.queueRemove(it, HostNative.utf8(entry)) }
     /** What one viewer may use: which 0 microphone, 1 webcam, 2 chat. */
-    fun queueOwn(entry: String, which: Int, on: Boolean) = call { HostNative.queueOwn(it, HostNative.utf8(entry), which, on) }
+    override fun queueOwn(entry: String, which: Int, on: Boolean) = call { HostNative.queueOwn(it, HostNative.utf8(entry), which, on) }
+    /**
+     * A streaming friend runs the viewer queue for their stream (the player menu; docs/viewer-queue.md): their app
+     * shows it and their stream gets its card, this room keeps letting the viewers in through the relay. 0 takes it back.
+     */
+    fun queueManager(slot: Int) = call { HostNative.queueManager(it, slot) }
+    override fun queueTakeBack() = queueManager(0)
     /** Webcam off for everybody / Chat off for them (the player menu, in every room). */
     fun camBlocked(slot: Int, blocked: Boolean) = call { HostNative.camBlocked(it, slot, blocked) }
     fun chatBlocked(slot: Int, blocked: Boolean) = call { HostNative.chatBlocked(it, slot, blocked) }

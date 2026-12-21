@@ -1714,11 +1714,14 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
-                // The streamer's viewer queue (the room panel's Open), over everything while hosting
-                val queueHost = hostShare
-                if (net.gamernova.controltogether.ui.ViewerQueueNav.open && queueHost != null && !settingsOpen)
-                    net.gamernova.controltogether.ui.ViewerQueueScreen(queueHost, onClose = { net.gamernova.controltogether.ui.ViewerQueueNav.open = false })
-                else if (net.gamernova.controltogether.ui.ViewerQueueNav.open && queueHost == null)
+                // The streamer's viewer queue (the room panel's Open), over everything while hosting, and for a guest
+                // the host lets run its queue for their stream (closed when it no longer does)
+                val queueGuest = session
+                val guestRunsQueue = queueGuest?.queueNow?.collectAsState()?.value?.remote == true
+                val queueRunner: QueueRunner? = hostShare ?: if (guestRunsQueue) queueGuest else null
+                if (net.gamernova.controltogether.ui.ViewerQueueNav.open && queueRunner != null && !settingsOpen)
+                    net.gamernova.controltogether.ui.ViewerQueueScreen(queueRunner, onClose = { net.gamernova.controltogether.ui.ViewerQueueNav.open = false })
+                else if (net.gamernova.controltogether.ui.ViewerQueueNav.open && queueRunner == null)
                     androidx.compose.runtime.SideEffect { net.gamernova.controltogether.ui.ViewerQueueNav.open = false }
                 // Host…, This device's Share and a console's Share with friends: the one Host page (ui/HostPage.kt).
                 // Start plays the console or game computer and shares it with these settings once it plays, shares
@@ -2097,6 +2100,8 @@ class MainActivity : ComponentActivity() {
             avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun, look = keep.ownLook(),
             ownMusic = OwnMusic(this, hosting = false), choices = choices, ticket = ticket)
         s.onEffect = { effect(it) } // the host's console's light bar, triggers and strengths
+        // What the host's app tells us once (it lets us run its viewer queue, or no longer), as the host's notices
+        s.onNotice = { text -> runOnUiThread { android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show() } }
         // Emotes: the pack the wheel sends from, the wheel on or off (Settings), as kept
         s.emotePack = keep.emotePack
         s.emoteWheel = keep.emoteWheel

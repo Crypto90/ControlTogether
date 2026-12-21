@@ -602,7 +602,9 @@ void WriteSessionState(ByteWriter &w, const SessionState &s)
 			looks += s.participants[i].look.kind != LookKind::None ? 1 : 0;
 			wearing += WornCount(s.participants[i]) > 0 ? 1 : 0;
 		}
-		if(looks == 0 && !s.desktop && wearing == 0 && s.rights == 0)
+		// (from 1.4.2 also who runs the viewer queue, last)
+		const bool more = s.rights != 0 || s.queue_manager != 0;
+		if(looks == 0 && !s.desktop && wearing == 0 && !more)
 			return;
 		w.U8(static_cast<uint8_t>(looks));
 		for(size_t i = 0; i < count; i++)
@@ -614,11 +616,11 @@ void WriteSessionState(ByteWriter &w, const SessionState &s)
 			WriteLook(w, p.look);
 		}
 		// Then whether this guest may control the host's computer (written also when not, if more follows)
-		if(s.desktop || wearing > 0 || s.rights != 0)
+		if(s.desktop || wearing > 0 || more)
 			w.U8(s.desktop ? 1 : 0);
 		// Then what players wear that everybody sees, for those who wear something (from 1.3.0; the
 		// count also when nobody does, if the rights follow)
-		if(wearing > 0 || s.rights != 0)
+		if(wearing > 0 || more)
 		{
 			w.U8(static_cast<uint8_t>(wearing));
 			for(size_t i = 0; i < count; i++)
@@ -640,9 +642,12 @@ void WriteSessionState(ByteWriter &w, const SessionState &s)
 				}
 			}
 		}
-		// Then what the host does not let this guest do (from 1.4.1)
-		if(s.rights != 0)
+		// Then what the host does not let this guest do (from 1.4.1), written also when nothing if more follows
+		if(more)
 			w.U8(s.rights);
+		// Then who runs the viewer queue (from 1.4.2)
+		if(s.queue_manager != 0)
+			w.U8(s.queue_manager);
 	}
 }
 
@@ -738,6 +743,9 @@ bool ReadSessionState(ByteReader &r, SessionState &s)
 				// What the host does not let us do, from hosts of 1.4.1 on
 				if(r.ok() && r.remaining() > 0)
 					s.rights = r.U8();
+				// Who runs the viewer queue, from hosts of 1.4.2 on
+				if(r.ok() && r.remaining() > 0)
+					s.queue_manager = r.U8();
 			}
 		}
 	}
@@ -1323,6 +1331,123 @@ bool ReadMusicControl(ByteReader &r, MusicControl &c)
 	c.track = r.U32();
 	c.position_ms = r.U32();
 	return r.ok() && c.action >= kMusicPlay && c.action <= kMusicPlayNext;
+}
+
+void WriteQueueNow(ByteWriter &w, const QueueNow &q)
+{
+	w.U8(static_cast<uint8_t>((q.on ? 1 : 0) | (q.allowed ? 2 : 0)));
+	w.U32(q.age_ms);
+	WriteBlobRef(w, q.state);
+}
+
+bool ReadQueueNow(ByteReader &r, QueueNow &q)
+{
+	q = QueueNow();
+	const uint8_t flags = r.U8();
+	q.on = (flags & 1) != 0;
+	q.allowed = (flags & 2) != 0;
+	q.age_ms = r.U32();
+	return r.ok() && ReadBlobRef(r, q.state) && q.state.size <= kQueueStateMax;
+}
+
+void WriteQueueControl(ByteWriter &w, const QueueControl &c)
+{
+	w.U32(c.seq);
+	w.U8(static_cast<uint8_t>(c.action));
+	switch(c.action)
+	{
+		case QueueAction::Switch:
+			w.U8(c.on ? 1 : 0);
+			break;
+		case QueueAction::Settings:
+			w.U8(c.seats);
+			w.U16(c.turn_minutes);
+			w.U8(static_cast<uint8_t>((c.subscribers_first ? 1 : 0) | (c.skip_absent ? 2 : 0) | (c.twitch_only ? 4 : 0)
+				| (c.open ? 8 : 0) | (c.microphone ? 16 : 0) | (c.camera ? 32 : 0) | (c.chat ? 64 : 0)));
+			break;
+		case QueueAction::RoundOver:
+		case QueueAction::KeepRound:
+			break;
+		case QueueAction::Remove:
+			w.Str8(c.entry);
+			break;
+		case QueueAction::Own:
+			w.Str8(c.entry);
+			w.U8(c.which);
+			w.U8(c.on ? 1 : 0);
+			break;
+		case QueueAction::Proven:
+			w.Str8(c.entry);
+			w.Str8(c.twitch_id);
+			w.Str8(c.login);
+			w.Str8(c.name);
+			w.U8(c.badges);
+			break;
+		case QueueAction::Chat:
+			w.U8(c.on ? 1 : 0);
+			w.Str8(c.entry);
+			break;
+	}
+}
+
+bool ReadQueueControl(ByteReader &r, QueueControl &c)
+{
+	c = QueueControl();
+	c.seq = r.U32();
+	const uint8_t action = r.U8();
+	if(!r.ok() || action < static_cast<uint8_t>(QueueAction::Switch) || action > static_cast<uint8_t>(QueueAction::Chat))
+		return false;
+	c.action = static_cast<QueueAction>(action);
+	switch(c.action)
+	{
+		case QueueAction::Switch:
+			c.on = r.U8() != 0;
+			break;
+		case QueueAction::Settings: {
+			c.seats = r.U8();
+			c.turn_minutes = r.U16();
+			const uint8_t f = r.U8();
+			c.subscribers_first = (f & 1) != 0;
+			c.skip_absent = (f & 2) != 0;
+			c.twitch_only = (f & 4) != 0;
+			c.open = (f & 8) != 0;
+			c.microphone = (f & 16) != 0;
+			c.camera = (f & 32) != 0;
+			c.chat = (f & 64) != 0;
+			if(c.seats < 1 || c.seats > kRoomGuests || c.turn_minutes > 240)
+				return false;
+			break;
+		}
+		case QueueAction::RoundOver:
+		case QueueAction::KeepRound:
+			break;
+		case QueueAction::Remove:
+			c.entry = r.Str8();
+			break;
+		case QueueAction::Own:
+			c.entry = r.Str8();
+			c.which = r.U8();
+			c.on = r.U8() != 0;
+			if(c.which > 2)
+				return false;
+			break;
+		case QueueAction::Proven:
+			c.entry = r.Str8();
+			c.twitch_id = r.Str8();
+			c.login = r.Str8();
+			c.name = r.Str8();
+			c.badges = r.U8();
+			if(c.twitch_id.empty() || c.twitch_id.size() > 25 || c.login.size() > 25 || c.name.size() > kQueueNameMax)
+				return false;
+			break;
+		case QueueAction::Chat:
+			c.on = r.U8() != 0;
+			c.entry = r.Str8();
+			if(c.entry.size() > 25)
+				return false;
+			break;
+	}
+	return r.ok() && c.entry.size() <= 32;
 }
 
 const EmotePackNames kEmotePacks[] = {

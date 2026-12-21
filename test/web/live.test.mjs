@@ -312,6 +312,36 @@ test('scenes: a public room with browsers shows the page and its QR code; the co
   assert.equal(JSON.parse(s.page()).countdownDone, true);
 });
 
+test('scenes: the viewer queue\'s card, for the host, for a guest who runs the queue, and for nobody else', () => {
+  const line = Array.from({ length: 5 }, (_, i) => ({ name: `v${i}` }));
+  const queue = { on: true, link: 'https://play.controltogether.com/r/nova', seats: 2, playing: [{ name: 'luna' }], line };
+  const card = (session) => {
+    const { s } = makeScenes();
+    s.session = session;
+    s.state = STATE;
+    s.refresh();
+    return JSON.parse(s.page());
+  };
+  // The host itself
+  let d = card({ kind: 'host', room: { queue } });
+  assert.equal(d.queue.title, 'Play with Nova');
+  assert.equal(d.joinMode, 'queue');
+  assert.equal(d.queue.more, 2);
+  // A guest the host lets run it (from 1.4.2): that guest's own name; the line is cut, the count is not
+  d = card({ kind: 'guest', ownName: 'Leo', room: { queue: { ...queue, remote: true, hostName: 'Nova', lineCount: 140 } } });
+  assert.equal(d.queue.title, 'Play with Leo');
+  assert.equal(d.joinMode, 'queue');
+  assert.deepEqual(d.queue.next, ['v0', 'v1', 'v2']);
+  assert.equal(d.queue.more, 137);
+  // The host's own stream meanwhile: the guest's name, whose viewers they are
+  d = card({ kind: 'host', room: { queue: { ...queue, managerSlot: 1, managerName: 'Leo' } } });
+  assert.equal(d.queue.title, 'Play with Leo');
+  // Any other guest: no card
+  d = card({ kind: 'guest', ownName: 'Leo', room: { queue } });
+  assert.deepEqual(d.queue, {});
+  assert.notEqual(d.joinMode, 'queue');
+});
+
 test('scenes: Technical difficulties by itself while the connection is made again; Just talk opens on the lobby', () => {
   const { s } = makeScenes();
   s.session = { kind: 'guest', reconnecting: true };

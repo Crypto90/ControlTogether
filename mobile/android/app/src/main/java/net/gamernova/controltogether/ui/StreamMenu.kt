@@ -781,6 +781,8 @@ fun PlayerTile(info: TileInfo, pictures: Map<String, ByteArray>, modifier: Modif
                 if (info.keyMouse) TileTag("M+K", Color(99, 102, 241, 235))
                 if (p.live) TileTag("LIVE", Color(0xFFE91916))
                 if (p.host) TileTag("HOST", Color(122, 60, 245, 235))
+                // Runs the host's viewer queue for their stream
+                if (p.runsQueue) Box(Modifier.semantics { contentDescription = "Runs the viewer queue" }) { TileTag("QUEUE", Color(167, 123, 255, 235)) }
                 if (p.supporter) TileTag("♥", Color(255, 94, 91, 235))
                 if (p.web) TileTag("WEB", Color(16, 140, 98, 235))
                 if (!info.plays) TileTag("WATCHING", Color.Black.copy(alpha = 0.65f))

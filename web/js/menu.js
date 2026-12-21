@@ -1380,6 +1380,11 @@ export class StreamMenu {
     if (p.keyMouse) tags.append(el('span', 'ptag keymouse', 'M+K'));
     if (p.live) tags.append(el('span', 'ptag live', 'LIVE'));
     if (p.host) tags.append(el('span', 'ptag host', 'HOST'));
+    if (p.runsQueue) {
+      const queue = el('span', 'ptag queue', 'QUEUE');
+      queue.title = 'Runs the viewer queue';
+      tags.append(queue);
+    }
     if (p.supporter) {
       const heart = el('span', 'ptag supporter', '♥');
       heart.title = 'Supports the project';

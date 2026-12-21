@@ -518,6 +518,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 let which = Int32(c["which"] as? Int ?? 0)
                 let on: Int32 = (c["on"] as? Bool ?? false) ? 1 : 0
                 if !entry.isEmpty { withHost { ct_host_queue_own($0, entry, which, on) } }
+            // A guest runs the queue for their stream (the player menu), or the host again (0)
+            case "queueManager":
+                let slot = Int32(c["slot"] as? Int ?? 0)
+                withHost { ct_host_queue_manager($0, slot) }
             case "camBlocked":
                 let slot = Int32(c["slot"] as? Int ?? 0)
                 let on: Int32 = (c["on"] as? Bool ?? false) ? 1 : 0

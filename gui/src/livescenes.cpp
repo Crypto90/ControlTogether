@@ -899,8 +899,10 @@ void LiveScenes::Refresh()
 	// place of the room list, public room or not (docs/supporters.md)
 	const QString room_link = hosting ? session->GetCoPlayRoomLink() : QString();
 	d["joinLink"] = !room_link.isEmpty();
-	// The viewer queue (docs/viewer-queue.md): its link and how to get in line, and who plays and is next
-	const QVariantMap queue = hosting ? session->GetCoPlayQueue() : QVariantMap();
+	// The viewer queue (docs/viewer-queue.md): its link and how to get in line, and who plays and is next. Also
+	// on the stream of a guest the host lets run its queue: "Play with" that guest, whose viewers they are
+	const bool runs_queue = session && !hosting && session->CoPlayQueueManaging();
+	const QVariantMap queue = hosting || runs_queue ? session->GetCoPlayQueue() : QVariantMap();
 	QVariantMap queue_shown;
 	if(queue.value(QStringLiteral("on")).toBool() && !queue.value(QStringLiteral("link")).toString().isEmpty())
 	{
@@ -914,14 +916,22 @@ void LiveScenes::Refresh()
 				break;
 			next << v.toMap().value(QStringLiteral("name")).toString();
 		}
-		queue_shown[QStringLiteral("title")] = tr("Play with %1").arg(host_for_steps);
+		// The streamer the viewers know: the guest who runs the queue, on its stream and the host's alike
+		const QString runner = runs_queue ? own_name : queue.value(QStringLiteral("managerName")).toString();
+		queue_shown[QStringLiteral("title")] = tr("Play with %1").arg(!runner.isEmpty() ? runner : host_for_steps);
 		queue_shown[QStringLiteral("seats")] = queue.value(QStringLiteral("seats")).toInt();
 		queue_shown[QStringLiteral("playing")] = playing;
 		queue_shown[QStringLiteral("next")] = next;
-		queue_shown[QStringLiteral("more")] = std::max(0, static_cast<int>(line.size()) - static_cast<int>(next.size()));
+		// (the guest who runs it gets at most the first 100 of the line, and how many wait)
+		const int waiting = std::max(static_cast<int>(line.size()), queue.value(QStringLiteral("lineCount")).toInt());
+		queue_shown[QStringLiteral("more")] = std::max(0, waiting - static_cast<int>(next.size()));
 		// "!join CODE" only where the app reads the chat: logged in to Twitch
-		const bool reads_chat = !session->CoPlayQueueChannel().isEmpty();
-		queue_shown[QStringLiteral("then")] = reads_chat ? tr("Then type !join and the code from the page in chat")
+		// (on the host's own stream while a guest runs it: that guest's chat, as the page says)
+		const QString manager = queue.value(QStringLiteral("managerName")).toString();
+		const bool reads_chat = manager.isEmpty() ? !session->CoPlayQueueChannel().isEmpty()
+			: !queue.value(QStringLiteral("chatOf")).toString().isEmpty();
+		queue_shown[QStringLiteral("then")] = reads_chat && !manager.isEmpty() ? tr("Then type !join and the code from the page in %1's chat").arg(manager)
+			: reads_chat ? tr("Then type !join and the code from the page in chat")
 			: tr("Keep the page open: it joins by itself when it is your turn");
 		queue_shown[QStringLiteral("chat")] = reads_chat;
 	}

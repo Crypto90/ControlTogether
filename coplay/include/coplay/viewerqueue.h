@@ -238,6 +238,45 @@ std::string JoinCommandCode(const std::string &text);
 /** QueueState as the queue server and the viewers' pages say it ("wait", "next", "called", ...). */
 const char *QueueStateName(QueueState state);
 
+// ------------------------------------------------------------------ a guest runs the queue (1.4.2)
+
+/** At most this many of the line go to the guest that runs the queue (QueueStateJson's lineCount says how many wait). */
+constexpr size_t kQueueSharedLine = 100;
+
+/** What the guest that runs a host's queue is told besides the queue itself (QueueStateJson). */
+struct QueueShared
+{
+	bool on = false;
+	/** The queue's id while on, where viewers get in line (the room link, or the page's "#q=<id>"). */
+	std::string id;
+	std::string link;
+	bool room_link = false;
+	/** What the queue server said last ("" fine), and whether it was reached yet. */
+	std::string error;
+	bool reached = false;
+	/** The room can have a queue (it shares through a relay); else why_not says why. */
+	bool allowed = false;
+	std::string why_not;
+	/** The most viewers at once the room has places for. */
+	int seats_most = 1;
+	/** Whose Twitch chat is read for "!join" (its login), "" none. */
+	std::string chat_of;
+};
+
+/**
+ * The queue as JSON for the guest that runs it (QueueNow::state): the keys of the streamer's own queue window
+ * (on, id, link, roomLink, error, reached, the settings, round, roundStartedAgo, roundLeft, playing, line, allowed,
+ * why, seatsMost) and lineCount, chatOf, timed (the round has a time limit), roundMark (another number each time the
+ * round's clock starts, also for the same players again). `settings` while the queue is off. With clocks, roundStartedAgo,
+ * roundLeft and each entry's since are as at now_ms; without, they are 0: two without clocks are equal when nothing
+ * but time changed. At most kQueueSharedLine of the line, and never longer than kQueueStateMax.
+ */
+std::string QueueStateJson(const ViewerQueue &q, const QueueSettings &settings, const QueueShared &shared,
+	uint64_t now_ms, bool clocks = true);
+
+/** A string as JSON ("\"...\""), for the queue's words. */
+std::string QueueJsonString(const std::string &s);
+
 } // namespace coplay
 
 #endif // COPLAY_VIEWERQUEUE_H

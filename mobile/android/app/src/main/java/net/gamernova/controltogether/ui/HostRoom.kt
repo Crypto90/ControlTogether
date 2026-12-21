@@ -155,8 +155,8 @@ fun ColumnScope.HostRoomPanel(
     }
     // Each by who knocks: after Let in the remote does not land on the next one's button unseen
     room.pending.forEach { k -> androidx.compose.runtime.key(k.id) { KnockCard(k, host) } }
-    // A streamer's viewers line up and play in turns (ViewerQueue.kt)
-    ViewerQueueRow(host, room.queue)
+    // A streamer's viewers line up and play in turns (ViewerQueue.kt), also run by a streaming friend for their stream
+    ViewerQueueRow(room.queue)
 
     // Just talk: there is no game to control
     if (!host.talk) HowEverybodyPlays(host, room)
@@ -390,6 +390,11 @@ private fun PlayerEntries(
     }
     SmEntry(if (p.chatBlocked) "Let them write in the chat" else "Chat off for them", icon = "chat") {
         close(); host.chatBlocked(p.slot, !p.chatBlocked)
+    }
+    // A streaming friend runs the viewer queue for their stream: their app shows it, this room lets the viewers in
+    // through the relay (docs/viewer-queue.md). Not for a web browser (it cannot go live) nor a viewer from the queue itself
+    net.gamernova.controltogether.QueueTexts.menuEntry(p)?.let { entry ->
+        SmEntry(entry, icon = "people") { close(); host.queueManager(if (p.runsQueue) 0 else p.slot) }
     }
     if (hasStats) SmEntry("Their numbers", icon = "stats") { close(); onStats() }
     SmMenuLine()

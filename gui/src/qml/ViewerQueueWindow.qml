@@ -22,8 +22,13 @@ Window {
     readonly property var session: Chiaki.session
     readonly property var q: session ? (session.coplayQueue || ({})) : ({})
     readonly property bool on: !!q.on
+    /** We run the host's queue for our stream (docs/viewer-queue.md, "A guest runs the queue"). */
+    readonly property bool remote: !!q.remote
+    readonly property string hostName: q.hostName || qsTr("the host")
     readonly property var playing: q.playing || []
     readonly property var line: q.line || []
+    /** How many wait: who runs the host's queue gets at most the first 100 of the line. */
+    readonly property int waiting: Math.max(line.length, q.lineCount || 0)
 
     // Copies any text: a text item is the one thing in QML that reaches the clipboard
     TextEdit {
@@ -68,7 +73,7 @@ Window {
     height: Math.max(480, view.height - 80)
     x: view.streamGlobalX + view.width - width - 20
     y: view.streamGlobalY + 40
-    visible: open && !!session && session.coplayHosting
+    visible: open && !!session && (session.coplayHosting || remote)
 
     onVisibleChanged: hold(visible)
     onOpenChanged: {
@@ -261,7 +266,8 @@ Window {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: qsTr("Your viewers line up and play with you, in turns.")
+                        text: win.remote ? qsTr("Your viewers line up and play in %1's room, in turns.").arg(win.hostName)
+                                         : qsTr("Your viewers line up and play with you, in turns.")
                         elide: Text.ElideRight
                         font.pixelSize: 12
                         color: C.Theme.textSoft
@@ -305,8 +311,29 @@ Window {
                     font.weight: Font.DemiBold
                     color: win.q.allowed ? "#bff3dd" : "#f6d28d"
                     text: win.q.error ? win.q.error
-                        : win.q.allowed ? qsTr("Through your relay: nobody in the queue learns your address.")
+                        : win.q.allowed ? (win.remote ? qsTr("Through %1's relay: nobody in the queue learns an address.").arg(win.hostName)
+                                                      : qsTr("Through your relay: nobody in the queue learns your address."))
                         : (win.q.why || "")
+                }
+            }
+
+            // A guest runs it for their stream: the host still may press everything, and take it back
+            RowLayout {
+                Layout.fillWidth: true
+                visible: !win.remote && !!win.q.managerName
+                spacing: 10
+                Text {
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    color: "#d9cbff"
+                    text: qsTr("%1 runs the queue from their app: the card is on their stream, \"!join\" works in their chat. You can still change everything here.").arg(win.q.managerName || "")
+                }
+                C.PillButton {
+                    small: true
+                    text: qsTr("Take it back")
+                    onClicked: win.session.coplayQueueManager(0)
                 }
             }
 
@@ -464,7 +491,7 @@ Window {
                                 wrapMode: Text.WordWrap
                                 font.pixelSize: 13
                                 color: C.Theme.textDim
-                                text: win.line.length === 0 ? qsTr("Nobody yet. As soon as somebody is in line, they are called.")
+                                text: win.waiting === 0 ? qsTr("Nobody yet. As soon as somebody is in line, they are called.")
                                                             : qsTr("Calling the first ones…")
                             }
                             Repeater {
@@ -481,8 +508,8 @@ Window {
                                 C.PillButton {
                                     kind: "brand"
                                     iconName: "skip"
-                                    enabled: win.line.length > 0 || win.playing.length > 0
-                                    text: win.line.length > 0 ? qsTr("Round over: next %1").arg(Math.min(win.q.seats || 1, win.line.length))
+                                    enabled: win.waiting > 0 || win.playing.length > 0
+                                    text: win.waiting > 0 ? qsTr("Round over: next %1").arg(Math.min(win.q.seats || 1, win.waiting))
                                                               : qsTr("Round over")
                                     onClicked: win.session.coplayQueueRoundOver()
                                 }
@@ -524,10 +551,10 @@ Window {
                                 font.pixelSize: 14
                                 font.weight: Font.ExtraBold
                                 color: C.Theme.text
-                                text: qsTr("In line") + "  ·  " + win.line.length + (win.q.subscribersFirst ? " · " + qsTr("subscribers and VIPs first") : "")
+                                text: qsTr("In line") + "  ·  " + win.waiting + (win.q.subscribersFirst ? " · " + qsTr("subscribers and VIPs first") : "")
                             }
                             Text {
-                                visible: win.line.length === 0
+                                visible: win.waiting === 0
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
                                 font.pixelSize: 13

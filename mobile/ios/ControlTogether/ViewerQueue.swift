@@ -12,6 +12,11 @@
 // The streamer: the room panel's Viewer queue row opens the queue's screen (the desktop's
 // ViewerQueueWindow.qml), driven by the host state's "queue" and ct_host_queue_* (Hosting.swift). Phones do
 // not read Twitch chat: no "Only with a Twitch name" and no "Subscribers first" here.
+//
+// A guest runs the queue (docs/viewer-queue.md, from 1.4.2): the host lets a streaming friend in the room run its
+// queue for their stream (the player menu). That guest's room panel has the same row and screen, driven by its
+// session's state ("queue", with "remote" and "hostName") and ct_session_queue_* (Session.swift); the host's screen
+// says who runs it, with Take it back. Both press through a QueueRunner.
 
 import CTCore
 import SwiftUI
@@ -533,6 +538,21 @@ struct HostQueue: Equatable {
     var seatsMost = 1
     /// When it came (systemUptime): the round's clock counts from here.
     var receivedAt: TimeInterval = 0
+    /// A guest runs it for their stream (the host's state): its slot (0 nobody, the host itself) and name.
+    var managerSlot = 0
+    var managerName = ""
+    /// We are that guest: the host's queue as the host told us (the guest's state), and the host's name.
+    var remote = false
+    var hostName = ""
+    /// How many wait (the line the guest gets is cut to 100); -1 where not said: the line's own count.
+    var lineCount = -1
+    /// The round has a clock (roundLeft counts down); where not said, while roundLeft is above 0.
+    var timed = false
+    /// Whose Twitch chat is read for "!join" (its login), "" none (a phone reads none).
+    var chatOf = ""
+
+    /// How many wait in line.
+    var waiting: Int { lineCount >= 0 ? lineCount : line.count }
 
     init() {}
 
@@ -559,6 +579,13 @@ struct HostQueue: Equatable {
         why = o["why"] as? String ?? ""
         seatsMost = max(1, o["seatsMost"] as? Int ?? 1)
         receivedAt = ProcessInfo.processInfo.systemUptime
+        managerSlot = o["managerSlot"] as? Int ?? 0
+        managerName = o["managerName"] as? String ?? ""
+        remote = o["remote"] as? Bool ?? false
+        hostName = o["hostName"] as? String ?? ""
+        lineCount = o["lineCount"] as? Int ?? -1
+        timed = o["timed"] as? Bool ?? (roundLeft > 0)
+        chatOf = o["chatOf"] as? String ?? ""
     }
 
     /// Before the core says it (a core without the queue): the settings as kept.
@@ -575,9 +602,43 @@ struct HostQueue: Equatable {
 
     /// What the stream's scenes show of it (web/js/live/scenes.js): when this changes, they are told again.
     var forScenes: String {
-        [on ? "on" : "off", link, String(seats), playing.map(\.name).joined(separator: "\n"), line.map(\.name).joined(separator: "\n")]
+        [on ? "on" : "off", link, String(seats), playing.map(\.name).joined(separator: "\n"), line.map(\.name).joined(separator: "\n"), managerName]
             .joined(separator: "\u{1}")
     }
+
+    /// The room panel's line (the desktop's PlayTogetherBar.qml): `remote` for the guest that runs the host's queue.
+    func rowText(remote: Bool) -> String {
+        if on {
+            return managerName.isEmpty || remote ? "On · \(playing.count) playing, \(waiting) in line"
+                : "\(managerName) runs it · \(playing.count) playing, \(waiting) in line"
+        }
+        if remote { return "\(hostName.isEmpty ? "The host" : hostName) lets you run their queue for your stream" }
+        return managerName.isEmpty ? "Your viewers line up and play with you, in turns" : "\(managerName) runs it for their stream"
+    }
+}
+
+/**
+ Who presses the queue's keys on its screen: the host itself (HostShare, ct_host_queue_*), or a guest the host lets run
+ its queue for their stream (Session, ct_session_queue_*: the host does them with its own queue).
+ */
+protocol QueueRunner: ObservableObject {
+    /// The queue as its screen shows it.
+    var queue: HostQueue { get }
+    /// The guest's side: the host's queue, in the host's room.
+    var runsQueueRemotely: Bool { get }
+    func queueOn(_ on: Bool)
+    func queueSet(_ change: [String: Any])
+    func queueRoundOver()
+    func queueKeepRound()
+    func queueRemove(_ entry: String)
+    func queueOwn(_ entry: String, _ which: Int, _ on: Bool)
+    /// The host takes it back from the guest that runs it (nothing for the guest).
+    func queueTakeBack()
+}
+
+extension HostShare: QueueRunner {
+    var runsQueueRemotely: Bool { false }
+    func queueTakeBack() { queueManager(0) }
 }
 
 extension HostShare {
@@ -585,6 +646,8 @@ extension HostShare {
     func applyQueue(_ o: [String: Any]?) {
         queueState = o ?? [:]
         let q = o.map { HostQueue($0) } ?? HostQueue()
+        // A guest runs it and changed how it works: kept for the next time, as the host's own changes (the desktop's too)
+        if q.known && q.managerSlot != 0 { keepManagersChoices(q) }
         if q != queue { queue = q }
     }
 }
@@ -649,9 +712,7 @@ struct ViewerQueueRow: View {
 
     var body: some View {
         let q = host.queue
-        PanelRow(title: "Viewer queue",
-                 text: q.on ? "On · \(q.playing.count) playing, \(q.line.count) in line" : "Your viewers line up and play with you, in turns",
-                 textColor: q.on ? Ct.good : Ct.textSoft) {
+        PanelRow(title: "Viewer queue", text: q.rowText(remote: false), textColor: q.on ? Ct.good : Ct.textSoft) {
             PanelPill(text: "Open", icon: "people", id: "host.queue") { open = true }
         }
         .sheet(isPresented: $open) {
@@ -661,17 +722,46 @@ struct ViewerQueueRow: View {
 }
 
 /**
+ The guest the host lets run its viewer queue for their stream: the room panel's row (while it does) and the same
+ screen as the host's, closed when the host takes it back or we leave.
+ */
+struct GuestQueueRow: View {
+    @ObservedObject var session: Session
+    @State private var open = false
+
+    var body: some View {
+        let runs = session.runsQueue
+        Group {
+            if runs {
+                let q = session.queue
+                PanelRow(title: "Viewer queue", text: q.rowText(remote: true), textColor: q.on ? Ct.good : Ct.textSoft) {
+                    PanelPill(text: "Open", icon: "people", id: "play.queue") { open = true }
+                }
+            }
+        }
+        .sheet(isPresented: $open) {
+            ViewerQueueSheet(host: session) { open = false }.presentationDetents([.large])
+        }
+        .onChange(of: runs) { on in if !on { open = false } }
+    }
+}
+
+/**
  The streamer's viewer queue, as the desktop's window (ViewerQueueWindow.qml): the relay note, On, the link with
  Copy, what everybody from the queue may use, who plays now with Round over and Keep them a round, who waits with
- each one's microphone, webcam and chat and a cross, and how the turns go.
+ each one's microphone, webcam and chat and a cross, and how the turns go. For the guest that runs the host's queue
+ the same, in the host's words ("in Mika's room"); for the host while a guest runs it, who does, and Take it back.
  */
-struct ViewerQueueSheet: View {
-    @ObservedObject var host: HostShare
+struct ViewerQueueSheet<Runner: QueueRunner>: View {
+    @ObservedObject var host: Runner
     let close: () -> Void
     @State private var copied = false
 
-    /// The state's queue, or the settings as kept where the core says nothing of one.
-    private var q: HostQueue { host.queue.known ? host.queue : HostQueue.saved(AppSettings()) }
+    /// The state's queue, or the settings as kept where the core says nothing of one (the host's own only).
+    private var q: HostQueue { host.queue.known || host.runsQueueRemotely ? host.queue : HostQueue.saved(AppSettings()) }
+    /// We run the host's queue for our stream; the host's name.
+    private var remote: Bool { host.runsQueueRemotely }
+    private var hostName: String { q.hostName.isEmpty ? "the host" : q.hostName }
 
     var body: some View {
         ZStack {
@@ -679,6 +769,7 @@ struct ViewerQueueSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 header
                 relayNote
+                managerBanner
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         linkPart
@@ -706,7 +797,8 @@ struct ViewerQueueSheet: View {
                 .frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 0) {
                 Text("Viewer queue").font(Ct.font(20, .heavy)).foregroundColor(Ct.text)
-                Text("Your viewers line up and play with you, in turns.").font(Ct.font(12)).foregroundColor(Ct.textSoft).lineLimit(2)
+                Text(remote ? "Your viewers line up and play in \(hostName)'s room, in turns." : "Your viewers line up and play with you, in turns.")
+                    .font(Ct.font(12)).foregroundColor(Ct.textSoft).lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(q.on ? "On" : "Off").font(Ct.font(14, .heavy)).foregroundColor(Ct.text)
@@ -723,8 +815,24 @@ struct ViewerQueueSheet: View {
 
     /// Through a relay, or why not.
     @ViewBuilder private var relayNote: some View {
-        let text = !q.error.isEmpty ? q.error : q.allowed ? "Through your relay: nobody in the queue learns your address." : q.why
+        let relay = remote ? "Through \(hostName)'s relay: nobody in the queue learns an address." : "Through your relay: nobody in the queue learns your address."
+        let text = !q.error.isEmpty ? q.error : q.allowed ? relay : q.why
         if !text.isEmpty { NoteBox(text: text, tone: q.allowed && q.error.isEmpty ? .good : .wait) }
+    }
+
+    /// A guest runs it for their stream: the host may still press everything, and take it back.
+    @ViewBuilder private var managerBanner: some View {
+        if !remote && !q.managerName.isEmpty {
+            HStack(spacing: 10) {
+                Text("\(q.managerName) runs the queue from their app: the card is on their stream, \"!join\" works in their chat. You can still change everything here.")
+                    .font(Ct.font(13, .semibold)).foregroundColor(Color(hex: 0xD9CBFF)).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                PanelPill(text: "Take it back", icon: "people", height: 34, id: "queue.takeback") { host.queueTakeBack() }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Sm.brand.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Sm.brand.opacity(0.4), lineWidth: 1))
+        }
     }
 
     // ---- the way in
@@ -800,7 +908,7 @@ struct ViewerQueueSheet: View {
             ForEach(q.playing) { e in QueueViewerRow(host: host, e: e, numbered: false) }
             Flow(spacing: 10) {
                 Button { host.queueRoundOver() } label: {
-                    IconLabel(text: q.line.isEmpty ? "Round over" : "Round over: next \(min(q.seats, q.line.count))", icon: "skip")
+                    IconLabel(text: q.line.isEmpty ? "Round over" : "Round over: next \(min(q.seats, q.waiting))", icon: "skip")
                 }
                 .buttonStyle(PillButtonStyle(kind: "brand"))
                 .disabled(q.line.isEmpty && q.playing.isEmpty)
@@ -823,7 +931,7 @@ struct ViewerQueueSheet: View {
     private var roundText: String {
         guard q.round > 0 else { return "" }
         let gone = Int((ProcessInfo.processInfo.systemUptime - q.receivedAt) * 1000)
-        if q.roundLeft > 0 {
+        if q.timed {
             let s = max(0, Int((Double(q.roundLeft - gone) / 1000).rounded(.up)))
             return "  ·  Round \(q.round), \(s / 60):\(String(format: "%02d", s % 60)) left"
         }
@@ -835,7 +943,7 @@ struct ViewerQueueSheet: View {
 
     private var inLine: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("In line  ·  \(q.line.count)").font(Ct.font(14, .heavy)).foregroundColor(Ct.text)
+            Text("In line  ·  \(q.waiting)").font(Ct.font(14, .heavy)).foregroundColor(Ct.text)
             if q.line.isEmpty {
                 Text("Nobody waits. Put the link on your stream.").font(Ct.font(13)).foregroundColor(Ct.textDim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -883,8 +991,8 @@ struct ViewerQueueSheet: View {
 }
 
 /// One viewer: their place, their letter, their name and badges, what they are doing, their three rights, and out.
-private struct QueueViewerRow: View {
-    @ObservedObject var host: HostShare
+private struct QueueViewerRow<Runner: QueueRunner>: View {
+    @ObservedObject var host: Runner
     let e: QueueViewer
     let numbered: Bool
 

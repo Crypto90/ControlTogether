@@ -148,6 +148,8 @@ JNIEXPORT void JNICALL FN(queueOwn)(JNIEnv *env, jobject, jlong h, jbyteArray en
 {
 	ct_host_queue_own(H(h), Text(env, entry).c_str(), which, on ? 1 : 0);
 }
+/** A guest runs the viewer queue for their stream (ct_host_queue_manager): its slot, 0 takes it back. */
+JNIEXPORT void JNICALL FN(queueManager)(JNIEnv *, jobject, jlong h, jint slot) { ct_host_queue_manager(H(h), slot); }
 JNIEXPORT void JNICALL FN(camBlocked)(JNIEnv *, jobject, jlong h, jint slot, jboolean blocked) { ct_host_set_cam_blocked(H(h), slot, blocked ? 1 : 0); }
 JNIEXPORT void JNICALL FN(chatBlocked)(JNIEnv *, jobject, jlong h, jint slot, jboolean blocked) { ct_host_set_chat_blocked(H(h), slot, blocked ? 1 : 0); }
 

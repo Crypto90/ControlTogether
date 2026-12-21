@@ -458,30 +458,60 @@ void ViewerQueueHost::SetOwn(const QString &entry, int which, bool on)
 	Apply(a);
 }
 
-void ViewerQueueHost::TwitchEvent(const QString &type, const QJsonObject &e)
+bool ViewerQueueHost::ReadJoin(const QString &type, const QJsonObject &e, JoinProof &out)
 {
-	if(!host || type != QLatin1String("channel.chat.message"))
-		return;
-	const std::string code = coplay::JoinCommandCode(e.value(QStringLiteral("message")).toObject().value(QStringLiteral("text")).toString().toStdString());
-	if(code.empty())
-		return;
-	uint8_t badges = 0;
+	if(type != QLatin1String("channel.chat.message"))
+		return false;
+	out = JoinProof();
+	out.code = coplay::JoinCommandCode(e.value(QStringLiteral("message")).toObject().value(QStringLiteral("text")).toString().toStdString());
+	out.twitch_id = e.value(QStringLiteral("chatter_user_id")).toString().left(25).toStdString();
+	if(out.code.empty() || out.twitch_id.empty())
+		return false;
 	for(const QJsonValue &v : e.value(QStringLiteral("badges")).toArray())
 	{
 		const QString set = v.toObject().value(QStringLiteral("set_id")).toString();
 		if(set == QLatin1String("subscriber") || set == QLatin1String("founder"))
-			badges |= coplay::kBadgeSubscriber;
+			out.badges |= coplay::kBadgeSubscriber;
 		else if(set == QLatin1String("vip"))
-			badges |= coplay::kBadgeVip;
+			out.badges |= coplay::kBadgeVip;
 		else if(set == QLatin1String("moderator") || set == QLatin1String("broadcaster"))
-			badges |= coplay::kBadgeModerator;
+			out.badges |= coplay::kBadgeModerator;
 	}
 	const QString login = e.value(QStringLiteral("chatter_user_login")).toString().left(25);
-	const QString name = e.value(QStringLiteral("chatter_user_name")).toString(login).left(25);
+	out.login = login.toStdString();
+	out.name = e.value(QStringLiteral("chatter_user_name")).toString(login).left(25).toStdString();
+	return true;
+}
+
+void ViewerQueueHost::TwitchEvent(const QString &type, const QJsonObject &e)
+{
+	JoinProof proof;
+	if(host && ReadJoin(type, e, proof))
+		Proven(proof);
+}
+
+void ViewerQueueHost::Proven(const JoinProof &p)
+{
+	if(!host || p.code.empty() || p.twitch_id.empty())
+		return;
 	coplay::QueueActions a;
-	if(queue.Proven(code, e.value(QStringLiteral("chatter_user_id")).toString().toStdString(), login.toStdString(),
-		name.toStdString(), badges, Now(), a))
+	if(queue.Proven(p.code, p.twitch_id, p.login, p.name, p.badges, Now(), a))
 		Apply(a);
+}
+
+std::string ViewerQueueHost::ShareJson(const ViewerQueueHost *q, Settings *settings, coplay::QueueShared shared, bool clocks)
+{
+	const bool on = q && q->host;
+	shared.on = on;
+	shared.id = on ? q->id.toStdString() : std::string();
+	shared.error = on ? q->error.toStdString() : std::string();
+	shared.reached = on && q->server_reached;
+	const QString link = q && !q->room.room_link.isEmpty() ? q->room.room_link : (on ? QueueLink(q->id) : QString());
+	shared.link = link.toStdString();
+	shared.room_link = q && !q->room.room_link.isEmpty();
+	const coplay::QueueSettings saved = settings ? Saved(settings) : coplay::QueueSettings();
+	static const coplay::ViewerQueue none;
+	return coplay::QueueStateJson(on ? q->queue : none, saved, shared, q ? q->Now() : 0, clocks);
 }
 
 void ViewerQueueHost::PutSettings(QVariantMap &m, const coplay::QueueSettings &s)

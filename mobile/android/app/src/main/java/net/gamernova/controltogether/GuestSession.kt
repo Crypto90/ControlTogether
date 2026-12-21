@@ -49,6 +49,8 @@ data class Player(
     val camBlocked: Boolean = false,
     val chatBlocked: Boolean = false,
     val fromQueue: Boolean = false,
+    /** Runs the host's viewer queue for their stream (the QUEUE tag; docs/viewer-queue.md, "A guest runs the queue"). */
+    val runsQueue: Boolean = false,
 )
 
 /** What the host lets us do (the state's "rights"): false keeps our webcam off and the chat closed to us; from a viewer queue. */
@@ -84,8 +86,13 @@ data class RoomState(
     val receivedMs: Long = 0,
     /** What the host lets us do (a streamer's viewer queue, the host's player menu). */
     val rights: Rights = Rights(),
+    /** Who runs the host's viewer queue for their stream (0 the host itself), and the queue while that is us. */
+    val queueManager: Int = 0,
+    val queue: HostQueue = HostQueue(),
 ) {
     val me: Player? get() = players.firstOrNull { it.slot == you }
+    /** The host lets us run its viewer queue for our stream. */
+    val runsQueue: Boolean get() = queueManager != 0 && queueManager == you && queue.remote
     val hostName: String get() = players.firstOrNull { it.host }?.name ?: ""
 
     companion object {
@@ -115,6 +122,7 @@ data class RoomState(
                     pad = PadLook.ofPlayer(p.optJSONObject("look"), p.optInt("controller")),
                     skinHash = p.optJSONObject("look")?.optString("skin").orEmpty(),
                     plate = p.optString("plate"),
+                    runsQueue = p.optBoolean("runsQueue"),
                 )
             }
             val c = o.optJSONObject("control")
@@ -144,6 +152,8 @@ data class RoomState(
                 players = players,
                 receivedMs = android.os.SystemClock.uptimeMillis(),
                 rights = o.optJSONObject("rights")?.let { Rights(it.optBoolean("camera", true), it.optBoolean("chat", true), it.optBoolean("queue")) } ?: Rights(),
+                queueManager = o.optInt("queueManager"),
+                queue = HostQueue.parse(o.optJSONObject("queue")),
             )
         }.getOrNull()
     }
@@ -272,7 +282,7 @@ class GuestSession(
     val controllerOnly: Boolean = !choices.pictureAndSound,
     /** The one-time ticket of a streamer's viewer queue that called us (QueueWait), "" for none. */
     val ticket: String = "",
-) : SessionListener, ChatRoom {
+) : SessionListener, ChatRoom, QueueRunner {
     // The chat as its panel shows it (ui/Room.kt ChatPanel), the same for a room we host (HostShare)
     override val chatLines get() = chat
     override val chatMarks get() = marks
@@ -413,6 +423,23 @@ class GuestSession(
 
     /** Calls the core with the handle while there is one (connecting too). */
     private inline fun live(f: (Long) -> Unit) = synchronized(lock) { if (handle != 0L && !closed) f(handle) }
+
+    // ---- the host lets us run its viewer queue for our stream (docs/viewer-queue.md, "A guest runs the queue")
+
+    private val _queueNow = MutableStateFlow(HostQueue())
+    /** The host's queue while it lets us run it ("remote"), else an empty one. */
+    override val queueNow: StateFlow<HostQueue> = _queueNow
+    override fun queueOn(on: Boolean) = live { GuestNative.queueOn(it, on) }
+    override fun queueSet(choices: JSONObject) = live { GuestNative.queueSet(it, RoomNative.utf8(choices.toString())) }
+    override fun queueRoundOver() = live { GuestNative.queueRoundOver(it) }
+    override fun queueKeepRound() = live { GuestNative.queueKeepRound(it) }
+    override fun queueRemove(entry: String) = live { GuestNative.queueRemove(it, RoomNative.utf8(entry)) }
+    override fun queueOwn(entry: String, which: Int, on: Boolean) = live { GuestNative.queueOwn(it, RoomNative.utf8(entry), which, on) }
+    /** What the host's app tells us once ("Mika lets you run the viewer queue…"), on the core's thread. */
+    @Volatile var onNotice: ((String) -> Unit)? = null
+    /** The host's queue as the state has it while we run it (its "queue"), for our stream's scenes (LiveStream); else empty. */
+    @Volatile var queueJson: JSONObject = JSONObject()
+        private set
 
     /** All choices into a new session, before it connects (under the lock). */
     private fun applyChoices(h: Long) {
@@ -663,7 +690,12 @@ class GuestSession(
 
     override fun onState(json: ByteArray) {
         val text = String(json, Charsets.UTF_8)
-        RoomState.parse(text)?.let { _room.value = it }
+        RoomState.parse(text)?.let {
+            // Before the room's news: the stream's scenes read it when the room changes
+            queueJson = if (it.runsQueue) runCatching { JSONObject(text).optJSONObject("queue") }.getOrNull() ?: JSONObject() else JSONObject()
+            _queueNow.value = if (it.runsQueue) it.queue else HostQueue()
+            _room.value = it
+        }
         lastStateJson = text
         display?.state(text)
     }
@@ -688,6 +720,11 @@ class GuestSession(
                     _codecChanged.value = true
                 }
             }
+            return
+        }
+        // What the host's app tells us once: it lets us run its viewer queue, or no longer
+        if (o.optString("event") == "notice") {
+            o.optString("text").takeIf { it.isNotEmpty() }?.let { onNotice?.invoke(it) }
             return
         }
         onEffect?.invoke(o)

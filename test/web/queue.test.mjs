@@ -38,13 +38,16 @@ test('the Hello carries the ticket after everything else, as coplay writes it', 
   assert.equal(frame({ ticket: 'ti cket' }), V.helloPlain);
 });
 
-test('the session state says what the host does not let us do', () => {
+test('the session state says what the host does not let us do, and who runs its queue', () => {
   for (const c of V.states) {
     const s = P.readState(unhex(c.hex));
     assert.ok(s, c.hex);
     assert.equal(s.rights, c.rights);
     assert.equal(s.desktop, c.desktop);
     assert.equal(s.participants[0].plate, c.plate);
+    // Who runs the host's queue (from 1.4.2): that player's tile says so
+    assert.equal(s.queueManager, c.queueManager || 0);
+    for (const p of s.participants) assert.equal(p.runsQueue, !!c.queueManager && p.slot === c.queueManager);
   }
   assert.equal(P.RIGHT_NO_CAMERA | P.RIGHT_NO_CHAT | P.RIGHT_FROM_QUEUE, 7);
   assert.equal(P.BYE_TURN_OVER, 5);

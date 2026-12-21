@@ -37,6 +37,18 @@ object GuestNative {
     external fun setMusicDuck(session: Long, on: Boolean)
     /** A player muted just for us, or heard again. */
     external fun mutePlayer(session: Long, slot: Int, muted: Boolean)
+
+    // ---- the host lets us run its viewer queue for our stream (ctroom.h ct_session_queue_*: as HostNative's queue*)
+
+    external fun queueOn(session: Long, on: Boolean)
+    /** Any of {"seats","turnMinutes","skipAbsent","open","mic","camera","chat"} (JSON, UTF-8); the rest stays as it is. */
+    external fun queueSet(session: Long, json: ByteArray)
+    external fun queueRoundOver(session: Long)
+    external fun queueKeepRound(session: Long)
+    /** Takes a viewer out of the line, or ends its turn. */
+    external fun queueRemove(session: Long, entry: ByteArray)
+    /** What one viewer may use: which 0 microphone, 1 webcam, 2 chat. */
+    external fun queueOwn(session: Long, entry: ByteArray, which: Int, on: Boolean)
     /** Show the other players' webcams. */
     external fun setCams(session: Long, on: Boolean)
     /** Leave me out of their streams. */
