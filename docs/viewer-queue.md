@@ -26,6 +26,21 @@ Who is called and does not come in within a minute loses the turn (*Skip who isn
 line* off stops new places; switching the queue off ends every turn. On phones and tablets the queue works the same,
 without `!join` (the apps there do not read Twitch chat).
 
+## A guest runs the queue
+
+Your console or computer shares the game, and a friend in the room streams it on their own channel: their viewers can play too.
+In the player menu, choose *Let Mika run the viewer queue* (a guest with the app, not a web browser: a browser cannot go live).
+
+- Mika's app shows the queue's window (room panel, *Viewer queue*): on and off, *Round over*, *Keep them a round*, the lists,
+  everybody's and each one's microphone, webcam and chat, and how it works. Mika's own key or Stream Deck button (`round-over`)
+  ends a round.
+- The *Play with Mika* card goes on Mika's stream, with the link and the QR code. The waiting page names Mika too.
+- `!join` works in Mika's Twitch chat, while Mika is logged in to Twitch in the app on a computer (phones read no chat).
+- Your app keeps letting the viewers in, through your relay: nobody in line, and nobody who plays, learns your address. The queue
+  needs your relay, as always.
+- You can still change everything yourself; a QUEUE tag on Mika's picture says who runs it. *Take the viewer queue back*, or Mika
+  leaving the room, gives it back to you, and everybody in line keeps their place.
+
 ## For viewers
 
 Open the streamer's link on a computer, or scan the QR code with a phone. The page shows a code: type `!join` and the
@@ -102,6 +117,23 @@ same kind. The host enforces them itself, so a modified app cannot get round the
 - **Session state**: a trailing byte with this guest's own rights (`kRightNoCamera`, `kRightNoChat`,
   `kRightFromQueue`). Older apps stop reading before it.
 - **Bye** `TurnOver = 5`; older apps read it as "the session ended".
+
+## A guest runs it (protocol, from 1.4.2)
+
+- **Session state**: after the rights a trailing byte `queue_manager`, the slot of the guest the host lets run its queue (0: the
+  host itself), to everybody; the rights are then written also when there are none. Older apps stop reading before it.
+- **QueueNow** (host -> that guest, every second and at each change): on, allowed (the room shares through a relay), and the
+  queue's state as a blob (`QueueStateJson`: the keys of the streamer's own queue window, the line cut to 100 with `lineCount`),
+  made anew only when something but time changed; `age_ms` says how old it is, and the guest counts the round's clock and each
+  call's `since` on from it.
+- **QueueControlUp** (that guest -> host, sent three times, acted on once per `seq`, only from the guest the host chose):
+  `Switch`, `Settings` (every setting at once), `RoundOver`, `KeepRound`, `Remove`, `Own`, `Proven` (a `!join CODE` from that
+  guest's Twitch chat, with the account and its badges) and `Chat` (whose chat is read for `!join`). The host checks and does it
+  with its own queue, exactly as if it had pressed it: tickets, invites and the queue server's token never leave the host.
+- **Host**: `SetQueueManager(slot)` (only a guest of an app), `QueueManager()`, `SetQueueState(on, allowed, json, key)`,
+  `on_queue_control`; the role ends when that guest leaves. **Client**: `on_queue_now`, `on_queue_state`, `SendQueueControl`.
+- With a guest running it, the queue's word to the server names that guest (`host`) and that guest's Twitch login (`twitch`), so
+  the waiting pages say *Play with Mika* and where to type `!join`.
 
 ## Queue server
 

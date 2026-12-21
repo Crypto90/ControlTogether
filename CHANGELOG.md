@@ -4,6 +4,10 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.4.2
+
+- **A streaming friend runs your viewer queue.** Your console or computer shares the game, and a friend who streams wants their viewers to play: in the player menu, *Let Mika run the viewer queue*. Mika's app then shows the queue's window with *Round over*, the lists and every switch, the *Play with Mika* card goes on Mika's stream with the link and QR code, Mika's own key or Stream Deck button ends a round, and `!join` works in Mika's Twitch chat. Your app keeps letting the viewers in, through your relay, so nobody learns your address. You can still press everything yourself, and *Take the viewer queue back* or Mika leaving gives it back to you; everybody in line keeps their place. In the apps for computers, phones and tablets (phones read no Twitch chat, as before); a QUEUE tag on the player shows who runs it, also on the page for web browsers. [How it works](docs/viewer-queue.md#a-guest-runs-the-queue)
+
 ## 1.4.1
 
 - **Your viewers can play: the viewer queue.** Streamers turn on *Viewer queue* in the stream menu's room panel, and viewers open the stream's link on a computer, or scan its QR code with a phone, to get in line. They wait outside the room, see their place and who plays, hear a sound when they are next, and join by themselves when it is their turn. In the apps for computers, phones, tablets and TVs, and on the page for web browsers. [How it works](docs/viewer-queue.md)

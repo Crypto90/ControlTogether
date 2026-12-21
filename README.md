@@ -252,7 +252,7 @@ Guests need **no console and no account**. The invite contains the host's addres
   <tr>
     <td width="50%">
       <h3>🎟️ Your viewers can play</h3>
-      Turn on the <b>viewer queue</b> while you stream: viewers open your link or scan its QR code, get in line and join by themselves when it is their turn, one or up to fifteen at a time, for a few minutes or a whole game round until you press <b>Round over</b>. <code>!join</code> in your Twitch chat proves their names. <a href="docs/viewer-queue.md">More about the viewer queue</a>
+      Turn on the <b>viewer queue</b> while you stream: viewers open your link or scan its QR code, get in line and join by themselves when it is their turn, one or up to fifteen at a time, for a few minutes or a whole game round until you press <b>Round over</b>. <code>!join</code> in your Twitch chat proves their names. A friend who streams can run your queue for their stream, while your console or computer lets their viewers in. <a href="docs/viewer-queue.md">More about the viewer queue</a>
     </td>
     <td width="50%">
       <h3>🎛️ You decide who may say what</h3>
