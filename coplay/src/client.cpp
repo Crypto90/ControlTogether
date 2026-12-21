@@ -128,6 +128,8 @@ bool Client::Connect(std::string *error)
 	hello.battery = battery;
 	hello.player_id = config.player_id;
 	hello.abilities = config.abilities;
+	if(config.ticket.size() <= kMaxTicketLength)
+		hello.ticket = config.ticket;
 	// That we support the project: the proof, signed for this Hello with the installation's key (never the key)
 	if(!config.supporter_proof.empty() && config.has_installation_key
 		&& SignWithInstallation(config.installation_key, SupporterChallenge(hello.guest_nonce), hello.supporter_sig))
@@ -1660,6 +1662,8 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 					why = DisconnectReason::Kicked;
 				else if(reason == static_cast<uint8_t>(ByeReason::Reconnecting))
 					why = DisconnectReason::HostReconnecting;
+				else if(reason == static_cast<uint8_t>(ByeReason::TurnOver))
+					why = DisconnectReason::TurnOver;
 				callbacks.on_disconnected(why);
 			}
 			break;

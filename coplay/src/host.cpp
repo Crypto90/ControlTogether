@@ -778,7 +778,8 @@ void Host::HandleHello(const uint8_t *data, size_t size, const PacketHeader &hea
 	g->can_control = StartsInControl(hello.player_id);
 	g->key_mouse_allowed = key_mouse_for_newcomers;
 	g->auto_picture = AutoPicture(config.auto_picture);
-	if(hello.player_id)
+	ApplyTicket(*g, hello, now_ms);
+	if(hello.player_id && g->ticket.empty())
 		admitted_players.insert(hello.player_id);
 
 	WelcomePayload welcome;
@@ -1220,7 +1221,8 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 		}
 		case PacketType::CamUp: {
 			CamFragmentHeader h;
-			if(!ReadCamFragmentHeader(r, h))
+			// The host does not pass this one's webcam on
+			if(g.cam_blocked || !ReadCamFragmentHeader(r, h))
 				break;
 			std::vector<uint8_t> out;
 			out.reserve(1 + size);
@@ -1937,7 +1939,7 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 		p.name = other.name;
 		p.controller = other.controller;
 		p.battery = other.battery;
-		p.media = static_cast<uint8_t>(other.media | (other.silenced ? kMediaSilenced : 0));
+		p.media = static_cast<uint8_t>(ShownMedia(other));
 		if(s.mix_mode == MixMode::EachOwn)
 		{
 			auto player = guest_feedback.find(other.slot);
@@ -1956,6 +1958,8 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 	s.has_control = true;
 	s.control = BuildControl(now_ms);
 	s.desktop = g.desktop_allowed;
+	s.rights = static_cast<uint8_t>((g.cam_blocked ? kRightNoCamera : 0) | (g.chat_blocked ? kRightNoChat : 0)
+		| (!g.ticket.empty() ? kRightFromQueue : 0));
 
 	std::vector<uint8_t> payload;
 	ByteWriter w(payload);
@@ -2589,6 +2593,115 @@ void Host::SetGuestSilenced(uint8_t slot, bool silenced)
 		state_seq++;
 		BroadcastState(NowMs());
 		d.guests_changed = true;
+	}
+	Fire(d);
+}
+
+void Host::SetGuestCamBlocked(uint8_t slot, bool blocked)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		Guest *g = FindBySlot(slot);
+		if(!g || g->cam_blocked == blocked)
+			return;
+		g->cam_blocked = blocked;
+		state_seq++;
+		BroadcastState(NowMs());
+		d.guests_changed = true;
+	}
+	Fire(d);
+}
+
+void Host::SetGuestChatBlocked(uint8_t slot, bool blocked)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		Guest *g = FindBySlot(slot);
+		if(!g || g->chat_blocked == blocked)
+			return;
+		g->chat_blocked = blocked;
+		state_seq++;
+		BroadcastState(NowMs());
+		d.guests_changed = true;
+	}
+	Fire(d);
+}
+
+// ------------------------------------------------------------------ the viewer queue's tickets
+
+static uint64_t KnockKey(const HelloPayload &hello);
+
+void Host::AddTicket(const std::string &ticket, const TicketRights &rights, uint32_t valid_ms)
+{
+	if(ticket.empty() || ticket.size() > kMaxTicketLength)
+		return;
+	std::lock_guard<std::mutex> lock(mutex);
+	Ticket &t = tickets[ticket];
+	t.rights = rights;
+	t.expires_ms = NowMs() + valid_ms;
+}
+
+void Host::DropTicket(const std::string &ticket)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	tickets.erase(ticket);
+}
+
+std::vector<std::string> Host::OpenTickets()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	const uint64_t now_ms = NowMs();
+	std::vector<std::string> out;
+	for(const auto &entry : tickets)
+	{
+		if(entry.second.player == 0 && entry.second.expires_ms > now_ms)
+			out.push_back(entry.first);
+	}
+	return out;
+}
+
+const Host::Ticket *Host::TicketOf(const HelloPayload &hello, uint64_t now_ms) const
+{
+	if(hello.ticket.empty())
+		return nullptr;
+	auto it = tickets.find(hello.ticket);
+	if(it == tickets.end())
+		return nullptr;
+	const uint64_t player = KnockKey(hello);
+	if(it->second.player != 0)
+		return it->second.player == player ? &it->second : nullptr;
+	return it->second.expires_ms > now_ms ? &it->second : nullptr;
+}
+
+void Host::ApplyTicket(Guest &g, const HelloPayload &hello, uint64_t now_ms)
+{
+	const Ticket *t = TicketOf(hello, now_ms);
+	if(!t)
+		return;
+	g.ticket = hello.ticket;
+	g.can_control = true;
+	g.silenced = !t->rights.microphone;
+	g.cam_blocked = !t->rights.camera;
+	g.chat_blocked = !t->rights.chat;
+}
+
+void Host::EndTurn(uint8_t slot)
+{
+	Deferred d;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		Guest *g = FindBySlot(slot);
+		if(!g)
+			return;
+		if(!g->ticket.empty())
+			tickets.erase(g->ticket);
+		if(g->player_id)
+			admitted_players.erase(g->player_id);
+		SendBye(*g, ByeReason::TurnOver);
+		SendBye(*g, ByeReason::TurnOver);
+		RemoveGuest(g->conn_id, d, "'s turn is over");
 	}
 	Fire(d);
 }
@@ -3575,6 +3688,19 @@ Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, 
 	const uint64_t player = KnockKey(hello);
 	if(refused_players.count(player))
 		return Admission::Refused;
+	// A ticket of the viewer queue: in at once if this host holds it for this player, else not at all
+	if(!hello.ticket.empty())
+	{
+		auto it = tickets.find(hello.ticket);
+		if(TicketOf(hello, now_ms) == nullptr || it == tickets.end())
+			return Admission::Refused;
+		if(it->second.player == 0)
+		{
+			it->second.player = player;
+			d.logs.push_back((hello.name.empty() ? std::string("Somebody") : CleanName(hello.name, 1)) + " comes in from the viewer queue");
+		}
+		return Admission::In;
+	}
 	// Who is in, or was in this session, comes back without being asked again
 	bool known = admitted_players.count(player) > 0;
 	for(auto &entry : guests)
@@ -3626,6 +3752,14 @@ void Host::TickPending(uint64_t now_ms, Deferred &d)
 	}), knocks.end());
 	if(knocks.size() != before)
 		d.pending_changed = true;
+	// A ticket nobody came with in time is gone (the queue calls the next one)
+	for(auto it = tickets.begin(); it != tickets.end();)
+	{
+		if(it->second.player == 0 && it->second.expires_ms <= now_ms)
+			it = tickets.erase(it);
+		else
+			++it;
+	}
 }
 
 void Host::SetJoinPolicy(JoinPolicy policy)
@@ -3729,7 +3863,10 @@ std::vector<GuestInfo> Host::Guests()
 		info.picture_reason = g.picture_reason;
 		info.picture_known = g.picture_known;
 		info.rtt_ms = g.rtt_ms;
-		info.media = static_cast<uint8_t>(g.media | (g.silenced ? kMediaSilenced : 0));
+		info.media = ShownMedia(g);
+		info.cam_blocked = g.cam_blocked;
+		info.chat_blocked = g.chat_blocked;
+		info.ticket = g.ticket;
 		if(blobs.Has(g.avatar))
 			info.avatar = g.avatar;
 		info.look = ShownLook(g);
@@ -4134,7 +4271,8 @@ void Host::HandleGateHello(const Gate &gate, uint8_t version, const uint8_t *pay
 	g->can_control = StartsInControl(hello.player_id);
 	g->key_mouse_allowed = key_mouse_for_newcomers;
 	g->auto_picture = AutoPicture(config.auto_picture);
-	if(hello.player_id)
+	ApplyTicket(*g, hello, now_ms);
+	if(hello.player_id && g->ticket.empty())
 		admitted_players.insert(hello.player_id);
 
 	WelcomePayload welcome;
@@ -4239,6 +4377,9 @@ void Host::HandleChatUp(Guest &g, ByteReader &r, uint64_t now_ms, Deferred &d)
 	g.chat_up_seen.push_back(m.seq);
 	if(g.chat_up_seen.size() > kChatUpSeenSize)
 		g.chat_up_seen.pop_front();
+	// The host does not pass on what this one writes (acknowledged all the same, or it would send it again)
+	if(g.chat_blocked)
+		return;
 
 	m.up_id = m.seq;
 	m.slot = g.slot;
@@ -4621,6 +4762,14 @@ std::vector<std::string> Host::OwnWears()
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	return config.own_wears;
+}
+
+uint8_t Host::ShownMedia(const Guest &g) const
+{
+	uint8_t media = static_cast<uint8_t>(g.media | (g.silenced ? kMediaSilenced : 0));
+	if(g.cam_blocked)
+		media = static_cast<uint8_t>(media & ~kMediaCamera);
+	return media;
 }
 
 PlayerLook Host::ShownLook(const Guest &g) const

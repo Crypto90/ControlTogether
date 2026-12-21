@@ -1,0 +1,492 @@
+// SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+
+#include <coplay/viewerqueue.h>
+
+#include <coplay/crypto.h>
+
+#include <algorithm>
+#include <cctype>
+
+namespace coplay
+{
+
+namespace
+{
+
+std::string RandomTicket()
+{
+	uint8_t bytes[16];
+	if(!RandomBytes(bytes, sizeof(bytes)))
+		return std::string();
+	static const char hex[] = "0123456789abcdef";
+	std::string out;
+	for(uint8_t b : bytes)
+	{
+		out.push_back(hex[b >> 4]);
+		out.push_back(hex[b & 15]);
+	}
+	return out;
+}
+
+bool Own(int8_t own, bool everybody)
+{
+	return own < 0 ? everybody : own != 0;
+}
+
+} // namespace
+
+std::string QueueEntry::Shown() const
+{
+	if(!twitch_name.empty())
+		return twitch_name;
+	if(!twitch_login.empty())
+		return twitch_login;
+	if(!name.empty())
+		return name;
+	return "Viewer";
+}
+
+const char *QueueStateName(QueueState state)
+{
+	switch(state)
+	{
+		case QueueState::Waiting: return "wait";
+		case QueueState::Next: return "next";
+		case QueueState::Called: return "called";
+		case QueueState::Playing: return "playing";
+		case QueueState::Missed: return "missed";
+		case QueueState::Done: return "done";
+		case QueueState::Removed: return "removed";
+	}
+	return "wait";
+}
+
+std::string JoinCommandCode(const std::string &text)
+{
+	size_t i = 0;
+	while(i < text.size() && std::isspace(static_cast<unsigned char>(text[i])))
+		i++;
+	static const std::string command = "!join";
+	if(text.size() - i < command.size())
+		return std::string();
+	for(size_t k = 0; k < command.size(); k++)
+	{
+		if(std::tolower(static_cast<unsigned char>(text[i + k])) != command[k])
+			return std::string();
+	}
+	i += command.size();
+	if(i < text.size() && !std::isspace(static_cast<unsigned char>(text[i])))
+		return std::string();
+	while(i < text.size() && std::isspace(static_cast<unsigned char>(text[i])))
+		i++;
+	std::string code;
+	while(i < text.size() && std::isalnum(static_cast<unsigned char>(text[i])) && code.size() < 9)
+		code.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(text[i++]))));
+	// Exactly a code: four to eight letters and digits, then nothing or a space
+	if(code.size() < 4 || code.size() > 8 || (i < text.size() && !std::isspace(static_cast<unsigned char>(text[i]))))
+		return std::string();
+	return code;
+}
+
+ViewerQueue::ViewerQueue(std::function<std::string()> new_ticket)
+	: new_ticket(new_ticket ? std::move(new_ticket) : std::function<std::string()>(RandomTicket))
+{
+}
+
+QueueEntry *ViewerQueue::FindMutable(const std::string &id)
+{
+	for(QueueEntry &e : entries)
+	{
+		if(e.id == id)
+			return &e;
+	}
+	return nullptr;
+}
+
+const QueueEntry *ViewerQueue::Find(const std::string &id) const
+{
+	for(const QueueEntry &e : entries)
+	{
+		if(e.id == id)
+			return &e;
+	}
+	return nullptr;
+}
+
+TicketRights ViewerQueue::RightsOf(const QueueEntry &e) const
+{
+	TicketRights r;
+	r.microphone = Own(e.own.microphone, settings.everybody.microphone);
+	r.camera = Own(e.own.camera, settings.everybody.camera);
+	r.chat = Own(e.own.chat, settings.everybody.chat);
+	return r;
+}
+
+bool ViewerQueue::Eligible(const QueueEntry &e) const
+{
+	return e.InLine() && (!settings.twitch_only || !e.twitch_id.empty());
+}
+
+void ViewerQueue::Order(std::vector<QueueEntry *> &line) const
+{
+	const bool first = settings.subscribers_first;
+	std::stable_sort(line.begin(), line.end(), [first](const QueueEntry *a, const QueueEntry *b) {
+		if(first)
+		{
+			const bool ab = a->badges != 0;
+			const bool bb = b->badges != 0;
+			if(ab != bb)
+				return ab;
+		}
+		return a->joined_ms < b->joined_ms;
+	});
+}
+
+std::vector<const QueueEntry *> ViewerQueue::Line() const
+{
+	std::vector<QueueEntry *> line;
+	for(const QueueEntry &e : entries)
+	{
+		if(e.InLine())
+			line.push_back(const_cast<QueueEntry *>(&e));
+	}
+	Order(line);
+	// Who may be called first, then who waits for its Twitch name
+	std::stable_partition(line.begin(), line.end(), [this](const QueueEntry *e) { return Eligible(*e); });
+	return std::vector<const QueueEntry *>(line.begin(), line.end());
+}
+
+std::vector<const QueueEntry *> ViewerQueue::Players() const
+{
+	std::vector<const QueueEntry *> out;
+	for(const QueueEntry &e : entries)
+	{
+		if(e.Plays())
+			out.push_back(&e);
+	}
+	std::sort(out.begin(), out.end(), [](const QueueEntry *a, const QueueEntry *b) { return a->called_ms < b->called_ms; });
+	return out;
+}
+
+int ViewerQueue::PlaceOf(const QueueEntry &e) const
+{
+	if(!e.InLine())
+		return 0;
+	const std::vector<const QueueEntry *> line = Line();
+	for(size_t i = 0; i < line.size(); i++)
+	{
+		if(line[i] == &e)
+			return static_cast<int>(i + 1);
+	}
+	return 0;
+}
+
+void ViewerQueue::MarkNext()
+{
+	const std::vector<const QueueEntry *> line = Line();
+	int next = std::max(1, settings.seats);
+	for(const QueueEntry *c : line)
+	{
+		QueueEntry *e = const_cast<QueueEntry *>(c);
+		if(next > 0 && Eligible(*e))
+		{
+			e->state = QueueState::Next;
+			next--;
+		}
+		else
+			e->state = QueueState::Waiting;
+	}
+}
+
+void ViewerQueue::SendRights(const QueueEntry &e, QueueActions &a)
+{
+	if(e.state == QueueState::Playing && e.slot)
+		a.rights.push_back({ e.slot, RightsOf(e) });
+	a.changed = true;
+}
+
+void ViewerQueue::Call(QueueEntry &e, uint64_t now_ms, QueueActions &a)
+{
+	e.state = QueueState::Called;
+	e.ticket = new_ticket();
+	e.called_ms = now_ms;
+	e.slot = 0;
+	e.away_ms = 0;
+	e.round = round;
+	a.calls.push_back({ e.id, e.ticket, RightsOf(e) });
+	a.changed = true;
+}
+
+void ViewerQueue::Fill(uint64_t now_ms, QueueActions &a)
+{
+	int free = std::max(1, settings.seats) - static_cast<int>(Players().size());
+	if(free <= 0)
+		return;
+	for(const QueueEntry *c : Line())
+	{
+		if(free <= 0)
+			break;
+		QueueEntry *e = const_cast<QueueEntry *>(c);
+		if(!Eligible(*e))
+			continue;
+		Call(*e, now_ms, a);
+		free--;
+	}
+	MarkNext();
+}
+
+void ViewerQueue::Finish(QueueEntry &e, QueueState to, QueueActions &a)
+{
+	if(!e.ticket.empty())
+		a.drop_tickets.push_back(e.ticket);
+	if(e.state == QueueState::Playing && e.slot)
+		a.end_turns.push_back(e.slot);
+	e.ticket.clear();
+	e.slot = 0;
+	e.away_ms = 0;
+	e.state = to;
+	a.changed = true;
+}
+
+void ViewerQueue::SetSettings(const QueueSettings &s, uint64_t now_ms, QueueActions &a)
+{
+	const QueueSettings before = settings;
+	settings = s;
+	settings.seats = std::max(1, std::min(s.seats, static_cast<int>(kRoomGuests)));
+	// A right changed for everybody replaces each one's own of that kind
+	const bool mic = before.everybody.microphone != settings.everybody.microphone;
+	const bool cam = before.everybody.camera != settings.everybody.camera;
+	const bool chat = before.everybody.chat != settings.everybody.chat;
+	if(mic || cam || chat)
+	{
+		for(QueueEntry &e : entries)
+		{
+			if(mic)
+				e.own.microphone = -1;
+			if(cam)
+				e.own.camera = -1;
+			if(chat)
+				e.own.chat = -1;
+			SendRights(e, a);
+		}
+	}
+	// A new time limit counts from the round's start; none: the round runs until the streamer ends it
+	if(before.turn_ms != settings.turn_ms && round > 0)
+		round_ends_ms = settings.turn_ms ? round_started_ms + settings.turn_ms : 0;
+	// More seats while a round runs: more come in now; fewer: who plays finishes the round
+	if(round > 0 && !Players().empty())
+		Fill(now_ms, a);
+	MarkNext();
+	a.changed = true;
+}
+
+void ViewerQueue::Seen(const std::vector<QueueSeen> &line, uint64_t now_ms, QueueActions &a)
+{
+	for(QueueEntry &e : entries)
+	{
+		auto it = std::find_if(line.begin(), line.end(), [&](const QueueSeen &s) { return s.id == e.id; });
+		const bool gone = it == line.end() || it->left;
+		if(it != line.end())
+		{
+			if(e.ready != it->ready || e.name != it->name)
+				a.changed = true;
+			e.ready = it->ready;
+			e.name = it->name;
+			e.kind = it->kind;
+		}
+		if(!gone)
+			continue;
+		// Who left the line leaves it; who was called and left misses the turn; who plays is the room's
+		if(e.InLine())
+			Finish(e, QueueState::Removed, a);
+		else if(e.state == QueueState::Called)
+		{
+			Finish(e, QueueState::Missed, a);
+			Fill(now_ms, a);
+		}
+	}
+	for(const QueueSeen &s : line)
+	{
+		if(s.left || s.id.empty() || Find(s.id) || entries.size() >= kQueueMaxEntries)
+			continue;
+		QueueEntry e;
+		e.id = s.id;
+		e.code = s.code;
+		e.name = s.name;
+		e.kind = s.kind;
+		e.ready = s.ready;
+		e.joined_ms = now_ms;
+		entries.push_back(std::move(e));
+		a.changed = true;
+	}
+	Trim();
+	MarkNext();
+}
+
+bool ViewerQueue::Proven(const std::string &code, const std::string &id, const std::string &login, const std::string &name,
+	uint8_t badges, uint64_t now_ms, QueueActions &a)
+{
+	(void)now_ms;
+	if(code.empty() || id.empty())
+		return false;
+	QueueEntry *proven = nullptr;
+	for(QueueEntry &e : entries)
+	{
+		if(e.code == code && (e.InLine() || e.Plays()))
+			proven = &e;
+	}
+	if(!proven)
+		return false;
+	// One place for each account: an older one of it leaves the line
+	for(QueueEntry &e : entries)
+	{
+		if(&e != proven && e.twitch_id == id && e.InLine())
+			Finish(e, QueueState::Removed, a);
+	}
+	proven->twitch_id = id;
+	proven->twitch_login = login;
+	proven->twitch_name = name;
+	proven->badges = badges;
+	MarkNext();
+	a.changed = true;
+	return true;
+}
+
+void ViewerQueue::InRoom(const std::vector<std::pair<std::string, uint8_t>> &tickets, uint64_t now_ms, QueueActions &a)
+{
+	for(QueueEntry &e : entries)
+	{
+		if(!e.Plays() || e.ticket.empty())
+			continue;
+		auto it = std::find_if(tickets.begin(), tickets.end(), [&](const std::pair<std::string, uint8_t> &t) { return t.first == e.ticket; });
+		if(it != tickets.end())
+		{
+			if(e.state != QueueState::Playing || e.slot != it->second)
+				a.changed = true;
+			e.state = QueueState::Playing;
+			e.slot = it->second;
+			e.away_ms = 0;
+		}
+		else if(e.state == QueueState::Playing)
+		{
+			// Gone from the room: it may come back with its ticket for a while
+			if(e.slot)
+			{
+				e.slot = 0;
+				e.away_ms = now_ms;
+				a.changed = true;
+			}
+			else if(e.away_ms && now_ms - e.away_ms >= kQueueAwayMs)
+				Finish(e, QueueState::Done, a);
+		}
+	}
+}
+
+void ViewerQueue::RoundOver(uint64_t now_ms, QueueActions &a)
+{
+	for(QueueEntry &e : entries)
+	{
+		if(e.Plays())
+			Finish(e, QueueState::Done, a);
+	}
+	round++;
+	round_started_ms = now_ms;
+	round_ends_ms = settings.turn_ms ? now_ms + settings.turn_ms : 0;
+	Fill(now_ms, a);
+	Trim();
+	a.changed = true;
+}
+
+void ViewerQueue::KeepRound(uint64_t now_ms, QueueActions &a)
+{
+	round_started_ms = now_ms;
+	round_ends_ms = settings.turn_ms ? now_ms + settings.turn_ms : 0;
+	a.changed = true;
+}
+
+void ViewerQueue::Tick(uint64_t now_ms, QueueActions &a)
+{
+	// Nobody plays: the first ones are called (a new round)
+	if(Players().empty())
+	{
+		bool someone = false;
+		for(const QueueEntry &e : entries)
+			someone = someone || Eligible(e);
+		if(someone)
+			RoundOver(now_ms, a);
+		return;
+	}
+	if(round_ends_ms && now_ms >= round_ends_ms)
+	{
+		RoundOver(now_ms, a);
+		return;
+	}
+	// Who was called and did not come: the next one plays instead
+	bool missed = false;
+	for(QueueEntry &e : entries)
+	{
+		if(settings.skip_absent && e.state == QueueState::Called && now_ms - e.called_ms >= kQueueCallMs)
+		{
+			Finish(e, QueueState::Missed, a);
+			missed = true;
+		}
+		if(e.state == QueueState::Playing && !e.slot && e.away_ms && now_ms - e.away_ms >= kQueueAwayMs)
+			Finish(e, QueueState::Done, a);
+	}
+	if(missed)
+		Fill(now_ms, a);
+}
+
+void ViewerQueue::Remove(const std::string &id, QueueActions &a)
+{
+	QueueEntry *e = FindMutable(id);
+	if(!e || e->state == QueueState::Removed)
+		return;
+	Finish(*e, QueueState::Removed, a);
+	MarkNext();
+}
+
+void ViewerQueue::SetOwn(const std::string &id, QueueRight right, bool on, QueueActions &a)
+{
+	QueueEntry *e = FindMutable(id);
+	if(!e)
+		return;
+	const int8_t v = on ? 1 : 0;
+	switch(right)
+	{
+		case QueueRight::Microphone: e->own.microphone = v; break;
+		case QueueRight::Camera: e->own.camera = v; break;
+		case QueueRight::Chat: e->own.chat = v; break;
+	}
+	SendRights(*e, a);
+}
+
+void ViewerQueue::Close(QueueActions &a)
+{
+	for(QueueEntry &e : entries)
+	{
+		if(e.Plays())
+			Finish(e, QueueState::Done, a);
+		else if(e.InLine())
+			e.state = QueueState::Removed;
+	}
+	a.changed = true;
+}
+
+void ViewerQueue::Trim()
+{
+	// What is over stays a while, so that its viewer hears of it; the oldest of it goes first
+	size_t over = 0;
+	for(const QueueEntry &e : entries)
+		over += (!e.InLine() && !e.Plays()) ? 1 : 0;
+	while(over > 100)
+	{
+		auto it = std::find_if(entries.begin(), entries.end(), [](const QueueEntry &e) { return !e.InLine() && !e.Plays(); });
+		if(it == entries.end())
+			break;
+		entries.erase(it);
+		over--;
+	}
+}
+
+} // namespace coplay

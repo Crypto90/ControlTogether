@@ -1,0 +1,90 @@
+# Viewer queue (design)
+
+A streamer's viewers line up and play with the streamer, in turns. The viewers wait **outside** the room:
+their page or app only talks to the queue server, never to the streamer, and gets no picture. Only who
+plays joins the room, through the streamer's relay, so nobody in the queue learns the streamer's address.
+That is why the queue needs a relay: the project's relay (a membership) or a relay of the streamer's own.
+
+Mockup and the user's choices: build/mockups/viewer-queue (outside git), decided 2026-12-21.
+
+## Who does what
+
+- **Queue server** (`server/queue/psrpt_queue.php`, self-hostable like the others): a mailbox. It keeps the
+  line (who waits, their code, when they were last seen) and the streamer's last word (order, who is
+  called with which ticket, what each may use). It decides nothing.
+- **The streamer's app** (desktop, and the phone apps when they host): decides everything with one piece of
+  logic in C++ (`coplay/include/coplay/viewerqueue.h`, `ViewerQueue`): the order (subscribers and VIPs
+  first, if asked), who is called, rounds, missed calls, rights. It syncs with the server every ~2 s and
+  reads Twitch chat for `!join CODE`.
+- **The viewer's page or app** (web page, desktop app, Android, iOS): joins the line, shows the place, plays a
+  sound when the turn is near and when it comes, then joins the room with the one-time ticket. While playing
+  it obeys what the streamer allows: microphone, webcam, chat.
+
+## The way in
+
+The stream shows the streamer's room link (`play.controltogether.com/r/<name>`, a supporter's link) and,
+for phones and tablets, its QR code. While the queue is on, the links server answers the link with the
+queue (`"queue": "<id>"`) and **without** the room's invite: nobody gets into the room without a ticket.
+A streamer without a room link (own relay, no membership) gets `play.controltogether.com/#q=<id>`.
+
+The page shows a code (4 characters, no look-alikes). The viewer types `!join K7P2` in the streamer's
+Twitch chat; the streamer's app, reading chat already (`user:read:chat`), ties that entry to the Twitch
+account (id, login, display name, badges). Only the holder of the page knows the code and only that
+account could write the message, so the name is proven without a Twitch login for viewers and without the
+app writing in chat. "Only with a Twitch name" calls nobody without one; otherwise a typed name works too
+(YouTube streams, no Twitch account).
+
+## Rounds
+
+- **Viewers at once** (seats): 1 to the room's free places (15 with a relay, minus friends in the room).
+- **A turn lasts**: 5, 15, 30 minutes or no limit. No limit: until the streamer presses **Round over**
+  (button, a key of its own, Stream Deck action `round-over`). With a limit the round ends by itself.
+- **Round over**: everybody who came from the queue leaves with "Your turn is over" (Bye `TurnOver`), and
+  the next ones are called at once. **Keep them a round** starts the round again with the same players.
+- **Called**: the viewer's page gets the ticket and the room's invite and joins by itself. Who has not come
+  in within 60 s (**Skip who isn't there**) loses the turn, and the next one is called.
+- **Nobody new in line** stops new entries; **End the queue** closes it for everybody.
+- A viewer hears `turn-soon` when they are next (with a limit: 30 s before the round ends) and `turn-now`
+  when called.
+
+## Microphone, webcam, chat
+
+Three switches **for everybody from the queue** (what each newcomer gets; a change goes to all at once)
+and the same three **for one person**, in the lists and in the player menu (the player menu has them in
+every room, not only with the queue). A change for everybody replaces earlier per-person changes of the
+same kind. The host enforces them itself, so a modified app cannot get round them:
+
+- microphone: the existing "Mute for everybody" (`silenced`, voice dropped by the host)
+- webcam: new, `CamUp` from that guest is dropped before it is passed on
+- chat: new, `ChatUp` from that guest is acknowledged and dropped
+
+## Protocol (coplay, no version bump: everything is appended)
+
+- **Hello**: a trailing `ticket` (str8) after the wears. A host that does not know a ticket admits as
+  before; a ticket that this host does not hold (missed, used up) is refused.
+- **Host**: `AddTicket(ticket, name, rights, valid_ms)`, `DropTicket`; a ticket lets its holder in past
+  "Ask to join" and a locked room, once; its rights apply from the first moment. `GuestInfo` names the
+  ticket, `SetGuestCamBlocked`, `SetGuestChatBlocked`, `EndTurn(slot)` (Bye `TurnOver`, forgets the
+  player so a later knock is a knock).
+- **Session state**: a trailing byte with this guest's own rights (`kRightNoCamera`, `kRightNoChat`,
+  `kRightFromQueue`). Older apps stop reading before it.
+- **Bye** `TurnOver = 5`; older apps read it as "the session ended".
+
+## Queue server
+
+`POST v=1&action=…`, JSON answers, flat files, hashed names, the patterns of psrpt_rooms.php:
+
+| action | who | fields | answer |
+|---|---|---|---|
+| `open` | streamer | `queue`, `token`, `state` | `poll` |
+| `sync` | streamer | `queue`, `token`, `state` | `entries` |
+| `close` | streamer | `queue`, `token` | |
+| `join` | viewer | `queue`, `entry`, `token`, `name`, `kind`, `ready` | `code` |
+| `poll` | viewer | `queue`, `entry`, `token`, `ready` | `you`, `line`, `call` |
+| `leave` | viewer | `queue`, `entry`, `token` | |
+
+`state` is the streamer's word as JSON: title, host name, seats, round, round end, open (new entries
+welcome), and per entry: place, state (`wait`, `next`, `called`, `playing`, `missed`, `done`, `removed`),
+Twitch name and badges, rights, and for a called entry the ticket and the web invite. A viewer's `poll`
+reads only its own entry and the first names of the line. Entries not seen for 60 s are gone; a queue
+whose streamer is not heard for 60 s is closed.

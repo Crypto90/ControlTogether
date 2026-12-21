@@ -33,6 +33,7 @@
 #include <coplay/ownership.h>
 #include <coplay/video.h>
 #include <coplay/web.h>
+#include <coplay/viewerqueue.h>
 
 #include <algorithm>
 #include <atomic>
@@ -6060,6 +6061,500 @@ TEST(net_silenced_guest_is_not_heard)
 	h.host->SetGuestSilenced(slot_a, false);
 	a.client->SendVoice(frame.data(), frame.size());
 	CHECK(WaitFor([&] { return b.VoiceCount(slot_a) == 2; }, 2000));
+}
+
+TEST(hello_carries_a_viewer_queue_ticket_after_everything_else)
+{
+	// Only a ticket: the parts before it are written empty
+	HelloPayload h;
+	h.name = "Luna";
+	h.player_id = 0x77;
+	h.abilities = kAbilityBigRooms;
+	h.ticket = "0123456789abcdef0123456789abcdef";
+	std::vector<uint8_t> body;
+	ByteWriter w(body);
+	WriteHello(w, h);
+	HelloPayload got;
+	ByteReader r(body.data(), body.size());
+	CHECK(ReadHello(r, got));
+	CHECK(got.ticket == h.ticket);
+	CHECK(got.name == "Luna" && got.player_id == 0x77 && got.wears.empty() && got.supporter_proof.empty());
+
+	// With what it wears before it
+	h.wears.push_back(Wear{ "plate:galaxy", "", {} });
+	body.clear();
+	ByteWriter w2(body);
+	WriteHello(w2, h);
+	HelloPayload got2;
+	ByteReader r2(body.data(), body.size());
+	CHECK(ReadHello(r2, got2));
+	CHECK(got2.ticket == h.ticket && got2.wears.size() == 1 && got2.wears[0].item == "plate:galaxy");
+
+	// None: nothing more is written than before
+	HelloPayload plain;
+	plain.name = "Leo";
+	std::vector<uint8_t> a;
+	ByteWriter wa(a);
+	WriteHello(wa, plain);
+	HelloPayload got3;
+	ByteReader r3(a.data(), a.size());
+	CHECK(ReadHello(r3, got3));
+	CHECK(got3.ticket.empty());
+	// A ticket that is too long is not sent
+	plain.ticket = std::string(kMaxTicketLength + 1, 'x');
+	std::vector<uint8_t> b;
+	ByteWriter wb(b);
+	WriteHello(wb, plain);
+	CHECK(a == b);
+}
+
+TEST(session_state_carries_the_guests_own_rights_after_the_wears)
+{
+	SessionState s;
+	s.your_slot = 2;
+	Participant host;
+	host.slot = 0;
+	host.name = "Nova";
+	Participant me;
+	me.slot = 2;
+	me.name = "luna_plays";
+	s.participants = { host, me };
+	s.has_control = true;
+	s.rights = kRightNoCamera | kRightFromQueue;
+	std::vector<uint8_t> body;
+	ByteWriter w(body);
+	WriteSessionState(w, s);
+	SessionState got;
+	ByteReader r(body.data(), body.size());
+	CHECK(ReadSessionState(r, got));
+	CHECK(got.rights == (kRightNoCamera | kRightFromQueue));
+	CHECK(!got.desktop && got.participants.size() == 2 && got.participants[1].wears.empty());
+
+	// With wears and the desktop before them
+	s.participants[1].wears = { "plate:galaxy" };
+	s.desktop = true;
+	s.rights = kRightNoChat;
+	body.clear();
+	ByteWriter w2(body);
+	WriteSessionState(w2, s);
+	SessionState got2;
+	ByteReader r2(body.data(), body.size());
+	CHECK(ReadSessionState(r2, got2));
+	CHECK(got2.rights == kRightNoChat && got2.desktop && got2.participants[1].wears.size() == 1);
+
+	// No rights: as before
+	s.rights = 0;
+	s.desktop = false;
+	s.participants[1].wears.clear();
+	body.clear();
+	ByteWriter w3(body);
+	WriteSessionState(w3, s);
+	SessionState got3;
+	ByteReader r3(body.data(), body.size());
+	CHECK(ReadSessionState(r3, got3));
+	CHECK(got3.rights == 0);
+}
+
+TEST(net_a_ticket_lets_its_viewer_in_past_the_knock_with_its_rights)
+{
+	TestHost h(4, {}, [](HostConfig &c) { c.join_policy = JoinPolicy::Ask; });
+	h.host->SetLocked(true);
+	TicketRights rights;
+	rights.microphone = false;
+	rights.camera = false;
+	rights.chat = true;
+	h.host->AddTicket("ticket-luna", rights, 5000);
+	CHECK(h.host->OpenTickets().size() == 1);
+
+	TestGuest luna(h.MakeInvite(), "luna_plays", kWantAll, 3000, {}, 0x1111, 1500,
+		[](ClientConfig &c) { c.ticket = "ticket-luna"; });
+	CHECK(luna.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	const GuestInfo info = h.host->Guests()[0];
+	CHECK(info.ticket == "ticket-luna");
+	CHECK(info.can_control);
+	CHECK((info.media & kMediaSilenced) != 0);
+	CHECK(info.cam_blocked && !info.chat_blocked);
+	CHECK(h.host->Pending().empty());
+	CHECK(h.host->OpenTickets().empty());
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(luna.mutex);
+		return !luna.states.empty() && luna.states.back().rights == (kRightNoCamera | kRightFromQueue);
+	}, 2000));
+
+	// A ticket the host does not hold, and one used by another player: refused, without a knock
+	std::string error;
+	TestGuest stranger(h.MakeInvite(), "Stranger", kWantAll, 1500, {}, 0x2222, 1500,
+		[](ClientConfig &c) { c.ticket = "not-a-ticket"; });
+	CHECK(!stranger.Connect(&error));
+	TestGuest copy(h.MakeInvite(), "Copy", kWantAll, 1500, {}, 0x3333, 1500,
+		[](ClientConfig &c) { c.ticket = "ticket-luna"; });
+	CHECK(!copy.Connect(&error));
+	CHECK(h.host->Pending().empty());
+	CHECK(h.host->Guests().size() == 1);
+}
+
+TEST(net_a_ticket_comes_back_after_a_lost_connection_and_ends_with_the_turn)
+{
+	TestHost h(4, {}, [](HostConfig &c) { c.join_policy = JoinPolicy::Ask; });
+	h.host->AddTicket("t-kiro", TicketRights{}, 5000);
+	{
+		TestGuest kiro(h.MakeInvite(), "kirobyte", kWantAll, 3000, {}, 0x4444, 1500,
+			[](ClientConfig &c) { c.ticket = "t-kiro"; });
+		CHECK(kiro.Connect());
+		CHECK(WaitFor([&] { return h.host->Guests().size() == 1; }, 2000));
+	}
+	// The same player again with its ticket: in at once
+	TestGuest again(h.MakeInvite(), "kirobyte", kWantAll, 3000, {}, 0x4444, 1500,
+		[](ClientConfig &c) { c.ticket = "t-kiro"; });
+	CHECK(again.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 1 && h.host->Guests()[0].ticket == "t-kiro"; }, 2000));
+
+	// Its turn is over: it hears so, and without a new ticket it knocks
+	h.host->EndTurn(h.host->Guests()[0].slot);
+	CHECK(WaitFor([&] { return again.disconnects == 1; }, 1000));
+	CHECK(again.reason == DisconnectReason::TurnOver);
+	CHECK(h.host->Guests().empty());
+	std::string error;
+	TestGuest old_ticket(h.MakeInvite(), "kirobyte", kWantAll, 1500, {}, 0x4444, 1500,
+		[](ClientConfig &c) { c.ticket = "t-kiro"; });
+	CHECK(!old_ticket.Connect(&error));
+	Knocker knock(h.MakeInvite(), "kirobyte", 0x4444);
+	CHECK(WaitFor([&] { return !h.host->Pending().empty(); }, 2000));
+	h.host->Admit(h.host->Pending()[0].id, false);
+}
+
+TEST(net_a_blocked_webcam_and_chat_reach_nobody)
+{
+	TestHost h;
+	TestGuest a(h.MakeInvite(), "A", kWantAll | kWantCams);
+	TestGuest b(h.MakeInvite(), "B", kWantAll | kWantCams);
+	CHECK(a.Connect());
+	CHECK(b.Connect());
+	CHECK(WaitFor([&] { return h.host->Guests().size() == 2; }, 2000));
+	const uint8_t slot_a = a.client->Welcome().slot;
+
+	h.host->SetGuestCamBlocked(slot_a, true);
+	h.host->SetGuestChatBlocked(slot_a, true);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(a.mutex);
+		return !a.states.empty() && a.states.back().rights == (kRightNoCamera | kRightNoChat);
+	}, 2000));
+	const std::vector<uint8_t> picture = FakePicture(9000, 3);
+	a.client->SendCamFrame(picture.data(), picture.size());
+	a.client->SendChat("hello everybody", ChatEmbed{}, {});
+	SleepMs(300);
+	CHECK(b.CamCount(slot_a) == 0);
+	{
+		std::lock_guard<std::mutex> lock(h.mutex);
+		CHECK(h.cams.empty());
+		CHECK(h.chats.empty());
+	}
+	{
+		std::lock_guard<std::mutex> lock(b.mutex);
+		CHECK(b.chats.empty());
+	}
+	// Everybody sees its webcam as off
+	for(const GuestInfo &g : h.host->Guests())
+	{
+		if(g.slot == slot_a)
+			CHECK(g.cam_blocked && g.chat_blocked);
+	}
+
+	h.host->SetGuestCamBlocked(slot_a, false);
+	h.host->SetGuestChatBlocked(slot_a, false);
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(a.mutex);
+		return !a.states.empty() && a.states.back().rights == 0;
+	}, 2000));
+	a.client->SendCamFrame(picture.data(), picture.size());
+	a.client->SendChat("now it works", ChatEmbed{}, {});
+	CHECK(WaitFor([&] { return b.CamCount(slot_a) == 1; }, 3000));
+	CHECK(WaitFor([&] {
+		std::lock_guard<std::mutex> lock(b.mutex);
+		return b.chats.size() == 1 && b.chats[0].text == "now it works";
+	}, 2000));
+}
+
+namespace
+{
+
+/** A queue whose tickets are "t1", "t2", ... */
+struct TestQueue
+{
+	int made = 0;
+	ViewerQueue q{ [this] { return "t" + std::to_string(++made); } };
+	uint64_t now = 1000000;
+
+	QueueActions Seen(const std::vector<std::string> &ids)
+	{
+		std::vector<QueueSeen> line;
+		for(const std::string &id : ids)
+		{
+			QueueSeen s;
+			s.id = id;
+			s.code = "C" + id;
+			s.name = "name-" + id;
+			s.kind = "browser";
+			line.push_back(s);
+		}
+		QueueActions a;
+		q.Seen(line, now, a);
+		return a;
+	}
+	QueueActions Tick()
+	{
+		QueueActions a;
+		q.Tick(now, a);
+		return a;
+	}
+	std::string State(const std::string &id) const
+	{
+		const QueueEntry *e = q.Find(id);
+		return e ? QueueStateName(e->state) : "none";
+	}
+	std::vector<std::string> LineIds() const
+	{
+		std::vector<std::string> out;
+		for(const QueueEntry *e : q.Line())
+			out.push_back(e->id);
+		return out;
+	}
+};
+
+} // namespace
+
+TEST(viewer_queue_reads_join_commands)
+{
+	CHECK(JoinCommandCode("!join K7P2") == "K7P2");
+	CHECK(JoinCommandCode("  !JOIN k7p2  ") == "K7P2");
+	CHECK(JoinCommandCode("!join k7p2 please") == "K7P2");
+	CHECK(JoinCommandCode("!join") == "");
+	CHECK(JoinCommandCode("!joink7p2") == "");
+	CHECK(JoinCommandCode("!join K7") == "");
+	CHECK(JoinCommandCode("!join K7P2!") == "");
+	CHECK(JoinCommandCode("hello !join K7P2") == "");
+	CHECK(JoinCommandCode("!join ABCDEFGHI") == "");
+}
+
+TEST(viewer_queue_calls_the_first_ones_and_plays_rounds)
+{
+	TestQueue t;
+	QueueSettings s;
+	s.seats = 2;
+	s.subscribers_first = false;
+	QueueActions a;
+	t.q.SetSettings(s, t.now, a);
+	t.Seen({ "a" });
+	t.now += 10;
+	t.Seen({ "a", "b", "c", "d", "e" });
+	CHECK(t.LineIds() == (std::vector<std::string>{ "a", "b", "c", "d", "e" }));
+	CHECK(t.State("a") == "next" && t.State("b") == "next" && t.State("c") == "wait");
+
+	// Nobody plays: the first two are called
+	QueueActions first = t.Tick();
+	CHECK(first.calls.size() == 2 && first.calls[0].entry == "a" && first.calls[0].ticket == "t1" && first.calls[1].entry == "b");
+	CHECK(t.q.Round() == 1);
+	CHECK(t.State("a") == "called" && t.State("c") == "next" && t.State("d") == "next");
+	CHECK(t.q.PlaceOf(*t.q.Find("c")) == 1);
+
+	// They come in
+	QueueActions in;
+	t.q.InRoom({ { "t1", 3 }, { "t2", 4 } }, t.now, in);
+	CHECK(t.State("a") == "playing" && t.q.Find("b")->slot == 4);
+	CHECK(t.Tick().calls.empty());
+
+	// Round over: they leave, the next two are called
+	t.now += 600000;
+	QueueActions over;
+	t.q.RoundOver(t.now, over);
+	CHECK(over.end_turns == (std::vector<uint8_t>{ 3, 4 }));
+	CHECK(over.drop_tickets.size() == 2);
+	CHECK(over.calls.size() == 2 && over.calls[0].entry == "c" && over.calls[1].entry == "d");
+	CHECK(t.State("a") == "done" && t.State("e") == "next" && t.q.Round() == 2);
+
+	// Keep them a round: nobody changes
+	QueueActions keep;
+	t.q.KeepRound(t.now, keep);
+	CHECK(keep.calls.empty() && keep.end_turns.empty());
+}
+
+TEST(viewer_queue_skips_who_does_not_come_and_who_is_away_too_long)
+{
+	TestQueue t;
+	QueueSettings s;
+	s.seats = 1;
+	QueueActions a;
+	t.q.SetSettings(s, t.now, a);
+	t.Seen({ "a", "b", "c" });
+	t.Tick();
+	CHECK(t.State("a") == "called");
+	t.now += kQueueCallMs - 1;
+	CHECK(t.Tick().calls.empty());
+	t.now += 1;
+	QueueActions missed = t.Tick();
+	CHECK(t.State("a") == "missed");
+	CHECK(missed.drop_tickets == (std::vector<std::string>{ "t1" }));
+	CHECK(missed.calls.size() == 1 && missed.calls[0].entry == "b");
+
+	// b comes in, then its connection is lost for longer than a minute
+	QueueActions in;
+	t.q.InRoom({ { "t2", 5 } }, t.now, in);
+	CHECK(t.State("b") == "playing");
+	QueueActions gone;
+	t.q.InRoom({}, t.now, gone);
+	CHECK(t.State("b") == "playing" && t.q.Find("b")->slot == 0);
+	t.now += kQueueAwayMs;
+	QueueActions later = t.Tick();
+	CHECK(t.State("b") == "done");
+	// Nobody plays any more: c's round starts
+	QueueActions next = t.Tick();
+	CHECK(next.calls.size() == 1 && next.calls[0].entry == "c");
+
+	// Without skipping, a called viewer keeps its turn
+	TestQueue w;
+	QueueSettings patient;
+	patient.skip_absent = false;
+	QueueActions pa;
+	w.q.SetSettings(patient, w.now, pa);
+	w.Seen({ "x", "y" });
+	w.Tick();
+	w.now += kQueueCallMs * 3;
+	CHECK(w.Tick().calls.empty());
+	CHECK(w.State("x") == "called");
+}
+
+TEST(viewer_queue_puts_subscribers_first_and_waits_for_twitch_names)
+{
+	TestQueue t;
+	QueueSettings s;
+	s.seats = 1;
+	s.subscribers_first = true;
+	QueueActions a;
+	t.q.SetSettings(s, t.now, a);
+	t.Seen({ "a" });
+	t.now += 5;
+	t.Seen({ "a", "b" });
+	t.now += 5;
+	t.Seen({ "a", "b", "c" });
+	QueueActions p;
+	CHECK(t.q.Proven("Cc", "id-c", "sunny_k", "sunny_k", kBadgeSubscriber, t.now, p));
+	CHECK(!t.q.Proven("NOPE", "id-x", "x", "x", 0, t.now, p));
+	CHECK(t.LineIds() == (std::vector<std::string>{ "c", "a", "b" }));
+	CHECK(t.q.Find("c")->Shown() == "sunny_k" && t.q.Find("a")->Shown() == "name-a");
+
+	// The same account from another page: the older place goes
+	t.now += 5;
+	t.Seen({ "a", "b", "c", "d" });
+	QueueActions again;
+	CHECK(t.q.Proven("Cd", "id-c", "sunny_k", "sunny_k", kBadgeSubscriber, t.now, again));
+	CHECK(t.State("c") == "removed");
+	CHECK(t.LineIds() == (std::vector<std::string>{ "d", "a", "b" }));
+
+	// Only with a Twitch name: the others wait behind, and nobody of them is called
+	QueueSettings only = s;
+	only.twitch_only = true;
+	QueueActions o;
+	t.q.SetSettings(only, t.now, o);
+	QueueActions first = t.Tick();
+	CHECK(first.calls.size() == 1 && first.calls[0].entry == "d");
+	QueueActions in;
+	t.q.InRoom({ { first.calls[0].ticket, 2 } }, t.now, in);
+	QueueActions over;
+	t.q.RoundOver(t.now, over);
+	CHECK(over.calls.empty());
+	CHECK(t.State("a") == "wait");
+}
+
+TEST(viewer_queue_rights_for_everybody_and_for_one)
+{
+	TestQueue t;
+	QueueSettings s;
+	s.seats = 2;
+	s.everybody.microphone = false;
+	s.everybody.camera = false;
+	s.everybody.chat = true;
+	QueueActions a;
+	t.q.SetSettings(s, t.now, a);
+	t.Seen({ "a", "b", "c" });
+	QueueActions first = t.Tick();
+	CHECK(first.calls.size() == 2);
+	CHECK(!first.calls[0].rights.microphone && !first.calls[0].rights.camera && first.calls[0].rights.chat);
+	QueueActions in;
+	t.q.InRoom({ { "t1", 1 }, { "t2", 2 } }, t.now, in);
+
+	// One player's microphone on
+	QueueActions one;
+	t.q.SetOwn("b", QueueRight::Microphone, true, one);
+	CHECK(one.rights.size() == 1 && one.rights[0].slot == 2 && one.rights[0].rights.microphone);
+	CHECK(t.q.RightsOf(*t.q.Find("b")).microphone && !t.q.RightsOf(*t.q.Find("a")).microphone);
+	// Someone in line, its chat off
+	QueueActions line;
+	t.q.SetOwn("c", QueueRight::Chat, false, line);
+	CHECK(line.rights.empty() && !t.q.RightsOf(*t.q.Find("c")).chat);
+
+	// The webcam for everybody: b keeps its microphone, everybody playing hears of it
+	QueueSettings cams = s;
+	cams.everybody.camera = true;
+	QueueActions all;
+	t.q.SetSettings(cams, t.now, all);
+	CHECK(all.rights.size() == 2);
+	CHECK(t.q.RightsOf(*t.q.Find("b")).microphone && t.q.RightsOf(*t.q.Find("a")).camera);
+	CHECK(!t.q.RightsOf(*t.q.Find("c")).chat);
+	// The microphone for everybody (off again): b's own goes
+	QueueSettings mics = cams;
+	mics.everybody.microphone = true;
+	QueueActions m1;
+	t.q.SetSettings(mics, t.now, m1);
+	mics.everybody.microphone = false;
+	QueueActions m2;
+	t.q.SetSettings(mics, t.now, m2);
+	CHECK(!t.q.RightsOf(*t.q.Find("b")).microphone);
+}
+
+TEST(viewer_queue_seats_time_limits_and_leaving)
+{
+	TestQueue t;
+	QueueSettings s;
+	s.seats = 1;
+	s.turn_ms = 300000;
+	QueueActions a;
+	t.q.SetSettings(s, t.now, a);
+	t.Seen({ "a", "b", "c", "d" });
+	t.Tick();
+	CHECK(t.q.RoundEndsMs() == t.now + 300000);
+	QueueActions in;
+	t.q.InRoom({ { "t1", 1 } }, t.now, in);
+
+	// One more seat while the round runs: b comes in now
+	QueueSettings two = s;
+	two.seats = 2;
+	QueueActions more;
+	t.q.SetSettings(two, t.now, more);
+	CHECK(more.calls.size() == 1 && more.calls[0].entry == "b");
+
+	// The time is up: the round ends by itself
+	t.now += 300000;
+	QueueActions over = t.Tick();
+	CHECK(over.end_turns == (std::vector<uint8_t>{ 1 }));
+	CHECK(over.calls.size() == 2 && over.calls[0].entry == "c");
+
+	// Who leaves the line goes; who was called and leaves misses its turn and the next is called
+	t.Seen({ "a", "b", "c", "d", "e", "f" });
+	QueueActions left = t.Seen({ "a", "b", "d", "e", "f" });
+	CHECK(t.State("c") == "missed");
+	CHECK(left.calls.size() == 1 && left.calls[0].entry == "e");
+	QueueActions gone = t.Seen({ "a", "b", "d", "e" });
+	CHECK(t.State("f") == "removed");
+
+	// The streamer takes one out, then ends everything
+	QueueActions rm;
+	t.q.Remove("e", rm);
+	CHECK(t.State("e") == "removed" && rm.drop_tickets.size() == 1);
+	QueueActions close;
+	t.q.Close(close);
+	CHECK(t.State("d") == "done");
+	CHECK(t.q.Players().empty());
 }
 
 TEST(net_webcam_pictures_reach_everyone)

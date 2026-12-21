@@ -602,7 +602,7 @@ void WriteSessionState(ByteWriter &w, const SessionState &s)
 			looks += s.participants[i].look.kind != LookKind::None ? 1 : 0;
 			wearing += WornCount(s.participants[i]) > 0 ? 1 : 0;
 		}
-		if(looks == 0 && !s.desktop && wearing == 0)
+		if(looks == 0 && !s.desktop && wearing == 0 && s.rights == 0)
 			return;
 		w.U8(static_cast<uint8_t>(looks));
 		for(size_t i = 0; i < count; i++)
@@ -614,10 +614,11 @@ void WriteSessionState(ByteWriter &w, const SessionState &s)
 			WriteLook(w, p.look);
 		}
 		// Then whether this guest may control the host's computer (written also when not, if more follows)
-		if(s.desktop || wearing > 0)
+		if(s.desktop || wearing > 0 || s.rights != 0)
 			w.U8(s.desktop ? 1 : 0);
-		// Then what players wear that everybody sees, for those who wear something (from 1.3.0)
-		if(wearing > 0)
+		// Then what players wear that everybody sees, for those who wear something (from 1.3.0; the
+		// count also when nobody does, if the rights follow)
+		if(wearing > 0 || s.rights != 0)
 		{
 			w.U8(static_cast<uint8_t>(wearing));
 			for(size_t i = 0; i < count; i++)
@@ -639,6 +640,9 @@ void WriteSessionState(ByteWriter &w, const SessionState &s)
 				}
 			}
 		}
+		// Then what the host does not let this guest do (from 1.5.0)
+		if(s.rights != 0)
+			w.U8(s.rights);
 	}
 }
 
@@ -731,6 +735,9 @@ bool ReadSessionState(ByteReader &r, SessionState &s)
 				// What players wear, from hosts of 1.3.0 on; something broken here costs only that
 				if(r.ok() && r.remaining() > 0)
 					ReadWears(r, s.participants);
+				// What the host does not let us do, from hosts of 1.5.0 on
+				if(r.ok() && r.remaining() > 0)
+					s.rights = r.U8();
 			}
 		}
 	}
@@ -825,21 +832,22 @@ void WriteHello(ByteWriter &w, const HelloPayload &h)
 			wears.push_back(&wear);
 	}
 	const bool wearing = !wears.empty();
+	const bool ticketed = !h.ticket.empty() && h.ticket.size() <= kMaxTicketLength;
 	// Each part is written when a later one follows, empty if need be
-	if(look || supporter || wearing || (!h.supporter_key.empty() && h.supporter_key.size() <= 255))
+	if(look || supporter || wearing || ticketed || (!h.supporter_key.empty() && h.supporter_key.size() <= 255))
 		w.Str8(h.supporter_key.size() <= 255 ? h.supporter_key : std::string());
 	// The look after the key: hosts of 0.8.0 stop reading at the key
-	if(look || supporter || wearing)
+	if(look || supporter || wearing || ticketed)
 		WriteLook(w, h.look);
 	// Then the skin's ownership proof: hosts before 0.9.8 stop reading at the look
-	if(owned || supporter || wearing)
+	if(owned || supporter || wearing || ticketed)
 	{
 		static const std::array<uint8_t, 64> none{};
 		w.Str16(owned ? h.ownership_proof : std::string());
 		w.Bytes(owned ? h.ownership_sig.data() : none.data(), none.size());
 	}
 	// Then the supporter's proof: hosts before 1.2.3 stop reading at the skin's
-	if(supporter || wearing)
+	if(supporter || wearing || ticketed)
 	{
 		static const std::array<uint8_t, 64> none{};
 		w.Str16(supporter ? h.supporter_proof : std::string());
@@ -847,7 +855,7 @@ void WriteHello(ByteWriter &w, const HelloPayload &h)
 	}
 	// Then what the guest wears: hosts before 1.3.0 stop reading at the supporter's proof. A signature
 	// only with a proof (a supporter's items have none): the Hello has to fit one packet.
-	if(wearing)
+	if(wearing || ticketed)
 	{
 		w.U8(static_cast<uint8_t>(wears.size()));
 		for(const Wear *wear : wears)
@@ -858,6 +866,9 @@ void WriteHello(ByteWriter &w, const HelloPayload &h)
 				w.Bytes(wear->sig.data(), wear->sig.size());
 		}
 	}
+	// Then the viewer queue's ticket: hosts before 1.5.0 stop reading at the wears
+	if(ticketed)
+		w.Str8(h.ticket);
 }
 
 bool ReadHello(ByteReader &r, HelloPayload &h)
@@ -928,6 +939,15 @@ bool ReadHello(ByteReader &r, HelloPayload &h)
 		}
 		if(fine)
 			h.wears = std::move(got);
+		// Then a viewer queue's ticket; a broken one counts as one no host holds
+		if(fine && r.remaining() > 0)
+		{
+			std::string ticket = r.Str8();
+			if(r.ok() && !ticket.empty() && ticket.size() <= kMaxTicketLength)
+				h.ticket = std::move(ticket);
+			else
+				h.ticket = "-";
+		}
 	}
 	h.controller = ControllerKindFromWire(controller);
 	return true;
