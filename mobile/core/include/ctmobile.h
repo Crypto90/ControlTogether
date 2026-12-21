@@ -78,7 +78,13 @@ enum
 	CT_END_REMOVED = 1,
 	CT_END_LOST = 2,
 	/* The host lost its console and gets it back: joining again works in a moment. */
-	CT_END_HOST_RECONNECTING = 3
+	CT_END_HOST_RECONNECTING = 3,
+	/*
+	 * We came from a streamer's viewer queue and our turn is over (coplay's DisconnectReason::TurnOver,
+	 * docs/viewer-queue.md): "Your turn is over. Thanks for playing!" with "Get in line again" (back
+	 * into the same queue), never joining again by itself.
+	 */
+	CT_END_TURN_OVER = 4
 };
 
 typedef struct ct_pad
@@ -452,7 +458,12 @@ void ct_session_request_keyframe(ct_session *session);
 /* Asks the host to wake its sleeping console, where it lets us. */
 void ct_session_wake(ct_session *session);
 
-/* The state as JSON, as the state callback gets it, into `out`; the length it needs. */
+/*
+ * The state as JSON, as the state callback gets it, into `out`; the length it needs. It has
+ * "rights":{"camera","chat","queue"}: what the host lets us do (false: our webcam's pictures and what
+ * we write go to nobody, so the app keeps the webcam off and the chat closed to us), and whether we
+ * came from a streamer's viewer queue (ct_session_set_ticket).
+ */
 size_t ct_session_state_json(ct_session *session, char *out, size_t size);
 /*
  * Numbers for the statistics: {"rtt","fps","kbps","lost","recovered","loss","weak"}; the length it

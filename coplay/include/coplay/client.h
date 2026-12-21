@@ -69,6 +69,11 @@ struct ClientConfig
 	 */
 	std::vector<Wear> wears;
 	/**
+	 * The one-time ticket a streamer's viewer queue gave us (docs/viewer-queue.md), or empty: the host
+	 * lets us in at once with it, and refuses us if it does not hold it (any more).
+	 */
+	std::string ticket;
+	/**
 	 * Our friends identity and our friends (their keys, from their cards), for a host that asks
 	 * whether we are its friend (FriendAsk, docs/friends-protocol.md "Friends in a session"): we
 	 * answer only a host on this list whose signature in the ask is good, and only it can read the
@@ -103,7 +108,9 @@ enum class DisconnectReason
 	Kicked,
 	Timeout,
 	/** The host lost its console and is getting it back; joining again will work in a moment. */
-	HostReconnecting
+	HostReconnecting,
+	/** We came from the streamer's viewer queue and our turn is over (docs/viewer-queue.md). */
+	TurnOver
 };
 
 /**

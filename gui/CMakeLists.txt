@@ -69,6 +69,8 @@ set(SOURCE_FILES
 	src/sessionautomation.cpp
 	include/supporterlinks.h
 	src/supporterlinks.cpp
+	include/viewerqueuehost.h
+	src/viewerqueuehost.cpp
 	include/skins.h
 	src/skins.cpp
 	include/liveskins.h

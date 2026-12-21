@@ -320,6 +320,58 @@ int ct_room_link_valid(const char *name);
 size_t ct_room_link_url(const char *name, char *out, size_t size);
 /* Where the room links are asked ("https://gamernova.net/api/psrpt_links.php"). The length it needs. */
 size_t ct_room_links_server(char *out, size_t size);
+
+/* ------------------------------------------------------------------ a streamer's viewer queue (docs/viewer-queue.md) */
+
+/*
+ * A streamer's viewers line up and play in turns, as the desktop app's Viewer queue: the viewers wait
+ * outside the room on the queue server (psrpt_queue.php next to the meeting point), only who plays comes
+ * in, through the streamer's relay, with a one-time ticket. The streamer's side runs here (coplay's
+ * ViewerQueue, synced with the server about every two seconds through callbacks.http_post on a thread
+ * of its own); the viewer's waiting (join, poll, leave on the queue server) is the app's.
+ *
+ * A guest: the one-time ticket a streamer's viewer queue gave us (its "ticket" when called), before
+ * ct_session_connect. A ticket this host does not hold (any more) is refused.
+ */
+void ct_session_set_ticket(ct_session *session, const char *ticket);
+
+/*
+ * The host: the viewer queue on or off, after ct_host_start. On only with a relay (the state's queue
+ * "allowed"); off ends every turn. While it is on, nobody without a ticket gets in by themselves
+ * (they knock), and the room link leads to the queue instead of the room. This and the queue's other
+ * calls never wait: the queue's thread does them in turn, and the state callback says it a moment later.
+ *
+ * The host's state then has "queue": {"on","id","link" (the room link while it leads here, else the
+ * page's https://…/#q=<id>; "" while off without a room link),"roomLink" (bool),"error","reached",
+ * "seats","turnMinutes","subscribersFirst","skipAbsent","twitchOnly","open","mic","camera","chat",
+ * "round","roundStartedAgo","roundLeft" (ms),"playing":[entry],"line":[entry],"allowed","why",
+ * "seatsMost"}; an entry {"id","name","code","kind" ("browser","app","phone"),"ready","twitch","sub",
+ * "vip","mod","state" ("wait","next","called","playing","missed","done","removed"),"place" (from 1
+ * in line),"slot" (in the room, 0 not),"away","since" (ms since called),"mic","camera","chat",
+ * "ownMic","ownCamera","ownChat" (changed for this one)}. Each player has "camBlocked",
+ * "chatBlocked" and "fromQueue".
+ */
+void ct_host_queue_on(ct_host *host, int on);
+/*
+ * How it works, any of {"seats":2,"turnMinutes":0,"subscribersFirst":true,"skipAbsent":true,"twitchOnly":false,
+ * "open":true,"mic":false,"camera":false,"chat":true} (JSON). The app keeps them in its settings and gives them
+ * again before ct_host_queue_on.
+ */
+void ct_host_queue_set(ct_host *host, const char *json);
+/* Round over: everybody from the queue leaves ("Your turn is over"), the next ones are called. */
+void ct_host_queue_round_over(ct_host *host);
+/* Keep them a round: the round starts again with the same players (its clock too). */
+void ct_host_queue_keep_round(ct_host *host);
+/* Takes a viewer out of the line, or ends its turn. */
+void ct_host_queue_remove(ct_host *host, const char *entry);
+/* What one viewer may use: which 0 microphone, 1 webcam, 2 chat. */
+void ct_host_queue_own(ct_host *host, const char *entry, int which, int on);
+/*
+ * In every room (the player menu): this guest's webcam / chat passed on, or not ("Webcam off for
+ * everybody", "Chat off for them"). The guest is told (its state's "rights") and keeps them off.
+ */
+void ct_host_set_cam_blocked(ct_host *host, int slot, int blocked);
+void ct_host_set_chat_blocked(ct_host *host, int slot, int blocked);
 /* ------------------------------------------------------------------ the settings' servers, recent sessions, the TV, the Jam */
 
 /* The servers the settings name, as the desktop's Network & invites › Servers. */

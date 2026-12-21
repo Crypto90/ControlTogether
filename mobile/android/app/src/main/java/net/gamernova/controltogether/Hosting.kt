@@ -84,11 +84,85 @@ data class HostRoom(
     val port: Int = 0,
     /** Who gets in now: 0 Join and play, 1 Join as viewers, 2 Ask to join. */
     val policy: Int = 2,
+    /** A streamer's viewer queue (ctroom.h): on or off, its link, who plays, who waits, how it works. */
+    val queue: HostQueue = HostQueue(),
 ) {
     /** The link everybody can open: the page for web browsers, which opens the app for one who has it; "" where browsers cannot join. */
     val webLink: String get() = invites.web.ifEmpty { web }
     /** The app's own invite, for a friend anywhere. */
     val appLink: String get() = invites.internet.ifEmpty { invite }
+}
+
+/** One viewer of the queue, as the host's state has it (ctroom.h). */
+data class QueueEntry(
+    val id: String, val name: String, val code: String,
+    /** How it joins: "phone", "app" or "browser". */
+    val kind: String,
+    /** Its controller is there. */
+    val ready: Boolean,
+    /** "wait", "next", "called", "playing", "missed", "done", "removed". */
+    val state: String,
+    /** In line from 1, 0 not in line; its slot in the room (0 not in it); its connection lost while it plays. */
+    val place: Int, val slot: Int, val away: Boolean,
+    /** What it may use, and whether that was changed for this one. */
+    val mic: Boolean, val camera: Boolean, val chat: Boolean,
+    val ownMic: Boolean, val ownCamera: Boolean, val ownChat: Boolean,
+) {
+    companion object {
+        fun parse(o: JSONObject) = QueueEntry(
+            o.optString("id"), o.optString("name"), o.optString("code"), o.optString("kind"), o.optBoolean("ready"), o.optString("state"),
+            o.optInt("place"), o.optInt("slot"), o.optBoolean("away"),
+            o.optBoolean("mic"), o.optBoolean("camera"), o.optBoolean("chat"),
+            o.optBoolean("ownMic"), o.optBoolean("ownCamera"), o.optBoolean("ownChat"),
+        )
+    }
+}
+
+/** A streamer's viewer queue while hosting (ctroom.h "queue", docs/viewer-queue.md). */
+data class HostQueue(
+    val on: Boolean = false,
+    /** The way in for viewers: the room link while it leads here, else the page's "#q=" link; "" while off without one. */
+    val link: String = "",
+    val roomLink: Boolean = false,
+    /** What the queue server said last, when it went wrong. */
+    val error: String = "",
+    val seats: Int = 1,
+    /** 0: no limit, until Round over. */
+    val turnMinutes: Int = 0,
+    val skipAbsent: Boolean = true,
+    /** Newcomers may get in line. */
+    val open: Boolean = true,
+    /** For everybody from the queue: microphone, webcam, chat. */
+    val mic: Boolean = false,
+    val camera: Boolean = false,
+    val chat: Boolean = true,
+    val round: Int = 0,
+    val roundStartedAgo: Long = 0,
+    val roundLeft: Long = 0,
+    val playing: List<QueueEntry> = emptyList(),
+    val line: List<QueueEntry> = emptyList(),
+    /** It may be on (sharing through a relay); why not. */
+    val allowed: Boolean = false,
+    val why: String = "",
+    /** Viewers at once at most: the room's size. */
+    val seatsMost: Int = 1,
+    /** When it came (SystemClock.uptimeMillis): the round's clock counts on from here. */
+    val receivedMs: Long = 0,
+) {
+    companion object {
+        fun parse(o: JSONObject?): HostQueue {
+            if (o == null) return HostQueue()
+            fun list(key: String): List<QueueEntry> = o.optJSONArray(key)?.let { a -> (0 until a.length()).map { QueueEntry.parse(a.getJSONObject(it)) } }.orEmpty()
+            return HostQueue(
+                on = o.optBoolean("on"), link = o.optString("link"), roomLink = o.optBoolean("roomLink"), error = o.optString("error"),
+                seats = o.optInt("seats", 1), turnMinutes = o.optInt("turnMinutes"), skipAbsent = o.optBoolean("skipAbsent", true),
+                open = o.optBoolean("open", true), mic = o.optBoolean("mic"), camera = o.optBoolean("camera"), chat = o.optBoolean("chat", true),
+                round = o.optInt("round"), roundStartedAgo = o.optLong("roundStartedAgo"), roundLeft = o.optLong("roundLeft"),
+                playing = list("playing"), line = list("line"), allowed = o.optBoolean("allowed"), why = o.optString("why"),
+                seatsMost = o.optInt("seatsMost", 1), receivedMs = android.os.SystemClock.uptimeMillis(),
+            )
+        }
+    }
 }
 
 /** For the app over the internet, in the same network and over IPv6, and for everybody (the link to the page for web browsers). */
@@ -691,8 +765,13 @@ class HostShare(
     /** Going live (LiveStream): the host for its flags (LIVE, left out of streams) and its Twitch login. */
     fun withLiveHandle(f: (Long) -> Unit) = call(f)
 
+    /** The viewer queue as the host's state has it last (ctroom.h "queue"), for the stream's scenes (LiveStream). */
+    @Volatile var queueJson: JSONObject = JSONObject()
+        private set
+
     override fun onState(json: ByteArray) {
         val o = runCatching { JSONObject(String(json, Charsets.UTF_8)) }.getOrNull() ?: return
+        o.optJSONObject("queue")?.let { queueJson = it }
         LiveStream.hostState(this, o) // the stream's display: the same players a guest sees
         displayState(o)
         val pl = o.optJSONArray("players")
@@ -700,7 +779,8 @@ class HostShare(
             Player(it.optInt("slot"), it.optString("name"), it.optBoolean("host"), it.optBoolean("inControl"), it.optBoolean("canControl"),
                 it.optInt("controller"), it.optBoolean("web"), it.optBoolean("supporter"), false, it.optInt("battery", 255), it.optInt("media"), it.optString("avatar"),
                 pad = PadLook.ofPlayer(it.optJSONObject("look"), it.optInt("controller")), skinHash = it.optJSONObject("look")?.optString("skin").orEmpty(),
-                plate = it.optString("plate"))
+                plate = it.optString("plate"), camBlocked = it.optBoolean("camBlocked"), chatBlocked = it.optBoolean("chatBlocked"),
+                fromQueue = it.optBoolean("fromQueue"))
         }
         val pe = o.optJSONArray("pending")
         val pending = (0 until (pe?.length() ?: 0)).map { pe!!.getJSONObject(it) }.map { Knock(it.optString("id"), it.optString("name"), it.optBoolean("web")) }
@@ -729,6 +809,7 @@ class HostShare(
                 (0 until a.length()).map { a.getJSONObject(it) }.map { it.optInt("port") to it.optInt("outcome") }
             } ?: emptyList(),
             port = o.optInt("port"), policy = o.optInt("policy", setup.policy),
+            queue = HostQueue.parse(o.optJSONObject("queue")),
         ).let(extras).let { if (test) madeUp(it) else it }
         _friendCard.update { it.after(before, _room.value) }
         // After a new invite, the new one to send, as the desktop copies it
@@ -862,6 +943,8 @@ class HostShare(
      */
     private fun startedExtras(h: Long) {
         HostNative.guestsSwitchModes(h, hostKeep.guestsSwitchModes)
+        // The viewer queue's settings as kept (it is off until the host turns it on)
+        HostNative.queueSet(h, HostNative.utf8(hostKeep.queueJson()))
         val key = keep.supporterKey
         val link = hostKeep.roomLinkName
         if (!test && link.isNotEmpty() && key.isNotBlank() && runCatching { JSONObject(Native.supporterCheck(key)).optBoolean("valid") }.getOrDefault(false))
@@ -911,6 +994,28 @@ class HostShare(
         hostKeep.guestsSwitchModes = on
         call { HostNative.guestsSwitchModes(it, on) }
     }
+
+    // ---- a streamer's viewer queue (docs/viewer-queue.md; ui/ViewerQueue.kt shows it), and the player menu's webcam and chat
+
+    /** The viewer queue on (only through a relay: the state's queue "allowed") or off; how it works as kept goes first. */
+    fun queueOn(on: Boolean) = call {
+        if (on) HostNative.queueSet(it, HostNative.utf8(hostKeep.queueJson()))
+        HostNative.queueOn(it, on)
+    }
+    /** How it works ({"seats", "turnMinutes", "skipAbsent", "open", "mic", "camera", "chat"}), kept for the next time ("open" not). */
+    fun queueSet(choices: JSONObject) {
+        hostKeep.keepQueue(choices)
+        call { HostNative.queueSet(it, HostNative.utf8(choices.toString())) }
+    }
+    fun queueRoundOver() = call { HostNative.queueRoundOver(it) }
+    fun queueKeepRound() = call { HostNative.queueKeepRound(it) }
+    /** Takes a viewer out of the line, or ends its turn. */
+    fun queueRemove(entry: String) = call { HostNative.queueRemove(it, HostNative.utf8(entry)) }
+    /** What one viewer may use: which 0 microphone, 1 webcam, 2 chat. */
+    fun queueOwn(entry: String, which: Int, on: Boolean) = call { HostNative.queueOwn(it, HostNative.utf8(entry), which, on) }
+    /** Webcam off for everybody / Chat off for them (the player menu, in every room). */
+    fun camBlocked(slot: Int, blocked: Boolean) = call { HostNative.camBlocked(it, slot, blocked) }
+    fun chatBlocked(slot: Int, blocked: Boolean) = call { HostNative.chatBlocked(it, slot, blocked) }
 
     /** Each guest's connection now (cheap enough every second), their line as Settings chooses it. */
     fun guestStats(): List<GuestStat> = synchronized(lock) {

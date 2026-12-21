@@ -292,6 +292,7 @@ static RoomLinks::Answer Read(QNetworkReply *reply)
 	a.live = o.value(QStringLiteral("live")).toBool();
 	a.invite = o.value(QStringLiteral("invite")).toString();
 	a.web = o.value(QStringLiteral("web")).toString();
+	a.queue = o.value(QStringLiteral("queue")).toString();
 	a.free = o.value(QStringLiteral("free")).toBool();
 	a.yours = o.value(QStringLiteral("yours")).toBool();
 	a.refresh_ms = std::max(60000, o.value(QStringLiteral("refresh")).toInt(300000));
@@ -352,10 +353,19 @@ void RoomLinks::Post(const QVariantMap &fields, Done done)
 
 void RoomLinks::Set(const QString &name, const QString &spelling, const QString &key, const QString &invite, const QString &web, Done done)
 {
+	Set(name, spelling, key, invite, web, QString(), done);
+}
+
+void RoomLinks::Set(const QString &name, const QString &spelling, const QString &key, const QString &invite, const QString &web,
+	const QString &queue, Done done)
+{
 	// Always a spelling, the name itself for none: the server keeps the one it has when none comes (an app of 0.8.0)
-	Post({ { QStringLiteral("action"), QStringLiteral("set") }, { QStringLiteral("name"), name }, { QStringLiteral("key"), key },
+	QVariantMap fields = { { QStringLiteral("action"), QStringLiteral("set") }, { QStringLiteral("name"), name }, { QStringLiteral("key"), key },
 		{ QStringLiteral("invite"), invite }, { QStringLiteral("web"), web },
-		{ QStringLiteral("spelling"), supporter::ValidSpelling(spelling, name) ? spelling : name } }, done);
+		{ QStringLiteral("spelling"), supporter::ValidSpelling(spelling, name) ? spelling : name } };
+	if(!queue.isEmpty())
+		fields[QStringLiteral("queue")] = queue;
+	Post(fields, done);
 }
 
 void RoomLinks::Clear(const QString &name, const QString &key, Done done)

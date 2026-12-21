@@ -646,7 +646,9 @@ object LiveStream {
                 val most = if (relay) 16 else 8
                 val room = h.room.value
                 o.put("room", JSONObject().put("title", h.setup.title.trim()).put("public", h.setup.listed).put("browsers", room.web.isNotEmpty())
-                    .put("freePlaces", max(0, most - room.players.size)).put("maxPlayers", most).put("link", "").put("webPage", room.web))
+                    .put("freePlaces", max(0, most - room.players.size)).put("maxPlayers", most).put("link", "").put("webPage", room.web)
+                    // The viewer queue as the host's state has it (on, link, seats, playing, line): the scenes show it
+                    .put("queue", h.queueJson))
             } else {
                 o.put("room", JSONObject())
             }

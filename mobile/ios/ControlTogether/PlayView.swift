@@ -62,6 +62,8 @@ struct PlayView: View {
     @State private var volume = 100
     @State private var placebo = false
     @State private var menuFor: Int?
+    /// What the host let us use as last said (the state's "rights"): a change is said over the game.
+    @State private var rightsSeen = GuestRights()
     /// Settings › Chat: Preview links I post.
     @AppStorage("chat_previews") private var previews = true
     @Environment(\.scenePhase) private var scenePhase
@@ -117,6 +119,8 @@ struct PlayView: View {
         .onChange(of: scenePhase) { phase in
             if phase == .active { session.video.restart() }
         }
+        // What the host lets us use (a streamer's viewer queue, or its player menu): the webcam off, the chat closed
+        .onChange(of: session.room?.rights ?? GuestRights()) { rights in applyRights(rights) }
         .onAppear {
             let s = model.settings
             stats = s.statsLevel
@@ -124,6 +128,8 @@ struct PlayView: View {
             zoom = s.pictureZoom
             lobbyOn = s.lobby
             volume = s.gameVolume
+            // In already (joined from the Join page): what the host lets us use from the start
+            applyRights(session.room?.rights ?? GuestRights())
         }
         .onChange(of: inFront) { model.front = $0 }
         // The menu open: the controller moves around it, the game gets nothing from it (App.swift)
@@ -210,6 +216,19 @@ struct PlayView: View {
                     Button("Back") { model.leave() }.buttonStyle(CtButtonStyle(primary: false))
                 }.padding(.top, 18)
             }
+        case .ended(let reason) where reason == Int32(CT_END_TURN_OVER) && !session.codecChanged:
+            // From a streamer's viewer queue: the turn is over, nothing went wrong; never joined again by itself
+            centre {
+                Text(endText(reason)).font(Ct.font(22, .bold)).foregroundColor(Ct.text).multilineTextAlignment(.center)
+                Text("You can get in line again for another turn.").font(Ct.font(14)).foregroundColor(Ct.textSoft)
+                    .multilineTextAlignment(.center).padding(.top, 6)
+                HStack(spacing: 10) {
+                    if model.queueFrom != nil {
+                        Button("Get in line again") { model.queueAgain() }.buttonStyle(CtButtonStyle())
+                    }
+                    Button("Back") { model.leave() }.buttonStyle(CtButtonStyle(primary: model.queueFrom == nil))
+                }.padding(.top, 18)
+            }
         case .ended(let reason):
             centre {
                 Text(endText(reason)).font(Ct.font(22, .bold)).foregroundColor(Ct.text).multilineTextAlignment(.center)
@@ -293,12 +312,36 @@ struct PlayView: View {
         }
     }
 
+    /// What the host lets us do changed, as the page's applyRights: the webcam off if it may not be seen, the chat closed
+    /// (ChatSource.chatClosed) if we may not write; said over the game.
+    private func applyRights(_ rights: GuestRights) {
+        guard rights != rightsSeen else { return }
+        let before = rightsSeen
+        rightsSeen = rights
+        var said: String?
+        if !rights.camera && session.camera {
+            model.camera(false)
+            said = "The host has turned your webcam off."
+        }
+        if rights.chat != before.chat {
+            said = rights.chat ? "You can write in the chat again." : "The host has turned the chat off for you."
+        }
+        if let line = said { note(line) }
+    }
+
+    /// A line over the game for a few seconds (where a new message's would be).
+    private func note(_ line: String) {
+        toast = line
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if toast == line { toast = nil } }
+    }
+
     private func endText(_ reason: Int32) -> String {
         if session.codecChanged { return "The host changed its video settings. Please join again." }
         switch reason {
         case Int32(CT_END_REMOVED): return "The host took you out of the session"
         case Int32(CT_END_LOST): return "The connection was lost"
         case Int32(CT_END_HOST_RECONNECTING): return "The host is getting the console back"
+        case Int32(CT_END_TURN_OVER): return "Your turn is over. Thanks for playing!"
         default: return "The session has ended"
         }
     }
@@ -377,8 +420,13 @@ struct PlayView: View {
                               tone: session.voicesHeard ? .plain : .bad, id: "play.voices") { session.setVoicesHeard(!session.voicesHeard) }
                 }
                 if Webcam.available {
-                    OwnSwitch(icon: "camera", text: session.camera ? "Webcam on" : "Webcam off", tone: session.camera ? .good : .plain, id: "play.webcam") {
-                        model.camera(!session.camera)
+                    if r.rights.camera {
+                        OwnSwitch(icon: "camera", text: session.camera ? "Webcam on" : "Webcam off", tone: session.camera ? .good : .plain, id: "play.webcam") {
+                            model.camera(!session.camera)
+                        }
+                    } else {
+                        // The host does not pass it on: off, and says who turned it off
+                        OwnSwitch(icon: "camera", text: "Off by the host", tone: .dim, id: "play.webcam") { note("The host has turned your webcam off.") }
                     }
                 }
                 if session.voice {
@@ -402,7 +450,8 @@ struct PlayView: View {
             }
             MusicCard(session: session)
             InlineChat(lines: session.chat, deleted: session.marks.deleted, pending: session.pending,
-                       names: r.players.filter { $0.slot != r.you }.map(\.name), onOpenBig: { menu = false; chatOpen = true }) { text in
+                       names: r.players.filter { $0.slot != r.you }.map(\.name), closed: session.chatClosed,
+                       onOpenBig: { menu = false; chatOpen = true }) { text in
                 session.say(text, previews: previews)
             }
         }

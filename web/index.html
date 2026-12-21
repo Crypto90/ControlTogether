@@ -145,6 +145,13 @@
     </section>
 
     <!--
+      Waiting in a streamer's viewer queue (docs/viewer-queue.md, js/queuewait.js): the code to type in their
+      chat, the place, who plays and is next; "You join as" below it, never a Join of its own (the queue
+      joins by itself when it is our turn). Drawn by app.js renderQueue().
+    -->
+    <section id="card-queue" class="card invite queue-card" aria-live="polite" hidden></section>
+
+    <!--
       Who joins, and how: the app's "You join as", with what a browser needs besides. In the card of
       a friend's invite, or a card of its own under a room and on the start page.
     -->

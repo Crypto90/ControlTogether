@@ -76,6 +76,7 @@ static void Usage()
 		"      --mode together|last-active|host-only\n"
 		"      --who pick-up|host|turns  who plays with --mode last-active (default pick-up)\n"
 		"      --turn-seconds N    taking turns: how long a turn is (default 600; 0: no clock)\n"
+		"      --ticket T          a viewer queue's ticket: who joins with it gets in at once, everybody else knocks\n"
 		"      --may-pass          the host decides: the player in control may hand it on\n"
 		"      --give N            the host decides: the player in place N plays from the start\n"
 		"      --no-system-buttons the guests' PS and Share do not reach the console\n"
@@ -188,6 +189,8 @@ struct Options
 	std::string codec, size = "1280x720", address = "127.0.0.1", secret, name, mode = "together", dump, avatar;
 	std::string who = "pick-up";
 	int turn_seconds = 600;
+	/** A viewer queue's ticket the host holds (--ticket, docs/viewer-queue.md), and its door: who comes without one knocks. */
+	std::string ticket;
 	bool may_pass = false;
 	int give = -1;
 	bool no_system_buttons = false;
@@ -245,6 +248,7 @@ static bool ParseOptions(int argc, char **argv, Options &o)
 		else if(a == "--mode") { if(!value(o.mode)) return false; }
 		else if(a == "--who") { if(!value(o.who)) return false; }
 		else if(a == "--turn-seconds") { if(!value(v)) return false; o.turn_seconds = std::atoi(v.c_str()); }
+		else if(a == "--ticket") { if(!value(o.ticket)) return false; }
 		else if(a == "--may-pass") o.may_pass = true;
 		else if(a == "--give") { if(!value(v)) return false; o.give = std::atoi(v.c_str()); }
 		else if(a == "--no-system-buttons") o.no_system_buttons = true;
@@ -788,6 +792,15 @@ static int RunHost(const Options &o)
 		host.SetMixMode(MixMode::HostOnly);
 	host.SetTurnLength(static_cast<uint32_t>(o.turn_seconds < 0 ? 0 : o.turn_seconds) * 1000u);
 	host.SetMayPass(o.may_pass);
+	// A viewer queue's ticket: who comes with it gets in at once, with a blocked webcam; everybody else knocks
+	if(!o.ticket.empty())
+	{
+		TicketRights rights;
+		rights.chat = true;
+		host.AddTicket(o.ticket, rights, 10u * 60u * 1000u);
+		host.SetQueueDoor(true);
+		std::printf("viewer queue: ticket %s held for ten minutes, the others knock\n", o.ticket.c_str());
+	}
 	host.SetGuestSystemButtons(!o.no_system_buttons);
 	if(o.who == "host")
 		host.SetTurnPolicy(TurnPolicy::HostPicks);

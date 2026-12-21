@@ -42,6 +42,7 @@
 #include "pcsource.h"
 #include "shownlink.h"
 #include "supporterlinks.h"
+#include "viewerqueuehost.h"
 #include "skins.h"
 
 #include <QBuffer>
@@ -170,6 +171,8 @@ struct CoPlayState
 	QString room_link_key;
 	bool room_link_live = false;
 	QString room_link_error;
+	/** The viewer queue while hosting (GUI thread); null until first turned on. */
+	ViewerQueueHost *queue = nullptr;
 	/** The host's own supporter key is valid: the heart next to its name. */
 	bool own_supporter = false;
 	/** How often a friend found this session at the meeting point and never got in (on_friend_unreached). */
@@ -707,6 +710,8 @@ void StreamSession::CoPlayInit(const StreamSessionConnectInfo &connect_info)
 		QMetaObject::invokeMethod(this, [this] {
 			CoPlayUpdatePlayers();
 			CoPlayApplyFriendsDesktop();
+			if(coplay && coplay->queue)
+				coplay->queue->GuestsChanged();
 		}, Qt::QueuedConnection);
 	};
 	callbacks.on_voice = [this](uint8_t slot, const uint8_t *data, size_t size) {
@@ -1398,6 +1403,12 @@ void StreamSession::CoPlayStopHost()
 {
 	if(!coplay)
 		return;
+	// Everybody from the queue leaves while the room is still there, and the server forgets it
+	if(coplay->queue && coplay->queue->On())
+	{
+		coplay->queue->Stop();
+		emit CoPlayQueueChanged();
+	}
 	coplay->hosting = false;
 	// Its thread hands the music to the host: it ends first
 	if(coplay->music_source || coplay->music_files)
@@ -2982,6 +2993,9 @@ void StreamSession::CoPlayUpdatePlayers()
 			// The entrance they arrive in, as the host checked it ("" for Pop in)
 			p["entrance"] = QString::fromStdString(coplay::WornOf(g.wears, "entrance"));
 			MediaToMap(p, g.media);
+			p["camBlocked"] = g.cam_blocked;
+			p["chatBlocked"] = g.chat_blocked;
+			p["fromQueue"] = !g.ticket.empty();
 			p["twitch"] = QString::fromStdString(g.twitch);
 			p["mutedHere"] = coplay->voice->PlayerMuted(g.slot);
 			p["player"] = PcPlayerOf(g.slot);
@@ -3154,10 +3168,17 @@ void StreamSession::CoPlayUpdateRoomLink()
 		QMutexLocker locker(&coplay->mutex);
 		invite = coplay->meet_on ? CoPlayInviteFor(QString()) : coplay->invite;
 	}
-	const QString web = GetCoPlayInviteWeb();
+	QString web = GetCoPlayInviteWeb();
 	if(invite.isEmpty())
 		return;
-	coplay->room_links->Set(coplay->room_link_name, coplay->room_link_spelling, coplay->room_link_key, invite, web, [this](const RoomLinks::Answer &a) {
+	// With the viewer queue on, the link leads to the queue: nobody gets the room's invite without a ticket
+	const QString queue = coplay->queue ? coplay->queue->Id() : QString();
+	if(!queue.isEmpty())
+	{
+		invite.clear();
+		web.clear();
+	}
+	coplay->room_links->Set(coplay->room_link_name, coplay->room_link_spelling, coplay->room_link_key, invite, web, queue, [this](const RoomLinks::Answer &a) {
 		if(!coplay)
 			return;
 		const bool was_live = coplay->room_link_live;
@@ -3171,8 +3192,135 @@ void StreamSession::CoPlayUpdateRoomLink()
 		// Sent again while the session is shared, also after an error (the server may be back)
 		coplay->room_link_timer->start(a.ok ? a.refresh_ms : 60000);
 		if(was_live != coplay->room_link_live)
+		{
 			emit CoPlayChanged();
+			CoPlayQueueRoom();
+		}
 	});
+}
+
+// ------------------------------------------------------------------ the viewer queue
+
+void StreamSession::CoPlayQueueRoom()
+{
+	if(!coplay || !coplay->queue)
+		return;
+	ViewerQueueHost::Room r;
+	r.host_name = coplay->own_name.isEmpty() ? coplay->host_name : coplay->own_name;
+	r.twitch = coplay_queue_twitch;
+	r.title = coplay->room_info.game.isEmpty() ? coplay->room_info.title : coplay->room_info.game;
+	r.room_link = GetCoPlayRoomLink();
+	// Called viewers join through the relay: the page's link works in the apps too
+	r.invite = GetCoPlayInviteWeb();
+	if(r.invite.isEmpty())
+	{
+		QMutexLocker locker(&coplay->mutex);
+		r.invite = coplay->meet_on ? CoPlayInviteFor(QString()) : coplay->invite;
+	}
+	coplay->queue->SetRoom(r);
+}
+
+QVariantMap StreamSession::GetCoPlayQueue() const
+{
+	QVariantMap m;
+	if(!app_settings)
+		return m;
+	m = coplay && coplay->queue ? coplay->queue->State() : ViewerQueueHost::SavedState(app_settings);
+	const bool hosting = coplay && coplay->host && IsCoPlayHosting();
+	const bool relay = hosting && !coplay->relay_host.isEmpty();
+	m[QStringLiteral("allowed")] = relay;
+	m[QStringLiteral("why")] = !hosting ? tr("Share your game first.")
+		: !relay ? tr("The queue needs a relay, so that nobody in it learns your address: the project's relay with a membership, or one of your own (Host page, Relay).")
+		: QString();
+	m[QStringLiteral("seatsMost")] = static_cast<int>(coplay && coplay->host ? std::max(1, GetCoPlayMaxGuestsLimit()) : 1);
+	return m;
+}
+
+void StreamSession::coplayQueueOn(bool on)
+{
+	if(!app_settings || !coplay || !coplay->host || !IsCoPlayHosting())
+		return;
+	if(on && coplay->relay_host.isEmpty())
+		return;
+	if(!coplay->queue)
+	{
+		coplay->queue = new ViewerQueueHost(app_settings, this);
+		connect(coplay->queue, &ViewerQueueHost::Changed, this, &StreamSession::CoPlayQueueChanged);
+		connect(coplay->queue, &ViewerQueueHost::Notice, this, &StreamSession::CoPlayNotice);
+	}
+	if(on == coplay->queue->On())
+		return;
+	if(on)
+	{
+		CoPlayQueueRoom();
+		coplay->queue->Start(coplay->host.get());
+	}
+	else
+		coplay->queue->Stop();
+	// The room link leads to the queue (or back to the room)
+	CoPlayUpdateRoomLink();
+	emit CoPlayQueueChanged();
+}
+
+void StreamSession::coplayQueueSet(const QVariantMap &choices)
+{
+	if(!app_settings)
+		return;
+	if(coplay && coplay->queue)
+		coplay->queue->Set(choices);
+	else
+		ViewerQueueHost::SaveChoices(app_settings, choices);
+	emit CoPlayQueueChanged();
+}
+
+void StreamSession::coplayQueueRoundOver()
+{
+	if(coplay && coplay->queue)
+		coplay->queue->RoundOver();
+}
+
+void StreamSession::coplayQueueKeepRound()
+{
+	if(coplay && coplay->queue)
+		coplay->queue->KeepRound();
+}
+
+void StreamSession::coplayQueueRemove(const QString &entry)
+{
+	if(coplay && coplay->queue)
+		coplay->queue->Remove(entry);
+}
+
+void StreamSession::coplayQueueOwn(const QString &entry, int which, bool on)
+{
+	if(coplay && coplay->queue)
+		coplay->queue->SetOwn(entry, which, on);
+}
+
+void StreamSession::SetCoPlayQueueChannel(const QString &login)
+{
+	if(login == coplay_queue_twitch)
+		return;
+	coplay_queue_twitch = login;
+	CoPlayQueueRoom();
+}
+
+void StreamSession::CoPlayQueueTwitch(const QString &type, const QJsonObject &event)
+{
+	if(coplay && coplay->queue)
+		coplay->queue->TwitchEvent(type, event);
+}
+
+void StreamSession::coplaySetCamBlocked(int slot, bool blocked)
+{
+	if(coplay && coplay->host && slot > 0 && slot < 256)
+		coplay->host->SetGuestCamBlocked(static_cast<uint8_t>(slot), blocked);
+}
+
+void StreamSession::coplaySetChatBlocked(int slot, bool blocked)
+{
+	if(coplay && coplay->host && slot > 0 && slot < 256)
+		coplay->host->SetGuestChatBlocked(static_cast<uint8_t>(slot), blocked);
 }
 
 void StreamSession::CoPlayOnEvent(ChiakiEvent *event)
@@ -3897,6 +4045,10 @@ void StreamSession::CoPlayGuestLost(coplay::DisconnectReason reason)
 			break;
 		case coplay::DisconnectReason::HostReconnecting:
 			emit CoPlayNotice(tr("The host lost the connection to its console."));
+			break;
+		// From a streamer's viewer queue: the turn is over, nothing went wrong
+		case coplay::DisconnectReason::TurnOver:
+			emit CoPlayNotice(tr("Your turn is over. Thanks for playing!"));
 			break;
 	}
 	CoPlayGuestQuit();

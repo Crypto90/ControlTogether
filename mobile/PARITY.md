@@ -108,6 +108,8 @@ has to be Chrome 90 or newer (else Friends say how to update it); iOS 16's is.
 | Whose sound friends hear | ✅ | ✅ | 🟡 | desktop (This computer): with what is shared, everything, one program, none, on the Host page and while playing. Android (This device): what the apps play, one app, none. iOS: what the apps play or none (a broadcast gets all apps' sound together) |
 | Another source while hosting, the room kept | ✅ | ✅ | 🟡 | the room panel's You share › Change… opens the Host page in its switching way (only what to share). Desktop: the session is made anew on the same port with the same invite, the guests come back by themselves to the room as it was (coplay HostMemory: who was let in, who plays, their places; the lock, size, door and who controls). Apps: the core shares the new source in the running room (ct_host_share_*), the old one stays shared until the new one plays. iOS: not to or from This device (its room lives in the screen broadcast). A console's bit rate still needs a new session |
 
+| Viewer queue (docs/viewer-queue.md) | ✅ | ✅ | 🟡 | viewers: the waiting card from a room link with a queue or a `#q=` link, the turn sounds, joining with the ticket, rights while playing, "Get in line again" everywhere (the page too). Streamers: the queue's window or screen, Round over, rights for everybody and for one, the player menu's webcam and chat in every room. Only the desktop reads `!join` in Twitch chat (Subscribers first, Only with a Twitch name, the Round over key); the phones' queue takes typed names. iOS written without a compiler here: CI's first build (1.4.1) |
+
 ## The order
 
 1. **Phase 1, a guest like the desktop's (done 2026-12-02):** picture choice, the statistics' levels,

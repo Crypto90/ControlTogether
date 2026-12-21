@@ -98,6 +98,9 @@ struct HostRoomPanel: View {
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(Ct.line, lineWidth: 1))
         }
 
+        // A streamer's viewer queue: its own screen (ViewerQueue.swift), as the desktop's window beside the game
+        ViewerQueueRow(host: host)
+
         // Who gets in
         PanelSwitch(title: "Open to newcomers", text: host.locked ? "Closed: nobody new gets in" : "Switch off to keep the room as it is",
                     on: !host.locked, id: "host.open") { host.lock(!$0) }
@@ -221,6 +224,8 @@ struct HostRoomPanel: View {
         let control = host.controlling.contains(p.slot)
         let allowed = host.keyMouse.contains(p.slot)
         let silenced = host.silenced.contains(p.slot)
+        let camBlocked = host.camBlocked.contains(p.slot)
+        let chatBlocked = host.chatBlocked.contains(p.slot)
         let muted = host.mutedHere.contains(p.slot)
         let name = p.name.isEmpty ? "Player \(p.slot + 1)" : p.name
         let hasStats = stats[p.slot] != nil
@@ -247,6 +252,13 @@ struct HostRoomPanel: View {
             }
             SmEntry(text: silenced ? "Let everybody hear them again" : "Mute for everybody", icon: silenced ? "mic" : "mic-off", id: "player.silence") {
                 h.silence(p.slot, !silenced)
+            }
+            // What the host passes on of this player: their webcam and what they write (also for the viewer queue)
+            SmEntry(text: camBlocked ? "Let everybody see their webcam" : "Webcam off for everybody", icon: "camera", id: "player.camblock") {
+                h.setCamBlocked(p.slot, !camBlocked)
+            }
+            SmEntry(text: chatBlocked ? "Let them write in the chat" : "Chat off for them", icon: "chat", id: "player.chatblock") {
+                h.setChatBlocked(p.slot, !chatBlocked)
             }
             if hasStats { SmEntry(text: "Their numbers", icon: "stats", id: "player.stats") { statsSlot = p.slot } }
             SmMenuLine()

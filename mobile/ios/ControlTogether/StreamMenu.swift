@@ -989,6 +989,8 @@ struct InlineChat: View {
     let deleted: Set<Int>
     let pending: [PendingChat]
     let names: [String]
+    /// Why we may not write now ("The host has turned the chat off for you"), "" while we may.
+    var closed = ""
     let onOpenBig: () -> Void
     let onSend: (String) -> Void
 
@@ -1015,7 +1017,8 @@ struct InlineChat: View {
                     Text(p.text).font(Ct.font(13)).foregroundColor(Color(hex: 0xE7E4FA)).opacity(0.55)
                 }
             }
-            ChatInputBar(placeholder: "Message everybody…", compact: true, names: names, id: "chat.inline", send: onSend)
+            ChatInputBar(placeholder: closed.isEmpty ? "Message everybody…" : closed, compact: true, names: names, enabled: closed.isEmpty,
+                         id: "chat.inline", send: onSend)
         }
     }
 }

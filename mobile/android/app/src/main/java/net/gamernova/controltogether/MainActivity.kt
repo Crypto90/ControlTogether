@@ -85,6 +85,14 @@ class MainActivity : ComponentActivity() {
     /** Joined from the Join page: it stays while the host is looked for and lets us in, as the desktop's; why it did not work. */
     private var joinFromPage by mutableStateOf(false)
     private var joinProblem by mutableStateOf("")
+    /**
+     * A streamer's viewer queue we wait in (QueueWait, docs/viewer-queue.md): its card instead of the start page;
+     * the room link that led to it (for Get in line again), the ticket it called us with (Join again after a drop).
+     */
+    private var queueWait by mutableStateOf<QueueWait?>(null)
+    private var queueLinkName = ""
+    private var queueTicket = ""
+    private var queueInvite = ""
     /** The host's voice chat waits for the microphone's permission. */
     private var hostTalkAsked = false
 
@@ -1377,6 +1385,8 @@ class MainActivity : ComponentActivity() {
 
     private fun camera(on: Boolean) {
         val s = session ?: return
+        // The host does not pass our webcam on (a streamer's viewer queue, its player menu): it stays off
+        if (on && s.room.value?.rights?.camera == false) return
         if (on && ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             askCamera.launch(android.Manifest.permission.CAMERA)
             return
@@ -1591,6 +1601,17 @@ class MainActivity : ComponentActivity() {
                     CompanionScreen(s, onSwap = { swapScreens() }, onLeave = { askLeave() },
                         onMenu = { playAsks.menuToggle++ }, onFriends = { openFriends() }, onSettings = { settingsOpen = true; syncAway() },
                         onTalk = { talk(it) }, friendsNews = friendsNews)
+                } else if ((s == null || waitingInPage(s)) && queueWait != null) {
+                    // In a streamer's viewer queue: its card (it joins by itself when it is our turn, and stays while it joins)
+                    val q = queueWait!!
+                    val phase = s?.phase?.collectAsState()?.value
+                    if (s != null && phase is Phase.Failed) androidx.compose.runtime.LaunchedEffect(s) { joinProblem = phase.why; leave(keepQueue = true) }
+                    // Whether our controller is there, for the streamer's list
+                    androidx.compose.runtime.LaunchedEffect(q) { while (true) { q.ready = pads.kind != Native.CONTROLLER_NONE; kotlinx.coroutines.delay(2000) } }
+                    val view by q.state.collectAsState()
+                    net.gamernova.controltogether.ui.QueueWaitScreen(view, name, joinProblem,
+                        onLeave = { joinProblem = ""; if (s != null) leave() else leaveQueue() },
+                        onBack = { moveTaskToBack(true) })
                 } else if (s == null || waitingInPage(s)) {
                     // Joined from the Join page: it stays while the host is looked for and lets us in (as the desktop's)
                     val phase = s?.phase?.collectAsState()?.value
@@ -1646,7 +1667,8 @@ class MainActivity : ComponentActivity() {
                         padInUse = padInUse,
                         onTouchPad = { touchPad = it; sendPad() },
                         onLeave = { askLeave() },
-                        onAgain = { leave(again = true); join(lastInvite, again = true) },
+                        onAgain = { joinAgain() },
+                        onLineAgain = if (queueWait != null) { { lineAgain() } } else null,
                         onTalk = { talk(it) },
                         onFriends = { openFriends() },
                         onSettings = { settingsOpen = true; syncAway() },
@@ -1692,6 +1714,12 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+                // The streamer's viewer queue (the room panel's Open), over everything while hosting
+                val queueHost = hostShare
+                if (net.gamernova.controltogether.ui.ViewerQueueNav.open && queueHost != null && !settingsOpen)
+                    net.gamernova.controltogether.ui.ViewerQueueScreen(queueHost, onClose = { net.gamernova.controltogether.ui.ViewerQueueNav.open = false })
+                else if (net.gamernova.controltogether.ui.ViewerQueueNav.open && queueHost == null)
+                    androidx.compose.runtime.SideEffect { net.gamernova.controltogether.ui.ViewerQueueNav.open = false }
                 // Host…, This device's Share and a console's Share with friends: the one Host page (ui/HostPage.kt).
                 // Start plays the console or game computer and shares it with these settings once it plays, shares
                 // this device, or starts Just talk; what plays already is shared at once.
@@ -2009,7 +2037,9 @@ class MainActivity : ComponentActivity() {
             return
         }
         val data = intent?.dataString ?: intent?.getStringExtra(Intent.EXTRA_TEXT) ?: return
-        if (RoomLinks.nameIn(data).isNotEmpty()) // a supporter's room link: join() looks up where it leads
+        if (QueueWait.inLink(data).isNotEmpty()) // a streamer's viewer queue: join() gets in line
+            link = data.trim()
+        else if (RoomLinks.nameIn(data).isNotEmpty()) // a supporter's room link: join() looks up where it leads
             link = data.trim()
         else if (Native.readInvite(data) != null)
             link = Rooms.shown(data)
@@ -2026,9 +2056,16 @@ class MainActivity : ComponentActivity() {
      * keep the invite itself, as the desktop's, so that Open now can look for its host. `again`: Join again or Try
      * again on the session's own screen, the same session to the card after it (SupportTally goes on).
      */
-    private fun join(invite: String, remembered: String = invite, fromPage: Boolean = false, again: Boolean = false) {
+    private fun join(invite: String, remembered: String = invite, fromPage: Boolean = false, again: Boolean = false, ticket: String = "") {
         if (invite.isBlank()) {
             if (again) supportGuestOver()
+            return
+        }
+        // A streamer's viewer queue without a room link ("…/#q=<id>"): in line first, the room when it is our turn
+        val queue = QueueWait.inLink(invite)
+        if (queue.isNotEmpty()) {
+            link = ""
+            openQueue(queue, RoomLinks.nameIn(remembered))
             return
         }
         // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join)
@@ -2036,6 +2073,7 @@ class MainActivity : ComponentActivity() {
         if (roomLink.isNotEmpty() && Native.readInvite(invite) == null) {
             lifecycleScope.launch {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { RoomLinks.resolve(roomLink) } }
+                    // Its streamer's viewer queue is on: "#q=<id>", in line by the line above
                     .onSuccess { join(it, remembered = invite.trim(), fromPage = fromPage, again = again) }
                     .onFailure {
                         if (again) supportGuestOver()
@@ -2057,7 +2095,7 @@ class MainActivity : ComponentActivity() {
         )
         val s = GuestSession(invite, name.ifBlank { defaultName() }, playerId, shownKind(), onRumble = { l, r -> rumble(l, r) },
             avatar = avatar, pictureChoice = picture, meet = keep.meet, stun = keep.stun, look = keep.ownLook(),
-            ownMusic = OwnMusic(this, hosting = false), choices = choices)
+            ownMusic = OwnMusic(this, hosting = false), choices = choices, ticket = ticket)
         s.onEffect = { effect(it) } // the host's console's light bar, triggers and strengths
         // Emotes: the pack the wheel sends from, the wheel on or off (Settings), as kept
         s.emotePack = keep.emotePack
@@ -2067,8 +2105,8 @@ class MainActivity : ComponentActivity() {
         if (!again) supportGuestOver()
         (supportGuest ?: SupportTally().also { supportGuest = it }).guest(lifecycleScope, s) { names, ms -> friends?.played(names, ms) }
         (nightGuest ?: GameNight().also { nightGuest = it }).guest(lifecycleScope, s)
-        // In: the session goes into Recent sessions with its host's name
-        lifecycleScope.launch {
+        // In: the session goes into Recent sessions with its host's name (not a turn of a viewer queue: a ticket lets in once)
+        if (ticket.isEmpty()) lifecycleScope.launch {
             val joined = s.room.first { it != null && it.hostName.isNotBlank() }
             recent = keep.remember(invite.trim(), joined!!.hostName)
         }
@@ -2113,8 +2151,10 @@ class MainActivity : ComponentActivity() {
      * Leaves the session; with `rest` the host's console goes to rest as we go (where our player may). `again`:
      * for Join again, which goes on with this session for the card after it.
      */
-    private fun leave(rest: Boolean = false, again: Boolean = false) {
+    private fun leave(rest: Boolean = false, again: Boolean = false, keepQueue: Boolean = again) {
         if (!again) supportGuestOver()
+        // Out of the session: out of the streamer's line too (Get in line again and Join again keep it)
+        if (!keepQueue) leaveQueue()
         stopAsk = null
         letGoKeyMouse()
         webcam?.stop()
@@ -2127,6 +2167,57 @@ class MainActivity : ComponentActivity() {
         friends?.setPlaying(null)
         enterGame(false)
         updateSecondScreen()
+    }
+
+    /**
+     * Gets in line in a streamer's viewer queue (docs/viewer-queue.md): its card instead of the start page, a sound
+     * when we are next and when it is our turn; then the room with the queue's ticket, at once. `linkName`: the
+     * room link that led here ("" for a "#q=" link).
+     */
+    private fun openQueue(id: String, linkName: String) {
+        if (session != null) leave()
+        queueWait?.leave()
+        queueLinkName = linkName
+        queueTicket = ""
+        joinProblem = ""
+        val q = QueueWait(id, name.ifBlank { defaultName() }, if (tv) "app" else "phone", lifecycleScope,
+            onCalled = { invite, ticket -> queueCalled(invite, ticket) },
+            onSound = { CtSound.turn(this, it) })
+        queueWait = q
+        q.start(pads.kind != Native.CONTROLLER_NONE)
+    }
+
+    /** Join again after a drop: a turn of the queue with its ticket (the host keeps it for us until the turn is over). */
+    private fun joinAgain() {
+        val ticket = if (queueWait != null) queueTicket else ""
+        leave(again = true)
+        if (ticket.isNotEmpty()) join(queueInvite, remembered = lastInvite, again = true, ticket = ticket)
+        else join(lastInvite, again = true)
+    }
+
+    /** Our turn: into the room with the invite and the ticket, at once (the queue's card stays while it joins). */
+    private fun queueCalled(invite: String, ticket: String) {
+        val q = queueWait ?: return
+        if (session != null) return
+        queueTicket = ticket
+        queueInvite = invite
+        joinProblem = ""
+        join(invite, remembered = if (queueLinkName.isNotEmpty()) RoomLinks.url(queueLinkName) else "#q=${q.queue}", fromPage = true, ticket = ticket)
+    }
+
+    /** Out of the line (or a turn that is over forgotten). */
+    private fun leaveQueue() {
+        queueWait?.leave()
+        queueWait = null
+        queueTicket = ""
+    }
+
+    /** After a turn: in line again in the same queue, with a new place. */
+    private fun lineAgain() {
+        val id = queueWait?.queue ?: QueueWait.inLink(lastInvite).ifEmpty { null } ?: return
+        val linkName = queueLinkName
+        leave(keepQueue = true)
+        openQueue(id, linkName)
     }
 
     override fun onResume() {
@@ -2252,7 +2343,8 @@ class MainActivity : ComponentActivity() {
         when {
             s != null && gameOnSecond -> PlayScreen(
                 session = s, tv = false, padInUse = padInUse,
-                onTouchPad = { touchPad = it; sendPad() }, onLeave = { askLeave() }, onAgain = { leave(again = true); join(lastInvite, again = true) },
+                onTouchPad = { touchPad = it; sendPad() }, onLeave = { askLeave() }, onAgain = { joinAgain() },
+                onLineAgain = if (queueWait != null) { { lineAgain() } } else null,
                 onTalk = { talk(it) },
                 onFriends = { openFriends() },
                 onSettings = { settingsOpen = true; syncAway() },

@@ -225,6 +225,14 @@ final class HostShare: ObservableObject {
     @Published var roomLinkProblem = ""
     /// This device: each guest's statistics as the extension wrote them last.
     @Published var remoteStats: [GuestStat] = []
+    /// The streamer's viewer queue (docs/viewer-queue.md, ViewerQueue.swift) as the state says it, and the state's object
+    /// itself for the stream's scenes (web/js/live/scenes.js reads the session's room.queue).
+    @Published var queue = HostQueue()
+    var queueState: [String: Any] = [:]
+    /// Whose webcam and whose writing the host passes on to nobody (the player menu), and who came from the queue.
+    @Published private(set) var camBlocked: Set<Int> = []
+    @Published private(set) var chatBlocked: Set<Int> = []
+    @Published private(set) var fromQueue: Set<Int> = []
     /// What the host is told (a friend switching modes, its own turn), and the session's card for friends.
     var onNotice: ((String) -> Void)?
     var onCard: (([String: Any]?) -> Void)?
@@ -481,6 +489,7 @@ final class HostShare: ObservableObject {
                     }
                     ownMusic?.setGuests(control: guestsControlMusic, play: guestsPlayMusic)
                     applyTurnChoices()
+                    applyQueueChoices()
                     self.snapshot = { [weak session] done in
                         if let session { session.still(done) } else { done(nil) }
                     }
@@ -678,6 +687,9 @@ final class HostShare: ObservableObject {
         silenced = slots("silenced")
         keyMouse = slots("keyMouse")
         controlling = slots("desktop")
+        camBlocked = slots("camBlocked")
+        chatBlocked = slots("chatBlocked")
+        fromQueue = slots("fromQueue")
         maxGuests = o["maxGuests"] as? Int ?? 7
         maxGuestsLimit = o["maxGuestsLimit"] as? Int ?? 7
         systemButtons = o["systemButtons"] as? Bool ?? true
@@ -1345,6 +1357,8 @@ extension HostShare {
             gc = nil
         }
         roomLink = o["roomLink"] as? String ?? ""
+        // The streamer's viewer queue (ViewerQueue.swift)
+        applyQueue(o["queue"] as? [String: Any])
         let problem = HostShare.plain(o["roomLinkProblem"] as? String ?? "")
         // The room link does not lead here: said once, as the desktop's notice
         if !problem.isEmpty && problem != roomLinkProblem { onNotice?("Your room link does not lead here: " + problem) }
@@ -1432,5 +1446,82 @@ extension HostShare {
             cardSent = ""
             onCard?(nil)
         }
+    }
+}
+
+// MARK: - the streamer's viewer queue (docs/viewer-queue.md)
+//
+// As the desktop's ViewerQueueWindow and its player menu: the queue on and off, how it works, the rounds, each viewer's
+// rights, and in every room a player's webcam and chat passed on or not. ViewerQueue.swift shows them; This device's
+// broadcast extension does them there.
+
+extension HostShare {
+    /// The queue on, with the settings kept from last time (the core takes them first), or off (every turn ends).
+    func queueOn(_ on: Bool) {
+        let json = (settings ?? AppSettings()).queueJson
+        if device {
+            remote?.send(["do": "queueOn", "on": on, "settings": json])
+            return
+        }
+        withHandle { h in
+            if on { ct_host_queue_set(h, json) }
+            ct_host_queue_on(h, on ? 1 : 0)
+        }
+    }
+
+    /// How the queue works, changed on its screen (any of ct_host_queue_set's keys): kept for the next time too.
+    func queueSet(_ change: [String: Any]) {
+        (settings ?? AppSettings()).keepQueue(change)
+        let json = ViewerQueues.json(change)
+        if device { remote?.send(["do": "queueSet", "json": json]) } else { withHandle { ct_host_queue_set($0, json) } }
+    }
+
+    /// Round over: everybody from the queue leaves ("Your turn is over"), the next ones are called.
+    func queueRoundOver() {
+        if device { remote?.send(["do": "queueRoundOver"]) } else { withHandle { ct_host_queue_round_over($0) } }
+    }
+
+    /// Keep them a round: the round starts again with the same players.
+    func queueKeepRound() {
+        if device { remote?.send(["do": "queueKeepRound"]) } else { withHandle { ct_host_queue_keep_round($0) } }
+    }
+
+    /// Takes a viewer out of the line, or ends their turn.
+    func queueRemove(_ entry: String) {
+        if device { remote?.send(["do": "queueRemove", "entry": entry]) } else { withHandle { ct_host_queue_remove($0, entry) } }
+    }
+
+    /// What one viewer may use: `which` 0 microphone, 1 webcam, 2 chat.
+    func queueOwn(_ entry: String, _ which: Int, _ on: Bool) {
+        if device {
+            remote?.send(["do": "queueOwn", "entry": entry, "which": which, "on": on])
+        } else {
+            withHandle { ct_host_queue_own($0, entry, Int32(which), on ? 1 : 0) }
+        }
+    }
+
+    /// Webcam off for everybody, or Let everybody see their webcam (the player menu, in every room).
+    func setCamBlocked(_ slot: Int, _ blocked: Bool) {
+        if device {
+            remote?.send(["do": "camBlocked", "slot": slot, "on": blocked])
+        } else {
+            withHandle { ct_host_set_cam_blocked($0, Int32(slot), blocked ? 1 : 0) }
+        }
+    }
+
+    /// Chat off for them, or Let them write in the chat.
+    func setChatBlocked(_ slot: Int, _ blocked: Bool) {
+        if device {
+            remote?.send(["do": "chatBlocked", "slot": slot, "on": blocked])
+        } else {
+            withHandle { ct_host_set_chat_blocked($0, Int32(slot), blocked ? 1 : 0) }
+        }
+    }
+
+    /// Once sharing runs: how the queue works, as kept, so that its screen shows it before it is on (This device: in
+    /// the extension, from the setup).
+    fileprivate func applyQueueChoices() {
+        let json = (settings ?? AppSettings()).queueJson
+        withHandle { ct_host_queue_set($0, json) }
     }
 }

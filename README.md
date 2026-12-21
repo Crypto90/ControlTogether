@@ -251,6 +251,16 @@ Guests need **no console and no account**. The invite contains the host's addres
   </tr>
   <tr>
     <td width="50%">
+      <h3>🎟️ Your viewers can play</h3>
+      Turn on the <b>viewer queue</b> while you stream: viewers open your link or scan its QR code, get in line and join by themselves when it is their turn, one or up to fifteen at a time, for a few minutes or a whole game round until you press <b>Round over</b>. <code>!join</code> in your Twitch chat proves their names. <a href="docs/viewer-queue.md">More about the viewer queue</a>
+    </td>
+    <td width="50%">
+      <h3>🎛️ You decide who may say what</h3>
+      Microphone, webcam and chat, for everybody from the queue or for one of them. Your app holds back what is off, and the queue runs through a relay, so nobody in line learns your address.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
       <h3>🎨 Looks and controller skins</h3>
       A <b>look</b> gives your stream scenes their own colours, background, music, alerts and typeface, with a new one every Friday. Your <b>controller skin</b> shows on everybody's game picture and in their streams: a free colour, or one of the project's skins, a new one every Friday with its look.
     </td>

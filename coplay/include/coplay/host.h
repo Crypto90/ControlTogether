@@ -241,6 +241,20 @@ struct GuestInfo
 	PictureStep picture = PictureStep::Original;
 	PictureReason picture_reason = PictureReason::Chosen;
 	bool picture_known = false;
+	/** The host does not pass its webcam on (Host::SetGuestCamBlocked). */
+	bool cam_blocked = false;
+	/** The host does not pass on what it writes in the chat (Host::SetGuestChatBlocked). */
+	bool chat_blocked = false;
+	/** It came in with this ticket of the viewer queue (Host::AddTicket), else empty. */
+	std::string ticket;
+};
+
+/** What a guest who comes in with a ticket of the viewer queue may use from its first moment (Host::AddTicket). */
+struct TicketRights
+{
+	bool microphone = false;
+	bool camera = false;
+	bool chat = true;
 };
 
 /** How a guest reaches the host (GuestStatsInfo::route). */
@@ -476,6 +490,36 @@ class Host
 		uint8_t LocalMedia();
 		/** Stops (or resumes) passing a guest's microphone on to everybody else. */
 		void SetGuestSilenced(uint8_t slot, bool silenced);
+		/**
+		 * Stops (or resumes) passing a guest's webcam on; the guest is told (SessionState::rights) and its
+		 * app keeps the webcam off, and the others no longer see it as on.
+		 */
+		void SetGuestCamBlocked(uint8_t slot, bool blocked);
+		/** Stops (or resumes) passing on what a guest writes in the chat; the guest is told (SessionState::rights). */
+		void SetGuestChatBlocked(uint8_t slot, bool blocked);
+
+		/**
+		 * The viewer queue (docs/viewer-queue.md): a guest whose Hello carries `ticket` gets in at once,
+		 * past "Ask to join" and a locked room, plays, and starts with `rights`. The ticket waits
+		 * `valid_ms` for its guest; once used it stays that guest's (to come back after a lost connection)
+		 * until DropTicket() or EndTurn(). A Hello with a ticket this host does not hold is refused.
+		 */
+		void AddTicket(const std::string &ticket, const TicketRights &rights, uint32_t valid_ms);
+		/** Forgets a ticket; a guest who came in with it stays until EndTurn(). */
+		void DropTicket(const std::string &ticket);
+		/**
+		 * While a viewer queue runs: who comes without a ticket and was not in this session knocks, whatever
+		 * the door (JoinPolicy) says; a viewer who got the room's invite with its ticket cannot come back
+		 * on its own later.
+		 */
+		void SetQueueDoor(bool on);
+		/** The tickets nobody has used yet. */
+		std::vector<std::string> OpenTickets();
+		/**
+		 * A guest from the viewer queue whose turn is over leaves (Bye TurnOver): its ticket is
+		 * dropped and it is forgotten, so that coming back without a new ticket is a knock.
+		 */
+		void EndTurn(uint8_t slot);
 
 		/**
 		 * Writes in the chat as the host. image is the preview picture of the
@@ -737,6 +781,10 @@ class Host
 			std::vector<uint8_t> welcome_packet;
 			uint8_t media = 0;
 			bool silenced = false;
+			bool cam_blocked = false;
+			bool chat_blocked = false;
+			/** The viewer queue's ticket it came in with (AddTicket), else empty. */
+			std::string ticket;
 			/** The guest's Twitch login for the public room list, or empty. */
 			std::string twitch;
 			VoiceSequence voice_seq;
@@ -905,6 +953,21 @@ class Host
 		/** Players the host let in (or who were in) and refused or blocked, for this session. */
 		std::set<uint64_t> admitted_players;
 		std::set<uint64_t> refused_players;
+		/** The viewer queue's tickets (AddTicket): who may come in at once, with what. */
+		struct Ticket
+		{
+			TicketRights rights;
+			/** Until when it waits for its guest (unused). */
+			uint64_t expires_ms = 0;
+			/** Who used it (KnockKey), 0 while unused. */
+			uint64_t player = 0;
+		};
+		std::map<std::string, Ticket> tickets;
+		bool queue_door = false;
+		/** The ticket of a Hello this host holds for that player, or null. */
+		const Ticket *TicketOf(const HelloPayload &hello, uint64_t now_ms) const;
+		/** A guest who came in with a ticket gets its rights and plays. */
+		void ApplyTicket(Guest &g, const HelloPayload &hello, uint64_t now_ms);
 		/** The host's own choice of who plays and who watches, so that it holds when they come back. */
 		std::map<uint64_t, bool> control_choice;
 		/** The places players had in the room this one follows (Remember()): theirs again when they come back. */
@@ -1146,6 +1209,8 @@ class Host
 		PlayerLook own_look;
 		/** The look the others are told of: a skin only once it is checked. */
 		PlayerLook ShownLook(const Guest &g) const;
+		/** A guest's media as everybody sees it: silenced marked, a blocked webcam as off. */
+		uint8_t ShownMedia(const Guest &g) const;
 
 		std::deque<ChatMessage> chat_log;
 		uint32_t chat_seq = 0;

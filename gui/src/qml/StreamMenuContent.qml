@@ -33,6 +33,7 @@ FocusScope {
     signal chatRequested()
     signal friendsRequested()
     signal musicRequested()
+    signal queueRequested()
     /** A settings page in front of the game (StreamSettingsWindow.qml): Voice & webcam, Keyboard & mouse, Controllers. */
     signal voiceSettingsRequested()
     /** Your style (the emotes' settings), from React. */
@@ -805,6 +806,7 @@ FocusScope {
         onEmoteSent: streamMenu.closeRequested()
         onFriendsRequested: streamMenu.friendsRequested()
         onMusicRequested: streamMenu.musicRequested()
+        onQueueRequested: streamMenu.queueRequested()
         onVoiceSettingsRequested: streamMenu.voiceSettingsRequested()
         onStyleSettingsRequested: streamMenu.styleSettingsRequested()
         onSourceRequested: streamMenu.sourceRequested()

@@ -853,6 +853,8 @@ fun InlineChat(
     openKeys: String,
     onOpenBig: () -> Unit,
     onSend: (String) -> Unit,
+    /** The host has turned the chat off for us (a streamer's viewer queue, the host's player menu). */
+    closed: Boolean = false,
 ) {
     PanelLine()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -884,7 +886,8 @@ fun InlineChat(
         }
         pending.forEach { p -> Text(p.text, color = Color(0xFFE7E4FA), fontSize = 13.sp, modifier = Modifier.alpha(0.55f)) }
     }
-    ChatInput(placeholder = "Message everybody…", onSend = onSend, compact = true)
+    ChatInput(placeholder = if (closed) "The host has turned the chat off for you" else "Message everybody…", onSend = onSend, compact = true,
+        enabled = !closed)
 }
 
 // ---- the dock's groups that every session has

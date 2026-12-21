@@ -605,6 +605,8 @@ final class AppModel: ObservableObject {
             "roomLink": settings.roomLinkName,
             "roomLinkSpelling": settings.roomLinkSpelling,
             "guestItems": settings.guestItems,
+            // The viewer queue's settings as kept (ct_host_queue_set once sharing runs, ViewerQueue.swift)
+            "queue": settings.queueJson,
             // The room controls' and the Network page's (HostShare.roomSetup and wayIn, in the extension)
             "preview": choice.preview,
             "port": settings.hostPort,
@@ -775,6 +777,60 @@ final class AppModel: ObservableObject {
 
     /// Cancel on the Join page while joining.
     func cancelJoin() { leave() }
+
+    // ---- a streamer's viewer queue (docs/viewer-queue.md, ViewerQueue.swift)
+
+    /// Waiting in a streamer's line: its page over the start page until our turn (and asked on while we play).
+    @Published var queueWait: QueueWait?
+    /// The queue our session came from (its id and the room link it came through): "Get in line again" after the turn.
+    private(set) var queueFrom: (id: String, link: String)?
+    /// Our turn's invite and ticket: Try again with them while the queue still calls us.
+    private var queueTurn: (invite: String, ticket: String)?
+    private var queueReady: AnyCancellable?
+
+    /// Gets in line in a streamer's queue (`link`: the room link it came through, "" for a link with "#q=") and shows
+    /// the page that waits; the same queue again keeps the place.
+    func openQueue(_ id: String, link: String) {
+        if let q = queueWait, q.queue == id, !q.now.over { return }
+        queueWait?.leave()
+        let q = QueueWait(queue: id, name: name.isEmpty ? "Player" : name, link: link)
+        q.onSound = { kind in CtSound.turn(kind) }
+        q.onCalled = { [weak self] invite, ticket in self?.queueCalled(invite, ticket) }
+        queueWait = q
+        // A controller is there: the streamer sees "Controller ready"
+        queueReady = pads.$connected.sink { [weak q] on in q?.setReady(on) }
+        q.start(ready: pads.connected)
+        // The page stays lit while we wait: the turn's sound comes and it joins by itself
+        UIApplication.shared.isIdleTimerDisabled = true
+    }
+
+    /// Leave the line, or OK once the waiting is over.
+    func leaveQueue() {
+        queueWait?.leave()
+        queueWait = nil
+        queueReady = nil
+        UIApplication.shared.isIdleTimerDisabled = session != nil
+    }
+
+    /// Our turn: into the room with the invite and the ticket, at once (as the desktop's and the page's).
+    private func queueCalled(_ invite: String, _ ticket: String) {
+        guard let q = queueWait, session == nil, consoleSession == nil else { return }
+        guard Rooms.isInvite(invite) else {
+            q.say("The queue sent an invite this app does not know. The streamer's app may be newer than this one.")
+            return
+        }
+        queueFrom = (id: q.queue, link: q.link)
+        queueTurn = (invite: invite, ticket: ticket)
+        // Join again goes by the room link (which leads to the queue while it is on); Recent sessions keep only that
+        join(invite, remembered: q.link.isEmpty ? invite : q.link, ticket: ticket, recentAs: q.link)
+    }
+
+    /// The turn is over: back into the same queue (a new place at its end).
+    func queueAgain() {
+        guard let from = queueFrom else { return }
+        leave()
+        openQueue(from.id, link: from.link)
+    }
 
     // Your game computer
     let gcStore = GameComputerStore()
@@ -1378,6 +1434,8 @@ final class AppModel: ObservableObject {
     /// Our webcam for the others (iOS asks for the camera the first time), with Settings › Webcam's camera and picture size.
     func camera(_ on: Bool) {
         guard let s = session else { return }
+        // The host does not pass our webcam on (a viewer queue's turn, or its player menu): it stays off
+        if on && s.room?.rights.camera == false { return }
         s.setCamera(on)
         if on {
             // Made anew: the camera or the size may have changed
@@ -1434,7 +1492,12 @@ final class AppModel: ObservableObject {
             if friends.ready { friendsOpen = true; friends.showLink(text) } else { friendLink = text }
             return
         }
-        // A supporter's room link: join() looks up where it leads
+        // A streamer's viewer queue without a room link ("…#q=<16 hex>"): in line at once
+        if !ViewerQueues.idIn(text).isEmpty {
+            if session == nil { openQueue(ViewerQueues.idIn(text), link: "") } else { link = text }
+            return
+        }
+        // A supporter's room link: join() looks up where it leads (to its streamer's queue too)
         if !RoomLinks.nameIn(text).isEmpty {
             if session == nil { join(text) } else { link = text }
             return
@@ -1444,20 +1507,37 @@ final class AppModel: ObservableObject {
     }
 
     /// `remembered`: what Join again keeps (a room link, which leads to whatever its owner hosts then). Recent sessions
-    /// keep the invite itself, as the desktop's, so that Open now can look for its host.
-    func join(_ invite: String, remembered: String? = nil, fromPage: Bool = false) {
-        // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join)
+    /// keep the invite itself, as the desktop's, so that Open now can look for its host; `recentAs` instead (a turn from a
+    /// streamer's viewer queue: its room link, or "" for nothing). `ticket`: our turn's one-time ticket from the queue.
+    func join(_ invite: String, remembered: String? = nil, fromPage: Bool = false, ticket: String = "", recentAs: String? = nil) {
+        // A streamer's viewer queue without a room link ("…#q=<16 hex>"): in line first
+        let queue = ViewerQueues.idIn(invite)
+        if !queue.isEmpty {
+            openQueue(queue, link: "")
+            return
+        }
+        // A supporter's room link: where it leads right now, joined as that invite (as the desktop's Join), or in line
+        // in its streamer's viewer queue while that is on
         let roomLink = RoomLinks.nameIn(invite)
         if !roomLink.isEmpty && !Rooms.isInvite(invite) {
+            let text = invite.trimmingCharacters(in: .whitespacesAndNewlines)
             Task { @MainActor in
                 do {
-                    let resolved = try await RoomLinks.resolve(name: roomLink)
-                    join(resolved, remembered: invite.trimmingCharacters(in: .whitespacesAndNewlines), fromPage: fromPage)
+                    switch try await RoomLinks.lookup(name: roomLink) {
+                    case .invite(let resolved): join(resolved, remembered: text, fromPage: fromPage)
+                    case .queue(let id): openQueue(id, link: text)
+                    }
                 } catch {
                     hostNotice(error.localizedDescription)
                 }
             }
             return
+        }
+        // Another session after a turn from a viewer queue: that queue is behind us
+        if ticket.isEmpty && queueFrom != nil {
+            queueFrom = nil
+            queueTurn = nil
+            leaveQueue()
         }
         stopFinder()
         // Another session instead of the one still open: that one is over (the card after a good session)
@@ -1472,7 +1552,7 @@ final class AppModel: ObservableObject {
                                    musicDuck: settings.musicDuck, cams: settings.showCams, noStreams: settings.noStreams, rejoin: PlaySettings.reconnect)
         let s = Session(invite: invite, name: name.isEmpty ? "Player" : name, playerId: playerId, controller: shownKind(),
                         avatar: avatar, picture: Int32(picture), meet: settings.meet, stun: settings.stun, look: settings.ownLook(),
-                        choices: choices)
+                        choices: choices, ticket: ticket)
         s.controllerOnly = AppOptions.controllerOnly
         // Emotes: the pack the wheel sends from, the wheel on or off, as kept
         s.emotePack = settings.emotePack
@@ -1517,9 +1597,10 @@ final class AppModel: ObservableObject {
         s.onEffect = { [weak self] o in self?.pads.effect(o) }
         s.begin()
         friends.setPlaying("")
-        // In: the session goes into Recent sessions with its host's name
+        // In: the session goes into Recent sessions with its host's name (a turn from a viewer queue: its room link, if any)
+        let kept = recentAs ?? invite
         watch = s.$room.compactMap { $0?.hostName }.filter { !$0.isEmpty }.first().sink { [weak self] host in
-            self?.recent = Recent.remember(invite: invite, host: host)
+            if !kept.isEmpty { self?.recent = Recent.remember(invite: kept, host: host) }
         }
         // In: the voice chat and the webcam as Settings start them
         startWatch = s.$phase.first { p in
@@ -1553,10 +1634,24 @@ final class AppModel: ObservableObject {
         joinWait = nil
         joinFromPage = false
         friends.setPlaying(nil)
-        UIApplication.shared.isIdleTimerDisabled = false
+        // Left a turn from a streamer's viewer queue (Back, Leave): out of its line too (a turn that is over has left it)
+        if !rejoining && queueFrom != nil {
+            queueFrom = nil
+            queueTurn = nil
+            leaveQueue()
+        }
+        UIApplication.shared.isIdleTimerDisabled = queueWait != nil
     }
 
     func again() {
+        // Our turn from a viewer queue that could not join: once more with its ticket, while the queue still calls us
+        if let t = queueTurn, queueWait?.now.state == "called" {
+            let back = lastInvite
+            let recentAs = queueFrom?.link
+            leave(rejoining: true)
+            join(t.invite, remembered: back, ticket: t.ticket, recentAs: recentAs)
+            return
+        }
         let invite = lastInvite
         leave(rejoining: true)
         join(invite)
@@ -1908,6 +2003,10 @@ struct RootView: View {
             } else {
                 HomeView()
             }
+            // Waiting in a streamer's viewer queue: its page over the start page, until our turn (ViewerQueue.swift)
+            if let q = model.queueWait, model.session == nil, model.consoleSession == nil {
+                QueueWaitPage(wait: q).id(ObjectIdentifier(q))
+            }
             if let r = model.registering {
                 RegisterView(console: r)
             }
@@ -1973,7 +2072,7 @@ struct RootView: View {
             SmPopupHost()
             // ---- the stream scenes' looks: this week's look notice (LooksNotice.swift)
             LooksNoticeLayer(allowed: { [model] in
-                model.session == nil && model.consoleSession == nil && model.hostShare == nil && !model.settingsOpen
+                model.session == nil && model.consoleSession == nil && model.hostShare == nil && model.queueWait == nil && !model.settingsOpen
                     && model.looks == nil && !model.introOpen && !model.friendsOpen && model.registering == nil
                     && model.pairingComputer == nil && LiveStream.shared.settingsPage == nil
                     && !SupportNotice.shared.up

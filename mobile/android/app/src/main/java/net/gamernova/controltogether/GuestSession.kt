@@ -45,7 +45,14 @@ data class Player(
     val skinHash: String = "",
     /** Their nameplate as the host checked it (docs/controller-skins.md "Nameplates"), "" for none. */
     val plate: String = "",
+    /** Hosting: their webcam and what they write are not passed on (the player menu); they came from the viewer queue. */
+    val camBlocked: Boolean = false,
+    val chatBlocked: Boolean = false,
+    val fromQueue: Boolean = false,
 )
+
+/** What the host lets us do (the state's "rights"): false keeps our webcam off and the chat closed to us; from a viewer queue. */
+data class Rights(val camera: Boolean = true, val chat: Boolean = true, val queue: Boolean = false)
 
 /** One at a time: who plays, who is next, how long is left. */
 data class Control(val policy: String, val holder: Int, val next: Int, val turnMs: Long, val leftMs: Long, val mayPass: Boolean, val paused: Boolean)
@@ -75,6 +82,8 @@ data class RoomState(
     val players: List<Player>,
     /** When it came (SystemClock.uptimeMillis): the turn's time left counts from here. */
     val receivedMs: Long = 0,
+    /** What the host lets us do (a streamer's viewer queue, the host's player menu). */
+    val rights: Rights = Rights(),
 ) {
     val me: Player? get() = players.firstOrNull { it.slot == you }
     val hostName: String get() = players.firstOrNull { it.host }?.name ?: ""
@@ -134,6 +143,7 @@ data class RoomState(
                 },
                 players = players,
                 receivedMs = android.os.SystemClock.uptimeMillis(),
+                rights = o.optJSONObject("rights")?.let { Rights(it.optBoolean("camera", true), it.optBoolean("chat", true), it.optBoolean("queue")) } ?: Rights(),
             )
         }.getOrNull()
     }
@@ -260,6 +270,8 @@ class GuestSession(
     choices: GuestChoices = GuestChoices(),
     /** "With my controller only": no picture, sound or music; the controller plays (the choices say). */
     val controllerOnly: Boolean = !choices.pictureAndSound,
+    /** The one-time ticket of a streamer's viewer queue that called us (QueueWait), "" for none. */
+    val ticket: String = "",
 ) : SessionListener, ChatRoom {
     // The chat as its panel shows it (ui/Room.kt ChatPanel), the same for a room we host (HostShare)
     override val chatLines get() = chat
@@ -469,6 +481,8 @@ class GuestSession(
             if (look.entrance.isNotEmpty() && look.seed != null) Native.setEntrance(h, look.entrance, look.proofs, look.seed)
             if (wantInputs) Native.wantInputs(h, true)
             if (nightInputs) Native.nightInputs(h, true)
+            // Called by a streamer's viewer queue: its ticket lets us in at once, with what the streamer allows
+            if (ticket.isNotEmpty()) Native.setTicket(h, ticket)
             val why = Native.connect(h)
             var leave = false
             synchronized(lock) {

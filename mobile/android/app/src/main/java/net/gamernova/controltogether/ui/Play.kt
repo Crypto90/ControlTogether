@@ -112,6 +112,8 @@ fun PlayScreen(
     onTouchPad: (PadState) -> Unit,
     onLeave: () -> Unit,
     onAgain: () -> Unit,
+    /** After a turn of a streamer's viewer queue: back into the same queue ("Get in line again"); null for none. */
+    onLineAgain: (() -> Unit)? = null,
     onTalk: (Boolean) -> Unit = { session.talk(it) },
     onFriends: () -> Unit = {},
     onSettings: () -> Unit = {},
@@ -169,6 +171,31 @@ fun PlayScreen(
     var turnNote by remember { mutableStateOf<String?>(null) }
     val turnNotes = remember { TurnNotes() }
     val talkOnly = room?.talkOnly == true
+
+    // What the host lets us do (a streamer's viewer queue, the host's player menu): the webcam off where it may not be seen
+    val camAllowed = room?.rights?.camera != false
+    val chatAllowed = room?.rights?.chat != false
+    val cameraNow by session.camera.collectAsState()
+    var rightsSeen by remember { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
+    LaunchedEffect(camAllowed, chatAllowed, phase) {
+        if (phase !is Phase.Playing) return@LaunchedEffect
+        val before = rightsSeen
+        rightsSeen = camAllowed to chatAllowed
+        if (!camAllowed && cameraNow) {
+            onCamera?.invoke(false)
+            toast = "The host has turned your webcam off."
+        }
+        if (before != null && before.second != chatAllowed)
+            toast = if (chatAllowed) "You can write in the chat again." else "The host has turned the chat off for you."
+        else if (before == null && !chatAllowed)
+            toast = "The host has turned the chat off for you."
+    }
+    LaunchedEffect(toast) {
+        if (toast != null && toast!!.startsWith("The host") || toast == "You can write in the chat again.") {
+            delay(5000)
+            toast = null
+        }
+    }
 
     BackHandler {
         // The remote's way, for the tests (ui-pictures.sh): what Back did
@@ -305,7 +332,17 @@ fun PlayScreen(
                     CtButton("Back", primary = false, onClick = onLeave)
                 }
             }
-            is Phase.Ended -> Centre {
+            // From a streamer's viewer queue: the turn is over, nothing went wrong; never joined again by itself
+            is Phase.Ended -> if (p.reason == Native.END_TURN_OVER && !codecChanged) Centre {
+                Text("Your turn is over", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                Text("Thanks for playing! You can get in line again for another turn.", style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+                Spacer(Modifier.size(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (onLineAgain != null) CtButton("Get in line again", onClick = onLineAgain)
+                    CtButton("Back", primary = onLineAgain == null, onClick = onLeave)
+                }
+            } else Centre {
                 Text(
                     when {
                         codecChanged -> "The host changed its video settings. Please join again."
@@ -615,7 +652,12 @@ private fun ColumnScope.GuestPanel(
                 if (voicesHeard) SwitchTone.Plain else SwitchTone.Bad, Modifier.weight(1f)) { session.setVoicesHeard(!voicesHeard) }
         }
         onCamera?.let { cam ->
-            OwnSwitch("camera", if (cameraOn) "Webcam on" else "Webcam off", if (cameraOn) SwitchTone.Good else SwitchTone.Plain, Modifier.weight(1f)) {
+            // The host does not pass our webcam on (a streamer's viewer queue, its player menu): off, and it says so
+            if (room?.rights?.camera == false)
+                OwnSwitch("camera", "Host turned it off", SwitchTone.Dim, Modifier.weight(1f)) {
+                    android.widget.Toast.makeText(context, "The host has turned your webcam off.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            else OwnSwitch("camera", if (cameraOn) "Webcam on" else "Webcam off", if (cameraOn) SwitchTone.Good else SwitchTone.Plain, Modifier.weight(1f)) {
                 cam(!cameraOn)
             }
         }
@@ -639,7 +681,7 @@ private fun ColumnScope.GuestPanel(
     // The chat, its last messages and the field
     InlineChat(
         lines = chat, deleted = marks.deleted, pending = pending, unread = 0,
-        openKeys = "", onOpenBig = onChat, onSend = { session.send(it) },
+        openKeys = "", onOpenBig = onChat, onSend = { session.send(it) }, closed = room?.rights?.chat == false,
     )
 }
 

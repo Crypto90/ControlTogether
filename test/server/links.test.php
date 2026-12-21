@@ -107,6 +107,19 @@ check('a supporter claims it', $s === 200 && $b['ok'] === true && $b['refresh'] 
 [$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico']);
 check('and it leads to the session', $s === 200 && $b['live'] === true && $b['invite'] === $invite && $b['web'] === $web && $b['since'] > 0, [$s, $b]);
 check('... spelt as its name when no spelling came', ($b['spelling'] ?? null) === 'nico', $b);
+// A viewer queue: the link names it and hands out no invite; without a queue an invite is needed
+[$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => $ann, 'invite' => '', 'queue' => '0123456789abcdef']);
+check('a streamer with a viewer queue sets no invite', $s === 200 && $b['ok'] === true, [$s, $b]);
+[$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico']);
+check('... and the link leads to the queue, not to the room', $s === 200 && $b['live'] === false && ($b['queue'] ?? '') === '0123456789abcdef'
+    && !isset($b['invite']) && !isset($b['web']), [$s, $b]);
+[$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => $ann, 'invite' => '', 'queue' => '../x']);
+check('a queue that is none', $s === 400, [$s, $b]);
+[$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => $ann, 'invite' => '']);
+check('no invite and no queue', $s === 400, [$s, $b]);
+[$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'set', 'name' => 'nico', 'key' => $ann, 'invite' => $invite, 'web' => $web]);
+[$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico']);
+check('the queue off: the invite again, no queue', $s === 200 && $b['live'] === true && $b['invite'] === $invite && !isset($b['queue']), [$s, $b]);
 [$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico'], ['Origin: https://play.gamernova.net']);
 check('the project\'s page reads it', $s === 200 && $b['live'] === true, [$s, $b]);
 [$s, $b] = call($url, 'GET', ['v' => '1', 'name' => 'nico'], ['Origin: https://example.com']);

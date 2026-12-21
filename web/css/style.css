@@ -5227,3 +5227,72 @@ kbd {
 .entrance-tile.chosen .entrance-line {
   color: var(--focus, #00f2ff);
 }
+
+/* ---------------------------------------------------------------- a streamer's viewer queue
+   (docs/viewer-queue.md, js/queuewait.js): the code to type in their chat, our place, who plays */
+.queue-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.queue-step {
+  padding: 16px 18px 14px;
+  border: 1px solid rgba(140, 82, 255, 0.35);
+  border-radius: 18px;
+  background: rgba(140, 82, 255, 0.07);
+}
+
+.queue-step-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.queue-code {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 10px;
+}
+
+.queue-code code {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 16px;
+  border: 1.5px dashed rgba(183, 155, 255, 0.6);
+  border-radius: 14px;
+  background: var(--field);
+  font: 900 26px ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.queue-note,
+.queue-line {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+
+.queue-line {
+  color: var(--text-soft);
+}
+
+.queue-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.queue-foot button.leave {
+  color: #ffb3c4;
+  border-color: rgba(240, 70, 110, 0.35);
+}
+
+/* In the queue, "You join as" says who and with what; the queue joins by itself */
+.you.in-queue .join-dock {
+  display: none;
+}

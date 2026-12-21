@@ -756,6 +756,9 @@ class Settings : public QObject
 		/** The key that saves one, as GetStreamStatsKey(); empty for none. */
 		QString GetClipKey() const					{ return default_settings.value("clips/key", QStringLiteral("Ctrl+K")).toString(); }
 		void SetClipKey(const QString &key)			{ default_settings.setValue("clips/key", key); }
+		/** The viewer queue's "Round over" key: taken from the system only while the queue is on. */
+		QString GetQueueKey() const					{ return default_settings.value("queue/key", QStringLiteral("Ctrl+Alt+N")).toString(); }
+		void SetQueueKey(const QString &key)			{ default_settings.setValue("queue/key", key); }
 		/** How far back a clip reaches, in seconds (coplay/clip.h kClipLengths). */
 		int GetClipSeconds() const					{ return default_settings.value("clips/seconds", 30).toInt(); }
 		void SetClipSeconds(int seconds)			{ default_settings.setValue("clips/seconds", seconds); }

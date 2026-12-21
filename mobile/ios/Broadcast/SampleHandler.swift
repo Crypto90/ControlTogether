@@ -263,6 +263,8 @@ final class SampleHandler: RPBroadcastSampleHandler {
         host = h
         lock.unlock()
         ct_host_share_device(h, Int32(size.0), Int32(size.1), Int32(fps))
+        // The viewer queue's settings as the app keeps them, so that its screen shows them before it is on
+        if let queue = setup["queue"] as? String, !queue.isEmpty { ct_host_queue_set(h, queue) }
         currentEncoder()?.forceKeyFrame()
         files.async { [self] in
             relayProblem = relayWhy
@@ -492,6 +494,38 @@ final class SampleHandler: RPBroadcastSampleHandler {
                 if let h = host, !ended { ct_host_set_mic(h, talk ? 1 : 0, muted ? 1 : 0) }
                 lock.unlock()
                 writeState(tell: true)
+            // The viewer queue (docs/viewer-queue.md): on with the app's settings or off, how it works, the rounds,
+            // each viewer's rights; and the player menu's webcam and chat passed on or not
+            case "queueOn":
+                let on = c["on"] as? Bool ?? false
+                let settings = c["settings"] as? String ?? ""
+                withHost { h in
+                    if on && !settings.isEmpty { ct_host_queue_set(h, settings) }
+                    ct_host_queue_on(h, on ? 1 : 0)
+                }
+            case "queueSet":
+                let json = c["json"] as? String ?? ""
+                if !json.isEmpty { withHost { ct_host_queue_set($0, json) } }
+            case "queueRoundOver":
+                withHost { ct_host_queue_round_over($0) }
+            case "queueKeepRound":
+                withHost { ct_host_queue_keep_round($0) }
+            case "queueRemove":
+                let entry = c["entry"] as? String ?? ""
+                if !entry.isEmpty { withHost { ct_host_queue_remove($0, entry) } }
+            case "queueOwn":
+                let entry = c["entry"] as? String ?? ""
+                let which = Int32(c["which"] as? Int ?? 0)
+                let on: Int32 = (c["on"] as? Bool ?? false) ? 1 : 0
+                if !entry.isEmpty { withHost { ct_host_queue_own($0, entry, which, on) } }
+            case "camBlocked":
+                let slot = Int32(c["slot"] as? Int ?? 0)
+                let on: Int32 = (c["on"] as? Bool ?? false) ? 1 : 0
+                withHost { ct_host_set_cam_blocked($0, slot, on) }
+            case "chatBlocked":
+                let slot = Int32(c["slot"] as? Int ?? 0)
+                let on: Int32 = (c["on"] as? Bool ?? false) ? 1 : 0
+                withHost { ct_host_set_chat_blocked($0, slot, on) }
             case "stop":
                 // Not on `files`: closing writes the last state there
                 DispatchQueue.global().async { [self] in end("Sharing ended.") }

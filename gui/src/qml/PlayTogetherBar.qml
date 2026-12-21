@@ -28,6 +28,8 @@ Rectangle {
     property bool shopAvailable: false
     /** The host's music player beside the picture (StreamMusicWindow.qml). */
     signal musicRequested()
+    /** The viewer queue's window (docs/viewer-queue.md). */
+    signal queueRequested()
     /** Voice & webcam: its settings page in front of the game (StreamSettingsWindow.qml). */
     signal voiceSettingsRequested()
     /** Your style (the emotes' settings): its page in front of the game. */
@@ -994,6 +996,38 @@ Rectangle {
                     font.pixelSize: 12
                     color: panel.hosting && panel.session.coplayReachGood ? C.Theme.textDim : C.Theme.wait
                     text: reach
+                }
+
+                // The viewer queue: its own window, beside the game
+                RowLayout {
+                    readonly property var q: panel.hosting ? (panel.session.coplayQueue || ({})) : ({})
+                    Layout.fillWidth: true
+                    visible: panel.hosting
+                    spacing: 10
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text {
+                            text: qsTr("Viewer queue")
+                            font.pixelSize: 14
+                            font.weight: Font.Bold
+                            color: C.Theme.text
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            font.pixelSize: 12
+                            color: parent.parent.q.on ? C.Theme.good : C.Theme.textDim
+                            text: parent.parent.q.on ? qsTr("On · %1 playing, %2 in line").arg((parent.parent.q.playing || []).length).arg((parent.parent.q.line || []).length)
+                                                     : qsTr("Your viewers line up and play with you, in turns")
+                        }
+                    }
+                    C.PillButton {
+                        small: true
+                        iconName: "people"
+                        text: qsTr("Open")
+                        onClicked: panel.queueRequested()
+                    }
                 }
 
                 C.ToggleRow {
@@ -2236,6 +2270,25 @@ Rectangle {
             iconName: silenced ? "mic" : "mic-off"
             text: silenced ? qsTr("Let everybody hear them again") : qsTr("Mute for everybody")
             onTriggered: panel.session.coplaySetSilenced(playerMenu.slot, !silenced)
+        }
+
+        // What the host passes on of this player: its webcam and what it writes (also for the viewer queue)
+        MenuEntry {
+            readonly property bool blocked: !!playerMenu.player && playerMenu.player.camBlocked
+            visible: panel.hosting
+            enabled: visible
+            iconName: "camera"
+            text: blocked ? qsTr("Let everybody see their webcam") : qsTr("Webcam off for everybody")
+            onTriggered: panel.session.coplaySetCamBlocked(playerMenu.slot, !blocked)
+        }
+
+        MenuEntry {
+            readonly property bool blocked: !!playerMenu.player && playerMenu.player.chatBlocked
+            visible: panel.hosting
+            enabled: visible
+            iconName: "chat"
+            text: blocked ? qsTr("Let them write in the chat") : qsTr("Chat off for them")
+            onTriggered: panel.session.coplaySetChatBlocked(playerMenu.slot, !blocked)
         }
 
         MenuLine {

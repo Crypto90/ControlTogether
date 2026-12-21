@@ -19,6 +19,7 @@
 #include "coplayrooms.h"
 #include "friends.h"
 #include "supporterlinks.h"
+#include "viewerqueuehost.h"
 
 #include <QClipboard>
 #include <QFile>
@@ -26,6 +27,7 @@
 #include <QGuiApplication>
 #include <QLoggingCategory>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QtConcurrentRun>
 
 Q_DECLARE_LOGGING_CATEGORY(chiakiGui)
@@ -37,6 +39,16 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
     if (session) {
         emit coplayJoinFinished(false, tr("Another session is already running."));
         return;
+    }
+
+    // A streamer's viewer queue without a room link ("…/#q=<16 hex>"): get in line there
+    {
+        static const QRegularExpression queue_link(QStringLiteral("#q=([0-9a-f]{16})\\b"));
+        const QRegularExpressionMatch m = queue_link.match(invite_text.trimmed());
+        if (m.hasMatch()) {
+            coplayQueueJoin(m.captured(1), name, controller_only);
+            return;
+        }
     }
 
     // A room code: what the list of rooms says it stands for, then joined as that invite
@@ -74,6 +86,12 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
             emit coplayJoiningChanged();
             if (!a.ok) {
                 emit coplayJoinFinished(false, a.error);
+                return;
+            }
+            // Its streamer's viewer queue is on: in line first, the room with a ticket when it is our turn
+            if (!a.queue.isEmpty()) {
+                coplay_room_link_text = link;
+                coplayQueueJoin(a.queue, name, controller_only);
                 return;
             }
             if (!a.live || a.invite.isEmpty()) {
@@ -134,6 +152,9 @@ void QmlBackend::joinCoPlay(const QString &invite_text, const QString &name, boo
     while (!coplay_player_id)
         coplay_player_id = QRandomGenerator::system()->generate64();
     config.player_id = coplay_player_id;
+    // Called by a streamer's viewer queue: its one-time ticket lets us in (once, for this join)
+    config.ticket = coplay_join_ticket.toStdString();
+    coplay_join_ticket.clear();
     // The picture we ask for: the console's, a smaller one the host makes, or the host decides
     config.picture.choice = static_cast<coplay::PictureChoice>(settings->GetCoPlayPicture());
     // Supporters: the host shows a heart next to our name. It gets the looks server's proof, bound to
@@ -377,4 +398,52 @@ void QmlBackend::copyOverlayUrl()
 {
     if (!overlayUrl().isEmpty())
         QGuiApplication::clipboard()->setText(overlayUrl());
+}
+
+// ------------------------------------------------------------------ a streamer's viewer queue
+
+void QmlBackend::coplayQueueJoin(const QString &queue, const QString &name, bool controller_only)
+{
+    if (!coplay_queue) {
+        coplay_queue = new ViewerQueueGuest(this);
+        connect(coplay_queue, &ViewerQueueGuest::Changed, this, &QmlBackend::coplayQueueChanged);
+        connect(coplay_queue, &ViewerQueueGuest::Called, this, [this](const QString &invite, const QString &ticket) {
+            if (session || coplay_joining)
+                return;
+            // Our turn: into the room with the ticket. Joining again later goes by the link, which leads to the queue
+            coplay_join_ticket = ticket;
+            const QString link = coplay_queue_link;
+            joinCoPlay(invite, coplay_queue_name, coplay_queue_controller_only);
+            if (!link.isEmpty() && coplay_join_text == invite)
+                coplay_join_text = link;
+        });
+    }
+    coplay_queue_name = name.trimmed().left(static_cast<int>(coplay::kMaxNameLength));
+    coplay_queue_controller_only = controller_only;
+    coplay_queue_link = coplay_room_link_text.isEmpty() ? ViewerQueueHost::QueueLink(queue) : coplay_room_link_text;
+    coplay_room_link_text.clear();
+    coplay_queue->Join(queue, coplay_queue_name, !qmlControllers().isEmpty());
+    emit coplayQueueChanged();
+}
+
+QVariantMap QmlBackend::coplayQueue() const
+{
+    if (!coplay_queue || !coplay_queue->Waiting())
+        return QVariantMap();
+    QVariantMap m = coplay_queue->State();
+    m[QStringLiteral("link")] = coplay_queue_link;
+    return m;
+}
+
+void QmlBackend::coplayQueueLeave()
+{
+    if (coplay_queue)
+        coplay_queue->Leave();
+    emit coplayQueueChanged();
+}
+
+void QmlBackend::playTurnSound(bool now)
+{
+    if (live_alerts)
+        live_alerts->PlayHere(now ? QStringLiteral(":/sounds/turn-now.flac") : QStringLiteral(":/sounds/turn-soon.flac"), 80);
 }

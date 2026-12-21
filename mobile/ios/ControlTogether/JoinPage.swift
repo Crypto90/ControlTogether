@@ -193,6 +193,10 @@ struct JoinPage: View {
         joiningTitle = title
         if t.isEmpty {
             error = "Paste the invite your friend sent you, or type the twelve digits of their room code."
+        } else if !ViewerQueues.idIn(t).isEmpty {
+            // A streamer's viewer queue without a room link: in line at once, on its own page
+            model.openQueue(ViewerQueues.idIn(t), link: "")
+            close()
         } else if Rooms.isRoomCode(t) {
             busy = true
             Task {
@@ -211,10 +215,17 @@ struct JoinPage: View {
             let name = RoomLinks.nameIn(t)
             Task {
                 do {
-                    let invite = try await RoomLinks.resolve(name: name)
+                    let target = try await RoomLinks.lookup(name: name)
                     busy = false
-                    // Joined by the link, so that Recent sessions keep it (it leads to whatever its owner hosts then)
-                    model.join(invite, remembered: t, fromPage: true)
+                    switch target {
+                    case .invite(let invite):
+                        // Joined by the link, so that Recent sessions keep it (it leads to whatever its owner hosts then)
+                        model.join(invite, remembered: t, fromPage: true)
+                    case .queue(let id):
+                        // Its streamer's viewer queue is on: in line first, on its own page
+                        model.openQueue(id, link: t)
+                        close()
+                    }
                 } catch {
                     busy = false
                     self.error = error.localizedDescription

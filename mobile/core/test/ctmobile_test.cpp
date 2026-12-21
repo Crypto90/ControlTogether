@@ -5,6 +5,7 @@
 // ways, the controller reaching the host, rumble, a room code, leaving.
 
 #include "ctmobile.h"
+#include "ctqueue_internal.h"
 
 #include <coplay/gamecomputer.h>
 #include <coplay/host.h>
@@ -2576,8 +2577,422 @@ static void HostTurnsEachChat()
 	server.Stop();
 }
 
-int main()
+
+// ------------------------------------------------------------------ a streamer's viewer queue (docs/viewer-queue.md)
+
+/** The queue server, the room links and the list in this process: what the host sends, and its answers. */
+struct QueueRoomSeen
 {
+	std::mutex mutex;
+	std::string state, events;
+	std::vector<std::string> bodies;
+	/** The line the queue server answers with (its "entries" array). */
+	std::string entries = "[]";
+
+	bool Says(const std::string &part)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return state.find(part) != std::string::npos;
+	}
+	std::string State()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return state;
+	}
+	bool Heard(const std::string &part)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return events.find(part) != std::string::npos;
+	}
+	size_t Count(const std::string &part)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return static_cast<size_t>(std::count_if(bodies.begin(), bodies.end(), [&](const std::string &b) { return b.find(part) != std::string::npos; }));
+	}
+	/** A field of the last body with `part` in it, its form encoding undone; "" without. */
+	std::string Field(const std::string &part, const std::string &key)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		for(auto it = bodies.rbegin(); it != bodies.rend(); ++it)
+		{
+			if(it->find(part) == std::string::npos)
+				continue;
+			const std::string b = "&" + *it;
+			const size_t at = b.find("&" + key + "=");
+			if(at == std::string::npos)
+				return std::string();
+			const size_t from = at + key.size() + 2;
+			const size_t end = b.find('&', from);
+			const std::string raw = b.substr(from, end == std::string::npos ? std::string::npos : end - from);
+			std::string out;
+			for(size_t i = 0; i < raw.size(); i++)
+			{
+				if(raw[i] == '%' && i + 2 < raw.size())
+				{
+					out += static_cast<char>(std::stoi(raw.substr(i + 1, 2), nullptr, 16));
+					i += 2;
+				}
+				else
+					out += raw[i] == '+' ? ' ' : raw[i];
+			}
+			return out;
+		}
+		return std::string();
+	}
+};
+
+static ct_callbacks QueueCallbacks(QueueRoomSeen &seen)
+{
+	ct_callbacks cb{};
+	cb.user = &seen;
+	cb.state = [](void *u, const char *json) {
+		auto *s = static_cast<QueueRoomSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->state = json;
+	};
+	cb.host_event = [](void *u, const char *json) {
+		auto *s = static_cast<QueueRoomSeen *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->events += json;
+		s->events += "\n";
+	};
+	cb.http_post = [](void *u, void *answer, const char *url, const char *body, uint32_t) -> int {
+		auto *s = static_cast<QueueRoomSeen *>(u);
+		const std::string where = url;
+		std::string reply;
+		{
+			std::lock_guard<std::mutex> lock(s->mutex);
+			if(where.find("psrpt_queue.php") != std::string::npos)
+				reply = std::strstr(body, "action=close") ? "{\"ok\":true}" : "{\"ok\":true,\"poll\":1000,\"entries\":" + s->entries + "}";
+			else if(where.find("psrpt_links.php") != std::string::npos)
+				reply = "{\"ok\":true,\"name\":\"nova\",\"refresh\":60000}";
+			else if(where.find("psrpt_rooms.php") != std::string::npos)
+				reply = "{\"ok\":true,\"poll\":15000,\"refresh\":60000}";
+			else
+				return 0; // no meeting point here
+			s->bodies.push_back(body);
+		}
+		ct_http_answer(answer, 200, reply.data(), reply.size());
+		return 1;
+	};
+	return cb;
+}
+
+/** A viewer's (or friend's) session of the queue's test: its state, whether it waited to be let in, how it ended. */
+struct QueueGuest
+{
+	std::mutex mutex;
+	std::string state;
+	std::atomic<int> ended{-1};
+	std::atomic<bool> waited{false};
+
+	bool Says(const std::string &part)
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return state.find(part) != std::string::npos;
+	}
+	std::string State()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return state;
+	}
+};
+
+static ct_callbacks QueueGuestCallbacks(QueueGuest &seen)
+{
+	ct_callbacks cb{};
+	cb.user = &seen;
+	cb.state = [](void *u, const char *json) {
+		auto *s = static_cast<QueueGuest *>(u);
+		std::lock_guard<std::mutex> lock(s->mutex);
+		s->state = json;
+	};
+	cb.waiting = [](void *u) { static_cast<QueueGuest *>(u)->waited = true; };
+	cb.ended = [](void *u, int reason) { static_cast<QueueGuest *>(u)->ended = reason; };
+	return cb;
+}
+
+/** Joins in a thread of its own, given up after `ms` (a guest that has to wait to be let in): 1 in, 0 not. */
+static int JoinWithin(ct_session *s, int ms)
+{
+	std::atomic<int> result{-1};
+	std::thread t([&] {
+		char why[256] = "";
+		result = ct_session_connect(s, why, sizeof(why));
+	});
+	if(!WaitFor([&] { return result.load() >= 0; }, ms))
+		ct_session_cancel(s);
+	t.join();
+	return result.load();
+}
+
+/** The object of `key` ("{…}") in a JSON text, from its first "key":{; "" without. */
+static std::string ObjectOf(const std::string &json, const std::string &key, size_t from = 0)
+{
+	const size_t at = json.find("\"" + key + "\":{", from);
+	if(at == std::string::npos)
+		return std::string();
+	const size_t open = json.find('{', at);
+	int depth = 0;
+	bool text = false;
+	for(size_t i = open; i < json.size(); i++)
+	{
+		const char c = json[i];
+		if(text)
+		{
+			if(c == '\\')
+				i++;
+			else if(c == '"')
+				text = false;
+			continue;
+		}
+		if(c == '"')
+			text = true;
+		else if(c == '{')
+			depth++;
+		else if(c == '}' && --depth == 0)
+			return json.substr(open, i - open + 1);
+	}
+	return std::string();
+}
+
+/** A string after "key":" in a JSON text, "" without. */
+static std::string TextOf(const std::string &json, const std::string &key)
+{
+	const size_t at = json.find("\"" + key + "\":\"");
+	if(at == std::string::npos)
+		return std::string();
+	const size_t from = at + key.size() + 4;
+	return json.substr(from, json.find('"', from) - from);
+}
+
+/** The player object of `slot` in a host's state. */
+static std::string PlayerOf(const std::string &state, long slot)
+{
+	const size_t at = state.find("{\"slot\":" + std::to_string(slot) + ",");
+	return at == std::string::npos ? std::string() : state.substr(at, state.find('}', state.find("\"look\":{", at) + 8) - at + 1);
+}
+
+/**
+ * The viewer queue on a phone that hosts: the server's line read with the scanner, the state's keys
+ * off and on, the player menu's webcam and chat, a viewer called with a ticket that lets it in past
+ * Ask to join (one without knocks, a wrong one is refused), its rights, Round over ending its turn,
+ * the room link leading to the queue, and the server forgetting it.
+ */
+static void ViewerQueueHosting()
+{
+	// The scanner: flat entries in any order of keys, escapes, other keys and nested values passed over
+	const std::vector<coplay::QueueSeen> none = ctqueue::ScanEntries("");
+	CHECK(none.empty());
+	CHECK(ctqueue::ScanEntries("{\"ok\":true,\"entries\":5}").empty());
+	CHECK(ctqueue::ScanEntries("{\"ok\":true,\"entries\":[{\"id\":\"a\"").empty());
+	const std::vector<coplay::QueueSeen> line = ctqueue::ScanEntries(
+		"{\"ok\":true, \"poll\":2000, \"x\":{\"entries\":[]}, \"entries\": [ {\"id\":\"0123456789abcdef\",\"code\":\"K7P2\","
+		"\"name\":\"Ann \\\"A\\\" \\u00e9 }{\",\"kind\":\"phone\",\"ready\":true,\"joined\":12,\"age\":0},"
+		"{\"name\":\"Bo\",\"extra\":{\"a\":[1,{\"b\":\"]\"}]},\"ready\":false,\"kind\":\"app\",\"code\":\"Q8RT\",\"id\":\"fedcba9876543210\"},"
+		"{\"code\":\"NOID\"} ] }");
+	CHECK(line.size() == 2);
+	if(line.size() == 2)
+	{
+		CHECK(line[0].id == "0123456789abcdef" && line[0].code == "K7P2" && line[0].kind == "phone" && line[0].ready);
+		CHECK(line[0].name == "Ann \"A\" \xC3\xA9 }{");
+		CHECK(line[1].id == "fedcba9876543210" && line[1].name == "Bo" && line[1].code == "Q8RT" && !line[1].ready && line[1].kind == "app");
+	}
+	CHECK(ctqueue::ServerUrl().find("psrpt_queue.php") != std::string::npos);
+
+	char why[256] = "";
+	QueueRoomSeen hs;
+	ct_callbacks hcb = QueueCallbacks(hs);
+	ct_host *h = ct_host_new("Nova", nullptr, 0, 7, 0, &hcb, why, sizeof(why));
+	CHECK(h != nullptr);
+	if(!h)
+		return;
+	// How it works, given before it is on (the app keeps it)
+	ct_host_queue_set(h, "{\"seats\":2,\"turnMinutes\":0,\"skipAbsent\":true,\"mic\":false,\"camera\":false,\"chat\":true}");
+	ct_host_set_supporter(h, "a-supporter-key");
+	ct_host_set_room(h, "{\"public\":false,\"title\":\"Racing night\",\"game\":\"Kart\"}");
+	char inv[1024] = "";
+	CHECK(ct_host_start(h, "127.0.0.1", inv, sizeof(inv), why, sizeof(why)) == 1);
+	if(!inv[0])
+	{
+		ct_host_free(h);
+		return;
+	}
+	// Off: every key, and why it cannot be on (no relay here)
+	CHECK(WaitFor([&] { return hs.Says("\"queue\":{\"on\":false"); }, 3000));
+	{
+		const std::string q = ObjectOf(hs.State(), "queue");
+		for(const char *key : { "on", "id", "link", "roomLink", "error", "reached", "seats", "turnMinutes", "subscribersFirst", "skipAbsent",
+				"twitchOnly", "open", "mic", "camera", "chat", "round", "roundStartedAgo", "roundLeft", "playing", "line", "allowed", "why", "seatsMost" })
+			CHECK(q.find(std::string("\"") + key + "\":") != std::string::npos);
+		CHECK(q.find("\"seats\":2,") != std::string::npos && q.find("\"allowed\":false") != std::string::npos);
+		CHECK(q.find("\"seatsMost\":7}") != std::string::npos && q.find("needs a relay") != std::string::npos);
+		CHECK(q.find("\"chat\":true") != std::string::npos && q.find("\"camera\":false") != std::string::npos);
+	}
+	ct_host_queue_on(h, 1);
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	CHECK(hs.Says("\"queue\":{\"on\":false") && hs.Count("psrpt_queue.php") == 0 && hs.Count("action=open") == 0);
+
+	// A friend in the room: the player menu's webcam and chat (in every room), told to the friend
+	QueueGuest ava;
+	ct_callbacks acb = QueueGuestCallbacks(ava);
+	ct_session *a = ct_session_new(inv, "Ava", 701, CT_CONTROLLER_DUALSENSE, &acb, why, sizeof(why));
+	CHECK(a && ct_session_connect(a, why, sizeof(why)) == 1);
+	if(!a)
+	{
+		ct_host_free(h);
+		return;
+	}
+	ct_session_start(a);
+	CHECK(WaitFor([&] { return JsonNumber(ava.State(), "you") > 0; }, 3000));
+	const long as = JsonNumber(ava.State(), "you");
+	CHECK(WaitFor([&] { return PlayerOf(hs.State(), as).find("\"camBlocked\":false,\"chatBlocked\":false,\"fromQueue\":false") != std::string::npos; }, 3000));
+	CHECK(ava.Says("\"rights\":{\"camera\":true,\"chat\":true,\"queue\":false}"));
+	ct_host_set_cam_blocked(h, static_cast<int>(as), 1);
+	CHECK(WaitFor([&] { return ava.Says("\"rights\":{\"camera\":false,\"chat\":true,\"queue\":false}"); }, 3000));
+	CHECK(WaitFor([&] { return PlayerOf(hs.State(), as).find("\"camBlocked\":true,\"chatBlocked\":false") != std::string::npos; }, 3000));
+	ct_host_set_chat_blocked(h, static_cast<int>(as), 1);
+	CHECK(WaitFor([&] { return ava.Says("\"rights\":{\"camera\":false,\"chat\":false,\"queue\":false}"); }, 3000));
+	ct_host_set_cam_blocked(h, static_cast<int>(as), 0);
+	ct_host_set_chat_blocked(h, static_cast<int>(as), 0);
+	CHECK(WaitFor([&] { return ava.Says("\"rights\":{\"camera\":true,\"chat\":true,\"queue\":false}"); }, 3000));
+	CHECK(WaitFor([&] { return PlayerOf(hs.State(), as).find("\"camBlocked\":false,\"chatBlocked\":false") != std::string::npos; }, 3000));
+
+	// The room link leads here, with the room's invite
+	ct_host_set_room_link(h, "nova", "Nova");
+	CHECK(WaitFor([&] { return hs.Count("psrpt_links.php") > 0 || hs.Count("action=set&name=nova") > 0; }, 5000));
+	CHECK(WaitFor([&] { return !hs.Field("action=set&name=nova", "invite").empty(); }, 5000));
+	CHECK(hs.Field("action=set&name=nova", "queue").empty());
+
+	// On (this test has no relay: allowed as with one), people in line, with Ask to join
+	ct_host_set_join_policy(h, 2);
+	ctqueue::AllowWithoutRelay(ctinternal::HostQueue(h));
+	{
+		std::lock_guard<std::mutex> lock(hs.mutex);
+		hs.entries = "[{\"id\":\"e1e1e1e1e1e1e1e1\",\"code\":\"K7P2\",\"name\":\"Bea\",\"kind\":\"phone\",\"ready\":true,\"joined\":1,\"age\":0},"
+			"{\"id\":\"e2e2e2e2e2e2e2e2\",\"code\":\"Q8RT\",\"name\":\"Cy\",\"kind\":\"app\",\"ready\":false,\"joined\":2,\"age\":0},"
+			"{\"id\":\"e3e3e3e3e3e3e3e3\",\"code\":\"M4XZ\",\"name\":\"Di\",\"kind\":\"browser\",\"ready\":true,\"joined\":3,\"age\":0}]";
+	}
+	ct_host_queue_on(h, 1);
+	CHECK(WaitFor([&] { return hs.Says("\"queue\":{\"on\":true"); }, 3000));
+	const std::string qid = TextOf(ObjectOf(hs.State(), "queue"), "id");
+	CHECK(qid.size() == 16);
+	CHECK(WaitFor([&] { return hs.Count("action=open") == 1 && hs.Field("action=open", "queue") == qid; }, 5000));
+	CHECK(hs.Field("action=open", "token").size() == 32);
+	// The room link leads to the queue now: no invite, the queue's id
+	CHECK(WaitFor([&] { return hs.Field("action=set&name=nova", "queue") == qid; }, 5000));
+	CHECK(hs.Field("action=set&name=nova", "invite").empty() && hs.Field("action=set&name=nova", "web").empty());
+	CHECK(WaitFor([&] { return ObjectOf(hs.State(), "queue").find("\"link\":\"https://play.controltogether.com/r/nova\",\"roomLink\":true") != std::string::npos; }, 5000));
+	// Two at once: the first two are called with a ticket and the invite, the third waits as next... in line
+	std::string word;
+	CHECK(WaitFor([&] {
+		word = hs.Field("action=sync", "state");
+		return word.find("\"e1e1e1e1e1e1e1e1\":{\"p\":0,\"s\":\"called\"") != std::string::npos
+			&& word.find("\"e2e2e2e2e2e2e2e2\":{\"p\":0,\"s\":\"called\"") != std::string::npos;
+	}, 6000));
+	CHECK(word.find("\"chat\":false") != std::string::npos); // phones read no Twitch chat: the pages show no code
+	CHECK(word.find("\"title\":\"Kart\"") != std::string::npos && word.find("\"host\":\"Nova\"") != std::string::npos);
+	CHECK(word.find("\"seats\":2") != std::string::npos && word.find("\"count\":1") != std::string::npos);
+	CHECK(word.find("\"e3e3e3e3e3e3e3e3\":{\"p\":1,\"s\":\"next\"") != std::string::npos);
+	const std::string bea = ObjectOf(word, "e1e1e1e1e1e1e1e1");
+	const std::string ticket = TextOf(bea, "t");
+	CHECK(ticket.size() == 32 && !TextOf(bea, "i").empty() && TextOf(bea, "r") == "--h");
+	CHECK(WaitFor([&] {
+		const std::string q = ObjectOf(hs.State(), "queue");
+		return q.find("\"playing\":[{\"id\":\"e1e1e1e1e1e1e1e1\",\"name\":\"Bea\",\"code\":\"K7P2\",\"kind\":\"phone\"") != std::string::npos
+			&& q.find("\"line\":[{\"id\":\"e3e3e3e3e3e3e3e3\"") != std::string::npos;
+	}, 3000));
+
+	// Somebody without a ticket knocks (Ask to join); a ticket this host does not hold is refused
+	QueueGuest cleo, dan;
+	ct_callbacks ccb = QueueGuestCallbacks(cleo), dcb = QueueGuestCallbacks(dan);
+	ct_session *c = ct_session_new(inv, "Cleo", 703, CT_CONTROLLER_DUALSENSE, &ccb, why, sizeof(why));
+	ct_session *d = ct_session_new(inv, "Dan", 704, CT_CONTROLLER_DUALSENSE, &dcb, why, sizeof(why));
+	CHECK(c && d);
+	if(c && d)
+	{
+		ct_session_set_ticket(d, "0000000000000000ffffffffffffffff");
+		CHECK(JoinWithin(c, 2500) == 0);
+		CHECK(cleo.waited && hs.Heard("\"name\":\"Cleo\""));
+		CHECK(JoinWithin(d, 6000) == 0);
+		CHECK(!dan.waited);
+	}
+	if(c)
+		ct_session_free(c);
+	if(d)
+		ct_session_free(d);
+
+	// Bea comes in with her ticket, past Ask to join, with what everybody from the queue gets
+	QueueGuest beaSeen;
+	ct_callbacks bcb = QueueGuestCallbacks(beaSeen);
+	ct_session *b = ct_session_new(inv, "Bea", 702, CT_CONTROLLER_DUALSENSE, &bcb, why, sizeof(why));
+	CHECK(b != nullptr);
+	if(b)
+	{
+		ct_session_set_ticket(b, ticket.c_str());
+		CHECK(JoinWithin(b, 6000) == 1);
+		CHECK(!beaSeen.waited);
+		ct_session_start(b);
+		CHECK(WaitFor([&] { return beaSeen.Says("\"rights\":{\"camera\":false,\"chat\":true,\"queue\":true}"); }, 3000));
+		CHECK(WaitFor([&] { return JsonNumber(beaSeen.State(), "you") > 0; }, 3000));
+		const long bs = JsonNumber(beaSeen.State(), "you");
+		CHECK(WaitFor([&] {
+			const std::string p = PlayerOf(hs.State(), bs);
+			return p.find("\"silenced\":true") != std::string::npos && p.find("\"camBlocked\":true,\"chatBlocked\":false,\"fromQueue\":true") != std::string::npos;
+		}, 3000));
+		CHECK(WaitFor([&] {
+			const std::string q = ObjectOf(hs.State(), "queue");
+			return q.find("\"state\":\"playing\",\"place\":0,\"slot\":" + std::to_string(bs) + ",\"away\":false") != std::string::npos;
+		}, 4000));
+		CHECK(WaitFor([&] { return hs.Field("action=sync", "state").find("\"e1e1e1e1e1e1e1e1\":{\"p\":0,\"s\":\"playing\"") != std::string::npos; }, 5000));
+		// Her webcam, changed for her alone
+		ct_host_queue_own(h, "e1e1e1e1e1e1e1e1", 1, 1);
+		CHECK(WaitFor([&] { return beaSeen.Says("\"rights\":{\"camera\":true,\"chat\":true,\"queue\":true}"); }, 3000));
+		CHECK(WaitFor([&] { return ObjectOf(hs.State(), "queue").find("\"camera\":true,\"chat\":true,\"ownMic\":false,\"ownCamera\":true") != std::string::npos; }, 3000));
+		// For everybody from the queue: the chat off replaces nothing of hers but the chat
+		ct_host_queue_set(h, "{\"chat\":false}");
+		CHECK(WaitFor([&] { return beaSeen.Says("\"rights\":{\"camera\":true,\"chat\":false,\"queue\":true}"); }, 3000));
+		CHECK(WaitFor([&] { return ObjectOf(hs.State(), "queue").find("\"chat\":false,\"round\":1") != std::string::npos; }, 3000));
+		ct_host_queue_set(h, "{\"chat\":true}");
+		// Round over: her turn is over (never joined again by itself), the next ones are called
+		ct_host_queue_round_over(h);
+		CHECK(WaitFor([&] { return beaSeen.ended == CT_END_TURN_OVER; }, 4000));
+		CHECK(WaitFor([&] {
+			const std::string w = hs.Field("action=sync", "state");
+			return w.find("\"e1e1e1e1e1e1e1e1\":{\"p\":0,\"s\":\"done\"") != std::string::npos
+				&& w.find("\"e3e3e3e3e3e3e3e3\":{\"p\":0,\"s\":\"called\"") != std::string::npos && w.find("\"round\":2") != std::string::npos;
+		}, 5000));
+		CHECK(WaitFor([&] { return PlayerOf(hs.State(), bs).empty(); }, 3000));
+		ct_session_free(b);
+	}
+	// A viewer taken out of the line
+	ct_host_queue_remove(h, "e3e3e3e3e3e3e3e3");
+	CHECK(WaitFor([&] { return hs.Field("action=sync", "state").find("\"e3e3e3e3e3e3e3e3\":{\"p\":0,\"s\":\"removed\"") != std::string::npos; }, 5000));
+
+	// Off: the server forgets it, the room link leads to the room again
+	ct_host_queue_on(h, 0);
+	CHECK(WaitFor([&] { return hs.Count("action=close") == 1 && hs.Field("action=close", "queue") == qid; }, 5000));
+	CHECK(WaitFor([&] { return hs.Says("\"queue\":{\"on\":false,\"id\":\"\""); }, 3000));
+	CHECK(WaitFor([&] { return !hs.Field("action=set&name=nova", "invite").empty() && hs.Field("action=set&name=nova", "queue").empty(); }, 5000));
+	// On again, and the host stops: the queue is closed before the room goes
+	ct_host_queue_on(h, 1);
+	CHECK(WaitFor([&] { return hs.Count("action=open") == 2; }, 5000));
+	const std::string qid2 = TextOf(ObjectOf(hs.State(), "queue"), "id");
+	CHECK(qid2.size() == 16 && qid2 != qid);
+	ct_session_free(a);
+	ct_host_free(h);
+	CHECK(hs.Count("action=close") == 2 && hs.Field("action=close", "queue") == qid2);
+}
+
+int main(int argc, char **argv)
+{
+	// "ctmobile-test queue": the viewer queue's part alone
+	if(argc > 1 && std::string(argv[1]) == "queue")
+	{
+		ViewerQueueHosting();
+		std::printf("ctmobile %s (queue): %s\n", ct_version(), failures ? "FAILED" : "all passed");
+		return failures ? 1 : 0;
+	}
 	TestVideoColour();
 	TestRender();
 	PadExtras();
@@ -4076,6 +4491,7 @@ int main()
 	GuestRests();
 	JustTalk();
 	HostTurnsEachChat();
+	ViewerQueueHosting();
 
 	std::printf("ctmobile %s: %s\n", ct_version(), failures ? "FAILED" : "all passed");
 	return failures ? 1 : 0;

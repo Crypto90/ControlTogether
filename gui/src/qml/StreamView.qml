@@ -574,6 +574,10 @@ Item {
                 menuController.close();
                 musicWindow.open = true;
             }
+            onQueueRequested: {
+                menuController.close();
+                queueWindow.open = true;
+            }
             onVoiceSettingsRequested: {
                 menuController.close();
                 settingsWindow.page = "voice";
@@ -1022,6 +1026,12 @@ Item {
     // The host's own music, from the room panel: beside the picture, as the friends
     StreamMusicWindow {
         id: musicWindow
+        view: view
+    }
+
+    // The streamer's viewer queue, from the room panel: beside the picture, as the music
+    ViewerQueueWindow {
+        id: queueWindow
         view: view
     }
 

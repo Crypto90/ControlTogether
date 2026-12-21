@@ -25,6 +25,7 @@
     <file>BringEarnedDialog.qml</file>
     <file>StreamFriendsWindow.qml</file>
     <file>StreamMusicWindow.qml</file>
+    <file>ViewerQueueWindow.qml</file>
     <file>InviteCard.qml</file>
     <file>PlanCard.qml</file>
     <file>GiftCard.qml</file>

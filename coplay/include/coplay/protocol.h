@@ -276,7 +276,12 @@ enum class ByeReason : uint8_t
 	 * it only to the last guest in the room), and only a host that gave that flag acts on it;
 	 * to every other host it is a guest that left.
 	 */
-	Sleep = 4
+	Sleep = 4,
+	/**
+	 * From 1.4.1: a guest from the streamer's viewer queue whose turn is over (docs/viewer-queue.md).
+	 * Older guests read it as HostEnded.
+	 */
+	TurnOver = 5
 };
 
 /**
@@ -948,6 +953,23 @@ struct SessionState
 	 * After the looks: older guests never read it.
 	 */
 	bool desktop = false;
+	/**
+	 * From 1.4.1: what the host does not let this guest do (GuestRights), after the wears, which are then
+	 * written also when nobody wears anything. Older guests never read it. The microphone is
+	 * kMediaSilenced in the guest's own participant entry, as before.
+	 */
+	uint8_t rights = 0;
+};
+
+/** What the host does not let one guest do (SessionState::rights); the host drops it itself. */
+enum GuestRights : uint8_t
+{
+	/** Its webcam's pictures go to nobody: the app keeps the webcam off. */
+	kRightNoCamera = 1 << 0,
+	/** What it writes in the chat goes to nobody: the app keeps the chat closed to it. */
+	kRightNoChat = 1 << 1,
+	/** It came from the streamer's viewer queue and plays until its turn is over. */
+	kRightFromQueue = 1 << 2,
 };
 
 void WriteSessionState(ByteWriter &w, const SessionState &s);
@@ -1038,7 +1060,17 @@ struct HelloPayload
 	 * is then written also when empty; hosts before 1.3.0 stop reading there. At most kMaxWears.
 	 */
 	std::vector<Wear> wears;
+	/**
+	 * From 1.4.1: the one-time ticket a streamer's viewer queue gave this guest (docs/viewer-queue.md),
+	 * at most kMaxTicketLength. After the wears, which are then written also when there are none; hosts
+	 * before 1.4.1 stop reading there. A host holding the ticket lets its guest in at once, with the
+	 * rights that came with it; a host that does not hold it refuses the guest.
+	 */
+	std::string ticket;
 };
+
+/** The longest ticket of a viewer queue (HelloPayload::ticket). */
+constexpr size_t kMaxTicketLength = 64;
 
 enum HelloAbilities : uint8_t
 {

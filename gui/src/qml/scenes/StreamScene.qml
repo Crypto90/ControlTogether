@@ -939,8 +939,11 @@ Item {
                             Layout.fillWidth: true
                             spacing: 6
 
+                            readonly property var queue: root.d.queue || ({})
+
                             T {
-                                text: (root.d.qrRows || []).length > 0 ? qsTr("Scan, or open") : qsTr("Want in?")
+                                text: parent.queue.title ? parent.queue.title
+                                    : (root.d.qrRows || []).length > 0 ? qsTr("Scan, or open") : qsTr("Want in?")
                                 color: root.body
                                 font.pixelSize: 22
                             }
@@ -953,6 +956,32 @@ Item {
                                 color: "#ffffff"
                                 font.pixelSize: 26
                                 font.weight: Font.ExtraBold
+                            }
+
+                            // The viewer queue: how to get in line, who plays and who is next
+                            T {
+                                visible: !!parent.queue.then
+                                Layout.fillWidth: true
+                                wrapMode: Text.WordWrap
+                                text: parent.queue.then || ""
+                                color: root.body
+                                font.pixelSize: 19
+                            }
+                            T {
+                                visible: (parent.queue.playing || []).length > 0
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: qsTr("Playing: %1").arg((parent.queue.playing || []).join(", "))
+                                color: "#c9c3ea"
+                                font.pixelSize: 18
+                            }
+                            T {
+                                visible: (parent.queue.next || []).length > 0
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                                text: qsTr("Next: %1").arg((parent.queue.next || []).join(", ")) + (parent.queue.more ? " +" + parent.queue.more : "")
+                                color: "#c9c3ea"
+                                font.pixelSize: 18
                             }
                         }
                     }

@@ -497,7 +497,13 @@ function play(d) {
       u.append(document.createTextNode(part + (i < all.length - 1 ? '/' : '')));
       if (i < all.length - 1) u.append(document.createElement('wbr'));
     });
-    t.append(el('div', 'k', 'Scan, or open'), u);
+    t.append(el('div', 'k', d.queue && d.queue.title ? d.queue.title : 'Scan, or open'), u);
+    // The viewer queue: how to get in line, who plays and who is next
+    if (d.queue && d.queue.title) {
+      t.append(el('div', 'q-then', d.queue.then));
+      if ((d.queue.playing || []).length) t.append(el('div', 'q-line', 'Playing: ' + d.queue.playing.join(', ')));
+      if ((d.queue.next || []).length) t.append(el('div', 'q-line', 'Next: ' + d.queue.next.join(', ') + (d.queue.more ? ` +${d.queue.more}` : '')));
+    }
     box.append(qr, t);
   } else {
     const t = el('div');
@@ -587,7 +593,7 @@ function layoutKey(d, id) {
   return JSON.stringify([id, players, d.texts, d.game, d.roomTitle, d.steps, d.joinMode, d.joinShown, d.qr,
     d.gamePicture, d.mixText, d.policyText, d.browsers, d.public, d.playerCount, d.maxPlayers, d.freePlaces,
     d.inVoice, d.breakMinutes, d.togetherText, d.seenNames, d.connection, d.nextLine, d.channelLine, d.hostName,
-    d.joinLink, d.showBrand]);
+    d.joinLink, d.showBrand, d.queue]);
 }
 
 function render() {

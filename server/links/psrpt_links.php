@@ -24,12 +24,16 @@
 //     ?v=1&name=<name>
 //   answer: {"v":1,"ok":true,"name":"nico","spelling":"Nico","live":true,"invite":"psrpt://...","web":"https://...#...","since":<Unix time>}
 //           {"v":1,"ok":true,"name":"nico","spelling":"Nico","live":false} while nobody hosts on it
+//           {"v":1,"ok":true,"name":"nico","spelling":"Nico","live":false,"queue":"<16 hex>"} while its streamer's
+//           viewer queue is on (docs/viewer-queue.md): no invite, a viewer gets in line instead
 //           (the name in any capitals is the same link: "Nico" asks for "nico")
 //           404 {"v":1,"ok":false,"error":"no such room link"}
 //           410 {"v":1,"ok":false,"error":"..."} when the support behind it has ended
 // A host (POST, form fields):
 //     v=1 action=set name=<name> key=<supporter key> invite=<psrpt://...> web=<https://...#..., optional>
 //         spelling=<the name as its owner writes it, "Nico", optional>
+//         queue=<16 hex, optional>: the host's viewer queue is on; then the invite may be empty (it should:
+//         nobody gets into the room without a ticket of the queue)
 //         (claims the name the first time; a key whose id has another name moves it to this one;
 //         without a spelling, the one kept so far stays)
 //     v=1 action=clear name=<name> key=<supporter key>      (not hosting any more)
@@ -293,8 +297,12 @@ if ($method !== 'POST') {
     if ((int) $link['exp'] <= time()) {
         psrpt_links_answer(410, ['ok' => false, 'error' => 'the support behind this room link has ended']);
     }
-    $live = ($link['invite'] ?? '') !== '' && (int) ($link['updated'] ?? 0) >= time() - $ttl;
+    $fresh = (int) ($link['updated'] ?? 0) >= time() - $ttl;
+    $live = ($link['invite'] ?? '') !== '' && $fresh;
     $answer = ['ok' => true, 'name' => $name, 'spelling' => psrpt_links_spelling($link['spelling'] ?? null, $name) ?? $name, 'live' => $live];
+    if ($fresh && is_string($link['queue'] ?? null) && preg_match('/^[0-9a-f]{16}$/', $link['queue'])) {
+        $answer['queue'] = $link['queue'];
+    }
     if ($live) {
         $answer['invite'] = $link['invite'];
         if (($link['web'] ?? '') !== '') {
@@ -338,6 +346,7 @@ if ($action === 'clear') {
     }
     $link['invite'] = '';
     $link['web'] = '';
+    $link['queue'] = '';
     $link['exp'] = $supporter['exp'];
     $link['updated'] = time();
     psrpt_links_write($path, $link);
@@ -351,8 +360,13 @@ if ($taken || (!$mine && in_array($name, PSRPT_LINKS_RESERVED, true))) {
 }
 $invite = $_POST['invite'] ?? '';
 $web = $_POST['web'] ?? '';
-// "controltogether://" is the project's scheme since 0.9.0 (apps from then read both; they write "psrpt://" for now)
-if (!is_string($invite) || !preg_match('/^(psrpt|controltogether):\/\/[!-~]{1,600}$/', $invite)
+$queue = $_POST['queue'] ?? '';
+if (!is_string($queue) || ($queue !== '' && !preg_match('/^[0-9a-f]{16}$/', $queue))) {
+    psrpt_links_answer(400, ['ok' => false, 'error' => 'malformed queue']);
+}
+// "controltogether://" is the project's scheme since 0.9.0 (apps from then read both; they write "psrpt://" for now).
+// With a viewer queue the invite may be empty.
+if (!is_string($invite) || !($queue !== '' && $invite === '' || preg_match('/^(psrpt|controltogether):\/\/[!-~]{1,600}$/', $invite))
     || !is_string($web) || ($web !== '' && !preg_match('/^https:\/\/[!-~]{1,800}$/', $web))) {
     psrpt_links_answer(400, ['ok' => false, 'error' => 'malformed invite']);
 }
@@ -370,7 +384,7 @@ $since = $mine && ($link['invite'] ?? '') === $invite ? (int) ($link['since'] ??
 $spelling = psrpt_links_spelling($_POST['spelling'] ?? null, $name)
     ?? ($mine ? psrpt_links_spelling($link['spelling'] ?? null, $name) : null) ?? $name;
 $ok = psrpt_links_write($path, ['name' => $name, 'spelling' => $spelling, 'id' => $supporter['id'], 'exp' => $supporter['exp'],
-    'invite' => $invite, 'web' => $web, 'since' => $since, 'updated' => time()])
+    'invite' => $invite, 'web' => $invite === '' ? '' : $web, 'queue' => $queue, 'since' => $since, 'updated' => time()])
     && psrpt_links_write($owner_path, ['name' => $name]);
 if (!$ok) {
     psrpt_links_answer(503, ['ok' => false, 'error' => 'the room link could not be kept']);

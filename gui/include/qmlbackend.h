@@ -146,6 +146,8 @@ class QmlBackend : public QObject
     Q_PROPERTY(bool coplayJoining READ coplayJoining NOTIFY coplayJoiningChanged)
     /** Joining a public room whose host lets each newcomer in: the host has to answer. */
     Q_PROPERTY(bool coplayJoinWaiting READ coplayJoinWaiting NOTIFY coplayJoiningChanged)
+    /** In a streamer's viewer queue (docs/viewer-queue.md): ViewerQueueGuest::State() and "link"; empty when not. */
+    Q_PROPERTY(QVariantMap coplayQueue READ coplayQueue NOTIFY coplayQueueChanged)
     Q_PROPERTY(bool reconnecting READ reconnecting NOTIFY reconnectingChanged)
     Q_PROPERTY(QString reconnectStatus READ reconnectStatus NOTIFY reconnectingChanged)
     Q_PROPERTY(QString chiakiVersion READ chiakiVersion CONSTANT)
@@ -398,6 +400,11 @@ public:
      * the app knows of the room before (title, game, cover), for the stream view's connecting screen.
      */
     Q_INVOKABLE void joinCoPlay(const QString &invite, const QString &name, bool controller_only, const QVariantMap &known_room = QVariantMap());
+    QVariantMap coplayQueue() const;
+    /** Leaves a streamer's viewer queue (or forgets that the turn is over). */
+    Q_INVOKABLE void coplayQueueLeave();
+    /** The turn's sounds of the page and the phones: when we are next, and when it is our turn. */
+    Q_INVOKABLE void playTurnSound(bool now);
     /**
      * The connection (to the console, or as a guest to the host of a shared session) was
      * lost and the app is getting it back by itself. The stream view stays on screen.
@@ -483,6 +490,7 @@ signals:
      *  3 failed; `why` says what went wrong. */
     void pcControllersSetUp(int result, const QString &why);
     void coplayJoiningChanged();
+    void coplayQueueChanged();
     void overlayStateChanged();
     void updateChanged();
     /** A newer release exists, and the user has not said "later" to it yet. */
@@ -657,6 +665,13 @@ private:
     QString coplay_join_text;
     /** A room link is being joined as the invite it leads to: the link is what to join again with. */
     QString coplay_room_link_text;
+    /** A streamer's viewer queue we wait in, and what we join with when called (docs/viewer-queue.md). */
+    void coplayQueueJoin(const QString &queue, const QString &name, bool controller_only);
+    class ViewerQueueGuest *coplay_queue = nullptr;
+    QString coplay_queue_link;
+    QString coplay_queue_name;
+    bool coplay_queue_controller_only = false;
+    QString coplay_join_ticket;
     /** Resolves supporters' room links when one is joined (made when first needed). */
     class RoomLinks *room_links = nullptr;
     class OverlayServer *overlay = {};

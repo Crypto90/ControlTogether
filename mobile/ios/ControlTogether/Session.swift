@@ -52,6 +52,16 @@ struct Control: Equatable {
     let paused: Bool
 }
 
+/**
+ What the host lets us use right now (the state's "rights", coplay's SessionState::rights): our webcam passed on,
+ writing in the chat; `queue`: we came from a streamer's viewer queue (docs/viewer-queue.md).
+ */
+struct GuestRights: Equatable {
+    var camera = true
+    var chat = true
+    var queue = false
+}
+
 /// Which picture we get: the choice (0 Auto, 1 Original, 2 Smaller) and the sizes.
 struct PictureNow: Equatable {
     let choice: Int
@@ -78,6 +88,8 @@ struct RoomState: Equatable {
     var talkOnly = false
     /// When it came (systemUptime): the turn's time left counts from here.
     var receivedAt: TimeInterval = 0
+    /// What the host lets us use: the webcam off and the chat closed where it does not.
+    var rights = GuestRights()
 
     var me: Player? { players.first { $0.slot == you } }
     var hostName: String { players.first { $0.host }?.name ?? "" }
@@ -121,7 +133,10 @@ struct RoomState: Equatable {
                     plate: p["plate"] as? String ?? "")
             },
             talkOnly: o["talkOnly"] as? Bool ?? false,
-            receivedAt: ProcessInfo.processInfo.systemUptime)
+            receivedAt: ProcessInfo.processInfo.systemUptime,
+            rights: (o["rights"] as? [String: Any]).map { r in
+                GuestRights(camera: r["camera"] as? Bool ?? true, chat: r["chat"] as? Bool ?? true, queue: r["queue"] as? Bool ?? false)
+            } ?? GuestRights())
     }
 }
 
@@ -348,6 +363,8 @@ final class Session: ObservableObject {
     private let stun: String
     /// Our controller's look, supporter key and proof.
     private let look: OwnLook
+    /// The one-time ticket a streamer's viewer queue gave us for our turn ("" none): past "Ask to join" with it.
+    private let ticket: String
     /// The display on the game picture, while there is one.
     weak var display: DisplayFeed? { didSet { let on = display != nil; publish { $0.displayOn = on } } }
     /// The display on the game picture is there: it shows the webcams then (WebcamTiles only without it).
@@ -398,8 +415,9 @@ final class Session: ObservableObject {
     }
 
     init(invite: String, name: String, playerId: UInt64, controller: Int32, avatar: Data? = nil, picture: Int32 = 0,
-         meet: Bool = true, stun: String = "", look: OwnLook = OwnLook(), choices: GuestChoices = GuestChoices()) {
+         meet: Bool = true, stun: String = "", look: OwnLook = OwnLook(), choices: GuestChoices = GuestChoices(), ticket: String = "") {
         self.choices = choices
+        self.ticket = ticket
         pictureAndSound = choices.pictureAndSound
         voice = choices.voice
         musicOn = choices.musicOn
@@ -610,6 +628,8 @@ final class Session: ObservableObject {
                 a.withUnsafeBytes { ct_session_set_avatar(h, $0.bindMemory(to: UInt8.self).baseAddress, a.count) }
             }
             _ = ct_session_set_network(h, meet ? 1 : 0, stun)
+            // Our turn from a streamer's viewer queue: its one-time ticket goes with the Hello
+            if !ticket.isEmpty { ct_session_set_ticket(h, ticket) }
             if controllerOnly { ct_session_set_controller_only(h, 1) }
             AppLog.info("Joining \(invite) as \(name)" + (controllerOnly ? ", with the controller only" : "") + (meet ? "" : ", without the meeting point"))
             if look.kind != Int32(CT_LOOK_NONE) {

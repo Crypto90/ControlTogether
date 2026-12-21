@@ -137,6 +137,9 @@ struct ChatInputBar: View {
                     }
                     .globalFrame($emojiFrame)
                     .accessibilityLabel("Emoji")
+                    // Closed (the host turned the chat off for us): nothing to write with
+                    .disabled(!enabled)
+                    .opacity(enabled ? 1 : 0.4)
                 }
                 TextField("", text: $text, prompt: Text(placeholder).foregroundColor(Ct.textDim))
                     .focused($focused)
@@ -148,9 +151,15 @@ struct ChatInputBar: View {
                     .background(RoundedRectangle(cornerRadius: 12).fill(Ct.field))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(focused ? Ct.focus : Color.white.opacity(0.10), lineWidth: focused ? 2 : 1))
                     .onChange(of: text) { v in if v.count > 400 { text = String(v.prefix(400)) } }
+                    .onChange(of: enabled) { on in
+                        if !on {
+                            text = ""
+                            focused = false
+                        }
+                    }
                     .accessibilityLabel("Message to everybody")
-                    .padFocus("\(id).field", radius: 12) { focused = true }
-                let can = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    .padFocus("\(id).field", radius: 12) { if enabled { focused = true } }
+                let can = enabled && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 Button(action: go) {
                     CtIcon(name: "send", color: can ? .white : Ct.textDim).frame(width: compact ? 15 : 18, height: compact ? 15 : 18)
                         .frame(width: compact ? 36 : 44, height: compact ? 36 : 44)
@@ -179,7 +188,7 @@ struct ChatInputBar: View {
 
     private func go() {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
+        guard enabled, !t.isEmpty else { return }
         send(t)
         text = ""
     }
@@ -291,8 +300,10 @@ struct RoomChatView<Source: ChatSource>: View {
                     .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.05)))
                 }
-                ChatInputBar(placeholder: players.count > 1 || players.isEmpty ? "Message everybody…" : "Chat works once somebody joins",
-                             names: players.filter { $0.slot != you }.map(\.name), id: "chat.big") { text in
+                // The host turned the chat off for us: the field says so, closed
+                let closed = source.chatClosed
+                ChatInputBar(placeholder: !closed.isEmpty ? closed : players.count > 1 || players.isEmpty ? "Message everybody…" : "Chat works once somebody joins",
+                             names: players.filter { $0.slot != you }.map(\.name), enabled: closed.isEmpty, id: "chat.big") { text in
                     source.chatSay(text, reply: replyTo?.seq ?? 0, previews: previews)
                     replyTo = nil
                 }

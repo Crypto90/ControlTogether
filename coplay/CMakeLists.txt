@@ -75,6 +75,7 @@ add_library(coplay STATIC
 	src/protocol.cpp
 	src/reachhelp.cpp
 	src/roomcode.cpp
+	src/viewerqueue.cpp
 	src/relay.cpp
 	src/socket.cpp
 	src/stun.cpp

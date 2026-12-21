@@ -359,6 +359,8 @@ html, body {
 .qr-box img { width: 132px; height: 132px; border-radius: 14px; flex-shrink: 0; background: var(--ink); }
 .qr-box .k { font-size: 22px; font-weight: 700; color: var(--body); }
 .qr-box .u { font-size: 26px; font-weight: 800; color: #ffffff; overflow-wrap: anywhere; }
+.qr-box .q-then { font-size: 19px; font-weight: 700; color: var(--body); }
+.qr-box .q-line { font-size: 18px; font-weight: 700; color: #c9c3ea; overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- Technical difficulties */
 .difficulties {

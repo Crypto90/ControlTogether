@@ -42,7 +42,8 @@ export function roomLinkPage(pathname) {
 }
 
 /**
- * Where a room link leads right now: {ok, live, invite, web} or {ok: false, error}.
+ * Where a room link leads right now: {ok, live, invite, web}, {ok, live: false, queue} while its streamer's
+ * viewer queue is on (docs/viewer-queue.md: get in line there, no invite), or {ok: false, error}.
  * @param {string} name
  * @param {string} [url] the room links (a server of one's own, for trying things out)
  */
@@ -58,6 +59,9 @@ export async function resolveRoomLink(name, url = DEFAULT_LINKS_URL, fetcher = f
     const error = answer && typeof answer.error === 'string' ? answer.error : 'The room link could not be looked up.';
     return { ok: false, error: error === 'no such room link' ? `There is no room link "${name}".`
       : error === 'the support behind this room link has ended' ? `The room link "${name}" is not in use any more.` : error };
+  }
+  if (typeof answer.queue === 'string' && /^[0-9a-f]{16}$/.test(answer.queue)) {
+    return { ok: true, live: false, queue: answer.queue };
   }
   if (!answer.live || typeof answer.invite !== 'string') {
     return { ok: true, live: false, error: `Nobody hosts on the room link "${name}" right now. Try again when they have started.` };
