@@ -13,6 +13,7 @@
 #include "liveentrances.h"
 #include "gamenight.h"
 #include "clips.h"
+#include "livepreview.h"
 #include "supporterlinks.h"
 #include "livealerts.h"
 #include "devicecheck.h"
@@ -513,6 +514,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<StreamSession>(uri, 1, 0, "ChiakiSession", {});
     qmlRegisterUncreatableType<ClipEditor>(uri, 1, 0, "ClipEditor", {});
     qmlRegisterType<ClipView>(uri, 1, 0, "ClipView");
+    qmlRegisterType<LivePreviewView>(uri, 1, 0, "LivePreviewView");
 
     startupmarks::Mark("the backend begun");
     live_controller = new LiveController(settings, this);

@@ -608,6 +608,7 @@ private:
     void captureLiveFrames(const struct pl_frame *image);
     void captureLiveFrame(int shape, const struct pl_frame *image);
     void collectLiveReadbacks(int shape, bool wait);
+    void handOverLiveFrame(int shape, const uint8_t *y, const uint8_t *uv);
     bool acquireLiveOverlay(LiveCapture &capture, struct pl_overlay *overlay, struct pl_overlay_part *part, int width, int height);
     void releaseLiveOverlay(LiveCapture &capture);
     void destroyLiveOverlay(LiveCapture &capture);

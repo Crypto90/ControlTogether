@@ -599,6 +599,10 @@ Item {
                 menuController.close();
                 settingsWindow.page = "controllers";
             }
+            onLiveSettingsRequested: {
+                menuController.close();
+                settingsWindow.page = "live";
+            }
             onArrangeRequested: {
                 menuController.close();
                 view.hud.editing = true;
@@ -611,6 +615,9 @@ Item {
     readonly property bool talkOnly: !!Chiaki.session && Chiaki.session.coplayTalkOnly
     /** Viewers see the scenes: the app's own live stream, or OBS through the overlay. */
     readonly property bool scenesWatched: Chiaki.live.live || !!Chiaki.settings.overlayEnabled
+    /** The live stream's two pictures are drawn: for a place that takes them, or for the preview windows. */
+    readonly property bool drawsWide: (Chiaki.live.live && Chiaki.live.wide) || Chiaki.live.previewWide
+    readonly property bool drawsUpright: (Chiaki.live.live && Chiaki.live.upright) || Chiaki.live.previewUpright
     /** What opens the stream menu here, for the lines that name it. */
     readonly property string menuKeys: Chiaki.controllers.length ? Chiaki.settings.stringForStreamMenuShortcut()
                                                                  : (Qt.platform.os === "osx" ? "⌘O" : "Ctrl+O")
@@ -818,7 +825,7 @@ Item {
         readonly property bool sceneUp: !!Chiaki.scenes && Chiaki.scenes.shown !== "game"
         /** A Twitch alert is up: it goes on top of whatever the stream shows. */
         readonly property bool alertUp: !!Chiaki.alerts && !!Chiaki.alerts.current.kind
-        active: Chiaki.live.live && Chiaki.live.wide && !useSeparateMenuWindow && (!!Chiaki.live.values.overlays || sceneUp || alertUp)
+        active: view.drawsWide && !useSeparateMenuWindow && (!!Chiaki.live.values.overlays || sceneUp || alertUp)
         onSceneUpChanged: if (active) Chiaki.window.setLiveScene(sceneUp)
         onActiveChanged: Chiaki.window.setLiveScene(active && sceneUp)
         sourceComponent: Component {
@@ -883,7 +890,7 @@ Item {
         id: uprightOverlayLoader
         anchors.fill: parent
         readonly property bool sceneUp: liveOverlayLoader.sceneUp
-        active: Chiaki.live.live && Chiaki.live.upright && !useSeparateMenuWindow
+        active: view.drawsUpright && !useSeparateMenuWindow
         onSceneUpChanged: if (active) Chiaki.window.setLiveScene(sceneUp, true)
         onActiveChanged: Chiaki.window.setLiveScene(active && sceneUp, true)
         sourceComponent: Component {
@@ -1065,6 +1072,29 @@ Item {
     StreamMusicWindow {
         id: musicWindow
         view: view
+    }
+
+    // What goes out live, wide and upright, each in a window for another monitor (the stream menu's Go live)
+    Loader {
+        id: widePreview
+        active: Chiaki.live.previewWide
+        sourceComponent: Component {
+            LivePreviewWindow {
+                view: widePreview.parent
+                upright: false
+            }
+        }
+    }
+
+    Loader {
+        id: uprightPreview
+        active: Chiaki.live.previewUpright
+        sourceComponent: Component {
+            LivePreviewWindow {
+                view: uprightPreview.parent
+                upright: true
+            }
+        }
     }
 
     // The streamer's viewer queue, from the room panel: beside the picture, as the music
@@ -1394,6 +1424,18 @@ Item {
         onControllersSettingsRequested: {
             menuController.close();
             settingsWindow.page = "controllers";
+        }
+        onLiveSettingsRequested: {
+            menuController.close();
+            settingsWindow.page = "live";
+        }
+        onMusicRequested: {
+            menuController.close();
+            musicWindow.open = true;
+        }
+        onQueueRequested: {
+            menuController.close();
+            queueWindow.open = true;
         }
         onArrangeRequested: {
             menuController.close();

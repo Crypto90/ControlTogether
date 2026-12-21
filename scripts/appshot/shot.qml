@@ -7,7 +7,7 @@ import "../../gui/src/qml" as App
 // start:new and start:found, host:new and host:found, regist:new, :signed and :known,
 // stream-first and stream-unreached (the card over the game),
 // settings:<page>, friends, stream, stream-menu, stream-turns, stream-chat, stream-friends, stream-music,
-// stream-overlays, stream-arrange, stream-twitch) and FILMSHOT_SETTLE, so that the
+// stream-overlays, stream-arrange, stream-golive, stream-live, stream-twitch) and FILMSHOT_SETTLE, so that the
 // page has slid in.
 Item {
     id: stage
@@ -58,6 +58,8 @@ Item {
         case "stream-arrange":
         case "stream-first":
         case "stream-unreached":
+        case "stream-golive":
+        case "stream-live":
         case "stream-twitch": streamOpen.start(); break;
         }
     }
@@ -91,6 +93,8 @@ Item {
             switch (stage.page) {
             case "stream-menu":
             case "stream-gc": Chiaki.window.menuRequested(); break;
+            case "stream-golive":
+            case "stream-live": Chiaki.window.menuRequested(); livePress.start(); break;
             case "stream-turns": Chiaki.window.menuRequested(); turnsScroll.start(); break;
             case "stream-chat": stage.liftWindow("StreamChatPanel", (w) => Chiaki.window.chatRequested()); break;
             case "stream-friends": stage.liftWindow("StreamFriendsWindow", (w) => w.open = true); break;
@@ -100,6 +104,23 @@ Item {
             case "stream-first":
             case "stream-unreached": stage.placeFirst(); break;
             }
+        }
+    }
+
+    // stream-golive and stream-live: the menu with the panel of the places the stream goes to
+    Timer {
+        id: livePress
+        interval: 700
+        onTriggered: {
+            // There are two menus (StreamMenuWindow has one of its own): the button of each; where a place needs the
+            // player the panel is open already
+            if (stage.walk(main, (o) => o.maximumHeight !== undefined && o.onAir !== undefined))
+                return;
+            stage.walk(main, (o) => {
+                if (o.iconName === "broadcast" && o.kind !== undefined && (o.text === "Go live" || o.text === "Live"))
+                    o.clicked();
+                return false;
+            });
         }
     }
 

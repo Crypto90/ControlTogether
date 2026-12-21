@@ -55,6 +55,9 @@ class LiveController : public QObject
 	/** The bitrate the chosen quality calls for, kbit/s (values.video_kbps 0 means this). */
 	Q_PROPERTY(int defaultKbps READ defaultKbps NOTIFY valuesChanged)
 	Q_PROPERTY(int uprightDefaultKbps READ uprightDefaultKbps NOTIFY valuesChanged)
+	/** The preview windows (LivePreviewWindow.qml), open or not; closed again with the session. */
+	Q_PROPERTY(bool previewWide MEMBER preview_wide NOTIFY previewChanged)
+	Q_PROPERTY(bool previewUpright MEMBER preview_upright NOTIFY previewChanged)
 
 	public:
 		LiveController(Settings *settings, QObject *parent = nullptr);
@@ -107,6 +110,7 @@ class LiveController : public QObject
 		void placesChanged();
 		void valuesChanged();
 		void statsChanged();
+		void previewChanged();
 
 	private:
 		void Store(const QString &key, const QVariant &value);
@@ -149,6 +153,8 @@ class LiveController : public QObject
 		QList<Target> targets;
 		bool told_session = false;
 		bool told_live = false;
+		bool preview_wide = false;
+		bool preview_upright = false;
 		/** Keys the system's store would not take: kept until the app quits. */
 		QSet<QString> keys_in_memory;
 };

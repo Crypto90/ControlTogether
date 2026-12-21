@@ -361,7 +361,9 @@ BackendBase {
 
     // Not live and Twitch not signed in (the menu's Go live as anyone sees it first); on the
     // stream-twitch picture live on Twitch for two hours, with the Twitch elements on the game
-    readonly property bool onAir: page === "stream-twitch"
+    readonly property bool onAir: page === "stream-twitch" || page === "stream-live"
+    /** stream-live: YouTube is on as well, and TikTok's key of last time does not work any more. */
+    readonly property bool deadKey: page === "stream-live"
     readonly property bool turns: page === "stream-turns"
     // the stream-gc pictures: Alex plays their Steam Machine from afar (in Game Mode) with Nova, Leo and Mia,
     // with Control the game computer and Friends may control the game computer on
@@ -372,8 +374,8 @@ BackendBase {
         // where Alex streams: Twitch, wide, and TikTok, upright; a YouTube switched off
         readonly property var all: [
             { id: "twitch", service: "twitch", name: "Twitch", on: true, shape: "wide", server: "", keySaved: true, keyAt: 1766000000000, missing: "" },
-            { id: "tiktok", service: "tiktok", name: "TikTok", on: true, shape: "upright", server: "rtmps://push.example.com/live", keySaved: true, keyAt: 1766260000000, missing: "" },
-            { id: "youtube", service: "youtube", name: "YouTube", on: false, shape: "wide", server: "rtmps://a.rtmps.youtube.com/live2", keySaved: false, keyAt: 0, missing: "Needs its stream key" }
+            { id: "tiktok", service: "tiktok", name: "TikTok", on: true, shape: "upright", server: "rtmps://push.example.com/live", keySaved: true, keyAt: Date.now() - 2 * 3600 * 1000, missing: "" },
+            { id: "youtube", service: "youtube", name: "YouTube", on: chiaki.deadKey, shape: "wide", server: "rtmps://a.rtmps.youtube.com/live2", keySaved: chiaki.deadKey, keyAt: 0, missing: chiaki.deadKey ? "" : "Needs its stream key" }
         ]
         places: all
         where: "Twitch and TikTok"
@@ -381,7 +383,9 @@ BackendBase {
         upright: true
         upload: 10320
         placeStates: chiaki.onAir ? ({ twitch: { state: "live", error: "", kbps: 6160, seconds: 8045, dropped: 0, reconnects: 0 },
-                                       tiktok: { state: "live", error: "", kbps: 4160, seconds: 7980, dropped: 0, reconnects: 0 } }) : ({})
+                                       youtube: { state: "live", error: "", kbps: 6160, seconds: 8044, dropped: 0, reconnects: 0 },
+                                       tiktok: chiaki.deadKey ? { state: "failed", error: "It did not take the stream key. Paste the new one.", kbps: 0, seconds: 0, dropped: 0, reconnects: 0 }
+                                                              : { state: "live", error: "", kbps: 4160, seconds: 7980, dropped: 0, reconnects: 0 } }) : ({})
         keyStore: "the macOS keychain"
         streamSize: Qt.size(1920, 1080)
         uprightSize: Qt.size(1080, 1920)

@@ -14,6 +14,7 @@
 #include "chiaki/log.h"
 #include "chiaki/time.h"
 #include "streamsession.h"
+#include "livepreview.h"
 #include "livestream.h"
 #include "uprightpicture.h"
 #include "keymouse.h"
@@ -9462,7 +9463,6 @@ void QmlMainWindow::collectLiveReadbacks(int shape, bool wait)
     pl_gpu gpu = placeboGpu();
     if (!gpu || !capture.y)
         return;
-    live::Engine &engine = live::Engine::Get();
     // Oldest first: each one handed over replaces the one before
     for (int i = 0; i < 3; i++) {
         LiveReadback &slot = capture.readback[(capture.readback_next + i) % 3];
@@ -9473,15 +9473,23 @@ void QmlMainWindow::collectLiveReadbacks(int shape, bool wait)
             continue;
         slot.pending = false;
         if (slot.y->data && slot.uv->data) {
-            engine.PushFrame(static_cast<live::Shape>(shape), slot.y->data, capture.width, slot.uv->data, capture.width, capture.width, capture.height);
+            handOverLiveFrame(shape, slot.y->data, slot.uv->data);
             continue;
         }
         capture.sync_y.resize(slot.y->params.size);
         capture.sync_uv.resize(slot.uv->params.size);
         if (pl_buf_read(gpu, slot.y, 0, capture.sync_y.data(), capture.sync_y.size())
             && pl_buf_read(gpu, slot.uv, 0, capture.sync_uv.data(), capture.sync_uv.size()))
-            engine.PushFrame(static_cast<live::Shape>(shape), capture.sync_y.data(), capture.width, capture.sync_uv.data(), capture.width, capture.width, capture.height);
+            handOverLiveFrame(shape, capture.sync_y.data(), capture.sync_uv.data());
     }
+}
+
+/** To the stream's encoder and to the preview window; each takes what it wants. */
+void QmlMainWindow::handOverLiveFrame(int shape, const uint8_t *y, const uint8_t *uv)
+{
+    const int width = live_captures[shape].width, height = live_captures[shape].height;
+    live::Engine::Get().PushFrame(static_cast<live::Shape>(shape), y, width, uv, width, width, height);
+    LivePreview::Get().Push(shape, static_cast<int64_t>(chiaki_time_now_monotonic_us()), y, width, uv, width, width, height);
 }
 
 void QmlMainWindow::captureLiveFrames(const struct pl_frame *image)
@@ -9496,21 +9504,27 @@ void QmlMainWindow::captureLiveFrame(int shape, const struct pl_frame *image)
     const live::Shape live_shape = static_cast<live::Shape>(shape);
     const bool upright = live_shape == live::Shape::Upright;
     live::Engine &engine = live::Engine::Get();
-    if (!engine.Running() || !engine.Uses(live_shape)) {
+    const LivePreview &preview = LivePreview::Get();
+    const bool on_air = engine.Running() && engine.Uses(live_shape);
+    if (!on_air && !preview.Wanted(shape)) {
         if (capture.renderer)
             releaseLiveCapture(capture);
         return;
     }
     collectLiveReadbacks(shape, false);
-    if (!engine.WantsFrame(live_shape, static_cast<int64_t>(chiaki_time_now_monotonic_us())))
+    // While live the preview shows the stream's own pictures; before that it has some drawn for itself
+    const int64_t now_us = static_cast<int64_t>(chiaki_time_now_monotonic_us());
+    if (on_air ? !engine.WantsFrame(live_shape, now_us) : !preview.Due(shape, now_us))
         return;
     // A scene (Be right back, ...) covers everything: no need to draw the game under it
     if (capture.scene_active.loadAcquire() != 0)
         image = nullptr;
 
     pl_gpu gpu = placeboGpu();
-    const int width = engine.Width(live_shape);
-    const int height = engine.Height(live_shape);
+    const int width = on_air ? engine.Width(live_shape) : preview.Width(shape);
+    const int height = on_air ? engine.Height(live_shape) : preview.Height(shape);
+    if (width < 2 || height < 2)
+        return;
     if (!capture.renderer || width != capture.width || height != capture.height) {
         releaseLiveCapture(capture);
         const enum pl_fmt_caps caps = static_cast<enum pl_fmt_caps>(PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_HOST_READABLE);
@@ -9669,7 +9683,7 @@ void QmlMainWindow::captureLiveFrame(int shape, const struct pl_frame *image)
             .ptr = capture.sync_uv.data(),
         };
         if (pl_tex_download(gpu, &y_transfer) && pl_tex_download(gpu, &uv_transfer))
-            engine.PushFrame(static_cast<live::Shape>(shape), capture.sync_y.data(), width, capture.sync_uv.data(), width, width, height);
+            handOverLiveFrame(shape, capture.sync_y.data(), capture.sync_uv.data());
     }
 }
 

@@ -24,7 +24,7 @@ Window {
 
     /** The stream view: gives the place of the game picture on screen. */
     required property Item view
-    /** The page shown, by the settings window's keys: "voice", "keyboard", "controllers", "friends", "skins", "style" or "overlays"; "" when closed. */
+    /** The page shown, by the settings window's keys: "voice", "keyboard", "controllers", "friends", "skins", "style", "overlays" or "live"; "" when closed. */
     property string page: ""
 
     readonly property var pages: ({
@@ -37,7 +37,9 @@ Window {
         // The stream menu's React: one's emote pack, its sounds, emotes from the controller (and a gift to wear)
         style: { title: qsTr("Your style"), file: "settings/StylePage.qml" },
         // The stream menu's Overlays › Options…: what shows on the game picture and in OBS
-        overlays: { title: qsTr("Overlays & OBS"), file: "settings/OverlaysPage.qml" }
+        overlays: { title: qsTr("Overlays & OBS"), file: "settings/OverlaysPage.qml" },
+        // The stream menu's Go live: where the stream goes and how it looks
+        live: { title: qsTr("Live streaming"), file: "settings/StreamingPage.qml" }
     })
 
     /** Overlays & OBS's Arrange: the window closes and the display's things can be dragged on the game. */

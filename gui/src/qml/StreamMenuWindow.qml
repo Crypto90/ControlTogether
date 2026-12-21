@@ -27,6 +27,9 @@ Window {
     signal sourceRequested()
     signal keysSettingsRequested()
     signal controllersSettingsRequested()
+    signal liveSettingsRequested()
+    signal musicRequested()
+    signal queueRequested()
     signal arrangeRequested()
     signal closeAnimationFinished()
 
@@ -106,6 +109,9 @@ Window {
         onSourceRequested: streamMenuWindow.sourceRequested()
         onKeysSettingsRequested: streamMenuWindow.keysSettingsRequested()
         onControllersSettingsRequested: streamMenuWindow.controllersSettingsRequested()
+        onLiveSettingsRequested: streamMenuWindow.liveSettingsRequested()
+        onMusicRequested: streamMenuWindow.musicRequested()
+        onQueueRequested: streamMenuWindow.queueRequested()
         onArrangeRequested: streamMenuWindow.arrangeRequested()
     }
 }

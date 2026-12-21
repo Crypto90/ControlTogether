@@ -17,6 +17,8 @@ QtObject {
     property size uprightSize: Qt.size(0, 0)
     property int defaultKbps: 0
     property int uprightDefaultKbps: 0
+    property bool previewWide: false
+    property bool previewUpright: false
     function set() { return undefined; }
     function addPlace() { return ""; }
     function setPlace() { return undefined; }
@@ -26,4 +28,5 @@ QtObject {
     function retry() { return undefined; }
     function start() { return ""; }
     function stop() { return undefined; }
+    signal previewChanged()
 }

@@ -16,6 +16,7 @@ Item {
     /** The settings page's picture of it: people of its own, no alerts, and nothing is told to the app. */
     property bool preview: false
     property var previewPeople: []
+    property string onlyLayout: ""
     readonly property alias lay: hud.lay
 
     width: Layout.UPRIGHT_W
@@ -27,6 +28,7 @@ Item {
         playing: !stage.sceneUp
         preview: stage.preview
         previewPeople: stage.previewPeople
+        onlyLayout: stage.onlyLayout
     }
 
     Loader {

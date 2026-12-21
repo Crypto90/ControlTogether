@@ -21,6 +21,8 @@ Item {
     /** The settings page's picture of it: people of its own, and nothing is told to the app. */
     property bool preview: false
     property var previewPeople: []
+    /** A layout to show instead of the chosen one (the settings page's three small pictures). */
+    property string onlyLayout: ""
 
     readonly property var cfg: Chiaki.live.values
     readonly property var session: preview ? null : Chiaki.session
@@ -44,7 +46,7 @@ Item {
     readonly property bool webcams: cfg.upright_webcams !== false
     readonly property bool controllers: cfg.upright_controllers !== false
     readonly property var lay: Layout.uprightLayout({
-        layout: cfg.upright_layout || "friends",
+        layout: onlyLayout || cfg.upright_layout || "friends",
         people: players.length,
         cameras: players.some((p) => !!p.camera),
         webcams: webcams,
@@ -238,9 +240,29 @@ Item {
 
     readonly property var queueData: {
         if (preview)
-            return { title: qsTr("Play with %1").arg((previewPeople[0] || {}).name || ""), shown: "play.controltogether.com/r/nova", rows: [] };
+            return onlyLayout ? null : { title: qsTr("Play with %1").arg((previewPeople[0] || {}).name || ""), shown: "play.controltogether.com", rows: sampleRows() };
         const d = Chiaki.scenes ? Chiaki.scenes.data : ({});
         return d.queue && d.queue.title ? { title: d.queue.title, shown: d.joinShown || "", rows: d.qrRows || [] } : null;
+    }
+
+    /** Something that looks like a code, for the settings page's picture (it leads nowhere). */
+    function sampleRows() {
+        const n = 25;
+        const corner = (x, y) => {
+            const ring = Math.max(Math.abs(x - 3), Math.abs(y - 3));
+            return ring === 3 || ring < 2 ? 1 : 0;
+        };
+        const out = [];
+        for (let y = 0; y < n; ++y) {
+            let row = "";
+            for (let x = 0; x < n; ++x) {
+                const cx = x < 8 ? x : n - 1 - x, cy = y < 8 ? y : n - 1 - y;
+                const inCorner = cx < 8 && cy < 8 && !(x > 8 && y > 8);
+                row += inCorner ? (cx < 7 && cy < 7 ? corner(cx, cy) : 0) : ((x * 7 + y * 13 + x * y * 5) % 11 < 5 ? 1 : 0);
+            }
+            out.push(row);
+        }
+        return out;
     }
 
     Rectangle {
@@ -264,7 +286,7 @@ Item {
             QrCode {
                 width: 138
                 height: 138
-                visible: rows.length > 0 || up.preview
+                visible: rows.length > 0
                 rows: up.queueData ? up.queueData.rows : []
             }
 

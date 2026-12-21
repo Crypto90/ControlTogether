@@ -100,6 +100,9 @@ const Key kKeys[] = {
 	{ "game_level", 100 },
 	{ "voices_level", 100 },
 	{ "mic_level", 100 },
+	// where the preview windows were: x,y,width,height
+	{ "preview_wide_at", QString() },
+	{ "preview_upright_at", QString() },
 	// the others leave us out of their streams
 	{ "leave_me_out", false },
 };
@@ -584,6 +587,8 @@ void LiveController::SetSession(StreamSession *new_session)
 		if(live())
 			stop();
 		session = nullptr;
+		preview_wide = preview_upright = false;
+		emit previewChanged();
 		return;
 	}
 	// Another session in its place: the one that gets the console back after a lost
