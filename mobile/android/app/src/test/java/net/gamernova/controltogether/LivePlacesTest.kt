@@ -118,6 +118,7 @@ class LivePlacesTest {
         assertEquals("Connecting…", line(LivePlaceNow("connecting")))
         assertEquals("Connecting again…", line(LivePlaceNow("reconnecting")))
         assertEquals("The server refused the stream key. The others stay live.", line(LivePlaceNow("failed", "The server refused the stream key."), onAir = 1))
+        assertEquals("Needs its stream key. The others stay live.", line(LivePlaceNow("missing", "Needs its stream key"), onAir = 1))
         assertEquals("Did not work", line(LivePlaceNow("failed")))
         assertEquals("Needs its stream key", line(null, "Needs its stream key"))
         assertEquals("Upright · ready", line(null))

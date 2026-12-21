@@ -195,7 +195,7 @@ object LivePlaces {
         now?.state == "live" -> "Live · ${now.kbps} kbit/s" + if (now.dropped > 0) " · ${now.dropped} left out" else ""
         now?.state == "connecting" -> "Connecting…"
         now?.state == "reconnecting" -> "Connecting again…"
-        now?.dead == true -> now.error.ifEmpty { "Did not work" } + if (onAir > 0) " The others stay live." else ""
+        now?.dead == true -> now.error.ifEmpty { "Did not work" }.let { if (onAir > 0) it.removeSuffix(".") + ". The others stay live." else it }
         p.on && needs.isNotEmpty() -> needs
         oldKey -> "Its key is from another day. TikTok may want a new one for every stream."
         p.on -> if (p.upright) "Upright · ready" else "Wide · ready"

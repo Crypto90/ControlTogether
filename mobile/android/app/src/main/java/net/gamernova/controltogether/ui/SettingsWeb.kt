@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
@@ -68,7 +69,11 @@ internal fun SettingsWebPage(def: SettingsPageDef, holder: SettingsWebHolder, st
     if (hash == null) DisposableEffect(web) { onDispose { web?.release() } }
     // The going-live page made for another of the six: on to this one
     else LaunchedEffect(def.key) { LiveStream.settingsPage?.js("location.hash='#$hash'") }
-    Column(Modifier.fillMaxSize().padding(start = start, end = gutter, top = if (short) 12.dp else 18.dp)) {
+    // Above the keyboard, where that leaves some of the page: it scrolls to the field that is typed in. On a phone held
+    // sideways or a TV nothing would be left, and the page would lose the field
+    val screen = LocalCtScreen.current
+    val room = !screen.tv && screen.height >= 640.dp
+    Column(Modifier.fillMaxSize().then(if (room) Modifier.imePadding() else Modifier).padding(start = start, end = gutter, top = if (short) 12.dp else 18.dp)) {
         Column(Modifier.widthIn(max = 920.dp).fillMaxWidth().weight(1f)) {
             SettingsHeading(def.title, if (short) "" else def.description, short)
             Spacer(Modifier.height(if (short) 8.dp else 12.dp))
