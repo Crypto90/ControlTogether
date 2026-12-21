@@ -506,6 +506,14 @@ Rectangle {
                     }
 
                     Tag {
+                        // Runs the host's viewer queue for their stream
+                        visible: !!tile.player.runsQueue
+                        color: Qt.rgba(167 / 255, 123 / 255, 255 / 255, 0.92)
+                        text: qsTr("QUEUE")
+                        Accessible.name: qsTr("Runs the viewer queue")
+                    }
+
+                    Tag {
                         // Supports the project (the host checked the key): a heart
                         visible: !!tile.player.supporter
                         color: Qt.rgba(255 / 255, 94 / 255, 91 / 255, 0.92)
