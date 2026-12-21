@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -20,6 +21,7 @@ struct AVCodecContext;
 struct AVStream;
 struct AVFrame;
 struct AVPacket;
+struct AVCodecParameters;
 }
 
 /**
@@ -28,10 +30,11 @@ struct AVPacket;
  *
  * The stream window draws the picture a second time at stream size (game picture and
  * the display on top of it, never the menus) and hands it over here as NV12; the game
- * sound and the voices come from where the app plays them. One thread encodes on a
- * steady clock (H.264 + AAC; the last picture is repeated when none came in time), a
- * second one sends (FLV over RTMP or RTMPS), so that a slow upload leaves frames out
- * instead of holding up the encoder. A lost connection is made again by itself.
+ * sound and the voices come from where the app plays them. One thread for each shape encodes on a
+ * steady clock (H.264 + AAC; the last picture is repeated when none came in time), and
+ * each place the stream goes to has a connection of its own (FLV over RTMP or RTMPS), so
+ * that a slow upload leaves pictures out for that place alone, and one that is lost or
+ * refused does not touch the others. A lost connection is made again by itself.
  *
  * There is one engine for the whole app (Engine::Get()); everything that feeds it can
  * call it at any time, it ignores what comes while it is not running.
@@ -49,37 +52,80 @@ enum class State
 	Failed
 };
 
-struct Config
+/**
+ * The two pictures a stream can have. Each is drawn and encoded once, however many places it goes to:
+ * the wide one as on screen, the upright one laid out for phones (docs/live-streaming.md).
+ */
+enum class Shape
 {
+	Wide = 0,
+	Upright = 1
+};
+constexpr int kShapes = 2;
+
+struct Picture
+{
+	int width = 1280;
+	int height = 720;
+	int fps = 30;
+	int kbps = 4500;
+};
+
+/** One place the stream goes to: Twitch, TikTok, ... */
+struct Place
+{
+	/** The settings' name for it: SetPlace() and RemovePlace() find it by this. */
+	std::string id;
 	/** Where to send to, with the stream key. Never logged or shown. */
 	std::string url;
 	/** The same without the key, for the log. */
 	std::string shown_url;
-	int width = 1280;
-	int height = 720;
-	int fps = 30;
-	int video_kbps = 4500;
+	Shape shape = Shape::Wide;
+};
+
+struct Config
+{
+	Picture pictures[kShapes];
 	int audio_kbps = 160;
 	/** Certificates to check an RTMPS server with; empty: whatever the TLS library finds itself. */
 	std::string ca_file;
+	std::vector<Place> places;
+};
+
+/** One place while live. */
+struct PlaceStats
+{
+	std::string id;
+	Shape shape = Shape::Wide;
+	State state = State::Off;
+	/** What actually went out to it over the last seconds, picture and sound. */
+	int kbps = 0;
+	/** Pictures left out because its connection could not keep up. */
+	uint64_t dropped = 0;
+	/** Seconds its current connection is up. */
+	int64_t live_seconds = 0;
+	int reconnects = 0;
+	/** Its last problem, in words for the player; empty if there is none. */
+	std::string error;
 };
 
 struct Stats
 {
+	/** Live as soon as one place is; Failed when every one gave up. */
 	State state = State::Off;
-	/** What actually went out over the last seconds, picture and sound. */
+	/** To all places together. */
 	int kbps = 0;
-	/** Pictures sent since going live. */
+	/** Pictures encoded since going live, both shapes. */
 	uint64_t frames = 0;
-	/** Pictures left out because the connection could not keep up. */
 	uint64_t dropped = 0;
-	/** Seconds the current connection is up. */
+	/** Seconds since the first place was live. */
 	int64_t live_seconds = 0;
 	int reconnects = 0;
 	/** The H.264 encoder in use, e.g. "h264_videotoolbox". */
 	std::string encoder;
-	/** The last problem, in words for the player; empty if there is none. */
+	/** The last problem of a place that is not live. */
 	std::string error;
+	std::vector<PlaceStats> places;
 };
 
 class Engine
@@ -89,21 +135,30 @@ class Engine
 
 		/** Starts going live; false if it is already running. */
 		bool Start(const Config &config);
+		/**
+		 * While live: another place, or this one with another address or key (it connects anew, also when
+		 * it had given up). The others go on. False when nothing runs.
+		 */
+		bool SetPlace(const Place &place);
+		/** While live: this place ends (it hears a goodbye), the others go on. The last one ends the stream. */
+		void RemovePlace(const std::string &id);
 		/** Ends the stream and waits for it (a few seconds at most); safe to call at any time. */
 		void Stop();
 		/** Ends the stream without waiting: it says goodbye to the server in the background. */
 		void RequestStop();
 		bool Running() const { return running.load(); }
 
+		/** Whether a place wants this picture: the render thread draws only those. */
+		bool Uses(Shape shape) const { return video[static_cast<int>(shape)].wanted.load(); }
 		/**
 		 * The render thread asks this before drawing a picture for the stream: true when
-		 * the next one is due. Pictures come at most at the stream's frame rate.
+		 * the next one is due. Pictures come at most at the shape's frame rate.
 		 */
-		bool WantsFrame(int64_t now_us);
-		int Width() const { return width.load(); }
-		int Height() const { return height.load(); }
+		bool WantsFrame(Shape shape, int64_t now_us);
+		int Width(Shape shape) const { return video[static_cast<int>(shape)].width.load(); }
+		int Height(Shape shape) const { return video[static_cast<int>(shape)].height.load(); }
 		/** One picture, NV12 (BT.709, limited range) at Width() x Height(). Any thread. */
-		void PushFrame(const uint8_t *y, int y_stride, const uint8_t *uv, int uv_stride, int frame_width, int frame_height);
+		void PushFrame(Shape shape, const uint8_t *y, int y_stride, const uint8_t *uv, int uv_stride, int frame_width, int frame_height);
 
 		/** The game sound as played here: interleaved signed 16 bit. Any thread. */
 		void PushGameAudio(const int16_t *pcm, size_t frames, int channels, int rate);
@@ -135,7 +190,7 @@ class Engine
 		Stats GetStats() const;
 
 	private:
-		struct Watchdog;
+		class Outlet;
 
 		Engine() = default;
 		~Engine();
@@ -162,22 +217,40 @@ class Engine
 			void MixInto(float *out, size_t count, float gain);
 		};
 
+		/** One shape's pictures: the newest one, and the encoder all its places share. */
+		struct Video
+		{
+			std::atomic<bool> wanted{false};
+			std::atomic<int> width{0};
+			std::atomic<int> height{0};
+			std::atomic<int> fps{30};
+			std::atomic<int64_t> next_capture_us{0};
+			std::mutex mutex;
+			std::vector<uint8_t> y;
+			std::vector<uint8_t> uv;
+			std::thread thread;
+			H264Encoder encoder;
+			std::string chosen_encoder;
+			/** A full picture was asked for, for somebody who just connected. */
+			bool asked_key = false;
+			/** For the places' headers, with par_mutex; null until the encoder is open. */
+			AVCodecParameters *par = nullptr;
+			std::atomic<bool> no_encoder{false};
+		};
+
 		void Main();
-		bool Connect(std::string *error);
-		void RunLive();
-		void Disconnect(bool graceful);
-		bool OpenVideoEncoder(std::string *error);
+		void VideoMain(int shape);
+		bool OpenVideoEncoder(int shape);
 		bool OpenAudioEncoder(std::string *error);
-		void EncodeVideo(int64_t index);
+		void EncodeVideo(int shape, int64_t index);
 		void EncodeAudio(int64_t first_sample);
-		void Drain(AVCodecContext *ctx, AVStream *stream);
-		void Queue(AVPacket *pkt);
-		void SendMain();
-		int64_t BacklogMs();
-		void SetState(State state);
-		void SetError(const std::string &error);
-		void FillBlack();
-		static int InterruptCb(void *opaque);
+		void DrainVideo(int shape);
+		void DrainAudio();
+		void FillBlack(Video &v);
+		/** Starts the encoder of each shape a place wants, once. */
+		void StartWanted();
+		/** Forgets places that ended; false when none is left that may still get through. */
+		bool Tidy();
 
 		Config config;
 		std::thread thread;
@@ -185,16 +258,10 @@ class Engine
 		std::atomic<bool> stop{false};
 		std::mutex wait_mutex;
 		std::condition_variable wait_cv;
+		/** The clock of both pictures and the sound. */
+		int64_t t0_us = 0;
 
-		// pictures
-		std::atomic<int> width{1280};
-		std::atomic<int> height{720};
-		std::atomic<int> fps{30};
-		std::atomic<int64_t> next_capture_us{0};
-		std::mutex video_mutex;
-		std::vector<uint8_t> video_y;
-		std::vector<uint8_t> video_uv;
-		bool have_video = false;
+		Video video[kShapes];
 
 		// sound
 		std::mutex audio_mutex;
@@ -209,34 +276,24 @@ class Engine
 		std::atomic<int> voices_level{100};
 		std::atomic<int> mic_level{100};
 		std::vector<float> mix_buf;
-
-		// the connection, only touched by the encoder thread (and the sender while it runs)
-		AVFormatContext *out = nullptr;
-		H264Encoder encoder;
 		AVCodecContext *actx = nullptr;
-		AVStream *vstream = nullptr;
-		AVStream *astream = nullptr;
 		AVFrame *aframe = nullptr;
-		std::string chosen_encoder;
-		std::atomic<bool> abort_io{false};
-		std::atomic<bool> connection_lost{false};
+		AVCodecParameters *apar = nullptr;
+		std::mutex par_mutex;
 
-		// what waits to be sent
-		std::thread sender;
-		std::mutex send_mutex;
-		std::condition_variable send_cv;
-		std::deque<AVPacket *> send_queue;
-		int64_t queued_bytes = 0;
-		bool sender_done = false;
-		bool sender_exited = false;
+		// the places
+		mutable std::mutex outlets_mutex;
+		std::vector<std::shared_ptr<Outlet>> outlets;
 
 		// numbers for the player
+		std::atomic<uint64_t> frames{0};
+		std::atomic<uint64_t> held_up{0};
+		std::atomic<int64_t> live_since_us{0};
 		mutable std::mutex stats_mutex;
-		Stats stats;
-		int64_t live_since_us = 0;
-		std::atomic<int64_t> bytes_sent{0};
-		int64_t rate_window_us = 0;
-		int64_t rate_window_bytes = 0;
+		State ended = State::Off;
+		std::string ended_error;
+		std::vector<PlaceStats> ended_places;
+		std::string encoder_name;
 };
 
 const char *StateName(State state);

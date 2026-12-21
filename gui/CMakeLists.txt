@@ -648,6 +648,11 @@ if(COPLAY_ENABLE_TESTS)
 	target_compile_definitions(cliprender-test PRIVATE FIXTURES="${CMAKE_SOURCE_DIR}/test/fixtures")
 	target_link_libraries(cliprender-test coplay FFMPEG::avcodec FFMPEG::avformat FFMPEG::avutil Qt::Core Qt::Gui Qt::Qml Qt::Svg)
 	set_target_properties(cliprender-test PROPERTIES AUTORCC ON)
+	# Going live to several places (test/livestream.cpp), against RTMP servers of its own in the same process
+	add_executable(livestream-test "${CMAKE_SOURCE_DIR}/test/livestream.cpp" include/livestream.h src/livestream.cpp
+		include/h264encoder.h src/h264encoder.cpp)
+	target_include_directories(livestream-test PRIVATE include)
+	target_link_libraries(livestream-test FFMPEG::avcodec FFMPEG::avformat FFMPEG::avutil Qt::Core)
 	# Clips in the app (test/clips.cpp), with stand-ins for the settings and the session (test/clips/): keeping one,
 	# the kept ones, cutting, its choices, its video, in Qt's own test folders
 	add_executable(clips-test "${CMAKE_SOURCE_DIR}/test/clips.cpp" "${CMAKE_SOURCE_DIR}/test/clips/streamsession.h"
