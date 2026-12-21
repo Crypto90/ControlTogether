@@ -2990,6 +2990,8 @@ function playersNow() {
     watching: !p.host && (!p.canControl || s.mixMode === P.MIX_HOST_ONLY),
     keyMouse: (p.flags & P.PARTICIPANT_KEY_MOUSE) !== 0,
     supporter: (p.flags & P.PARTICIPANT_SUPPORTER) !== 0,
+    // Runs the host's viewer queue for their stream (from 1.4.2 hosts)
+    runsQueue: !!p.runsQueue,
     onlyHost: !p.host && s.mixMode === P.MIX_HOST_ONLY,
     // Each their own controller: whether the host lets this one play at all, for the player menu's line
     eachOwn: s.mixMode === P.MIX_EACH_OWN,

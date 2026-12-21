@@ -1932,6 +1932,11 @@
   background: rgba(14, 165, 233, 0.92);
 }
 
+/* Runs the host's viewer queue for their stream */
+.ptag.queue {
+  background: rgba(167, 123, 255, 0.92);
+}
+
 .ptag.keymouse {
   background: rgba(99, 102, 241, 0.92);
 }

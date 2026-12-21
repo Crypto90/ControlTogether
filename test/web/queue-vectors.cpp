@@ -3,7 +3,7 @@
 // Writes with coplay's own code (coplay/src/protocol.cpp) what a streamer's viewer queue adds to the
 // protocol (docs/viewer-queue.md): a Hello with the queue's one-time ticket, alone and after a supporter's
 // proof and what they wear, and session states with the guest's own rights, with and without what
-// players wear and the desktop before them, as JSON. The browser page writes and reads the same in
+// players wear and the desktop before them, and who runs the host's queue (from 1.4.2), as JSON. The browser page writes and reads the same in
 // JavaScript (web/js/proto.js helloFrame, readState); test/web/queue.test.mjs expects the same answers.
 // Made again after a change to either side, with coplay built:
 //
@@ -53,7 +53,7 @@ static std::string HelloHex(const HelloPayload &h)
 	return Hex(out);
 }
 
-static SessionState State(bool wears, bool desktop, uint8_t rights)
+static SessionState State(bool wears, bool desktop, uint8_t rights, uint8_t queue_manager)
 {
 	SessionState s;
 	s.state_seq = 7;
@@ -66,6 +66,7 @@ static SessionState State(bool wears, bool desktop, uint8_t rights)
 	if(wears)
 		s.participants[0].wears = { "plate:royal" };
 	s.rights = rights;
+	s.queue_manager = queue_manager;
 	return s;
 }
 
@@ -86,16 +87,19 @@ int main()
 	std::printf("  \"helloSupporterTicket\": \"%s\",\n", HelloHex(supporter).c_str());
 	std::printf("  \"helloPlain\": \"%s\",\n", HelloHex(Hello()).c_str());
 	std::printf("  \"states\": [\n");
-	struct Case { bool wears; bool desktop; uint8_t rights; };
-	const Case cases[] = { { false, false, kRightNoCamera | kRightFromQueue }, { true, true, kRightNoChat },
-		{ true, false, kRightNoCamera | kRightNoChat | kRightFromQueue }, { false, false, 0 } };
-	for(size_t i = 0; i < 4; i++)
+	struct Case { bool wears; bool desktop; uint8_t rights; uint8_t queue_manager; };
+	const Case cases[] = { { false, false, kRightNoCamera | kRightFromQueue, 0 }, { true, true, kRightNoChat, 0 },
+		{ true, false, kRightNoCamera | kRightNoChat | kRightFromQueue, 0 }, { false, false, 0, 0 },
+		{ false, false, 0, 1 }, { true, true, kRightNoChat, 2 } };
+	const size_t count = sizeof(cases) / sizeof(cases[0]);
+	for(size_t i = 0; i < count; i++)
 	{
 		std::vector<uint8_t> out;
 		ByteWriter w(out);
-		WriteSessionState(w, State(cases[i].wears, cases[i].desktop, cases[i].rights));
-		std::printf("    {\"rights\": %u, \"desktop\": %s, \"plate\": \"%s\", \"hex\": \"%s\"}%s\n", cases[i].rights,
-			cases[i].desktop ? "true" : "false", cases[i].wears ? "royal" : "", Hex(out).c_str(), i < 3 ? "," : "");
+		WriteSessionState(w, State(cases[i].wears, cases[i].desktop, cases[i].rights, cases[i].queue_manager));
+		std::printf("    {\"rights\": %u, \"desktop\": %s, \"plate\": \"%s\", \"queueManager\": %u, \"hex\": \"%s\"}%s\n",
+			cases[i].rights, cases[i].desktop ? "true" : "false", cases[i].wears ? "royal" : "", cases[i].queue_manager,
+			Hex(out).c_str(), i + 1 < count ? "," : "");
 	}
 	std::printf("  ]\n}\n");
 	return 0;

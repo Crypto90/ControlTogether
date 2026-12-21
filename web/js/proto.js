@@ -735,6 +735,9 @@ export function readState(payload) {
       // What the host does not let us do (from 1.4.1): webcam, chat, and whether we came from its queue
       if (r.ok && r.remaining > 0) s.rights = r.u8();
       if (!r.ok) s.rights = 0;
+      // Who runs the host's viewer queue for their stream (from 1.4.2), 0 the host itself
+      if (r.ok && r.remaining > 0) s.queueManager = r.u8();
+      if (!r.ok) s.queueManager = 0;
       return finishState(s);
     }
   }
@@ -749,7 +752,9 @@ export function readState(payload) {
 function finishState(s) {
   s.desktop = !!s.desktop;
   s.rights = s.rights | 0;
+  s.queueManager = s.queueManager | 0;
   for (const p of s.participants) {
+    p.runsQueue = s.queueManager !== 0 && p.slot === s.queueManager;
     if (!Array.isArray(p.wears)) p.wears = [];
     p.plate = wornOf(p.wears, 'plate');
     p.entrance = wornOf(p.wears, 'entrance');
