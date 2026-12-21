@@ -175,7 +175,7 @@ Window {
                     text: row.e.name || ""
                     elide: Text.ElideRight
                     Layout.maximumWidth: 180
-                    font.pixelSize: 14.5
+                    font.pixelSize: 14
                     font.weight: Font.ExtraBold
                     color: C.Theme.text
                 }
@@ -203,7 +203,7 @@ Window {
                 Layout.fillWidth: true
                 text: win.about(row.e)
                 elide: Text.ElideRight
-                font.pixelSize: 11.5
+                font.pixelSize: 12
                 font.weight: Font.DemiBold
                 color: row.e.state === "playing" && row.e.away ? C.Theme.wait
                      : row.e.ready || row.e.state === "playing" ? "#9ce9c8" : "#f3cf86"
@@ -301,7 +301,7 @@ Window {
                     anchors.margins: 9
                     anchors.leftMargin: 12
                     wrapMode: Text.WordWrap
-                    font.pixelSize: 12.5
+                    font.pixelSize: 13
                     font.weight: Font.DemiBold
                     color: win.q.allowed ? "#bff3dd" : "#f6d28d"
                     text: win.q.error ? win.q.error
@@ -402,7 +402,7 @@ Window {
                                     Layout.fillWidth: true
                                     wrapMode: Text.WordWrap
                                     text: qsTr("What each one gets; a change here goes to all at once. In the lists, a click changes it for one.")
-                                    font.pixelSize: 11.5
+                                    font.pixelSize: 12
                                     color: C.Theme.textDim
                                 }
                             }
@@ -414,7 +414,7 @@ Window {
                                     Text {
                                         Layout.alignment: Qt.AlignHCenter
                                         text: parent.modelData.title
-                                        font.pixelSize: 10.5
+                                        font.pixelSize: 11
                                         font.weight: Font.Bold
                                         color: C.Theme.textDim
                                     }
@@ -462,7 +462,7 @@ Window {
                                 visible: win.playing.length === 0
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
-                                font.pixelSize: 12.5
+                                font.pixelSize: 13
                                 color: C.Theme.textDim
                                 text: win.line.length === 0 ? qsTr("Nobody yet. As soon as somebody is in line, they are called.")
                                                             : qsTr("Calling the first ones…")
@@ -489,7 +489,7 @@ Window {
                                 Text {
                                     Layout.fillWidth: true
                                     wrapMode: Text.WordWrap
-                                    font.pixelSize: 11.5
+                                    font.pixelSize: 12
                                     color: C.Theme.textDim
                                     text: Chiaki.settings.queueKeyText ? qsTr("Or press %1, or a Stream Deck button").arg(Chiaki.settings.queueKeyText)
                                                                        : qsTr("Or a Stream Deck button")
@@ -530,7 +530,7 @@ Window {
                                 visible: win.line.length === 0
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
-                                font.pixelSize: 12.5
+                                font.pixelSize: 13
                                 color: C.Theme.textDim
                                 text: qsTr("Nobody waits. Put the link on your stream.")
                             }
@@ -557,7 +557,7 @@ Window {
                             Text {
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
-                                font.pixelSize: 11.5
+                                font.pixelSize: 12
                                 color: C.Theme.textDim
                                 text: (win.q.seats || 1) > 4
                                       ? qsTr("Many games only see 4 controllers. On a console, everybody plays on the one controller.")
@@ -584,7 +584,7 @@ Window {
                         Text {
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
-                            font.pixelSize: 11.5
+                            font.pixelSize: 12
                             color: C.Theme.textDim
                             text: (win.q.turnMinutes || 0) === 0 ? qsTr("No limit: until you press Round over, for whole rounds of a game.")
                                                                  : qsTr("The round ends by itself; Round over ends it sooner.")
@@ -630,7 +630,7 @@ Window {
                             Text {
                                 Layout.fillWidth: true
                                 wrapMode: Text.WordWrap
-                                font.pixelSize: 11.5
+                                font.pixelSize: 12
                                 color: C.Theme.textDim
                                 text: qsTr("Works while the game or another program is in front, only while the queue is on")
                             }

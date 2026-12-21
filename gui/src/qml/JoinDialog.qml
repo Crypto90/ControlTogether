@@ -887,7 +887,7 @@ FocusScope {
                         visible: !queueCard.over
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: 12.5
+                        font.pixelSize: 13
                         color: C.Theme.textDim
                         text: (queueCard.q.twitch ? qsTr("In line as %1, proven by Twitch chat.").arg(queueCard.q.name)
                                                   : queueCard.q.onlyTwitch ? qsTr("Only viewers with a Twitch name get a turn: type the code in the chat.")
@@ -898,7 +898,7 @@ FocusScope {
                         visible: !queueCard.over && ((queueCard.q.playing || []).length > 0 || (queueCard.q.next || []).length > 0)
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: 12.5
+                        font.pixelSize: 13
                         color: C.Theme.textSoft
                         text: qsTr("Playing: %1").arg((queueCard.q.playing || []).join(", ") || "–") + "   ·   "
                               + qsTr("Next: %1").arg((queueCard.q.next || []).join(", ") || "–")
@@ -907,7 +907,7 @@ FocusScope {
                         visible: !queueCard.over && !!queueCard.q.rights
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: 12.5
+                        font.pixelSize: 13
                         color: C.Theme.textDim
                         readonly property string r: queueCard.q.rights || "---"
                         text: qsTr("While you play: microphone %1, webcam %2, chat %3.")
@@ -919,7 +919,7 @@ FocusScope {
                         visible: !!queueCard.q.error && !queueCard.over
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
-                        font.pixelSize: 12.5
+                        font.pixelSize: 13
                         color: C.Theme.wait
                         text: queueCard.q.error || ""
                     }
