@@ -818,7 +818,7 @@ Item {
         readonly property bool sceneUp: !!Chiaki.scenes && Chiaki.scenes.shown !== "game"
         /** A Twitch alert is up: it goes on top of whatever the stream shows. */
         readonly property bool alertUp: !!Chiaki.alerts && !!Chiaki.alerts.current.kind
-        active: Chiaki.live.live && !useSeparateMenuWindow && (!!Chiaki.live.values.overlays || sceneUp || alertUp)
+        active: Chiaki.live.live && Chiaki.live.wide && !useSeparateMenuWindow && (!!Chiaki.live.values.overlays || sceneUp || alertUp)
         onSceneUpChanged: if (active) Chiaki.window.setLiveScene(sceneUp)
         onActiveChanged: Chiaki.window.setLiveScene(active && sceneUp)
         sourceComponent: Component {
@@ -872,6 +872,44 @@ Item {
                     opacity: 0.01
                     Component.onCompleted: Chiaki.window.setLiveOverlay(liveTexture)
                     Component.onDestruction: Chiaki.window.setLiveOverlay(null)
+                }
+            }
+        }
+    }
+
+    // The upright picture of the stream (TikTok, YouTube Shorts), the same way: its own display,
+    // scenes and alerts (UprightStage.qml), while a place takes one. It also says where the game goes.
+    Loader {
+        id: uprightOverlayLoader
+        anchors.fill: parent
+        readonly property bool sceneUp: liveOverlayLoader.sceneUp
+        active: Chiaki.live.live && Chiaki.live.upright && !useSeparateMenuWindow
+        onSceneUpChanged: if (active) Chiaki.window.setLiveScene(sceneUp, true)
+        onActiveChanged: Chiaki.window.setLiveScene(active && sceneUp, true)
+        sourceComponent: Component {
+            Item {
+                UprightStage {
+                    id: uprightCanvas
+                    scene: Chiaki.scenes ? Chiaki.scenes.shown : "game"
+                    enabled: false
+                }
+
+                ShaderEffectSource {
+                    id: uprightTexture
+                    sourceItem: uprightCanvas
+                    hideSource: true
+                    live: true
+                    recursive: false
+                    textureSize: Chiaki.live.uprightSize
+                    format: ShaderEffectSource.RGBA8
+                    // As above: one pixel that nobody can make out, beside the wide one's
+                    x: parent.width - 2
+                    y: parent.height - 1
+                    width: 1
+                    height: 1
+                    opacity: 0.01
+                    Component.onCompleted: Chiaki.window.setLiveOverlay(uprightTexture, true)
+                    Component.onDestruction: Chiaki.window.setLiveOverlay(null, true)
                 }
             }
         }

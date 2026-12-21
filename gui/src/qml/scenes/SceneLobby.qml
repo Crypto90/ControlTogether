@@ -27,6 +27,8 @@ Item {
 
     /** The StreamScene this is drawn in: its colours, fonts and data. */
     required property var scene
+    /** In the upright picture: on that scene's ground, its head in large words for a phone. */
+    property bool upright: false
 
     readonly property var players: scene.players.slice(0, 17)
     /** A small window: a smaller head, no line at the foot. */
@@ -258,6 +260,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
+        visible: !lobby.upright
         color: scene.ground
 
         Canvas {
@@ -298,15 +301,39 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.leftMargin: lobby.compact ? 32 : 56
-        anchors.rightMargin: lobby.compact ? 32 : 56
-        anchors.topMargin: lobby.compact ? 24 : 36
-        anchors.bottomMargin: lobby.compact ? 24 : 36
+        anchors.leftMargin: lobby.upright ? 0 : lobby.compact ? 32 : 56
+        anchors.rightMargin: lobby.upright ? 0 : lobby.compact ? 32 : 56
+        anchors.topMargin: lobby.upright ? 0 : lobby.compact ? 24 : 36
+        anchors.bottomMargin: lobby.upright ? 0 : lobby.compact ? 24 : 36
         spacing: lobby.compact ? 18 : 24
 
         // ------------------------------------------------------------ the head
 
+        RowLayout {
+            visible: lobby.upright
+            Layout.fillWidth: true
+            spacing: 24
+
+            T {
+                Layout.maximumWidth: lobby.width * 0.72
+                text: scene.heading(scene.texts.lobby_title)
+                font.pixelSize: 58 * scene.faceSize
+                font.weight: scene.faceOn ? scene.face.weight : Font.ExtraBold
+                font.family: scene.faceOn ? scene.face.family : scene.family
+                font.letterSpacing: scene.faceOn ? scene.face.tracking : 0
+            }
+
+            T {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignBaseline
+                text: scene.texts.lobby_line || ""
+                color: scene.soft
+                font.pixelSize: 34
+            }
+        }
+
         Rectangle {
+            visible: !lobby.upright
             Layout.fillWidth: true
             Layout.preferredHeight: headRow.implicitHeight + (lobby.compact ? 24 : 28)
             radius: lobby.compact ? 20 : 24

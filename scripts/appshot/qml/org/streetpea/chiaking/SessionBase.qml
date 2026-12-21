@@ -63,6 +63,7 @@ QtObject {
     property int coplayMixMode: 0
     property var coplayControl: ({})
     property string coplayRoomLink: ""
+    property var coplayQueue: ({})
     property string coplayRoomCode: ""
     property int coplayMaxGuests: 0
     property int coplayMaxGuestsLimit: 0
@@ -170,6 +171,15 @@ QtObject {
     function coplayMusicChoose() { return undefined; }
     function coplaySetMusicJam() { return false; }
     function coplaySetSilenced() { return undefined; }
+    function coplaySetCamBlocked() { return undefined; }
+    function coplaySetChatBlocked() { return undefined; }
+    function coplayQueueOn() { return undefined; }
+    function coplayQueueSet() { return undefined; }
+    function coplayQueueRoundOver() { return undefined; }
+    function coplayQueueKeepRound() { return undefined; }
+    function coplayQueueRemove() { return undefined; }
+    function coplayQueueOwn() { return undefined; }
+    function coplayQueueManager() { return undefined; }
     function coplayPadStates() { return ({}); }
     function coplayPressLook() { return undefined; }
     function coplayOwnPlayer() { return ({}); }

@@ -55,6 +55,8 @@ def kind(cpp_type):
         return "var", "({})"
     if t.endswith("*"):
         return "var", "null"
+    if t == "QSize":
+        return "size", "Qt.size(0, 0)"
     if t == "QVariant":
         return "var", "undefined"
     if t == "QColor":

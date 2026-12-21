@@ -33,6 +33,8 @@ QtObject {
     property string streamStatsKeyText: ""
     property string clipKey: ""
     property string clipKeyText: ""
+    property string queueKey: ""
+    property string queueKeyText: ""
     property bool streamerMode: false
     property string introState: ""
     property bool introSound: false

@@ -36,6 +36,10 @@ Item {
     /** False: holds still at `clock`, as set from outside (for still pictures of a moment). */
     property bool moving: true
     readonly property bool up: !!a.kind
+    /** The card as it is drawn, for who places it elsewhere than on a wide picture (UprightStage.qml). */
+    readonly property real cardWidth: card.width * (engine ? big : 1)
+    readonly property real cardHeight: card.height * (engine ? big : 1)
+    readonly property real cardTop: card.y
 
     /** How the cards look and move: the look's, or the app's own (LiveAlerts style). */
     readonly property var style: Chiaki.alerts ? (Chiaki.alerts.style || ({})) : ({})

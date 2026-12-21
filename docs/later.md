@@ -2,6 +2,20 @@
 
 Ideas that are agreed on but not scheduled yet.
 
+## An upright overlay for OBS
+
+Wanted on 2026-12-21. The app streams an upright picture of its own since 1.4.3 (`docs/live-streaming.md`): the
+people with their webcams and controllers, the viewer queue's card, the stream scenes and the alerts, kept out of
+what TikTok and YouTube lay over a stream. Who streams with OBS gets the wide pages only (`gui/res/overlay`). What it
+would be: the same pages standing upright, 1080 x 1920, at addresses of their own for a vertical canvas in OBS
+(the Aitum Vertical plugin), with
+
+- the display (`/`), the scenes (`/scene`) and the alerts (`/alerts`) upright, laid out by the shared
+  `web/js/live/uprightlayout.js`, and the looks' upright spots;
+- the same switches as the app's upright picture (layout, webcams, controllers, queue, alerts), entrances and emotes
+  too, and arrange mode;
+- both canvases changing scenes at the same moment, as they do in the app.
+
 ## Joining without opening router ports
 
 Hole punching through a meeting point is done (version 0.1.3,

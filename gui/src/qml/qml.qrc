@@ -109,6 +109,10 @@
     <file>scenes/StreamScene.qml</file>
     <file>scenes/SceneLobby.qml</file>
     <file>scenes/LobbyLayout.js</file>
+    <file>scenes/QrCode.qml</file>
+    <file>scenes/UprightHud.qml</file>
+    <file>scenes/UprightStage.qml</file>
+    <file>scenes/UprightLayout.js</file>
     <file>scenes/StreamAlert.qml</file>
     <file>scenes/AlertMotion.js</file>
     <file>scenes/TwitchLayer.qml</file>

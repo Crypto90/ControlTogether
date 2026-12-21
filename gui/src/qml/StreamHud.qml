@@ -189,7 +189,10 @@ Item {
     }
 
     // A guest only gets the others' inputs when it asks for them
-    readonly property bool needInputs: wantPads || Chiaki.settings.overlayEnabled
+    readonly property bool needInputs: wantPads || Chiaki.settings.overlayEnabled || uprightPads
+    // The upright picture of a live stream shows everybody's controller, whatever the display on screen has
+    readonly property bool uprightPads: Chiaki.live.live && Chiaki.live.upright && Chiaki.live.values.upright_controllers !== false
+                                        && Chiaki.live.values.upright_layout !== "game"
     // The display on screen asks for them; the stream's copy goes by what that one gets
     onNeedInputsChanged: if (session && !broadcast) session.coplaySetWantInputs(needInputs)
     onSessionChanged: if (session && !broadcast) session.coplaySetWantInputs(needInputs)

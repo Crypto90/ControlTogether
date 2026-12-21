@@ -1,0 +1,67 @@
+import QtQuick
+
+import org.streetpea.chiaking
+
+import "UprightLayout.js" as Layout
+
+// Everything the app lays over the game in the upright picture of the live stream (docs/live-streaming.md),
+// 1080 x 1920: the people and the queue's card (UprightHud.qml), or a stream scene standing upright, and the
+// Twitch alerts on top. The wide picture has its own (StreamView.qml); both change scenes at the same moment.
+Item {
+    id: stage
+
+    /** The scene that shows, "game" for none. */
+    property string scene: "game"
+    readonly property bool sceneUp: scene.length > 0 && scene !== "game"
+    /** The settings page's picture of it: people of its own, no alerts, and nothing is told to the app. */
+    property bool preview: false
+    property var previewPeople: []
+    readonly property alias lay: hud.lay
+
+    width: Layout.UPRIGHT_W
+    height: Layout.UPRIGHT_H
+
+    UprightHud {
+        id: hud
+        visible: !stage.sceneUp
+        playing: !stage.sceneUp
+        preview: stage.preview
+        previewPeople: stage.previewPeople
+    }
+
+    Loader {
+        active: stage.sceneUp
+        sourceComponent: StreamScene {
+            upright: true
+            scene: stage.scene
+            enabled: false
+        }
+    }
+
+    // An alert comes at the top of the game, larger than on the wide picture (this one is watched on a phone), but
+    // never so large that the chat would cover it
+    Item {
+        id: alertPlace
+        readonly property var at: stage.sceneUp ? ({ x: Layout.UPRIGHT_W / 2, y: Layout.UPRIGHT_TOP + 20, w: 860 }) : hud.lay.alert
+        readonly property real from: stage.sceneUp ? 0 : hud.lay.game.y
+        y: from
+        width: parent.width
+        height: parent.height - from
+        clip: true
+        visible: !stage.preview && Chiaki.live.values.upright_alerts !== false
+
+        Loader {
+            active: alertPlace.visible
+            sourceComponent: StreamAlert {
+                id: alert
+                readonly property real room: Layout.UPRIGHT_CHAT - alertPlace.at.y
+                readonly property real fit: Math.max(0.6, Math.min(1.35, alertPlace.at.w / Math.max(1, cardWidth), room / Math.max(1, cardHeight)))
+                x: alertPlace.at.x - 960 * fit
+                y: alertPlace.at.y - alertPlace.from - cardTop * fit
+                scale: fit
+                transformOrigin: Item.TopLeft
+                enabled: false
+            }
+        }
+    }
+}

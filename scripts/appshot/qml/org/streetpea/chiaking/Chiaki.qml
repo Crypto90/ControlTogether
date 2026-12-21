@@ -138,7 +138,7 @@ BackendBase {
         const arg = Qt.application.arguments.find((a) => String(a).startsWith("page="));
         return arg ? String(arg).slice(5) : "start";
     }
-    readonly property bool inSession: page.startsWith("stream")
+    readonly property bool inSession: page.startsWith("upright:") || page.startsWith("stream")
     // A new installation: no name, no console (start:new, host:new), or one found and not registered yet
     // (start:found, host:found, regist); and the room with nobody in it yet (stream-first, stream-unreached)
     readonly property bool fresh: /:(new|found)$|^regist/.test(page)
@@ -196,6 +196,11 @@ BackendBase {
     session: inSession ? demoSession : null
     // the display lies in the stream window's own scene, as with the Vulkan renderer
     hudInline: true
+    // upright:<what>:<people>: as many as asked for, the four of them over again
+    readonly property int crowd: page.startsWith("upright:") ? Number(page.split(":")[2]) || 4 : 4
+    readonly property var uprightPlayers: Array.from({ length: crowd }, (_, i) => Object.assign({}, players[i % 4],
+        { slot: i, name: i < 4 ? players[i].name : ["Sam", "Ravi", "Lena", "Jo", "Kim", "Toni", "Robin", "Alexandra", "Noa", "Luca", "Charlie", "Max", "Finn"][i - 4],
+          you: i === 0, host: i === 0 }))
     readonly property var demoSession: SessionBase {
         connected: true
         // Emotes: the free pack only (Neon Nights shows as a pack to try)
@@ -262,7 +267,7 @@ BackendBase {
         coplayRoomTitle: chiaki.gcEvening ? "Co-op night" : "Late night boss practice"
         coplayTalking: ({ "1": true })
         coplayCamSerial: 1
-        coplayPlayers: chiaki.alone ? [chiaki.players[0]] : chiaki.players
+        coplayPlayers: chiaki.alone ? [chiaki.players[0]] : chiaki.page.startsWith("upright:") ? chiaki.uprightPlayers : chiaki.players
         nickname: chiaki.gcEvening ? "Steam Machine" : "PS5 Living Room"
         host: chiaki.gcEvening ? "192.168.1.34" : "192.168.1.20"
         measuredBitrate: chiaki.gcEvening ? 38.4 : 15.2
@@ -364,13 +369,30 @@ BackendBase {
     live: LiveBase {
         state: chiaki.onAir ? "live" : "off"
         live: chiaki.onAir
-        server: "Twitch"
-        keySaved: true
+        // where Alex streams: Twitch, wide, and TikTok, upright; a YouTube switched off
+        readonly property var all: [
+            { id: "twitch", service: "twitch", name: "Twitch", on: true, shape: "wide", server: "", keySaved: true, keyAt: 1766000000000, missing: "" },
+            { id: "tiktok", service: "tiktok", name: "TikTok", on: true, shape: "upright", server: "rtmps://push.example.com/live", keySaved: true, keyAt: 1766260000000, missing: "" },
+            { id: "youtube", service: "youtube", name: "YouTube", on: false, shape: "wide", server: "rtmps://a.rtmps.youtube.com/live2", keySaved: false, keyAt: 0, missing: "Needs its stream key" }
+        ]
+        places: all
+        where: "Twitch and TikTok"
+        wide: true
+        upright: true
+        upload: 10320
+        placeStates: chiaki.onAir ? ({ twitch: { state: "live", error: "", kbps: 6160, seconds: 8045, dropped: 0, reconnects: 0 },
+                                       tiktok: { state: "live", error: "", kbps: 4160, seconds: 7980, dropped: 0, reconnects: 0 } }) : ({})
         keyStore: "the macOS keychain"
+        streamSize: Qt.size(1920, 1080)
+        uprightSize: Qt.size(1080, 1920)
         defaultKbps: 6000
+        uprightDefaultKbps: 4000
         stats: chiaki.onAir ? ({ kbps: 6000, frames: 480300, dropped: 0, seconds: 8045, reconnects: 0, encoder: "VideoToolbox" }) : ({})
         // livecontroller.cpp's values, at 1080p and 60 frames a second
-        values: ({ service: "twitch", server: "", quality: "1080p60", video_kbps: 6000, voices: true,
+        readonly property string layout: chiaki.page.startsWith("upright:") ? (chiaki.page.split(":")[3] || "friends") : "friends"
+        values: ({ quality: "1080p60", video_kbps: 0, voices: true, upright_quality: "1080p30", upright_kbps: 0,
+                   upright_layout: layout, upright_webcams: true, upright_controllers: true, upright_alerts: true, upright_queue: true,
+                   upright_clear: true, upright_x: 50, upright_y: 50, upright_zoom: 100,
                    // on the Twitch picture the display stays off the stream, whose own copy would stand in front
                    overlays: !chiaki.onAir,
                    own_mic: true, game_level: 100, voices_level: 80, mic_level: 100, leave_me_out: false })
@@ -381,7 +403,7 @@ BackendBase {
     scenes: ScenesBase {
         current: "game"
         shown: "game"
-        data: chiaki.page.startsWith("scene:") ? chiaki.sceneData : ({})
+        data: chiaki.page.startsWith("scene:") || chiaki.page.startsWith("upright:") ? chiaki.sceneData : ({})
     }
     readonly property var sceneData: {
         const who = (slot, name, extra) => Object.assign({ slot: slot, name: name, initial: name[0], host: slot === 0,
