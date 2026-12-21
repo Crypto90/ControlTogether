@@ -172,6 +172,46 @@ void ct_live_set_encoder(const char *name);
 /* The app's decoder of the game picture (video_frame) needs a key frame: asks the session that plays for one. */
 void ct_live_want_game_keyframe(void);
 
+/*
+ * Where the game goes in a picture, as an upright stage page says it ({type:'upright-game'},
+ * web/js/live/bridge.js): its place in parts of the picture, from the top left. `whole`: all of it, as large as
+ * fits there; else it fills the place and is cut: `fx`, `fy` (parts of the game) the middle of what shows, held
+ * inside the game, `zoom` (1..2) how much closer. `blurred`: the same picture under everything, cut to fill the
+ * picture around its middle, blurred and darker; else black. ct_live_game_wide() is the wide picture's: whole,
+ * black where the shapes differ; ct_live_game_behind() is that copy's cut.
+ */
+typedef struct ct_live_game
+{
+	float x, y, w, h;
+	int whole;
+	int blurred;
+	float zoom, fx, fy;
+} ct_live_game;
+void ct_live_game_wide(ct_live_game *out);
+void ct_live_game_behind(ct_live_game *out);
+/* What that comes to: the part of the game that shows and where, each in parts of the game and of the picture, from the top left. */
+typedef struct ct_live_cut
+{
+	float sx, sy, sw, sh;
+	float x, y, w, h;
+} ct_live_cut;
+void ct_live_game_cut(const ct_live_game *game, int picture_width, int picture_height, int game_width, int game_height, ct_live_cut *out);
+
+/*
+ * The game drawn with OpenGL ES 2, for an app whose decoder draws into an external texture (Android's
+ * SurfaceTexture, with its matrix): everything on the thread of one context, `get_proc` that context's functions.
+ * ct_live_gl_draw() fills the framebuffer bound now (`width` x `height`); `transfer` is ct_video_color's (16 PQ,
+ * 18 HLG: the game is mapped to the stream's ordinary colours). ct_live_gl_still(): all of the game as RGBA, the
+ * top row first. ct_live_gl_new() returns null, the others 0, where this OpenGL ES cannot.
+ */
+typedef struct ct_live_gl ct_live_gl;
+ct_live_gl *ct_live_gl_new(void *(*get_proc)(const char *name));
+void ct_live_gl_free(ct_live_gl *gl);
+int ct_live_gl_draw(ct_live_gl *gl, unsigned texture, const float matrix[16], int game_width, int game_height, int transfer,
+	const ct_live_game *game, int width, int height);
+int ct_live_gl_still(ct_live_gl *gl, unsigned texture, const float matrix[16], int game_width, int game_height, int transfer,
+	uint8_t *rgba, int width, int height);
+
 /* Sound for the mix: interleaved 16-bit, any rate from 8 kHz (resampled to 48 kHz). `slot` only for CT_LIVE_VOICE. */
 void ct_live_pcm(int part, int slot, const int16_t *pcm, size_t frames, int channels, int rate);
 /* Frames of CT_LIVE_MUSIC waiting to be mixed; a player keeps about a quarter of a second ahead. */

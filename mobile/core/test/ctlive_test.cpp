@@ -1782,6 +1782,59 @@ static void TestNobodyThere()
 	std::printf("nobody there: failed after three tries in %lld ms: done\n", static_cast<long long>(took));
 }
 
+// ---- the game in the upright picture
+
+/** Where the game goes, with the numbers of the desktop's test (test/uprightpicture.cpp): a 640 x 360 game in 540 x 960. */
+static void TestGameCut()
+{
+	const int gw = 640, gh = 360, W = 540, H = 960;
+	// What the desktop's test sees there: how far right (red) and down (green) in the game, 0 to 255; -1 outside of its place
+	auto at = [&](const ct_live_game &g, double x, double y) {
+		ct_live_cut c;
+		ct_live_game_cut(&g, W, H, gw, gh, &c);
+		const double u = (x - c.x) / c.w, v = (y - c.y) / c.h;
+		if(u < 0 || u > 1 || v < 0 || v > 1)
+			return std::pair<double, double>(-1, -1);
+		return std::pair<double, double>((c.sx + u * c.sw) * 255, (c.sy + v * c.sh) * 255);
+	};
+	auto near = [](std::pair<double, double> p, double r, double g) {
+		const bool ok = std::abs(p.first - r) <= 1.5 && std::abs(p.second - g) <= 1.5;
+		if(!ok)
+			std::printf("    is %.1f %.1f, not %.1f %.1f\n", p.first, p.second, r, g);
+		return ok;
+	};
+	ct_live_game g;
+	ct_live_game_behind(&g); // fills it, cut around the middle
+	CHECK(near(at(g, 0.5, 0.5), 128, 128));
+	CHECK(near(at(g, 0.01, 0.01), 88, 3) && near(at(g, 0.99, 0.99), 167, 252));
+	g.fx = 0; // held inside the game
+	CHECK(near(at(g, 0.01, 0.5), 1, 128) && near(at(g, 0.99, 0.5), 80, 128));
+	g.fx = g.fy = 1;
+	g.zoom = 2;
+	CHECK(near(at(g, 0.99, 0.99), 254, 254) && near(at(g, 0.01, 0.01), 215, 129));
+	// Below the webcams
+	ct_live_game_behind(&g);
+	g.y = 0.4f;
+	g.h = 0.6f;
+	CHECK(at(g, 0.5, 0.38).first < 0 && near(at(g, 0.01, 0.41), 62, 5) && near(at(g, 0.99, 0.99), 194, 252));
+	// All of it, in the middle of its place: 540 x 303.75
+	g.h = 0.35f;
+	g.whole = 1;
+	CHECK(near(at(g, 0.01, 0.575), 3, 128) && near(at(g, 0.99, 0.575), 252, 128));
+	ct_live_cut c;
+	ct_live_game_cut(&g, W, H, gw, gh, &c);
+	CHECK(std::abs(c.h * H - 303.75) < 0.1 && std::abs(c.y * H - (384 + (336 - 303.75) / 2)) < 0.1 && c.sw == 1 && c.sh == 1);
+	// The wide picture: all of a 4:3 game between black bars; a zoom under 1 is none
+	ct_live_game_wide(&g);
+	ct_live_game_cut(&g, 1280, 720, 1024, 768, &c);
+	CHECK(std::abs(c.x * 1280 - 160) < 0.1 && std::abs(c.w * 1280 - 960) < 0.1 && c.y == 0 && c.h == 1);
+	ct_live_game_behind(&g);
+	g.zoom = 0;
+	ct_live_game_cut(&g, W, H, gw, gh, &c);
+	CHECK(std::abs(c.sw * gw - 202.5) < 0.1 && c.sh == 1);
+	std::printf("the game in the upright picture: filling it, another part, closer, below the webcams, whole: done\n");
+}
+
 // ---- several places at once
 
 /** Every picture of this connection follows the one before it, the first is a key frame; only this shape's (`upright`: from 100000). */
@@ -2187,6 +2240,7 @@ int main(int argc, char **argv)
 	TestRefusedKey();
 	TestTls();
 	TestNobodyThere();
+	TestGameCut();
 	TestPlaces();
 	TestPlaceRefused();
 	TestPlaceSlow();

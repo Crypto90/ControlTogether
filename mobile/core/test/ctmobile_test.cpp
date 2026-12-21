@@ -5,6 +5,7 @@
 // ways, the controller reaching the host, rumble, a room code, leaving.
 
 #include "ctmobile.h"
+#include "ctlive.h"
 #include "ctqueue_internal.h"
 
 #include <coplay/client.h>
@@ -731,6 +732,108 @@ static bool Changes(const char *what, double apart, double least)
 	return apart >= least;
 }
 #endif
+
+/**
+ * The game in the live stream's pictures (ctlive.h ct_live_gl_*), drawn on Mesa's OpenGL ES as Android draws it: the
+ * desktop's test (test/uprightpicture.cpp) with its numbers, the wide picture, a still, and an HDR game.
+ */
+static void TestLiveGame()
+{
+#if defined(__linux__) && !defined(__ANDROID__)
+	const int W = 540, H = 960, gw = 640, gh = 360;
+	TestScreen screen;
+	if(!OpenScreen(screen, W, H))
+	{
+		CloseScreen(screen);
+		std::printf("The live stream's game: no OpenGL ES here (Mesa's EGL), its drawing is not tested\n");
+		CHECK(std::getenv("CTMOBILE_TEST_GL") == nullptr);
+		return;
+	}
+	// The game: red says how far right, green how far down, blue 128
+	std::vector<uint8_t> pixels(static_cast<size_t>(gw) * gh * 4);
+	for(int y = 0; y < gh; y++)
+		for(int x = 0; x < gw; x++)
+		{
+			uint8_t *p = &pixels[(static_cast<size_t>(y) * gw + x) * 4];
+			p[0] = static_cast<uint8_t>(x * 255 / (gw - 1));
+			p[1] = static_cast<uint8_t>(y * 255 / (gh - 1));
+			p[2] = 128;
+			p[3] = 255;
+		}
+	const unsigned texture = MakeExternal(screen, pixels, gw, gh);
+	// As a SurfaceTexture's: from the bottom left to a picture whose top row is first
+	const float tm[16] = { 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1 };
+	ct_live_gl *gl = ct_live_gl_new(screen.get_proc);
+	CHECK(texture && gl);
+	if(texture && gl)
+	{
+		auto draw = [&](const ct_live_game &g, int transfer = 1) {
+			CHECK(ct_live_gl_draw(gl, texture, tm, gw, gh, transfer, &g, W, H) == 1);
+			return ScreenRead(screen);
+		};
+		ct_live_game g;
+		ct_live_game_behind(&g);
+		auto d = draw(g);
+		CHECK(Near(ScreenAt(screen, d, 0.5, 0.5), 128, 128, 128, 4));
+		CHECK(Near(ScreenAt(screen, d, 0.01, 0.01), 88, 3, 128, 4) && Near(ScreenAt(screen, d, 0.99, 0.99), 167, 252, 128, 4));
+		g.fx = 0;
+		d = draw(g);
+		CHECK(Near(ScreenAt(screen, d, 0.01, 0.5), 2, 128, 128, 4) && Near(ScreenAt(screen, d, 0.99, 0.5), 80, 128, 128, 4));
+		g.fx = g.fy = 1;
+		g.zoom = 2;
+		d = draw(g);
+		CHECK(Near(ScreenAt(screen, d, 0.99, 0.99), 254, 254, 128, 4) && Near(ScreenAt(screen, d, 0.01, 0.01), 215, 129, 128, 4));
+		// Below the webcams, black above
+		ct_live_game_behind(&g);
+		g.y = 0.4f;
+		g.h = 0.6f;
+		d = draw(g);
+		CHECK(Near(ScreenAt(screen, d, 0.5, 0.1), 0, 0, 0, 0) && Near(ScreenAt(screen, d, 0.5, 0.38), 0, 0, 0, 0));
+		CHECK(Near(ScreenAt(screen, d, 0.01, 0.41), 62, 5, 128, 4) && Near(ScreenAt(screen, d, 0.99, 0.99), 194, 252, 128, 4));
+		// All of it, a blurred and darker copy around
+		g.h = 0.35f;
+		g.whole = 1;
+		g.blurred = 1;
+		d = draw(g);
+		CHECK(Near(ScreenAt(screen, d, 0.01, 0.575), 3, 128, 128, 4) && Near(ScreenAt(screen, d, 0.99, 0.575), 252, 128, 128, 4));
+		const auto above = ScreenAt(screen, d, 0.5, 0.1), under = ScreenAt(screen, d, 0.5, 0.95);
+		CHECK(Near(above, 54, 11, 54, 5) && Near(under, 54, 102, 54, 5)); // 42 % of 128 and of 10 % and 95 % of 255
+		int most = 0;
+		for(int row = 10; row < 300; row++)
+			most = std::max(most, std::abs(ScreenAt(screen, d, 0.5, (row + 0.5) / H)[1] - ScreenAt(screen, d, 0.5, (row + 1.5) / H)[1]));
+		CHECK(most <= 2);
+		// The wide picture's, here in an upright window: whole, black around
+		ct_live_game_wide(&g);
+		d = draw(g);
+		CHECK(Near(ScreenAt(screen, d, 0.01, 0.5), 3, 128, 128, 4) && Near(ScreenAt(screen, d, 0.5, 0.3), 0, 0, 0, 0));
+		// The scenes' still: the top row first
+		std::vector<uint8_t> still(640 * 360 * 4);
+		CHECK(ct_live_gl_still(gl, texture, tm, gw, gh, 1, still.data(), 640, 360) == 1);
+		CHECK(still[0] <= 2 && still[1] <= 2 && std::abs(still[2] - 128) <= 2 && still[(640 * 359 + 639) * 4] >= 253 && still[(640 * 359 + 639) * 4 + 1] >= 253);
+		// HDR: its white (203 nits: 58 % in PQ, 75 % in HLG) is nearly the stream's, its black stays black, nothing is over
+		for(const int transfer : { 16, 18 })
+		{
+			const int white = transfer == 16 ? 148 : 191;
+			std::vector<uint8_t> hdr(static_cast<size_t>(gw) * gh * 4, 255);
+			for(int y = 0; y < gh; y++)
+				for(int x = 0; x < gw; x++)
+					for(int c = 0; c < 3; c++)
+						hdr[(static_cast<size_t>(y) * gw + x) * 4 + c] = static_cast<uint8_t>(x < gw / 3 ? 0 : x < gw * 2 / 3 ? white : 255);
+			const unsigned t = MakeExternal(screen, hdr, gw, gh);
+			CHECK(t && ct_live_gl_draw(gl, t, tm, gw, gh, transfer, &g, W, H) == 1);
+			d = ScreenRead(screen);
+			CHECK(Near(ScreenAt(screen, d, 0.1, 0.5), 0, 0, 0, 2) && Near(ScreenAt(screen, d, 0.5, 0.5), 242, 242, 242, 8)
+				&& Near(ScreenAt(screen, d, 0.9, 0.5), 255, 255, 255, 3));
+		}
+		d = draw(g);
+		CHECK(Near(ScreenAt(screen, d, 0.5, 0.5), 128, 128, 128, 4)); // and an ordinary one again
+	}
+	if(gl)
+		ct_live_gl_free(gl);
+	CloseScreen(screen);
+	std::printf("The live stream's game: drawn on OpenGL ES, wide and upright, blurred behind, a still, HDR: done\n");
+#endif
+}
 
 /**
  * Settings › Picture › Rendering and Your screen: when the picture goes to the screen directly, what
@@ -3310,6 +3413,7 @@ int main(int argc, char **argv)
 		return failures ? 1 : 0;
 	}
 	TestVideoColour();
+	TestLiveGame();
 	TestRender();
 	PadExtras();
 	GuestExtras();
