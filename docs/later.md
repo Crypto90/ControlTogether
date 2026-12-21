@@ -16,6 +16,23 @@ would be: the same pages standing upright, 1080 x 1920, at addresses of their ow
   too, and arrange mode;
 - both canvases changing scenes at the same moment, as they do in the app.
 
+## Alerts for what happens on TikTok
+
+Wanted on 2026-12-21. Since 1.4.3 each kind of alert says which picture it shows on, so TikTok's gifts, follows,
+likes, shares and subscriptions could come up on the upright picture alone. TikTok has no official way to read a
+live's events. What there is:
+
+- **TikFinity's desktop app** (tikfinity.zerody.one, free, not TikTok's own) hands every event of the streamer's
+  own live to other programs on the same computer, through a WebSocket they document
+  (<https://tikfinity.zerody.one/tiktok/dapi>). The app would only listen to it, while it runs: no login and no
+  key in ControlTogether. For computers; a phone cannot reach it.
+- Libraries that read TikTok's own page protocol (TikTok-Live-Connector and its kin) say themselves that they are
+  reverse engineered and not made for production: not for us.
+
+To do: five kinds with their own switch, sound, time and minimum (gifts by coins), on the upright picture at first,
+their Test, their drawing in every look (`LiveAlerts`, `web/js/live/alerts.js` for the shared parts), and a try with
+a real live.
+
 ## Joining without opening router ports
 
 Hole punching through a meeting point is done (version 0.1.3,

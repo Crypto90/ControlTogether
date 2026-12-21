@@ -231,8 +231,8 @@ Guests need **no console and no account**. The invite contains the host's addres
   </tr>
   <tr>
     <td width="50%">
-      <h3>🔴 Go live on Twitch, without OBS</h3>
-      Press <b>Go live</b> in the stream menu and what you see and hear goes to Twitch, straight from your computer: the game, the players and webcams on top of it, the game sound and everybody's voices. Stream scenes, alerts and Twitch elements come with it. Host and guests each stream on their own; everybody sees who is live.
+      <h3>🔴 Go live without OBS, wide and upright</h3>
+      Press <b>Go live</b> in the stream menu and what you see and hear goes to Twitch, YouTube, TikTok or all of them together, straight from your computer: the game, the players and webcams on top of it, the game sound and everybody's voices. Phones get an <b>upright picture</b> laid out for them, not the wide one cut off. Stream scenes, alerts and Twitch elements come with it. Host and guests each stream on their own; everybody sees who is live.
     </td>
     <td width="50%">
       <h3>🙈 Left out if you like</h3>
@@ -465,11 +465,13 @@ Everything is in one window: **Playing** (general, picture, stream quality, soun
 
 ## 🔴 Going live from the app
 
-Every player, host or guest, can stream the session to Twitch on their own, without OBS. The stream goes straight from your computer to Twitch; nothing passes through a server of ours.
+Every player, host or guest, can stream the session on their own, without OBS, to one place or to several at the same time. The stream goes straight from your computer to Twitch, YouTube, TikTok and the others; nothing passes through a server of ours.
 
-1. **Settings → Live streaming**: choose **Twitch** and paste your stream key (Twitch: Creator Dashboard → Settings → Stream). **Other service** takes any RTMP or RTMPS address instead, for YouTube, Kick or a server of your own.
-2. Pick the picture (720p or 1080p, 30 or 60 frames a second) and what goes in: the display on the game picture, the game sound, the others' voices, your microphone, each with its own volume.
-3. In the game, open the stream menu and press **Go live**. The top of the menu then shows how long you are live and how fast the stream goes out; **Stop live** ends it.
+1. **Settings → Live streaming**: paste your Twitch stream key (Creator Dashboard → Settings → Stream), and **Add a place** for YouTube, TikTok or **Another service** that gives you a stream URL and a stream key, such as Kick or a server of your own. Each place takes the **wide** picture or the **upright** one.
+2. Pick the quality (720p or 1080p, 30 or 60 frames a second) and what goes in: the display on the game picture, the game sound, the others' voices, your microphone, each with its own volume.
+3. In the game, open the stream menu and press **Go live**. Its panel has every place with its state, so one can join or stop while the others go on, and a **Preview** of both pictures for another monitor.
+
+**The upright picture** is made for phones: your friends' webcams and controllers above, the game below, or the whole game, or the game alone. Drag the game to the part that matters; faces, alerts and the queue's card stay clear of where TikTok and YouTube put their own buttons. The stream scenes stand upright too, in every look, and each kind of alert shows on the wide picture, the upright one or both, as you choose. (TikTok decides which accounts get a stream URL and key.)
 
 What viewers see is what you see, without the stream menu, the chat or invites. While you are live, everybody in the session sees a red **LIVE** tag next to your name. Whoever switches on **Leave me out of their streams** is not heard in your stream and appears there as "Player N", without picture or webcam.
 
