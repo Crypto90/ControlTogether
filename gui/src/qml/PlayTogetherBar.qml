@@ -998,11 +998,12 @@ Rectangle {
                     text: reach
                 }
 
-                // The viewer queue: its own window, beside the game
+                // The viewer queue: its own window, beside the game. Also for a guest the host lets run it
                 RowLayout {
-                    readonly property var q: panel.hosting ? (panel.session.coplayQueue || ({})) : ({})
+                    readonly property var q: !!panel.session ? (panel.session.coplayQueue || ({})) : ({})
+                    readonly property bool remote: !panel.hosting && !!q.remote
                     Layout.fillWidth: true
-                    visible: panel.hosting
+                    visible: panel.hosting || remote
                     spacing: 10
                     ColumnLayout {
                         Layout.fillWidth: true
@@ -1017,9 +1018,14 @@ Rectangle {
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
                             font.pixelSize: 12
-                            color: parent.parent.q.on ? C.Theme.good : C.Theme.textDim
-                            text: parent.parent.q.on ? qsTr("On · %1 playing, %2 in line").arg((parent.parent.q.playing || []).length).arg((parent.parent.q.line || []).length)
-                                                     : qsTr("Your viewers line up and play with you, in turns")
+                            readonly property var q: parent.parent.q
+                            readonly property int waiting: q.lineCount !== undefined ? q.lineCount : (q.line || []).length
+                            color: q.on ? C.Theme.good : C.Theme.textDim
+                            text: q.on ? (q.managerName ? qsTr("%1 runs it · %2 playing, %3 in line").arg(q.managerName).arg((q.playing || []).length).arg(waiting)
+                                                        : qsTr("On · %1 playing, %2 in line").arg((q.playing || []).length).arg(waiting))
+                                 : parent.parent.remote ? qsTr("%1 lets you run their queue for your stream").arg(q.hostName || qsTr("The host"))
+                                 : q.managerName ? qsTr("%1 runs it for their stream").arg(q.managerName)
+                                 : qsTr("Your viewers line up and play with you, in turns")
                         }
                     }
                     C.PillButton {
@@ -2289,6 +2295,19 @@ Rectangle {
             iconName: "chat"
             text: blocked ? qsTr("Let them write in the chat") : qsTr("Chat off for them")
             onTriggered: panel.session.coplaySetChatBlocked(playerMenu.slot, !blocked)
+        }
+
+        // A streaming friend runs the viewer queue for their stream: their app shows it and reads their chat,
+        // this room lets the viewers in through the relay (docs/viewer-queue.md). Not for a web browser
+        // (it cannot go live) nor for a viewer from the queue itself
+        MenuEntry {
+            readonly property bool runs: !!playerMenu.player && !!playerMenu.player.runsQueue
+            visible: panel.hosting && !!playerMenu.player && !playerMenu.player.host && !playerMenu.player.web
+                     && !playerMenu.player.fromQueue
+            enabled: visible
+            iconName: "people"
+            text: runs ? qsTr("Take the viewer queue back") : qsTr("Let %1 run the viewer queue").arg(playerMenu.name)
+            onTriggered: panel.session.coplayQueueManager(runs ? 0 : playerMenu.slot)
         }
 
         MenuLine {

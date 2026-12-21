@@ -81,7 +81,7 @@ class VoiceChat;
 class GameNight;
 struct AVFrame;
 namespace coplay { class Client; class Host; struct ClientConfig; enum class DisconnectReason; struct ChatMessage; struct ChatEmbed; struct BlobRef; struct ChatMarks; }
-namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; struct MusicControl; struct Emote; }
+namespace coplay { struct HostConfig; struct HostCallbacks; struct ClientCallbacks; struct MusicControl; struct Emote; struct QueueControl; }
 struct CoPlayState;
 namespace coplay { struct HostMemory; }
 struct CoPlayChatState;
@@ -1154,6 +1154,18 @@ class StreamSession : public QObject
 		void CoPlayUpdateRoomLink();
 		/** Tells the viewer queue about the room: names, the room link, the invite for called viewers. */
 		void CoPlayQueueRoom();
+		/** Host: how the queue is now, for the guest that runs it (Host::SetQueueState). */
+		void CoPlayQueueShare();
+		/** Host: the guest that runs the queue pressed something (on_queue_control). */
+		void CoPlayOnQueueControl(uint8_t slot, const QString &name, const coplay::QueueControl &control);
+		/** Host: who runs the queue may have changed (a guest left): the room and the guests hear it. */
+		void CoPlayQueueManagerCheck();
+		/** Guest: the host lets us run its queue, or no longer (SessionState::queue_manager). */
+		void CoPlayQueueManagingChanged(bool managing);
+		/** Guest that runs the host's queue: sends a press (QueueControl). */
+		void CoPlayQueueSend(const coplay::QueueControl &control);
+		/** Guest that runs the host's queue: the queue as the window shows it, its clocks counted on. */
+		QVariantMap CoPlayRemoteQueue() const;
 		/** The room code leads to this session's invite (made when sharing starts, new with a new invite). */
 		void CoPlayUpdateRoomCode();
 		/** The project's relay was given up: the invites lead to this computer again, and the host is told why. */
@@ -1689,6 +1701,14 @@ class StreamSession : public QObject
 		/** The streamer's Twitch login the queue reads "!join" for; empty: not logged in to Twitch. */
 		QString CoPlayQueueChannel() const { return coplay_queue_twitch; }
 		void SetCoPlayQueueChannel(const QString &login);
+		/**
+		 * Host only: lets the guest in `slot` run the viewer queue (docs/viewer-queue.md, "A guest runs the queue"),
+		 * 0 takes it back. That guest sees the queue's window, its card goes on that guest's stream, and that
+		 * guest's Twitch chat is read for "!join"; this app keeps letting viewers in, through the relay.
+		 */
+		Q_INVOKABLE void coplayQueueManager(int slot);
+		/** A guest the host lets run its queue (the queue's window, card and key are ours to use). */
+		bool CoPlayQueueManaging() const;
 		/** A player's latest webcam picture (JPEG) and a number that changes with each one. */
 		QByteArray CoPlayCamJpeg(int slot, quint64 *serial = nullptr);
 		/** The conversation for the stream overlay; see VoiceChat::SetTap(). */

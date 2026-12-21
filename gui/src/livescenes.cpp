@@ -899,8 +899,10 @@ void LiveScenes::Refresh()
 	// place of the room list, public room or not (docs/supporters.md)
 	const QString room_link = hosting ? session->GetCoPlayRoomLink() : QString();
 	d["joinLink"] = !room_link.isEmpty();
-	// The viewer queue (docs/viewer-queue.md): its link and how to get in line, and who plays and is next
-	const QVariantMap queue = hosting ? session->GetCoPlayQueue() : QVariantMap();
+	// The viewer queue (docs/viewer-queue.md): its link and how to get in line, and who plays and is next. Also
+	// on the stream of a guest the host lets run its queue: "Play with" that guest, whose viewers they are
+	const bool runs_queue = session && !hosting && session->CoPlayQueueManaging();
+	const QVariantMap queue = hosting || runs_queue ? session->GetCoPlayQueue() : QVariantMap();
 	QVariantMap queue_shown;
 	if(queue.value(QStringLiteral("on")).toBool() && !queue.value(QStringLiteral("link")).toString().isEmpty())
 	{
@@ -914,7 +916,9 @@ void LiveScenes::Refresh()
 				break;
 			next << v.toMap().value(QStringLiteral("name")).toString();
 		}
-		queue_shown[QStringLiteral("title")] = tr("Play with %1").arg(host_for_steps);
+		// The streamer the viewers know: the guest who runs the queue, on its stream and the host's alike
+		const QString runner = runs_queue ? own_name : queue.value(QStringLiteral("managerName")).toString();
+		queue_shown[QStringLiteral("title")] = tr("Play with %1").arg(!runner.isEmpty() ? runner : host_for_steps);
 		queue_shown[QStringLiteral("seats")] = queue.value(QStringLiteral("seats")).toInt();
 		queue_shown[QStringLiteral("playing")] = playing;
 		queue_shown[QStringLiteral("next")] = next;
