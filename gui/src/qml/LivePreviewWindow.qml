@@ -16,7 +16,7 @@ Window {
     readonly property size picture: upright ? Chiaki.live.uprightSize : Chiaki.live.streamSize
     readonly property real shape: picture.width / Math.max(1, picture.height)
     readonly property string placeKey: upright ? "preview_upright_at" : "preview_wide_at"
-    /** With one monitor it has to stay in front of the game to be seen at all. */
+    /** On the game's own monitor it has to stay in front of the game to be seen at all. */
     property bool inFront: false
     readonly property var where: Chiaki.live.places.filter((p) => p.on && (p.shape === "upright") === upright).map((p) => p.name)
 
@@ -42,9 +42,12 @@ Window {
     visible: false
 
     Component.onCompleted: {
-        const own = view.streamWindow ? view.streamWindow.screen : null;
         const screens = Qt.application.screens;
-        const other = screens.find((s) => !own || s.name !== own.name || s.virtualX !== own.virtualX || s.virtualY !== own.virtualY) || null;
+        // The monitor the game is on, by its place: the app's own window does not tell its screen here
+        const on = (midX, midY) => screens.findIndex((s) => midX >= s.virtualX && midX < s.virtualX + s.width && midY >= s.virtualY && midY < s.virtualY + s.height);
+        const at = Math.max(0, on(view.streamGlobalX + view.width / 2, view.streamGlobalY + view.height / 2));
+        const own = screens[at];
+        const other = screens.find((s, i) => i !== at) || null;
         inFront = !other;
         const kept = String(Chiaki.live.values[placeKey] || "").split(",").map(Number);
         // Where it was, if that is still on a monitor
@@ -55,8 +58,10 @@ Window {
             y = kept[1];
             width = kept[2];
             height = kept[3];
+            // Put onto the game's monitor beside another one, it has to be in front there as well
+            inFront = inFront || on(x + width / 2, y + height / 2) === at;
         } else {
-            const s = other || own || screens[0];
+            const s = other || own;
             // Beside the game it has room. In front of it both lie small on the left, the wide one above the upright
             // one: right of them is the stream menu, with the buttons that opened them
             const most = inFront ? Math.max(minimumWidth, s.width - 960) : s.width * 0.8;
