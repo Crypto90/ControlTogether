@@ -222,6 +222,8 @@ cp "$ROOT/web/sounds/presses/presses.mp3" "$ROOT/web/sounds/presses/presses.json
 # and the Twitch elements with their icons, and the alerts' sounds and the scenes' music
 (cd "$ROOT/web" && cp live.html livesettings.html livescene.html livealerts.html livetwitch.html looknotice.html "$OUT/web/")
 mkdir -p "$OUT/web/live/obs/twitch" "$OUT/web/live/sounds"
+# ... the pictures of its settings' previews
+mkdir -p "$OUT/web/live/preview" && cp "$ROOT"/gui/src/qml/scenes/preview/*.jpg "$OUT/web/live/preview/"
 for f in scene alerts twitch; do
 	cp "$ROOT/gui/res/overlay/$f.js" "$ROOT/gui/res/overlay/$f.css" "$OUT/web/live/obs/"
 done
