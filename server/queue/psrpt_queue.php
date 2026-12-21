@@ -367,7 +367,7 @@ if ($action === 'open' || $action === 'sync' || $action === 'close') {
     }
     if ($queue === null) {
         // A new queue (or one whose streamer was gone too long): room for it?
-        if (is_dir($folder)) {
+        if (is_dir($folder)) { // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the queue folder and the entry are named by hashes (psrpt_queue_folder(), psrpt_queue_entry_path())
             psrpt_queue_remove($folder);
         }
         $count = count(glob($dir . DIRECTORY_SEPARATOR . 'q-*', GLOB_ONLYDIR) ?: []);
@@ -375,7 +375,7 @@ if ($action === 'open' || $action === 'sync' || $action === 'close') {
             header('Retry-After: 60');
             psrpt_queue_answer(200, ['ok' => false, 'error' => 'too many queues right now, try again in a minute', 'code' => 'full']);
         }
-        if (!@mkdir($folder, 0700) && !is_dir($folder)) {
+        if (!@mkdir($folder, 0700) && !is_dir($folder)) { // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the queue folder and the entry are named by hashes (psrpt_queue_folder(), psrpt_queue_entry_path())
             psrpt_queue_answer(503, ['ok' => false, 'error' => 'the queue cannot be kept']);
         }
     }
@@ -416,9 +416,9 @@ $state = is_array($queue['state'] ?? null) ? $queue['state'] : [];
 $path = psrpt_queue_entry_path($folder, $entry_id);
 $token_hash = hash('sha256', $token);
 $entry = null;
-if (is_file($path)) {
-    $seen = @filemtime($path);
-    $entry = $seen !== false && time() - $seen <= $entry_ttl ? json_decode((string) @file_get_contents($path), true) : null;
+if (is_file($path)) { // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the queue folder and the entry are named by hashes (psrpt_queue_folder(), psrpt_queue_entry_path())
+    $seen = @filemtime($path); // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the queue folder and the entry are named by hashes (psrpt_queue_folder(), psrpt_queue_entry_path())
+    $entry = $seen !== false && time() - $seen <= $entry_ttl ? json_decode((string) @file_get_contents($path), true) : null; // nosemgrep: php.lang.security.injection.tainted-filename.tainted-filename - the queue folder and the entry are named by hashes (psrpt_queue_folder(), psrpt_queue_entry_path())
     if (is_array($entry) && !hash_equals((string) ($entry['token'] ?? ''), $token_hash)) {
         psrpt_queue_answer(403, ['ok' => false, 'error' => 'this place belongs to somebody else']);
     }
