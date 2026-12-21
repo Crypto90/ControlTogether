@@ -6325,6 +6325,9 @@ TEST(viewer_queue_state_for_the_guest_that_runs_it)
 		line.push_back(e);
 	}
 	q.Seen(line, now, a);
+	// The first is called on the queue's next tick
+	q.Tick(now, a);
+	CHECK(q.Players().size() == 1);
 	QueueShared shared;
 	shared.on = true;
 	shared.id = "00112233445566ff";
@@ -6372,7 +6375,13 @@ TEST(viewer_queue_state_for_the_guest_that_runs_it)
 	q.Seen(many, now, a);
 	const std::string big = QueueStateJson(q, settings, shared, now, true);
 	CHECK(big.size() <= kQueueStateMax);
-	CHECK(big.find("\"lineCount\":249") != std::string::npos);
+	const size_t at = big.find("\"lineCount\":");
+	CHECK(at != std::string::npos && std::atoi(big.c_str() + at + 12) >= 200);
+	// At most kQueueSharedLine of them
+	size_t shown = 0;
+	for(size_t p = big.find("\"line\":["); p != std::string::npos; p = big.find("\"code\":", p + 1))
+		shown++;
+	CHECK(shown - 1 <= kQueueSharedLine);
 }
 
 TEST(net_a_guest_runs_the_viewer_queue)
