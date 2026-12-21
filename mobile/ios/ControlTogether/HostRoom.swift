@@ -226,6 +226,7 @@ struct HostRoomPanel: View {
         let silenced = host.silenced.contains(p.slot)
         let camBlocked = host.camBlocked.contains(p.slot)
         let chatBlocked = host.chatBlocked.contains(p.slot)
+        let fromQueue = host.fromQueue.contains(p.slot)
         let muted = host.mutedHere.contains(p.slot)
         let name = p.name.isEmpty ? "Player \(p.slot + 1)" : p.name
         let hasStats = stats[p.slot] != nil
@@ -259,6 +260,13 @@ struct HostRoomPanel: View {
             }
             SmEntry(text: chatBlocked ? "Let them write in the chat" : "Chat off for them", icon: "chat", id: "player.chatblock") {
                 h.setChatBlocked(p.slot, !chatBlocked)
+            }
+            // A streaming friend runs the viewer queue for their stream: their app shows it, this room lets the viewers in
+            // through the relay (docs/viewer-queue.md). Not for a web browser (it cannot go live) nor a viewer from the queue itself
+            if !p.host && !p.web && !fromQueue {
+                SmEntry(text: p.runsQueue ? "Take the viewer queue back" : "Let \(name) run the viewer queue", icon: "people", id: "player.queue") {
+                    h.queueManager(p.runsQueue ? 0 : p.slot)
+                }
             }
             if hasStats { SmEntry(text: "Their numbers", icon: "stats", id: "player.stats") { statsSlot = p.slot } }
             SmMenuLine()

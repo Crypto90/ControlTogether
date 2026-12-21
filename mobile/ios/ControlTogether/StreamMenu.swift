@@ -918,6 +918,11 @@ struct PlayerTile: View {
                 if info.keyMouse { TileTag(text: "M+K", color: Color(red: 99 / 255, green: 102 / 255, blue: 241 / 255).opacity(0.92)) }
                 if p.live { TileTag(text: "LIVE", color: Color(hex: 0xE91916)) }
                 if p.host { TileTag(text: "HOST", color: Sm.purple.opacity(0.92)) }
+                // Runs the host's viewer queue for their stream (docs/viewer-queue.md, "A guest runs the queue")
+                if p.runsQueue {
+                    TileTag(text: "QUEUE", color: Color(red: 167 / 255, green: 123 / 255, blue: 255 / 255).opacity(0.92))
+                        .accessibilityLabel("Runs the viewer queue")
+                }
                 if p.supporter { TileTag(text: "♥", color: Color(red: 1, green: 94 / 255, blue: 91 / 255).opacity(0.92)) }
                 if p.web { TileTag(text: "WEB", color: Color(red: 16 / 255, green: 140 / 255, blue: 98 / 255).opacity(0.92)) }
                 if !info.plays { TileTag(text: "WATCHING", color: Color.black.opacity(0.65)) }

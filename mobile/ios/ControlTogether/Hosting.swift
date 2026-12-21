@@ -594,7 +594,7 @@ final class HostShare: ObservableObject {
                    mayWake: false, battery: p["battery"] as? Int ?? 255, media: p["media"] as? Int ?? 0, avatar: p["avatar"] as? String ?? "",
                    pad: PadLook.ofPlayer(p["look"], controller: p["controller"] as? Int ?? 0),
                    skinHash: (p["look"] as? [String: Any])?["skin"] as? String ?? "",
-                   plate: p["plate"] as? String ?? "")
+                   plate: p["plate"] as? String ?? "", runsQueue: p["runsQueue"] as? Bool ?? false)
         }
         pending = (o["pending"] as? [[String: Any]] ?? []).map {
             Knock(id: $0["id"] as? String ?? "", name: $0["name"] as? String ?? "", web: $0["web"] as? Bool ?? false)
@@ -1516,6 +1516,23 @@ extension HostShare {
         } else {
             withHandle { ct_host_set_chat_blocked($0, Int32(slot), blocked ? 1 : 0) }
         }
+    }
+
+    /**
+     A guest runs the viewer queue for their stream (docs/viewer-queue.md, "A guest runs the queue"): the player menu's "Let
+     <name> run the viewer queue" (`slot`), "Take the viewer queue back" and the queue's Take it back (0). That guest's app
+     shows the queue and puts its card on their stream; this one keeps letting viewers in, through the relay.
+     */
+    func queueManager(_ slot: Int) {
+        if device { remote?.send(["do": "queueManager", "slot": slot]) } else { withHandle { ct_host_queue_manager($0, Int32(slot)) } }
+    }
+
+    /// What the guest that runs the queue chose for how it works (the state's), kept for the next time as the host's own.
+    func keepManagersChoices(_ q: HostQueue) {
+        let s = settings ?? AppSettings()
+        guard q.seats != s.queueSeats || q.turnMinutes != s.queueTurnMinutes || q.skipAbsent != s.queueSkipAbsent
+            || q.mic != s.queueMic || q.camera != s.queueCamera || q.chat != s.queueChat else { return }
+        s.keepQueue(["seats": q.seats, "turnMinutes": q.turnMinutes, "skipAbsent": q.skipAbsent, "mic": q.mic, "camera": q.camera, "chat": q.chat])
     }
 
     /// Once sharing runs: how the queue works, as kept, so that its screen shows it before it is on (This device: in

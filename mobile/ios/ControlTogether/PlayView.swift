@@ -401,6 +401,8 @@ struct PlayView: View {
                 }
             }
             GuestWhoPlays(room: r, session: session)
+            // The host lets us run its viewer queue for our stream: its row and its screen, as the host's (ViewerQueue.swift)
+            GuestQueueRow(session: session)
             // The players, each a tile; one with a voice can be muted for us
             PanelLabel(text: r.players.count > 1 ? "Players · choose one for more" : "Players").padding(.top, 4)
             PlayerGrid(tiles: guestTiles(r), pictures: session.blobs, open: menuFor) { t -> ((CGRect) -> Void)? in
