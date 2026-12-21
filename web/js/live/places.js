@@ -95,13 +95,24 @@ export function ago(ms, now = Date.now()) {
   return `Pasted ${Math.floor(hours / 24)} days ago.`;
 }
 
+// ---- what was copied (shared)
+/** {url, key}, "" where it is not in there: a stream URL and one other word beside it at most. */
+export function copied(text) {
+  const words = String(text || '').trim().split(/\s+/).filter((w) => w.length > 0);
+  const urls = words.filter((w) => /^rtmps?:\/\/\S+$/i.test(w));
+  const others = words.filter((w) => !/^[a-z]+:\/\//i.test(w));
+  const key = others.length === 1 && urls.length + 1 === words.length && others[0].length <= 300 ? others[0] : '';
+  return { url: urls.length === 1 ? urls[0] : '', key: key };
+}
+// ---- what was copied (shared) end
+
 /** What is wrong with a copied or typed stream key, '' for nothing (LiveKeyPaste.qml). */
 export function keyProblem(text) {
   const got = String(text || '').trim();
   if (!got) return 'Nothing is copied yet.';
   if (/^rtmps?:\/\//i.test(got)) return 'That is a stream URL. The key is the other one.';
-  // One word: anything else is no key
-  return /\s/.test(got) || got.length > 300 ? 'What you copied does not look like a stream key.' : '';
+  // One word and no address: anything else is no key
+  return copied(got).key === got ? '' : 'What you copied does not look like a stream key.';
 }
 
 /** A place with one thing changed, held to what a place may be (LiveController::setPlace). */

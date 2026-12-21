@@ -9,6 +9,7 @@ import { group, label, pill, row, segmented, slider, toggle } from '../setparts.
 import { KIND_NAMES } from './alerts.js';
 import { QUALITIES, UPRIGHT_QUALITIES, ago, changedPlace, keyName, keyProblem, keySaved, mbits, missing, newPlace, readPlaces, uprightDefault, upload,
   wideDefault, writePlaces } from './places.js';
+import { tiktokSetup } from './tiktoksetup.js';
 import { UprightPreview } from './uprightpreview.js';
 
 const ADD = [['twitch', 'Twitch', 'Wide'], ['youtube', 'YouTube', 'Wide or upright'], ['tiktok', 'TikTok', 'Upright'],
@@ -61,7 +62,9 @@ export function streamingPage(o) {
     const nameField = o.textField('Name', place().name, '', (v) => change(id, 'name', v));
     const picture = segmented('Picture', ['Wide', 'Upright'], 0, (i) => change(id, 'shape', i === 1 ? 'upright' : 'wide'));
     const pictureRow = row({ title: 'Picture', controls: [picture] });
-    const parts = [row({ title: 'Name', subtitle: 'Only for you.', controls: [nameField] }), pictureRow];
+    // How to get there, with one Paste for both; the two fields below stay for whoever has them already
+    const guide = service === 'tiktok' ? tiktokSetup({ post, paste: () => post({ type: 'paste', id, kind: 'any' }) }) : null;
+    const parts = [...(guide ? [guide] : []), row({ title: 'Name', subtitle: 'Only for you.', controls: [nameField] }), pictureRow];
 
     const url = o.textField('Stream URL', place().server, 'rtmps://', (v) => change(id, 'server', v));
     const urlNote = el('p', 'live-place-note');
@@ -71,7 +74,7 @@ export function streamingPage(o) {
       url.addEventListener('blur', () => { url.type = o.status().streamerMode ? 'password' : 'text'; });
       parts.push(row({ title: 'Stream URL', subtitle: service === 'youtube' ? "YouTube's own is filled in. Change it only if YouTube shows you another."
         : `As ${appName} shows it, starting with rtmp:// or rtmps://.`,
-      controls: [url, pill('ghost', 'Paste', '', () => post({ type: 'paste', id, kind: 'url' }))] }), urlNote);
+      controls: guide ? [url] : [url, pill('ghost', 'Paste', '', () => post({ type: 'paste', id, kind: 'url' }))] }), urlNote);
     }
 
     let typedNote = '';
@@ -88,7 +91,7 @@ export function streamingPage(o) {
       typedNote = '';
       post({ type: 'paste', id, kind: 'key' });
     });
-    const keyRow = row({ title: 'Stream key', controls: [key, paste] });
+    const keyRow = row({ title: 'Stream key', controls: guide ? [key] : [key, paste] });
     const keyNote = el('p', 'live-place-note');
     const remove = button('live-link', 'Remove key', () => post({ type: 'secret', name: keyName(id), value: '' }));
     const links = el('div', 'live-place-links');
@@ -98,9 +101,7 @@ export function streamingPage(o) {
         url: service === 'twitch' ? 'https://dashboard.twitch.tv/settings/stream' : 'https://studio.youtube.com/' })));
     }
     const foot = el('div', 'live-place-foot');
-    foot.append(el('p', '', service === 'tiktok'
-      ? 'TikTok decides which accounts get a stream URL and key, and may give you a new key for every stream. You can also paste it in the stream menu.'
-      : service === 'youtube' ? 'For a wide and an upright stream on YouTube at once, add YouTube twice, each with a key of its own.' : ''),
+    foot.append(el('p', '', service === 'youtube' ? 'For a wide and an upright stream on YouTube at once, add YouTube twice, each with a key of its own.' : ''),
     pill('danger', 'Remove place', '', () => {
       post({ type: 'secret', name: keyName(id), value: '' });
       keep(places().filter((p) => p.id !== id));
@@ -144,6 +145,7 @@ export function streamingPage(o) {
       remove.hidden = !saved(id);
       links.hidden = !saved(id) && service !== 'twitch' && service !== 'youtube';
       const said = (kind) => (pasted && pasted.id === id && pasted.kind === kind ? pasted.note : '');
+      if (guide) guide.update({ url: !!p.server, key: saved(id), note: said('any') });
       urlNote.textContent = said('url');
       urlNote.hidden = !urlNote.textContent;
       keyNote.textContent = typedNote || said('key');

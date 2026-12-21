@@ -77,6 +77,8 @@
     <file>settings/OverlaysPage.qml</file>
     <file>settings/StreamingPage.qml</file>
     <file>settings/LivePlace.qml</file>
+    <file>settings/TikTokSetup.qml</file>
+    <file>settings/livepaste.js</file>
     <file>settings/LiveKeyPaste.qml</file>
     <file>settings/UprightPicture.qml</file>
     <file>settings/ScenesPage.qml</file>

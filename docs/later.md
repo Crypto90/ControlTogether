@@ -16,22 +16,23 @@ would be: the same pages standing upright, 1080 x 1920, at addresses of their ow
   too, and arrange mode;
 - both canvases changing scenes at the same moment, as they do in the app.
 
-## Alerts for what happens on TikTok
+## Web pages in the stream (browser sources), and alerts for what happens on TikTok
 
-Wanted on 2026-12-21. Since 1.4.3 each kind of alert says which picture it shows on, so TikTok's gifts, follows,
-likes, shares and subscriptions could come up on the upright picture alone. TikTok has no official way to read a
-live's events. What there is:
+Wanted on 2026-12-21: add any overlay that is a web page to the stream without OBS, on the wide picture, the upright one
+or both, at a place and a size of one's own, with its sound. That also brings TikTok's alerts: TikTok has no official way
+to read a live's events, but programs such as TikNova (<https://github.com/Crypto90/TikNova>, also from GamerNova.net)
+do that on the streamer's own computer and serve their alerts, goals, chat and games as web pages.
 
-- **TikFinity's desktop app** (tikfinity.zerody.one, free, not TikTok's own) hands every event of the streamer's
-  own live to other programs on the same computer, through a WebSocket they document
-  (<https://tikfinity.zerody.one/tiktok/dapi>). The app would only listen to it, while it runs: no login and no
-  key in ControlTogether. For computers; a phone cannot reach it.
-- Libraries that read TikTok's own page protocol (TikTok-Live-Connector and its kin) say themselves that they are
-  reverse engineered and not made for production: not for us.
-
-To do: five kinds with their own switch, sound, time and minimum (gifts by coins), on the upright picture at first,
-their Test, their drawing in every look (`LiveAlerts`, `web/js/live/alerts.js` for the shared parts), and a try with
-a real live.
+- **What draws them:** the apps for macOS and Linux have Qt WebEngine already (for the PSN login), as an item that can
+  stand in the stream's own scenes (`StreamView.qml`'s live overlay, `UprightStage.qml`) on a clear ground. The app for
+  Windows has none (it is built with MinGW): WebView2, which Windows brings, drawn outside the screen and captured, needs
+  a try first. In the phones' apps a page can stand in `live.html` itself.
+- **Its sound** goes into the stream of the pictures it shows on, as an alert's does.
+- **TikNova by itself:** it answers only its own computer, so for the apps on computers: ask it for its overlays and
+  offer them as a list to tick, instead of copying addresses. It would need a small answer of its own with their names,
+  addresses and sizes; its event feed (`/events`) is there already.
+- **Care:** a page gets no way into the app (a profile of its own, no local files, no downloads, no windows), it is
+  drawn at 30 frames a second at most, and it is off while no stream and no preview needs it.
 
 ## Joining without opening router ports
 

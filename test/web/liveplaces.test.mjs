@@ -8,7 +8,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { YOUTUBE_SERVER, ago, changedPlace, keyProblem, mbits, missing, newPlace, readPlaces, upload, whereTo, writePlaces } from '../../web/js/live/places.js';
+import { readFileSync } from 'node:fs';
+
+import { YOUTUBE_SERVER, ago, changedPlace, copied, keyProblem, mbits, missing, newPlace, readPlaces, upload, whereTo, writePlaces } from '../../web/js/live/places.js';
 import { uprightAlerts, uprightAlertsLine } from '../../web/js/live/streamingpage.js';
 import { draggedTo } from '../../web/js/live/uprightpreview.js';
 import { uprightCut } from '../../web/js/live/uprighthud.js';
@@ -68,6 +70,23 @@ test('a copied key: one word, no address', () => {
   assert.equal(keyProblem(''), 'Nothing is copied yet.');
   assert.match(keyProblem('RTMPS://a/b'), /stream URL/);
   assert.match(keyProblem('two words'), /does not look like/);
+});
+
+test('TikTok: whichever of the two was copied, or both at once', () => {
+  assert.deepEqual(copied(' rtmp://push.example.com/game/ '), { url: 'rtmp://push.example.com/game/', key: '' });
+  assert.deepEqual(copied('stream-123?expire=1&sign=ab'), { url: '', key: 'stream-123?expire=1&sign=ab' });
+  assert.deepEqual(copied('rtmps://a.example/live\nstream-123'), { url: 'rtmps://a.example/live', key: 'stream-123' });
+  assert.deepEqual(copied('Server URL rtmps://a.example/live'), { url: 'rtmps://a.example/live', key: '' }, 'words around it are no key');
+  for (const nothing of ['', 'https://livecenter.tiktok.com/producer', 'some words here', 'x'.repeat(301), 'rtmp://a/b rtmp://c/d']) {
+    assert.deepEqual(copied(nothing), { url: '', key: '' }, nothing.slice(0, 40));
+  }
+  assert.match(keyProblem('https://livecenter.tiktok.com/producer'), /does not look like/, 'the address of the page is no key');
+});
+
+test('the desktop tells them apart with the same lines', () => {
+  const block = (path) => /\/\/ ---- what was copied \(shared\)\n([^]*?)\/\/ ---- what was copied \(shared\) end/
+    .exec(readFileSync(new URL(path, import.meta.url), 'utf8'))[1].replace('export function', 'function');
+  assert.equal(block('../../web/js/live/places.js'), block('../../gui/src/qml/settings/livepaste.js'));
 });
 
 test('names, upload and times for reading', () => {

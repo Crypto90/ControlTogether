@@ -118,8 +118,11 @@ Rectangle {
                     readonly property string state: now ? now.state : ""
                     readonly property bool dead: state === "failed" || state === "missing"
                     /** A key is what it needs: it can be pasted right here. */
-                    readonly property bool needsKey: (dead && place.service !== "other") || (!panel.live.live && place.on && !place.keySaved && place.service !== "other")
+                    readonly property bool needsKey: (dead && place.service !== "other") || (!panel.live.live && place.on && place.service !== "other" && (!place.keySaved || (tiktok && place.missing.length > 0)))
                     property string note: ""
+                    readonly property bool tiktok: place.service === "tiktok"
+                    /** TikTok may want a new key for every stream: one from another day is said, and its page is a click away. */
+                    readonly property bool oldKey: tiktok && !panel.live.live && place.on && place.keySaved && place.keyAt > 0 && Date.now() - place.keyAt > 12 * 3600 * 1000
                     readonly property bool amber: dead || (place.on && place.missing.length > 0)
 
                     Layout.fillWidth: true
@@ -172,8 +175,16 @@ Rectangle {
                                 : row.state === "reconnecting" ? qsTr("Connecting again…")
                                 : row.dead ? (row.now.error || qsTr("Did not work")) + (panel.onAir > 0 ? " " + qsTr("The others stay live.") : "")
                                 : row.place.on && row.place.missing.length > 0 ? row.place.missing
+                                : row.oldKey ? qsTr("Its key is from another day. TikTok may want a new one for every stream.")
                                 : row.place.on ? (row.place.shape === "upright" ? qsTr("Upright · ready") : qsTr("Wide · ready"))
                                 : qsTr("Off")
+                        }
+
+                        C.TextLink {
+                            visible: row.tiktok && (row.needsKey || row.oldKey)
+                            text: qsTr("Get it on TikTok")
+                            iconName: "external"
+                            onClicked: Qt.openUrlExternally("https://livecenter.tiktok.com/producer")
                         }
                     }
 
@@ -184,13 +195,14 @@ Rectangle {
                         spacing: 8
 
                         C.PillButton {
-                            visible: row.needsKey
+                            visible: row.needsKey || row.oldKey
                             small: true
-                            kind: "primary"
-                            text: row.place.keySaved ? qsTr("Paste new key") : qsTr("Paste key")
+                            kind: row.needsKey ? "primary" : "ghost"
+                            // TikTok gives a URL and a key: whichever was copied
+                            text: row.tiktok ? qsTr("Paste") : row.place.keySaved ? qsTr("Paste new key") : qsTr("Paste key")
                             Accessible.description: qsTr("The stream key you copied, for %1").arg(row.place.name)
                             onClicked: {
-                                row.note = pasted.key(row.place.id);
+                                row.note = row.tiktok ? pasted.either(row.place.id) : pasted.key(row.place.id);
                                 noteTimer.restart();
                             }
                         }

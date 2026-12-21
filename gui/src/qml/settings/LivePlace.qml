@@ -158,6 +158,18 @@ Rectangle {
                 color: Qt.rgba(1, 1, 1, 0.06)
             }
 
+            // How to get there; the two fields below stay for whoever has them already
+            Loader {
+                active: card.open && card.place.service === "tiktok"
+                visible: active
+                Layout.fillWidth: true
+                Layout.margins: 14
+                Layout.preferredHeight: item ? item.implicitHeight : 0
+                sourceComponent: TikTokSetup {
+                    place: card.place
+                }
+            }
+
             C.SettingsRow {
                 title: qsTr("Name")
                 subtitle: qsTr("Only for you.")
@@ -203,6 +215,8 @@ Rectangle {
                 }
 
                 C.PillButton {
+                    // TikTok's steps above have one Paste for both
+                    visible: card.place.service !== "tiktok"
                     small: true
                     iconName: "copy"
                     text: qsTr("Paste")
@@ -259,6 +273,7 @@ Rectangle {
                         }
 
                         C.PillButton {
+                            visible: card.place.service !== "tiktok"
                             small: true
                             kind: card.place.keySaved ? "ghost" : "primary"
                             iconName: "copy"
@@ -311,9 +326,7 @@ Rectangle {
                     wrapMode: Text.WordWrap
                     color: C.Theme.textDim
                     font.pixelSize: 12
-                    text: card.place.service === "tiktok"
-                          ? qsTr("TikTok decides which accounts get a stream URL and key, and may give you a new key for every stream. You can also paste it in the stream menu.")
-                          : card.place.service === "youtube" ? qsTr("For a wide and an upright stream on YouTube at once, add YouTube twice, each with a key of its own.") : ""
+                    text: card.place.service === "youtube" ? qsTr("For a wide and an upright stream on YouTube at once, add YouTube twice, each with a key of its own.") : ""
                 }
 
                 C.PillButton {

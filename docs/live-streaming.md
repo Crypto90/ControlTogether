@@ -21,9 +21,20 @@ and a new key pasted in the panel is tried at once. The same service can be ther
 
 Each picture is drawn and encoded once, however many places take it; each place has a
 connection of its own, so the upload is the sum of them (the settings say how much). The
-key comes from the service's own page: the app signs in nowhere for it. TikTok decides
-which accounts get a stream URL and key, and may give a new key for every stream, so
-*Paste* is in the stream menu too.
+key comes from the service's own page: the app signs in nowhere for it.
+
+### TikTok
+
+*Add a place → TikTok* leads there in two steps: open TikTok's LIVE page
+(<https://livecenter.tiktok.com/producer>), then copy the server URL and the stream key it
+shows, one after the other or both together, and press **Paste**; the app tells them apart.
+TikTok may give a new key for every stream, so the stream menu's *Go live* says when the
+one kept is from another day and has the page's link and *Paste* too.
+
+TikTok decides which accounts may stream from other programs; the others find no key on that
+page, and no app can change that. They can use TikTok's own program, TikTok LIVE Studio,
+with the app's upright picture: *Go live → Preview → Upright* in the stream menu, and that
+window as a source there.
 
 ## The upright picture
 
@@ -210,5 +221,5 @@ console or game computer, and while hosting, with the desktop's settings, words 
 
 - Logging in to Twitch (title, category) and Twitch chat in the app.
 - Tuning for 1080p at 60 frames a second on slower computers.
-- An upright picture for OBS, and alerts for what happens on TikTok (`docs/later.md`).
+- An upright picture for OBS, and web pages as sources (`docs/later.md`).
 - Browser guests cannot go live from the page.
