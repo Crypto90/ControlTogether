@@ -32,6 +32,12 @@ const obj = (v) => (isObject(v) ? v : {});
 const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
 const SCENES = ['starting', 'brb', 'ending'];
 
+/** Which part of a look's wide picture stands in an upright one ({x: 0..1, top}), or null (scenepacks::UprightSpot). */
+export function uprightSpot(v) {
+  const x = obj(v).x;
+  return typeof x === 'number' && Number.isFinite(x) ? { x: Math.min(1, Math.max(0, x)), top: obj(v).top === true } : null;
+}
+
 // ------------------------------------------------------------------ an installed look
 
 /**
@@ -93,6 +99,7 @@ export function installedLook(meta) {
     alerts: obj(meta.alerts),
     alertSounds,
     typeface: typefaceStyle(meta.typeface),
+    upright: uprightSpot(meta.upright),
     licensee: /^(o-)?[0-9a-f]{16}$/.test(text(meta.licensee)) ? meta.licensee : '',
     skinFiles,
     font,
@@ -348,6 +355,7 @@ export function parseList(answer, today = todayUtc()) {
       skin: typeof l.skin === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(l.skin) ? l.skin : '',
       // A piece of its music to listen to (New this week's speaker, the shop's Listen)
       music: l.preview === true && Array.isArray(l.shows) && l.shows.includes('music'),
+      upright: uprightSpot(l.upright),
     });
   }
   const out = { looks: sortNewestFirst(looks), next: null, skins: [] };

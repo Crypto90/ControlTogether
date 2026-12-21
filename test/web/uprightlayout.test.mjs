@@ -25,6 +25,15 @@ test('the desktop app and the phones lay the upright picture out with the same c
   assert.equal(shared(read('gui/src/qml/scenes/UprightLayout.js')), shared(read('web/js/live/uprightlayout.js')));
 });
 
+test('the scenes in a browser (OBS, the phones) put a look\'s picture upright with the same code', () => {
+  const scene = read('gui/res/overlay/scene.js');
+  const begin = scene.indexOf('// ---- upright scene (shared) begin');
+  const end = scene.indexOf('// ---- upright scene (shared) end');
+  assert.ok(begin >= 0 && end > begin, 'the shared part is marked');
+  const fn = (text) => /^(?:export )?(function uprightScene[\s\S]*?^})/m.exec(text)[1].replace(/\s+/g, ' ');
+  assert.equal(fn(scene.slice(begin, end)), fn(read('web/js/live/uprightlayout.js')));
+});
+
 const near = (a, b) => Math.abs(a - b) < 0.01;
 const overlaps = (a, b) => a.x < b.x + b.w - 0.01 && b.x < a.x + a.w - 0.01 && a.y < b.y + b.h - 0.01 && b.y < a.y + a.h - 0.01;
 

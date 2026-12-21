@@ -229,6 +229,23 @@ export function freePadView(shape, colour, factor = 0.2, own = '') {
     : new PadView(padFolder('ds', colour), factor);
 }
 
+/**
+ * A player's controller on the shape of the controller they hold (or `shape`, the console's own): in the one colour
+ * for everybody (`one`, '' for none), in their skin (`skinOf`), or in their free colour.
+ */
+export function playerPadView(player, shape = '', { one = '', skinOf = null, factor = 0.2 } = {}) {
+  const drawn = shape || shapeForController(player ? player.controller : 0);
+  if (!one && player && player.look === 'skin' && skinOf) {
+    const skin = skinOf(player);
+    if (skin) return new SkinPadView(skin, drawn, factor);
+  }
+  const colour = one || (player && player.look === 'colour' && FREE.has(player.lookColour) ? player.lookColour : '');
+  // Their own colour for the PS4 or the Xbox controller (since 0.9.8); the one colour for all goes by the nearest
+  const own = one || !player || player.look !== 'colour' ? ''
+    : drawn === 'ds4' ? player.lookColourDs4 || '' : drawn === 'xb' ? player.lookColourXb || '' : '';
+  return freePadView(drawn, colour, factor, own);
+}
+
 // ------------------------------------------------------------------ small pieces
 
 /** A player's picture as a circle, or their initial on the gradient; a ring around it for "is talking". */
@@ -313,7 +330,7 @@ const playerName = (p) => p.name || `Player ${p.slot + 1}`;
 // ------------------------------------------------------------------ the display
 
 /** A colour a seat, for an entrance's name until nameplates give one (StreamHud.qml's). */
-const ENTRANCE_ACCENTS = ['#5ff0ff', '#ff5fa2', '#34d399', '#ffd84d', '#c77dff', '#8c52ff', '#ff8a3d', '#4dd0e1'];
+export const ENTRANCE_ACCENTS = ['#5ff0ff', '#ff5fa2', '#34d399', '#ffd84d', '#c77dff', '#8c52ff', '#ff8a3d', '#4dd0e1'];
 
 export class Hud {
   /**
@@ -416,17 +433,7 @@ export class Hud {
    * `shape`, the console's own): in their skin, their free colour, or the one colour.
    */
   padViewFor(player, shape = '') {
-    const one = this.oneColour;
-    const drawn = shape || shapeForController(player ? player.controller : 0);
-    if (!one && player && player.look === 'skin' && this.skinOf) {
-      const skin = this.skinOf(player);
-      if (skin) return new SkinPadView(skin, drawn, 0.2);
-    }
-    const colour = one || (player && player.look === 'colour' && FREE.has(player.lookColour) ? player.lookColour : '');
-    // Their own colour for the PS4 or the Xbox controller (since 0.9.8); the one colour for all goes by the nearest
-    const own = one || !player || player.look !== 'colour' ? ''
-      : drawn === 'ds4' ? player.lookColourDs4 || '' : drawn === 'xb' ? player.lookColourXb || '' : '';
-    return freePadView(drawn, colour, 0.2, own);
+    return playerPadView(player, shape, { one: this.oneColour, skinOf: this.skinOf, factor: 0.2 });
   }
 
   get camPlayers() {

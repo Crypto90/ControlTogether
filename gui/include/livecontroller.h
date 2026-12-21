@@ -13,6 +13,10 @@
 
 class Settings;
 class StreamSession;
+namespace live
+{
+struct Place;
+}
 
 /**
  * Going live, as the app shows it (Chiaki.live): the settings of the Live streaming

@@ -1,33 +1,41 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // The live stream's picture over the game in the phone, tablet and TV apps (live.html): what the
-// desktop's StreamView draws into its own stream (its liveCanvas): the display as broadcast (the
-// page's own, js/hud.js, arranged as on the game picture), the Twitch elements, the scene up and the
-// alerts, and what makes them: the scenes, the alerts, the Twitch elements, the Twitch login's
-// events and the viewer actions. The app lays this page over the game picture and encodes both
-// into the stream; the sounds go there through the app. What the app and this page say to each
-// other: js/live/bridge.js.
+// desktop's StreamView draws into its own stream (its liveCanvas, UprightStage.qml). The app lays this page over
+// the game picture and encodes both into the stream; the sounds go there through the app. What the app and this
+// page say to each other: js/live/bridge.js.
+//
+//   live.html                 the wide picture, 1920 x 1080: the display as broadcast (the page's own, js/hud.js,
+//                             arranged as on the game picture), the Twitch elements, the scene up and the alerts
+//   live.html?shape=upright   the upright one, 1080 x 1920, for phones (TikTok, YouTube): the people, the queue's
+//                             card, emotes and entrances (uprighthud.js), the scenes standing upright, the alerts
+//   ...&follow=1              the second picture of a stream: draws what the first one's page says (follow.js);
+//                             the first one makes things happen (lead.js)
 
-import { http, on, post, qr } from './bridge.js';
+import { on, post } from './bridge.js';
 import { LiveSettings } from './store.js';
-import { LiveScenes } from './scenes.js';
-import { LiveAlerts } from './alerts.js';
-import { TwitchElements } from './elements.js';
-import { TwitchClient } from './twitch.js';
-import { ViewerActions } from './actions.js';
-import { roomLogin } from './text.js';
-import { chosenLook } from './lookpacks.js';
-import { localRedeemed, lookCall } from './lookstore.js';
+import { leading } from './lead.js';
+import { following } from './follow.js';
+import { wantPlates } from './setfiles.js';
+import { UprightHud, uprightChoices } from './uprighthud.js';
+import { UPRIGHT_CHAT, UPRIGHT_H, UPRIGHT_TOP, UPRIGHT_W } from './uprightlayout.js';
 import { Hud } from '../hud.js';
+import { nameplateOf } from '../nameplates.js';
 import { HUD_KEYS, HUD_PRESETS, PresetSettings } from '../presets.js';
 import { readSkinBody } from '../skinrender.js';
 import { turnTags } from '../turns.js';
 import * as P from '../proto.js';
 
+const query = new URLSearchParams(location.search);
+const upright = query.get('shape') === 'upright';
+const follows = query.get('follow') === '1';
+
 const $ = (id) => document.getElementById(id);
 const root = $('live');
 const canvas = $('hud-canvas');
+const alertsPlace = $('alerts-place');
 const frames = { scene: $('scene'), alerts: $('alerts'), twitch: $('twitch') };
+root.classList.toggle('upright', upright);
 
 const settings = new LiveSettings();
 const values = settings.get;
@@ -45,6 +53,10 @@ function bytes(base64) {
 let viewHeight = 720;
 
 function fit() {
+  if (upright) {
+    root.style.transform = `scale(${Math.min(window.innerWidth / UPRIGHT_W, window.innerHeight / UPRIGHT_H)})`;
+    return;
+  }
   root.style.transform = `scale(${window.innerWidth / 1920})`;
   const h = Math.max(360, viewHeight);
   const w = Math.round(h * 16 / 9);
@@ -58,100 +70,20 @@ fit();
 // ------------------------------------------------------------------ the session
 
 let state = null;
-let session = null;
-let status = { state: 'off' };
 const blobUrls = new Map(); // hash -> object URL of a player's picture
 const camUrls = new Map(); // slot -> object URL of the newest webcam picture
 const skins = new Map(); // hash -> the skin, read
-let talking = new Set();
 let gamePicture = '';
 
-/**
- * The look in use (Settings › Stream scenes › Look, js/live/lookpacks.js): the chosen pack while it
- * is installed and may be used; the app's own while a membership's look waits for a valid key.
- */
-let lookKey = null;
-let lookNow = null;
-function look() {
-  const id = String(values('scenes/look') || '');
-  const all = values('scenes/installed_looks');
-  const redeemed = localRedeemed();
-  const key = id ? JSON.stringify([id, all && all[id], values('live/supporter'), values('looks/proven'), values('looks/proofs_needed'),
-    values('looks/redeemed'), redeemed]) : '';
-  if (key !== lookKey) {
-    lookKey = key;
-    lookNow = id ? chosenLook(values, redeemed).look : null;
-  }
-  return lookNow;
-}
-
 const CAM_PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-
-const scenes = new LiveScenes({
-  values, set: settings.set, qr, look,
-  onChange: () => sceneChanged(),
-});
-scenes.avatarUrl = (hash) => blobUrls.get(hash) || '';
-// The lobby's webcams: a fixed address per player (the page draws a tile once), their pictures put in as they come
-scenes.camUrl = (slot) => `${CAM_PLACEHOLDER}#cam${slot}`;
-
-const alerts = new LiveAlerts({
-  values,
-  sceneShown: () => scenes.shown(),
-  onPage: (json) => hub.emit('alerts', 'alert', json),
-  onSound: (s) => post({ type: 'sound', src: s.src, volume: s.volume, here: s.here, stream: s.stream }),
-  onChange: () => alertsChanged(),
-});
-
-const twitch = new TwitchClient({
-  http, values, set: settings.set,
-  loadTokens: () => new Promise((resolve) => {
-    tokenWaiters.push(resolve);
-    post({ type: 'secret-get', name: 'twitch' });
-  }),
-  saveTokens: (t) => post({ type: 'secret', name: 'twitch', value: t ? JSON.stringify(t) : '' }),
-  onChange: () => twitchChanged(),
-  onEvent: (type, e) => {
-    alerts.onTwitchEvent(type, e);
-    elements.onTwitchEvent(type, e);
-    actions.onTwitchEvent(type, e);
-  },
-});
-const tokenWaiters = [];
-on('twitchToken', (t) => {
-  const list = tokenWaiters.splice(0);
-  for (const resolve of list) resolve(t || null);
-});
-
 const hudSettings = new PresetSettings('hud', HUD_KEYS, HUD_PRESETS);
-const elements = new TwitchElements({
-  values, set: settings.set,
-  helix: (method, path, body) => twitch.helix(method, path, body),
-  look: () => hudSettings.values.style || 'transparent',
-  onChange: () => pushTwitch(),
-});
-
-const actions = new ViewerActions({
-  values, set: settings.set,
-  helix: (method, path, body) => twitch.helix(method, path, body),
-  userId: () => twitch.userId,
-  loggedIn: () => twitch.state === 'logged_in',
-  hasGame: () => !!session && !session.justTalk,
-  press: (pad, ms) => post(Object.assign({ type: 'viewer', ms }, pad)),
-  onChange: () => alertsChanged(),
-});
 
 // ------------------------------------------------------------------ the frames
 
 /** What the frames of the desktop's OBS pages ask for (js/live/obsshim.js). */
 const hub = {
   listeners: { scene: new Set(), alerts: new Set(), twitch: new Set() },
-  data(kind) {
-    if (kind === 'scene') return scenes.page();
-    if (kind === 'alerts') return JSON.stringify(alerts.page());
-    if (kind === 'twitch') return JSON.stringify(elements.page());
-    return null;
-  },
+  data: (kind) => source.page(kind),
   subscribe(kind, fn) {
     if (this.listeners[kind]) this.listeners[kind].add(fn);
   },
@@ -160,20 +92,29 @@ const hub = {
   },
   emit(kind, type, data) {
     for (const fn of this.listeners[kind] || []) fn(type, data);
+    if (kind === 'alerts' && upright) placeAlertSoon();
   },
   layout() {},
   frameReady() {},
 };
 window.ctLiveObs = hub;
-// The frames come once there is something to feed them
-frames.twitch.src = 'livetwitch.html';
-frames.scene.src = 'livescene.html';
-frames.alerts.src = 'livealerts.html';
 
 function pushTwitch() {
   const w = frames.twitch.contentWindow;
-  if (w && typeof w.psrptTwitch === 'function') w.psrptTwitch(elements.page());
+  if (w && typeof w.psrptTwitch === 'function') w.psrptTwitch(JSON.parse(source.page('twitch') || '{}'));
 }
+
+/** Where what the frames show comes from: made here, or as the first picture's page says. */
+const source = (follows ? following : leading)({
+  settings,
+  hudStyle: () => hudSettings.values.style || 'transparent',
+  emit: (kind, type, data) => hub.emit(kind, type, data),
+  pushTwitch: () => pushTwitch(),
+  onScene: () => sceneChanged(),
+  avatarUrl: (hash) => blobUrls.get(hash) || '',
+  // The lobby's webcams: a fixed address per player (the page draws a tile once), their pictures put in as they come
+  camUrl: (slot) => `${CAM_PLACEHOLDER}#cam${slot}`,
+});
 
 /** The webcams of the lobby: the newest picture into each tile. */
 function sceneCams() {
@@ -190,58 +131,115 @@ function sceneCams() {
 
 // ------------------------------------------------------------------ the scene up
 
-let sceneSent = '';
-let musicSent = '';
-
 function sceneChanged() {
-  hub.emit('scene', 'scene', scenes.page());
+  hub.emit('scene', 'scene', source.page('scene'));
   setTimeout(sceneCams, 0);
-  const shown = scenes.shown();
-  const up = shown !== 'game';
   layers();
-  const wants = up && ['play', 'brb', 'lobby'].includes(shown);
-  const key = `${shown}/${scenes.scene}/${wants}`;
-  if (key !== sceneSent) {
-    sceneSent = key;
-    post({ type: 'scene', id: shown, chosen: scenes.scene, covers: up, wantsGamePicture: wants });
-  }
-  const music = scenes.music();
-  const musicKey = JSON.stringify(music);
-  if (musicKey !== musicSent) {
-    musicSent = musicKey;
-    post(music ? { type: 'music', src: music.src, fallback: music.fallback, shuffle: music.shuffle, volume: music.volume }
-      : { type: 'music', src: [] });
-  }
+  if (uhud) uhud.setQueue(queueCard());
+}
+
+/** The viewer queue's card in the upright picture: how to play along. */
+function queueCard() {
+  const d = source.data();
+  return d.queue && d.queue.title ? { title: d.queue.title, shown: d.joinShown || '', qr: d.qr || '' } : null;
 }
 
 /** The display and the Twitch elements while the game shows (and the display is wanted); the scene in its place. */
 function layers() {
-  const sceneUp = scenes.shown() !== 'game';
+  const sceneUp = source.shown() !== 'game';
   const show = (e, on) => { e.style.visibility = on ? 'visible' : 'hidden'; };
-  show(canvas, !sceneUp && !!values('live/overlays'));
-  show(frames.twitch, !sceneUp && !!values('live/overlays'));
+  show(canvas, !upright && !sceneUp && !!values('live/overlays'));
+  show(frames.twitch, !upright && !sceneUp && !!values('live/overlays'));
   show(frames.scene, sceneUp);
+  if (!upright) return;
+  show(alertsPlace, uprightChoices(values).alerts);
+  if (uhud) uhud.setPlaying(!sceneUp);
+  placeAlert();
 }
-layers();
+
+/**
+ * The upright picture's alert: at the top of the game, larger than on the wide one (this one is watched on a phone),
+ * but never so large that the chat would cover it (UprightStage.qml). Its page is the wide one's, its card in the
+ * middle of 1920.
+ */
+function placeAlert() {
+  if (!upright || !uhud) return;
+  const sceneUp = source.shown() !== 'game';
+  const at = sceneUp ? { x: UPRIGHT_W / 2, y: UPRIGHT_TOP + 20, w: 860 } : uhud.lay.alert;
+  const from = sceneUp ? 0 : uhud.lay.game.y;
+  alertsPlace.style.top = `${from}px`;
+  const doc = frames.alerts.contentDocument;
+  const card = doc && doc.querySelector('.alert');
+  if (!card) return;
+  const room = UPRIGHT_CHAT - at.y;
+  const scale = Math.max(0.6, Math.min(1.35, at.w / Math.max(1, card.offsetWidth), room / Math.max(1, card.offsetHeight)));
+  frames.alerts.style.transform = `translate(${at.x - 960 * scale}px, ${at.y - from - card.offsetTop * scale}px) scale(${scale})`;
+}
+/** The card is there a moment after its data; its font may change its height once more. */
+function placeAlertSoon() {
+  for (const ms of [0, 60, 400]) setTimeout(placeAlert, ms);
+}
 
 // ------------------------------------------------------------------ the display, as broadcast
 
-const hud = new Hud($('hud'), hudSettings);
-hud.skinOf = (player) => (player && player.skinKey ? skins.get(player.skinKey) || null : null);
-hud.onWantChange = () => post({ type: 'want', inputs: !!hud.wantPads });
+const wantPads = () => post({ type: 'want', inputs: !!(uhud || hud).wantPads });
+const skinOf = (player) => (player && player.skinKey ? skins.get(player.skinKey) || null : null);
+
+const hud = upright ? null : new Hud($('hud'), hudSettings);
+if (hud) {
+  hud.skinOf = skinOf;
+  hud.onWantChange = wantPads;
+  // The display on this device's screen plays the entrances' sounds
+  hud.setEntranceSounds(false);
+}
+const uhud = !upright ? null : new UprightHud($('uhud'), {
+  values,
+  one: () => {
+    const skin = hudSettings.values.skin;
+    return skin && skin !== 'auto' && skin !== 'own' && String(skin).startsWith('PS5') ? skin : '';
+  },
+  entrances: () => hudSettings.values.entrances !== false,
+  skinOf,
+  onGame: (g) => post(Object.assign({ type: 'upright-game' }, g)),
+  onLay: () => {},
+});
+
+let wanted = null;
+/** Settings, players or skins changed what is drawn. */
+function redraw() {
+  if (hud) {
+    hud.settingsChanged();
+    return;
+  }
+  uhud.update();
+  placeAlert();
+  if (wanted !== uhud.wantPads) {
+    wanted = uhud.wantPads;
+    wantPads();
+  }
+}
 hudSettings.onChange = () => {
-  hud.settingsChanged();
+  redraw();
   pushTwitch();
+  source.hudChanged();
 };
-hudSettings.onPresetsChange = () => hud.settingsChanged();
+hudSettings.onPresetsChange = () => redraw();
 // Another page of the app (the display on the game picture) arranged it: the stream follows
 window.addEventListener('storage', (e) => {
   if (e.key !== 'psrpt.hud.values') return;
   const stored = hudSettings.load('values') || {};
   for (const k of hudSettings.keys) hudSettings.values[k.name] = hudSettings.coerce(k, k.name in stored ? stored[k.name] : k.value);
-  hud.settingsChanged();
+  redraw();
   pushTwitch();
+  source.hudChanged();
 });
+
+// The frames come once there is something to feed them
+if (!upright) frames.twitch.src = 'livetwitch.html';
+frames.scene.src = upright ? 'livescene.html?upright=1' : 'livescene.html';
+frames.alerts.src = 'livealerts.html';
+frames.alerts.addEventListener('load', () => placeAlertSoon());
+layers();
 
 const MODES = { together: P.MIX_TOGETHER, turns: P.MIX_LAST_ACTIVE, host: P.MIX_HOST_ONLY, each: P.MIX_EACH_OWN };
 const POLICIES = { pickup: P.TURN_PICK_UP, host: P.TURN_HOST_PICKS, turns: P.TURN_TURNS };
@@ -277,6 +275,9 @@ function playerOf(p, s) {
     battery: p.battery,
     controller: p.controller,
     avatarUrl: !leftOut && p.avatar ? blobUrls.get(p.avatar) || '' : '',
+    // Their nameplate and the entrance they arrive in, as the host checked them ('' for none, for Pop in)
+    plate: !leftOut && typeof p.plate === 'string' ? p.plate : '',
+    entrance: typeof p.entrance === 'string' ? p.entrance : '',
     ...lookPart,
   };
 }
@@ -296,6 +297,10 @@ let hudKey = '';
 function showHud() {
   if (!state) return;
   const s = state;
+  // A look's own nameplate the page does not know yet
+  if ((s.players || []).some((p) => typeof p.plate === 'string' && p.plate && !nameplateOf(p.plate))) {
+    wantPlates(() => { if (hud) hud.rebuild(); });
+  }
   const players = (s.players || []).map((p) => playerOf(p, s));
   const mode = MODES[s.mode] ?? P.MIX_TOGETHER;
   const exclusive = mode === P.MIX_LAST_ACTIVE || mode === P.MIX_HOST_ONLY;
@@ -303,13 +308,19 @@ function showHud() {
   const key = JSON.stringify([players, exclusive, consoleShape]);
   if (key !== hudKey) {
     hudKey = key;
-    hud.setPlayers(players, exclusive, consoleShape);
+    if (hud) hud.setPlayers(players, exclusive, consoleShape);
+    else {
+      uhud.setPlayers(players, players.length > 1 || !!s.talkOnly || !!s.shared);
+      redraw();
+    }
   }
-  hud.setTurns(turnsOf(s));
+  if (hud) hud.setTurns(turnsOf(s));
 }
-setInterval(() => {
-  if (state && state.control) hud.setTurns(turnsOf(state));
-}, 250);
+if (hud) {
+  setInterval(() => {
+    if (state && state.control) hud.setTurns(turnsOf(state));
+  }, 250);
+}
 
 // ------------------------------------------------------------------ from the app
 
@@ -317,44 +328,17 @@ let started = false;
 on('settings', (all) => {
   settings.load(all);
   if (started) return;
-  // The login the app keeps, then Twitch's events
   started = true;
-  // The looks installed here and this installation's proofs, as they are now (the app keeps them in the settings)
-  lookCall('refresh', {}, 30000);
-  twitch.login = String(values('twitch/login') || '');
-  twitch.userId = String(values('twitch/user_id') || '');
-  twitch.start();
-  scenes.refresh();
+  source.start();
 });
 settings.onChange((keys) => {
-  for (const key of keys) {
-    if (key.startsWith('twitch_elements/')) elements.settingChanged(key);
-    if (['scenes/look', 'scenes/installed_looks', 'live/supporter', 'looks/proven', 'looks/proofs_needed', 'looks/redeemed'].includes(key)) {
-      alerts.setLook(lookForAlerts());
-    }
-  }
+  source.settingsChanged(keys);
   layers();
-  scenes.refresh();
-  alerts.update();
-  if (keys.includes('twitch/show_in_rooms')) twitchChanged();
+  if (upright && keys.some((k) => k.startsWith('live/upright_'))) redraw();
 });
 
-/** The look in use for the alerts: its resolved style, sounds and font (Settings › Stream scenes › Look). */
-function lookForAlerts() {
-  const l = look();
-  return l ? { id: l.id, name: l.name, style: l.alertStyle, sounds: l.alertSounds || {}, font: l.font || '' } : null;
-}
-
-on('status', (s) => {
-  status = s || { state: 'off' };
-  elements.setAppLive(status.state === 'live');
-});
-
-on('session', (s) => {
-  session = s || null;
-  scenes.session = session;
-  scenes.refresh();
-});
+on('status', (s) => source.setStatus(s || { state: 'off' }));
+on('session', (s) => source.setSession(s || null));
 
 on('state', (json) => {
   try {
@@ -363,9 +347,8 @@ on('state', (json) => {
     return;
   }
   state.receivedMs = performance.now();
-  scenes.state = state;
   showHud();
-  scenes.refresh();
+  source.setState(state);
 });
 
 on('inputs', (json) => {
@@ -377,7 +360,7 @@ on('inputs', (json) => {
   }
   const states = { combined: inputs.combined };
   for (const p of inputs.players || []) states[String(p.slot)] = p;
-  hud.setPadStates(states);
+  (uhud || hud).setPadStates(states);
 });
 
 on('blob', (hash, base64, checked) => {
@@ -400,44 +383,40 @@ on('blob', (hash, base64, checked) => {
   if (!blobUrls.has(hash)) blobUrls.set(hash, URL.createObjectURL(new Blob([data])));
   hudKey = '';
   showHud();
-  scenes.refresh();
+  source.refresh();
 });
 
 on('talking', (slots) => {
-  talking = new Set(slots || []);
-  hud.setTalking(talking);
-  scenes.talking = talking;
+  const talking = new Set(slots || []);
+  (uhud || hud).setTalking(talking);
+  source.setTalking(talking);
 });
 
 on('cam', (slot, base64) => {
   const old = camUrls.get(slot);
   if (!base64) {
     camUrls.delete(slot);
-    hud.setCamFrame(slot, '');
+    (uhud || hud).setCamFrame(slot, '');
   } else {
     const url = URL.createObjectURL(new Blob([bytes(base64)], { type: 'image/jpeg' }));
     camUrls.set(slot, url);
-    hud.setCamFrame(slot, url);
+    (uhud || hud).setCamFrame(slot, url);
   }
   sceneCams();
   if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
 });
 
-on('chat', (m) => {
-  const message = typeof m === 'string' ? JSON.parse(m) : m;
-  if (message && !message.own) alerts.onChatMessage();
+/** Somebody's emote ({slot, id, pack, index}): it flies in the stream too; its sound is the display's on the screen. */
+on('emote', (json) => {
+  const e = typeof json === 'string' ? JSON.parse(json) : json;
+  if (e && !e.clip) (uhud || hud).emote(e);
 });
-
-on('scene', (id) => scenes.show(String(id || 'game')));
-on('restartCountdown', () => scenes.restartCountdown());
-on('lobby', (layout, slot) => scenes.setLobbyLayout(String(layout || 'grid'), slot == null ? -1 : Number(slot)));
 
 on('gamePicture', (base64) => {
   if (!base64) return;
   const old = gamePicture;
   gamePicture = URL.createObjectURL(new Blob([bytes(base64)], { type: 'image/jpeg' }));
-  scenes.gamePicture = gamePicture;
-  scenes.refresh();
+  source.setGamePicture(gamePicture);
   if (old) setTimeout(() => URL.revokeObjectURL(old), 2000);
 });
 
@@ -449,56 +428,6 @@ on('view', (v) => {
   }
 });
 
-/** The stream menu's Alerts: what is up and waiting, a pause; and Stop all of the viewer actions. */
-on('alerts', (command) => {
-  if (command === 'pause') alerts.setPaused(true);
-  else if (command === 'resume') alerts.setPaused(false);
-  else if (command === 'skip') alerts.skip();
-  else if (command === 'clear') alerts.clear();
-  else if (command === 'stopActions') actions.stopAll();
-});
-on('alertTest', (kind) => alerts.test(String(kind || '')));
-
-// ------------------------------------------------------------------ what the app is told
-
-let alertsSent = '';
-function alertsChanged() {
-  const a = alerts.shown;
-  const report = {
-    type: 'alerts',
-    current: a ? { kind: a.kind, label: a.label, name: a.name || a.title || '' } : null,
-    waiting: alerts.queue.length,
-    paused: alerts.paused,
-    next: alerts.nextList(),
-    actions: { enabled: actions.enabled, last: actions.lastText, status: actions.status },
-  };
-  const key = JSON.stringify(report);
-  if (key === alertsSent) return;
-  alertsSent = key;
-  post(report);
-}
-
-let roomSent = null;
-let loggedIn = false;
-function twitchChanged() {
-  const now = twitch.state === 'logged_in';
-  if (now !== loggedIn) {
-    loggedIn = now;
-    elements.setLoggedIn(now, twitch.userId);
-    if (now) actions.syncSoon();
-  } else if (now) {
-    elements.userId = twitch.userId;
-  }
-  // Live on Twitch and wanted in the public room list: the login, else ""
-  const login = roomLogin(twitch.roomStream() || (elements.twitchLive && values('twitch/show_in_rooms') ? twitch.login : ''));
-  if (login !== roomSent) {
-    roomSent = login;
-    post({ type: 'twitch-live', login });
-  }
-}
-
-// The clocks of the scenes, and the pictures of the lobby
-setInterval(() => scenes.refresh(), 250);
-
 post({ type: 'ready', page: 'stage' });
-post({ type: 'want', inputs: !!hud.wantPads });
+wantPads();
+if (uhud) wanted = uhud.wantPads;

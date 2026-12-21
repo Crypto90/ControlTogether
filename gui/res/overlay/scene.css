@@ -423,3 +423,72 @@ html, body {
 .face .brb h1, .face .ending h1 { font-size: calc(150px * var(--face-size)); }
 .face .play h1 { font-size: calc(112px * var(--face-size)); }
 .face .difficulties h1 { font-size: calc(120px * var(--face-size)); }
+
+/* ---------------------------------------------------------------- the scenes standing upright (scene.js ?upright=1) */
+/* 1080 x 1920, after the "Upright" pieces of qml/scenes/StreamScene.qml: the words in the part TikTok and
+   YouTube leave free, the look's picture below or above them */
+html.upright #stage { width: 1080px; height: 1920px; }
+.up {
+  /* The ground, darker at the top: 26 % black over the look's deep ground */
+  background-image: linear-gradient(180deg, rgba(0,0,0,0.26), rgba(0,0,0,0) 40%),
+    linear-gradient(180deg, var(--ground-deep) 0%, var(--ground) 40%, var(--ground) 46%, var(--ground-deep) 100%);
+}
+/* The app's own look has no picture: its two glows */
+.up.glows {
+  background-image: radial-gradient(circle 1150px at 10% 98%, rgba(var(--accent-rgb),0.42), rgba(var(--accent-rgb),0) 75%),
+    radial-gradient(circle 900px at 100% 72%, rgba(var(--accent2-rgb),0.30), rgba(var(--accent2-rgb),0) 75%),
+    linear-gradient(180deg, rgba(0,0,0,0.26), rgba(0,0,0,0) 40%),
+    linear-gradient(180deg, var(--ground-deep) 0%, var(--ground) 40%, var(--ground) 46%, var(--ground-deep) 100%);
+}
+.up-pic { position: absolute; background-position: center; background-size: cover; background-repeat: no-repeat; }
+.up-fade { position: absolute; left: 0; width: 100%; }
+.up-fade.in { height: 380px; background-image: linear-gradient(180deg, rgb(var(--ground-rgb)), rgba(var(--ground-rgb),0.82) 35%, rgba(var(--ground-rgb),0)); }
+.up-fade.out { bottom: 0; background-image: linear-gradient(180deg, transparent, var(--ground-deep) 55%); }
+.up-box { position: absolute; display: flex; flex-direction: column; }
+/* In the middle of its box, but never above it */
+.up-body { margin: auto 0; display: flex; flex-direction: column; align-items: center; gap: 26px; text-align: center; min-width: 0; }
+.up h1 { margin: 0; max-width: 100%; font-size: var(--size); line-height: 1.12; font-weight: 800; letter-spacing: 0; overflow-wrap: anywhere; }
+.up h1.narrow { max-width: 80%; }
+.face .scene.up h1 { font-size: calc(var(--size) * var(--face-size)); }
+.up-label { font-size: 36px; font-weight: 800; letter-spacing: 7px; text-transform: uppercase; color: var(--label); }
+.up-count { height: 230px; display: flex; align-items: center; font-size: 250px; line-height: 1; font-weight: 800; letter-spacing: -9px; font-variant-numeric: tabular-nums; }
+.up-line { box-sizing: border-box; width: 100%; padding: 0 50px; font-size: 42px; line-height: 1.26; font-weight: 700; color: var(--body);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.up-line.small { font-size: 34px; }
+.up-line.soft { color: var(--soft); }
+.up-line.two { -webkit-line-clamp: 2; }
+.up-line.one { -webkit-line-clamp: 1; }
+.up-line.next { font-size: 36px; color: var(--lilac); }
+.up-soft { max-width: 100%; font-size: 32px; font-weight: 700; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.up-pill { zoom: 1.45; margin-bottom: 20px; }
+.up-pill svg { width: 24px; height: 24px; }
+.up-faces { margin-top: 24px; }
+.up-faces .avatar { width: calc(var(--face) + 6px); height: calc(var(--face) + 6px); border: 3px solid var(--ground); font-size: calc(var(--face) * 0.46); }
+.up-faces .avatar + .avatar { margin-left: calc(var(--face) / -4); }
+
+.up-lobby .up-body { margin: 0; width: 100%; height: 100%; gap: 18px; align-items: stretch; text-align: left; }
+.up-head { display: flex; align-items: baseline; gap: 24px; }
+.up-head .t { flex-shrink: 0; max-width: 72%; font-size: 58px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.up-head .s { min-width: 0; font-size: 34px; font-weight: 700; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.face .up-head .t { font-family: "PSRPT Face", "Plus Jakarta Sans", system-ui, sans-serif; font-weight: var(--face-weight);
+  letter-spacing: var(--face-tracking); text-transform: var(--face-case); font-size: calc(58px * var(--face-size)); }
+
+.up-play .up-body { gap: 24px; width: 100%; }
+.up-address { box-sizing: border-box; width: 100%; margin-top: 14px; padding: 34px 36px; border-radius: 40px; display: flex; flex-direction: column; gap: 10px; }
+.up-address .k { font-size: 34px; font-weight: 700; color: var(--body); }
+.up-address .u { line-height: 1.26; font-weight: 800; color: #ffffff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.up-address .h { font-size: 34px; font-weight: 700; color: var(--lilac); overflow-wrap: anywhere; }
+.up-qr { display: flex; align-items: center; gap: 26px; margin-top: 6px; text-align: left; }
+.up-qr img { width: 150px; height: 150px; border-radius: 15px; background: var(--ink); }
+.up-qr .a { font-size: 36px; font-weight: 700; }
+.up-qr .b { font-size: 30px; font-weight: 700; color: var(--soft); margin-top: 4px; }
+
+.up-rows { box-sizing: border-box; width: calc(100% - 120px); margin-top: 14px; padding: 12px 40px; text-align: left; }
+.up-rows .state-row { height: 88px; border-bottom: none; }
+.up-rows .state-row .dot { width: 18px; height: 18px; border-radius: 9px; }
+.up-rows .state-row .w { font-size: 34px; }
+.up-rows .state-row .s { font-size: 32px; }
+.up-stats { width: 100%; margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.up-stats .card { height: 176px; box-sizing: border-box; border-radius: 34px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 24px; }
+.up-stats .l { font-size: 30px; font-weight: 700; color: var(--label); }
+.up-stats .v { max-width: 100%; font-size: 58px; line-height: 1.26; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -25,6 +25,8 @@ export class EntranceLayer {
     this.muted = false;
     this.volume = 0.8;
     this.atY = 0.3;
+    /** How large it is drawn, from the canvas' width and height; its banner is a little over seven of these wide. */
+    this.unit = (w, h) => Math.min(h * 0.08, w / 7.4);
     this.pictures = new Map();
     this.stopWaiting = onEntrances(() => this.kick());
   }
@@ -116,7 +118,7 @@ export class EntranceLayer {
     ctx.scale(dpr, dpr);
     const n = this.now;
     // the banner a twelfth of the picture's height, never so wide that it leaves it
-    const u = Math.min(h * 0.08, w / 7.4);
+    const u = this.unit(w, h);
     drawEntrance(ctx, entranceFrame(n.entrance, elapsed, n.seed || 0, n.name || '', n.accent || '#8c52ff'), {
       w, h, u, atY: this.atY, name: n.name || '', picture: n.img, pixelArt: n.entrance === 'pixel',
       art: (piece) => entranceArt(n.entrance, piece), lookFont: entranceFont(n.entrance),
