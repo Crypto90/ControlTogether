@@ -141,7 +141,7 @@ QString SessionAutomation::Act(const QString &action, const QJsonObject &args, Q
 		QStringLiteral("new-invite"), QStringLiteral("start-over"), QStringLiteral("mode"), QStringLiteral("control"),
 		QStringLiteral("give"), QStringLiteral("next-turn"), QStringLiteral("pause-turns"), QStringLiteral("extend-turn"),
 		QStringLiteral("turn-order"), QStringLiteral("can-play"), QStringLiteral("kick"), QStringLiteral("admit"), QStringLiteral("say"),
-		QStringLiteral("clip") };
+		QStringLiteral("clip"), QStringLiteral("round-over") };
 	if(!kActions.contains(action))
 		return QStringLiteral("unknown action");
 	if(!session)
@@ -239,6 +239,12 @@ QString SessionAutomation::Act(const QString &action, const QJsonObject &args, Q
 	}
 	else if(action == QStringLiteral("next-turn"))
 		session->coplayEndTurn();
+	else if(action == QStringLiteral("round-over"))
+	{
+		if(!session->GetCoPlayQueue().value(QStringLiteral("on")).toBool())
+			return QStringLiteral("the viewer queue is off");
+		session->coplayQueueRoundOver();
+	}
 	else if(action == QStringLiteral("pause-turns"))
 	{
 		if(!Bool(args, "paused", on))

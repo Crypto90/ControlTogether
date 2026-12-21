@@ -224,6 +224,8 @@ class RoomLinks : public QObject
 			bool live = false;
 			QString invite;
 			QString web;
+			/** Resolve: its streamer's viewer queue is on (docs/viewer-queue.md): get in line there, no invite. */
+			QString queue;
 			/** Check: free to take, or already this key's. */
 			bool free = false;
 			bool yours = false;
@@ -240,6 +242,9 @@ class RoomLinks : public QObject
 		 * its owner writes it (ValidSpelling()), for the room's preview, or empty for the name itself.
 		 */
 		void Set(const QString &name, const QString &spelling, const QString &key, const QString &invite, const QString &web, Done done);
+		/** The same with the viewer queue on: queue is its id, and invite and web are empty. */
+		void Set(const QString &name, const QString &spelling, const QString &key, const QString &invite, const QString &web,
+			const QString &queue, Done done);
 		/** Says that nobody hosts on it any more. */
 		void Clear(const QString &name, const QString &key, Done done = nullptr);
 		/** Whether the name is free for this key, or already its own. */

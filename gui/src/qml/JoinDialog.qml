@@ -794,6 +794,145 @@ FocusScope {
                 }
             }
 
+            // In a streamer's viewer queue (docs/viewer-queue.md): the code to type in their chat, the place,
+            // who plays and who is next; the app joins by itself when it is our turn
+            Rectangle {
+                id: queueCard
+                readonly property var q: Chiaki.coplayQueue || ({})
+                readonly property string st: q.state || ""
+                readonly property bool over: ["missed", "done", "removed", "gone", "closed", "full"].indexOf(st) >= 0
+                Layout.fillWidth: true
+                visible: st.length > 0
+                implicitHeight: queueColumn.implicitHeight + 32
+                radius: 18
+                color: Qt.rgba(140 / 255, 82 / 255, 1, 0.07)
+                border.width: 1
+                border.color: Qt.rgba(140 / 255, 82 / 255, 1, 0.35)
+
+                Timer {
+                    // A sound when we are next and when it is our turn
+                    property string heard: ""
+                    running: queueCard.visible
+                    interval: 300
+                    repeat: true
+                    onTriggered: {
+                        if (queueCard.st === heard)
+                            return;
+                        if (queueCard.st === "next")
+                            Chiaki.playTurnSound(false);
+                        else if (queueCard.st === "called")
+                            Chiaki.playTurnSound(true);
+                        heard = queueCard.st;
+                    }
+                }
+
+                ColumnLayout {
+                    id: queueColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 16
+                    spacing: 10
+
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 18
+                        font.weight: Font.ExtraBold
+                        color: C.Theme.text
+                        text: queueCard.st === "called" ? qsTr("Your turn: joining…")
+                            : queueCard.st === "next" ? qsTr("You're next")
+                            : queueCard.st === "playing" ? qsTr("You're playing")
+                            : queueCard.st === "missed" ? qsTr("You missed your turn")
+                            : queueCard.st === "done" ? qsTr("Your turn is over. Thanks for playing!")
+                            : queueCard.st === "removed" ? qsTr("You're no longer in line")
+                            : queueCard.st === "closed" ? qsTr("Nobody new gets in line right now")
+                            : queueCard.st === "gone" ? qsTr("This queue has ended")
+                            : queueCard.st === "full" ? qsTr("The line is full")
+                            : queueCard.q.place > 0 ? qsTr("You're number %1 in %2's line").arg(queueCard.q.place).arg(queueCard.q.q_host || qsTr("the streamer"))
+                            : qsTr("Getting in line…")
+                    }
+
+                    // The code, until the Twitch name is proven
+                    RowLayout {
+                        visible: !queueCard.over && !queueCard.q.twitch && !!queueCard.q.code
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            font.pixelSize: 13
+                            color: C.Theme.textSoft
+                            text: qsTr("Type this in %1's Twitch chat:").arg(queueCard.q.q_host || qsTr("the streamer"))
+                        }
+                        Rectangle {
+                            implicitWidth: codeText.implicitWidth + 28
+                            implicitHeight: 40
+                            radius: 12
+                            color: C.Theme.field
+                            border.width: 1.5
+                            border.color: Qt.rgba(183 / 255, 155 / 255, 1, 0.6)
+                            Label {
+                                id: codeText
+                                anchors.centerIn: parent
+                                text: "!join " + (queueCard.q.code || "")
+                                font.family: C.Theme.mono
+                                font.pixelSize: 20
+                                font.weight: Font.Black
+                                color: C.Theme.text
+                            }
+                        }
+                    }
+                    Label {
+                        visible: !queueCard.over
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 12.5
+                        color: C.Theme.textDim
+                        text: (queueCard.q.twitch ? qsTr("In line as %1, proven by Twitch chat.").arg(queueCard.q.name)
+                                                  : queueCard.q.onlyTwitch ? qsTr("Only viewers with a Twitch name get a turn: type the code in the chat.")
+                                                                           : qsTr("The code proves your Twitch name; without it you wait as \"%1\".").arg(queueCard.q.name || Chiaki.settings.coplayName))
+                              + " " + qsTr("Keep the app open: you hear a sound when you're next, and it joins by itself when it's your turn.")
+                    }
+                    Label {
+                        visible: !queueCard.over && ((queueCard.q.playing || []).length > 0 || (queueCard.q.next || []).length > 0)
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 12.5
+                        color: C.Theme.textSoft
+                        text: qsTr("Playing: %1").arg((queueCard.q.playing || []).join(", ") || "–") + "   ·   "
+                              + qsTr("Next: %1").arg((queueCard.q.next || []).join(", ") || "–")
+                    }
+                    Label {
+                        visible: !queueCard.over && !!queueCard.q.rights
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 12.5
+                        color: C.Theme.textDim
+                        readonly property string r: queueCard.q.rights || "---"
+                        text: qsTr("While you play: microphone %1, webcam %2, chat %3.")
+                              .arg(r.charAt(0) === "m" ? qsTr("on") : qsTr("off"))
+                              .arg(r.charAt(1) === "c" ? qsTr("on") : qsTr("off"))
+                              .arg(r.charAt(2) === "h" ? qsTr("on") : qsTr("off"))
+                    }
+                    Label {
+                        visible: !!queueCard.q.error && !queueCard.over
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        font.pixelSize: 12.5
+                        color: C.Theme.wait
+                        text: queueCard.q.error || ""
+                    }
+                    C.PillButton {
+                        small: true
+                        kind: queueCard.over ? "ghost" : "danger"
+                        iconName: queueCard.over ? "check" : "leave"
+                        text: queueCard.over ? qsTr("OK") : qsTr("Leave the line")
+                        onClicked: Chiaki.coplayQueueLeave()
+                    }
+                }
+            }
+
             // Why joining did not work, from the invite or from a room
             Rectangle {
                 Layout.fillWidth: true

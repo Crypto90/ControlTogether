@@ -899,7 +899,38 @@ void LiveScenes::Refresh()
 	// place of the room list, public room or not (docs/supporters.md)
 	const QString room_link = hosting ? session->GetCoPlayRoomLink() : QString();
 	d["joinLink"] = !room_link.isEmpty();
-	if(!room_link.isEmpty())
+	// The viewer queue (docs/viewer-queue.md): its link and how to get in line, and who plays and is next
+	const QVariantMap queue = hosting ? session->GetCoPlayQueue() : QVariantMap();
+	QVariantMap queue_shown;
+	if(queue.value(QStringLiteral("on")).toBool() && !queue.value(QStringLiteral("link")).toString().isEmpty())
+	{
+		QStringList playing, next;
+		for(const QVariant &v : queue.value(QStringLiteral("playing")).toList())
+			playing << v.toMap().value(QStringLiteral("name")).toString();
+		const QVariantList line = queue.value(QStringLiteral("line")).toList();
+		for(const QVariant &v : line)
+		{
+			if(next.size() >= 3)
+				break;
+			next << v.toMap().value(QStringLiteral("name")).toString();
+		}
+		queue_shown[QStringLiteral("title")] = tr("Play with %1").arg(host_for_steps);
+		queue_shown[QStringLiteral("seats")] = queue.value(QStringLiteral("seats")).toInt();
+		queue_shown[QStringLiteral("playing")] = playing;
+		queue_shown[QStringLiteral("next")] = next;
+		queue_shown[QStringLiteral("more")] = std::max(0, static_cast<int>(line.size()) - static_cast<int>(next.size()));
+		queue_shown[QStringLiteral("then")] = tr("Then type !join and the code from the page in chat");
+	}
+	d["queue"] = queue_shown;
+	if(!queue_shown.isEmpty())
+	{
+		join_url = queue.value(QStringLiteral("link")).toString();
+		steps << tr("Open the link below on a computer, or scan the code with a phone.")
+		      << tr("Type !join and the code from the page in chat.")
+		      << tr("Wait for your turn: you hear a sound when it comes.");
+		d["joinMode"] = QStringLiteral("queue");
+	}
+	else if(!room_link.isEmpty())
 	{
 		join_url = room_link;
 		if(web)

@@ -474,6 +474,8 @@ class StreamSession : public QObject
 	Q_PROPERTY(QVariantMap coplayControl READ GetCoPlayControl NOTIFY CoPlayChanged)
 	/** Supporters: the address of one's room link while it leads to this session; empty otherwise. */
 	Q_PROPERTY(QString coplayRoomLink READ GetCoPlayRoomLink NOTIFY CoPlayChanged)
+	/** The viewer queue while hosting (docs/viewer-queue.md, ViewerQueueHost::State()), with "allowed" and "why". */
+	Q_PROPERTY(QVariantMap coplayQueue READ GetCoPlayQueue NOTIFY CoPlayQueueChanged)
 	/** The session's room code, "1234 5678 9012", while the list keeps it (docs/room-codes.md); empty otherwise. */
 	Q_PROPERTY(QString coplayRoomCode READ GetCoPlayRoomCode NOTIFY CoPlayChanged)
 	/** The host: how many friends may be in at once, changed while the session runs (1 to 8). */
@@ -1148,6 +1150,8 @@ class StreamSession : public QObject
 		QString CoPlayRouterAddress() const;
 		/** Supporters: tells the room links where one's room link leads now (the current invite). */
 		void CoPlayUpdateRoomLink();
+		/** Tells the viewer queue about the room: names, the room link, the invite for called viewers. */
+		void CoPlayQueueRoom();
 		/** The room code leads to this session's invite (made when sharing starts, new with a new invite). */
 		void CoPlayUpdateRoomCode();
 		/** The project's relay was given up: the invites lead to this computer again, and the host is told why. */
@@ -1665,6 +1669,21 @@ class StreamSession : public QObject
 		void CoPlaySetMusicSettings(int volume, bool muted, bool duck, bool in_streams);
 		/** Host only: stops passing a guest's microphone on to everybody. */
 		Q_INVOKABLE void coplaySetSilenced(int slot, bool silenced);
+		/** Host only: stops passing a guest's webcam, or what it writes in the chat, on to everybody. */
+		Q_INVOKABLE void coplaySetCamBlocked(int slot, bool blocked);
+		Q_INVOKABLE void coplaySetChatBlocked(int slot, bool blocked);
+		/** The viewer queue (docs/viewer-queue.md): on with a relay only. */
+		QVariantMap GetCoPlayQueue() const;
+		Q_INVOKABLE void coplayQueueOn(bool on);
+		/** seats, turnMinutes, subscribersFirst, skipAbsent, twitchOnly, open, mic, camera, chat */
+		Q_INVOKABLE void coplayQueueSet(const QVariantMap &choices);
+		Q_INVOKABLE void coplayQueueRoundOver();
+		Q_INVOKABLE void coplayQueueKeepRound();
+		Q_INVOKABLE void coplayQueueRemove(const QString &entry);
+		/** which: 0 microphone, 1 webcam, 2 chat */
+		Q_INVOKABLE void coplayQueueOwn(const QString &entry, int which, bool on);
+		/** Twitch EventSub events reach the queue ("!join CODE" in chat). */
+		void CoPlayQueueTwitch(const QString &type, const QJsonObject &event);
 		/** A player's latest webcam picture (JPEG) and a number that changes with each one. */
 		QByteArray CoPlayCamJpeg(int slot, quint64 *serial = nullptr);
 		/** The conversation for the stream overlay; see VoiceChat::SetTap(). */
@@ -1753,6 +1772,7 @@ class StreamSession : public QObject
 		void CantDisplayChanged(bool cant_display);
 		void FecFailure();
 		void CoPlayChanged();
+		void CoPlayQueueChanged();
 		/** A game on this computer: the game found in what is shared changed (empty: none). */
 		void PcGameChanged(const QString &game);
 		void GameComputerSwitchingChanged();

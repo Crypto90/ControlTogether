@@ -2649,6 +2649,12 @@ void Host::DropTicket(const std::string &ticket)
 	tickets.erase(ticket);
 }
 
+void Host::SetQueueDoor(bool on)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	queue_door = on;
+}
+
 std::vector<std::string> Host::OpenTickets()
 {
 	std::lock_guard<std::mutex> lock(mutex);
@@ -3709,7 +3715,7 @@ Host::Admission Host::CheckAdmission(const HelloPayload &hello, bool web_guest, 
 		return Admission::In;
 	if(locked)
 		return Admission::Locked;
-	if(config.join_policy != JoinPolicy::Ask)
+	if(config.join_policy != JoinPolicy::Ask && !queue_door)
 		return Admission::In;
 
 	for(Knock &k : knocks)

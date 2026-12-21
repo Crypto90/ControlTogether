@@ -332,6 +332,9 @@ private:
     /** The clips' key from the system (Settings: clipKey), while something plays. */
     void updateClipHotkey();
     class GlobalHotkey *clip_hotkey = nullptr;
+    /** The viewer queue's "Round over" key, while the queue is on. */
+    class GlobalHotkey *queue_hotkey = nullptr;
+    void updateQueueHotkey();
     bool clip_key_refused = false;
     bool event(QEvent *event) override;
     QObject *focusObject() const override;

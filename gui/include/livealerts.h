@@ -82,6 +82,8 @@ class LiveAlerts : public QObject
 		Q_INVOKABLE void chooseSoundFile(const QString &kind);
 		/** Plays a kind's sound here once, at its level now (after moving its slider). "chat": the chat sound. */
 		Q_INVOKABLE void preview(const QString &kind);
+		/** A short sound of the app's own (":/sounds/turn-soon.flac") on this computer only, at volume 0..100. */
+		void PlayHere(const QString &resource, int volume);
 		/** "app", "none" or the own file: what a kind sounds like. */
 		Q_INVOKABLE void setSound(const QString &kind, const QString &sound);
 

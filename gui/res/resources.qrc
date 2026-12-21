@@ -4,6 +4,8 @@
   </qresource>
   <qresource prefix="/sounds">
     <file alias="chime.flac">../../web/sounds/chime.flac</file>
+    <file alias="turn-soon.flac">../../web/sounds/turn-soon.flac</file>
+    <file alias="turn-now.flac">../../web/sounds/turn-now.flac</file>
     <file alias="follow.flac">sounds/follow.flac</file>
     <file alias="subscribe.flac">sounds/subscribe.flac</file>
     <file alias="resub.flac">sounds/resub.flac</file>

@@ -1029,6 +1029,26 @@ void LiveAlerts::preview(const QString &kind)
 	PlaySound(kind, true, false);
 }
 
+void LiveAlerts::PlayHere(const QString &resource, int volume)
+{
+#ifdef CHIAKI_HAVE_MULTIMEDIA
+	if(!sound_cache.contains(resource))
+	{
+		auto pcm = std::make_shared<std::vector<int16_t>>();
+		QFile file(resource);
+		if(!file.open(QIODevice::ReadOnly) || !sound::DecodeAll(file.readAll(), pcm.get()))
+			pcm->clear();
+		sound_cache.insert(resource, pcm);
+	}
+	const auto pcm = sound_cache.value(resource);
+	if(pcm && !pcm->empty() && local)
+		static_cast<LocalSounds *>(local)->Play(*pcm, volume);
+#else
+	Q_UNUSED(resource);
+	Q_UNUSED(volume);
+#endif
+}
+
 void LiveAlerts::OnEmote(const QVariantMap &emote)
 {
 	if(!settings->GetCoPlayEmoteSounds())

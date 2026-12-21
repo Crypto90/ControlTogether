@@ -507,6 +507,12 @@ class Host
 		void AddTicket(const std::string &ticket, const TicketRights &rights, uint32_t valid_ms);
 		/** Forgets a ticket; a guest who came in with it stays until EndTurn(). */
 		void DropTicket(const std::string &ticket);
+		/**
+		 * While a viewer queue runs: who comes without a ticket and was not in this session knocks, whatever
+		 * the door (JoinPolicy) says; a viewer who got the room's invite with its ticket cannot come back
+		 * on its own later.
+		 */
+		void SetQueueDoor(bool on);
 		/** The tickets nobody has used yet. */
 		std::vector<std::string> OpenTickets();
 		/**
@@ -957,6 +963,7 @@ class Host
 			uint64_t player = 0;
 		};
 		std::map<std::string, Ticket> tickets;
+		bool queue_door = false;
 		/** The ticket of a Hello this host holds for that player, or null. */
 		const Ticket *TicketOf(const HelloPayload &hello, uint64_t now_ms) const;
 		/** A guest who came in with a ticket gets its rights and plays. */

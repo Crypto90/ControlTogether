@@ -6177,6 +6177,13 @@ renderer_backend_ready:
     connect(clip_hotkey, &GlobalHotkey::pressed, this, [this]() { QMetaObject::invokeMethod(backend->clipsObject(), "save"); });
     connect(backend->qmlSettings(), &QmlSettings::clipKeyChanged, this, &QmlMainWindow::updateClipHotkey);
     connect(static_cast<Clips *>(backend->clipsObject()), &Clips::wantedChanged, this, &QmlMainWindow::updateClipHotkey);
+    // The viewer queue's "Round over", also while another program (the game, OBS) is in front, or from a Stream Deck
+    queue_hotkey = new GlobalHotkey(this);
+    connect(queue_hotkey, &GlobalHotkey::pressed, this, [this]() {
+        if (session)
+            session->coplayQueueRoundOver();
+    });
+    connect(backend->qmlSettings(), &QmlSettings::queueKeyChanged, this, &QmlMainWindow::updateQueueHotkey);
     // The mouse is caught and let go as soon as what decides it changes, not at the next event
     connect(backend->keyMouse(), &KeyMouse::optionsChanged, this, &QmlMainWindow::updateMouseCatch);
     connect(backend->keyMouse(), &KeyMouse::tryingChanged, this, &QmlMainWindow::updateMouseCatch);
@@ -6199,10 +6206,13 @@ renderer_backend_ready:
             connect(session, &StreamSession::CoPlayChanged, this, &QmlMainWindow::updateMouseCatch, Qt::UniqueConnection);
             // The game computer switched modes: its pointer in the picture now, or not (Game Mode)
             connect(session, &StreamSession::GameComputerSwitchingChanged, this, &QmlMainWindow::desktopCursorNow, Qt::UniqueConnection);
+            // The viewer queue on or off: its key taken from the system, or given back
+            connect(session, &StreamSession::CoPlayQueueChanged, this, &QmlMainWindow::updateQueueHotkey, Qt::UniqueConnection);
         }
         updateMouseCatch();
         updateStatsHotkey();
         updateClipHotkey();
+        updateQueueHotkey();
         // Only drain at session end (teardown): prevents frame_mix use-after-free.
         // At session start draining would visibly freeze the connecting UI, so the
         // queue reset below waits only for a render that is drawing queued frames.
@@ -9647,6 +9657,19 @@ void QmlMainWindow::updateClipHotkey()
         return;
     clip_key_refused = refused;
     emit clipKeyRefusedChanged();
+}
+
+void QmlMainWindow::updateQueueHotkey()
+{
+    if (!queue_hotkey || !settings)
+        return;
+    // Only while the queue is on: other programs keep the key the rest of the time
+    const bool on = session && session->GetCoPlayQueue().value(QStringLiteral("on")).toBool();
+    const QString key = on ? settings->GetQueueKey() : QString();
+    if (key == queue_hotkey->Key())
+        return;
+    if (!queue_hotkey->Set(key) && !key.isEmpty() && GlobalHotkey::Supported())
+        qCWarning(chiakiGui) << "The viewer queue's key" << key << "could not be taken from the system (another program has it?)";
 }
 
 void QmlMainWindow::updateStatsHotkey()

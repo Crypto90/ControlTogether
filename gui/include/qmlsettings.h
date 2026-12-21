@@ -52,6 +52,8 @@ class QmlSettings : public QObject
     /** The key that saves a clip (clips.h), as streamStatsKey; empty for none. */
     Q_PROPERTY(QString clipKey READ clipKey WRITE setClipKey NOTIFY clipKeyChanged)
     Q_PROPERTY(QString clipKeyText READ clipKeyText NOTIFY clipKeyChanged)
+    Q_PROPERTY(QString queueKey READ queueKey WRITE setQueueKey NOTIFY queueKeyChanged)
+    Q_PROPERTY(QString queueKeyText READ queueKeyText NOTIFY queueKeyChanged)
     Q_PROPERTY(bool streamerMode READ streamerMode WRITE setStreamerMode NOTIFY streamerModeChanged)
     // The intro film: "pending" (plays by itself at the next start), "seen", or "" (never opened here)
     Q_PROPERTY(QString introState READ introState WRITE setIntroState NOTIFY introStateChanged)
@@ -427,6 +429,9 @@ public:
     QString clipKey() const;
     void setClipKey(const QString &key);
     QString clipKeyText() const;
+    QString queueKey() const;
+    void setQueueKey(const QString &key);
+    QString queueKeyText() const;
     /** Shows the statistics at the level last shown, or hides them (the key for it). */
     Q_INVOKABLE void toggleStreamStats();
     /**
@@ -1273,6 +1278,7 @@ signals:
     void streamStatsGuestsChanged();
     void streamStatsKeyChanged();
     void clipKeyChanged();
+    void queueKeyChanged();
     void gameComputerQualityChanged();
     void streamerModeChanged();
     void introStateChanged();

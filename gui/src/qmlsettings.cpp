@@ -219,6 +219,25 @@ QString QmlSettings::clipKeyText() const
     return shortcutText(settings->GetClipKey());
 }
 
+QString QmlSettings::queueKey() const
+{
+    return settings->GetQueueKey();
+}
+
+void QmlSettings::setQueueKey(const QString &key)
+{
+    const QString clean = key.isEmpty() ? QString() : QKeySequence::fromString(key, QKeySequence::PortableText).toString(QKeySequence::PortableText);
+    if (clean == settings->GetQueueKey())
+        return;
+    settings->SetQueueKey(clean);
+    emit queueKeyChanged();
+}
+
+QString QmlSettings::queueKeyText() const
+{
+    return shortcutText(settings->GetQueueKey());
+}
+
 QString QmlSettings::shortcutText(const QString &key) const
 {
     return key.isEmpty() ? QString() : QKeySequence::fromString(key, QKeySequence::PortableText).toString(QKeySequence::NativeText);
@@ -240,6 +259,8 @@ QString QmlSettings::shortcutUse(const QString &key, const QString &own) const
         return tr("the stream statistics");
     if (own != QLatin1String("clip") && key == settings->GetClipKey())
         return tr("saving a clip");
+    if (own != QLatin1String("queue") && key == settings->GetQueueKey())
+        return tr("the viewer queue's round over");
     return QString();
 }
 

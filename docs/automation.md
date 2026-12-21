@@ -126,6 +126,7 @@ The time left of a turn counts down without events: work it out from
 | `kick` | `{"slot": 2, "block": false}` | Removes a guest; with `"block": true` also for the rest of the session |
 | `admit` | `{"id": "3", "allow": true}` | Lets somebody who waits in, or not (`id` from `waiting`) |
 | `say` | `{"text": "Five minutes left!"}` | Writes in the chat as the host (at most 400 bytes) |
+| `round-over` | | The [viewer queue](viewer-queue.md): this round is over, everybody from the queue leaves and the next ones are called |
 | `clip` | | Saves a [clip](clips.md) of the last seconds, as the app's own key does; also as a guest, or while you play alone. Answers with `seconds` |
 
 What an action changes holds for this session. The host's own choices for the

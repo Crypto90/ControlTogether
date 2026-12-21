@@ -6224,6 +6224,25 @@ TEST(net_a_ticket_comes_back_after_a_lost_connection_and_ends_with_the_turn)
 	h.host->Admit(h.host->Pending()[0].id, false);
 }
 
+TEST(net_a_queue_makes_everybody_without_a_ticket_knock)
+{
+	// An open door (a private room), and a queue running
+	TestHost h;
+	TestGuest friend_in(h.MakeInvite(), "Friend", kWantAll, 3000, {}, 0x5151);
+	CHECK(friend_in.Connect());
+	h.host->SetQueueDoor(true);
+	Knocker stranger(h.MakeInvite(), "Stranger", 0x5252);
+	CHECK(WaitFor([&] { return h.host->Pending().size() == 1 && stranger.waiting; }, 2000));
+	// Who was in comes back as before
+	friend_in.client->Stop();
+	TestGuest back(h.MakeInvite(), "Friend", kWantAll, 3000, {}, 0x5151);
+	CHECK(back.Connect());
+	// The queue over: the door is open again
+	h.host->SetQueueDoor(false);
+	TestGuest later(h.MakeInvite(), "Later", kWantAll, 3000, {}, 0x5353);
+	CHECK(later.Connect());
+}
+
 TEST(net_a_blocked_webcam_and_chat_reach_nobody)
 {
 	TestHost h;
