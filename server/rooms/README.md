@@ -84,9 +84,13 @@ reads another one when `DEFAULT_ROOMS_URL` in `web/js/rooms.js` names it.
 | `supporter` | `true` when the host supports the project: its app sent a valid supporter key with the room (below). The app and the page show a ♥ next to the title and list the room first. `false` for everybody else, as before. |
 
 The key in a listed invite is the room's own, not the host's private invite:
-the app makes a new one for every public session. Whoever has it can only
-knock; with `ask` the host still decides who gets in, and can close the room
-to newcomers or remove and block a player for the rest of the session.
+the app makes a new one for every public session. Whoever has it can knock;
+with `ask` the host still decides who gets in, and can close the room to
+newcomers or remove and block a player for the rest of the session. The meeting
+point keeps the room for the host that was there first
+([server/meeting-point](../meeting-point/README.md), "Whose room it is"), so
+nobody takes its place while it shares, and the app lists the room only once the
+meeting point has it.
 
 ## The requests
 

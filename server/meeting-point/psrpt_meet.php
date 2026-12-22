@@ -11,7 +11,9 @@
 //
 // The notes are sealed with a key that only the people with the invite have.
 // This script cannot read them, and the name of a "room" cannot be turned back
-// into that key. It stores no IP addresses and writes no log of its own. With
+// into that key. Everybody with the invite can write a host's note, so a host also
+// shows a token of its own: while its note is here, no other host gets into the
+// room or sees who wants to join. It stores no IP addresses and writes no log of its own. With
 // PSRPT_MEET_STATS_DIR set it counts, per day, how many sessions met here: numbers
 // only, nothing about which session or who.
 //
@@ -22,10 +24,12 @@
 //
 // Request (POST, form fields):
 //     v=1  room=<22 characters>  id=<16 hex digits>  role=h|g  note=<sealed note, or empty to remove it>
+//     token=<32 hex digits>                a host's own, the same as long as it shares (older apps send none)
 // Answer (text/plain):
 //     psrpt-meet 1
 //     poll 3000
 //     note <a note of the other role>      (one line per note)
+//     taken 1                              (to a host: another one holds the room, nothing was kept)
 
 declare(strict_types=1);
 
@@ -45,11 +49,31 @@ const PSRPT_MEET_TTL = 30;
 const PSRPT_MEET_POLL_MS = 3000;
 /** Sessions that can have notes here at the same time. One uses a few hundred bytes, at most 12 KB. */
 const PSRPT_MEET_MAX_ROOMS = 5000;
-/** Notes per room: of hosts (there is one; a second slot covers a host that restarted) and of guests. */
+/**
+ * Hosts per room (there is one; a second slot covers an older app that restarted, whose token nobody knows),
+ * the notes of each (its own, and its answers to browsers), and guests' notes.
+ */
 const PSRPT_MEET_MAX_HOSTS = 2;
+const PSRPT_MEET_HOST_NOTES = 2;
 const PSRPT_MEET_MAX_GUESTS = 10;
+/**
+ * New rooms one address may open in ten minutes; '0': no limit. Keeps one address from filling this
+ * server. A room is opened when a session starts, or when a guest comes before its host: far fewer than
+ * this even where many players share one address. Of an IPv6 address the first 64 bits count, and four
+ * times as many rooms for the first 48. Counted under a keyed hash of the address that changes every
+ * day; the address itself is written nowhere.
+ */
+const PSRPT_MEET_ROOMS_PER_ADDRESS = '60';
+/**
+ * The header a reverse proxy passes the client's address in ('X-Forwarded-For', 'X-Real-IP'); empty: the
+ * connection's own. Behind a proxy that is not named here everybody would count as one: connections
+ * from a private address are not limited then.
+ */
+const PSRPT_MEET_CLIENT_HEADER = '';
 /** Longest note, in characters. The app's notes have about 150, those for a web browser up to 700. */
 const PSRPT_MEET_MAX_NOTE = 1024;
+/** Shortest note that opens a room: a browser's seal and the first bytes of what it holds (31 bytes). */
+const PSRPT_MEET_MIN_NOTE = 42;
 /**
  * For friends who join from a web browser: the page they open is served from somewhere
  * else and may only read this script's answers if they carry the header
@@ -170,6 +194,138 @@ function psrpt_meet_sweep(string $dir, int $ttl): void
     }
 }
 
+/** The rooms here, of whatever age. */
+function psrpt_meet_rooms(string $dir): int
+{
+    $rooms = 0;
+    foreach (new FilesystemIterator($dir, FilesystemIterator::SKIP_DOTS) as $file) {
+        $rooms += $file->getExtension() === 'room' ? 1 : 0;
+    }
+    return $rooms;
+}
+
+/** The folder of what is counted for each address, apart from the rooms; null when there can be none. */
+function psrpt_meet_limits_dir(string $dir): ?string
+{
+    $limits = $dir . DIRECTORY_SEPARATOR . 'limits';
+    return is_dir($limits) || @mkdir($limits, 0700) || is_dir($limits) ? $limits : null;
+}
+
+/**
+ * Who asks: a keyed hash of the client's address that changes every day (the key is a random file in the
+ * folder). Of an IPv6 address the first 64 bits, and as a second one the first 48. Empty when nobody can
+ * tell: a private address that no header explains is most likely a reverse proxy, and so everybody.
+ */
+function psrpt_meet_client(string $dir): array
+{
+    $address = '';
+    $header = (string) psrpt_meet_setting('PSRPT_MEET_CLIENT_HEADER', PSRPT_MEET_CLIENT_HEADER);
+    if ($header !== '') {
+        $passed = $_SERVER['HTTP_' . strtoupper(str_replace('-', '_', $header))] ?? '';
+        $list = explode(',', is_string($passed) ? $passed : '');
+        $address = trim((string) end($list));
+    }
+    if (filter_var($address, FILTER_VALIDATE_IP) === false) {
+        $address = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+            return [];
+        }
+    }
+    $limits = psrpt_meet_limits_dir($dir);
+    if ($limits === null) {
+        return [];
+    }
+    $who = [$address];
+    if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
+        $bytes = (string) inet_pton($address);
+        $who = [bin2hex(substr($bytes, 0, 8)), bin2hex(substr($bytes, 0, 6))];
+    }
+    $key_path = $limits . DIRECTORY_SEPARATOR . 'key';
+    $key = @file_get_contents($key_path);
+    if (!is_string($key) || strlen($key) !== 32) {
+        $key = random_bytes(32);
+        $temp = $key_path . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        if (@file_put_contents($temp, $key) === false || !@rename($temp, $key_path)) {
+            @unlink($temp);
+        }
+        $kept = @file_get_contents($key_path);
+        $key = is_string($kept) && strlen($kept) === 32 ? $kept : $key;
+    }
+    $hashes = [];
+    foreach ($who as $one) {
+        $hashes[] = hash_hmac('sha256', gmdate('Y-m-d') . ' ' . $one, $key);
+    }
+    return $hashes;
+}
+
+/** Counts one more in a file: true while there were fewer than $most, also when nothing can be counted. */
+function psrpt_meet_take(string $path, int $most): bool
+{
+    $handle = @fopen($path, 'c+');
+    if (!$handle) {
+        return true;
+    }
+    if (!flock($handle, LOCK_EX)) {
+        fclose($handle);
+        return true;
+    }
+    $count = (int) stream_get_contents($handle);
+    $taken = $count < $most;
+    if ($taken) {
+        rewind($handle);
+        ftruncate($handle, 0);
+        fwrite($handle, (string) ($count + 1));
+        fflush($handle);
+    }
+    flock($handle, LOCK_UN);
+    fclose($handle);
+    return $taken;
+}
+
+/** Whether this client may open one more room now (PSRPT_MEET_ROOMS_PER_ADDRESS). */
+function psrpt_meet_may_open(string $dir, array $client): bool
+{
+    $most = (int) psrpt_meet_setting('PSRPT_MEET_ROOMS_PER_ADDRESS', PSRPT_MEET_ROOMS_PER_ADDRESS);
+    $limits = $most > 0 && $client ? psrpt_meet_limits_dir($dir) : null;
+    if ($limits === null) {
+        return true;
+    }
+    $folder = $limits . DIRECTORY_SEPARATOR . 'rate-' . intdiv(time(), 600);
+    if (!is_dir($folder)) {
+        if (!@mkdir($folder, 0700) && !is_dir($folder)) {
+            return true;
+        }
+        // The ten minutes before are over
+        foreach (glob($limits . DIRECTORY_SEPARATOR . 'rate-*', GLOB_ONLYDIR) ?: [] as $old) {
+            if ($old !== $folder) {
+                foreach (glob($old . DIRECTORY_SEPARATOR . '*') ?: [] as $file) {
+                    @unlink($file);
+                }
+                @rmdir($old);
+            }
+        }
+    }
+    foreach ($client as $coarser => $who) {
+        if (!psrpt_meet_take($folder . DIRECTORY_SEPARATOR . $who, $coarser ? 4 * $most : $most)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** An id counted up by one: under this one an app without a token leaves its host's second note. */
+function psrpt_meet_next_id(string $id): string
+{
+    for ($i = strlen($id) - 1; $i >= 0; $i--) {
+        if ($id[$i] !== 'f') {
+            $id[$i] = dechex(hexdec($id[$i]) + 1);
+            break;
+        }
+        $id[$i] = '0';
+    }
+    return $id;
+}
+
 /** The folder for the day's counts, created on first use; null when nothing is counted. */
 function psrpt_meet_stats_dir(): ?string
 {
@@ -261,14 +417,16 @@ $room = $_POST['room'] ?? '';
 $id = $_POST['id'] ?? '';
 $role = $_POST['role'] ?? '';
 $note = $_POST['note'] ?? '';
+$token = $_POST['token'] ?? '';
 $max_note = PSRPT_MEET_MAX_NOTE;
 
-if (!is_string($version) || !is_string($room) || !is_string($id) || !is_string($role) || !is_string($note)
+if (!is_string($version) || !is_string($room) || !is_string($id) || !is_string($role) || !is_string($note) || !is_string($token)
     || !preg_match('/^[A-Za-z0-9_-]{22}$/', $room)
     || !preg_match('/^[0-9a-f]{16}$/', $id)
     || ($role !== 'h' && $role !== 'g')
     || strlen($note) > $max_note
-    || ($note !== '' && !preg_match('/^[A-Za-z0-9_-]+$/', $note))) {
+    || ($note !== '' && !preg_match('/^[A-Za-z0-9_-]+$/', $note))
+    || ($token !== '' && !preg_match('/^[0-9a-f]{32}$/', $token))) {
     psrpt_meet_answer(400, ['error malformed request']);
 }
 if ($version !== '1') {
@@ -294,6 +452,7 @@ if (random_int(1, 50) === 1) {
 // of a path, and it works the same on file systems that ignore upper and lower case
 $path = $dir . DIRECTORY_SEPARATOR . basename(hash('sha256', $room) . '.room');
 $now = time();
+$client = $note !== '' ? psrpt_meet_client($dir) : [];
 
 $handle = null;
 for ($attempt = 0; $attempt < 3; $attempt++) {
@@ -303,9 +462,17 @@ for ($attempt = 0; $attempt < 3; $attempt++) {
             // Nothing to remove and nobody there
             psrpt_meet_answer(200, ['poll ' . $poll]);
         }
-        if (iterator_count(new FilesystemIterator($dir, FilesystemIterator::SKIP_DOTS)) >= $max_rooms) {
+        // Whatever is no sealed note opens none: too short for one, or no base64url at all
+        if (strlen($note) < PSRPT_MEET_MIN_NOTE || strlen($note) % 4 === 1) {
+            psrpt_meet_answer(400, ['error malformed request']);
+        }
+        // 200: somebody else behind the same address may have used it up
+        if ($attempt === 0 && !psrpt_meet_may_open($dir, $client)) {
+            psrpt_meet_answer(200, ['error too many new sessions from your internet address, try again in ten minutes']);
+        }
+        if (psrpt_meet_rooms($dir) >= $max_rooms) {
             psrpt_meet_sweep($dir, $ttl);
-            if (iterator_count(new FilesystemIterator($dir, FilesystemIterator::SKIP_DOTS)) >= $max_rooms) {
+            if (psrpt_meet_rooms($dir) >= $max_rooms) {
                 header('Retry-After: 60');
                 psrpt_meet_answer(503, ['error the meeting point is full, try again in a minute']);
             }
@@ -334,10 +501,8 @@ if (!$handle) {
     psrpt_meet_answer(503, ['error the meeting point cannot keep the note']);
 }
 
-$entries = [];
-// For the day's count: whether a host was here already, and the sender
-$had_host = false;
-$was_here = false;
+$hosts = [];
+$guests = [];
 $raw = stream_get_contents($handle);
 if (is_string($raw) && $raw !== '') {
     $decoded = json_decode($raw, true);
@@ -347,45 +512,94 @@ if (is_string($raw) && $raw !== '') {
                 && is_string($entry['id']) && is_string($entry['note']) && is_int($entry['t'])
                 && ($entry['role'] === 'h' || $entry['role'] === 'g')
                 && $now - $entry['t'] <= $ttl) { // what is too old is forgotten
-                $had_host = $had_host || $entry['role'] === 'h';
-                if ($entry['id'] === $id) {
-                    $was_here = true;
-                    continue; // the sender's own note is replaced below
+                if ($entry['role'] === 'h') {
+                    $entry['host'] = is_string($entry['host'] ?? null) ? $entry['host'] : $entry['id'];
+                    $hosts[] = $entry;
+                } else {
+                    $entry['by'] = is_string($entry['by'] ?? null) ? $entry['by'] : '';
+                    $guests[] = $entry;
                 }
-                $entries[] = $entry;
             }
         }
     }
 }
-
-if ($note !== '') {
-    $entries[] = ['id' => $id, 'role' => $role, 'note' => $note, 't' => $now];
-    // Never more than a handful per role: the oldest make room
-    $limit = ['h' => PSRPT_MEET_MAX_HOSTS, 'g' => PSRPT_MEET_MAX_GUESTS];
-    foreach ($limit as $which => $most) {
-        $count = 0;
-        foreach ($entries as $entry) {
-            $count += $entry['role'] === $which ? 1 : 0;
-        }
-        foreach ($entries as $index => $entry) {
-            if ($count <= $most) {
-                break;
-            }
-            if ($entry['role'] === $which) {
-                unset($entries[$index]);
-                $count--;
-            }
-        }
-    }
-    $entries = array_values($entries);
-}
+// For the day's count: whether a host was here already, and this guest
+$had_host = (bool) $hosts;
+$was_here = in_array($id, array_column($guests, 'id'), true);
 
 $lines = ['poll ' . $poll];
-foreach ($entries as $entry) {
-    if ($entry['role'] !== $role) {
+$taken = false;
+if ($role === 'h') {
+    // Which host this is: the one with this token (only its hash is kept), or without one the one with
+    // this id, whose second note comes under the next id
+    $host = $token !== '' ? hash('sha256', 'host ' . $token) : $id;
+    $owner = '';
+    foreach ($hosts as $entry) {
+        if (!empty($entry['own'])) {
+            $owner = $entry['host'];
+        }
+        if ($token === '' && $entry['host'] === $entry['id'] && psrpt_meet_next_id($entry['id']) === $id) {
+            $host = $entry['id'];
+        }
+    }
+    $mine = [];
+    $others = [];
+    foreach ($hosts as $entry) {
+        if ($entry['host'] === $host) {
+            $mine[] = $entry;
+        } else {
+            $others[] = $entry;
+        }
+    }
+    $known = (bool) $mine;
+    // Nobody pushes a host out that is here. One that showed a token has the room to itself, unless an
+    // app without one was here before it: that one is not to be locked out by whoever comes later
+    $taken = ($owner !== '' && $owner !== $host)
+        || (!$known && $note !== '' && count(array_unique(array_column($others, 'host'))) >= PSRPT_MEET_MAX_HOSTS);
+    if ($taken) {
+        $lines[] = 'taken 1';
+    } else {
+        $mine = array_values(array_filter($mine, function (array $entry) use ($id): bool {
+            return $entry['id'] !== $id; // replaced below
+        }));
+        if ($note !== '') {
+            $mine[] = ['id' => $id, 'role' => 'h', 'note' => $note, 't' => $now, 'host' => $host];
+        }
+        $mine = array_slice($mine, -PSRPT_MEET_HOST_NOTES);
+        foreach ($mine as $index => $entry) {
+            $mine[$index]['own'] = $token !== '' && !$others;
+        }
+        $hosts = array_merge($others, $mine);
+        // Who wants to join is for a host that is here, not for one that only looks
+        foreach ($known || $note !== '' ? $guests : [] as $entry) {
+            $lines[] = 'note ' . $entry['note'];
+        }
+    }
+} else {
+    $guests = array_values(array_filter($guests, function (array $entry) use ($id): bool {
+        return $entry['id'] !== $id; // replaced below
+    }));
+    if ($note !== '') {
+        $guests[] = ['id' => $id, 'role' => 'g', 'note' => $note, 't' => $now, 'by' => substr($client[0] ?? '', 0, 16)];
+    }
+    // Never more than a handful: of the address with the most notes the oldest makes room, so that one
+    // address cannot push out what others left
+    while (count($guests) > PSRPT_MEET_MAX_GUESTS) {
+        $notes = array_count_values(array_column($guests, 'by'));
+        $most = max($notes);
+        foreach ($guests as $index => $entry) {
+            if ($notes[$entry['by']] === $most) {
+                unset($guests[$index]);
+                break;
+            }
+        }
+        $guests = array_values($guests);
+    }
+    foreach ($hosts as $entry) {
         $lines[] = 'note ' . $entry['note'];
     }
 }
+$entries = array_merge($hosts, $guests);
 
 if ($entries) {
     rewind($handle);
@@ -402,7 +616,7 @@ fclose($handle);
 // Newer apps tell more: whether the room goes on from before ("again"), and how many friends got in or
 // could not since they last said so. A host's note may come more than once in a round (browsers'
 // answers under an id of their own): those carry no tally.
-$stats = $note !== '' ? psrpt_meet_stats_dir() : null;
+$stats = $note !== '' && !$taken ? psrpt_meet_stats_dir() : null;
 if ($stats !== null && $role === 'h') {
     $again = $_POST['again'] ?? '';
     $in = psrpt_meet_number('in');

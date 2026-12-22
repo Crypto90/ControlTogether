@@ -37,7 +37,7 @@ the server ever gets busy; the apps follow it.
        psrpt-meet 1
        info ControlTogether meeting point. Nothing to see here: the app talks to it.
 
-3. Run the self-test against it (22 checks, leaves only notes that expire):
+3. Run the self-test against it (37 checks, leaves only notes that expire):
 
        server/meeting-point/selftest.sh https://example.org/psrpt_meet.php
 
@@ -47,7 +47,8 @@ the server ever gets busy; the apps follow it.
    so friends need not enter anything.
 
 Without an argument, `selftest.sh` starts PHP's built-in server and tests the
-file in this folder (24 checks, including that notes expire).
+file in this folder (39 checks, including that notes expire).
+`php test/server/meet.test.php` checks the limits below the same way.
 
 ## What to tell a reverse proxy or web application firewall
 
@@ -56,6 +57,10 @@ file in this folder (24 checks, including that notes expire).
 - **Rate limit:** per client address, allow at least 2 requests per second.
   Several players behind one address (a household, a carrier's shared IPv4
   address) each need their own share, so more is better.
+- **The client's address:** a proxy that does not pass it on as the connection's
+  own is named in `PSRPT_MEET_CLIENT_HEADER` (`X-Real-IP`, `X-Forwarded-For`).
+  Without it the limits below are off, because connections from a private
+  address are most likely the proxy, and so everybody.
 - **No bot challenge** (JavaScript, cookie or captcha) on this path: the client
   is an app, not a browser. It sends `User-Agent: ControlTogether/<version>`.
 - **Status codes:** malformed requests get 400. Everything an honest app can
@@ -67,6 +72,34 @@ file in this folder (24 checks, including that notes expire).
 The app is careful on its side: after any failed request it waits 15 seconds,
 then twice as long each time up to 5 minutes. An endpoint that is missing or
 down sees a few requests per minute and app, not one every 3 seconds.
+
+## Whose room it is, and what one address may take
+
+The invite of a public room is on the list for everybody. So a host's app also
+sends a token of its own (`token=`, 32 hex digits), another one for each room, that
+nobody else has:
+
+- While a fresh note of a host with a token is here, no other host's note is taken
+  in that room. The others are told `taken 1`, and learn nothing of the guests who
+  want to join. The app says so to its host, who can make a new invite.
+- A host of an older app (no token) is not pushed out either, and nobody has the
+  room to themselves while such a host is there first. A second host still finds a
+  place next to it, as before (it may be the same one, restarted), a third does not.
+- The host keeps its token over restarts, so that it finds its room its own.
+
+What this does not do: a guest cannot tell the host from somebody else with the
+invite who was here first. Only a key of the host's own in the invite ends that.
+
+Limits, so that one address does not fill the server or a room:
+
+- `PSRPT_MEET_ROOMS_PER_ADDRESS` (60; `0`: no limit): new rooms one address may
+  open in ten minutes. A room is opened when a session starts, or by a guest who
+  comes before the host. Of an IPv6 address the first 64 bits count, and four times
+  as many rooms for the first 48. Rooms that are there are never refused.
+- A note opens a room only if it is as long as a sealed one.
+- Of the ten guests' notes in a room, the address with the most of them makes room
+  first. Many made-up notes from one address no longer push out an honest guest's;
+  from many addresses they still can, for the moment until the guest posts again.
 
 ## Friends in a web browser
 
@@ -149,10 +182,15 @@ The files are not removed; one takes under 100 bytes.
 - The notes are sealed with a key derived from the invite; the script cannot
   open them. The room name is derived from the invite's key in one direction
   only and is of no use for joining.
+- For the limits: how many rooms an address opened in these ten minutes, and next
+  to a guest's note, under a keyed hash of the address that changes every day. Of a
+  host's token only a hash.
 - Like any web server it sees the IP address a request comes from, and the web
   server in front of it may log that as it logs everything else.
 - It cannot join a session, and it cannot make anybody send packets anywhere:
-  for both it would have to write a valid note.
+- Everybody with the invite can open the notes a guest reads. The token keeps the
+  host's place for the host, no more.
+  from the notes a guest reads.
 
 ## On gamernova.net
 
@@ -178,6 +216,9 @@ infrastructure notes on 2026-11-20):
   sets `PSRPT_MEET_ORIGINS` to this project's page and the site itself: the
   servers there are for this project's app and page, and a fork's page brings
   its own (README.md, "Forks and your own servers").
+- **Limits per address:** Apache takes the client's address from BunkerWeb's
+  header (as the room list's limit needs it), so `PSRPT_MEET_CLIENT_HEADER` stays
+  empty there.
 - **The day's counts:** `api/psrpt_meet.config.php` sets `PSRPT_MEET_STATS_DIR`
   to `psrpt_stats_data/` in the document root (kept like the site's other data,
   closed to the web); the site's admin panel shows them in its
