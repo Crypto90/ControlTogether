@@ -244,6 +244,11 @@ call($base . 'psrpt_rooms.php', 'POST', ['v' => '1', 'action' => 'remove', 'id' 
 check('rooms: once one is gone, there is room for another', $s === 200, $s);
 $list = json_decode(call($base . 'psrpt_rooms.php', 'GET')[1], true);
 check('rooms: the list shows no hash of the announcer', strpos(json_encode($list), '"by"') === false && count($list['rooms'] ?? []) === 2, $list);
+call($base . 'psrpt_rooms.php', 'POST', ['title' => '<b>Evening</b>', 'host' => '<Nova>', 'game' => 'I <3 it'] + room($ids[2], $tokens[2]));
+$tagged = array_column(json_decode(call($base . 'psrpt_rooms.php', 'GET')[1], true)['rooms'] ?? [], null, 'id')[$ids[2]] ?? [];
+check('rooms: a tag in a title or a name is no tag any more', [$tagged['title'] ?? '', $tagged['host'] ?? '', $tagged['game'] ?? '']
+    === ['‹b›Evening‹/b›', '‹Nova›', 'I ‹3 it'], $tagged);
+call($base . 'psrpt_rooms.php', 'POST', room($ids[2], $tokens[2]));
 $stored = '';
 foreach (glob($work . '/rooms/*') ?: [] as $file) {
     $stored .= (string) @file_get_contents($file);

@@ -125,6 +125,18 @@ check('... and what the line looks like', ($b['line']['playing'] ?? null) === ['
 check('a waiting one its place, its proven name, and no ticket', ($b['you']['place'] ?? 0) === 3 && ($b['you']['twitch'] ?? false) === true
     && !isset($b['you']['ticket']) && !isset($b['you']['invite']), $b);
 
+// A tag in a name or a title is no tag any more, whoever wrote it
+$tagged = ['v' => '1', 'queue' => $q, 'entry' => '2222222222222222', 'token' => str_repeat('2', 32)];
+call($url, 'POST', $tagged + ['action' => 'join', 'name' => '<b>tobi</b> <3', 'kind' => 'phone']);
+[$s, $b] = call($url, 'POST', ['v' => '1', 'action' => 'sync', 'queue' => $q, 'token' => $host,
+    'state' => (string) json_encode(['title' => '<i>Evening</i>', 'host' => '<Nova>', 'open' => true, 'playing' => ['<b>luna</b>'], 'next' => [], 'entries' => []])]);
+check('the streamer gets a name without tags', ($b['entries'][1]['name'] ?? '') === '‹b›tobi‹/b› ‹3', $b);
+[$s, $b] = call($url, 'POST', $tagged + ['action' => 'poll']);
+check('... and the viewers names and titles without', ($b['line']['playing'] ?? null) === ['‹b›luna‹/b›']
+    && ($b['queue']['title'] ?? '') === '‹i›Evening‹/i›' && ($b['queue']['host'] ?? '') === '‹Nova›'
+    && ($b['you']['name'] ?? '') === '‹b›tobi‹/b› ‹3', $b);
+call($url, 'POST', $v2 + ['action' => 'join', 'name' => 'tobi_rx', 'kind' => 'phone']);
+
 // Nobody new; a full line
 call($url, 'POST', ['v' => '1', 'action' => 'sync', 'queue' => $q, 'token' => $host, 'state' => $state($entries, false)]);
 [$s, $b] = call($url, 'POST', ['v' => '1', 'queue' => $q, 'entry' => '3333333333333333', 'token' => str_repeat('3', 32), 'action' => 'join', 'name' => 'Mika', 'kind' => 'app']);

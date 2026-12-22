@@ -297,7 +297,8 @@ function psrpt_rooms_dir(): ?string
 
 /**
  * A line of text as a person wrote it: valid UTF-8, no control characters, spaces
- * collapsed, at most $most characters. Null if it is not text at all.
+ * collapsed, at most $most characters. Null if it is not text at all. ‹ and › stand for
+ * < and >.
  */
 function psrpt_rooms_text($value, int $most): ?string
 {
@@ -309,7 +310,7 @@ function psrpt_rooms_text($value, int $most): ?string
     if (mb_strlen($value, 'UTF-8') > $most) {
         $value = rtrim(mb_substr($value, 0, $most, 'UTF-8'));
     }
-    return $value;
+    return strtr($value, ['<' => "\u{2039}", '>' => "\u{203A}"]);
 }
 
 function psrpt_rooms_int($value, int $low, int $high): ?int

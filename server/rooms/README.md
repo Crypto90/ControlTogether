@@ -264,13 +264,14 @@ then say that the list does not know room codes yet.
   it up.
 - Everything in a room is public by design: the host chose to list it. What a
   room says is written by its host; the script only checks that it is text of
-  the right length, without control characters, and that the invite names no
-  address. The same holds for its picture: a still of whatever the host's screen
-  shows of the game, checked only for being a small JPEG. The app sends one only
-  while the host leaves "Live picture in the list" on, and never in streamer
-  mode. The players' pictures are the ones they chose in the app; whoever joins a
-  public room is shown in its list with that picture and the first letter of
-  their name.
+  the right length, without control characters (‹ and › stand for < and >, so
+  that no reader finds a tag in it), and that the invite names no address. The
+  same holds for its picture: a still of whatever the host's screen shows of the
+  game, checked only for being a small JPEG. The app sends one only while the
+  host leaves "Live picture in the list" on, and never in streamer mode. The
+  players' pictures are the ones they chose in the app; whoever joins a public
+  room is shown in its list with that picture and the first letter of their
+  name.
 - Like any web server it sees the IP address a request comes from, and the web
   server in front of it may log that as it logs everything else.
 

@@ -65,7 +65,8 @@ has been quiet for a minute. The streamer's `state` holds `title`, `host`, `twit
 and `next` (names), and `entries`: for each viewer its place `p`, state `s` (`wait`, `next`, `called`,
 `playing`, `missed`, `done`, `removed`), name `n`, `tw` (proven by Twitch chat), rights `r` (`m`, `c`,
 `h` for microphone, webcam, chat, `-` for not), and for a called one its ticket `t` and invite `i`.
-A viewer's `poll` gets only its own entry, the ticket only while it is called.
+A viewer's `poll` gets only its own entry, the ticket only while it is called. `‹` and `›` stand for `<` and
+`>` in every name and in `title`, so that no app finds a tag in them.
 
 ## What it stores, and what it can see
 

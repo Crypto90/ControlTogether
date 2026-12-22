@@ -131,6 +131,12 @@ function psrpt_queue_dir(): ?string
     return is_writable($dir) ? $dir : null;
 }
 
+/** No < and no >, their look-alikes ‹ and › instead. */
+function psrpt_queue_plain(string $value): string
+{
+    return strtr($value, ['<' => "\u{2039}", '>' => "\u{203A}"]);
+}
+
 /** A line of text as a person wrote it: valid UTF-8, no control characters, at most $most characters; null if not text. */
 function psrpt_queue_text($value, int $most): ?string
 {
@@ -142,7 +148,7 @@ function psrpt_queue_text($value, int $most): ?string
     if (mb_strlen($value, 'UTF-8') > $most) {
         $value = rtrim(mb_substr($value, 0, $most, 'UTF-8'));
     }
-    return $value;
+    return psrpt_queue_plain($value);
 }
 
 /** A keyed hash of the client's address that changes every day, for the limit of new places per address. */
@@ -480,7 +486,7 @@ $you = [
     'code' => (string) $entry['code'],
     'state' => is_string($word['s'] ?? null) ? $word['s'] : 'wait',
     'place' => is_int($word['p'] ?? null) ? $word['p'] : 0,
-    'name' => is_string($word['n'] ?? null) ? $word['n'] : (string) ($entry['name'] ?? ''),
+    'name' => psrpt_queue_plain(is_string($word['n'] ?? null) ? $word['n'] : (string) ($entry['name'] ?? '')),
     'twitch' => !empty($word['tw']),
     'rights' => is_string($word['r'] ?? null) ? $word['r'] : '',
 ];
@@ -492,7 +498,7 @@ $about = [];
 foreach (['title' => 'string', 'host' => 'string', 'twitch' => 'string', 'seats' => 'integer', 'round' => 'integer',
     'ends' => 'integer', 'open' => 'boolean', 'only_twitch' => 'boolean', 'chat' => 'boolean', 'count' => 'integer'] as $key => $type) {
     if (isset($state[$key]) && gettype($state[$key]) === $type) {
-        $about[$key] = $state[$key];
+        $about[$key] = $type === 'string' ? psrpt_queue_plain($state[$key]) : $state[$key];
     }
 }
 $line = [];
@@ -500,7 +506,7 @@ foreach (['playing', 'next'] as $key) {
     $names = [];
     foreach (is_array($state[$key] ?? null) ? array_slice($state[$key], 0, 16) : [] as $name) {
         if (is_string($name)) {
-            $names[] = $name;
+            $names[] = psrpt_queue_plain($name);
         }
     }
     $line[$key] = $names;
