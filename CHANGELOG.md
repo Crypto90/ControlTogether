@@ -4,6 +4,13 @@ What changed in each release of ControlTogether, called PSRemotePlayTogether bef
 The section of a version becomes the "What's new" part of its release notes
 (`scripts/ci/release-notes.sh`).
 
+## 1.4.6
+
+- **The companion: your phone or tablet as a control panel.** Put it beside the game, or a second window on your other monitor, and leave the stream menu closed: scenes, chat, players, turns, clips, alerts, sound, all live and one tap away. Under Settings, Companion, scan the QR code with its camera. There is nothing to install, it opens in the browser, and on the home screen it is like an app.
+- **For everybody in the room.** It shows what you are: a host gets who wants in, who plays and for how long, and the invite. A guest gets the turn, the chat, emotes, their microphone and webcam. Who streams, host or guest, gets their stream: go live, scenes with the countdown, what goes out now, the viewers' chat with *Show it big*, alerts and the viewer queue. In the apps for computers, phones, tablets and TVs, and for friends who joined in a web browser (*Companion…* in the stream menu).
+- **Your own buttons.** The page *My buttons* is a board you fill yourself: a scene, an emote, a clip, *Round over*, the microphone.
+- **You say who may do what.** Each new device asks at the app and gets everything, only stream and chat, or only looking. The code works once, the connection goes straight from device to device and is encrypted, and a tap on *Forget* ends it. [How it works](docs/companion.md)
+
 ## 1.4.5
 
 - **One chat for every platform.** What your viewers write, their gifts, subs and follows come together in one chat, each with the sign of the platform it is from: Twitch's in every app, TikTok's through [TikNova](https://github.com/Crypto90/TikNova) in the app for computers. There it is a window of its own for your other monitor; on phones, tablets and TVs it lies beside the game, which moves over instead of being covered. Open it with *Chat* under Go live in the stream menu, and write back to Twitch right there. [How it works](docs/live-streaming.md#one-chat-for-every-platform)

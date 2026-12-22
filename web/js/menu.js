@@ -396,6 +396,9 @@ export class StreamMenu {
     // One's own controller, its shape and free colour (js/skinsdialog.js): for the next session, as in the app's settings
     this.skinsButton = button('mpill', '', () => h.onSkins());
     this.skinsButton.append(icon('gamepad', 15), el('span', '', 'Controller skins…'));
+    // A phone, tablet or second window beside this one (js/companion/pagehost.js)
+    this.companionButton = button('mpill', '', () => h.onCompanion());
+    this.companionButton.append(icon('tablet', 15), el('span', '', 'Companion…'));
     // The room's music, while the host shares some: off and on for this player only (its volume,
     // and whether it makes room for the voices, are under Voice & webcam), as in the app's panel
     this.musicButton = button('mpill', '', () => h.onMusic());
@@ -403,7 +406,7 @@ export class StreamMenu {
     this.musicButton.musicText = el('span', '', 'Music on');
     this.musicButton.append(icon('music', 15), this.musicButton.musicText);
     this.musicButton.hidden = true;
-    this.camRow.append(this.voiceSettings, this.friendsButton, this.musicButton, this.skinsButton);
+    this.camRow.append(this.voiceSettings, this.friendsButton, this.musicButton, this.skinsButton, this.companionButton);
 
     // The chat: the last messages, newest at the bottom, and a field to write in
     this.chat = el('div', 'mchat');

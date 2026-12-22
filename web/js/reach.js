@@ -8,7 +8,7 @@ import { hex } from './bytes.js';
 import * as meet from './meet.js';
 import { PROTOCOL_VERSION } from './proto.js';
 
-const STUN_SERVERS = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'];
+export const STUN_SERVERS = ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'];
 
 const nowMs = () => performance.now();
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -35,6 +35,7 @@ export class ReachError extends Error {
  *   otherwise the servers the app asks too
  * @param {string} way.label of the data channel, and `way.channel` its options
  * @param {boolean} [way.anyProtocol] the co-play protocol is not spoken there: its version does not matter
+ * @param {boolean} [way.names] a page may be what is reached (companion/hostroom.js): this browser's name in its own network too
  * @param {function} way.made (pc, dc) as soon as they are there, so that the caller can end them
  * @param {function} way.gone whether the caller has given up
  * @param {function} way.lost the connection ended after it had been there
@@ -76,13 +77,13 @@ export async function reach(way) {
   dc.onclose = () => way.lost();
 
   await pc.setLocalDescription(await pc.createOffer());
-  const mine = meet.describeOffer(pc.localDescription.sdp);
+  const mine = meet.describeOffer(pc.localDescription.sdp, way.names);
   if (!mine) throw new ReachError('unsupported');
   let noteStale = true;
   let gathered = pc.iceGatheringState === 'complete';
   pc.onicecandidate = (e) => {
     if (e.candidate && e.candidate.candidate) {
-      if (meet.addCandidate(mine.side.candidates, e.candidate.candidate)) noteStale = true;
+      if (meet.addCandidate(mine.side.candidates, e.candidate.candidate, way.names)) noteStale = true;
     } else gathered = true;
     wake();
   };

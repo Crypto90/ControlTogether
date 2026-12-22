@@ -7,6 +7,10 @@
 
 import { Sound } from './audio.js';
 import { base64UrlDecode, base64UrlEncode } from './bytes.js';
+import { pressDisplay } from './companion/display.js';
+import { guestLook } from './companion/guestparts.js';
+import { PageCompanion } from './companion/pagehost.js';
+import { deviceOf } from './companion/store.js';
 import { CAMERA_SIZES, Camera, makeAvatar } from './camera.js';
 import { mentions, oneLine, placeRoomReaders, roomReactions, roomRunStarts } from './chatmarks.js';
 import { askDelete, chatInputRow, chatMessage, emojiPicker, flashMessage } from './chatview.js';
@@ -18,7 +22,7 @@ import {
 } from './controllers.js';
 import { DEVICES_KEYS, chosenDevices } from './devices.js';
 import { Clips, clipNote, downloadVideo, hideClipNote, shareVideo } from './clip/clips.js';
-import { CLIP_GAME, CLIP_LONGEST_ON_PHONE, CLIP_SECONDS, CLIP_VOICE, clipLength, clipWords } from './clip/core.js';
+import { CLIP_GAME, CLIP_LENGTHS, CLIP_LONGEST_ON_PHONE, CLIP_SECONDS, CLIP_VOICE, clipLength, clipWords } from './clip/core.js';
 import { CLIP_KEY_USUAL, isKey, keyText } from './clip/key.js';
 import { openClipDialog } from './clip/dialog.js';
 import { button, el } from './dom.js';
@@ -64,7 +68,7 @@ import { TouchControls } from './touch.js';
 import { TurnNotes, turnTags, whoPlays } from './turns.js';
 import { resolveRoomLink, roomLinkName } from './roomlinks.js';
 import { parseRoomCode, resolveRoomCode } from './roomcode.js';
-import { PAGE_URL } from './servers.js';
+import { DEFAULT_MEET_URL, PAGE_URL } from './servers.js';
 import { VoiceDialog } from './voicedialog.js';
 import { DEFAULT_VOLUME as PRESS_VOLUME, PressSounds } from './presssounds.js';
 import { SkinsDialog } from './skinsdialog.js';
@@ -75,6 +79,7 @@ import { OwnMusic } from './ownmusic.js';
 import { appDownload, appLink, onPhoneOrTablet } from './applink.js';
 import { nameplateOf } from './nameplates.js';
 import { QueueWait, queueInHash, OVER as QUEUE_OVER } from './queuewait.js';
+import { VERSION } from './version.js';
 
 const $ = (id) => document.getElementById(id);
 const LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
@@ -198,6 +203,8 @@ let voiceDialog = null;
 let skinsDialog = null;
 let controllersDialog = null;
 let generalDialog = null;
+/** A phone, tablet or second window beside this page (companion/pagehost.js). */
+let companion = null;
 /** The settings of the windows Controllers and General, as this browser keeps them (controllers.js). */
 let cprefs = null;
 let gprefs = null;
@@ -2613,9 +2620,137 @@ function leaveStage() {
   ui.notices.replaceChildren();
   unread = 0;
   if (friends) friends.setActivity('');
+  companion.changed();
 }
 
 /** @param {boolean} [sleepConsole] also asks the host to put the console to sleep */
+// ------------------------------------------------------------------ the companion (docs/companion.md)
+
+/** What the page knows, for a phone or tablet beside it (companion/guestparts.js). */
+function companionView() {
+  const s = session ? lastState : null;
+  const name = $('join-name').value.trim();
+  const night = s ? nightGame() : {};
+  const own = s ? s.participants.find((p) => p.slot === s.yourSlot) : null;
+  const host = s ? s.participants.find((p) => p.host) : null;
+  const room = s && invite ? headRoom() || invite.recent : null;
+  return {
+    name: name ? `${name}’s browser` : deviceOf(navigator).name,
+    version: VERSION,
+    device: deviceOf(navigator).kind,
+    now: performance.now(),
+    date: Date.now(),
+    state: s,
+    players: s ? playersNow() : [],
+    hostName: host ? host.name : '',
+    title: (room && room.title) || '',
+    game: night.game || '',
+    canVoice: Sound.supported(),
+    micOn: voiceOn && !micMuted && sound.micOn,
+    canCamera: Camera.supported(),
+    cameraOn: camera.on,
+    rights: rightsNow,
+    picture: hasPicture() ? { mode: prefs.mode, stats: gprefs.statsLevel !== STATS_OFF } : null,
+    numbers: session && session.connected ? { mbps: numbers.mbps, loss: numbers.loss, dropped: player ? player.stats.skipped : 0 } : null,
+    asleep: !!s && !!s.stream.asleep && !isTalk(s.stream),
+    mayWake: !!own && (own.flags & P.PARTICIPANT_MAY_WAKE) !== 0,
+    mayRest: maySleep(),
+    display: hudSettings,
+    packs: ownedPacks(emoteSupporter),
+    chat: roomMessages,
+    deleted: session ? session.chatMarks.deleted : new Set(),
+    volumes: Sound.supported() ? { game: prefs.volume, voices: prefs.voiceVolume, music: prefs.musicMuted ? 0 : prefs.musicVolume } : null,
+    music: { now: musicNow, list: musicList && musicNow && !musicNow.dj ? musicList.entries : null,
+      own: ownIsPlaying() ? { now: ownMusic.now(), files: ownMusic.kind === 2 ? ownMusic.files.map((f) => f.title) : [] } : null },
+    clips: { wanted: gprefs.clips, seconds: clipSeconds(), lengths: CLIP_LENGTHS.filter((n) => n <= LONGEST_CLIP), saving: clips.saving, kept: clips.kept() },
+  };
+}
+
+/** The microphone or the webcam from afar: the browser may have to ask here first, which the press cannot wait for. */
+async function companionOpens(opening, on, what) {
+  const late = await Promise.race([opening.then(() => false), new Promise((r) => setTimeout(() => r(true), 4000))]);
+  if (late) return `The browser asks where you play: allow the ${what} there.`;
+  return on() ? '' : `The ${what} could not be switched on where you play.`;
+}
+
+/** A press on the companion: what went wrong, or '' (guestparts.js guestCan() says which are there). */
+function companionAct(what, w) {
+  const on = !!w.on;
+  const value = Math.max(0, Math.min(100, Number(w.value) || 0));
+  const general = (name, v) => {
+    setGeneralPref(name, v);
+    if (generalDialog) generalDialog.refresh();
+    return '';
+  };
+  if (what === 'clips-on') return general('clips', on);
+  if (what === 'clips-length') return general('clipSeconds', clipLength(w.seconds, LONGEST_CLIP));
+  if (what === 'clip-remove') {
+    clips.remove(String(w.id));
+    return '';
+  }
+  if (what === 'volume') {
+    if (w.id === 'game') setVolume(value);
+    else if (w.id === 'voices') setVoiceVolume(value * 2);
+    else if (w.id === 'music') {
+      setMusicVolume(value);
+      if (prefs.musicMuted && value) toggleMusic();
+    }
+    return '';
+  }
+  if (!session || !lastState) return 'No session is running.';
+  if (what === 'clip') {
+    if (!gprefs.clips) return 'Clips are switched off.';
+    if (clips.problem) return clips.problem;
+    return clips.save() ? '' : 'There is nothing to keep yet, or one was saved a moment ago.';
+  }
+  if (what === 'end' || what === 'end-sleep') {
+    // The answer goes out first
+    const rest = what === 'end-sleep' && maySleep();
+    setTimeout(() => session && leave(rest), 100);
+  } else if (what === 'wake') wakeConsole();
+  else if (what === 'picture') setPicture(w.mode === 'zoom' || w.mode === 'stretch' ? w.mode : 'fit', prefs.zoom);
+  else if (what === 'stats') {
+    if (on !== (gprefs.statsLevel !== STATS_OFF)) general('statsLevel', on ? STATS_COMPACT : STATS_OFF);
+  } else if (what === 'overlay' || what === 'display') return pressDisplay(hudSettings, what, w);
+  else if (what === 'mic') {
+    if (on && (!voiceOn || !sound.micOn)) return companionOpens(setVoice(true), () => sound.micOn, 'microphone');
+    if (voiceOn) {
+      micMuted = !on;
+      sound.setMicMuted(micMuted);
+      syncVoice();
+    }
+  } else if (what === 'camera') {
+    if (on && !camera.on) return companionOpens(startCamera(), () => camera.on, 'webcam');
+    if (!on) stopCamera();
+  } else if (what === 'hear') {
+    sound.setPlayerMuted(Number(w.slot), !on);
+    showPlayers();
+  } else if (what === 'say') {
+    const text = withEmoji(String(w.text || '').trim());
+    if (new TextEncoder().encode(text).length > P.MAX_CHAT_TEXT) return 'That is too long.';
+    if (text && !sayInRoom(text)) return 'That did not go out. Try it again.';
+  } else if (what === 'emote') sendEmote(String(w.pack), Number(w.index)); // sooner than a second after the last one it is left out
+  else if (what === 'music') {
+    if (w.what === 'play') {
+      if (ownIsPlaying()) ownMusic.start(Number(w.index));
+      else chooseMusic(Number(w.index), false);
+    } else if (w.what === 'toggle') pressMusic(musicNow && musicNow.playing ? P.MUSIC_PAUSE : P.MUSIC_PLAY);
+    else if (w.what === 'next') pressMusic(P.MUSIC_NEXT);
+    else if (w.what === 'previous') pressMusic(P.MUSIC_PREVIOUS);
+  } else if (what === 'give') session.passControl(Number(w.slot));
+  else if (what === 'next-turn') session.endTurn();
+  return '';
+}
+
+/** A message to everybody, from the stream menu's own field or the companion; false where it cannot go out. */
+function sayInRoom(clean) {
+  const id = session.sendChat(clean);
+  if (!id) return false;
+  mySent.add(id);
+  addPendingChat(id, clean);
+  return true;
+}
+
 function leave(sleepConsole = false) {
   leaving = true;
   closeRestQuestion();
@@ -3330,7 +3465,10 @@ function onState(s) {
   }
   showPlayers();
   showTurns();
-  if (!before) syncMenu();
+  if (!before) {
+    syncMenu();
+    companion.changed();
+  }
 }
 
 function updateTalking() {
@@ -4404,12 +4542,7 @@ function start() {
         notice('The host has turned the chat off for you.');
         return false;
       }
-      const id = session.sendChat(clean);
-      if (id) {
-        mySent.add(id);
-        addPendingChat(id, clean);
-      }
-      return !!id;
+      return sayInRoom(clean);
     },
     onVoice: setVoice,
     onMic: () => {
@@ -4434,6 +4567,10 @@ function start() {
     onVoiceSettings: () => {
       menu.close();
       voiceDialog.show();
+    },
+    onCompanion: () => {
+      menu.close();
+      companion.show();
     },
     onSkins: () => {
       menu.close();
@@ -4998,7 +5135,23 @@ function start() {
   $('join-general').addEventListener('click', () => generalDialog.show());
   $('join-controllers').addEventListener('click', () => controllersDialog.show());
   $('join-voice-check').addEventListener('click', () => voiceDialog.show());
-
+  // A phone, a tablet or another window as a second screen beside this page, in a session and before one
+  companion = new PageCompanion({
+    dialog: $('companion'),
+    body: $('companion-body'),
+    recall,
+    remember,
+    view: () => guestLook(companionView()),
+    packs: () => (session && lastState ? ownedPacks(emoteSupporter) : []),
+    act: companionAct,
+    playing: () => !!session && !!lastState,
+    page: new URL('.', location.href).href.split(/[?#]/)[0],
+    meetUrl: LOCAL_MEET || DEFAULT_MEET_URL,
+    meet: LOCAL_MEET,
+    openWords: PHONE ? 'Open it here' : 'Open on this computer',
+  });
+  $('join-companion').addEventListener('click', () => companion.show());
+  $('companion-close').addEventListener('click', () => $('companion').close());
 
   // ------------------------------------------------ keys and the mouse
   window.addEventListener('keydown', (e) => {
@@ -5137,6 +5290,7 @@ function start() {
       get player() { return player; },
       get state() { return lastState; },
       get friends() { return friends; },
+      get companion() { return companion; },
       sound,
       pad,
       touch,

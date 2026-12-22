@@ -17,9 +17,15 @@ const NOTE_OFFER = 1;
 const NOTE_ANSWERS = 2;
 const MAX_CANDIDATES = 8;
 const MAX_NOTE_TEXT = 1024;
+const MAX_ANSWERS = 4;
 
 export const CAND_HOST = 1;
 export const CAND_REFLEXIVE = 2;
+/**
+ * An address in the own network behind a name, as browsers give it to pages: "<uuid>.local", its 16 bytes as the
+ * address. Only another browser in the same network can ask for it; the apps leave out a kind they do not know.
+ */
+export const CAND_NAME = 3;
 
 const encoder = new TextEncoder();
 
@@ -86,9 +92,10 @@ function readSide(r) {
     const address = r.bytes(size).slice();
     const port = r.u16();
     if (!r.ok) return null;
-    if (port && (type === CAND_HOST || type === CAND_REFLEXIVE)) side.candidates.push({ type, address, port });
+    if (port && (type === CAND_HOST || type === CAND_REFLEXIVE || (type === CAND_NAME && size === 16))) side.candidates.push({ type, address, port });
   }
-  return side;
+  // Both go into a session description as they are
+  return /^[A-Za-z0-9+/]{4,256}$/.test(side.ufrag) && /^[A-Za-z0-9+/]{22,256}$/.test(side.pwd) ? side : null;
 }
 
 /**
@@ -127,13 +134,43 @@ export async function openAnswers(noteKey, text) {
   return out;
 }
 
+/** What sealOffer() left, for a page that is reached itself (companion/hostroom.js): {peerId (hex), fingerprint, mid, side}, or null. */
+export async function openOffer(noteKey, text) {
+  const body = await open(noteKey, text);
+  if (!body) return null;
+  const r = new Reader(body);
+  if (r.u8() !== NOTE_MAGIC || r.u8() !== NOTE_VERSION || r.u8() !== NOTE_OFFER) return null;
+  r.u8(); // the protocol's version
+  const offer = { peerId: hex(r.bytes(8)), fingerprint: r.bytes(32).slice(), mid: r.str8(), side: null };
+  offer.side = r.ok ? readSide(r) : null;
+  return offer.side && /^[A-Za-z0-9_-]{1,32}$/.test(offer.mid) ? offer : null;
+}
+
+/** Its answers to them: [{peerId (hex), active, side}], all from one certificate. As many as a note has room for. */
+export async function sealAnswers(noteKey, fingerprint, answers) {
+  for (let count = Math.min(answers.length, MAX_ANSWERS); ; count--) {
+    const w = new Writer(1024);
+    w.u8(NOTE_MAGIC).u8(NOTE_VERSION).u8(NOTE_ANSWERS).u8(PROTOCOL_VERSION);
+    w.bytes(fingerprint);
+    w.u8(count);
+    for (const a of answers.slice(0, count)) {
+      w.bytes(new Uint8Array(a.peerId.match(/../g).map((h) => parseInt(h, 16))));
+      w.u8(a.active ? 1 : 0);
+      writeSide(w, a.side);
+    }
+    const text = await seal(noteKey, w.done());
+    if (text.length <= MAX_NOTE_TEXT || !count) return text;
+  }
+}
+
 /**
  * One visit to the meeting point: leaves the note (an empty one takes it away)
- * and brings back the notes of the hosts.
+ * and brings back the notes of the hosts; with `host`, as one, those of the guests.
  * @returns {Promise<{notes: string[], pollMs: number}>}
  */
-export async function visit(url, room, peerId, note, signal) {
-  const body = `v=1&room=${room}&id=${hex(peerId)}&role=g&note=${note}`;
+export async function visit(url, room, peerId, note, signal, host = false) {
+  // A host here is a companion's room, which is no session: "again" keeps it out of the day's count
+  const body = `v=1&room=${room}&id=${hex(peerId)}&role=${host ? 'h' : 'g'}&note=${note}${host ? '&again=1' : ''}`;
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -197,6 +234,16 @@ export function parseAddress(text) {
   return parseIPv4(text) || parseIPv6(text);
 }
 
+/** "<uuid>.local" as its 16 bytes, null for any other name. */
+function parseLocalName(text) {
+  const m = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.local$/i.exec(text);
+  return m ? new Uint8Array(m[1].replace(/-/g, '').match(/../g).map((h) => parseInt(h, 16))) : null;
+}
+
+function localName(bytes) {
+  return hex(bytes).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') + '.local';
+}
+
 export function addressToString(bytes) {
   if (bytes.length === 4) return Array.from(bytes).join('.');
   const groups = [];
@@ -208,9 +255,10 @@ export function addressToString(bytes) {
 
 /**
  * What the meeting point has to carry of a browser's own session description.
+ * @param {boolean} [names] with the names of addresses in the own network (CAND_NAME), where the other side may be a browser
  * @returns {{mid: string, fingerprint: Uint8Array, side: object}|null}
  */
-export function describeOffer(sdp) {
+export function describeOffer(sdp, names = false) {
   const lines = sdp.split(/\r?\n/);
   const value = (prefix) => {
     const line = lines.find((l) => l.startsWith(prefix));
@@ -225,7 +273,7 @@ export function describeOffer(sdp) {
   if (fingerprint.length !== 32) return null;
   const candidates = [];
   for (const line of lines) {
-    if (line.startsWith('a=candidate:')) addCandidate(candidates, line.slice(2));
+    if (line.startsWith('a=candidate:')) addCandidate(candidates, line.slice(2), names);
   }
   return { mid, fingerprint, side: { ufrag, pwd, candidates } };
 }
@@ -235,11 +283,15 @@ export function describeOffer(sdp) {
  * @param {string} text "candidate:842163049 1 udp 1677729535 203.0.113.5 54321 typ srflx ..."
  * @returns {boolean} whether the list changed
  */
-export function addCandidate(list, text) {
+export function addCandidate(list, text, names = false) {
   const parts = text.replace(/^a=/, '').replace(/^candidate:/, '').trim().split(/\s+/);
   if (parts.length < 8 || parts[1] !== '1' || parts[2].toLowerCase() !== 'udp' || parts[6] !== 'typ') return false;
-  const type = parts[7] === 'host' ? CAND_HOST : parts[7] === 'srflx' ? CAND_REFLEXIVE : 0;
-  const address = parseAddress(parts[4]);
+  let type = parts[7] === 'host' ? CAND_HOST : parts[7] === 'srflx' ? CAND_REFLEXIVE : 0;
+  let address = parseAddress(parts[4]);
+  if (!address && names && type === CAND_HOST) {
+    address = parseLocalName(parts[4]);
+    type = CAND_NAME;
+  }
   const port = parseInt(parts[5], 10);
   if (!type || !address || !(port > 0 && port < 65536)) return false;
   if (list.some((c) => c.port === port && c.type === type && addressToString(c.address) === addressToString(address))) {
@@ -255,13 +307,23 @@ export function addCandidate(list, text) {
 export function candidateLine(c, index) {
   const reflexive = c.type === CAND_REFLEXIVE;
   const priority = (reflexive ? 100 : 126) * 16777216 + (65535 - index) * 256 + 255;
-  let line = `candidate:${index + 1} 1 udp ${priority} ${addressToString(c.address)} ${c.port} typ ${reflexive ? 'srflx' : 'host'}`;
+  const address = c.type === CAND_NAME ? localName(c.address) : addressToString(c.address);
+  let line = `candidate:${index + 1} 1 udp ${priority} ${address} ${c.port} typ ${reflexive ? 'srflx' : 'host'}`;
   if (reflexive) line += c.address.length === 16 ? ' raddr :: rport 0' : ' raddr 0.0.0.0 rport 0';
   return line;
 }
 
+/** The session description a browser would have sent, put together from its note (openOffer()). */
+export function offerSdp(offer) {
+  return descriptionSdp(offer.mid, offer.fingerprint, offer.side, 'actpass');
+}
+
 /** The session description the host would have sent, put together from its note. */
 export function answerSdp(mid, fingerprint, answer) {
+  return descriptionSdp(mid, fingerprint, answer.side, answer.active ? 'active' : 'passive');
+}
+
+function descriptionSdp(mid, fingerprint, side, setup) {
   const lines = [
     'v=0',
     `o=- ${Math.floor(Math.random() * 1e15)} 2 IN IP4 127.0.0.1`,
@@ -271,11 +333,11 @@ export function answerSdp(mid, fingerprint, answer) {
     'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
     'c=IN IP4 0.0.0.0',
     `a=mid:${mid}`,
-    `a=ice-ufrag:${answer.side.ufrag}`,
-    `a=ice-pwd:${answer.side.pwd}`,
+    `a=ice-ufrag:${side.ufrag}`,
+    `a=ice-pwd:${side.pwd}`,
     'a=ice-options:trickle',
     `a=fingerprint:sha-256 ${hex(fingerprint, ':').toUpperCase()}`,
-    `a=setup:${answer.active ? 'active' : 'passive'}`,
+    `a=setup:${setup}`,
     'a=sctp-port:5000',
     'a=max-message-size:262144',
   ];

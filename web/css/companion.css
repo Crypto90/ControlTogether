@@ -262,6 +262,7 @@ body.companion {
 
 .c-choices { display: grid; gap: 8px; }
 .c-choices.low { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.c-choices.low.four { grid-template-columns: repeat(auto-fit, minmax(66px, 1fr)); }
 .c-choice {
   display: flex;
   flex-direction: column;

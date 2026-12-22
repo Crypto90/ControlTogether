@@ -1133,7 +1133,7 @@ class MainActivity : ComponentActivity() {
             wake = { wakeRoomConsole() },
             end = { rest ->
                 val c = consoleSession
-                if (session != null) leave() else if (c != null) { if (rest && !roomAsleep) restThenLeave(c) else leaveConsole() } else stopSharing()
+                if (session != null) leave(rest) else if (c != null) { if (rest && !roomAsleep) restThenLeave(c) else leaveConsole() } else stopSharing()
             },
         )
         companionHooks = hooks

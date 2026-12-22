@@ -239,3 +239,11 @@ input.device-name {
 .ask-answer.most small {
   color: #ddd0ff;
 }
+
+/* Over the game in a browser, while the window under Settings is closed (js/companion/pagehost.js) */
+.dialog.companion-ask {
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: none;
+}

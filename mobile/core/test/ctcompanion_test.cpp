@@ -286,6 +286,27 @@ static void Pairs()
 	page(R"({"do":"pairing","on":false})");
 	CHECK(a.Of("devices") == "[]" && a.Of("link") == "\"\"" && a.Of("qr") == "\"\"");
 
+	// The code left the screen while somebody waits for a word: they still get one, and it arrives before the room ends
+	page(R"({"do":"pairing","on":true})");
+	const int run = a.Started();
+	a.Hello(8, "code", a.Code());
+	page(R"({"do":"pairing","on":false})");
+	CHECK(a.Of("asking") != "null");
+	page(R"({"do":"allow","rights":2})");
+	CHECK(a.Of("here") == "1" && a.Started() == run && a.Got(8)[1].rfind("ok\n", 0) == 0);
+	page(R"({"do":"forget","id":")" + a.Id(0) + R"("})");
+	CHECK(a.Got(8).back() == "no\ntoken");
+	page(R"({"do":"pairing","on":true})");
+	CHECK(a.Started() == run); // it was still open
+	a.Hello(9, "code", a.Code());
+	page(R"({"do":"pairing","on":false})");
+	page(R"({"do":"allow","rights":0})");
+	CHECK(a.Got(9) == (std::vector<std::string> { "wait", "no\ndenied" }));
+	std::this_thread::sleep_for(std::chrono::milliseconds(1700));
+	page(R"({"do":"pairing","on":true})");
+	CHECK(a.Started() == run + 1); // it had ended
+	page(R"({"do":"pairing","on":false})");
+
 	// Without a meeting point it says so
 	ct_companion_network(a.c, 0, "", "", "");
 	ct_companion_pairing(a.c, 1);
@@ -312,6 +333,7 @@ static void Tells()
 	CHECK(!one.count("live") || one["live"].type == Json::Null);
 	// Who may only work the stream gets neither the invite nor what is not theirs to press
 	CHECK(two["room"].Get("mode") && !two["room"].Get("code") && !two["room"].Get("link") && Text(two["app"].Get("can")) == R"(["scene","say"])");
+	CHECK(Text(one["app"].Get("rights")) == "3" && Text(two["app"].Get("rights")) == "2");
 
 	// Only once, until something is another; and clocks go on by themselves
 	const std::string live = start + R"("parts":{"live":{"on":true,"seconds":10},"room":null}})";

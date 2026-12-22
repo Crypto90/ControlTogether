@@ -28,16 +28,19 @@ const PROBLEMS = {
 const kindIcon = (kind) => (kind === 'phone' || kind === 'tablet' ? kind : 'monitor');
 const kindWords = (kind) => (kind === 'phone' ? 'A phone' : kind === 'tablet' ? 'A tablet' : 'A computer');
 
+/** The app's sentence, in a browser about the page. */
+const inWords = (line, me) => (me === 'the app' ? line : line.replace('This app', 'This page').replace('the app', me));
+
 /** What stands under the switch. */
-export function hereWords(state) {
+export function hereWords(state, me = 'the app') {
   if (state.problem) return PROBLEMS[state.problem] || state.problem;
   if (state.here === 1) return 'One device is connected now.';
   if (state.here > 1) return `${state.here} devices are connected now.`;
-  return 'Devices you let in once connect by themselves while the app is open.';
+  return inWords('Devices you let in once connect by themselves while the app is open.', me);
 }
 
 /** Somebody opened the companion with the code from this screen: may they, and what. */
-export function askCard(asking, say) {
+export function askCard(asking, say, me = 'the app') {
   const card = el('section', 'ask-card');
   const head = el('div', 'ask-head');
   const words = el('div', 'ask-words');
@@ -47,7 +50,8 @@ export function askCard(asking, say) {
   const answers = el('div', 'ask-answers');
   for (const [rights, title, line] of MAY) {
     const b = button(`ask-answer${rights === 3 ? ' most' : ''}`, '', () => say({ do: 'allow', rights }));
-    b.append(el('b', '', title), el('small', '', line));
+    // Joined in a browser, there is no stream of one's own (guestparts.js)
+    b.append(el('b', '', title), el('small', '', rights === 2 && me !== 'the app' ? 'Chat, clips, overlays' : line));
     answers.append(b);
   }
   card.append(head, answers);
@@ -59,11 +63,12 @@ export function askCard(asking, say) {
 export class CompanionSettings {
   /**
    * @param {HTMLElement} root
-   * @param {{say: function(object): void, copy: function(string): void, open?: function(string): void, openWords?: string}} o
-   *   open: another way than scanning, with openWords on its button
+   * @param {{say: function(object): void, copy: function(string): void, open?: function(string): void, openWords?: string, me?: string}} o
+   *   open: another way than scanning, with openWords on its button; me: 'this page' in a browser, else 'the app'
    */
   constructor(root, o) {
     this.o = o;
+    this.me = o.me || 'the app';
     this.state = { on: false, problem: '', link: '', qr: '', asking: null, here: 0, devices: [] };
     this.shown = false;
     this.pairs = false;
@@ -74,7 +79,7 @@ export class CompanionSettings {
     this.asked = '';
 
     this.onSwitch = toggle('Companion', false, (on) => this.o.say({ do: 'on', on }));
-    this.first = row({ title: 'Companion', subtitle: hereWords(this.state), textMin: 180, switch: this.onSwitch });
+    this.first = row({ title: 'Companion', subtitle: hereWords(this.state, this.me), textMin: 180, switch: this.onSwitch });
     this.ask = el('div', 'ask-place');
     this.ask.setAttribute('aria-live', 'polite');
 
@@ -82,7 +87,7 @@ export class CompanionSettings {
     const steps = el('ol', 'pair-steps');
     for (const [head, line] of STEPS) {
       const li = el('li');
-      li.append(el('b', '', head), el('small', '', line));
+      li.append(el('b', '', head), el('small', '', inWords(line, this.me)));
       steps.append(li);
     }
     this.copyButton = pill('ghost', 'Copy the link', 'copy', () => {
@@ -133,7 +138,7 @@ export class CompanionSettings {
     const waits = this.hidden && !this.anyway;
     this.onSwitch.checked = !!s.on;
     this.onSwitch.disabled = s.problem === 'build';
-    this.first.setSubtitle(hereWords(s));
+    this.first.setSubtitle(hereWords(s, this.me));
     this.connect.hidden = !s.on || !!s.problem;
 
     // The code only while somebody can see it here
@@ -149,7 +154,7 @@ export class CompanionSettings {
     const asked = s.asking && s.asking.name ? JSON.stringify(s.asking) : '';
     if (asked !== this.asked) {
       this.asked = asked;
-      this.ask.replaceChildren(...(asked ? [askCard(s.asking, this.o.say)] : []));
+      this.ask.replaceChildren(...(asked ? [askCard(s.asking, this.o.say, this.me)] : []));
       if (asked) this.ask.scrollIntoView({ block: 'nearest' });
     }
     this.drawDevices();

@@ -57,6 +57,7 @@
 <link rel="stylesheet" href="css/shop.css">
 <link rel="stylesheet" href="css/chat.css">
 <link rel="stylesheet" href="css/clip.css">
+<link rel="stylesheet" href="css/companionsettings.css">
 </head>
 <body>
 
@@ -220,6 +221,7 @@
               <button id="join-general" class="ghost small" type="button">General…</button>
               <button id="join-controllers" class="ghost small" type="button">Controllers…</button>
               <button id="join-voice-check" class="ghost small" type="button">Voice &amp; webcam…</button>
+              <button id="join-companion" class="ghost small" type="button">Companion…</button>
               <button id="join-skins" class="ghost small" type="button">Controller skins…</button>
               <button id="join-style" class="ghost small" type="button">Your style…</button>
             </div>
@@ -479,6 +481,16 @@
   <div id="general-body" class="set-body"></div>
   <div class="row end">
     <button id="general-close" class="primary" type="button">Close</button>
+  </div>
+</dialog>
+
+<!-- A phone, a tablet or a second window beside this page (js/companion/pagehost.js) -->
+<dialog id="companion" class="dialog settings" aria-labelledby="companion-title">
+  <h2 id="companion-title">Companion</h2>
+  <p>Your phone or tablet beside the game as a second screen: chat, players, emotes and more, without the stream menu.</p>
+  <div id="companion-body" class="set-body"></div>
+  <div class="row end">
+    <button id="companion-close" class="primary" type="button">Close</button>
   </div>
 </dialog>
 

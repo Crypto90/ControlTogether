@@ -147,7 +147,9 @@ class CompanionHost : public QObject
 		};
 
 		/** Starts it, stops it or starts it anew, as the switch, the devices and the way want it. */
+		bool Wanted() const;
 		void Apply();
+		void ApplySoon();
 		void Stop();
 		void NewLink();
 		void KeepDevices();

@@ -22,6 +22,8 @@ namespace {
 /** A press is answered at once; what others change shows within this. */
 constexpr int kLookMs = 250;
 constexpr int kSoonMs = 30;
+/** So long the room stays open after a last "no", for it to arrive. */
+constexpr int kLastWordMs = 1500;
 /** Pictures wait while this much is still on its way to a device, so that a press's answer never waits behind them. */
 constexpr size_t kPicturesWaitAt = 96 * 1024;
 constexpr size_t kPartsWaitAt = 1024 * 1024;
@@ -204,10 +206,23 @@ void CompanionHost::Follow()
 		emit changed();
 }
 
+bool CompanionHost::Wanted() const
+{
+	return problem().isEmpty() && (is_pairing || (is_on && (!known.empty() || !waiting.isEmpty())));
+}
+
+void CompanionHost::ApplySoon()
+{
+	// Somebody was told no, maybe the last one: it still has to arrive
+	if(companion && !Wanted())
+		QTimer::singleShot(kLastWordMs, this, [this] { Apply(); });
+	else
+		Apply();
+}
+
 void CompanionHost::Apply()
 {
-	const bool wanted = problem().isEmpty() && (is_pairing || (is_on && !known.empty()));
-	if(!wanted)
+	if(!Wanted())
 	{
 		Stop();
 		return;
@@ -294,12 +309,8 @@ void CompanionHost::pairing(bool on)
 			pair_link.clear();
 			emit linkChanged();
 		}
-		// Who still waits for a word gets one
-		if(waiting.isEmpty())
-			Apply();
-		return;
 	}
-	Apply();
+	Apply(); // who still waits for a word gets one: it stays open until then
 }
 
 void CompanionHost::NewLink()
@@ -337,8 +348,7 @@ void CompanionHost::deny()
 	const Asking a = waiting.takeFirst();
 	companion->Deny(a.peer);
 	emit askingChanged();
-	if(!is_pairing)
-		Apply();
+	ApplySoon();
 }
 
 void CompanionHost::setRights(const QString &id, int rights)
@@ -385,7 +395,7 @@ void CompanionHost::forget(const QString &id)
 	if(companion)
 		companion->Forget(id.toStdString());
 	KeepDevices();
-	Apply();
+	ApplySoon();
 }
 
 void CompanionHost::KeepDevices()
@@ -552,6 +562,7 @@ void CompanionHost::SendTo(quint64 peer, Peer &p, qint64 now)
 			can.append(what);
 	}
 	app.insert(QStringLiteral("can"), can);
+	app.insert(QStringLiteral("rights"), static_cast<int>(p.rights));
 	send(QStringLiteral("app"), app);
 	for(const QString &name : target->Parts())
 		send(name, For(p.rights, name, parts_now.value(name)));

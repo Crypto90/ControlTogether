@@ -228,6 +228,29 @@ static void Pairs()
 	Bench::Wait(20);
 	CHECK(b.host->here() == 0 && b.host->devices().isEmpty());
 
+	// The code left the screen while somebody waits for a word: they still get one, and it arrives before the room ends
+	b.host->pairing(true);
+	const int run = b.started;
+	b.Hello(7, "code", b.Code());
+	b.host->pairing(false);
+	CHECK(!b.host->asking().isEmpty());
+	b.host->allow(2);
+	Bench::Wait(20);
+	CHECK(b.host->here() == 1 && b.started == run);
+	b.Got(7);
+	b.host->forget(b.host->devices().first().toMap().value(QStringLiteral("id")).toString());
+	CHECK(b.Got(7) == std::vector<std::string> { "no\ntoken" });
+	b.host->pairing(true);
+	CHECK(b.started == run); // it was still open
+	b.Hello(8, "code", b.Code());
+	b.host->pairing(false);
+	b.host->deny();
+	CHECK(b.Got(8) == (std::vector<std::string> { "wait", "no\ndenied" }));
+	Bench::Wait(1700);
+	b.host->pairing(true);
+	CHECK(b.started == run + 1); // it had ended
+	b.host->pairing(false);
+
 	// Without a meeting point it says so
 	b.meet.clear();
 	b.host->Follow();
@@ -256,6 +279,7 @@ static void Tells()
 	QHash<QString, QJsonValue> state = b.State(1, &others);
 	CHECK(state.value(QStringLiteral("room")).toObject().value(QLatin1String("code")).toString() == QLatin1String("K7QF"));
 	CHECK(state.value(QStringLiteral("app")).toObject().value(QLatin1String("can")).toArray().size() == 3);
+	CHECK(state.value(QStringLiteral("app")).toObject().value(QLatin1String("rights")).toInt() == 3);
 	// Only once, until something is another
 	Bench::Wait(400);
 	CHECK(b.State(1).isEmpty() && b.State(2).isEmpty());

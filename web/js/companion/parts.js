@@ -93,7 +93,7 @@ export function sure(b, words, question, onSure) {
       return;
     }
     b.classList.add('asking');
-    say(words, question);
+    say(words, typeof question === 'function' ? question() : question);
     timer = setTimeout(calm, 4000);
   });
   b.addEventListener('blur', () => { if (timer) calm(); });

@@ -33,14 +33,27 @@ export function pieces(text) {
 
 /** Puts the pieces together again: take() gives the message with its last one, else null. */
 export class Joiner {
-  constructor() {
+  /** @param {number} [most] bytes: a longer message is none, and `over` says so */
+  constructor(most = Infinity) {
+    this.most = most;
     this.parts = null;
+    this.size = 0;
+    this.over = false;
   }
 
   take(piece) {
     if (!piece.length) return null;
-    if (piece[0] & FIRST) this.parts = [];
+    if (piece[0] & FIRST) {
+      this.parts = [];
+      this.size = 0;
+    }
     if (!this.parts) return null;
+    this.size += piece.length - 1;
+    if (this.size > this.most) {
+      this.over = true;
+      this.parts = null;
+      return null;
+    }
     this.parts.push(piece.subarray(1));
     if (!(piece[0] & LAST)) return null;
     const text = new TextDecoder().decode(concat(...this.parts));
@@ -127,7 +140,7 @@ export class CompanionLink {
     try {
       const { dc } = await reach({
         secret: this.options.secret, meetUrl: this.options.meetUrl, stun: this.options.stun,
-        label: 'companion', channel: { ordered: true }, anyProtocol: true,
+        label: 'companion', channel: { ordered: true }, anyProtocol: true, names: true,
         made: (pc, channel) => { this.pc = pc; this.dc = channel; },
         gone: () => !mine(),
         signal: abort.signal,

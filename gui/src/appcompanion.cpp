@@ -729,7 +729,8 @@ QStringList AppCompanion::Can() const
 	if(!session)
 		return can;
 	add({ "clip", "end", "picture", "fullscreen", "stats", "overlay", "display" });
-	if(!session->IsCoPlayGuest() && !session->IsPcSource() && !session->IsGameComputer())
+	// A guest's is the host's console, where the host lets them
+	if(session->IsCoPlayGuest() ? session->CoPlayGuestMaySleep() : !session->IsPcSource() && !session->IsGameComputer())
 		add({ "end-sleep" });
 	if(Streams())
 		add({ "scene", "countdown", "place", "live-start", "live-stop", "alert-skip", "alert-pause", "alert-clear", "alert-test", "look",

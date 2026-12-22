@@ -5,11 +5,13 @@ panel for the app that runs the game: which scene is on air, the viewers' chat, 
 seconds as a clip. Without opening the stream menu over the game, and without installing anything: it is a page.
 
 It belongs to one app and follows what that app does. The host of a room has it, a guest has it, and a guest who streams
-gets the same pages for their own stream.
+gets the same pages for their own stream. It is there in the app for computers, on Android, iPhone and iPad, and for
+whoever joined in a web browser: then the page of the session is "the app" for it.
 
 ## How a device gets in
 
-1. **Settings → Companion** in the app shows a QR code. The phone's camera opens the page of its link,
+1. **Settings → Companion** in the app shows a QR code (in a web browser: the button **Companion…** in the stream menu,
+   and on the start page beside *Voice & webcam*). The phone's camera opens the page of its link,
    `https://play.controltogether.com/companion/#KEY?p=CODE`.
 2. The app asks: *Nico's tablet wants to connect*, and what it may do:
    - **Everything**
@@ -56,7 +58,7 @@ After `ok` everything is JSON, one object a message.
 
 | Part | What it says |
 | --- | --- |
-| `app` | The app's name, version and device, and `can`: every action that is possible now *and* allowed to this device |
+| `app` | The app's name, version and device, `can`: every action that is possible now *and* allowed to this device, and its `rights` (1 to 3) |
 | `session` | Host, guest or alone; title, game, one's own microphone and webcam |
 | `live` | On air or not, since when, viewers, the scenes and which one is up, the places and their state |
 | `room` | Who is here, whose turn it is, who waits at the door, how everybody plays, the invite (only with all rights) |
@@ -85,6 +87,20 @@ list needs all rights (`CompanionHost::Needs`). The host's words are those of [a
 An app that does not know a `what` answers with an error, and a page skips parts and fields it does not know: the page is
 always the newest one, the app may be older. `app.can` lists what the app knows; the page shows nothing else.
 
+## Beside a web browser
+
+A page can be reached like an app: it leaves notes at the meeting point as a host does, with one certificate for all, and
+answers the browsers that come (`web/js/companion/hostroom.js`). What is different there:
+
+- **Browsers keep a page from knowing its own address in the house** and give it a name instead, `<uuid>.local`. The
+  notes carry it (`CAND_NAME` in `web/js/meet.js`), so two browsers in one network find each other. The apps skip it.
+- **It runs while the page is open.** In the background without a session it rests after a minute; the phone comes back
+  by itself when the page does.
+- **One tab has it**, by a lock of the browser's: the one with the session, or the one whose *Companion* window is open.
+- **It shows what a browser guest has:** the turns and players, the room's chat, emotes, microphone and webcam, clips, how
+  loud everything is, the music, the display on the game picture, the picture's shape, leaving (with rest mode where the
+  host lets them). Scenes, alerts, looks, the viewers' chat and the viewer queue belong to who streams, and a browser
+  cannot stream. *Full screen* is missing too: a browser allows it only for a press on the page itself.
 
 ## In the code
 
@@ -94,7 +110,11 @@ always the newest one, the app may be older. `app.can` lists what the app knows;
 | `gui/include/companionhost.h` | In the app: the QR code, the devices, what changed since a device heard last |
 | `gui/include/appcompanion.h` | What the app says and does; `gui/src/qml/scenes/CompanionScenes.qml` draws the scenes' small pictures |
 | `gui/src/qml/settings/CompanionPage.qml`, `CompanionAsk.qml` | Settings › Companion, and the question who may do what |
-| `web/companion/`, `web/js/companion/` | The page |
+| `mobile/core/include/ctcompanion.h` | On Android, iPhone and iPad: what `CompanionHost` is on computers, and what the app says |
+| `AppCompanion.kt`, `CompanionWeb.kt`, `ui/CompanionAsk.kt` · `AppCompanion.swift`, `CompanionWeb.swift` | There: what the app does, its settings page (`web/companionsettings.html`) and the question |
+| `web/companion/`, `web/js/companion/` | The page (`app.js`, `play.js`, `live.js`, `chat.js`, `room.js`, `more.js`, …) |
+| `web/js/companion/pagehost.js`, `host.js`, `hostroom.js`, `guestparts.js`, `qr.js` | Beside a web browser: the window and which tab has it, the devices and what they hear, the room, what a guest's page says, the QR code |
 | `coplay-sim companion` | The app's side without an app, to try the page: `--state test/web/companion-demo.jsonl` |
 
-Tests: `coplay-tests companion`, `gui/companionhost-test` (test/companionhost.cpp) and `test/web/companion.test.mjs`.
+Tests: `coplay-tests companion`, `gui/companionhost-test` (test/companionhost.cpp), `ctcompanion-test`
+(mobile/core/test/ctcompanion_test.cpp), `test/web/companion.test.mjs` and `test/web/companionhost.test.mjs`.

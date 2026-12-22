@@ -477,7 +477,8 @@ final class AppCompanion: ObservableObject {
         if hud != nil { can += ["overlay", "display"] }
         if guest != nil { can.append("picture") }
         if guest != nil || console != nil { can.append("stats") }
-        if let console, console.console, !model.roomAsleep { can.append("end-sleep") }
+        // A guest's is the host's console, where the host lets them
+        if guest?.room?.me?.maySleep == true { can.append("end-sleep") } else if let console, console.console, !model.roomAsleep { can.append("end-sleep") }
         let stream = LiveStream.shared
         if stream.canGoLive && !stream.places.isEmpty { can += ["place", "live-start", "live-stop"] }
         can += liveCan.filter { !can.contains($0) }
@@ -757,7 +758,7 @@ extension AppModel {
     /// The companion's End, and End with the console to sleep: the session ends as its own menu ends it.
     func companionEnds(rest: Bool) {
         if session != nil {
-            leave()
+            leave(rest: rest)
         } else if let c = consoleSession {
             if rest && !roomAsleep { restThenLeave(c) } else { leaveConsole() }
         } else if let d = deviceShare.host {

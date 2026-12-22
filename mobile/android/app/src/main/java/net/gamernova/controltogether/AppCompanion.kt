@@ -467,7 +467,8 @@ object AppCompanion : CompanionNative.Listener {
         if (hud != null) can += listOf("overlay", "display")
         if (guest != null) can += "picture"
         if (guest != null || console != null) can += "stats"
-        if (console?.console == true && !h.asleep()) can += "end-sleep"
+        // A guest's is the host's console, where the host lets them
+        if (guest?.room?.value?.me?.maySleep == true || console?.console == true && !h.asleep()) can += "end-sleep"
         if (LiveStream.canGoLive && LiveStream.places.isNotEmpty()) can += listOf("place", "live-start", "live-stop")
         for (i in 0 until liveCan.length()) if (liveCan.optString(i) !in can) can += liveCan.optString(i)
         if (mayWake(guest, host)) can += "wake"

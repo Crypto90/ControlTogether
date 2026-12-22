@@ -280,6 +280,7 @@ export const clips = {
         if (made !== key) {
           made = key;
           pick = choices('How long', (c.lengths || []).map((s) => [s, s < 60 ? `${s} s` : `${s / 60} min`]), (v) => app.do('clips-length', { seconds: v }));
+          pick.root.classList.add('low', 'four');
           lengths.replaceChildren(pick.root);
         }
         lengths.hidden = !app.can('clips-length') || !c.wanted;

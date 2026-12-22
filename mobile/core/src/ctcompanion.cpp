@@ -39,6 +39,8 @@ constexpr size_t kPartsWaitAt = 1024 * 1024;
 constexpr double kClockOffMs = 1500;
 /** A code is replaced this long before it ends. */
 constexpr auto kLinkRenew = std::chrono::milliseconds(kCompanionCodeMs - 30000);
+/** So long the room stays open after a last "no", for it to arrive. */
+constexpr auto kLastWord = std::chrono::milliseconds(1500);
 
 /** The clocks in a part: how many of its units pass in a second. */
 double ClockSpeed(const std::string &key)
@@ -149,6 +151,7 @@ struct ct_companion
 	std::string page, invite_meet, invite_stun;
 	std::string link;
 	Clock::time_point link_at;
+	Clock::time_point end_at {}; // kLastWord runs until then
 	std::vector<Asking> waiting;
 	std::map<uint64_t, Peer> peers;
 	/** Counts up with every start: words from a companion that was stopped are not for the next one. */
@@ -181,12 +184,20 @@ struct ct_companion
 		{
 			if(jobs.empty())
 			{
-				if(link.empty())
+				const bool ends = end_at != Clock::time_point {};
+				if(link.empty() && !ends)
+				{
 					wake.wait(lock);
-				else if(wake.wait_until(lock, link_at + kLinkRenew) == std::cv_status::timeout)
+					continue;
+				}
+				const auto until = !ends ? link_at + kLinkRenew : link.empty() ? end_at : std::min(end_at, link_at + kLinkRenew);
+				if(wake.wait_until(lock, until) == std::cv_status::timeout)
 				{
 					lock.unlock();
-					NewLink();
+					if(ends && until == end_at)
+						Apply();
+					else
+						NewLink();
 					Tell();
 					lock.lock();
 				}
@@ -278,10 +289,25 @@ struct ct_companion
 		}
 	}
 
+	bool Wanted() const
+	{
+		return !*Problem() && (is_pairing || (on && (!known.empty() || !waiting.empty())));
+	}
+
+	/** Somebody was told no, maybe the last one: the room ends in a moment, so that it still arrives. */
+	void ApplySoon()
+	{
+		if(companion && !Wanted())
+			end_at = Clock::now() + kLastWord;
+		else
+			Apply();
+	}
+
 	/** Starts it, stops it or starts it anew, as the switch, the devices and the network want it. */
 	void Apply()
 	{
-		if(*Problem() || !(is_pairing || (on && !known.empty())))
+		end_at = {};
+		if(!Wanted())
 		{
 			Stop();
 			return;
@@ -372,11 +398,8 @@ struct ct_companion
 			if(companion)
 				companion->EndCode();
 			link.clear();
-			// Who still waits for a word gets one
-			if(!waiting.empty())
-				return;
 		}
-		Apply();
+		Apply(); // who still waits for a word gets one: it stays open until then
 	}
 
 	void Allow(int rights)
@@ -390,8 +413,7 @@ struct ct_companion
 		else
 		{
 			companion->Deny(a.peer);
-			if(!is_pairing)
-				Apply();
+			ApplySoon();
 		}
 	}
 
@@ -439,7 +461,7 @@ struct ct_companion
 		if(companion)
 			companion->Forget(id);
 		Keep();
-		Apply();
+		ApplySoon();
 	}
 
 	void OnClosed(uint64_t peer)
@@ -558,8 +580,9 @@ struct ct_companion
 					can.push_back(what);
 			}
 		}
-		app.o.erase(std::remove_if(app.o.begin(), app.o.end(), [](const auto &kv) { return kv.first == "can"; }), app.o.end());
+		app.o.erase(std::remove_if(app.o.begin(), app.o.end(), [](const auto &kv) { return kv.first == "can" || kv.first == "rights"; }), app.o.end());
 		app.o.emplace_back("can", Arr(std::move(can)));
+		app.o.emplace_back("rights", Num(static_cast<int>(p.rights)));
 		send("app", app);
 		if(const Json *parts = look.Get("parts"))
 		{

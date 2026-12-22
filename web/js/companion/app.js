@@ -19,7 +19,7 @@ const PAGES = [live, play, chat, room, queue, overlays, look, clips, sound, devi
 const BAR = ['live', 'play', 'chat', 'room', 'buttons'];
 /** A press the app says nothing about for this long did not arrive. */
 const ANSWER_MS = 8000;
-const ROLES = { look: 'only looks', stream: 'stream and chat', all: 'everything' };
+const ROLES = ['', 'only look', 'stream and chat', 'everything'];
 
 const REFUSED = {
   code: ['This code was used already', 'Every code works once, for ten minutes. Show a new one in the app under Settings › Companion and scan it.'],
@@ -51,6 +51,8 @@ export class CompanionApp {
     this.store = new Store((name) => this.changed(name));
     this.pages = new Map();
     this.page = '';
+    this.picked = false; // by a press, not by itself
+    this.playing = false;
     this.waiting = new Map();
     this.id = 0;
     this.link = null;
@@ -107,8 +109,7 @@ export class CompanionApp {
         if (name !== 'open') this.fail('The connection was lost');
         this.changed('app');
       },
-      welcome: ({ token, rights }) => {
-        this.rights = rights;
+      welcome: ({ token }) => {
         this.store.clear(); // everything comes anew
         this.known.keep({ secret: to.secret, meetUrl: to.meetUrl, stun: to.stun, token, app: to.app });
         this.sees = '';
@@ -226,15 +227,17 @@ export class CompanionApp {
   }
 
   /** Ends the session, or leaves it: on top where there is room, on a phone under More, away from the thumb. */
-  endButton(cls, what = 'end', name = '') {
+  endButton(cls, what = 'end', more = '') {
     const b = button(`c-button bad ${cls}`, '');
-    const words = el('span', '', name || 'End session');
+    const words = el('span', '', 'End session');
     b.append(words);
-    sure(b, words, 'Really end it?', () => this.do(what, {}, 'The session has ended'));
+    const isGuest = () => (this.get('session') || {}).role === 'guest';
+    sure(b, words, () => (isGuest() ? 'Really leave?' : 'Really end it?'),
+      () => this.do(what, {}, isGuest() ? 'You have left' : 'The session has ended'));
     b.draw = () => {
       const s = this.get('session');
       b.hidden = !s || !this.can(what);
-      const calm = name || (s && s.role === 'guest' ? 'Leave' : 'End session');
+      const calm = more ? (isGuest() ? 'Leave' : 'End') + more : isGuest() ? 'Leave' : 'End session';
       if (words.textContent === b.calmWords) say(words, calm);
       b.calmWords = calm;
     };
@@ -261,6 +264,7 @@ export class CompanionApp {
 
   show(id) {
     this.page = id;
+    this.picked = true;
     this.draw();
     this.body.scrollTop = 0;
   }
@@ -284,7 +288,16 @@ export class CompanionApp {
     this.drawTop(app);
 
     const pages = PAGES.filter((p) => p.shown(this));
-    if (!pages.some((p) => p.id === this.page) && this.page !== 'more') this.page = pages.length ? pages[0].id : 'none';
+    // A session began: to its first page, unless somebody went to another one
+    const playing = !!this.get('session');
+    if (playing !== this.playing) {
+      this.playing = playing;
+      if (!this.picked) this.page = '';
+    }
+    if (!pages.some((p) => p.id === this.page) && this.page !== 'more') {
+      this.page = pages.length ? pages[0].id : 'none';
+      this.picked = false;
+    }
     this.drawRail(pages);
     this.drawPage(pages);
     // On a wide screen the viewers' chat stays beside every page but its own
@@ -365,7 +378,7 @@ export class CompanionApp {
       this.changed();
     });
     const end = this.endButton('tall-text');
-    const sleep = this.endButton('tall-text', 'end-sleep', 'End, and the console sleeps');
+    const sleep = this.endButton('tall-text', 'end-sleep', ' and put the console into rest mode');
     root.append(list, end, sleep, me, away);
     return {
       root,
@@ -377,14 +390,14 @@ export class CompanionApp {
         }, () => {});
         end.draw();
         sleep.draw();
-        say(me, `This ${this.device.kind === 'computer' ? 'window' : this.device.kind} may: ${ROLES[this.rights] || this.rights}. The app under Settings › Companion changes that.`);
+        say(me, `This ${this.device.kind === 'computer' ? 'window' : this.device.kind} may: ${ROLES[this.get('app').rights] || ROLES[1]}. ${this.get('app').page ? 'The page you play in changes that under Companion.' : 'The app under Settings › Companion changes that.'}`);
       },
     };
   }
 
   nonePage() {
     const root = el('div', 'c-page c-nothing');
-    root.append(icon('gamepad', 40), el('h2', '', 'Nothing runs right now'), el('p', 'c-soft', 'Start a game in the app, or join a friend. This page follows by itself.'));
+    root.append(icon('gamepad', 40), el('h2', '', 'Nothing runs right now'), el('p', 'c-soft', this.get('app').page ? 'Join a friend in the page you play in. This one follows by itself.' : 'Start a game in the app, or join a friend. This page follows by itself.'));
     return { root, draw() {} };
   }
 
@@ -407,7 +420,7 @@ export class CompanionApp {
     if (state === 'new') {
       words('Your companion', 'This phone, tablet or window as a control panel beside the game: scenes, chat, players and clips.');
       const steps = el('ol', 'c-steps');
-      for (const step of ['Open ControlTogether on the device you play on.', 'Go to Settings › Companion.', 'Scan the code there with this device’s camera.']) steps.append(el('li', '', step));
+      for (const step of ['Open ControlTogether on the device you play on.', 'Go to Settings › Companion. In a browser it is the button Companion.', 'Scan the code there with this device’s camera.']) steps.append(el('li', '', step));
       card.append(steps);
     } else if (state === 'waiting') {
       words('Say yes at the app', `ControlTogether asks there whether this ${this.device.kind === 'computer' ? 'window' : this.device.kind} may come in.`);
