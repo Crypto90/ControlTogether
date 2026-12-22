@@ -251,8 +251,11 @@ std::vector<MeetCandidate> GatherCandidates(const StunProbe &stun, const UdpSock
 class MeetWorker
 {
 	public:
-		/** Called on the worker's thread with every note that could be opened, each time it is seen. */
-		using OnNotes = std::function<void(const std::vector<MeetNote> &)>;
+		/**
+		 * Called on the worker's thread with every note that could be opened, each time it is seen, and the
+		 * key of their room: an answer may still be on its way when SetSecret() gives another one.
+		 */
+		using OnNotes = std::function<void(const std::vector<MeetNote> &, const Secret &key)>;
 		/**
 		 * Called on the worker's thread with the notes that are not of the kind above, as
 		 * they stand at the meeting point: what a browser leaves there (web.h).

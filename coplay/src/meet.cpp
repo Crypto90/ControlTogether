@@ -566,7 +566,7 @@ void MeetWorker::Run()
 			}
 		}
 		if(ok && !stop && on_notes && !notes.empty())
-			on_notes(notes);
+			on_notes(notes, round_secret);
 		if(ok && !stop && on_other_notes && !other.empty())
 			on_other_notes(other);
 

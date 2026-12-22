@@ -9213,6 +9213,24 @@ struct FakeMeetingPoint
 	}
 };
 
+/** Holds the meeting point's answers back on their way, for what happens meanwhile. */
+struct SlowAnswers
+{
+	std::atomic<bool> hold{false};
+	std::atomic<int> held{0};
+
+	HttpPost Post(FakeMeetingPoint &point)
+	{
+		return [this, post = point.Post()](const HttpRequest &request, HttpResponse &response, std::string *error) {
+			const bool ok = post(request, response, error);
+			held += hold;
+			while(hold && !(request.cancel && *request.cancel))
+				SleepMs(2);
+			return ok;
+		};
+	}
+};
+
 /** Fast enough for a test, and without the machine's real addresses: only what the STUN stand-in says. */
 static MeetConfig TestMeet(FakeMeetingPoint &point, const std::vector<uint16_t> &stun_ports)
 {
@@ -9238,7 +9256,7 @@ TEST(net_meet_worker_keeps_a_note_and_collects_the_others)
 	MeetConfig config = TestMeet(point, {});
 	std::mutex mutex;
 	std::vector<MeetNote> seen_by_host, seen_by_guest;
-	MeetWorker host(config, secret, MeetRole::Host, [&](const std::vector<MeetNote> &notes) {
+	MeetWorker host(config, secret, MeetRole::Host, [&](const std::vector<MeetNote> &notes, const Secret &) {
 		std::lock_guard<std::mutex> lock(mutex);
 		seen_by_host.insert(seen_by_host.end(), notes.begin(), notes.end());
 	});
@@ -9256,7 +9274,7 @@ TEST(net_meet_worker_keeps_a_note_and_collects_the_others)
 	host.SetNote(note);
 	CHECK(WaitFor([&] { return point.Notes("h") == 1 && host.State() == MeetState::Ok; }, 2000));
 
-	MeetWorker guest(config, secret, MeetRole::Guest, [&](const std::vector<MeetNote> &notes) {
+	MeetWorker guest(config, secret, MeetRole::Guest, [&](const std::vector<MeetNote> &notes, const Secret &) {
 		std::lock_guard<std::mutex> lock(mutex);
 		seen_by_guest.insert(seen_by_guest.end(), notes.begin(), notes.end());
 	});
@@ -9279,7 +9297,7 @@ TEST(net_meet_worker_keeps_a_note_and_collects_the_others)
 
 	// somebody with another invite is in another room and sees nothing
 	std::atomic<int> stranger_saw{0};
-	MeetWorker stranger(config, GenerateSecret(), MeetRole::Guest, [&](const std::vector<MeetNote> &notes) {
+	MeetWorker stranger(config, GenerateSecret(), MeetRole::Guest, [&](const std::vector<MeetNote> &notes, const Secret &) {
 		stranger_saw += static_cast<int>(notes.size());
 	});
 	stranger.SetNote(guest_note);
@@ -11826,6 +11844,70 @@ TEST(net_project_relay_gone_and_strangers_with_the_invite_do_not_learn_the_addre
 		TestGuest again(old_invite, "Again", kWantAll, 700);
 		CHECK(!again.Connect());
 	}
+}
+
+TEST(net_project_relay_gone_and_an_answer_from_the_old_room_still_on_its_way)
+{
+	// The app gives the new key while the meeting point's answer for the old invite's room is under way: the
+	// strangers whose notes are in it still get nothing from this computer
+	const std::string ann = MakeRelayAccessKey();
+	TestRelay r(false, [&](RelayConfig &c) {
+		c.open = false;
+		RelayAccessKey k;
+		k.hash = RelayAccessKeyHash(ann);
+		k.name = "Ann";
+		c.access_keys = { k };
+	});
+	FakeMeetingPoint point;
+	SlowAnswers slow;
+	auto hp = HostWithRelay(r, 4, [&](HostConfig &c) {
+		c.relay = r.Link(ann);
+		c.relay_fallback = true;
+		c.meet = TestMeet(point, {});
+		c.meet.post = slow.Post(point);
+	});
+	TestHost &h = *hp;
+	const Secret old_secret = h.config.secret;
+	h.host->KeyWentToStrangers(old_secret);
+	auto leave_note = [&](const Secret &secret, const UdpSocket &socket, uint64_t id) {
+		MeetNote note;
+		note.role = MeetRole::Guest;
+		note.peer_id = id;
+		note.seq = 1;
+		MeetCandidate c;
+		CHECK(ParseAddress("127.0.0.1", socket.LocalPort(), c.address));
+		note.candidates.push_back(c);
+		std::string text;
+		CHECK(SealMeetNote(secret, note, text));
+		HttpRequest request;
+		request.body = MeetRequestBody(MeetRoomId(secret), id, MeetRole::Guest, text);
+		HttpResponse response;
+		CHECK(point.Post()(request, response, nullptr) && response.status == 200);
+	};
+	auto heard = [&](UdpSocket &socket, uint32_t ms) {
+		int packets = 0;
+		for(const uint64_t end = NowMs() + ms; NowMs() < end;)
+		{
+			uint8_t buf[2048];
+			Address from;
+			packets += socket.RecvFrom(buf, sizeof(buf), from, 20) > 0 && from.Port() == h.host->Port();
+		}
+		return packets;
+	};
+	UdpSocket stranger, invited;
+	CHECK(stranger.Bind(0, nullptr) && invited.Bind(0, nullptr));
+	leave_note(old_secret, stranger, 0x777);
+	r.relay->SetAccess(false, {});
+	CHECK(WaitFor([&] { return h.host->Reach().needs_new_key; }, 4000));
+	slow.hold = true;
+	CHECK(WaitFor([&] { return slow.held > 0; }, 3000));
+	h.config.secret = GenerateSecret();
+	h.host->SetSecret(h.config.secret);
+	slow.hold = false;
+	CHECK(heard(stranger, 700) == 0);
+	// Who has the new invite is met as always
+	leave_note(h.config.secret, invited, 0x778);
+	CHECK(heard(invited, 700) > 0);
 }
 
 TEST(net_project_relay_gone_is_known_to_the_room_that_follows)

@@ -1185,7 +1185,7 @@ class Host
 		Guest *FindBySlot(uint8_t slot);
 		void TickMeet(uint64_t now_ms, Deferred &d);
 		/** On the meeting point's thread: guests that want in. */
-		void OnMeetNotes(const std::vector<MeetNote> &notes);
+		void OnMeetNotes(const std::vector<MeetNote> &notes, const Secret &key);
 		HostReach BuildReach();
 
 		HostConfig config;

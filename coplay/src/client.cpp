@@ -199,7 +199,7 @@ bool Client::Connect(std::string *error)
 		if(!config.meet.stun_servers.empty())
 			resolver.Start(config.meet.stun_servers);
 		worker = std::make_unique<MeetWorker>(config.meet, config.invite.secret, MeetRole::Guest,
-			[&found_mutex, &found](const std::vector<MeetNote> &notes) {
+			[&found_mutex, &found](const std::vector<MeetNote> &notes, const Secret &) {
 				std::lock_guard<std::mutex> lock(found_mutex);
 				found.insert(found.end(), notes.begin(), notes.end());
 			});

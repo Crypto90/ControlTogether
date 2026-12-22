@@ -209,7 +209,7 @@ bool Host::Start(std::string *error)
 			meet.host_key = meet_host_key;
 		}
 		meet_worker = std::make_unique<MeetWorker>(meet, config.secret, MeetRole::Host,
-			[this](const std::vector<MeetNote> &notes) { OnMeetNotes(notes); },
+			[this](const std::vector<MeetNote> &notes, const Secret &key) { OnMeetNotes(notes, key); },
 			[this](const std::vector<std::string> &texts) { OnOtherNotes(texts); });
 	}
 	thread = std::thread(&Host::ThreadMain, this);
@@ -1895,7 +1895,7 @@ HostReach Host::Reach()
 	return reach;
 }
 
-void Host::OnMeetNotes(const std::vector<MeetNote> &notes)
+void Host::OnMeetNotes(const std::vector<MeetNote> &notes, const Secret &key)
 {
 	// With a relay the guests send to it, which nothing stands in front of
 	if(relay_on)
@@ -1905,6 +1905,8 @@ void Host::OnMeetNotes(const std::vector<MeetNote> &notes)
 		std::lock_guard<std::mutex> lock(mutex);
 		if(holds_back)
 			return; // a packet to them would show them this computer
+		if(key != config.secret)
+			return; // read in the room of an earlier invite, whose guests are not met any more
 		uint64_t now_ms = NowMs();
 		for(const MeetNote &note : notes)
 		{
