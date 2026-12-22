@@ -394,7 +394,8 @@ function psrpt_looks_answer(int $status, array $body): void
 /**
  * Answers at once and goes on afterwards: for lost and move, whose answer is the same whatever they
  * find, so that neither it nor how long it took says whether an address bought anything. The answer
- * goes out whole (its length said, not compressed) before the work starts; the caller exits.
+ * goes out whole (its length said, not compressed) before the work starts; the caller exits. Without
+ * PHP-FPM the connection stays open until then, which only a proxy in front keeps from the caller.
  */
 function psrpt_looks_answer_first(int $status, array $body): void
 {
