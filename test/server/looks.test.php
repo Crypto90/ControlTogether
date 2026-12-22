@@ -1395,6 +1395,55 @@ $post(['action' => 'link', 'owner' => $giver_app, 'email' => 'giver@example.com'
 $giver_number = $number_in($mails()[0] ?? []);
 [$s, , $b] = $post(['action' => 'link_confirm', 'owner' => $giver_app, 'number' => $giver_number]);
 check('for the buyer it stays a purchase, given', $s === 200 && ($find($b, $ref($g1))['given'] ?? null) === true && !isset($find($b, $ref($g1))['gift']), $b);
+// Nobody finds out which address bought: whoever asks and then types numbers hears the same of one that did and one
+// that did not, down to the last byte, also once the day's e-mails are used up. And a number that came stops
+// working with the next question, whatever that one was about
+$quiet = $mark('quiet@example.com');
+[$q1] = $lib('return psrpt_looks_code_create($codes, ["ember"], "kofi-order-0350", "", $in[0]);', [$quiet]);
+$q1 = (string) $q1;
+$own_mark = $mark('asker@example.org');
+$lib('return psrpt_looks_code_create($codes, ["ember"], "kofi-order-0351", "", $in[0]);', [$own_mark]);
+$hear = function (string $what, string $email, array $with, array $confirm_with) use ($post, $mails, $number_in): array {
+    $said = [];
+    $sent = 0;
+    // More questions than e-mails a day, wrong numbers in between until none is left, and one more
+    foreach ([1, 1, 2, 6, 1, 1, 1] as $guesses) {
+        [$s, $raw] = $post(['action' => $what, 'email' => $email] + $with);
+        $said[] = [$s, $raw];
+        $number = $number_in(($mails()[0] ?? []));
+        $sent += $number !== '' ? 1 : 0;
+        for ($i = 0; $i < $guesses; $i++) {
+            [$s, $raw] = $post(['action' => $what . '_confirm', 'number' => $number === '000000' ? '000001' : '000000'] + $confirm_with);
+            $said[] = [$s, $raw];
+        }
+    }
+    return [$said, $sent];
+};
+foreach (['link' => [], 'move' => ['code' => $q1]] as $what => $more) {
+    $askers = [$b64(random_bytes(32)), $b64(random_bytes(32))];
+    [$buyer, $sent] = $hear($what, 'quiet@example.com', ['owner' => $askers[0]] + $more, ['owner' => $askers[0]] + $more);
+    [$stranger, $sent2] = $hear($what, 'stranger@example.org', ['owner' => $askers[1]] + $more, ['owner' => $askers[1]] + $more);
+    check("$what: the buyer's address got its e-mails, up to the day's limit", $sent === ($what === 'link' ? 3 : 5), $sent);
+    check("$what: a stranger's got none", $sent2 === 0, $sent2);
+    check("$what: the same answers for both", $buyer === $stranger, [$buyer, $stranger]);
+    check("$what: and they are the ones the apps know", $buyer[1][0] === 403 && json_decode($buyer[1][1], true)['code'] === 'wrong' && json_decode($buyer[1][1], true)['left'] === 4
+        && in_array('tries', array_map(fn ($a) => json_decode($a[1], true)['code'] ?? '', $buyer), true)
+        && in_array('none', array_map(fn ($a) => json_decode($a[1], true)['code'] ?? '', $buyer), true), $buyer);
+}
+$worked = [];
+foreach (['quiet@example.com', 'stranger@example.org'] as $i => $about) {
+    $asker = $b64(random_bytes(32));
+    $post(['action' => 'link', 'owner' => $asker, 'email' => 'asker@example.org']);
+    $mine = $number_in($mails()[0] ?? []);
+    $post(['action' => 'link', 'owner' => $asker, 'email' => $about]);
+    $mails();
+    [$s, $raw] = $post(['action' => 'link_confirm', 'owner' => $asker, 'number' => $mine]);
+    $worked[] = [$mine !== '', $s, $raw];
+}
+check('one\'s own number says nothing about another address either', $worked[0] === $worked[1] && $worked[0][0] && $worked[0][1] === 403, $worked);
+$kept = (string) @file_get_contents($work . '/looks/codes/owners/' . $h($asker) . '.linking');
+check('of an address that bought nothing, nothing is kept', $kept !== '' && strpos($kept, $mark('stranger@example.org')) === false);
+
 // The friend loses everything: their address gets the gifts anew, and the app they still have keeps them
 [$s] = $post(['action' => 'lost', 'email' => 'leo@example.org']);
 $sent = $mails();

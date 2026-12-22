@@ -324,9 +324,13 @@ full code cannot be moved.
 - **Membership codes** move like any other: the place the computer used longest ago had in the
   membership goes to the new one, which gets the membership's key at once. The old one keeps its
   key until that runs out, but gets no new one.
-- **Nobody learns which addresses bought:** `lost` and `move` answer the same `{"v":1,"ok":true}`
+- **Nobody learns which addresses bought:** `lost`, `move` and `link` answer the same `{"v":1,"ok":true}`
   whatever they find, and they answer before they look (the answer goes out whole, with its
-  length, and the work goes on after it), so that the time it takes says nothing either.
+  length, and the work goes on after it), so that the time it takes says nothing either. `move_confirm`
+  and `link_confirm` say the same as well: where no number was sent (another address, or the day's
+  limit), one that nobody can type is waited for in its place, with the same hour and the same five
+  tries, and it replaces a number sent before just as a new one does. Of an address that bought
+  nothing, nothing is kept.
 - **Limits:** `PSRPT_LOOKS_LOST_PER_DAY` (3) new codes per address and day; `PSRPT_LOOKS_MOVES_PER_DAY`
   (3) numbers per code and day, so a wrong number is a guess among a million, at most 15 a day.
   Beyond them the same answer, and no e-mail. `lost` reads every code's file once per request (a
