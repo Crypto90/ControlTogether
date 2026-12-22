@@ -3,7 +3,8 @@
 // The browser sources in the simulator (scripts/sources-check.sh, --sources ADDRESS): mobile/scripts/source-page.html
 // from this Mac on both pictures of a stream that nobody gets. The wide one has the page itself, the upright one a
 // picture of it (LiveWebPages.swift). The log says whether its colours are where they belong in both, over them no
-// alert, and how high its tone is; the pictures are left in the app's Documents.
+// alert, and how high its tone is; the pictures are left in the app's Documents, and the same words in
+// sources-test.txt there: the simulator's log can lose them.
 
 import UIKit
 
@@ -14,22 +15,35 @@ enum LiveSourcesTest {
     static func run(_ address: String) {
         guard !started else { return }
         started = true
+        if let words { try? Data().write(to: words) }
         LiveSettings.set("sources/list", liveJson([["id": "test", "address": address, "on": true, "where": "both", "page": [800, 400],
                                                     "wide": [960, 540, 640, 320], "upright": [140, 1000, 800, 400], "sound": true, "volume": 100] as [String: Any]]))
         LiveWebPages.shared.overheard = heard
         LiveStream.shared.showPictures()
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
             look(.wide, x: 960, y: 540, w: 640) { look(.upright, x: 140, y: 1000, w: 800) {
-                if frames == 0 { NSLog("ControlTogether: sources test: no sound came") } else {
+                if frames == 0 { tell("no sound came") } else {
                     let pitch = Double(crossings) / 2 * Double(rate) / Double(frames)
                     say(abs(pitch - 1000) < 10, String(format: "its tone: %.0f Hz in %.1f s of sound", pitch, Double(frames) / Double(rate)))
                 }
-                NSLog("ControlTogether: sources test: the end")
+                tell("the end")
             } }
         }
     }
 
-    private static func say(_ ok: Bool, _ what: String) { NSLog("ControlTogether: sources test: \(ok ? "ok" : "FAILED"): \(what)") }
+    private static func say(_ ok: Bool, _ what: String) { tell("\(ok ? "ok" : "FAILED"): \(what)") }
+
+    private static var words: URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("sources-test.txt")
+    }
+
+    private static func tell(_ what: String) {
+        NSLog("ControlTogether: sources test: %@", what)
+        guard let words, let file = try? FileHandle(forWritingTo: words) else { return }
+        file.seekToEndOfFile()
+        file.write(Data((what + "\n").utf8))
+        file.closeFile()
+    }
 
     /// What pagesound.js sent: how often its left side goes from below to above and back.
     private static func heard(_ message: String) {
