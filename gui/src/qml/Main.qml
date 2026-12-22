@@ -45,12 +45,12 @@ Item {
     /**
      * Something of this window lies over the running game: a page on top of the stream view (the Host page to share
      * something else), or one of the window's own questions and panels (a click in the tray). What the stream view
-     * opens itself holds the input itself, as ClipDialog.qml does.
+     * opens itself holds the input itself.
      */
     readonly property bool overGame: !!Chiaki.session
         && (stack.depth > 1 || infoDialog.visible || confirmDialog.visible || sessionOverDialog.visible || friendsPanel.visible
             || ownShop.visible || gameComputerUpdateDialog.visible || weeklyLookNotice.visible || supportNotice.visible
-            || gameNight.visible || bringEarned.visible)
+            || gameNight.visible || bringEarned.visible || (!!clipDialog && clipDialog.visible))
     onOverGameChanged: holdInput(overGame)
     /** Mouse, touch, keys and controller are its own meanwhile and the game gets nothing: held once, however much is open. */
     property bool holdingInput: false
@@ -65,14 +65,16 @@ Item {
             Chiaki.window.releaseInput();
     }
 
-    Connections {
-        target: Chiaki
+    /** Display, Renderer or Colour mapping from the stream menu is open: a card that holds the input itself (grabInput). */
+    readonly property bool cardOpen: displaySettingsRect.opacity > 0 || placeboSettingsRect.opacity > 0 || colorMappingSettingsRect.opacity > 0
 
-        // The window lets go of everything with a session (QmlMainWindow), unless the next one takes its place:
-        // what lies over the game now is held anew
-        function onSessionChanged() {
-            if (Chiaki.session && Chiaki.reconnecting)
-                return;
+    Connections {
+        target: Chiaki.window
+
+        // What lies over the next game is held anew. Not from onSessionChanged: the window lets go only after that
+        function onInputHoldsDropped() {
+            if (root.cardOpen)
+                Chiaki.window.grabInput();
             root.holdingInput = false;
             root.holdInput(root.overGame);
         }
@@ -181,7 +183,7 @@ Item {
     }
 
     function showStreamView() {
-        // A notice from before would stay on the game picture, where nothing can close it
+        // A notice from before is not for the game picture
         infoDialog.close();
         weeklyLookNotice.close();
         // After waking the console its connecting screen goes on with the same three steps

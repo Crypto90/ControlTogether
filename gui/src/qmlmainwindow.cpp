@@ -6205,8 +6205,11 @@ renderer_backend_ready:
         startup_video_visible_generation.fetchAndAddRelaxed(1);
         // A session in a lost one's place (or with a new bit rate) finds what is open over the picture, the stream
         // menu say, and that keeps mouse, keys and controller. Any other begins without all that
-        if (!s || !backend->reconnecting())
+        if (!s || !backend->reconnecting()) {
             grab_input = 0;
+            // The pages hear of a new session before this does: what they held for it until here is gone as well
+            emit inputHoldsDropped();
+        }
         if (session) {
             session->BlockInput(grab_input);
             // Remote desktop given or taken back, game mouse switched: caught or let go at once

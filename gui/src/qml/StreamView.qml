@@ -69,7 +69,11 @@ Item {
         return Chiaki.session.coplayPlayers.filter((p) => p.camera);
     }
 
+    /** How often this view holds the input: not at all any more once the window has let go of everything. */
+    property int holds: 0
+
     function grabInput(item) {
+        holds++;
         Chiaki.window.grabInput();
         restoreFocusItems.push(hostWindow ? hostWindow.activeFocusItem : null);
         if (item)
@@ -77,7 +81,11 @@ Item {
     }
 
     function releaseInput() {
-        Chiaki.window.releaseInput();
+        // Only its own: a view that goes after its session must not take the input from what lies over the next
+        if (holds > 0) {
+            holds--;
+            Chiaki.window.releaseInput();
+        }
         let item = restoreFocusItems.pop();
         if (item && item.visible)
             item.forceActiveFocus(Qt.TabFocusReason);
@@ -1742,6 +1750,10 @@ Item {
 
     Connections {
         target: Chiaki.window
+
+        function onInputHoldsDropped() {
+            view.holds = 0;
+        }
 
         function onLoadingTransitionCompleteChanged() {
             if (Chiaki.window.loadingTransitionComplete) {

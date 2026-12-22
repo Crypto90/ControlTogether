@@ -172,12 +172,7 @@ C.ModalDialog {
         saveDialog.open();
     }
     onTertiaryChosen: Chiaki.clips.showFolder(madeFile)
-    onAboutToShow: if (Chiaki.session) Chiaki.window.grabInput()
-    onClosed: {
-        drop();
-        if (Chiaki.session)
-            Chiaki.window.releaseInput();
-    }
+    onClosed: drop()
 
     /** What the ring reaches in the body: everything one can choose, in reading order (a controller, a remote). */
     readonly property var options: {

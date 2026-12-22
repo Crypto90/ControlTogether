@@ -31,5 +31,6 @@ QtObject {
     signal zoomFactorChanged()
     signal menuRequested()
     signal chatRequested()
+    signal inputHoldsDropped()
     signal statsOverlayActiveChanged()
 }

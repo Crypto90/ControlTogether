@@ -45,7 +45,11 @@ Item {
         grabInput(failedKeys);
     }
 
+    /** How often this view holds the input: not at all any more once the window has let go of everything. */
+    property int holds: 0
+
     function grabInput(item) {
+        holds++;
         Chiaki.window.grabInput();
         restoreFocusItems.push(Window.window ? Window.window.activeFocusItem : null);
         if (item)
@@ -53,7 +57,10 @@ Item {
     }
 
     function releaseInput() {
-        Chiaki.window.releaseInput();
+        if (holds > 0) {
+            holds--;
+            Chiaki.window.releaseInput();
+        }
         let item = restoreFocusItems.pop();
         if (item && item.visible)
             item.forceActiveFocus(Qt.TabFocusReason);
@@ -62,8 +69,16 @@ Item {
     // The window counts grabs: one left behind here (the failed screen holds the keys until Back)
     // would keep the next session's game from getting any
     Component.onDestruction: {
-        for (let i = restoreFocusItems.length; i > 0; i--)
+        for (; holds > 0; holds--)
             Chiaki.window.releaseInput();
+    }
+
+    Connections {
+        target: Chiaki.window
+
+        function onInputHoldsDropped() {
+            view.holds = 0;
+        }
     }
 
     Keys.onEscapePressed: view.stop()

@@ -33,6 +33,8 @@ Item {
         readonly property var win: Chiaki.window
         readonly property var stack: find(main, (o) => o.depth !== undefined && o.currentItem !== undefined)
         property int sessions: 0
+        /** The window forgets the holds before the pages hear of a new session, not after. */
+        property bool windowFirst: false
 
         function find(from, wanted) {
             if (!from)
@@ -48,7 +50,11 @@ Item {
             return null;
         }
 
-        /** Another session, or none, as the app has it: the window forgets every hold, unless a lost one is replaced. */
+        /**
+         * Another session, or none, as the app has it: the window forgets every hold, unless a lost one is replaced.
+         * It does so in a C++ slot of its own, which Qt runs after what the pages have for the change (bindings and
+         * onSessionChanged); what is held must not go by that.
+         */
         function session(on) {
             let next = null;
             if (on) {
@@ -56,9 +62,12 @@ Item {
                 verify(c.status === Component.Ready, c.errorString());
                 next = c.createObject(stage, { coplayHosting: true, coplayActive: true, nickname: "PS5 " + ++sessions });
             }
-            if (!next || !Chiaki.reconnecting)
-                win.held = 0;
+            const forgets = !next || !Chiaki.reconnecting;
+            if (forgets && windowFirst)
+                win.dropHolds();
             Chiaki.session = next;
+            if (forgets && !windowFirst)
+                win.dropHolds();
             win.hasVideo = !!next;
             win.loadingTransitionComplete = !!next;
         }
@@ -78,6 +87,7 @@ Item {
 
         function cleanup() {
             Chiaki.reconnecting = false;
+            windowFirst = false;
             app.active = false;
             session(false);
         }
@@ -193,6 +203,73 @@ Item {
             keyClick(Qt.Key_Escape);
             tryVerify(() => current("streamView"));
             compare(win.held, 0);
+        }
+
+        function test_a_game_starts_under_it_data() {
+            const rows = [];
+            for (const what of ["question", "chat", "clip"])
+                rows.push({ tag: what + ", no game before", what: what, game: false }, { tag: what + ", another game before", what: what, game: true });
+            // Display from the stream menu: only over a game
+            rows.push({ tag: "renderer card", what: "card", game: true });
+            for (const row of rows.filter((r) => r.what === "question" || r.what === "card"))
+                rows.push(Object.assign({}, row, { tag: row.tag + ", the window first", windowFirst: true }));
+            return rows;
+        }
+        function test_a_game_starts_under_it(data) {
+            if (!data.game) {
+                session(false);
+                tryVerify(() => current("mainView"));
+            }
+            if (data.what === "question")
+                main.showConfirmDialog("Question?", "", () => {});
+            else if (data.what === "chat")
+                main.showFriends("");
+            else if (data.what === "card")
+                main.openDisplaySettings();
+            else {
+                // The stand-in has no clip to open: the page without one
+                Chiaki.clips.kept = [{ id: "clip" }];
+                main.showClip("clip");
+                main.clipDialog.open();
+            }
+            compare(win.held, data.game ? 1 : 0);
+            wait(300);
+            windowFirst = !!data.windowFirst;
+            session(true);
+            compare(win.held, 1, "in charge over the new game");
+            tryVerify(() => current("streamView"));
+            wait(300);
+            compare(win.held, 1);
+            keyClick(Qt.Key_Escape);
+            tryCompare(win, "held", 0);
+            wait(300);
+            win.menuRequested();
+            compare(win.held, 1, "the stream menu is there again");
+        }
+
+        function test_a_view_that_goes_takes_only_its_own_data() {
+            return [{ tag: "stream view" }, { tag: "PSN view" }];
+        }
+        function test_a_view_that_goes_takes_only_its_own(data) {
+            // It holds the input, and is gone a moment after the next session has come
+            if (data.tag === "stream view")
+                Chiaki.session.cantDisplay = true;
+            else {
+                session(false);
+                tryVerify(() => current("mainView"));
+                main.showPsnView();
+                Chiaki.sessionError("It did not work", "Why.", "");
+            }
+            tryCompare(win, "held", 1);
+            main.showFriends("");
+            wait(300);
+            session(true);
+            compare(win.held, 1, "the chat's");
+            tryVerify(() => current("streamView"));
+            wait(600);
+            compare(win.held, 1, "still");
+            keyClick(Qt.Key_Escape);
+            tryCompare(win, "held", 0);
         }
 
         function test_menu_with_a_page_over_it() {
