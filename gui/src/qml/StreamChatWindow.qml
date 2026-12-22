@@ -532,7 +532,7 @@ Window {
                 Layout.fillWidth: true
                 implicitHeight: 44
                 enabled: win.writes.length > 0
-                hint: enabled ? qsTr("Write to %1").arg(win.writes.join(qsTr(" and "))) : qsTr("Writing works on Twitch, once you are logged in there")
+                hint: enabled ? qsTr("Write to %1").arg(win.writes.join(qsTr(" and "))) : qsTr("Log in to Twitch to write here")
                 maximumLength: 500
                 Accessible.name: hint
                 // The first Return begins to type, as in every field; from then on it sends

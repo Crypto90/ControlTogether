@@ -239,12 +239,15 @@ body.livechat header button:focus-visible { outline: 2px solid var(--focus); out
 /* A low window (a phone lying down, with the keyboard up too): the messages keep the room */
 @media (max-height: 480px) {
   body.livechat main { position: relative; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); }
-  body.livechat header { position: absolute; top: 8px; right: 12px; z-index: 1; }
+  body.livechat header { position: absolute; top: 8px; right: 8px; z-index: 1; gap: 0; }
+  body.livechat header button { width: 38px; height: 40px; }
   body.livechat h1 { display: none; }
   .chatwin { gap: 7px; }
-  .chatwin-filters { padding-right: 96px; }
+  /* Every platform, the letters' size and the header's two beside each other, also on a narrow side of the game */
+  .chatwin-filters { padding-right: 74px; gap: 5px; }
   .chatwin-filter .n { display: none; }
-  .chatwin-filter { min-width: 42px; }
+  .chatwin-filter,
+  .chatwin-size { min-width: 36px; padding: 0 6px; }
   .chatwin-chosen { padding: 8px 10px; }
   .chatwin-chosen > b { margin-bottom: 7px; }
   .chatwin-chosen .pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
