@@ -42,6 +42,42 @@ Item {
             item.forceActiveFocus(Qt.TabFocusReason);
     }
 
+    /**
+     * Something of this window lies over the running game: a page on top of the stream view (the Host page to share
+     * something else), or one of the window's own questions and panels (a click in the tray). What the stream view
+     * opens itself holds the input itself, as ClipDialog.qml does.
+     */
+    readonly property bool overGame: !!Chiaki.session
+        && (stack.depth > 1 || infoDialog.visible || confirmDialog.visible || sessionOverDialog.visible || friendsPanel.visible
+            || ownShop.visible || gameComputerUpdateDialog.visible || weeklyLookNotice.visible || supportNotice.visible
+            || gameNight.visible || bringEarned.visible)
+    onOverGameChanged: holdInput(overGame)
+    /** Mouse, touch, keys and controller are its own meanwhile and the game gets nothing: held once, however much is open. */
+    property bool holdingInput: false
+
+    function holdInput(on) {
+        if (on === holdingInput)
+            return;
+        holdingInput = on;
+        if (on)
+            Chiaki.window.grabInput();
+        else
+            Chiaki.window.releaseInput();
+    }
+
+    Connections {
+        target: Chiaki
+
+        // The window lets go of everything with a session (QmlMainWindow), unless the next one takes its place:
+        // what lies over the game now is held anew
+        function onSessionChanged() {
+            if (Chiaki.session && Chiaki.reconnecting)
+                return;
+            root.holdingInput = false;
+            root.holdInput(root.overGame);
+        }
+    }
+
     function autoRegister(auto, host, ps5) {
         if(auto)
             Chiaki.autoRegister()
@@ -137,7 +173,8 @@ Item {
             releaseInput();
             useSeparateStreamSettingsWindows = false;
         }
-        if (stack.depth > 1)
+        // From a page over the game or over the connecting screen, not back to that: its session is gone
+        if (stack.depth > 1 && !!stack.get(0) && stack.get(0).objectName === "mainView")
             stack.pop(stack.get(0));
         else
             stack.replace(stack.get(0), mainViewComponent);
@@ -961,7 +998,8 @@ Item {
         target: Chiaki.friends
         function onChanged() {
             const i = Chiaki.friends.invite || {};
-            if (!i.rewarded || !i.code || Chiaki.settings.bringShown())
+            // Not into a running game: it opens by itself
+            if (Chiaki.session || !i.rewarded || !i.code || Chiaki.settings.bringShown())
                 return;
             Chiaki.settings.setBringShown();
             bringEarned.friends = (Chiaki.friends.bring || {}).brought || [];

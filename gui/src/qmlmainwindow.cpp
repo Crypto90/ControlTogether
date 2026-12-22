@@ -6203,9 +6203,12 @@ renderer_backend_ready:
         session = s;
         stream_session_active.storeRelease(s ? 1 : 0);
         startup_video_visible_generation.fetchAndAddRelaxed(1);
-        grab_input = 0;
+        // A session in a lost one's place (or with a new bit rate) finds what is open over the picture, the stream
+        // menu say, and that keeps mouse, keys and controller. Any other begins without all that
+        if (!s || !backend->reconnecting())
+            grab_input = 0;
         if (session) {
-            session->BlockInput(0);
+            session->BlockInput(grab_input);
             // Remote desktop given or taken back, game mouse switched: caught or let go at once
             connect(session, &StreamSession::CoPlayChanged, this, &QmlMainWindow::updateMouseCatch, Qt::UniqueConnection);
             // The game computer switched modes: its pointer in the picture now, or not (Game Mode)

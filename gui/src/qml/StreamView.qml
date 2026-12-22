@@ -163,6 +163,15 @@ Item {
         id: menuController
         property bool closing: false
         property bool open: false
+        /** It holds the input (view.grabInput): once, also when a page lay over it and it shows again. */
+        property bool holding: false
+
+        function hold(item) {
+            if (holding)
+                return;
+            holding = true;
+            view.grabInput(item);
+        }
 
         property real lastToggleTime: 0
         function toggle() {
@@ -175,7 +184,7 @@ Item {
             else {
                 if (useSeparateMenuWindow) {
                     view.updateSeparateMenuGeometry();
-                    view.grabInput(null);
+                    hold(null);
                 }
                 // Opened again while it slid out: that slide never ends (its hidden() never comes),
                 // and a closing left standing made every later close() do nothing
@@ -190,7 +199,10 @@ Item {
                 return;
             closing = true;
             open = false;
-            view.releaseInput();
+            if (holding) {
+                holding = false;
+                view.releaseInput();
+            }
             view.updateOverlayInteractionActive();
         }
     }
@@ -771,8 +783,9 @@ Item {
         visible: !useSeparateMenuWindow && (menuController.open || menuController.closing)
         enabled: !useSeparateMenuWindow && menuController.open
         onVisibleChanged: {
-            if (visible)
-                view.grabInput(inlineMenuContent.item ? inlineMenuContent.item.initialFocusItem : null);
+            // Not one that only slides out still, shown again as a page over it goes
+            if (visible && menuController.open)
+                menuController.hold(inlineMenuContent.item ? inlineMenuContent.item.initialFocusItem : null);
         }
 
         Loader {
@@ -1742,6 +1755,9 @@ Item {
 
         function onMenuRequested() {
             if (sessionPinDialog.opened || sessionStopDialog.opened || separateSessionPinWindow.visible || separateSessionStopWindow.visible)
+                return;
+            // Under a page or a question of the main window (Main.overGame) the menu would open unseen
+            if (root.overGame && !menuController.open)
                 return;
             menuController.toggle();
             Chiaki.window.requestOverlayUpdate();

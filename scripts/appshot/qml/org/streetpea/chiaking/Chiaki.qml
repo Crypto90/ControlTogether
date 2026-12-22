@@ -105,8 +105,10 @@ BackendBase {
         // a QWindow's own: shown, not hidden or minimized (the pages' scenes move only then)
         property int visibility: 2
         systemKeys: true
-        function grabInput() {}
-        function releaseInput() {}
+        // how often the menus and pages hold the input, as QmlMainWindow counts it (test/qml/tst_overgame.qml)
+        property int held: 0
+        function grabInput() { held++; }
+        function releaseInput() { held = Math.max(0, held - 1); }
     }
     // host:pc: this computer's main screen to share (QmlBackend::pcTargets), and what it sends for a height
     // and bit rate (QmlBackend::pcPicture, PcSource::BitrateFor), at the stream's 60 frames a second

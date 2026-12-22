@@ -27,6 +27,12 @@ DialogView {
      * and its invites stay as they are (QmlBackend::switchSource), so their parts of the page are not here.
      */
     property bool switching: false
+    /** The room it was opened in is over: nothing is left to share something else in. */
+    readonly property bool roomGone: switching && !Chiaki.session
+    onRoomGoneChanged: {
+        if (roomGone && StackView.status === StackView.Active)
+            close();
+    }
     /** For Main.qml: registering a console through PSN began here, and comes back here. */
     readonly property bool hostPage: true
 
