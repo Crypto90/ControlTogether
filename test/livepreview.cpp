@@ -93,7 +93,7 @@ int main(int argc, char **argv)
 	Check(!WaitFor(came, 150), "nothing is taken while no window asks");
 	Check(!preview.Wanted(0) && !preview.Wanted(1), "none is wanted at first");
 
-	preview.Watch(1, QSize(w, h), QSize(w, h));
+	preview.Watch(&app, 1, QSize(w, h), QSize(w, h));
 	Check(preview.Wanted(1) && !preview.Wanted(0) && preview.Width(1) == w && preview.Height(1) == h, "a window asks for the upright one");
 	preview.Push(0, 1000000, y.data(), stride, uv.data(), stride, w, h);
 	Check(!WaitFor(came, 150), "the wide one is still not taken");
@@ -117,13 +117,13 @@ int main(int argc, char **argv)
 	WaitFor(came, 60);
 	Check(count >= 25 && count <= 31, "thirty of sixty");
 
-	preview.Watch(1, QSize(w, h), QSize(w / 4, h / 4));
+	preview.Watch(&app, 1, QSize(w, h), QSize(w / 4, h / 4));
 	came = false;
 	preview.Push(1, 9000000, y.data(), stride, uv.data(), stride, w, h);
 	WaitFor(came, 2000);
 	Check(preview.Image(1).size() == QSize(w / 2, h / 2), "a small window gets it at half the size");
 
-	preview.Unwatch(1);
+	preview.Unwatch(&app, 1);
 	Check(!preview.Wanted(1) && preview.Image(1).isNull(), "the window closes: no picture is kept or drawn");
 
 	// As StreamView.qml makes them: the wide window is open, then the upright one opens and closes beside it
@@ -145,6 +145,12 @@ int main(int argc, char **argv)
 			Check(WaitFor(came, 2000) && which == 0, "the wide one still comes");
 		}
 		Check(preview.Wanted(0) && !preview.Wanted(1), "the upright window closes, the wide one goes on");
+		{
+			LivePreviewView settings;
+			settings.setStreamSize(QSize(w, h));
+			static_cast<QQmlParserStatus &>(settings).componentComplete();
+		}
+		Check(preview.Wanted(0), "a second one of the wide picture comes and goes, the first goes on");
 	}
 	Check(!preview.Wanted(0), "and is over with its own window");
 

@@ -8,7 +8,7 @@
 
 import SwiftUI
 
-/// Behind everything (RootView's first): the stream's pages while live, and what plays for the stream.
+/// Behind everything (RootView's first): the stream's pictures while live, and what plays for the stream.
 struct LiveLayer: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.displayScale) private var displayScale
@@ -17,11 +17,13 @@ struct LiveLayer: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                ForEach(live.stages, id: \.self) { page in
+                // Browser sources the settings alone show
+                LiveHostedView(view: LiveWebPages.shared.back)
+                ForEach(live.boards, id: \.self) { board in
                     // As large as its picture in the screen's own pixels, though an upright one does not fit on a phone held
                     // across: LivePicture draws it pixel by pixel then, and nobody sees it here
-                    LivePageView(page: page)
-                        .frame(width: page.pixels.width / displayScale, height: page.pixels.height / displayScale)
+                    LiveHostedView(view: board)
+                        .frame(width: board.stage.pixels.width / displayScale, height: board.stage.pixels.height / displayScale)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }

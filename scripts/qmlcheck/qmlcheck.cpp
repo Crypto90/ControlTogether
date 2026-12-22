@@ -59,6 +59,29 @@ class StandInLivePreviewView : public QQuickItem
 		void changed();
 };
 
+/** Windows' view of a web page: registered there alone, its file is among everyone's. */
+class StandInWebPageView : public QQuickItem
+{
+	Q_OBJECT
+	Q_PROPERTY(int pageWidth MEMBER page_width NOTIFY changed)
+	Q_PROPERTY(int pageHeight MEMBER page_height NOTIFY changed)
+	Q_PROPERTY(QString script MEMBER script)
+	Q_PROPERTY(QString title MEMBER title NOTIFY titleChanged)
+	public:
+		using QQuickItem::QQuickItem;
+		int page_width = 0;
+		int page_height = 0;
+		QString script;
+		QString title;
+	signals:
+		void changed();
+		void titleChanged();
+		void started();
+		void finished();
+		void failed(const QString &why);
+		void message(const QString &text);
+};
+
 int main(int argc, char **argv)
 {
 	qputenv("QT_QPA_PLATFORM", "offscreen");
@@ -88,6 +111,7 @@ int main(int argc, char **argv)
 	qmlRegisterUncreatableType<StandInSession>(uri, 1, 0, "ChiakiSession", {});
 	qmlRegisterType<StandInClipView>(uri, 1, 0, "ClipView");
 	qmlRegisterType<StandInLivePreviewView>(uri, 1, 0, "LivePreviewView");
+	qmlRegisterType<StandInWebPageView>(uri, 1, 0, "WebPageView");
 
 	QQmlEngine engine;
 	QStringList files;

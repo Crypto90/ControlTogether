@@ -98,6 +98,11 @@
     <file>settings/StylePage.qml</file>
     <file>settings/BoughtGroup.qml</file>
     <file>settings/UpdatesPage.qml</file>
+    <file>settings/BrowserSourcesPage.qml</file>
+    <file>settings/SourceCard.qml</file>
+    <file>settings/SourcePaste.qml</file>
+    <file>settings/SourcePicture.qml</file>
+    <file>settings/SourcePlace.qml</file>
     <file>DisplaySettingsDialog.qml</file>
     <file>PlaceboSettingsDialog.qml</file>
     <file>PlaceboColorMappingDialog.qml</file>
@@ -120,6 +125,11 @@
     <file>scenes/UprightHud.qml</file>
     <file>scenes/UprightStage.qml</file>
     <file>scenes/UprightPreview.qml</file>
+    <file>scenes/WebPage.qml</file>
+    <file>scenes/WebPageEngine.qml</file>
+    <file>scenes/WebPageView2.qml</file>
+    <file>scenes/WebPages.qml</file>
+    <file>scenes/WebLayer.qml</file>
     <file>scenes/preview/game.jpg</file>
     <file>scenes/preview/nova.jpg</file>
     <file>scenes/preview/mika.jpg</file>

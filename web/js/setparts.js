@@ -103,7 +103,8 @@ export function slider(name, { min, max, step, value, width = 230, valueWidth = 
   const draw = () => {
     const v = Number(input.value);
     // How much of the line is behind the handle, for the colour on it
-    input.style.setProperty('--at', ((v - min) / (max - min)) * 100 + '%');
+    const low = Number(input.min);
+    input.style.setProperty('--at', ((v - low) / (Number(input.max) - low)) * 100 + '%');
     shown.textContent = format(v);
     input.setAttribute('aria-valuetext', shown.textContent);
   };

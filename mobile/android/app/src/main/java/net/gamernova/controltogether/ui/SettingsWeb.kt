@@ -25,8 +25,8 @@ import net.gamernova.controltogether.LiveStream
 /*
  * The pages of Settings whose content is one of the app's own web pages, shown as pages of Settings, as the
  * desktop's Settings has them: under Settings' heading, beside its sidebar, with its search and Back. Going
- * live (web/livesettings.html: Live streaming, Stream scenes, Twitch, Alerts, Viewer actions, Twitch
- * elements, one page for the six), Controller skins (looks.html), Keyboard & mouse (keys.html), Friends &
+ * live (web/livesettings.html: Live streaming, Stream scenes, Browser sources, Twitch, Alerts, Viewer
+ * actions, Twitch elements, one page for the seven), Controller skins (looks.html), Keyboard & mouse (keys.html), Friends &
  * chats (friends.html, the Friends panel's settings) and Overlays (hud.html, the display's options). Each
  * is asked for with ?in=settings (web/js/insettings.js): its own title, Done and tabs give way to Settings'.
  * The app makes them (MainActivity.settingsWeb); without it each page is a row with a button, as before.
@@ -37,7 +37,7 @@ class SettingsWeb(val view: WebView, val release: () -> Unit)
 
 /** The going-live pages and the part of livesettings.html each is (its hash). */
 internal val LiveSettingsPages = mapOf(
-    "live" to "streaming", "scenes" to "scenes", "twitch" to "twitch",
+    "live" to "streaming", "scenes" to "scenes", "sources" to "sources", "twitch" to "twitch",
     "alerts" to "alerts", "actions" to "actions", "elements" to "elements",
 )
 
@@ -45,8 +45,8 @@ internal val LiveSettingsPages = mapOf(
 internal val SettingsWebPages = LiveSettingsPages.keys + setOf("skins", "style", "keyboard", "friends", "overlays")
 
 /**
- * Made once Settings opens and let go as it closes: the going-live page, which its six pages share (a
- * page of the six to another only changes its hash). The others are made each time their page shows.
+ * Made once Settings opens and let go as it closes: the going-live page, which its seven pages share (a
+ * page of the seven to another only changes its hash). The others are made each time their page shows.
  */
 internal class SettingsWebHolder(private val make: (String) -> SettingsWeb?) {
     private var live: SettingsWeb? = null
@@ -67,7 +67,7 @@ internal fun SettingsWebPage(def: SettingsPageDef, holder: SettingsWebHolder, st
     val hash = LiveSettingsPages[def.key]
     val web = remember(def.key) { if (hash != null) holder.live(def.key) else holder.page(def.key) }
     if (hash == null) DisposableEffect(web) { onDispose { web?.release() } }
-    // The going-live page made for another of the six: on to this one
+    // The going-live page made for another of the seven: on to this one
     else LaunchedEffect(def.key) { LiveStream.settingsPage?.js("location.hash='#$hash'") }
     // Above the keyboard, where that leaves some of the page: it scrolls to the field that is typed in. On a phone held
     // sideways or a TV nothing would be left, and the page would lose the field

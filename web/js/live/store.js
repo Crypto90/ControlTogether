@@ -18,6 +18,8 @@ export function liveDefaults() {
     'live/places': '', 'live/upright_quality': '1080p30', 'live/upright_kbps': 0, 'live/upright_layout': 'friends',
     'live/upright_webcams': true, 'live/upright_controllers': true, 'live/upright_queue': true,
     'live/upright_clear': true, 'live/upright_x': 50, 'live/upright_y': 50, 'live/upright_zoom': 100,
+    // Browser sources (js/live/sources.js), one JSON text as the desktop keeps it
+    'sources/list': '',
     // Twitch (TwitchClient)
     'twitch/login': '', 'twitch/user_id': '', 'twitch/show_in_rooms': false,
     // Viewer actions (ViewerActions)

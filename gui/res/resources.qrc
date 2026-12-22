@@ -200,6 +200,9 @@
     <file alias="ui/speaker-off.svg">ui/speaker-off.svg</file>
     <file alias="ui/tv.svg">ui/tv.svg</file>
   </qresource>
+  <qresource prefix="/live">
+    <file alias="pagesound.js">../../web/js/live/pagesound.js</file>
+  </qresource>
   <qresource prefix="/shaders">
     <file alias="FSR.glsl">shaders/FSR.glsl</file>
     <file alias="FSRCNNX_x2_8-0-4-1.glsl">shaders/FSRCNNX_x2_8-0-4-1.glsl</file>

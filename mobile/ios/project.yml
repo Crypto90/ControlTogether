@@ -80,6 +80,10 @@ targets:
         GCSupportedGameControllers:
           - ProfileName: ExtendedGamepad
         NSLocalNetworkUsageDescription: ControlTogether connects you with friends in the same network who share their game.
+        # Browser sources (LiveWebPage.swift): the player's own overlay may be an http:// page, on a computer at home for
+        # example. Only for pages in web views; the app's own connections stay as strict as before
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsInWebContent: true
         NSCameraUsageDescription: ControlTogether shows your webcam to the players of a session, once you switch it on.
         NSMicrophoneUsageDescription: ControlTogether uses your microphone for the voice chat with the players of a session, once you switch it on.
         NSPhotoLibraryAddUsageDescription: ControlTogether saves the picture of your game night or the video of your clip you choose in Photos.

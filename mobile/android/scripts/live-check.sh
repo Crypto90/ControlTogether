@@ -7,6 +7,7 @@
 # a picture of each is left to look at.
 #
 #   bash mobile/android/scripts/live-check.sh [seconds]    needs build/invite.txt; leaves dist/android-live-*.
+#   after_door=N in the environment: so many seconds between the way in opening and going live (sources-check.sh)
 set -u
 app=net.gamernova.controltogether
 seconds=${1:-15}
@@ -23,7 +24,10 @@ back() {
   adb shell svc wifi enable
   for _ in $(seq 1 30); do [[ "$(over)" == wlan* ]] && answers && break; sleep 1; done
 }
-trap back EXIT
+# The tests' way in opens only for a computer connected to the device (LiveStream.kt, testsMay()): closed again at the end
+door() { adb shell setprop debug.controltogether.tests "$1"; }
+trap 'back; door 0' EXIT
+door 0
 adb shell svc data enable
 adb shell svc wifi disable
 network=
@@ -48,6 +52,14 @@ listen() { (timeout $((seconds + 135)) ffmpeg -v error -y -analyzeduration 60M -
 listen wide 19351
 listen upright 19352
 sleep 2
+shut=1
+# Any app on the device can open this one: without the door its address must not be taken
+adb shell am start -n $app/.MainActivity --es live_test rtmp://10.0.2.2:19351/app/ctkey --ei live_seconds "$seconds" > /dev/null
+sleep 6
+adb logcat -d -s ControlTogether:* | grep -q "live: the tests' way in is closed" || shut=0
+adb logcat -d -s ControlTogether:* | grep -q "live: the test goes live" && shut=0
+door 1
+sleep "${after_door:-0}"
 # The tests' way in: no key is kept
 adb shell am start -n $app/.MainActivity --es live_test rtmp://10.0.2.2:19351/app/ctkey --es live_test_upright rtmp://10.0.2.2:19352/app/ctkey \
   --ei live_seconds "$seconds" > /dev/null
@@ -59,6 +71,7 @@ adb logcat -d -s ControlTogether:* | grep -E "live" | tee -a "$report" || true
 for _ in $(seq 1 30); do pgrep -f "listen 1 -i rtmp://0.0.0.0:1935[12]" > /dev/null || break; sleep 1; done
 bad=0
 wrong() { say "FAILED: $*"; bad=1; }
+[ "$shut" = 1 ] || wrong "another app on the device could go live"
 stream() {
   local name=$1 width=$2 height=$3 file=dist/android-live-$1.flv probe pictures
   [ -s "$file" ] || { wrong "$name: nothing arrived ($(cat "dist/android-live-$name-ffmpeg.txt"))"; return; }

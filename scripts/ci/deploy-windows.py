@@ -245,6 +245,9 @@ def main():
     for name in os.listdir(msys_bin):
         if re.match(r"^SDL3.*\.dll$", name, re.I):
             copy_file(os.path.join(msys_bin, name), os.path.join(out, name))
+    # Browser sources: Windows' WebView2 is reached through Microsoft's loader, which the app loads by name with the
+    # first page (gui/src/webpageview_win.cpp)
+    copy_file(os.path.join(msys_bin, "WebView2Loader.dll"), os.path.join(out, "WebView2Loader.dll"))
 
     # Follow the import tables
     def imports(path):

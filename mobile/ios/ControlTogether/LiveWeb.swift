@@ -2,7 +2,7 @@
 //
 // The two live pages in web views (web/js/live/bridge.js says how they and the app talk):
 // live.html, the stream's picture over the game, while the player is live; livesettings.html, the
-// settings of the desktop's six pages. Both are served from the app's files at ctapp://app/, the
+// settings of the desktop's seven pages. Both are served from the app's files at ctapp://app/, the
 // same address as the display on the game picture (hud.html), so that the stream's display is laid
 // out as the one on screen. Requests to Twitch go through here without a page's Origin, only to
 // Twitch's own servers; secrets go to the keychain and never come back, except the Twitch login to
@@ -104,7 +104,8 @@ func liveScript(_ v: Any?) -> String {
 
 /// One live page in its web view.
 final class LivePage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UIDocumentPickerDelegate {
-    enum Kind { case stage, settings }
+    /// `alerts`: a picture's alerts alone, over its web pages (LiveWebPages.swift).
+    enum Kind { case stage, settings, alerts }
     let kind: Kind
     /// A message the app itself handles (LiveStream), after the bridge's own ones.
     var onMessage: (([String: Any]) -> Void)?
@@ -122,7 +123,7 @@ final class LivePage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UI
         config.allowsInlineMediaPlayback = true
         let upright = shape == .upright
         let v = WKWebView(frame: CGRect(x: 0, y: 0, width: upright ? 360 : 640, height: upright ? 640 : 360), configuration: config)
-        let clear = kind == .stage
+        let clear = kind != .settings
         v.isOpaque = false
         v.backgroundColor = clear ? .clear : UIColor(red: 0x0C / 255, green: 0x0A / 255, blue: 0x1D / 255, alpha: 1)
         v.scrollView.backgroundColor = v.backgroundColor
@@ -133,10 +134,11 @@ final class LivePage: NSObject, WKScriptMessageHandler, WKNavigationDelegate, UI
         }
         v.navigationDelegate = self
         // A page of the app's Settings (SettingsWeb.swift): its own title, Done and tabs give way to Settings'
-        let asks = (inSettings ? ["in=settings"] : []) + (kind == .stage && upright ? ["shape=upright"] : []) + (kind == .stage && follows ? ["follow=1"] : [])
+        let asks = (inSettings ? ["in=settings"] : []) + (clear && upright ? ["shape=upright"] : []) + (kind == .stage && follows ? ["follow=1"] : [])
         let query = asks.isEmpty ? "" : "?" + asks.joined(separator: "&")
         let at = openAt.isEmpty ? "" : "#" + openAt
-        v.load(URLRequest(url: URL(string: "ctapp://app/\(kind == .stage ? "live.html" : "livesettings.html")\(query)\(at)")!))
+        let file = kind == .stage ? "live.html" : kind == .alerts ? "livealertslayer.html" : "livesettings.html"
+        v.load(URLRequest(url: URL(string: "ctapp://app/\(file)\(query)\(at)")!))
         return v
     }()
     private let inSettings: Bool

@@ -40,6 +40,7 @@ and the drawings are taken by Google Chrome without a window (`CHROME=` for anot
 | `start-page`, `host`, `public-rooms`, `settings` | `shot.qml` with `page=start`, `host`, `rooms`, `settings:live`: the app's `Main.qml` |
 | `playing`, `stream-menu`, `who-plays`, `arrange`, `twitch-elements` | `shot.qml`, `page=stream…`: the stream view over the game picture (`data/game/tower.jpg`) |
 | `chat`, `friends`, `overlay-options` | the same; these are windows of their own in the app (Qt.Tool), so `shot.qml` keeps them hidden and puts their page into the picture where they stand |
+| (no picture in the README yet) | `settings:sources`, also `:demotrain`, `:all`, `:add`: Browser sources. The web pages on it are drawings, `data/pages/<name>.qml`, shown by a stand-in for Qt WebEngine (`qml/QtWebEngine`); the list is `data/sources.json`, run by the app's own `gui/src/websources.cpp`, and `providers.cpp` answers for TikNova with `data/tiknova.json` |
 | `stream-scenes` | `scene.qml`: the app's `StreamScene.qml`, Starting soon and Thanks for watching |
 | `web-rooms` | `page.py`: the page in `web/`, its room list (`?rooms=`, taken on localhost only) answered with the same rooms |
 | `clip` | `clip/clip.mjs`: the page's window *Your clip* (`web/js/clip/dialog.js`) with a real clip in it, see below; only with `--website` |

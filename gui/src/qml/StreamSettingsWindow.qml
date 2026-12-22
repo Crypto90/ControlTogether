@@ -24,7 +24,7 @@ Window {
 
     /** The stream view: gives the place of the game picture on screen. */
     required property Item view
-    /** The page shown, by the settings window's keys: "voice", "keyboard", "controllers", "friends", "skins", "style", "overlays" or "live"; "" when closed. */
+    /** The page shown, by the settings window's keys: "voice", "keyboard", "controllers", "friends", "skins", "style", "overlays", "live" or another of the stream's; "" when closed. */
     property string page: ""
 
     readonly property var pages: ({
@@ -38,9 +38,17 @@ Window {
         style: { title: qsTr("Your style"), file: "settings/StylePage.qml" },
         // The stream menu's Overlays › Options…: what shows on the game picture and in OBS
         overlays: { title: qsTr("Overlays & OBS"), file: "settings/OverlaysPage.qml" },
-        // The stream menu's Go live: where the stream goes and how it looks
-        live: { title: qsTr("Live streaming"), file: "settings/StreamingPage.qml" }
+        // The stream menu's Go live: where the stream goes and how it looks. With it all that viewers see
+        // (`stream`), one beside the other: each can be changed while live
+        live: { title: qsTr("Live streaming"), file: "settings/StreamingPage.qml", stream: true },
+        scenes: { title: qsTr("Stream scenes"), file: "settings/ScenesPage.qml", stream: true },
+        sources: { title: qsTr("Browser sources"), file: "settings/BrowserSourcesPage.qml", stream: true },
+        alerts: { title: qsTr("Alerts"), file: "settings/AlertsPage.qml", stream: true },
+        twitch: { title: qsTr("Twitch"), file: "settings/TwitchPage.qml", stream: true },
+        twitch_elements: { title: qsTr("Twitch elements"), file: "settings/TwitchElementsPage.qml", stream: true },
+        vieweractions: { title: qsTr("Viewer actions"), file: "settings/ViewerActionsPage.qml", stream: true }
     })
+    readonly property var streamPages: Object.keys(pages).filter((k) => pages[k].stream)
 
     /** Overlays & OBS's Arrange: the window closes and the display's things can be dragged on the game. */
     signal arrangeRequested()
@@ -206,15 +214,43 @@ Window {
             }
         }
 
+        // Everything about the stream, one page beside the other
+        Flow {
+            id: tabs
+            visible: !!win.shown && !!win.shown.stream
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: header.bottom
+                leftMargin: 18
+                rightMargin: 18
+            }
+            spacing: 8
+
+            Repeater {
+                model: win.streamPages
+
+                C.ChipToggle {
+                    required property string modelData
+                    text: win.pages[modelData].title
+                    checked: win.page === modelData
+                    onToggled: {
+                        checked = Qt.binding(() => win.page === modelData);
+                        win.page = modelData;
+                    }
+                }
+            }
+        }
+
         Flickable {
             id: flick
             anchors {
                 left: parent.left
                 right: parent.right
-                top: header.bottom
+                top: tabs.visible ? tabs.bottom : header.bottom
                 bottom: parent.bottom
                 margins: 18
-                topMargin: 0
+                topMargin: tabs.visible ? 14 : 0
             }
             contentWidth: width
             contentHeight: loader.height + 18
@@ -232,7 +268,8 @@ Window {
                 source: win.shown ? win.shown.file : ""
                 onLoaded: {
                     item.width = Qt.binding(() => loader.width);
-                    item.inSession = true;
+                    if (item.inSession !== undefined)
+                        item.inSession = true;
                     // Keyboard & mouse asks before it replaces every key, Friends & chats before it
                     // switches off or makes a new link: in this window, not behind it
                     if (item.confirm !== undefined) {

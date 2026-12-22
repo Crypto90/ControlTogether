@@ -230,6 +230,30 @@ void ct_live_set_left_out(uint64_t slots);
 void ct_live_set_room_music(int allowed);
 
 /*
+ * Browser sources: web pages in the stream (docs/live-streaming.md; web/js/live/sources.js has their rules). What such
+ * a page says of its sound, one message of web/js/live/pagesound.js as the app's web view hands it over ("ctpage1|s|..."
+ * with a piece of it, "ctpage1|d|..." for some that cannot be had): `source` is the source's id, `gain` its level (1: as
+ * it is), `shapes` the pictures whose places hear it (1 the wide one's, 2 the upright one's, 3 both, 0 none), `here`
+ * whether this device plays it too (ct_live_pages_here()). Every sound of a page is a part of its own, at its own rate.
+ * It comes from a page of the internet: whatever is wrong in it is left out. Returns a CT_LIVE_PAGE_*.
+ */
+enum
+{
+	/* Not one of its messages, or a broken one. */
+	CT_LIVE_PAGE_NONE = 0,
+	CT_LIVE_PAGE_SOUND = 1,
+	/* Some of the page's sound cannot be taken into the stream: the site it comes from does not allow that. */
+	CT_LIVE_PAGE_DEAF = 2
+};
+int ct_live_page(const char *source, const char *message, size_t size, float gain, unsigned shapes, int here);
+/*
+ * What the pages play on this device now, mixed: always `frames` at 48 kHz, interleaved 16-bit stereo, silence where
+ * there is none. Also while no stream runs. Returns 0 once none has played for a few seconds: the app closes its output
+ * until ct_live_page() gives it the next. For one output, pulled at its own pace; any thread.
+ */
+int ct_live_pages_here(int16_t *pcm, size_t frames);
+
+/*
  * The numbers, as JSON, for all places together: {"state":"off|connecting|live|reconnecting|failed","kbps",
  * "frames" (pictures of both shapes, each once), "dropped", "seconds" (since the first place was live),
  * "reconnects","encoder","error" (the last problem of a place that is not live),"server","places"}; "server" is

@@ -49,6 +49,8 @@ FocusScope {
     signal controllersSettingsRequested()
     /** Live streaming: where the stream goes and how it looks. */
     signal liveSettingsRequested()
+    /** A page about what viewers see: "scenes", "sources", "alerts" (StreamSettingsWindow.qml). */
+    signal streamPageRequested(string page)
     /** Drag the things on the game picture into place. */
     signal arrangeRequested()
 
@@ -1206,6 +1208,13 @@ FocusScope {
                             text: qsTr("Options…")
                             onTriggered: streamMenu.displayPanelRequested()
                         }
+
+                        PlayTogetherBar.MenuEntry {
+                            // Web pages in the stream, as in OBS
+                            iconName: "browser"
+                            text: qsTr("Browser sources…")
+                            onTriggered: streamMenu.streamPageRequested("sources")
+                        }
                     }
                 }
 
@@ -1257,6 +1266,12 @@ FocusScope {
                             iconName: "refresh"
                             text: qsTr("Start the countdown again")
                             onTriggered: Chiaki.scenes.restartCountdown()
+                        }
+
+                        PlayTogetherBar.MenuEntry {
+                            iconName: "sliders"
+                            text: qsTr("Options…")
+                            onTriggered: streamMenu.streamPageRequested("scenes")
                         }
                     }
                 }
@@ -1314,6 +1329,12 @@ FocusScope {
                             iconName: "heart"
                             text: qsTr("Test an alert")
                             onTriggered: Chiaki.alerts.test("follow")
+                        }
+
+                        PlayTogetherBar.MenuEntry {
+                            iconName: "sliders"
+                            text: qsTr("Options…")
+                            onTriggered: streamMenu.streamPageRequested("alerts")
                         }
                     }
                 }

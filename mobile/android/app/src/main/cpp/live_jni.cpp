@@ -595,6 +595,24 @@ JNIEXPORT void JNICALL LFN(pcm)(JNIEnv *env, jobject, jint part, jint slot, jsho
 	env->ReleaseShortArrayElements(pcm, p, JNI_ABORT);
 }
 
+/** What a browser source's page says of its sound, one message of web/js/live/pagesound.js (ctlive.h ct_live_page). */
+JNIEXPORT jint JNICALL LFN(page)(JNIEnv *env, jobject, jstring source, jstring message, jfloat gain, jint shapes, jboolean here)
+{
+	const std::string text = Str(env, message);
+	return ct_live_page(Str(env, source).c_str(), text.data(), text.size(), gain, static_cast<unsigned>(shapes), here ? 1 : 0);
+}
+
+/** What they play on this device now: `frames` of 48 kHz stereo, always all of them. False once none has played for a few seconds. */
+JNIEXPORT jboolean JNICALL LFN(pagesHere)(JNIEnv *env, jobject, jshortArray pcm, jint frames)
+{
+	if(!pcm || frames <= 0 || env->GetArrayLength(pcm) / 2 < frames)
+		return JNI_FALSE;
+	std::vector<int16_t> out(static_cast<size_t>(frames) * 2);
+	const int plays = ct_live_pages_here(out.data(), static_cast<size_t>(frames));
+	env->SetShortArrayRegion(pcm, 0, frames * 2, reinterpret_cast<const jshort *>(out.data()));
+	return plays ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jint JNICALL LFN(musicQueued)(JNIEnv *, jobject) { return static_cast<jint>(ct_live_music_queued()); }
 JNIEXPORT void JNICALL LFN(levels)(JNIEnv *, jobject, jint game_level, jint voices, jint mic) { ct_live_set_levels(game_level, voices, mic); }
 JNIEXPORT void JNICALL LFN(parts)(JNIEnv *, jobject, jboolean voices, jboolean mic) { ct_live_set_parts(voices ? 1 : 0, mic ? 1 : 0); }

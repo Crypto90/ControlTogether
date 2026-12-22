@@ -30,6 +30,7 @@
 #include "introsound.h"
 #include "twitch.h"
 #include "vieweractions.h"
+#include "websources.h"
 #include "twitchelements.h"
 #include "overlayserver.h"
 #include "presetsettings.h"
@@ -225,6 +226,11 @@ QObject *QmlBackend::twitchClient() const
 QObject *QmlBackend::liveAlerts() const
 {
     return live_alerts;
+}
+
+QObject *QmlBackend::sourcesObject() const
+{
+    return web_sources;
 }
 
 QObject *QmlBackend::twitchElementsObject() const

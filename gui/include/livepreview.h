@@ -3,6 +3,7 @@
 #ifndef CHIAKI_LIVEPREVIEW_H
 #define CHIAKI_LIVEPREVIEW_H
 
+#include <QHash>
 #include <QImage>
 #include <QObject>
 #include <QQuickItem>
@@ -27,9 +28,12 @@ class LivePreview : public QObject
 	public:
 		static LivePreview &Get();
 
-		/** A window shows this picture (0 wide, 1 upright), `pixels` large on its screen; the stream's own size. */
-		void Watch(int shape, const QSize &stream, const QSize &pixels);
-		void Unwatch(int shape);
+		/**
+		 * `who` shows this picture (0 wide, 1 upright), `pixels` large on its screen; the stream's own size. Several can
+		 * at once: a preview window and the settings (Browser sources). It is drawn until the last one is gone.
+		 */
+		void Watch(const void *who, int shape, const QSize &stream, const QSize &pixels);
+		void Unwatch(const void *who, int shape);
 		QImage Image(int shape) const;
 
 		bool Wanted(int shape) const { return slots_[shape].wanted.load(); }
@@ -69,6 +73,8 @@ class LivePreview : public QObject
 			QImage image;
 		};
 		Slot slots_[2];
+		/** Who shows it, and how wide on the screen; the GUI thread's. */
+		QHash<const void *, int> watchers[2];
 };
 
 /** What LivePreview has, as an item. */
@@ -102,10 +108,7 @@ class LivePreviewView : public QQuickItem
 
 	private:
 		void Watch();
-		void Unwatch();
 		int shape = 0;
-		/** This view asks for its picture. Until then it takes nothing back either: it may be another window's. */
-		bool watching = false;
 		QSize stream_size;
 		bool has_picture = false;
 		bool fresh = false;

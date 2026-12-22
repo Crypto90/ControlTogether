@@ -475,6 +475,8 @@ Every player, host or guest, can stream the session on their own, without OBS, t
 
 What viewers see is what you see, without the stream menu, the chat or invites. While you are live, everybody in the session sees a red **LIVE** tag next to your name. Whoever switches on **Leave me out of their streams** is not heard in your stream and appears there as "Player N", without picture or webcam.
 
+**Browser sources.** Whatever you would add to OBS as a Browser Source, such as alerts, goals or a chat, goes into the app's own stream too: paste its address under **Settings → Browser sources** and drag it to its place on either picture, or show it only to yourself. TikTok's alerts, goals and chat come from [TikNova](https://github.com/Crypto90/TikNova): if it runs on the same computer, its overlays are listed there by themselves.
+
 The stream key is kept in the macOS keychain, the Windows Credential Manager or the system keyring on Linux, never in the settings file. More in [docs/live-streaming.md](docs/live-streaming.md).
 
 **Stream scenes.** For the moments that are not the game: **Starting soon** (countdown), **Lobby** (everybody's webcams), **Be right back**, **Play with us** (the room and a QR code to join), **Technical difficulties** and **Thanks for watching**. Pick one under **Scenes** in the stream menu and it takes the place of the game picture in your stream; the app fills in the players, the game, the room and the times. **Settings → Stream scenes** takes your channel, the next stream and the texts. In OBS each scene is a Browser Source of the overlay server (`http://localhost:9412/scene/starting`, …; `/scene/current` follows the stream menu). More in [docs/stream-scenes.md](docs/stream-scenes.md).

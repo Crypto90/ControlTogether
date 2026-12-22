@@ -66,6 +66,38 @@ sounds are mixed for each picture (`alerts/<kind>_where`; `gui/include/alertlane
 `startNow()` in `web/js/live/alerts.js` say which comes next). One for both comes on both
 at the same moment; one picture's alerts never hold up the other's.
 
+## Web pages in the stream (browser sources)
+
+Since 1.4.4, **Settings → Browser sources** puts web pages into the stream, as OBS does with its
+Browser Sources: alerts, goals, a chat, a game, whatever has an address of its own. Add one by its
+address (**Paste** takes it from the clipboard) and drag it to its place on the wide or the upright
+picture above; a corner makes it larger or smaller, a second click takes the page behind it.
+
+- **Shows on:** the wide picture, the upright one, both (with a place on each), or *Only me*: over
+  the game on your own screen, for a chat you want to read while your viewers neither see nor hear
+  it. *On my screen too* does both.
+- **Its sound** is heard in the stream of the pictures it shows on, 0 to 200 %, or not at all.
+- **Stays during stream scenes:** normally a page is there with the game; with this it also stays
+  over Starting soon, Be right back and the others.
+- **Size of the page:** the width and height its maker recommends for OBS. How large it shows is
+  another matter, and set on the picture.
+
+Everything can be changed while you are live: *Overlays → Browser sources…* in the stream menu opens
+the same page over the game, the pictures on it are then the stream's own, and viewers see each change
+at once. Alerts, Stream scenes, Twitch, Twitch elements and Viewer actions stand beside it.
+
+On Windows the pages are drawn by Microsoft Edge WebView2, which Windows 11 has and Windows 10 nearly
+always. If it is missing, the page's card says so; Microsoft has it for free
+([WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)).
+
+A page's address can hold a secret of yours (StreamElements' and others' do). It is hidden in streamer
+mode, never written into a log, and shows nowhere in the stream.
+
+**TikNova.** If it runs on the same computer, its overlays are listed by themselves, each with its own
+switches and a **Try it**: nothing to copy. That is also the way to TikTok's alerts, goals and chat,
+which TikTok gives to no other program directly. TikNova answers only its own computer, so the list is
+there in the apps for computers.
+
 ## What goes into the stream
 
 - **The wide picture:** the game picture as this player gets it, drawn a second time at
@@ -174,6 +206,17 @@ all is given up after three tries, with the reason in the stream menu.
 - `gui/src/uprightpicture.cpp`: the upright picture's game, cut or whole over a blurred copy
   of itself, drawn on the graphics card; `gui/src/qml/scenes/UprightStage.qml` is what lies
   over it. `gui/src/livepreview.cpp`: the preview windows.
+- `gui/src/websources.cpp` (`Chiaki.sources`): the list of browser sources (`sources/list`), and TikNova's
+  overlays (`/api/overlays` on this computer's ports 5000 to 5039, asked only while the settings page is
+  open or one of them is on). `gui/src/qml/scenes/WebPages.qml` runs each page once, `WebLayer.qml` shows
+  it on every picture it is on. The web engine has a profile of its own, gives no permissions and opens
+  no windows, files or dialogs. It is silent itself: `web/js/live/pagesound.js` runs in the page before
+  its own scripts, hears what it plays and hands it to `live::Engine::PushPage`, which mixes it into the
+  pictures the page shows on. Sound from another site that does not allow it (no CORS) cannot be heard
+  that way; the settings then say so. `test/websources.cpp` and `test/webpages.cpp` try all of it.
+  Drawn by Qt WebEngine on macOS and Linux (`WebPageEngine.qml`). Qt has none for the Windows build:
+  there `gui/src/webpageview_win.cpp` (`WebPageView2.qml`) has WebView2 draw the page into a visual of
+  Windows' composition, without a window, and takes its pictures from there.
 - `gui/src/voicechat.cpp`: the voices as heard, without whoever asked to be left out,
   and the own microphone, handed to the engine.
 
@@ -198,8 +241,8 @@ listen on RTMPS itself; put a TLS front such as stunnel before the plain listene
 The Android and iOS apps (`mobile/`) go live the same way, from a friend's session, one's own
 console or game computer, and while hosting, with the desktop's settings, words and drawings:
 
-- **The pages:** `web/livesettings.html` holds all six settings pages (Live streaming, Twitch, Stream
-  scenes, Alerts, Twitch elements, Viewer actions); `web/live.html` is the stream's picture over the
+- **The pages:** `web/livesettings.html` holds all seven settings pages (Live streaming, Twitch, Stream
+  scenes, Browser sources, Alerts, Twitch elements, Viewer actions); `web/live.html` is the stream's picture over the
   game: the display as broadcast (`web/js/hud.js`), or for the upright picture
   `web/js/live/uprighthud.js` (`live.html?shape=upright`), the Twitch elements, the scene and the alerts,
   drawn by the desktop's own OBS pages (`gui/res/overlay`, copied into the apps when they are built).
@@ -209,6 +252,21 @@ console or game computer, and while hosting, with the desktop's settings, words 
   place has its shape, its key and its own connection, and one can join, stop or get another key
   while the others go on. **Go live** in the stream menu opens the panel with all of them, their
   previews (Wide, Upright; inside the panel, while live) and Stop all.
+- **Browser sources** (as "Browser sources" above, the same list): one web view of the system's for each
+  page, however many pictures show it, and only while one of them is drawn, between the stream's page
+  and the alerts, which have a page of their own then (`web/livealertslayer.html`). A frame in the
+  stream's page would not do: many sites refuse to be framed. The page is as wide as it was made for on
+  any screen (`web/js/live/pagephone.js`) and says it is a computer's browser. Its sound is taken by the
+  same `web/js/live/pagesound.js` into the core's mix (`ct_live_page()`), and played on the device where
+  you see it too (`ct_live_pages_here()`). It asks nobody anything (no permissions, dialogs, windows or
+  downloads) and reaches nothing of the app; it keeps its data apart from the app's (Android with a
+  System WebView of 2024 or newer, iOS 17; before that iOS keeps it until the app is closed). Sound
+  that a site does not give away, and the system's reading voice, stay silent, and the settings say so
+  at that page. A stream scene covers a page in the stream, not on your own screen, where the game goes
+  on. Not there: TikNova's overlays, which answer only on their own computer. Android: the web views are
+  on a small screen of their own that nobody sees; what a page draws becomes one picture on the graphics
+  chip that every place of it shows. iOS: the web view is on the first picture, a second one gets
+  pictures of it, up to 30 a second.
 - **The core** (`mobile/core/include/ctlive.h`, `src/ctlive.cpp`, `src/ctlive_rtmp.cpp`): the
   stream's sound mix on a steady clock and the sender (FLV over RTMP or RTMPS with OpenSSL, the
   desktop's reconnects and its way of leaving pictures out). The sessions hand it their picture and
@@ -217,11 +275,13 @@ console or game computer, and while hosting, with the desktop's settings, words 
 - **Android:** for each shape in use a private virtual display of the stream's size feeds an H.264
   encoder (MediaCodec): the game picture, decoded a second time once for both, the shape's live page
   over it; AAC with MediaCodec; the keys in the Android Keystore. `mobile/android/scripts/live-check.sh`
-  streams both pictures from the emulator to FFmpeg and checks and decodes what arrived (CI runs it).
+  streams both pictures from the emulator to FFmpeg and checks and decodes what arrived;
+  `sources-check.sh` runs it with a browser source on both, and looks for its colours and its tone in
+  each (CI runs it).
 - **iOS:** the game picture decoded a second time (VideoToolbox) once for both shapes, each shape's
   live page drawn over it at the stream's frame rate, H.264 with VideoToolbox, AAC with AudioToolbox;
   the keys in the keychain. `mobile/ios/scripts/live-check.sh` tries the places' rules and both
-  pictures on any Mac (CI runs it).
+  pictures on any Mac, `sources-check.sh` a browser source on both in the simulator (CI runs them).
   Going live while sharing this device's own screen is not possible there (that host runs in the
   broadcast extension).
 
@@ -229,5 +289,5 @@ console or game computer, and while hosting, with the desktop's settings, words 
 
 - Logging in to Twitch (title, category) and Twitch chat in the app.
 - Tuning for 1080p at 60 frames a second on slower computers.
-- An upright picture for OBS, and web pages as sources (`docs/later.md`).
+- An upright picture for OBS (`docs/later.md`).
 - Browser guests cannot go live from the page.

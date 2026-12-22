@@ -18,6 +18,8 @@ Item {
     property var previewPeople: []
     property string onlyLayout: ""
     readonly property alias lay: hud.lay
+    /** The browser sources that run (WebPages.qml), if any. */
+    property Item pages: null
 
     width: Layout.UPRIGHT_W
     height: Layout.UPRIGHT_H
@@ -37,6 +39,16 @@ Item {
             upright: true
             scene: stage.scene
             enabled: false
+        }
+    }
+
+    // The web pages lie over the people and the game, under the alerts
+    Loader {
+        active: !!stage.pages && Chiaki.sources.onUpright
+        sourceComponent: WebLayer {
+            picture: "upright"
+            pages: stage.pages
+            sceneUp: stage.sceneUp
         }
     }
 

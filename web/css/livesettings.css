@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL */
 
 /*
- * Going live in the phone, tablet and TV apps (livesettings.html): the desktop's six settings pages
+ * Going live in the phone, tablet and TV apps (livesettings.html): the desktop's seven settings pages
  * in the app's own pieces (css/style.css: set-group, set-row, pills, switches), with tabs on top,
  * a preview of the alerts and a 16:9 picture to arrange the Twitch elements on.
  */
@@ -273,7 +273,8 @@
   outline-offset: -2px;
 }
 
-.live-places + .pill {
+.live-places + .pill,
+.src-add + .pill {
   align-self: flex-start;
 }
 
@@ -710,4 +711,281 @@
 .upright-preview-shade {
   position: absolute;
   background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.17) 0 16px, transparent 16px 40px), rgba(8, 6, 20, 0.3);
+}
+
+/* ---- Browser sources (js/live/sourcespage.js; the desktop's BrowserSourcesPage.qml and SourcePicture.qml) */
+/* Both equally high, 16:9 and 9:16 side by side; not so high that the pages below are far */
+.src-pictures {
+  display: grid;
+  grid-template-columns: minmax(0, 256fr) minmax(0, 81fr);
+  gap: 10px 22px;
+  max-width: 1005px;
+  margin-bottom: 6px;
+}
+
+.src-head {
+  display: block;
+  height: 24px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.src-head.live {
+  color: var(--good);
+}
+
+.src-picture {
+  position: relative;
+  aspect-ratio: 16 / 9;
+}
+
+.src-half.upright .src-picture {
+  aspect-ratio: 9 / 16;
+}
+
+.src-inside {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #000000;
+}
+
+.src-half.upright .src-inside {
+  border-radius: 14px;
+}
+
+.src-inside::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.src-ground,
+.src-stream {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+img.src-ground,
+.src-stream {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+div.src-ground {
+  transform-origin: 0 0;
+}
+
+.src-shots img {
+  position: absolute;
+  max-width: none;
+}
+
+/* Where a page snaps to */
+.src-guide {
+  position: absolute;
+  background: #5ff0ff;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.src-guide.x {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.src-guide.y {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+/* A finger beside the chosen page scrolls the settings; on it, it takes the page */
+.src-hand {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  outline: none;
+  cursor: default;
+  touch-action: pan-y;
+}
+
+.src-hand:focus-visible {
+  outline: none;
+}
+
+.src-frames {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.src-frame {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+}
+
+.src-frame.mine {
+  border-color: rgba(95, 240, 255, 0.7);
+}
+
+.src-frame.chosen {
+  border: 2px solid #a77bff;
+  z-index: 1;
+}
+
+.src-frame span {
+  position: absolute;
+  max-width: 220px;
+  box-sizing: border-box;
+  height: 21px;
+  padding: 0 9px;
+  border-radius: 10.5px;
+  background: #0f5c68;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 21px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  visibility: hidden;
+}
+
+.src-frame.chosen span {
+  background: #8c52ff;
+  margin: -2px 0 0 -2px;
+}
+
+.src-grip {
+  position: absolute;
+  cursor: grab;
+  touch-action: none;
+}
+
+.src-grip:active {
+  cursor: grabbing;
+}
+
+.src-grip.covers {
+  touch-action: pan-y;
+}
+
+.src-corner {
+  position: absolute;
+  box-sizing: border-box;
+  width: 11px;
+  height: 11px;
+  border: 2px solid #8c52ff;
+  border-radius: 3px;
+  background: #ffffff;
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 2;
+}
+
+.src-corner.c1,
+.src-corner.c2 {
+  cursor: nesw-resize;
+}
+
+/* Room for a finger around it */
+.src-corner::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+@media (pointer: coarse) {
+  .src-corner::before {
+    inset: -15px;
+  }
+}
+
+.src-guide[hidden],
+.src-grip[hidden],
+.src-corner[hidden],
+.src-stream[hidden],
+.src-shots[hidden],
+.src-add[hidden],
+.src-quick[hidden] {
+  display: none;
+}
+
+.src-words {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+}
+
+.src-card .live-place-head {
+  min-height: 64px;
+}
+
+.src-quick {
+  flex: none;
+}
+
+/* Each control beside the other where the card is wide enough for both */
+.src-card .live-select {
+  width: 184px;
+}
+
+.src-card .live-field,
+.src-add .live-field {
+  width: 300px;
+  max-width: 100%;
+}
+
+.live-settings .live-field.src-size {
+  width: 86px;
+}
+
+.live-place-foot.src-foot {
+  justify-content: space-between;
+  padding-top: 14px;
+}
+
+.src-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+
+.src-add {
+  margin-bottom: 12px;
+}
+
+.live-places:empty {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .src-quick {
+    display: none;
+  }
+}
+
+/* A phone held upright: the wide picture as wide as there is room, the upright one below it beside the words */
+@media (max-width: 600px) {
+  .src-pictures {
+    grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+    gap: 14px 16px;
+  }
+
+  .src-half.wide {
+    grid-column: 1 / -1;
+  }
+
+  .src-words {
+    grid-column: 2;
+    margin-top: 24px;
+  }
 }

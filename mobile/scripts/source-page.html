@@ -1,0 +1,39 @@
+<!doctype html>
+<!--
+  SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
+  The web page of the browser sources' tests (docs/live-streaming.md; mobile/android/scripts/live-check.sh and the iPhone
+  app's LiveSourcesTest.swift): 800 x 400, red and green halves, a white square in the lower right corner, see-through
+  above; a tone of 1000 Hz at a quarter of full sound. Where they are found in the stream says that the page is laid out
+  as wide as it was made for, on any screen.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test source</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+i { position: absolute; bottom: 0; width: 50%; height: 75%; background: #f00; }
+i + i { right: 0; background: #0f0; }
+b { position: absolute; right: 0; bottom: 0; width: 100px; height: 100px; background: #fff; }
+</style>
+</head>
+<body><i></i><i></i><b></b>
+<script>
+const sound = new AudioContext();
+const tone = sound.createOscillator();
+const level = sound.createGain();
+tone.frequency.value = 1000;
+level.gain.value = 0.25;
+tone.connect(level).connect(sound.destination);
+tone.start();
+sound.resume();
+// How much sound this device made of it until now, and what its clock says: a line in the test server's log. On a
+// machine without the time for it that is less than has passed, and no more than that can be in the stream
+setInterval(() => {
+  const now = new Date();
+  fetch(`made?sound=${sound.currentTime.toFixed(3)}&clock=${(now - new Date(now).setHours(0, 0, 0, 0)) / 1000}`, { cache: 'no-store' }).catch(() => {});
+}, 500);
+</script>
+</body>
+</html>

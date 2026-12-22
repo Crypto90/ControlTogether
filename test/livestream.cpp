@@ -314,6 +314,44 @@ int main(int argc, char **argv)
 		e.PushEffects(tone.data(), tone.size(), 1, 44100);
 		CHECK(WaitFor([&] { return twitch.loudest > 30 && tiktok.loudest > 30; }, 5000));
 
+		std::printf("a web page is heard where it shows, two of its sounds at once\n");
+		{
+			// As it comes from a page (web/js/live/pagesound.js): pieces of 2048, at the pace they play
+			auto page = [&](const char *tap, int rate, double hz, double seconds, unsigned shapes) {
+				std::vector<int16_t> piece(2048 * 2);
+				double at = 0.0;
+				const int64_t from = Now();
+				for(int n = 0; n * 2048.0 / rate < seconds; n++)
+				{
+					for(size_t i = 0; i < 2048; i++, at += hz / rate)
+						piece[i * 2] = piece[i * 2 + 1] = static_cast<int16_t>(12000.0 * std::sin(2.0 * M_PI * at));
+					e.PushPage(tap, piece.data(), 2048, rate, 1.0f, shapes);
+					while(Now() - from < static_cast<int64_t>((n + 1) * 2048.0 / rate * 1000000.0))
+						Sleep(2);
+				}
+			};
+			// What was sent a moment ago has to be through first
+			CHECK(WaitFor([&] { twitch.loudest = tiktok.loudest = youtube.loudest = 0; Sleep(300); return twitch.loudest < 3 && tiktok.loudest < 3; }, 8000));
+			std::thread second([&] { page("game-2", 44100, 660.0, 1.5, 1u << static_cast<int>(Shape::Upright)); });
+			page("game-1", 48000, 440.0, 1.5, 1u << static_cast<int>(Shape::Upright));
+			second.join();
+			Sleep(600);
+			CHECK(tiktok.loudest > 30);
+			CHECK(twitch.loudest < 3 && youtube.loudest < 3);
+			tiktok.loudest = 0;
+			Sleep(500);
+			page("goal-1", 44100, 440.0, 1.0, kEveryShape);
+			CHECK(WaitFor([&] { return twitch.loudest > 30 && tiktok.loudest > 30; }, 3000));
+			// Quiet again once it has played, and one that never stops making new ones does no harm
+			Sleep(800);
+			for(int i = 0; i < 200; i++)
+			{
+				const std::vector<int16_t> piece(2048 * 2, 0);
+				e.PushPage("many-" + std::to_string(i), piece.data(), 2048, 48000, 1.0f, kEveryShape);
+			}
+			e.PushPage("odd", nullptr, 10, 48000, 1.0f, kEveryShape);
+		}
+
 		std::printf("the upright one is taken away, the others go on\n");
 		e.RemovePlace("tiktok");
 		CHECK(WaitFor([&] { return Of("tiktok") == State::Off && tiktok.ended >= 1; }, 7000));

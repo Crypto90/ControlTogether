@@ -59,18 +59,26 @@ void LivePreview::ToRgb(const uint8_t *y, int y_stride, const uint8_t *uv, int u
 	}
 }
 
-void LivePreview::Watch(int shape, const QSize &stream, const QSize &pixels)
+void LivePreview::Watch(const void *who, int shape, const QSize &stream, const QSize &pixels)
 {
+	if(stream.isEmpty())
+		return Unwatch(who, shape);
+	watchers[shape].insert(who, pixels.width());
+	int widest = 0;
+	for(int width : std::as_const(watchers[shape]))
+		widest = std::max(widest, width);
 	Slot &s = slots_[shape];
 	s.width = stream.width() & ~1;
 	s.height = stream.height() & ~1;
 	// A small window does with a quarter of the pixels
-	s.half = pixels.width() <= stream.width() * 0.6;
-	s.wanted = !stream.isEmpty();
+	s.half = widest <= stream.width() * 0.6;
+	s.wanted = true;
 }
 
-void LivePreview::Unwatch(int shape)
+void LivePreview::Unwatch(const void *who, int shape)
 {
+	if(!watchers[shape].remove(who) || !watchers[shape].isEmpty())
+		return;
 	Slot &s = slots_[shape];
 	s.wanted = false;
 	std::lock_guard<std::mutex> locker(s.mutex);
@@ -155,23 +163,14 @@ LivePreviewView::LivePreviewView(QQuickItem *parent) : QQuickItem(parent)
 
 LivePreviewView::~LivePreviewView()
 {
-	Unwatch();
-}
-
-void LivePreviewView::Unwatch()
-{
-	// A view begins as the wide one and is told that it is upright before it is ready: the wide picture that
-	// another window shows must not stop for that
-	if(watching)
-		LivePreview::Get().Unwatch(shape);
-	watching = false;
+	LivePreview::Get().Unwatch(this, shape);
 }
 
 void LivePreviewView::setUpright(bool on)
 {
 	if(on == upright())
 		return;
-	Unwatch();
+	LivePreview::Get().Unwatch(this, shape);
 	shape = on ? 1 : 0;
 	emit uprightChanged();
 	Watch();
@@ -204,8 +203,7 @@ void LivePreviewView::Watch()
 	if(!isComponentComplete())
 		return;
 	const qreal ratio = window() ? window()->effectiveDevicePixelRatio() : 1.0;
-	watching = true;
-	LivePreview::Get().Watch(shape, stream_size, (size() * ratio).toSize());
+	LivePreview::Get().Watch(this, shape, stream_size, (size() * ratio).toSize());
 }
 
 QSGNode *LivePreviewView::updatePaintNode(QSGNode *old, UpdatePaintNodeData *)

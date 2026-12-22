@@ -25,7 +25,7 @@ struct SettingsPageBody: View {
         case "voice": GuestSettingsGroups()
         case "friends": FriendsGroup()
         case "overlays": OverlaysGroup()
-        case "live", "scenes", "twitch", "alerts", "actions", "elements": LivePageGroup(key: key)
+        case "live", "scenes", "sources", "twitch", "alerts", "actions", "elements": LivePageGroup(key: key)
         case "skins": SkinsGroup()
         case "style": StyleGroup()
         case "network": NetworkSection(); HostingGroup(); YourConnectionGroup(); AutomationSection()
@@ -310,7 +310,7 @@ private struct OverlaysGroup: View {
     }
 }
 
-/// The live pages (Live streaming, Stream scenes, Twitch, Alerts, Viewer actions, Twitch elements): their page of livesettings.html.
+/// The live pages (Live streaming, Stream scenes, Browser sources, Twitch, Alerts, Viewer actions, Twitch elements): their page of livesettings.html.
 private struct LivePageGroup: View {
     let key: String
     var body: some View {
@@ -318,6 +318,8 @@ private struct LivePageGroup: View {
             switch key {
             case "scenes": return ("Stream scenes", "Starting soon, the lobby, be right back, play with us, technical difficulties and thanks for watching: their look, music and what they say.",
                                    "scenes", "scenes starting soon lobby brb be right back countdown music look")
+            case "sources": return ("Browser sources", "Web pages in your stream: alerts, goals, chat, games. Where they lie, on which picture, and their sound.",
+                                    "sources", "browser source web page overlay alerts goal chat widget obs url address sound streamelements streamlabs")
             case "twitch": return ("Twitch", "Log in with your channel, what the app may do there, and your stream in the room list.", "twitch",
                                    "twitch login channel account events room list")
             case "alerts": return ("Alerts", "Which events show a card, its look and sound, how long each stays, and a test of each.", "alerts",

@@ -57,6 +57,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:isGame="true"
         android:label="ControlTogether"
+        android:networkSecurityConfig="@xml/network"
         android:supportsRtl="true"
         android:theme="@style/Theme.ControlTogether">
         <!-- No emoji font from Google Play Services at the start (androidx.emoji2's initializer, which Compose
