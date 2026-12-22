@@ -7,7 +7,6 @@
 #include "scenepacks.h"
 #include "settings.h"
 #include "sounddecoder.h"
-#include "streampeople.h"
 #include "streamsession.h"
 #include "supporterlinks.h"
 #include "weeklylook.h"
@@ -352,13 +351,14 @@ void LiveScenes::SetSession(StreamSession *new_session)
 	// one: the old object is still there when its successor comes
 	const bool successor = session && new_session;
 	session = new_session;
+	if(successor)
+		seen.NewPlaces();
 	if(session && !successor)
 	{
 		// A new session: Thanks for watching counts from here
 		session_start_ms = NowMs();
 		session_end_ms = 0;
-		seen_names.clear();
-		seen_slots.clear();
+		seen.Clear();
 		game_picture.clear();
 		talk_lobby_done = false;
 		speaker_all = Speaker();
@@ -785,6 +785,7 @@ void LiveScenes::Refresh()
 		QVariantList list = session->GetCoPlayPlayers();
 		if(list.isEmpty())
 			list.append(session->coplayOwnPlayer());
+		seen.Update(list, session->CoPlayRemovedNames());
 		const QVariantMap talking = session->GetCoPlayTalking();
 		const int cam_serial = session->GetCoPlayCamSerial();
 		for(const QVariant &entry : std::as_const(list))
@@ -837,13 +838,6 @@ void LiveScenes::Refresh()
 			page["avatarUrl"] = avatar.isEmpty() ? QString() : QStringLiteral("/avatar/%1").arg(avatar);
 			page["camUrl"] = m["camera"].toBool() ? QStringLiteral("/cam/%1.mjpg").arg(slot) : QString();
 			page_players.append(page);
-
-			if(!seen_slots.contains(slot) || !seen_names.contains(m["name"].toString()))
-			{
-				seen_slots.insert(slot);
-				if(!seen_names.contains(m["name"].toString()))
-					seen_names.append(m["name"].toString());
-			}
 		}
 	}
 	d["players"] = players;
@@ -1020,6 +1014,7 @@ void LiveScenes::Refresh()
 	const int together_min = static_cast<int>(together_ms / 60000);
 	d["togetherText"] = together_min >= 60 ? tr("%1 h %2 min").arg(together_min / 60).arg(together_min % 60)
 		: tr("%n min", "", std::max(1, together_min));
+	const QStringList seen_names = seen.Names();
 	d["seenNames"] = seen_names;
 	d["seenCount"] = seen_names.size();
 

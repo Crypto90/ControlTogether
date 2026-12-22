@@ -74,7 +74,9 @@ All from the app (`gui/src/livescenes.cpp`, `Chiaki.scenes`):
 
 - **Players**: names, pictures, webcams, who talks, muted, HOST and LIVE. Whoever asked
   to be left out of streams (see [live streaming](live-streaming.md)) appears as
-  "Player N", without picture or webcam, in every scene and in OBS as well.
+  "Player N", without picture or webcam, in every scene and in OBS as well. **Thanks for watching** names
+  everybody who was there once, by the name streams may show now, and on the host's stream nobody the host
+  removed or blocked (the others' apps are not told who that was).
 - **The game**: its name as the console reports it, and a picture of it (640 × 360) taken
   from the stream every few seconds while a scene shows it.
 - **The room**: title, how it is played, who gets in, browsers, free places (when

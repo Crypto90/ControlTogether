@@ -1883,7 +1883,8 @@ static void RoomControls()
 	CHECK(WaitFor([&] { return ben.ended == CT_END_REMOVED; }, 4000));
 	if(b)
 		ct_session_free(b);
-	CHECK(WaitFor([&] { return !hs.Says("\"Ben\""); }, 3000));
+	CHECK(WaitFor([&] { return !hs.Says("\"name\":\"Ben\""); }, 3000));
+	CHECK(hs.Says("\"removed\":[\"Ben\"]")); // the stream's last scene does not name him
 	GuestSeen ben2;
 	ct_callbacks b2cb = GuestCallbacks(ben2);
 	ct_session *b2 = ct_session_new(inv, "Ben", 402, CT_CONTROLLER_XBOX, &b2cb, why, sizeof(why));

@@ -660,7 +660,8 @@ void ct_gc_free(ct_gc *gc);
  *  - http_post: the meeting point (friends elsewhere get in without a forwarded port), the list of
  *    public rooms and the room code;
  *  - state: {"you":0,"mode","locked","players":[{"slot","name","host","canControl","inControl",
- *    "controller","battery","media","rtt","web","avatar"}],"pending":[{"id","name","web"}],"meet",
+ *    "controller","battery","media","rtt","web","avatar"}],"removed":["name"] (those removed or blocked,
+ *    for the stream's last scene),"pending":[{"id","name","web"}],"meet",
  *    "publicAddress","invite","web" (the link for web browsers, "" without),"code" ("1234 5678 9012"
  *    while the list keeps it, else ""),"codeProblem","listed","listProblem","relay" (0 off,
  *    1 connecting, 2 connected, 3 failed),"relayError","relayFallback","source" ("console", "gc",

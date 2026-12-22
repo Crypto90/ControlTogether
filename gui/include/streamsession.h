@@ -1194,6 +1194,8 @@ class StreamSession : public QObject
 		void CoPlaySoundSettled();
 		void CoPlayUpdateMedia();
 		void CoPlaySyncPlayers(const QVariantList &players);
+		/** About to be removed or blocked by us, the host (CoPlayRemovedNames()). */
+		void CoPlayNoteRemoved(int slot);
 		void CoPlayOnVoice(int slot, const uint8_t *data, size_t size);
 		void CoPlayOnCamFrame(int slot, const QByteArray &jpeg);
 		void CoPlayMediaTick();
@@ -1394,6 +1396,8 @@ class StreamSession : public QObject
 		Q_INVOKABLE QVariantList coplayStreamPlayers() const;
 		/** Whoever is in this place asked to be left out of streams (and is not us). */
 		bool CoPlayLeftOut(int slot) const;
+		/** Hosting: the names of the players removed or blocked in this session. */
+		QStringList CoPlayRemovedNames() const;
 		int GetCoPlayMixMode() const;
 		QVariantMap GetCoPlayControl() const;
 		QVariantMap GetCoPlayPicture() const;

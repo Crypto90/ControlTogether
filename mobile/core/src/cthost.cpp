@@ -466,6 +466,8 @@ struct ct_host
 	uint8_t queue_manager_seen = 0;
 	std::string queue_manager_twitch;
 	bool queue_manager_chat = false;
+	/** The names of those removed or blocked, with mutex: the stream's last scene does not list them (js/live/scenes.js). */
+	std::vector<std::string> removed;
 	/** One of the stream's chats is read here, and its Twitch channel (ct_host_queue_chat). */
 	std::string queue_twitch;
 	bool queue_chat = false;
@@ -626,6 +628,12 @@ struct ct_host
 			j += ",\"entrance\":" + Js(WornOf(g.wears, "entrance"));
 			j += ",\"avatar\":\"" + BlobHex(g.avatar) + "\"}";
 		}
+		j += "],\"removed\":[";
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			for(size_t i = 0; i < removed.size(); i++)
+				j += (i ? "," : "") + Js(removed[i]);
+		}
 		j += "],\"pending\":[";
 		bool first = true;
 		for(const PendingGuest &p : host->Pending())
@@ -664,6 +672,18 @@ struct ct_host
 		// The viewer queue: how it works, who plays, who waits, who runs it (ctroom.h)
 		j += ctqueue::StateJson(*queue, queue_room) + "}";
 		cb.state(cb.user, j.c_str());
+	}
+
+	/** The app removes or blocks a player: noted for the stream before the state says that they left. */
+	void Remove(int slot, bool block)
+	{
+		for(const GuestInfo &g : host->Guests())
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			if(g.slot == slot && std::find(removed.begin(), removed.end(), g.name) == removed.end())
+				removed.push_back(g.name);
+		}
+		host->KickGuest(static_cast<uint8_t>(slot), block);
 	}
 
 	void Mixed()
@@ -1932,8 +1952,8 @@ void ct_host_admit(ct_host *h, const char *pending_id, int allow)
 
 void ct_host_kick(ct_host *h, int slot)
 {
-	if(h && h->host && slot > 0)
-		h->host->KickGuest(static_cast<uint8_t>(slot));
+	if(h && h->host && slot > 0 && slot <= 255)
+		h->Remove(slot, false);
 }
 
 void ct_host_lock(ct_host *h, int locked)
@@ -2371,7 +2391,7 @@ void ct_host_set_chat_blocked(ct_host *h, int slot, int blocked)
 void ct_host_block(ct_host *h, int slot)
 {
 	if(h && h->host && slot > 0 && slot <= 255)
-		h->host->KickGuest(static_cast<uint8_t>(slot), true);
+		h->Remove(slot, true);
 }
 
 void ct_host_set_join_policy(ct_host *h, int policy)

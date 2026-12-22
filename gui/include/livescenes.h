@@ -17,6 +17,7 @@
 
 #include "listcache.h"
 #include "looksfetch.h"
+#include "streampeople.h"
 
 class QNetworkAccessManager;
 class Settings;
@@ -356,8 +357,7 @@ class LiveScenes : public QObject
 		qint64 session_start_ms = 0;
 		qint64 session_end_ms = 0;
 		/** Everybody who was in the session (as streams may show them), for Thanks for watching. */
-		QStringList seen_names;
-		QSet<int> seen_slots;
+		streampeople::Seen seen;
 		QString qr_url;
 		QByteArray qr_svg;
 		QVariantList qr_rows;

@@ -320,6 +320,41 @@ test('scenes: whoever asked to be left out is Player N, without picture or webca
   assert.equal(d.theme.colors.ground, DEFAULT_COLORS.ground);
 });
 
+// test/streampeople.cpp has the same for the computers' apps
+test('scenes: Thanks for watching names everybody once, by the name streams may show now, and nobody the host removed', () => {
+  const { s } = makeScenes();
+  s.session = { kind: 'host' };
+  const nova = { slot: 0, name: 'Nova', host: true, media: 0 };
+  const seen = (players, removed) => {
+    s.state = { you: 0, players: [nova, ...players], removed };
+    s.refresh();
+    return JSON.parse(s.page()).seenNames;
+  };
+  const mia = { slot: 1, name: 'Mia', media: 0 };
+  assert.deepEqual(seen([mia, { slot: 2, name: 'Leo', media: 0 }]), ['Nova', 'Mia', 'Leo']);
+  // Asked to be left out later: only the number; another name: the new one
+  assert.deepEqual(seen([{ ...mia, media: 32 }, { slot: 2, name: 'Leo B', media: 0 }]), ['Nova', 'Player 2', 'Leo B']);
+  assert.equal(JSON.parse(s.page()).seenCount, 3);
+  assert.deepEqual(seen([mia]), ['Nova', 'Mia', 'Leo B']);
+  // Left by their name, back in another place, and by then they want none shown; also with the lost connection still there
+  assert.deepEqual(seen([]), ['Nova', 'Mia', 'Leo B']);
+  assert.deepEqual(seen([{ slot: 3, name: 'Mia', media: 32 }]), ['Nova', 'Player 4', 'Leo B']);
+  seen([{ slot: 2, name: 'Leo B', media: 0 }, { slot: 5, name: 'Leo B', media: 32 }]);
+  assert.deepEqual(seen([{ slot: 5, name: 'Leo B', media: 32 }]), ['Nova', 'Player 4', 'Player 6']);
+  // Removed by the host, also while left out; let in again under that name: there again
+  const rude = { slot: 1, name: 'Rude', media: 0 };
+  assert.ok(seen([rude], []).includes('Rude'));
+  assert.deepEqual(seen([], ['Rude']), ['Nova', 'Player 4', 'Player 6']);
+  assert.ok(seen([rude], ['Rude']).includes('Rude'));
+  assert.ok(seen([{ slot: 1, name: 'Other', media: 32 }], ['Rude']).includes('Player 2'));
+  assert.deepEqual(seen([], ['Rude', 'Other']), ['Nova', 'Player 4', 'Player 6']);
+  // The connection is made again: who was there stays
+  s.state = null;
+  s.session = { kind: 'host', reconnecting: true };
+  s.refresh();
+  assert.deepEqual(JSON.parse(s.page()).seenNames, ['Nova', 'Player 4', 'Player 6']);
+});
+
 test('scenes: a line whose placeholder has nothing to say is left out', () => {
   const { s } = makeScenes();
   s.session = { kind: 'console', game: '' };

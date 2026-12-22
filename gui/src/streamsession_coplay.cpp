@@ -248,6 +248,8 @@ struct CoPlayState
 	bool locked = false;
 	int join_policy = 0; // as in the settings: 0 ask, 1 watch first, 2 open
 	QVariantList pending; // who knocks: id, name, web
+	/** Hosting: the names of those removed or blocked, which our stream does not list among who played. */
+	QStringList removed_names;
 	coplay::PadState local_pad;       // our own controllers, before merging
 	coplay::InputsSnapshot guest_inputs;
 	bool have_guest_inputs = false;
@@ -1371,7 +1373,24 @@ void StreamSession::coplayBlock(int slot)
 {
 	if(!coplay || !coplay->host || slot < 1 || slot > 255)
 		return;
+	CoPlayNoteRemoved(slot);
 	coplay->host->KickGuest(static_cast<uint8_t>(slot), true);
+}
+
+void StreamSession::CoPlayNoteRemoved(int slot)
+{
+	for(const QVariant &v : GetCoPlayPlayers())
+	{
+		const QVariantMap p = v.toMap();
+		const QString name = p.value(QStringLiteral("name")).toString();
+		if(p.value(QStringLiteral("slot")).toInt() == slot && !coplay->removed_names.contains(name))
+			coplay->removed_names.append(name);
+	}
+}
+
+QStringList StreamSession::CoPlayRemovedNames() const
+{
+	return coplay ? coplay->removed_names : QStringList();
 }
 
 /**
@@ -2874,6 +2893,7 @@ void StreamSession::coplayKick(int slot)
 {
 	if(!coplay || !coplay->host || slot < 1 || slot > 255)
 		return;
+	CoPlayNoteRemoved(slot);
 	coplay->host->KickGuest(static_cast<uint8_t>(slot));
 }
 

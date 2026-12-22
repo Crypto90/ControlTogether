@@ -32,7 +32,7 @@
 //   picked(id, file|null)   the answer to {type:'pick'}: {ref: "own:<name>", name: "shown name"}
 // ---- app -> page, live.html only
 //   state(json)             the session's state (mobile/core ct_session_state_json() form; a host's
-//                           has the same players)
+//                           has the same players, and in "removed" the names of those the host removed)
 //   inputs(json), blob(hash, base64, checked), cam(slot, base64 | ''), talking([slots])
 //                           as for hud.html (js/hudapp.js), for the display in the stream
 //   chat(object)            a message in the room's chat {slot, name, text, own}: the chat sound

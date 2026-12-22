@@ -96,6 +96,48 @@ export function policyText(policy) {
   return 'Ask to join';
 }
 
+/**
+ * Everybody who was in the session, for Thanks for watching: one entry a person, under the name a stream may
+ * show now. The desktop's streampeople::Seen (gui/src/streampeople.cpp) has the same rules.
+ */
+class Seen {
+  constructor() {
+    /** {place: a slot, 'self' or null once they left, name: their own (never shown from here), shown} */
+    this.people = [];
+  }
+
+  /** Who is here now ({slot, you, name, shown, leftOut}), and the names of those the host removed so far. */
+  update(players, removed) {
+    const here = players.map((p) => ({ place: p.you ? 'self' : p.slot, name: p.name, shown: p.shown }));
+    const known = new Set();
+    // Those who stayed, under their name of now; the others have left
+    for (const person of this.people) {
+      const now = person.place === null ? null : here.find((h) => h.place === person.place && !known.has(h));
+      if (!now) {
+        person.place = null;
+        continue;
+      }
+      Object.assign(person, now);
+      known.add(now);
+    }
+    for (const h of here) {
+      if (known.has(h)) continue;
+      // Came back: the same person
+      const back = this.people.find((p) => p.place === null && p.name === h.name);
+      if (back) Object.assign(back, h);
+      else this.people.push(h);
+    }
+    // Not whom the host removed, and not the name from before of somebody who is here and wants none shown
+    const gone = new Set([...removed, ...players.filter((p) => p.leftOut).map((p) => p.name)]);
+    this.people = this.people.filter((p) => p.place !== null || !gone.has(p.name));
+  }
+
+  /** Each name once, in the order they came. */
+  names() {
+    return [...new Set(this.people.map((p) => p.shown))];
+  }
+}
+
 export class LiveScenes {
   /**
    * @param {{values: function(string): any, set: function(string, any): void, now?: function(): number,
@@ -125,7 +167,7 @@ export class LiveScenes {
     this.lobbyFocus = -1;
     this.speakerAll = new Speaker();
     this.speakerOthers = new Speaker();
-    this.seenNames = [];
+    this.seen = new Seen();
     this.talkLobbyDone = false;
     this.qrUrl = '';
     this.qrSvg = '';
@@ -260,10 +302,14 @@ export class LiveScenes {
         talkingAll.push(p.slot);
         if (!p.you) talkingOthers.push(p.slot);
       }
-      if (!this.seenNames.includes(p.name)) this.seenNames.push(p.name);
     }
     // Who asked to be left out has no name for viewers anywhere, not in the queue's card either: slot -> "Player N"
     const leftOut = new Map(players.filter((p) => p.leftOut && p.slot > 0).map((p) => [p.slot, p.name]));
+    if (session && this.state) {
+      const own = new Map((this.state.players || []).map((p) => [p.slot, String(p.name || '')]));
+      this.seen.update(players.map((p) => ({ slot: p.slot, you: p.you, name: own.get(p.slot) || '', shown: p.name, leftOut: p.leftOut })),
+        Array.isArray(this.state.removed) ? this.state.removed : []);
+    }
     d.players = players;
     d.playerCount = players.length;
     this.speakerAll.update(talkingAll, presentAll, now);
@@ -378,8 +424,8 @@ export class LiveScenes {
     const together = start > 0 ? now - start : 0;
     const min = Math.floor(together / 60000);
     d.togetherText = min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${Math.max(1, min)} min`;
-    d.seenNames = this.seenNames.slice();
-    d.seenCount = this.seenNames.length;
+    d.seenNames = this.seen.names();
+    d.seenCount = d.seenNames.length;
     // ---- the connection, for Technical difficulties
     const rows = [];
     const reconnecting = !!(session && session.reconnecting);
