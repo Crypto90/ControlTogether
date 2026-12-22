@@ -1217,7 +1217,9 @@ final class AppModel: ObservableObject {
 
     /// The display steps back while something of the app's is in front of the game.
     func syncAway() {
-        hud?.away(front || settingsOpen || friendsOpen || looks != nil || keysWeb != nil || clipsWeb != nil || teachOpen || teachReset)
+        let covered = front || settingsOpen || friendsOpen || looks != nil || keysWeb != nil || clipsWeb != nil || teachOpen || teachReset
+        hud?.away(covered)
+        LiveWebPages.shared.away(covered)
     }
 
     /// The Controller shape chosen in Controller skins, while a controller is held; else the one held.
@@ -1410,6 +1412,9 @@ final class AppModel: ObservableObject {
                 case "clip-note": Clips.shared.waiting = Array(Clips.shared.kept.prefix(1))
                 case let page: GridTest.page = page
                 }
+            }
+            if let i = CommandLine.arguments.firstIndex(of: "--sources"), i + 1 < CommandLine.arguments.count { // a web page in the stream's pictures
+                LiveSourcesTest.run(CommandLine.arguments[i + 1])
             }
             if CommandLine.arguments.contains("--looks") {
                 self?.openLooks()
@@ -2027,6 +2032,10 @@ struct RootView: View {
             if let hud = model.hud {
                 HudLayer(web: hud)
             }
+            // Browser sources on the player's own screen, over the display (LiveWebPages.swift)
+            LiveHostedView(view: LiveWebPages.shared.screen)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
             // Hosting, over the game: the link to send while nobody is here yet, what helps when a friend could not get in
             if let place = model.friendCard, let h = model.hostShare {
                 FirstFriendLayer(host: h, place: place, hud: model.hud) { model.playAsks.menuToggle += 1 }

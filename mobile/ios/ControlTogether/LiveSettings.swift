@@ -39,6 +39,8 @@ enum LiveSettings {
         "live/voices_level": 100,
         "live/mic_level": 100,
         "scenes/look": "",
+        // The browser sources, as JSON text (LiveSources.swift)
+        "sources/list": "",
     ]
 
     /// Live pages to tell about every change (LivePage registers itself).

@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 #
 # Going live on the iPhone, as far as any Mac can try it without a simulator (live-check.swift): the places' rules and
-# words (LivePlaces.swift), and the game decoded and drawn into the wide and the upright picture (LiveGame.swift, with
-# the core's own cut).
+# words (LivePlaces.swift), the browser sources' (LiveSources.swift), and the game decoded and drawn into the wide and
+# the upright picture (LiveGame.swift, with the core's own cut).
 #
 #   live-check.sh [OUT [GAME]]    OUT: a folder for the drawn pictures (PNG); GAME: a file of H.264 (Annex B) to decode too
 #   SWIFTC: another compiler (default: xcrun swiftc)
@@ -20,5 +20,5 @@ xcrun clang++ -std=c++17 -O1 ${CXXFLAGS:-} -I "$core/include" -c "$core/src/ctli
 xcrun clang++ -std=c++17 -c "$work/rest.cpp" -o "$work/rest.o"
 cp live-check.swift "$work/main.swift"
 ${SWIFTC:-xcrun swiftc} -swift-version 5 -O -I "$work/CTCore" -o "$work/live-check" "$work/main.swift" \
-  ../ControlTogether/LivePlaces.swift ../ControlTogether/LiveGame.swift "$work/game.o" "$work/rest.o" -lc++
+  ../ControlTogether/LivePlaces.swift ../ControlTogether/LiveSources.swift ../ControlTogether/LiveGame.swift "$work/game.o" "$work/rest.o" -lc++
 "$work/live-check" "$@"

@@ -36,10 +36,12 @@ final class LiveStream: ObservableObject {
     @Published private(set) var settingsPage: LivePage?
     /// The stream's page, while live: the leading one, which makes things happen.
     @Published private(set) var stage: LivePage?
-    /// All of them, that one first: one for each picture (they lie behind the game, LiveUI.swift).
+    /// All of them, that one first: one for each picture.
     @Published private(set) var stages: [LivePage] = [] {
         didSet { toStages.show(stages) }
     }
+    /// The pictures they are part of (they lie behind the game, LiveUI.swift).
+    @Published private(set) var boards: [LiveBoard] = []
     /// The places the stream goes to (Settings › Live streaming), and those that have their key: since when (ms since 1970, 0: not known).
     @Published private(set) var places: [LivePlace] = []
     @Published private(set) var keys: [String: Double] = [:]
@@ -81,6 +83,8 @@ final class LiveStream: ObservableObject {
     private final class Part {
         let picture: LivePicture
         let page: LivePage
+        /// What the picture draws: the page, over it the web pages and then the alerts (LiveWebPages.swift).
+        let board: LiveBoard
         /// The page wants everybody's inputs.
         var wants = false
         /// When its encoder last died.
@@ -88,6 +92,7 @@ final class LiveStream: ObservableObject {
         init(picture: LivePicture, page: LivePage) {
             self.picture = picture
             self.page = page
+            board = LiveBoard(page)
         }
     }
     /// Whose page leads: the wide one's where a wide place was there at the start.
@@ -132,6 +137,7 @@ final class LiveStream: ObservableObject {
         }
         // Not in here: the settings tell this object when they make the list the first time
         DispatchQueue.main.async { [weak self] in self?.loadPlaces() }
+        LiveWebPages.shared.onOver = { [weak self] in self?.alertsApart($0, $1) }
     }
 
     // ------------------------------------------------------------------ what plays
@@ -200,6 +206,7 @@ final class LiveStream: ObservableObject {
         applyMix()
         sendSession()
         sendStatus()
+        LiveWebPages.shared.play(hasSource)
         // No session: no stream. A moment's grace, for the one that takes a lost one's place ("Join again")
         if !hasSource && live {
             endTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { [weak self] _ in
@@ -382,6 +389,15 @@ final class LiveStream: ObservableObject {
     }
     @Published private(set) var testing = false
 
+    /// The tests' way in (LiveSourcesTest.swift): both pictures are drawn as while live, but go nowhere.
+    func showPictures() {
+        mediaLock.lock()
+        game = LiveGame()
+        mediaLock.unlock()
+        lead = .wide
+        LiveShape.allCases.forEach { _ = makePart($0) }
+    }
+
     private func begin() -> String {
         guard hasSource else { return "Going live works while you play." }
         var going: [(place: LivePlace, address: String)] = []
@@ -463,7 +479,7 @@ final class LiveStream: ObservableObject {
         let part = Part(picture: picture, page: page)
         page.onMessage = { [weak self, weak part] m in if let part { self?.stageMessage(part, m) } }
         page.pixels = CGSize(width: picture.width, height: picture.height)
-        picture.stage = page.view
+        picture.stage = part.board
         picture.covered = covers
         mediaLock.lock()
         parts[shape] = part
@@ -488,6 +504,7 @@ final class LiveStream: ObservableObject {
         let again = part.died.map { Date().timeIntervalSince($0) > 30 } ?? true
         part.died = Date()
         if let why = again ? picture.wake() : LivePicture.noEncoder { refuse(picture.shape, why) }
+        showBoards()
     }
 
     /// The pictures the places take now (places join, leave and give up at any time). The leading page stays while the
@@ -508,9 +525,34 @@ final class LiveStream: ObservableObject {
                 attachFeed()
             }
         }
+        showBoards()
     }
 
-    private func listStages() { stages = [lead, lead.other].compactMap { parts[$0]?.page } }
+    private func listStages() {
+        let now = [lead, lead.other].compactMap { parts[$0] }
+        stages = now.map(\.page)
+        boards = now.map(\.board)
+        showBoards()
+    }
+
+    /// The pictures that go out, for the web pages on them: not the leading one's while its encoder is at rest.
+    private func showBoards() {
+        LiveWebPages.shared.show(parts.filter { $0.value.picture.awake }.mapValues(\.board))
+    }
+
+    /// A picture has web pages now, or none any more: over them its alerts are drawn by a page of their own.
+    private func alertsApart(_ shape: LiveShape, _ on: Bool) {
+        guard let part = parts[shape] else { return }
+        if on {
+            let page = LivePage(.alerts, shape: shape)
+            // From when it can draw them, its picture's own page leaves them out
+            page.onMessage = { [weak part] m in if m["type"] as? String == "ready" { part?.page.call("alertsApart", "true") } }
+            part.board.alerts = page
+        } else if part.board.alerts != nil {
+            part.page.call("alertsApart", "false")
+            part.board.alerts = nil
+        }
+    }
 
     private func endPart(_ shape: LiveShape) {
         mediaLock.lock()
@@ -521,6 +563,7 @@ final class LiveStream: ObservableObject {
         listStages()
         part.picture.stop()
         part.page.close()
+        part.board.alerts = nil
         // Nothing follows any more
         if shape != lead { parts[lead]?.page.call("mirrorWanted", "false") }
         applyWants()
@@ -548,11 +591,13 @@ final class LiveStream: ObservableObject {
         aacs = [:]
         game = nil
         mediaLock.unlock()
-        stages = []
+        listStages()
         ending.forEach {
             $0.picture.stop()
             $0.page.close()
+            $0.board.alerts = nil
         }
+        LiveWebPages.shared.scene(up: false)
         decoder?.stop()
         LiveSound.shared.stop()
         stage = nil
@@ -679,6 +724,9 @@ final class LiveStream: ObservableObject {
             catchUp(part.page)
             // The leading page says what the following one draws, as long as there is one
             if parts[lead.other]?.page.ready == true { parts[lead]?.page.call("mirrorWanted", "true") }
+            if part.board.alerts?.ready == true { part.page.call("alertsApart", "true") }
+        case "alerts-layer":
+            part.board.alerts?.call("alertsLayer", liveQuote(m["data"] as? String ?? "{}"), liveScript(m["at"]))
         case "want":
             part.wants = m["inputs"] as? Bool ?? false
             applyWants()
@@ -704,6 +752,7 @@ final class LiveStream: ObservableObject {
             sceneChosen = m["chosen"] as? String ?? sceneShown
             covers = m["covers"] as? Bool ?? false
             parts.values.forEach { $0.picture.covered = covers }
+            LiveWebPages.shared.scene(up: sceneShown != "game")
             wantStills(m["wantsGamePicture"] as? Bool ?? false)
         case "alerts":
             alerts = m
@@ -729,10 +778,20 @@ final class LiveStream: ObservableObject {
     /// From the settings page: the messages that are not its own.
     private func settingsMessage(_ m: [String: Any]) {
         switch m["type"] as? String ?? "" {
-        case "ready": sendStatus()
+        case "ready":
+            sendStatus()
+            LiveWebPages.shared.look(false) // it says when it shows them (again)
+        case "sources-look": LiveWebPages.shared.look(m["on"] as? Bool ?? false)
+        case "source-reload": LiveWebPages.shared.reload(m["id"] as? String ?? "")
         case "place-retry": retry(m["id"] as? String ?? "")
         case "paste":
             let id = m["id"] as? String ?? "", kind = m["kind"] as? String ?? ""
+            if kind == "source" {
+                // A web page's address: the settings judge it
+                let text = String((UIPasteboard.general.string ?? "").prefix(4000))
+                settingsPage?.call("pasted", liveQuote(id), "\"source\"", "\"\"", liveQuote(text))
+                return
+            }
             settingsPage?.call("pasted", liveQuote(id), liveQuote(kind), liveQuote(paste(id, kind)))
         case "golive": start()
         case "stoplive": stop()
@@ -746,14 +805,16 @@ final class LiveStream: ObservableObject {
         }
     }
 
-    func openSettings() {
+    /// Over everything, at one of its pages (its hash).
+    func openSettings(_ hash: String = "") {
         guard settingsPage == nil else { return }
-        let page = LivePage(.settings)
+        let page = LivePage(.settings, hash: hash)
         page.onMessage = { [weak self] m in self?.settingsMessage(m) }
         settingsPage = page
     }
 
     func closeSettings() {
+        LiveWebPages.shared.look(false)
         settingsPage?.close()
         settingsPage = nil
         settingsEmbedded = false
@@ -762,8 +823,8 @@ final class LiveStream: ObservableObject {
     /// The settings page is one of Settings' pages (SettingsWeb.swift), not laid over everything.
     @Published private(set) var settingsEmbedded = false
 
-    /// The settings page as a page of the app's Settings (Live streaming, Stream scenes, Twitch, Alerts, Viewer
-    /// actions, Twitch elements): one for all six, its hash says which. One laid over everything gives way to it.
+    /// The settings page as a page of the app's Settings (Live streaming, Stream scenes, Browser sources, Twitch, Alerts,
+    /// Viewer actions, Twitch elements): one for all seven, its hash says which. One laid over everything gives way to it.
     func embeddedSettings(hash: String) -> LivePage {
         if let page = settingsPage, settingsEmbedded { return page }
         closeSettings()

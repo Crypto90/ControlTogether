@@ -278,6 +278,8 @@ jobs:
           # Join and Host as the desktop's (JoinPage.swift, HostPage.swift): the rooms, an invite's preview, consoles, a
           # public room (on the iPad's job in two columns)
           scripts/join-host-pictures.sh "$device" ios
+          # A browser source in the live stream's two pictures, with its tone (LiveSourcesTest.swift)
+          scripts/sources-check.sh "$device" ../../dist
           # Friends: the page's panel in the app (and whether its web view has WebCrypto)
           xcrun simctl terminate "$device" net.gamernova.controltogether || true
           xcrun simctl launch "$device" net.gamernova.controltogether --friends

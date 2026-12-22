@@ -1122,14 +1122,17 @@ struct ControllerMenu: View {
     }
 }
 
-/// What sits on the game picture: Arrange (drag it into place) and Options… (what shows, here and in OBS).
+/// What sits on the game picture: Arrange (drag it into place), Options… (what shows, here and in OBS) and web pages.
 struct OverlaysMenu: View {
     let onArrange: (() -> Void)?
     let onOptions: () -> Void
+    let onSources: () -> Void
     var body: some View {
         DockMenu(icon: "layers", text: "Overlays", id: "dock.overlays") {
             if let onArrange { SmEntry(text: "Arrange", icon: "layers", id: "overlays.arrange", action: onArrange) }
             SmEntry(text: "Options…", icon: "sliders", id: "overlays.options", action: onOptions)
+            // Web pages in the stream, as in OBS
+            SmEntry(text: "Browser sources…", icon: "browser", id: "overlays.sources", action: onSources)
         }
     }
 }

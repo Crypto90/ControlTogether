@@ -15,6 +15,25 @@ mkdir -p dist
 : > "$report"
 say() { echo "$*" | tee -a "$report"; }
 adb shell am force-stop $app
+# Over the emulator's mobile network: its Wi-Fi can stop letting anything through for good once much is sent at a time
+# (2026-12-22: the app sent both streams with nothing left out, FFmpeg got 22 KB of one and nothing of the other)
+trap 'adb shell svc wifi enable' EXIT
+adb shell svc data enable
+adb shell svc wifi disable
+over=
+for _ in $(seq 1 30); do
+  over=$(adb shell ip route get 10.0.2.2 2> /dev/null | sed -nE 's/.* dev ([^ ]+).*/\1/p')
+  [ -n "$over" ] && [[ "$over" != wlan* ]] && adb shell ping -c 1 -W 1 10.0.2.2 > /dev/null && break
+  over=
+  sleep 1
+done
+if [ -n "$over" ]; then
+  say "over $over"
+else
+  say "the emulator's mobile network does not answer: over its Wi-Fi"
+  adb shell svc wifi enable
+  sleep 10
+fi
 adb logcat -c
 adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" $app > /dev/null
 sleep 20

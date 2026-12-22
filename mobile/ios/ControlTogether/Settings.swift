@@ -347,6 +347,8 @@ let settingsPages: [SettingsPageDef] = [
           text: "Stream what you see and hear, straight from this device and without OBS, to one place or several at once. Host and guests each go live on their own; everybody in the session sees who is live."),
     .init(key: "scenes", group: "Play Together", title: "Stream scenes", icon: "monitor",
           text: "Pictures for your stream that are not the game: starting soon, a lobby with everybody's webcams, be right back, play with us, technical difficulties and thanks for watching. Pick one in the stream menu under Scenes; the app fills in the players, the game and the room."),
+    .init(key: "sources", group: "Play Together", title: "Browser sources", icon: "browser",
+          text: "Put web pages into your stream, as in OBS but without it: alerts, goals, chat, games. On the wide picture, the upright one or both, with their sound."),
     .init(key: "skins", group: "Play Together", title: "Controller skins", icon: "gamepad",
           text: "How your controller looks to everybody in your sessions: on their game picture, in their stream and in OBS. A free colour, or one of the project's skins."),
     .init(key: "twitch", group: "Play Together", title: "Twitch", icon: "people",
@@ -385,7 +387,7 @@ struct SettingsView: View {
     @Environment(\.ctScreen) private var screen
     @StateObject private var watch = SettingsPadWatch()
     @StateObject private var pageState = SettingsPageState()
-    /// The going-live page while Settings is open (SettingsWeb.swift): its six pages share it.
+    /// The going-live page while Settings is open (SettingsWeb.swift): its seven pages share it.
     @StateObject private var webs = SettingsWebHolder()
     @ObservedObject private var focus = SettingsFocus.shared
     @State private var page = "general"
