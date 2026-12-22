@@ -11,9 +11,9 @@
 //
 // The notes are sealed with a key that only the people with the invite have.
 // This script cannot read them, and the name of a "room" cannot be turned back
-// into that key. Everybody with the invite can write a host's note, so a host also
-// shows a token of its own: while its note is here, no other host gets into the
-// room or sees who wants to join. It stores no IP addresses and writes no log of its own. With
+// into that key. A host also shows a token of its own: while its note is here, and for
+// ten minutes after its last one, no other host gets into the room or sees who wants
+// to join. It stores no IP addresses and writes no log of its own. With
 // PSRPT_MEET_STATS_DIR set it counts, per day, how many sessions met here: numbers
 // only, nothing about which session or who.
 //
@@ -45,6 +45,12 @@ declare(strict_types=1);
 const PSRPT_MEET_DIR = '';
 /** Seconds a note stays when it is not posted again. Hosts post every PSRPT_MEET_POLL_MS. */
 const PSRPT_MEET_TTL = 30;
+/**
+ * Seconds a room is kept for its host after that host's last note, if it showed a token: a short outage does
+ * not give the room to whoever asks next. An app waits up to five minutes between two tries while the
+ * meeting point does not answer. Where this server is full, rooms with nothing else in them go first.
+ */
+const PSRPT_MEET_OWNER_TTL = 600;
 /** How often a sharing host is asked to come back, in milliseconds. Raise it if the server gets busy. */
 const PSRPT_MEET_POLL_MS = 3000;
 /** Sessions that can have notes here at the same time. One uses a few hundred bytes, at most 12 KB. */
@@ -170,10 +176,10 @@ function psrpt_meet_dir(): ?string
     return is_writable($dir) ? $dir : null;
 }
 
-/** Now and then: removes the files of rooms that nobody has written to for a while. */
-function psrpt_meet_sweep(string $dir, int $ttl): void
+/** Now and then: removes the files of rooms that nobody has written to for $age seconds. */
+function psrpt_meet_sweep(string $dir, int $age): void
 {
-    $limit = time() - 2 * $ttl;
+    $limit = time() - $age;
     foreach (new FilesystemIterator($dir, FilesystemIterator::SKIP_DOTS) as $file) {
         if (!$file->isFile() || $file->getExtension() !== 'room' || $file->getMTime() >= $limit) {
             continue;
@@ -447,13 +453,14 @@ $poll = (int) psrpt_meet_setting('PSRPT_MEET_POLL_MS', PSRPT_MEET_POLL_MS);
 $max_rooms = (int) psrpt_meet_setting('PSRPT_MEET_MAX_ROOMS', PSRPT_MEET_MAX_ROOMS);
 // A note has to outlive the pause between two visits of its host
 $ttl = max($ttl, (int) ceil($poll * 4 / 1000));
+$owner_ttl = max($ttl, (int) psrpt_meet_setting('PSRPT_MEET_OWNER_TTL', PSRPT_MEET_OWNER_TTL));
 
 $dir = psrpt_meet_dir();
 if ($dir === null) {
     psrpt_meet_answer(503, ['error the meeting point has nowhere to keep notes']);
 }
 if (random_int(1, 50) === 1) {
-    psrpt_meet_sweep($dir, $ttl);
+    psrpt_meet_sweep($dir, max(2 * $ttl, $owner_ttl));
 }
 
 // The file is named after a hash of the room: nothing a client sends becomes part
@@ -479,7 +486,8 @@ for ($attempt = 0; $attempt < 3; $attempt++) {
             psrpt_meet_answer(200, ['error too many new sessions from your internet address, try again in ten minutes']);
         }
         if (psrpt_meet_rooms($dir) >= $max_rooms) {
-            psrpt_meet_sweep($dir, $ttl);
+            // Also those that are only kept for their hosts
+            psrpt_meet_sweep($dir, 2 * $ttl);
             if (psrpt_meet_rooms($dir) >= $max_rooms) {
                 header('Retry-After: 60');
                 psrpt_meet_answer(503, ['error the meeting point is full, try again in a minute']);
@@ -511,6 +519,8 @@ if (!$handle) {
 
 $hosts = [];
 $guests = [];
+// Whose room it is, or was last: which host, the hash of its address, and when its last note came
+$kept = null;
 $raw = stream_get_contents($handle);
 if (is_string($raw) && $raw !== '') {
     $decoded = json_decode($raw, true);
@@ -527,6 +537,10 @@ if (is_string($raw) && $raw !== '') {
                     $entry['by'] = is_string($entry['by'] ?? null) ? $entry['by'] : '';
                     $guests[] = $entry;
                 }
+            } elseif (is_array($entry) && isset($entry['host'], $entry['role'], $entry['by'], $entry['t'])
+                && $entry['role'] === 'kept' && is_string($entry['host']) && is_string($entry['by']) && is_int($entry['t'])
+                && $now - $entry['t'] <= $owner_ttl) {
+                $kept = $entry;
             }
         }
     }
@@ -551,6 +565,11 @@ if ($role === 'h') {
         if ($token === '' && $entry['host'] === $entry['id'] && psrpt_meet_next_id($entry['id']) === $id) {
             $host = $entry['id'];
         }
+    }
+    // While its note is not here the room is kept for it, but not from its own address: whoever comes from
+    // there is most likely the same app, without the token it had
+    if ($owner === '' && $kept !== null && ($by === '' || $by !== $kept['by'])) {
+        $owner = $kept['host'];
     }
     // An app without a token that restarted comes under another id: its new note takes the place of the
     // old ones without a token from the same address
@@ -586,6 +605,9 @@ if ($role === 'h') {
         foreach ($mine as $index => $entry) {
             $mine[$index]['own'] = $token !== '' && !$others;
         }
+        if ($note !== '') {
+            $kept = $token !== '' && !$others ? ['role' => 'kept', 'host' => $host, 'by' => $by, 't' => $now] : null;
+        }
         $hosts = array_merge($others, $mine);
         // Who wants to join is for a host that is here, not for one that only looks
         foreach ($known || $note !== '' ? $guests : [] as $entry) {
@@ -616,7 +638,7 @@ if ($role === 'h') {
         $lines[] = 'note ' . $entry['note'];
     }
 }
-$entries = array_merge($hosts, $guests);
+$entries = array_merge($hosts, $guests, $kept !== null ? [$kept] : []);
 
 if ($entries) {
     rewind($handle);

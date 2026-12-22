@@ -16,8 +16,9 @@ port (or use a mesh VPN) as before.
   send to each other at the same time. Routers let the answer to something they
   have just seen going out come back in, so the two streams meet: *UDP hole
   punching*.
-- The meeting point stores a few hundred bytes per session for half a minute.
-  It cannot read the notes and never sees a session key.
+- The meeting point stores a few hundred bytes per session for half a minute, and
+  for ten minutes which host the room is for. It cannot read the notes and never
+  sees a session key.
 - Since 0.7.0 the app also asks the host's router to forward the sharing port and
   the port for browsers while it shares (UPnP, see "The router opens the ports"
   below). Where the router does, every row of the table below becomes the first one.
@@ -115,13 +116,13 @@ the players are, which game, the session key, the addresses inside the notes.
 What it cannot do: join a session, or make a host send packets anywhere, because
 it cannot write a valid note.
 
-Everybody who holds the invite can open the notes of that room, and could write a
-host's. So a host shows a token: while its note is there, no other host gets into
-the room, and only that host is given the guests' notes, which hold their
-addresses. A host of an older app shows none; it is not pushed out either, but
-who asks as a second host next to it gets the guests' notes as before. What a
-guest reads, the host's note, everybody with the invite can read: in a public room
-without a relay the host's address is known to who reads the list.
+Everybody who holds the invite can open the notes of that room. So a host also
+shows a token: while its note is there, and for ten minutes after its last one, no
+other host gets into the room, and only that host is given the guests' notes, which
+hold their addresses. A host of an older app shows none and is not pushed out; only
+hosts from 1.4.6 have the room to themselves. What a guest reads, the host's note,
+everybody with the invite can read: in a public room without a relay the host's
+address is known to who reads the list.
 A guest still cannot tell the host from somebody else with the invite who was at the
 meeting point first; for that the invite will have to carry a key of the host's.
 "New invite" makes a new key and with it a new room. Guests who are in

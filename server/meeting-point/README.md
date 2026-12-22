@@ -17,16 +17,19 @@ if you run that one, or want one of your own.
   extensions beyond what PHP ships with.
 - A folder PHP can write to that is **not** served to the web. By default
   `psrpt-meet` in the system's temporary folder; set `PSRPT_MEET_DIR` (as an
-  environment variable, or the constant at the top of the file) for another.
+  environment variable, or the constant at the top of the file) for another. Best
+  one that outlives a restart of the web server and its container, because whose
+  room is whose is kept there, too (below).
 - One web server instance. The notes are files on that machine; two servers
   behind a load balancer would each know half of them. (For that, the storage
   part of the script, about 60 lines, is the piece to replace with a database.)
 
 Load: a sharing host asks every 3 seconds, a guest a handful of times while it
 connects. A request is about 400 bytes and takes a file lock, a read and a
-write. A room is a file of a few hundred bytes that disappears half a minute
-after the last note in it. Raise `PSRPT_MEET_POLL_MS` to slow all hosts down if
-the server ever gets busy; the apps follow it.
+write. A room is a file of a few hundred bytes that is swept ten minutes after the
+last note in it, or once nobody is in it and the server is full. Raise
+`PSRPT_MEET_POLL_MS` to slow all hosts down if the server ever gets busy; the apps
+follow it.
 
 ## Installing
 
@@ -47,7 +50,7 @@ the server ever gets busy; the apps follow it.
    so friends need not enter anything.
 
 Without an argument, `selftest.sh` starts PHP's built-in server and tests the
-file in this folder (39 checks, including that notes expire).
+file in this folder (41 checks, including that notes expire).
 `php test/server/meet.test.php` checks the limits below the same way.
 
 ## What to tell a reverse proxy or web application firewall
@@ -82,12 +85,20 @@ nobody else has:
 - While a fresh note of a host with a token is here, no other host's note is taken
   in that room. The others are told `taken 1`, and learn nothing of the guests who
   want to join. The app says so to its host, who can make a new invite.
-- A host of an older app (no token) is not pushed out either, and nobody has the
-  room to themselves while such a host is there first. A second host still finds a
-  place next to it, as before, a third does not. When the older app restarts, its new
-  note takes the place of its old one, which came from the same address (told by the
-  hash below; from another address, or behind a proxy nobody has named, a second start
-  within half a minute may have to wait that long).
+- The room is kept for that host for ten minutes after its last note
+  (`PSRPT_MEET_OWNER_TTL`, 600 seconds), so that a short outage of its line or of this
+  server does not give it to whoever asks next. An app waits up to five minutes
+  between two tries. Guests get no note of it in that time, and it counts as no session.
+  A host that comes back finds its room its own, also from another address.
+- An app that lost its token (installed anew, say) but still has the invite gets the
+  room again as soon as its old note is gone, half a minute, when it comes from the
+  address of that note; from another address, or behind a proxy nobody has named, only
+  after the ten minutes. A new invite works at once.
+- A host of an older app (no token) is not pushed out either; only a host with a
+  token has the room to itself. When the older app restarts, its new note takes the
+  place of its old one, which came from the same address (told by the hash below; from
+  another address, or behind a proxy nobody has named, a second start within half a
+  minute may have to wait that long).
 - The host keeps its token over restarts, so that it finds its room its own.
 
 What this does not do: a guest cannot tell the host from somebody else with the
@@ -100,6 +111,8 @@ Limits, so that one address does not fill the server or a room:
   comes before the host. Of an IPv6 address the first 64 bits count, and four times
   as many rooms for the first 48. Rooms that are there are never refused.
 - A note opens a room only if it is as long as a sealed one.
+- When there are `PSRPT_MEET_MAX_ROOMS` (5000), those that are only kept for hosts who
+  are away make place first.
 - Of the ten guests' notes in a room, the address with the most of them makes room
   first. Many made-up notes from one address no longer push out an honest guest's;
   from many addresses they still can, for the moment until the guest posts again.
@@ -180,8 +193,10 @@ The files are not removed; one takes under 100 bytes.
 ## What it stores, and what it can see
 
 - Stored: per room a list of `id`, `role`, sealed note and time, for 30 seconds
-  after the note was last posted. No IP addresses, no names, no log. With
-  `PSRPT_MEET_STATS_DIR` set, also the day's counts (above): numbers only.
+  after the note was last posted; older ones are handed to nobody and go with the next
+  post in the room or with its file. Next to them which host the room is kept for, for
+  ten minutes. No IP addresses, no names, no log. With `PSRPT_MEET_STATS_DIR` set, also
+  the day's counts (above): numbers only.
 - The notes are sealed with a key derived from the invite; the script cannot
   open them. The room name is derived from the invite's key in one direction
   only and is of no use for joining.
@@ -206,8 +221,9 @@ infrastructure notes on 2026-11-20):
   only 400, 405 and 444 count towards a ban, which this script only sends for
   malformed requests. Nothing has to change there.
 - **One web container** serves the site, so the file storage fits. The
-  container's temporary folder is emptied when it is rebuilt, which costs
-  nothing: notes live for 30 seconds.
+  container's temporary folder is emptied when it is rebuilt. The notes are back
+  with the hosts' next posts, but whose room is whose is forgotten. `PSRPT_MEET_DIR`
+  set to a folder that is kept, as the day's counts have one, keeps that too.
 - **The site's own rules for a new public entry point** apply if the file goes
   into the website's repository rather than being copied next to it: a row in
   the threat model (public `POST` without a session, so also in the register of

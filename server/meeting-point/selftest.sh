@@ -5,7 +5,8 @@
 #   server/meeting-point/selftest.sh https://...      tests a meeting point that is already installed
 #
 # Needs curl, and php for the first form. Leaves nothing behind on an installed
-# meeting point but notes in rooms with random names, which expire in half a minute.
+# meeting point but notes in rooms with random names, which expire in half a minute, and their
+# files, which are swept after ten.
 
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -132,11 +133,17 @@ if [ -n "$store" ]; then
 	check "files are named after a hash" "0" "$(ls "$store" | grep -v '^limits$' | grep -vc -E '^[0-9a-f]{64}\.room$')"
 	# Notes expire: with a lifetime of 12 s (the shortest, four visits of a host) a
 	# note that is 20 s old is gone. The file's content is aged by hand to avoid waiting.
+	older() { # room, seconds
+		php -r '$f = $argv[1] . "/" . hash("sha256", $argv[2]) . ".room"; $e = json_decode(file_get_contents($f), true);
+			foreach ($e as $i => $_) { $e[$i]["t"] -= $argv[3]; } file_put_contents($f, json_encode($e));' "$store" "$1" "$2"
+	}
 	d="$(room)"
-	post "$d" $host h "$(long OLDNOTE)" >/dev/null
-	file="$(grep -l OLDNOTE "$store"/*.room)"
-	php -r '$f = $argv[1]; $e = json_decode(file_get_contents($f), true); $e[0]["t"] -= 60; file_put_contents($f, json_encode($e));' "$file"
+	post "$d" $host h "$(long OLDNOTE)" 1 $t1 >/dev/null
+	older "$d" 60
 	check "an old note is forgotten" "psrpt-meet 1|poll 3000|200" "$(post "$d" $guest g $g1)"
+	check "the room is still the host's" "psrpt-meet 1|poll 3000|taken 1|200" "$(post "$d" $other h $h2 1 $t2)"
+	older "$d" 600
+	check "but not for ever" "psrpt-meet 1|poll 3000|200" "$(post "$d" $other h $h2 1 $t2)"
 fi
 
 # Not a check, but good to know: can a web page use this meeting point? It can if

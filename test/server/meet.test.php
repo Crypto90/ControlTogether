@@ -3,8 +3,8 @@
 //
 // The meeting point (server/meeting-point/psrpt_meet.php) behind a reverse proxy that passes the clients'
 // addresses on: how many rooms one address may open, that a full server lets a room open again once the
-// old ones are swept, that an app without a token finds its place when it restarts, and that the notes of
-// one address do not push out another guest's.
+// old ones are swept, that an app without a token finds its place when it restarts, that a room is kept for
+// its host over a short outage, and that the notes of one address do not push out another guest's.
 // What a host's token is for is in server/meeting-point/selftest.sh, which also runs against a server.
 //
 //   php test/server/meet.test.php
@@ -93,6 +93,19 @@ function opened(string $address, int $count): int
     return $got;
 }
 
+/** Lets $seconds go by for a room: what is in its file, and the file itself, are that much older. */
+function later(string $folder, string $room, int $seconds): void
+{
+    global $work;
+    $file = "$work/$folder/" . hash('sha256', $room) . '.room';
+    $entries = json_decode((string) file_get_contents($file), true);
+    foreach ($entries as $index => $entry) {
+        $entries[$index]['t'] -= $seconds;
+    }
+    file_put_contents($file, json_encode($entries));
+    touch($file, time() - $seconds);
+}
+
 // ------------------------------------------------------------------ rooms for each address
 
 $mine = room();
@@ -154,6 +167,48 @@ $answer = $start('203.0.113.7', str_repeat('c0', 8), note());
 check('from other addresses only one more gets a place', strpos($answer, '|taken 1') !== false, $answer);
 $answer = post('198.51.100.4', $mine, 'g', '');
 check('... and none of them takes the first one\'s', strpos($answer, "|note $notes[3]|note $notes[4]") !== false, $answer);
+
+// ------------------------------------------------------------------ a host with a token that is away for a moment
+
+settings('kept', ['PSRPT_MEET_ROOMS_PER_ADDRESS' => 50, 'PSRPT_MEET_STATS_DIR' => "$work/stats"]);
+$mine = room();
+$token = bin2hex(random_bytes(16));
+$other = bin2hex(random_bytes(16));
+$guests = note();
+post('192.0.2.1', $mine, 'h', note(), $id, $token);
+later('kept', $mine, 40);
+$answer = post('198.51.100.4', $mine, 'g', $guests);
+check('its note goes as before', $answer === 'psrpt-meet 1|poll 3000', $answer);
+$answer = post('203.0.113.7', $mine, 'h', note(), '', $other);
+check('nobody else gets its room', $answer === 'psrpt-meet 1|poll 3000|taken 1', $answer);
+$answer = post('203.0.113.7', $mine, 'h', note());
+check('... nor an app without a token', $answer === 'psrpt-meet 1|poll 3000|taken 1', $answer);
+post('203.0.113.7', room(), 'h', note());
+$answer = (string) file_get_contents("$work/stats/meet-" . gmdate('Y-m-d') . '.json');
+check('it is no session meanwhile', strpos($answer, '"guests":0,"peak":1,') !== false, $answer);
+$answer = post('198.51.100.20', $mine, 'h', note(), '', $token);
+check('it finds its room and its guest again, from another address too', $answer === "psrpt-meet 1|poll 3000|note $guests", $answer);
+later('kept', $mine, 100);
+for ($i = 0; $i < 300; $i++) {
+    post('198.51.100.4', room(), 'g', ''); // now and then old rooms are swept
+}
+$answer = post('203.0.113.7', $mine, 'h', note(), '', $other);
+check('the sweep leaves the room to it', strpos($answer, '|taken 1') !== false, $answer);
+$answer = post('198.51.100.20', $mine, 'h', note(), $id, $other);
+check('the app started anew without its token, at the same address: it gets the room', $answer === 'psrpt-meet 1|poll 3000', $answer);
+$answer = post('192.0.2.1', $mine, 'h', note(), '', $token);
+check('... which is its own from then on', strpos($answer, '|taken 1') !== false, $answer);
+post('198.51.100.20', $mine, 'h', '', $id, $other);
+check('a host takes its note away', post('198.51.100.4', $mine, 'g', '') === 'psrpt-meet 1|poll 3000');
+$answer = post('203.0.113.7', $mine, 'h', note());
+check('... and keeps the room as long', strpos($answer, '|taken 1') !== false, $answer);
+later('kept', $mine, 601);
+$answer = post('203.0.113.7', $mine, 'h', note());
+check('after ten minutes it is anybody\'s', $answer === 'psrpt-meet 1|poll 3000', $answer);
+settings('kept-full', ['PSRPT_MEET_MAX_ROOMS' => 1]);
+post('192.0.2.1', $mine, 'h', note(), $id, $token);
+later('kept-full', $mine, 100);
+check('a full server keeps no room for who is away', opened('203.0.113.7', 1) === 1);
 
 // ------------------------------------------------------------------ guests' notes
 
