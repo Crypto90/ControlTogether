@@ -40,8 +40,9 @@ for 60 seconds goes, with everything in it.
 
 Settings go in `psrpt_queue.config.php` next to it (`<?php return ['PSRPT_QUEUE_DIR' => '/var/lib/psrpt-queue'];`)
 or as environment variables; the top of the file lists them all: `PSRPT_QUEUE_MAX` (queues at once, 200),
-`PSRPT_QUEUE_PER_ADDRESS` (queues one address may have open at once, 5; 0 for no limit), `PSRPT_QUEUE_MAX_ENTRIES` (viewers in one line, 300), `PSRPT_QUEUE_JOINS_PER_HOUR` (new places one
-address may take in an hour, 30), `PSRPT_QUEUE_ORIGINS` (pages that may use it from a browser),
+`PSRPT_QUEUE_PER_ADDRESS` (queues one address may have open at once, 5; 0 for no limit; of an IPv6 address the
+first 64 bits count, and four times as many queues for the first 48), `PSRPT_QUEUE_MAX_ENTRIES` (viewers in
+one line, 300), `PSRPT_QUEUE_JOINS_PER_HOUR` (new places one address may take in an hour, 30), `PSRPT_QUEUE_ORIGINS` (pages that may use it from a browser),
 `PSRPT_QUEUE_CORS`, `PSRPT_QUEUE_CLIENT_HEADER`.
 
 Behind a reverse proxy that does not pass the client's address on as the connection's own, name its header
@@ -79,7 +80,7 @@ A viewer's `poll` gets only its own entry, the ticket only while it is called. `
 Names as viewers typed them or as the streamer's app proved them from its chat, the codes, the
 streamer's word, and when each viewer was last heard (a file's time). No addresses: the limit of new
 places per address counts under a keyed hash of the address that changes every day, kept for an hour,
-and the limit of open queues under the same hash, kept with the queue.
+and the limit of open queues under one that is kept with the queue and goes with it.
 A ticket only works once, for the streamer's room, for a minute; the invite leads through the
 streamer's relay.
 

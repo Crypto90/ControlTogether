@@ -26,7 +26,7 @@ fclose($socket);
 $port = (int) substr((string) strrchr($name, ':'), 1);
 $log = $work . '/server.log';
 $process = proc_open([PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_reporting=-1', '-S', '127.0.0.1:' . $port, '-t', $work . '/site'],
-    [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, null, ['PSRPT_QUEUE_DIR' => ''] + getenv());
+    [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, null, ['PSRPT_QUEUE_DIR' => '', 'PHP_CLI_SERVER_WORKERS' => '16'] + getenv());
 for ($i = 0; $i < 100; $i++) {
     $probe = @fsockopen('127.0.0.1', $port, $errno, $error, 0.2);
     if ($probe) {
@@ -217,6 +217,39 @@ check('a closed one makes room for another', ($open(8, '203.0.113.7')['ok'] ?? f
 check('all of them taken by streamers that are here', ($open(30, '198.51.100.9')['ok'] ?? false) === true && ($open(31, '198.51.100.10')['code'] ?? '') === 'full');
 $kept = (string) implode('', array_map('file_get_contents', glob("$work/per-address/q-*/queue.json") ?: []));
 check('no address in what is kept', $kept !== '' && strpos($kept, '203.0.113.7') === false && strpos($kept, '2001:db8') === false);
+
+$config('network', 50);
+$answers = [];
+for ($i = 0; $i < 16; $i++) {
+    $answers[] = $open($i, sprintf('2001:db8:1:%x::1', $i))['code'] ?? 'ok';
+}
+check('many networks of one connection have four times as many', array_count_values($answers) === ['ok' => 12, 'rate_limited' => 4], $answers);
+check('... and another connection its own', ($open(40, '2001:db8:2::1')['ok'] ?? false) === true);
+
+// Many opened at the same moment by one address, on a server with many others' queues
+$config('burst', 200);
+$long = str_repeat('x', 60000);
+for ($i = 0; $i < 100; $i++) {
+    $folder = "$work/burst/q-" . hash('sha256', 'queue ' . sprintf('%016x', 1000 + $i));
+    mkdir($folder, 0700, true);
+    file_put_contents($folder . '/queue.json', json_encode(['token' => 'x', 't' => time(), 'state' => ['title' => $long]]));
+}
+/** Opens with these queues and tokens, all at once: how many the server took. */
+$at_once = function (array $opens) use ($port, $state): int {
+    $sockets = [];
+    foreach ($opens as [$n, $token]) {
+        $body = http_build_query(['v' => '1', 'action' => 'open', 'queue' => sprintf('%016x', $n), 'token' => $token, 'state' => $state()]);
+        $socket = stream_socket_client('tcp://127.0.0.1:' . $port, $errno, $error, 10);
+        fwrite($socket, "POST /psrpt_queue.php HTTP/1.0\r\nHost: 127.0.0.1\r\nX-Real-IP: 203.0.113.7\r\nContent-Type: application/x-www-form-urlencoded\r\n"
+            . 'Content-Length: ' . strlen($body) . "\r\n\r\n" . $body);
+        $sockets[] = $socket;
+    }
+    return count(array_filter($sockets, fn($socket) => strpos((string) stream_get_contents($socket), '"ok":true') !== false));
+};
+$taken = $at_once(array_map(fn(int $n): array => [500, str_repeat(dechex($n), 32)], range(0, 15)));
+check('one queue opened with many tokens at the same moment is the first one\'s', $taken === 1, $taken);
+$taken = $at_once(array_map(fn(int $n): array => [$n, str_repeat('d', 32)], range(0, 31)));
+check('many at the same moment are counted one by one', $taken === 2, $taken);
 
 // Streamers that ended without a word (a crash): swept before anybody is told that it is full
 $config('dead', 20);
