@@ -356,7 +356,7 @@ let settingsPages: [SettingsPageDef] = [
     .init(key: "twitch", group: "Play Together", title: "Twitch", icon: "people",
           text: "Log in with your Twitch channel to show alerts for follows, subs, bits, raids, channel points and more, in your stream. The app talks to Twitch directly."),
     .init(key: "chat", group: "Play Together", title: "Chat", icon: "chat",
-          text: "Everything your viewers write, from all places you stream to, in one chat. Each message carries the sign of its platform."),
+          text: "What your viewers write, in one chat. Each message carries the sign of its platform."),
     .init(key: "alerts", group: "Play Together", title: "Alerts", icon: "heart",
           text: "A card over your stream for every follow, sub, cheer, raid, channel point reward and more, one after the other, with a sound. Log in under Twitch; Test shows each one without it, and you hear it here."),
     .init(key: "actions", group: "Play Together", title: "Viewer actions", icon: "gamepad",

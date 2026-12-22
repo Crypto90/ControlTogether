@@ -209,7 +209,7 @@ export function leading(o) {
     else if (w.do === 'test') testChat();
   });
   function testChat() {
-    samples(Date.now()).forEach((m, i) => setTimeout(() => {
+    samples(Date.now(), ['twitch']).forEach((m, i) => setTimeout(() => {
       const id = `s${chat.number()}`;
       chat.take({ add: Object.assign({}, m, { id, key: `${m.from}:${id}` }) });
       // Not left among the real ones

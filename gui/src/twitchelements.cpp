@@ -237,7 +237,7 @@ QVariantList TwitchElements::elements() const
 	add("charity", tr("Charity"), tr("Raised so far and the target"));
 	add("adbreak", tr("Ad break"), tr("Countdown, and when you are back"));
 	add("recent", tr("Recent events"), tr("The last events in one line"));
-	add("chat", tr("Chat"), tr("What your viewers write on Twitch, YouTube and TikTok, on the game picture"));
+	add("chat", tr("Chat"), tr("What your viewers write, on the game picture"));
 	return list;
 }
 
@@ -283,7 +283,7 @@ QVariantMap TwitchElements::sample() const
 	QVariantList chat;
 	chat << QVariantMap { { "id", "s1" }, { "from", "twitch" }, { "name", "kirobyte" }, { "color", "#FF7F50" }, { "text", tr("that dodge was clean") }, { "badges", QStringList { "sub" } } }
 		<< QVariantMap { { "id", "s2" }, { "from", "tiktok" }, { "name", "luna_plays" }, { "color", "#1E90FF" }, { "text", tr("first time here, love the co-op setup!") }, { "badges", QStringList() } }
-		<< QVariantMap { { "id", "s3" }, { "from", "youtube" }, { "name", "sunny_k" }, { "color", "#DAA520" }, { "text", tr("do the jump again") }, { "badges", QStringList { "sub", "bits" } } }
+		<< QVariantMap { { "id", "s3" }, { "from", "twitch" }, { "name", "sunny_k" }, { "color", "#DAA520" }, { "text", tr("do the jump again") }, { "badges", QStringList { "sub", "bits" } } }
 		<< QVariantMap { { "id", "s4" }, { "from", "twitch" }, { "name", "modbot" }, { "color", "#34D399" }, { "text", tr("Welcome luna_plays! Be nice, have fun.") }, { "badges", QStringList { "mod" } } }
 		<< QVariantMap { { "id", "s5" }, { "from", "tiktok" }, { "name", "pixelwolf" }, { "color", "#FF69B4" }, { "text", tr("Mia carrying this run") }, { "badges", QStringList { "sub" } } };
 	d["chat"] = chat;

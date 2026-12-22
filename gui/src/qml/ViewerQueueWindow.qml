@@ -399,7 +399,7 @@ Window {
                         color: C.Theme.textDim
                         text: (win.q.roomLink ? qsTr("Your room link leads to the queue while it is on; the stream shows it with a QR code for phones.")
                                               : qsTr("Without a room link of your own (a membership) the link is a long one; the stream shows it with a QR code for phones."))
-                              + " " + qsTr("Viewers type !join and the code their page shows in your chat, on Twitch, YouTube or TikTok: that proves their name.")
+                              + " " + qsTr("Viewers type !join and the code their page shows in your chat, on Twitch or, with TikNova, on TikTok: that proves their name.")
                     }
 
                     // ------------------------------------------------ for everybody

@@ -59,7 +59,7 @@ function data(now) {
             { key: "s2", from: "tiktok", kind: "say", name: "luna_plays", color: "#5FBFFF", text: "first time here, love the co-op setup!", badges: [] },
             { key: "s3", from: "twitch", kind: "say", name: "sunny_k", color: "#DAA520", text: "do the jump again", badges: ["sub", "bits"] },
             { key: "s4", from: "tiktok", kind: "gift", what: "sent a Rose x5", name: "sam_on_tour", color: "#FF69B4", text: "", badges: [] },
-            { key: "s5", from: "youtube", kind: "say", name: "Theo Brandt", color: "#C79BFF", text: "Mia carrying this run", badges: ["mod"] }
+            { key: "s5", from: "twitch", kind: "say", name: "Theo Brandt", color: "#C79BFF", text: "Mia carrying this run", badges: ["mod"] }
         ]
     };
 }
