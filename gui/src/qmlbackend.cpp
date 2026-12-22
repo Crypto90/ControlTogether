@@ -2522,9 +2522,13 @@ void QmlBackend::clearCookies(QQuickWebEngineProfile *profile)
 QQuickWebEngineProfile *QmlBackend::webSourcesProfile()
 {
     if (!web_sources_profile) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+        web_sources_profile = new QQuickWebEngineProfile(QStringLiteral("browser-sources"), this);
+#else
         web_sources_profile = new QQuickWebEngineProfile(this);
         web_sources_profile->setStorageName(QStringLiteral("browser-sources"));
         web_sources_profile->setOffTheRecord(false);
+#endif
     }
     return web_sources_profile;
 }
