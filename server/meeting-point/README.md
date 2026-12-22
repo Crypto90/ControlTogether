@@ -84,7 +84,10 @@ nobody else has:
   want to join. The app says so to its host, who can make a new invite.
 - A host of an older app (no token) is not pushed out either, and nobody has the
   room to themselves while such a host is there first. A second host still finds a
-  place next to it, as before (it may be the same one, restarted), a third does not.
+  place next to it, as before, a third does not. When the older app restarts, its new
+  note takes the place of its old one, which came from the same address (told by the
+  hash below; from another address, or behind a proxy nobody has named, a second start
+  within half a minute may have to wait that long).
 - The host keeps its token over restarts, so that it finds its room its own.
 
 What this does not do: a guest cannot tell the host from somebody else with the
@@ -182,9 +185,9 @@ The files are not removed; one takes under 100 bytes.
 - The notes are sealed with a key derived from the invite; the script cannot
   open them. The room name is derived from the invite's key in one direction
   only and is of no use for joining.
-- For the limits: how many rooms an address opened in these ten minutes, and next
-  to a guest's note, under a keyed hash of the address that changes every day. Of a
-  host's token only a hash.
+- For the limits, and for an older app that restarts: how many rooms an address
+  opened in these ten minutes, and next to each note, under a keyed hash of the address
+  that changes every day. Of a host's token only a hash.
 - Like any web server it sees the IP address a request comes from, and the web
   server in front of it may log that as it logs everything else.
 - It cannot join a session, and it cannot make anybody send packets anywhere:

@@ -50,8 +50,8 @@ const PSRPT_MEET_POLL_MS = 3000;
 /** Sessions that can have notes here at the same time. One uses a few hundred bytes, at most 12 KB. */
 const PSRPT_MEET_MAX_ROOMS = 5000;
 /**
- * Hosts per room (there is one; a second slot covers an older app that restarted, whose token nobody knows),
- * the notes of each (its own, and its answers to browsers), and guests' notes.
+ * Hosts per room (there is one; a second slot covers an older app that restarted at another address), the
+ * notes of each (its own, and its answers to browsers), and guests' notes.
  */
 const PSRPT_MEET_MAX_HOSTS = 2;
 const PSRPT_MEET_HOST_NOTES = 2;
@@ -534,6 +534,8 @@ if (is_string($raw) && $raw !== '') {
 // For the day's count: whether a host was here already, and this guest
 $had_host = (bool) $hosts;
 $was_here = in_array($id, array_column($guests, 'id'), true);
+// Who left a note, as a hash of the address it came from
+$by = substr($client[0] ?? '', 0, 16);
 
 $lines = ['poll ' . $poll];
 $taken = false;
@@ -549,6 +551,13 @@ if ($role === 'h') {
         if ($token === '' && $entry['host'] === $entry['id'] && psrpt_meet_next_id($entry['id']) === $id) {
             $host = $entry['id'];
         }
+    }
+    // An app without a token that restarted comes under another id: its new note takes the place of the
+    // old ones without a token from the same address
+    if ($token === '' && $note !== '' && $by !== '') {
+        $hosts = array_values(array_filter($hosts, function (array $entry) use ($host, $by): bool {
+            return $entry['host'] === $host || strlen($entry['host']) > 16 || ($entry['by'] ?? '') !== $by;
+        }));
     }
     $mine = [];
     $others = [];
@@ -571,7 +580,7 @@ if ($role === 'h') {
             return $entry['id'] !== $id; // replaced below
         }));
         if ($note !== '') {
-            $mine[] = ['id' => $id, 'role' => 'h', 'note' => $note, 't' => $now, 'host' => $host];
+            $mine[] = ['id' => $id, 'role' => 'h', 'note' => $note, 't' => $now, 'by' => $by, 'host' => $host];
         }
         $mine = array_slice($mine, -PSRPT_MEET_HOST_NOTES);
         foreach ($mine as $index => $entry) {
@@ -588,7 +597,7 @@ if ($role === 'h') {
         return $entry['id'] !== $id; // replaced below
     }));
     if ($note !== '') {
-        $guests[] = ['id' => $id, 'role' => 'g', 'note' => $note, 't' => $now, 'by' => substr($client[0] ?? '', 0, 16)];
+        $guests[] = ['id' => $id, 'role' => 'g', 'note' => $note, 't' => $now, 'by' => $by];
     }
     // Never more than a handful: of the address with the most notes the oldest makes room, so that one
     // address cannot push out what others left

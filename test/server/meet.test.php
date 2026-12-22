@@ -3,7 +3,8 @@
 //
 // The meeting point (server/meeting-point/psrpt_meet.php) behind a reverse proxy that passes the clients'
 // addresses on: how many rooms one address may open, that a full server lets a room open again once the
-// old ones are swept, and that the notes of one address do not push out another guest's.
+// old ones are swept, that an app without a token finds its place when it restarts, and that the notes of
+// one address do not push out another guest's.
 // What a host's token is for is in server/meeting-point/selftest.sh, which also runs against a server.
 //
 //   php test/server/meet.test.php
@@ -132,6 +133,27 @@ foreach (glob("$work/full/*.room") ?: [] as $file) {
     touch($file, time() - 100);
 }
 check('old rooms make place', opened('203.0.113.7', 1) === 1);
+
+// ------------------------------------------------------------------ an app without a token that restarts
+
+settings('restarts', ['PSRPT_MEET_ROOMS_PER_ADDRESS' => 50]);
+$mine = room();
+$start = function (string $address, string $id, string $note) use ($mine): string {
+    return post($address, $mine, 'h', $note, $id);
+};
+$notes = [note(), note(), note(), note(), note()];
+foreach ([0, 1, 2, 3] as $i) {
+    $answer = $start('192.0.2.1', str_repeat("a$i", 8), $notes[$i]);
+}
+check('its fourth start in a row finds its place', $answer === 'psrpt-meet 1|poll 3000', $answer);
+$start('192.0.2.1', substr(str_repeat('a3', 8), 0, 15) . '4', $notes[4]);
+$answer = post('198.51.100.4', $mine, 'g', '');
+check('... and guests find its last note only, with its second one', $answer === "psrpt-meet 1|poll 3000|note $notes[3]|note $notes[4]", $answer);
+$start('198.51.100.9', str_repeat('b0', 8), note());
+$answer = $start('203.0.113.7', str_repeat('c0', 8), note());
+check('from other addresses only one more gets a place', strpos($answer, '|taken 1') !== false, $answer);
+$answer = post('198.51.100.4', $mine, 'g', '');
+check('... and none of them takes the first one\'s', strpos($answer, "|note $notes[3]|note $notes[4]") !== false, $answer);
 
 // ------------------------------------------------------------------ guests' notes
 
