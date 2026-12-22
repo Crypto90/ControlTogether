@@ -1892,6 +1892,130 @@ static void Feed(bool on, size_t size = 400)
 	upright_feeder.Start(size);
 }
 
+static std::string Base64(const std::vector<int16_t> &pcm)
+{
+	static const char *kChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	const uint8_t *data = reinterpret_cast<const uint8_t *>(pcm.data());
+	const size_t size = pcm.size() * 2;
+	std::string out;
+	for(size_t i = 0; i < size; i += 3)
+	{
+		const uint32_t v = static_cast<uint32_t>(data[i] << 16 | (i + 1 < size ? data[i + 1] << 8 : 0) | (i + 2 < size ? data[i + 2] : 0));
+		out += {kChars[v >> 18], kChars[v >> 12 & 63], i + 1 < size ? kChars[v >> 6 & 63] : '=', i + 2 < size ? kChars[v & 63] : '='};
+	}
+	return out;
+}
+
+/** A piece of a page's sound as web/js/live/pagesound.js says it. */
+static std::string Piece(const std::string &tap, int rate, const std::vector<int16_t> &pcm)
+{
+	return "ctpage1|s|" + tap + "|" + std::to_string(rate) + "|" + std::to_string(pcm.size() / 2) + "|" + Base64(pcm);
+}
+
+static int Say(const char *source, const std::string &message, float gain = 1.0f, unsigned shapes = 3, bool here = false)
+{
+	return ct_live_page(source, message.data(), message.size(), gain, shapes, here);
+}
+
+/** How strong a tone is in stereo sound at 48 kHz, 0..1 of full (one bin of a Fourier transform). */
+static double Tone(const std::vector<int16_t> &pcm, double hz)
+{
+	double re = 0, im = 0;
+	const size_t n = pcm.size() / 2;
+	for(size_t i = 0; i < n; i++)
+	{
+		const double w = 0.5 - 0.5 * std::cos(2 * M_PI * i / n), v = pcm[i * 2] / 32768.0 * w;
+		re += v * std::cos(2 * M_PI * hz * i / 48000);
+		im += v * std::sin(2 * M_PI * hz * i / 48000);
+	}
+	return n ? std::sqrt(re * re + im * im) / n * 4 : 0;
+}
+
+/** What a page says that is not a piece of its sound: the cases of the desktop's test/websources.cpp. */
+static void TestPageWords()
+{
+	const std::vector<int16_t> pcm(512 * 2, 5);
+	CHECK(Say("p", "something else on the console") == CT_LIVE_PAGE_NONE);
+	CHECK(Say("p", Piece("a", 48000, pcm)) == CT_LIVE_PAGE_SOUND);
+	CHECK(Say("p", Piece("a", 48000, pcm), 0) == CT_LIVE_PAGE_SOUND);
+	CHECK(Say("", Piece("a", 48000, pcm)) == CT_LIVE_PAGE_NONE);
+	CHECK(Say("p", Piece("abcdefghijklmnopqrstuvwxyz", 48000, pcm)) == CT_LIVE_PAGE_NONE);
+	CHECK(Say("p", Piece("a", 48000, std::vector<int16_t>(16385 * 2, 1))) == CT_LIVE_PAGE_NONE);
+	for(const char *bad : {"", "ctpage1", "ctpage1|", "ctpage1|s", "ctpage1|s|a|48000|512|AAAA", "ctpage1|s|a|1|1|AAAAAA==", "ctpage1|s||48000|1|AAAAAA==",
+			"ctpage1|s|a|48000|-1|", "ctpage1|s|a|48000|99999999|AAAA", "ctpage1|x|1", "ctpage1|s|a|48000|1|AAAAAA=A", "ctpage1|s|a|48000|1|AAAAAAAA",
+			"ctpage1|s|a|48000|1|AA*AAA==", "ctpage1|s|a|48000|1|AAAAAA==|x", "ctpage1|s|a|48000|1|AAAAA|=="})
+		CHECK(Say("p", bad) == CT_LIVE_PAGE_NONE);
+	CHECK(Say("p", "ctpage1|s|a|48000|1|AAAAAA==") == CT_LIVE_PAGE_SOUND);
+	CHECK(Say("p", "ctpage1|d|site") == CT_LIVE_PAGE_DEAF);
+	CHECK(ct_live_page(nullptr, "ctpage1|d|site", 14, 1, 3, 0) == CT_LIVE_PAGE_NONE && ct_live_page("p", nullptr, 14, 1, 3, 0) == CT_LIVE_PAGE_NONE);
+
+	// On this device, without a stream: what comes, at its level; then quiet, and the app may close its output
+	std::vector<int16_t> out(480 * 2);
+	auto pull = [&] { std::fill(out.begin(), out.end(), static_cast<int16_t>(77)); return ct_live_pages_here(out.data(), 480); };
+	CHECK(pull() == 0 && std::all_of(out.begin(), out.end(), [](int16_t v) { return v == 0; }));
+	for(int i = 0; i < 4; i++)
+		CHECK(Say("p", Piece("b", 48000, std::vector<int16_t>(2048 * 2, 4000)), 1.5f, 0, true) == CT_LIVE_PAGE_SOUND);
+	for(int i = 0; i < 17; i++)
+		CHECK(pull() == 1 && std::all_of(out.begin(), out.end(), [](int16_t v) { return std::abs(v - 6000) <= 2; }));
+	for(int i = 0; i < 4; i++)
+		pull();
+	CHECK(pull() == 1 && std::all_of(out.begin(), out.end(), [](int16_t v) { return v == 0; }));
+	CHECK(ct_live_pages_here(nullptr, 10) == 0);
+	std::printf("what a web page says of its sound: done\n");
+}
+
+/** While live to a wide and an upright place: a page's sound goes where it shows, at its pitch and its own rate. */
+static void TestPages()
+{
+	std::atomic<bool> quit{false};
+	auto page = [&](const char *source, int rate, double hz, float gain, unsigned shapes, bool here) {
+		double at = 0;
+		std::vector<int16_t> pcm(2048 * 2);
+		auto next = Clock::now();
+		for(size_t n = 1; !quit; n++)
+		{
+			for(size_t i = 0; i < 2048; i++, at += hz / rate)
+				pcm[i * 2] = pcm[i * 2 + 1] = static_cast<int16_t>(8000 * std::sin(2 * M_PI * at));
+			CHECK(Say(source, Piece("t1", rate, pcm), gain, shapes, here) == CT_LIVE_PAGE_SOUND);
+			std::this_thread::sleep_until(next + std::chrono::microseconds(static_cast<int64_t>(n * 2048 * 1e6 / rate)));
+		}
+	};
+	auto last = [&](bool upright) {
+		std::lock_guard<std::mutex> lock(app.mutex);
+		if(upright)
+			return app.upright;
+		return app.blocks.empty() ? std::vector<int16_t>() : app.blocks.back().pcm;
+	};
+	// 440 Hz from a page at 44.1 kHz on the upright picture alone, twice as loud; 1000 Hz at 48 kHz on both, here too
+	std::thread one([&] { page("goal", 44100, 440, 2.0f, 1u << CT_LIVE_UPRIGHT, false); });
+	std::thread two([&] { page("alerts", 48000, 1000, 1.0f, 3, true); });
+	const double loud = 16000 / 32768.0, plain = 8000 / 32768.0;
+	int good = 0, good_here = 0;
+	const auto from = Clock::now();
+	for(int i = 0; i < 150; i++)
+	{
+		std::this_thread::sleep_until(from + std::chrono::milliseconds(20 * (i + 1)));
+		std::vector<int16_t> out(960 * 2);
+		ct_live_pages_here(out.data(), 960);
+		if(i < 25)
+			continue;
+		good_here += std::abs(Tone(out, 1000) - plain) < 0.05 && Tone(out, 440) < 0.02 ? 1 : 0;
+		const std::vector<int16_t> wide = last(false), upright = last(true);
+		const bool is = std::abs(Tone(wide, 1000) - plain) < 0.05 && Tone(wide, 440) < 0.02 && std::abs(Tone(upright, 1000) - plain) < 0.05
+			&& std::abs(Tone(upright, 440) - loud) < 0.05;
+		good += is ? 1 : 0;
+	}
+	CHECK(good > 115 && good_here > 115);
+	// A page that makes ever new sounds does no harm
+	for(int i = 0; i < 200; i++)
+		Say("many", Piece(std::to_string(i), 48000, std::vector<int16_t>(4096, 0)), 1, 3, true);
+	quit = true;
+	one.join();
+	two.join();
+	CHECK(WaitFor([&] { return Tone(last(true), 440) < 0.001 && Tone(last(false), 1000) < 0.001; }, 3000));
+	std::printf("web pages in the mix, %d and here %d of 125 blocks as they should be: done\n", good, good_here);
+}
+
 static void TestPlaces()
 {
 	Server twitch(nullptr), youtube(nullptr), tiktok(nullptr);
@@ -1949,6 +2073,7 @@ static void TestPlaces()
 		CHECK(MixIs(4000, 4000));
 		feed.Stop();
 	}
+	TestPages();
 
 	// The upright one is taken away: it hears a goodbye, the others do not notice
 	ct_live_remove_place("tiktok");
@@ -2280,6 +2405,7 @@ int main(int argc, char **argv)
 	ct_live_set_callbacks(&cb);
 
 	TestWords();
+	TestPageWords();
 	TestPlain();
 	TestReconnect();
 	TestLateEncoder();

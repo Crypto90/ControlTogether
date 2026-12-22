@@ -474,6 +474,7 @@ export function sourcesPage(o) {
       uprightRow.hidden = s.where !== 'upright' && s.where !== 'both';
       if (!uprightRow.hidden) uprightRow.update('Place on the upright picture', s);
       soundRow.setSubtitle(now.deaf === 'old' ? "This device's web view is too old for it: update Android System WebView in the Play Store."
+        : now.deaf === 'speech' ? 'The voice that reads aloud cannot be taken into the stream on this device.'
         : now.deaf ? 'Some of it cannot be taken into the stream: the site it comes from does not allow that.'
           : s.where === 'screen' ? 'Here on this device.' : s.screen ? 'In the stream where it shows, and here.' : 'In the stream where it shows.');
       volume.querySelector('input').setAttribute('aria-label', `How loud ${called} is`);

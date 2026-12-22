@@ -223,9 +223,9 @@
 //     {type:'paste', id, kind: 'source'}  -> ctLive.pasted(id, 'source', '', text): what was copied, for the page to judge
 //                               (id "": a new source)
 //   app -> livesettings.html
-//     sources({id: {state: ""|"loading"|"ready"|"failed", note, deaf: ""|"site"|"old", title}})  how they go, at each
-//                               change. deaf: some of its sound cannot be had, because of its site, or because this
-//                               device's web view is too old
+//     sources({id: {state: ""|"loading"|"ready"|"failed", note, deaf: ""|"site"|"speech"|"old", title}})  how they go, at each
+//                               change. deaf: some of its sound cannot be had, because of its site, because it is the
+//                               system's voice reading aloud, or because this device's web view is too old
 //     sourceShot(id, base64, type)  a small picture of it as it runs, see-through where it is, about once a second while
 //                               they are looked at
 //     streamShot(picture, base64)  the stream's own picture (JPEG) twice a second while it is drawn, "" when it no longer is

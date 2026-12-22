@@ -33,6 +33,10 @@ constexpr size_t kBlock = 1024;                    // the AAC frame
 constexpr size_t kFifoSamples = kRate;             // one second of sound waits at most
 constexpr size_t kPrimeSamples = kRate * 60 / 1000; // start a part once 60 ms are there
 constexpr size_t kMaxSamples = kRate * 400 / 1000;  // more than this waiting: catch up
+constexpr size_t kMaxPages = 32;                    // sounds of web pages at once: a page that makes ever new ones stops here
+constexpr int64_t kPageQuietUs = 10000000;          // a page's sound that has not come for so long is over
+constexpr int64_t kHereQuietUs = 5000000;           // then this device's output of them is closed
+constexpr int kMaxPageFrames = 16384;               // in one piece of a page's sound
 constexpr int64_t kMaxBacklogMs = 2500;
 /** Asked to stop: what is queued may still go out for this long (as the desktop app, gui/src/livestream.cpp). */
 constexpr int64_t kRestMs = 5000;
@@ -93,13 +97,13 @@ struct Fifo
 	}
 
 	/** Any rate and channel count, to 48 kHz stereo (linear between two samples). */
-	void Write(const int16_t *pcm, size_t frames, int channels, int rate)
+	void Write(const int16_t *pcm, size_t frames, int channels, int rate, float gain = 1.0f)
 	{
 		const double step = static_cast<double>(rate) / kRate;
 		for(size_t i = 0; i < frames; i++)
 		{
-			const float l = pcm[i * channels] / 32768.0f;
-			const float r = channels > 1 ? pcm[i * channels + 1] / 32768.0f : l;
+			const float l = pcm[i * channels] / 32768.0f * gain;
+			const float r = channels > 1 ? pcm[i * channels + 1] / 32768.0f * gain : l;
 			if(rate == kRate)
 			{
 				WriteSample(l, r);
@@ -150,6 +154,88 @@ struct Fifo
 			primed = false; // ran dry: wait for a little reserve again
 	}
 };
+
+/** The sounds of web pages by their names, each a part of its own at its own rate. */
+struct Pages
+{
+	struct Page
+	{
+		Fifo fifo;
+		int64_t at_us = 0;
+	};
+	std::map<std::string, Page> all;
+
+	void Write(const std::string &tap, const int16_t *pcm, size_t frames, int rate, float gain)
+	{
+		const int64_t now = NowUs();
+		for(auto it = all.begin(); it != all.end();)
+			it = now - it->second.at_us > kPageQuietUs ? all.erase(it) : std::next(it);
+		auto it = all.find(tap);
+		if(it == all.end())
+		{
+			if(all.size() >= kMaxPages)
+				return;
+			it = all.emplace(tap, Page()).first;
+			it->second.fifo.Reset(kFifoSamples);
+		}
+		it->second.at_us = now;
+		it->second.fifo.Write(pcm, frames, 2, rate, gain);
+	}
+
+	void MixInto(float *out, size_t count)
+	{
+		for(auto &p : all)
+			p.second.fifo.MixInto(out, count, 1.0f);
+	}
+
+	void Clear()
+	{
+		for(auto &p : all)
+			p.second.fifo.Clear();
+	}
+};
+
+/** Base64 of exactly `size` bytes, as a web page writes it; false for anything else. */
+bool FromBase64(const char *text, size_t length, uint8_t *out, size_t size)
+{
+	if(length != (size + 2) / 3 * 4)
+		return false;
+	auto value = [](char c) {
+		return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1;
+	};
+	const size_t pad = (3 - size % 3) % 3;
+	size_t at = 0;
+	for(size_t i = 0; i < length; i += 4)
+	{
+		uint32_t bits = 0;
+		for(size_t k = 0; k < 4; k++)
+		{
+			const bool filled = i + k >= length - pad;
+			const int v = filled ? (text[i + k] == '=' ? 0 : -1) : value(text[i + k]);
+			if(v < 0)
+				return false;
+			bits = bits << 6 | static_cast<uint32_t>(v);
+		}
+		for(int k = 16; k >= 0 && at < size; k -= 8)
+			out[at++] = static_cast<uint8_t>(bits >> k);
+	}
+	return at == size;
+}
+
+/** What the pages play on this device: also without a stream, pulled by the app's output. */
+struct Here
+{
+	std::mutex mutex;
+	Pages pages;
+	int64_t at_us = 0;
+	std::vector<float> mix;
+};
+
+Here &H()
+{
+	static Here here;
+	return here;
+}
 
 using Body = std::shared_ptr<const std::vector<uint8_t>>;
 
@@ -410,6 +496,8 @@ class Engine
 		Fifo game, own, music, room_music, presses;
 		/** The alerts' sounds, for the places of each shape. */
 		Fifo effects[CT_LIVE_SHAPES];
+		/** The web pages' (ct_live_page()), for the places of each shape. */
+		Pages pages[CT_LIVE_SHAPES];
 		std::map<int, Fifo> voices;
 		std::atomic<int> game_level{100}, voices_level{100}, mic_level{100};
 		std::atomic<bool> voices_on{true}, mic_on{true}, room_allowed{false};
@@ -578,10 +666,12 @@ class Engine
 						if(!wanted[i])
 						{
 							effects[i].Clear(); // nobody hears it: not later either
+							pages[i].Clear();
 							continue;
 						}
 						mix[i] = all;
 						effects[i].MixInto(mix[i].data(), kBlock, 1.0f);
+						pages[i].MixInto(mix[i].data(), kBlock);
 					}
 				}
 				const int64_t time_ms = block * static_cast<int64_t>(kBlock) * 1000 / kRate;
@@ -858,6 +948,19 @@ class Engine
 			}
 		}
 
+		void Page(const std::string &tap, const int16_t *pcm, size_t frames, int rate, float gain, unsigned shapes)
+		{
+			if(!running)
+				return;
+			for(int i = 0; i < CT_LIVE_SHAPES; i++)
+			{
+				if(!(shapes & (1u << i)) || !Uses(i))
+					continue;
+				std::lock_guard<std::mutex> lock(audio_mutex);
+				pages[i].Write(tap, pcm, frames, rate, gain);
+			}
+		}
+
 		bool Start(const ct_live_picture *shapes, int audio_kbps, const char *ca, const ct_live_place *places, size_t count, std::string &why)
 		{
 			std::lock_guard<std::mutex> lock(run_mutex);
@@ -895,6 +998,8 @@ class Engine
 				game.Reset(kFifoSamples);
 				own.Reset(kFifoSamples);
 				voices.clear();
+				for(Pages &p : pages)
+					p.all.clear();
 				// Up to 20 seconds of alert sounds may wait
 				for(Fifo &f : effects)
 				{
@@ -1599,6 +1704,74 @@ size_t ct_live_music_queued(void)
 	auto &e = E();
 	std::lock_guard<std::mutex> lock(e.audio_mutex);
 	return e.music.fill;
+}
+
+int ct_live_page(const char *source, const char *message, size_t size, float gain, unsigned shapes, int here)
+{
+	static const char kMark[] = "ctpage1|";
+	constexpr size_t kMarkSize = sizeof(kMark) - 1;
+	if(!source || !*source || !message || size < kMarkSize || std::memcmp(message, kMark, kMarkSize) != 0)
+		return CT_LIVE_PAGE_NONE;
+	// ctpage1|d|<why>  or  ctpage1|s|<sound>|<rate>|<frames>|<base64>
+	std::vector<std::pair<const char *, size_t>> parts;
+	const char *at = message + kMarkSize, *end = message + size;
+	while(parts.size() < 6)
+	{
+		const char *next = static_cast<const char *>(std::memchr(at, '|', static_cast<size_t>(end - at)));
+		parts.push_back({at, static_cast<size_t>((next ? next : end) - at)});
+		if(!next)
+			break;
+		at = next + 1;
+	}
+	if(parts[0].second != 1)
+		return CT_LIVE_PAGE_NONE;
+	if(*parts[0].first == 'd')
+		return CT_LIVE_PAGE_DEAF;
+	if(*parts[0].first != 's' || parts.size() != 5)
+		return CT_LIVE_PAGE_NONE;
+	auto number = [](const std::pair<const char *, size_t> &p) {
+		int v = 0;
+		for(size_t i = 0; i < p.second; i++)
+		{
+			if(p.first[i] < '0' || p.first[i] > '9' || p.second > 6)
+				return -1;
+			v = v * 10 + (p.first[i] - '0');
+		}
+		return p.second ? v : -1;
+	};
+	const int rate = number(parts[2]), frames = number(parts[3]);
+	if(!parts[1].second || parts[1].second > 24 || rate < 8000 || rate > 384000 || frames < 1 || frames > ctlive::kMaxPageFrames)
+		return CT_LIVE_PAGE_NONE;
+	std::vector<int16_t> pcm(static_cast<size_t>(frames) * 2);
+	// Every device this runs on is little endian, as the page wrote it
+	if(!ctlive::FromBase64(parts[4].first, parts[4].second, reinterpret_cast<uint8_t *>(pcm.data()), pcm.size() * sizeof(int16_t)))
+		return CT_LIVE_PAGE_NONE;
+	if(!(gain > 0.0f))
+		return CT_LIVE_PAGE_SOUND;
+	gain = std::min(gain, 2.0f);
+	const std::string tap = std::string(source) + "/" + std::string(parts[1].first, parts[1].second);
+	E().Page(tap, pcm.data(), static_cast<size_t>(frames), rate, gain, shapes);
+	if(here)
+	{
+		ctlive::Here &h = ctlive::H();
+		std::lock_guard<std::mutex> lock(h.mutex);
+		h.pages.Write(tap, pcm.data(), static_cast<size_t>(frames), rate, gain);
+		h.at_us = ctlive::NowUs();
+	}
+	return CT_LIVE_PAGE_SOUND;
+}
+
+int ct_live_pages_here(int16_t *pcm, size_t frames)
+{
+	if(!pcm || !frames)
+		return 0;
+	ctlive::Here &h = ctlive::H();
+	std::lock_guard<std::mutex> lock(h.mutex);
+	h.mix.assign(frames * 2, 0.0f);
+	h.pages.MixInto(h.mix.data(), frames);
+	for(size_t i = 0; i < frames * 2; i++)
+		pcm[i] = static_cast<int16_t>(std::clamp(h.mix[i], -1.0f, 1.0f) * 32767.0f);
+	return ctlive::NowUs() - h.at_us < ctlive::kHereQuietUs ? 1 : 0;
 }
 
 void ct_live_set_levels(int game_percent, int voices_percent, int mic_percent)
