@@ -463,5 +463,7 @@ may stream belongs there. Settings: `scenes/music_<scene>_on`, `_volume`, `_sour
 - `gui/res/overlay/scene.html`, `scene.css`, `scene.js`: the scenes for OBS, served by
   `OverlayServer` with `/scene/data`, `/scene/qr.svg`, `/scene/game.jpg`, `/scene/logo.svg`
   and the font; live data comes as the `scene` event of `/events?scene=1`. Names and texts
-  only ever go in as text, never as HTML.
+  only ever go in as text, never as HTML. The server answers on this computer only, at
+  `localhost` or `127.0.0.1` with its port, and no other web page that is open there
+  (`gui/include/localhttp.h`, the automation interface's rule).
 - The font is Plus Jakarta Sans (SIL Open Font License, `gui/res/fonts/OFL.txt`).

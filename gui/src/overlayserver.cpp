@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include "overlayserver.h"
+#include "localhttp.h"
 #include "liveemotes.h"
 #include "liveentrances.h"
 #include "skins.h"
@@ -279,13 +280,23 @@ void OverlayServer::OnReadyRead(QTcpSocket *socket)
 			socket->abort();
 		return;
 	}
-	QByteArray request_line = it.value().left(it.value().indexOf("\r\n"));
+	const QByteArray head = it.value().left(end);
+	QByteArray request_line = head.split('\r').value(0);
 	pending.erase(it);
 
 	QList<QByteArray> parts = request_line.split(' ');
 	if(parts.size() < 2)
 	{
 		Respond(socket, 400, "text/plain", "Bad request");
+		return;
+	}
+	// What is here is for OBS and the player's own browser at this address. Its own pages send an Origin only
+	// where they change something
+	const QHash<QByteArray, QByteArray> headers = localhttp::Headers(head);
+	const bool own_page = localhttp::OwnOrigin(headers);
+	if(!localhttp::OwnHost(headers, server.serverPort()) || (headers.contains("origin") && !own_page))
+	{
+		Respond(socket, 403, "text/plain", "Only this overlay's own address is answered");
 		return;
 	}
 	QString target = QString::fromUtf8(parts[1]);
@@ -296,7 +307,7 @@ void OverlayServer::OnReadyRead(QTcpSocket *socket)
 		query = target.mid(query_at + 1);
 		target.truncate(query_at);
 	}
-	Handle(socket, parts[0], QUrl::fromPercentEncoding(target.toUtf8()), query);
+	Handle(socket, parts[0], QUrl::fromPercentEncoding(target.toUtf8()), query, own_page);
 }
 
 static QByteArray MimeType(const QString &path)
@@ -318,9 +329,10 @@ static QByteArray MimeType(const QString &path)
 	return "application/octet-stream";
 }
 
-void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const QString &path, const QString &query)
+void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const QString &path, const QString &query, bool own_page)
 {
-	if(method != "GET" && method != "HEAD")
+	// What moves the overlay is posted by its own page; everything else is only read
+	if(path == "/layout" ? method != "POST" || !own_page : method != "GET" && method != "HEAD")
 	{
 		Respond(socket, 405, "text/plain", "Method not allowed");
 		return;
@@ -652,7 +664,7 @@ void OverlayServer::ServePad(QTcpSocket *socket, const QString &skin)
 void OverlayServer::Respond(QTcpSocket *socket, int status, const QByteArray &content_type, const QByteArray &body, bool cacheable)
 {
 	QByteArray reason = status == 200 ? "OK" : (status == 204 ? "No Content" : (status == 404 ? "Not Found"
-		: (status == 405 ? "Method Not Allowed" : "Bad Request")));
+		: (status == 405 ? "Method Not Allowed" : (status == 403 ? "Forbidden" : "Bad Request"))));
 	QByteArray head = "HTTP/1.1 " + QByteArray::number(status) + " " + reason + "\r\n"
 		"Content-Type: " + content_type + "\r\n"
 		"Content-Length: " + QByteArray::number(body.size()) + "\r\n"

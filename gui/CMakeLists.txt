@@ -52,6 +52,7 @@ set(SOURCE_FILES
 	include/chatvoice.h
 	src/chatvoice.cpp
 	include/outsideenvironment.h
+	include/localhttp.h
 	include/overlayserver.h
 	src/overlayserver.cpp
 	include/controllermanager.h
@@ -571,6 +572,12 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(automation-test "${CMAKE_SOURCE_DIR}/test/automation.cpp" include/automation.h src/automation.cpp)
 	target_include_directories(automation-test PRIVATE include)
 	target_link_libraries(automation-test Qt::Core Qt::Network)
+	# The OBS overlay's server over real sockets, with stand-ins for the session and the rest (test/overlayserver.cpp)
+	add_executable(overlayserver-test "${CMAKE_SOURCE_DIR}/test/overlayserver.cpp" "${CMAKE_SOURCE_DIR}/test/overlay/streamsession.h"
+		include/overlayserver.h src/overlayserver.cpp include/skins.h src/skins.cpp res/overlay/overlay.qrc)
+	target_include_directories(overlayserver-test BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/test/overlay" include)
+	target_link_libraries(overlayserver-test coplay Qt::Core Qt::Gui Qt::Network Qt::Svg)
+	set_target_properties(overlayserver-test PROPERTIES AUTOMOC ON AUTORCC ON)
 	# Keys from the system while another program is in front (test/globalhotkey.cpp)
 	add_executable(globalhotkey-test "${CMAKE_SOURCE_DIR}/test/globalhotkey.cpp" include/globalhotkey.h src/globalhotkey.cpp)
 	target_include_directories(globalhotkey-test PRIVATE include)

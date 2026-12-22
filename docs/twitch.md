@@ -101,7 +101,7 @@ Places are fractions of a 1920 × 1080 picture (32 from the edges), saved once a
 everywhere: on the game picture (`gui/src/qml/scenes/TwitchLayer.qml` inside `StreamHud.qml`,
 so also in the app's own stream) and on the OBS overlay page (`gui/res/overlay/twitch.js`).
 They are dragged on the game picture (stream menu → Overlays → Arrange, with lines that catch
-the edges of the others) or in the browser (`?edit=1`, saved through `/layout?tw_<id>_x=…`).
+the edges of the others) or in the browser (`?edit=1`, which posts to `/layout?tw_<id>_x=…`).
 The first places (`kElements`, the same in `web/js/live/elements.js`) keep clear of the OBS
 overlay's own cards, the players along the top left and the console's controller at the bottom
 left: a column on the right, chat and hype train on the left between them, the goals and charity

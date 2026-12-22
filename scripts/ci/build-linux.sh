@@ -95,6 +95,8 @@ tail -1 "$TEST_LOG"
 echo "== Local automation tests"
 build_appimage/gui/automation-test
 build_appimage/gui/globalhotkey-test
+echo "== The OBS overlay's server"
+build_appimage/gui/overlayserver-test
 echo "== Look pack tests"
 build_appimage/gui/scenepacks-test
 echo "== What a game computer keeps"

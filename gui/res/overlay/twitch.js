@@ -660,7 +660,7 @@
       pl.x = x;
       pl.y = y;
       // The app keeps it, once for everywhere, and tells every open page
-      fetch(`/layout?tw_${id}_x=${x.toFixed(4)}&tw_${id}_y=${y.toFixed(4)}`, { cache: 'no-store' }).catch(() => {});
+      fetch(`/layout?tw_${id}_x=${x.toFixed(4)}&tw_${id}_y=${y.toFixed(4)}`, { method: 'POST', cache: 'no-store' }).catch(() => {});
     };
     holder.addEventListener('pointerup', drop);
     holder.addEventListener('pointercancel', drop);
