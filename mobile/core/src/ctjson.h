@@ -381,6 +381,63 @@ inline void Write(std::string &out, const Json &v)
 	}
 }
 
+// ---- to make and read some
+
+inline Json Str(std::string s)
+{
+	Json j;
+	j.type = Json::String;
+	j.s = std::move(s);
+	return j;
+}
+
+inline Json Num(double n)
+{
+	Json j;
+	j.type = Json::Number;
+	j.n = n;
+	return j;
+}
+
+inline Json Bool(bool b)
+{
+	Json j;
+	j.type = Json::Bool;
+	j.b = b;
+	return j;
+}
+
+inline Json Obj(std::vector<std::pair<std::string, Json>> o)
+{
+	Json j;
+	j.type = Json::Object;
+	j.o = std::move(o);
+	return j;
+}
+
+inline Json Arr(std::vector<Json> a = {})
+{
+	Json j;
+	j.type = Json::Array;
+	j.a = std::move(a);
+	return j;
+}
+
+inline bool Read(const std::string &text, Json &out) { return Parser(text.data(), text.size()).Document(out); }
+
+inline std::string Text(const Json &j)
+{
+	std::string out;
+	Write(out, j);
+	return out;
+}
+
+inline std::string TextOf(const Json &j, const char *key)
+{
+	const Json *v = j.Get(key);
+	return v && v->type == Json::String ? v->s : std::string();
+}
+
 } // namespace ctjson
 
 #endif // CTJSON_H

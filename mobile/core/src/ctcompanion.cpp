@@ -25,7 +25,7 @@
 #include <thread>
 
 using namespace coplay;
-using ctjson::Json;
+using namespace ctjson;
 
 namespace {
 
@@ -38,61 +38,6 @@ constexpr size_t kPartsWaitAt = 1024 * 1024;
 constexpr double kClockOffMs = 1500;
 /** A code is replaced this long before it ends. */
 constexpr auto kLinkRenew = std::chrono::milliseconds(kCompanionCodeMs - 30000);
-
-Json Str(std::string s)
-{
-	Json j;
-	j.type = Json::String;
-	j.s = std::move(s);
-	return j;
-}
-
-Json Num(double n)
-{
-	Json j;
-	j.type = Json::Number;
-	j.n = n;
-	return j;
-}
-
-Json Bool(bool b)
-{
-	Json j;
-	j.type = Json::Bool;
-	j.b = b;
-	return j;
-}
-
-Json Obj(std::vector<std::pair<std::string, Json>> o)
-{
-	Json j;
-	j.type = Json::Object;
-	j.o = std::move(o);
-	return j;
-}
-
-Json Arr(std::vector<Json> a = {})
-{
-	Json j;
-	j.type = Json::Array;
-	j.a = std::move(a);
-	return j;
-}
-
-bool Read(const std::string &text, Json &out) { return ctjson::Parser(text.data(), text.size()).Document(out); }
-
-std::string Text(const Json &j)
-{
-	std::string out;
-	ctjson::Write(out, j);
-	return out;
-}
-
-std::string TextOf(const Json &j, const char *key)
-{
-	const Json *v = j.Get(key);
-	return v && v->type == Json::String ? v->s : std::string();
-}
 
 /** The clocks in a part: how many of its units pass in a second. */
 double ClockSpeed(const std::string &key)
@@ -782,6 +727,7 @@ void ct_companion_look(ct_companion *c, const char *json)
 		Json now;
 		if(!Read(text, now) || now.type != Json::Object)
 			return;
+		ctcompanion::FromState(now);
 		c->look = std::move(now);
 		c->SendAll();
 	});

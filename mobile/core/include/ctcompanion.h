@@ -90,6 +90,10 @@ void ct_companion_forget(ct_companion *companion, const char *id);
  * person waits for. Only what changed goes out.
  * {"app":{"name","version","device"},"can":[what can be done now],"parts":{name: value or null},
  *  "chat":[the viewers' messages, oldest first, each with its "key"]}
+ * In a room also the state the core gave the app last, whole, and the parts "room" and "queue" with what can
+ * be done there come from it:
+ *  "host" (ct_host's state) or "guest" (ct_session's), "age" (ms since it came), "mutedHere":[slots],
+ *  "link" (the invite to pass on), "eachTheirOwn" (the source gives each player their own controller)
  */
 void ct_companion_look(ct_companion *companion, const char *json);
 /*

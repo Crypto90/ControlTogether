@@ -123,6 +123,7 @@ struct App
 		};
 		std::shared_ptr<Air> way = air;
 		c = ctcompanion::New(kept.c_str(), on, &cb, [way](const coplay::WebConfig &, const coplay::WebGateway::Callbacks &callbacks) {
+			std::lock_guard<std::mutex> lock(way->mutex);
 			way->started++;
 			way->callbacks = callbacks;
 			return std::unique_ptr<coplay::WebGateway>(new Gateway(way));
@@ -148,14 +149,29 @@ struct App
 		const std::string code = at == std::string::npos ? "" : link.substr(at + 3);
 		return code.substr(0, code.find('&'));
 	}
+	coplay::WebGateway::Callbacks Way()
+	{
+		std::lock_guard<std::mutex> lock(air->mutex);
+		return air->callbacks;
+	}
+	int Started()
+	{
+		std::lock_guard<std::mutex> lock(air->mutex);
+		return air->started;
+	}
+	std::string Seen()
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		return seen;
+	}
 	void Say(uint64_t peer, const std::string &text)
 	{
 		const std::string piece = "\x03" + text;
-		air->callbacks.on_message(peer, reinterpret_cast<const uint8_t *>(piece.data()), piece.size());
+		Way().on_message(peer, reinterpret_cast<const uint8_t *>(piece.data()), piece.size());
 	}
 	void Hello(uint64_t peer, const std::string &how, const std::string &with, const std::string &name = "Tablet")
 	{
-		air->callbacks.on_open(peer);
+		Way().on_open(peer);
 		Say(peer, "hello\n1\n" + how + "\n" + with + "\n" + name + "\ntablet");
 		Wait();
 	}
@@ -203,11 +219,11 @@ static void Pairs()
 	App a;
 	a.Start();
 	// Nobody is asked for while no device is known; the room's key is there to keep
-	CHECK(a.air->started == 0 && a.Of("problem") == "\"\"" && a.Of("link") == "\"\"" && a.Of("devices") == "[]" && !a.kept.empty());
+	CHECK(a.Started() == 0 && a.Of("problem") == "\"\"" && a.Of("link") == "\"\"" && a.Of("devices") == "[]" && !a.kept.empty());
 	const std::string room = Text(Read(a.kept).Get("room"));
 	ct_companion_pairing(a.c, 1);
 	Wait();
-	CHECK(a.air->started == 1 && a.Of("link").rfind("\"https://play.test/companion/#", 0) == 0 && a.Of("link").find("&stun=off") != std::string::npos);
+	CHECK(a.Started() == 1 && a.Of("link").rfind("\"https://play.test/companion/#", 0) == 0 && a.Of("link").find("&stun=off") != std::string::npos);
 	const std::string first = a.Code();
 	a.Hello(1, "code", first, "Mika's tablet");
 	CHECK(a.Of("asking") == R"({"name":"Mika's tablet","kind":"tablet"})");
@@ -228,9 +244,9 @@ static void Pairs()
 	// The app starts again: the device comes by itself, and what it is called and may do stayed
 	ct_companion_rename(a.c, a.Id(0).c_str(), "  Beside the couch \n");
 	Wait();
-	const int before = a.air->started;
+	const int before = a.Started();
 	a.Start();
-	CHECK(a.air->started == before + 1);
+	CHECK(a.Started() == before + 1);
 	a.Hello(4, "token", token);
 	CHECK(a.Of("here") == "1" && Text(a.Device(0).Get("name")) == "\"Beside the couch\"");
 	a.Hello(5, "token", "wrong");
@@ -240,12 +256,12 @@ static void Pairs()
 	ct_companion_set_on(a.c, 0);
 	Wait();
 	CHECK(a.Of("here") == "0" && a.Of("on") == "false");
-	const int off = a.air->started;
+	const int off = a.Started();
 	a.Start(false);
-	CHECK(a.air->started == off);
+	CHECK(a.Started() == off);
 	ct_companion_set_on(a.c, 1);
 	Wait();
-	CHECK(a.air->started == off + 1);
+	CHECK(a.Started() == off + 1);
 	a.Hello(6, "token", token);
 	CHECK(a.Of("here") == "1");
 	ct_companion_forget(a.c, a.Id(0).c_str());
@@ -304,10 +320,10 @@ static void Tells()
 	// Pictures only for who looks, and not while the way is full
 	ct_companion_picture(a.c, "shots", "shot.wide", "data:0");
 	Wait();
-	CHECK(!a.Parts(1).count("shot.wide") && a.seen.empty());
+	CHECK(!a.Parts(1).count("shot.wide") && a.Seen().empty());
 	a.Say(1, R"({"t":"see","parts":["shots","no such"]})");
 	Wait();
-	CHECK(a.seen == "shots" && Text(&(one = a.Parts(1))["shot.wide"]) == "\"data:0\"");
+	CHECK(a.Seen() == "shots" && Text(&(one = a.Parts(1))["shot.wide"]) == "\"data:0\"");
 	CHECK(!a.Parts(2).count("shot.wide"));
 	{
 		std::lock_guard<std::mutex> lock(a.air->mutex);
@@ -324,9 +340,9 @@ static void Tells()
 	ct_companion_look(a.c, R"({"app":{},"can":[],"parts":{},"chat":[{"key":"b","text":"hi"}]})");
 	Wait();
 	CHECK(Text(&(one = a.Parts(1))["shot.wide"]) == "\"data:2\"");
-	a.air->callbacks.on_closed(1);
+	a.Way().on_closed(1);
 	Wait();
-	CHECK(a.seen.empty() && a.Of("here") == "1");
+	CHECK(a.Seen().empty() && a.Of("here") == "1");
 }
 
 static void Presses()
@@ -367,11 +383,60 @@ static void Presses()
 		&& ct_companion_needs("never heard of") == CT_COMPANION_EVERYTHING);
 }
 
+/** The parts made of the state the core gives the app. */
+static void States()
+{
+	auto from = [](const std::string &text) {
+		Json j = Read(text);
+		CHECK(j.type == Json::Object);
+		ctcompanion::FromState(j);
+		return j;
+	};
+	auto part = [](const Json &j, const char *name) { return *j.Get("parts")->Get(name); };
+	// Nobody plays together
+	Json j = from(R"({"can":["volume"],"parts":{"sound":[]}})");
+	CHECK(part(j, "room").type == Json::Null && part(j, "queue").type == Json::Null && Text(j.Get("can")) == R"(["volume"])");
+
+	j = from(R"({"can":["clip"],"parts":{},"age":500,"mutedHere":[2],"link":"https://x/#k","eachTheirOwn":true,"host":{"you":0,"mode":"turns","locked":true,"policy":1,
+		"maxGuests":7,"code":"1234 5678 9012","control":{"policy":"turns","holder":2,"next":-1,"turnMs":60000,"leftMs":30000,"paused":false},
+		"players":[{"slot":0,"name":"Mika","host":true,"canControl":true,"inControl":false,"media":5},
+			{"slot":2,"name":" ","host":false,"canControl":true,"inControl":true,"web":true,"media":3,"rtt":43,"silenced":true,"camBlocked":true}],
+		"pending":[{"id":"77","name":"Leo","web":false}],
+		"queue":{"on":true,"allowed":true,"link":"https://q","seats":2,"roundLeft":9000,"round":3,"playing":[],
+			"line":[{"id":"a","name":"Ava","code":"SECRET","place":1,"sub":true,"ready":true,"away":false,"ownMic":true}]}}})");
+	const Json room = part(j, "room");
+	CHECK(Text(room.Get("mode")) == "\"one-at-a-time\"" && Text(room.Get("joinPolicy")) == "\"watch-first\"" && Text(room.Get("locked")) == "true");
+	CHECK(Text(room.Get("code")) == "\"1234 5678 9012\"" && Text(room.Get("link")) == "\"https://x/#k\"" && Text(room.Get("eachTheirOwn")) == "true");
+	CHECK(Text(room.Get("control")) == R"({"policy":"turns","holder":2,"next":null,"turnSeconds":60,"leftSeconds":30,"paused":false})");
+	CHECK(room.Get("players")->a.size() == 2 && Text(room.Get("players")->a[0].Get("voice")) == "true" && Text(room.Get("players")->a[0].Get("camera")) == "true");
+	const Json &leo = room.Get("players")->a[1];
+	CHECK(Text(leo.Get("name")) == "\"Player 3\"" && Text(leo.Get("voice")) == "false" && Text(leo.Get("rttMs")) == "40" && Text(leo.Get("mutedHere")) == "true"
+		&& Text(leo.Get("silenced")) == "true" && Text(leo.Get("camBlocked")) == "true");
+	CHECK(Text(room.Get("waiting")) == R"([{"id":"77","name":"Leo","web":false}])");
+	const Json queue = part(j, "queue");
+	CHECK(Text(queue.Get("roundLeft")) == "8500" && Text(queue.Get("line")) == R"([{"id":"a","name":"Ava","place":1,"sub":true,"ready":true,"away":false}])");
+	const std::string can = Text(j.Get("can"));
+	CHECK(can.find("\"kick\"") != std::string::npos && can.find("\"round-over\"") != std::string::npos && can.find("\"clip\"") != std::string::npos);
+
+	// A guest: no invite, the queue only where it is theirs to run, the controller only while they have it
+	const char *guest = R"({"can":[],"parts":{},"guest":{"you":2,"mode":"together","control":{"policy":"pickup","holder":%d,"next":-1,"turnMs":0,"leftMs":0,"mayPass":true,"paused":false},
+		"players":[{"slot":0,"name":"Mika","host":true,"media":0},{"slot":2,"name":"Nova","media":1}],"queue":{"on":true,"remote":%s,"line":[],"playing":[]}}})";
+	char text[800];
+	snprintf(text, sizeof(text), guest, 2, "false");
+	j = from(text);
+	CHECK(!part(j, "room").Get("code") && !part(j, "room").Get("link") && Text(part(j, "room").Get("me")) == "2" && part(j, "queue").type == Json::Null);
+	CHECK(Text(part(j, "room").Get("control")->Get("leftSeconds")) == "null" && Text(j.Get("can")) == R"(["say","mic","hear","emote","give","next-turn"])");
+	snprintf(text, sizeof(text), guest, 0, "true");
+	j = from(text);
+	CHECK(Text(part(j, "queue").Get("allowed")) == "true" && Text(j.Get("can")).find("next-turn") == std::string::npos && Text(j.Get("can")).find("queue-set") != std::string::npos);
+}
+
 int main()
 {
 	Pairs();
 	Tells();
 	Presses();
+	States();
 	printf("ctcompanion: %d checks, %d failed\n", checks, failures);
 	return failures ? 1 : 0;
 }

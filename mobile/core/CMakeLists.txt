@@ -144,7 +144,7 @@ target_sources(ctmobile PRIVATE src/ctqueue_internal.h src/ctqueue.cpp)
 target_include_directories(ctmobile PRIVATE "${CTMOBILE_ROOT}/gui/include")
 
 # The companion (include/ctcompanion.h): a phone, a tablet or a second window beside this app (docs/companion.md)
-target_sources(ctmobile PRIVATE include/ctcompanion.h src/ctcompanion_internal.h src/ctjson.h src/ctcompanion.cpp)
+target_sources(ctmobile PRIVATE include/ctcompanion.h src/ctcompanion_internal.h src/ctjson.h src/ctcompanion.cpp src/ctcompanion_state.cpp)
 
 # The room's extras (include/ctroom.h): one's own music to the room, the chat's emoji and link
 # previews, the statistics' compact line. The chat's :shortcodes: are the page's own list
