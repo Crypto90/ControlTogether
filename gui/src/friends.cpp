@@ -1036,7 +1036,9 @@ void FriendsClient::enable()
 {
 	if(enabled)
 		return;
-	if(QFile::exists(QDir(folder).filePath(QStringLiteral("friends.dat"))))
+	// Not while they are being switched off: this device is leaving their card and they are to go, so this is a
+	// new start, as it is once they have gone
+	if(!switching_off && QFile::exists(QDir(folder).filePath(QStringLiteral("friends.dat"))))
 	{
 		// It may only have been for a moment (a password store that was locked): friends that can be
 		// read now are simply on again
@@ -1053,6 +1055,7 @@ void FriendsClient::enable()
 	// A file that could not be read is kept aside, not written over: a key found later still opens it
 	if(!PutAside())
 		return;
+	switching_off = false;
 	fc::Identity id;
 	if(!fc::MakeIdentity(id))
 	{
@@ -1111,6 +1114,7 @@ void FriendsClient::disable()
 		if(*done || generation != now)
 			return;
 		*done = true;
+		switching_off = false;
 		state = QJsonObject();
 		statuses.clear();
 		card_fetched.clear();
@@ -1128,6 +1132,7 @@ void FriendsClient::disable()
 	// Off at once for the player; off the card first, so that friends stop writing to this
 	// device, then everything here goes (after a while at the latest)
 	enabled = false;
+	switching_off = true;
 	emit changed();
 	PublishCard(state.value(QStringLiteral("device")).toObject().value(QStringLiteral("id")).toString(), wipe);
 	QTimer::singleShot(10000, this, wipe);
@@ -5095,6 +5100,7 @@ bool FriendsClient::RestoreFrom(QJsonObject restored)
 	card_fetched.clear();
 	enabled = true;
 	generation++;
+	switching_off = false;
 	problem.clear();
 	Save();
 	PublishCard();

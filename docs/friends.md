@@ -218,7 +218,9 @@ sold, not even to supporters. The friends list shows its card at the top (the pa
   are never written over. A browser and the phone apps offer **Try again** and, after a question,
   **Start new…**, which keeps the old record under another name in the same database until friends
   are switched off there. On a computer **Switch on friends** reads the file once more and keeps one
-  that still cannot be read as `friends-….unreadable` beside the new one.
+  that still cannot be read as `friends-….unreadable` beside the new one. Switched on again while the
+  server is still being told that they are switched off (10 seconds at most), it starts new as well and
+  keeps the old file in the same way.
 - **Read and typing:** "seen" is kept per chat and told to the others in the next message or status;
   no typing indicators (they would cost a request each).
 - **What the server still learns:** which inboxes and group boxes exist, how often and how much is

@@ -44,6 +44,8 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QSet>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTimer>
 
@@ -866,6 +868,51 @@ int main(int argc, char **argv)
 		CHECK(aside.size() == 1);
 		QFile kept(QDir(folder).filePath(aside.value(0)));
 		CHECK(kept.open(QIODevice::ReadOnly) && kept.readAll() == last);
+	}
+
+	// ---- switched on again while a slow server is still being told of the switch-off: a new start, which stays
+	{
+		QTcpServer slow;
+		CHECK(slow.listen(QHostAddress::LocalHost));
+		QObject::connect(&slow, &QTcpServer::newConnection, [&slow]() {
+			QTcpSocket *s = slow.nextPendingConnection();
+			QTimer::singleShot(700, s, [s]() {
+				s->readAll();
+				const QByteArray body("{\"v\":1,\"ok\":false,\"code\":\"unknown\"}");
+				s->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+					+ QByteArray::number(body.size()) + "\r\n\r\n" + body);
+				s->disconnectFromHost();
+			});
+		});
+		const QString folder = dir.filePath(QStringLiteral("again"));
+		FriendsClient c;
+		c.SetStorage(folder, QString());
+		c.SetServer(QStringLiteral("http://127.0.0.1:%1/").arg(slow.serverPort()));
+		c.enable();
+		Settle({ &c });
+		const QString first = c.Fingerprint();
+		CHECK(c.Enabled() && !first.isEmpty());
+		c.disable();
+		Spin(100);
+		CHECK(!c.Enabled() && c.Pending() > 0);
+		c.enable();
+		const QString second = c.Fingerprint();
+		CHECK(c.Enabled() && !second.isEmpty() && second != first);
+		// The switch-off has its answers now: it takes nothing of the new ones
+		CHECK(Settle({ &c }));
+		CHECK(c.Enabled() && c.Fingerprint() == second);
+		{
+			FriendsClient read;
+			read.SetStorage(folder, QString());
+			CHECK(read.Enabled() && read.Fingerprint() == second);
+		}
+		CHECK(QDir(folder).entryList({ QStringLiteral("friends-*.unreadable") }, QDir::Files).size() == 1);
+		// Switched off and left alone, they are gone, and what is switched on after that is new as well
+		c.disable();
+		CHECK(Settle({ &c }));
+		CHECK(!QFile::exists(QDir(folder).filePath(QStringLiteral("friends.dat"))) && !QFile::exists(QDir(folder).filePath(QStringLiteral("friends.key"))));
+		c.enable();
+		CHECK(c.Enabled() && c.Fingerprint() != second);
 	}
 
 	// ---- a third device of Alice, linked from the first one (no backup file)

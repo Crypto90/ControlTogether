@@ -475,6 +475,8 @@ class FriendsClient : public QObject
 		int sender_keys_taken = 0;
 		/** Counts up with every switch on or off: a late clean-up never touches a newer identity. */
 		int generation = 0;
+		/** Switched off, and the server is still being told: what is here goes once it knows. */
+		bool switching_off = false;
 		bool link_previews = true;
 		int pending_calls = 0;
 		/** Seconds this computer's clock is behind the server's, once the server said so. */
