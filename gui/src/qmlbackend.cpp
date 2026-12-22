@@ -603,7 +603,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     page_sounds = new PageSounds(this);
     web_sources = new WebSources({ [settings = settings]() { return settings->GetValue(QStringLiteral("sources/list")).toByteArray(); },
         [settings = settings](const QByteArray &list) { settings->SetValue(QStringLiteral("sources/list"), list); } }, this);
-    web_sources->SetSink([this](const WebSources::Piece &p) {
+    web_sources->SetSink([this, settings = settings](const WebSources::Piece &p) {
         if (p.shapes)
             live::Engine::Get().PushPage(p.tap, p.pcm, p.frames, p.rate, p.gain, p.shapes);
         if (p.here)
