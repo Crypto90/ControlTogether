@@ -46,6 +46,9 @@ set(SOURCE_FILES
 	res/resources.qrc
 	res/overlay/overlay.qrc
 	src/clipjs.qrc
+	src/streamchatjs.qrc
+	include/streamchat.h
+	src/streamchat.cpp
 	include/overlayserver.h
 	src/overlayserver.cpp
 	include/controllermanager.h
@@ -678,6 +681,11 @@ if(COPLAY_ENABLE_TESTS)
 	target_include_directories(uprightpicture-test PRIVATE include)
 	target_link_libraries(uprightpicture-test PkgConfig::LIBPLACEBO)
 	set_target_properties(uprightpicture-test PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+	# The merged chat (test/streamchat.cpp): the phones' chat.js in Qt's engine, and TikNova's feed from a server of its own
+	add_executable(streamchat-test "${CMAKE_SOURCE_DIR}/test/streamchat.cpp" include/streamchat.h src/streamchat.cpp src/streamchatjs.qrc)
+	target_include_directories(streamchat-test PRIVATE include)
+	target_link_libraries(streamchat-test Qt::Core Qt::Network Qt::Qml)
+	set_target_properties(streamchat-test PROPERTIES AUTOMOC ON AUTORCC ON)
 	# Browser sources (test/websources.cpp): the list, whose sound goes where, TikNova's overlays from a server of its own
 	add_executable(websources-test "${CMAKE_SOURCE_DIR}/test/websources.cpp" include/websources.h src/websources.cpp)
 	target_include_directories(websources-test PRIVATE include)
