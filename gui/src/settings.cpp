@@ -9,6 +9,8 @@
 #include <QKeySequence>
 #include <QCoreApplication>
 
+#include <filesystem>
+
 #include <chiaki/config.h>
 
 #include <coplay/relay.h>
@@ -310,6 +312,39 @@ Settings::Settings(const QString &conf, QObject *parent) : QObject(parent),
 static bool StaysHere(const QString &key)
 {
 	return key.startsWith(QLatin1String("companion/"));
+}
+
+static QString ProfileStoreName(const QString &profile)
+{
+	return profile.isEmpty() ? QCoreApplication::applicationName()
+		: QStringLiteral("%1-%2").arg(QCoreApplication::applicationName(), profile);
+}
+
+/** Everything in a store, in memory: whatever is written or cleared next may be this very store. */
+static QVariantMap AllOf(const QSettings &store)
+{
+	QVariantMap all;
+	for(const QString &key : store.allKeys())
+		all.insert(key, store.value(key));
+	return all;
+}
+
+/**
+ * Makes a store hold these values and nothing else; false if they could not be written out. It is not
+ * cleared for that: should the app end halfway, what was in it is still there.
+ */
+static bool WriteAll(QSettings &store, const QVariantMap &all)
+{
+	// What goes is taken out first: Windows does not tell names apart by upper and lower case
+	for(const QString &key : store.allKeys())
+	{
+		if(!all.contains(key))
+			store.remove(key);
+	}
+	for(auto i = all.cbegin(); i != all.cend(); ++i)
+		store.setValue(i.key(), i.value());
+	store.sync();
+	return store.status() == QSettings::NoError;
 }
 
 void Settings::ExportSettings(QString filepath)
@@ -2207,10 +2242,17 @@ void Settings::DeleteProfile(QString profile)
 	LoadControllerMappings();
 }
 
-static QString ProfileStoreName(const QString &profile)
+/** Whether two stores of different names are one and the same, both written out. */
+static bool OneStore(const QSettings &a, const QSettings &b)
 {
-	return profile.isEmpty() ? QCoreApplication::applicationName()
-		: QStringLiteral("%1-%2").arg(QCoreApplication::applicationName(), profile);
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+	// The registry and a Mac's disk (as it comes) take names for the same that differ in upper and lower case alone
+	return a.applicationName().normalized(QString::NormalizationForm_C)
+		.compare(b.applicationName().normalized(QString::NormalizationForm_C), Qt::CaseInsensitive) == 0;
+#else
+	std::error_code none;
+	return std::filesystem::equivalent(a.fileName().toStdString(), b.fileName().toStdString(), none);
+#endif
 }
 
 bool Settings::RenameProfile(const QString &from, const QString &to)
@@ -2230,25 +2272,22 @@ bool Settings::RenameProfile(const QString &from, const QString &to)
 		settings.sync();
 	QSettings old_store(QCoreApplication::organizationName(), ProfileStoreName(from));
 	QSettings new_store(QCoreApplication::organizationName(), ProfileStoreName(to));
-	new_store.clear();
-	const QStringList keys = old_store.allKeys();
-	for(const QString &key : keys)
-		new_store.setValue(key, old_store.value(key));
-	new_store.sync();
-	if(new_store.status() != QSettings::NoError)
+	old_store.setFallbacksEnabled(false);
+	new_store.setFallbacksEnabled(false);
+	const bool written = WriteAll(new_store, AllOf(old_store));
+	// "living room" and "Living Room" are one store on Windows and on most Macs: nothing to clear then
+	const bool one = OneStore(old_store, new_store);
+	if(!written)
 	{
-		new_store.clear();
+		if(!one)
+			new_store.clear();
 		return false;
 	}
-	if(in_use)
+	if(!one)
 	{
-		settings.clear();
-		settings.sync();
-	}
-	else
-	{
-		old_store.clear();
-		old_store.sync();
+		QSettings &left = in_use ? settings : old_store;
+		left.clear();
+		left.sync();
 	}
 	profiles[profiles.indexOf(from)] = to;
 	SaveProfiles();
