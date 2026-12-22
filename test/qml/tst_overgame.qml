@@ -347,6 +347,50 @@ Item {
             tryVerify(() => stage.Window.activeFocusItem === stack.currentItem, 1000, "then the page has them");
         }
 
+        function test_protected_picture_note_data() {
+            return [{ tag: "note first" }, { tag: "chat first" }];
+        }
+
+        function test_protected_picture_note(data) {
+            // The note's button has the keys only while the note shows and nothing of the window lies over it
+            const open = () => Array.from(main.data).filter((o) => o && o.opened !== undefined && o.visible).length;
+            Chiaki.wentHome = 0;
+            if (data.tag === "chat first")
+                main.showFriends("");
+            Chiaki.session.cantDisplay = true;
+            wait(400);
+            if (data.tag === "note first") {
+                keyClick(Qt.Key_Return);
+                compare(Chiaki.wentHome, 1, "the note has them");
+                main.showFriends("");
+                wait(300);
+            }
+            Chiaki.session.cantDisplay = false;
+            wait(400);
+            Chiaki.wentHome = 0;
+            keyClick(Qt.Key_Escape);
+            keyClick(Qt.Key_Escape);
+            tryVerify(() => open() === 0, 1000, "the chat had the keys");
+            tryCompare(win, "held", 0);
+            keyClick(Qt.Key_Return);
+            keyClick(Qt.Key_Escape);
+            compare(Chiaki.wentHome, 0, "nothing presses a button that is gone");
+        }
+
+        function test_a_view_on_its_way_out_keeps_no_hold() {
+            // The menu's keys within the change from one session to the next
+            session(true);
+            wait(100);
+            win.menuRequested();
+            tryVerify(() => !stack.busy);
+            wait(300);
+            for (let i = 0; i < 3 && win.held > 0; i++) {
+                keyClick(Qt.Key_Escape);
+                wait(300);
+            }
+            compare(win.held, 0);
+        }
+
         function test_menu_sliding_out_takes_nothing() {
             win.menuRequested();
             tryCompare(win, "held", 1);

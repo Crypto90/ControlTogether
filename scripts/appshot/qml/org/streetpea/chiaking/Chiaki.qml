@@ -9,6 +9,9 @@ import "twitch.js" as Twitch
 // and addresses only (203.0.113.x is the documentation range).
 BackendBase {
     id: chiaki
+    // How often the console was sent to its home screen (test/qml/tst_overgame.qml)
+    property int wentHome: 0
+    function sessionGoHome() { wentHome++; }
     readonly property url people: Qt.resolvedUrl("../../../../data/people/")
     readonly property url rooms: Qt.resolvedUrl("../../../../data/rooms/")
     readonly property url covers: Qt.resolvedUrl("../../../../data/covers/")

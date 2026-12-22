@@ -431,15 +431,24 @@ Item {
         anchors.fill: parent
         opacity: Chiaki.window.hasVideo && Chiaki.session && Chiaki.session.cantDisplay ? 1.0 : 0.0
         visible: opacity
+        // Hidden, its button must not have the keys: a game's Cross would press it
+        enabled: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 250 } }
 
         onVisibleChanged: {
             if (visible) {
                 menuController.close();
-                view.grabInput(goToHomeButton);
+                view.grabInput(null);
             } else {
                 view.releaseInput();
             }
+        }
+        /** Not under a question of the window (Main.qml): that has the keys until it is closed. */
+        readonly property bool takesKeys: visible && !root.asking
+        onTakesKeysChanged: if (takesKeys) Qt.callLater(takeKeys)
+        function takeKeys() {
+            if (takesKeys)
+                goToHomeButton.forceActiveFocus(Qt.TabFocusReason);
         }
 
         Rectangle {
@@ -677,7 +686,12 @@ Item {
         updateSceneInput();
     }
     // Gone after the next session's view is there, it must not take that one's: only what it has still
-    Component.onDestruction: if (lobbyTakesInput) Chiaki.window.setSceneInput(false, false)
+    Component.onDestruction: {
+        if (lobbyTakesInput)
+            Chiaki.window.setSceneInput(false, false);
+        for (; holds > 0; holds--)
+            Chiaki.window.releaseInput();
+    }
 
     /** Nothing lies over the picture, of this view or of the window (Main.qml): what does has the keys until it goes. */
     readonly property bool uncovered: holds === 0 && !root.overGame && !root.cardOpen
