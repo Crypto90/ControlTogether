@@ -1,0 +1,23 @@
+<!doctype html>
+<!--
+  The alerts of the live stream's picture alone, for the phone, tablet and TV apps (mobile/): over the browser
+  sources, which the app draws over live.html. js/live/alertslayer.js makes it, js/live/bridge.js says how it and
+  the app talk. Not linked from the page.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Alerts</title>
+<link rel="stylesheet" href="css/live.css">
+<script type="module" src="js/live/alertslayer.js"></script>
+</head>
+<body class="live-stage">
+<div id="live" class="live-root">
+  <div id="alerts-place" class="live-alerts"><iframe id="alerts" class="live-frame-box" title="Alerts" tabindex="-1"></iframe></div>
+</div>
+</body>
+</html>

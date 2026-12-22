@@ -209,6 +209,37 @@
 //     _clear (true), live/upright_x, _y 50, live/upright_zoom 100; looks/upright {look id: {x, top}},
 //     alerts/<kind>_where "wide" ("upright", "both"): the picture an alert shows on, once live/places has an upright one
 //
+// ---- browser sources: web pages in the stream (since 1.4.4; js/live/sources.js has their rules)
+//   Each page runs in a web view of its own, never in one of these pages: many refuse to be framed, and what they say
+//   must not reach the app. The app makes one per source that is on a picture that is drawn (the stream's wide and
+//   upright, this device's screen, the settings' pictures), at its own size with a clear ground, puts
+//   js/live/pagesound.js into every frame of it before its own scripts, and draws it over live.html's picture; the only
+//   thing it hears of a page is that script's messages (its sound, taken apart by mobile/core ctlive.h, ct_live_page).
+//   Their addresses can hold a secret: never in a log.
+//   livesettings.html -> app
+//     {type:'sources-look', on}  the settings show (or no longer show) the pictures with the pages on them: until then
+//                               those of a picture the stream does not draw run for them, silent
+//     {type:'source-reload', id}  loads it again; for 20 s it is heard here, also where the stream does not run it
+//     {type:'paste', id, kind: 'source'}  -> ctLive.pasted(id, 'source', '', text): what was copied, for the page to judge
+//                               (id "": a new source)
+//   app -> livesettings.html
+//     sources({id: {state: ""|"loading"|"ready"|"failed", note, deaf: ""|"site"|"old", title}})  how they go, at each
+//                               change. deaf: some of its sound cannot be had, because of its site, or because this
+//                               device's web view is too old
+//     sourceShot(id, base64, type)  a small picture of it as it runs, see-through where it is, about once a second while
+//                               they are looked at
+//     streamShot(picture, base64)  the stream's own picture (JPEG) twice a second while it is drawn, "" when it no longer is
+//   the alerts lie over the web pages: while a picture has one, they are drawn by a page of their own
+//     livealertslayer.html, ?shape=upright  posts ready ('alerts-layer') alone
+//     app -> live.html          alertsApart(bool): the layer of this picture is ready (or goes)
+//     live.html -> app -> layer {type:'alerts-layer', up, data, at}: the app calls ctLive.alertsLayer(data, at), unread;
+//                               up: a card shows (it needs a moment to go after that)
+//   settings the app reads as well
+//     sources/list              the sources as the desktop keeps them, JSON text: [{id, address, on, where: "wide"|
+//                               "upright"|"both"|"screen", screen, page: [w, h], wide: [x, y, w, h], upright: [x, y, w,
+//                               h], sound, volume: 0..200, scenes, name, title}]; later ones lie on top. "screen" and
+//                               screen: over the game on this device, at the wide picture's place
+//
 // ---- frames: live.html and livesettings.html hold livescene.html, livealerts.html and livetwitch.html,
 //   the desktop's OBS pages copied at build time into web/live/obs/: gui/res/overlay/{scene,alerts,
 //   twitch}.{js,css}, gui/src/qml/scenes/AlertMotion.js as alertmotion.js, gui/res/twitch/*.svg into

@@ -18,7 +18,8 @@ import { leading } from './lead.js';
 import { following } from './follow.js';
 import { wantPlates } from './setfiles.js';
 import { UprightHud, uprightChoices } from './uprighthud.js';
-import { UPRIGHT_CHAT, UPRIGHT_H, UPRIGHT_TOP, UPRIGHT_W } from './uprightlayout.js';
+import { alertAt, placeAlertCard } from './alertplace.js';
+import { UPRIGHT_H, UPRIGHT_W } from './uprightlayout.js';
 import { Hud } from '../hud.js';
 import { nameplateOf } from '../nameplates.js';
 import { HUD_KEYS, HUD_PRESETS, PresetSettings } from '../presets.js';
@@ -92,7 +93,10 @@ const hub = {
   },
   emit(kind, type, data) {
     for (const fn of this.listeners[kind] || []) fn(type, data);
-    if (kind === 'alerts' && upright) placeAlertSoon();
+    if (kind === 'alerts') {
+      if (upright) placeAlertSoon();
+      alertsLayer();
+    }
   },
   layout() {},
   frameReady() {},
@@ -157,28 +161,37 @@ function layers() {
   placeAlert();
 }
 
-/**
- * The upright picture's alert: at the top of the game, larger than on the wide one (this one is watched on a phone),
- * but never so large that the chat would cover it (UprightStage.qml). Its page is the wide one's, its card in the
- * middle of 1920.
- */
+/** The upright picture's alert, at the top of the game (alertplace.js). */
 function placeAlert() {
   if (!upright || !uhud) return;
-  const sceneUp = source.shown() !== 'game';
-  const at = sceneUp ? { x: UPRIGHT_W / 2, y: UPRIGHT_TOP + 20, w: 860 } : uhud.lay.alert;
-  const from = sceneUp ? 0 : uhud.lay.game.y;
-  alertsPlace.style.top = `${from}px`;
-  const doc = frames.alerts.contentDocument;
-  const card = doc && doc.querySelector('.alert');
-  if (!card) return;
-  const room = UPRIGHT_CHAT - at.y;
-  const scale = Math.max(0.6, Math.min(1.35, at.w / Math.max(1, card.offsetWidth), room / Math.max(1, card.offsetHeight)));
-  frames.alerts.style.transform = `translate(${at.x - 960 * scale}px, ${at.y - from - card.offsetTop * scale}px) scale(${scale})`;
+  placeAlertCard(alertsPlace, frames.alerts, alertAt(uhud.lay, source.shown() !== 'game'));
+  alertsLayer();
 }
 /** The card is there a moment after its data; its font may change its height once more. */
 function placeAlertSoon() {
   for (const ms of [0, 60, 400]) setTimeout(placeAlert, ms);
 }
+
+/** With browser sources on this picture the alerts are a layer of their own above them (alertslayer.js): the app's. */
+let apart = false;
+let layerSent = '';
+function alertsLayer() {
+  if (!apart) return;
+  const data = source.page('alerts') || '{}';
+  const at = upright && uhud ? alertAt(uhud.lay, source.shown() !== 'game') : null;
+  const now = JSON.parse(data);
+  // For how long it is up already is another number each time it is asked
+  const key = JSON.stringify([{ ...now, shownMs: 0 }, at]);
+  if (key === layerSent) return;
+  layerSent = key;
+  post({ type: 'alerts-layer', up: !!(now.current && now.current.kind), data, at });
+}
+on('alertsApart', (is) => {
+  apart = !!is;
+  layerSent = '';
+  alertsPlace.style.visibility = apart ? 'hidden' : 'visible';
+  alertsLayer();
+});
 
 // ------------------------------------------------------------------ the display, as broadcast
 
