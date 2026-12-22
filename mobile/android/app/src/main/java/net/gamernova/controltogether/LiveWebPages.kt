@@ -7,20 +7,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorSpace
-import android.graphics.HardwareRenderer
 import android.graphics.ImageFormat
-import android.graphics.PixelFormat
-import android.graphics.RenderNode
 import android.graphics.drawable.ColorDrawable
-import android.hardware.HardwareBuffer
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.ImageReader
-import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -31,7 +25,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
-import androidx.annotation.RequiresApi
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
@@ -45,10 +38,10 @@ import kotlin.math.roundToInt
  * shows on, and only while one of them is drawn.
  *
  * The web views are on a small screen of their own that nobody sees, one of the page's pixels one of its pixels,
- * whatever this device's own screen is like. Where a page shows (on the stream's pictures, LivePicture.kt, between the
- * stream's page and the alerts; on this device's screen, over the game) a PageSpot draws it, as large as it is there,
- * each time the page drew something new: the web view's own picture on the graphics chip, not a copy of its pixels. The
- * settings get small pictures of them, about one a second. All of it on the main thread, except the sound.
+ * whatever this device's own screen is like. What a page draws becomes one picture on the graphics chip (LivePageFilm.kt),
+ * and where it shows (on the stream's pictures, LivePicture.kt, between the stream's page and the alerts; on this
+ * device's screen, over the game) a PageSpot draws that, as large as it is there. The settings get small pictures of
+ * them, about one a second. All of it on the main thread, except the sound.
  */
 @SuppressLint("StaticFieldLeak") // the application's context
 object LiveWebPages {
@@ -154,11 +147,7 @@ object LiveWebPages {
         looking = on
         shots.clear()
         main.removeCallbacks(shotTick)
-        if (on) main.postDelayed(shotTick, 300) else {
-            trying.clear()
-            still?.close()
-            still = null
-        }
+        if (on) main.postDelayed(shotTick, 300) else trying.clear()
         sync()
     }
 
@@ -213,7 +202,12 @@ object LiveWebPages {
     private fun place() {
         for ((shape, board) in boards) place(board, on(shape))
         screen?.let { if (playing) place(it.pages, LiveSources.Picture.Screen) else it.pages.removeAllViews() }
+        val spots = (boards.values + listOfNotNull(screen?.pages)).flatMap { b -> (0 until b.childCount).map { b.getChildAt(it) as PageSpot } }
+        for (page in running.values) page.shown(max(small(page), spots.filter { it.page === page }.maxOfOrNull { it.scale } ?: 0f))
     }
+
+    /** The size of a page's picture in the settings. */
+    private fun small(page: LiveWebPage) = min(320 / max(1, page.width).toFloat(), 640 / max(1, page.height).toFloat())
 
     private fun place(board: PageBoard, picture: LiveSources.Picture) {
         val unit = board.width.toFloat() / if (picture == LiveSources.Picture.Upright) 1080f else 1920f
@@ -271,11 +265,11 @@ object LiveWebPages {
     /** One page on one picture. */
     @SuppressLint("ViewConstructor")
     private class PageSpot(context: Context, val page: LiveWebPage) : View(context) {
-        private var scale = 1f
+        var scale = 1f
+            private set
         fun at(x: Float, y: Float, scale: Float) {
             translationX = x
             translationY = y
-            if (scale != this.scale) invalidate()
             this.scale = scale
         }
         fun fit() {
@@ -288,10 +282,7 @@ object LiveWebPages {
             layoutParams = p
         }
         override fun onDraw(canvas: Canvas) {
-            if (!canvas.isHardwareAccelerated) return
-            canvas.clipRect(0, 0, width, height)
-            canvas.scale(scale, scale)
-            page.copy(canvas)
+            if (canvas.isHardwareAccelerated) page.paint(canvas, width, height)
         }
     }
 
@@ -334,7 +325,6 @@ object LiveWebPages {
     /** When each was taken last. */
     private val shots = HashMap<String, Long>()
     private val shown = LongArray(LiveNative.SHAPES)
-    private var still: Still? = null
 
     private val shotTick = object : Runnable {
         override fun run() {
@@ -349,74 +339,13 @@ object LiveWebPages {
             // One a turn, the one that waits longest
             val page = running.values.filter { it.state == "ready" && now - (shots[it.id] ?: 0) > 1000 }.minByOrNull { shots[it.id] ?: 0 } ?: return
             shots[page.id] = now
-            val scale = min(Still.WIDTH / page.width.toFloat(), Still.HEIGHT / page.height.toFloat())
-            val w = max(1, (page.width * scale).roundToInt())
-            val h = max(1, (page.height * scale).roundToInt())
-            val done = { b: Bitmap ->
+            val scale = small(page)
+            page.copy(max(1, (page.width * scale).roundToInt()), max(1, (page.height * scale).roundToInt())) { b ->
                 val out = ByteArrayOutputStream()
                 b.compress(Bitmap.CompressFormat.PNG, 100, out)
                 val code = JSONObject.quote(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
                 main.post { if (looking) LiveStream.settingsPage?.call("sourceShot", JSONObject.quote(page.id), code, "\"image/png\"", queue = false) }
-                Unit
             }
-            if (Build.VERSION.SDK_INT >= 29) {
-                (still ?: Still().also { still = it }).take(w, h, { it.scale(scale, scale); page.copy(it) }, done)
-            } else {
-                // Before Android 10 drawn once more by the processor, without what only the graphics chip has (3D, videos)
-                val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                runCatching { Canvas(b).let { it.scale(scale, scale); page.copy(it) } }
-                sound.post { done(b) }
-            }
-        }
-    }
-
-    /** A small picture of what is drawn into it by the graphics chip, clear where nothing is. */
-    private class Still {
-        private var reader: ImageReader? = null
-        private var renderer: HardwareRenderer? = null
-        private var node: RenderNode? = null
-
-        @RequiresApi(29)
-        fun take(w: Int, h: Int, draw: (Canvas) -> Unit, done: (Bitmap) -> Unit) {
-            val n = node ?: RenderNode("still").also { it.setPosition(0, 0, WIDTH, HEIGHT); node = it }
-            val from = reader ?: ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 2,
-                HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT).also { reader = it }
-            from.setOnImageAvailableListener({ r ->
-                runCatching {
-                    r.acquireLatestImage()?.use { image ->
-                        val buffer = image.hardwareBuffer ?: return@use
-                        val all = Bitmap.wrapHardwareBuffer(buffer, ColorSpace.get(ColorSpace.Named.SRGB))
-                        val copy = all?.copy(Bitmap.Config.ARGB_8888, false)
-                        buffer.close()
-                        all?.recycle()
-                        if (copy != null) done(Bitmap.createBitmap(copy, 0, 0, w, h))
-                    }
-                }.onFailure { Log.w("ControlTogether", "live: no picture of a web page: $it") }
-            }, sound)
-            val out = renderer ?: HardwareRenderer().also {
-                it.isOpaque = false
-                it.setSurface(from.surface)
-                it.setContentRoot(n)
-                it.start()
-                renderer = it
-            }
-            val c = n.beginRecording(WIDTH, HEIGHT)
-            c.clipRect(0, 0, w, h)
-            draw(c)
-            n.endRecording()
-            out.createRenderRequest().syncAndDraw()
-        }
-
-        fun close() {
-            if (Build.VERSION.SDK_INT < 29) return
-            renderer?.destroy()
-            node?.discardDisplayList()
-            reader?.close()
-        }
-
-        companion object {
-            const val WIDTH = 320
-            const val HEIGHT = 640
         }
     }
 

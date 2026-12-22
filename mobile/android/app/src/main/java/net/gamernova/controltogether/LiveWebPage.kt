@@ -3,12 +3,15 @@ package net.gamernova.controltogether
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.ClientCertRequest
@@ -36,11 +39,12 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
+import kotlin.concurrent.thread
 
 /**
  * One browser source as it runs (docs/live-streaming.md): any web page at its own size in a web view, clear where the
  * page is, as the desktop's gui/src/qml/scenes/WebPage.qml and WebPageEngine.qml. It is on the pages' own screen that
- * nobody sees (LiveWebPages.kt), whose pixels are the page's; the pictures draw it from there (copy()). It never takes a
+ * nobody sees (LiveWebPages.kt), whose pixels are the page's; the pictures draw it from there (paint()). It never takes a
  * touch, has nobody to ask (no permissions, dialogs, windows, files or downloads), and reaches nothing of the app: the
  * one thing the app hears of it are the messages of web/js/live/pagesound.js, put into every frame before the page's
  * own scripts (its sound; the core takes them apart, ctlive.h). Its address can hold a secret: it is never logged.
@@ -60,7 +64,7 @@ class LiveWebPage(val id: String, private val home: FrameLayout) {
     var onChange: (() -> Unit)? = null
     /** A piece of its sound, as pagesound.js wrote it. */
     var onSound: ((String) -> Unit)? = null
-    /** It drew something new. */
+    /** There is a new picture of it: paint() draws another one than before. */
     var onDrawn: (() -> Unit)? = null
 
     var width = 0
@@ -76,6 +80,18 @@ class LiveWebPage(val id: String, private val home: FrameLayout) {
     private var broken = false
     private var hidden = true
     private var copying = false
+    /** What it drew last, for every place it shows at; null before Android 10. */
+    private val film = if (Build.VERSION.SDK_INT >= 29) LivePageFilm(::draw) { onDrawn?.invoke() } else null
+    private var shown = 0f
+    private var told = 0L
+    private val take = Runnable {
+        waiting = false
+        if (Build.VERSION.SDK_INT >= 29 && film != null) film.take() else {
+            told = SystemClock.uptimeMillis()
+            onDrawn?.invoke()
+        }
+    }
+    private var waiting = false
 
     /** The page and its size; another address is opened at once, another size only lays it out anew. */
     fun show(address: String, width: Int, height: Int) {
@@ -83,6 +99,7 @@ class LiveWebPage(val id: String, private val home: FrameLayout) {
             this.width = width
             this.height = height
             view?.layoutParams = FrameLayout.LayoutParams(width, height)
+            sized()
         }
         if (address == this.address) return
         this.address = address
@@ -113,6 +130,8 @@ class LiveWebPage(val id: String, private val home: FrameLayout) {
         onChange = null
         onSound = null
         onDrawn = null
+        main.removeCallbacks(take)
+        if (Build.VERSION.SDK_INT >= 29) film?.close()
         drop()
     }
 
@@ -125,8 +144,43 @@ class LiveWebPage(val id: String, private val home: FrameLayout) {
         hidden = true
     }
 
-    /** The page as it is now, one of its pixels a pixel of `canvas` (hardware drawing: the web view's own picture, no copy of it). */
-    fun copy(canvas: Canvas) {
+    /** How large it is shown at most: 1, as large as it is. */
+    fun shown(scale: Float) {
+        shown = scale
+        sized()
+    }
+
+    private fun sized() {
+        if (Build.VERSION.SDK_INT >= 29 && shown > 0) film?.size(width, height, shown)
+    }
+
+    /** It is to be drawn anew. Before Android 10 no more than 30 times a second: with two places it would ask for more for ever (LivePageFilm.kt). */
+    private fun drew() {
+        if (waiting) return
+        waiting = true
+        main.postAtTime(take, if (film != null) 0 else told + 33)
+    }
+
+    /** The page as it is now, `w` x `h` of the canvas' pixels large. */
+    fun paint(canvas: Canvas, w: Int, h: Int) {
+        if (Build.VERSION.SDK_INT >= 29 && film != null) film.paint(canvas, w, h) else {
+            canvas.clipRect(0, 0, w, h)
+            canvas.scale(w / width.toFloat(), h / height.toFloat())
+            draw(canvas)
+        }
+    }
+
+    /** A small picture of it for the settings; `done` beside the main thread. */
+    fun copy(w: Int, h: Int, done: (Bitmap) -> Unit) {
+        if (Build.VERSION.SDK_INT >= 29 && film != null) return film.copy(w, h, done)
+        // Before Android 10 drawn once more by the processor, without what only the graphics chip has (3D, videos)
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        runCatching { paint(Canvas(b), w, h) }
+        thread(name = "ct-live-page-small") { done(b) }
+    }
+
+    /** The web view's own picture, a pixel for each of the page's. */
+    private fun draw(canvas: Canvas) {
         val v = view ?: return
         if (hidden || v.width != width || v.height != height) return
         copying = true
@@ -149,7 +203,7 @@ class LiveWebPage(val id: String, private val home: FrameLayout) {
     private fun failed(why: String) {
         broken = true
         hidden = true
-        onDrawn?.invoke()
+        drew()
         tell("failed", why)
     }
 
@@ -157,8 +211,8 @@ class LiveWebPage(val id: String, private val home: FrameLayout) {
     private fun make(context: Context): WebView {
         val v = object : WebView(context) {
             override fun onDraw(canvas: Canvas) {
-                super.onDraw(canvas)
-                if (!copying) onDrawn?.invoke()
+                // On the pages' own screen nothing is drawn: it only says there that it has something new
+                if (copying) super.onDraw(canvas) else drew()
             }
         }
         // A store of its own, not the app's, and with it a renderer of its own (first of all: it cannot change later)
@@ -232,14 +286,14 @@ class LiveWebPage(val id: String, private val home: FrameLayout) {
         override fun onPageCommitVisible(v: WebView, url: String?) {
             if (v !== view || broken) return
             hidden = false
-            onDrawn?.invoke()
+            drew()
         }
 
         override fun onPageFinished(v: WebView, url: String?) {
             if (v !== view || broken) return
             v.settings.cacheMode = WebSettings.LOAD_DEFAULT
             hidden = false
-            onDrawn?.invoke()
+            drew()
             tell("ready", "")
         }
 

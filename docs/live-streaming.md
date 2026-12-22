@@ -264,8 +264,9 @@ console or game computer, and while hosting, with the desktop's settings, words 
   that a site does not give away, and the system's reading voice, stay silent, and the settings say so
   at that page. A stream scene covers a page in the stream, not on your own screen, where the game goes
   on. Not there: TikNova's overlays, which answer only on their own computer. Android: the web views are
-  on a small screen of their own that nobody sees, and each picture draws them from there. iOS: the web
-  view is on the first picture, a second one gets pictures of it, up to 30 a second.
+  on a small screen of their own that nobody sees; what a page draws becomes one picture on the graphics
+  chip that every place of it shows. iOS: the web view is on the first picture, a second one gets
+  pictures of it, up to 30 a second.
 - **The core** (`mobile/core/include/ctlive.h`, `src/ctlive.cpp`, `src/ctlive_rtmp.cpp`): the
   stream's sound mix on a steady clock and the sender (FLV over RTMP or RTMPS with OpenSSL, the
   desktop's reconnects and its way of leaving pictures out). The sessions hand it their picture and

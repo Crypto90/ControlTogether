@@ -2442,9 +2442,9 @@ class MainActivity : ComponentActivity() {
         val away = !inFront && !PlaySettings.background
         var held = if (away) PadState() else (if (several) padPlayers.states().firstOrNull()?.first ?: PadState() else pads.state) or touchPad or keyPad
         if (mousePress && !away) held = held.copy(buttons = held.buttons or Native.TOUCHPAD)
-        // The session's menu or its stop question in front: the controller moves around it (its menu buttons still
-        // close it), the game gets an idle controller meanwhile
-        val quiet = away || menuFront || stopAsk != null
+        // The session's menu, its stop question or going live's settings in front: the controller moves around it (its
+        // menu buttons still close it), the game gets an idle controller meanwhile
+        val quiet = away || gameBehind
         // The settings' extras between the controller and the game: the stream menu's buttons, the D-pad swiping on the touchpad
         var out = held
         val fx = padFx
@@ -2456,7 +2456,7 @@ class MainActivity : ComponentActivity() {
                 dpadFinger = finger
                 sendExtras()
             }
-            if (r[0] and GuestNative.PADFX_MENU != 0 && !settingsOpen && looks == null && !pageUp && stopAsk == null)
+            if (r[0] and GuestNative.PADFX_MENU != 0 && !settingsOpen && looks == null && !pageUp && stopAsk == null && !liveSettingsUp)
                 playAsks.menuToggle++
             // A swipe goes on by itself
             if (r[0] and GuestNative.PADFX_AGAIN != 0) window.decorView.postDelayed(padAgain, 10)
@@ -2593,7 +2593,7 @@ class MainActivity : ComponentActivity() {
             val raw = rawKeyMouse()
             // The menu or the stop question in front: the keys are its (the arrows move around it, a field is typed
             // into), as a controller's d-pad; one let go there is let go for the game too
-            val menu = menuFront || stopAsk != null
+            val menu = gameBehind
             if ((raw || keyMouse.keyboardOn) && (!menu || event.action == KeyEvent.ACTION_UP) && keyMouse.key(event, raw)) {
                 if (raw) sendRawKeyMouse() else refreshKeyPad()
                 if (!menu) {
@@ -2604,7 +2604,7 @@ class MainActivity : ComponentActivity() {
         }
         // 1 to 8 in a session, a key the keyboard does not play with (that was the game's, above): an emote of
         // the chosen pack, as the desktop's keys and the page's
-        if ((session != null || hostShare != null) && !friendsOpen && !menuFront && HidKeys.isKeyboard(event.device)
+        if ((session != null || hostShare != null) && !friendsOpen && !gameBehind && HidKeys.isKeyboard(event.device)
             && event.keyCode >= KeyEvent.KEYCODE_1 && event.keyCode <= KeyEvent.KEYCODE_8
             && !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed && !event.isShiftPressed) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
@@ -2621,9 +2621,9 @@ class MainActivity : ComponentActivity() {
             if (gameKey && pads.onKey(event)) {
                 notePadUse()
                 sendPad()
-                // The stream menu or the stop question open: the controller moves around it (A presses, B goes back),
-                // the game gets nothing (sendPad)
-                if (menuFront || stopAsk != null) return super.dispatchKeyEvent(event)
+                // The stream menu, the stop question or going live's settings open: the controller moves around it
+                // (A presses, B goes back), the game gets nothing (sendPad)
+                if (gameBehind) return super.dispatchKeyEvent(event)
                 return true
             }
         }
@@ -2653,7 +2653,7 @@ class MainActivity : ComponentActivity() {
         if ((session != null || consoleSession != null) && pads.onMotion(event)) {
             notePadUse()
             sendPad()
-            if (menuFront || stopAsk != null) return super.dispatchGenericMotionEvent(event) // a hat D-pad moves around the menu
+            if (gameBehind) return super.dispatchGenericMotionEvent(event) // a hat D-pad moves around the menu
             return true
         }
         return super.dispatchGenericMotionEvent(event)
@@ -2760,6 +2760,10 @@ class MainActivity : ComponentActivity() {
     private var inFront = true
     /** The session's menu (or a panel) is open over the game: the controller moves around it. */
     private var menuFront = false
+    /** Going live's settings are laid over everything (not one of Settings' pages). */
+    private val liveSettingsUp get() = LiveStream.settingsPage != null && !LiveStream.settingsEmbedded
+    /** Something the keys and the controller belong to is over the game: the menu, the stop question, going live's settings. */
+    private val gameBehind get() = menuFront || stopAsk != null || liveSettingsUp
     /** Closing the stream: the question while it is asked. */
     private var stopAsk by mutableStateOf<net.gamernova.controltogether.ui.StopAsk?>(null)
     /** Reconnect by itself with one's own console: what it waits for (null: nothing). */

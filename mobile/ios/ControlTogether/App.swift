@@ -117,8 +117,10 @@ final class AppModel: ObservableObject {
     }
 
     private var keysTaken: Bool {
-        (session != nil || consoleSession != nil) && !settingsOpen && looks == nil && !friendsOpen && keysWeb == nil && clipsWeb == nil
+        (session != nil || consoleSession != nil) && !settingsOpen && looks == nil && !friendsOpen && keysWeb == nil && clipsWeb == nil && !liveSettings
     }
+    /// Going live's settings are over the game: an address typed there is not the game's.
+    private var liveSettings: Bool { LiveStream.shared.settingsPage != nil && !LiveStream.shared.settingsEmbedded }
     private func keyNow() -> UInt64 { UInt64(ProcessInfo.processInfo.systemUptime * 1000) }
 
     /// Settings › Keyboard & mouse: the keyboard plays as a controller (off: its keys do nothing in a game, nor aims the mouse).
@@ -1722,7 +1724,7 @@ final class AppModel: ObservableObject {
     func sendPad() {
         padAgain?.invalidate()
         padAgain = nil
-        guard session != nil || consoleSession != nil, !settingsOpen, looks == nil, clipsWeb == nil else { return }
+        guard session != nil || consoleSession != nil, !settingsOpen, looks == nil, clipsWeb == nil, !liveSettings else { return }
         // A game computer with several controllers in hand (each its own player): the extras go with player 1's
         let several = consoleSession?.isComputer == true && padPlayers.count > 1
         var held = (several ? padPlayers.states.first?.0 ?? PadState() : pads.state).merged(touch).merged(keyPad)

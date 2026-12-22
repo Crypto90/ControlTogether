@@ -109,8 +109,9 @@
     '} });';
 
   function byScript(ctx, tap, id) {
-    // Where a page forbids the worklet (its security policy): on the page's own thread
-    var node = ctx.createScriptProcessor(CHUNK, 2, 2);
+    // Where there is no worklet: the page forbids it (its security policy), or comes over http:// from another machine.
+    // On the page's own thread, which loses sound while the page is busy for longer than one piece: longer ones on a phone
+    var node = ctx.createScriptProcessor(phone ? CHUNK * 4 : CHUNK, 2, 2);
     var quiet = QUIET;
     node.onaudioprocess = function (event) {
       var l = event.inputBuffer.getChannelData(0), r = event.inputBuffer.getChannelData(1);
