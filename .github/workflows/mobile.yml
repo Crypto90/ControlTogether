@@ -630,6 +630,19 @@ jobs:
             adb logcat -d -s ControlTogether:* | grep "friends" | tee dist/android-friends-check.txt
             grep -q "a look in the background: off" dist/android-friends-check.txt
             adb shell am force-stop net.gamernova.controltogether
+            # Sharing with the voice chat on (HostingService, a room on this device alone): Android takes the
+            # service with the microphone's kind, and it keeps it with the app behind the launcher
+            adb logcat -c
+            adb shell am start -n net.gamernova.controltogether/.MainActivity --ez host_test true --ez host_voice true
+            for i in $(seq 1 30); do adb logcat -d -s ControlTogether:* | grep -q "Sharing: the microphone stays on" && break; sleep 1; done
+            adb shell input keyevent KEYCODE_HOME
+            sleep 3
+            adb shell dumpsys activity services net.gamernova.controltogether > dist/android-microphone.txt
+            adb logcat -d -s ControlTogether:* | grep "Sharing:" | tee -a dist/android-microphone.txt
+            grep -q "Sharing: the microphone stays on" dist/android-microphone.txt
+            ! grep -q "Sharing: without the microphone" dist/android-microphone.txt
+            grep -q "HostingService" dist/android-microphone.txt
+            adb shell am force-stop net.gamernova.controltogether
             # Controller skins: the page's page with the project's skins (from the live looks server)
             adb shell am start -n net.gamernova.controltogether/.MainActivity --ez looks true
             sleep 20

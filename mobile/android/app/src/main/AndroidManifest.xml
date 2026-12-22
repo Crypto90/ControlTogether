@@ -23,10 +23,12 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Sharing with friends goes on in the background (HostingService): its notification, the
          processor and the Wi-Fi kept awake; one's console or game computer is a connected device,
-         this device's own screen a media projection -->
+         this device's own screen a media projection; the host's microphone while the voice chat is on,
+         which Android 11 and newer otherwise take from an app behind another one -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -142,7 +144,7 @@
         <service
             android:name=".HostingService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice|mediaProjection" />
+            android:foregroundServiceType="connectedDevice|mediaProjection|microphone" />
 
         <!-- Friends' control while this device is shared (RemoteTouch.kt): the user turns it on in
              Android's accessibility settings, and lets each friend in the sharing panel -->
