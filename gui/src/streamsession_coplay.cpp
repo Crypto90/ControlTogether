@@ -1477,10 +1477,19 @@ void StreamSession::CoPlayStopHost()
 		coplay->host->Stop();
 }
 
+void StreamSession::CoPlayRememberKey(StreamSessionConnectInfo &next)
+{
+	// A room of the other kind has a key of its own: the list of rooms never hands out the private one
+	if(coplay && coplay->host && next.coplay_public == coplay->is_public)
+		next.coplay_secret = QString::fromStdString(coplay::SecretToString(coplay->invite_secret));
+}
+
 void StreamSession::CoPlayRemember(StreamSessionConnectInfo &next)
 {
 	if(!coplay || !coplay->host)
 		return;
+	// A new invite made in this room is the one that counts in the next: the ones before stay out
+	CoPlayRememberKey(next);
 	next.coplay_memory = std::make_shared<coplay::HostMemory>(coplay->host->Memory());
 	next.coplay_locked = coplay->locked;
 	next.coplay_max_guests = static_cast<int>(coplay->host->MaxGuests());

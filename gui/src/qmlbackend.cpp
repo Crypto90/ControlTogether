@@ -1165,6 +1165,8 @@ void QmlBackend::goToSleep()
         // The room goes on after the nap (a restart took its memory before it stopped, which knows more)
         if (!session_info.coplay_memory)
             session->CoPlayRemember(session_info);
+        else
+            session->CoPlayRememberKey(session_info);
         // The console is gone already; getting it back is for after waking up
         const bool waiting = console_reconnect_waiting;
         stopConsoleReconnect();
@@ -1695,6 +1697,8 @@ void QmlBackend::consoleReconnectAttempt()
     // stopping, with everybody's place; a lost session still knows who was let in and who plays)
     if (session && !session_info.coplay_memory)
         session->CoPlayRemember(session_info);
+    else if (session)
+        session->CoPlayRememberKey(session_info); // a new invite may have been made since the restart took the rest
     // The lost session goes, and its successor takes its place before anybody looks
     teardownSession();
     // Straight to the console: it was awake a moment ago

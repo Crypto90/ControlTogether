@@ -1337,12 +1337,14 @@ class StreamSession : public QObject
 		/**
 		 * Another source takes this one's place while the room stays (QmlBackend::switchSource): the guests
 		 * are told the host comes back in a moment (they join again by themselves, on the same port with the
-		 * same invite), and `next` gets the room as it is: what it remembers of its players, the lock, the
-		 * room size, who gets in, who controls. Call right before this session is taken apart.
+		 * same invite), and `next` gets the room as it is: its invite's key, what it remembers of its players,
+		 * the lock, the room size, who gets in, who controls. Call right before this session is taken apart.
 		 */
 		void CoPlayHandOver(StreamSessionConnectInfo &next);
 		/** What CoPlayHandOver() gives `next` about the room, without stopping anything. */
 		void CoPlayRemember(StreamSessionConnectInfo &next);
+		/** Of that, the invite's key alone, as it is now (New invite may have changed it since the rest was taken). */
+		void CoPlayRememberKey(StreamSessionConnectInfo &next);
 		/**
 		 * The console's stream starts anew while the room stays (another bit rate from the room panel):
 		 * it ends as a lost one does (ReconnectWanted()), and its owner makes the next from its connect info.
