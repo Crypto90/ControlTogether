@@ -600,7 +600,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     web_sources->SetSink([this](const WebSources::Piece &p) {
         if (p.shapes)
             live::Engine::Get().PushPage(p.tap, p.pcm, p.frames, p.rate, p.gain, p.shapes);
-        if (p.here && session)
+        if (p.here)
             page_sounds->Play(p.tap, p.pcm, p.frames, p.rate, p.gain, settings->GetAudioOutDevice());
     });
     auto scene_up = [this]() { web_sources->SetSceneUp(live_scenes->shown() != QLatin1String("game")); };

@@ -131,8 +131,11 @@ class WebSources : public QAbstractListModel
 		Q_INVOKABLE void test(const QString &id, int index);
 		Q_INVOKABLE void openTiknova();
 
-		/** From the page itself: something it wrote to its console, or that its web engine brought. True: it was ours. */
-		Q_INVOKABLE bool heard(const QString &id, const QString &message);
+		/**
+		 * From the page itself: something it wrote to its console, or that its web engine brought. True: it was ours.
+		 * `trying`: the settings page's own copy, while the streamer tries it out: heard on this computer, not in the stream.
+		 */
+		Q_INVOKABLE bool heard(const QString &id, const QString &message, bool trying = false);
 		/** How its loading goes: "loading", "ready", "failed" with why. */
 		Q_INVOKABLE void tell(const QString &id, const QString &state, const QString &note = QString());
 		/** What the page calls itself: its name here until it is given one. */

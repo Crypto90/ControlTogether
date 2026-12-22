@@ -161,6 +161,8 @@ int main(int argc, char **argv)
 		CHECK(pieces.size() == 2 && pieces[1].shapes == 3 && pieces[1].here && pieces[1].gain == 1.5f && pieces[1].tap != pieces[0].tap);
 		CHECK(s.set(id, "where", "screen") && !s.onWide() && !s.onUpright() && s.onScreen());
 		CHECK(s.heard(id, Piece("a2", 48000, 512, 5)) && pieces.size() == 3 && pieces[2].shapes == 0 && pieces[2].here);
+		CHECK(s.heard(id, Piece("a2", 48000, 512, 5), true) && pieces.size() == 4 && pieces[3].shapes == 0 && pieces[3].here);
+		pieces.pop_back();
 		CHECK(s.set(id, "where", "wide"));
 
 		// Nothing that is off, silent, broken, or behind a scene

@@ -515,7 +515,7 @@ void WebSources::titled(const QString &id, const QString &title)
 	Changed(row, { NameRole });
 }
 
-bool WebSources::heard(const QString &id, const QString &message)
+bool WebSources::heard(const QString &id, const QString &message, bool trying)
 {
 	static const QString mark = QStringLiteral("ctpage1|");
 	if(!message.startsWith(mark))
@@ -534,7 +534,7 @@ bool WebSources::heard(const QString &id, const QString &message)
 		}
 		return true;
 	}
-	if(parts.size() != 6 || parts[1] != QLatin1String("s") || !s.on || !s.sound || s.volume <= 0 || !sink || (scene_up && !s.scenes))
+	if(parts.size() != 6 || parts[1] != QLatin1String("s") || !s.on || !s.sound || s.volume <= 0 || !sink || (scene_up && !s.scenes && !trying))
 		return true;
 	const int rate = parts[3].toInt(), frames = parts[4].toInt();
 	if(parts[2].isEmpty() || parts[2].size() > 24 || rate < 8000 || rate > 384000 || frames < 1 || frames > kMaxFrames)
@@ -552,8 +552,8 @@ bool WebSources::heard(const QString &id, const QString &message)
 	piece.rate = rate;
 	piece.gain = s.volume / 100.0f;
 	const bool both = s.where == QLatin1String("both");
-	piece.shapes = (both || s.where == QLatin1String("wide") ? 1u : 0u) | (both || s.where == QLatin1String("upright") ? 2u : 0u);
-	piece.here = s.screen || s.where == QLatin1String("screen");
+	piece.shapes = trying ? 0u : (both || s.where == QLatin1String("wide") ? 1u : 0u) | (both || s.where == QLatin1String("upright") ? 2u : 0u);
+	piece.here = trying || s.screen || s.where == QLatin1String("screen");
 	sink(piece);
 	return true;
 }
