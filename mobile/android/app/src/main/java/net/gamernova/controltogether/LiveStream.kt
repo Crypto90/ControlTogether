@@ -263,6 +263,8 @@ object LiveStream {
     fun hostFeed(h: HostShare): DisplayFeed? = if (stages.isNotEmpty() && h === host && guest == null) toStages else null
 
     /** A friend's session, one's own console or game computer, or this device's own screen shared. */
+    /** Something plays that can go out: one's own console, a friend's session, this device's screen. */
+    val canGoLive: Boolean get() = hasSource
     private val hasSource: Boolean get() = guest != null || console != null || host?.device == true
 
     private fun sourceChanged() {
@@ -376,6 +378,8 @@ object LiveStream {
         poll()
     }
 
+    /** What a place that is on still needs, "" for nothing. */
+    fun missing(p: LivePlace): String = needs(p)
     private fun needs(p: LivePlace) = LivePlaces.missing(p, p.id in keys)
 
     /** The address with the key at its end; null where the key cannot be read. */
@@ -707,6 +711,7 @@ object LiveStream {
         gamePicture?.stop()
         gamePicture = null
         stage = null
+        AppCompanion.livePageGone()
         LiveNative.stopSound()
         LiveSound.stop()
         LiveVoice.stop()
@@ -813,6 +818,7 @@ object LiveStream {
                 if (parts[1 - lead]?.page?.ready == true) parts[lead]?.page?.call("mirrorWanted", "true")
                 if (part.alerts?.ready == true) part.page?.call("alertsApart", "true")
                 if (part.picture.shape == lead && chatPage != null) watchChat(true)
+                if (part.picture.shape == lead) AppCompanion.livePage()
             }
             "alerts-layer" -> part.alerts?.call("alertsLayer", JSONObject.quote(m.optString("data", "{}")), scriptOf(m.opt("at")))
             "want" -> {
@@ -864,6 +870,8 @@ object LiveStream {
                 guest?.withLiveHandle { LiveNative.sessionQueueJoin(it, json) }
                 host?.withLiveHandle { LiveNative.hostQueueJoin(it, json) }
             }
+            "companion" -> AppCompanion.fromLive(m)
+            "companion-done" -> AppCompanion.done(m.optLong("press"), m.optString("error"))
             "chat" -> chatPage?.call("chatNow", m.toString())
             "chat-sent" -> chatPage?.call("chatSent", JSONObject.quote(m.optString("problem")))
             // The voice reads a message out loud, or leaves off ("")
@@ -994,6 +1002,9 @@ object LiveStream {
         settingsEmbedded = true
         return page
     }
+
+    /** The companion beside this device (AppCompanion.kt, web/js/live/companion.js): only while the stream's page is there. */
+    fun companion(m: JSONObject) = stage?.call("companion", m.toString()) ?: Unit
 
     /** The session's menu: a scene, the countdown, the alerts. */
     fun showScene(id: String) = stage?.call("scene", JSONObject.quote(id))

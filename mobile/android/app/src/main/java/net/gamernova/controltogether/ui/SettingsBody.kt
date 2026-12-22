@@ -92,6 +92,7 @@ internal fun SettingsPageBody(key: String) {
         "sound" -> { DevicesGroup(); GameSoundGroup(); PressSoundsGroup(); CleanerVoiceGroup(); WeakConnectionGroup() }
         "controllers" -> { ConnectedNowGroup(); ButtonsGroup(); RumbleGroup(); TouchpadGroup() }
         "keyboard" -> KeysGroup()
+        "companion" -> CompanionGroup()
         "voice" -> VoiceGroups()
         "friends" -> FriendsGroup()
         "overlays" -> OverlaysGroup()
@@ -419,6 +420,17 @@ private fun FriendsGroup() {
         ) {
             CtButton("Open friends", onClick = { env.onFriends?.invoke() }, enabled = env.onFriends != null, padding = SmallPad, icon = "people")
         }
+    }
+}
+
+/** Companion: its page is a web page (SettingsWeb.kt); these are its rows for the search. */
+@Composable
+private fun CompanionGroup() {
+    SGroup("") {
+        SRow("Companion", "Another phone, a tablet or a computer’s browser as a second screen that shows this app and works it.",
+            "companion second screen phone tablet control panel remote browser") {}
+        SRow("Connect a device", "Scan the code with its camera. No app is needed, it opens in the browser.", "qr code scan pair connect link") {}
+        SRow("Your devices", "The ones you let in, and what each may do.", "devices rights forget rename") {}
     }
 }
 

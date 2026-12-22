@@ -31,6 +31,8 @@ object PlaySettings {
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version
     private fun changed() { _version.value++ }
+    /** Something of the session's screen was set elsewhere (the companion): it reads its settings again. */
+    fun readAgain() = changed()
 
     // ---- General › When a session ends
 

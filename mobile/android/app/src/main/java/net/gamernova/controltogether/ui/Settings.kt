@@ -151,6 +151,8 @@ internal val SettingsPageList = listOf(
     SettingsPageDef("controllers", "Playing", "Controllers", "gamepad", "The controllers on this device, how their buttons work, and how much they rumble."),
     SettingsPageDef("keyboard", "Playing", "Keyboard & mouse", "keyboard",
         "Play with the keyboard as a controller, and with the mouse too: walk with the keys and aim with the mouse, as in a game on a computer."),
+    SettingsPageDef("companion", "Playing", "Companion", "tablet",
+        "Another phone or a tablet beside the game as a second screen: scenes, chat, players and more, without the stream menu."),
     SettingsPageDef("voice", "Play Together", "Voice & webcam", "mic", "Everybody in a shared session can talk to and see each other, whether you host or join."),
     SettingsPageDef("friends", "Play Together", "Friends & chats", "people",
         "Friends see whether you are online and what you play, and chat with you outside of sessions. End-to-end encrypted, without an account."),

@@ -871,6 +871,7 @@ class MainActivity : ComponentActivity() {
         pads.reset()
         sendPad()
         applyGuestSettings()
+        AppCompanion.network()
         playAsks.settings++
         syncAway()
     }
@@ -1093,12 +1094,64 @@ class MainActivity : ComponentActivity() {
                     hud?.reload()
                 }
             }
+            "companion" -> CompanionWeb(this).let { c ->
+                web(c.view) { c.destroy() }
+            }
             else -> net.gamernova.controltogether.ui.LiveSettingsPages[key]?.let { hash ->
                 LiveStream.embeddedSettings(this, hash).let { page ->
                     web(page.view) { if (LiveStream.settingsPage === page) LiveStream.closeSettings() }
                 }
             }
         }
+    }
+
+    // ---- The companion (AppCompanion.kt): a phone or tablet beside this device
+
+    private var companionHooks: AppCompanion.Hooks? = null
+
+    private fun startCompanion() {
+        AppCompanion.init(this)
+        val hooks = AppCompanion.Hooks(
+            name = { name },
+            kind = if (tv) "TV" else if (resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone",
+            hasCamera = hasCamera,
+            guest = { session },
+            console = { consoleSession },
+            host = { hostShare },
+            game = { nightGuest?.game.orEmpty() },
+            asleep = { roomAsleep },
+            mic = { if (session != null) talk(it) else hostTalk(it) },
+            camera = { if (session != null) camera(it) else hostCamera(it) },
+            clip = { saveClip() },
+            snapshot = { done ->
+                val s = session
+                val c = consoleSession
+                if (s != null) s.snapshot(320, 180, done) else c?.snapshot(done) ?: hostShare?.snapshot?.invoke(done) ?: done(null)
+            },
+            volumes = { applyVolumes() },
+            screen = { PlaySettings.readAgain() },
+            wake = { wakeRoomConsole() },
+            end = { rest ->
+                val c = consoleSession
+                if (session != null) leave() else if (c != null) { if (rest && !roomAsleep) restThenLeave(c) else leaveConsole() } else stopSharing()
+            },
+        )
+        companionHooks = hooks
+        AppCompanion.hooks = hooks
+        // It runs while something plays, also with the app in the background
+        lifecycleScope.launch {
+            androidx.compose.runtime.snapshotFlow { Triple(session, consoleSession, hostShare) }.collect { AppCompanion.sync() }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppCompanion.visible(true)
+    }
+
+    override fun onStop() {
+        AppCompanion.visible(false)
+        super.onStop()
     }
 
     private fun openLooks() {
@@ -1249,6 +1302,7 @@ class MainActivity : ComponentActivity() {
 
     /** Each sound's volume from the settings, into the session (at once, while it plays). */
     private fun applyVolumes() {
+        consoleSession?.volume = keep.gameVolume / 100f
         hud?.pressSounds(keep.pressSounds, keep.pressVolume)
         hostShare?.music?.volume = keep.musicVolume / 100f
         val s = session ?: return
@@ -1501,6 +1555,7 @@ class MainActivity : ComponentActivity() {
         Clips.onCombo = { runOnUiThread { saveClip() } }
         Clips.open = { openClip(it) }
         playAsks.onClip = { saveClip() }
+        startCompanion()
         // The session settings first: the controllers' taught buttons are kept there
         DualSense.attach(this); Hdr.attach(this); PlaySettings.attach(this)
         // The controllers' touchpad and motion, and the controller's extras of the settings
@@ -1951,6 +2006,8 @@ class MainActivity : ComponentActivity() {
                     net.gamernova.controltogether.ui.GameNightSheet(n, androidx.compose.runtime.remember(n) { nightCards(n) }, onClose = { nightSheet = null })
                 }
                 // ---- end of your game night
+                // Somebody opened the companion's code, and its page is not there any more: what may they do?
+                net.gamernova.controltogether.ui.CompanionAsk()
               }
               } // the screen's size
             }
@@ -2284,6 +2341,7 @@ class MainActivity : ComponentActivity() {
         keysWeb = null
         Clips.onCombo = null
         Clips.open = null
+        if (AppCompanion.hooks === companionHooks) AppCompanion.hooks = null
         clipsWeb?.destroy()
         clipsWeb = null
         stopSharing()
@@ -2532,7 +2590,9 @@ class MainActivity : ComponentActivity() {
         val skins = settingsLooks.takeIf { settingsOpen && looks == null }
         if (skins != null) { skins.back(app); return }
         val overlays = settingsOverlays.takeIf { settingsOpen && looks == null }
-        if (overlays != null) overlays.back(app) else app()
+        if (overlays != null) { overlays.back(app); return }
+        val companion = AppCompanion.page?.takeIf { settingsOpen && looks == null }
+        if (companion != null) companion.back(app) else app()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {

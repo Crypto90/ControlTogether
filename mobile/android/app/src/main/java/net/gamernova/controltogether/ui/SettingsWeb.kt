@@ -27,7 +27,8 @@ import net.gamernova.controltogether.LiveStream
  * desktop's Settings has them: under Settings' heading, beside its sidebar, with its search and Back. Going
  * live (web/livesettings.html: Live streaming, Stream scenes, Browser sources, Twitch, Alerts, Viewer
  * actions, Twitch elements, one page for the seven), Controller skins (looks.html), Keyboard & mouse (keys.html), Friends &
- * chats (friends.html, the Friends panel's settings) and Overlays (hud.html, the display's options). Each
+ * chats (friends.html, the Friends panel's settings), Overlays (hud.html, the display's options) and Companion
+ * (companionsettings.html). Each
  * is asked for with ?in=settings (web/js/insettings.js): its own title, Done and tabs give way to Settings'.
  * The app makes them (MainActivity.settingsWeb); without it each page is a row with a button, as before.
  */
@@ -42,7 +43,7 @@ internal val LiveSettingsPages = mapOf(
 )
 
 /** Settings' pages that are web pages. */
-internal val SettingsWebPages = LiveSettingsPages.keys + setOf("skins", "style", "keyboard", "friends", "overlays")
+internal val SettingsWebPages = LiveSettingsPages.keys + setOf("skins", "style", "keyboard", "friends", "overlays", "companion")
 
 /**
  * Made once Settings opens and let go as it closes: the going-live page, which its eight pages share (a
