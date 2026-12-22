@@ -30,9 +30,14 @@ Item {
 
     implicitHeight: Math.round(width * fullH / fullW)
 
-    /** Whether a page is on this picture. */
+    /** Only on the streamer's own screen, whose places are those of the wide picture. */
+    function mine(box) {
+        return !pic.up && (box.where === "screen" || (box.screen && box.where === "upright"));
+    }
+
+    /** Whether a page has its place on this picture. */
     function shows(box) {
-        return !!box && box.on && (box.where === "both" || box.where === pic.picture);
+        return !!box && box.on && (box.where === "both" || box.where === pic.picture || mine(box));
     }
 
     /** The frames under a point of the picture, the smallest first: one that covers all does not hide the others. */
@@ -89,6 +94,7 @@ Item {
             active: !pic.real && !!pic.pages
             sourceComponent: Scenes.WebLayer {
                 picture: pic.picture
+                mine: !pic.up
                 pages: pic.pages
                 scale: pic.unit
                 transformOrigin: Item.TopLeft
@@ -134,6 +140,7 @@ Item {
                 required property string name
                 required property bool on
                 required property string where
+                required property bool screen
                 required property rect wide
                 required property rect upright
                 required property int pageWidth
@@ -152,7 +159,7 @@ Item {
                     anchors.fill: parent
                     color: "transparent"
                     border.width: box.isChosen ? 2 : 1
-                    border.color: box.isChosen ? "#a77bff" : Qt.rgba(1, 1, 1, 0.55)
+                    border.color: box.isChosen ? "#a77bff" : pic.mine(box) ? Qt.rgba(95 / 255, 240 / 255, 1, 0.7) : Qt.rgba(1, 1, 1, 0.55)
                 }
 
                 Repeater {
@@ -173,13 +180,14 @@ Item {
                 }
 
                 Rectangle {
-                    visible: box.isChosen
+                    // Whose it is says so without being chosen too: nobody else sees it there
+                    visible: box.isChosen || pic.mine(box)
                     x: Math.max(4 - box.x, Math.min(pic.width - width - 4 - box.x, (box.width - width) / 2))
                     y: box.y >= 26 ? -26 : Math.max(6, 6 - box.y)
                     width: Math.min(label.implicitWidth + 18, pic.width - 8)
                     height: 21
                     radius: 10.5
-                    color: "#8c52ff"
+                    color: box.isChosen ? "#8c52ff" : "#0f5c68"
 
                     Text {
                         id: label
@@ -190,7 +198,7 @@ Item {
                         verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
-                        text: box.name
+                        text: pic.mine(box) ? qsTr("%1 · only for you").arg(box.name) : box.name
                         color: "#ffffff"
                         font.pixelSize: 11
                         font.weight: Font.ExtraBold

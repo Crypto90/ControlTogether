@@ -88,6 +88,7 @@ C.SettingsPage {
         real: false
         wide: page.visible && !page.realWide
         upright: page.visible && !page.realUpright
+        screen: page.visible && !page.realWide
         aloud: aloudTimer.running
     }
 

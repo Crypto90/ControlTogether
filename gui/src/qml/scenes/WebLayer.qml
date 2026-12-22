@@ -12,6 +12,8 @@ Item {
     required property Item pages
     /** A stream scene covers the game: only those that stay are seen. */
     property bool sceneUp: false
+    /** The settings' wide picture: also those that only the streamer's own screen shows, to put them in place. */
+    property bool mine: false
 
     width: picture === "upright" ? 1080 : 1920
     height: picture === "upright" ? 1920 : 1080
@@ -33,7 +35,8 @@ Item {
             property var source: null
 
             visible: on && !!now && (!board.sceneUp || scenes)
-                && (board.picture === "screen" ? screen || where === "screen" : where === "both" || where === board.picture)
+                && (board.picture === "screen" ? screen || where === "screen" : where === "both" || where === board.picture
+                    || (board.mine && (where === "screen" || (screen && where === "upright"))))
             x: at.x
             y: at.y
             width: at.width
