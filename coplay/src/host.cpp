@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplay/host.h>
+#include <coplay/imagecheck.h>
 #include <coplay/ownership.h>
 #include <coplay/skin.h>
 #include <coplay/supporter.h>
@@ -1026,7 +1027,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 				d.dj_name = g.name;
 			}
 			// Its cover: asked for from it, handed out once it is here
-			const bool cover_here = m.cover.Valid() && blobs.Has(m.cover);
+			const bool cover_here = blobs.HasPicture(m.cover);
 			if(m.cover.Valid() && !cover_here && !(g.dj_cover.hash == m.cover.hash && g.dj_cover.size == m.cover.size))
 			{
 				g.dj_cover = m.cover;
@@ -1246,10 +1247,12 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			// The host does not pass this one's webcam on
 			if(g.cam_blocked || !ReadCamFragmentHeader(r, h))
 				break;
-			std::vector<uint8_t> out;
-			out.reserve(1 + size);
-			out.push_back(g.slot);
-			out.insert(out.end(), payload, payload + size);
+			// Passed on whole, once it is known to be a picture
+			if(!g.cam.OnFragment(h, r.cursor(), r.remaining(), now_ms))
+				break;
+			const std::vector<uint8_t> &frame = g.cam.Frame();
+			if(!IsSaneImage(frame.data(), frame.size(), kMaxCamSide))
+				break;
 			std::vector<Guest *> to;
 			for(auto &entry : guests)
 			{
@@ -1257,9 +1260,8 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 				if(&other != &g && other.confirmed && (other.want & kWantCams))
 					to.push_back(&other);
 			}
-			SendToEach(to, PacketType::Cam, out);
-			if(g.cam.OnFragment(h, r.cursor(), r.remaining(), now_ms))
-				d.cams.emplace_back(g.slot, g.cam.Frame());
+			SendCamFrame(to, g.slot, h.frame_seq, frame.data(), frame.size());
+			d.cams.emplace_back(g.slot, frame);
 			break;
 		}
 		case PacketType::Nack:
@@ -1380,7 +1382,7 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			// The cover of the music it plays to the room
 			if(g.slot == dj_slot && g.dj_cover.Valid() && chunk.hash == g.dj_cover.hash)
 			{
-				if(blobs.OnChunk(chunk, r.cursor(), r.remaining()))
+				if(blobs.OnChunk(chunk, r.cursor(), r.remaining()) && blobs.HasPicture(g.dj_cover))
 				{
 					music_now.cover = g.dj_cover;
 					SendMusicNow(now_ms);
@@ -1438,6 +1440,11 @@ bool Host::HandleGuestPacket(Guest &g, PacketType type, const uint8_t *payload, 
 			}
 			if(blobs.OnChunk(chunk, r.cursor(), r.remaining()))
 			{
+				if(!blobs.HasPicture(g.avatar))
+				{
+					d.logs.push_back(g.name + "'s picture is no JPEG, PNG or WebP of a usual size: it is not shown");
+					break;
+				}
 				// Complete: from now on the others are told about it
 				d.guests_changed = true;
 				state_seq++;
@@ -1978,8 +1985,8 @@ void Host::SendState(Guest &g, uint64_t now_ms)
 			if(player != guest_feedback.end() && player->second.player_index)
 				p.player = static_cast<uint8_t>(player->second.index + 1);
 		}
-		// Only once it is here completely, or the others would ask for it in vain
-		if(blobs.Has(other.avatar))
+		// Only once it is here completely, or the others would ask for it in vain; and only a picture
+		if(blobs.HasPicture(other.avatar))
 			p.avatar = other.avatar;
 		p.look = ShownLook(other);
 		p.wears = other.wears;
@@ -2582,7 +2589,11 @@ void Host::PushCamFrame(const uint8_t *data, size_t size)
 	}
 	if(to.empty())
 		return;
-	uint32_t seq = ++cam_seq;
+	SendCamFrame(to, 0, ++cam_seq, data, size);
+}
+
+void Host::SendCamFrame(const std::vector<Guest *> &to, uint8_t slot, uint32_t seq, const uint8_t *data, size_t size)
+{
 	uint32_t count = CamFragmentCount(size);
 	std::vector<uint8_t> fragment;
 	std::vector<uint8_t> payload;
@@ -2591,7 +2602,7 @@ void Host::PushCamFrame(const uint8_t *data, size_t size)
 		if(!BuildCamFragment(seq, data, size, i, fragment))
 			return;
 		payload.clear();
-		payload.push_back(0); // the host's slot
+		payload.push_back(slot);
 		payload.insert(payload.end(), fragment.begin(), fragment.end());
 		SendToEach(to, PacketType::Cam, payload);
 	}
@@ -4039,7 +4050,7 @@ std::vector<GuestInfo> Host::Guests()
 		info.cam_blocked = g.cam_blocked;
 		info.chat_blocked = g.chat_blocked;
 		info.ticket = g.ticket;
-		if(blobs.Has(g.avatar))
+		if(blobs.HasPicture(g.avatar))
 			info.avatar = g.avatar;
 		info.look = ShownLook(g);
 		info.wears = g.wears;
@@ -4564,7 +4575,7 @@ void Host::HandleChatUp(Guest &g, ByteReader &r, uint64_t now_ms, Deferred &d)
 	{
 		// The others will ask us for it, and we ask the writer
 		chat_blob_from[m.embed.image.hash] = g.conn_id;
-		chat_blobs.Want(m.embed.image);
+		chat_blobs.WantPicture(m.embed.image);
 		TrackChatImage(m.embed.image.hash);
 	}
 	PostChat(m, now_ms);

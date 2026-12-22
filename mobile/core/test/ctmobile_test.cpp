@@ -240,12 +240,11 @@ static ct_callbacks RoomCallbacks(RoomSeen &seen)
 	return cb;
 }
 
-/** A JPEG's bytes of a size of its own. */
+/** A JPEG's bytes of a size of its own, with a start that says 64 x 64 pixels: the core passes on nothing else. */
 static std::vector<uint8_t> Picture(size_t size, uint8_t fill)
 {
-	std::vector<uint8_t> p(size, fill);
-	p[0] = 0xff;
-	p[1] = 0xd8;
+	std::vector<uint8_t> p = { 0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 64, 0, 64, 1, 1, 0x11, 0 };
+	p.resize(size, fill);
 	p[size - 2] = 0xff;
 	p[size - 1] = 0xd9;
 	return p;
@@ -3472,7 +3471,7 @@ int main(int argc, char **argv)
 	hc.port = 0;
 	hc.secret = GenerateSecret();
 	hc.name = "Mika";
-	hc.avatar = std::vector<uint8_t>(600, 0x42); // a picture: the guest gets it by its hash
+	hc.avatar = Picture(600, 0x42); // a picture: the guest gets it by its hash
 	std::atomic<int> input_changes{0};
 	std::atomic<int> key_requests{0};
 	std::atomic<int> host_voice{0};
@@ -3609,7 +3608,7 @@ int main(int argc, char **argv)
 	CHECK(s != nullptr);
 	if(!s)
 		return 1;
-	std::vector<uint8_t> mine(700, 0x17);
+	const std::vector<uint8_t> mine = Picture(700, 0x17);
 	ct_session_set_avatar(s, mine.data(), mine.size()); // our picture, in the Hello
 
 	// Network & invites: what a settings page may type, and no meeting point (the invite's address only)
@@ -4104,7 +4103,7 @@ int main(int argc, char **argv)
 
 	// Webcams: the host's reaches us, ours reaches the host
 	host.SetLocalMedia(kMediaVoice | kMediaCamera);
-	std::vector<uint8_t> cam(900, 0x33);
+	const std::vector<uint8_t> cam = Picture(900, 0x33);
 	for(int i = 0; i < 5; i++)
 	{
 		host.PushCamFrame(cam.data(), cam.size());
@@ -4112,7 +4111,7 @@ int main(int argc, char **argv)
 	}
 	CHECK(WaitFor([&] { return seen.cams > 0; }, 3000));
 	ct_session_set_camera(s, 1);
-	std::vector<uint8_t> mine_cam(800, 0x44);
+	const std::vector<uint8_t> mine_cam = Picture(800, 0x44);
 	CHECK(WaitFor([&] {
 		ct_session_cam(s, mine_cam.data(), mine_cam.size());
 		return host_cams > 0;
@@ -4925,15 +4924,15 @@ int main(int argc, char **argv)
 				return fs.voices > 0;
 			}, 5000));
 			// Webcams both ways: the friend's reaches the host's app, the host's the friend
-			const uint8_t camJpeg[] = { 0xff, 0xd8, 0xff, 0xe0, 9, 8, 7, 6, 0xff, 0xd9 };
+			const std::vector<uint8_t> camJpeg = Picture(40, 9);
 			ct_session_set_camera(fr, 1);
 			CHECK(WaitFor([&] {
-				ct_session_cam(fr, camJpeg, sizeof(camJpeg));
+				ct_session_cam(fr, camJpeg.data(), camJpeg.size());
 				return ls.cams > 0;
 			}, 5000));
 			ct_host_set_camera(hs, 1);
 			CHECK(WaitFor([&] {
-				ct_host_cam(hs, camJpeg, sizeof(camJpeg));
+				ct_host_cam(hs, camJpeg.data(), camJpeg.size());
 				return fs.hostCams > 0;
 			}, 5000));
 			ct_host_set_camera(hs, 0);

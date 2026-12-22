@@ -1093,6 +1093,8 @@ class Host
 		bool SendToGuest(Guest &g, PacketType type, const std::vector<uint8_t> &payload);
 		/** One payload to several guests: those behind the relay get it with a single packet up the trunk. */
 		void SendToEach(const std::vector<Guest *> &to, PacketType type, const std::vector<uint8_t> &payload);
+		/** One webcam picture of the player at `slot`, in its fragments. */
+		void SendCamFrame(const std::vector<Guest *> &to, uint8_t slot, uint32_t seq, const uint8_t *data, size_t size);
 		void SendState(Guest &g, uint64_t now_ms);
 		void BroadcastState(uint64_t now_ms);
 		void SendVideoConfig(Guest &g);

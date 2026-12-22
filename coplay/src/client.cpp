@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 
 #include <coplay/client.h>
+#include <coplay/imagecheck.h>
 #include <coplay/ownership.h>
 #include <coplay/reachhelp.h>
 #include <coplay/skin.h>
@@ -1264,9 +1265,12 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 			{
 				// Fetch the pictures we do not have yet
 				std::lock_guard<std::mutex> lock(blob_mutex);
-				for(const Participant &p : s.participants)
+				for(Participant &p : s.participants)
 				{
-					blobs.Want(p.avatar);
+					blobs.WantPicture(p.avatar);
+					// Here already as something else that is no picture: nobody draws it as one
+					if(blobs.Has(p.avatar) && !blobs.HasPicture(p.avatar))
+						p.avatar = BlobRef();
 					if(p.look.kind == LookKind::Skin)
 					{
 						skin_hashes.insert(p.look.skin.hash);
@@ -1341,6 +1345,10 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				{
 					ref.hash = chunk.hash;
 					ref.size = static_cast<uint16_t>(chunk.total_size);
+					// Only what starts as a skin does passes as one
+					const BlobData data = skin && !chat_image ? blobs.Get(ref.hash) : nullptr;
+					if(data && (data->size() < kSkinHeaderSize || std::memcmp(data->data(), kSkinMagic, 4) != 0))
+						complete = false;
 				}
 			}
 			if(complete && chat_image && callbacks.on_chat_image)
@@ -1426,7 +1434,7 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 				std::lock_guard<std::mutex> lock(blob_mutex);
 				if(!chat_blobs.Has(m.embed.image))
 				{
-					chat_blobs.Want(m.embed.image);
+					chat_blobs.WantPicture(m.embed.image);
 					chat_blob_order.push_back(m.embed.image.hash);
 					while(chat_blob_order.size() > kMaxChatImages)
 					{
@@ -1526,8 +1534,10 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 							blobs.Forget(old);
 						music_cover_hashes.clear();
 						music_cover_hashes.insert(m.cover.hash);
-						blobs.Want(m.cover);
+						blobs.WantPicture(m.cover);
 					}
+					else if(blobs.Has(m.cover) && !blobs.HasPicture(m.cover))
+						m.cover = BlobRef();
 				}
 			}
 			// The host's list: fetched once each time it changes
@@ -1626,6 +1636,8 @@ void Client::HandlePacket(const uint8_t *data, size_t size, const Address &from,
 			if(!r.ok() || slot > kMaxGuests || !ReadCamFragmentHeader(r, h))
 				break;
 			if(!(want & kWantCams) || !cam_in[slot].OnFragment(h, r.cursor(), r.remaining(), now_ms))
+				break;
+			if(!IsSaneImage(cam_in[slot].Frame().data(), cam_in[slot].Frame().size(), kMaxCamSide))
 				break;
 			{
 				std::lock_guard<std::mutex> lock(stats_mutex);

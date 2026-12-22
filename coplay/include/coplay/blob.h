@@ -41,9 +41,17 @@ class BlobStore
 		BlobRef Put(const std::vector<uint8_t> &data);
 		BlobData Get(const BlobHash &hash) const;
 		bool Has(const BlobRef &ref) const;
+		/** It is here, and it is a picture an app may decode (imagecheck.h). */
+		bool HasPicture(const BlobRef &ref) const;
 
 		/** Starts collecting the data for this reference, unless it is here already. */
 		void Want(const BlobRef &ref);
+		/**
+		 * As Want(), for a picture of another player: a player's own, a music cover, the picture of a
+		 * link preview. What comes and is no picture, or one of an absurd size, counts as never
+		 * complete, and is not asked for again.
+		 */
+		void WantPicture(const BlobRef &ref);
 		bool Wanted(const BlobHash &hash) const { return downloads.count(hash) != 0; }
 		void Forget(const BlobHash &hash);
 
@@ -61,11 +69,12 @@ class BlobStore
 			std::vector<bool> got;
 			std::vector<uint64_t> asked_ms;
 			uint32_t got_count = 0;
+			bool picture = false;
 		};
 
 		static constexpr size_t kMaxEntries = 64;
 
-		std::map<BlobHash, BlobData> complete;
+		std::map<BlobHash, BlobData> complete; // without data: refused, see WantPicture()
 		std::map<BlobHash, Download> downloads;
 };
 

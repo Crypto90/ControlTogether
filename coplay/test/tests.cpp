@@ -15,6 +15,7 @@
 #include <coplay/gamecomputer_steam.h>
 #include <coplay/highlights.h>
 #include <coplay/host.h>
+#include <coplay/imagecheck.h>
 #include <coplay/invite.h>
 #include <coplay/media.h>
 #include <coplay/meet.h>
@@ -4699,6 +4700,17 @@ TEST(music_now_round_trip)
 	CHECK(ReadMusicNow(newer, broken) && broken.kind == kMusicNone);
 }
 
+/** These bytes with the start of a JPEG of w x h pixels over them: what is read of a picture on its way. */
+static std::vector<uint8_t> AsJpeg(std::vector<uint8_t> d, uint16_t w = 320, uint16_t h = 180)
+{
+	const uint8_t start[] = { 0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, static_cast<uint8_t>(h >> 8), static_cast<uint8_t>(h),
+		static_cast<uint8_t>(w >> 8), static_cast<uint8_t>(w), 1, 1, 0x11, 0 };
+	if(d.size() < sizeof(start))
+		d.resize(sizeof(start));
+	std::memcpy(d.data(), start, sizeof(start));
+	return d;
+}
+
 TEST(net_music_now_to_every_guest_with_its_cover)
 {
 	// What plays goes to every guest, listening or not, with its cover as a blob; the position
@@ -4723,6 +4735,7 @@ TEST(net_music_now_to_every_guest_with_its_cover)
 	std::vector<uint8_t> cover(5000);
 	for(size_t i = 0; i < cover.size(); i++)
 		cover[i] = static_cast<uint8_t>(i * 7);
+	cover = AsJpeg(cover);
 	h.host->SetMusicNow(m, cover);
 	auto last = [](TestGuest &g) {
 		std::lock_guard<std::mutex> lock(g.mutex);
@@ -4887,7 +4900,7 @@ TEST(net_guests_play_music_to_the_room)
 	mine.track = 1;
 	mine.duration_ms = 180000;
 	mine.title = "Mia's song";
-	std::vector<uint8_t> cover(3000, 42);
+	const std::vector<uint8_t> cover = AsJpeg(std::vector<uint8_t>(3000, 42));
 	mine.cover = mia.client->SetMusicCover(cover);
 	CHECK(mine.cover.Valid());
 
@@ -5610,6 +5623,160 @@ TEST(blob_store)
 	CHECK(!fooled.Get(ref.hash));
 }
 
+/** A JPEG's start: its application data, its tables, then its frame of w x h (progressive: SOF2) and `scans` passes. */
+static std::vector<uint8_t> JpegFile(uint16_t w, uint16_t h, bool progressive, int scans, size_t app = 14)
+{
+	std::vector<uint8_t> d = { 0xff, 0xd8, 0xff, 0xe0, static_cast<uint8_t>((app + 2) >> 8), static_cast<uint8_t>(app + 2) };
+	d.insert(d.end(), app, 'J');
+	d.insert(d.end(), { 0xff, 0xff, 0xdb, 0, 67 }); // with a byte of filling, as is allowed
+	d.insert(d.end(), 65, 1);
+	d.insert(d.end(), { 0xff, static_cast<uint8_t>(progressive ? 0xc2 : 0xc0), 0, 11, 8, static_cast<uint8_t>(h >> 8), static_cast<uint8_t>(h),
+		static_cast<uint8_t>(w >> 8), static_cast<uint8_t>(w), 1, 1, 0x11, 0 });
+	for(int i = 0; i < scans; i++)
+		d.insert(d.end(), { 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0, 0, 0x55, 0xff, 0, 0x55 });
+	d.insert(d.end(), { 0xff, 0xd9 });
+	return d;
+}
+
+static std::vector<uint8_t> PngFile(uint32_t w, uint32_t h)
+{
+	std::vector<uint8_t> d = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R' };
+	for(uint32_t v : { w, h })
+		d.insert(d.end(), { static_cast<uint8_t>(v >> 24), static_cast<uint8_t>(v >> 16), static_cast<uint8_t>(v >> 8), static_cast<uint8_t>(v) });
+	d.insert(d.end(), { 1, 0, 0, 0, 0, 1, 2, 3, 4 });
+	return d;
+}
+
+/** kind: ' ' lossy, 'L' lossless, 'X' extended. */
+static std::vector<uint8_t> WebpFile(char kind, uint32_t w, uint32_t h)
+{
+	std::vector<uint8_t> d = { 'R', 'I', 'F', 'F', 40, 0, 0, 0, 'W', 'E', 'B', 'P', 'V', 'P', '8', static_cast<uint8_t>(kind), 20, 0, 0, 0 };
+	auto low = [&](uint32_t v, int bytes) {
+		for(int i = 0; i < bytes; i++)
+			d.push_back(static_cast<uint8_t>(v >> (8 * i)));
+	};
+	if(kind == ' ')
+	{
+		d.insert(d.end(), { 0x30, 1, 0, 0x9d, 1, 0x2a });
+		low(w, 2);
+		low(h, 2);
+	}
+	else if(kind == 'L')
+	{
+		d.push_back(0x2f);
+		low((w - 1) | (h - 1) << 14, 4);
+	}
+	else
+	{
+		low(0, 4);
+		low(w - 1, 3);
+		low(h - 1, 3);
+	}
+	d.insert(d.end(), 12, 0);
+	return d;
+}
+
+TEST(image_check_reads_the_size_before_anything_decodes_it)
+{
+	auto sane = [](const std::vector<uint8_t> &d, uint32_t most = kMaxImageSide) { return IsSaneImage(d.data(), d.size(), most); };
+	auto is = [](const std::vector<uint8_t> &d, ImageFormat format, uint32_t w, uint32_t h) {
+		const ImageHead head = ReadImageHead(d.data(), d.size());
+		return head.format == format && head.width == w && head.height == h;
+	};
+	// Each format says its size
+	CHECK(is(JpegFile(256, 200, false, 1), ImageFormat::Jpeg, 256, 200));
+	CHECK(is(JpegFile(640, 360, true, 10), ImageFormat::Jpeg, 640, 360));
+	CHECK(is(PngFile(160, 90), ImageFormat::Png, 160, 90));
+	CHECK(is(WebpFile(' ', 300, 200), ImageFormat::Webp, 300, 200));
+	CHECK(is(WebpFile('L', 300, 1000), ImageFormat::Webp, 300, 1000));
+	CHECK(is(WebpFile('X', 70000, 200), ImageFormat::Webp, 70000, 200));
+	// What the apps and the page send, and as large as it may be
+	CHECK(sane(JpegFile(256, 256, false, 1)) && sane(JpegFile(400, 225, false, 3)) && sane(JpegFile(640, 360, true, 10)));
+	CHECK(sane(JpegFile(kMaxImageSide, kMaxImageSide, false, 1)) && !sane(JpegFile(kMaxImageSide + 1, 8, false, 1)));
+	CHECK(sane(JpegFile(1920, 1080, false, 1), kMaxCamSide) && !sane(JpegFile(1920, 1080, false, 1)));
+	for(char kind : { ' ', 'L', 'X' })
+		CHECK(sane(WebpFile(kind, 512, 512)) && !sane(WebpFile(kind, 512, 12000)) && !sane(WebpFile(kind, 12000, 512)));
+	// Too large in one direction or both, and one of no size
+	CHECK(sane(PngFile(1, 1)) && !sane(PngFile(12000, 12000)) && !sane(PngFile(1, 0x7fffffff)) && !sane(PngFile(0xffffffff, 1)));
+	CHECK(!sane(PngFile(0, 5)) && !sane(JpegFile(65535, 65535, true, 1)) && !sane(JpegFile(0, 100, false, 1)) && !sane(WebpFile(' ', 0, 5)));
+	// Behind much application data all the same
+	CHECK(sane(JpegFile(100, 100, false, 1, 40000)) && !sane(JpegFile(9000, 100, false, 1, 40000)));
+	// More passes than any picture has
+	CHECK(sane(JpegFile(256, 256, true, kMaxJpegScans)) && !sane(JpegFile(256, 256, true, kMaxJpegScans + 1)));
+	// Another picture inside or behind the first: no larger than one alone may be
+	auto with = [](std::vector<uint8_t> d, const std::vector<uint8_t> &more) {
+		d.insert(d.end(), more.begin(), more.end());
+		return d;
+	};
+	CHECK(sane(with(JpegFile(256, 256, false, 1), JpegFile(128, 128, false, 1))));
+	CHECK(!sane(with(JpegFile(256, 256, false, 1), JpegFile(12000, 12000, false, 1))));
+	// Cut off before its size: not one byte beyond the end is read (each copy ends where the file does)
+	for(const auto &whole : { JpegFile(200, 100, false, 0), PngFile(200, 100), WebpFile(' ', 200, 100), WebpFile('L', 200, 100), WebpFile('X', 200, 100) })
+	{
+		size_t told = 0;
+		for(size_t n = 0; n <= whole.size(); n++)
+		{
+			const std::vector<uint8_t> cut(whole.begin(), whole.begin() + static_cast<long>(n));
+			const ImageHead head = ReadImageHead(cut.data(), cut.size());
+			if(head.format == ImageFormat::None)
+				CHECK(told == 0 && !sane(cut));
+			else
+			{
+				told++;
+				CHECK(head.width == 200 && head.height == 100);
+			}
+		}
+		CHECK(told > 0 && told < whole.size() - 8);
+	}
+	// Anything else is no picture
+	auto text = [](const char *t) { return std::vector<uint8_t>(t, t + std::strlen(t)); };
+	for(const char *t : { "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/>", "<?xml version='1.0'?><svg/>",
+			"GIF89a\x01\x01\x01\x01 and more bytes than a head has", "BM and thirty more bytes of a bitmap file", "PSKN", "RIFF1234WEBPVP8Z and thirty more bytes", "" })
+		CHECK(!sane(text(t)));
+	CHECK(!sane({ 0xff, 0xd8, 0xff, 0xd9 }) && !sane({ 0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0 }) && !IsSaneImage(nullptr, 0));
+}
+
+TEST(blob_store_keeps_a_picture_only_if_it_is_one)
+{
+	auto fetch = [](BlobStore &to, const std::vector<uint8_t> &data) {
+		std::vector<BlobStore::Request> requests;
+		to.Poll(1000, requests, 64);
+		bool complete = false;
+		for(const BlobStore::Request &q : requests)
+		{
+			std::vector<uint8_t> payload;
+			CHECK(BuildBlobChunk(q.hash, data, q.index, payload));
+			ByteReader r(payload.data(), payload.size());
+			BlobChunkHeader h;
+			ReadBlobChunkHeader(r, h);
+			complete = to.OnChunk(h, r.cursor(), r.remaining()) || complete;
+		}
+		return complete;
+	};
+	const auto good = JpegFile(256, 256, false, 1), huge = PngFile(12000, 12000);
+	const BlobRef good_ref = MakeBlobRef(good), huge_ref = MakeBlobRef(huge);
+	BlobStore s;
+	s.WantPicture(good_ref);
+	CHECK(fetch(s, good) && s.HasPicture(good_ref) && s.Get(good_ref.hash) && *s.Get(good_ref.hash) == good);
+	// One of an absurd size never gets complete, and nobody is asked for it again
+	s.WantPicture(huge_ref);
+	CHECK(s.Wanted(huge_ref.hash) && !fetch(s, huge));
+	CHECK(!s.Has(huge_ref) && !s.HasPicture(huge_ref) && !s.Get(huge_ref.hash));
+	s.WantPicture(huge_ref);
+	s.Want(huge_ref);
+	CHECK(!s.Wanted(huge_ref.hash));
+	s.Forget(huge_ref.hash);
+	s.Want(huge_ref);
+	CHECK(s.Wanted(huge_ref.hash));
+	// Asked for as something else first: a picture as soon as one player names it as one
+	s.WantPicture(huge_ref);
+	CHECK(!fetch(s, huge) && !s.Get(huge_ref.hash));
+	// Data that is no picture and is not wanted as one comes as before
+	BlobStore other;
+	other.Want(huge_ref);
+	CHECK(fetch(other, huge) && other.Has(huge_ref) && !other.HasPicture(huge_ref));
+}
+
 TEST(inputs_snapshot_round_trip)
 {
 	InputsSnapshot s;
@@ -5689,9 +5856,9 @@ TEST(net_everyone_sees_what_everyone_presses)
 
 TEST(net_pictures_reach_everyone)
 {
-	auto host_image = FakeImage(9000, 1);
-	auto alice_image = FakeImage(20000, 2);
-	auto bob_image = FakeImage(kMaxAvatarSize, 3);
+	auto host_image = AsJpeg(FakeImage(9000, 1));
+	auto alice_image = AsJpeg(FakeImage(20000, 2));
+	auto bob_image = AsJpeg(FakeImage(kMaxAvatarSize, 3));
 	TestHost h(4, host_image);
 	h.host->SetSimulatedLoss(0.1, 5); // chunks get lost and are asked for again
 
@@ -5746,6 +5913,104 @@ TEST(net_pictures_reach_everyone)
 	CHECK(WaitFor([&] { return carl.LastState().participants.size() == 4; }, 2000));
 	CHECK(!carl.LastState().participants[3].avatar.Valid());
 	CHECK(!carl.client->OwnAvatar().Valid());
+}
+
+TEST(net_only_sane_pictures_reach_an_app)
+{
+	// Pictures of an absurd size, and files that are no pictures: neither the host's app nor another
+	// player's hears of them
+	const auto huge = PngFile(12000, 12000);
+	const std::string svg_text = "<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'></svg>";
+	const std::vector<uint8_t> svg(svg_text.begin(), svg_text.end());
+	const auto good = AsJpeg(FakeImage(3000, 8), 256, 256);
+	TestHost h;
+	h.host->SetGuestsPlayMusic(true);
+	TestGuest mal(h.MakeInvite(), "Mal", kWantAll | kWantMusic | kWantCams, 3000, huge);
+	TestGuest sven(h.MakeInvite(), "Sven", kWantAll | kWantMusic | kWantCams, 3000, svg);
+	TestGuest ann(h.MakeInvite(), "Ann", kWantAll | kWantMusic | kWantCams, 3000, good);
+	CHECK(mal.Connect() && sven.Connect() && ann.Connect());
+	auto avatar_of = [](const SessionState &s, const std::string &name) {
+		for(const Participant &p : s.participants)
+			if(p.name == name)
+				return p.avatar;
+		return BlobRef();
+	};
+	CHECK(WaitFor([&] { return avatar_of(mal.LastState(), "Ann") == MakeBlobRef(good) && mal.client->Avatar(MakeBlobRef(good).hash); }, 5000));
+	// The files came to the host long ago (they are smaller than Ann's), and stay there
+	CHECK(WaitFor([&] { return h.host->Avatar(MakeBlobRef(huge).hash) && h.host->Avatar(MakeBlobRef(svg).hash); }, 3000));
+	for(const GuestInfo &g : h.host->Guests())
+		CHECK(g.avatar.Valid() == (g.name == "Ann"));
+	CHECK(!avatar_of(ann.LastState(), "Mal").Valid() && !avatar_of(ann.LastState(), "Sven").Valid());
+
+	// Webcam: the frame in between is dropped, for the host and for the others
+	const std::vector<uint8_t> frame = AsJpeg(FakeImage(5000, 1)), wide = AsJpeg(FakeImage(5000, 2), 16000, 16000);
+	mal.client->SendCamFrame(huge.data(), huge.size());
+	mal.client->SendCamFrame(wide.data(), wide.size());
+	mal.client->SendCamFrame(svg.data(), svg.size());
+	mal.client->SendCamFrame(frame.data(), frame.size());
+	const uint8_t slot = mal.client->Welcome().slot;
+	CHECK(WaitFor([&] { return ann.CamCount(slot) > 0; }, 3000));
+	SleepMs(100);
+	{
+		std::lock_guard<std::mutex> lock(ann.mutex);
+		CHECK(ann.cams.size() == 1 && ann.cams[0].second == frame);
+	}
+	{
+		std::lock_guard<std::mutex> lock(h.mutex);
+		CHECK(h.cams.size() == 1 && h.cams[0].second == frame);
+	}
+
+	// The picture of a link preview: the message comes, its picture never does
+	ChatEmbed embed;
+	embed.url = "https://example.com/a";
+	embed.title = "A page";
+	mal.client->SendChat("huge", embed, huge);
+	mal.client->SendChat("svg", embed, svg);
+	mal.client->SendChat("good", embed, good);
+	CHECK(WaitFor([&] { return ann.Chats().size() == 3 && ann.client->ChatImage(MakeBlobRef(good).hash); }, 4000));
+	SleepMs(300);
+	CHECK(!ann.client->ChatImage(MakeBlobRef(huge).hash) && !ann.client->ChatImage(MakeBlobRef(svg).hash));
+	CHECK(!h.host->ChatImage(MakeBlobRef(huge).hash) && !h.host->ChatImage(MakeBlobRef(svg).hash));
+	{
+		std::lock_guard<std::mutex> lock(ann.mutex);
+		CHECK(ann.chat_images.size() == 1);
+	}
+
+	// A guest's music with such a cover plays without one
+	MusicNow mine;
+	mine.kind = kMusicFiles;
+	mine.playing = true;
+	mine.title = "Loud";
+	mine.cover = mal.client->SetMusicCover(PngFile(12000, 9000));
+	CHECK(mine.cover.Valid());
+	mal.client->SendMusicNowUp(mine);
+	auto last = [](TestGuest &g) {
+		std::lock_guard<std::mutex> lock(g.mutex);
+		return g.music_now.empty() ? MusicNow() : g.music_now.back();
+	};
+	CHECK(WaitFor([&] { return last(ann).title == "Loud"; }, 3000));
+	CHECK(WaitFor([&] { return h.host->Avatar(mine.cover.hash) != nullptr; }, 3000));
+	SleepMs(100);
+	mal.client->SendMusicNowUp(mine);
+	SleepMs(300);
+	CHECK(last(ann).title == "Loud" && !last(ann).cover.Valid());
+
+	// The guest's side looks at them as well, whichever host they come from, also where the same file is
+	// named as something else too (here as the list of songs)
+	TestHost bad(4, huge);
+	TestGuest eve(bad.MakeInvite(), "Eve", kWantAll | kWantMusic | kWantCams);
+	CHECK(eve.Connect());
+	CHECK(WaitFor([&] { return avatar_of(eve.LastState(), "Host") == MakeBlobRef(huge); }, 3000));
+	bad.host->SetMusicNow(mine, svg);
+	bad.host->SetMusicList(huge);
+	bad.host->SendChat("", embed, huge);
+	bad.host->PushCamFrame(wide.data(), wide.size());
+	bad.host->PushCamFrame(frame.data(), frame.size());
+	CHECK(WaitFor([&] { return eve.CamCount(0) == 1 && last(eve).title == "Loud" && eve.Chats().size() == 1; }, 3000));
+	SleepMs(500);
+	CHECK(!eve.client->Avatar(MakeBlobRef(huge).hash) && !eve.client->Avatar(MakeBlobRef(svg).hash) && !eve.client->ChatImage(MakeBlobRef(huge).hash));
+	std::lock_guard<std::mutex> lock(eve.mutex);
+	CHECK(eve.avatars.empty() && eve.music_covers.empty() && eve.chat_images.empty() && eve.cams.size() == 1);
 }
 
 TEST(net_battery_levels_reach_everyone)
@@ -5965,13 +6230,7 @@ static std::vector<uint8_t> FakePicture(size_t size, uint32_t seed)
 	std::mt19937 rng(seed);
 	for(uint8_t &b : d)
 		b = static_cast<uint8_t>(rng());
-	if(size >= 3)
-	{
-		d[0] = 0xff; // looks like a JPEG from the outside
-		d[1] = 0xd8;
-		d[2] = 0xff;
-	}
-	return d;
+	return AsJpeg(d); // looks like a JPEG from the outside
 }
 
 struct CamPieces
@@ -7240,7 +7499,7 @@ TEST(net_webcam_pictures_arrive_whole_or_not_at_all)
 	for(uint32_t i = 0; i < 150; i++)
 	{
 		std::vector<uint8_t> picture = FakePicture(8000, 1000 + i);
-		picture[3] = static_cast<uint8_t>(i);
+		picture[20] = static_cast<uint8_t>(i);
 		sent[i] = picture;
 		a.client->SendCamFrame(picture.data(), picture.size());
 		SleepMs(3);
@@ -7255,7 +7514,7 @@ TEST(net_webcam_pictures_arrive_whole_or_not_at_all)
 		if(c.first != slot_a)
 			continue;
 		got++;
-		uint32_t index = c.second.size() > 3 ? c.second[3] : 999;
+		uint32_t index = c.second.size() > 20 ? c.second[20] : 999;
 		intact = intact && sent.count(index) && sent[index] == c.second;
 		intact = intact && static_cast<int>(index) > last; // never an older picture after a newer one
 		last = static_cast<int>(index);
@@ -8322,6 +8581,7 @@ TEST(net_chat_link_preview_picture_travels)
 	std::vector<uint8_t> picture(5000);
 	for(size_t i = 0; i < picture.size(); i++)
 		picture[i] = static_cast<uint8_t>(i * 7);
+	picture = AsJpeg(picture);
 	ChatEmbed embed;
 	embed.url = "https://example.com/clip";
 	embed.title = "A clip";
@@ -8340,7 +8600,7 @@ TEST(net_chat_link_preview_picture_travels)
 	CHECK(at_host && *at_host == picture);
 
 	// the host's own preview goes straight out
-	std::vector<uint8_t> other(300, 0x42);
+	const std::vector<uint8_t> other = AsJpeg(std::vector<uint8_t>(300, 0x42));
 	ChatEmbed host_embed;
 	host_embed.url = "https://example.com/b";
 	ChatMessage sent = h.host->SendChat("", host_embed, other);
@@ -11008,6 +11268,7 @@ TEST(net_relay_passes_on_chat_voice_and_webcams)
 	std::vector<uint8_t> picture(5000);
 	for(size_t i = 0; i < picture.size(); i++)
 		picture[i] = static_cast<uint8_t>(i * 7);
+	picture = AsJpeg(picture);
 	b.client->SetMedia(kMediaCamera);
 	b.client->SendCamFrame(picture.data(), picture.size());
 	CHECK(WaitFor([&] { return a.CamCount(2) == 1; }, 2000));
