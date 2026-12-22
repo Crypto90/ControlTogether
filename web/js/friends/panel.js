@@ -484,6 +484,9 @@ export class FriendsPanel {
     /** "main" (off, lists or a chat) or "settings" */
     this.face = 'main';
     this.chat = '';
+    /** What was begun in the other chats, {text, reply} by chat, and the chat whose text is in the field now. */
+    this.drafts = new Map();
+    this.draftChat = '';
     this.tab = 0;
     /** A sheet over the panel: "" none, "newgroup", "members" (of the open group), "plan" (for the open chat). */
     this.sheet = '';
@@ -1424,7 +1427,8 @@ export class FriendsPanel {
       label: 'Message',
       maxLength: 4000,
       onSend: (text, reply) => {
-        if (!this.chat) return false;
+        // Only what was written in this chat goes into it
+        if (!this.chat || this.draftChat !== this.chat) return false;
         this.fr.send(this.chat, text, reply ? reply.id : '');
         this.stickToEnd = true;
         return true;
@@ -1856,6 +1860,9 @@ export class FriendsPanel {
     }
     this.chat = '';
     this.sheet = '';
+    this.drafts.clear();
+    this.draftChat = '';
+    this.chatInput.clear();
     await this.fr.disable();
     this.face = 'main';
     this.render();
@@ -2016,29 +2023,33 @@ export class FriendsPanel {
 
   /** The last ten messages others wrote here, opened, to the people who run the friends server. */
   async askReport() {
+    // The chat asked about, also when another one is opened meanwhile (a notification)
+    const chat = this.chat;
     const g = this.chatGroup();
     const f = this.chatFriend();
     const who = g ? g.name : f ? f.name : 'this chat';
     if (!(await ask(`Report ${who}?`,
       'The last ten messages others wrote here go, opened, to the people who run the friends server. Nobody else gets to read them, and the server could not read them before. You can block somebody as well.'))) return;
-    const messages = this.fr.messages(this.chat);
+    const messages = this.fr.messages(chat);
     const ids = [];
     for (let i = messages.length - 1; i >= 0 && ids.length < 10; i--) {
       if (!messages[i].mine && !messages[i].system) ids.push(messages[i].id);
     }
-    this.fr.report(this.chat, ids, '');
+    this.fr.report(chat, ids, '');
   }
 
   async askLeave(g) {
+    const chat = this.chat;
     if (!(await ask(`Leave ${g.name}?`, 'You no longer get its messages. The chat so far stays in this browser.'))) return;
-    this.fr.leaveGroup(this.chat);
+    this.fr.leaveGroup(chat);
   }
 
   async askRemoveMember(m, ban) {
+    const chat = this.chat;
     const yes = ban
       ? await ask(`Ban ${m.name}?`, `${m.name} no longer gets the group's messages, and nobody but an admin can add them again.`)
       : await ask(`Remove ${m.name}?`, `${m.name} no longer gets the group's messages. They can be added again.`);
-    if (yes) this.fr.removeFromGroup(this.chat, m.fp, ban);
+    if (yes) this.fr.removeFromGroup(chat, m.fp, ban);
   }
 
   openChat(fp) {
@@ -2416,7 +2427,21 @@ export class FriendsPanel {
     return b;
   }
 
+  /** What is being written and what it answers belong to their chat: kept there while the page is open, until sent. */
+  swapDraft() {
+    if (this.draftChat === this.chat) return;
+    const text = this.messageInput.value;
+    const reply = this.chatInput.reply;
+    if (this.draftChat && (text || reply)) this.drafts.set(this.draftChat, { text, reply });
+    this.closeChatPickers();
+    const draft = this.drafts.get(this.chat) || { text: '', reply: null };
+    this.drafts.delete(this.chat);
+    this.chatInput.write(draft.text, draft.reply);
+    this.draftChat = this.chat;
+  }
+
   renderChat() {
+    this.swapDraft();
     const fr = this.fr;
     const f = this.chatFriend();
     const g = this.chatGroup();
@@ -2466,12 +2491,7 @@ export class FriendsPanel {
       [...readers], lives, person, members, avatars, names, open, new Date(now).toDateString()]);
     if (this.drawn.messages === key) return;
     const otherChat = this.drawn.messagesChat !== this.chat;
-    if (otherChat) {
-      this.barKey = '';
-      this.closeChatPickers();
-      // Answering is for the chat it was started in
-      this.chatInput.setReply(null);
-    }
+    if (otherChat) this.barKey = '';
     this.drawn.messages = key;
     this.drawn.messagesChat = this.chat;
     const had = this.messageList.contains(document.activeElement) ? document.activeElement.dataset.key : '';

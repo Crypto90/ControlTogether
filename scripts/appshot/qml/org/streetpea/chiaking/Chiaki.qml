@@ -597,6 +597,13 @@ BackendBase {
               last: "You: sent you the room link", at: chiaki.evening - 26 * 3600000, unread: 0, mentions: 0, muted: false }
         ]
         unread: 2
+        // the messages of a chat, and what was sent (test/qml/tst_chatdrafts.qml)
+        property var said: ({})
+        property var sent: []
+        property var removed: []
+        function removeFromGroup(chat, fp, ban) { removed = [chat, fp, ban]; }
+        function messages(chat) { return said[chat] || []; }
+        function send(chat, text, answers) { sent = sent.concat([[chat, text, answers]]); }
         function isGroup(id) { return String(id).startsWith("g-"); }
         function group(id) { return ({ name: "Friday racing", members: [], admin: true }); }
     }

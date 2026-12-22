@@ -36,6 +36,13 @@ ColumnLayout {
         mentions.look();
     }
 
+    /** Another chat's text, begun before: the writing goes on at its end. */
+    function write(text) {
+        field.text = text;
+        field.cursorPosition = text.length;
+        mentions.at = -1;
+    }
+
     function clear() {
         field.clear();
         mentions.at = -1;

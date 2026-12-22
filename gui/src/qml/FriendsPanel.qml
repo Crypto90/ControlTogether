@@ -6,6 +6,7 @@ import QtQuick.Effects
 
 import org.streetpea.chiaking
 
+import "chatdrafts.js" as Drafts
 import "controls" as C
 
 // Friends: who is online and what they play, friend requests, a friend code or link to add
@@ -33,6 +34,25 @@ Popup {
     property var messages: []
     /** The message being answered: id, name, text; null if none. */
     property var replyTo: null
+    onReplyToChanged: keepDraft()
+    /** The chat whose text is in the composer; empty while it is changed for another's. */
+    property string draftOf: ""
+
+    /** What is being written and what it answers belong to their chat (chatdrafts.js): kept as it is typed, gone once sent. */
+    function keepDraft() {
+        if (draftOf)
+            Drafts.keep(draftOf, composer.text, replyTo);
+    }
+
+    /** The open chat's own text into the composer; a message to answer that has gone meanwhile is not answered. */
+    function takeDraft() {
+        const draft = Drafts.of(chat);
+        const at = draft.replyTo ? indexOfMessage(draft.replyTo.id) : -1;
+        draftOf = "";
+        composer.write(draft.text);
+        replyTo = at >= 0 && !messages[at].deleted ? draft.replyTo : null;
+        draftOf = chat;
+    }
     /** Messages can be written in the open chat (a friend, or a group one is still in). */
     readonly property bool canWrite: !!chatFriend || (!!chatGroup && !chatGroup.left)
     /** Until when the open chat is muted (0: not). */
@@ -253,23 +273,32 @@ Popup {
     }
 
     function askReport() {
+        // The chat asked about, also when another one is opened meanwhile (a click in the tray)
+        const asked = chat;
+        const theirs = messages;
         const who = chatGroup ? chatGroup.name : (chatFriend ? chatFriend.name : qsTr("this chat"));
         panel.confirm(qsTr("Report %1?").arg(who),
             qsTr("The last ten messages others wrote here go, opened, to the people who run the friends server. Nobody else gets to read them, and the server could not read them before. You can block somebody as well."),
             () => {
                 const ids = [];
-                for (let i = messages.length - 1; i >= 0 && ids.length < 10; --i) {
-                    if (!messages[i].mine && !messages[i].system)
-                        ids.push(messages[i].id);
+                for (let i = theirs.length - 1; i >= 0 && ids.length < 10; --i) {
+                    if (!theirs[i].mine && !theirs[i].system)
+                        ids.push(theirs[i].id);
                 }
-                fr.report(chat, ids, "");
+                fr.report(asked, ids, "");
             }, { kind: "warning", icon: "shield", kicker: qsTr("Friends"), yes: qsTr("Report"), no: qsTr("Cancel") });
     }
 
     function askLeave() {
+        const asked = chat;
         panel.confirm(qsTr("Leave %1?").arg(chatGroup.name),
             qsTr("You no longer get its messages. The chat so far stays on this computer."),
-            () => fr.leaveGroup(chat), { kind: "danger", icon: "leave", kicker: qsTr("Group"), yes: qsTr("Leave"), no: qsTr("Cancel") });
+            () => fr.leaveGroup(asked), { kind: "danger", icon: "leave", kicker: qsTr("Group"), yes: qsTr("Leave"), no: qsTr("Cancel") });
+    }
+
+    function askRemoveMember(title, text, fp, ban, options) {
+        const asked = chat;
+        panel.confirm(title, text, () => fr.removeFromGroup(asked, fp, ban), options);
     }
 
     /** One line for what a friend does right now. */
@@ -421,7 +450,8 @@ Popup {
     }
 
     function sendMessage(text) {
-        if (!text || !chat)
+        // Only what was written in this chat goes into it
+        if (!text || !chat || draftOf !== chat)
             return;
         fr.send(chat, text, replyTo ? replyTo.id : "");
         composer.clear();
@@ -464,6 +494,8 @@ Popup {
     width: parent ? Math.min(460, parent.width) : 460
     height: parent ? parent.height : 640
 
+    // The same chat may have been written in beside the game meanwhile, or over the start page
+    onAboutToShow: takeDraft()
     onOpened: {
         tellTray(true);
         if (fr && fr.enabled)
@@ -474,9 +506,11 @@ Popup {
     }
     onChatChanged: {
         sheet = "";
-        replyTo = null;
+        writePicker.close();
+        reactionPicker.close();
         messageList.stickToEnd = true;
         readMessages();
+        takeDraft();
         if (chat)
             Qt.callLater(messageList.positionViewAtEnd);
     }
@@ -509,6 +543,11 @@ Popup {
     Connections {
         target: panel.fr
         function onChanged() {
+            // Switched off: the chats are gone, and what was begun in them
+            if (!panel.fr.enabled) {
+                Drafts.clear();
+                panel.takeDraft();
+            }
             panel.readMessages();
             // Switched on meanwhile: the friend link from the Join field goes into its field now
             if (panel.pendingLink && panel.opened)
@@ -2302,6 +2341,7 @@ Popup {
                     accessibleName: qsTr("Message to %1").arg(panel.chatGroup ? panel.chatGroup.name : panel.chatFriend ? panel.chatFriend.name : "")
                     members: panel.mentionable
                     replyTo: panel.replyTo
+                    onTextChanged: panel.keepDraft()
                     onSend: (text) => panel.sendMessage(text)
                     onEmojiClicked: writePicker.opened ? writePicker.close() : writePicker.open()
                     onReplyCancelled: panel.replyTo = null
@@ -2493,18 +2533,18 @@ Popup {
                                             iconName: "remove-person"
                                             danger: true
                                             text: qsTr("Remove from the group…")
-                                            onTriggered: panel.confirm(qsTr("Remove %1?").arg(memberRow.modelData.name),
+                                            onTriggered: panel.askRemoveMember(qsTr("Remove %1?").arg(memberRow.modelData.name),
                                                 qsTr("%1 no longer gets the group's messages. They can be added again.").arg(memberRow.modelData.name),
-                                                () => panel.fr.removeFromGroup(panel.chat, memberRow.modelData.fp, false),
+                                                memberRow.modelData.fp, false,
                                                 { kind: "danger", icon: "remove-person", kicker: qsTr("Group"), yes: qsTr("Remove"), no: qsTr("Cancel") })
                                         }
                                         C.MenuEntry {
                                             iconName: "block"
                                             danger: true
                                             text: qsTr("Remove and ban…")
-                                            onTriggered: panel.confirm(qsTr("Ban %1?").arg(memberRow.modelData.name),
+                                            onTriggered: panel.askRemoveMember(qsTr("Ban %1?").arg(memberRow.modelData.name),
                                                 qsTr("%1 no longer gets the group's messages, and nobody but an admin can add them again.").arg(memberRow.modelData.name),
-                                                () => panel.fr.removeFromGroup(panel.chat, memberRow.modelData.fp, true),
+                                                memberRow.modelData.fp, true,
                                                 { kind: "danger", icon: "block", kicker: qsTr("Group"), yes: qsTr("Ban"), no: qsTr("Cancel") })
                                         }
                                     }
