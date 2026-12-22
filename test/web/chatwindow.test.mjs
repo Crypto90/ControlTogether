@@ -81,7 +81,7 @@ test('nobody wrote yet: it says so, and offers test messages', () => {
   assert.match(win.emptyText.textContent, /^No chat is connected yet/);
   assert.equal(win.empty.hidden, false);
   assert.equal(win.field.disabled, true);
-  assert.match(win.field.placeholder, /once you are logged in/);
+  assert.equal(win.field.placeholder, 'Log in to Twitch to write here');
   assert.deepEqual(find('chatwin-filter').map((b) => b.hidden), [false, true, true, true], 'only All');
   win.show({ platforms: [twitch] });
   assert.match(win.emptyText.textContent, /^Nobody has written yet/);
