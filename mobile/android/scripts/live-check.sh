@@ -15,10 +15,36 @@ mkdir -p dist
 : > "$report"
 say() { echo "$*" | tee -a "$report"; }
 adb shell am force-stop $app
+# Over the emulator's mobile network: its Wi-Fi can stop letting anything through for good once much is sent at a time
+# (2026-12-22: the app sent both streams with nothing left out, FFmpeg got 22 KB of one and nothing of the other)
+over() { adb shell ip route get 10.0.2.2 2> /dev/null | sed -nE 's/.* dev ([^ ]+).*/\1/p'; }
+answers() { adb shell ping -c 1 -W 1 10.0.2.2 > /dev/null; }
+back() {
+  adb shell svc wifi enable
+  for _ in $(seq 1 30); do [[ "$(over)" == wlan* ]] && answers && break; sleep 1; done
+}
+trap back EXIT
+adb shell svc data enable
+adb shell svc wifi disable
+network=
+for _ in $(seq 1 30); do
+  network=$(over)
+  [ -n "$network" ] && [[ "$network" != wlan* ]] && answers && break
+  network=
+  sleep 1
+done
+if [ -n "$network" ]; then
+  say "over $network"
+else
+  say "the emulator's mobile network does not answer: over its Wi-Fi"
+  back
+fi
 adb logcat -c
 adb shell am start -a android.intent.action.VIEW -d "$(cat build/invite.txt)" $app > /dev/null
 sleep 20
-listen() { (timeout $((seconds + 135)) ffmpeg -v error -y -listen 1 -i "rtmp://0.0.0.0:$2/app/ctkey" -c copy "dist/android-live-$1.flv" > "dist/android-live-$1-ffmpeg.txt" 2>&1 &); }
+# A slow machine's encoder can need more than five seconds for its first upright picture, and without the time to look
+# for it FFmpeg keeps the sound alone, although every picture reaches it
+listen() { (timeout $((seconds + 135)) ffmpeg -v error -y -analyzeduration 60M -probesize 100M -listen 1 -i "rtmp://0.0.0.0:$2/app/ctkey" -c copy "dist/android-live-$1.flv" > "dist/android-live-$1-ffmpeg.txt" 2>&1 &); }
 listen wide 19351
 listen upright 19352
 sleep 2
