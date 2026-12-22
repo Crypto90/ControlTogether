@@ -153,8 +153,8 @@ sold, not even to supporters. The friends list shows its card at the top (the pa
 - **Joining from the friends list:** a friend who hosts can let friends in with one click. Their
   status then carries the session's invite, sealed for friends only; **Join** works like a recent
   session. Setting: **Friends can join my sessions** (on or off); how they come in is the session's
-  own rule (**Who gets in**: **Ask to join**, **Join as viewers** or **Join and play**; a private
-  session's starts with **Join and play**).
+  own rule (**Who gets in**: **Ask to join**, **Join as viewers** or **Join and play**; on a computer
+  a private session's starts with **Join and play**, on phones and tablets with **Ask to join**).
 - **How it travels:** each player keeps one status note on the server, sealed with their **friends
   key**, which every friend got over the private conversation. A status is out of date within three
   minutes anyway, so it needs no ratchet: the friends key moves on every day (a stolen day key reads
