@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 package net.gamernova.controltogether.ui
 
-import android.graphics.BitmapFactory
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -53,7 +52,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -742,7 +740,7 @@ private fun GuestWhoPlays(r: RoomState, session: GuestSession) {
 /** A webcam filling the screen over the game; a tap closes it. */
 @Composable
 private fun BigCam(jpeg: ByteArray?, name: String, mirror: Boolean, onClose: () -> Unit) {
-    val image = remember(jpeg) { jpeg?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
+    val image = rememberPicture(jpeg, 1080.dp)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f))
             .tapToClose(onClose)

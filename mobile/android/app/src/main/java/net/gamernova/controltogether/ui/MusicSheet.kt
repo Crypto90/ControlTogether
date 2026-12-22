@@ -2,7 +2,6 @@
 package net.gamernova.controltogether.ui
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -111,6 +110,7 @@ import kotlinx.coroutines.delay
 import net.gamernova.controltogether.HostShare
 import net.gamernova.controltogether.OwnMusic
 import net.gamernova.controltogether.OwnMusicState
+import net.gamernova.controltogether.Pictures
 
 /** The player's colours, as the desktop's music window (gui/src/qml/StreamMusicWindow.qml). */
 private val Purple = Color(0xFF8C52FF)
@@ -136,7 +136,7 @@ private fun listLine(s: OwnMusicState): String {
     return if (minutes >= 60) "$songs · ${minutes / 60} h ${minutes % 60} min" else "$songs · $minutes min"
 }
 
-private fun bitmapOf(bytes: ByteArray?): Bitmap? = bytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
+private fun bitmapOf(bytes: ByteArray?): Bitmap? = Pictures.decode(bytes, 640)
 
 /**
  * "Your music" over the game (a guest) or in the host's panel: what plays, big, on a wash of its

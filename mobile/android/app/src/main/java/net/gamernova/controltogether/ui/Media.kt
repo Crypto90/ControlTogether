@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 package net.gamernova.controltogether.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,7 +71,7 @@ fun WebcamTiles(session: GuestSession, modifier: Modifier = Modifier, onOpen: ((
 
 @Composable
 internal fun CamTile(jpeg: ByteArray, name: String, mirror: Boolean, onClick: (() -> Unit)? = null) {
-    val image = remember(jpeg) { runCatching { BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)?.asImageBitmap() }.getOrNull() } ?: return
+    val image = rememberPicture(jpeg, 128.dp) ?: return
     Box(Modifier.width(128.dp).height(96.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Ct.lineStrong, RoundedCornerShape(10.dp))
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
         Image(image, null, contentScale = ContentScale.Crop,
@@ -114,7 +112,7 @@ fun MusicCard(session: GuestSession, onOwnMusic: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(14.dp)).background(Ct.raised).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val cover = blobs[m.cover]
-            val image = remember(cover) { cover?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
+            val image = rememberPicture(cover, 54.dp)
             Box(Modifier.size(54.dp).clip(RoundedCornerShape(8.dp)).background(Ct.cardHigh), contentAlignment = Alignment.Center) {
                 if (image != null) Image(image, null, contentScale = ContentScale.Crop, modifier = Modifier.size(54.dp)) else Text("♪", color = Ct.headingSoft)
             }

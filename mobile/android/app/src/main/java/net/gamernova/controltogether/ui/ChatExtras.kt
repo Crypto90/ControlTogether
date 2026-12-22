@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 package net.gamernova.controltogether.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
@@ -135,7 +133,7 @@ fun ChatField(value: TextFieldValue, onChange: (TextFieldValue) -> Unit, placeho
 fun EmbedCard(e: Embed, picture: ByteArray?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val tv = LocalCtScreen.current.tv
-    val image = remember(picture) { picture?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
+    val image = rememberPicture(picture, 300.dp)
     Column(
         modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.25f))
             .then(if (tv) Modifier else Modifier.clickable { openLink(context, e.url) }).padding(8.dp),

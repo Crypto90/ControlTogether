@@ -394,7 +394,7 @@ class HostShare(
             val list = key.map { hash ->
                 if (hash.isEmpty()) null else runCatching {
                     val bytes = pics[hash] ?: return@runCatching null
-                    val b = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+                    val b = Pictures.decode(bytes, 64) ?: return@runCatching null
                     val side = minOf(b.width, b.height)
                     val square = android.graphics.Bitmap.createBitmap(b, (b.width - side) / 2, (b.height - side) / 2, side, side)
                     jpegWithin(android.graphics.Bitmap.createScaledBitmap(square, 64, 64, true), 64, 64, 8 * 1024)
