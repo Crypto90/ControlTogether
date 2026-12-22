@@ -42,7 +42,7 @@ Item {
         failDetail = detail || "";
         phase = "failed";
         allowClose = false;
-        grabInput(failedKeys);
+        grabInput(null);
     }
 
     /** How often this view holds the input: not at all any more once the window has let go of everything. */
@@ -133,6 +133,13 @@ Item {
     // When it did not work: Return, Escape, or a controller's Cross or Circle go back
     Item {
         id: failedKeys
+        /** Not under a question of the window (Main.qml): that has the keys until it is closed. */
+        readonly property bool takesKeys: view.failed && !root.asking
+        onTakesKeysChanged: if (takesKeys) Qt.callLater(takeKeys)
+        function takeKeys() {
+            if (takesKeys)
+                forceActiveFocus(Qt.TabFocusReason);
+        }
         Keys.onReturnPressed: root.showMainView()
         Keys.onEnterPressed: root.showMainView()
         Keys.onEscapePressed: root.showMainView()

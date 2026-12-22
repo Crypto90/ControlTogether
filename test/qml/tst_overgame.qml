@@ -307,6 +307,46 @@ Item {
             compare(win.held, 0);
         }
 
+        function test_game_ends_under_a_question_data() {
+            return [{ tag: "question" }, { tag: "chat" }, { tag: "the session is over" }, { tag: "question over the menu" },
+                    { tag: "it failed" }, { tag: "no way through PSN" }];
+        }
+        function test_game_ends_under_a_question(data) {
+            // The start page comes up under it and leaves it the keys until it is closed
+            const open = () => Array.from(main.data).filter((o) => o && o.opened !== undefined && o.visible).length;
+            const psn = data.tag === "no way through PSN", failed = psn || data.tag === "it failed";
+            if (psn) {
+                session(false);
+                tryVerify(() => current("mainView"));
+                main.showPsnView();
+            } else if (data.tag === "question over the menu")
+                win.menuRequested();
+            if (data.tag.startsWith("question") || failed)
+                main.showConfirmDialog("Question?", "", () => {});
+            else if (data.tag === "chat")
+                main.showFriends("");
+            else
+                Chiaki.coplaySessionOver("The session is over", "The host has stopped sharing.", "");
+            wait(300);
+            if (failed)
+                Chiaki.sessionError("The stream ended", "It was lost.", "");
+            session(false);
+            const view = stack.currentItem;
+            tryVerify(() => failed ? stack.currentItem === view && !stack.busy : current("mainView"));
+            wait(300);
+            compare(open(), 1);
+            keyClick(Qt.Key_Escape);
+            tryVerify(() => open() === 0);
+            if (failed) {
+                // The view says why, and Escape goes back from it
+                verify(stack.currentItem === view);
+                wait(100);
+                keyClick(Qt.Key_Escape);
+                tryVerify(() => current("mainView"));
+            }
+            tryVerify(() => stage.Window.activeFocusItem === stack.currentItem, 1000, "then the page has them");
+        }
+
         function test_menu_sliding_out_takes_nothing() {
             win.menuRequested();
             tryCompare(win, "held", 1);

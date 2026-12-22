@@ -47,10 +47,11 @@ Item {
      * something else), or one of the window's own questions and panels (a click in the tray). What the stream view
      * opens itself holds the input itself.
      */
-    readonly property bool overGame: !!Chiaki.session
-        && (stack.depth > 1 || infoDialog.visible || confirmDialog.visible || sessionOverDialog.visible || friendsPanel.visible
-            || ownShop.visible || gameComputerUpdateDialog.visible || weeklyLookNotice.visible || supportNotice.visible
-            || gameNight.visible || bringEarned.visible || (!!clipDialog && clipDialog.visible))
+    readonly property bool overGame: !!Chiaki.session && (stack.depth > 1 || asking)
+    /** One of the window's own questions and panels is open. */
+    readonly property bool asking: infoDialog.visible || confirmDialog.visible || sessionOverDialog.visible || friendsPanel.visible
+        || ownShop.visible || gameComputerUpdateDialog.visible || weeklyLookNotice.visible || supportNotice.visible
+        || gameNight.visible || bringEarned.visible || (!!clipDialog && clipDialog.visible)
     onOverGameChanged: holdInput(overGame)
     /** Mouse, touch, keys and controller are its own meanwhile and the game gets nothing: held once, however much is open. */
     property bool holdingInput: false

@@ -81,7 +81,23 @@ Pane {
         restoreFocusItem = item && item !== consolePane && consolePane.inPage(item) && item.visualFocus ? item : null;
     }
 
-    StackView.onActivated: {
+    StackView.onActivated: takeKeys()
+
+    /** A question of the window was open as this page came (the game under it ended): the page has the keys after that. */
+    property bool keysAfterQuestion: false
+    Connections {
+        target: root
+
+        function onAskingChanged() {
+            if (!root.asking && consolePane.keysAfterQuestion && consolePane.StackView.status === StackView.Active)
+                Qt.callLater(consolePane.takeKeys);
+        }
+    }
+
+    function takeKeys() {
+        keysAfterQuestion = root.asking;
+        if (keysAfterQuestion)
+            return;
         const back = restoreFocusItem;
         restoreFocusItem = null;
         if (back && back.visible && back.enabled) {

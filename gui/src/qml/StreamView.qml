@@ -87,7 +87,8 @@ Item {
             Chiaki.window.releaseInput();
         }
         let item = restoreFocusItems.pop();
-        if (item && item.visible)
+        // A question of the window (Main.qml) that lies over it all keeps the keys
+        if (item && item.visible && !root.asking)
             item.forceActiveFocus(Qt.TabFocusReason);
     }
 
@@ -398,7 +399,14 @@ Item {
         Item {
             id: failedKeys
             visible: view.sessionError
-            onVisibleChanged: if (visible) view.grabInput(failedKeys)
+            onVisibleChanged: if (visible) view.grabInput(null)
+            /** Not under a question of the window (Main.qml): that has the keys until it is closed. */
+            readonly property bool takesKeys: visible && !root.asking
+            onTakesKeysChanged: if (takesKeys) Qt.callLater(takeKeys)
+            function takeKeys() {
+                if (takesKeys)
+                    forceActiveFocus(Qt.TabFocusReason);
+            }
             Keys.onReturnPressed: root.showMainView()
             Keys.onEnterPressed: root.showMainView()
             Keys.onEscapePressed: root.showMainView()
