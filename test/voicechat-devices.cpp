@@ -3,7 +3,8 @@
 // The voice chat's microphone and speakers, and the game sound, open on the sound device thread
 // (audiodevices.h): opening a microphone can wait for a permission prompt, and the main thread
 // must not wait with it. Here every open is made slow, as one waiting for a prompt is, and the
-// voice chat is closed, asked again and deleted while its devices open.
+// voice chat is closed, asked again and deleted while its devices open. And what the overlay for OBS
+// gets of the players' voices.
 //
 // It runs on SDL's dummy sound driver unless SDL_AUDIODRIVER says otherwise: no real device,
 // and no permission prompt. Best built
@@ -13,14 +14,19 @@
 #include "livestream.h"
 #include "voicechat.h"
 
+#include <opus/opus.h>
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QThread>
 #include <QTimer>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 
 // The voice chat hands what it hears to a live stream; nothing streams here
@@ -114,6 +120,48 @@ int main(int argc, char **argv)
 		voice.CloseSpeakers();
 		CHECK(took.elapsed() < 50);
 		CHECK(!voice.MicrophoneOpen() && !voice.SpeakersOpen());
+	}
+	Settle();
+
+	std::printf("The overlay hears everybody but who asked to be left out of streams\n");
+	{
+		VoiceChat voice(nullptr);
+		int error = 0;
+		OpusEncoder *encoder = opus_encoder_create(48000, 1, OPUS_APPLICATION_VOIP, &error);
+		CHECK(encoder != nullptr);
+		// Half a second of a tone from the player in place 2; the loudest of what the overlay gets meanwhile
+		const auto loudest = [&](uint32_t left_out, bool own_too) {
+			voice.SetTap(false, false);
+			voice.SetTap(true, own_too);
+			voice.SetStreamExcluded(left_out);
+			int most = 0;
+			for(int frame = 0; frame < 25; frame++)
+			{
+				int16_t pcm[960];
+				for(int i = 0; i < 960; i++)
+					pcm[i] = static_cast<int16_t>(12000 * std::sin(2 * 3.14159265 * 400 * (frame * 960 + i) / 48000.0));
+				uint8_t packet[1500];
+				const int size = opus_encode(encoder, pcm, 960, packet, sizeof(packet));
+				voice.PushVoice(2, packet, static_cast<size_t>(std::max(0, size)));
+				Wait(20);
+				const QByteArray tap = voice.ReadTap();
+				const int16_t *heard = reinterpret_cast<const int16_t *>(tap.constData());
+				for(int i = 0; i < static_cast<int>(tap.size() / 2); i++)
+					most = std::max(most, std::abs(static_cast<int>(heard[i])));
+			}
+			Wait(200); // played to its end
+			voice.ReadTap();
+			return most;
+		};
+		voice.OpenSpeakers(QString(), &context, [](bool, const QString &) {});
+		Wait(kSlowMs * 2 + 300);
+		CHECK(voice.SpeakersOpen());
+		CHECK(loudest(0, false) > 5000);
+		CHECK(loudest(1u << 1, false) > 5000); // somebody else asked
+		CHECK(loudest(1u << 2, false) == 0);
+		CHECK(loudest(1u << 2, true) == 0);
+		CHECK(voice.Level(2) > 0); // still heard here
+		opus_encoder_destroy(encoder);
 	}
 	Settle();
 

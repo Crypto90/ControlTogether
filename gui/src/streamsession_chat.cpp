@@ -102,6 +102,10 @@ QJsonArray StreamSession::OverlayChat() const
 		QVariantMap e = coplay_chat->messages[i].toMap();
 		if(e.value("pending").toBool() || e.value("failed").toBool() || e.value("deleted").toBool())
 			continue;
+		// The app's own stream shows nothing of what the players write to each other. The overlay can, but nothing of
+		// whoever asked to be left out of streams, nor from before we came in: nobody can say who had asked by then
+		if(e.value("leftOut").toBool() || e.value("history").toBool())
+			continue;
 		QJsonObject m;
 		m["key"] = e.value("key").toString();
 		m["slot"] = e.value("slot").toInt();
@@ -118,6 +122,22 @@ QJsonArray StreamSession::OverlayChat() const
 		out.append(m);
 	}
 	return out;
+}
+
+void StreamSession::CoPlayChatLeaveOut(uint32_t mask)
+{
+	if(!coplay_chat || !mask)
+		return;
+	// Kept with the message: it stays out also once its writer has gone or somebody else has the place
+	for(QVariant &v : coplay_chat->messages)
+	{
+		QVariantMap e = v.toMap();
+		const int slot = e.value("slot").toInt();
+		if(e.value("leftOut").toBool() || e.value("you").toBool() || slot < 0 || slot > 31 || !(mask & (1u << slot)))
+			continue;
+		e["leftOut"] = true;
+		v = e;
+	}
 }
 
 int StreamSession::GetCoPlayChatUnread() const
@@ -283,6 +303,7 @@ QVariantMap StreamSession::CoPlayChatEntry(const coplay::ChatMessage &m, bool mi
 	e["mentionsMe"] = !mine && chattext::Mentions(text, CoPlayOwnName());
 	e["time"] = static_cast<double>(m.time_ms);
 	e["history"] = (m.flags & coplay::kChatHistory) != 0;
+	e["leftOut"] = !mine && CoPlayLeftOut(m.slot);
 	e["pending"] = false;
 	e["failed"] = false;
 	if(m.embed.Valid())

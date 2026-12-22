@@ -264,12 +264,15 @@ layers();
 const MODES = { together: P.MIX_TOGETHER, turns: P.MIX_LAST_ACTIVE, host: P.MIX_HOST_ONLY, each: P.MIX_EACH_OWN };
 const POLICIES = { pickup: P.TURN_PICK_UP, host: P.TURN_HOST_PICKS, turns: P.TURN_TURNS };
 
-/** A player as the stream shows them: whoever asked to be left out of streams as "Player N", without picture or webcam. */
+/**
+ * A player as the stream shows them: whoever asked to be left out of streams as "Player N", without picture, webcam and
+ * what they wear (the desktop's streampeople::Shown).
+ */
 function playerOf(p, s) {
   const mode = MODES[s.mode] ?? P.MIX_TOGETHER;
   const you = p.slot === s.you;
   const leftOut = (p.media & P.MEDIA_NO_STREAMS) !== 0 && !you;
-  const look = p.look || { kind: 0 };
+  const look = (!leftOut && p.look) || { kind: 0 };
   let lookPart = { look: '', lookColour: '', lookColourDs4: '', lookColourXb: '', skinKey: '' };
   if (look.kind === P.LOOK_COLOUR || look.kind === P.LOOK_COLOURS) {
     lookPart = { look: 'colour', lookColour: look.colour || '', lookColourDs4: look.colourDs4 || '', lookColourXb: look.colourXb || '', skinKey: '' };
@@ -297,7 +300,7 @@ function playerOf(p, s) {
     avatarUrl: !leftOut && p.avatar ? blobUrls.get(p.avatar) || '' : '',
     // Their nameplate and the entrance they arrive in, as the host checked them ('' for none, for Pop in)
     plate: !leftOut && typeof p.plate === 'string' ? p.plate : '',
-    entrance: typeof p.entrance === 'string' ? p.entrance : '',
+    entrance: !leftOut && typeof p.entrance === 'string' ? p.entrance : '',
     ...lookPart,
   };
 }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
 // The OBS overlay's server (gui/src/overlayserver.cpp) over real sockets, with stand-ins for the session, the
-// settings and the rest (test/overlay/): it answers at its own address only, no other web page, and takes
-// places from its own page only.
+// settings and the rest (test/overlay/): it answers at its own address only, no other web page, takes places from
+// its own page only, and has no webcam of whoever asked to be left out of streams.
 //
 //   build/gui/overlayserver-test
 //   build/gui/overlayserver-test serve 9500    stays, to look at http://localhost:9500/ in a browser
@@ -142,6 +142,22 @@ int main(int argc, char **argv)
 	Check("its own page does", Status(Ask(port, "POST", place, own + "Origin: http://localhost:" + number + "\r\nContent-Length: 0\r\n")) == 200
 		&& moved == QVariantMap { { "combined_x", 0.25 }, { "combined_y", 0.5 } });
 	Check("nothing else is posted", Status(Ask(port, "POST", "/state", own + "Origin: http://localhost:" + number + "\r\n")) == 405);
+
+	// ---- a webcam, and its player asks to be left out of streams
+	Check("a webcam's picture", Ask(port, "GET", "/cam/1.jpg", own).contains(webcam));
+	const QByteArray stream = Ask(port, "GET", "/cam/1.mjpg", own, [&](const QByteArray &in) {
+		if(in.contains(webcam))
+			session.left_out = { 1 };
+		return false;
+	});
+	Check("a webcam that runs ends at once", stream.contains(webcam) && stream.endsWith("--frame--\r\n"), stream.right(80));
+	const int last = stream.lastIndexOf("\xff\xd8\xff");
+	const QImage blank = QImage::fromData(stream.mid(last), "JPEG");
+	Check("and leaves an empty picture", !blank.isNull() && blank.pixelColor(blank.width() / 2, blank.height() / 2).lightness() < 10);
+	Check("no picture of theirs", Status(Ask(port, "GET", "/cam/1.jpg", own)) == 404);
+	Check("no webcam of theirs", Status(Ask(port, "GET", "/cam/1.mjpg", own, head)) == 404);
+	session.left_out.clear();
+	Check("and back when they want", Ask(port, "GET", "/cam/1.jpg", own).contains(webcam));
 
 	std::printf("%d checks, %d failed\n", checks, failed);
 	return failed ? 1 : 0;

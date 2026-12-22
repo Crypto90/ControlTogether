@@ -35,7 +35,7 @@ Item {
     /**
      * Drawn for our live stream (StreamView's live overlay), never on screen: no chat, no
      * questions for the host, and whoever asked to be left out of streams appears without
-     * name, picture or webcam.
+     * name, picture, webcam and what they wear (streampeople.h).
      */
     property bool broadcast: false
 
@@ -76,11 +76,7 @@ Item {
         let list = session.coplayPlayers;
         if (list.length === 0)
             return (cfg.solo || editing) ? [session.coplayOwnPlayer()] : [];
-        if (!broadcast)
-            return list;
-        return list.map((p) => (p.noStreams && !p.you)
-            ? Object.assign({}, p, { name: qsTr("Player %1").arg(p.slot + 1), avatarUrl: "", camera: false })
-            : p);
+        return broadcast ? session.coplayStreamPlayers() : list;
     }
     readonly property var camPlayers: players.filter((p) => !!p.camera)
     // Only the webcam of who is talking (cfg.cams_speaker): whose it is. It stays while they talk and after they

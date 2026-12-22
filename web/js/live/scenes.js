@@ -221,7 +221,7 @@ export class LiveScenes {
       const camera = !leftOut && (media & 4) !== 0;
       return {
         slot: p.slot, name, initial: initial(name), host: !!p.host, you: own, live: (media & 16) !== 0,
-        voice: (media & 1) !== 0, muted: (media & 2) !== 0 || (media & 8) !== 0,
+        leftOut, voice: (media & 1) !== 0, muted: (media & 2) !== 0 || (media & 8) !== 0,
         talking: !leftOut && this.talking.has(p.slot), camera,
         avatarUrl: leftOut || !p.avatar ? '' : this.avatarUrl(p.avatar),
         camUrl: camera ? this.camUrl(p.slot) : '',
@@ -262,6 +262,8 @@ export class LiveScenes {
       }
       if (!this.seenNames.includes(p.name)) this.seenNames.push(p.name);
     }
+    // Who asked to be left out has no name for viewers anywhere, not in the queue's card either: slot -> "Player N"
+    const leftOut = new Map(players.filter((p) => p.leftOut && p.slot > 0).map((p) => [p.slot, p.name]));
     d.players = players;
     d.playerCount = players.length;
     this.speakerAll.update(talkingAll, presentAll, now);
@@ -315,17 +317,18 @@ export class LiveScenes {
       const line = Array.isArray(queue.line) ? queue.line : [];
       const next = line.slice(0, 3).map((e) => String(e.name || ''));
       const waiting = Math.max(line.length, Number(queue.lineCount) | 0);
-      const runner = queue.remote ? ownName : queue.managerName;
+      const manager = leftOut.get(Number(queue.managerSlot) | 0) || queue.managerName;
+      const runner = queue.remote ? ownName : manager;
       d.queue = {
         title: `Play with ${runner || hostForSteps}`,
         seats: Number(queue.seats) | 0,
-        playing: (Array.isArray(queue.playing) ? queue.playing : []).map((e) => String(e.name || '')),
+        playing: (Array.isArray(queue.playing) ? queue.playing : []).map((e) => leftOut.get(Number(e.slot) | 0) || String(e.name || '')),
         next,
         more: Math.max(0, waiting - next.length),
       };
       // On the host's own stream while a guest runs it: that guest's chat, as the page says ("chatOf": a host before 1.4.5)
       const reads = !queue.remote && queue.managerName ? ('chatRead' in queue ? !!queue.chatRead : !!queue.chatOf) : this.readsChat;
-      d.queue.then = reads && !queue.remote && queue.managerName ? `Then type !join and the code from the page in ${queue.managerName}'s chat`
+      d.queue.then = reads && !queue.remote && queue.managerName ? `Then type !join and the code from the page in ${manager}'s chat`
         : reads ? 'Then type !join and the code from the page in chat'
           : 'Keep the page open: it joins by itself when it is your turn';
       d.queue.chat = reads;

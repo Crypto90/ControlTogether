@@ -55,6 +55,8 @@ set(SOURCE_FILES
 	include/localhttp.h
 	include/overlayserver.h
 	src/overlayserver.cpp
+	include/streampeople.h
+	src/streampeople.cpp
 	include/controllermanager.h
 	src/controllermanager.cpp
 	include/psnaccountid.h
@@ -572,6 +574,10 @@ if(COPLAY_ENABLE_TESTS)
 	add_executable(automation-test "${CMAKE_SOURCE_DIR}/test/automation.cpp" include/automation.h src/automation.cpp)
 	target_include_directories(automation-test PRIVATE include)
 	target_link_libraries(automation-test Qt::Core Qt::Network)
+	# The players as a stream may show them (test/streampeople.cpp)
+	add_executable(streampeople-test "${CMAKE_SOURCE_DIR}/test/streampeople.cpp" include/streampeople.h src/streampeople.cpp)
+	target_include_directories(streampeople-test PRIVATE include)
+	target_link_libraries(streampeople-test Qt::Core)
 	# The OBS overlay's server over real sockets, with stand-ins for the session and the rest (test/overlayserver.cpp)
 	add_executable(overlayserver-test "${CMAKE_SOURCE_DIR}/test/overlayserver.cpp" "${CMAKE_SOURCE_DIR}/test/overlay/streamsession.h"
 		include/overlayserver.h src/overlayserver.cpp include/skins.h src/skins.cpp res/overlay/overlay.qrc)

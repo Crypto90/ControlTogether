@@ -13,10 +13,12 @@
 
 #include <coplay/protocol.h>
 
+#include <QBuffer>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QHostAddress>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -555,12 +557,13 @@ void OverlayServer::Handle(QTcpSocket *socket, const QByteArray &method, const Q
 		StartVoice(socket);
 	else if(path.startsWith("/cam/"))
 	{
-		// /cam/<slot>.mjpg: that player's webcam as it comes in; /cam/<slot>.jpg: the latest picture
+		// /cam/<slot>.mjpg: that player's webcam as it comes in; /cam/<slot>.jpg: the latest picture. None of
+		// somebody who asked to be left out of streams
 		QString name = path.mid(5);
 		bool stream = name.endsWith(".mjpg");
 		bool ok = false;
 		int slot = name.left(name.lastIndexOf('.')).toInt(&ok);
-		if(!ok || slot < 0 || slot > 255 || (!stream && !name.endsWith(".jpg")))
+		if(!ok || slot < 0 || slot > 255 || (!stream && !name.endsWith(".jpg")) || (session && session->CoPlayLeftOut(slot)))
 			Respond(socket, 404, "text/plain", "Not found");
 		else if(stream)
 			StartCam(socket, slot);
@@ -755,6 +758,25 @@ void OverlayServer::StartVoice(QTcpSocket *socket)
 	UpdateTimer();
 }
 
+/** A picture with nobody in it. */
+static QByteArray BlackJpeg()
+{
+	QImage image(16, 9, QImage::Format_RGB32);
+	image.fill(Qt::black);
+	QByteArray jpeg;
+	QBuffer buffer(&jpeg);
+	buffer.open(QIODevice::WriteOnly);
+	image.save(&buffer, "JPG");
+	return jpeg;
+}
+
+void OverlayServer::SendPicture(QTcpSocket *socket, const QByteArray &jpeg)
+{
+	socket->write("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + QByteArray::number(jpeg.size()) + "\r\n\r\n");
+	socket->write(jpeg);
+	socket->write("\r\n");
+}
+
 void OverlayServer::SendEvent(QTcpSocket *socket, const QByteArray &event, const QByteArray &json)
 {
 	socket->write("event: " + event + "\ndata: " + json + "\n\n");
@@ -775,17 +797,29 @@ void OverlayServer::Tick()
 			}
 		}
 	}
+	QList<QTcpSocket *> left_out;
 	for(auto it = cam_clients.begin(); it != cam_clients.end(); ++it)
 	{
 		QTcpSocket *socket = it.key();
+		if(session && session->CoPlayLeftOut(it->slot))
+		{
+			left_out.append(socket);
+			continue;
+		}
 		quint64 serial = 0;
 		QByteArray jpeg = session ? session->CoPlayCamJpeg(it->slot, &serial) : QByteArray();
 		if(jpeg.isEmpty() || serial == it->serial || socket->bytesToWrite() > 512 * 1024)
 			continue;
 		it->serial = serial;
-		socket->write("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + QByteArray::number(jpeg.size()) + "\r\n\r\n");
-		socket->write(jpeg);
-		socket->write("\r\n");
+		SendPicture(socket, jpeg);
+	}
+	// Asked to be left out of streams just now: their last picture does not stay where it was shown
+	for(QTcpSocket *socket : std::as_const(left_out))
+	{
+		cam_clients.remove(socket);
+		SendPicture(socket, BlackJpeg());
+		socket->write("--frame--\r\n");
+		socket->disconnectFromHost();
 	}
 
 	if(event_clients.isEmpty())

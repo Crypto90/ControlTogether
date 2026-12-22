@@ -304,6 +304,7 @@ BackendBase {
             read: { "1": 5, "2": 5, "3": 4 }
         })
         function coplayOwnPlayer() { return chiaki.players[0]; }
+        function coplayStreamPlayers() { return coplayPlayers; }
         // a moment of play: Alex runs with the left stick and holds R2, Nova jumps (Cross),
         // Leo looks around, Mia opens the map (Triangle); the console gets all of it
         function coplayPadStates() {

@@ -115,6 +115,7 @@ QtObject {
     function gameComputerListGames() { return undefined; }
     function gameComputerLaunch() { return undefined; }
     function coplayWake() { return undefined; }
+    function coplayStreamPlayers() { return []; }
     function setCoPlayPictureChoice() { return undefined; }
     function setCoPlayOfferSmaller() { return undefined; }
     function setCoPlayBitrate() { return undefined; }

@@ -34,7 +34,7 @@ class StreamSession;
  * game, the countdown, the session's time and the state of the connection.
  *
  * Whoever asked to be left out of streams (MediaFlags::kMediaNoStreams) appears as
- * "Player N", without picture or webcam. Scenes never show addresses or invites:
+ * "Player N", without picture or webcam (streampeople.h). Scenes never show addresses or invites:
  * how to get in is the public page of public rooms, or "ask for an invite".
  *
  * What the player fills in once (channel, next stream, minutes, texts) is kept in

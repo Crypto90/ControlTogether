@@ -1118,6 +1118,8 @@ class StreamSession : public QObject
 		QStringList CoPlayNames() const;
 		/** A message its writer deleted: a stand-in in the list. */
 		void CoPlayChatMarkDeleted(QVariantMap &entry) const;
+		/** Players (bit = slot) who asked to be left out of streams: their messages never go on the OBS overlay (OverlayChat()). */
+		void CoPlayChatLeaveOut(uint32_t mask);
 		void CoPlayOnChat(const coplay::ChatMessage &m);
 		void CoPlayOnChatImage(const coplay::BlobRef &ref);
 		/** The connection to the host, whichever it is right now (see joining again). */
@@ -1388,6 +1390,10 @@ class StreamSession : public QObject
 		QVariantList GetCoPlayHelpSteps() const;
 		QString GetCoPlayHelpMessage() const;
 		QVariantList GetCoPlayPlayers() const;
+		/** coplayPlayers as our stream may show them: whoever asked to be left out as "Player N" (streampeople.h). */
+		Q_INVOKABLE QVariantList coplayStreamPlayers() const;
+		/** Whoever is in this place asked to be left out of streams (and is not us). */
+		bool CoPlayLeftOut(int slot) const;
 		int GetCoPlayMixMode() const;
 		QVariantMap GetCoPlayControl() const;
 		QVariantMap GetCoPlayPicture() const;
@@ -1463,7 +1469,7 @@ class StreamSession : public QObject
 		/** Stop() or GoToBed() was called: whatever ends the session now, the user wanted it to end. */
 		bool StopRequested() const	{ return stop_requested; }
 		QVariantList GetCoPlayChat() const;
-		/** The latest messages for the OBS overlay. */
+		/** The latest messages for the OBS overlay, without those of whoever asked to be left out of streams. */
 		QJsonArray OverlayChat() const;
 		int GetCoPlayChatUnread() const;
 		bool GetCoPlayChatMentioned() const;
@@ -1718,7 +1724,7 @@ class StreamSession : public QObject
 		Q_INVOKABLE void coplayQueueManager(int slot);
 		/** A guest the host lets run its queue (the queue's window, card and key are ours to use). */
 		bool CoPlayQueueManaging() const;
-		/** A player's latest webcam picture (JPEG) and a number that changes with each one. */
+		/** A player's latest webcam picture (JPEG) for the overlay's pages, and a number that changes with each one. */
 		QByteArray CoPlayCamJpeg(int slot, quint64 *serial = nullptr);
 		/** The conversation for the stream overlay; see VoiceChat::SetTap(). */
 		void CoPlaySetOverlayAudio(bool enabled, bool include_own);
@@ -1748,7 +1754,7 @@ class StreamSession : public QObject
 		Q_INVOKABLE QVariantMap coplayOwnPlayer();
 		/** As a guest: ask the host for everybody's inputs (only needed while something shows them). */
 		Q_INVOKABLE void coplaySetWantInputs(bool wanted);
-		/** A player's picture by the id the overlay state gives; empty if unknown. */
+		/** A player's picture by the id the overlay state gives; empty if unknown, or not for streams. */
 		QByteArray CoPlayAvatarData(const QString &id);
 		ChiakiErrorCode ConnectPsnConnection(QString duid, bool ps5);
 		void CancelPsnConnection(bool stop_thread);

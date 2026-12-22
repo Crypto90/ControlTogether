@@ -156,7 +156,12 @@ this player out of their streams:
 
 - their voice is not mixed into the stream,
 - their webcam is not shown,
-- their name and picture are replaced by "Player N".
+- their name and picture are replaced by "Player N", and nothing they wear (controller skin or colour,
+  nameplate, entrance) is shown.
+
+It counts for the app's own stream, the [stream scenes](stream-scenes.md) and every page of the OBS overlay
+alike, from the moment it is switched on (`gui/src/streampeople.cpp`). The room's chat is never in the app's own
+stream; the overlay can show it, and leaves out what such a player writes.
 
 A player who is live sees **NOT IN STREAM** on such a player's tile. The choice
 travels with the player's other media flags (`kMediaNoStreams`, next to

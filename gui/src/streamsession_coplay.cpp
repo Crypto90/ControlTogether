@@ -41,6 +41,7 @@
 #include "keymap.h"
 #include "pcsource.h"
 #include "shownlink.h"
+#include "streampeople.h"
 #include "supporterlinks.h"
 #include "viewerqueuehost.h"
 #include "skins.h"
@@ -2170,6 +2171,22 @@ QVariantList StreamSession::GetCoPlayPlayers() const
 		return {};
 	QMutexLocker locker(&coplay->mutex);
 	return coplay->players;
+}
+
+QVariantList StreamSession::coplayStreamPlayers() const
+{
+	return streampeople::Shown(GetCoPlayPlayers());
+}
+
+bool StreamSession::CoPlayLeftOut(int slot) const
+{
+	for(const QVariant &v : GetCoPlayPlayers())
+	{
+		const QVariantMap p = v.toMap();
+		if(p.value(QStringLiteral("slot")).toInt() == slot)
+			return streampeople::LeftOut(p);
+	}
+	return false;
 }
 
 int StreamSession::GetCoPlayMixMode() const
@@ -4724,6 +4741,17 @@ QByteArray StreamSession::CoPlayAvatarData(const QString &id)
 	coplay::BlobHash hash;
 	if(!coplay || !AvatarHash(id, hash))
 		return QByteArray();
+	// Not the picture of somebody who asked to be left out of streams, unless another player has it too
+	bool left_out = false;
+	bool shown = false;
+	for(const QVariant &v : GetCoPlayPlayers())
+	{
+		const QVariantMap p = v.toMap();
+		if(p.value(QStringLiteral("avatar")).toString() == id)
+			(streampeople::LeftOut(p) ? left_out : shown) = true;
+	}
+	if(left_out && !shown)
+		return QByteArray();
 	coplay::BlobData data;
 	if(coplay->host)
 		data = coplay->host->Avatar(hash);
@@ -4788,7 +4816,9 @@ QJsonObject StreamSession::OverlayState()
 	QJsonArray list;
 	for(const QVariant &entry : std::as_const(players))
 	{
-		QVariantMap p = entry.toMap();
+		// Whoever asked to be left out of streams as the app's own stream shows them
+		const QVariantMap p = streampeople::Shown(entry.toMap());
+		const bool left_out = streampeople::LeftOut(p);
 		QJsonObject o;
 		int slot = p.value("slot").toInt();
 		o["slot"] = slot;
@@ -4812,10 +4842,10 @@ QJsonObject StreamSession::OverlayState()
 		o["muted"] = p.value("muted").toBool() || p.value("silenced").toBool();
 		o["camera"] = p.value("camera").toBool();
 		bool you = p.value("you").toBool();
-		o["talking"] = you ? coplay->voice->OwnSpeaking() : coplay->voice->Level(slot) > 12;
+		o["talking"] = you ? coplay->voice->OwnSpeaking() : !left_out && coplay->voice->Level(slot) > 12;
 		{
 			QMutexLocker cam_locker(&coplay->cam_mutex);
-			o["cam"] = static_cast<qint64>(coplay->cam_serial.value(slot, 0));
+			o["cam"] = left_out ? 0 : static_cast<qint64>(coplay->cam_serial.value(slot, 0));
 		}
 		QJsonObject pad = PadJson(coplay::PadState());
 		if(p.value("you").toBool())
@@ -5245,15 +5275,16 @@ void StreamSession::CoPlaySyncPlayers(const QVariantList &players)
 	{
 		QVariantMap m = entry.toMap();
 		int slot = m.value("slot").toInt();
+		if(slot >= 0 && slot < 32 && streampeople::LeftOut(m))
+			not_in_streams |= 1u << slot;
 		if(slot < 0 || slot >= VoiceChat::kMaxPlayers)
 			continue;
 		present[slot] = true;
 		camera[slot] = m.value("camera").toBool();
-		if(m.value("noStreams").toBool() && !m.value("you").toBool())
-			not_in_streams |= 1u << slot;
 	}
-	// Whoever asked to be left out of other people's streams is not heard in ours
+	// Whoever asked to be left out of other people's streams is not heard in ours, nor read in its overlay
 	coplay->voice->SetStreamExcluded(not_in_streams);
+	CoPlayChatLeaveOut(not_in_streams);
 	bool cams_changed = false;
 	for(int slot = 0; slot < VoiceChat::kMaxPlayers; slot++)
 	{
@@ -5327,7 +5358,7 @@ int StreamSession::GetCoPlayCamSerial() const
 
 QByteArray StreamSession::CoPlayCamJpeg(int slot, quint64 *serial)
 {
-	if(!coplay)
+	if(!coplay || CoPlayLeftOut(slot))
 		return QByteArray();
 	QMutexLocker locker(&coplay->cam_mutex);
 	if(serial)

@@ -89,6 +89,7 @@ class OverlayServer : public QObject
 		void ServeFile(QTcpSocket *socket, const QString &path, const QByteArray &type);
 		void SendEvent(QTcpSocket *socket, const QByteArray &event, const QByteArray &json);
 		void StartCam(QTcpSocket *socket, int slot);
+		void SendPicture(QTcpSocket *socket, const QByteArray &jpeg);
 		void StartVoice(QTcpSocket *socket);
 		void UpdateVoiceTap();
 		void UpdateTimer();

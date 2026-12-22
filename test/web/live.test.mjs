@@ -392,6 +392,11 @@ test('scenes: the viewer queue\'s card, for the host, for a guest who runs the q
   assert.equal(d.queue.then, 'Then type !join and the code from the page in Leo\'s chat');
   d = card({ kind: 'host', room: { queue: { ...managed, chatRead: false } } }, true);
   assert.equal(d.queue.then, 'Keep the page open: it joins by itself when it is your turn');
+  // Who is in the room and asked to be left out of streams has no name on the card either (Mia, place 2)
+  d = card({ kind: 'host', room: { queue: { ...queue, managerSlot: 2, managerName: 'Mia', chatRead: true, playing: [{ name: 'mia_m', slot: 2 }, { name: 'luna', slot: 0 }] } } });
+  assert.equal(d.queue.title, 'Play with Player 3');
+  assert.equal(d.queue.then, 'Then type !join and the code from the page in Player 3\'s chat');
+  assert.deepEqual(d.queue.playing, ['Player 3', 'luna']);
   // A host before 1.4.5 only says whose Twitch chat
   d = card({ kind: 'host', room: { queue: { ...managed, chatOf: 'leo_tv' } } });
   assert.equal(d.queue.chat, true);
