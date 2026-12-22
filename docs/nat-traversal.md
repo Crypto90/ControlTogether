@@ -127,7 +127,10 @@ A guest still cannot tell the host from somebody else with the invite who was at
 meeting point first; for that the invite will have to carry a key of the host's.
 "New invite" makes a new key and with it a new room. Guests who are in
 get that key over their own encrypted connection (`NewKey`, 0x3d), so that they find
-the host again.
+the host again. It comes from whoever hosts the session they are in, and their app
+keeps it in place of the one they joined with, also for Join again and in Recent
+sessions. A friend whose kept invite leads nowhere any more, or to somebody else,
+needs the host's again.
 
 ### 4. Punching
 
