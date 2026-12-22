@@ -48,7 +48,7 @@ After `ok` everything is JSON, one object a message.
 
 | | |
 | --- | --- |
-| `{"t": "do", "id": 7, "what": "scene", …}` | A press |
+| `{"t": "do", "id": 7, "what": "scene", "with": {"id": "brb"}}` | A press, and what belongs to it |
 | `{"t": "see", "parts": ["room", "live"]}` | What the page shows now: the app sends pictures only for these |
 
 An app that does not know a `what` answers with an error, and a page skips parts and fields it does not know: the page is

@@ -1733,7 +1733,15 @@ static int RunCompanion(const Options &o)
 		in.push_back(peer);
 		send(peer);
 	};
-	cb.on_message = [](uint64_t, const std::string &text) { std::printf("says: %s\n", text.c_str()); };
+	cb.on_message = [&](uint64_t peer, const std::string &text) {
+		std::printf("says: %s\n", text.c_str());
+		// Every press is done: the page waits for that
+		const size_t at = text.find("\"id\":");
+		if(text.find("\"t\":\"do\"") == std::string::npos || at == std::string::npos)
+			return;
+		const unsigned long id = std::strtoul(text.c_str() + at + 5, nullptr, 10);
+		companion->Send(peer, "{\"t\":\"done\",\"id\":" + std::to_string(id) + ",\"error\":\"\"}");
+	};
 	cb.on_closed = [&](uint64_t peer) {
 		std::printf("gone\n");
 		std::lock_guard<std::mutex> lock(mutex);
