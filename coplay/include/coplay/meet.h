@@ -207,11 +207,13 @@ struct MeetConfig
 	uint32_t guest_poll_ms = 700;
 	/**
 	 * How long to wait after a request that did not work; twice as long after each
-	 * further failure, up to 20 times this for a host (5 minutes) and 4 times for a
+	 * further failure, up to 100 times this for a host (5 minutes) and 4 times for a
 	 * guest. A sharing host must never become a burden for a meeting point that is
-	 * down or does not exist, while a guest has only seconds to get in.
+	 * down or does not exist, while a guest has only seconds to get in. A host's first
+	 * retries come within the half minute its note stays there: with the note the room
+	 * is its own (MeetHostToken()).
 	 */
-	uint32_t host_retry_ms = 15000;
+	uint32_t host_retry_ms = 3000;
 	uint32_t guest_retry_ms = 1500;
 	/** How long a host keeps sending to the addresses of a guest it has found. */
 	uint32_t punch_ms = 6000;

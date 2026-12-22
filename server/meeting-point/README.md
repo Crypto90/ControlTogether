@@ -69,7 +69,7 @@ file in this folder (39 checks, including that notes expire).
   deserves it. 503 means "no room left" or "cannot write".
 - **Caching:** none. The script sends `Cache-Control: no-store`.
 
-The app is careful on its side: after any failed request it waits 15 seconds,
+The app is careful on its side: after a failed request a host waits 3 seconds,
 then twice as long each time up to 5 minutes. An endpoint that is missing or
 down sees a few requests per minute and app, not one every 3 seconds.
 

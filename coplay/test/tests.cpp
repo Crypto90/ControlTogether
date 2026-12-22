@@ -9414,6 +9414,49 @@ TEST(net_meet_the_room_stays_the_hosts_against_another_with_the_invite)
 	next.Stop();
 }
 
+TEST(net_meet_a_host_keeps_its_room_over_a_failure_of_twenty_seconds)
+{
+	// The app's own times and the meeting point's, twenty times as fast
+	const MeetConfig usual;
+	FakeMeetingPoint point;
+	point.ttl_ms = 30000 / 20;
+	const Secret secret = GenerateSecret();
+	MeetConfig config = TestMeet(point, {});
+	config.host_poll_ms = usual.host_poll_ms / 20;
+	config.host_retry_ms = usual.host_retry_ms / 20;
+	MeetWorker real(config, secret, MeetRole::Host, nullptr);
+	MeetNote note;
+	note.role = MeetRole::Host;
+	note.peer_id = 1;
+	real.SetNote(note);
+	CHECK(WaitFor([&] { return real.State() == MeetState::Ok; }, 2000));
+	const int before = point.requests;
+	CHECK(WaitFor([&] { return point.requests > before; }, 2000));
+	SleepMs(10);
+	point.unreachable = true;
+
+	// Meanwhile, and long after, somebody else with the invite asks for the room all the time
+	const Secret other_key = GenerateSecret();
+	std::string text;
+	CHECK(SealMeetNote(secret, note, text));
+	int got_it = 0, told = 0;
+	const uint64_t start = NowMs();
+	while(NowMs() - start < 3500)
+	{
+		if(NowMs() - start >= 1000)
+			point.unreachable = false;
+		HttpRequest request;
+		request.body = MeetRequestBody(MeetRoomId(secret), 0x999, MeetRole::Host, text) + "&token=" + MeetHostToken(other_key, MeetRoomId(secret));
+		HttpResponse response;
+		MeetReply reply;
+		if(point.Post()(request, response, nullptr) && ParseMeetReply(response.body, reply, nullptr))
+			(reply.taken ? told : got_it)++;
+		SleepMs(10);
+	}
+	CHECK(got_it == 0 && told > 0);
+	CHECK(real.State() == MeetState::Ok && !real.Taken());
+}
+
 TEST(net_meet_worker_leaves_a_failing_meeting_point_alone)
 {
 	FakeMeetingPoint point;

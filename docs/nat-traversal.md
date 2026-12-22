@@ -256,9 +256,10 @@ changed it", since its link does not carry it.
 
 - One request every 3 seconds per sharing host, a handful per join. Requests are
   about 400 bytes, answers smaller.
-- After any failure the app waits (15 s, doubling up to 5 minutes), so a server
+- After any failure a sharing host waits (3 s, doubling up to 5 minutes), so a server
   that is down or an endpoint that does not exist never sees more than a few
-  requests per minute from one app.
+  requests per minute from one app. The first retries come before the host's note
+  runs out: a short failure costs it neither the note nor the room.
 - Recent sessions are asked about every 15 seconds while the Join page is
   open, one request for each (at most eight).
 - Nothing is sent when Play Together is not in use.

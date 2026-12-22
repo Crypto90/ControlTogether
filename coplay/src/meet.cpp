@@ -603,7 +603,7 @@ void MeetWorker::Run()
 			error = problem.empty() ? "no answer from the meeting point" : problem;
 			// The next request waits, twice as long after each failure
 			uint64_t pause = std::max<uint32_t>(host ? config.host_retry_ms : config.guest_retry_ms, 10);
-			const uint64_t longest = pause * (host ? 20 : 4);
+			const uint64_t longest = pause * (host ? 100 : 4);
 			for(uint32_t i = 1; i < failures && pause < longest; i++)
 				pause *= 2;
 			next_ms = now + std::min(pause, longest);
