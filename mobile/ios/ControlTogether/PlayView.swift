@@ -132,6 +132,12 @@ struct PlayView: View {
             applyRights(session.room?.rights ?? GuestRights())
         }
         .onChange(of: inFront) { model.front = $0 }
+        // Set elsewhere (the companion on another device): what is kept is read again
+        .onReceive(PlaySettings.shared.$version.dropFirst()) { _ in
+            stats = model.settings.statsLevel
+            fit = model.settings.pictureFit
+            volume = model.settings.gameVolume
+        }
         // The viewers' chat opened (from the menu's Go live): the menu gives way to it
         .onReceive(LiveStream.shared.$chatPage) { if $0 != nil { menu = false } }
         // The menu open: the controller moves around it, the game gets nothing from it (App.swift)
@@ -513,7 +519,7 @@ struct PlayView: View {
             }
         }
         ControllerMenu(settings: model.settings, onControllers: { menu = false; model.openSettings(at: "controllers") },
-                       onKeys: { menu = false; model.openKeys() })
+                       onKeys: { menu = false; model.openKeys() }, onCompanion: { menu = false; model.openSettings(at: "companion") })
         if model.hud != nil {
             OverlaysMenu(onArrange: { menu = false; model.hud?.arrange() }, onOptions: { menu = false; model.hud?.options() },
                          onSources: { menu = false; LiveStream.shared.openSettings("sources") })

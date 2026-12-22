@@ -397,6 +397,8 @@ final class Session: ObservableObject {
         return skinFiles[hash]
     }
     private var lastStateJson = ""
+    /// The room as the core said it last, whole, for the companion (AppCompanion.swift).
+    private(set) var stateNow: StateNow?
     /// The state's "queue" object as it came, while we run the host's viewer queue (with lock): for the stream's scenes.
     private var queueObject: [String: Any] = [:]
     /// The host's queue as the stream's scenes read it (web/js/live/scenes.js room.queue), while we run it; empty otherwise.
@@ -528,7 +530,7 @@ final class Session: ObservableObject {
                 s.display?.state(text)
                 guard let o else { return }
                 let state = RoomState.parse(o)
-                s.publish { $0.room = state }
+                s.publish { $0.room = state; $0.stateNow = StateNow(state: o) }
             }
             cb.inputs = { user, json in
                 guard let json else { return }

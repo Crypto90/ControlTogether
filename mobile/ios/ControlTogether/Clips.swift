@@ -16,12 +16,14 @@ import WebKit
 /// One kept clip: its file is named after when it was made (Unix time, milliseconds).
 final class KeptClip: ObservableObject, Identifiable {
     let id: String
+    let game: String
     let seconds: Int
     /// A JPEG of the game as one saved it; it comes a moment after the clip.
     @Published var thumb: Data?
 
-    init(id: String, seconds: Int, thumb: Data?) {
+    init(id: String, game: String, seconds: Int, thumb: Data?) {
         self.id = id
+        self.game = game
         self.seconds = seconds
         self.thumb = thumb
     }
@@ -102,7 +104,7 @@ final class Clips: ObservableObject {
             let id = String(name.dropLast(5))
             guard FileManager.default.fileExists(atPath: Clips.file(id).path), let data = try? Data(contentsOf: Clips.file(id, "json")),
                   let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-            return KeptClip(id: id, seconds: o["seconds"] as? Int ?? 0, thumb: try? Data(contentsOf: Clips.file(id, "jpg")))
+            return KeptClip(id: id, game: o["game"] as? String ?? "", seconds: o["seconds"] as? Int ?? 0, thumb: try? Data(contentsOf: Clips.file(id, "jpg")))
         }
     }
 
@@ -157,7 +159,7 @@ final class Clips: ObservableObject {
                 if seconds == 0 { return failed("There is nothing to keep yet. Try again in a moment.") }
                 if seconds < 0 { return failed("The clip could not be kept: is there room on this device?") }
                 savedAt = Date()
-                let c = KeptClip(id: id, seconds: seconds, thumb: picture)
+                let c = KeptClip(id: id, game: game, seconds: seconds, thumb: picture)
                 clip = c
                 kept.insert(c, at: 0)
                 while kept.count > Clips.most { remove(kept.last!.id) }

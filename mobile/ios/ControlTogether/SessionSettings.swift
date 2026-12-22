@@ -20,6 +20,8 @@ final class PlaySettings: ObservableObject {
     private static func changed() {
         if Thread.isMainThread { shared.version += 1 } else { DispatchQueue.main.async { shared.version += 1 } }
     }
+    /// Something of the session's screen was set elsewhere (the companion): it reads its settings again.
+    static func readAgain() { changed() }
 
     static let closeLeaveOn = 0
     static let closeRest = 1

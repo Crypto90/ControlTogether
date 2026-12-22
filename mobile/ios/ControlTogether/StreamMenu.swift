@@ -1102,11 +1102,12 @@ struct QualityGroup: View {
     }
 }
 
-/// The controller: how strongly it rumbles, and its settings pages (Controllers…, Keyboard & mouse…).
+/// The controller: how strongly it rumbles, and its settings pages (Controllers…, Keyboard & mouse…, Companion).
 struct ControllerMenu: View {
     let settings: AppSettings
     let onControllers: () -> Void
     let onKeys: (() -> Void)?
+    let onCompanion: () -> Void
 
     var body: some View {
         DockMenu(icon: "gamepad", text: "Controller", id: "dock.controller") {
@@ -1118,6 +1119,8 @@ struct ControllerMenu: View {
             SmMenuLine()
             SmEntry(text: "Controllers…", icon: "gamepad", id: "controller.settings", action: onControllers)
             if let onKeys { SmEntry(text: "Keyboard & mouse…", icon: "keyboard", id: "controller.keys", action: onKeys) }
+            // A phone or tablet beside the game that does what this menu does
+            SmEntry(text: "Companion on another device…", icon: "tablet", id: "controller.companion", action: onCompanion)
         }
     }
 }

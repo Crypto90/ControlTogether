@@ -70,6 +70,7 @@ enum UiIconData {
         "pause": [IconShape(path: iconPause1(), line: 0), IconShape(path: iconPause2(), line: 0)],
         "pencil": [IconShape(path: iconPencil1(), line: 2), IconShape(path: iconPencil2(), line: 2)],
         "people": [IconShape(path: iconPeople1(), line: 2), IconShape(path: iconPeople2(), line: 2), IconShape(path: iconPeople3(), line: 2)],
+        "phone": [IconShape(path: iconPhone1(), line: 2), IconShape(path: iconPhone2(), line: 2)],
         "play": [IconShape(path: iconPlay1(), line: 0)],
         "plus": [IconShape(path: iconPlus1(), line: 3)],
         "power": [IconShape(path: iconPower1(), line: 2.4), IconShape(path: iconPower2(), line: 2.4)],
@@ -90,6 +91,7 @@ enum UiIconData {
         "speaker": [IconShape(path: iconSpeaker1(), line: 2), IconShape(path: iconSpeaker2(), line: 2)],
         "speaker-off": [IconShape(path: iconSpeakerOff1(), line: 2), IconShape(path: iconSpeakerOff2(), line: 2)],
         "stats": [IconShape(path: iconStats1(), line: 2)],
+        "tablet": [IconShape(path: iconTablet1(), line: 2), IconShape(path: iconTablet2(), line: 2)],
         "trash": [IconShape(path: iconTrash1(), line: 2)],
         "tv": [IconShape(path: iconTv1(), line: 2), IconShape(path: iconTv2(), line: 2)],
         "upload": [IconShape(path: iconUpload1(), line: 2)],
@@ -1316,6 +1318,28 @@ enum UiIconData {
         return p
     }
 
+    private static func iconPhone1() -> Path {
+        var p = Path()
+        p.m(9, 2.5)
+        p.l(15, 2.5)
+        p.c(16.38071, 2.5, 17.5, 3.61929, 17.5, 5)
+        p.l(17.5, 19)
+        p.c(17.5, 20.38071, 16.38071, 21.5, 15, 21.5)
+        p.l(9, 21.5)
+        p.c(7.61929, 21.5, 6.5, 20.38071, 6.5, 19)
+        p.l(6.5, 5)
+        p.c(6.5, 3.61929, 7.61929, 2.5, 9, 2.5)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconPhone2() -> Path {
+        var p = Path()
+        p.m(11, 18.2)
+        p.l(13, 18.2)
+        return p
+    }
+
     private static func iconPlay1() -> Path {
         var p = Path()
         p.m(7, 4.5)
@@ -1790,6 +1814,28 @@ enum UiIconData {
         p.l(12, 6)
         p.m(17, 16)
         p.l(17, 8)
+        return p
+    }
+
+    private static func iconTablet1() -> Path {
+        var p = Path()
+        p.m(6.5, 2.5)
+        p.l(17.5, 2.5)
+        p.c(18.88071, 2.5, 20, 3.61929, 20, 5)
+        p.l(20, 19)
+        p.c(20, 20.38071, 18.88071, 21.5, 17.5, 21.5)
+        p.l(6.5, 21.5)
+        p.c(5.11929, 21.5, 4, 20.38071, 4, 19)
+        p.l(4, 5)
+        p.c(4, 3.61929, 5.11929, 2.5, 6.5, 2.5)
+        p.closeSubpath()
+        return p
+    }
+
+    private static func iconTablet2() -> Path {
+        var p = Path()
+        p.m(10.5, 18.2)
+        p.l(13.5, 18.2)
         return p
     }
 

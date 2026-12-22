@@ -205,6 +205,8 @@ final class LiveStream: ObservableObject {
         if guest == nil { toStages.state(hostStateJson) }
     }
 
+    /// Something plays that can go out: one's own console, a friend's session.
+    var canGoLive: Bool { hasSource }
     private var hasSource: Bool { guest != nil || console != nil }
 
     private func sourceChanged() {
@@ -325,6 +327,8 @@ final class LiveStream: ObservableObject {
         poll()
     }
 
+    /// What a place that is on still needs, "" for nothing.
+    func missing(_ p: LivePlace) -> String { needs(p) }
     private func needs(_ p: LivePlace) -> String { LivePlaces.missing(p, keySaved: keys[p.id] != nil) }
 
     /// The address with the key at its end; nil where the key cannot be read.
@@ -587,6 +591,11 @@ final class LiveStream: ObservableObject {
         if let picture = parts[shape]?.picture { picture.preview(done) } else { done(nil) }
     }
 
+    /// The game alone as the stream has it, small (LiveGame.still); nil where the next one takes its place.
+    func gameStill(_ done: @escaping (Data?) -> Void) {
+        if let game { game.still(done) } else { done(nil) }
+    }
+
     func stop() {
         stopping = true
         ct_live_stop()
@@ -615,6 +624,7 @@ final class LiveStream: ObservableObject {
         LiveSound.shared.stop()
         LiveVoice.shared.stop()
         stage = nil
+        AppCompanion.shared.livePageGone()
         applyWants()
         sceneShown = "game"
         sceneChosen = "game"
@@ -743,6 +753,7 @@ final class LiveStream: ObservableObject {
             if parts[lead.other]?.page.ready == true { parts[lead]?.page.call("mirrorWanted", "true") }
             if part.board.alerts?.ready == true { part.page.call("alertsApart", "true") }
             if part.picture.shape == lead && chatPage != nil { watchChat(true) }
+            if part.picture.shape == lead { AppCompanion.shared.livePage() }
         case "alerts-layer":
             part.board.alerts?.call("alertsLayer", liveQuote(m["data"] as? String ?? "{}"), liveScript(m["at"]))
         case "want":
@@ -797,6 +808,8 @@ final class LiveStream: ObservableObject {
             let json = liveJson(m)
             guest?.withLiveHandle { ct_session_queue_join($0, json) }
             host?.withLiveHandle { ct_host_queue_join($0, json) }
+        case "companion": AppCompanion.shared.fromLive(m)
+        case "companion-done": AppCompanion.shared.done((m["press"] as? NSNumber)?.uint64Value ?? 0, m["error"] as? String ?? "")
         case "chat": chatPage?.call("chatNow", liveJson(m))
         case "chat-sent": chatPage?.call("chatSent", liveQuote(m["problem"] as? String ?? ""))
         // The voice reads a message out loud, or leaves off ("")
@@ -907,6 +920,9 @@ final class LiveStream: ObservableObject {
         settingsEmbedded = true
         return page
     }
+
+    /// The companion beside this device (AppCompanion.swift, web/js/live/companion.js): only while the stream's page is there.
+    func companion(_ m: [String: Any]) { stage?.call("companion", liveJson(m)) }
 
     /// The session's menu: a scene, the countdown, the alerts.
     func showScene(_ id: String) { stage?.call("scene", liveQuote(id)) }

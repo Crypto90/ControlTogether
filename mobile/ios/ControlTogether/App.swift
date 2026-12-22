@@ -1100,6 +1100,9 @@ final class AppModel: ObservableObject {
                 f.view.scrollView.backgroundColor = f.view.backgroundColor
                 if self?.friendsOpen != true { f.view.removeFromSuperview() }
             }
+        case "companion":
+            let c = CompanionWeb()
+            return SettingsWeb(view: c.view) { c.close() }
         case "overlays":
             let o = OverlayOptionsWeb()
             return SettingsWeb(view: o.view) { [weak self] in
@@ -1704,6 +1707,12 @@ final class AppModel: ObservableObject {
         hud?.pressSounds(settings.pressSounds, volume: settings.pressVolume)
         session?.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100,
                             music: Float(settings.musicVolume) / 100)
+        // One's own console or game computer, and the friends' voices and the music while it is shared
+        consoleSession?.volume = Float(settings.gameVolume) / 100
+        if hostShare != nil {
+            consoleSession?.audio.setVolumes(game: Float(settings.gameVolume) / 100, voices: Float(settings.voiceVolume) / 100,
+                                             music: Float(settings.musicVolume) / 100)
+        }
     }
 
     /// The console's rumble at the strength chosen in the settings.
@@ -1915,7 +1924,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Rest mode, then the session ends: once the console said so, or after three seconds.
-    private func restThenLeave(_ c: ConsoleSession) {
+    func restThenLeave(_ c: ConsoleSession) {
         c.sleep()
         var done = false
         var watch: AnyCancellable?

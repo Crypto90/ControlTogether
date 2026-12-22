@@ -1520,6 +1520,11 @@ struct ConsolePlayView: View {
         }
         // Host… on the start page chose it: its sharing page opens by itself once it plays (as the desktop's Host page)
         .onChange(of: session.state) { st in shareIfAsked(st) }
+        // Set elsewhere (the companion on another device): what is kept is read again
+        .onReceive(PlaySettings.shared.$version.dropFirst()) { _ in
+            stats = model.settings.statsLevel
+            volume = model.settings.gameVolume
+        }
         // Sharing stopped: its chat goes with it
         .onChange(of: model.hostShare == nil) { gone in if gone { chatOpen = false } }
         .ownAsk($asking, session: session,
@@ -1628,7 +1633,7 @@ struct ConsolePlayView: View {
                 GcBitrateMenu(session: session, own: model.own)
             }
             ControllerMenu(settings: model.settings, onControllers: { menu = false; model.openSettings(at: "controllers") },
-                           onKeys: { menu = false; model.openKeys() })
+                           onKeys: { menu = false; model.openKeys() }, onCompanion: { menu = false; model.openSettings(at: "companion") })
             if model.hud != nil && model.hostShare != nil {
                 OverlaysMenu(onArrange: { menu = false; model.hud?.arrange() }, onOptions: { menu = false; model.hud?.options() },
                          onSources: { menu = false; LiveStream.shared.openSettings("sources") })

@@ -22,6 +22,7 @@ struct SettingsPageBody: View {
         case "sound": DevicesSection(); GameSoundGroup(); PressSoundsGroup(); CleanerVoiceSection(); WeakConnectionSection()
         case "controllers": ConnectedNowGroup(); ButtonsSection(); RumbleGroup(); TouchpadGroup()
         case "keyboard": KeysGroup()
+        case "companion": CompanionGroup()
         case "voice": GuestSettingsGroups()
         case "friends": FriendsGroup()
         case "overlays": OverlaysGroup()
@@ -306,6 +307,18 @@ private struct OverlaysGroup: View {
                 }
                 .disabled(!inSession)
             }
+        }
+    }
+}
+
+/// Companion: its page is a web page (SettingsWeb.swift); these are its rows for the search.
+private struct CompanionGroup: View {
+    var body: some View {
+        SGroup("") {
+            SRow("Companion", "Another phone, a tablet or a computer’s browser as a second screen that shows this app and works it.",
+                 keywords: "companion second screen phone tablet control panel remote browser") { EmptyView() }
+            SRow("Connect a device", "Scan the code with its camera. No app is needed, it opens in the browser.", keywords: "qr code scan pair connect link") { EmptyView() }
+            SRow("Your devices", "The ones you let in, and what each may do.", keywords: "devices rights forget rename") { EmptyView() }
         }
     }
 }

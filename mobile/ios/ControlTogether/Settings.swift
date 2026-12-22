@@ -339,6 +339,8 @@ let settingsPages: [SettingsPageDef] = [
     .init(key: "controllers", group: "Playing", title: "Controllers", icon: "gamepad", text: "The controllers on this device, how their buttons work, and how much they rumble."),
     .init(key: "keyboard", group: "Playing", title: "Keyboard & mouse", icon: "keyboard",
           text: "Play with the keyboard as a controller, and with the mouse too: walk with the keys and aim with the mouse, as in a game on a computer."),
+    .init(key: "companion", group: "Playing", title: "Companion", icon: "tablet",
+          text: "Another phone or a tablet beside the game as a second screen: scenes, chat, players and more, without the stream menu."),
     .init(key: "voice", group: "Play Together", title: "Voice & webcam", icon: "mic", text: "Everybody in a shared session can talk to and see each other, whether you host or join."),
     .init(key: "friends", group: "Play Together", title: "Friends & chats", icon: "people",
           text: "Friends see whether you are online and what you play, and chat with you outside of sessions. End-to-end encrypted, without an account."),

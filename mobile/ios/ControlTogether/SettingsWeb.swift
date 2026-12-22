@@ -4,8 +4,8 @@
 // the desktop's Settings has them: under Settings' heading, beside its sidebar, with its search. Going
 // live (web/livesettings.html: Live streaming, Stream scenes, Browser sources, Twitch, Alerts, Viewer
 // actions, Twitch elements, one page for the seven), Controller skins (looks.html), Keyboard & mouse (keys.html), Friends &
-// chats (friends.html, the Friends panel's settings) and Overlays (hud.html, the display's options). Each
-// is asked for with ?in=settings (web/js/insettings.js): its own title, Done and tabs give way to
+// chats (friends.html, the Friends panel's settings), Overlays (hud.html, the display's options) and Companion
+// (companionsettings.html). Each is asked for with ?in=settings (web/js/insettings.js): its own title, Done and tabs give way to
 // Settings'. The app makes them (AppModel.settingsWeb), as on Android (ui/SettingsWeb.kt).
 
 import SwiftUI
@@ -28,7 +28,7 @@ let liveSettingsPages: [String: String] = [
 ]
 
 /// Settings' pages that are web pages.
-let settingsWebPages: Set<String> = Set(liveSettingsPages.keys).union(["skins", "style", "keyboard", "friends", "overlays"])
+let settingsWebPages: Set<String> = Set(liveSettingsPages.keys).union(["skins", "style", "keyboard", "friends", "overlays", "companion"])
 
 /// Made once Settings opens and let go as it closes: the going-live page, which its eight pages share (a page
 /// of the eight to another only changes its hash). The others are made each time their page shows.

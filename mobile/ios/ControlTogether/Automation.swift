@@ -123,6 +123,7 @@ struct AutomationHook: ViewModifier {
         content
             .onAppear {
                 automation.model = model
+                AppCompanion.shared.start(model)
                 Automation.refreshQuickActions()
                 if let a = automation.pending { run(a) }
             }
