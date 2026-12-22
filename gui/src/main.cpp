@@ -43,6 +43,11 @@ int main(int argc, char *argv[]) { return real_main(argc, argv); }
 #ifndef _WIN32
 #include <signal.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <cerrno>
+#include <sched.h>
+#include <sys/wait.h>
+#endif
 #include <climits>
 #include <cstdlib>
 #endif
@@ -194,6 +199,35 @@ static int RunGameComputerService(int argc, char *argv[])
 }
 #endif
 
+#if defined(Q_OS_LINUX) && defined(CHIAKI_HAVE_WEBENGINE)
+/**
+ * Ubuntu 23.10 and newer let a program make a user namespace and then refuse everything in it (AppArmor). Chromium only
+ * asks for the first, takes its sandbox for given and ends the whole app as its first page starts: a browser source, or
+ * PlayStation's sign-in. This asks for what it really needs, in a process of its own. Where it is refused, Chromium is
+ * told to leave the namespaces out, as it does by itself where there are none at all; its filter for system calls stays.
+ * Only while the app has one thread (fork()).
+ */
+static bool WebNamespacesRefused()
+{
+	const pid_t child = fork();
+	if(child < 0)
+		return false;
+	if(child == 0)
+	{
+		if(unshare(CLONE_NEWUSER) != 0)
+			_exit(0); // none at all: Chromium sees that itself
+		_exit(unshare(CLONE_NEWPID | CLONE_NEWNET) == 0 && chroot("/") == 0 ? 0 : 1);
+	}
+	int status = 0;
+	while(waitpid(child, &status, 0) < 0)
+	{
+		if(errno != EINTR)
+			return false;
+	}
+	return WIFEXITED(status) && WEXITSTATUS(status) == 1;
+}
+#endif
+
 int real_main(int argc, char *argv[])
 {
 #ifndef _WIN32
@@ -244,7 +278,12 @@ int real_main(int argc, char *argv[])
 		// The desktop entry's name (gui/net.gamernova.controltogether.desktop): Wayland finds the icon by it
 		QGuiApplication::setDesktopFileName("net.gamernova.controltogether");
 
-	qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu");
+	QByteArray web_flags("--disable-gpu");
+#if defined(Q_OS_LINUX) && defined(CHIAKI_HAVE_WEBENGINE)
+	if(WebNamespacesRefused())
+		web_flags += " --disable-namespace-sandbox";
+#endif
+	qputenv("QTWEBENGINE_CHROMIUM_FLAGS", web_flags);
 #if defined(Q_OS_WIN)
 	const size_t cSize = strlen(argv[0])+1;
 	wchar_t wc[cSize];

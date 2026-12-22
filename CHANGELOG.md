@@ -9,6 +9,7 @@ The section of a version becomes the "What's new" part of its release notes
 - **Any web page in your stream: browser sources.** Alerts, goals, a chat, a game: whatever you would add to OBS as a Browser Source now goes into the app's own stream, without OBS. Under Settings, Browser sources, paste its address and drag it to its place on the wide picture, the upright one or both, with its sound. *Only me* shows a page just to you, over your game: read your chat there while your viewers do not see it. In the apps for computers, phones, tablets and TVs. [How it works](docs/live-streaming.md#web-pages-in-the-stream-browser-sources)
 - **TikTok alerts, goals and chat, with TikNova.** TikTok gives them to no other program directly, but [TikNova](https://github.com/Crypto90/TikNova), our free program for TikTok LIVE, does. If it runs on your computer, all its overlays are listed there by themselves: switch on what you want, try it with a press, nothing to copy. In the app for computers.
 - **Change everything while you are live.** Alerts, stream scenes, browser sources, Twitch elements and viewer actions open from the stream menu, one beside the other, over your game. What you move or switch, your viewers see at once.
+- **Fixed:** on Ubuntu 23.10 and newer, and on Linux systems made from it, *Log in to PSN* could close the whole app: these systems refuse web pages a part of their protection, and the web engine gave up. Now it goes on with the protection it still has.
 
 ## 1.4.3
 
@@ -17,7 +18,7 @@ The section of a version becomes the "What's new" part of its release notes
 - **Every stream scene stands upright too, in every look.** Starting soon, the lobby, Be right back, Play with us, Technical difficulties and Thanks for watching are laid out for phones with the look you wear, and one press changes both pictures at the same moment.
 - **You choose which alert shows where.** Each kind of alert can show on the wide picture, the upright one or both, and is heard only there. Twitch's alerts start on the wide picture, so nobody on TikTok wonders what a raid is.
 - **See what your viewers get.** *Preview* in the stream menu's Go live opens a window with the wide or the upright picture, to put on another monitor, also before you go live.
-- **Fixed:** with the stream menu in a window of its own, its music and viewer queue buttons did nothing. In a live stream from a phone, friends' emotes, entrances and nameplates were missing. In the phones' live settings, the stream key's field was a plain grey box. In the stream menu, the name of the picture quality was dark on dark.
+- **Fixed:** with the stream menu in a window of its own, its music and viewer queue buttons did nothing. In a live stream from a phone, friends' emotes, entrances and nameplates were missing. In the phones' live settings, the stream key's field was a plain grey box. In the stream menu, the name of the picture quality was dark on dark. After the window changed its size, some graphics drivers (seen with an older AMD card on Windows) refused part of the app's own pictures for a while.
 
 ## 1.4.2
 
