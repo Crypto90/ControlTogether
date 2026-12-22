@@ -86,6 +86,10 @@ Everything can be changed while you are live: *Overlays → Browser sources…* 
 the same page over the game, the pictures on it are then the stream's own, and viewers see each change
 at once. Alerts, Stream scenes, Twitch, Twitch elements and Viewer actions stand beside it.
 
+On Windows the pages are drawn by Microsoft Edge WebView2, which Windows 11 has and Windows 10 nearly
+always. If it is missing, the page's card says so; Microsoft has it for free
+([WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)).
+
 A page's address can hold a secret of yours (StreamElements' and others' do). It is hidden in streamer
 mode, never written into a log, and shows nowhere in the stream.
 
@@ -210,6 +214,9 @@ all is given up after three tries, with the reason in the stream menu.
   its own scripts, hears what it plays and hands it to `live::Engine::PushPage`, which mixes it into the
   pictures the page shows on. Sound from another site that does not allow it (no CORS) cannot be heard
   that way; the settings then say so. `test/websources.cpp` and `test/webpages.cpp` try all of it.
+  Drawn by Qt WebEngine on macOS and Linux (`WebPageEngine.qml`). Qt has none for the Windows build:
+  there `gui/src/webpageview_win.cpp` (`WebPageView2.qml`) has WebView2 draw the page into a visual of
+  Windows' composition, without a window, and takes its pictures from there.
 - `gui/src/voicechat.cpp`: the voices as heard, without whoever asked to be left out,
   and the own microphone, handed to the engine.
 

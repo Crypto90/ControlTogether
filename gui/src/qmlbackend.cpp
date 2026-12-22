@@ -14,6 +14,9 @@
 #include "gamenight.h"
 #include "clips.h"
 #include "livepreview.h"
+#ifdef CHIAKI_HAVE_WEBVIEW2
+#include "webpageview.h"
+#endif
 #include "livestream.h"
 #include "supporterlinks.h"
 #include "livealerts.h"
@@ -518,6 +521,9 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<ClipEditor>(uri, 1, 0, "ClipEditor", {});
     qmlRegisterType<ClipView>(uri, 1, 0, "ClipView");
     qmlRegisterType<LivePreviewView>(uri, 1, 0, "LivePreviewView");
+#ifdef CHIAKI_HAVE_WEBVIEW2
+    qmlRegisterType<WebPageView>(uri, 1, 0, "WebPageView");
+#endif
 
     startupmarks::Mark("the backend begun");
     live_controller = new LiveController(settings, this);

@@ -1,6 +1,6 @@
 {
  "about": "The MSYS2 packages of the Windows build. Written by scripts/ci/setup-windows-cross.sh --renew-lock, not by hand: docs/releasing.md, \"The Windows build's libraries\".",
- "packages": ["amf-headers", "fftw", "hidapi", "json-c", "libevent", "libplacebo", "miniupnpc", "openssl", "opus", "sdl2-compat", "speexdsp", "vulkan-headers", "vulkan-loader"],
+ "packages": ["amf-headers", "fftw", "hidapi", "json-c", "libevent", "libplacebo", "miniupnpc", "openssl", "opus", "sdl2-compat", "speexdsp", "vulkan-headers", "vulkan-loader", "webview2-loader"],
  "skip": ["clang", "compiler-rt", "crt", "headers", "lld", "llvm", "llvm-libs", "python", "winpthreads"],
  "runtime_only": ["libc++", "libc++-runtime", "libunwind", "libwinpthread"],
  "files": {
@@ -39,6 +39,7 @@
   "spirv-tools": {"version": "3~1.4.370.0-1", "file": "mingw-w64-clang-x86_64-spirv-tools-3~1.4.370.0-1-any.pkg.tar.zst", "sha256": "0d2001fb1f5563fbd1b1c0282527f6f1c2b6046e379e9df15009914bd28e641b"},
   "vulkan-headers": {"version": "1~1.4.370.0-1", "file": "mingw-w64-clang-x86_64-vulkan-headers-1~1.4.370.0-1-any.pkg.tar.zst", "sha256": "ed7e0a87a3292d1665a1c41202d1227679e85bf80aca40b9ad653e0de1a95113"},
   "vulkan-loader": {"version": "1~1.4.370.0-1", "file": "mingw-w64-clang-x86_64-vulkan-loader-1~1.4.370.0-1-any.pkg.tar.zst", "sha256": "3280a9664681d523bc884ed049481c4c4b802cb4740ead41bb70fcbbb555c2f0"},
+  "webview2-loader": {"version": "1.0.3912.50-1", "file": "mingw-w64-clang-x86_64-webview2-loader-1.0.3912.50-1-any.pkg.tar.zst", "sha256": "5a4bc14738bcec92420b70a22feb703bee1d7e17c4a536220f4a11ff99a6f35f"},
   "xz": {"version": "5.8.5-1", "file": "mingw-w64-clang-x86_64-xz-5.8.5-1-any.pkg.tar.zst", "sha256": "0003479a7aae2f2fb96b552eed266a0c68fa535af4594ccc82ea2f7f380b3f83"},
   "zlib": {"version": "1.4-3", "file": "mingw-w64-clang-x86_64-zlib-1.4-3-any.pkg.tar.zst", "sha256": "7aa94952f051c8fc18af1d0eb893f29935fba83fc9f1a5dc7714e77ad64dac0d"},
   "zstd": {"version": "1.6.0-1", "file": "mingw-w64-clang-x86_64-zstd-1.6.0-1-any.pkg.tar.zst", "sha256": "2b277df2602e6e862800c261b0bc7fd479b00cc51e20bb2123191536ab10605e"}

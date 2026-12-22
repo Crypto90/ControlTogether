@@ -127,6 +127,7 @@
     <file>scenes/UprightPreview.qml</file>
     <file>scenes/WebPage.qml</file>
     <file>scenes/WebPageEngine.qml</file>
+    <file>scenes/WebPageView2.qml</file>
     <file>scenes/WebPages.qml</file>
     <file>scenes/WebLayer.qml</file>
     <file>scenes/preview/game.jpg</file>

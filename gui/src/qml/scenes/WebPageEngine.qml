@@ -30,16 +30,16 @@ WebEngineView {
     settings.screenCaptureEnabled: false
     settings.errorPageEnabled: false
 
-    function open() {
+    function open(address) {
         web.stop();
-        web.url = page.address;
+        web.url = address;
     }
 
     function again() {
         if (String(web.url).length > 0 && String(web.url) !== "about:blank")
             web.reloadAndBypassCache();
         else
-            open();
+            open(page.address);
     }
 
     Component.onCompleted: {
@@ -51,7 +51,7 @@ WebEngineView {
             worldId: WebEngineScript.MainWorld,
             runsOnSubFrames: true
         }];
-        open();
+        open(page.address);
     }
 
     onLoadingChanged: (info) => {
