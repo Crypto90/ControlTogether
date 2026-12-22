@@ -216,7 +216,8 @@ and a web page may talk to it as long as it answers with
   third-party scripts, fonts or pictures. A content security policy only
   allows its own files and the request to the meeting point. The microphone is
   only asked for when the guest switches on "Take part in the voice chat"
-  (Voice & webcam) or joins the voice chat in the stream menu.
+  (Voice & webcam) or joins the voice chat in the stream menu. Switched off or left
+  while the browser still asks, a microphone or webcam is let go again as soon as it opens.
 - **The host stays in control.** Browser guests can be muted, set to watching
   and removed like everybody else, "Make a new invite" locks all old links
   out (the page of who is in gets the new key and comes back with it), and **Browsers allowed** on the Host page switches

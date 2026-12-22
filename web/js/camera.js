@@ -25,6 +25,9 @@ export class Camera {
     this.timer = 0;
     this.busy = false;
     this.frames = 0;
+    /** The start the browser has not answered yet, null without one. */
+    this.starting = null;
+    this.turn = 0; // counted up by every stop: a camera that comes after one is let go again
     /** @type {function(Uint8Array): void} called with every picture */
     this.onFrame = null;
   }
@@ -38,13 +41,25 @@ export class Camera {
   }
 
   /**
-   * Switches the webcam on (the browser asks for permission).
+   * Switches the webcam on (the browser asks for permission). Once more while it still asks is
+   * the same start, not a second camera; one that was stopped meanwhile leaves nothing open.
    * @param {number} sizeIndex into CAMERA_SIZES
    * @param {MediaStream} [source] pictures from somewhere else than a camera, for trying things out
    * @returns {Promise<string>} empty if it worked, otherwise why not
    */
   async start(sizeIndex, source) {
+    if (!this.starting) {
+      const starting = this.open(sizeIndex, source).finally(() => {
+        if (this.starting === starting) this.starting = null;
+      });
+      this.starting = starting;
+    }
+    return this.starting;
+  }
+
+  async open(sizeIndex, source) {
     this.stop();
+    const turn = this.turn;
     this.size = CAMERA_SIZES[sizeIndex] || CAMERA_SIZES[1];
     try {
       if (source) {
@@ -52,7 +67,7 @@ export class Camera {
         this.ownsStream = false;
       } else {
         if (!Camera.supported()) return 'This browser cannot use a webcam.';
-        this.stream = await navigator.mediaDevices.getUserMedia({
+        const stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
             // The camera chosen under Voice & webcam, where it is there
@@ -63,9 +78,16 @@ export class Camera {
             frameRate: { ideal: 15, max: 30 },
           },
         });
+        // Switched off, or left, while the browser asked: this camera is not wanted any more
+        if (turn !== this.turn) {
+          for (const track of stream.getTracks()) track.stop();
+          return '';
+        }
+        this.stream = stream;
         this.ownsStream = true;
       }
     } catch (e) {
+      if (turn !== this.turn) return '';
       this.stream = null;
       return e && e.name === 'NotAllowedError' ? 'The browser was not allowed to use the webcam.'
         : e && e.name === 'NotFoundError' ? 'No webcam was found.'
@@ -80,12 +102,15 @@ export class Camera {
     } catch (e) {
       // starts by itself once there is a picture
     }
+    if (turn !== this.turn) return '';
     this.canvas.width = this.size.width;
     this.canvas.height = this.size.height;
     this.timer = setInterval(() => this.capture(), this.size.intervalMs);
     // Somebody pulls the plug, or takes the permission back
     const track = this.stream.getVideoTracks()[0];
-    if (track) track.addEventListener('ended', () => this.stop(true));
+    if (track) track.addEventListener('ended', () => {
+      if (turn === this.turn) this.stop(true);
+    });
     return '';
   }
 
@@ -124,6 +149,8 @@ export class Camera {
 
   /** @param {boolean} [byItself] the camera went away without the player switching it off */
   stop(byItself) {
+    this.turn++;
+    this.starting = null;
     clearInterval(this.timer);
     this.timer = 0;
     if (this.stream && this.ownsStream) for (const track of this.stream.getTracks()) track.stop();

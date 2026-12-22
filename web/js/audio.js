@@ -37,6 +37,9 @@ export class Sound {
     this.muted = new Set();
     this.deafened = false;
     this.micStream = null;
+    /** The start of the microphone the browser has not answered yet, null without one. */
+    this.micStarting = null;
+    this.micTurn = 0; // counted up by stopMic(): a microphone that comes after it is let go again
     this.micNode = null;
     this.micSource = null;
     this.encoder = null;
@@ -350,18 +353,36 @@ export class Sound {
   }
 
   /**
-   * Opens the microphone (the browser asks for permission).
+   * Opens the microphone (the browser asks for permission). Once more while it still asks is the
+   * same start, not a second microphone; one that was stopped meanwhile leaves nothing open.
    * @returns {Promise<string>} empty if it worked, otherwise why not
    */
   async startMic() {
     if (this.micStream) return '';
+    if (!this.micStarting) {
+      const starting = this.openMic().finally(() => {
+        if (this.micStarting === starting) this.micStarting = null;
+      });
+      this.micStarting = starting;
+    }
+    return this.micStarting;
+  }
+
+  async openMic() {
     if (!this.context) return 'The sound has not been started.';
     if (!Sound.canSpeak()) return 'This browser cannot send a microphone (it lacks WebCodecs audio encoding).';
+    const turn = this.micTurn;
     try {
       // The microphone chosen under Voice & webcam, where it is there
-      this.micStream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(), video: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(), video: false });
+      // The voice chat or the session was left while the browser asked: nobody is to hear this one
+      if (turn !== this.micTurn) {
+        for (const track of stream.getTracks()) track.stop();
+        return '';
+      }
+      this.micStream = stream;
     } catch (e) {
-      this.micStream = null;
+      if (turn !== this.micTurn) return '';
       return e && e.name === 'NotAllowedError' ? 'The browser was not allowed to use the microphone.'
         : 'No microphone could be opened: ' + (e && e.message ? e.message : e);
     }
@@ -429,6 +450,8 @@ export class Sound {
   }
 
   stopMic() {
+    this.micTurn++;
+    this.micStarting = null;
     if (this.micNode) {
       this.micNode.port.onmessage = null;
       this.micNode.disconnect();

@@ -1510,7 +1510,7 @@ function applyRights(rights) {
   if (rights === rightsNow) return;
   const before = rightsNow;
   rightsNow = rights;
-  if ((rights & P.RIGHT_NO_CAMERA) && camera.on) {
+  if ((rights & P.RIGHT_NO_CAMERA) && (camera.on || camera.starting)) {
     stopCamera();
     notice('The host has turned your webcam off.');
   }
@@ -2156,7 +2156,11 @@ function cancelJoin() {
 
 /** The microphone, for a player who is in the voice chat. */
 async function openMic() {
-  const problem = await sound.startMic();
+  // Left again while the sound was starting
+  if (!voiceOn) return;
+  const starting = sound.startMic();
+  syncVoice();
+  const problem = await starting;
   if (problem) notice(`Voice chat: ${problem} You can listen but not talk.`);
   sound.setMicMuted(micMuted);
 }
@@ -2212,11 +2216,8 @@ async function join(from = {}) {
       showJoining();
     }
   } else if (voiceOn) voiceOn = false;
-  // Cancelled while the browser asked for the microphone
-  if (seq !== joinSeq) {
-    sound.stopMic();
-    return;
-  }
+  // Cancelled while the browser asked for the microphone, which cancelJoin() has stopped
+  if (seq !== joinSeq) return;
 
   session = makeSession();
   const mine = session;
@@ -2299,7 +2300,7 @@ function enterStage(fresh = false) {
     else if (!sound.deafened && !sound.muted.has(slot)) clips.sound(CLIP_VOICE + slot, planes);
   };
   sound.onVoiceFrame = (opus) => {
-    if (session) session.sendVoice(opus);
+    if (session && voiceOn) session.sendVoice(opus);
   };
   camera.onFrame = (jpeg) => {
     if (session) session.sendCamFrame(jpeg);
@@ -2609,6 +2610,8 @@ function leaveStage() {
     player = null;
   }
   sound.reset();
+  // Off, so that a microphone the browser still asks for is not opened once the session is over
+  voiceOn = false;
   sound.stopMic();
   if (ownMusic) {
     ownMusic.stop();
@@ -3838,8 +3841,12 @@ async function startCamera(source) {
     syncVoice();
     return;
   }
-  const problem = await camera.start(prefs.camSize, source);
-  if (problem) notice(`Webcam: ${problem}`);
+  // Pressed again while the browser still asks: that one tells how it went
+  const asked = !!camera.starting;
+  const starting = camera.start(prefs.camSize, source);
+  syncVoice();
+  const problem = await starting;
+  if (problem && !asked) notice(`Webcam: ${problem}`);
   syncVoice();
 }
 
@@ -4180,9 +4187,11 @@ function syncVoice() {
     voice: Sound.supported(),
     voiceOn,
     micMuted: voiceOn && (micMuted || !sound.micOn),
+    micStarting: !micMuted && !!sound.micStarting,
     deafened,
     cam: Camera.supported(),
     camOn: camera.on,
+    camStarting: !!camera.starting,
     camSize: prefs.camSize,
     pictureOff: !hasPicture(),
     pictureSwitch: VideoPlayer.supported(),
@@ -4275,6 +4284,8 @@ async function setVoice(on) {
   voiceOn = on && Sound.supported();
   if (voiceOn) {
     micMuted = false;
+    // Said at once: the browser may take its time to ask for the microphone
+    syncVoice();
     if (await sound.start()) await openMic();
     else {
       voiceOn = false;
