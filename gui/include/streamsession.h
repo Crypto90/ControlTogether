@@ -32,6 +32,7 @@
 #include "controllermanager.h"
 #include "settings.h"
 #include "streamstats.h"
+#include "viewerqueuehost.h"
 
 #include <coplay/weaknote.h>
 
