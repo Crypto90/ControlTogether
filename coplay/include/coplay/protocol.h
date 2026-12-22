@@ -501,6 +501,11 @@ bool ApplyChatMark(ChatMarks &marks, const ChatMark &m);
 
 /** At most max bytes of s, never ending in the middle of a UTF-8 character. */
 std::string TruncateUtf8(const std::string &s, size_t max);
+/**
+ * A player's name as it may be shown anywhere: no control characters, and ‹ and › for < and >, so that no app
+ * and no page finds a tag in it. At most kMaxNameLength bytes.
+ */
+std::string PlainName(const std::string &name);
 
 void WriteChatMessage(ByteWriter &w, const ChatMessage &m);
 bool ReadChatMessage(ByteReader &r, ChatMessage &m);

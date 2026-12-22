@@ -1529,9 +1529,11 @@ QString StreamSession::CoPlayOwnName() const
 {
 	if(!coplay)
 		return QString();
+	// As everybody in the room gets it from the host
+	const auto plain = [](const QString &name) { return QString::fromStdString(coplay::PlainName(name.toStdString())); };
 	if(!coplay->own_name.isEmpty())
-		return coplay->own_name;
-	return IsCoPlayGuest() ? tr("You") : coplay->host_name;
+		return plain(coplay->own_name);
+	return IsCoPlayGuest() ? tr("You") : plain(coplay->host_name);
 }
 
 std::shared_ptr<coplay::Client> StreamSession::CoPlayClient() const

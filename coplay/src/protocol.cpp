@@ -674,6 +674,8 @@ bool ReadSessionState(ByteReader &r, SessionState &s)
 		p.name = r.Str8();
 		if(!r.ok() || p.name.size() > kMaxNameLength || !ReadBlobRef(r, p.avatar))
 			return false;
+		// Plain here as well, whichever host it comes from
+		p.name = PlainName(p.name);
 		p.controller = ControllerKindFromWire(r.U8());
 		p.media = r.U8();
 		p.battery = r.U8();
@@ -1676,6 +1678,21 @@ std::string TruncateUtf8(const std::string &s, size_t max)
 	return s.substr(0, end);
 }
 
+std::string PlainName(const std::string &name)
+{
+	std::string out;
+	for(char c : name)
+	{
+		if(c == '<')
+			out += "\xe2\x80\xb9";
+		else if(c == '>')
+			out += "\xe2\x80\xba";
+		else if(static_cast<unsigned char>(c) >= 0x20 && c != 0x7f)
+			out.push_back(c);
+	}
+	return TruncateUtf8(out, kMaxNameLength);
+}
+
 void WriteChatMessage(ByteWriter &w, const ChatMessage &m)
 {
 	w.U32(m.seq);
@@ -1710,6 +1727,7 @@ bool ReadChatMessage(ByteReader &r, ChatMessage &m)
 	uint8_t has_embed = r.U8();
 	if(!r.ok() || m.name.size() > kMaxNameLength || m.text.size() > kMaxChatText)
 		return false;
+	m.name = PlainName(m.name);
 	m.embed = ChatEmbed();
 	m.reply = 0;
 	if(has_embed)

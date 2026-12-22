@@ -7966,6 +7966,41 @@ TEST(chat_text_is_cut_between_characters)
 	CHECK(TruncateUtf8(s, 0).empty());
 }
 
+TEST(a_name_holds_no_tag_and_no_half_character)
+{
+	CHECK(PlainName("Nova") == "Nova");
+	CHECK(PlainName("No\nva\x7f \xC3\xA4") == "Nova \xC3\xA4");
+	CHECK(PlainName("<b>Nova</b>") == "\xE2\x80\xB9" "b\xE2\x80\xBANova\xE2\x80\xB9/b\xE2\x80\xBA");
+	CHECK(PlainName(PlainName("I <3 it")) == "I \xE2\x80\xB9" "3 it");
+	// Longer for it, but never too long, and cut between characters
+	const std::string many = PlainName(std::string(kMaxNameLength, '<'));
+	CHECK(many.size() == kMaxNameLength / 3 * 3);
+	const std::string umlauts = PlainName("x" + std::string("\xC3\xA4\xC3\xA4\xC3\xA4\xC3\xA4\xC3\xA4\xC3\xA4\xC3\xA4\xC3\xA4"
+		"\xC3\xA4\xC3\xA4\xC3\xA4\xC3\xA4\xC3\xA4\xC3\xA4\xC3\xA4\xC3\xA4"));
+	CHECK(umlauts.size() == kMaxNameLength - 1);
+
+	// The same as they are read, whichever host they come from
+	SessionState s;
+	s.participants.push_back({ 0, kParticipantHost, "<i>Host</i>" });
+	s.participants.push_back({ 1, 0, "Leo" });
+	std::vector<uint8_t> buf;
+	ByteWriter w(buf);
+	WriteSessionState(w, s);
+	SessionState back;
+	ByteReader r(buf.data(), buf.size());
+	CHECK(ReadSessionState(r, back) && back.participants.size() == 2);
+	CHECK(back.participants[0].name == PlainName("<i>Host</i>") && back.participants[1].name == "Leo");
+	ChatMessage m;
+	m.name = "<i>Host</i>";
+	m.text = "1 < 2";
+	buf.clear();
+	ByteWriter wm(buf);
+	WriteChatMessage(wm, m);
+	ChatMessage said;
+	ByteReader rm(buf.data(), buf.size());
+	CHECK(ReadChatMessage(rm, said) && said.name == PlainName("<i>Host</i>") && said.text == "1 < 2");
+}
+
 TEST(net_chat_reaches_everyone_and_newcomers_get_what_was_said)
 {
 	TestHost h;
@@ -10171,6 +10206,34 @@ TEST(net_browser_is_led_to_the_host_by_the_meeting_point)
 	{
 		std::lock_guard<std::mutex> lock(t.web->mutex);
 		CHECK(t.web->offers.size() == 1);
+	}
+}
+
+TEST(net_no_name_holds_a_tag_before_or_after_its_player_is_let_in)
+{
+	WebTestHost t(4, JoinPolicy::Ask, [](HostConfig &c) { c.name = "<b>Nova</b>"; });
+	Host &host = *t.h->host;
+	const uint64_t peer = 7001;
+	t.Join(peer, "<i>Leo</i>");
+	CHECK(WaitFor([&] { return host.Pending().size() == 1; }, 2000));
+	const std::vector<PendingGuest> pending = host.Pending();
+	CHECK(!pending.empty() && pending[0].name == PlainName("<i>Leo</i>"));
+	if(pending.empty())
+		return;
+	host.Admit(pending[0].id, true);
+	t.FromBrowser(peer, t.HelloFrame("<i>Leo</i>")); // asks until it is answered
+	CHECK(WaitFor([&] { return host.Guests().size() == 1 && t.Count(peer, PacketType::State) >= 1; }, 2000));
+	CHECK(host.Guests().size() == 1 && host.Guests()[0].name == PlainName("<i>Leo</i>"));
+	CHECK(host.SendChat("hello", {}, {}).name == PlainName("<b>Nova</b>"));
+	// As it goes out
+	for(const PacketType type : { PacketType::Welcome, PacketType::State })
+	{
+		for(const std::vector<uint8_t> &sent : t.Sent(peer, type))
+		{
+			const std::string bytes(sent.begin(), sent.end());
+			CHECK(bytes.find("<b>") == std::string::npos && bytes.find("<i>") == std::string::npos);
+			CHECK(bytes.find("Nova") != std::string::npos);
+		}
 	}
 }
 

@@ -81,14 +81,7 @@ static uint16_t NextConfigId(PictureStep step, uint16_t id)
 
 static std::string CleanName(const std::string &name, uint8_t slot)
 {
-	std::string out;
-	for(char c : name)
-	{
-		if(static_cast<unsigned char>(c) >= 0x20 && c != 0x7f)
-			out.push_back(c);
-	}
-	if(out.size() > kMaxNameLength)
-		out.resize(kMaxNameLength);
+	std::string out = PlainName(name);
 	if(out.empty())
 		out = "Guest " + std::to_string(slot);
 	return out;
@@ -115,6 +108,7 @@ Host::Host(const HostConfig &config_in, const HostCallbacks &callbacks)
 {
 	if(config.max_guests > kRoomGuests)
 		config.max_guests = kRoomGuests;
+	config.name = PlainName(config.name);
 	hello_key = DeriveHelloKey(config.secret);
 	welcome_key = DeriveWelcomeKey(config.secret);
 	mixer.SetSource(InputMixer::kHostSource, PadState(), NowMs());
