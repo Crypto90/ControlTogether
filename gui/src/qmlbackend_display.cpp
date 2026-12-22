@@ -30,6 +30,7 @@
 #include "introsound.h"
 #include "twitch.h"
 #include "vieweractions.h"
+#include "websources.h"
 #include "twitchelements.h"
 #include "overlayserver.h"
 #include "presetsettings.h"

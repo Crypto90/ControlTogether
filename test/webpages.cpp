@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: LicenseRef-AGPL-3.0-only-OpenSSL
 //
-// Browser sources as the app draws them: its own QML (scenes/WebPages.qml, WebLayer.qml, WebPage.qml) with Qt WebEngine
-// and pages from a server in this process. A page lies at its place, see-through where it is; what it plays arrives at the
-// app; one that is not there yet comes later. Needs a display with OpenGL (Xvfb does). WEBPAGES_OUT=<folder> keeps pictures.
+// Browser sources as the app draws them: its own QML (scenes/WebPages.qml, WebLayer.qml, WebPage.qml) with Qt WebEngine,
+// on Windows with WebView2, and pages from a server in this process. A page lies at its place, see-through where it is;
+// what it plays arrives at the app; one that is not there yet comes later. Needs a display with OpenGL (Xvfb does); on
+// Windows a desktop and WebView2Loader.dll next to it. WEBPAGES_OUT=<folder> keeps pictures.
 
 #include "websources.h"
 
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QGuiApplication>
 #include <QImage>
 #include <QQmlContext>
@@ -15,12 +17,21 @@
 #include <QQuickView>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTimer>
+#ifdef CHIAKI_HAVE_WEBVIEW2
+#include "webpageview.h"
+#else
 #include <QQuickWebEngineProfile>
 #include <QtWebEngineQuick>
+#endif
 
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 static int checks = 0, failed = 0;
 #define CHECK(x) Check(static_cast<bool>(x), #x, __LINE__)
@@ -47,6 +58,56 @@ static void Wait(int ms)
 {
 	WaitFor([] { return false; }, ms);
 }
+
+/** Seconds of processor time this program took so far. */
+static double Used()
+{
+#ifdef _WIN32
+	FILETIME made, ended, kernel, user;
+	GetProcessTimes(GetCurrentProcess(), &made, &ended, &kernel, &user);
+	auto seconds = [](const FILETIME &f) { return ((static_cast<quint64>(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 1e7; };
+	return seconds(kernel) + seconds(user);
+#else
+	return static_cast<double>(std::clock()) / CLOCKS_PER_SEC;
+#endif
+}
+
+#ifdef _WIN32
+/** Whether the screen is on: Windows draws a few pictures a second at most while it sleeps. */
+static int screen_state = -1;
+static LRESULT CALLBACK ScreenProc(HWND window, UINT message, WPARAM w, LPARAM l)
+{
+	if(message == WM_POWERBROADCAST && w == PBT_POWERSETTINGCHANGE)
+		screen_state = reinterpret_cast<const POWERBROADCAST_SETTING *>(l)->Data[0];
+	return DefWindowProcW(window, message, w, l);
+}
+
+static bool ScreenOn()
+{
+	WNDCLASSW kind = {};
+	kind.lpfnWndProc = ScreenProc;
+	kind.lpszClassName = L"webpages-test-screen";
+	RegisterClassW(&kind);
+	HWND window = CreateWindowExW(0, kind.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
+	// GUID_CONSOLE_DISPLAY_STATE
+	static const GUID state = { 0x6fe69556, 0x704a, 0x47a0, { 0x8f, 0x24, 0xc2, 0x8d, 0x93, 0x6f, 0xda, 0x47 } };
+	RegisterPowerSettingNotification(window, &state, DEVICE_NOTIFY_WINDOW_HANDLE);
+	WaitFor([] { return screen_state >= 0; }, 2000);
+	std::printf("the screen is %s\n", screen_state == 0 ? "off" : screen_state == 1 ? "on" : screen_state == 2 ? "dimmed" : "unknown");
+	if(screen_state == 1)
+		return true;
+	// Awake for the test, and until it ends
+	SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
+	INPUT nudge = {};
+	nudge.type = INPUT_MOUSE;
+	nudge.mi.dx = 1;
+	nudge.mi.dwFlags = MOUSEEVENTF_MOVE;
+	SendInput(1, &nudge, sizeof(nudge));
+	const bool on = WaitFor([] { return screen_state == 1; }, 8000);
+	std::printf("    %s\n", on ? "on now" : "it stays off");
+	return on;
+}
+#endif
 
 static QByteArray Wav(double hz, double seconds)
 {
@@ -86,6 +147,8 @@ struct Pages : QTcpServer
 					body = head + "<iframe allow=autoplay src='http://localhost:" + QByteArray::number(serverPort()) + "/file'></iframe>";
 				else if(path == "/ask")
 					body = head + "<script>alert('x');confirm('y');Notification.requestPermission();navigator.mediaDevices&&navigator.mediaDevices.getUserMedia({audio:true}).then(()=>document.title='mic',()=>document.title='refused');window.open('/box');console.log('a secret')</script><div></div>";
+				else if(path == "/moving")
+					body = head + "<div id=b></div><script>let n=0;const f=t=>{n++;b.style.left=t/4%1500+'px';requestAnimationFrame(f)};f(0);setInterval(()=>{document.title=n;n=0},1000)</script>";
 				else if(path.startsWith("/restless"))
 					body = head + "<div></div><script>setTimeout(()=>location.href='/restless'+Math.random(),1)</script>";
 				else if(path == "/a.wav")
@@ -109,8 +172,9 @@ class App : public QObject
 
 	public:
 		WebSources *list = nullptr;
-		QQuickWebEngineProfile *profile = nullptr;
 		QObject *sources() const { return list; }
+#ifndef CHIAKI_HAVE_WEBVIEW2
+		QQuickWebEngineProfile *profile = nullptr;
 		Q_INVOKABLE QQuickWebEngineProfile *webSourcesProfile()
 		{
 			if(!profile)
@@ -123,6 +187,7 @@ class App : public QObject
 			}
 			return profile;
 		}
+#endif
 };
 
 static const char kStage[] = R"(
@@ -132,6 +197,13 @@ Rectangle {
     width: 960; height: 540; color: "#00ff00"
     property bool on: true
     property alias there: session.active
+    /** Something else on the window that moves. */
+    property bool busy: false
+    Rectangle {
+        width: 4; height: 4; y: 536; color: "#00ff00"
+        SequentialAnimation on x { running: busy; loops: Animation.Infinite; NumberAnimation { from: 0; to: 900; duration: 2000 } }
+        SequentialAnimation on color { running: busy; loops: Animation.Infinite; ColorAnimation { from: "#00ff00"; to: "#00f000"; duration: 700 } }
+    }
     Loader {
         id: session
         anchors.fill: parent
@@ -147,12 +219,15 @@ Rectangle {
 int main(int argc, char **argv)
 {
 	std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#ifndef CHIAKI_HAVE_WEBVIEW2
 	qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu"); // as the app does (main.cpp)
 	if(!qEnvironmentVariableIsSet("QTWEBENGINE_DISABLE_SANDBOX"))
 		qputenv("QTWEBENGINE_DISABLE_SANDBOX", "1"); // these run in a container as root
 	QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
 	QtWebEngineQuick::initialize();
+#endif
 	QGuiApplication app(argc, argv);
+	QCoreApplication::setApplicationName(QStringLiteral("webpages-test")); // the pages' own folder
 	const QString out = qEnvironmentVariable("WEBPAGES_OUT");
 
 	QByteArray kept;
@@ -160,7 +235,12 @@ int main(int argc, char **argv)
 	App chiaki;
 	chiaki.list = &list;
 	qmlRegisterSingletonInstance("org.streetpea.chiaking", 1, 0, "Chiaki", &chiaki);
+#ifdef CHIAKI_HAVE_WEBVIEW2
+	qmlRegisterType<WebPageView>("org.streetpea.chiaking", 1, 0, "WebPageView");
+	CHECK(list.engine() == "webview2" && list.script().contains("ctpage1|"));
+#else
 	CHECK(list.engine() == "webengine" && list.script().contains("ctpage1|"));
+#endif
 
 	struct Heard { double seconds = 0; int peak = 0; unsigned shapes = 0; int crossings = 0; int16_t last = 0; } heard;
 	list.SetSink([&](const WebSources::Piece &p) {
@@ -187,7 +267,7 @@ int main(int argc, char **argv)
 	{
 		QFile f(qml);
 		CHECK(f.open(QIODevice::WriteOnly));
-		f.write(QByteArray(kStage).replace("SCENES", QByteArray("file://") + SCENES));
+		f.write(QByteArray(kStage).replace("SCENES", QByteArray(SCENES).startsWith("qrc:") ? QByteArray(SCENES) : QByteArray("file://") + SCENES));
 	}
 	view.setSource(QUrl::fromLocalFile(qml));
 	for(const QQmlError &e : view.errors())
@@ -299,6 +379,50 @@ int main(int argc, char **argv)
 	CHECK(WaitFor([&] { return list.get(ask).value("status") == "ready"; }, 15000));
 	CHECK(WaitFor([&] { return list.get(ask).value("name") != "mic"; }, 1000));
 	list.remove(ask);
+
+	std::printf("one that is not there says so\n");
+	const QString none = list.add(at + "/nothing");
+	CHECK(WaitFor([&] { return list.get(none).value("status") == "failed"; }, 15000));
+	std::printf("    %s\n", qPrintable(list.get(none).value("note").toString()));
+	list.remove(none);
+
+	std::printf("one that moves all the time\n");
+#ifdef _WIN32
+	ScreenOn();
+	Wait(3000);
+#endif
+	const QString moving = list.add(at + "/moving");
+	CHECK(WaitFor([&] { return list.get(moving).value("status") == "ready"; }, 15000));
+	Wait(1000);
+	for(const bool busy : { true, false })
+	{
+		view.rootObject()->setProperty("busy", busy);
+		std::printf("    %s\n", busy ? "while something else moves too:" : "while nothing else does:");
+		int shown = 0;
+		const auto counted = QObject::connect(&view, &QQuickWindow::frameSwapped, &view, [&] { shown++; });
+		QEventLoop loop;
+		QTimer::singleShot(4000, &loop, &QEventLoop::quit);
+		const double used = Used();
+		loop.exec();
+		std::printf("    the window drew %.0f times a second, %.0f %% of one processor core in this program\n", shown / 4.0, (Used() - used) * 25);
+		QObject::disconnect(counted);
+		int different = 0;
+		QImage before;
+		QElapsedTimer t;
+		t.start();
+		while(t.elapsed() < 2000)
+		{
+			QCoreApplication::processEvents();
+			const QImage now = view.grabWindow();
+			different += now != before;
+			before = now;
+		}
+		std::printf("    the page itself drew %s times in its last second; the window is %s\n", qPrintable(list.get(moving).value("name").toString()),
+			view.isExposed() ? "shown" : "not shown");
+		std::printf("    %.0f different pictures a second\n", different * 1000.0 / t.elapsed());
+		CHECK(different > 40);
+	}
+	list.remove(moving);
 
 	std::printf("taken away at any moment, while it goes from page to page\n");
 	for(int n = 0; n < 60; n++)

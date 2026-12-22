@@ -1,0 +1,9 @@
+<RCC>
+  <!-- The app's own scenes for test/webpages.cpp where it runs on another computer than the one that built it (Windows) -->
+  <qresource prefix="/scenes">
+    <file alias="WebPages.qml">../gui/src/qml/scenes/WebPages.qml</file>
+    <file alias="WebPage.qml">../gui/src/qml/scenes/WebPage.qml</file>
+    <file alias="WebPageView2.qml">../gui/src/qml/scenes/WebPageView2.qml</file>
+    <file alias="WebLayer.qml">../gui/src/qml/scenes/WebLayer.qml</file>
+  </qresource>
+</RCC>

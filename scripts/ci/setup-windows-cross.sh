@@ -45,7 +45,8 @@ QT_MODULES="${PSRPT_QT_MODULES-qtmultimedia}"
 
 # Libraries taken from MSYS2 (names without the mingw-w64-clang-x86_64- prefix)
 # amf-headers: AMD's encoder for going live (headers only, the driver brings the rest)
-MSYS2_PACKAGES="libplacebo sdl2-compat opus openssl json-c miniupnpc libevent speexdsp hidapi fftw vulkan-headers vulkan-loader amf-headers"
+# webview2-loader: Microsoft's own loader and headers for WebView2, which draws the browser sources (BSD-3-Clause)
+MSYS2_PACKAGES="libplacebo sdl2-compat opus openssl json-c miniupnpc libevent speexdsp hidapi fftw vulkan-headers vulkan-loader amf-headers webview2-loader"
 # The compiler and its runtime come from llvm-mingw
 MSYS2_SKIP="clang,llvm,llvm-libs,lld,compiler-rt,crt,headers,winpthreads,python"
 # libc++-runtime: libc++'s DLL, a package of its own since libc++ 23.1.6-2 (libc++ itself is

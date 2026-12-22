@@ -997,7 +997,8 @@ C.SettingsPage {
                             { title: qsTr("Fork of Chiaki"), text: qsTr("by Florian Markl, at version 2.1.1") }
                         ].concat(Qt.platform.os === "windows" ? [
                             // The driver's setup comes with the app (drivers/, with its licence)
-                            { title: qsTr("Controllers for friends"), text: qsTr("ViGEmBus by Nefarius Software Solutions e.U., under the BSD 3-Clause License (drivers\\ViGEmBus-LICENSE.txt in the app's folder).") }
+                            { title: qsTr("Controllers for friends"), text: qsTr("ViGEmBus by Nefarius Software Solutions e.U., under the BSD 3-Clause License (drivers\\ViGEmBus-LICENSE.txt in the app's folder).") },
+                            { title: qsTr("Web pages in the stream"), text: qsTr("WebView2 Loader by Microsoft, under the BSD 3-Clause License (WebView2Loader-LICENSE.txt in the app's folder).") }
                         ] : []).concat([
                             { title: qsTr("License"), text: qsTr("This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License version 3 as published by the Free Software Foundation.")
                                   + "\n\n" + qsTr("This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.") }

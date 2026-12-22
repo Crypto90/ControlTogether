@@ -65,7 +65,7 @@ Item {
     onAddressChanged: {
         tries = 0;
         if (web)
-            web.open();
+            web.open(address);
     }
 
     Connections {
@@ -83,7 +83,7 @@ Item {
         onTriggered: {
             page.tries++;
             if (web)
-                web.open();
+                web.open(page.address);
         }
     }
 

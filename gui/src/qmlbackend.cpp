@@ -14,6 +14,9 @@
 #include "gamenight.h"
 #include "clips.h"
 #include "livepreview.h"
+#ifdef CHIAKI_HAVE_WEBVIEW2
+#include "webpageview.h"
+#endif
 #include "livestream.h"
 #include "supporterlinks.h"
 #include "livealerts.h"
@@ -518,6 +521,9 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     qmlRegisterUncreatableType<ClipEditor>(uri, 1, 0, "ClipEditor", {});
     qmlRegisterType<ClipView>(uri, 1, 0, "ClipView");
     qmlRegisterType<LivePreviewView>(uri, 1, 0, "LivePreviewView");
+#ifdef CHIAKI_HAVE_WEBVIEW2
+    qmlRegisterType<WebPageView>(uri, 1, 0, "WebPageView");
+#endif
 
     startupmarks::Mark("the backend begun");
     live_controller = new LiveController(settings, this);
@@ -597,7 +603,7 @@ QmlBackend::QmlBackend(Settings *settings, QmlMainWindow *window)
     page_sounds = new PageSounds(this);
     web_sources = new WebSources({ [settings = settings]() { return settings->GetValue(QStringLiteral("sources/list")).toByteArray(); },
         [settings = settings](const QByteArray &list) { settings->SetValue(QStringLiteral("sources/list"), list); } }, this);
-    web_sources->SetSink([this](const WebSources::Piece &p) {
+    web_sources->SetSink([this, settings = settings](const WebSources::Piece &p) {
         if (p.shapes)
             live::Engine::Get().PushPage(p.tap, p.pcm, p.frames, p.rate, p.gain, p.shapes);
         if (p.here)

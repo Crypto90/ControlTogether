@@ -51,6 +51,8 @@ cp COPYING "dist/$PACKAGE/LICENSE.txt"
 mkdir -p "dist/$PACKAGE/drivers"
 cp "$PSRPT_WIN_ROOT"/drivers/ViGEmBus_*.exe "dist/$PACKAGE/drivers/"
 cp scripts/ci/vigembus-LICENSE.txt "dist/$PACKAGE/drivers/ViGEmBus-LICENSE.txt"
+# Microsoft's loader of WebView2 (the stream's web pages), with its licence
+cp "$PSRPT_WIN_ROOT/msys2/clang64/share/licenses/webview2-loader/LICENSE" "dist/$PACKAGE/WebView2Loader-LICENSE.txt"
 
 if command -v wine >/dev/null; then
 	echo "== Running the Windows binaries with wine"
