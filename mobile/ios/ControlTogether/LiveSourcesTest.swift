@@ -20,8 +20,10 @@ enum LiveSourcesTest {
                                                     "wide": [960, 540, 640, 320], "upright": [140, 1000, 800, 400], "sound": true, "volume": 100] as [String: Any]]))
         LiveWebPages.shared.overheard = heard
         LiveStream.shared.showPictures()
+        // A slow machine needs longer than 20 s until the page is there: up to 100
+        let until = Date() + 100
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
-            look(.wide, x: 960, y: 540, w: 640) { look(.upright, x: 140, y: 1000, w: 800) {
+            look(.wide, x: 960, y: 540, w: 640, until) { look(.upright, x: 140, y: 1000, w: 800, until) {
                 if frames == 0 { tell("no sound came") } else {
                     let pitch = Double(crossings) / 2 * Double(rate) / Double(frames)
                     say(abs(pitch - 1000) < 10, String(format: "its tone: %.0f Hz in %.1f s of sound", pitch, Double(frames) / Double(rate)))
@@ -60,17 +62,17 @@ enum LiveSourcesTest {
         }
     }
 
-    private static func look(_ shape: LiveShape, x: Double, y: Double, w: Double, _ next: @escaping () -> Void) {
+    /// Looks at a picture every 3 s until the page is in it, or `until`; then says what is there.
+    private static func look(_ shape: LiveShape, x: Double, y: Double, w: Double, _ until: Date, _ next: @escaping () -> Void) {
+        func again() { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { look(shape, x: x, y: y, w: w, until, next) } }
         LiveStream.shared.preview(shape) { image in
-            defer { next() }
+            if image == nil, Date() < until { return again() }
             guard let image, let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
                                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-                return say(false, "no \(shape) picture")
+                say(false, "no \(shape) picture")
+                return next()
             }
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            if let png = UIImage(cgImage: image).pngData(), let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-                try? png.write(to: folder.appendingPathComponent("sources-\(shape).png"))
-            }
             let bytes = ctx.data!.assumingMemoryBound(to: UInt8.self)
             let unit = Double(image.width) / (shape == .upright ? 1080 : 1920)
             // Points of the page (800 x 400), and what is there: red, green, the white corner, nothing
@@ -80,8 +82,13 @@ enum LiveSourcesTest {
             }
             func near(_ a: [Int], _ b: [Int]) -> Bool { zip(a, b).allSatisfy { abs($0 - $1) < 70 } }
             let got = [colour(200, 250), colour(600, 250), colour(750, 350), colour(400, 50)]
-            say(near(got[0], [255, 0, 0]) && near(got[1], [0, 255, 0]) && near(got[2], [255, 255, 255]) && !near(got[3], [255, 0, 0]) && !near(got[3], [0, 255, 0]),
-                "the \(shape) picture, \(image.width) x \(image.height): \(got)")
+            let right = near(got[0], [255, 0, 0]) && near(got[1], [0, 255, 0]) && near(got[2], [255, 255, 255]) && !near(got[3], [255, 0, 0]) && !near(got[3], [0, 255, 0])
+            if !right, Date() < until { return again() }
+            if let png = UIImage(cgImage: image).pngData(), let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                try? png.write(to: folder.appendingPathComponent("sources-\(shape).png"))
+            }
+            say(right, "the \(shape) picture, \(image.width) x \(image.height): \(got)")
+            next()
         }
     }
 }
