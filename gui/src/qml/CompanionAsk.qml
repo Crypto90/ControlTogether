@@ -61,6 +61,7 @@ Rectangle {
 
                 Label {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: (card.asking.another ? qsTr("Another device. %1 opened the code from this screen. Does it show the number %2? Then say what it may do.")
                                                : qsTr("%1 opened the code from this screen. Does it show the number %2? Then say what it may do.")).arg(card.kindWords).arg(card.asking.number || "")
                     wrapMode: Text.WordWrap
@@ -122,6 +123,7 @@ Rectangle {
                             spacing: 1
                             Label {
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: choice.modelData.title
                                 elide: Text.ElideRight
                                 font.pixelSize: 14
@@ -130,6 +132,7 @@ Rectangle {
                             }
                             Label {
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: choice.modelData.line
                                 elide: Text.ElideRight
                                 font.pixelSize: 12

@@ -226,6 +226,7 @@ Rectangle {
 
             Text {
                 id: urlNote
+                textFormat: Text.PlainText
                 visible: text.length > 0 && !card.twitch
                 Layout.fillWidth: true
                 Layout.leftMargin: 18
@@ -308,6 +309,7 @@ Rectangle {
                         wrapMode: Text.WordWrap
                         font.pixelSize: 12
                         color: C.Theme.wait
+                        textFormat: Text.PlainText
                         text: keyRow.note
                     }
                 }

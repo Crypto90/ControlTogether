@@ -221,6 +221,7 @@ C.SettingsPage {
 
         contentItem: Text {
             id: capText
+            textFormat: Text.PlainText
             text: cap.text
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
@@ -895,6 +896,7 @@ C.SettingsPage {
                     lineHeight: 1.15
                     color: page.km.trying ? C.Theme.text : C.Theme.textSoft
                     font.pixelSize: 14
+                    textFormat: Text.PlainText
                     text: page.inSession ? qsTr("In a session, the game itself shows what your keys and your mouse do.")
                           : !page.km.trying ? tryCard.subtitle
                           : page.km.caught ? qsTr("Your keys and your mouse are the controller now, and the mouse is caught. Escape ends it.")
@@ -972,6 +974,7 @@ C.SettingsPage {
 
                             Text {
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: line.modelData.name
                                 elide: Text.ElideRight
                                 color: C.Theme.text

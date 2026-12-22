@@ -74,6 +74,7 @@ Rectangle {
             border.color: pill.visualFocus ? Theme.focus : Qt.rgba(1, 1, 1, 0.12)
         }
         contentItem: Text {
+            textFormat: Text.PlainText
             text: pill.text
             font: pill.font
             color: Theme.text
@@ -129,6 +130,7 @@ Rectangle {
                 spacing: 14
 
                 Label {
+                    textFormat: Text.PlainText
                     text: row.title
                     font.pixelSize: 16
                     font.bold: true
@@ -166,6 +168,7 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 opacity: 0.62
                 font.pixelSize: 13
+                textFormat: Text.PlainText
                 text: row.note
             }
         }

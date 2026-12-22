@@ -460,6 +460,7 @@ Item {
 
                         Text {
                             width: parent.width
+                            textFormat: Text.PlainText
                             text: qsTr("Remote Play").toUpperCase()
                             color: C.Theme.wait
                             font.pixelSize: 11
@@ -756,6 +757,7 @@ Item {
                 wrapMode: Text.WordWrap
                 font.pixelSize: 17
                 color: "#d4d4e8"
+                textFormat: Text.PlainText
                 text: qsTr("No game is shared. Voice chat, webcams and the chat work as in a game: %1 opens the stream menu, where Scenes shows the lobby again.").arg(view.menuKeys)
             }
         }
@@ -1012,6 +1014,7 @@ Item {
             color: "#fde4a8"
             font.pixelSize: 14
             font.bold: true
+            textFormat: Text.PlainText
             text: {
                 const id = Chiaki.scenes ? Chiaki.scenes.shown : "";
                 const list = Chiaki.scenes ? Chiaki.scenes.scenes : [];
@@ -1057,6 +1060,7 @@ Item {
             color: "#e7dcff"
             font.pixelSize: 14
             font.bold: true
+            textFormat: Text.PlainText
             text: Chiaki.keyMouse.catchKey.length > 0
                   ? qsTr("The mouse aims · %1 lets it go · %2 opens the menu").arg(Chiaki.keyMouse.catchKey).arg(menuKeys)
                   : qsTr("The mouse aims · %1 opens the menu and lets it go").arg(menuKeys)
@@ -1214,6 +1218,7 @@ Item {
                 }
 
                 Label {
+                    textFormat: Text.PlainText
                     text: Chiaki.reconnectStatus
                     color: "white"
                     font.pixelSize: 14
@@ -1307,6 +1312,7 @@ Item {
                 }
 
                 Label {
+                    textFormat: Text.PlainText
                     text: qsTr("ControlTogether %1 is out").arg(updateBanner.version)
                     color: "white"
                     font.pixelSize: 14

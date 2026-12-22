@@ -119,6 +119,7 @@ DialogView {
                             elide: Text.ElideRight
                             color: C.Theme.textDim
                             font.pixelSize: 12
+                            textFormat: Text.PlainText
                             text: dialog.line(modelData)
                         }
                     }

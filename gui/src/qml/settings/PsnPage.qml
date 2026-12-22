@@ -177,6 +177,7 @@ C.SettingsPage {
                     spacing: 6
 
                     Text {
+                        textFormat: Text.PlainText
                         text: stepCard.index + 1
                         color: C.Theme.headingSoft
                         font.pixelSize: 12
@@ -185,6 +186,7 @@ C.SettingsPage {
 
                     Text {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: stepCard.modelData.title
                         wrapMode: Text.WordWrap
                         color: C.Theme.text
@@ -194,6 +196,7 @@ C.SettingsPage {
 
                     Text {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: stepCard.modelData.text
                         wrapMode: Text.WordWrap
                         lineHeight: 1.15

@@ -69,6 +69,7 @@ Window {
             }
 
             Text {
+                textFormat: Text.PlainText
                 text: bar.gameComputer ? qsTr("%1 can control the game computer").arg(bar.who)
                                        : qsTr("%1 can control this computer").arg(bar.who)
                 color: "white"

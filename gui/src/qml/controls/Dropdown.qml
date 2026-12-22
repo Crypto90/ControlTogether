@@ -41,6 +41,7 @@ ComboBox {
         Text {
             anchors.fill: parent
             leftPadding: measure.leftPadding
+            textFormat: Text.PlainText
             text: control.displayText
             elide: Text.ElideRight
             verticalAlignment: Text.AlignVCenter

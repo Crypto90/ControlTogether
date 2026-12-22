@@ -14,6 +14,7 @@ Item {
 
     Text {
         id: label
+        textFormat: Text.PlainText
         anchors.fill: parent
         color: "white"
         visible: false

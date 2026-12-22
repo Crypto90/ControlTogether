@@ -211,6 +211,7 @@ Item {
                         elide: Text.ElideRight
                         opacity: 0.55
                         font.pixelSize: 12
+                        textFormat: Text.PlainText
                         text: panel.players.length > 1
                               ? qsTr("%1 players in this session").arg(panel.players.length)
                               : qsTr("Everybody who joins can read along")

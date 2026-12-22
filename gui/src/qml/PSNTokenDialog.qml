@@ -68,6 +68,7 @@ DialogView {
     }
 
     component FieldLabel: Text {
+        textFormat: Text.PlainText
         color: C.Theme.textSoft
         font.pixelSize: 13
         font.weight: Font.Bold

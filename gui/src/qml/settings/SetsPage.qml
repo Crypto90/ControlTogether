@@ -231,6 +231,7 @@ C.SettingsPage {
                     Text {
                         Layout.fillWidth: true
                         visible: !setRow.renamingIt
+                        textFormat: Text.PlainText
                         text: setRow.setName
                         wrapMode: Text.WrapAnywhere
                         color: C.Theme.text
@@ -283,6 +284,7 @@ C.SettingsPage {
                         readonly property string problem: setRow.renamingIt
                             ? page.nameProblem(renameField.text, setRow.modelData).trim() : ""
                         visible: text.length > 0
+                        textFormat: Text.PlainText
                         text: problem.length > 0 ? problem
                               : setRow.inUse ? page.describe(page.consoleCount, page.psnLoggedIn, Chiaki.settings.streamerMode)
                               : setRow.summary && setRow.summary.consoles !== undefined
@@ -433,6 +435,7 @@ C.SettingsPage {
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: newButton.text
                         color: "#d8c6ff"
                         font.pixelSize: 13
@@ -488,6 +491,7 @@ C.SettingsPage {
 
                 Text {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: page.newNameProblem.trim().length > 0 ? page.newNameProblem : newRow.subtitle
                     wrapMode: Text.WordWrap
                     color: page.newNameProblem.trim().length > 0 ? C.Theme.wait : C.Theme.textDim

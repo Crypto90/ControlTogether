@@ -42,6 +42,7 @@ QQC.AbstractButton {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: link.text
                 font.pixelSize: link.font.pixelSize
                 font.weight: link.font.weight

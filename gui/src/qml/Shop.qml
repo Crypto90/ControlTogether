@@ -639,6 +639,7 @@ Item {
                             font.pixelSize: 13
                         }
                         Label {
+                            textFormat: Text.PlainText
                             text: shop.forFriend ? shop.friendName : qsTr("you")
                             color: C.Theme.text
                             font.pixelSize: 14
@@ -806,6 +807,7 @@ Item {
                                             color: C.Theme.text
                                             font.pixelSize: 15
                                             font.weight: Font.ExtraBold
+                                            textFormat: Text.PlainText
                                             text: wayBtn.modelData.title
                                         }
                                         Label {
@@ -813,6 +815,7 @@ Item {
                                             wrapMode: Text.Wrap
                                             color: C.Theme.textSoft
                                             font.pixelSize: 13
+                                            textFormat: Text.PlainText
                                             text: wayBtn.modelData.line
                                         }
                                     }
@@ -821,6 +824,7 @@ Item {
                                         color: "#c9c3ff"
                                         font.pixelSize: 13
                                         font.weight: Font.Bold
+                                        textFormat: Text.PlainText
                                         text: wayBtn.modelData.go + "  ›"
                                     }
                                 }
@@ -936,6 +940,7 @@ Item {
                                     color: "#f2c46a"
                                 }
                                 Label {
+                                    textFormat: Text.PlainText
                                     text: (shop.hero && M.isNew(shop.hero.from, shop.today) ? qsTr("New this week")
                                            : shop.hero && shop.hero.from ? qsTr("Out since %1").arg(shop.dayWords(shop.hero.from)) : qsTr("In the shop")).toUpperCase()
                                     color: "#f2c46a"
@@ -945,6 +950,7 @@ Item {
                                 }
                             }
                             Label {
+                                textFormat: Text.PlainText
                                 text: shop.hero ? shop.hero.name : ""
                                 color: "white"
                                 font.pixelSize: shop.narrow ? 32 : 38
@@ -982,6 +988,7 @@ Item {
                                                 anchors.verticalCenter: parent.verticalCenter
                                             }
                                             Label {
+                                                textFormat: Text.PlainText
                                                 text: modelData
                                                 color: C.Theme.text
                                                 font.pixelSize: 12
@@ -1079,12 +1086,14 @@ Item {
                                 elide: Text.ElideRight
                                 color: C.Theme.textSoft
                                 font.pixelSize: 13
+                                textFormat: Text.PlainText
                                 text: qsTr("Next look %1 (%2)").arg(shop.nextLook.when || "").arg(shop.nextLook.day || "")
                                       + (shop.nextLook.hint ? " · " + shop.nextLook.hint : "")
                             }
                             Label {
                                 color: C.Theme.textDim
                                 font.pixelSize: 12
+                                textFormat: Text.PlainText
                                 text: shop.forFriend ? qsTr("Give it from %1").arg(shop.nextLook.weekday || "") : (Chiaki.owned && Chiaki.owned.all ? qsTr("Yours on %1").arg(shop.nextLook.weekday || "") : "")
                             }
                         }
@@ -1111,6 +1120,7 @@ Item {
                                 wrapMode: Text.Wrap
                                 color: C.Theme.textSoft
                                 font.pixelSize: 13
+                                textFormat: Text.PlainText
                                 text: shop.membersView === "gift" ? (shop.timedTiers.length ? qsTr("For a month, a quarter, half a year or a year, paid once: it ends by itself, and its time begins when %1 redeems it.").arg(shop.friendName)
                                                                                               : qsTr("Every look and piece there is, and each new one every Friday, for %1.").arg(shop.friendName))
                                     : shop.membersView === "member" ? qsTr("Yours is running, so everything is yours already. To change it, choose another tier on Ko-fi.")
@@ -1215,11 +1225,13 @@ Item {
                                             color: C.Theme.text
                                             font.pixelSize: 26
                                             font.weight: Font.Black
+                                            textFormat: Text.PlainText
                                             text: tierBtn.modelData.price
                                         }
                                         Label {
                                             color: C.Theme.textDim
                                             font.pixelSize: 12
+                                            textFormat: Text.PlainText
                                             text: tierBtn.modelData.per === "a month" ? qsTr("a month") : tierBtn.modelData.per
                                         }
                                         Label {
@@ -1229,6 +1241,7 @@ Item {
                                             color: C.Theme.textSoft
                                             font.pixelSize: 13
                                             lineHeight: 1.15
+                                            textFormat: Text.PlainText
                                             text: tierBtn.modelData.line
                                         }
                                         Repeater {
@@ -1240,6 +1253,7 @@ Item {
                                                 wrapMode: Text.Wrap
                                                 color: C.Theme.textSoft
                                                 font.pixelSize: 12
+                                                textFormat: Text.PlainText
                                                 text: "•  " + modelData
                                             }
                                         }
@@ -1319,6 +1333,7 @@ Item {
                                     Layout.fillWidth: true
                                     spacing: 2
                                     Label {
+                                        textFormat: Text.PlainText
                                         text: modelData.item.name
                                         color: C.Theme.text
                                         font.bold: true
@@ -1372,12 +1387,14 @@ Item {
                                 width: parent.width
                                 spacing: 10
                                 Label {
+                                    textFormat: Text.PlainText
                                     text: shop.forFriend ? shelf.modelData.title : (M.SHELVES.find((s) => s.key === shelf.modelData.key) || {}).titleMine || shelf.modelData.title
                                     color: C.Theme.text
                                     font.pixelSize: 17
                                     font.weight: Font.Black
                                 }
                                 Label {
+                                    textFormat: Text.PlainText
                                     text: shelf.modelData.line
                                     color: C.Theme.textDim
                                     font.pixelSize: 13
@@ -1495,6 +1512,7 @@ Item {
                     spacing: 1
                     Label {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: shop.page && shop.page.code ? (shop.forFriend ? qsTr("Give a code you bought") : qsTr("Redeem a code"))
                               : shop.pageLook ? shop.pageLook.name : shop.pageTier ? shop.pageTier.name : shop.item ? shop.item.name : ""
                         color: C.Theme.text
@@ -1509,6 +1527,7 @@ Item {
                         elide: Text.ElideRight
                         color: C.Theme.textSoft
                         font.pixelSize: 12
+                        textFormat: Text.PlainText
                         text: shop.page && shop.page.code ? (shop.forFriend ? qsTr("Paste it: the shop sees what it holds, and it goes to %1 wrapped.").arg(shop.friendName)
                                                                             : qsTr("Paste the code from Ko-fi's e-mail: the shop sees what it holds."))
                               : shop.pageTier ? (shop.forFriend ? qsTr("Paid once, it ends by itself; its time begins when %1 redeems it.").arg(shop.friendName) : qsTr("Paid once, it ends by itself."))
@@ -1607,6 +1626,7 @@ Item {
                                 color: Qt.rgba(242 / 255, 196 / 255, 106 / 255, 0.1)
                                 border.color: Qt.rgba(242 / 255, 196 / 255, 106 / 255, 0.3)
                             }
+                            textFormat: Text.PlainText
                             text: {
                                 if (!partly)
                                     return "";
@@ -1642,6 +1662,7 @@ Item {
                             wrapMode: Text.Wrap
                             color: C.Theme.textDim
                             font.pixelSize: 12
+                            textFormat: Text.PlainText
                             // A matching set's item brings a code for each friend (every code the whole set)
                             text: !shop.item ? ""
                                   : shop.kindOf(shop.item.what) === "match"
@@ -1691,6 +1712,7 @@ Item {
                             wrapMode: Text.Wrap
                             font.pixelSize: 13
                             color: shop.fits === "ok" ? C.Theme.good : shop.fits === "used" || shop.peeking ? C.Theme.textSoft : C.Theme.bad
+                            textFormat: Text.PlainText
                             text: shop.peeking ? qsTr("Looking at the code…")
                                   : shop.code.length !== 19 ? (typed.length >= 16 ? qsTr("That's no code: a code has 16 letters and digits.") : "")
                                   : shop.fits === "ok" ? qsTr("✓ The code for %1, not used yet.").arg(shop.item ? shop.item.name : qsTr("this"))
@@ -1751,6 +1773,7 @@ Item {
                                         }
                                         Label {
                                             anchors.horizontalCenter: parent.horizontalCenter
+                                            textFormat: Text.PlainText
                                             text: paper.modelData[1]
                                             font.pixelSize: 11
                                             color: paper.on ? C.Theme.text : C.Theme.textSoft
@@ -1775,6 +1798,7 @@ Item {
                             wrapMode: Text.Wrap
                             color: C.Theme.textDim
                             font.pixelSize: 12
+                            textFormat: Text.PlainText
                             text: qsTr("It goes into your chat, sealed like every message. %1 opens it with one click and gets it on up to six of their devices.").arg(shop.friendName)
                         }
                     }
@@ -1817,6 +1841,7 @@ Item {
                             Layout.maximumWidth: footColumn.width - 24
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
                             text: shop.nextStep.said || ""
                             color: shop.nextStep.tone === "good" ? "#b8f5dc" : shop.nextStep.tone === "bad" ? C.Theme.bad : C.Theme.textSoft
                             font.pixelSize: 13
@@ -1886,6 +1911,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Label {
+                    textFormat: Text.PlainText
                     text: chip.words
                     color: chip.on ? "white" : C.Theme.textSoft
                     font.pixelSize: 13
@@ -1894,6 +1920,7 @@ Item {
                 }
                 Label {
                     visible: chip.count > 0
+                    textFormat: Text.PlainText
                     text: String(chip.count)
                     color: chip.on ? Qt.rgba(1, 1, 1, 0.75) : C.Theme.textDim
                     font.pixelSize: 13
@@ -1953,6 +1980,7 @@ Item {
                     spacing: 3
                     Label {
                         width: parent.width
+                        textFormat: Text.PlainText
                         text: cardBtn.card.name
                         color: C.Theme.text
                         font.pixelSize: 14
@@ -1961,6 +1989,7 @@ Item {
                     }
                     Label {
                         width: parent.width
+                        textFormat: Text.PlainText
                         text: cardBtn.card.line
                         color: C.Theme.textDim
                         font.pixelSize: 12
@@ -1987,6 +2016,7 @@ Item {
                 Label {
                     id: tag
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: cardBtn.card.mine ? shop.mineWords(cardBtn.card.mine) : cardBtn.card.price
                     color: cardBtn.card.mine ? "#b8f5dc" : "white"
                     font.pixelSize: 12
@@ -2065,6 +2095,7 @@ Item {
                 spacing: 1
                 Label {
                     width: parent.width
+                    textFormat: Text.PlainText
                     text: option.words.short || option.words.name
                     color: C.Theme.text
                     font.pixelSize: option.full ? 15 : 13
@@ -2073,6 +2104,7 @@ Item {
                 }
                 Label {
                     width: parent.width
+                    textFormat: Text.PlainText
                     text: option.full ? option.words.line : option.owned ? shop.mineWords(option.owned) : option.op.price
                     color: option.full ? C.Theme.textDim : option.owned ? "#8df0c4" : "#d9c8ff"
                     font.pixelSize: option.full ? 12 : 13
@@ -2085,6 +2117,7 @@ Item {
                 visible: option.full
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.right: parent.right
+                textFormat: Text.PlainText
                 text: option.owned ? shop.mineWords(option.owned) : option.op.price
                 color: option.owned ? "#8df0c4" : C.Theme.text
                 font.pixelSize: option.owned ? 13 : 17
@@ -2112,6 +2145,7 @@ Item {
             }
             Label {
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: String(stepRoot.number)
                 color: "white"
                 font.pixelSize: 12
@@ -2120,6 +2154,7 @@ Item {
         }
         Label {
             Layout.fillWidth: true
+            textFormat: Text.PlainText
             text: stepRoot.words
             color: C.Theme.text
             font.pixelSize: 14

@@ -77,6 +77,7 @@ Rectangle {
             color: wheel.pack.premium ? "#ffd84d" : C.Theme.text
             font.pixelSize: 13
             font.weight: Font.ExtraBold
+            textFormat: Text.PlainText
             text: (wheel.pack.premium ? "✦ " : "") + wheel.pack.name
         }
         C.Keycap { anchors.verticalCenter: parent.verticalCenter; small: true; text: "R1" }
@@ -119,6 +120,7 @@ Rectangle {
                 color: spot.badgeColor
                 font.pixelSize: wheel.padKind === "xbox" ? 11 : 12
                 font.weight: Font.ExtraBold
+                textFormat: Text.PlainText
                 text: spot.badge
             }
         }

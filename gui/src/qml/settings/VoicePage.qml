@@ -166,6 +166,7 @@ C.SettingsPage {
 
                             Text {
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: page.deviceName(Chiaki.settings.audioInDevice, Chiaki.settings.availableAudioInDevices)
                                 elide: Text.ElideRight
                                 color: "#e7e4fa"
@@ -186,6 +187,7 @@ C.SettingsPage {
 
                             Text {
                                 Layout.fillWidth: true
+                                textFormat: Text.PlainText
                                 text: page.deviceName(Chiaki.settings.audioOutDevice, Chiaki.settings.availableAudioOutDevices)
                                 elide: Text.ElideRight
                                 color: "#e7e4fa"

@@ -69,6 +69,7 @@ Rectangle {
 
                 contentItem: Text {
                     id: label
+                    textFormat: Text.PlainText
                     text: choice.text
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter

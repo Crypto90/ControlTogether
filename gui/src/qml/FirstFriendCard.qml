@@ -178,6 +178,7 @@ Rectangle {
 
                     Text {
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: step.index + 1
                         color: C.Theme.wait
                         font.pixelSize: 13
@@ -192,6 +193,7 @@ Rectangle {
                     Text {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
                         text: step.modelData.title
                         color: C.Theme.text
                         font.pixelSize: 14
@@ -201,6 +203,7 @@ Rectangle {
                     Text {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
                         text: step.modelData.text
                         color: C.Theme.textSoft
                         font.pixelSize: 13

@@ -867,6 +867,7 @@ Popup {
     }
 
     component Heading: Label {
+        textFormat: Text.PlainText
         Layout.fillWidth: true
         Layout.topMargin: 6
         font.pixelSize: 12
@@ -2524,6 +2525,7 @@ Popup {
                                 Layout.fillWidth: true
                                 font.pixelSize: 13
                                 color: C.Theme.textSoft
+                                textFormat: Text.PlainText
                                 text: modelData.name
                             }
                         }

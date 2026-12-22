@@ -200,6 +200,7 @@ Window {
                 }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: win.counts[filter.which] || 0
                     font.pixelSize: 13
                     font.weight: Font.Bold
@@ -242,6 +243,7 @@ Window {
                 contentItem: Text {
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: "A" + ["", "+", "++"][Math.max(0, Math.min(2, Number(win.chat.values.size) || 0))]
                     font.pixelSize: 15
                     font.weight: Font.ExtraBold
@@ -519,6 +521,7 @@ Window {
             visible: text.length > 0
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
+            textFormat: Text.PlainText
             text: win.chat.problem || (win.chat.values.voice ? win.chat.voiceProblem : "")
             font.pixelSize: 13
             font.weight: Font.Bold

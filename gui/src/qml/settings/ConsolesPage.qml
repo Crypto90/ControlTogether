@@ -189,6 +189,7 @@ C.SettingsPage {
 
             Text {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: row.title
                 wrapMode: Text.WordWrap
                 color: row.dim ? "#d9d5f2" : C.Theme.text

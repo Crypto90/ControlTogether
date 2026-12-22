@@ -43,6 +43,7 @@ C.SettingsPage {
             color: parent.on ? C.Theme.good : C.Theme.wait
         }
         Text {
+            textFormat: Text.PlainText
             text: parent.name
             font.pixelSize: 13
             font.weight: Font.ExtraBold

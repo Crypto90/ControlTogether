@@ -142,6 +142,10 @@ done
 echo "== The upright picture of a live stream (skipped without a graphics card, as in a container)"
 build_appimage/gui/uprightpicture-test
 
+echo "== Checking the QML: names and titles of others are never read as markup"
+scripts/qmlcheck/plaintext.py --test
+scripts/qmlcheck/plaintext.py
+
 echo "== Checking the QML with Qt ${QT_VERSION:-} (docs/releasing.md, \"Checking the QML\")"
 # The Windows build uses this Qt too, and neither build starts the app's window: QML that only a
 # newer Qt understands (a Mac's) builds everywhere and then does not load (0.4.0 to 0.4.2 shipped so)

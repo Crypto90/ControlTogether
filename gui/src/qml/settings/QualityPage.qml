@@ -124,6 +124,7 @@ C.SettingsPage {
 
             Text {
                 id: valueText
+                textFormat: Text.PlainText
                 text: qsTr("%1 Mbit/s").arg(Math.round(slider.value))
                 color: C.Theme.text
                 font.pixelSize: 14
@@ -134,6 +135,7 @@ C.SettingsPage {
             Text {
                 id: standardText
                 visible: bitrate.standard > 0
+                textFormat: Text.PlainText
                 text: qsTr("%1 alone: %2").arg(["360p", "540p", "720p", "1080p"][bitrate.resolution - 1]).arg(bitrate.standard)
                 color: C.Theme.textDim
                 font.pixelSize: 12
@@ -296,6 +298,7 @@ C.SettingsPage {
 
             Text {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: line.title
                 wrapMode: Text.WordWrap
                 color: C.Theme.text
@@ -306,6 +309,7 @@ C.SettingsPage {
             Text {
                 Layout.fillWidth: true
                 visible: text.length > 0
+                textFormat: Text.PlainText
                 text: line.subtitle
                 wrapMode: Text.WordWrap
                 color: C.Theme.textDim

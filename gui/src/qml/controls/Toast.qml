@@ -58,12 +58,14 @@ Item {
     Text {
         id: titleMeasure
         visible: false
+        textFormat: Text.PlainText
         text: toast.title
         font: titleText.font
     }
     Text {
         id: textMeasure
         visible: false
+        textFormat: Text.PlainText
         text: toast.text
         font: bodyText.font
     }

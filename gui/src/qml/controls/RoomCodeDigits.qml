@@ -49,6 +49,7 @@ Row {
             Text {
                 id: figures
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: digits.secret ? "••••" : parent.modelData
                 color: Qt.tint(Theme.text, Qt.rgba(0, 242 / 255, 1, 0.35 * digits.lit))
                 font.pixelSize: digits.size

@@ -118,6 +118,13 @@ DYLD_FRAMEWORK_PATH=$QT/lib QT_PLUGIN_PATH=$QT/plugins QML_IMPORT_PATH=$QT/qml \
 
 It compiles and does not run: what a page reads from the app at run time is not checked.
 
+`scripts/qmlcheck/plaintext.py` reads the same files (it needs Python alone) and names every
+`Text` and `Label` whose text is not only words of ours and that does not say how it is read
+(`textFormat`). Names, titles and messages come from other people: they are `Text.PlainText`. A text
+that needs a bold name or a link is `Text.StyledText` and escapes what goes in
+(`gui/include/chattext.h`). Qt's own `Button` or `MenuItem` with such words needs a `contentItem`, as
+`C.PillButton` and `C.MenuEntry` have.
+
 ### The release notes
 
 `scripts/ci/release-notes.sh <version>` prints them: the version's section of

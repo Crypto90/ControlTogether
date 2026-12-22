@@ -328,6 +328,7 @@ Rectangle {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
+                    textFormat: Text.PlainText
                     text: sw.text
                     font: sw.font
                     color: sw.foreground
@@ -345,6 +346,7 @@ Rectangle {
 
         Text {
             id: tagText
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             font.pixelSize: 9
             font.weight: Font.ExtraBold
@@ -992,6 +994,7 @@ Rectangle {
                     wrapMode: Text.WordWrap
                     font.pixelSize: 12
                     color: C.Theme.wait
+                    textFormat: Text.PlainText
                     text: problem
                 }
 
@@ -1003,6 +1006,7 @@ Rectangle {
                     wrapMode: Text.WordWrap
                     font.pixelSize: 12
                     color: panel.hosting && panel.session.coplayReachGood ? C.Theme.textDim : C.Theme.wait
+                    textFormat: Text.PlainText
                     text: reach
                 }
 
@@ -1029,6 +1033,7 @@ Rectangle {
                             readonly property var q: parent.parent.q
                             readonly property int waiting: q.lineCount !== undefined ? q.lineCount : (q.line || []).length
                             color: q.on ? C.Theme.good : C.Theme.textDim
+                            textFormat: Text.PlainText
                             text: q.on ? (q.managerName ? qsTr("%1 runs it · %2 playing, %3 in line").arg(q.managerName).arg((q.playing || []).length).arg(waiting)
                                                         : qsTr("On · %1 playing, %2 in line").arg((q.playing || []).length).arg(waiting))
                                  : parent.parent.remote ? qsTr("%1 lets you run their queue for your stream").arg(q.hostName || qsTr("The host"))
@@ -1094,6 +1099,7 @@ Rectangle {
                             wrapMode: Text.WordWrap
                             font.pixelSize: 12
                             color: panel.players.length > places + 1 ? C.Theme.wait : C.Theme.textDim
+                            textFormat: Text.PlainText
                             text: (places === 1 ? qsTr("You and 1 friend") : qsTr("You and up to %1 friends").arg(places))
                                   + " · " + (panel.players.length > places + 1 ? qsTr("%1 here: nobody new gets in").arg(panel.players.length)
                                                                               : qsTr("%1 here").arg(panel.players.length))
@@ -1163,6 +1169,7 @@ Rectangle {
                             font.pixelSize: 14
                             font.weight: Font.DemiBold
                             color: C.Theme.text
+                            textFormat: Text.PlainText
                             text: parent.parent.what
                         }
 
@@ -1275,6 +1282,7 @@ Rectangle {
                         font.pixelSize: 12
                         color: C.Theme.textDim
                         readonly property real mbps: Math.round((bitrateBox.rate.kbps || 0) / 100) / 10
+                        textFormat: Text.PlainText
                         text: bitrateBox.kind === "console"
                               ? (bitrateBox.rate.auto ? qsTr("%1 Mbit/s, as Settings, Stream quality says. Another one starts the console's stream anew: a few seconds without a picture, everybody stays.").arg(mbps)
                                                       : qsTr("%1 Mbit/s for this session. Another one starts the console's stream anew: a few seconds without a picture, everybody stays.").arg(mbps))
@@ -1355,6 +1363,7 @@ Rectangle {
                                 font.pixelSize: 13
                                 font.weight: Font.ExtraBold
                                 color: "#2a0f02"
+                                textFormat: Text.PlainText
                                 text: (knock.knocker.name || "?").trim().charAt(0).toUpperCase()
                             }
                         }
@@ -1429,6 +1438,7 @@ Rectangle {
                     wrapMode: Text.WordWrap
                     font.pixelSize: 12
                     color: C.Theme.textDim
+                    textFormat: Text.PlainText
                     text: [qsTr("Everybody's buttons count at the same time."), qsTr("One player at a time, the others rest."), qsTr("Your friends watch."),
                            qsTr("Every player is a player of their own: you 1, your friends 2, 3 and 4.")][panel.hosting ? panel.session.coplayMixMode : 0] || ""
                 }
@@ -1619,6 +1629,7 @@ Rectangle {
                             font.pixelSize: 10
                             font.weight: Font.ExtraBold
                             color: "#ffffff"
+                            textFormat: Text.PlainText
                             // A message that mentions you: "@"
                             text: panel.session && panel.session.coplayChatMentioned ? "@" : panel.unread > 99 ? "99+" : panel.unread
                         }
@@ -1968,6 +1979,7 @@ Rectangle {
                 Layout.fillWidth: true
                 visible: jamPopup.problem.length > 0
                 wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
                 text: jamPopup.problem
                 font.pixelSize: 12
                 color: C.Theme.bad
@@ -2172,6 +2184,7 @@ Rectangle {
                 y: 24
                 font.pixelSize: 11
                 color: C.Theme.textDim
+                textFormat: Text.PlainText
                 text: {
                     const p = playerMenu.player;
                     if (!p)

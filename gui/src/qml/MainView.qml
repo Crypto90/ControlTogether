@@ -531,6 +531,7 @@ Pane {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: text.length > 0
+                    textFormat: Text.PlainText
                     text: tp.text
                     font: tp.font
                     color: tp.ink
@@ -559,6 +560,7 @@ Pane {
 
         Text {
             id: capLabel
+            textFormat: Text.PlainText
             anchors.centerIn: parent
             anchors.verticalCenterOffset: -1
             font.pixelSize: 12
@@ -791,6 +793,7 @@ Pane {
                             font.pixelSize: 14
                             font.bold: true
                             color: C.Theme.text
+                            textFormat: Text.PlainText
                             text: Chiaki.settings.coplayName || qsTr("Set your name and picture")
                         }
                     }
@@ -859,6 +862,7 @@ Pane {
                         font.pixelSize: 10
                         font.bold: true
                         color: "white"
+                        textFormat: Text.PlainText
                         text: friendsButton.news > 99 ? "99+" : friendsButton.news
                     }
                 }
@@ -1642,6 +1646,7 @@ Pane {
                                         font.pixelSize: 20
                                         font.weight: Font.ExtraBold
                                         color: C.Theme.text
+                                        textFormat: Text.PlainText
                                         text: modelData.name || (delegate.isGameComputer ? qsTr("Game computer") : modelData.ps5 ? qsTr("PlayStation 5") : qsTr("PlayStation 4"))
                                     }
 
@@ -1704,6 +1709,7 @@ Pane {
                                         elide: Text.ElideRight
                                         font.pixelSize: 13
                                         color: C.Theme.textDim
+                                        textFormat: Text.PlainText
                                         text: {
                                             let parts = [];
                                             if (delegate.isGameComputer)
@@ -2153,6 +2159,7 @@ Pane {
                         visible: !consolePane.narrow || !updateButton.visible
                         font.pixelSize: 13
                         color: C.Theme.textDim
+                        textFormat: Text.PlainText
                         text: qsTr("Version %1").arg(Qt.application.version)
                     }
                 }

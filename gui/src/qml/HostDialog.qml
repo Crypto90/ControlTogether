@@ -391,6 +391,7 @@ DialogView {
 
                 Label {
                     Layout.fillWidth: true
+                    textFormat: Text.PlainText
                     text: card.title
                     color: card.compact && !card.chosen ? "#e7e4fa" : C.Theme.text
                     font.pixelSize: card.compact ? 13 : 15
@@ -402,6 +403,7 @@ DialogView {
                 Label {
                     Layout.fillWidth: true
                     visible: text.length > 0
+                    textFormat: Text.PlainText
                     text: card.subtitle
                     color: card.subtitleColor
                     font.pixelSize: 13
@@ -522,6 +524,7 @@ DialogView {
             border.color: inviteRow.copyButton.visualFocus ? C.Theme.focus : Qt.rgba(1, 1, 1, 0.12)
         }
         copyButton.contentItem: Text {
+            textFormat: Text.PlainText
             text: inviteRow.copyButton.text
             font: inviteRow.copyButton.font
             color: C.Theme.text
@@ -848,6 +851,7 @@ DialogView {
                                         wrapMode: Text.WordWrap
                                         color: C.Theme.textSoft
                                         font.pixelSize: 13
+                                        textFormat: Text.PlainText
                                         text: dialog.pcWindowNote
                                     }
 
@@ -885,6 +889,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: C.Theme.textDim
                                             font.pixelSize: 12
+                                            textFormat: Text.PlainText
                                             text: parent.picture
                                                   ? qsTr("%1 × %2 in the window's own shape, wide screens too, at %3 frames a second (Settings, Stream quality).")
                                                     .arg(parent.picture.width).arg(parent.picture.height).arg(parent.picture.fps)
@@ -935,6 +940,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: C.Theme.textDim
                                             font.pixelSize: 12
+                                            textFormat: Text.PlainText
                                             text: !parent.picture ? ""
                                                   : parent.relayLimited
                                                   ? qsTr("%1 Mbit/s, the most the relay asks for each friend. This computer sends it once, and the relay sends each friend a copy.").arg(Math.round(parent.relayKbps / 100) / 10)
@@ -1007,6 +1013,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: "#fbd98c"
                                             font.pixelSize: 13
+                                            textFormat: Text.PlainText
                                             text: dialog.pcKeyMouseProblem
                                         }
 
@@ -1027,6 +1034,7 @@ DialogView {
                                         wrapMode: Text.WordWrap
                                         color: "#9ff0cc"
                                         font.pixelSize: 13
+                                        textFormat: Text.PlainText
                                         text: qsTr("Found: %1. The room says so, and changes when you start another game.").arg(dialog.pcGame)
                                     }
 
@@ -1050,6 +1058,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: "#fbd98c"
                                             font.pixelSize: 13
+                                            textFormat: Text.PlainText
                                             text: dialog.pcPermission
                                         }
 
@@ -1081,6 +1090,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: "#fbd98c"
                                             font.pixelSize: 13
+                                            textFormat: Text.PlainText
                                             text: dialog.pcPadsProblem
                                         }
 
@@ -1090,6 +1100,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: C.Theme.textSoft
                                             font.pixelSize: 13
+                                            textFormat: Text.PlainText
                                             text: dialog.pcSetUpNote
                                         }
 
@@ -1097,6 +1108,7 @@ DialogView {
                                         Label {
                                             Layout.fillWidth: true
                                             visible: text !== "" && (!dialog.pcCanSetUp || dialog.pcSetUpFailed)
+                                            textFormat: Text.PlainText
                                             text: Chiaki.pcFixCommand()
                                             wrapMode: Text.WrapAnywhere
                                             color: C.Theme.textSoft
@@ -1143,6 +1155,7 @@ DialogView {
                                         wrapMode: Text.WordWrap
                                         color: C.Theme.textDim
                                         font.pixelSize: 12
+                                        textFormat: Text.PlainText
                                         text: Chiaki.pcNote()
                                     }
                                 }
@@ -1159,6 +1172,7 @@ DialogView {
                                     wrapMode: Text.WordWrap
                                     color: C.Theme.textSoft
                                     font.pixelSize: 13
+                                    textFormat: Text.PlainText
                                     text: dialog.gcChosen && dialog.chosen.target && dialog.chosen.target.kind
                                           ? qsTr("It shares “%1”.").arg(dialog.chosen.target.title)
                                           : qsTr("It shares its whole screen, as a console does.")
@@ -1182,6 +1196,7 @@ DialogView {
                                 wrapMode: Text.WordWrap
                                 color: C.Theme.textDim
                                 font.pixelSize: 12
+                                textFormat: Text.PlainText
                                 text: !picture ? ""
                                       : qsTr("%1p at %2 frames a second, %3 (Settings, Stream quality). While friends are there, at most %4 Mbit/s for each.")
                                         .arg(picture.height).arg(picture.fps)
@@ -1363,6 +1378,7 @@ DialogView {
                                                         }
                                                         visible: titleField.length === 0 && titleField.preeditText.length === 0
                                                         elide: Text.ElideRight
+                                                        textFormat: Text.PlainText
                                                         text: dialog.defaultTitle
                                                         color: C.Theme.textDim
                                                         font: titleField.font
@@ -1590,6 +1606,7 @@ DialogView {
                                             readonly property int friends: Math.min(Chiaki.settings.coplayMaxGuests, dialog.relayAddress.length > 0 ? 15 : 7)
                                             Layout.fillWidth: true
                                             wrapMode: Text.WordWrap
+                                            textFormat: Text.PlainText
                                             text: friends === 1 ? qsTr("You and 1 friend")
                                                 : qsTr("You and up to %1 friends").arg(friends)
                                             color: C.Theme.textDim
@@ -1637,6 +1654,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             color: C.Theme.textDim
                                             font.pixelSize: 12
+                                            textFormat: Text.PlainText
                                             text: dialog.controlHints[dialog.mixMode] || dialog.controlHints[0]
                                         }
                                     }
@@ -1780,6 +1798,7 @@ DialogView {
                                             wrapMode: Text.WordWrap
                                             font.pixelSize: 13
                                             color: C.Theme.textSoft
+                                            textFormat: Text.PlainText
                                             text: (Chiaki.settings.supporterStatus || {}).valid
                                                   ? qsTr("♥ With your supporter key, valid until %1.").arg(Chiaki.settings.supporterStatus.until)
                                                   : qsTr("Needs your supporter key, under Settings › Supporter.")
@@ -1810,6 +1829,7 @@ DialogView {
                                         wrapMode: Text.WordWrap
                                         font.pixelSize: 12
                                         color: (Chiaki.settings.coplayRelayProblem || "").length > 0 ? "#ffb4a2" : "#9ff0cc"
+                                        textFormat: Text.PlainText
                                         text: (Chiaki.settings.coplayRelayProblem || "").length > 0 ? Chiaki.settings.coplayRelayProblem
                                               : relayCard.mode === 1
                                                 ? qsTr("Friends join through the project's relay. If it does not take the key, they join this computer directly.")
@@ -1826,6 +1846,7 @@ DialogView {
                                         wrapMode: Text.WordWrap
                                         font.pixelSize: 12
                                         color: C.Theme.textDim
+                                        textFormat: Text.PlainText
                                         text: qsTr("Through the relay at most %1 Mbit/s for each friend: the picture keeps within it.").arg(Math.round(kbps / 100) / 10)
                                     }
 
@@ -1930,6 +1951,7 @@ DialogView {
                                                 color: "#ffffff"
                                                 font.pixelSize: 28
                                                 font.weight: Font.ExtraBold
+                                                textFormat: Text.PlainText
                                                 text: (dialog.roomGame || dialog.roomTitle || "?").trim().charAt(0).toUpperCase()
                                             }
                                         }
@@ -1979,6 +2001,7 @@ DialogView {
                                                 color: C.Theme.text
                                                 font.pixelSize: 15
                                                 font.weight: Font.ExtraBold
+                                                textFormat: Text.PlainText
                                                 text: dialog.roomTitle
                                             }
 
@@ -2002,6 +2025,7 @@ DialogView {
                                             elide: Text.ElideRight
                                             color: C.Theme.textSoft
                                             font.pixelSize: 12
+                                            textFormat: Text.PlainText
                                             text: dialog.roomGame
                                                   ? qsTr("%1 plays %2").arg(dialog.hostName).arg(dialog.roomGame)
                                                   : qsTr("Hosted by %1").arg(dialog.hostName)
@@ -2331,6 +2355,7 @@ DialogView {
                         maximumLineCount: 1
                         color: C.Theme.textSoft
                         font.pixelSize: 14
+                        textFormat: Text.PlainText
                         text: dialog.summary
                     }
 
@@ -2398,6 +2423,7 @@ DialogView {
                         color: C.Theme.text
                         font.pixelSize: 22
                         font.weight: Font.ExtraBold
+                        textFormat: Text.PlainText
                         text: dialog.title
                     }
 

@@ -85,6 +85,7 @@ DialogView {
             Text {
                 anchors.centerIn: parent
                 visible: !stepCard.done
+                textFormat: Text.PlainText
                 text: stepCard.number
                 color: "#d9c9ff"
                 font.pixelSize: 15
@@ -115,6 +116,7 @@ DialogView {
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
                 text: stepCard.title
                 color: C.Theme.text
                 font.pixelSize: 17
@@ -124,6 +126,7 @@ DialogView {
     }
 
     component StepText: Text {
+        textFormat: Text.PlainText
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         lineHeight: 1.15
@@ -132,6 +135,7 @@ DialogView {
     }
 
     component FieldLabel: Text {
+        textFormat: Text.PlainText
         color: C.Theme.textSoft
         font.pixelSize: 13
         font.weight: Font.Bold

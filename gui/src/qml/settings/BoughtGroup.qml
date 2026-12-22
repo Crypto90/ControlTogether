@@ -222,7 +222,7 @@ C.SettingsGroup {
                     Repeater {
                         model: Chiaki.friends && Chiaki.friends.enabled ? Chiaki.friends.friends : []
 
-                        delegate: MenuItem {
+                        delegate: C.MenuEntry {
                             required property var modelData
                             text: modelData.name || qsTr("A friend")
                             onTriggered: root.giveFromPurchase({ fp: modelData.fp, name: modelData.name || "" }, purchaseRow.modelData.ref)

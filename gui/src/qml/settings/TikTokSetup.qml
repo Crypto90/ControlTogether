@@ -29,6 +29,7 @@ Rectangle {
     }
 
     component Words: Text {
+        textFormat: Text.PlainText
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         color: C.Theme.textDim
@@ -56,6 +57,7 @@ Rectangle {
             Text {
                 anchors.centerIn: parent
                 visible: !step.done
+                textFormat: Text.PlainText
                 text: step.number
                 color: C.Theme.text
                 font.pixelSize: 14
@@ -78,6 +80,7 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
                 text: step.title
                 color: C.Theme.text
                 font.pixelSize: 14
@@ -119,6 +122,7 @@ Rectangle {
         }
 
         Text {
+            textFormat: Text.PlainText
             text: got.text
             color: got.there ? C.Theme.good : C.Theme.textDim
             font.pixelSize: 12

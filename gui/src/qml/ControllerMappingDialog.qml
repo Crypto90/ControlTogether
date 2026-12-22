@@ -195,6 +195,7 @@ DialogView {
                 width: Math.min(implicitWidth, parent.width - 8)
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: slot.text
                 color: C.Theme.text
                 font.pixelSize: 13
@@ -325,6 +326,7 @@ DialogView {
 
                                     Text {
                                         Layout.fillWidth: true
+                                        textFormat: Text.PlainText
                                         text: tile.name
                                         elide: Text.ElideRight
                                         color: C.Theme.text

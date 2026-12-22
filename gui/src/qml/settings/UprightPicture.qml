@@ -140,6 +140,7 @@ GridLayout {
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
                                 wrapMode: Text.WordWrap
+                                textFormat: Text.PlainText
                                 text: choice.modelData.name
                                 color: C.Theme.text
                                 font.pixelSize: 14
@@ -150,6 +151,7 @@ GridLayout {
                                 width: parent.width
                                 horizontalAlignment: Text.AlignHCenter
                                 wrapMode: Text.WordWrap
+                                textFormat: Text.PlainText
                                 text: choice.modelData.line
                                 color: C.Theme.textDim
                                 font.pixelSize: 12

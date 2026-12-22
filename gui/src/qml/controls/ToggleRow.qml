@@ -61,6 +61,7 @@ Rectangle {
 
             Text {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: row.title
                 elide: Text.ElideRight
                 font.pixelSize: 14
@@ -71,6 +72,7 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 visible: text.length > 0
+                textFormat: Text.PlainText
                 text: row.subtitle
                 wrapMode: Text.WordWrap
                 font.pixelSize: 12

@@ -51,6 +51,7 @@ QQC.AbstractButton {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: chip.text
                 font: chip.font
                 color: chip.checked ? "#ffffff" : Theme.textSoft

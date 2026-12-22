@@ -225,6 +225,7 @@ DialogView {
                                     rightMargin: 10
                                 }
                                 elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: entry.modelData
                                 color: entry.current ? "#ffffff" : "#d9d5f2"
                                 font.pixelSize: 14

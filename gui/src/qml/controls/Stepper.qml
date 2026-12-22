@@ -53,6 +53,7 @@ RowLayout {
     Text {
         Layout.minimumWidth: 34
         horizontalAlignment: Text.AlignHCenter
+        textFormat: Text.PlainText
         text: stepper.value
         font.pixelSize: 18
         font.weight: Font.ExtraBold

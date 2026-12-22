@@ -343,6 +343,7 @@ FocusScope {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: text.length > 0
+                    textFormat: Text.PlainText
                     text: db.text
                     font: db.font
                     color: C.Theme.text
@@ -642,6 +643,7 @@ FocusScope {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: resumeButton.text
                             font: resumeButton.font
                             color: C.Theme.textOnLight
@@ -823,6 +825,7 @@ FocusScope {
         font.pixelSize: 12
         font.weight: Font.Bold
         color: C.Theme.text
+        textFormat: Text.PlainText
         text: streamMenu.hostPicture.line
     }
 
@@ -920,6 +923,7 @@ FocusScope {
                     font.pixelSize: 13
                     font.weight: Font.ExtraBold
                     color: C.Theme.text
+                    textFormat: Text.PlainText
                     text: Math.round(Chiaki.settings.audioVolume / 128 * 100) + " %"
                 }
             }
@@ -976,6 +980,7 @@ FocusScope {
                     font.pixelSize: 13
                     font.weight: Font.ExtraBold
                     color: C.Theme.text
+                    textFormat: Text.PlainText
                     text: {
                         const z = Chiaki.window.ZoomFactor;
                         if (z === -1)

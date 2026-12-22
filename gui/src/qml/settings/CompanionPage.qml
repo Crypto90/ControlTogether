@@ -171,6 +171,7 @@ C.SettingsPage {
                                 color: Qt.rgba(140 / 255, 82 / 255, 1, 0.24)
                                 Text {
                                     anchors.centerIn: parent
+                                    textFormat: Text.PlainText
                                     text: parent.parent.index + 1
                                     color: "#ddd0ff"
                                     font.pixelSize: 13
@@ -183,6 +184,7 @@ C.SettingsPage {
                                 spacing: 1
                                 Text {
                                     Layout.fillWidth: true
+                                    textFormat: Text.PlainText
                                     text: parent.parent.modelData.head
                                     wrapMode: Text.WordWrap
                                     color: C.Theme.text
@@ -191,6 +193,7 @@ C.SettingsPage {
                                 }
                                 Text {
                                     Layout.fillWidth: true
+                                    textFormat: Text.PlainText
                                     text: parent.parent.modelData.line
                                     wrapMode: Text.WordWrap
                                     color: C.Theme.textSoft

@@ -64,6 +64,7 @@ Rectangle {
                 spacing: 12
 
                 Label {
+                    textFormat: Text.PlainText
                     text: row.title
                     font.pixelSize: 16
                     font.bold: true
@@ -76,6 +77,7 @@ Rectangle {
                     opacity: 0.85
                     font.family: "Menlo, Consolas, DejaVu Sans Mono, monospace"
                     font.pixelSize: 13
+                    textFormat: Text.PlainText
                     text: row.secret ? row.secretText : row.invite
                 }
 
@@ -96,6 +98,7 @@ Rectangle {
                 wrapMode: Text.WordWrap
                 opacity: 0.62
                 font.pixelSize: 13
+                textFormat: Text.PlainText
                 text: row.note
             }
         }
@@ -127,6 +130,7 @@ Rectangle {
                 border.color: actionButton.visualFocus ? Theme.focus : Qt.rgba(1, 1, 1, 0.12)
             }
             contentItem: Text {
+                textFormat: Text.PlainText
                 text: actionButton.text
                 font: actionButton.font
                 color: Theme.text

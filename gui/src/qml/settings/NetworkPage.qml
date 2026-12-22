@@ -178,6 +178,7 @@ C.SettingsPage {
                     color: banner.titleColour
                     font.pixelSize: 14
                     font.weight: Font.ExtraBold
+                    textFormat: Text.PlainText
                     text: page.relayAddress.length > 0 ? qsTr("Friends join through your relay at %1.").arg(page.relayAddress)
                         : page.meetOn ? qsTr("Friends get in through the meeting point. No port to open.")
                         : !page.meetSwitchedOff ? qsTr("The address of your own meeting point does not work.")
@@ -191,6 +192,7 @@ C.SettingsPage {
                     lineHeight: 1.1
                     color: banner.textColour
                     font.pixelSize: 13
+                    textFormat: Text.PlainText
                     text: {
                         const direct = qsTr("Picture, sound and controllers go straight between you and your friends.");
                         const forward = qsTr("Forward UDP port %1 to this computer in your router.").arg(page.port);

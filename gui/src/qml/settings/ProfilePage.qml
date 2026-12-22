@@ -37,6 +37,7 @@ C.SettingsPage {
 
     /** The small grey line over each example. */
     component Caption: Text {
+        textFormat: Text.PlainText
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         color: C.Theme.textDim
@@ -339,6 +340,7 @@ C.SettingsPage {
                                 Text {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
+                                    textFormat: Text.PlainText
                                     text: page.shownName
                                     color: C.Theme.text
                                     font.pixelSize: 13
@@ -392,6 +394,7 @@ C.SettingsPage {
                             Text {
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
+                                textFormat: Text.PlainText
                                 text: page.shownName
                                 color: C.Theme.text
                                 font.pixelSize: 13

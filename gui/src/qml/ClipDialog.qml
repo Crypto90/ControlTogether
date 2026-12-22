@@ -713,6 +713,7 @@ C.ModalDialog {
                         Text {
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
+                            textFormat: Text.PlainText
                             text: qsTr("Making the video… %1 %").arg(Math.round(100 * Math.max(0, dialog.editor ? dialog.editor.progress : 0)))
                             font.pixelSize: 15
                             font.bold: true
@@ -752,6 +753,7 @@ C.ModalDialog {
 
                 Text {
                     anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                    textFormat: Text.PlainText
                     text: dialog.ready ? dialog.time(dialog.editor.from) : ""
                     font.pixelSize: 13
                     font.bold: true
@@ -759,6 +761,7 @@ C.ModalDialog {
                 }
                 Text {
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    textFormat: Text.PlainText
                     text: dialog.ready ? dialog.time(dialog.editor.to) : ""
                     font.pixelSize: 13
                     font.bold: true
@@ -917,7 +920,7 @@ C.ModalDialog {
                             height: 18
                             radius: 9
                             color: Qt.rgba(0, 0, 0, 0.66)
-                            Text { id: seconds; anchors.centerIn: parent; text: dialog.time((one.modelData.seconds || 0) * 1000); font.pixelSize: 11; font.bold: true; color: "white" }
+                            Text { id: seconds; anchors.centerIn: parent; textFormat: Text.PlainText; text: dialog.time((one.modelData.seconds || 0) * 1000); font.pixelSize: 11; font.bold: true; color: "white" }
                         }
                         C.IconButton {
                             anchors { right: parent.right; top: parent.top; margins: 4 }
@@ -968,8 +971,8 @@ C.ModalDialog {
                         }
                         Column {
                             anchors { left: parent.left; leftMargin: 50; right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-                            Text { width: parent.width; text: modelData.title; elide: Text.ElideRight; font.pixelSize: 14; font.weight: Font.ExtraBold; color: C.Theme.text }
-                            Text { width: parent.width; text: modelData.words; elide: Text.ElideRight; font.pixelSize: 11; color: C.Theme.textDim }
+                            Text { width: parent.width; textFormat: Text.PlainText; text: modelData.title; elide: Text.ElideRight; font.pixelSize: 14; font.weight: Font.ExtraBold; color: C.Theme.text }
+                            Text { width: parent.width; textFormat: Text.PlainText; text: modelData.words; elide: Text.ElideRight; font.pixelSize: 11; color: C.Theme.textDim }
                         }
                     }
                 }
@@ -1012,6 +1015,7 @@ C.ModalDialog {
                         }
                         Text {
                             anchors { bottom: parent.bottom; bottomMargin: 7; horizontalCenter: parent.horizontalCenter }
+                            textFormat: Text.PlainText
                             text: card.modelData
                             font.pixelSize: 11
                             font.bold: true
@@ -1066,6 +1070,7 @@ C.ModalDialog {
                                 anchors.centerIn: parent
                                 width: 54
                                 horizontalAlignment: Text.AlignHCenter
+                                textFormat: Text.PlainText
                                 text: column.modelData.title
                                 font.pixelSize: 10
                                 // A system's wide letters (Linux) must not run into the next column's
@@ -1353,7 +1358,7 @@ C.ModalDialog {
                             border.width: dialog.ringed("added" + index) ? 2 : 1.5
                             border.color: dialog.ringed("added" + index) ? C.Theme.focus : dialog.held === "added" && dialog.heldIndex === index ? C.Theme.brandFrom : C.Theme.lineStrong
                             Image { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 22; height: 22; sourceSize: Qt.size(44, 44); source: put.of ? dialog.emotePicture(put.modelData.pack, put.of.emote.id) : "" }
-                            Text { x: 36; anchors.verticalCenter: parent.verticalCenter; text: dialog.time(put.modelData.ms); font.pixelSize: 12; font.bold: true; color: C.Theme.text }
+                            Text { x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: dialog.time(put.modelData.ms); font.pixelSize: 12; font.bold: true; color: C.Theme.text }
                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: dialog.act("added" + put.index) }
                             Text {
                                 anchors { right: parent.right; rightMargin: 9; verticalCenter: parent.verticalCenter }

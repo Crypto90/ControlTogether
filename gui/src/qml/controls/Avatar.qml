@@ -42,6 +42,7 @@ Item {
                 color: "white"
                 font.pixelSize: Math.round(parent.height * 0.46)
                 font.bold: true
+                textFormat: Text.PlainText
                 text: (avatar.name || "?").trim().charAt(0).toUpperCase()
             }
         }

@@ -55,6 +55,7 @@ TextField {
             }
             visible: field.length === 0 && field.preeditText.length === 0
             elide: Text.ElideRight
+            textFormat: Text.PlainText
             text: field.hint
             color: Theme.textDim
             font: field.font

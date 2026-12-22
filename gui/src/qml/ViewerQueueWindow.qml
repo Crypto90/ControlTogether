@@ -153,6 +153,7 @@ Window {
             visible: row.numbered
             Layout.preferredWidth: 22
             horizontalAlignment: Text.AlignHCenter
+            textFormat: Text.PlainText
             text: row.e.place || ""
             font.pixelSize: 13
             font.weight: Font.ExtraBold
@@ -165,6 +166,7 @@ Window {
             color: Qt.hsla(((row.e.name || "?").charCodeAt(0) * 37 % 360) / 360, 0.65, 0.62, 1)
             Text {
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: (row.e.name || "?").charAt(0).toUpperCase()
                 font.pixelSize: 14
                 font.weight: Font.Black
@@ -177,6 +179,7 @@ Window {
             RowLayout {
                 spacing: 6
                 Text {
+                    textFormat: Text.PlainText
                     text: row.e.name || ""
                     elide: Text.ElideRight
                     Layout.maximumWidth: 180
@@ -196,6 +199,7 @@ Window {
                         Text {
                             id: badge
                             anchors.centerIn: parent
+                            textFormat: Text.PlainText
                             text: parent.modelData
                             font.pixelSize: 10
                             font.weight: Font.Black
@@ -206,6 +210,7 @@ Window {
             }
             Text {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: win.about(row.e)
                 elide: Text.ElideRight
                 font.pixelSize: 12
@@ -266,6 +271,7 @@ Window {
                     }
                     Text {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: win.remote ? qsTr("Your viewers line up and play in %1's room, in turns.").arg(win.hostName)
                                          : qsTr("Your viewers line up and play with you, in turns.")
                         elide: Text.ElideRight
@@ -310,6 +316,7 @@ Window {
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
                     color: win.q.allowed ? "#bff3dd" : "#f6d28d"
+                    textFormat: Text.PlainText
                     text: win.q.error ? win.q.error
                         : win.q.allowed ? (win.remote ? qsTr("Through %1's relay: nobody in the queue learns an address.").arg(win.hostName)
                                                       : qsTr("Through your relay: nobody in the queue learns your address."))
@@ -328,6 +335,7 @@ Window {
                     font.pixelSize: 13
                     font.weight: Font.DemiBold
                     color: "#d9cbff"
+                    textFormat: Text.PlainText
                     text: qsTr("%1 runs the queue from their app: the card is on their stream, \"!join\" works in their chat. You can still change everything here.").arg(win.q.managerName || "")
                 }
                 C.PillButton {
@@ -374,6 +382,7 @@ Window {
                                 font.pixelSize: 13
                                 font.weight: Font.Bold
                                 color: "#e4dcff"
+                                textFormat: Text.PlainText
                                 text: win.q.link || qsTr("Turn the queue on to get its link")
                             }
                         }
@@ -440,6 +449,7 @@ Window {
                                     spacing: 3
                                     Text {
                                         Layout.alignment: Qt.AlignHCenter
+                                        textFormat: Text.PlainText
                                         text: parent.modelData.title
                                         font.pixelSize: 11
                                         font.weight: Font.Bold
@@ -480,6 +490,7 @@ Window {
                                 font.pixelSize: 14
                                 font.weight: Font.ExtraBold
                                 color: C.Theme.text
+                                textFormat: Text.PlainText
                                 text: qsTr("Playing now") + (win.q.round > 0
                                     ? "  ·  " + (win.q.roundLeft > 0 ? qsTr("Round %1, %2 left").arg(win.q.round).arg(win.clock(win.q.roundLeft))
                                                                     : qsTr("Round %1, for %2").arg(win.q.round).arg(win.minutes(win.q.roundStartedAgo)))
@@ -518,6 +529,7 @@ Window {
                                     wrapMode: Text.WordWrap
                                     font.pixelSize: 12
                                     color: C.Theme.textDim
+                                    textFormat: Text.PlainText
                                     text: Chiaki.settings.queueKeyText ? qsTr("Or press %1, or a Stream Deck button").arg(Chiaki.settings.queueKeyText)
                                                                        : qsTr("Or a Stream Deck button")
                                 }
@@ -551,6 +563,7 @@ Window {
                                 font.pixelSize: 14
                                 font.weight: Font.ExtraBold
                                 color: C.Theme.text
+                                textFormat: Text.PlainText
                                 text: qsTr("In line") + "  ·  " + win.waiting + (win.q.subscribersFirst ? " · " + qsTr("subscribers and VIPs first") : "")
                             }
                             Text {

@@ -162,6 +162,7 @@ C.SettingsPage {
 
                         Text {
                             Layout.fillWidth: true
+                            textFormat: Text.PlainText
                             text: padRow.info.name
                             elide: Text.ElideRight
                             color: C.Theme.text
@@ -189,6 +190,7 @@ C.SettingsPage {
                         Text {
                             Layout.fillWidth: true
                             visible: text.length > 0
+                            textFormat: Text.PlainText
                             text: padRow.info.note
                             wrapMode: Text.WordWrap
                             color: C.Theme.textDim
@@ -240,6 +242,7 @@ C.SettingsPage {
 
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
+                            textFormat: Text.PlainText
                             text: charge.battery.text
                             color: charge.battery.color
                             font.pixelSize: 13
@@ -747,6 +750,7 @@ C.SettingsPage {
 
                     Text {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: (capture.words[capture.mode] || ["", ""])[0]
                         wrapMode: Text.WordWrap
                         color: C.Theme.text
@@ -756,6 +760,7 @@ C.SettingsPage {
 
                     Text {
                         Layout.fillWidth: true
+                        textFormat: Text.PlainText
                         text: (capture.words[capture.mode] || ["", ""])[1]
                         wrapMode: Text.WordWrap
                         lineHeight: 1.15

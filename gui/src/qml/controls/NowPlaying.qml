@@ -143,6 +143,7 @@ Rectangle {
                     spacing: 8
 
                     Text {
+                        textFormat: Text.PlainText
                         // A friend's music, by name
                         text: (card.kind === 1 ? qsTr("Music from a program") : qsTr("Now playing"))
                               + (card.now.djName ? " · " + (card.now.mine ? qsTr("yours") : card.now.djName) : "")
@@ -155,6 +156,7 @@ Rectangle {
 
                     Text {
                         visible: card.files && (card.now.count || 0) > 1
+                        textFormat: Text.PlainText
                         text: qsTr("%1 of %2").arg(card.now.index || 0).arg(card.now.count || 0)
                         font.pixelSize: 11
                         font.weight: Font.Bold
@@ -263,6 +265,7 @@ Rectangle {
                 Layout.fillWidth: true
 
                 Text {
+                    textFormat: Text.PlainText
                     text: card.time(bar.shown)
                     font.pixelSize: 11
                     font.features: { "tnum": 1 }
@@ -270,6 +273,7 @@ Rectangle {
                 }
                 Item { Layout.fillWidth: true }
                 Text {
+                    textFormat: Text.PlainText
                     text: card.time(card.duration)
                     font.pixelSize: 11
                     font.features: { "tnum": 1 }
@@ -368,6 +372,7 @@ Rectangle {
                 Item { Layout.fillWidth: true }
                 Text {
                     visible: card.upNext.length > 3
+                    textFormat: Text.PlainText
                     text: card.showAll ? qsTr("Fewer") : qsTr("All %1").arg(card.upNext.length)
                     font.pixelSize: 12
                     font.weight: Font.Bold
@@ -415,6 +420,7 @@ Rectangle {
                         Text {
                             Layout.preferredWidth: 18
                             horizontalAlignment: Text.AlignRight
+                            textFormat: Text.PlainText
                             text: nextRow.modelData.index + 1
                             font.pixelSize: 11
                             font.features: { "tnum": 1 }
@@ -430,6 +436,7 @@ Rectangle {
                         }
                         Text {
                             visible: !(card.mayChoose && nextArea.containsMouse) && (nextRow.modelData.durationMs || 0) > 0
+                            textFormat: Text.PlainText
                             text: card.time(nextRow.modelData.durationMs || 0)
                             font.pixelSize: 11
                             font.features: { "tnum": 1 }

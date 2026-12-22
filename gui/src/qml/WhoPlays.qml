@@ -84,6 +84,7 @@ ColumnLayout {
     }
 
     component Hint: Text {
+        textFormat: Text.PlainText
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         font.pixelSize: 12
@@ -129,6 +130,7 @@ ColumnLayout {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
+                    textFormat: Text.PlainText
                     text: chip.modelData.you ? qsTr("You") : (chip.modelData.name || "")
                     font.pixelSize: 13
                     font.weight: chip.plays ? Font.ExtraBold : Font.Bold
@@ -221,6 +223,7 @@ ColumnLayout {
                         font.pixelSize: 16
                         font.weight: Font.ExtraBold
                         color: C.Theme.text
+                        textFormat: Text.PlainText
                         text: who.control.holder >= 0 ? who.possessive(who.control.holder) : ""
                     }
 
@@ -229,6 +232,7 @@ ColumnLayout {
                         font.weight: Font.ExtraBold
                         font.family: "Menlo"
                         color: who.control.paused ? C.Theme.wait : (who.leftMs <= 30000 && who.control.turnMs > 0 ? C.Theme.bad : C.Theme.focus)
+                        textFormat: Text.PlainText
                         text: who.control.turnMs > 0 ? who.clock(who.leftMs) : qsTr("No clock")
                     }
                 }
@@ -238,6 +242,7 @@ ColumnLayout {
                     wrapMode: Text.WordWrap
                     font.pixelSize: 12
                     color: C.Theme.textSoft
+                    textFormat: Text.PlainText
                     text: who.control.paused ? qsTr("Paused: the clock stands still.")
                           : who.control.next >= 0 ? qsTr("Next: %1").arg(who.nameOf(who.control.next))
                           : qsTr("Nobody else can play right now.")
@@ -317,6 +322,7 @@ ColumnLayout {
                     font.pixelSize: 13
                     font.weight: Font.ExtraBold
                     color: C.Theme.textDim
+                    textFormat: Text.PlainText
                     text: (orderRow.index + 1) + "."
                 }
 
@@ -326,6 +332,7 @@ ColumnLayout {
                     font.pixelSize: 13
                     font.weight: who.control.holder === orderRow.modelData ? Font.ExtraBold : Font.Bold
                     color: who.control.holder === orderRow.modelData ? C.Theme.focus : C.Theme.text
+                    textFormat: Text.PlainText
                     text: who.nameOf(orderRow.modelData)
                 }
 
@@ -421,6 +428,7 @@ ColumnLayout {
                 font.pixelSize: 15
                 font.weight: Font.ExtraBold
                 color: who.youHold ? C.Theme.focus : C.Theme.text
+                textFormat: Text.PlainText
                 text: who.control.holder < 0 ? ""
                       : who.policy === 2 ? who.possessive(who.control.holder)
                       : who.youHold ? qsTr("You play") : qsTr("%1 plays").arg(who.nameOf(who.control.holder))
@@ -432,6 +440,7 @@ ColumnLayout {
                 font.weight: Font.ExtraBold
                 font.family: "Menlo"
                 color: who.control.paused ? C.Theme.wait : (who.leftMs <= 30000 ? C.Theme.bad : C.Theme.focus)
+                textFormat: Text.PlainText
                 text: who.clock(who.leftMs)
             }
         }

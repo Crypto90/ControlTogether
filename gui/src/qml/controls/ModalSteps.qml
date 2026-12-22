@@ -27,6 +27,7 @@ Column {
 
                 Text {
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: index + 1
                     font.pixelSize: 12
                     font.weight: Font.ExtraBold

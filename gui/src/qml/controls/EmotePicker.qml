@@ -71,8 +71,10 @@ Column {
             font.pixelSize: 12
             font.weight: Font.Bold
             textFormat: Text.StyledText
+            // The looks server names its packs: escaped before it goes in
+            readonly property string packName: String(picker.pack.name).replace(/&/g, "&amp;").replace(/</g, "&lt;")
             text: picker.browsing ? qsTr("More packs")
-                  : picker.pack.premium ? "<font color=\"#ffd84d\">✦</font> " + picker.pack.name : picker.pack.name
+                  : picker.pack.premium ? "<font color=\"#ffd84d\">✦</font> " + packName : packName
         }
 
         // The emotes' sounds, for this player only
@@ -264,6 +266,7 @@ Column {
                         color: Theme.textSoft
                         font.pixelSize: 10
                         font.weight: Font.Bold
+                        textFormat: Text.PlainText
                         text: other.modelData.name
                     }
                 }
@@ -326,6 +329,7 @@ Column {
                         color: Theme.textDim
                         font.pixelSize: 9
                         font.weight: Font.ExtraBold
+                        textFormat: Text.PlainText
                         text: tile.index + 1
                     }
                 }
@@ -392,6 +396,7 @@ Column {
                     wrapMode: Text.WordWrap
                     color: Theme.textSoft
                     font.pixelSize: 11
+                    textFormat: Text.PlainText
                     // Kindred is earned, never sold: three friends who come and play with you
                     text: picker.pack.earned
                         ? qsTr("%1 is earned: bring three friends who come and play with you, then everybody sees yours").arg(picker.pack.name)

@@ -20,6 +20,7 @@ Rectangle {
 
         Text {
             id: tag
+            textFormat: Text.PlainText
             text: parent.parent.label.toUpperCase()
             font.pixelSize: 11
             font.weight: Font.Bold

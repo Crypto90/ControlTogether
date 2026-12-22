@@ -129,6 +129,7 @@ C.SettingsPage {
 
             Text {
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 text: chipRow.title
                 wrapMode: Text.WordWrap
                 color: C.Theme.text
@@ -139,6 +140,7 @@ C.SettingsPage {
             Text {
                 Layout.fillWidth: true
                 visible: text.length > 0
+                textFormat: Text.PlainText
                 text: chipRow.subtitle
                 wrapMode: Text.WordWrap
                 color: C.Theme.textDim
@@ -438,6 +440,7 @@ C.SettingsPage {
                                         Text {
                                             visible: page.hud.names !== false
                                             anchors.verticalCenter: parent.verticalCenter
+                                            textFormat: Text.PlainText
                                             text: miniPlayer.modelData.name
                                             color: "#ffffff"
                                             style: look.plain ? Text.Outline : Text.Normal
@@ -546,6 +549,7 @@ C.SettingsPage {
                                 id: noticeText
                                 x: 13
                                 anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
                                 text: qsTr("%1 joined").arg("Mia")
                                 color: "#ffffff"
                                 font.pixelSize: 8
