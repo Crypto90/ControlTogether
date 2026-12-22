@@ -3581,6 +3581,7 @@ static void RelayTurnsAway()
 	CHECK(WaitFor([&] { return hs.Says("\"queue\":{\"on\":false"); }, 6000));
 	// The notice comes last, once all of it is done
 	CHECK(WaitFor([&] { return hs.Says("so the viewer queue has ended, your room is private now, your room link is off and there is a new invite. "
+		"Everybody who was in is out, and the old invites no longer work: send your friends the new one. "
 		"Whoever joins with it connects to this device and learns its internet address.\""); }, 3000));
 	CHECK(WaitFor([&] { return hs.Count("action=close") == 1 && hs.Count("action=remove") == 1 && hs.Count("action=clear&name=nova") == 1; }, 8000));
 	Invite now;

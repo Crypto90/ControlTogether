@@ -162,7 +162,9 @@ sudo -u psrpt-relay controltogether-relay key revoke 3f9a0c51e2b7d406 --data /va
   friend of the project. On its first start the relay makes one called `first`.
 - **What the app says:** a key that is not valid or has run out, and the session goes
   on without the relay: the friends join the supporter's computer directly, as
-  without one. Nothing breaks, it is only slower for a small upload.
+  without one (where strangers have the invite, the friends need a new one from the
+  supporter first, see [relay.md](relay.md#good-to-know)). Nothing breaks, it is only
+  slower for a small upload.
 
 ## A share per key and month
 

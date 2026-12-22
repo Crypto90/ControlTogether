@@ -343,7 +343,7 @@ Without one, your computer sends the game to every friend on its own: four frien
 
 A relay takes only hosts whose link carries one of its **access keys** (it makes the first one; `controltogether-relay key add NAME` makes more, `key revoke NAME` takes one back while it runs), or every host with `--open`. It serves many hosts at once.
 
-**No server of your own?** Supporters of the project can use **the project's relay**: choose it under **Relay** on the Host page and paste the key you got for supporting ([Ko-fi](https://ko-fi.com/crypto90)). If the key is not valid or has run out, the app says so and your friends join your computer directly, and so learn its address. Strangers do not: a viewer queue ends then, a public room becomes private, and there is a new invite.
+**No server of your own?** Supporters of the project can use **the project's relay**: choose it under **Relay** on the Host page and paste the key you got for supporting ([Ko-fi](https://ko-fi.com/crypto90)). If the key is not valid or has run out, the app says so and your friends join your computer directly, and so learn its address. If strangers have your invite, through a viewer queue, a public room or your room link, those end first and there is a new invite. Everybody who was in is out then, so send your friends the new one.
 
 With a relay a room holds up to **16 players**, you included, instead of 8. Everything you decide stays with your app: who gets in, who plays, the chat, removing a player. The relay is yours alone; nothing of a session passes through gamernova.net. Your friends need nothing new, and learn the relay's address instead of yours. Setup, running it for good and what to know: [docs/relay.md](docs/relay.md).
 

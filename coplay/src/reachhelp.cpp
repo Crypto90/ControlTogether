@@ -55,8 +55,9 @@ std::string RelayGoneText(const RelayGone &gone)
 	std::string list;
 	for(size_t i = 0; i < closed.size(); i++)
 		list += (i ? ", " : "") + closed[i];
-	return why + ", so " + list + (list.empty() ? "" : " and ") + "there is a new invite. Whoever joins with it connects to "
-		+ here + " and learns its internet address.";
+	// The new invite went to nobody: who was in through the relay does not come back by themselves
+	return why + ", so " + list + (list.empty() ? "" : " and ") + "there is a new invite. Everybody who was in is out, and the old "
+		"invites no longer work: send your friends the new one. Whoever joins with it connects to " + here + " and learns its internet address.";
 }
 
 std::string RoomTakenText()

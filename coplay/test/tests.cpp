@@ -11881,7 +11881,7 @@ static bool NamesPort(const std::vector<MeetNote> &notes, uint16_t port)
 	return false;
 }
 
-TEST(relay_gone_is_told_in_two_sentences_that_name_the_address)
+TEST(relay_gone_is_told_in_a_few_sentences_that_name_the_address)
 {
 	RelayGone gone;
 	gone.refusal = static_cast<uint8_t>(TrunkRefusal::KeyOverShare);
@@ -11893,12 +11893,13 @@ TEST(relay_gone_is_told_in_two_sentences_that_name_the_address)
 	gone.device = true;
 	gone.new_invite = gone.queue_ended = gone.made_private = gone.link_off = true;
 	CHECK(RelayGoneText(gone) == "The project's relay did not take your key (it is not valid or has run out), so the viewer queue has ended, "
-		"your room is private now, your room link is off and there is a new invite. Whoever joins with it connects to this device and learns "
-		"its internet address.");
+		"your room is private now, your room link is off and there is a new invite. Everybody who was in is out, and the old invites no "
+		"longer work: send your friends the new one. Whoever joins with it connects to this device and learns its internet address.");
 	gone.refusal = 0;
 	gone.error = "it does not answer";
 	gone.queue_ended = gone.made_private = gone.link_off = false;
 	CHECK(RelayGoneText(gone) == "The project's relay cannot be used right now (it does not answer), so there is a new invite. "
+		"Everybody who was in is out, and the old invites no longer work: send your friends the new one. "
 		"Whoever joins with it connects to this device and learns its internet address.");
 }
 

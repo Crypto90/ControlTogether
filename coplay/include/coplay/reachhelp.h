@@ -71,7 +71,7 @@ struct RelayGone
 	bool link_off = false;
 };
 
-/** For the host, in two sentences: what happened, and that whoever joins from now on learns the host's address. */
+/** For the host, in two or three sentences: what happened, who needs the new invite, and that whoever joins from now on learns the host's address. */
 std::string RelayGoneText(const RelayGone &gone);
 
 /** For the host of a public room, once (ListedRoom::TellTaken()): why it is off the list, and what brings it back. */
