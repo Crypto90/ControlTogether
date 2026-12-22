@@ -15,7 +15,7 @@ import { uprightLayout } from '../../web/js/live/uprightlayout.js';
 const chosen = (over = {}) => uprightChoices((key) => over[key]);
 
 test('without settings: friends at the top, everything shown, the middle of the game', () => {
-  assert.deepEqual(chosen(), { layout: 'friends', webcams: true, controllers: true, queue: true, clear: true, x: 50, y: 50, zoom: 100 });
+  assert.deepEqual(chosen(), { layout: 'friends', webcams: true, controllers: true, queue: true, chat: true, clear: true, x: 50, y: 50, zoom: 100 });
 });
 
 test('settings out of their range are held to it', () => {

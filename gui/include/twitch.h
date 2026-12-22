@@ -48,6 +48,8 @@ class TwitchClient : public QObject
 	Q_PROPERTY(QVariantList subscriptions READ subscriptions NOTIFY changed)
 	/** The channel is live on Twitch (stream.online / stream.offline). */
 	Q_PROPERTY(bool channelLive READ channelLive NOTIFY changed)
+	/** The app may write in the chat; false with a login from before 1.4.5: log in again for it. */
+	Q_PROPERTY(bool canWrite READ canWrite NOTIFY changed)
 	/** "Show my stream in the room list": public rooms say when the host is live on Twitch. */
 	Q_PROPERTY(bool showInRooms READ showInRooms WRITE setShowInRooms NOTIFY changed)
 
@@ -69,6 +71,10 @@ class TwitchClient : public QObject
 		QString RoomStream() const;
 		QString UserId() const { return user_id; }
 		QString ClientId() const { return client_id; }
+		/** The login lets the app write in the channel's chat (since 1.4.5: an older login does not). */
+		bool canWrite() const { return can_write; }
+		/** Writes in the channel's chat as the player; `done` gets an empty text, or what went wrong. */
+		void SendChat(const QString &text, std::function<void(const QString &problem)> done);
 
 		/** Starts logging in: a code appears (userCode) for the player to confirm on Twitch. */
 		Q_INVOKABLE void logIn();
@@ -116,6 +122,7 @@ class TwitchClient : public QObject
 		QString refresh_token;
 		QString user_login;
 		QString user_id;
+		bool can_write = false;
 
 		// logging in
 		QString device_code;

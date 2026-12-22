@@ -170,8 +170,6 @@ test('alerts: without an upright picture in the stream all of them show on the w
 
 test('alerts: the chat sound at most every 1.5 s, on stream only when wanted', () => {
   const { a, sounds, tick } = makeAlerts({ 'alerts/chat_stream': true });
-  a.onTwitchEvent('channel.chat.message', { chatter_user_id: '1', broadcaster_user_id: '1' });
-  assert.equal(sounds.length, 0, "never for the streamer's own");
   a.onChatMessage();
   a.onChatMessage();
   assert.equal(sounds.length, 1);
@@ -241,19 +239,16 @@ test('Twitch elements: latest ones remembered, this stream counted, recent event
   assert.deepEqual(d.recent.map((r) => r.text), ['cheered 200', 'cheered 300', 'gifted 5 subs', 'followed']);
 });
 
-test('Twitch elements: chat with badges, six lines, deleted messages gone; a poll stays a little', () => {
+test('Twitch elements: the merged chat is one of them, and shows without a login at Twitch; a poll stays a little', () => {
   const { e, timers } = makeElements();
-  for (let i = 0; i < 8; i++) {
-    e.onTwitchEvent('channel.chat.message', { message_id: `m${i}`, chatter_user_id: `u${i}`, chatter_user_name: `viewer${i}`,
-      chatter_user_login: `viewer${i}`, color: i === 0 ? '#123456' : '', message: { text: `hi ${i}` },
-      badges: [{ set_id: 'moderator' }, { set_id: 'subscriber' }, { set_id: 'vip' }, { set_id: 'bits' }] });
-  }
-  assert.equal(e.current.chat.length, 6);
-  assert.deepEqual(e.current.chat[0].badges, ['mod', 'sub', 'vip']);
-  assert.match(e.current.chat[0].color, /^#[0-9A-F]{6}$/);
-  e.onTwitchEvent('channel.chat.message_delete', { message_id: 'm7' });
-  e.onTwitchEvent('channel.chat.clear_user_messages', { target_user_id: 'u6' });
-  assert.deepEqual(e.current.chat.map((m) => m.id), ['m2', 'm3', 'm4', 'm5']);
+  // The lines come ready from chat.js (test/web/streamchat.test.mjs)
+  e.setChat([{ from: 'tiktok', name: 'Kiki', text: 'hi' }], true, null, false);
+  assert.equal(e.page().data.chat.length, 1);
+  assert.equal(e.page().active, false);
+  assert.equal(e.page().data.chat_live, false);
+  e.setChat([{ from: 'tiktok', name: 'Kiki', text: 'hi' }], true, null, true);
+  assert.equal(e.page().data.chat_live, true);
+  assert.ok(e.page().sample.chat.every((m) => ['twitch', 'youtube', 'tiktok'].includes(m.from)));
   e.onTwitchEvent('channel.poll.end', { title: 'Q', status: 'completed', choices: [{ title: 'a', votes: 3 }, { title: 'b', votes: 1 }] });
   assert.equal(e.current.poll.total, 4);
   assert.equal(e.current.poll.done, true);
@@ -504,6 +499,33 @@ test('Twitch: the device code login asks with the desktop scopes, as a form', as
   assert.equal(sent[0].url, 'https://id.twitch.tv/oauth2/device');
   assert.equal(sent[0].headers['Content-Type'], 'application/x-www-form-urlencoded');
   assert.match(decodeURIComponent(sent[0].body), /user:read:chat/);
+  client.close();
+});
+
+test('Twitch: writing in the chat, only with a login that allows it', async () => {
+  const v = values();
+  const sent = [];
+  let scopes = ['user:read:chat'];
+  let answer = { data: [{ is_sent: true }] };
+  const client = new TwitchClient({ values: v.get, set: v.set, WebSocket: FakeSocket,
+    http: async (method, url, headers, body) => {
+      sent.push({ method, url, body });
+      return { status: 200, body: JSON.stringify(url.includes('/validate') ? { login: 'nova', user_id: '42', scopes } : answer) };
+    },
+    loadTokens: async () => ({ access: 'A', refresh: 'R' }), saveTokens: () => {} });
+  client.access = 'A';
+  await client.validate(false);
+  // A login from before 1.4.5 reads only
+  assert.match(await client.sendChat('hi'), /no chat the app can write in/);
+  scopes = ['user:read:chat', 'user:write:chat'];
+  await client.validate(false);
+  assert.equal(await client.sendChat('  hi\n all '), '');
+  const last = sent[sent.length - 1];
+  assert.equal(last.method, 'POST');
+  assert.match(last.url, /\/chat\/messages$/);
+  assert.deepEqual(JSON.parse(last.body), { broadcaster_id: '42', sender_id: '42', message: 'hi all' });
+  answer = { data: [{ is_sent: false, drop_reason: { message: 'Too fast.' } }] };
+  assert.equal(await client.sendChat('again'), 'Too fast.');
   client.close();
 });
 

@@ -1697,7 +1697,7 @@ class StreamSession : public QObject
 		/** which: 0 microphone, 1 webcam, 2 chat */
 		Q_INVOKABLE void coplayQueueOwn(const QString &entry, int which, bool on);
 		/** Twitch EventSub events reach the queue ("!join CODE" in chat). */
-		void CoPlayQueueTwitch(const QString &type, const QJsonObject &event);
+		void CoPlayQueueJoin(const ViewerQueueHost::JoinProof &proof);
 		/** The streamer's Twitch login the queue reads "!join" for; empty: not logged in to Twitch. */
 		QString CoPlayQueueChannel() const { return coplay_queue_twitch; }
 		void SetCoPlayQueueChannel(const QString &login);

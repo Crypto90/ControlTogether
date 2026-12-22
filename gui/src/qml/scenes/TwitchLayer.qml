@@ -20,7 +20,7 @@ Item {
 
     property bool editing: false
     /** Something to show right now: whoever holds this goes by it. */
-    readonly property bool shown: editing ? anyOn : (active && anyWanted)
+    readonly property bool shown: editing ? anyOn : (anyWanted || !!real.chat_big)
 
     readonly property var tw: Chiaki.twitchElements
     readonly property var cfg: tw ? tw.values : ({})
@@ -185,7 +185,9 @@ Item {
         signal tool(string action)
 
         readonly property bool on: !!board.cfg[key + "_show"] && canArrange
-        readonly property bool wanted: on && hasContent && board.active
+        /** Its time to show, once it has something. */
+        property bool live: board.active
+        readonly property bool wanted: on && hasContent && live
         readonly property real size: Math.max(0.4, Math.min(2.5, (board.cfg[key + "_scale"] || 100) / 100))
         property real dragX: -1
         property real dragY: -1
@@ -1595,9 +1597,11 @@ Item {
         Placed {
             id: chat
             key: "chat"
-            title: qsTr("Twitch chat")
+            title: qsTr("Chat")
             readonly property var v: board.pick("chat")
             hasContent: !!board.real.chat && board.real.chat.length > 0
+            // Not Twitch's alone: it shows without a login there too
+            live: board.active || !!board.real.chat_live
             Column {
                 width: 480
                 spacing: 6
@@ -1621,62 +1625,28 @@ Item {
                             font.pixelSize: 13
                             font.letterSpacing: 13 * 0.16
                             color: "#dfe2ff"
-                            text: qsTr("TWITCH CHAT")
+                            text: qsTr("CHAT")
                         }
                     }
                 }
-                Repeater {
-                    model: (chat.v || []).slice(-5)
-                    Box {
-                        id: line
-                        required property var modelData
-                        required property int index
-                        readonly property int fromEnd: Math.min(5, (chat.v || []).length) - 1 - index
-                        radius: 14
-                        width: Math.min(480, lineRow.implicitWidth + 28)
-                        height: lineRow.implicitHeight + 16
-                        // Older lines fade
-                        opacity: fromEnd >= 4 ? 0.55 : fromEnd === 3 ? 0.7 : fromEnd === 2 ? 0.85 : 1
-                        Row {
-                            id: lineRow
-                            x: 14
-                            y: 8
-                            spacing: 8
-                            Row {
-                                visible: (line.modelData.badges || []).length > 0
-                                spacing: 4
-                                y: 2
-                                Repeater {
-                                    model: line.modelData.badges || []
-                                    Icon {
-                                        required property string modelData
-                                        size: 20
-                                        name: ({ sub: "star", bits: "gem", mod: "mod", vip: "vip", broadcaster: "broadcaster" })[modelData] || ""
-                                    }
-                                }
-                            }
-                            // Name and message: plain text, never markup
-                            Text {
-                                width: Math.min(implicitWidth, 480 - 28 - ((line.modelData.badges || []).length * 24 + 8))
-                                font.family: board.family
-                                font.pixelSize: 18
-                                font.weight: Font.DemiBold
-                                lineHeight: 1.35
-                                wrapMode: Text.Wrap
-                                maximumLineCount: 3
-                                elide: Text.ElideRight
-                                textFormat: Text.StyledText
-                                color: board.ink
-                                // Both are escaped before they go in: StyledText only for the bold name in its colour
-                                text: "<b><font color=\"" + line.modelData.color + "\">"
-                                      + String(line.modelData.name).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-                                      + "</font></b>&nbsp;&nbsp;"
-                                      + String(line.modelData.text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-                            }
-                        }
-                    }
+                ChatLines {
+                    lines: chat.v || []
+                    signs: board.real.chat_signs !== false
+                    family: board.family
+                    ink: board.ink
+                    boxColor: board.boxColor
+                    boxBorder: board.plain ? "transparent" : board.boxBorder
                 }
             }
+        }
+
+        // The message the streamer chose to show big
+        ChatBig {
+            visible: there && !board.editing
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 54
+            message: board.real.chat_big || ({})
+            family: board.family
         }
 
         // ---- lining things up while dragging

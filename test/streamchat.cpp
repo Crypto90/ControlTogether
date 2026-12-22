@@ -2,7 +2,7 @@
 //
 // The merged chat in the app for computers (gui/src/streamchat.cpp): chat.js in Qt's engine, Twitch's events, TikNova's
 // feed from a server here that answers as TikNova does, what the picture gets, !join from both. What chat.js itself
-// decides is tested in test/web/chat.test.mjs.
+// decides is tested in test/web/streamchat.test.mjs.
 
 #include "streamchat.h"
 
@@ -116,8 +116,6 @@ int main(int argc, char **argv)
 	CHECK(chat.Picture(1).value(0).toMap().value("what").toString() == "follows you");
 	chat.set("events", false);
 	CHECK(chat.Picture(6).size() == 1 && kept.value("chat/events") == false);
-	chat.set("commands", true);
-	CHECK(chat.Picture(6).size() == 2);
 	chat.set("nonsense", true);
 	CHECK(!kept.contains("chat/nonsense"));
 	chat.SetBlocked("hello, x");

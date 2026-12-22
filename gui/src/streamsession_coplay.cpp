@@ -3431,14 +3431,11 @@ void StreamSession::SetCoPlayQueueChannel(const QString &login)
 	}
 }
 
-void StreamSession::CoPlayQueueTwitch(const QString &type, const QJsonObject &event)
+void StreamSession::CoPlayQueueJoin(const ViewerQueueHost::JoinProof &proof)
 {
 	// Running the host's queue: a "!join CODE" in our chat goes to the host, which ties the place to that account
 	if(CoPlayQueueManaging())
 	{
-		ViewerQueueHost::JoinProof proof;
-		if(!ViewerQueueHost::ReadJoin(type, event, proof))
-			return;
 		coplay::QueueControl c;
 		c.action = coplay::QueueAction::Proven;
 		c.entry = proof.code.substr(0, 32);
@@ -3450,7 +3447,7 @@ void StreamSession::CoPlayQueueTwitch(const QString &type, const QJsonObject &ev
 		return;
 	}
 	if(coplay && coplay->queue)
-		coplay->queue->TwitchEvent(type, event);
+		coplay->queue->Proven(proof);
 }
 
 // ------------------------------------------------------------------ a guest runs the viewer queue

@@ -73,13 +73,6 @@ export function money(amount) {
   return code ? `${n} ${code}` : n;
 }
 
-/** As Qt's qHash would spread a login over the chat colours: any stable spread does (the desktop's is its own). */
-export function hashText(s) {
-  let h = 0;
-  for (const c of String(s || '')) h = (Math.imul(h, 31) + c.codePointAt(0)) >>> 0;
-  return h;
-}
-
 /** A login as the public room list takes it: a-z0-9_, 3 to 25; else "". */
 export function roomLogin(login) {
   const l = String(login || '').toLowerCase();

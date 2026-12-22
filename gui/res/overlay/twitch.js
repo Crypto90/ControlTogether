@@ -93,6 +93,9 @@
 
   // ------------------------------------------------------------------ data
 
+  // The platforms with a sign of their own (gui/res/twitch/from-*.svg)
+  const FROM = ['twitch', 'youtube', 'tiktok'];
+  let bigBox = null;
   const has = (v) => v !== undefined && v !== null && !(Array.isArray(v) && v.length === 0);
   const showSample = () => editing || demo;
   function pick(key) {
@@ -447,23 +450,30 @@
       if (!p.v) return null;
       const box = el('div', 'chat');
       const head = el('div', 'head');
-      head.append(icon('chat'), document.createTextNode('TWITCH CHAT'));
+      head.append(icon('chat'), document.createTextNode('CHAT'));
       box.append(head);
       const lines = p.v.slice(-5);
       const badgeIcons = { sub: 'star', bits: 'gem', mod: 'mod', vip: 'vip', broadcaster: 'broadcaster' };
+      const signs = (page.data || {}).chat_signs !== false;
       lines.forEach((m, i) => {
         const fromEnd = lines.length - 1 - i;
         const line = el('div', 'line box');
         line.style.opacity = String(fromEnd >= 4 ? 0.55 : fromEnd === 3 ? 0.7 : fromEnd === 2 ? 0.85 : 1);
-        if ((m.badges || []).length) {
-          const badges = el('span', 'badges');
-          for (const b of m.badges) if (badgeIcons[b]) badges.append(icon(badgeIcons[b]));
-          line.append(badges);
-        }
+        const badges = el('span', 'badges');
+        // Where it is from, then who they are there
+        if (signs && FROM.includes(m.from)) badges.append(icon(`from-${m.from}`));
+        for (const b of m.badges || []) if (badgeIcons[b]) badges.append(icon(badgeIcons[b]));
+        if (badges.firstChild) line.append(badges);
         const msg = el('span', 'msg');
         const name = el('b', '', m.name);
         if (/^#[0-9A-Fa-f]{6}$/.test(m.color || '')) name.style.color = m.color;
-        msg.append(name, document.createTextNode(m.text));
+        msg.append(name);
+        if (m.what) {
+          line.classList.add('happened', `is-${String(m.kind).replace(/[^a-z]/g, '')}`);
+          msg.append(el('span', 'what', m.what), document.createTextNode(m.text ? `: ${m.text}` : ''));
+        } else {
+          msg.append(document.createTextNode(m.text));
+        }
         line.append(msg);
         box.append(line);
       });
@@ -475,7 +485,7 @@
     follower: 'Latest follower', subscriber: 'Latest subscriber', gift: 'Latest gift subs', bits: 'Latest bits', raid: 'Latest raid',
     redemption: 'Latest redemption', topcheer: 'Top cheerer', session: 'This stream', viewers: 'Viewers', uptime: 'Uptime',
     goal_follow: 'Follower goal', goal_sub: 'Sub goal', hype: 'Hype train', poll: 'Poll', prediction: 'Prediction', charity: 'Charity',
-    adbreak: 'Ad break', recent: 'Recent events', chat: 'Twitch chat',
+    adbreak: 'Ad break', recent: 'Recent events', chat: 'Chat',
   };
 
   function place(id) {
@@ -496,7 +506,9 @@
     for (const id of Object.keys(BUILD)) {
       const pl = place(id);
       const built = pl.on ? BUILD[id]() : null;
-      const show = built && (editing || demo || (page.active && built.has));
+      // The chat is not Twitch's alone: it shows without a login there too
+      const live = page.active || (id === 'chat' && (page.data || {}).chat_live);
+      const show = built && (editing || demo || (live && built.has));
       if (!show) continue;
       seen.add(id);
       let holder = boxes.get(id);
@@ -541,6 +553,27 @@
         boxes.delete(id);
       }
     });
+    renderBig();
+  }
+
+  /** The message the streamer chose to show big (the chat's window). */
+  function renderBig() {
+    const m = editing ? null : (page.data || {}).chat_big;
+    const there = !!m && !!m.key;
+    if (!there) {
+      if (bigBox) bigBox.remove();
+      bigBox = null;
+      return;
+    }
+    const box = el('div', 'chat-big');
+    if (FROM.includes(m.from)) box.append(icon(`from-${m.from}`));
+    const words = el('div', 'words');
+    words.append(el('div', 'n', m.name), el('div', 't', m.text || m.what || ''));
+    box.append(words);
+    if (bigBox && bigBox.outerHTML === box.outerHTML) return;
+    if (bigBox) bigBox.replaceWith(box);
+    else stage.append(box);
+    bigBox = box;
   }
 
   function fit() {

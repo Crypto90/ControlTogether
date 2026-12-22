@@ -17,7 +17,7 @@
 //   charity {name, current, target} · adbreak {next, until} · recent [{kind, name, text}] newest first
 //   chat [{id, uid, name, color, text, badges}]
 
-import { blockedWords, clean, hashText, money, tier, timeMs } from './text.js';
+import { blockedWords, clean, money, tier, timeMs } from './text.js';
 
 /** Each element: its group, emblem, and first place (gui/src/twitchelements.cpp's kElements, clear of the overlay's cards). */
 export const ELEMENTS = [
@@ -39,7 +39,7 @@ export const ELEMENTS = [
   ['charity', 'live', 'charity', true, 0.5, 0.673, 'Charity', 'Raised so far and the target'],
   ['adbreak', 'live', 'ad', true, 1.0, 0.738, 'Ad break', 'Countdown, and when you are back'],
   ['recent', 'all', 'recent', false, 0.0, 1.0, 'Recent events', 'The last events in one line'],
-  ['chat', 'all', 'chat', true, 0.0, 0.387, 'Twitch chat', 'Chat messages on the game picture'],
+  ['chat', 'all', 'chat', true, 0.0, 0.387, 'Chat', 'What your viewers write on Twitch, YouTube and TikTok, on the game picture'],
 ].map(([id, group, icon, show, x, y, name, what]) => ({ id, group, icon, show, x, y, name, what }));
 
 const REMEMBERED = ['follower', 'subscriber', 'gift', 'bits', 'raid', 'redemption', 'top_all'];
@@ -90,17 +90,14 @@ export function sample() {
       { kind: 'gift', name: 'nightowl', text: 'gifted 5 subs' },
     ],
     chat: [
-      { id: 's1', name: 'kirobyte', color: '#FF7F50', text: 'that dodge was clean', badges: ['sub'] },
-      { id: 's2', name: 'luna_plays', color: '#1E90FF', text: 'first time here, love the co-op setup!', badges: [] },
-      { id: 's3', name: 'sunny_k', color: '#DAA520', text: 'do the jump again', badges: ['sub', 'bits'] },
-      { id: 's4', name: 'modbot', color: '#34D399', text: 'Welcome luna_plays! Be nice, have fun.', badges: ['mod'] },
-      { id: 's5', name: 'pixelwolf', color: '#FF69B4', text: 'Mia carrying this run', badges: ['sub'] },
+      { id: 's1', from: 'twitch', name: 'kirobyte', color: '#FF7F50', text: 'that dodge was clean', badges: ['sub'] },
+      { id: 's2', from: 'tiktok', name: 'luna_plays', color: '#1E90FF', text: 'first time here, love the co-op setup!', badges: [] },
+      { id: 's3', from: 'youtube', name: 'sunny_k', color: '#DAA520', text: 'do the jump again', badges: ['sub', 'bits'] },
+      { id: 's4', from: 'twitch', name: 'modbot', color: '#34D399', text: 'Welcome luna_plays! Be nice, have fun.', badges: ['mod'] },
+      { id: 's5', from: 'tiktok', name: 'pixelwolf', color: '#FF69B4', text: 'Mia carrying this run', badges: ['sub'] },
     ],
   };
 }
-
-const PALETTE = ['#FF0000', '#0000FF', '#008000', '#B22222', '#FF7F50', '#9ACD32', '#FF4500', '#2E8B57', '#DAA520', '#D2691E',
-  '#5F9EA0', '#1E90FF', '#FF69B4', '#8A2BE2', '#00FF7F'];
 
 export class TwitchElements {
   /**
@@ -215,7 +212,7 @@ export class TwitchElements {
       };
     }
     return { look: this.look(), joined: !!this.values('twitch_elements/uptime_joined'), places, active: this.active(),
-      data: this.current, sample: sample() };
+      data: Object.assign({}, this.current, { chat_live: this.appLive || !!this.chatElsewhere }), sample: sample() };
   }
 
   /** A setting changed (Store on the desktop). */
@@ -259,7 +256,7 @@ export class TwitchElements {
       if (this.pollTimer) this.stopEvery(this.pollTimer);
       this.pollTimer = null;
       this.twitchLive = false;
-      for (const key of ['goal_follow', 'goal_sub', 'hype', 'poll', 'prediction', 'charity', 'adbreak', 'chat']) delete this.current[key];
+      for (const key of ['goal_follow', 'goal_sub', 'hype', 'poll', 'prediction', 'charity', 'adbreak']) delete this.current[key];
       this.current.viewers = -1;
       this.changed();
     }
@@ -423,14 +420,6 @@ export class TwitchElements {
       this.current.viewers = -1;
       if (!this.appLive) this.current.since = 0;
       delete this.current.adbreak;
-    } else if (type === 'channel.chat.message') {
-      this.onChat(e);
-    } else if (type === 'channel.chat.message_delete' || type === 'channel.chat.clear_user_messages' || type === 'channel.chat.clear') {
-      const id = e.message_id || '';
-      const uid = e.target_user_id || '';
-      const kept = type === 'channel.chat.clear' ? [] : (this.current.chat || [])
-        .filter((m) => !((id && m.id === id) || (uid && m.uid === uid)));
-      this.current.chat = kept;
     } else {
       return;
     }
@@ -519,23 +508,16 @@ export class TwitchElements {
       progress: b > 0 ? Math.max(0, Math.min(1, a / b)) : 0 };
   }
 
-  onChat(e) {
-    const text = this.clean((e.message && e.message.text) || '', 200);
-    if (!text) return;
-    const badges = [];
-    for (const v of e.badges || []) {
-      const set = (v && v.set_id) || '';
-      const b = set === 'broadcaster' ? 'broadcaster' : set === 'moderator' ? 'mod' : set === 'vip' ? 'vip'
-        : (set === 'subscriber' || set === 'founder') ? 'sub' : set === 'bits' ? 'bits' : '';
-      if (b && !badges.includes(b) && badges.length < 3) badges.push(b);
-    }
-    let color = e.color || '';
-    if (!/^#[0-9A-Fa-f]{6}$/.test(color)) color = PALETTE[hashText(e.chatter_user_login || '') % PALETTE.length];
-    const chat = (this.current.chat || []).slice();
-    chat.push({ id: e.message_id || '', uid: e.chatter_user_id || '',
-      name: this.clean(e.chatter_user_name || e.chatter_user_login || '', 25), color, text, badges });
-    while (chat.length > 6) chat.shift();
-    this.current.chat = chat;
+  /**
+   * The merged chat (chat.js) changed: its last lines, whether they have signs, the one shown big. `elsewhere`:
+   * another platform's viewers write, so it shows without a login at Twitch too.
+   */
+  setChat(lines, signs, big, elsewhere) {
+    this.current.chat = lines;
+    this.current.chat_signs = signs;
+    this.current.chat_big = big;
+    this.chatElsewhere = elsewhere;
+    this.onChange();
   }
 
   onAds(reply) {

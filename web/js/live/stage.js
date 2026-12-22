@@ -107,7 +107,10 @@ window.ctLiveObs = hub;
 
 function pushTwitch() {
   const w = frames.twitch.contentWindow;
-  if (w && typeof w.psrptTwitch === 'function') w.psrptTwitch(JSON.parse(source.page('twitch') || '{}'));
+  const page = JSON.parse(source.page('twitch') || '{}');
+  if (w && typeof w.psrptTwitch === 'function') w.psrptTwitch(page);
+  // The upright picture draws the chat itself
+  if (uhud) uhud.setChat(page.data, !!page.active);
 }
 
 /** Where what the frames show comes from: made here, or as the first picture's page says. */

@@ -27,6 +27,7 @@ export function uprightChoices(values) {
     webcams: v('webcams') !== false,
     controllers: v('controllers') !== false,
     queue: v('queue') !== false,
+    chat: v('chat') !== false,
     clear: v('clear') !== false,
     x: Math.min(100, Math.max(0, at(v('x'), 50))),
     y: Math.min(100, Math.max(0, at(v('y'), 50))),
@@ -85,6 +86,10 @@ export class UprightHud {
     this.people = el('div', 'uhud-people');
     this.card = el('div', 'uhud-card');
     this.card.hidden = true;
+    this.lines = el('div', 'uhud-chat');
+    this.big = el('div', 'uhud-big');
+    this.big.hidden = true;
+    this.said = null;
     this.lively = el('div', 'uhud-lively');
     this.entrances = new EntranceLayer();
     // The wide picture's page or the display on screen has the sound
@@ -93,7 +98,7 @@ export class UprightHud {
     this.entrances.unit = (w, h) => Math.min(h * 0.24, w / 8);
     this.emotes = el('div', 'uhud-emotes');
     this.lively.append(this.entrances.el, this.emotes);
-    root.append(this.people, this.card, this.lively);
+    root.append(this.people, this.lines, this.card, this.lively, this.big);
     this.flying = [];
     this.count = 0;
     this.frame = 0;
@@ -148,7 +153,7 @@ export class UprightHud {
     if (key === this.queueKey) return;
     this.queueKey = key;
     this.queue = queue;
-    this.buildCard();
+    this.update();
   }
 
   /** A setting changed, or skins and pictures came. */
@@ -157,7 +162,7 @@ export class UprightHud {
     const c = this.choices;
     this.lay = uprightLayout({
       layout: c.layout, people: this.players.length, cameras: this.players.some((p) => !!p.camera),
-      webcams: c.webcams, controllers: c.controllers, clear: c.clear,
+      webcams: c.webcams, controllers: c.controllers, clear: c.clear, card: !!this.queue && c.queue,
     });
     const game = uprightGame(this.lay, c);
     const key = JSON.stringify(game);
@@ -171,6 +176,7 @@ export class UprightHud {
     this.lively.hidden = c.layout === 'game';
     this.buildPeople();
     this.buildCard();
+    this.buildChat();
     this.o.onLay(this.lay);
   }
 
@@ -255,6 +261,52 @@ export class UprightHud {
       parts.unshift(qr);
     }
     this.card.replaceChildren(...parts);
+  }
+
+  /** The viewers' chat: what the Twitch elements' page shows on the wide picture ({chat, chat_signs, chat_live, chat_big}). */
+  setChat(data, active) {
+    const d = data || {};
+    const said = { lines: active || d.chat_live ? (d.chat || []).slice(-4) : [], signs: d.chat_signs !== false, big: d.chat_big || null };
+    const key = JSON.stringify(said);
+    if (key === this.saidKey) return;
+    this.saidKey = key;
+    this.said = said;
+    this.buildChat();
+  }
+
+  buildChat() {
+    const at = this.lay.chat;
+    const said = this.said || { lines: [], big: null };
+    this.lines.hidden = !this.choices.chat || said.lines.length === 0;
+    this.lines.style.cssText = `left:${at.x}px;bottom:${UPRIGHT_H - at.y}px;width:${at.w}px`;
+    const known = ['twitch', 'youtube', 'tiktok'];
+    const sign = (from) => {
+      const i = el('img', 'uhud-sign');
+      i.src = `/twitch/from-${from}.svg`;
+      i.alt = '';
+      return i;
+    };
+    this.lines.replaceChildren(...(this.lines.hidden ? [] : said.lines).map((m, i) => {
+      const line = el('div', `uhud-line${m.what ? ` happened is-${String(m.kind).replace(/[^a-z]/g, '')}` : ''}`);
+      line.style.opacity = said.lines.length - i >= 4 ? '0.7' : '';
+      if (said.signs && known.includes(m.from)) line.append(sign(m.from));
+      const words = el('span', 'uhud-words');
+      const name = el('b', '', m.name);
+      if (/^#[0-9A-Fa-f]{6}$/.test(m.color || '')) name.style.color = m.color;
+      words.append(name);
+      if (m.what) words.append(el('span', 'what', m.what), document.createTextNode(m.text ? `: ${m.text}` : ''));
+      else words.append(document.createTextNode(m.text));
+      line.append(words);
+      return line;
+    }));
+    // One message, large, where the alerts come: the streamer chose it
+    const m = said.big;
+    this.big.hidden = !m || !m.key;
+    this.big.style.top = `${this.lay.alert.y}px`;
+    if (this.big.hidden) return;
+    const words = el('div', 'uhud-big-words');
+    words.append(el('div', 'n', m.name), el('div', 't', m.text || m.what || ''));
+    this.big.replaceChildren(...(known.includes(m.from) ? [sign(m.from)] : []), words);
   }
 
   // ------------------------------------------------------------ emotes and entrances, over the game

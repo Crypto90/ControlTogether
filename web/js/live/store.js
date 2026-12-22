@@ -5,6 +5,7 @@
 
 import { post } from './bridge.js';
 import { alertDefaults } from './alerts.js';
+import { DEFAULTS as CHAT } from './chat.js';
 import { elementDefaults } from './elements.js';
 import { sceneDefaults } from './scenes.js';
 
@@ -17,9 +18,11 @@ export function liveDefaults() {
     // The places of the stream ("" until the app has made it from live/service) and the upright picture
     'live/places': '', 'live/upright_quality': '1080p30', 'live/upright_kbps': 0, 'live/upright_layout': 'friends',
     'live/upright_webcams': true, 'live/upright_controllers': true, 'live/upright_queue': true,
-    'live/upright_clear': true, 'live/upright_x': 50, 'live/upright_y': 50, 'live/upright_zoom': 100,
+    'live/upright_chat': true, 'live/upright_clear': true, 'live/upright_x': 50, 'live/upright_y': 50, 'live/upright_zoom': 100,
     // Browser sources (js/live/sources.js), one JSON text as the desktop keeps it
     'sources/list': '',
+    // The viewers' chat of every platform (js/live/chat.js, DEFAULTS); its blocked words are the alerts'
+    'chat/signs': CHAT.signs, 'chat/events': CHAT.events, 'chat/links': CHAT.links, 'chat/join': CHAT.join,
     // Twitch (TwitchClient)
     'twitch/login': '', 'twitch/user_id': '', 'twitch/show_in_rooms': false,
     // Viewer actions (ViewerActions)

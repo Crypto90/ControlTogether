@@ -96,6 +96,9 @@ class StreamChat : public QObject
 		void SetBlocked(const QString &words);
 		/** The last messages a picture may show, as TwitchElements' data has them: at most `max`. */
 		QVariantList Picture(int max) const;
+		bool Signs() const { return map.value(QStringLiteral("signs")).toBool(); }
+		/** YouTube's or TikTok's viewers wrote in the last ten minutes: there is a stream, wherever it is made. */
+		bool Elsewhere() const { return elsewhere.isActive(); }
 		/** For tests: where TikNova is looked for first. */
 		void SetTiknovaPort(int first, int count) { first_port = first; port_count = count; }
 
@@ -130,6 +133,7 @@ class StreamChat : public QObject
 		QJSValue chat;
 		QString shown_from = QStringLiteral("all");
 		QTimer soon;
+		QTimer elsewhere;
 		QString last_problem;
 
 		bool twitch_on = false, twitch_connecting = false;

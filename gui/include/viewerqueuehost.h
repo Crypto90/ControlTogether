@@ -68,10 +68,8 @@ class ViewerQueueHost : public QObject
 		void Remove(const QString &entry);
 		/** which: 0 microphone, 1 webcam, 2 chat. */
 		void SetOwn(const QString &entry, int which, bool on);
-		/** A Twitch EventSub event (TwitchClient::Event): "channel.chat.message" may be "!join CODE". */
-		void TwitchEvent(const QString &type, const QJsonObject &event);
 
-		/** "!join CODE" read from a Twitch chat message, by whom (ReadJoin). */
+		/** "!join CODE" in one of the chats, by whom (StreamChat::Joined); twitch_id: the account, of any platform (chat.js, accountOf). */
 		struct JoinProof
 		{
 			std::string code;
@@ -80,8 +78,6 @@ class ViewerQueueHost : public QObject
 			std::string name;
 			uint8_t badges = 0;
 		};
-		/** A Twitch EventSub event that is "!join CODE" in a chat: who wrote it, with which badges. */
-		static bool ReadJoin(const QString &type, const QJsonObject &event, JoinProof &out);
 		/** A viewer proved its code in a chat read elsewhere: by the guest that runs the queue (QueueAction::Proven). */
 		void Proven(const JoinProof &proof);
 

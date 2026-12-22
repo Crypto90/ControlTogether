@@ -17,6 +17,7 @@ class Settings;
 class TwitchClient;
 class LiveController;
 class LiveAlerts;
+class StreamChat;
 
 /**
  * The Twitch elements on the game picture (Chiaki.twitchElements): latest follower, sub,
@@ -64,6 +65,8 @@ class TwitchElements : public QObject
 
 		/** An EventSub notification (TwitchClient::Event). */
 		void OnTwitchEvent(const QString &type, const QJsonObject &event);
+		/** The merged chat: its last lines and the one shown big are an element here. */
+		void SetChat(StreamChat *chat);
 		/** Settings, data and made-up data for the OBS overlay page. */
 		QByteArray PageJson() const { return page_json; }
 		/** A place dragged on the OBS page: "<id>_x" or "<id>_y" with 0..1. */
@@ -99,13 +102,13 @@ class TwitchElements : public QObject
 		void OnGoal(const QJsonObject &e, bool ended);
 		void OnHype(const QJsonObject &e, bool ended);
 		void OnCharity(const QJsonObject &e, bool ended);
-		void OnChat(const QJsonObject &e);
 		void OnAds(const QJsonObject &reply);
 
 		Settings *settings;
 		QPointer<TwitchClient> twitch;
 		QPointer<LiveController> live;
 		QPointer<LiveAlerts> alerts;
+		QPointer<StreamChat> chat;
 		QQmlPropertyMap map;
 		QVariantMap current;
 		QByteArray page_json;

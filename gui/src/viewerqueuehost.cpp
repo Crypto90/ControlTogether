@@ -55,6 +55,7 @@ QVariantMap EntryMap(const coplay::ViewerQueue &q, const coplay::QueueEntry &e, 
 	m[QStringLiteral("kind")] = QString::fromStdString(e.kind);
 	m[QStringLiteral("ready")] = e.ready;
 	m[QStringLiteral("twitch")] = !e.twitch_id.empty();
+	m[QStringLiteral("from")] = QString::fromLatin1(coplay::QueueAccountFrom(e.twitch_id));
 	m[QStringLiteral("sub")] = (e.badges & coplay::kBadgeSubscriber) != 0;
 	m[QStringLiteral("vip")] = (e.badges & coplay::kBadgeVip) != 0;
 	m[QStringLiteral("mod")] = (e.badges & coplay::kBadgeModerator) != 0;
@@ -456,38 +457,6 @@ void ViewerQueueHost::SetOwn(const QString &entry, int which, bool on)
 	coplay::QueueActions a;
 	queue.SetOwn(entry.toStdString(), static_cast<coplay::QueueRight>(which), on, a);
 	Apply(a);
-}
-
-bool ViewerQueueHost::ReadJoin(const QString &type, const QJsonObject &e, JoinProof &out)
-{
-	if(type != QLatin1String("channel.chat.message"))
-		return false;
-	out = JoinProof();
-	out.code = coplay::JoinCommandCode(e.value(QStringLiteral("message")).toObject().value(QStringLiteral("text")).toString().toStdString());
-	out.twitch_id = e.value(QStringLiteral("chatter_user_id")).toString().left(25).toStdString();
-	if(out.code.empty() || out.twitch_id.empty())
-		return false;
-	for(const QJsonValue &v : e.value(QStringLiteral("badges")).toArray())
-	{
-		const QString set = v.toObject().value(QStringLiteral("set_id")).toString();
-		if(set == QLatin1String("subscriber") || set == QLatin1String("founder"))
-			out.badges |= coplay::kBadgeSubscriber;
-		else if(set == QLatin1String("vip"))
-			out.badges |= coplay::kBadgeVip;
-		else if(set == QLatin1String("moderator") || set == QLatin1String("broadcaster"))
-			out.badges |= coplay::kBadgeModerator;
-	}
-	const QString login = e.value(QStringLiteral("chatter_user_login")).toString().left(25);
-	out.login = login.toStdString();
-	out.name = e.value(QStringLiteral("chatter_user_name")).toString(login).left(25).toStdString();
-	return true;
-}
-
-void ViewerQueueHost::TwitchEvent(const QString &type, const QJsonObject &e)
-{
-	JoinProof proof;
-	if(host && ReadJoin(type, e, proof))
-		Proven(proof);
 }
 
 void ViewerQueueHost::Proven(const JoinProof &p)

@@ -11,6 +11,7 @@ import { LiveAlerts } from './alerts.js';
 import { TwitchElements } from './elements.js';
 import { TwitchClient } from './twitch.js';
 import { ViewerActions } from './actions.js';
+import { DEFAULTS as CHAT, StreamChat, onStream, readTwitch, samples } from './chat.js';
 import { roomLogin } from './text.js';
 import { readPlaces } from './places.js';
 import { chosenLook } from './lookpacks.js';
@@ -97,6 +98,7 @@ export function leading(o) {
     onEvent: (type, e) => {
       alerts.onTwitchEvent(type, e);
       elements.onTwitchEvent(type, e);
+      chat.take(readTwitch(type, e, Date.now(), chat.number()));
       actions.onTwitchEvent(type, e);
     },
   });
@@ -109,6 +111,54 @@ export function leading(o) {
       o.pushTwitch();
       mirror('twitch');
     },
+  });
+
+  // ---- the viewers' chat of every platform (chat.js, the same file as in the app for computers)
+  const chatSettings = () => {
+    const s = { blocked: values('alerts/blocked') };
+    for (const key of Object.keys(CHAT)) if (key !== 'blocked') s[key] = values(`chat/${key}`);
+    return s;
+  };
+  // YouTube's or TikTok's viewers wrote in the last ten minutes: there is a stream, wherever it is made
+  let elsewhereTill = 0;
+  let chatTimer = 0;
+  function chatShown() {
+    clearTimeout(chatTimer);
+    chatTimer = 0;
+    const s = chatSettings();
+    elements.setChat(chat.picture(s, 6), s.signs !== false, chat.big ? onStream(chat.big, s) : null, Date.now() < elsewhereTill);
+    post({ type: 'chat', messages: chat.list('all', 200), counts: chat.counts(), big: chat.big ? chat.big.key : '' });
+  }
+  /** A busy chat is drawn ten times a second at most. */
+  const chatChanged = () => { chatTimer = chatTimer || setTimeout(chatShown, 100); };
+  const chat = new StreamChat({
+    changed: chatChanged,
+    came: (m) => {
+      if (m.from !== 'twitch') elsewhereTill = Date.now() + 600000;
+      if (m.kind === 'say' && !m.badges.includes('broadcaster')) alerts.onChatMessage();
+    },
+    join: (j) => {
+      if (j.from === 'twitch' || values('chat/join') !== false) post(Object.assign({ type: 'queue-join' }, j));
+    },
+  });
+  /** The chat's window: {do: 'hide', key, on}, {do: 'big', key}, {do: 'clear'}, {do: 'test'}, {do: 'send', text}. */
+  on('chatDo', (what) => {
+    const w = typeof what === 'string' ? JSON.parse(what) : what || {};
+    if (w.do === 'hide') chat.hide(String(w.key), !!w.on);
+    else if (w.do === 'big') chat.showBig(String(w.key || ''));
+    else if (w.do === 'clear') ['twitch', 'youtube', 'tiktok'].forEach((from) => chat.clear(from));
+    else if (w.do === 'send') twitch.sendChat(String(w.text || '')).then((problem) => post({ type: 'chat-sent', problem }));
+    else if (w.do === 'test') {
+      samples(Date.now()).forEach((m, i) => setTimeout(() => {
+        const id = `s${chat.number()}`;
+        chat.take({ add: Object.assign({}, m, { id, key: `${m.from}:${id}` }) });
+        // Not left among the real ones
+        setTimeout(() => {
+          chat.take({ gone: { from: m.from, id } });
+          if (!chat.all.length) elsewhereTill = 0;
+        }, 25000);
+      }, i * 900));
+    }
   });
 
   let session = null;
@@ -179,6 +229,7 @@ export function leading(o) {
       loggedIn = now;
       elements.setLoggedIn(now, twitch.userId);
       if (now) actions.syncSoon();
+      else chat.clear('twitch');
     } else if (now) {
       elements.userId = twitch.userId;
     }
@@ -228,6 +279,7 @@ export function leading(o) {
     settingsChanged(keys) {
       for (const key of keys) {
         if (key.startsWith('twitch_elements/')) elements.settingChanged(key);
+        if (key.startsWith('chat/') || key === 'alerts/blocked') chatChanged();
         if (['scenes/look', 'scenes/installed_looks', 'live/supporter', 'looks/proven', 'looks/proofs_needed', 'looks/redeemed'].includes(key)) {
           alerts.setLook(lookForAlerts());
         }

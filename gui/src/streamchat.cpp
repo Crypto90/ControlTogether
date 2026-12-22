@@ -16,6 +16,8 @@ namespace
 {
 
 constexpr int kLookMs = 5000;        // how often TikNova is looked for while it is away
+constexpr int kElsewhereMs = 10 * 60 * 1000;
+constexpr int kTestMs = 25000;       // made-up messages go again
 constexpr int kFeedMax = 1 << 20;    // a line of its feed is never longer: something else answers there
 
 double Now()
@@ -25,8 +27,7 @@ double Now()
 
 /** The settings and what they are when nobody chose; the picture's are chat.js' DEFAULTS. */
 const struct { const char *key; bool unset; } kSwitches[] = {
-	{ "signs", true }, { "wide", true }, { "upright", true }, { "events", true }, { "links", false }, { "commands", false },
-	{ "tiknova", true },
+	{ "signs", true }, { "events", true }, { "links", false }, { "join", true }, { "tiknova", true },
 };
 
 } // namespace
@@ -54,6 +55,9 @@ StreamChat::StreamChat(Keep keep, QObject *parent)
 	soon.setSingleShot(true);
 	soon.setInterval(100);
 	connect(&soon, &QTimer::timeout, this, &StreamChat::messagesChanged);
+	elsewhere.setSingleShot(true);
+	elsewhere.setInterval(kElsewhereMs);
+	connect(&elsewhere, &QTimer::timeout, this, &StreamChat::messagesChanged);
 	look_timer.setSingleShot(true);
 	connect(&look_timer, &QTimer::timeout, this, [this]() { LookForTiknova(first_port); });
 }
@@ -105,12 +109,15 @@ bool StreamChat::Take(const QJSValue &change)
 void StreamChat::Came(const QJSValue &m)
 {
 	const auto text = [&m](const char *key) { return m.property(QLatin1String(key)).toString(); };
+	if(text("from") != QLatin1String("twitch"))
+		elsewhere.start();
 	if(text("kind") != QLatin1String("say"))
 		return;
 	const QStringList badges = m.property(QStringLiteral("badges")).toVariant().toStringList();
 	const QString code = Call(module, "joinCode", { m.property(QStringLiteral("text")) }).toString();
 	const QString account = Call(module, "accountOf", { m }).toString();
-	if(!code.isEmpty() && !account.isEmpty())
+	const bool counts = text("from") == QLatin1String("twitch") || map.value(QStringLiteral("join")).toBool();
+	if(counts && !code.isEmpty() && !account.isEmpty())
 		emit Joined(Join{ code, account, text("login").left(25), text("name").left(25), badges });
 	if(!badges.contains(QLatin1String("broadcaster")))
 		emit Wrote();
@@ -198,6 +205,16 @@ void StreamChat::test()
 			QJSValue change = engine.newObject();
 			change.setProperty(QStringLiteral("add"), m);
 			Take(change);
+			// Not left among the real ones
+			QTimer::singleShot(kTestMs, this, [this, from = m.property(QStringLiteral("from")), id]() {
+				QJSValue gone = engine.newObject(), what = engine.newObject();
+				what.setProperty(QStringLiteral("from"), from);
+				what.setProperty(QStringLiteral("id"), id);
+				gone.setProperty(QStringLiteral("gone"), what);
+				Take(gone);
+				if(Call(chat, "counts", {}).property(QStringLiteral("all")).toInt() == 0)
+					elsewhere.stop();
+			});
 		});
 	}
 }
@@ -242,8 +259,12 @@ void StreamChat::SetTwitch(bool on, bool connecting, const QString &login, Sende
 	twitch_connecting = connecting;
 	twitch_login = login;
 	twitch_sender = std::move(sender);
-	if(!same)
-		emit platformsChanged();
+	if(same)
+		return;
+	// Logged out: what was read with the login goes with it
+	if(!on && !connecting && Call(chat, "clear", { QStringLiteral("twitch") }).toBool())
+		Changed();
+	emit platformsChanged();
 }
 
 QVariantList StreamChat::platforms() const

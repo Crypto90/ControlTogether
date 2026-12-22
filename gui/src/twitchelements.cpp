@@ -22,6 +22,7 @@
 // Live ones are missing while nothing runs.
 
 #include "twitchelements.h"
+#include "streamchat.h"
 #include "livealerts.h"
 #include "livecontroller.h"
 #include "settings.h"
@@ -143,12 +144,6 @@ QString Money(const QJsonObject &amount)
 	return code.isEmpty() ? number : number + QLatin1Char(' ') + code;
 }
 
-bool ValidColor(const QString &c)
-{
-	static const QRegularExpression re(QStringLiteral("^#[0-9A-Fa-f]{6}$"));
-	return re.match(c).hasMatch();
-}
-
 } // namespace
 
 TwitchElements::TwitchElements(Settings *settings, TwitchClient *twitch, LiveController *live, LiveAlerts *alerts, QObject *parent)
@@ -242,7 +237,7 @@ QVariantList TwitchElements::elements() const
 	add("charity", tr("Charity"), tr("Raised so far and the target"));
 	add("adbreak", tr("Ad break"), tr("Countdown, and when you are back"));
 	add("recent", tr("Recent events"), tr("The last events in one line"));
-	add("chat", tr("Twitch chat"), tr("Chat messages on the game picture"));
+	add("chat", tr("Chat"), tr("What your viewers write on Twitch, YouTube and TikTok, on the game picture"));
 	return list;
 }
 
@@ -286,11 +281,11 @@ QVariantMap TwitchElements::sample() const
 		<< QVariantMap { { "kind", "gift" }, { "name", "nightowl" }, { "text", tr("gifted %1 subs").arg(5) } };
 	d["recent"] = recent;
 	QVariantList chat;
-	chat << QVariantMap { { "id", "s1" }, { "name", "kirobyte" }, { "color", "#FF7F50" }, { "text", tr("that dodge was clean") }, { "badges", QStringList { "sub" } } }
-		<< QVariantMap { { "id", "s2" }, { "name", "luna_plays" }, { "color", "#1E90FF" }, { "text", tr("first time here, love the co-op setup!") }, { "badges", QStringList() } }
-		<< QVariantMap { { "id", "s3" }, { "name", "sunny_k" }, { "color", "#DAA520" }, { "text", tr("do the jump again") }, { "badges", QStringList { "sub", "bits" } } }
-		<< QVariantMap { { "id", "s4" }, { "name", "modbot" }, { "color", "#34D399" }, { "text", tr("Welcome luna_plays! Be nice, have fun.") }, { "badges", QStringList { "mod" } } }
-		<< QVariantMap { { "id", "s5" }, { "name", "pixelwolf" }, { "color", "#FF69B4" }, { "text", tr("Mia carrying this run") }, { "badges", QStringList { "sub" } } };
+	chat << QVariantMap { { "id", "s1" }, { "from", "twitch" }, { "name", "kirobyte" }, { "color", "#FF7F50" }, { "text", tr("that dodge was clean") }, { "badges", QStringList { "sub" } } }
+		<< QVariantMap { { "id", "s2" }, { "from", "tiktok" }, { "name", "luna_plays" }, { "color", "#1E90FF" }, { "text", tr("first time here, love the co-op setup!") }, { "badges", QStringList() } }
+		<< QVariantMap { { "id", "s3" }, { "from", "youtube" }, { "name", "sunny_k" }, { "color", "#DAA520" }, { "text", tr("do the jump again") }, { "badges", QStringList { "sub", "bits" } } }
+		<< QVariantMap { { "id", "s4" }, { "from", "twitch" }, { "name", "modbot" }, { "color", "#34D399" }, { "text", tr("Welcome luna_plays! Be nice, have fun.") }, { "badges", QStringList { "mod" } } }
+		<< QVariantMap { { "id", "s5" }, { "from", "tiktok" }, { "name", "pixelwolf" }, { "color", "#FF69B4" }, { "text", tr("Mia carrying this run") }, { "badges", QStringList { "sub" } } };
 	d["chat"] = chat;
 	return d;
 }
@@ -478,7 +473,7 @@ void TwitchElements::OnTwitchChanged()
 	{
 		poll_timer.stop();
 		twitch_live = false;
-		for(const char *key : { "goal_follow", "goal_sub", "hype", "poll", "prediction", "charity", "adbreak", "chat" })
+		for(const char *key : { "goal_follow", "goal_sub", "hype", "poll", "prediction", "charity", "adbreak" })
 			current.remove(QString::fromLatin1(key));
 		current["viewers"] = -1;
 		Changed();
@@ -691,27 +686,6 @@ void TwitchElements::OnTwitchEvent(const QString &type, const QJsonObject &e)
 		current.remove("adbreak");
 		UpdateActive();
 	}
-	else if(type == QLatin1String("channel.chat.message"))
-		OnChat(e);
-	else if(type == QLatin1String("channel.chat.message_delete") || type == QLatin1String("channel.chat.clear_user_messages")
-		|| type == QLatin1String("channel.chat.clear"))
-	{
-		// What the moderators take away goes from the stream too
-		const QString id = e.value("message_id").toString();
-		const QString uid = e.value("target_user_id").toString();
-		QVariantList kept;
-		if(type != QLatin1String("channel.chat.clear"))
-		{
-			for(const QVariant &v : current.value("chat").toList())
-			{
-				const QVariantMap m = v.toMap();
-				if((!id.isEmpty() && m.value("id").toString() == id) || (!uid.isEmpty() && m.value("uid").toString() == uid))
-					continue;
-				kept.append(m);
-			}
-		}
-		current["chat"] = kept;
-	}
 	else
 	{
 		return;
@@ -849,50 +823,27 @@ void TwitchElements::OnCharity(const QJsonObject &e, bool ended)
 	current["charity"] = c;
 }
 
-void TwitchElements::OnChat(const QJsonObject &e)
+void TwitchElements::SetChat(StreamChat *of)
 {
-	const QString text = Clean(e.value("message").toObject().value("text").toString(), 200);
-	if(text.isEmpty())
-		return;
-	QStringList badges;
-	for(const QJsonValue &v : e.value("badges").toArray())
-	{
-		const QString set = v.toObject().value("set_id").toString();
-		QString b;
-		if(set == QLatin1String("broadcaster"))
-			b = QStringLiteral("broadcaster");
-		else if(set == QLatin1String("moderator"))
-			b = QStringLiteral("mod");
-		else if(set == QLatin1String("vip"))
-			b = QStringLiteral("vip");
-		else if(set == QLatin1String("subscriber") || set == QLatin1String("founder"))
-			b = QStringLiteral("sub");
-		else if(set == QLatin1String("bits"))
-			b = QStringLiteral("bits");
-		if(!b.isEmpty() && !badges.contains(b) && badges.size() < 3)
-			badges << b;
-	}
-	QString color = e.value("color").toString();
-	if(!ValidColor(color))
-	{
-		// As Twitch does for names without a colour of their own
-		static const char *const palette[] = { "#FF0000", "#0000FF", "#008000", "#B22222", "#FF7F50", "#9ACD32", "#FF4500",
-			"#2E8B57", "#DAA520", "#D2691E", "#5F9EA0", "#1E90FF", "#FF69B4", "#8A2BE2", "#00FF7F" };
-		const QString login = e.value("chatter_user_login").toString();
-		color = QString::fromLatin1(palette[qHash(login) % (sizeof(palette) / sizeof(palette[0]))]);
-	}
-	QVariantList chat = current.value("chat").toList();
-	chat.append(QVariantMap {
-		{ "id", e.value("message_id").toString() },
-		{ "uid", e.value("chatter_user_id").toString() },
-		{ "name", Clean(e.value("chatter_user_name").toString(e.value("chatter_user_login").toString()), 25) },
-		{ "color", color },
-		{ "text", text },
-		{ "badges", badges },
-	});
-	while(chat.size() > 6)
-		chat.removeFirst();
-	current["chat"] = chat;
+	chat = of;
+	const auto take = [this]() {
+		const bool on_air = live && live->state() == QLatin1String("live");
+		current["chat"] = chat->Picture(6);
+		current["chat_signs"] = chat->Signs();
+		current["chat_big"] = chat->big();
+		// It shows without a login at Twitch too: while the app is live, or another platform's viewers write
+		current["chat_live"] = on_air || chat->Elsewhere();
+		Changed();
+	};
+	connect(chat, &StreamChat::messagesChanged, this, take);
+	connect(chat, &StreamChat::valuesChanged, this, take);
+	// Told with every new number of the stream, too: only going on and off air matters here
+	if(live)
+		connect(live, &LiveController::statsChanged, this, [this, take]() {
+			if(current.value("chat_live").toBool() != (live->state() == QLatin1String("live") || chat->Elsewhere()))
+				take();
+		});
+	take();
 }
 
 void TwitchElements::OnAds(const QJsonObject &reply)

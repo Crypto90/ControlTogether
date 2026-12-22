@@ -6696,6 +6696,16 @@ TEST(viewer_queue_reads_join_commands)
 	CHECK(JoinCommandCode("!join ABCDEFGHI") == "");
 }
 
+TEST(viewer_queue_tells_the_platforms_apart)
+{
+	// As web/js/live/chat.js makes them (accountOf), and test/web/streamchat.test.mjs checks
+	CHECK(std::string(QueueAccountFrom("")) == "");
+	CHECK(std::string(QueueAccountFrom("77")) == "twitch");
+	CHECK(std::string(QueueAccountFrom("UCabcdefghijklmnopqrstuv")) == "youtube");
+	CHECK(std::string(QueueAccountFrom("t7123456789012345678")) == "tiktok");
+	CHECK(std::string(QueueAccountFrom("tkiki")) == "tiktok");
+}
+
 TEST(viewer_queue_calls_the_first_ones_and_plays_rounds)
 {
 	TestQueue t;

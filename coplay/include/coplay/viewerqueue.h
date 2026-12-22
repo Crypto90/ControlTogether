@@ -95,7 +95,7 @@ struct QueueEntry
 	bool ready = false;
 	/** When it got in line (this clock). */
 	uint64_t joined_ms = 0;
-	/** Proven by "!join <code>" in Twitch chat: the account, its login, its name as shown, QueueBadges. */
+	/** Proven by "!join <code>" in a chat of the stream: the account (QueueAccountFrom), its login, its name as shown, QueueBadges. */
 	std::string twitch_id;
 	std::string twitch_login;
 	std::string twitch_name;
@@ -234,6 +234,13 @@ class ViewerQueue
 
 /** The code after "!join" in a chat message ("!join k7p2" -> "K7P2"), or "" when it is not one. */
 std::string JoinCommandCode(const std::string &text);
+
+/**
+ * Whose account a place's twitch_id is: "twitch", "youtube", "tiktok", or "" for none. All three are in that one field
+ * since the chat is read from every platform (1.4.5): YouTube's begin with UC, TikTok's have a t put before them, both
+ * by web/js/live/chat.js (accountOf). An app from before takes them all for Twitch's: proven is proven.
+ */
+const char *QueueAccountFrom(const std::string &account);
 
 /** QueueState as the queue server and the viewers' pages say it ("wait", "next", "called", ...). */
 const char *QueueStateName(QueueState state);

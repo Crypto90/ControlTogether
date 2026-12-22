@@ -12,11 +12,11 @@
 /** The project's id at Twitch (PSRPT_TWITCH_CLIENT_ID in gui/CMakeLists.txt). */
 export const CLIENT_ID = 'r6c2otmrwul0sevqxk9nb9fzmnlkwk';
 
-/** What the app asks to see: read only, except its own channel point rewards; it never writes in the chat. */
+/** What the app asks to see: read only, except its own channel point rewards and what the player writes in the chat. */
 export const SCOPES = 'moderator:read:followers channel:read:subscriptions bits:read '
   + 'channel:read:redemptions channel:manage:redemptions channel:read:hype_train channel:read:polls '
   + 'channel:read:predictions channel:read:goals channel:read:charity moderator:read:shoutouts channel:read:ads '
-  + 'user:read:chat';
+  + 'user:read:chat user:write:chat';
 
 /** [type, version, condition]: b broadcaster, bm broadcaster and moderator, bu broadcaster and user, to raids to us. */
 export const SUBSCRIPTIONS = [
@@ -225,6 +225,8 @@ export class TwitchClient {
     }
     this.login = o.login || '';
     this.userId = o.user_id || '';
+    // A login from before 1.4.5 may not write in the chat: log in again for it
+    this.canWrite = (o.scopes || []).includes('user:write:chat');
     this.set('twitch/login', this.login);
     this.set('twitch/user_id', this.userId);
     if (fresh) this.storeTokens();
@@ -292,6 +294,18 @@ export class TwitchClient {
       return this.helix(method, path, body);
     }
     return { status: r.status, data: parse(r.body) };
+  }
+
+  /** Writes in the channel's chat as the player; gives '' or what went wrong (as the desktop's SendChat). */
+  async sendChat(text) {
+    const line = text.replace(/\s+/g, ' ').trim().slice(0, 500);
+    if (!line) return '';
+    if (!this.userId || !this.canWrite) return 'There is no chat the app can write in.';
+    const r = await this.helix('POST', '/chat/messages', { broadcaster_id: this.userId, sender_id: this.userId, message: line });
+    if (r.status !== 200) return r.status === 0 ? 'Twitch cannot be reached right now.' : `Twitch did not take the message (${r.status}).`;
+    const o = ((r.data || {}).data || [])[0] || {};
+    if (o.is_sent !== false) return '';
+    return String((o.drop_reason || {}).message || 'Twitch did not show the message.').slice(0, 200);
   }
 
   // ------------------------------------------------------------ events

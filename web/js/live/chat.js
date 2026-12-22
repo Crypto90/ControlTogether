@@ -6,7 +6,7 @@
 //
 // The very same file in all four apps: the phones' pages import it, the app for computers runs it in Qt's JavaScript
 // engine (gui/src/streamchat.cpp). It uses nothing of a browser and no newer JavaScript than Qt knows
-// (test/web/chat.test.mjs looks). Everything in a message comes from strangers: plain text, cut short.
+// (test/web/streamchat.test.mjs looks). Everything in a message comes from strangers: plain text, cut short.
 //
 // A message: {key, from, id, uid, login, name, color, text, badges, kind, what, at}
 //   key    from + ':' + id, its only one
@@ -247,14 +247,15 @@ function starred(text, words) {
   return out;
 }
 
-/** The settings of the chat, with what they are when nobody chose. */
+/**
+ * The settings of the chat ("chat/<name>"), with what they are when nobody chose. Whether it shows at all is each
+ * picture's own: twitch_elements/chat_show on the wide one, live/upright_chat on the upright one.
+ */
 export const DEFAULTS = {
   signs: true,          // the platform's sign before every name
-  wide: true,           // on the wide picture
-  upright: true,        // on the upright one
   events: true,         // follows, gifts and subs in it
   links: false,         // links on the stream
-  commands: false,      // "!join K7P2" on the stream
+  join: true,           // !join of the viewer queue from every chat; off: from Twitch's alone
   blocked: '',          // the alerts' blocked words
 };
 
@@ -262,7 +263,8 @@ export const DEFAULTS = {
 export function onStream(m, settings) {
   const s = Object.assign({}, DEFAULTS, settings);
   if (m.hidden || (m.kind !== 'say' && !s.events)) return null;
-  if (m.kind === 'say' && !s.commands && /^!\w/.test(m.text)) return null;
+  // "!join K7P2" is said to the app, not to the viewers
+  if (m.kind === 'say' && /^!\w/.test(m.text)) return null;
   const words = blockedWords(s.blocked);
   const text = starred(s.links ? m.text : withoutLinks(m.text), words);
   if (m.kind === 'say' && (!text || text === '…')) return null;
@@ -271,7 +273,7 @@ export function onStream(m, settings) {
 
 /** What a voice says of a message: never an address, a command or a row of the same signs. */
 export function spoken(m, settings) {
-  const seen = onStream(m, Object.assign({}, settings, { links: false, commands: false, events: true }));
+  const seen = onStream(m, Object.assign({}, settings, { links: false, events: true }));
   if (!seen) return '';
   const text = seen.text.replace(/\*+|…/g, ' ').replace(/([^0-9])\1{3,}/g, '$1$1$1').replace(/\s+/g, ' ').trim();
   const name = seen.name.replace(/[_*]+/g, ' ').trim();
@@ -282,7 +284,7 @@ export function spoken(m, settings) {
 // ---------------------------------------------------------------- the chat itself
 
 /**
- * Keeps the messages of all platforms. o.changed() after each change; o.join({code, account, login, name, badges})
+ * Keeps the messages of all platforms. o.changed() after each change; o.join({from, code, account, login, name, badges})
  * when a viewer typed !join with a code; o.came(message) for each new one (the chat's sound, the voice).
  */
 export class StreamChat {
@@ -315,7 +317,7 @@ export class StreamChat {
     this.all.push(m);
     if (this.all.length > KEEP) this.all.splice(0, this.all.length - KEEP);
     const code = m.kind === 'say' ? joinCode(m.text) : '';
-    if (code && m.uid && this.o.join) this.o.join({ code, account: accountOf(m), login: m.login.slice(0, 25), name: m.name, badges: m.badges });
+    if (code && m.uid && this.o.join) this.o.join({ from: m.from, code, account: accountOf(m), login: m.login.slice(0, 25), name: m.name, badges: m.badges });
     if (this.o.came) this.o.came(m);
     this.changed();
     return true;
