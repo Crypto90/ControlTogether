@@ -17,6 +17,7 @@
 #include <QCoreApplication>
 #include <QProcess>
 #include <QDateTime>
+#include <QDir>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -2425,15 +2426,33 @@ void QmlSettings::exportSettings()
     settings->ExportSettings(std::move(fileName));
 }
 
-void QmlSettings::importSettings()
+QVariantMap QmlSettings::chooseSettingsFile()
 {
+    // After a file was opened, the settings from before: the way back is the same button
     QString fileName = QFileDialog::getOpenFileName(QApplication::focusWidget(), tr("Open a settings file"),
-                                                    QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+                                                    kept_settings.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) : kept_settings,
                                                     tr("Settings files (*.ini)"));
     if(fileName.isEmpty())
-        return;
-    settings->ImportSettings(std::move(fileName));
+        return {};
+    const Settings::ImportCheck check = settings->CheckSettingsFile(fileName);
+    if(!check.problem.isEmpty())
+        return {{"problem", check.problem}};
+    QVariantMap out = check.summary;
+    out["file"] = fileName;
+    out["set"] = check.set;
+    out["known"] = check.known;
+    return out;
+}
+
+QVariantMap QmlSettings::openSettingsFile(const QString &file)
+{
+    QString problem, kept;
+    if(!settings->ImportSettings(file, &problem, &kept))
+        return {{"problem", problem}};
+    if(!kept.isEmpty())
+        kept_settings = kept;
     refreshAllKeys();
+    return {{"kept", QDir::toNativeSeparators(kept)}};
 }
 
 QString QmlSettings::chooseSteamBasePath()
@@ -2455,13 +2474,25 @@ void QmlSettings::exportPlaceboSettings()
     settings->ExportPlaceboSettings(std::move(fileName));
 }
 
-void QmlSettings::importPlaceboSettings()
+QVariantMap QmlSettings::choosePlaceboSettingsFile()
 {
     QString fileName = QFileDialog::getOpenFileName(QApplication::focusWidget(), tr("Open a renderer settings file"),
-                                                    QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+                                                    kept_placebo_settings.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) : kept_placebo_settings,
                                                     tr("Settings files (*.ini)"));
     if(fileName.isEmpty())
-        return;
-    settings->ImportPlaceboSettings(std::move(fileName));;
+        return {};
+    const QString problem = settings->PlaceboFileProblem(fileName);
+    if(!problem.isEmpty())
+        return {{"problem", problem}};
+    return {{"file", fileName}};
+}
+
+QVariantMap QmlSettings::openPlaceboSettingsFile(const QString &file)
+{
+    QString problem, kept;
+    if(!settings->ImportPlaceboSettings(file, &problem, &kept))
+        return {{"problem", problem}};
+    kept_placebo_settings = kept;
     refreshAllPlaceboKeys();
+    return {{"kept", QDir::toNativeSeparators(kept)}};
 }

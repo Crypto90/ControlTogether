@@ -246,10 +246,28 @@ class Settings : public QObject
 		explicit Settings(const QString &conf, QObject *parent = nullptr);
 
 		void ExportSettings(QString filepath);
-		void ImportSettings(QString filepath);
+		/** What opening a settings file would do. */
+		struct ImportCheck
+		{
+			/** Why it is refused, in words; empty if it can be opened. */
+			QString problem;
+			/** The set it is of ("" the default one), and whether that is on this computer already: it is replaced then. */
+			QString set;
+			bool known = false;
+			/** What is in the file, as ProfileSummary() says it of a set. */
+			QVariantMap summary;
+		};
+		ImportCheck CheckSettingsFile(const QString &filepath) const;
+		/**
+		 * Puts a file's settings in the place of its set's, which are kept in a file first (`kept`, one that opens
+		 * again the same way; empty where the set is new). False if nothing was changed, and why (`problem`).
+		 */
+		bool ImportSettings(const QString &filepath, QString *problem, QString *kept);
 
 		void ExportPlaceboSettings(QString filepath);
-		void ImportPlaceboSettings(QString filepath);
+		/** Why a file of renderer settings is refused; empty if it can be opened. */
+		QString PlaceboFileProblem(const QString &filepath) const;
+		bool ImportPlaceboSettings(const QString &filepath, QString *problem, QString *kept);
 
 		QMap<QString, QString> GetPlaceboValues();
 

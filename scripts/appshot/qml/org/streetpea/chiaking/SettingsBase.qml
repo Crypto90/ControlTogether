@@ -366,8 +366,10 @@ QtObject {
     function exportSettings() { return undefined; }
     function chooseSteamBasePath() { return ""; }
     function exportPlaceboSettings() { return undefined; }
-    function importSettings() { return undefined; }
-    function importPlaceboSettings() { return undefined; }
+    function chooseSettingsFile() { return ({}); }
+    function openSettingsFile() { return ({}); }
+    function choosePlaceboSettingsFile() { return ({}); }
+    function openPlaceboSettingsFile() { return ({}); }
     function deleteProfile() { return undefined; }
     function renameProfile() { return false; }
     function profileSummary() { return ({}); }

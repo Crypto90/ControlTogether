@@ -200,7 +200,8 @@ Item {
 
     /**
      * A note over the window, with OK. options: { kind ("info", "warning", "done", "danger"), kicker,
-     * icon, ok (the button's word), detail (a technical reason, shown on its own line) }.
+     * icon, ok (the button's word), detail (a technical reason, shown on its own line), detailLabel (what
+     * that line is instead of the reason) }.
      */
     function showInfoDialog(title, text, options = null) {
         const o = options || {};
@@ -211,6 +212,7 @@ Item {
         infoDialog.iconName = o.icon || "";
         infoDialog.primaryText = o.ok || qsTr("OK");
         infoDialog.detail = o.detail || "";
+        infoDialog.detailLabel = o.detailLabel || qsTr("Reason");
         infoDialog.size = o.size || "medium";
         infoDialog.restoreFocusItem = Window.window.activeFocusItem;
         infoDialog.open();
@@ -629,11 +631,13 @@ Item {
         id: infoDialog
         /** A technical reason on its own line under the sentence. */
         property string detail: ""
+        property string detailLabel: ""
         kind: "info"
         primaryText: qsTr("OK")
 
         DetailLine {
             visible: infoDialog.detail.length > 0
+            label: infoDialog.detailLabel
             detail: infoDialog.detail
         }
     }

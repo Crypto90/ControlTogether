@@ -131,6 +131,36 @@ C.SettingsPage {
         stopAdding(byKeys);
     }
 
+    /** Opens a settings file: refused with the reason, or asked first, as it takes the place of what is in its set. */
+    function openFile() {
+        const found = Chiaki.settings.chooseSettingsFile() || {};
+        if (found.problem)
+            notOpened(found.problem + "\n\n" + qsTr("Your settings stay as they are."));
+        if (!found.file)
+            return;
+        const name = displayName(found.set);
+        const inFile = describe(found.consoles, found.psn, found.streamerMode);
+        const now = Chiaki.settings.profileSummary(found.set) || {};
+        root.showConfirmDialog(found.known ? qsTr("Replace the set “%1”?").arg(name) : qsTr("Add the set “%1”?").arg(name),
+            found.known ? qsTr("Its settings, consoles and PSN login are all replaced.\n\nNow: %1\nIn the file: %2\n\nWhat is there now is kept in a file first, so you can go back.")
+                              .arg(describe(now.consoles || 0, !!now.psn, !!now.streamerMode)).arg(inFile)
+                        : qsTr("In the file: %1. The app switches to this set.").arg(inFile),
+            () => {
+                const done = Chiaki.settings.openSettingsFile(found.file) || {};
+                if (done.problem)
+                    notOpened(done.problem);
+                else if (done.kept)
+                    root.showInfoDialog(qsTr("Settings opened"),
+                        qsTr("What was in the set “%1” before is kept in this file. To go back, choose “Open a file…” again and open it.").arg(name),
+                        { kind: "done", kicker: qsTr("Sets"), detail: done.kept, detailLabel: qsTr("File") });
+            }, null,
+            { kind: found.known ? "warning" : "question", kicker: qsTr("Sets"), yes: found.known ? qsTr("Replace") : qsTr("Add"), no: qsTr("Cancel") });
+    }
+
+    function notOpened(why) {
+        root.showInfoDialog(qsTr("Not opened"), why, { kind: "warning", kicker: qsTr("Sets") });
+    }
+
     // ------------------------------------------------ the sets
 
     C.SettingsGroup {
@@ -508,7 +538,7 @@ C.SettingsPage {
 
         C.SettingsRow {
             title: qsTr("Take your settings along")
-            subtitle: qsTr("Saves the set in use in a file you open on the other computer.")
+            subtitle: qsTr("Saves the set in use in a file you open on the other computer. There it takes the place of the set of the same name.")
             keywords: qsTr("export import backup settings file ini")
 
             C.PillButton {
@@ -520,7 +550,7 @@ C.SettingsPage {
             C.PillButton {
                 small: true
                 text: qsTr("Open a file…")
-                onClicked: Chiaki.settings.importSettings()
+                onClicked: page.openFile()
             }
         }
     }
